@@ -229,6 +229,32 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         finally { await desk.DisposeWriterAsync(); }
     }
 
+    /// <summary>Round 4, point 6: with "SkyWright - WbNavDup" already in the Output Folder the core writes WbNavDup_001; the
+    /// repair's read-back, re-check, sentence and take-back follow the file the write's answer names. The older folder's
+    /// file (not even a plugin) is never read and is left as it was.</summary>
+    [Fact]
+    public async Task A_repair_beside_a_folder_of_the_same_name_reads_back_and_takes_back_the_file_it_wrote()
+    {
+        var output = Path.Combine(_w.Root, "out-dup");
+        var oldDir = Path.Combine(output, "SkyWright - WbNavDup"); Directory.CreateDirectory(oldDir);
+        File.WriteAllBytes(Path.Combine(oldDir, "WbNavDup.esp"), new byte[] { 1, 2, 3 });
+        var desk = new RepairDesk(() => (_w.Candidate, new WriteTarget(_w.Instance, "P", _w.DataDir, output), NavRepairWorld.Probe, Path.Combine(_w.Root, "work-dup")),
+                                  t => Task.FromResult(PatchWriter.OpenInProcess(t, Path.Combine(_w.Root, "hcdata-dup"), TestCorpus.Path, _ => { })));
+        try
+        {
+            await desk.PreviewAsync(_surface.Rows[0]);
+            var w = await desk.WriteAsync(_surface.Rows[0], "WbNavDup");
+            var made = Path.Combine(output, "SkyWright - WbNavDup_001", "WbNavDup_001.esp");
+            Assert.Equal(made, w.Patch);
+            Assert.True(w.ReadBackHolds, w.Sentence);
+            Assert.Contains("Wrote WbNavDup_001.esp in the mod folder 'SkyWright - WbNavDup_001' in the Output Folder.", w.Sentence);
+            await desk.TakeBackAsync();
+            Assert.False(Directory.Exists(Path.GetDirectoryName(made)));
+            Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(Path.Combine(oldDir, "WbNavDup.esp")));
+        }
+        finally { await desk.DisposeWriterAsync(); }
+    }
+
     async Task<(bool Error, string Text)> Call(string tool, Dictionary<string, object?> args)
     {
         var r = await _client.CallToolAsync(tool, args, cancellationToken: new CancellationTokenSource(TimeSpan.FromMinutes(5)).Token);

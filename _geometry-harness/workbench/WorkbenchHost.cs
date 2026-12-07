@@ -3564,7 +3564,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
                 // proposal 03 R4: the written patch read back against what was staged, after the session owns the write (so Undo
                 // can take back a patch that fails it); a patch that is not the staged change is not re-checked
-                var file = Path.Combine(Recheck.PatchFolder(w.Target.PatchRoot, PluginName(patchName)), PluginName(patchName));
+                // the file the answer says it wrote (round 4, point 6), not one found by the asked name
+                var file = PatchWriter.WrittenFile(text, w.Target.PatchRoot)
+                    ?? throw new InvalidOperationException("the write's answer does not name the plugin it wrote, so it could not be read back against the staged change; the answer is in the Log.");
                 var order = w.Target.LoadOrder().OrderedPaths;
                 var (off, said) = await Task.Run(() => Recheck.WrittenReadBack(file, order, net));
                 Say(said);

@@ -298,16 +298,25 @@ internal static class NavRepairLane
             throw new InvalidOperationException($"the plan for {p.Navmesh} carries {(string)uv["winner"]!["plugin"]!}'s version of {(string)uv["source"]!}, which only navedit write --repair-plan writes and reads back; write the plan there.");
         if (p.Ops.Count == 0) throw new InvalidOperationException($"the plan for {p.Navmesh} has no edit to write ({p.Sentence}).");
         if (writer.Target.Output is not { } outDir) throw new InvalidOperationException(NoOutputFolder);
-        var plugin = WorkbenchHost.PluginName(patchName);
+        var asked = WorkbenchHost.PluginName(patchName);
         var ops = JsonSerializer.Deserialize<List<Dictionary<string, object?>>>(p.Ops.ToJsonString())!;
         // the carried parents first: while the core leaves a value open the repair is refused with the way into the record
         // view, and nothing is written; the write carries the view's choices
-        var gate = await RepairParentGate.CheckAsync(writer, ops, plugin, outDir, ct);
-        RepairParentGate.Refuse(gate, plugin);
+        var gate = await RepairParentGate.CheckAsync(writer, ops, asked, outDir, ct);
+        RepairParentGate.Refuse(gate, asked);
         // the choices stay: they are the modder's for this load order's records, which the staged edits' commit may carry too
-        await writer.CallAsync("housecarl_apply", RepairParentGate.Args(ops, plugin, outDir, gate.Sent), ct);
-        var folder = Path.GetFullPath(Recheck.PatchFolder(writer.Target.PatchRoot, plugin));
-        var esp = Path.Combine(folder, plugin);
+        var answer = await writer.CallAsync("housecarl_apply", RepairParentGate.Args(ops, asked, outDir, gate.Sent), ct);
+        // the file the answer says it wrote (round 4, point 6): with "SkyWright - X" standing the core writes X_001.esp, so the
+        // read-back, the re-check and the sentence take its name and folder from the answer, never the asked name
+        var written = PatchWriter.WrittenFile(answer, outDir);
+        if (written is null || !File.Exists(written))
+        {
+            WorkbenchHost.Say("repair write answer:\n" + answer);
+            throw new InvalidOperationException($"the write's answer does not name the plugin it wrote for {asked}, so the repair could not be read back; the answer is in the Log.");
+        }
+        var esp = Path.GetFullPath(written);
+        var folder = Path.GetDirectoryName(esp)!;
+        var plugin = Path.GetFileName(esp);
         placed?.Invoke(esp);                                 // the patch is in the Output Folder from here
         var masters = PatchMasters.AfterWrite(esp, writer.Target);          // round 3, point 5
         Directory.CreateDirectory(work);

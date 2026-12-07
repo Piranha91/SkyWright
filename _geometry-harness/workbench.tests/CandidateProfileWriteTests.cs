@@ -297,6 +297,27 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.False(File.Exists(PatchPath));
     }
 
+    /// <summary>Round 4, point 6: with "SkyWright - SewersPatch" already in the Output Folder the core writes SewersPatch_001;
+    /// the masters read-back reads that file, the one the answer names, not the older patch of the asked name (which here
+    /// needs Ghost.esm, a plugin the profile does not load). The older patch is left as it was.</summary>
+    [Fact]
+    public async Task A_write_beside_a_folder_of_the_same_name_reads_back_the_file_it_wrote()
+    {
+        var target = Opened();
+        var ghost = ModKey.FromNameAndExtension("Ghost.esm");
+        Directory.CreateDirectory(Path.GetDirectoryName(PatchPath)!);
+        new SkyrimMod(ModKey.FromNameAndExtension("SewersPatch.esp"), SkyrimRelease.SkyrimSE).BeginWrite.ToPath(PatchPath).WithLoadOrder(ghost)
+            .WithKnownMasters(new KeyedMasterStyle(ghost, MasterStyle.Full)).WithExtraIncludedMasters(ghost).Write();
+        Assert.Contains("Ghost.esm", PatchWriter.MastersOf(PatchPath));
+        var oldBytes = File.ReadAllBytes(PatchPath);
+        var answer = await Commit(target);
+        var made = Path.Combine(Output, "SkyWright - SewersPatch_001", "SewersPatch_001.esp");
+        Assert.True(File.Exists(made), answer);
+        Assert.Equal(made, PatchWriter.WrittenFile(answer, Output));
+        Assert.DoesNotContain("Ghost.esm", answer);
+        Assert.Equal(oldBytes, File.ReadAllBytes(PatchPath));
+    }
+
     /// <summary>Round 4, point 5: an order with no mod list (as orderprobe writes its searched orders) records no winning
     /// files, so the results open with writes off, in one sentence, and nothing is staged or written.</summary>
     [Fact]

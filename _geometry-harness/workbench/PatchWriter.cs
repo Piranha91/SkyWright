@@ -384,12 +384,14 @@ internal sealed class PatchWriter : IAsyncDisposable
         var answer = await CallAsync("housecarl_apply", args, ct);
         if (dryRun) return answer;
         var plugin = patchName.EndsWith(".esp", StringComparison.OrdinalIgnoreCase) ? patchName : patchName + ".esp";
-        var folder = into ?? Recheck.PatchFolder(outPath ?? Target.PatchRoot, plugin);
-        var file = into is not null ? Directory.EnumerateFiles(into, "*.esp").FirstOrDefault() ?? Path.Combine(into, plugin) : Path.Combine(folder, plugin);
+        // the file the answer says it wrote (round 4, point 6): the asked name may have been taken
+        var file = into is not null ? Directory.EnumerateFiles(into, "*.esp").FirstOrDefault() ?? Path.Combine(into, plugin)
+                                    : WrittenFile(answer, outPath ?? Target.PatchRoot);
         // the written file's masters, read back, against what the profile loads now (round 2, point 3)
-        if (PatchMasters.AfterWrite(file, Target) is { } offMasters) answer += "\n" + offMasters;
+        if ((file is null ? NoWrittenName : PatchMasters.AfterWrite(file, Target)) is { } offMasters) answer += "\n" + offMasters;
         if (net.Any(e => e.Disable))
         {
+            if (file is null) throw new InvalidOperationException("the write's answer does not name the plugin it wrote, so its disables could not be read back; see the write's answer in the Log.");
             // the read-back by a reader that is not the writer: Mutagen, against the winner in the target's load order
             var order = Target.LoadOrder().OrderedPaths;
             foreach (var e in net.Where(e => e.Disable)) DisableReadBack.Check(order, file, e.Ref);
@@ -397,6 +399,26 @@ internal sealed class PatchWriter : IAsyncDisposable
         }
         return answer;
     }
+
+    /// <summary>The plugin a write's answer says it wrote, under <paramref name="root"/>: its "wrote NAME (" or "extended NAME
+    /// (" line and the "mod folder: FOLDER" line after it. The core may take another name than the one asked for (with
+    /// "SkyWright - X" standing it writes X_001.esp in "SkyWright - X_001"), so a read-back reads this file, never one found
+    /// by the asked name (round 4, point 6). Null when the answer names none.</summary>
+    internal static string? WrittenFile(string answer, string root)
+    {
+        var lines = answer.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        int i = lines.FindIndex(l => l.StartsWith("wrote ", StringComparison.Ordinal) || l.StartsWith("extended ", StringComparison.Ordinal));
+        if (i < 0) return null;
+        int start = lines[i].IndexOf(' ') + 1, end = lines[i].IndexOf(" (", start, StringComparison.Ordinal);
+        var folderLine = lines.Skip(i + 1).FirstOrDefault(l => l.StartsWith("mod folder: ", StringComparison.Ordinal));
+        if (end <= start || folderLine is null) return null;
+        var folder = folderLine["mod folder: ".Length..];
+        if (folder.IndexOf("  —", StringComparison.Ordinal) is var cut and >= 0) folder = folder[..cut];
+        return Path.Combine(root, folder.Trim(), lines[i][start..end]);
+    }
+
+    /// <summary>The masters sentence when a write's answer names no plugin to read back.</summary>
+    internal const string NoWrittenName = "the write's answer does not name the plugin it wrote, so its masters were not checked; check in MO2 that every plugin it needs is enabled before playing.";
 
     /// <summary>The <c>housecarl_apply</c> arguments of a commit of <paramref name="net"/>: its ops, into the new patch
     /// <paramref name="patchName"/> (a trial's or proof's own folder, else the Output Folder) or <paramref name="into"/>, with
