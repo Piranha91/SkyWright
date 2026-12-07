@@ -153,7 +153,7 @@ internal static class Shell
         FindingList.SelectionChanged += (_, _) =>
         {
             if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f } || _markingFinding) return;
-            if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); CurrentRow = null; PendingRoute = f.Row.Route; OpenRef(f.Row.RefKey!, f.Row.Cell); }
+            if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); CurrentRow = null; OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route); }
             else SetBanner($"Issue {f.Rank} does not open in the 3D view.", $"{ProbeNames.Of(f.Row.CheckId)}: {f.Row.WhyNot}");
         };
         DecidedRows.Checked += (_, _) => { ShowDecided = true; FillConflicts(); };
@@ -838,13 +838,15 @@ internal static class Shell
 
     /// <summary>A second place to mark when the next landing happens (a lighting row's gone fixture), and what it marks.</summary>
     internal static (System.Numerics.Vector3 At, string What)? PendingPoint;
-    /// <summary>The route the next landing draws (a blocked-path row's path line, item 29); every landing takes it or
-    /// clears the last one.</summary>
-    internal static IReadOnlyList<System.Numerics.Vector3>? PendingRoute;
+    /// <summary>The route the next landing draws (a blocked-path row's path line, item 29) and the object it was opened
+    /// for: every open replaces it, a refused open clears it, and a landing on any other object draws none of it.</summary>
+    internal static (string Ref, IReadOnlyList<System.Numerics.Vector3> Points)? PendingRoute;
 
-    /// <summary>Land on a reference: here if this scene draws it, else rebuild the scene for its cell.</summary>
-    internal static void OpenRef(string refKey, string? cell)
+    /// <summary>Land on a reference: here if this scene draws it, else rebuild the scene for its cell. A blocked-path
+    /// row passes its <paramref name="route"/>, which the landing on <paramref name="refKey"/> draws.</summary>
+    internal static void OpenRef(string refKey, string? cell, IReadOnlyList<System.Numerics.Vector3>? route = null)
     {
+        PendingRoute = route is null ? null : (refKey, route);
         var h = Current;
         // the bundle's load order is known: any of its cells can be asked for, whatever the window shows now
         if (BundleOrder is { } bo)
@@ -855,22 +857,22 @@ internal static class Shell
             switch (p)
             {
                 case ClickPlan.Land l: h!.Land(l.Ref); break;
-                case ClickPlan.Refuse f: SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
+                case ClickPlan.Refuse f: PendingRoute = null; SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
                 case ClickPlan.Switch s:
                     try { SceneDirector.Request(new SceneRequest(bo, s.Cell, s.Ref.ToString(), $"to show {s.Ref}", ReadOnly: false)); }
-                    catch (InvalidOperationException ex) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
+                    catch (InvalidOperationException ex) { PendingRoute = null; SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
                     break;
             }
             return;
         }
-        if (h is null) return;
+        if (h is null) { PendingRoute = null; return; }
         if (SceneDirector.Order is not null)
-        { SetBanner("Restart SkyWright with this check's results to open its rows.", "this window has moved to another load order, and the results do not name their own in full"); return; }
+        { PendingRoute = null; SetBanner("Restart SkyWright with this check's results to open its rows.", "this window has moved to another load order, and the results do not name their own in full"); return; }
         var plan = ClickThrough.Plan(refKey, cell, h.SceneCell, WorklistCells, h.Session.Pending.Count, k => h.Session.IsDrawn(k), h.Session.WriteRunning);
         switch (plan)
         {
             case ClickPlan.Land l: h.Land(l.Ref); break;
-            case ClickPlan.Refuse f: SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
+            case ClickPlan.Refuse f: PendingRoute = null; SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
             case ClickPlan.Switch s:
                 PendingLand = s.Ref.ToString(); SwitchCell = s.Cell; SwitchClock = Stopwatch.StartNew();
                 SetBanner($"loading cell {s.Cell} to show {s.Ref}: the scene is being rebuilt.");

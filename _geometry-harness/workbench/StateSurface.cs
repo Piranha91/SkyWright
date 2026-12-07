@@ -156,8 +156,7 @@ internal sealed class LiveSurface : IWorkbenchSurface
     public string OpenFinding(RankedFinding row)
     {
         Shell.CurrentRow = null;
-        Shell.PendingRoute = row.Row.Route;
-        Shell.OpenRef(row.Row.RefKey!, row.Row.Cell);
+        Shell.OpenRef(row.Row.RefKey!, row.Row.Cell, row.Row.Route);
         return Shell.SwitchClock is not null
             ? $"finding {row.Rank} is in cell {row.Row.Cell}, which is not loaded: the window is rebuilding the scene for it; read the state again in a minute."
             : $"opened finding {row.Rank} ({row.Row.CheckId}) at {row.Row.RefKey}: " + (Shell.LastLanding ?? Shell.BannerText);

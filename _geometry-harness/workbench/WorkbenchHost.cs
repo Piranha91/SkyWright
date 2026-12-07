@@ -902,7 +902,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         bool landed = LandOn(key);
         // a blocked-path row's route: drawn green through anything in front, the camera already on the blocker (item 29)
-        var route = Shell.PendingRoute; Shell.PendingRoute = null;
+        var pending = Shell.PendingRoute; Shell.PendingRoute = null;
+        var route = pending is { } pr && pr.Ref == key.ToString() ? pr.Points : null;     // a route opened for another object is not this one's
         _marks.Route = route is null ? new() : route.Zip(route.Skip(1), (a, b) => (TexturedScene.YUp(a + new Vector3(0, 0, 4f)), TexturedScene.YUp(b + new Vector3(0, 0, 4f)))).ToList();
         if (route is not null) { Shell.LastLanding = (Shell.LastLanding ?? "") + $"; the green line is the route it cuts ({route.Count} points)"; Invalidate("route"); UpdateKey(); }
         // a lighting row's gone fixture: the scene shows the combination, where it is not, so its own setup's spot is marked
