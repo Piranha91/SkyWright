@@ -737,6 +737,9 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// later edits. The patch file is kept even when it holds no placed reference afterwards.</summary>
     internal async Task<string> RevertWrittenAsync(Mutagen.Bethesda.Plugins.FormKey key, string patchFolder, CancellationToken ct = default)
     {
+        // deliberately not gated (WriteGate; CallAsync gates housecarl_apply only): the removal writes nothing read from the
+        // load order, only takes this app's own override out of its own patch, so a profile changed since the check cannot make
+        // it wrong, and gating it would leave the modder with a write they could no longer take back (round 4, point 7)
         var text = await CallAsync("housecarl_remove", new Dictionary<string, object?> { ["formids"] = new[] { key.ToString() }, ["into"] = patchFolder }, ct);
         var plugin = Directory.EnumerateFiles(patchFolder, "*.esp").FirstOrDefault();
         int left = -1;
