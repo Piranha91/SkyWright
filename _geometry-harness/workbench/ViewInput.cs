@@ -114,7 +114,13 @@ internal sealed class ViewInput
 
     // ---- the middle button (item 31): a drag moves the selected object freely, Ctrl+drag turns it freely --------------
     enum Free { None, Move, Turn }
-    Free _free; Vector2 _freePress; RefPlacementEdit.Pose _freeStart; Vector3 _freeFacing; bool _freeMoved;
+    Free _free; Vector2 _freePress; RefPlacementEdit.Pose _freeStart, _freeLast; Vector3 _freeFacing, _freeHandle; bool _freeMoved, _freeLost;
+
+    /// <summary>Said when a middle press cannot move the object: its handle is behind the eye, so no plane facing the
+    /// eye passes through it in front of the view.</summary>
+    internal const string FreeBehindWords = "the selected object's handle is behind the view, so the middle button cannot move it; turn the view toward the object, then drag.";
+    /// <summary>Said once in a free move when the mouse points where the object's plane cannot be met (along or behind it).</summary>
+    internal const string FreeLostWords = "the object cannot follow the mouse that far from it in this view, so it stays where it last followed; drag back toward it.";
 
     /// <summary>Degrees a free turn makes per pixel the mouse travels.</summary>
     internal const float FreeTurnDegPerPx = 0.5f;
@@ -127,9 +133,15 @@ internal sealed class ViewInput
         if (_press is not null || _session.Selected is not { } key) return;
         if (Locked() is { } why) { Refused?.Invoke(why); return; }
         if (Holding()) { Refused?.Invoke("release Space (or the Original button) to edit; the view is showing originals"); return; }
-        _free = turn ? Free.Turn : Free.Move; _freePress = px; _freeMoved = false;
-        _freeStart = _session.Current(key);
-        _freeFacing = Vector3.Normalize(_ray(px).D);
+        var (eye, look) = _ray(px);
+        _freeFacing = Vector3.Normalize(look);
+        // round 2, point 9: the gesture runs on the plane through the handle (the drawn bounds' centre, which the mouse is
+        // on), not through the record's position, which can be hundreds of units off the mesh or behind the eye; the
+        // record still moves by the handle's travel
+        _freeHandle = HandleOf(key);
+        if (!turn && Vector3.Dot(_freeHandle - eye, _freeFacing) <= 0) { Refused?.Invoke(FreeBehindWords); return; }
+        _free = turn ? Free.Turn : Free.Move; _freePress = px; _freeMoved = false; _freeLost = false;
+        _freeStart = _freeLast = _session.Current(key);
     }
 
     internal void OnMiddleMove(Vector2 px)
@@ -156,8 +168,8 @@ internal sealed class ViewInput
         finally { _free = Free.None; }
     }
 
-    /// <summary>A free move keeps the object on the plane through it that faces the eye as the press saw it, so it
-    /// follows the mouse; a free turn turns it about the upright by the mouse's sideways travel and tips it about the
+    /// <summary>A free move keeps the object's handle on the plane through it that faces the eye as the press saw it, so
+    /// the drawn object follows the mouse, and moves the record by the handle's travel; a free turn turns it about the upright by the mouse's sideways travel and tips it about the
     /// view's horizontal by its up-and-down travel.</summary>
     RefPlacementEdit.Pose FreePose(Vector2 to)
     {
@@ -171,16 +183,20 @@ internal sealed class ViewInput
             if (tip != 0 && across.LengthSquared() > 1e-6f) rot = RefPlacementEdit.Turned(rot, across, float.DegreesToRadians(tip));
             return s with { Rotation = rot };
         }
-        var c = ToV(s.Position);
-        if (Meet(_ray(_freePress)) is not { } p0 || Meet(_ray(to)) is not { } p1) return s;
-        var np = c + (p1 - p0);
-        return MoveRules.Snap(s, s with { Position = new Vec3(np.X, np.Y, np.Z) }, SnapStep, 0f);
+        if (Meet(_ray(_freePress)) is not { } p0 || Meet(_ray(to)) is not { } p1)
+        {
+            if (!_freeLost) { _freeLost = true; Refused?.Invoke(FreeLostWords); }
+            return _freeLast;
+        }
+        _freeLost = false;
+        var np = ToV(s.Position) + (p1 - p0);
+        return _freeLast = MoveRules.Snap(s, s with { Position = new Vec3(np.X, np.Y, np.Z) }, SnapStep, 0f);
 
         Vector3? Meet((Vector3 O, Vector3 D) r)
         {
             float den = Vector3.Dot(r.D, _freeFacing);
             if (MathF.Abs(den) < 1e-6f) return null;
-            float t = Vector3.Dot(c - r.O, _freeFacing) / den;
+            float t = Vector3.Dot(_freeHandle - r.O, _freeFacing) / den;
             return t <= 0 ? null : r.O + r.D * t;
         }
     }

@@ -260,6 +260,73 @@ public class ClickTests
         Assert.Single(s.Pending);                                          // the next drag stages as usual
     }
 
+    /// <summary>A perspective eye at the origin looking down -Z, 1000 pixels per unit of slope: pixel (x, y) looks along
+    /// (x/1000, y/1000, -1). One object whose record sits at <paramref name="record"/> and whose handle (its drawn bounds'
+    /// centre) sits at <paramref name="handle"/>.</summary>
+    static (ViewInput In, EditSession S, RefOcclusion A) Perspective(Vec3 record, Vector3 handle)
+    {
+        var a = Ref(0x800, record);
+        var s = new EditSession(new[] { a });
+        var g = new Gizmo();
+        var input = new ViewInput(s, g, p => p.Z < 0 ? new Vector2(p.X / -p.Z * 1000, p.Y / -p.Z * 1000) : null,
+            px => (Vector3.Zero, Vector3.Normalize(new Vector3(px.X / 1000, px.Y / 1000, -1))), _ => null, () => g.Size = 100f)
+        { HandleAt = _ => handle };
+        input.Select(a.Ref.RefKey);
+        return (input, s, a);
+    }
+
+    [Fact]
+    public void A_middle_drag_moves_the_object_with_the_mouse_on_its_handles_plane_when_its_record_is_far_from_the_mesh()
+    {
+        // round 2, point 9: the manhole rim is drawn 376 u from its record's position; the gesture's plane goes through the
+        // handle, 1000 u in front of the eye, so 100 px is 100 u there, and the record moves by that much
+        foreach (var record in new[] { new Vec3(0, 0, -2000), new Vec3(0, 0, 500) })   // farther than the mesh; behind the eye
+        {
+            var (input, s, _) = Perspective(record, new Vector3(0, 0, -1000));
+            string? said = null; input.Refused = w => said = w;
+            input.OnMiddlePress(new Vector2(0, 0), turn: false);
+            input.OnMiddleMove(new Vector2(50, 0));
+            input.OnMiddleRelease(new Vector2(100, 0));
+            Assert.Null(said);
+            var e = Assert.Single(s.Pending);
+            Assert.Equal(record.X + 100f, e.After.Position.X, 2);
+            Assert.Equal(record.Y, e.After.Position.Y, 2);
+            Assert.Equal(record.Z, e.After.Position.Z, 2);
+        }
+    }
+
+    [Fact]
+    public void A_middle_drag_whose_handle_is_behind_the_eye_is_refused_and_says_why()
+    {
+        var (input, s, a) = Perspective(new Vec3(0, 0, 500), new Vector3(0, 0, 400));
+        string? said = null; input.Refused = w => said = w;
+        input.OnMiddlePress(new Vector2(0, 0), turn: false);
+        input.OnMiddleMove(new Vector2(50, 0));
+        input.OnMiddleRelease(new Vector2(100, 0));
+        Assert.Equal(ViewInput.FreeBehindWords, said);
+        Assert.Empty(s.Pending);
+        Assert.Null(a.Meshes[0].ModelTransform);
+        // a turn needs no plane: Ctrl+middle still turns it
+        input.OnMiddlePress(new Vector2(0, 0), turn: true);
+        input.OnMiddleRelease(new Vector2(60, 0));
+        Assert.Single(s.Pending);
+    }
+
+    [Fact]
+    public void A_middle_drag_that_points_off_its_plane_keeps_the_last_place_and_says_so_once()
+    {
+        var (input, s, _) = Perspective(new Vec3(0, 0, -1000), new Vector3(0, 0, -1000));
+        var said = new List<string>(); input.Refused = said.Add;
+        input.OnMiddlePress(new Vector2(0, 0), turn: false);
+        input.OnMiddleMove(new Vector2(100, 0));
+        // a ray along the plane (90° from the facing) cannot meet it: here a pixel a billion units across stands in for it
+        input.OnMiddleMove(new Vector2(1e12f, 0));
+        input.OnMiddleRelease(new Vector2(1e12f, 0));
+        Assert.Equal(new[] { ViewInput.FreeLostWords }, said);
+        var e = Assert.Single(s.Pending);
+        Assert.Equal(100f, e.After.Position.X, 2);                          // where it last followed the mouse
+    }
+
     [Fact]
     public void The_handle_sits_on_the_drawn_mesh_when_the_record_origin_is_far_from_it()
     {
