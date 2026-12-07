@@ -83,6 +83,8 @@ internal static class LauncherView
     static readonly StackPanel ModsSection = new() { Margin = new Thickness(0, 20, 0, 0), Visibility = Visibility.Collapsed };
     static readonly TextBlock ModsHeading = new() { FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 0, 0, 8),
         ToolTip = "Tick the mod to check, and any disabled mods to check together with it. As in MO2, the mod at the bottom wins. A disabled mod you tick is checked as if enabled; its plugins load last, where MO2 puts a newly enabled plugin." };
+    // what was loaded, kept in view while the profile is open (the modder's proof that Load did something)
+    static readonly TextBlock ProfileLine = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), Foreground = Theme.Brush("#7BC47F") };
     static readonly CheckBox EnabledOnly = new() { Content = "enabled only", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), ToolTip = "hide the mods MO2 has switched off" };
     static readonly StackPanel RecentList = new();
     /// <summary>The channel's heading (the owner's words), in the page's heading style; shown with the channel.</summary>
@@ -186,6 +188,7 @@ internal static class LauncherView
         panel.Children.Add(RecentList);
         // the mods of the loaded profile and the one check a modder runs
         ModsSection.Children.Add(ModsHeading);
+        ModsSection.Children.Add(ProfileLine);
         var find = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
         var findLabel = new TextBlock { Text = "Find", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         var search = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
@@ -323,6 +326,8 @@ internal static class LauncherView
             foreach (var m in L.Mods) if (ModBoxes.TryGetValue(m.Name, out var box)) box.IsChecked = m.Selected;
             ModsSection.Visibility = L.Instance is not null && L.Mods.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             ModsHeading.Text = L.Profile is { } pn ? $"Mods in {pn}" : "Mods";
+            ProfileLine.Text = L.Profile is { } lp ? StartPage.ProfileLine(lp, L.Mods) : "";
+            ProfileLine.ToolTip = L.Instance is { } li ? $"MO2 instance: {li}" : null;
             FillRecent();
             int sel = L.Mods.Count(m => m.Selected), off = L.Mods.Count(m => m.Selected && !m.Enabled);
             ModCount.Text = $"{sel} ticked" + (off > 0 ? $", {off} disabled in MO2" : "");
@@ -708,6 +713,15 @@ internal static class StartPage
 
     /// <summary>Whether the main button can start a scan: a profile is open and at least one mod is ticked. Every ticked mod
     /// is checked together, enabled or disabled (the scan compares the load order without them against it with them all on).</summary>
+    /// <summary>The line under the mods heading once a profile is open: which profile, how many mods and how many enabled
+    /// (separators and unmanaged files not counted as mods).</summary>
+    internal static string ProfileLine(string profile, IEnumerable<LauncherMod> mods)
+    {
+        var list = mods.Where(m => !m.Separator).ToList();
+        int managed = list.Count(m => !m.Unmanaged), enabled = list.Count(m => !m.Unmanaged && m.Enabled), unmanaged = list.Count(m => m.Unmanaged);
+        return $"\u2714 Profile {profile} loaded: {managed:N0} mods, {enabled:N0} enabled" + (unmanaged > 0 ? $", plus {unmanaged:N0} unmanaged" : "") + ".";
+    }
+
     internal static bool CanStart(int ticked, bool instance) => ticked >= 1 && instance;
 
     /// <summary>The line under the main button before a scan.</summary>
