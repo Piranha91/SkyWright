@@ -108,8 +108,10 @@ internal static class Shell
     /// <summary>The rows the Conflicts tab lists now: subject rows (A or B a plan target) unless the toggle shows all.</summary>
     internal static IReadOnlyList<RankedRow> Visible => ShowAll ? Ranked : Ranked.Where(r => r.InvolvesTarget).ToList();
 
+    /// <summary>A clash row's tooltip: no number of its own; the list's number (its place in its section) is the only one
+    /// the modder reads (correction 7).</summary>
     internal static string RowText(RankedRow r) =>
-        $"{r.Rank}. {r.Row.Kind}  {r.Row.A} / {r.Row.B}{(r.Row.Mesh is not null ? " (its mesh)" : "")}  ref {r.Row.RefKey}{(r.Row.RefBaseEditorId is { } e ? " " + e : "")}"
+        $"{r.Row.Kind}  {r.Row.A} / {r.Row.B}{(r.Row.Mesh is not null ? " (its mesh)" : "")}  ref {r.Row.RefKey}{(r.Row.RefBaseEditorId is { } e ? " " + e : "")}"
         + $"  [physical {r.PhysicalLabel}; check's evidence grade {r.EvidenceLabel}; {r.NewLabel}; severity {r.Severity} ({r.SeverityLabel})]"
         + (r.Row.MeshSentence is { } ms ? "\n      " + ms : "")
         + (StrandedWords.Sentence(r.Row.CheckId, r.Row.Summary) is { } st ? "\n      " + st : "")
@@ -154,7 +156,7 @@ internal static class Shell
         {
             if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f } || _markingFinding) return;
             if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); CurrentRow = null; OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route); }
-            else SetBanner($"Issue {f.Rank} does not open in the 3D view.", $"{ProbeNames.Of(f.Row.CheckId)}: {f.Row.WhyNot}");
+            else SetBanner("This issue does not open in the 3D view.", $"{ProbeNames.Of(f.Row.CheckId)}: {f.Row.WhyNot}");
         };
         DecidedRows.Checked += (_, _) => { ShowDecided = true; FillConflicts(); };
         DecidedRows.Unchecked += (_, _) => { ShowDecided = false; FillConflicts(); };

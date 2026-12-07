@@ -121,12 +121,12 @@ public sealed class RecheckSnapshotTests : IDisposable
         Assert.Null(Recheck.LostRefusal(false, lost, "w"));
         Assert.Null(Recheck.LostRefusal(true, clean, "w"));
         var plain = new RecheckResult(new RowVerdict("open", "resolved", "repaired", "resolved."), Array.Empty<RowVerdict>(), "verdict", Array.Empty<string>(), "b", 1);
-        Assert.DoesNotContain("not called resolved", Recheck.Banner(1, plain with { Coverage = clean }));
-        Assert.Contains("resolved, but part of what the patch changed was not measured", Recheck.Banner(1, plain with { Coverage = lost }));
+        Assert.DoesNotContain("not called resolved", Recheck.Banner(plain with { Coverage = clean }));
+        Assert.Contains("resolved, but part of what the patch changed was not measured", Recheck.Banner(plain with { Coverage = lost }));
         var nudge = plain with { Nudged = "000810:HcWbWorld.esm", ContactNew = Array.Empty<RowVerdict>(), Route = new RouteArmResult("held", "no route cut", Array.Empty<string>()) };
         Assert.Equal("resolved", Recheck.NudgeOutcome(nudge with { Coverage = clean }));
         Assert.StartsWith("not called resolved: part of what the patch changed was not measured", Recheck.NudgeOutcome(nudge with { Coverage = lost }));
-        Assert.Contains("not called resolved", Recheck.NudgeBanner(1, nudge with { Coverage = lost }, k => k));
+        Assert.Contains("not called resolved", Recheck.NudgeBanner(nudge with { Coverage = lost }, k => k));
     }
 
     [Fact]

@@ -99,9 +99,9 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
     [Fact]
     public void The_banner_while_a_nudge_s_re_check_runs_names_all_three_arms()
     {
-        var b = Recheck.RunningBanner(8, "OVERLAP", "GateFNudge.esp", disabled: false, nudged: true, routeInScan: true);
+        var b = Recheck.RunningBanner("OVERLAP", "GateFNudge.esp", disabled: false, nudged: true, routeInScan: true);
         Assert.True(b.Contains("placement contact", StringComparison.Ordinal) && b.Contains("walking routes", StringComparison.Ordinal), $"the running banner does not name the route check: {b}");
-        var noRoute = Recheck.RunningBanner(8, "OVERLAP", "GateFNudge.esp", disabled: false, nudged: true, routeInScan: false);
+        var noRoute = Recheck.RunningBanner("OVERLAP", "GateFNudge.esp", disabled: false, nudged: true, routeInScan: false);
         Assert.Contains("not walking routes", noRoute);
     }
 

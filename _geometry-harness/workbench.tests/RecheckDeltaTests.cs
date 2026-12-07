@@ -205,7 +205,7 @@ public sealed class RecheckDeltaTests : IDisposable
         Assert.Equal("resolved", Recheck.NudgeOutcome(ok with { Delta = moved }));
         var outside = ok with { Delta = scaled };
         Assert.StartsWith("not called resolved: the patch changes more than places", Recheck.NudgeOutcome(outside));
-        var banner = Recheck.NudgeBanner(3, outside, k => k);
+        var banner = Recheck.NudgeBanner(outside, k => k);
         Assert.Contains("not called resolved", banner);
         Assert.Contains($"{A} changes Scale", banner);
     }
@@ -308,10 +308,10 @@ public sealed class RecheckDeltaTests : IDisposable
         Assert.Contains("it changes 2 navmesh record(s), and navigation is not judged by this proof", what);
         Assert.DoesNotContain("is another record", what);
         var plain = new RecheckResult(new RowVerdict("open", "resolved", "repaired", "resolved."), Array.Empty<RowVerdict>(), "verdict", Array.Empty<string>(), "b", 1) { Delta = d };
-        Assert.Contains("navigation is not shown sound by it", Recheck.Banner(1, plain));
+        Assert.Contains("navigation is not shown sound by it", Recheck.Banner(plain));
         var moved = RecheckDelta.Read(Patch("PNoNav", (A, MoveTo(40))), Order);
         Assert.Empty(moved.Navmesh);
-        Assert.DoesNotContain("navmesh", Recheck.Banner(1, plain with { Delta = moved }));
+        Assert.DoesNotContain("navmesh", Recheck.Banner(plain with { Delta = moved }));
     }
 
     [Fact]

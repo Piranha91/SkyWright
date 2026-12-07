@@ -158,23 +158,23 @@ public sealed class RouteArmTests : IDisposable
     [Fact]
     public void Resolved_after_a_nudge_needs_all_three_arms()
     {
-        var all = Recheck.Banner(8, Committed(Held));
+        var all = Recheck.Banner(Committed(Held));
         Assert.True(SaysResolved(all) && all.Contains("no walking route is cut"), $"with all three arms holding the banner does not say resolved and no walking route cut: {all}");
         foreach (var (what, r) in new[] { ("the route arm not run", Committed(new RouteArmResult("not run", "this scan did not include the route-cut check", Array.Empty<string>()))),
                                           ("no route arm at all", Committed(null)),
                                           ("the route arm not confirmed", Committed(new RouteArmResult("not confirmed", "002036 was not tested after the move", Array.Empty<string>()))),
                                           ("the contact arm missing", Committed(Held, "what rested on it was not judged")) })
         {
-            var b = Recheck.Banner(8, r);
+            var b = Recheck.Banner(r);
             Assert.False(SaysResolved(b), $"{what}: the banner says resolved: {b}");
         }
-        Assert.Contains("Walking routes were not checked", Recheck.Banner(8, Committed(null)));
+        Assert.Contains("Walking routes were not checked", Recheck.Banner(Committed(null)));
     }
 
     [Fact]
     public void The_banner_after_a_nudge_s_commit_is_plain_sentences_with_the_detail_left_to_the_log()
     {
-        var b = Recheck.Banner(8, Committed(Held));
+        var b = Recheck.Banner(Committed(Held));
         foreach (var jargon in new[] { "DIFFERENTIAL", "repaired 1", "net +1", "|", "verdict :" })
             Assert.False(b.Contains(jargon, StringComparison.Ordinal), $"the banner says '{jargon}': {b}");
         Assert.True(System.Text.RegularExpressions.Regex.Matches(b, @"\.\s").Count <= 2, $"more than three sentences: {b}");

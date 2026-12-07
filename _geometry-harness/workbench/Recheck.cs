@@ -543,18 +543,23 @@ internal static class Recheck
 
     /// <summary>The banner while a re-check runs: what runs, in the modder's words; for a nudge, all three of its arms (the
     /// conflict's own probe, placement contact and walking routes when the scan included the route-cut check).</summary>
-    internal static string RunningBanner(int rank, string kind, string plugin, bool disabled, bool nudged, bool routeInScan)
-        => $"re-checking conflict {rank} ({kind}) with {plugin}: the detector runs on the patch's cell, unpatched and patched"
+    internal static string RunningBanner(string kind, string plugin, bool disabled, bool nudged, bool routeInScan)
+        => $"re-checking the open clash ({kind}) with {plugin}: the detector runs on the patch's cell, unpatched and patched"
            + (disabled ? ", and placement contact for what rested on the disabled object"
               : nudged ? ", placement contact for what the nudge may leave in the air" + (routeInScan ? ", and walking routes (route cut) near the nudged object" : ", and not walking routes, which this scan did not check")
               : "")
            + "; the window stays usable.";
 
+    /// <summary>Which clash a re-check was of, by its two objects: the banner can come after the modder has opened another
+    /// row, and a row's number is its place in its section, which no banner repeats (correction 7).</summary>
+    static string Which(RecheckResult r, Func<string, string> nameOf) =>
+        NudgeProofRule.PairOf(r.Row.Id) is { } p ? "the clash of " + string.Join(" and ", p.Split('|').Select(nameOf)) : "the open clash";
+
     /// <summary>The banner a finished re-check says: the open row's word, and for a disable every other row naming a
     /// disabled object and, beside the word, the sentence when what rested on it was not judged.</summary>
-    internal static string Banner(int rank, RecheckResult r, Func<string, string>? nameOf = null)
+    internal static string Banner(RecheckResult r, Func<string, string>? nameOf = null)
     {
-        if (r.Nudged is not null) return NudgeBanner(rank, r, nameOf ?? (k => k));
+        if (r.Nudged is not null) return NudgeBanner(r, nameOf ?? (k => k));
         string what = r.Disabled is not null ? $"the disabled object(s) {r.Disabled}" : r.Nudged is not null ? $"the nudged object(s) {r.Nudged}" : "the moved reference";
         var created = r.New.Concat(r.ContactNew ?? Array.Empty<RowVerdict>()).ToList();
         string news = created.Count == 0 ? $"no new conflict involving {what}" : $"{created.Count} new conflict(s) involving {what}: " + string.Join("; ", created.Select(n => n.Id));
@@ -564,7 +569,7 @@ internal static class Recheck
         if (r.Delta is { Navmesh.Count: > 0 } nd) word += $" (the patch also changes {nd.Navmesh.Count} navmesh record(s), which this re-check does not judge; navigation is not shown sound by it)";
         if (r.Others is { Count: > 0 } others)
             news += $". The {others.Count} other row(s) naming them: " + string.Join(", ", others.GroupBy(o => o.Word).Select(g => $"{g.Count()} {g.Key}"));
-        return FormattableString.Invariant($"re-check of conflict {rank}: {word}. {news}. ({r.Verdict}; {r.WallSeconds:0.0} s)");
+        return FormattableString.Invariant($"re-check of {Which(r, nameOf ?? (k => k))}: {word}. {news}. ({r.Verdict}; {r.WallSeconds:0.0} s)");
     }
 
     /// <summary>A nudge's re-check in a few words, for the Edits line (review E2); the same conditions as <see cref="NudgeBanner"/>.</summary>
@@ -630,13 +635,13 @@ internal static class Recheck
     /// <summary>The banner after a nudge's commit is re-checked (Gate E): two or three plain sentences in the modder's words, with
     /// the probes' lines left to the Log. "Resolved" only when the open row resolved, nothing new was made, placement contact ran
     /// and the route arm held; otherwise it says which was not checked, or what went wrong.</summary>
-    internal static string NudgeBanner(int rank, RecheckResult r, Func<string, string> nameOf)
+    internal static string NudgeBanner(RecheckResult r, Func<string, string> nameOf)
     {
         var moved = (r.Nudged ?? "").Split(", ", StringSplitOptions.RemoveEmptyEntries);
         string me = string.Join(" and ", moved.Select(nameOf));
         var other = NudgeProofRule.PairOf(r.Row.Id)?.Split('|').FirstOrDefault(k => !moved.Contains(k, StringComparer.OrdinalIgnoreCase));
         string them = other is null ? "the other object" : nameOf(other);
-        string head = $"Re-check of conflict {rank} after the commit";
+        string head = $"Re-check of {Which(r, nameOf)} after the commit";
         var created = r.New.Concat(r.ContactNew ?? Array.Empty<RowVerdict>()).ToList();
         if (created.Count > 0)
             return $"{head}: not resolved. The nudge of {me} made {created.Count} new conflict(s) or left something in the air; the Log names each.";

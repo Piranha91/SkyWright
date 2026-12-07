@@ -356,7 +356,7 @@ public sealed class DisableTests : IClassFixture<DisableWorld>
         // the overlap answer is still given, and "resolved" never stands without that sentence beside it
         var r = new RecheckResult(new RowVerdict(Id("001FBB:JKs Skyrim.esp"), "resolved", "repaired", "resolved"), Array.Empty<RowVerdict>(), "DIFFERENTIAL-VERIFIED",
                                   Array.Empty<string>(), "same build", 70.0, Array.Empty<RowVerdict>(), "000848:Ultimate Markarth.esp", why);
-        var banner = Recheck.Banner(8, r);
+        var banner = Recheck.Banner(r);
         Assert.Contains("resolved as an overlap, but " + why!.TrimEnd('.'), banner);
     }
 
