@@ -104,11 +104,13 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
                 baseFile = Path.Combine(dir, name);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException) { }
-        string noRecord = $"these results do not record which plugins the check added (no baseline load order beside {Path.GetFileName(orderFile)}), {off}; run the check again to write on them.";
-        if (baseFile is null || !File.Exists(baseFile)) throw new InvalidOperationException(noRecord);
+        // round 4, point 4: the modder's sentence; which file was missing or unreadable is the inner exception, for the log
+        string noRecord = $"these results do not record which mods the check added, {off}; run the check again to write on them.";
+        if (baseFile is null || !File.Exists(baseFile))
+            throw new InvalidOperationException(noRecord, new FileNotFoundException($"no baseline load order beside {orderFile} (the plan {plan} names none, or its file is missing)"));
         IReadOnlyList<string> baseline;
         try { baseline = HarnessShared.CandidateFile.Read(baseFile).Plugins; }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException) { throw new InvalidOperationException(noRecord); }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException) { throw new InvalidOperationException(noRecord, ex); }
         var inBase = baseline.ToHashSet(StringComparer.OrdinalIgnoreCase);
         return cand.Plugins.Where(p => !inBase.Contains(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }

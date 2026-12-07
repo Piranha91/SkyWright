@@ -304,7 +304,11 @@ public sealed class CandidateProfileWriteTests : IDisposable
         File.Delete(Path.Combine(Bundle, "plan.json"));
         var target = Opened();
         Assert.Null(target.OrderProfileDir);
-        Assert.Equal("these results do not record which plugins the check added (no baseline load order beside candidate-01.json), so writes are off for these results; run the check again to write on them.", target.WriteRefusal);
+        // round 4, point 4: the modder's sentence alone; the missing file is in the log
+        Assert.Equal("these results do not record which mods the check added, so writes are off for these results; run the check again to write on them.", target.WriteRefusal);
+        string[] log; lock (WorkbenchHost.Log) log = WorkbenchHost.Log.ToArray();
+        Assert.Contains(log, l => l.StartsWith("writes are off: these results do not record which mods", StringComparison.Ordinal)
+                                  && l.Contains("no baseline load order beside " + OrderFile, StringComparison.Ordinal));
     }
 
     /// <summary>Round 3, point 2: the modder enables the patch SkyWright just wrote, as its answer asks; the next write still
