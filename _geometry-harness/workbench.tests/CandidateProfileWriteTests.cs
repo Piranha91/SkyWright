@@ -216,7 +216,7 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Directory.CreateDirectory(blocked); File.WriteAllText(Path.Combine(blocked, "write-order"), "a file where the folder goes");
         var target = Opened(work: blocked);
         Assert.StartsWith("the check's load order could not be copied under the Work Folder (", target.WriteRefusal);
-        Assert.EndsWith("), so writes are off for these results; free the Work Folder or choose another, then open the results again.", target.WriteRefusal);
+        Assert.EndsWith("), so writes are off for these results; close what holds that file or choose another Work Folder, then open the results again.", target.WriteRefusal);
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
         Assert.Equal(target.WriteRefusal, ex.Message);
     }
@@ -386,6 +386,25 @@ public sealed class CandidateProfileWriteTests : IDisposable
         var gone = Path.Combine(Output, "SkyWright - Gone", "Gone.esp");
         Assert.Equal($"the written plugin Gone.esp could not be found at '{gone}' to check its masters; check in MO2 that every plugin it needs is enabled before playing.",
                      PatchMasters.AfterWrite(gone, Opened()));
+    }
+
+    /// <summary>Round 3, point 7: a profile file MO2 holds (here, locked with no sharing) refuses the write in one sentence,
+    /// and nothing is written; at opening, the same lock leaves the results open with writes off and the reason.</summary>
+    [Fact]
+    public async Task A_profile_file_that_cannot_be_read_refuses_the_write_in_a_sentence()
+    {
+        var target = Opened();
+        using (new FileStream(Path.Combine(Profile, "plugins.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var why = target.WriteGate();
+            Assert.StartsWith("the load order of profile 'Test Drive' could not be read to compare it with the check's (", why);
+            Assert.EndsWith("), so nothing was written; let MO2 finish with the profile, then write again.", why);
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
+            Assert.Equal(why, ex.Message);
+            Assert.False(File.Exists(PatchPath));
+            var opened = Opened(work: Path.Combine(_root, "work-locked"));
+            Assert.StartsWith("the check's load order could not be copied under the Work Folder (", opened.WriteRefusal);
+        }
     }
 
     /// <summary>Switching on the mod the check added (MO2 had it off) is no change from the check's order: the write goes ahead.</summary>

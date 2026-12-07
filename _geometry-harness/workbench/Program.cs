@@ -114,11 +114,15 @@ internal static class Program
             WorkbenchHost.Say($"writes read the check's load order, staged at {t.OrderProfileDir}");
             return t;
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            WorkbenchHost.Say("writes are off: " + ex.Message);
-            Shell.SetBanner("Writes are off for these results.", ex.Message);
-            return own with { WriteRefusal = ex.Message };
+            // round 3, point 7: whatever stops the staging is one sentence; the reader's own words go to the log only
+            var why = ex is InvalidOperationException
+                ? ex.Message
+                : $"the check's load order could not be read ({ex.Message.TrimEnd('.')}), so writes are off for these results; open the results again.";
+            WorkbenchHost.Say("writes are off: " + why + (ex.InnerException is { } inner ? $" (the reader: {inner.Message})" : ""));
+            Shell.SetBanner("Writes are off for these results.", why);
+            return own with { WriteRefusal = why };
         }
     }
 

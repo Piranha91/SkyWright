@@ -39,15 +39,20 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
             throw new InvalidOperationException($"these results were checked on profile '{cand.BaseProfile}', not on the open profile '{Profile}', {off}; open profile '{cand.BaseProfile}' on the Start page to write on them.");
         var added = AddedInBundle(orderFile, cand, off);
         string staged;
-        try { staged = CandidateProfile.Stage(orderFile, OwnProfileDir, workDir); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { throw new InvalidOperationException($"the check's load order could not be copied under the Work Folder ({ex.Message.TrimEnd('.')}), {off}; free the Work Folder or choose another, then open the results again."); }
+        Dictionary<string, string> winners;
+        try
+        {
+            staged = CandidateProfile.Stage(orderFile, OwnProfileDir, workDir);
+            winners = Winners(SkyWright.Core.Mo2LoadOrder.Build(staged, ModsDir, DataDir, Folders.OverwriteDir).OrderedPaths);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        { throw new InvalidOperationException($"the check's load order could not be copied under the Work Folder ({ex.Message.TrimEnd('.')}), {off}; close what holds that file or choose another Work Folder, then open the results again."); }
         return this with
         {
             OrderProfileDir = staged,
             CheckPlugins = cand.Plugins.ToList(),
             AddedByCheck = added,
-            CheckWinners = Winners(SkyWright.Core.Mo2LoadOrder.Build(staged, ModsDir, DataDir, Folders.OverwriteDir).OrderedPaths),
+            CheckWinners = winners,
         };
     }
 
@@ -90,9 +95,18 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         var inCheck = check.ToHashSet(StringComparer.OrdinalIgnoreCase);
         // a patch SkyWright wrote (its owner-marked folder) that the modder switched on since is no change from the check:
         // enabling it is what the write's answer asks for (round 3, point 2)
-        var ownPaths = OwnLoadOrder().OrderedPaths
-            .Where(p => inCheck.Contains(Path.GetFileName(p)) || !SkyWright.Core.HousecarlOwnerMeta.MarksOwned(Path.GetDirectoryName(p)))
-            .ToList();
+        List<string> ownPaths;
+        try
+        {
+            ownPaths = OwnLoadOrder().OrderedPaths
+                .Where(p => inCheck.Contains(Path.GetFileName(p)) || !SkyWright.Core.HousecarlOwnerMeta.MarksOwned(Path.GetDirectoryName(p)))
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // round 3, point 7: a profile file MO2 holds (or cannot be read) refuses the write in one sentence
+            return $"the load order of profile '{Profile}' could not be read to compare it with the check's ({ex.Message.TrimEnd('.')}), so nothing was written; let MO2 finish with the profile, then write again.";
+        }
         var ownList = ownPaths.Select(p => Path.GetFileName(p)).ToList();
         var ownWin = Winners(ownPaths);
         var ownSet = ownList.ToHashSet(StringComparer.OrdinalIgnoreCase);
