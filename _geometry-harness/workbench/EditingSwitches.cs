@@ -3,7 +3,7 @@ using System.Windows.Controls;
 
 namespace Workbench;
 
-/// <summary>The Start page's two Advanced switches over <see cref="EditingSettings"/>: Allow editing and Auto backups.
+/// <summary>The Settings tab's two switches over <see cref="EditingSettings"/>: Allow editing and Auto backups.
 /// Each is a check box saved when clicked; a save that fails is said under it in one sentence.</summary>
 internal static class EditingSwitches
 {

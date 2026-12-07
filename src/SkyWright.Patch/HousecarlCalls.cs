@@ -90,7 +90,7 @@ public static class HousecarlCalls
     /// <summary>The sentence every call naming in_place or acknowledge outside <see cref="InvokeEditing"/> is refused with.</summary>
     public static string InPlaceRefusal(string tool, object? plugin) =>
         $"SkyWright was asked to write into {(plugin is string { Length: > 0 } p ? p : "a plugin")} itself outside Write to; it writes into a plugin only from " +
-        "Write to in an edit scene with Allow editing on (under Advanced on the Start page), so write a new patch instead.";
+        "Write to in an edit scene with Allow editing on (on the Settings tab), so write a new patch instead.";
 
     static string Call(LoadOrderService svc, string tool, IReadOnlyDictionary<string, object?> args, bool editing, CancellationToken ct)
     {

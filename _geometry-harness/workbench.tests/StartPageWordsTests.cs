@@ -111,7 +111,9 @@ public sealed class StartPageWordsTests
                 var ui = (FrameworkElement)LauncherView.Build();
                 LauncherView.Fill();
                 words = Words(ui);
-                var exp = Logical(ui).OfType<Expander>().Single(e => Equals(e.Header, "Advanced"));
+                // the settings are the Settings tab now (Piranha's 2026-12-06 item 10): no Advanced section on the page
+                Assert.DoesNotContain(Logical(ui).OfType<Expander>(), e => Equals(e.Header, "Advanced"));
+                var exp = (FrameworkElement)LauncherView.BuildSettings();
                 advanced = Words(exp);
                 Assert.Empty(Logical(exp).OfType<GroupBox>());
                 continueInAdvanced = Logical(exp).Contains(LauncherView.ContinueRun);
@@ -199,15 +201,14 @@ public sealed class StartPageWordsTests
                 Open(bos, "tube-menu-bos-overlay.png");
                 var why = new TextBlock { Text = "Run only this check, greyed: " + ((MenuItem)bos.Items[0]).ToolTip, TextWrapping = TextWrapping.Wrap, MaxWidth = 480 };
                 Draw(why, "tube-menu-bos-overlay-why.png");
-                // Advanced, expanded, as the page draws it (settings only): the page laid out at 640 wide, the section drawn alone
-                var page = (FrameworkElement)LauncherView.Build();
+                // the Settings tab (settings only): laid out at 640 wide and drawn alone
+                var page = (FrameworkElement)LauncherView.BuildSettings();
                 var frame = new Border { Width = 640, Background = Theme.Brush(Theme.Back), Child = page };
                 frame.Resources.MergedDictionaries.Add(Theme.Copy());
                 TextElement.SetForeground(frame, Theme.Brush(Theme.Text));
                 try
                 {
-                    var exp = Logical(page).OfType<Expander>().Single(e => Equals(e.Header, "Advanced"));
-                    exp.IsExpanded = true;
+                    var exp = page;
                     frame.Measure(new Size(640, 4000)); frame.Arrange(new Rect(0, 0, 640, 4000)); frame.UpdateLayout();
                     var dv = new System.Windows.Media.DrawingVisual();
                     using (var dc = dv.RenderOpen())
@@ -219,7 +220,6 @@ public sealed class StartPageWordsTests
                     bmp.Render(dv);
                     var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
                     using var fs = File.Create(Path.Combine(dir, "advanced-640-settings-only.png")); enc.Save(fs);
-                    exp.IsExpanded = false;
                 }
                 finally { frame.Child = null; }
             }
@@ -270,6 +270,7 @@ public sealed class StartPageWordsTests
                 Add("status", new[] { l.SelectMods(new[] { "OffMod" }, "set") }); Page("a disabled mod ticked");
                 Add("status", new[] { l.SelectMods(new[] { "OnMod" }, "add") }); Page("two mods ticked");
                 Add("status", new[] { l.SelectMods(new[] { "OnMod" }, "set") }); Page("one mod ticked"); Menus("at rest");
+                Add("settings tab", Words(LauncherView.BuildSettings()));
                 // each check's help, as its tube's right-click opens it, and the help of a check with none written
                 foreach (var p in l.Planned()) Add("help of " + p.Id, Words(ProbeHelpPopup.Content(p.Id)));
                 Add("help of a check with none", Words(ProbeHelpPopup.Content("geometry.no-such-check")));
@@ -338,7 +339,7 @@ public sealed class StartPageWordsTests
         Assert.True(failed is null, "the Start page did not build: " + failed);
         Assert.Contains(said, s => s.Where.StartsWith("help of geometry.object-overlap", StringComparison.Ordinal) && s.Text == "How it works");
         Assert.Contains(said, s => s.Where.StartsWith("scanning, menu of", StringComparison.Ordinal));
-        // Advanced's two editing switches (from Allow editing) and their tooltips are among the words read
+        // the Settings tab's two editing switches (from Allow editing) and their tooltips are among the words read
         Assert.Contains(said, s => s.Text == "Allow editing");
         Assert.Contains(said, s => s.Text == "Auto backups");
         Assert.Contains(said, s => s.Text.StartsWith("let Write to write into a mod's own plugin", StringComparison.Ordinal));

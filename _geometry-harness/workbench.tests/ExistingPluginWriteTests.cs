@@ -394,7 +394,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Into(w, Move(70f), EditWorld.Edit, dry, Off));
             Assert.Equal(ExistingPlugin.Off(EditWorld.Edit), ex.Message);
         }
-        Assert.Equal("Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to write into EditMe.esp.", ExistingPlugin.Off(EditWorld.Edit));
+        Assert.Equal("Writing into an existing plugin is off; turn on Allow editing on the Settings tab to write into EditMe.esp.", ExistingPlugin.Off(EditWorld.Edit));
         // houseCARL's in-place routes, called the way every other caller calls them: apply, forward, remove
         using var lib = HousecarlLibrary.Open(Target(), Path.Combine(_w.Root, "hcdata-off"), TestCorpus.Path);
         var op = new Dictionary<string, object?> { ["formid"] = EditWorld.Ref.ToString(), ["field_path"] = "Placement.Position", ["value"] = "1,2,3" };
@@ -409,7 +409,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
             var ex = Assert.Throws<InvalidOperationException>(() => lib.Invoke(tool, args));
             Assert.Equal(SkyWright.Patch.HousecarlCalls.InPlaceRefusal(tool, args.GetValueOrDefault("in_place")), ex.Message);
             Assert.Contains("Allow editing", ex.Message);
-            Assert.Contains("Advanced on the Start page", ex.Message);
+            Assert.Contains("on the Settings tab", ex.Message);
         }
         Assert.Equal(before, Sha(_w.EditPath));
         Assert.False(Directory.Exists(Path.Combine(_w.Instance, ExistingPlugin.BackupFolder)), "a refused write made a backup");
@@ -820,7 +820,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
                 _ => { wrote = true; return Task.FromResult("wrote"); }));
             Assert.Equal(ExistingPlugin.BackupFolderRefusal(folder, Target().Folders, _w.DataDir, EditWorld.Edit), ex?.Message);
             Assert.Contains(says, ex!.Message);
-            Assert.Contains($"so nothing was written into {EditWorld.Edit}; choose another backup folder under Advanced on the Start page", ex.Message);
+            Assert.Contains($"so nothing was written into {EditWorld.Edit}; choose another backup folder on the Settings tab", ex.Message);
             Assert.False(wrote, $"a write ran with the backup folder {folder}");
             Assert.Equal(before, Sha(_w.EditPath));
             Assert.Empty(Directory.GetFiles(_w.Root, "*.backup.*", SearchOption.AllDirectories));

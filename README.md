@@ -5,12 +5,12 @@ SkyWright finds where Skyrim mods clash in the 3D world and lets you look at eac
 ### Writing into a mod's own plugin
 
 By default every fix goes into a new patch and no mod's own file is touched. To write into a mod's plugin instead, open
-Advanced on the Start page and turn on **Allow editing**; the edit scene's **Write to** list then offers the plugins that
+the **Settings** tab and turn on **Allow editing**; the edit scene's **Write to** list then offers the plugins that
 place the objects you moved, beside "a new patch". The game's own files (Skyrim.esm, Update.esm, the DLC, Creation Club
 files), plugins not in the profile's load order, plugins outside the instance's mods and overwrite folders, and read-only
 or open files are always refused. With **Auto backups** on (the default), SkyWright first saves a copy of the plugin to
 `<instance>\SkyWright Backups\<mod folder>\<plugin>.backup.<date_time>` (xEdit's naming; outside MO2's mods and overwrite
-folders, so neither the game nor MO2 loads or shows it; **Backup folder** under Advanced chooses another folder, never one
+folders, so neither the game nor MO2 loads or shows it; **Backup folder** on the Settings tab chooses another folder, never one
 inside MO2's mods, overwrite or profiles folders or the game's Data folder) and checks the copy is identical before changing
 anything. SkyWright never deletes a backup. Backups made before this version are in `overwrite\SkyWright Backups`, where
 they stay until you move them. While a write runs, a small record `<plugin>.writing.json` sits beside its backup; if

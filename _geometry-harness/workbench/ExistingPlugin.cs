@@ -32,7 +32,7 @@ internal static class ExistingPlugin
     internal const string BackupFolder = "SkyWright Backups";
 
     internal static string Off(string plugin) =>
-        $"Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to write into {plugin}.";
+        $"Writing into an existing plugin is off; turn on Allow editing on the Settings tab to write into {plugin}.";
     internal static string Official(string plugin) =>
         $"{plugin} is one of the game's own files, so SkyWright never edits it; write a new patch instead.";
     internal static string NotInOrder(string plugin, string profile) =>
@@ -174,7 +174,7 @@ internal static class ExistingPlugin
         return $"{warning}, so nothing was written; confirm the write to go ahead (the script's commitinto confirm {name}).";
     }
 
-    internal const string OffTip = "Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to choose one.";
+    internal const string OffTip = "Writing into an existing plugin is off; turn on Allow editing on the Settings tab to choose one.";
     internal static string NoBackup(string plugin) =>
         $"No backup of {plugin} was made, because Auto backups is off.";
 
@@ -299,14 +299,14 @@ internal static class ExistingPlugin
     }
 
     /// <summary>The folder that holds the backups and the records of writes under way, one subfolder per mod folder: the
-    /// one chosen under Advanced, else &lt;instance&gt;\SkyWright Backups (decisions row 193). Backups are never pruned.</summary>
+    /// one chosen on the Settings tab, else &lt;instance&gt;\SkyWright Backups (decisions row 193). Backups are never pruned.</summary>
     internal static string BackupRoot(WriteTarget t, EditingSettings s) => s.BackupFolder is { Length: > 0 } f ? f : Path.Combine(t.Folders.InstanceDir, BackupFolder);
 
     /// <summary>Where backups went before round 6: MO2's overwrite folder. Nothing there is moved or deleted.</summary>
     internal static string EarlierBackupRoot(WriteTarget t) => Path.Combine(t.Folders.OverwriteDir, BackupFolder);
 
     /// <summary>Every folder a record of a write under way may stand in for <paramref name="t"/>'s instance: the backup folder
-    /// now, the instance's own, the overwrite folder's of before round 6, and each folder chosen earlier under Advanced.</summary>
+    /// now, the instance's own, the overwrite folder's of before round 6, and each folder chosen earlier on the Settings tab.</summary>
     internal static IReadOnlyList<string> RecordRoots(WriteTarget t, EditingSettings s) =>
         new[] { BackupRoot(t, s), Path.Combine(t.Folders.InstanceDir, BackupFolder), EarlierBackupRoot(t) }.Concat(s.EarlierBackupFolders ?? [])
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -319,7 +319,7 @@ internal static class ExistingPlugin
     internal static string? BackupFolderRefusal(string folder, SkyWright.Core.Mo2FolderPaths? mo2, string? dataDir, string? plugin = null)
     {
         var tail = plugin is null ? "" : $", so nothing was written into {plugin}";
-        const string Fix = "choose another backup folder under Advanced on the Start page";
+        const string Fix = "choose another backup folder on the Settings tab";
         if (!Path.IsPathFullyQualified(folder.Trim())) return $"The backup folder {folder} is not a full path{tail}; {Fix}, such as D:\\SkyWright Backups.";
         var real = RealPath(folder);
         var inside = new (string? Dir, string What)[] { (mo2?.ModsDir, "MO2's mods folder"), (mo2?.OverwriteDir, "MO2's overwrite folder"),

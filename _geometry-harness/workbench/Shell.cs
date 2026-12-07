@@ -235,6 +235,9 @@ internal static class Shell
         tabs.Items.Add(Group("Explore", "the load order as it is, without a check",
             ("Records", "Records", "the cells and references of the scene shown, by worldspace", recordsTab),
             ("World", "World", "the map and cells of the loaded Data folder or profile", WorldView.Build())));
+        var settingsTab = new TabItem { Header = "Settings", Content = LauncherView.BuildSettings(), ToolTip = "the MO2 instance and profile, where patches and working files go, and the editing switches" };
+        Views["Settings"] = (settingsTab, null, "Settings");
+        tabs.Items.Add(settingsTab);
         tabs.SelectedIndex = Bundle is null ? 0 : 1;           // the Start tab until a bundle is open
         ViewSlot.Content ??= EmptyView;
         if (Records.Items.Count == 0) Records.Items.Add(new TreeViewItem { Header = "Open a clash or a place to list its cells and references here.", IsEnabled = false, FontStyle = FontStyles.Italic });

@@ -10,7 +10,7 @@ namespace Workbench;
 /// method the matching <c>workbench_act</c> verb calls; a refusal shows its one sentence in the status line.
 /// The checks are one channel (PipelineView): a switch per check before a scan, a right-click to run one alone, its
 /// description as its tooltip, and while a scan runs each check's level read from its own run records (never a made-up
-/// bar). Advanced holds the settings only.</summary>
+/// bar). The settings are on the Settings tab.</summary>
 internal static class LauncherView
 {
     static readonly ComboBox Mode = new() { ItemsSource = new[] { "free", "housecarl" }, SelectedIndex = 0, Width = 110, HorizontalAlignment = HorizontalAlignment.Left };
@@ -100,6 +100,14 @@ internal static class LauncherView
     internal static void Say(string s) => Status.Text = s;
 
     static void Try(Func<string> act) { try { Status.Text = act(); } catch (InvalidOperationException ex) { Status.Text = ex.Message; } Fill(); }
+    static void TrySetting(Func<string> act) { try { SettingsSays.Text = act(); } catch (InvalidOperationException ex) { SettingsSays.Text = ex.Message; } Fill(); }
+
+    // the Settings tab: the Mod Organizer 2 fields, the folders and the editing switches; its own line says what a Set did
+    static readonly TextBlock SettingsSays = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
+    static ScrollViewer? _settings;
+
+    /// <summary>The Settings tab's content (built with the Start page, whose fields it shares).</summary>
+    internal static UIElement BuildSettings() { Build(); return _settings!; }
 
     // The tab is built once: its controls are static, and a second build would give them a second parent.
     static ScrollViewer? _built;
@@ -121,14 +129,14 @@ internal static class LauncherView
         var open = new Button { Content = "Open profile", Margin = new Thickness(4, 0, 0, 0) };
         open.Click += async (_, _) =>
         {
-            try { Status.Text = await L.OpenProfileAsync((string)Mode.SelectedItem, Instance.Text, Profile.Text.Length > 0 ? Profile.Text : null, null); }
-            catch (InvalidOperationException ex) { Status.Text = ex.Message; }
+            try { SettingsSays.Text = await L.OpenProfileAsync((string)Mode.SelectedItem, Instance.Text, Profile.Text.Length > 0 ? Profile.Text : null, null); }
+            catch (InvalidOperationException ex) { SettingsSays.Text = ex.Message; }
             Fill();
         };
         var setOut = new Button { Content = "Set", Margin = new Thickness(4, 0, 0, 0) };
-        setOut.Click += (_, _) => Try(() => L.SetOutput(Output.Text));
+        setOut.Click += (_, _) => TrySetting(() => L.SetOutput(Output.Text));
         var setWork = new Button { Content = "Set", Margin = new Thickness(4, 0, 0, 0) };
-        setWork.Click += (_, _) => Try(() => L.SetWorkFolder(Work.Text));
+        setWork.Click += (_, _) => TrySetting(() => L.SetWorkFolder(Work.Text));
         FullCheck.PreviewMouseLeftButtonDown += (_, e) => { _pressAt = DateTime.UtcNow; _pressCount = e.ClickCount; };
         FullCheck.Click += (_, _) => MainButton();
         CheckAgain.Click += (_, _) => Start();
@@ -173,7 +181,7 @@ internal static class LauncherView
         TextBlock Heading(string text, string? tip = null) =>
             new() { Text = text, FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 4, 0, 8), ToolTip = tip };
         // The tab is one task in order: load something, then (for an MO2 profile) tick a mod and check it. Explanations
-        // sit in tooltips; the folders and the mode are under Advanced, each check is on the channel.
+        // sit in tooltips; the folders and the mode are on the Settings tab, each check is on the channel.
         var panel = new StackPanel { Background = Theme.Brush(Theme.Panel), Margin = new Thickness(16, 12, 16, 12) };
         panel.SetValue(TextElement.ForegroundProperty, Theme.Brush(Theme.Text));
         panel.Children.Add(Settings);
@@ -219,19 +227,25 @@ internal static class LauncherView
         ModsSection.Children.Add(PipelineView.Element);
         panel.Children.Add(ModsSection);
         panel.Children.Add(Status);
-        var advanced = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-        advanced.Children.Add(Row("Mode", Mode));
-        advanced.Children.Add(Row("Instance", Instance, Browse(Instance, () => FillProfiles())));
-        advanced.Children.Add(Row("Profile", Profile, open));
-        advanced.Children.Add(Row("Output", Output, Browse(Output, () => Try(() => L.SetOutput(Output.Text))), setOut));
-        advanced.Children.Add(Row("Work folder", Work, Browse(Work, () => Try(() => L.SetWorkFolder(Work.Text))), setWork));
-        advanced.Children.Add(EditingSwitches.AllowEditing());
-        advanced.Children.Add(EditingSwitches.AutoBackups());
-        advanced.Children.Add(EditingSwitches.BackupFolder(() => Instance.Text));
-        advanced.Children.Add(DiskLine);
-        // the settings only: each check's jobs are on the page (its tube's switch, right-click and tooltip; Details)
-        panel.Children.Add(new Expander { Header = "Advanced", Content = advanced, IsExpanded = false, Margin = new Thickness(0, 16, 0, 0),
-                                          ToolTip = "the mode, the instance and profile fields, where patches and working files go, and the Allow editing and Auto backups switches" });
+        // the settings are a tab of their own (Settings, right of Explore), not a section of this page
+        var settings = new StackPanel { Background = Theme.Brush(Theme.Panel), Margin = new Thickness(16, 12, 16, 12) };
+        settings.SetValue(TextElement.ForegroundProperty, Theme.Brush(Theme.Text));
+        settings.Children.Add(Heading("Mod Organizer 2", "the instance and profile the Start page's Load > MO2 Profile opens; Open profile opens them from here"));
+        settings.Children.Add(Row("Mode", Mode));
+        settings.Children.Add(Row("Instance", Instance, Browse(Instance, () => FillProfiles())));
+        settings.Children.Add(Row("Profile", Profile, open));
+        var folders = Heading("Folders"); folders.Margin = new Thickness(0, 16, 0, 8);
+        settings.Children.Add(folders);
+        settings.Children.Add(Row("Output", Output, Browse(Output, () => TrySetting(() => L.SetOutput(Output.Text))), setOut));
+        settings.Children.Add(Row("Work folder", Work, Browse(Work, () => TrySetting(() => L.SetWorkFolder(Work.Text))), setWork));
+        settings.Children.Add(DiskLine);
+        var editing = Heading("Editing"); editing.Margin = new Thickness(0, 16, 0, 8);
+        settings.Children.Add(editing);
+        settings.Children.Add(EditingSwitches.AllowEditing());
+        settings.Children.Add(EditingSwitches.AutoBackups());
+        settings.Children.Add(EditingSwitches.BackupFolder(() => Instance.Text));
+        settings.Children.Add(SettingsSays);
+        _settings = new ScrollViewer { Content = settings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = Theme.Brush(Theme.Panel) };
         Mode.ToolTip = "free: open any MO2 instance; housecarl: the instance your houseCARL server manages";
         Output.ToolTip = "where SkyWright writes patch plugins";
         Work.ToolTip = "where SkyWright keeps its working files and run records";

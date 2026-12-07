@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Workbench;
 
-/// <summary>The two Advanced switches for writing into an existing plugin (the owner's rulings, decisions rows 161 and
+/// <summary>The two Settings-tab switches for writing into an existing plugin (the owner's rulings, decisions rows 161 and
 /// 180): <see cref="AllowEditing"/>, off by default, lets a write go into a mod's own plugin instead of a new patch;
 /// <see cref="AutoBackups"/>, on by default, saves a verified copy of that plugin before one byte of it changes. Kept in
 /// their own file, <see cref="FileName"/>, beside the workbench's settings file; a missing file or a missing value is the
@@ -54,7 +54,7 @@ internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBacku
         if (!File.Exists(path)) return (new EditingSettings(), null);
         try { return (JsonSerializer.Deserialize<EditingSettings>(File.ReadAllText(path), Json) ?? new EditingSettings(), null); }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        { return (new EditingSettings(), $"the editing settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so Allow editing is off and Auto backups is on; set them again under Advanced on the Start page to write the file anew."); }
+        { return (new EditingSettings(), $"the editing settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so Allow editing is off and Auto backups is on; set them again on the Settings tab to write the file anew."); }
     }
 
     /// <summary>Write the switches; the one sentence saying why not, or null when they were written.</summary>
