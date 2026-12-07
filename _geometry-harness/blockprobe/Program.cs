@@ -460,7 +460,7 @@ Console.WriteLine($"   {navcutsByCell.Values.Sum(l => l.Count):N0} navcut boxes 
                 + ")");
 
 var navcutTally = new Dictionary<RouteCutVerdict, int>();
-var navcutHits = new List<(RouteCutVerdict V, string Cell, FormKey Fk, string Why, int Touched, RouteLine? Line, string Plugin)>();
+var navcutHits = new List<(RouteCutVerdict V, string Cell, FormKey Fk, string Why, int Touched, RouteLine? Line, string Plugin, string CellKey, float Z)>();
 long navcutMeasured = 0, navcutSkippedDisabled = 0, navcutNoCross = 0;
 
 // ---------- 3. geometry cache ----------
@@ -570,7 +570,7 @@ void Tally(Dictionary<RouteVerdict, int> d, RouteVerdict v) { d.TryGetValue(v, o
 var cutTally = new Dictionary<RouteCutVerdict, int>();
 var crossTab = new Dictionary<(RouteVerdict Old, RouteCutVerdict New), int>();
 var noLineWhy = new Dictionary<LineStatus, int>();
-var cutHits = new List<(RouteCutVerdict V, RouteVerdict Old, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line)>();
+var cutHits = new List<(RouteCutVerdict V, RouteVerdict Old, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z)>();
 void TallyCut(RouteCutVerdict v) { cutTally.TryGetValue(v, out var n); cutTally[v] = n + 1; }
 // The same verdicts per target plugin (P51): a reference two targets both carry counts under each.
 var cutByTarget = new Dictionary<(string Target, RouteCutVerdict V), int>();
@@ -830,7 +830,8 @@ foreach (var (cellKey, tcell) in targetCells)
                 if (vc.Verdict is RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked or RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable)
                     cutHits.Add((vc.Verdict, v64.Verdict, tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, r.FormKey,
                                  (facts.Judged ? vc.Why + $" [storeys {facts.Storeys}, z {facts.StoreyZ:0}]" : facts.Why)
-                                 + (eff.Resolution is { } bres ? " {" + BosHook.Describe(bres) + "}" : ""), facts.Touched, line));
+                                 + (eff.Resolution is { } bres ? " {" + BosHook.Describe(bres) + "}" : ""), facts.Touched, line,
+                                 cellKey.ToString(), facts.Judged ? facts.StoreyZ : float.NaN));
             }
         }
 
@@ -899,7 +900,8 @@ foreach (var (cellKey, tcell) in targetCells)
             Judge(nk, ncell, vc.Verdict.ToString(), null, navcut: true);
             navcutTally.TryGetValue(vc.Verdict, out var nt); navcutTally[vc.Verdict] = nt + 1;
             string plugin = definedBy.TryGetValue(nk, out var dp) ? dp : "?";
-            navcutHits.Add((vc.Verdict, targetCells[cellKey].CellEditorId ?? cellKey.ToString(), nk, facts.Judged ? vc.Why : facts.Why, facts.Touched, line, plugin));
+            navcutHits.Add((vc.Verdict, targetCells[cellKey].CellEditorId ?? cellKey.ToString(), nk, facts.Judged ? vc.Why : facts.Why, facts.Touched, line, plugin,
+                            cellKey.ToString(), facts.Judged ? facts.StoreyZ : float.NaN));
         }
     }
 
@@ -1010,9 +1012,9 @@ if (rowsPath is not null)
     var cutRows = new List<RouteCutRows.Row>();
     foreach (var h in cutHits.Where(h => RouteCutRows.Listed(h.V)))
         cutRows.Add(RouteCutRows.Of(h.V, h.Old.ToString(), h.Cell, h.Mesh, h.Fk,
-                                    judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false));
+                                    judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false, h.CellKey, h.Z));
     foreach (var h in navcutHits.Where(h => RouteCutRows.Listed(h.V)))
-        cutRows.Add(RouteCutRows.Of(h.V, null, h.Cell, null, h.Fk, new[] { h.Plugin }, h.Touched, h.Line, h.Why, navcut: true));
+        cutRows.Add(RouteCutRows.Of(h.V, null, h.Cell, null, h.Fk, new[] { h.Plugin }, h.Touched, h.Line, h.Why, navcut: true, h.CellKey, h.Z));
     foreach (var (nk2, _) in nears)
         if (!judgedList.ContainsKey(nk2))
             Judge(nk2, "?", "NotJudged", "not held in the targets' cell under this order (deleted, or moved to another cell)");

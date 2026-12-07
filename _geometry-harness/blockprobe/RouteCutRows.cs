@@ -16,7 +16,14 @@ static class RouteCutRows
 {
     public sealed record Row(string Verdict, string? OldRule, string FormKey, string Cell, string? Mesh, IReadOnlyList<string> By,
                              int Touched, int? Passage, int? PassageLeft, int? PassageRight, int? PassageCap, string? PassageShare,
-                             bool Navcut, string Why);
+                             bool Navcut, string Why)
+    {
+        /// <summary>The cell's FormKey (Cell is its editor ID, for reading): the viewer opens the row by it (item 29).</summary>
+        public string? CellKey { get; init; }
+        /// <summary>The path line the rule measured, as Skyrim-space points at its storey's ground height, whole units: the
+        /// viewer draws it, so the route the object cuts can be seen. Null when no line was found or the row was not judged.</summary>
+        public IReadOnlyList<int[]>? Route { get; init; }
+    }
 
     public sealed record Judged(string FormKey, string Cell, string Verdict, bool Navcut, string? Why)
     {
@@ -43,7 +50,7 @@ static class RouteCutRows
         v is RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked or RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable;
 
     public static Row Of(RouteCutVerdict v, string? old, string cell, string? mesh, FormKey fk, IReadOnlyList<string> by,
-                         int touched, RouteLine? line, string why, bool navcut)
+                         int touched, RouteLine? line, string why, bool navcut, string? cellKey = null, float z = float.NaN)
     {
         var l = line;
         bool hasPassage = l is not null && float.IsFinite(l.Passage);
@@ -52,7 +59,13 @@ static class RouteCutRows
                        l is null ? null : Round(l.PassageLeft), l is null ? null : Round(l.PassageRight),
                        hasPassage ? Round(l!.PassageCap) : null,
                        v == RouteCutVerdict.LikelyBlocked ? DetectorModel.LikelyBlockedPassageShare : null,
-                       navcut, why);
+                       navcut, why)
+        {
+            CellKey = cellKey,
+            Route = l is { Points.Length: >= 2 } && float.IsFinite(z)
+                ? l.Points.Select(p => new[] { (int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(z) }).ToList()
+                : null,
+        };
     }
 
     public static void Write(string path, IReadOnlyList<string> targets, string population,
