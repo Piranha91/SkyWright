@@ -25,6 +25,9 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     /// navmesh), when the row comes from a conflict file (correction 14).</summary>
     internal string? RefRole { get; init; }
     internal string? RefLabel { get; init; }
+    /// <summary>The route a blocked-path row's object cuts, Skyrim-space points (route-cut's path line): drawn in the 3D
+    /// view when the row opens (item 29). Null when the check recorded none.</summary>
+    internal IReadOnlyList<System.Numerics.Vector3>? Route { get; init; }
 }
 
 /// <summary>One reader per json-output probe (D4, "Expand into rows"), each unpacking its result into one row per entry,
@@ -33,6 +36,17 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
 internal static class FindingReaders
 {
     static bool IsKey(string? s) => s is not null && FormKey.TryFactory(s, out _);
+
+    /// <summary>A route-cut row's path line: its "Route" points [x, y, z], or null when it has fewer than two.</summary>
+    internal static IReadOnlyList<System.Numerics.Vector3>? RoutePoints(JsonElement e)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("Route", out var r) || r.ValueKind != JsonValueKind.Array) return null;
+        var pts = new List<System.Numerics.Vector3>();
+        foreach (var p in r.EnumerateArray())
+            if (p.ValueKind == JsonValueKind.Array && p.GetArrayLength() == 3)
+                pts.Add(new System.Numerics.Vector3(p[0].GetSingle(), p[1].GetSingle(), p[2].GetSingle()));
+        return pts.Count >= 2 ? pts : null;
+    }
 
     static string? S(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
@@ -106,7 +120,9 @@ internal static class FindingReaders
                 {
                     var v = S(e, "Verdict") ?? "";
                     var role = v is "Blocked" or "LikelyBlocked" or "Clipped" ? "finding" : v == "Unjudgeable" ? "incomplete" : "context";
-                    rows.Add(Placed(v, S(e, "FormKey"), S(e, "Cell"), $"{v}: {S(e, "FormKey")} ({S(e, "Mesh")}): {S(e, "Why")}", role, S(e, "FormKey") ?? ""));
+                    // the cell's FormKey when the check wrote it (its editor ID is for reading), and the path line it measured
+                    var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{v}: {S(e, "FormKey")} ({S(e, "Mesh")}): {S(e, "Why")}", role, S(e, "FormKey") ?? "");
+                    rows.Add(RoutePoints(e) is { } route ? placed with { Route = route } : placed);
                 }
                 break;
             case "state.switch-census":

@@ -153,7 +153,7 @@ internal static class Shell
         FindingList.SelectionChanged += (_, _) =>
         {
             if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f } || _markingFinding) return;
-            if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); CurrentRow = null; OpenRef(f.Row.RefKey!, f.Row.Cell); }
+            if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); CurrentRow = null; PendingRoute = f.Row.Route; OpenRef(f.Row.RefKey!, f.Row.Cell); }
             else SetBanner($"Issue {f.Rank} does not open in the 3D view.", $"{ProbeNames.Of(f.Row.CheckId)}: {f.Row.WhyNot}");
         };
         DecidedRows.Checked += (_, _) => { ShowDecided = true; FillConflicts(); };
@@ -838,6 +838,9 @@ internal static class Shell
 
     /// <summary>A second place to mark when the next landing happens (a lighting row's gone fixture), and what it marks.</summary>
     internal static (System.Numerics.Vector3 At, string What)? PendingPoint;
+    /// <summary>The route the next landing draws (a blocked-path row's path line, item 29); every landing takes it or
+    /// clears the last one.</summary>
+    internal static IReadOnlyList<System.Numerics.Vector3>? PendingRoute;
 
     /// <summary>Land on a reference: here if this scene draws it, else rebuild the scene for its cell.</summary>
     internal static void OpenRef(string refKey, string? cell)

@@ -19,6 +19,7 @@ internal sealed class ConflictMarks : IRenderOverlay
     internal static readonly GlVec3 PartnerColour = new(1f, 0f, 1f);      // magenta
     internal static readonly GlVec3 OverlapColour = new(1f, 0.9f, 0.05f); // yellow
     internal static readonly GlVec3 BuriedColour = new(1f, 0.45f, 0.05f); // orange
+    internal static readonly GlVec3 RouteColour = new(0.2f, 1f, 0.3f);    // green: the path line a blocked-path row's object cuts
     internal const string Legend = "cyan tint: the selected object; magenta tint: the other object of the open clash; yellow: where the two meet; "
                                  + "orange: the part of each buried inside the other, drawn through it (Outlines draws their outlines and the line where "
                                  + "they cross through anything in front)";
@@ -29,6 +30,8 @@ internal sealed class ConflictMarks : IRenderOverlay
     internal RefOcclusion? Selected, Partner;
     /// <summary>A stand-in for an object with no model that the view landed on (Y-up segments), and what it stands for.</summary>
     internal List<(Vector3 A, Vector3 B)> StandIn = new();
+    /// <summary>The route a blocked-path row's object cuts (item 29), Y-up segments, drawn through anything in front.</summary>
+    internal List<(Vector3 A, Vector3 B)> Route = new();
     /// <summary>The stand-in's own triangles, filled half-transparent cyan: an occlusion plane's (flat, both sides) or a
     /// diamond's (shaded, so its faces read as a solid).</summary>
     internal List<float> StandInTris = new();
@@ -323,7 +326,7 @@ internal sealed class ConflictMarks : IRenderOverlay
 
     public void Draw(GlRenderer renderer, in OverlayContext context)
     {
-        if (!Enabled || (Selected is null && Partner is null && StandIn.Count == 0 && PointTris.Count == 0)) return;
+        if (!Enabled || (Selected is null && Partner is null && StandIn.Count == 0 && PointTris.Count == 0 && Route.Count == 0)) return;
         if (!ReferenceEquals(Selected, _builtSel) || !ReferenceEquals(Partner, _builtPartner)) Rebuild();
         // the solid tints, on the objects' own visible surfaces
         if (renderer.BeginOverlaySurfacePass(context, out var st))
@@ -368,6 +371,12 @@ internal sealed class ConflictMarks : IRenderOverlay
                 _lines.Clear();
                 foreach (var (a, b) in StandIn) _lines.Add(new OverlayLineSegment { A = new GlVec3(a.X, a.Y, a.Z), B = new GlVec3(b.X, b.Y, b.Z), Color = SelectedColour });
                 renderer.DrawOverlayLines(_lines, 2f, context);
+            }
+            if (Route.Count > 0)
+            {
+                _lines.Clear();
+                foreach (var (a, b) in Route) _lines.Add(new OverlayLineSegment { A = new GlVec3(a.X, a.Y, a.Z), B = new GlVec3(b.X, b.Y, b.Z), Color = RouteColour });
+                renderer.DrawOverlayLines(_lines, 3f, context);
             }
             var crossing = _crossing;
             if (Outlines && crossing.Count > 0)

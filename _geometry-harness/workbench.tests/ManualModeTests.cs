@@ -365,6 +365,23 @@ public sealed class FindingReaderTests : IDisposable
     }
 
     [Fact]
+    public void A_route_cut_row_with_its_cells_FormKey_and_route_opens_and_carries_the_route()
+    {
+        // item 29: blockprobe writes the cell's FormKey beside its editor ID, and the path line it measured
+        var rows = Read("geometry.route-cut", """
+            {"Probe":"blockprobe","Schema":"1","Targets":["Syn.esp"],"Population":"p","Tally":{},
+             "Rows":[{"Verdict":"LikelyBlocked","FormKey":"000802:Syn.esp","Cell":"SynTunnels03","CellKey":"000901:Syn.esp","Mesh":"m.nif","By":[],"Why":"w",
+                      "Route":[[100,200,50],[160,200,50],[220,260,50]]},
+                     {"Verdict":"NoLine","FormKey":"000803:Syn.esp","Cell":"SynTunnels03","CellKey":"000901:Syn.esp","Mesh":"m.nif","By":[],"Why":"w","Route":null}]}
+            """);
+        Clickable(rows[0], "000802:Syn.esp", "000901:Syn.esp");
+        var route = (IReadOnlyList<System.Numerics.Vector3>?)Contract.Prop(rows[0], "Route");
+        Assert.Equal(new[] { new System.Numerics.Vector3(100, 200, 50), new System.Numerics.Vector3(160, 200, 50), new System.Numerics.Vector3(220, 260, 50) }, route);
+        Clickable(rows[1], "000803:Syn.esp", "000901:Syn.esp");     // no line found: it still opens, with nothing to draw
+        Assert.Null(Contract.Prop(rows[1], "Route"));
+    }
+
+    [Fact]
     public void Switch_census_rows_one_per_switch_and_joint_flips_say_why_not()
     {
         var rows = Read("state.switch-census", """
