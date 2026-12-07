@@ -19,7 +19,7 @@ internal static class LauncherView
     static readonly StackPanel ModList = new();
     static readonly TextBox ModSearch = new() { Width = 150, Margin = new Thickness(0, 0, 12, 0), ToolTip = "find a mod by name" };
     static readonly TextBlock ModCount = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) };
-    static readonly ScrollViewer ModScroll = new() { Content = ModList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 320, Margin = new Thickness(2) };
+    static readonly ScrollViewer ModScroll = new() { Content = ModList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 320, Margin = new Thickness(2) };
     static readonly Dictionary<string, CheckBox> ModBoxes = new(StringComparer.OrdinalIgnoreCase);
     static string? _modsShown;
     static readonly TextBlock Status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
@@ -240,7 +240,8 @@ internal static class LauncherView
         tick.Start();
         var outer = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = Theme.Brush(Theme.Panel) };
         // the mod list scrolls on its own, at most about 40% of the tab, so the channel stays in view below it
-        outer.SizeChanged += (_, _) => ModScroll.MaxHeight = Math.Max(160, outer.ActualHeight * 0.4);
+        // a fixed height, not a ceiling, so the box does not shrink and grow as the Find filter is typed
+        outer.SizeChanged += (_, _) => ModScroll.Height = Math.Max(160, outer.ActualHeight * 0.4);
         // a scroll the page did not make (the modder's wheel, bar or keys) stops the channel following the scan
         outer.ScrollChanged += (_, e) =>
         {
