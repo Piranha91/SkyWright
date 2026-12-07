@@ -36,8 +36,11 @@ internal static class WorldView
     };
     static readonly CheckBox MapTextured = new() { Content = "Textured", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
         ToolTip = "zoomed in, draw the cells as the game draws them from straight above (the renderer's pictures, kept on disk per load order); off shows the shaded shapes" };
-    static readonly System.Windows.Controls.ProgressBar TileBar = new() { Width = 120, Height = 6, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-    static readonly TextBlock TileSays = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) };
+    static readonly System.Windows.Controls.ProgressBar TileBar = new() { Width = 120, Height = 6, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Hidden };
+    // the tiles' line keeps one line of room whatever it says (correction 2): it is never folded away and never wraps, so
+    // the map under it does not move as the tiles arrive; what does not fit ends in "..." and the whole line is its tooltip
+    static readonly TextBlock TileSays = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim), TextWrapping = TextWrapping.NoWrap,
+        TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) };
     static string _mapStatus = "";
     static string? _mapWorld;                             // the worldspace the map shows or is reading
     static bool _mapSetting;                              // the worldspace list is being set from code
@@ -93,15 +96,16 @@ internal static class WorldView
         Map.Tiles.SetEnabled(MapTextured.IsChecked == true);
         MapTextured.Click += (_, _) => { MapSettings.Textured = MapTextured.IsChecked == true; SetTextured(MapTextured.IsChecked == true); };
         // the tiles' progress bar sits on their own line, next to the map, where the eye is while they arrive
-        var tileLine = new DockPanel { Margin = new Thickness(66, 0, 6, 2), Visibility = Visibility.Collapsed };
+        var tileLine = new DockPanel { Margin = new Thickness(66, 0, 6, 2), Height = 18 };
         DockPanel.SetDock(TileBar, Dock.Left);
         tileLine.Children.Add(TileBar); tileLine.Children.Add(TileSays);
         TileSays.Margin = new Thickness(0);
         Map.Tiles.Changed += () =>
         {
             TileSays.Text = Map.Tiles.Status;
-            tileLine.Visibility = Map.Tiles.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            TileBar.Visibility = Map.Tiles.Busy ? Visibility.Visible : Visibility.Collapsed;
+            TileSays.ToolTip = Map.Tiles.Status.Length > 0 ? Map.Tiles.Status : null;
+            // the bar keeps its place when idle, so the words beside it do not shift sideways either
+            TileBar.Visibility = Map.Tiles.Busy ? Visibility.Visible : Visibility.Hidden;
             if (Map.Tiles.Progress is { } f) TileBar.Value = f;
         };
         MapWorld.SelectionChanged += (_, _) => { if (!_mapSetting && MapWorld.SelectedItem is ComboBoxItem { Tag: string key }) ShowMap(key, null); };
