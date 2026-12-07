@@ -225,8 +225,9 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         var checkedRecords = P(w, "readBackChecked").EnumerateArray().ToDictionary(e => P(e, "record").GetString()!, e => P(e, "holds").GetBoolean());
         Assert.True(checkedRecords.GetValueOrDefault(SA) && checkedRecords.GetValueOrDefault(SB), $"the read-back checked {string.Join(", ", checkedRecords.Select(kv => $"{kv.Key} {(kv.Value ? "holds" : "FAILS")}"))}");
         Assert.Empty(P(w, "created").EnumerateArray().Select(e => e.GetString()).Where(c => c!.StartsWith("EDGE") || c.StartsWith("NAV-GROUND")));
-        // the Output Folder holds the patch's own folder, the patch alone in it; the houseCARL writer was never started
-        Assert.Equal(new[] { "SkyWright - WbNavSet", Path.Combine("SkyWright - WbNavSet", "WbNavSet.esp") }, Listing(output).Keys);
+        // the Output Folder holds the patch's own folder, the patch alone in it, and the ledger noting it (round 4, point 1);
+        // the houseCARL writer was never started
+        Assert.Equal(new[] { RepairLedger.FileName, "SkyWright - WbNavSet", Path.Combine("SkyWright - WbNavSet", "WbNavSet.esp") }.Order(StringComparer.OrdinalIgnoreCase), Listing(output).Keys);
         Assert.Equal(0, started());
         // the second reader, raw bytes (tests/navi_bytes.py, no SkyWright code): exactly SA and SB, every member border two-way
         var tests = Path.Combine(NavRepairWorld.RepoRoot(), "_geometry-harness", "tests");
@@ -282,7 +283,7 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
         await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavTb")));
         var made = Path.Combine("SkyWright - WbNavTb", "WbNavTb.esp");
-        Assert.Equal(before.Keys.Append("SkyWright - WbNavTb").Append(made).Order(StringComparer.OrdinalIgnoreCase), Listing(output).Keys);
+        Assert.Equal(before.Keys.Append("SkyWright - WbNavTb").Append(made).Append(RepairLedger.FileName).Order(StringComparer.OrdinalIgnoreCase), Listing(output).Keys);
         var said = P(await tools.Ok("workbench_act", A(("verb", "repair_take_back"))), "said").GetString()!;
         Assert.Equal($"took back the repair: removed WbNavTb.esp and its mod folder 'SkyWright - WbNavTb' from the Output Folder {output}; nothing else there was touched.", said);
         Assert.Equal(before, Listing(output));
@@ -328,6 +329,61 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         finally { File.WriteAllText(Path.Combine(prof, "plugins.txt"), plugins); }
         await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
         Assert.Empty(Listing(output).Keys);
+    }
+
+    /// <summary>Round 4, point 1: navedit's set repair folder carries no owner mark, yet the modder enabling the repair this
+    /// app wrote is no change from the check: the next write goes ahead. A foreign plugin is still refused, and so is the
+    /// repair once its bytes change. Take back forgets it, leaving no ledger behind.</summary>
+    [Fact]
+    public async Task An_enabled_set_repair_this_app_wrote_does_not_block_the_next_write_but_a_foreign_plugin_does()
+    {
+        var mods = Path.Combine(_w.Instance, "mods");
+        var prof = Path.Combine(_w.Instance, "profiles", "P");
+        var bundle = Path.Combine(_w.Root, "bundle-gate");
+        Directory.CreateDirectory(Path.Combine(bundle, "candidates"));
+        File.Copy(_w.Candidate, Path.Combine(bundle, "candidates", "candidate-00-baseline.json"), true);
+        File.WriteAllText(Path.Combine(bundle, "plan.json"), "{\"arms\": [{\"armId\": \"baseline\", \"kind\": \"baseline\", \"candidateFile\": \"candidate-00-baseline.json\"}]}");
+        WriteTarget? opened = null;
+        ShellCollection.Ui.Value.Invoke(() => opened = Workbench.Program.ResultsTarget(new WriteTarget(_w.Instance, "P", _w.DataDir, mods),
+            Path.Combine(bundle, "candidates", "candidate-00-baseline.json"), Path.Combine(_w.Root, "work-gate-open")));
+        Assert.Null(opened!.WriteRefusal);
+        var (desk, _) = Desk(mods, "gate", target: opened);
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavGt")));
+        var folder = Path.Combine(mods, "SkyWright - WbNavGt");
+        var esp = Path.Combine(folder, "WbNavGt.esp");
+        Assert.False(SkyWright.Core.HousecarlOwnerMeta.MarksOwned(folder));          // navedit's folder: no owner mark
+        var saved = Directory.EnumerateFiles(prof).ToDictionary(f => f, File.ReadAllText);
+        var foreign = Path.Combine(mods, "Foreign");
+        try
+        {
+            // the modder enables the repair in MO2
+            File.AppendAllText(Path.Combine(prof, "loadorder.txt"), "WbNavGt.esp\n");
+            File.AppendAllText(Path.Combine(prof, "plugins.txt"), "*WbNavGt.esp\n");
+            File.WriteAllText(Path.Combine(prof, "modlist.txt"), "+SkyWright - WbNavGt\n" + saved[Path.Combine(prof, "modlist.txt")]);
+            Assert.Null(opened.WriteGate());
+            // the same repair with other bytes is no longer the one this app wrote
+            var bytes = File.ReadAllBytes(esp);
+            File.WriteAllBytes(esp, bytes.Append((byte)0).ToArray());
+            Assert.Equal("the load order of profile 'P' changed since the check (WbNavGt.esp switched on), so nothing was written; run the check again, then write.", opened.WriteGate());
+            File.WriteAllBytes(esp, bytes);
+            // a plugin the modder added is still a change
+            Directory.CreateDirectory(foreign);
+            File.Copy(Path.Combine(_w.Fixture, "Revert.esp"), Path.Combine(foreign, "Foreign.esp"));
+            File.AppendAllText(Path.Combine(prof, "loadorder.txt"), "Foreign.esp\n");
+            File.AppendAllText(Path.Combine(prof, "plugins.txt"), "*Foreign.esp\n");
+            File.WriteAllText(Path.Combine(prof, "modlist.txt"), "+Foreign\n+SkyWright - WbNavGt\n" + saved[Path.Combine(prof, "modlist.txt")]);
+            Assert.Equal("the load order of profile 'P' changed since the check (Foreign.esp switched on), so nothing was written; run the check again, then write.", opened.WriteGate());
+        }
+        finally
+        {
+            foreach (var (f, text) in saved) File.WriteAllText(f, text);
+            if (Directory.Exists(foreign)) Directory.Delete(foreign, true);
+        }
+        await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
+        Assert.False(Directory.Exists(folder));
+        Assert.False(File.Exists(Path.Combine(mods, RepairLedger.FileName)));
     }
 
     /// <summary>Round 3, point 5: a set written on a staged order that loads Mover.esp, while the real profile has it off: the
@@ -452,7 +508,7 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         Assert.Equal(esp, Path.GetFullPath(P(w, "patch").GetString()!), ignoreCase: true);
         Assert.False(P(w, "checkFinished").GetBoolean());
         Assert.StartsWith("navownprobe is not built at", P(w, "checkNotFinished").GetString());
-        Assert.Equal(before.Keys.Append("SkyWright - WbNavNoCheck").Append(Path.Combine("SkyWright - WbNavNoCheck", "WbNavNoCheck.esp")).Order(StringComparer.OrdinalIgnoreCase), Listing(output).Keys);
+        Assert.Equal(before.Keys.Append("SkyWright - WbNavNoCheck").Append(Path.Combine("SkyWright - WbNavNoCheck", "WbNavNoCheck.esp")).Append(RepairLedger.FileName).Order(StringComparer.OrdinalIgnoreCase), Listing(output).Keys);
         var tb = P(await tools.Ok("workbench_act", A(("verb", "repair_take_back"))), "said").GetString()!;
         Assert.Equal($"took back the repair: removed WbNavNoCheck.esp and its mod folder 'SkyWright - WbNavNoCheck' from the Output Folder {output}; nothing else there was touched.", tb);
         Assert.Equal(before, Listing(output));

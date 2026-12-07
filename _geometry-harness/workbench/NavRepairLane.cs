@@ -131,8 +131,9 @@ internal static class NavRepairLane
             if (exit != 0)
                 throw new InvalidOperationException(text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("navedit", StringComparison.Ordinal))
                                                     ?? $"navedit write exited {exit} without saying why; its log is {log}.");
-            // the patch is in the Output Folder from here
-            if (File.Exists(esp)) placed?.Invoke(esp);
+            // the patch is in the Output Folder from here; noted as this app's repair, so the write gate lets it through when
+            // the modder enables it (round 4, point 1)
+            if (File.Exists(esp)) { RepairLedger.Note(target.PatchRoot, esp); placed?.Invoke(esp); }
             // navedit's read-back, printed and beside the patch: moved into the work folder, so the patch's folder holds the patch alone
             var rbBeside = Path.Combine(folder, stem + ".readback.json");
             var rbPath = Path.Combine(work, "readback.json");
@@ -424,6 +425,7 @@ internal static class NavRepairLane
                 throw new InvalidOperationException($"{name} has changed since the repair wrote it, {kept}; delete it yourself if you mean to.");
         }
         foreach (var (file, _) in r.Files) File.Delete(file);
+        RepairLedger.Forget(Path.GetDirectoryName(r.Folder)!, Path.Combine(r.Folder, r.Plugin));
         bool folderGone = false;
         if (r.MadeFolder && Directory.Exists(r.Folder))
         {

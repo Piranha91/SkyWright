@@ -168,12 +168,14 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     }
 
     /// <summary>Is <paramref name="plugin"/> a patch SkyWright wrote for this target: its folder sits directly in the
-    /// target's Output Folder and carries SkyWright's owner mark.</summary>
+    /// target's Output Folder and carries SkyWright's owner mark, or it is a navmesh set repair this app noted there with
+    /// the bytes it wrote (<see cref="RepairLedger"/>; navedit's folders carry no mark, round 4, point 1).</summary>
     bool OwnPatch(string plugin)
     {
         var folder = Path.GetDirectoryName(Path.GetFullPath(plugin));
-        return string.Equals(Path.GetDirectoryName(folder), Path.GetFullPath(PatchRoot).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)
-            && SkyWright.Core.HousecarlOwnerMeta.MarksOwned(folder);
+        var root = Path.GetFullPath(PatchRoot).TrimEnd('\\', '/');
+        return string.Equals(Path.GetDirectoryName(folder), root, StringComparison.OrdinalIgnoreCase)
+            && (SkyWright.Core.HousecarlOwnerMeta.MarksOwned(folder) || RepairLedger.Holds(root, plugin));
     }
 
     /// <summary>Each plugin's file by name: the order's winner of each name, last listed winning.</summary>
