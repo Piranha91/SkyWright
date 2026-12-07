@@ -27,7 +27,13 @@ internal static class WorldView
 
     static readonly WorldMap Map = new();
     static readonly ComboBox MapWorld = new() { MinWidth = 220, Margin = new Thickness(0, 0, 8, 0), ToolTip = "the worldspace the map shows" };
-    static readonly TextBlock MapSays = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim), TextWrapping = TextWrapping.Wrap };
+    // the line above the map holds two lines of room whatever it says, so the map under it never moves as the pointer
+    // crosses cells with long and short names; what does not fit ends in "..." and the whole line is its tooltip
+    static readonly TextBlock MapSays = new()
+    {
+        VerticalAlignment = VerticalAlignment.Top, Foreground = Theme.Brush(Theme.Dim), TextWrapping = TextWrapping.Wrap,
+        TextTrimming = TextTrimming.CharacterEllipsis, LineHeight = 16, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Height = 32,
+    };
     static readonly CheckBox MapTextured = new() { Content = "Textured", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
         ToolTip = "zoomed in, draw the cells as the game draws them from straight above (the renderer's pictures, kept on disk per load order); off shows the shaded shapes" };
     static readonly System.Windows.Controls.ProgressBar TileBar = new() { Width = 120, Height = 6, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
@@ -103,7 +109,7 @@ internal static class WorldView
         {
             if (Map.ShapesPainted is { } p && p.AsBoxes > 0) Shell.SetBanner($"map: {p.Buildings - p.AsBoxes:N0} building(s) in view drawn in their real shape; {p.AsBoxes:N0} whose mesh could not be read are drawn as boxes.");
         };
-        Map.Hovered += at => MapSays.Text = at is { } sq ? MapSquareLabel(sq.X, sq.Y) : _mapStatus;
+        Map.Hovered += at => SetMapSays(at is { } sq ? MapSquareLabel(sq.X, sq.Y) : _mapStatus);
         Map.Clicked += (gx, gy) => Say(() => PickSquare(gx, gy));
         Tree.SelectedItemChanged += (_, e) =>
         {
@@ -130,7 +136,8 @@ internal static class WorldView
     }
 
     // ---- the map ------------------------------------------------------------------------------------------------------
-    static void SetMapStatus(string s) { _mapStatus = s; MapSays.Text = s; }
+    static void SetMapStatus(string s) { _mapStatus = s; SetMapSays(s); }
+    static void SetMapSays(string s) { MapSays.Text = s; MapSays.ToolTip = s.Length == 0 ? null : s; }
 
     /// <summary>Switch the map's textured tiles on or off, as the bar's checkbox does.</summary>
     static string SetTextured(bool on)
