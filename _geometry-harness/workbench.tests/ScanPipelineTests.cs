@@ -492,7 +492,10 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("waiting", m.Checks.Single(c => c.Id == "environment.water-boundaries").With.State);
         Assert.Equal("bypass", m.Checks.Single(c => c.Id == "geometry.bos-overlay").State);
         Assert.Equal("Check 5 of 15 · Gaps in the landscape · 5:02 so far", ScanPipeline.TopLine(m));
-        Assert.Equal("measuring with the mod (1 of 3) · 0:02 · usually about 0:22", ScanPipeline.RunWords(Mod, true, seams.With, 22));
+        // a run in passes leaves the time to compare with to the tooltip; a single run says it on its line
+        Assert.Equal("measuring with the mod (1 of 3) · 0:02", ScanPipeline.RunWords(Mod, true, seams.With, 22));
+        Assert.Equal($"with {Mod} · 0:02 · usually about 0:22", ScanPipeline.RunWords(Mod, true, seams.With with { Pass = null }, 22));
+        Assert.Equal("0:44 without the mod", ScanPipeline.TimeToCompare(null, 44));
         Assert.Equal("measuring with the mod (1 of 3) · 0:02", ScanPipeline.RunWords(Mod, true, seams.With, null));
     }
 

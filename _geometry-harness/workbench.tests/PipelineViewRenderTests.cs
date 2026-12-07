@@ -82,7 +82,7 @@ public sealed class PipelineViewRenderTests
         Assert.Contains("12 to review", said);
         Assert.Contains("Base Object Swapper swaps · not needed, no swap files here", said);
         Assert.Contains("Quest markers and objects · switched off", said);
-        Assert.Contains("measuring with the mod (1 of 3) · 0:02 · usually about 0:22", said);
+        Assert.Contains("measuring with the mod (1 of 3) · 0:02", said);
     }
 
     /// <summary>Review of round 3, should-fix 1: a check runcontrol refused to start says "could not run here" on its tube, in
@@ -229,7 +229,7 @@ public sealed class PipelineViewRenderTests
         var preparing = ready with { Phase = "preparing", PrepPart = 2, Seconds = 60 };
         // the scan has just left "ready" and its run has no record yet: the first part, with no time of its own
         var starting = ready with { Phase = "preparing", PrepPart = 0 };
-        Exception? failed = null; var said = new List<string>(); var saidLater = new List<string>(); string? prepSaid = null, startSaid = null, recordSaid = null;
+        Exception? failed = null; var said = new List<string>(); var saidLater = new List<string>(); string? prepSaid = null, startSaid = null, recordSaid = null, laterTip = null;
         IReadOnlyList<double>? sweepStops = null, lightStops = null;
         var clock = new DateTime(2026, 12, 7, 0, 15, 0, DateTimeKind.Utc);
         ShellCollection.Ui.Value.Invoke(() =>
@@ -280,6 +280,7 @@ public sealed class PipelineViewRenderTests
                 sweepStops = PipelineView.StopsOf(sweep[0].Id);
                 lightStops = PipelineView.StopsOf("environment.lighting");
                 Draw(later, "channel-sweep-second-pass.png", saidLater);
+                laterTip = PipelineView.TipOf(sweep[0].Id);
             }
             catch (Exception ex) { failed = ex; }
             finally { PipelineView.Now = now0; if (owner is not null && el0.Parent is null) owner.Children.Insert(at, el0); }
@@ -293,7 +294,10 @@ public sealed class PipelineViewRenderTests
         // every sweep check is its own row with its own name
         foreach (var c in sweep) Assert.Contains(c.Name, said);
         Assert.Contains("without Skyrim Sewers 4 · 0:47", said);
-        Assert.Contains("measuring with the mod (1 of 3) · 0:20 · 0:44 without the mod", saidLater);
+        // a run in passes keeps its line short (a live scan's ran past the tube); the time to compare with is in the tooltip
+        Assert.Contains("measuring with the mod (1 of 3) · 0:20", saidLater);
+        Assert.DoesNotContain(saidLater, s => s.Contains("0:44 without the mod", StringComparison.Ordinal));
+        Assert.EndsWith(" This run so far: 0:20; 0:44 without the mod.", laterTip);
         foreach (var c in plan.Where(p => p.Bypass == Launcher.HeldBypass)) Assert.Contains($"{c.Name} · {Launcher.HeldBypass}", said);
     }
 

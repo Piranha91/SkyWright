@@ -172,8 +172,13 @@ internal static class PipelineView
                 if (t.Switch is { } sw) sw.IsChecked = c.Bypass is null;
                 // a check runcontrol refused to start says why in its tooltip, in runcontrol's own sentence; one that ended
                 // without a result says what happened and what to try, in the page's own (CheckEnds)
+                // a run in passes says its time to compare with here, not on the tube
+                string? compare = c.State == "running" && run.Item1.Pass is not null && run.Item1.Count is null
+                    ? ScanPipeline.TimeToCompare(usual(run.Item1.Exe), without) : null;
                 if (t.Shell.Parent is FrameworkElement holder)
-                    holder.ToolTip = Tip(c.Id, (c.Why ?? c.End?.Sentence) is { } why ? why : c.Sweep ? SweepNote : null);
+                    holder.ToolTip = Tip(c.Id, ((c.Why ?? c.End?.Sentence) is { } why ? why : c.Sweep ? SweepNote : null) is { } note
+                        ? note + (compare is null ? "" : $" This run so far: {ScanPipeline.Clock(run.Item1.Seconds)}; {compare}.")
+                        : compare is null ? null : $"This run so far: {ScanPipeline.Clock(run.Item1.Seconds)}; {compare}.");
             }
             else if (Lines.TryGetValue(c.Id, out var line))
             {

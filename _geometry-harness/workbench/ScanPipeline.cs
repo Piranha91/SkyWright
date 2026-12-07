@@ -546,11 +546,17 @@ internal static class ScanPipeline
         else
         {
             parts.Add(Clock(r.Seconds));
-            if (usual is { } u) parts.Add($"usually about {Clock(u)}");
-            else if (without is { } x and > 0) parts.Add($"{Clock(x)} without the mod");
+            // a run in passes leaves the time to compare with to the tube's tooltip (TimeToCompare): with it the line ran
+            // past the tube in a live scan
+            if (r.Pass is null && TimeToCompare(usual, without) is { } compare) parts.Add(compare);
         }
         return string.Join(" · ", parts);
     }
+
+    /// <summary>The time a running check's line or tooltip compares with: earlier scans' usual time, else the run without
+    /// the mod in this scan (said as what it is, not as an expectation).</summary>
+    internal static string? TimeToCompare(double? usual, double? without) =>
+        usual is { } u ? $"usually about {Clock(u)}" : without is { } x and > 0 ? $"{Clock(x)} without the mod" : null;
 
     /// <summary>What the <paramref name="k"/>th (from 1) of a sweep lane's <paramref name="parts"/> runs with the mod does,
     /// in a modder's words (correction 8). Per load order the sweep tries (<paramref name="orders"/>), runcontrol's
