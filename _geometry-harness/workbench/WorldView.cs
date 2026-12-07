@@ -65,7 +65,7 @@ internal static class WorldView
         VirtualizingPanel.SetIsVirtualizing(Tree, true);
         VirtualizingPanel.SetVirtualizationMode(Tree, VirtualizationMode.Recycling);
         ScrollViewer.SetHorizontalScrollBarVisibility(Hits, ScrollBarVisibility.Auto);
-        Header.Text = Status;
+        SayWithMore(Header, Status, null);
         BrowseProfile.ToolTip = "open the profile chosen on the Start tab as a world to browse";
         BrowseProfile.Click += (_, _) => Say(() => OpenLauncherProfile());
         var find = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 2, 6, 2) };
@@ -113,7 +113,7 @@ internal static class WorldView
         {
             if (Map.ShapesPainted is { } p && p.AsBoxes > 0) Shell.SetBanner($"map: {p.Buildings - p.AsBoxes:N0} building(s) in view drawn in their real shape; {p.AsBoxes:N0} whose mesh could not be read are drawn as boxes.");
         };
-        Map.Hovered += at => SetMapSays(at is { } sq ? MapSquareLabel(sq.X, sq.Y) : _mapStatus);
+        Map.Hovered += at => { if (at is { } sq) SetMapSays(MapSquareLabel(sq.X, sq.Y)); else SetMapSays(_mapStatus, _mapMore); };
         Map.Clicked += (gx, gy) => Say(() => PickSquare(gx, gy));
         Tree.SelectedItemChanged += (_, e) =>
         {
@@ -132,16 +132,23 @@ internal static class WorldView
         Grid.SetRow(mapPanel, 0); Grid.SetRow(bar, 1); Grid.SetRow(Tree, 2);
         body.Children.Add(mapPanel); body.Children.Add(bar); body.Children.Add(Tree);
         var panel = new DockPanel();
-        // the notes are the header's tooltip, not a line of grey text
-        Header.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding(nameof(TextBlock.Text)) { Source = Notes, TargetNullValue = null });
+        // the rest of the line and the notes are the header's tooltip, not a line of grey text (SetStatus)
         foreach (var top in new UIElement[] { Header, BrowseProfile, find, Hits }) { DockPanel.SetDock(top, Dock.Top); panel.Children.Add(top); }
         panel.Children.Add(body);
         return panel;
     }
 
     // ---- the map ------------------------------------------------------------------------------------------------------
-    static void SetMapStatus(string s) { _mapStatus = s; SetMapSays(s); }
-    static void SetMapSays(string s) { MapSays.Text = s; MapSays.ToolTip = s.Length == 0 ? null : s; }
+    /// <summary>The map's line: <paramref name="s"/>, short, and a dim "?" whose tooltip holds <paramref name="more"/>
+    /// (correction 9); the state tools read both.</summary>
+    static void SetMapStatus(string s, string? more = null) { _mapStatus = s; _mapMore = more; SetMapSays(s, more); }
+    static void SetMapSays(string s, string? more = null)
+    {
+        SayWithMore(MapSays, s, more);
+        // a line cut short by its room has the whole of it as its tooltip
+        if (more is null && s.Length > 0) MapSays.ToolTip = s;
+    }
+    static string? _mapMore;
 
     /// <summary>Switch the map's textured tiles on or off, as the bar's checkbox does.</summary>
     static string SetTextured(bool on)
@@ -196,7 +203,7 @@ internal static class WorldView
         finally { _mapSetting = false; }
         var first = _index.Worldspaces.FirstOrDefault(w => string.Equals(w.EditorId, "Tamriel", StringComparison.OrdinalIgnoreCase) && w.CellCount > 0)
                     ?? _index.Worldspaces.FirstOrDefault(w => w.CellCount > 0);
-        if (first is null) { Map.Show(null, null); SetMapStatus("this load order has no worldspace with cells."); return; }
+        if (first is null) { Map.Show(null, null); SetMapStatus("This load order has no worldspace with cells."); return; }
         ShowMap(first.Key, null);
     }
 
@@ -215,7 +222,7 @@ internal static class WorldView
         finally { _mapSetting = false; }
         Map.Show(null, null);
         Map.Tiles.SetWorld(null, null, null);
-        SetMapStatus("reading the terrain");
+        SetMapStatus("Reading the terrain.");
         int gen = _generation;
         var ui = Dispatcher.CurrentDispatcher;
         x.TerrainOfAsync(worldKey, CancellationToken.None).ContinueWith(r => (Terrain: r, Picture: r.IsCompletedSuccessfully ? WorldMap.Paint(r.Result) : null), TaskScheduler.Default)
@@ -223,25 +230,28 @@ internal static class WorldView
         {
             if (gen != _generation || !string.Equals(_mapWorld, worldKey, StringComparison.OrdinalIgnoreCase)) return;
             var r = done.Result.Terrain;
-            if (r.IsFaulted) { SetMapStatus("the terrain could not be read: " + r.Exception!.GetBaseException().Message); return; }
+            if (r.IsFaulted) { SetMapStatus("The terrain could not be read: " + r.Exception!.GetBaseException().Message); return; }
             var t = r.Result;
             Map.Show(t, done.Result.Picture);
             Map.Tiles.SetWorld(worldKey, t, (gx, gy) => x.CellAt(worldKey, gx, gy)?.Key);
             ApplyPendingView();
             MapSeconds = t.Seconds;
             string lent = t.BorrowedCells == 0 ? "" : $", and {t.BorrowedCells:N0} squares of its parent {x.Worldspaces.FirstOrDefault(w => w.Key == t.Parent)?.EditorId ?? t.Parent}'s ground (dim)";
-            SetMapStatus(FormattableString.Invariant($"{t.LandCells:N0} cells of terrain{lent}, read in {t.Seconds:0.0} s")
-                         + (t.Unreadable > 0 ? $"; {t.Unreadable:N0} could not be read and are not drawn" : "") + ". Wheel zooms, drag pans, click opens a cell.");
+            string terrainShort = FormattableString.Invariant($"{t.LandCells:N0} cells of terrain.");
+            string terrainMore = FormattableString.Invariant($"Read in {t.Seconds:0.0} s{lent}")
+                         + (t.Unreadable > 0 ? $"; {t.Unreadable:N0} could not be read and are not drawn" : "") + ". Wheel zooms, drag pans, click opens a cell.";
+            SetMapStatus(terrainShort, terrainMore);
             if (_pendingMark is { } m) { _pendingMark = null; Map.Choose(m.X, m.Y); }
             // the buildings and captions follow the terrain: they take longer to read
-            string terrainSaid = _mapStatus;
-            SetMapStatus("reading buildings and places; " + terrainSaid);
+            string terrainSaid = terrainShort + " " + terrainMore;
+            SetMapStatus("Reading buildings and places.", terrainSaid);
             x.FeaturesOfAsync(worldKey, CancellationToken.None).ContinueWith(fr => ui.BeginInvoke(() =>
             {
                 if (gen != _generation || !string.Equals(_mapWorld, worldKey, StringComparison.OrdinalIgnoreCase)) return;
-                if (fr.IsFaulted) { SetMapStatus("buildings and places could not be read: " + fr.Exception!.GetBaseException().Message + " " + terrainSaid); return; }
+                if (fr.IsFaulted) { SetMapStatus("Buildings and places could not be read: " + fr.Exception!.GetBaseException().Message, terrainSaid); return; }
                 Map.ShowFeatures(fr.Result);
-                SetMapStatus(FormattableString.Invariant($"{fr.Result.Outlines.Count:N0} buildings and {fr.Result.Places.Count:N0} places, read in {fr.Result.Seconds:0.0} s. ") + terrainSaid);
+                SetMapStatus(FormattableString.Invariant($"{fr.Result.Outlines.Count:N0} buildings and {fr.Result.Places.Count:N0} places."),
+                    FormattableString.Invariant($"Buildings and places read in {fr.Result.Seconds:0.0} s. ") + terrainSaid);
             }), TaskScheduler.Default);
         }), TaskScheduler.Default);
     }
@@ -271,7 +281,24 @@ internal static class WorldView
         catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
     }
 
-    static void SetStatus(string s) { Status = s; Header.Text = s; }
+    /// <summary>The tab's top line: <paramref name="s"/>, short, and a dim "?" whose tooltip holds <paramref name="more"/>
+    /// and the load order's notes (correction 9). <see cref="Status"/> keeps the whole text for the state tools.</summary>
+    static void SetStatus(string s, string? more = null)
+    {
+        Status = more is null ? s : $"{s} ({more})";
+        var tip = string.Join("\n\n", new[] { more, Notes.Text }.Where(t => t is { Length: > 0 }));
+        SayWithMore(Header, s, tip.Length > 0 ? tip : null);
+    }
+
+    /// <summary>Show <paramref name="s"/> in <paramref name="tb"/>, with a dim "?" when there is more to say, which is then
+    /// its tooltip.</summary>
+    static void SayWithMore(TextBlock tb, string s, string? more)
+    {
+        tb.Inlines.Clear();
+        tb.Inlines.Add(new System.Windows.Documents.Run(s));
+        if (more is { Length: > 0 }) tb.Inlines.Add(new System.Windows.Documents.Run("  ?") { Foreground = Theme.Brush(Theme.Dim) });
+        tb.ToolTip = more is { Length: > 0 } ? char.ToUpperInvariant(more[0]) + more[1..] : null;
+    }
 
     /// <summary>The profile the Start tab has open, as a world to browse.</summary>
     internal static string OpenLauncherProfile()
@@ -326,9 +353,9 @@ internal static class WorldView
             FillMapWorlds();
             var x = _index;
             int exterior = x.Cells.Count(c => !c.IsPersistentCell && c.Worldspace is not null);
-            SetStatus(FormattableString.Invariant(
-                $"{order.Label}: {x.Plugins.Count} plugins, {x.Worldspaces.Count} worldspaces, {x.Interiors.Count:N0} interior cells, {exterior:N0} exterior cells; read in {IndexSeconds:0.0} s. Pick a cell or an object. Read-only."));
             if (x.Notes.Count > 0) Notes.Text = (Notes.Text + " " + string.Join(" ", x.Notes)).Trim();
+            SetStatus(FormattableString.Invariant($"{x.Plugins.Count} plugins, {x.Worldspaces.Count} worldspaces. Pick a cell or an object."),
+                FormattableString.Invariant($"{order.Label}: {x.Interiors.Count:N0} interior cells and {exterior:N0} exterior cells, read in {IndexSeconds:0.0} s. Nothing on this tab changes your files."));
             Shell.SetBanner($"the world of {order.Label} is open: {x.Worldspaces.Count} worldspaces and {x.Interiors.Count:N0} interior cells.");
         }), TaskScheduler.Default);
         return $"opening the world of {order.Label}; its tree fills when the load order has been read.";
@@ -651,7 +678,7 @@ internal static class WorldView
                 block = new[] { c.BlockA, c.BlockB }, subBlock = new[] { c.SubBlockA, c.SubBlockB }, label = CellLabel(c),
             }).ToList(),
             objects,
-            map = new { worldspace = _mapWorld, ready = Map.Terrain is not null, status = _mapStatus, seconds = MapSeconds, landCells = Map.Terrain?.LandCells, samples = Map.Terrain?.Samples, parent = Map.Terrain?.Parent, borrowedCells = Map.Terrain?.BorrowedCells,
+            map = new { worldspace = _mapWorld, ready = Map.Terrain is not null, status = _mapMore is null ? _mapStatus : $"{_mapStatus} ({_mapMore})", seconds = MapSeconds, landCells = Map.Terrain?.LandCells, samples = Map.Terrain?.Samples, parent = Map.Terrain?.Parent, borrowedCells = Map.Terrain?.BorrowedCells,
                         unreadable = Map.Terrain?.Unreadable, grid = Map.Terrain is { } t ? new[] { t.MinX, t.MinY, t.Width, t.Height } : null,
                         chosen = Map.Chosen is { } c ? new[] { c.X, c.Y } : null,
                         featuresReady = Map.Features is not null, featureSeconds = Map.Features?.Seconds, buildings = Map.Features?.Outlines.Count, places = Map.Features?.Places.Count,
