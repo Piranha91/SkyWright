@@ -185,8 +185,8 @@ public sealed class CandidateProfileWriteTests : IDisposable
         new CandidateFile(0, "baseline", "Test Drive", new[] { "OffMaster.esm", "Sewers.esp" }, null, Array.Empty<string>(), null).Write(old);
         var target = Opened(old);
         Assert.Null(target.OrderProfileDir);
-        Assert.StartsWith("the check's load order file old-candidate.json could not be read (", target.WriteRefusal);
-        Assert.EndsWith("), so writes are off for these results; run the check again to write on them.", target.WriteRefusal);
+        // round 3, point 8: in the app's words, the reader's schema detail kept for the log
+        Assert.Equal("these results were written by an older SkyWright, so writes are off for these results; run the check again to write on them.", target.WriteRefusal);
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
         Assert.Equal(target.WriteRefusal, ex.Message);
         Assert.False(File.Exists(PatchPath));

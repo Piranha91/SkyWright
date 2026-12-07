@@ -32,6 +32,14 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         const string off = "so writes are off for these results";
         HarnessShared.CandidateFile cand;
         try { cand = HarnessShared.CandidateFile.Read(orderFile); }
+        // round 3, point 8: a file of another SkyWright's schema is said in the app's words; the reader's sentence is kept as
+        // the inner exception, for the log
+        catch (InvalidDataException ex) when (SchemaOf(orderFile) is { } v && v != HarnessShared.ConfigurationIdentity.CurrentSchema)
+        {
+            throw new InvalidOperationException(v < HarnessShared.ConfigurationIdentity.CurrentSchema
+                ? $"these results were written by an older SkyWright, {off}; run the check again to write on them."
+                : $"these results were written by a newer SkyWright, {off}; open them in that version to write on them.", ex);
+        }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { throw new InvalidOperationException($"the check's load order file {Path.GetFileName(orderFile)} could not be read ({ex.Message.TrimEnd('.')}), {off}; run the check again to write on them."); }
         // the order is staged over the profile's own files (its implicit plugins among them): only the profile the check ran on
@@ -54,6 +62,19 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
             AddedByCheck = added,
             CheckWinners = winners,
         };
+    }
+
+    /// <summary>The schema a candidate file says it is written in, or null when it cannot be read.</summary>
+    static int? SchemaOf(string file)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            foreach (var prop in doc.RootElement.EnumerateObject())
+                if (string.Equals(prop.Name, "SchemaVersion", StringComparison.OrdinalIgnoreCase) && prop.Value.TryGetInt32(out var v)) return v;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+        return null;
     }
 
     /// <summary>The plugins the check added to the profile: those of the arm the results opened on (<paramref name="cand"/>)
