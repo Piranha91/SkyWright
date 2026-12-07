@@ -14,7 +14,18 @@ static class RenderBaseFacts
         HashSet<FormKey> markers, Dictionary<FormKey, string> editorIds, Dictionary<FormKey, string> types,
         Dictionary<FormKey, (Vec3 Min, Vec3 Max)> bounds)
     {
-        if (record is not IModeledGetter && record is not IArmorGetter) return;
+        if (record is not IModeledGetter && record is not IArmorGetter)
+        {
+            // a base with no model at all (a sound marker...): its editor ID and record type still name it in the 3D
+            // view's marker menu and tip, where it was "Other, no model" (correction 13); it has no mesh, mark or box
+            if (record is IPlaceableObjectGetter && record is ISkyrimMajorRecordGetter pr)
+            {
+                if (!string.IsNullOrWhiteSpace(pr.EditorID)) editorIds[pr.FormKey] = pr.EditorID!;
+                else editorIds.Remove(pr.FormKey);
+                types[pr.FormKey] = pr.GetType().Name.Replace("BinaryOverlay", "");
+            }
+            return;
+        }
         var rec = (ISkyrimMajorRecordGetter)record;
         if (BaseModel.Of(record) is { } mesh) meshes[rec.FormKey] = mesh;
         else meshes.Remove(rec.FormKey);
@@ -49,5 +60,7 @@ static class RenderBaseFacts
         check("RB6 a genuinely absent base remains unknown", types.ContainsKey(new FormKey(mod, 0x999)), false);
         Observe(new Static(key, SkyrimRelease.SkyrimSE) { Model = new Model { File = "new.nif" }, EditorID = "new" });
         check("RB7 later model and name are used", meshes[key] == "new.nif" && edids[key] == "new", true);
+        var sound = new FormKey(mod, 0x802); Observe(new SoundMarker(sound, SkyrimRelease.SkyrimSE) { EditorID = "AMBWindLP" });
+        check("RB8 a base with no model is named by its editor ID and type", edids.GetValueOrDefault(sound) == "AMBWindLP" && types.GetValueOrDefault(sound) == "SoundMarker" && !meshes.ContainsKey(sound), true);
     }
 }
