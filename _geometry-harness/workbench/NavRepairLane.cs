@@ -403,7 +403,8 @@ internal static class NavRepairLane
         const string kept = "so the repair was not taken back and nothing was removed";
         var folderName = Path.GetFileName(r.Folder);
         SkyWright.Core.Mo2Composition comp;
-        try { comp = SkyWright.Core.Mo2LoadOrder.ReadComposition(r.Target.ProfileDir); }
+        // the profile as MO2 has it now, not the check's order the session reads records on (round 2, point 1)
+        try { comp = SkyWright.Core.Mo2LoadOrder.ReadComposition(r.Target.OwnProfileDir); }
         catch (IOException ex) { throw new InvalidOperationException($"profile '{r.Target.Profile}' could not be read ({ex.Message.TrimEnd('.')}), {kept}; close what holds it and try again."); }
         if (comp.ActivePluginNames.Contains(r.Plugin))
             throw new InvalidOperationException($"{r.Plugin} is enabled in profile '{r.Target.Profile}', {kept}; untick it in Mod Organizer 2 first.");

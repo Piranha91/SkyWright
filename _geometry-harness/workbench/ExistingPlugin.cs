@@ -201,7 +201,8 @@ internal static class ExistingPlugin
         var name = NameOf(spelled);
         if (!s.AllowEditing) return (null, Off(name));
         if (IsOfficial(name, t.Game)) return (null, Official(name));
-        var order = t.LoadOrder().OrderedPaths;
+        // a plugin written into is one the modder's own profile loads, not one only the check's order holds (round 2, point 1)
+        var order = t.OwnLoadOrder().OrderedPaths;
         var loaded = order.FirstOrDefault(p => Path.GetFileName(p).Equals(name, StringComparison.OrdinalIgnoreCase));
         bool isPath = spelled.IndexOfAny(['\\', '/']) >= 0 || Path.IsPathRooted(spelled.Trim());
         if (isPath)

@@ -115,10 +115,10 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
 
     /// <summary>A desk on the fixture writing under <paramref name="output"/>, counting every houseCARL writer it starts.</summary>
     /// <paramref name="probe"/> and <paramref name="navedit"/>, when given, are read at each call, as the desk reads its inputs.
-    (RepairDesk Desk, Func<int> WritersStarted) Desk(string output, string tag, Func<string>? probe = null, Func<string>? navedit = null)
+    (RepairDesk Desk, Func<int> WritersStarted) Desk(string output, string tag, Func<string>? probe = null, Func<string>? navedit = null, string? staged = null)
     {
         int started = 0;
-        var desk = new RepairDesk(() => (_w.Candidate, new WriteTarget(_w.Instance, "P", _w.DataDir, output), probe?.Invoke() ?? NavRepairWorld.Probe, Path.Combine(_w.Root, "work-" + tag)),
+        var desk = new RepairDesk(() => (_w.Candidate, new WriteTarget(_w.Instance, "P", _w.DataDir, output) { OrderProfileDir = staged }, probe?.Invoke() ?? NavRepairWorld.Probe, Path.Combine(_w.Root, "work-" + tag)),
                                   t => { started++; return Task.FromResult(PatchWriter.OpenInProcess(t, Path.Combine(_w.Root, "hc-" + tag), TestCorpus.Path, _ => { })); },
                                   navedit ?? (() => NavRepairLane.NaveditExe(TestBuild.Layout.Root)));
         return (desk, () => started);
@@ -291,6 +291,35 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         Assert.True(again.Error, $"a second take-back was not refused: {again.Text}");
         Assert.Equal("there is no written repair to take back: none was written in this session, or it was taken back already.", again.Text);
         Assert.Equal(before, Listing(output));
+    }
+
+    /// <summary>Round 2, point 1: with results open the session reads records on a staged copy of the check's order; the
+    /// take-back still asks the profile as MO2 has it now, so a repair ticked in the real profile (not in the copy) is
+    /// refused and nothing is removed.</summary>
+    [Fact]
+    public async Task A_take_back_with_a_staged_order_reads_the_real_profile_and_refuses_an_enabled_repair()
+    {
+        var output = Path.Combine(_w.Root, "out-tbstaged"); Directory.CreateDirectory(output);
+        var prof = Path.Combine(_w.Instance, "profiles", "P");
+        var staged = Path.Combine(_w.Root, "staged", "P"); Directory.CreateDirectory(staged);
+        foreach (var f in Directory.EnumerateFiles(prof)) File.Copy(f, Path.Combine(staged, Path.GetFileName(f)), true);
+        var (desk, _) = Desk(output, "tbstaged", staged: staged);
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavTr")));
+        var written = Listing(output);
+        string plugins = File.ReadAllText(Path.Combine(prof, "plugins.txt"));
+        try
+        {
+            File.WriteAllText(Path.Combine(prof, "plugins.txt"), plugins + "*WbNavTr.esp\n");   // ticked in MO2, not in the copy
+            var r = await tools.Call("workbench_act", A(("verb", "repair_take_back")));
+            Assert.True(r.Error, $"a repair enabled in the real profile was taken back: {r.Text}");
+            Assert.Equal("WbNavTr.esp is enabled in profile 'P', so the repair was not taken back and nothing was removed; untick it in Mod Organizer 2 first.", r.Text);
+            Assert.Equal(written, Listing(output));
+        }
+        finally { File.WriteAllText(Path.Combine(prof, "plugins.txt"), plugins); }
+        await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
+        Assert.Empty(Listing(output).Keys);
     }
 
     /// <summary>C2700 (r12, defect 2): a take-back is refused in one sentence, removing nothing, when the patch changed since

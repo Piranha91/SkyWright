@@ -24,6 +24,9 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// Data folder, the mods folder and MO2's overwrite folder, relocated or not. Every read of the target's plugins in
     /// order goes through this one, so none misses a plugin MO2 put in overwrite.</summary>
     internal SkyWright.Core.Mo2OrderResult LoadOrder() => SkyWright.Core.Mo2LoadOrder.Build(ProfileDir, ModsDir, DataDir, Folders.OverwriteDir);
+    /// <summary>The profile's own load order as MO2 has it now (<see cref="OwnProfileDir"/>), whatever order the session
+    /// reads records on: for the guards that ask what the modder's game will load.</summary>
+    internal SkyWright.Core.Mo2OrderResult OwnLoadOrder() => SkyWright.Core.Mo2LoadOrder.Build(OwnProfileDir, ModsDir, DataDir, Folders.OverwriteDir);
     public override string ToString() => $"instance '{Instance}', profile '{Profile}'" + (Output is null ? "" : $", output '{Output}'");
 }
 
@@ -51,8 +54,8 @@ internal sealed class PatchWriter : IAsyncDisposable
             throw new InvalidOperationException($"writes to {target} are refused: {why}");
         if (!File.Exists(corpusPath))
             throw new InvalidOperationException($"the SkyWright rulebook is not at '{corpusPath}'; run scripts\\build.ps1 -Rulebook, or set WB_CORPUS.");
-        if (!Directory.Exists(target.ProfileDir))
-            throw new InvalidOperationException($"the profile folder '{target.ProfileDir}' does not exist; name a profile of that instance.");
+        if (!Directory.Exists(target.OwnProfileDir))
+            throw new InvalidOperationException($"the profile folder '{target.OwnProfileDir}' does not exist; name a profile of that instance.");
     }
 
     /// <summary>houseCARL's code in this process against <paramref name="target"/>, with no program started, after the
