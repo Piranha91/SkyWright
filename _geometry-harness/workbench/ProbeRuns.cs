@@ -552,19 +552,23 @@ internal static class ProbeRuns
 
     static string Clock(double seconds) => TimeSpan.FromSeconds(Math.Max(0, Math.Round(seconds))).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
 
+    /// <summary>The stage the pipeline record <paramref name="p"/> is in and when it started, from its last
+    /// "stage NAME started TIME" note (runcontrol's Driver writes it); (null, null) before the first.</summary>
+    internal static (string? Stage, DateTimeOffset? Started) StageNote(RunRecord p)
+    {
+        var last = p.Notes.LastOrDefault(n => n.StartsWith("stage ", StringComparison.Ordinal));
+        if (last is null) return (null, null);
+        var parts = last.Split(' ');
+        DateTimeOffset? at = parts.Length > 3 && DateTimeOffset.TryParse(parts[3], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+        return (parts.Length > 1 ? parts[1] : null, at);
+    }
+
     /// <summary>The pipeline's place in this store's run, or null when no pipeline record is live.</summary>
     internal static PipelineAt? Pipeline(string store)
     {
         var p = Active(store, "runcontrol-run").FirstOrDefault();
         if (p is null) return null;
-        string? stage = null; DateTimeOffset? at = null;
-        var last = p.Notes.LastOrDefault(n => n.StartsWith("stage ", StringComparison.Ordinal));
-        if (last is not null)
-        {
-            var parts = last.Split(' ');
-            stage = parts.Length > 1 ? parts[1] : null;
-            if (parts.Length > 3 && DateTimeOffset.TryParse(parts[3], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t)) at = t;
-        }
+        var (stage, at) = StageNote(p);
         var st = p.Stages.FirstOrDefault(s => s.Id == "stages");
         int steps = (int)(st?.Total ?? 0), step = (int)Math.Min((st?.Processed ?? 0) + 1, Math.Max(1, steps));
         return new PipelineAt(stage, step, steps, at, p.StartedUtc, ChecksStart(store));

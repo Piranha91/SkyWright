@@ -224,7 +224,9 @@ public sealed class PipelineViewRenderTests
         var later = scanning with { Checks = checks.Select(c => c.Id == sweep[0].Id ? c with { State = "running", Without = done, With = new PipeRun("running", 20, Exe: "contactprobe", Pass: "pass 1 of 3") }
             : c.Id == sweep[1].Id ? c with { State = "waiting", Without = new PipeRun("done", 57) } : c).ToList() };
         var preparing = ready with { Phase = "preparing", PrepPart = 2, Seconds = 60 };
-        Exception? failed = null; var said = new List<string>(); var saidLater = new List<string>(); string? prepSaid = null;
+        // the scan has just left "ready" and its run has no record yet: the first part, with no time of its own
+        var starting = ready with { Phase = "preparing", PrepPart = 0 };
+        Exception? failed = null; var said = new List<string>(); var saidLater = new List<string>(); string? prepSaid = null, startSaid = null, recordSaid = null;
         IReadOnlyList<double>? sweepStops = null, lightStops = null;
         var clock = new DateTime(2026, 12, 7, 0, 15, 0, DateTimeKind.Utc);
         ShellCollection.Ui.Value.Invoke(() =>
@@ -251,6 +253,20 @@ public sealed class PipelineViewRenderTests
                     }
                     host.Child = null;
                 }
+                // the idle page is drawn at 00:15:00 and left open; the scan starts twenty minutes later and is drawn 5 s
+                // after that: its clock counts from the scan's start, not from the idle page's first draw (correction 1)
+                PipelineView.Now = () => clock.AddMinutes(-20);
+                PipelineView.Show(ready, "Skyrim Sewers 4", _ => null);
+                PipelineView.Now = () => clock.AddMinutes(-20).AddSeconds(30);
+                PipelineView.Show(ready, "Skyrim Sewers 4", _ => null);
+                PipelineView.Now = () => clock.AddSeconds(-5);
+                PipelineView.Show(starting, "Skyrim Sewers 4", _ => null);
+                PipelineView.Now = () => clock;
+                PipelineView.Show(starting, "Skyrim Sewers 4", _ => null);
+                startSaid = Texts(el0).FirstOrDefault(t => t.StartsWith(PipeModel.PrepWords[0], StringComparison.Ordinal));
+                // once the run has a record, the step's own time is drawn, whatever the page's clock says
+                PipelineView.Show(starting with { StepSeconds = 12 }, "Skyrim Sewers 4", _ => null);
+                recordSaid = Texts(el0).FirstOrDefault(t => t.StartsWith(PipeModel.PrepWords[0], StringComparison.Ordinal));
                 // the step's clock: the step began at 00:15:00 and the page is drawn 47 s later
                 PipelineView.Now = () => clock;
                 PipelineView.Show(preparing, "Skyrim Sewers 4", _ => null);
@@ -266,6 +282,8 @@ public sealed class PipelineViewRenderTests
             finally { PipelineView.Now = now0; if (owner is not null && el0.Parent is null) owner.Children.Insert(at, el0); }
         });
         Assert.True(failed is null, "the channel did not draw: " + failed);
+        Assert.Equal($"{PipeModel.PrepWords[0]} · 0:05", startSaid);
+        Assert.Equal($"{PipeModel.PrepWords[0]} · 0:12", recordSaid);
         Assert.Equal($"{PipeModel.PrepWords[2]} · 0:47", prepSaid);
         Assert.Equal(new[] { 0.5 }, sweepStops);
         Assert.Empty(lightStops!);

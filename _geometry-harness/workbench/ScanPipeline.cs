@@ -39,6 +39,8 @@ internal sealed record PipeModel(string Phase, int PrepPart, string CollectState
     /// <summary>What the scan's plan says each setup is (its arm's provenance: "without-selection", "combined", or the arm's
     /// own role in words); null before the plan exists.</summary>
     internal string? WithoutSetup { get; init; }
+    /// <summary>How long the step going now has run, from its start in the run's record; null when the run has no record yet.</summary>
+    internal double? StepSeconds { get; init; }
     internal string? WithSetup { get; init; }
 }
 
@@ -151,11 +153,12 @@ internal static class ScanPipeline
         var probes = plan.Select(p => p.Exe).OfType<string>().Append("conflictdiff").ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var pipe = all.Where(r => r.Op == "runcontrol-run").OrderByDescending(r => r.StartedUtc).FirstOrDefault();
-        string? stage = null;
-        if (pipe?.Notes.LastOrDefault(n => n.StartsWith("stage ", StringComparison.Ordinal)) is { } note) stage = note.Split(' ') is { Length: > 1 } parts ? parts[1] : null;
+        var (stage, stageAt) = pipe is null ? (null, null) : ProbeRuns.StageNote(pipe);
         bool live = !ended;
         double seconds = pipe is null ? 0 : pipe.EndedUtc is { } e ? (e - pipe.StartedUtc).TotalSeconds : (now - pipe.StartedUtc).TotalSeconds;
         int prepIdx = stage is null ? 0 : Array.IndexOf(Prep, stage) is var i and >= 0 ? i : 4;
+        // how long the step going now has run, from its own start in the run's record (the run's start before the first step)
+        double? stepSeconds = pipe is null ? null : Math.Max(0, ((pipe.EndedUtc ?? now) - (stageAt ?? pipe.StartedUtc)).TotalSeconds);
         bool collecting = stage is "scenes" or "records" or "bundle";
 
         RunRecord? LiveProbe(DateTimeOffset since) => all.Where(r => r.EndedUtc is null && r.ParentRunId is null && probes.Contains(r.Op) && r.StartedUtc >= since)
@@ -311,7 +314,7 @@ internal static class ScanPipeline
         if (ended && stopped) checks = checks.Select(c => c.State == "running" ? c with { State = "stopped" } : c).ToList();
         string collect = phase == "done" ? "done" : collecting ? (ended ? "stopped" : "running") : "waiting";
         return new PipeModel(phase, phase is "done" || prepIdx >= 4 ? 4 : prepIdx, collect, checks, doneCount, planned2, current, Math.Max(0, seconds))
-            { WithoutSetup = pf.WithoutSetup, WithSetup = pf.WithSetup };
+            { WithoutSetup = pf.WithoutSetup, WithSetup = pf.WithSetup, StepSeconds = stepSeconds };
     }
 
     /// <summary>The run's word on a finished check, from its ledger rows with the selected mods: "found something" when a

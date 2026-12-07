@@ -58,12 +58,12 @@ public sealed class ScanPipelineTests : IDisposable
     void Row(string id, string arm, string status, string? detector = null, string? part = null, string? detail = null) =>
         _ledger[$"{id}__{arm}" + (part is null ? "" : "__" + part)] = new { checkId = id, armId = arm, part, status, detector, detail };
 
-    void Pipe(string stage, bool ended = false)
+    void Pipe(string stage, bool ended = false, double stageAt = 0)
     {
         var r = Rec("runcontrol-run", 0, ended ? 1500 : null);
         foreach (var s in new[] { "census", "prepare", "scope", "plan", "evaluate", "scenes", "bundle" })
         {
-            r.Notes.Add($"stage {s} started {_t0:O}");
+            r.Notes.Add($"stage {s} started {(s == stage ? _t0.AddSeconds(stageAt) : _t0):O}");
             if (s == stage) break;
         }
         if (!ended) File.WriteAllText(Path.Combine(_run, "runlog", "active", r.RunId + ".json"), JsonSerializer.Serialize(r, RunContract.Json));
@@ -169,6 +169,18 @@ public sealed class ScanPipelineTests : IDisposable
         expect.RemoveAll(sweep.Contains); expect.InsertRange(at, sweep);
         Assert.Equal(expect, Plan().Select(p => p.Id));
         Assert.Equal(expect, ScanPipeline.Ready(Plan()).Checks.Select(c => c.Id));
+    }
+
+    [Fact]
+    public void AStepsTimeIsCountedFromItsOwnStartInTheRunsRecord()
+    {
+        // Piranha's item 14, correction 1: the step's clock is the step's own, not the page's; before the first step it is
+        // the run's, and the idle page has none
+        Pipe("scope", stageAt: 30);
+        var m = Read(now: 77);
+        Assert.Equal(("preparing", 2), (m.Phase, m.PrepPart));
+        Assert.Equal(47, m.StepSeconds!.Value, 3);
+        Assert.Null(ScanPipeline.Ready(Plan()).StepSeconds);
     }
 
     [Theory]

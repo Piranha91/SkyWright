@@ -137,9 +137,13 @@ internal static class PipelineView
         // a scan stopped or failed while getting ready: that step says so and its stripes stop
         bool halted = m.Phase is "stopped" or "failed";
         // a step that has no counter says how long it has run, so a long one reads as alive (Piranha's item 14)
-        if (m.PrepPart != _prepPart) { _prepPart = m.PrepPart; _prepSince = Now(); }
+        // the time is the step's own, from the run's record; before the run has one, counted here from when the scan left
+        // "ready" (the idle page also has part 0, so a change of part alone would count from the page's first draw)
+        int prepKey = ready ? -1 : m.PrepPart;
+        if (prepKey != _prepPart) { _prepPart = prepKey; _prepSince = Now(); }
+        double stepTime = m.StepSeconds ?? (Now() - _prepSince).TotalSeconds;
         string prepWords = ready ? "" : prepDone ? "done" : halted ? (m.Phase == "stopped" ? "stopped" : "ended with an error")
-            : $"{PipeModel.PrepWords[m.PrepPart]} · {ScanPipeline.Clock((Now() - _prepSince).TotalSeconds)}";
+            : $"{PipeModel.PrepWords[m.PrepPart]} · {ScanPipeline.Clock(stepTime)}";
         Set(prep, ready ? 0 : prepDone ? 1 : m.PrepPart / 4.0, !ready && !prepDone && !halted ? 0.25 : 0, ready ? "ready" : prepDone || halted ? "done" : "active", ready,
             prepWords, null, stops: new[] { 0.25, 0.5, 0.75 });
         row++;
