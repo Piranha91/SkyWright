@@ -8,12 +8,17 @@ namespace Workbench;
 /// Folder a new patch's SkyWright folder goes in (null: the instance's mods folder, the server's default lane).</summary>
 internal sealed record WriteTarget(string Instance, string Profile, string DataDir, string? Output = null)
 {
+    /// <summary>A staged profile folder holding the load order the open results were measured on
+    /// (<see cref="CandidateProfile"/>), read in place of the profile's own; null reads the profile's.</summary>
+    internal string? OrderProfileDir { get; init; }
     /// <summary>The folder new patches' SkyWright folders are made in.</summary>
     internal string PatchRoot => Output ?? ModsDir;
     internal string Game => Path.GetDirectoryName(Path.GetFullPath(DataDir.TrimEnd('\\', '/')))!;
     internal SkyWright.Core.Mo2FolderPaths Folders { get; } = SkyWright.Core.Mo2Instance.Folders(Instance);
     internal string ModsDir => Folders.ModsDir;
-    internal string ProfileDir => Path.Combine(Folders.ProfilesDir, Profile);
+    internal string ProfileDir => OrderProfileDir ?? OwnProfileDir;
+    /// <summary>The profile's own folder in the instance, whatever order the session reads.</summary>
+    internal string OwnProfileDir => Path.Combine(Folders.ProfilesDir, Profile);
 
     /// <summary>The target's load order as the in-process houseCARL service reads it: the profile's lists over the game's
     /// Data folder, the mods folder and MO2's overwrite folder, relocated or not. Every read of the target's plugins in

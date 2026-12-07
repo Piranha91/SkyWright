@@ -289,10 +289,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     IReadOnlyList<string> OffInProfile(WriteTarget? t)
     {
         if (t is null || SceneDirector.Order?.OrderFile is not { } file) return Array.Empty<string>();
-        string key = file + "|" + t.ProfileDir;
+        // the profile's own lists, not the scene's staged order the writer reads: this names what MO2 has switched off
+        string key = file + "|" + t.OwnProfileDir;
         if (_offInProfile is { } c && c.Key == key) return c.Off;
         IReadOnlyList<string> off;
-        try { off = PatchMasters.OffInProfile(HarnessShared.CandidateFile.Read(file).Plugins, Mo2LoadOrder.ReadComposition(t.ProfileDir)); }
+        try { off = PatchMasters.OffInProfile(HarnessShared.CandidateFile.Read(file).Plugins, Mo2LoadOrder.ReadComposition(t.OwnProfileDir)); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { off = Array.Empty<string>(); }
         _offInProfile = (key, off);
         return off;
