@@ -392,7 +392,7 @@ internal sealed class BundleConflicts
             var check = name.Split("__")[0];
             if (!listed.Contains(check)) continue;   // said once in the notes
             var exec = r.TryGetProperty("result", out var res) && res.TryGetProperty("execution", out var ex) && ex.ValueKind == JsonValueKind.String ? ex.GetString()! : "";
-            if (exec is "skipped-user" or "not-opted-in" || checks.Any(c => c.CheckId == check)) continue;   // not ticked, or already listed
+            if (exec is "skipped-user" or "not-opted-in" or "held-back" || checks.Any(c => c.CheckId == check)) continue;   // not ticked, or already listed
             bool accepted = r.TryGetProperty("validation", out var val) && val.TryGetProperty("accepted", out var acc) && acc.ValueKind == JsonValueKind.True;
             string why = string.Join("; ", (r.TryGetProperty("validation", out var v2) && v2.TryGetProperty("rejections", out var rj) && rj.ValueKind == JsonValueKind.Array
                 ? rj.EnumerateArray().Select(x => $"{x.GetProperty("cause").GetString()}: {(x.TryGetProperty("detail", out var d) ? d.GetString() : "")}") : Enumerable.Empty<string>()));

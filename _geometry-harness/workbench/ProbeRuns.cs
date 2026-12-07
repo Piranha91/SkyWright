@@ -719,7 +719,7 @@ internal static class ProbeRuns
                 if (!saidFor.ContainsKey(arm)) saidFor[arm] = ("not applicable", false);
                 continue;
             }
-            if (status is "skipped-user" or "not-opted-in") continue;
+            if (status is "skipped-user" or "not-opted-in" or "held-back") continue;
             if (status is not ("completed" or "reused"))
             {
                 failed ??= $"failed {arm}: {status}" + (S(row, "cause") is { } c ? $" ({c})" : "") + (S(row, "detail") is { } d ? $": {d}" : "");

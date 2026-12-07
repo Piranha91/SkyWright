@@ -115,7 +115,8 @@ public static class SweepRows
         else
         {
             status = Ev.Eq(st, "not-applicable") ? "not-applicable"
-                : st is "excluded" or "skipped-user" or EvalStore.NotOptedIn ? "skipped-user" : "unsupported";
+                : st is EvalStore.NotOptedIn ? "held-back"
+                : st is "excluded" or "skipped-user" ? "skipped-user" : "unsupported";
             cause = null;
             detail = $"plan status {Ev.Str(st)}: this arm was not going to be measured";
         }

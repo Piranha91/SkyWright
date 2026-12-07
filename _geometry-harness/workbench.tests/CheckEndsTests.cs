@@ -98,7 +98,7 @@ public sealed class CheckEndsTests
     }
 
     // a row that is a result or a setup with nothing to do, not an ending without a result
-    static readonly string[] NotAnEnding = { "completed", "reused", "not-applicable", "skipped-user", "not-opted-in", "excluded" };
+    static readonly string[] NotAnEnding = { "completed", "reused", "not-applicable", "skipped-user", "not-opted-in", "held-back", "excluded" };
 
     [Fact]
     public void EveryReasonTheScanCanWriteHasItsOwnPlainSentence()

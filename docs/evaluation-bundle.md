@@ -387,7 +387,7 @@ matching `Configuration.Source`, is not agreement with the request. Each of thes
   populations over the same plugins carry different fingerprints and **both pass**: content is compared to the
   request, fingerprints only within one population and state.
 
-Execution status (closed): `completed`, `rejected(<cause>)`, `failed`, `refused`, `skipped-user`,
+Execution status (closed): `completed`, `rejected(<cause>)`, `failed`, `refused`, `skipped-user`, `held-back`,
 `skipped-budget`, `stopped(deadline)`, `blocked(<what>)`, `unsupported`, `manual`, `not-applicable`,
 `pending`, `running`, `interrupted`, `invalidated(<what>)`, `refused-reuse(<gap>)`, `reused`.
 
@@ -627,7 +627,8 @@ A registry check may carry `optIn: true` (only with `required: false`). It is
 planned only when the caller names it: `runcontrol plan --opt-in CHECK` (repeatable; naming a check that is not opt-in is
 refused). Opting in makes the check **required for that run** (`required: true`, `optedIn: true` on the plan row, and
 `explicitDecisions.optIn` lists it), so an evaluation that asked for it cannot finalize complete without it. Not opted
-in, its rows are `not-opted-in`: `run` accounts them `skipped-user` with a sentence naming `--opt-in`, they never block,
+in, its rows are `not-opted-in`: `run` accounts them `held-back` (the registry held them back, not the caller) with a
+sentence naming `--opt-in`, they never block,
 they never count as unknown applicability, and finalize lists them under `unassessed.notOptedIn`. A plan that opts in
 to nothing carries no `optIn` key, so the plans of registries without opt-in checks are unchanged.
 

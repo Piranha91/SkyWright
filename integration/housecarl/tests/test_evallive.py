@@ -279,8 +279,8 @@ def main():
         check(un.get("notOptedIn") == [CID], "K14: the disposition lists the check under notOptedIn")
         led = load(live / "ledger.json")["entries"]
         rows = [e for e in led.values() if e["checkId"] == CID]
-        check(rows and all(e["status"] == "skipped-user" for e in rows),
-              "K14: the ledger accounts it skipped-user (opt-in, not requested)")
+        check(rows and all(e["status"] == "held-back" for e in rows),
+              "K14: the ledger accounts it held-back (opt-in, not requested)")
         rcs = [load(p) for p in (live / "receipts").glob(f"{CID}*.json")]
         check(bool(rcs) and not any(launched(rc) for rc in rcs),
               "K14: no child process was launched for it (no receipt records an argvShape)")

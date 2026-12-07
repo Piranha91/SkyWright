@@ -197,13 +197,13 @@ internal static class ScanPipeline
             // a row the ledger marks running is settled by the records: the sweep marks all its rows running at once, while
             // its probes take turns
             if (rows.Any(r => r.Status == "running")) return fromRecords;
-            if (rows.All(r => r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("na");
+            if (rows.All(r => r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "held-back" or "excluded")) return new PipeRun("na");
             // runcontrol refused it by design on this setup: it has nothing to compare here, which is not a failure of the
             // check; any other blocked(...) is a failure and falls through to "failed"
-            if (rows.All(r => RefusedByDesign(r.Status) || r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("blocked", fromRecords.Seconds);
+            if (rows.All(r => RefusedByDesign(r.Status) || r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "held-back" or "excluded")) return new PipeRun("blocked", fromRecords.Seconds);
             if (rows.All(r => r.Status is "completed" or "reused" or "not-applicable")) return fromRecords with { State = "done", Fraction = null, Count = null, Pass = null };
             // the scan's own reason: a row's status that is neither a result nor a refusal, the one where the trouble began
-            var bad = rows.Where(r => r.Status is not ("completed" or "reused" or "not-applicable" or "skipped-user" or "not-opted-in" or "excluded") && !RefusedByDesign(r.Status))
+            var bad = rows.Where(r => r.Status is not ("completed" or "reused" or "not-applicable" or "skipped-user" or "not-opted-in" or "held-back" or "excluded") && !RefusedByDesign(r.Status))
                           .OrderBy(r => CheckEnds.Rank(r.Status)).ThenBy(r => r.Part is null or "arm" ? 0 : 1).FirstOrDefault();
             return fromRecords with { State = "failed", End = bad?.Status ?? fromRecords.End, EndDetail = bad is null ? fromRecords.EndDetail : bad.Detail };
         }

@@ -219,9 +219,10 @@ public static class EvaluateRun
             ex.Account(check, arm, "blocked(payload-missing)", "blocked-prerequisite",
                 "the supplied arm declares files that are not in the configuration: "
                 + string.Join(", ", PyValue.Iter(PyValue.Dict(arm["supplied"])["payloadMissing"]).Select(x => (string)x!)));
+        // the registry holds the check back (optIn): the caller did not leave it out, so it is not skipped-user
         else if (Ev.Eq(st, EvalStore.NotOptedIn))
-            ex.Account(check, arm, "skipped-user", null,
-                "opt-in check, not requested (`plan --opt-in " + cid + "`): it was not run and this evaluation says nothing about it");
+            ex.Account(check, arm, "held-back", null,
+                "the check registry holds this check back (optIn) until it is confirmed, and it was not requested (`plan --opt-in " + cid + "`): it was not run and this evaluation says nothing about it");
         else return false;
         return true;
     }
