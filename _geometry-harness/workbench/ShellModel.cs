@@ -83,7 +83,7 @@ internal abstract record ClickPlan
 
 internal static class ClickThrough
 {
-    /// <summary>Land on <paramref name="refKey"/> in this scene when it is drawn here; else rebuild the scene for its cell
+    /// <summary>Land on <paramref name="refKey"/> in this scene when it is drawn here or its cell is this scene's; else rebuild the scene for its cell
     /// (the worklist's cell switch) when that cell is one the worklist holds and nothing is staged; else refuse in one sentence.</summary>
     internal static ClickPlan Plan(string refKey, string? refCell, string? sceneCell, IReadOnlyList<string> worklistCells,
                                    int staged, Func<FormKey, bool> drawnHere, string? writing = null)
@@ -92,8 +92,9 @@ internal static class ClickThrough
         if (drawnHere(key)) return new ClickPlan.Land(key);
         if (refCell is null)
             return new ClickPlan.Refuse($"the bundle does not say which cell {refKey} is in (its names enrichment did not read it), so it cannot be loaded.");
-        if (string.Equals(refCell, sceneCell, StringComparison.OrdinalIgnoreCase))
-            return new ClickPlan.Refuse($"{refKey} is in this cell but the scene did not draw it (no model, a marker, or disabled); nothing to land on.");
+        // in this cell but not drawn: the scene's host lands on its stand-in or its record's place and says why it is
+        // not drawn, from what the scan read of it; a reason guessed here could be untrue (feedback item 21)
+        if (string.Equals(refCell, sceneCell, StringComparison.OrdinalIgnoreCase)) return new ClickPlan.Land(key);
         int i = worklistCells.Select((c, n) => (c, n)).FirstOrDefault(x => string.Equals(x.c, refCell, StringComparison.OrdinalIgnoreCase), (null!, -1)).n;
         if (i < 0) return new ClickPlan.Refuse($"{refKey}'s cell {refCell} is not one this session can load; reopen the bundle.");
         if (staged > 0 && writing is not null) return new ClickPlan.Refuse(EditSession.WhileWriting(writing));

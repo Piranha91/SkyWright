@@ -92,7 +92,7 @@ internal sealed partial class WorkbenchHost
     {
         if (TargetFromEnv() is not { } target)
         {
-            Shell.SetBanner("The record view needs the profile your patch is written for: open a profile in the launcher first, then open the record again.");
+            Shell.SetBanner("Open a profile on the Start page first.", "the record view needs the profile your patch is written for; open the record again after that");
             return;
         }
         // a written patch's record, or any record in a read-only scene, opens read only: no write would use a choice there
@@ -159,8 +159,8 @@ internal sealed partial class WorkbenchHost
                     catch (Exception ex)
                     {
                         MemoryFailure.ThrowIfOutOfMemory(ex);
-                        Shell.SetBanner($"The written patch {plugin} could not be read ({(ex is AggregateException ae ? ae.GetBaseException() : ex).Message.TrimEnd('.')}); "
-                                        + "it may have been removed or be open in another program: check the Output Folder, then click Parent records again.");
+                        Shell.SetBanner($"The patch {plugin} could not be read.",
+                                        $"{(ex is AggregateException ae ? ae.GetBaseException() : ex).Message.TrimEnd('.')}; it may have been removed or be open in another program: check the Output Folder, then click Parent records again");
                     }
                 }
             // a menu names each record as a modder reads it: kind, EditorID and FormID
@@ -173,7 +173,7 @@ internal sealed partial class WorkbenchHost
                 }
                 catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); }   // the FormIDs stand
             }
-            if (items.Count == 0) { Shell.SetBanner("No parent record yet: stage an edit, or write a patch, and its cells and worldspace are listed here."); return; }
+            if (items.Count == 0) { Shell.SetBanner("No parent record yet.", "stage an edit or write a patch, and its cells and worldspace are listed here"); return; }
             if (items.Count == 1) { await OpenParentRecordAsync(items[0].Record, items[0].Path); return; }
             var menu = new ContextMenu();
             foreach (var it in items)

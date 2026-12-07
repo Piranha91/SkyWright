@@ -344,7 +344,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         ResultDetail.OpenParentCell = cell =>
         {
             if (FormKey.TryFactory(cell, out var k)) _ = OpenParentRecordAsync(k);
-            else Shell.SetBanner($"This row names its cell as '{cell}', which is not a record SkyWright can open; open the cell from an edit's Cell record instead.");
+            else Shell.SetBanner($"Cell '{cell}' cannot be opened from here.", "it is not a record SkyWright can open; open the cell from an edit's Cell record instead");
         };
         DockPanel.SetDock(buttons, Dock.Right);
         var tools = ToolsRow();
@@ -418,7 +418,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (Shell.SwitchClock is { } sw)
         {
             Say(FormattableString.Invariant($"cell switch to {Shell.SwitchCell}: scene rebuilt in {sw.Elapsed.TotalSeconds:0.0} s (request to window back)"));
-            Shell.SetBanner(FormattableString.Invariant($"cell {Shell.SwitchCell} loaded in {sw.Elapsed.TotalSeconds:0.0} s"));
+            Shell.SetBanner(FormattableString.Invariant($"Cell {Shell.SwitchCell} loaded in {sw.Elapsed.TotalSeconds:0.0} s."));
             Shell.SwitchClock = null;
         }
 
@@ -868,10 +868,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             // why, in the walk's own word when it read the reference: no model (a light, a marker), disabled, deleted; else it is not in this cell's scene
             string why = _opt.RefOutcomes is { } ro && ro.TryGetValue(key, out var w) ? (w.Outcome == "drawn" ? "its model could not be read" : NotDrawnWords(w.Outcome))
-                       : "the scene's walk did not meet it in this cell or the cells around it";
+                       : "it is not among the objects this scene read in this cell and the cells around it";
             if (LandOnRecordPlace(key, why)) return true;
             Select(null);                                   // the last object landed on is not this one: nothing stays selected in its place
-            Shell.SetBanner($"{key} is not drawn in this scene ({why}); nothing to land on.");
+            Shell.SetBanner($"{key} is not drawn here.", why);
             Shell.LastLanding = $"{key}: not drawn ({why})";
             return false;
         }
@@ -952,7 +952,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         SyncCamera();
         string why = outcome.Length > 0 ? NotDrawnWords(outcome) : "it is not drawn";
-        Shell.SetBanner($"{key} has no model of its own ({why}); the view shows a stand-in in cyan: {what}.");
+        Shell.SetBanner($"{key} has no model; cyan marks its place.", $"{why}; the cyan stand-in is {what}");
         Shell.LastLanding = $"{key}: a stand-in, {what}";
         UpdateKey(); Invalidate("stand-in");
         return true;
@@ -967,7 +967,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var index = LoadOrderIndexes.For(order);
         if (!index.IsCompletedSuccessfully)
         {
-            Shell.SetBanner($"{key} is not drawn in this scene ({why}), and the load order is still being read, so where its record places it is not known yet; try Zoom to again in a moment.");
+            Shell.SetBanner($"{key} is not drawn here. Try Zoom to again in a moment.", $"{why}; the load order is still being read, so where its record places it is not known yet");
             Shell.LastLanding = $"{key}: not drawn ({why}); its place not known yet";
             return true;
         }
@@ -976,7 +976,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         try { at = index.Result.Locate(key.ToString()); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Shell.SetBanner($"{key} is not drawn in this scene ({why}), and its record could not be read: {ex.Message}");
+            Shell.SetBanner($"{key} is not drawn here, and its record could not be read.", $"{why}; {ex.Message}");
             return true;
         }
         if (at?.Position is not { Length: >= 3 } pos) return false;
@@ -986,7 +986,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (!here)
         {
             Select(null);
-            Shell.SetBanner($"{key} is not in this scene ({why}): its record places it in {(at.Cell is { } c ? "cell " + c : "worldspace " + at.Worldspace)}, so open that cell to see it.");
+            Shell.SetBanner($"{key} is in {(at.Cell is { } c ? "cell " + c : "worldspace " + at.Worldspace)}; open that cell to see it.", why);
             Shell.LastLanding = $"{key}: in another cell ({at.Cell ?? at.Worldspace})";
             return true;
         }
@@ -1002,7 +1002,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var flat = MathF.Sqrt((p.X - _eye.X) * (p.X - _eye.X) + (p.Y - _eye.Y) * (p.Y - _eye.Y));
         _pitch = MathF.Atan2(_eye.Z - p.Z, MathF.Max(flat, 1f)) * 180f / MathF.PI;
         SyncCamera();
-        Shell.SetBanner($"{key} is not drawn in this scene ({why}); the view looks at where its record places it, marked with a cyan diamond.");
+        Shell.SetBanner($"{key} is not drawn here; the cyan diamond marks its place.", $"{why}; the diamond is where its record places it");
         Shell.LastLanding = $"{key}: not drawn ({why}); looked at its record's place";
         UpdateKey(); Invalidate("stand-in");
         return true;
@@ -1303,12 +1303,12 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             var said = FormattableString.Invariant($"loaded cells: {_queueBuilt} cell(s) built in {_queueClock.Elapsed.TotalSeconds:0.0} s; {_live.Held.Count - _live.FarHeld} whole ({_live.Grids}x{_live.Grids}), {_live.FarHeld} with their large references only")
                 + (_live.FarOn ? FormattableString.Invariant($" (far grid {_live.FarWidth}x{_live.FarWidth})") : "");
-            Say(said); Shell.SetBanner(said);
+            Say(said); Shell.SetBanner(FormattableString.Invariant($"Loaded {_queueBuilt} cells in {_queueClock.Elapsed.TotalSeconds:0.0} s."), said);
             UpdateMarks();
         }
         else
         {
-            Shell.SetBanner($"building loaded cells: {_queueBuilt} built, {_queue.Count} to go");
+            Shell.SetBanner($"Loading cells: {_queueBuilt} built, {_queue.Count} to go.");
         }
     }
 
@@ -1424,12 +1424,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                     ? $"the camera is in cell {to.X},{to.Y}, past the cells this scene prepared; the cells around {p.X},{p.Y} are being prepared in the background, and the loaded cells follow once they are"
                     : $"the camera is in cell {to.X},{to.Y}, past the cells this scene prepared, so the loaded cells stay around {c.X},{c.Y}; "
                       + (_preloadOn ? "open a cell there to load around it" : "switch Preload cells on, or open a cell there, to load around it");
-                Say(why); Shell.SetBanner(why);
+                Say(why);
+                Shell.SetBanner(_preloading is not null ? $"Preparing the cells around {to.X},{to.Y}." : $"Cell {to.X},{to.Y} is not loaded yet.", why);
             }
             return;
         }
         _live.Centre = to;
-        Shell.SetBanner(Replan($"the camera moved to cell {to.X},{to.Y}: loaded cells follow"));
+        Shell.SetBanner($"Loading cells around {to.X},{to.Y}.", Replan($"the camera moved to cell {to.X},{to.Y}: loaded cells follow"));
         MaybePreload(to);
     }
 
@@ -1487,7 +1488,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (failed is not null)
         {
             var why = $"the cells around {at.X},{at.Y} could not be preloaded ({failed}); open a cell there to load around it";
-            Say(why); Shell.SetBanner(why);
+            Say(why); Shell.SetBanner($"Cells around {at.X},{at.Y} did not load. Open a cell there to load them.", failed);
             return;
         }
         try
@@ -1645,7 +1646,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             var gone = WeatherChoice.Current;
             WeatherChoice.Set(null);
-            Shell.SetBanner(Relight(() => $"the remembered weather {gone} is not in this load order, so the scene is lit by Clear"));
+            Shell.SetBanner(Relight(() => $"Weather {gone} is not in this load order; lit by Clear."));
         }
         FillWeather();
         _cloudsButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "Clouds", IsChecked = WeatherChoice.Clouds, Margin = new Thickness(4, 2, 2, 2),
@@ -3091,7 +3092,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     /// <summary>The one owner of what a close does while a write runs; the window answers it through <see cref="ClosingWindow"/>.</summary>
     WriteCloser _closer => _closerMade ??= MakeCloser(_inPlace, () => _session, SaveSessionKept, AskForceClose,
-        Shell.SetBanner, Say, () =>
+        s => Shell.SetBanner(s), Say, () =>
         {
             bool closed = false;
             EventHandler mark = (_, _) => closed = true;
@@ -3484,7 +3485,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var game = Path.GetDirectoryName(Path.GetFullPath(t.DataDir.TrimEnd('\\', '/')))!;
             var work = Path.Combine(_outDir, "recheck-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss"));
             Rechecking = true; RecheckRefusal = null;
-            Shell.SetBanner(Recheck.RunningBanner(open.Rank, open.Row.Kind, plugin, disabled is not null, nudged is not null, Recheck.RouteArmMissing(b.Dir, b.Arm) is null));
+            Shell.SetBanner($"Re-checking clash {open.Rank} with {plugin}; the window stays usable.",
+                            Recheck.RunningBanner(open.Rank, open.Row.Kind, plugin, disabled is not null, nudged is not null, Recheck.RouteArmMissing(b.Dir, b.Arm) is null));
             UpdateStatus();
             var row = open.Row; var arm = b.Arm; var dir = b.Dir;
             var routeAt = nudged is null ? null : Recheck.RouteTargets(_session, nudged);

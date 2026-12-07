@@ -104,7 +104,7 @@ internal static class Program
         if (opened is null) return Shell.BannerText;
         var order = LoadOrderSpec.FromArgs(opened, $"profile '{prof}'")!;
         var first = Shell.WorklistCells.FirstOrDefault() ?? throw new InvalidOperationException("the bundle names no cell to open.");
-        return SceneDirector.Request(new SceneRequest(order, first, Shell.PendingLand, "the bundle's first row", ReadOnly: false));
+        return SceneDirector.Request(new SceneRequest(order, first, Shell.PendingLand, "the check's first clash", ReadOnly: false));
     }
     /// <summary>Why another bundle cannot be opened over the scene's session now (its staged edits would be dropped), or null.</summary>
     internal static string? OpenBundleRefusal(EditSession? s) =>

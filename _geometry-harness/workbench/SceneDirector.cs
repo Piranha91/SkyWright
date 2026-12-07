@@ -134,7 +134,7 @@ internal static class SceneDirector
                 _pending = req;
                 said = $"loading cell {req.Cell} on {req.Order.Label} ({req.Why}): the scene is rebuilt on that load order; picking another cell stops this load.";
             }
-            Shell.SetBanner(said);
+            Shell.SetBanner($"Loading cell {req.Cell}.", said);
             Shell.Flush();
             h.StopFrame();
             return said;
@@ -148,13 +148,13 @@ internal static class SceneDirector
             _abandon = true; Shell.ReadOnlyScene = req.ReadOnly;
             Shell.PendingLand = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
             var said = $"stopping the load of cell {BuildingCell} to open cell {req.Cell} ({req.Why}).";
-            Shell.SetBanner(said);
+            Shell.SetBanner($"Loading cell {req.Cell} instead.", said);
             return said;
         }
         _pending = req;
         Shell.PendingLand = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
         var s = $"loading cell {req.Cell} on {req.Order.Label} ({req.Why}); picking another cell stops this load.";
-        Shell.SetBanner(s);
+        Shell.SetBanner($"Loading cell {req.Cell}.", s);
         Wake();
         return s;
     }
@@ -245,8 +245,9 @@ internal static class SceneDirector
         if (SceneMemoryRoute.Last is { } route && route.Lean != _leanSaid)
         {
             _leanSaid = route.Lean;
-            Shell.SetBanner(route.Lean ? route.Warning ?? "Memory is short: scenes are built the slower, lean way (one thread, nothing kept between scenes) until it is free."
-                                       : "Memory is free again: scenes are built the fast way.");
+            if (route.Lean) Shell.SetBanner("Memory is short: scenes load more slowly for now.",
+                                            route.Warning ?? "scenes are built the lean way (one thread, nothing kept between scenes) until memory is free");
+            else Shell.SetBanner("Memory is free again: scenes load at full speed.");
         }
         Showing?.Shown?.Invoke();
     }

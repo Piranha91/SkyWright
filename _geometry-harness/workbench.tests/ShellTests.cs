@@ -184,7 +184,8 @@ public class ShellTests
         var staged = Assert.IsType<ClickPlan.Refuse>(ClickThrough.Plan(K(0x805).ToString(), "000901:Hc.esp", "000900:Hc.esp", cells, 2, Drawn));
         Assert.Contains("2 staged edit(s)", staged.Sentence);
         Assert.IsType<ClickPlan.Refuse>(ClickThrough.Plan(K(0x805).ToString(), null, "000900:Hc.esp", cells, 0, Drawn));
-        Assert.IsType<ClickPlan.Refuse>(ClickThrough.Plan(K(0x805).ToString(), "000900:Hc.esp", "000900:Hc.esp", cells, 0, Drawn));
+        // in this cell but not drawn: the host lands on its stand-in or record place and says the true reason
+        Assert.Equal(new ClickPlan.Land(K(0x805)), ClickThrough.Plan(K(0x805).ToString(), "000900:Hc.esp", "000900:Hc.esp", cells, 0, Drawn));
         Assert.IsType<ClickPlan.Refuse>(ClickThrough.Plan(K(0x805).ToString(), "000902:Hc.esp", "000900:Hc.esp", cells, 0, Drawn));
     }
 

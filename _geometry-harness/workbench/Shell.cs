@@ -147,7 +147,7 @@ internal static class Shell
         {
             if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f } || _markingFinding) return;
             if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); CurrentRow = null; OpenRef(f.Row.RefKey!, f.Row.Cell); }
-            else SetBanner($"finding {f.Rank} ({ProbeNames.Of(f.Row.CheckId)}) does not open the viewer: {f.Row.WhyNot}.");
+            else SetBanner($"Issue {f.Rank} does not open in the 3D view.", $"{ProbeNames.Of(f.Row.CheckId)}: {f.Row.WhyNot}");
         };
         DecidedRows.Checked += (_, _) => { ShowDecided = true; FillConflicts(); };
         DecidedRows.Unchecked += (_, _) => { ShowDecided = false; FillConflicts(); };
@@ -424,13 +424,22 @@ internal static class Shell
         Server = null;
     }
 
-    internal static void SetBanner(string text)
+    /// <summary>One short line on the banner; <paramref name="more"/>, the reason or the detail, is behind a "?" in its
+    /// tooltip (Piranha's wording rule, feedback item 18).</summary>
+    internal static void SetBanner(string text, string? more = null)
     {
-        _bannerSaid = text;
-        Banner.Text = text.Length > 0 && char.IsLower(text[0]) ? char.ToUpperInvariant(text[0]) + text[1..] : text;
-        WorkbenchHost.Say("banner: " + text);
+        _bannerSaid = text; _bannerMore = more is { Length: > 0 } ? more : null;
+        Banner.Inlines.Clear();
+        Banner.Inlines.Add(new System.Windows.Documents.Run(text.Length > 0 && char.IsLower(text[0]) ? char.ToUpperInvariant(text[0]) + text[1..] : text));
+        if (_bannerMore is not null)
+            Banner.Inlines.Add(new System.Windows.Documents.Run("  ?") { Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Theme.Dim)) });
+        Banner.ToolTip = _bannerMore is { } m ? char.ToUpperInvariant(m[0]) + m[1..] : null;
+        WorkbenchHost.Say("banner: " + text + (_bannerMore is { } said ? " | " + said : ""));
     }
     static string _bannerSaid = "";
+    static string? _bannerMore;
+    /// <summary>The banner's tooltip text (its reason or detail), or null.</summary>
+    internal static string? BannerMore => _bannerMore;
 
     static bool _markingFinding;
 
@@ -456,7 +465,8 @@ internal static class Shell
                 return;
             }
     }
-    internal static string BannerText => _bannerSaid;
+    /// <summary>The banner as the state tools read it: its line, and its tooltip's reason in brackets.</summary>
+    internal static string BannerText => _bannerMore is { } m ? $"{_bannerSaid} ({m})" : _bannerSaid;
 
     /// <summary>The scroll viewer inside a list's template, or null before the list is laid out.</summary>
     static ScrollViewer? ListScroller(DependencyObject d)
@@ -728,11 +738,11 @@ internal static class Shell
         if (r.Row.Occlusion is { } witness)
         {
             if (BundleOrder is not { } order)
-            { SetBanner("The bundle's load order is unavailable; reopen the bundle with its instance and game folders."); return; }
+            { SetBanner("This check's load order is not available.", "reopen the check's results with their MO2 instance and game folders"); return; }
             try
             {
                 SceneDirector.Request(OcclusionRows.Request(witness, order,
-                    () => { CurrentRow = r; SetBanner("Saved observer camera: a scene preview of a possible witness; game behavior is not confirmed."); }));
+                    () => { CurrentRow = r; SetBanner("Saved observer camera.", "a scene preview of a possible witness; what the game does is not confirmed"); }));
             }
             catch (InvalidOperationException ex) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
             return;
@@ -780,7 +790,7 @@ internal static class Shell
         }
         if (h is null) return;
         if (SceneDirector.Order is not null)
-        { SetBanner("this window has moved to another load order, and the bundle's own was not named in full; restart the workbench with the bundle to open its rows."); return; }
+        { SetBanner("Restart SkyWright with this check's results to open its rows.", "this window has moved to another load order, and the results do not name their own in full"); return; }
         var plan = ClickThrough.Plan(refKey, cell, h.SceneCell, WorklistCells, h.Session.Pending.Count, k => h.Session.IsDrawn(k), h.Session.WriteRunning);
         switch (plan)
         {
