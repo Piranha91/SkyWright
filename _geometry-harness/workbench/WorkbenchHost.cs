@@ -119,6 +119,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         BuildLayers(renderer);
         _input = new ViewInput(_session, _gizmo, Project, RayAt, PickAt, FitGizmo)
         {
+            HandleAt = HandleAt,
             Holding = () => _viewState.ShowingOriginal,
             Locked = () => ReadOnly ? ReadOnlyWhy
                 : _session.Selected is { } sk && _session.IsDisabled(sk) ? $"{sk} is to be disabled, and an object takes one fix, a move or a disable; undo the disable first to move it." : null,
@@ -2816,7 +2817,25 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal void SelectKey(FormKey? key) => Select(key);
     internal IEnumerable<RefOcclusion> DrawnRefs() => (_opt.Occlusion?.Refs ?? new List<RefOcclusion>()).Where(r => r.Meshes.Count > 0 && _session.IsDrawn(r.Ref.RefKey));
     internal float EyeDistance(Vec3 p) => Vector3.Distance(_eye, ToV(p));
-    internal void AfterStage() { if (_session.Selected is { } k) _gizmo.Centre = ToV(_session.Current(k).Position); }
+    internal void AfterStage() { if (_session.Selected is { } k) _gizmo.Centre = HandleAt(k); }
+
+    /// <summary>The handle's place for a drawn reference (correction 14): its record's position, or the centre of its drawn
+    /// box when that position is outside the box (with 16 u to spare), so a selected object always has its handle on it.</summary>
+    internal Vector3 HandleAt(FormKey k)
+    {
+        var p = ToV(_session.Current(k).Position);
+        if (!_session.IsDrawn(k)) return p;
+        var ro = _session.RefOf(k);
+        return HandlePlace(p, ro.Min, ro.Max);
+    }
+
+    internal static Vector3 HandlePlace(Vector3 origin, Vector3 min, Vector3 max)
+    {
+        if (min.X > max.X) return origin;                                // no drawn box
+        var lo = min - new Vector3(16f); var hi = max + new Vector3(16f);
+        bool inside = origin.X >= lo.X && origin.X <= hi.X && origin.Y >= lo.Y && origin.Y <= hi.Y && origin.Z >= lo.Z && origin.Z <= hi.Z;
+        return inside ? origin : (min + max) * 0.5f;
+    }
 
     readonly ViewState _viewState;
 

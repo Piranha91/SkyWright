@@ -32,6 +32,12 @@ internal sealed class ViewInput
     internal Action<string>? Refused;
     /// <summary>Why this scene takes no edits, or null when it does.</summary>
     internal Func<string?> Locked = () => null;
+    /// <summary>Where the selected object's handle sits: its record's position, unless the host knows its drawn box and the
+    /// position lies outside it (a mesh drawn far from its origin), when the box's centre (correction 14). A drag moves the
+    /// record by the handle's travel either way.</summary>
+    internal Func<FormKey, Vector3>? HandleAt;
+
+    Vector3 HandleOf(FormKey k) => HandleAt?.Invoke(k) ?? ToV(_session.Current(k).Position);
 
     internal ViewInput(EditSession session, Gizmo gizmo, Func<Vector3, Vector2?> project, Func<Vector2, (Vector3 O, Vector3 D)> ray,
                        Func<Vector2, PickHit?> pick, Action afterSelect)
@@ -80,7 +86,7 @@ internal sealed class ViewInput
                 _dragHandle = Handle.None; _gizmo.Hot = Handle.None;
                 throw;
             }
-            _gizmo.Centre = ToV(_session.Current(key).Position);
+            _gizmo.Centre = HandleOf(key);
             _afterSelect();                                             // the handle keeps its size on screen at its new place
         }
         else if (!_moved && !_onHandle) SelectAt(px);                   // a click on the handle itself, refused or not, keeps the selection
@@ -144,7 +150,7 @@ internal sealed class ViewInput
             if (!_freeMoved) return;
             try { _session.Stage(key, FreePose(px)); }
             catch (InvalidOperationException) { _session.Preview(key, _session.Current(key)); throw; }
-            _gizmo.Centre = ToV(_session.Current(key).Position);
+            _gizmo.Centre = HandleOf(key);
             _afterSelect();
         }
         finally { _free = Free.None; }
@@ -216,7 +222,7 @@ internal sealed class ViewInput
     internal void Select(FormKey? key)
     {
         _session.Select(key);
-        _gizmo.Centre = key is { } k ? ToV(_session.Current(k).Position) : null;
+        _gizmo.Centre = key is { } k ? HandleOf(k) : null;
         _afterSelect();
     }
 

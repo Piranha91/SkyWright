@@ -261,6 +261,17 @@ public class ClickTests
     }
 
     [Fact]
+    public void The_handle_sits_on_the_drawn_mesh_when_the_record_origin_is_far_from_it()
+    {
+        // correction 14: clash 1's manhole rim is drawn ~376 u below its record's origin, so a handle at the origin was off screen
+        var min = new Vector3(20800, -7520, -3660); var max = new Vector3(20870, -7440, -3625);
+        Assert.Equal((min + max) * 0.5f, WorkbenchHost.HandlePlace(new Vector3(20836, -7480, -3266), min, max));
+        var inside = new Vector3(20810, -7500, -3650);
+        Assert.Equal(inside, WorkbenchHost.HandlePlace(inside, min, max));                       // the usual case: at the origin
+        Assert.Equal(inside, WorkbenchHost.HandlePlace(inside, new Vector3(1, 1, 1), Vector3.Zero)); // no drawn box
+    }
+
+    [Fact]
     public void A_drag_on_the_arrow_past_the_click_slop_stages_one_move_along_it()
     {
         // The positive control: the same handle and the same harness do stage an edit once the press really moves.
