@@ -295,6 +295,10 @@ public static class Mo2LoadOrder
         $"({SystemAnsi?.CodePage ?? 65001}), so a plugin name in it cannot be read; let Mod Organizer 2 rewrite the file " +
         "(tick and untick any plugin) and run this again.");
 
+    /// <summary>A profile file's bytes, read under the same rule as the load order's reads (<see cref="ReadProfile{T}"/>): a
+    /// file MO2 holds is a <see cref="ProfileUnreadableException"/> naming it.</summary>
+    public static byte[] ReadProfileFile(string path) => ReadProfile(path, File.ReadAllBytes);
+
     /// <summary>Read one profile file, naming a LOCKED file as the transient it is; only the Win32 sharing and lock violations become <see cref="ProfileUnreadableException"/>, and every other fault keeps its own error.</summary>
     static T ReadProfile<T>(string path, Func<string, T> read)
     {

@@ -53,8 +53,12 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
             staged = CandidateProfile.Stage(orderFile, OwnProfileDir, workDir);
             winners = Winners(SkyWright.Core.Mo2LoadOrder.Build(staged, ModsDir, DataDir, Folders.OverwriteDir).OrderedPaths);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        { throw new InvalidOperationException($"the check's load order could not be copied under the Work Folder ({ex.Message.TrimEnd('.')}), {off}; close what holds that file or choose another Work Folder, then open the results again."); }
+        // round 4, point 3: one sentence each, naming what failed; the reader's own words are the inner exception, for the log.
+        // Stage's own sentences (the profile has no folder) pass through as they are.
+        catch (SkyWright.Core.ProfileUnreadableException ex)
+        { throw new InvalidOperationException(HeldWords(ex, off, "open the results again"), ex); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { throw new InvalidOperationException($"the check's load order could not be copied into the Work Folder '{workDir}', {off}; choose a Work Folder you can write to, then open the results again.", ex); }
         return this with
         {
             OrderProfileDir = staged,
@@ -63,6 +67,11 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
             CheckWinners = winners,
         };
     }
+
+    /// <summary>A profile file another program holds, in one sentence: which file of which profile, what that stopped
+    /// (<paramref name="so"/>) and to let MO2 finish, then <paramref name="then"/>.</summary>
+    string HeldWords(SkyWright.Core.ProfileUnreadableException ex, string so, string then) =>
+        $"the file {Path.GetFileName(ex.ProfilePath)} of profile '{Profile}' is held open by another program, {so}; let MO2 finish with the profile, then {then}.";
 
     /// <summary>The schema a candidate file says it is written in, or null when it cannot be read.</summary>
     static int? SchemaOf(string file)
@@ -124,10 +133,17 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
                 .Where(p => inCheck.Contains(Path.GetFileName(p)) || !OwnPatch(p))
                 .ToList();
         }
+        // round 3, point 7 and round 4, point 3: a profile file MO2 holds (or cannot be read) refuses the write in one
+        // sentence; the reader's own words go to the log
+        catch (SkyWright.Core.ProfileUnreadableException ex)
+        {
+            WorkbenchHost.Say($"write gate: {ex.Message} ({ex.InnerException?.Message})");
+            return HeldWords(ex, "so nothing was written", "write again");
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            // round 3, point 7: a profile file MO2 holds (or cannot be read) refuses the write in one sentence
-            return $"the load order of profile '{Profile}' could not be read to compare it with the check's ({ex.Message.TrimEnd('.')}), so nothing was written; let MO2 finish with the profile, then write again.";
+            WorkbenchHost.Say("write gate: " + ex.Message);
+            return $"the load order of profile '{Profile}' could not be read to compare it with the check's, so nothing was written; let MO2 finish with the profile, then write again.";
         }
         var ownList = ownPaths.Select(p => Path.GetFileName(p)).ToList();
         var ownWin = Winners(ownPaths);

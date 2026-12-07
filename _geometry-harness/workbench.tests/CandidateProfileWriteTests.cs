@@ -215,10 +215,24 @@ public sealed class CandidateProfileWriteTests : IDisposable
         var blocked = Path.Combine(_root, "work-is-a-file");
         Directory.CreateDirectory(blocked); File.WriteAllText(Path.Combine(blocked, "write-order"), "a file where the folder goes");
         var target = Opened(work: blocked);
-        Assert.StartsWith("the check's load order could not be copied under the Work Folder (", target.WriteRefusal);
-        Assert.EndsWith("), so writes are off for these results; close what holds that file or choose another Work Folder, then open the results again.", target.WriteRefusal);
+        Assert.Equal($"the check's load order could not be copied into the Work Folder '{blocked}', so writes are off for these results; choose a Work Folder you can write to, then open the results again.", target.WriteRefusal);
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
         Assert.Equal(target.WriteRefusal, ex.Message);
+    }
+
+    /// <summary>Round 4, point 3: the staging's own sentence (the profile has no folder) is said as it is, not wrapped as a
+    /// Work Folder fault.</summary>
+    [Fact]
+    public void A_profile_with_no_folder_is_said_in_the_stagings_own_sentence()
+    {
+        var gone = Profile + "-moved";
+        Directory.Move(Profile, gone);
+        try
+        {
+            var target = Opened(work: Path.Combine(_root, "work-noprofile"));
+            Assert.Equal($"the check's load order is built on profile 'Test Drive', which has no folder at '{Profile}'; open that profile's instance.", target.WriteRefusal);
+        }
+        finally { Directory.Move(gone, Profile); }
     }
 
     /// <summary>Round 2, point 3: the moved object is the master's own (its FormKey names OffMaster.esm), but its winning
@@ -414,13 +428,13 @@ public sealed class CandidateProfileWriteTests : IDisposable
         using (new FileStream(Path.Combine(Profile, "plugins.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
         {
             var why = target.WriteGate();
-            Assert.StartsWith("the load order of profile 'Test Drive' could not be read to compare it with the check's (", why);
-            Assert.EndsWith("), so nothing was written; let MO2 finish with the profile, then write again.", why);
+            // round 4, point 3: one sentence naming the held file, at the write and at opening
+            Assert.Equal("the file plugins.txt of profile 'Test Drive' is held open by another program, so nothing was written; let MO2 finish with the profile, then write again.", why);
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
             Assert.Equal(why, ex.Message);
             Assert.False(File.Exists(PatchPath));
             var opened = Opened(work: Path.Combine(_root, "work-locked"));
-            Assert.StartsWith("the check's load order could not be copied under the Work Folder (", opened.WriteRefusal);
+            Assert.Equal("the file plugins.txt of profile 'Test Drive' is held open by another program, so writes are off for these results; let MO2 finish with the profile, then open the results again.", opened.WriteRefusal);
         }
     }
 

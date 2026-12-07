@@ -21,8 +21,13 @@ internal static class CandidateProfile
         var id = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(orderFile)))[..12].ToLowerInvariant();
         var dir = Path.Combine(workDir, "write-order", id, cand.BaseProfile);
         Directory.CreateDirectory(dir);
+        // each profile file read as the load order reads it, so one MO2 holds is named (round 4, point 3); the copy written
+        // under the Work Folder is a separate step, whose fault is the Work Folder's
         foreach (var f in Directory.EnumerateFiles(baseProfileDir))
-            File.Copy(f, Path.Combine(dir, Path.GetFileName(f)), overwrite: true);
+        {
+            var bytes = SkyWright.Core.Mo2LoadOrder.ReadProfileFile(f);
+            File.WriteAllBytes(Path.Combine(dir, Path.GetFileName(f)), bytes);
+        }
         if (cand.Mods is { } mods)
             File.WriteAllLines(Path.Combine(dir, "modlist.txt"), new[] { "# staged by SkyWright from the check's load order" }.Concat(mods.Select(m => "+" + m)));
         // the base's implicit plugins (the game's masters, Creations): in its loadorder.txt, not in its plugins.txt
@@ -35,6 +40,6 @@ internal static class CandidateProfile
 
     static HashSet<string> ReadNames(string path) =>
         File.Exists(path)
-            ? File.ReadAllLines(path).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.TrimStart('*')).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            ? new StreamReader(new MemoryStream(SkyWright.Core.Mo2LoadOrder.ReadProfileFile(path))).ReadToEnd().Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.TrimStart('*')).ToHashSet(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 }
