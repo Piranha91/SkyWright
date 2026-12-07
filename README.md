@@ -1,5 +1,7 @@
 # SkyWright
 
+<p align="center"><img src="docs/images/skywright-readme.png" alt="SkyWright" width="420"></p>
+
 SkyWright finds where Skyrim mods clash in the 3D world and lets you look at each clash and fix it by hand. It reads a Mod Organizer 2 instance and profile, runs a set of probes over the load order (object overlap, placement contact, navmesh ownership, route cuts and others), shows each conflict in a 3D view, and writes your fixes into a patch plugin in an Output Folder you choose. The patch does nothing until you enable it in MO2.
 
 ### Writing into a mod's own plugin

@@ -14,7 +14,13 @@
     <UseWPF>true</UseWPF>
     <NoWarn>CA1416</NoWarn>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- the program's icon (Explorer, the taskbar, every window that sets none of its own); made from docs/images/skywright-icon.png -->
+    <ApplicationIcon>SkyWright.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- the same icon for the main window's title bar, read from the program itself -->
+    <Resource Include="SkyWright.ico" />
+  </ItemGroup>
   <ItemGroup>
     <Using Include="System.IO" />
     <InternalsVisibleTo Include="workbench.tests" />

@@ -312,7 +312,8 @@ internal static class Shell
         // The view keeps room of its own: below this the tabs would take the whole width (a 360x240 window drew the scene
         // into a 1x66 view, stage 3 receipts). A smaller size asked for opens at this minimum and says so.
         Window = new Window { Title = title, Width = 1440, Height = 960, MinWidth = MinWidth, MinHeight = MinHeight, Content = root,
-                              Background = Theme.Brush(Theme.Back), Foreground = Theme.Brush(Theme.Text) };
+                              Background = Theme.Brush(Theme.Back), Foreground = Theme.Brush(Theme.Text),
+                              Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/SkyWright;component/SkyWright.ico")) };
         // a closed window ends the scene's frame loop, or the idle wait when no scene is open (Program's loop then ends)
         Window.Closed += (_, _) => { Closed = true; Current?.StopFrame(); SceneDirector.Wake(); };
         // a close while a scan runs asks first, after any other question on the same close (a write's comes first)
