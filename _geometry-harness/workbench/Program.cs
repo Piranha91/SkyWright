@@ -201,7 +201,7 @@ internal static class Program
         }
         // a scan closes the scene in this window (item 13): it waits only for a write or re-check, and asks before dropping
         // staged edits (no one to ask when the output is captured: they are kept and the scan refused)
-        Shell.Launcher.RunBlocker = () => Shell.Current is { } h ? SceneDirector.ScanWait(h.Session.WriteRunning, h.Rechecking) : null;
+        Shell.Launcher.RunBlocker = () => Shell.Current is { } h ? SceneDirector.ScanWait(h.Session.WriteRunning, h.Rechecking, h.NudgeBusy) : null;
         Shell.Launcher.BeforeRun = () => SceneDirector.CloseForScan(Console.IsErrorRedirected ? null : AskDropStaged);
         string? ready = null;
         Shell.Launcher.BundleReady += b => Shell.Window?.Dispatcher.BeginInvoke(() => { ready = b; SceneDirector.Wake(); });

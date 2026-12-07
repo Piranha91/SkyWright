@@ -206,9 +206,11 @@ internal static class SceneDirector
     internal static bool TakeClosedForScan() { var c = _closedForScan; _closedForScan = false; return c; }
 
     /// <summary>Why a scan cannot start while the 3D view does something that must finish first, or null (item 13).</summary>
-    internal static string? ScanWait(string? writing, bool rechecking) =>
+    internal static string? ScanWait(string? writing, bool rechecking, bool nudging = false) =>
         writing is not null ? $"A write into {writing} is running in the 3D view; start the scan when it has finished."
-        : rechecking ? "A re-check is running in the 3D view; start the scan when it has finished." : null;
+        : rechecking ? "A re-check is running in the 3D view; start the scan when it has finished."
+        // closing the scene would cancel a nudge search or its proof without a word (correction 3)
+        : nudging ? "A nudge is running in the 3D view; start the scan when it has finished, or abort it." : null;
 
     /// <summary>Item 13: a scan may start while a scene is open, and the scene closes for it. Null when the scan may go ahead
     /// (the scene, if any, is closing); else why not: a write or a re-check still running, or staged edits the modder keeps.
@@ -218,7 +220,7 @@ internal static class SceneDirector
         if (!Running) return null;
         if (Shell.Current is { } h)
         {
-            if (ScanWait(h.Session.WriteRunning, h.Rechecking) is { } wait) return wait;
+            if (ScanWait(h.Session.WriteRunning, h.Rechecking, h.NudgeBusy) is { } wait) return wait;
             int n = h.Session.Pending.Count;
             if (n > 0 && ask is null) return $"The scan did not start: {StagedWords(n)} not written; write or undo {(n == 1 ? "it" : "them")} first.";
             if (n > 0 && !ask!(n)) return "The scan did not start; the staged edits are kept.";

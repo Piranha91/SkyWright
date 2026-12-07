@@ -2176,6 +2176,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>The background proof of the staged place.</summary>
     internal Task<string>? NudgeProving { get; private set; }
 
+    /// <summary>A nudge search, or the proof of its staged place, is starting or running: closing the scene would drop it.</summary>
+    internal bool NudgeBusy => _nudgeStarting || NudgeRunning is { IsCompleted: false } || NudgeProving is { IsCompleted: false };
+
     object? IWorkbenchScene.NudgeState => new
     {
         running = _nudgeStarting || NudgeRunning is { IsCompleted: false }, proving = NudgeProving is { IsCompleted: false },

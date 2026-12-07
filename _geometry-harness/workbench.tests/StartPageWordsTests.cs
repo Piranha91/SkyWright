@@ -597,6 +597,7 @@ public sealed class StartPageWordsTests
         Assert.Equal("A write into P.esp is running in the 3D view; start the scan when it has finished.", SceneDirector.ScanWait("P.esp", false));
         Assert.Equal("A re-check is running in the 3D view; start the scan when it has finished.", SceneDirector.ScanWait(null, true));
         Assert.Null(SceneDirector.ScanWait(null, false));
+        Assert.Equal("A nudge is running in the 3D view; start the scan when it has finished, or abort it.", SceneDirector.ScanWait(null, false, nudging: true));
         Assert.Equal("1 staged edit is", SceneDirector.StagedWords(1));
         Assert.Equal("3 staged edits are", SceneDirector.StagedWords(3));
         // no scene is open in the test's window: nothing to close, the scan may go ahead
