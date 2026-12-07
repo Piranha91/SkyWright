@@ -17,6 +17,7 @@ namespace WorkbenchTests;
 /// switched off; a move of that mod's object is written on the same order, so the patch gets its plugin as a master.
 /// A synthetic instance: OffMaster.esm in BaseMod (on), Sewers.esp in SewersMod (switched off in the profile, in the
 /// check's order) placing one reference in a cell of its own.</summary>
+[Collection("Shell")]
 public sealed class CandidateProfileWriteTests : IDisposable
 {
     readonly string _root = Path.Combine(Path.GetTempPath(), "sw-candprof-" + Guid.NewGuid().ToString("N"));
@@ -141,6 +142,57 @@ public sealed class CandidateProfileWriteTests : IDisposable
             Assert.DoesNotContain(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "Sewers.esp");
         }
         Assert.False(string.IsNullOrEmpty(answer));
+    }
+
+    /// <summary>The target the app makes when results open (<see cref="Workbench.Program.ResultsTarget"/>, which OpenBundle
+    /// calls with the scene's order file), on the UI thread as the app makes it.</summary>
+    WriteTarget Opened(string? orderFile = null, string? work = null)
+    {
+        WriteTarget? t = null;
+        ShellCollection.Ui.Value.Invoke(() => t = Workbench.Program.ResultsTarget(new WriteTarget(Instance, "Test Drive", Data, Output), orderFile ?? OrderFile, work ?? Work));
+        return t!;
+    }
+
+    /// <summary>Round 2, point 6a: through the app's own path, opened results write on the check's order.</summary>
+    [Fact]
+    public async Task Results_opened_as_the_app_opens_them_write_the_switched_off_mods_object_with_its_master()
+    {
+        var target = Opened();
+        Assert.Null(target.WriteRefusal);
+        Assert.StartsWith(Path.Combine(Work, "write-order"), target.ProfileDir);
+        var answer = await Commit(target);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Equal(new[] { "OffMaster.esm", "Sewers.esp" }, written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String));
+        Assert.EndsWith("\n" + NeedsSewers, answer);
+    }
+
+    /// <summary>Round 2, point 5: an older candidate file, which cannot be read, leaves the results open with writes off and
+    /// the reason in one sentence, said at the write too.</summary>
+    [Fact]
+    public async Task An_unreadable_order_file_opens_the_results_with_writes_off_and_says_why()
+    {
+        var old = Path.Combine(_root, "old-candidate.json");
+        new CandidateFile(0, "baseline", "Test Drive", new[] { "OffMaster.esm", "Sewers.esp" }, null, Array.Empty<string>(), null).Write(old);
+        var target = Opened(old);
+        Assert.Null(target.OrderProfileDir);
+        Assert.StartsWith("the check's load order file old-candidate.json could not be read (", target.WriteRefusal);
+        Assert.EndsWith("), so writes are off for these results; run the check again to write on them.", target.WriteRefusal);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
+        Assert.Equal(target.WriteRefusal, ex.Message);
+        Assert.False(File.Exists(PatchPath));
+    }
+
+    /// <summary>Round 2, point 5: a Work Folder the order cannot be copied under (a file stands where its folder goes).</summary>
+    [Fact]
+    public async Task An_order_that_cannot_be_copied_opens_the_results_with_writes_off_and_says_why()
+    {
+        var blocked = Path.Combine(_root, "work-is-a-file");
+        Directory.CreateDirectory(blocked); File.WriteAllText(Path.Combine(blocked, "write-order"), "a file where the folder goes");
+        var target = Opened(work: blocked);
+        Assert.StartsWith("the check's load order could not be copied under the Work Folder (", target.WriteRefusal);
+        Assert.EndsWith("), so writes are off for these results; free the Work Folder or choose another, then open the results again.", target.WriteRefusal);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
+        Assert.Equal(target.WriteRefusal, ex.Message);
     }
 
     /// <summary>Round 2, point 3: the moved object is the master's own (its FormKey names OffMaster.esm), but its winning

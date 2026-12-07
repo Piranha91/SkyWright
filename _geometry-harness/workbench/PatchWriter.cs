@@ -16,17 +16,28 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// <summary>Of <see cref="CheckPlugins"/>, those the profile did not load when the results were opened: the plugins the
     /// check itself added (a mod MO2 has switched off).</summary>
     internal IReadOnlySet<string>? AddedByCheck { get; init; }
+    /// <summary>Why writes are off for the open results (their load order could not be staged), in one sentence; null when
+    /// they are not. Every write is refused with it (<see cref="WriteGate"/>).</summary>
+    internal string? WriteRefusal { get; init; }
 
     /// <summary>This target reading records on the check's load order <paramref name="orderFile"/>: the order staged as a
     /// profile folder under <paramref name="workDir"/> (<see cref="CandidateProfile"/>), and what the check added to the
     /// profile's own order noted, so a write can tell whether the profile changed since (<see cref="WriteGate"/>).</summary>
     internal WriteTarget OnCheckOrder(string orderFile, string workDir)
     {
-        var cand = HarnessShared.CandidateFile.Read(orderFile);
+        const string off = "so writes are off for these results";
+        HarnessShared.CandidateFile cand;
+        try { cand = HarnessShared.CandidateFile.Read(orderFile); }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { throw new InvalidOperationException($"the check's load order file {Path.GetFileName(orderFile)} could not be read ({ex.Message.TrimEnd('.')}), {off}; run the check again to write on them."); }
         var own = OwnLoadOrder().OrderedPaths.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string staged;
+        try { staged = CandidateProfile.Stage(orderFile, OwnProfileDir, workDir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { throw new InvalidOperationException($"the check's load order could not be copied under the Work Folder ({ex.Message.TrimEnd('.')}), {off}; free the Work Folder or choose another, then open the results again."); }
         return this with
         {
-            OrderProfileDir = CandidateProfile.Stage(orderFile, OwnProfileDir, workDir),
+            OrderProfileDir = staged,
             CheckPlugins = cand.Plugins.ToList(),
             AddedByCheck = cand.Plugins.Where(p => !own.Contains(p)).ToHashSet(StringComparer.OrdinalIgnoreCase),
         };
@@ -39,6 +50,7 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// did not measure, one switched off that it did, plugins moved) would write from a winner the profile no longer has.</summary>
     internal string? WriteGate()
     {
+        if (WriteRefusal is { } no) return no;
         if (CheckPlugins is not { } check) return null;
         var ownList = OwnLoadOrder().OrderedPaths.Select(p => Path.GetFileName(p)).ToList();
         var ownSet = ownList.ToHashSet(StringComparer.OrdinalIgnoreCase);

@@ -53,9 +53,7 @@ internal static class Program
         Shell.Bundle = BundleConflicts.Open(dir, arm, Path.Combine(work, "bundle-verify.json"), Shell.Launcher.Engine);
         // the session's writes read the load order the scene is built on (correction 1 to items 21 and 25): a patch that
         // moves an object of a mod MO2 has switched off gets that mod's plugin as a master
-        if (WorkbenchHost.TargetFromEnv() is { } mt)
-            WorkbenchHost.ManualTarget = Shell.BundleOrder?.OrderFile is { } of
-                ? mt.OnCheckOrder(of, work) : mt with { OrderProfileDir = null, CheckPlugins = null, AddedByCheck = null };
+        if (WorkbenchHost.TargetFromEnv() is { } mt) WorkbenchHost.ManualTarget = ResultsTarget(mt, Shell.BundleOrder?.OrderFile, work);
         WorkbenchHost.Say($"bundle {Shell.Bundle.Dir}: plan {Shell.Bundle.PlanId}, arm {arm}; {Shell.Bundle.VerifySummary}; "
                           + FormattableString.Invariant($"verified and read in {sw.Elapsed.TotalSeconds:0.0} s"));
         foreach (var n in Shell.Bundle.Notes) WorkbenchHost.Say("bundle note: " + n);
@@ -100,6 +98,28 @@ internal static class Program
                           + (first is not null ? $"conflict {first.Rank}'s cell {first.Row.Cell}" : $"finding {firstFinding!.Rank}'s cell {firstFinding.Row.Cell}"));
         if (Shell.Window is not null) { Shell.FillConflicts(); Shell.FillFindings(); }   // a window the launcher opened first
         return new[] { "--worklist", wlPath }.Concat(rest).ToArray();
+    }
+
+    /// <summary>The session's write target for opened results (<see cref="OpenBundle"/>): on the check's load order
+    /// <paramref name="orderFile"/>, staged under <paramref name="work"/>, when the results carry one; on the profile's own
+    /// order when they do not. When the order cannot be staged the results still open and every write is refused with the
+    /// reason, which the log and the banner say (round 2, point 5).</summary>
+    internal static WriteTarget ResultsTarget(WriteTarget target, string? orderFile, string work)
+    {
+        var own = target with { OrderProfileDir = null, CheckPlugins = null, AddedByCheck = null, WriteRefusal = null };
+        if (orderFile is null) return own;
+        try
+        {
+            var t = own.OnCheckOrder(orderFile, work);
+            WorkbenchHost.Say($"writes read the check's load order, staged at {t.OrderProfileDir}");
+            return t;
+        }
+        catch (InvalidOperationException ex)
+        {
+            WorkbenchHost.Say("writes are off: " + ex.Message);
+            Shell.SetBanner("Writes are off for these results.", ex.Message);
+            return own with { WriteRefusal = ex.Message };
+        }
     }
 
     /// <summary>Point a bundle's scene arguments at the load order the check measured <paramref name="arm"/> on: its
