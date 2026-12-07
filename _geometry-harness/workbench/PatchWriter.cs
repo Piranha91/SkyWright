@@ -103,7 +103,25 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
             ? ownList.Where(n => inCheck.Contains(n) && was.TryGetValue(n, out var c) && !string.Equals(Path.GetFullPath(c), Path.GetFullPath(ownWin[n]), StringComparison.OrdinalIgnoreCase))
                      .Select(n => $"{n} now comes from {FolderWords(ownWin[n])}, not {FolderWords(was[n])}").ToList()
             : new List<string>();
-        bool moved = on.Count == 0 && !check.Where(ownSet.Contains).SequenceEqual(ownList, StringComparer.OrdinalIgnoreCase);
+        // order (round 3, point 4): the plugins both orders load keep the check's relative order. When only a plugin the
+        // check added, switched on since, is out of place (MO2 put it where it chose), the refusal says where it goes
+        var common = check.Where(ownSet.Contains).ToList();
+        var ownCommon = ownList.Where(inCheck.Contains).ToList();
+        bool moved = false;
+        if (on.Count == 0 && off.Count == 0 && elsewhere.Count == 0 && !common.SequenceEqual(ownCommon, StringComparer.OrdinalIgnoreCase))
+        {
+            var added = AddedByCheck ?? new HashSet<string>();
+            if (!common.Where(n => !added.Contains(n)).SequenceEqual(ownCommon.Where(n => !added.Contains(n)), StringComparer.OrdinalIgnoreCase)) moved = true;
+            else
+            {
+                int k = Enumerable.Range(0, common.Count).First(i => !string.Equals(common[i], ownCommon[i], StringComparison.OrdinalIgnoreCase));
+                var stray = added.Contains(common[k]) ? common[k] : ownCommon[k];
+                int at = common.FindIndex(n => string.Equals(n, stray, StringComparison.OrdinalIgnoreCase));
+                string? prev = at > 0 ? common[at - 1] : null, next = at + 1 < common.Count ? common[at + 1] : null;
+                var where = prev is null ? $"first, before {next}" : next is null ? $"last, after {prev}" : $"right after {prev} and before {next}";
+                return $"{stray} loads at another place in profile '{Profile}' than in the check, so nothing was written; in MO2's Plugins tab put it {where}, where the check measured it, or run the check again, then write.";
+            }
+        }
         if (on.Count == 0 && off.Count == 0 && elsewhere.Count == 0 && !moved) return null;
         var what = new List<string>();
         if (on.Count > 0) what.Add($"{Names(on)} switched on");

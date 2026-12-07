@@ -349,6 +349,36 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.False(File.Exists(PatchPath));
     }
 
+    /// <summary>Round 3, point 4: the check placed Sewers.esp between OffMaster.esm and ModZ.esp. Enabled where the check had
+    /// it, the write goes ahead; enabled at the end (MO2's choice), it is refused with where it goes. Two plugins the check
+    /// did not add swapped is "plugins moved".</summary>
+    [Fact]
+    public async Task An_added_plugin_switched_on_where_the_check_had_it_writes_and_elsewhere_is_refused_with_its_place()
+    {
+        PluginIn("ModY.esp", "ModYMod"); PluginIn("ModZ.esp", "ModZMod");
+        Rebundle(new[] { "OffMaster.esm", "ModY.esp", "Sewers.esp", "ModZ.esp" }, new[] { "OffMaster.esm", "ModY.esp", "ModZ.esp" },
+                 new[] { "SewersMod", "ModZMod", "ModYMod", "BaseMod" });
+        File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), new[] { "OffMaster.esm", "ModY.esp", "Sewers.esp", "ModZ.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*ModY.esp", "Sewers.esp", "*ModZ.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "-SewersMod", "+ModZMod", "+ModYMod", "+BaseMod" });
+        var target = Opened();
+        Assert.Null(target.WriteGate());                                   // as at the check, the added mod still off
+        // the modder enables Sewers where the check had it
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*ModY.esp", "*Sewers.esp", "*ModZ.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SewersMod", "+ModZMod", "+ModYMod", "+BaseMod" });
+        Assert.Null(target.WriteGate());
+        // ... or MO2 puts it last
+        File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), new[] { "OffMaster.esm", "ModY.esp", "ModZ.esp", "Sewers.esp" });
+        const string where = "Sewers.esp loads at another place in profile 'Test Drive' than in the check, so nothing was written; in MO2's Plugins tab put it right after ModY.esp and before ModZ.esp, where the check measured it, or run the check again, then write.";
+        Assert.Equal(where, target.WriteGate());
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
+        Assert.Equal(where, ex.Message);
+        Assert.False(File.Exists(PatchPath));
+        // two plugins the check did not add, swapped: the check's winners may no longer win
+        File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), new[] { "OffMaster.esm", "ModZ.esp", "Sewers.esp", "ModY.esp" });
+        Assert.Equal("the load order of profile 'Test Drive' changed since the check (plugins moved), so nothing was written; run the check again, then write.", target.WriteGate());
+    }
+
     /// <summary>Switching on the mod the check added (MO2 had it off) is no change from the check's order: the write goes ahead.</summary>
     [Fact]
     public async Task Switching_on_the_mod_the_check_added_still_writes()
