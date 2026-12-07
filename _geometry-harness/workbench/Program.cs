@@ -28,10 +28,19 @@ internal static class Program
             else { if (args[i] == "--out" && i + 1 < args.Length) outDir = args[i + 1]; rest.Add(args[i]); }
         }
         if (dir is null) return args;
-        Shell.BundleOrder = LoadOrderSpec.FromArgs(rest, "the bundle's profile");
+        arm ??= BundleConflicts.DefaultArm(dir);               // the plan's review arm in manual mode, else baseline
+        // the scene is built on the load order the check measured this arm on: the arm's candidate file the bundle carries
+        // (its plugins and mod folders, a ticked mod MO2 has switched off included), as the re-check and the navmesh repair
+        // already read it; not on the profile's own enabled list, which leaves that mod's objects out (items 21 and 25)
+        var (label, missing) = SceneOrder(dir, arm, rest);
+        if (missing is not null)
+        {
+            WorkbenchHost.Say($"the scene uses the profile's own load order: {missing}");
+            Shell.SetBanner("The scene uses the profile's own load order.", missing.TrimEnd('.') + "; a mod MO2 has switched off is not drawn");
+        }
+        Shell.BundleOrder = LoadOrderSpec.FromArgs(rest, label);
         // its plugins' world-read files, in the background, on the scene's own --world-read and --world-read-cache
         if (Shell.BundleOrder is { } bo) WorldReadPrepare.Start(bo, WorldReadPrepare.SettingsFor(rest, Shell.Launcher.WorkFolder));
-        arm ??= BundleConflicts.DefaultArm(dir);               // the plan's review arm in manual mode, else baseline
         var work = Environment.GetEnvironmentVariable("WB_OUT") is { Length: > 0 } o ? o : outDir ?? Path.Combine(Path.GetTempPath(), "workbench");
         Directory.CreateDirectory(work);
         var sevPath = Piece(HarnessShared.CheckoutLayout.Piece.Severity, "severity table workbench-severity.json");
@@ -84,6 +93,19 @@ internal static class Program
         return new[] { "--worklist", wlPath }.Concat(rest).ToArray();
     }
 
+    /// <summary>Point a bundle's scene arguments at the load order the check measured <paramref name="arm"/> on: its
+    /// candidate file, unless the arguments already name an order. Returns the order's label and, when the bundle does
+    /// not carry that file, why the scene falls back to the profile's own enabled list.</summary>
+    internal static (string Label, string? Missing) SceneOrder(string dir, string arm, List<string> rest)
+    {
+        if (rest.Contains("--order")) return ("the given load order", null);
+        string cand;
+        try { cand = BundleConflicts.CandidateFile(dir, arm); }
+        catch (InvalidOperationException ex) { return ("the bundle's profile", ex.Message); }
+        rest.Add("--order"); rest.Add(cand);
+        return ("the check's load order", null);
+    }
+
     /// <summary>Open a bundle folder in the window that is already shown (the Open control): its rows fill the tabs and,
     /// when a row names a placed reference, its first cell is asked for as a scene. Needs the launcher's profile, or
     /// WB_INSTANCE, WB_PROFILE and WB_GAME_DATA, to know the load order the bundle was measured on.</summary>
@@ -102,7 +124,7 @@ internal static class Program
         var opened = OpenBundle(new[] { "--bundle", dir, "--instance", inst, "--profile", prof, "--game", game });
         Shell.ShowTab("Conflicts");
         if (opened is null) return Shell.BannerText;
-        var order = LoadOrderSpec.FromArgs(opened, $"profile '{prof}'")!;
+        var order = Shell.BundleOrder ?? LoadOrderSpec.FromArgs(opened, $"profile '{prof}'")!;
         var first = Shell.WorklistCells.FirstOrDefault() ?? throw new InvalidOperationException("the bundle names no cell to open.");
         return SceneDirector.Request(new SceneRequest(order, first, Shell.PendingLand, "the check's first clash", ReadOnly: false));
     }
