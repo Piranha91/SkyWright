@@ -24,7 +24,7 @@ internal sealed class Gizmo : IRenderOverlay
     /// <summary>The arrows' length as a share of the view's height.</summary>
     internal const float HeightShare = 0.12f;
     /// <summary>The eye's radius on screen, in pixels.</summary>
-    internal const float EyePx = 10f;
+    internal const float EyePx = 18f;
     Vector3 _right = Vector3.UnitX, _up = Vector3.UnitZ;
     float _unitsPerPx = 1f;
 
