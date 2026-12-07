@@ -288,10 +288,12 @@ internal static class Program
             code = r is int c ? c : 0;
             if (Shell.Closed) break;
             if (SceneDirector.HasPending) continue;              // the scene closed for a request on another load order
-            if (SceneDirector.TakeClosedForScan())               // closed for a new scan: its results open when it is done
+            // closed for a new scan (its results open when it is done) or for a finished scan's results (they open next)
+            if (SceneDirector.TakeClosedFor() is var closedFor and not SceneDirector.ClosedFor.None)
             {
                 Shell.SwitchClock = null;
-                Shell.SetBanner("The 3D view closed for the new scan.", "its results open here when the scan is done; a row of the earlier results still opens in the 3D view meanwhile");
+                var (text, more) = SceneDirector.ClosedBanner(closedFor);
+                Shell.SetBanner(text, more);
                 continue;
             }
             if (!manual && Shell.Window is null) break;          // the viewer stopped before any window: its exit code is the answer

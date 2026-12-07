@@ -201,9 +201,16 @@ internal static class SceneDirector
         BuildStarted();
     }
 
-    static bool _closedForScan;
-    /// <summary>Whether the viewprobe run that just returned was closed for a new scan (said once).</summary>
-    internal static bool TakeClosedForScan() { var c = _closedForScan; _closedForScan = false; return c; }
+    /// <summary>Why the 3D view's scene was closed: for a new scan, or for a finished scan's results (round 2, point 7).</summary>
+    internal enum ClosedFor { None, Scan, Results }
+    static ClosedFor _closedFor;
+    /// <summary>Why the viewprobe run that just returned was closed, if it was closed for a scan or its results (said once).</summary>
+    internal static ClosedFor TakeClosedFor() { var c = _closedFor; _closedFor = ClosedFor.None; return c; }
+
+    /// <summary>The banner once the scene has closed for <paramref name="why"/>: a scan still running, or results that open now.</summary>
+    internal static (string Text, string? More) ClosedBanner(ClosedFor why) => why == ClosedFor.Results
+        ? ("Opening the new results.", null)
+        : ("The 3D view closed for the new scan.", "its results open here when the scan is done; a row of the earlier results still opens in the 3D view meanwhile");
 
     /// <summary>Why a scan cannot start while the 3D view does something that must finish first, or null (item 13).</summary>
     internal static string? ScanWait(string? writing, bool rechecking, bool nudging = false) =>
@@ -225,14 +232,14 @@ internal static class SceneDirector
             if (n > 0 && ask is null) return $"The scan did not start: {StagedWords(n)} not written; write or undo {(n == 1 ? "it" : "them")} first.";
             if (n > 0 && !ask!(n)) return "The scan did not start; the staged edits are kept.";
         }
-        CloseNow();
+        CloseNow(ClosedFor.Scan);
         return null;
     }
 
-    static void CloseNow()
+    static void CloseNow(ClosedFor why)
     {
         _pending = null; _next = null; InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null;
-        _closedForScan = true; Shell.CurrentRow = null;
+        _closedFor = why; Shell.CurrentRow = null;
         if (Shell.Current is { } shown) shown.StopFrame(); else _abandon = true;   // a build in progress stops at its next tick
     }
 
@@ -249,7 +256,7 @@ internal static class SceneDirector
             if (h.NudgeBusy) return "a nudge is running in the 3D view; abort it to open them now.";
             if (h.Session.Pending.Count is var n and > 0) return $"{StagedWords(n)} not written in the 3D view; write or undo {(n == 1 ? "it" : "them")}.";
         }
-        CloseNow();
+        CloseNow(ClosedFor.Results);
         return null;
     }
 

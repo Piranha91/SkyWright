@@ -604,6 +604,17 @@ public sealed class StartPageWordsTests
         Assert.Null(ShellCollection.Ui.Value.Invoke(() => SceneDirector.CloseForScan(null)));
         // nor for a scan's results that arrive: they open at once (correction 2)
         Assert.Null(ShellCollection.Ui.Value.Invoke(() => SceneDirector.CloseForResults()));
+        // round 2, point 7: a scene closed for results says they are opening, not that a scan is running
+        var (forResults, forScan) = ShellCollection.Ui.Value.Invoke(() =>
+        {
+            SceneDirector.Began(null, null);
+            try { SceneDirector.CloseForResults(); var r = SceneDirector.TakeClosedFor(); SceneDirector.CloseForScan(null); return (r, SceneDirector.TakeClosedFor()); }
+            finally { SceneDirector.Ended(); }
+        });
+        Assert.Equal(SceneDirector.ClosedFor.Results, forResults);
+        Assert.Equal(SceneDirector.ClosedFor.Scan, forScan);
+        Assert.Equal(("Opening the new results.", (string?)null), SceneDirector.ClosedBanner(SceneDirector.ClosedFor.Results));
+        Assert.Equal("The 3D view closed for the new scan.", SceneDirector.ClosedBanner(SceneDirector.ClosedFor.Scan).Text);
     }
 
     /// <summary>Review of round 3, should-fix 3: in a window that keeps results open, a tube's greyed "Run only this check"
