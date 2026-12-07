@@ -557,6 +557,52 @@ public sealed class StartPageWordsTests
         Assert.DoesNotContain(said[1], w => w.Contains(StartPage.UnfinishedSearchLine, StringComparison.Ordinal));
     }
 
+    /// <summary>Item 13: a scan no longer needs SkyWright restarted while a scene is open. A run that passed every check asks
+    /// the window first (BeforeRun: it closes the scene, asking about unwritten staged edits), and its answer refuses the run.</summary>
+    [Fact]
+    public void A_run_asks_the_window_to_close_its_scene_and_its_refusal_stops_the_run()
+    {
+        var inst = Instance("before-run");
+        Exception? failed = null; string? refusal = null; int asked = 0;
+        var oldBundle = ShellCollection.Ui.Value.Invoke(() => Shell.Bundle);
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var l = Shell.Launcher;
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, AnyMember)!.SetValue(l, v);
+            try
+            {
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                var bundle = Path.Combine(inst + "-work", "run", "bundle", "evidence");
+                Set(nameof(Launcher.RunFolder), inst + "-work"); Set(nameof(Launcher.RunBundle), bundle);
+                Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "done");
+                Shell.Bundle = new BundleConflicts { Dir = bundle, PlanId = "stand-in", Arm = "baseline", Targets = [], VerifyPath = "", VerifySummary = "",
+                    Rows = [], Notes = [], EmitsRead = [], OcclusionPending = true };
+                l.BeforeRun = () => { asked++; return "The scan did not start; the staged edits are kept."; };
+                Assert.True(l.CanContinueHere);           // nothing in the 3D view must finish first: Continue is offered
+                try { l.Continue(); } catch (InvalidOperationException ex) { refusal = ex.Message; }
+            }
+            catch (Exception ex) { failed = ex; }
+            finally
+            {
+                l.BeforeRun = null; Shell.Bundle = oldBundle;
+                Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunBundle), null);
+                Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunState), "idle");
+            }
+        });
+        Assert.True(failed is null, "the launcher did not open: " + failed);
+        Assert.Equal(1, asked);
+        Assert.Equal("The scan did not start; the staged edits are kept.", refusal);
+        // what the page and the window say while the 3D view must finish something first, and about staged edits
+        Assert.Equal("A write into P.esp is running in the 3D view; start the scan when it has finished.", SceneDirector.ScanWait("P.esp", false));
+        Assert.Equal("A re-check is running in the 3D view; start the scan when it has finished.", SceneDirector.ScanWait(null, true));
+        Assert.Null(SceneDirector.ScanWait(null, false));
+        Assert.Equal("1 staged edit is", SceneDirector.StagedWords(1));
+        Assert.Equal("3 staged edits are", SceneDirector.StagedWords(3));
+        // no scene is open in the test's window: nothing to close, the scan may go ahead
+        Assert.Null(ShellCollection.Ui.Value.Invoke(() => SceneDirector.CloseForScan(null)));
+    }
+
     /// <summary>Review of round 3, should-fix 3: in a window that keeps results open, a tube's greyed "Run only this check"
     /// says the page's own sentence (StartPage.BlockedTip), never the launcher's raw one.</summary>
     [Fact]
@@ -573,7 +619,7 @@ public sealed class StartPageWordsTests
                 l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
                 l.SelectMods(new[] { "OnMod" }, "set");
                 LauncherView.Build(); LauncherView.Fill();
-                l.RunBlocker = () => "a scene is open in this window; restart the workbench to run another selection.";
+                l.RunBlocker = () => "A re-check is running in the 3D view; start the scan when it has finished.";
                 var m = PipelineView.MenuOf("geometry.route-cut")!;
                 PipelineView.Prepare(m);
                 var run = (MenuItem)m.Items[0];

@@ -705,10 +705,10 @@ internal static class StartPage
     /// this window (<c>blocked</c>: the launcher's reason, or null).</summary>
     internal sealed record Buttons(string Main, bool MainEnabled, string? Tip, bool CheckAgain, string? Note);
 
-    /// <summary>Said under the buttons, and the main button's tooltip, when this window cannot start another scan: one
-    /// window keeps one set of results open (the launcher's RunBlocker), so a new scan needs SkyWright started again.</summary>
-    internal const string AgainNote = "To check again, close SkyWright and open it again; this window keeps this scan's results open.";
-    internal const string ScanNote = "To start a scan, close SkyWright and open it again; this window has results open.";
+    /// <summary>Said under the buttons, and the main button's tooltip, while a scan cannot start yet: a write or a re-check is
+    /// running in the 3D view (the launcher's RunBlocker). Otherwise a scan closes the 3D view itself (item 13).</summary>
+    internal const string AgainNote = "Check again once the write or re-check in the 3D view has finished.";
+    internal const string ScanNote = "A scan can start once the write or re-check in the 3D view has finished.";
     /// <summary>The failed state's one sentence; what the scan itself said is behind Details with its log.</summary>
     internal const string FailedLine = "The scan ended with an error; Details has what it said and its log, and the button starts a new scan.";
 
@@ -750,11 +750,10 @@ internal static class StartPage
     internal static string BlockedLine(string title, string? why) =>
         why is { Length: > 0 } w ? $"\"{title}\" could not run here: {w}" : $"\"{title}\" could not run here.";
 
-    /// <summary>Details' line when the search for wrongly hidden objects ran out of its allowance and a scene holds the
-    /// window: Continue cannot act here, and a SkyWright opened again does not know this scan (its run folder is set only by
-    /// the scan it starts), so the only way on is a new search.</summary>
+    /// <summary>Details' line when the search for wrongly hidden objects ran out of its allowance while a write or re-check
+    /// runs in the 3D view: Continue cannot act until that has finished (item 13: it no longer waits for a restart).</summary>
     internal static readonly string UnfinishedSearchLine =
-        $"\"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere; it cannot be continued while these results are open, nor after SkyWright is opened again, so to search further close SkyWright, open it again and try it again from Details.";
+        $"\"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere; Continue returns here once the write or re-check in the 3D view has finished.";
 
     /// <summary>Details' sentence on the scan the main button started.</summary>
     internal static string StartedLine(int checks, string mod, string folder) =>
@@ -863,13 +862,13 @@ internal static class StartPage
                + (status is null ? "" : $" {status} lists each by the check's own reason.");
     }
 
-    internal const string BlockedTip ="This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";
+    internal const string BlockedTip = "A write or re-check is running in the 3D view; a scan can start when it has finished.";
 
     internal static Buttons For(bool running, bool done, int clashes, bool one, string? blocked)
     {
         bool review = done && clashes > 0;
         string main = running ? "Stop" : review ? $"Review {clashes.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} clash{(clashes == 1 ? "" : "es")}" : "Check compatibility with my load order";
-        // a window that keeps results open cannot start another scan (one scene per window): no button offers one
+        // while a write or re-check runs in the 3D view, no button offers a scan (it would be refused until it ends)
         if (!running && blocked is not null)
             return review ? new Buttons(main, true, null, false, done ? AgainNote : ScanNote)
                           : new Buttons(main, false, BlockedTip, false, done ? AgainNote : ScanNote);

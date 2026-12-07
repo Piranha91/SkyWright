@@ -443,7 +443,7 @@ public sealed class ScanPipelineTests : IDisposable
     [Fact]
     public void AfterAFinishedScanNoButtonOffersANewScanTheWindowWouldRefuse()
     {
-        const string Blocked = "a scene is open in this window; restart the workbench to run another selection.";
+        const string Blocked = "A re-check is running in the 3D view; start the scan when it has finished.";
         var clashes = StartPage.For(running: false, done: true, clashes: 4238, one: true, Blocked);
         Assert.Equal("Review 4,238 clashes", clashes.Main);
         Assert.True(clashes.MainEnabled);

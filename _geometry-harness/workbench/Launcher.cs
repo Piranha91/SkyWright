@@ -47,8 +47,11 @@ internal sealed class Launcher : IAsyncDisposable
     internal Task? RunTask { get; private set; }
     /// <summary>Raised on the run's thread with the verified bundle's folder when a run is done (the window opens it).</summary>
     internal event Action<string>? BundleReady;
-    /// <summary>Why Run cannot start now (a scene is open in the window), or null.</summary>
+    /// <summary>Why Run cannot start now (a write or a re-check is running in the 3D view), or null.</summary>
     internal Func<string?>? RunBlocker { get; set; }
+    /// <summary>Called once a run has passed every check and is about to start: the window closes its scene for it (item 13),
+    /// asking first when staged edits are not written. Returns why the run does not start, or null.</summary>
+    internal Func<string?>? BeforeRun { get; set; }
     internal string RunState { get; private set; } = "idle";
     internal string? RunRefusal { get; private set; }
 
@@ -571,8 +574,8 @@ internal sealed class Launcher : IAsyncDisposable
     internal bool CanContinue => _stopRefusal is null && RunTask is not { IsCompleted: false } && RunFolder is not null && RunBundle is not null
         && Shell.Bundle is { OcclusionPending: true } b && string.Equals(Path.GetFullPath(b.Dir), Path.GetFullPath(RunBundle), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether Continue can act in this window now: there is something to continue and no scene holds the window
-    /// (a scene refuses every new run, RunBlocker). The page offers Continue only then.</summary>
+    /// <summary>Whether Continue can act in this window now: there is something to continue and nothing in the 3D view must
+    /// finish first (RunBlocker: a write or a re-check). The page offers Continue only then.</summary>
     internal bool CanContinueHere => CanContinue && RunBlocker?.Invoke() is null;
 
     internal string Continue()
@@ -580,6 +583,7 @@ internal sealed class Launcher : IAsyncDisposable
         if (_stopRefusal is { } stopRefusal) throw new InvalidOperationException(stopRefusal);
         if (!CanContinue) throw new InvalidOperationException("There is no unfinished occlusion result from this launcher's run; open its latest results or start a new scan.");
         if (RunBlocker?.Invoke() is { } blocked) throw new InvalidOperationException(blocked);
+        if (BeforeRun?.Invoke() is { } kept) throw new InvalidOperationException(kept);
         string dir = RunFolder!, run = Path.Combine(dir, "run"), id = Guid.NewGuid().ToString("N");
         string bundle = Path.Combine(run, "bundle", "continuation-" + id);
         var steps = Engine.Continuation(Path.Combine(run, "evaluation"), bundle, Path.Combine(run, "runlog"));
@@ -892,6 +896,7 @@ internal sealed class Launcher : IAsyncDisposable
         if (WorkFolderRule.Check(WorkFolder, Instance, Profile!, Game!) is { } bad) throw new InvalidOperationException(bad);
         var engine = Engine;
         engine.NeedProgram();                                           // before any file of the run is written
+        if (BeforeRun?.Invoke() is { } kept) throw new InvalidOperationException(kept);
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'");
         var dir = Path.Combine(WorkFolder, stamp);
         Directory.CreateDirectory(dir);

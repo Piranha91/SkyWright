@@ -134,6 +134,12 @@ internal static class Program
         : s is { Pending.Count: > 0 } ? $"opening another bundle would drop {s.Pending.Count} staged edit(s); write or undo them first." : null;
     static string? Env(string n) => Environment.GetEnvironmentVariable(n) is { Length: > 0 } v ? v : null;
 
+    /// <summary>Item 13: before a scan closes the scene, whether to drop its unwritten staged edits (Cancel is the default).</summary>
+    static bool AskDropStaged(int n) =>
+        System.Windows.MessageBox.Show(Shell.Window!, $"{SceneDirector.StagedWords(n)} not written. Starting the scan closes the 3D view and drops {(n == 1 ? "it" : "them")}.",
+            "Start the scan?", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxResult.Cancel)
+        == System.Windows.MessageBoxResult.OK;
+
     /// <summary>Show a sentence that would otherwise go only to the log: a message box when no parent is capturing the
     /// output (a person started the app), nothing more when one is (the tests read standard error).</summary>
     static void Tell(string sentence)
@@ -187,8 +193,10 @@ internal static class Program
                 OpenBar.OpenAtStart();                           // the Data folder MO2 started the workbench in, when it did
             });
         }
-        Shell.Launcher.RunBlocker = () => Shell.Current is not null || SceneDirector.Running
-            ? "a scene is open in this window; restart the workbench to run another selection." : null;
+        // a scan closes the scene in this window (item 13): it waits only for a write or re-check, and asks before dropping
+        // staged edits (no one to ask when the output is captured: they are kept and the scan refused)
+        Shell.Launcher.RunBlocker = () => Shell.Current is { } h ? SceneDirector.ScanWait(h.Session.WriteRunning, h.Rechecking) : null;
+        Shell.Launcher.BeforeRun = () => SceneDirector.CloseForScan(Console.IsErrorRedirected ? null : AskDropStaged);
         string? ready = null;
         Shell.Launcher.BundleReady += b => Shell.Window?.Dispatcher.BeginInvoke(() => { ready = b; SceneDirector.Wake(); });
         // One loop for the life of the window: wait for something to show (a finished launcher run, a row or a cell asked
@@ -234,6 +242,12 @@ internal static class Program
             code = r is int c ? c : 0;
             if (Shell.Closed) break;
             if (SceneDirector.HasPending) continue;              // the scene closed for a request on another load order
+            if (SceneDirector.TakeClosedForScan())               // closed for a new scan: its results open when it is done
+            {
+                Shell.SwitchClock = null;
+                Shell.SetBanner("The 3D view closed for the new scan.", "its results open here when the scan is done; a row of the earlier results still opens in the 3D view meanwhile");
+                continue;
+            }
             if (!manual && Shell.Window is null) break;          // the viewer stopped before any window: its exit code is the answer
             Shell.SwitchClock = null;
             Shell.SetBanner($"the viewer stopped (exit {code}) without a scene to show{(request is null ? "" : $" for cell {request.Cell}")}; its own sentence is in the workbench log.");
