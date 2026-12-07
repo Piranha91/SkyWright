@@ -1500,7 +1500,7 @@ var bosLight = new List<(ModKey Key, bool Light)>();
 var refCellOf = new Dictionary<FormKey, FormKey>();
 var refOutcome = new Dictionary<FormKey, (string Outcome, string? BaseEditorId)>();
 // Where each ref left out as a marker or for having no model stands, for a host that draws them as gizmos.
-var refUndrawnAt = new Dictionary<FormKey, (Vec3 Position, Vec3 Rotation)>();
+var refUndrawnAt = new Dictionary<FormKey, (Vec3 Position, Vec3 Rotation, FormKey Base)>();
 var winWalk = new ViewProbe.WinningRefWalk(winRef, persistentWin, refCellOf);
 // The ring edge (WinningRefs.cs): references the game loads two cells out whose bounds enter the 3x3, per shot.
 int edgeAdmittedCount = 0, edgePlanesAdmittedCount = 0;
@@ -2876,7 +2876,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             {
                 noModel++;
                 if (!baseType.ContainsKey(bk)) unreadBase++;
-                refOutcome[r.FormKey] = ("no-model", BaseEd(r)); refUndrawnAt[r.FormKey] = (rPos, rRot); continue;
+                refOutcome[r.FormKey] = ("no-model", BaseEd(r)); refUndrawnAt[r.FormKey] = (rPos, rRot, bk); continue;
             }
             // Effect meshes (beams, mists, glows) are translucent volumes that drown a first-person
             // shot; the game draws them subtly, this flat-lit pass cannot. Skipped by default,
@@ -2895,7 +2895,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             if (!keepFx && !fxStatic && isFx) { fxSkipped++; refOutcome[r.FormKey] = ("effect", BaseEd(r)); continue; }
             // Editor markers are not world geometry; the game never draws them. --markers keeps them
             // as a translucent extra layer instead of dropping them.
-            if (isMarker && !showMarkers) { markerSkipped++; refOutcome[r.FormKey] = ("marker", BaseEd(r)); refUndrawnAt[r.FormKey] = (rPos, rRot); continue; }
+            if (isMarker && !showMarkers) { markerSkipped++; refOutcome[r.FormKey] = ("marker", BaseEd(r)); refUndrawnAt[r.FormKey] = (rPos, rRot, bk); continue; }
             var explicitlyHighlighted = highlightColors.TryGetValue(r.FormKey, out var highlightColor);
             if (!explicitlyHighlighted && conflictDoors.Contains(r.FormKey)) highlightColor = new(1f,.35f,.10f);
             scene.Add(new ViewProbe.SceneRef(rel, rPos, rRot, rScale,

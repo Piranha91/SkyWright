@@ -108,7 +108,8 @@ public class LiveCellsTests
             a.WaterHeights[(3, -2)] = -14000f;
             a.Large.Add(a.Refs[0].RefKey);
             a.Outcomes[a.Refs[0].RefKey] = ("drawn", "Rock01");
-            a.Undrawn[a.Refs[0].RefKey] = (new Vec3(1, 2, 3), new Vec3(0, 0, 1));
+            var lightBase = new FormKey(ModKey.FromNameAndExtension("Skyrim.esm"), 0x1234);
+            a.Undrawn[a.Refs[0].RefKey] = (new Vec3(1, 2, 3), new Vec3(0, 0, 1), lightBase);
             var path = Path.Combine(dir, "area.bin");
             a.Write(path);
 
@@ -124,6 +125,7 @@ public class LiveCellsTests
             Assert.Equal(-14000f, b.WaterHeights[(3, -2)]);
             Assert.Contains(a.Refs[0].RefKey, b.Large);
             Assert.Equal(("drawn", (string?)"Rock01"), b.Outcomes[a.Refs[0].RefKey]);
+            Assert.Equal((new Vec3(1, 2, 3), new Vec3(0, 0, 1), lightBase), b.Undrawn[a.Refs[0].RefKey]);   // the base names a marker's kind
 
             File.WriteAllText(Path.Combine(dir, "other.bin"), "not an area");
             Assert.Throws<InvalidDataException>(() => LiveArea.Read(Path.Combine(dir, "other.bin")));

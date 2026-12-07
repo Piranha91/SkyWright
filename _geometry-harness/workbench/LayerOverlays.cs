@@ -124,6 +124,27 @@ internal sealed class CellBorders : IRenderOverlay
     }
 }
 
+/// <summary>One object the game does not draw: where it stands, which way it faces, whether it is an editor marker, its
+/// kind in the modder's words (<see cref="KindOf"/>) and its base.</summary>
+internal sealed record MarkerPlace(FormKey Key, Vector3 At, Vec3 Rotation, bool Marker, string Kind, FormKey Base, string? BaseEditorId)
+{
+    /// <summary>A static editor marker's kind is its base's editor ID (XMarkerHeading, MapMarker...), a few each scene;
+    /// any other marker is named by its base's record type (furniture markers for sitting and leaning, activator markers
+    /// for critter spawns), which keeps the menu short while the tip names its editor ID. An object with no model is
+    /// named by its base's record type, and one whose base the scene did not read (a sound marker) is "Other".</summary>
+    internal static string KindOf(bool marker, string? baseEditorId, string? baseType) =>
+        marker ? (baseType is null or "Static" ? (string.IsNullOrWhiteSpace(baseEditorId) ? "Unnamed marker" : baseEditorId!) : $"{Words(baseType)} marker")
+               : string.IsNullOrWhiteSpace(baseType) ? "Other, no model" : $"{Words(baseType!)}, no model";
+
+    /// <summary>"MoveableStatic" as "Moveable static".</summary>
+    static string Words(string type) =>
+        string.Concat(type.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : c.ToString()));
+
+    /// <summary>The hover tip: the kind, then the reference's FormKey, then its base.</summary>
+    internal string Tip =>
+        $"{Kind}{(Marker ? " (editor marker)" : "")}\n{Key}\nbase {(string.IsNullOrWhiteSpace(BaseEditorId) ? "" : BaseEditorId + " ")}{(Base.IsNull ? "not read" : Base.ToString())}";
+}
+
 /// <summary>What the game does not draw, where the walk met it (<see cref="InteractiveOptions.UndrawnAt"/>): an editor
 /// marker as a violet stem with an arrow the way it faces, and an object with no model (most lights, sound markers) as a
 /// yellow diamond, drawn solid (a wire diamond was not read as a shape until seen filled). Drawn through anything in front.</summary>
@@ -133,17 +154,62 @@ internal sealed class MarkerGizmos : IRenderOverlay
     internal bool Enabled;
     readonly List<OverlayLineSegment> _lines = new();
     readonly List<float> _diamonds = new();
+    readonly List<MarkerPlace> _places;
     internal int Markers { get; }
     internal int NoModel { get; }
 
-    internal MarkerGizmos(IEnumerable<(FormKey Key, Vec3 Position, Vec3 Rotation, bool Marker)> places)
+    internal MarkerGizmos(IEnumerable<MarkerPlace> places)
     {
-        foreach (var (_, p, r, marker) in places)
+        _places = places.ToList();
+        Markers = _places.Count(p => p.Marker); NoModel = _places.Count - Markers;
+        Rebuild();
+    }
+
+    /// <summary>Each kind in this scene with how many it has, editor markers first, then the most numerous: the Markers
+    /// arrow's menu (item 5).</summary>
+    internal IReadOnlyList<(string Kind, int Count)> Kinds =>
+        _places.GroupBy(p => (p.Kind, p.Marker)).OrderByDescending(g => g.Key.Marker).ThenByDescending(g => g.Count()).ThenBy(g => g.Key.Kind, StringComparer.OrdinalIgnoreCase)
+               .Select(g => (g.Key.Kind, g.Count())).ToList();
+
+    /// <summary>How many places are drawn now, after the kinds switched off in the menu.</summary>
+    internal int Shown => _places.Count(p => ViewLayers.MarkerKindOn(p.Kind));
+
+    /// <summary>Draw again from the places whose kind the menu has on.</summary>
+    internal void Rebuild()
+    {
+        _lines.Clear(); _diamonds.Clear();
+        foreach (var p in _places)
         {
-            var at = new Vector3(p.X, p.Y, p.Z);
-            if (marker) { Markers++; foreach (var (a, b) in MarkerLines(at, r)) Add(a, b, MarkerColour); }
-            else { NoModel++; DiamondTriangles(_diamonds, at, 20f); }
+            if (!ViewLayers.MarkerKindOn(p.Kind)) continue;
+            if (p.Marker) foreach (var (a, b) in MarkerLines(p.At, p.Rotation)) Add(a, b, MarkerColour);
+            else DiamondTriangles(_diamonds, p.At, 20f);
         }
+    }
+
+    /// <summary>Shown places whose middle lands inside a <paramref name="w"/> by <paramref name="h"/> picture, with that
+    /// pixel (the state readout, so a driver can hover one).</summary>
+    internal IEnumerable<(MarkerPlace Place, Vector2 Px)> OnScreen(Func<Vector3, Vector2?> project, int w, int h)
+    {
+        if (!Enabled) yield break;
+        foreach (var p in _places)
+            if (ViewLayers.MarkerKindOn(p.Kind) && project(p.Marker ? p.At + new Vector3(0, 0, 48f) : p.At) is { } s && s.X >= 0 && s.Y >= 0 && s.X < w && s.Y < h)
+                yield return (p, s);
+    }
+
+    /// <summary>The shown place nearest the screen point, within <paramref name="withinPx"/> of its stem or diamond (the
+    /// hover tip, item 7), or null.</summary>
+    internal MarkerPlace? At(Vector2 px, Func<Vector3, Vector2?> project, float withinPx)
+    {
+        if (!Enabled) return null;
+        MarkerPlace? best = null; float bestD = withinPx;
+        foreach (var p in _places)
+        {
+            if (!ViewLayers.MarkerKindOn(p.Kind)) continue;
+            var probes = p.Marker ? new[] { p.At, p.At + new Vector3(0, 0, 48f), p.At + new Vector3(0, 0, 96f) } : new[] { p.At };
+            foreach (var q in probes)
+                if (project(q) is { } s && Vector2.Distance(s, px) is var d && d <= bestD) { bestD = d; best = p; }
+        }
+        return best;
     }
 
     void Add(Vector3 a, Vector3 b, GlVec3 colour)

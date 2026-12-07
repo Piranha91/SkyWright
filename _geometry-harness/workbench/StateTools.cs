@@ -110,6 +110,7 @@ internal sealed class StateTools
             if (parts.Contains("world")) d["world"] = WorldView.State(cell, limit, offset);
             if (parts.Contains("live")) d["live"] = Shell.Current?.LiveState() ?? new { available = false, why = "no scene is open, or it cannot add and drop cells" };
             if (parts.Contains("layers")) d["layers"] = Shell.Current is { } lh ? lh.Layers.State() : new { available = false, why = "no scene is open" };
+            if (parts.Contains("layers") && Shell.Current is { } mh) d["markers"] = mh.MarkerState();
             return Answer(d);
         });
     }

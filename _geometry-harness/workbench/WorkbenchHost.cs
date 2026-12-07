@@ -392,7 +392,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         Grid.SetColumn(context, 1);
         pendingPanel.Children.Add(edits); pendingPanel.Children.Add(context);
         _layerBar = new LayerBar(() => _layers, (l, on) => { try { Shell.SetBanner(SetLayer(l, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } },
-                                 (o, on) => { try { Shell.SetBanner(SetBorderOption(o, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } });
+                                 (o, on) => { try { Shell.SetBanner(SetBorderOption(o, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } },
+                                 () => _markerGizmos?.Kinds ?? Array.Empty<(string, int)>(), (k, on) => Shell.SetBanner(SetMarkerKind(k, on)));
         // the layer toggles, with the frame-rate switch at the row's right end and its readout under the row when shown
         var topRow = new DockPanel();
         var fps = FpsToggle();
@@ -581,8 +582,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             case 0x200:                                                      // WM_MOUSEMOVE
                 if (_look is { } l && (wParam.ToInt64() & 0x2) != 0)
                 { _yaw = (_yaw + (p.X - l.X) * 0.15f + 360f) % 360f; _pitch = Math.Clamp(_pitch + (p.Y - l.Y) * 0.15f, -89f, 89f); _look = p; SyncCamera(); }
-                else { OnMove(p); _input.OnMiddleMove(p); }
+                else { OnMove(p); _input.OnMiddleMove(p); HoverMarker((wParam.ToInt64() & 0x13) == 0 ? p : null); }
                 break;
+            case 0x2A3: HoverMarker(null); break;                            // WM_MOUSELEAVE: the tip goes with the mouse
             case 0x20A:                                                      // WM_MOUSEWHEEL: the point is in screen pixels
             {
                 var pt = new POINT { X = x, Y = y };
@@ -1224,6 +1226,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             walkedRefs = _opt.RefOutcomes?.Count,
             walkOutcomes = _opt.RefOutcomes?.GroupBy(x => x.Value.Outcome).ToDictionary(g => g.Key, g => g.Count()),
             layers = _layers.State(),
+            markers = MarkerState(),
             live = LiveState(),
             marks = new { enabled = _marks.Enabled, selected = _marks.Selected?.Ref.RefKey.ToString(), partner = _marks.Partner?.Ref.RefKey.ToString(), partnerNote = PartnerNote, legend = ConflictMarks.Legend,
                              buried = _marks.Buried is { } bu ? new { words = bu.Words, detail = bu.Tip, triangles = _marks.BuriedTriangles, seconds = _marks.BuriedSeconds } : null },
@@ -1810,9 +1813,17 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         // a plane is a marker too, and the planes layer draws it as what it is
         var planes = _opt.PickShapes.Where(s => s.Kind == PickKind.Plane && s.Plane is not null).Select(s => s.Plane!.Key).ToHashSet();
-        var places = (_opt.UndrawnAt ?? new Dictionary<FormKey, (Vec3, Vec3)>()).Where(kv => !planes.Contains(kv.Key))
+        var places = (_opt.UndrawnAt ?? new Dictionary<FormKey, (Vec3, Vec3, FormKey)>()).Where(kv => !planes.Contains(kv.Key))
             .Where(kv => !_live.Available || _live.HoldsWhole(LiveSlicer.CellOf(kv.Value.Item1.X, kv.Value.Item1.Y)))   // markers of the loaded cells
-            .Select(kv => (kv.Key, kv.Value.Position, kv.Value.Rotation, _opt.RefOutcomes is { } ro && ro.TryGetValue(kv.Key, out var o) && o.Outcome == "marker")).ToList();
+            .Select(kv =>
+            {
+                var (outcome, baseEd) = _opt.RefOutcomes is { } ro && ro.TryGetValue(kv.Key, out var o) ? o : ("", null);
+                bool marker = outcome == "marker";
+                var b = kv.Value.Base;
+                string? type = !b.IsNull && _opt.BaseTypes is { } bt && bt.TryGetValue(b, out var t) ? t : null;
+                var p = kv.Value.Position;
+                return new MarkerPlace(kv.Key, new Vector3(p.X, p.Y, p.Z), kv.Value.Rotation, marker, MarkerPlace.KindOf(marker, baseEd, type), b, baseEd);
+            }).ToList();
         _markerGizmos = new MarkerGizmos(places);
         renderer.Overlays.Add(_markerGizmos);
         var facts = new LayerFacts(_opt.Interior, NavBuilt: navEntry != "off", NavLeftOut: SceneDirector.Order is { Navmesh: false },
@@ -1849,6 +1860,68 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     /// <summary>Switch one of the cell borders' options for the window (the arrow's menu, the script's borders step, the
     /// state tool's layer verb); one sentence back. The choice is kept in a scene without cell borders too.</summary>
+    /// <summary>The Markers arrow's menu: draw one kind of marker or not (item 5); one sentence says what changed.</summary>
+    internal string SetMarkerKind(string kind, bool on)
+    {
+        ViewLayers.ChooseMarkerKind(kind, on);
+        _markerGizmos?.Rebuild();
+        HoverMarker(null);
+        var kinds = _markerGizmos?.Kinds ?? Array.Empty<(string, int)>();
+        int shown = kinds.Count(k => ViewLayers.MarkerKindOn(k.Kind));
+        var said = $"Markers: {kind} {(on ? "shown" : "hidden")} ({shown} of {kinds.Count} kinds shown)"
+                 + (_layers.Has(Layer.Markers) && !_markerGizmos!.Enabled ? "; the Markers layer is hidden, so it shows when Markers is shown" : "");
+        Say(said); _layerBar?.Refresh(); Invalidate("layer");
+        return said;
+    }
+
+    // ---- the hover tip over a marker (item 7): its kind, its FormKey and its base, in a popup by the mouse ------------
+    // A WPF tooltip cannot show over the view (a native child window draws above WPF), so the tip is a popup window.
+    System.Windows.Controls.Primitives.Popup? _tip; TextBlock? _tipText;
+    internal MarkerPlace? Hovered { get; private set; }
+
+    /// <summary>The Markers layer's kinds (the arrow's menu), the place the mouse names, and a few shown places with their
+    /// view pixel and the view's corner in the window, so a driver can hover one (items 5 and 7).</summary>
+    internal object MarkerState() => new
+    {
+        drawn = _markerGizmos?.Enabled == true,
+        kinds = _markerGizmos?.Kinds.Select(k => new { kind = k.Kind, count = k.Count, shown = ViewLayers.MarkerKindOn(k.Kind) }),
+        hovered = Hovered?.Tip,
+        onScreen = _markerGizmos?.OnScreen(Project, W, H).Take(8).Select(x => new { kind = x.Place.Kind, key = x.Place.Key.ToString(), px = new[] { x.Px.X, x.Px.Y } }),
+        viewInWindow = ViewInWindow(),
+    };
+
+    /// <summary>The view's top-left corner in the window's client area, in device pixels (a driver adds a view pixel to it).</summary>
+    double[]? ViewInWindow()
+    {
+        if (_window is null || !_view.IsLoaded) return null;
+        var o = _view.TranslatePoint(new Point(0, 0), _window);
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(_view);
+        return new[] { o.X * dpi.DpiScaleX, o.Y * dpi.DpiScaleY };
+    }
+
+    void HoverMarker(Vector2? at)
+    {
+        var hit = at is { } p ? _markerGizmos?.At(p, Project, 14f) : null;
+        if (hit is null)
+        {
+            Hovered = null;
+            if (_tip is not null) _tip.IsOpen = false;
+            return;
+        }
+        if (_tip is null)
+        {
+            _tipText = new TextBlock { Foreground = Theme.Brush(Theme.Text), FontSize = 12 };
+            _tip = new System.Windows.Controls.Primitives.Popup { PlacementTarget = _view, Placement = System.Windows.Controls.Primitives.PlacementMode.Relative, AllowsTransparency = false, IsHitTestVisible = false,
+                               Child = new Border { Background = Theme.Brush(Theme.Tile), BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), Padding = new Thickness(6, 3, 6, 3), Child = _tipText } };
+        }
+        if (!ReferenceEquals(hit, Hovered)) _tipText!.Text = hit.Tip;
+        Hovered = hit;
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(_view);
+        _tip.HorizontalOffset = at!.Value.X / dpi.DpiScaleX + 16;
+        _tip.VerticalOffset = at.Value.Y / dpi.DpiScaleY + 18;
+        _tip.IsOpen = true;
+    }
+
     internal string SetBorderOption(BorderOption o, bool on)
     {
         ViewLayers.Choose(o, on);

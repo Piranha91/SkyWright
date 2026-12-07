@@ -215,7 +215,7 @@ sealed class InteractiveOptions
     public Func<float, float, float?>? TerrainHeightAt;    // ground height at Skyrim X,Y on the drawn terrain; null off the land
     public IReadOnlyCollection<(int X, int Y)> LandCells = Array.Empty<(int, int)>();   // grid cells whose land the scene read
     public IReadOnlyDictionary<FormKey, string>? BaseTypes; // a modeled base's record type (Static, Tree, Light, ...)
-    public IReadOnlyDictionary<FormKey, (SkyWright.Engine.Vec3 Position, SkyWright.Engine.Vec3 Rotation)>? UndrawnAt;   // refs left out as markers or for having no model
+    public IReadOnlyDictionary<FormKey, (SkyWright.Engine.Vec3 Position, SkyWright.Engine.Vec3 Rotation, FormKey Base)>? UndrawnAt;   // refs left out as markers or for having no model, with their base
 
     public void AddLayerMesh(string layer, GlMesh mesh)
     {

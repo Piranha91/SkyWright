@@ -26,7 +26,7 @@ internal static class ViewLayers
     {
         new(Layer.Navmesh, "navmesh", "Navmesh", "the navmesh, as a translucent sheet with its triangle edges; red where a finding names it", true),
         new(Layer.Borders, "borders", "Cell borders", "the exterior cell grid: a white dashed outline around this scene's cell; the arrow beside the button draws it through objects or adds a fence (a gold curtain around this cell, pale blue around the cells loaded beside it)", true),
-        new(Layer.Markers, "markers", "Markers", "objects the game does not draw: editor markers as violet stems with an arrow the way they face, and objects with no model, such as most lights and sound markers, as yellow diamonds", false),
+        new(Layer.Markers, "markers", "Markers", "objects the game does not draw: editor markers as violet stems with an arrow the way they face, and objects with no model, such as most lights and sound markers, as yellow diamonds; the arrow beside the button chooses which kinds, and holding the mouse over one names it", false),
         new(Layer.Planes, "planes", "Occlusion", "occlusion planes: grey vanilla, gold inherited, magenta added, teal moved", false),
         new(Layer.Terrain, "terrain", "Terrain", "the landscape", true),
         new(Layer.Water, "water", "Water", "the water surfaces", true),
@@ -55,6 +55,11 @@ internal static class ViewLayers
 
     static readonly Dictionary<BorderOption, bool> Options = BorderOptions.ToDictionary(o => o.Option, _ => false);
     internal static bool IsOn(BorderOption o) => Options[o];
+
+    // ---- the Markers arrow's menu (item 5): which kinds draw, by name, the window's choice kept across scenes ---------
+    static readonly HashSet<string> MarkerKindsOff = new(StringComparer.OrdinalIgnoreCase);
+    internal static bool MarkerKindOn(string kind) => !MarkerKindsOff.Contains(kind);
+    internal static void ChooseMarkerKind(string kind, bool on) { if (on) MarkerKindsOff.Remove(kind); else MarkerKindsOff.Add(kind); }
     internal static void Choose(BorderOption o, bool on) => Options[o] = on;
     internal static OptionInfo Of(BorderOption o) => BorderOptions.First(i => i.Option == o);
 
@@ -84,7 +89,7 @@ internal static class ViewLayers
     /// <summary>Back to the defaults (a new window; the tests).</summary>
     internal static void Reset()
     {
-        foreach (var i in All) On[i.Layer] = i.Default; foreach (var o in BorderOptions) Options[o.Option] = false; WantsNavmesh = false; _pose = null;
+        foreach (var i in All) On[i.Layer] = i.Default; foreach (var o in BorderOptions) Options[o.Option] = false; MarkerKindsOff.Clear(); WantsNavmesh = false; _pose = null;
         LodOn = true; foreach (var k in LodKinds) LodKindOn[k.Kind] = true;
     }
 
@@ -279,25 +284,30 @@ internal sealed class LayerBar
     readonly Dictionary<Layer, ToggleButton> _buttons = new();
     readonly Dictionary<BorderOption, MenuItem> _options = new();
     readonly Button? _borderArrow;
+    Button? _markerArrow;
     readonly Func<SceneLayers> _scene;
+    readonly Func<IReadOnlyList<(string Kind, int Count)>> _markerKinds;
     internal UIElement Element { get; }
 
-    internal LayerBar(Func<SceneLayers> scene, Action<Layer, bool> press, Action<BorderOption, bool> option)
+    internal LayerBar(Func<SceneLayers> scene, Action<Layer, bool> press, Action<BorderOption, bool> option,
+                      Func<IReadOnlyList<(string Kind, int Count)>>? markerKinds = null, Action<string, bool>? markerKind = null)
     {
         _scene = scene;
+        _markerKinds = markerKinds ?? (() => Array.Empty<(string, int)>());
         var row = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 2, 0) };
         row.Children.Add(new TextBlock { Text = "Show:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 2, 0), Foreground = Theme.Brush(Theme.Dim) });
         Layer[] gap = { Layer.Terrain, Layer.Marks };       // overlays | the scene's own geometry | marks
         foreach (var i in ViewLayers.All)
         {
-            bool arrow = i.Layer == Layer.Borders;
+            bool arrow = i.Layer is Layer.Borders || i.Layer is Layer.Markers && markerKind is not null;
             var b = new ToggleButton { Content = i.Label, Margin = new Thickness(gap.Contains(i.Layer) ? 12 : 2, 2, arrow ? 0 : 2, 2), Padding = new Thickness(6, 1, 6, 1), Focusable = false };
             ToolTipService.SetShowOnDisabled(b, true);
             var layer = i.Layer;
             b.Click += (_, _) => press(layer, b.IsChecked == true);
             _buttons[layer] = b;
             row.Children.Add(b);
-            if (arrow) row.Children.Add(_borderArrow = OptionsArrow(option));
+            if (arrow && i.Layer == Layer.Borders) row.Children.Add(_borderArrow = OptionsArrow(option));
+            else if (arrow) row.Children.Add(_markerArrow = KindsArrow(markerKind!));
         }
         Element = row;
         Refresh();
@@ -323,6 +333,37 @@ internal sealed class LayerBar
         return a;
     }
 
+    /// <summary>The arrow beside Markers: a menu of the kinds this scene has, with how many of each, each a check box
+    /// (item 5). The menu is built when it opens, so it lists the scene showing then.</summary>
+    Button KindsArrow(Action<string, bool> choose)
+    {
+        var menu = new ContextMenu();
+        var a = new Button { Content = "\u25BE", Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), Focusable = false, ContextMenu = menu };
+        ToolTipService.SetShowOnDisabled(a, true);
+        menu.PlacementTarget = a;
+        menu.Placement = PlacementMode.Bottom;
+        a.Click += (_, _) =>
+        {
+            menu.Items.Clear();
+            var kinds = _markerKinds();
+            if (kinds.Count > 1)
+            {
+                var all = new MenuItem { Header = "Show all", StaysOpenOnClick = true };
+                all.Click += (_, _) => { foreach (var (k, _) in kinds) choose(k, true); foreach (var mi in menu.Items.OfType<MenuItem>().Where(m => m.IsCheckable)) mi.IsChecked = true; };
+                menu.Items.Add(all); menu.Items.Add(new Separator());
+            }
+            foreach (var (kind, count) in kinds)
+            {
+                var item = new MenuItem { Header = $"{kind} ({count})", IsCheckable = true, StaysOpenOnClick = true, IsChecked = ViewLayers.MarkerKindOn(kind) };
+                var which = kind;
+                item.Click += (_, _) => choose(which, item.IsChecked);
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = kinds.Count > 0;
+        };
+        return a;
+    }
+
     /// <summary>Each button from the scene and the choice: checked while its layer is drawn.</summary>
     internal void Refresh(string? loading = null)
     {
@@ -336,6 +377,15 @@ internal sealed class LayerBar
             b.Content = l == Layer.Navmesh && loading is not null ? "Navmesh (loading)" : info.Label;
             b.ToolTip = has ? $"{Capital(info.Tip)} ({(ViewLayers.IsOn(l) ? "shown; press to hide" : "hidden; press to show")})."
                       : load ? Capital(s.Why(l)!) : $"{info.Label}: {s.Why(l)}" + (ViewLayers.IsOn(l) && l != Layer.Navmesh ? " It is on, and shows in a scene that has it." : "");
+        }
+        if (_markerArrow is not null)
+        {
+            var kinds = _markerKinds();
+            _markerArrow.IsEnabled = s.Has(Layer.Markers) && kinds.Count > 0;
+            int off = kinds.Count(k => !ViewLayers.MarkerKindOn(k.Kind));
+            _markerArrow.ToolTip = !_markerArrow.IsEnabled ? $"Marker kinds: {s.Why(Layer.Markers) ?? "none in this scene."}"
+                                 : off == 0 ? $"Marker kinds: all {kinds.Count} shown. Choose which kinds draw."
+                                 : $"Marker kinds: {kinds.Count - off} of {kinds.Count} shown. Choose which kinds draw.";
         }
         if (_borderArrow is null) return;
         bool borders = s.Has(Layer.Borders);

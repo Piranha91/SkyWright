@@ -209,8 +209,51 @@ public class ViewLayersTests : IDisposable
         var turned = Tip(MathF.PI / 2);
         Assert.True(turned.X > 60 && MathF.Abs(turned.Y) < 1, $"a marker turned to face east (90 degrees)'s arrow ends at {turned}");
         Assert.Equal(12, MarkerGizmos.DiamondLines(Vector3.Zero, 10f).Count());
-        var g = new MarkerGizmos(new[] { (Boxes.Key(1), new Vec3(0, 0, 0), new Vec3(0, 0, 0), true), (Boxes.Key(2), new Vec3(9, 9, 9), new Vec3(0, 0, 0), false) });
+        var g = new MarkerGizmos(new[] { Place(1, Vector3.Zero, true, "XMarkerHeading"), Place(2, new Vector3(9, 9, 9), false, "Light, no model") });
         Assert.Equal(1, g.Markers); Assert.Equal(1, g.NoModel);
+    }
+
+    static MarkerPlace Place(uint id, Vector3 at, bool marker, string kind) =>
+        new(Boxes.Key(id), at, new Vec3(0, 0, 0), marker, kind, Boxes.Key(0x900 + id), marker ? kind : "TorchLight01");
+
+    [Fact]
+    public void Each_kind_of_marker_is_named_in_the_modders_words()
+    {
+        Assert.Equal("XMarkerHeading", MarkerPlace.KindOf(true, "XMarkerHeading", "Static"));
+        Assert.Equal("Unnamed marker", MarkerPlace.KindOf(true, null, "Static"));
+        Assert.Equal("Furniture marker", MarkerPlace.KindOf(true, "SitLedgeMarker", "Furniture"));      // one entry for every sit and lean marker
+        Assert.Equal("Activator marker", MarkerPlace.KindOf(true, "critterSpawnInsects_Few", "Activator"));
+        Assert.Equal("Light, no model", MarkerPlace.KindOf(false, "TorchLight01", "Light"));
+        Assert.Equal("Moveable static, no model", MarkerPlace.KindOf(false, null, "MoveableStatic"));
+        Assert.Equal("Other, no model", MarkerPlace.KindOf(false, "SoundFire", null));
+    }
+
+    [Fact]
+    public void The_markers_menu_lists_each_kind_with_its_count_and_a_kind_switched_off_stops_drawing_and_answering_the_hover()
+    {
+        ViewLayers.Reset();
+        try
+        {
+            var g = new MarkerGizmos(new[]
+            {
+                Place(1, new Vector3(0, 0, 0), true, "XMarker"), Place(2, new Vector3(500, 0, 0), true, "XMarkerHeading"),
+                Place(3, new Vector3(1000, 0, 0), true, "XMarkerHeading"), Place(4, new Vector3(1500, 0, 0), false, "Light, no model"),
+            }) { Enabled = true };
+            Assert.Equal(new[] { ("XMarkerHeading", 2), ("XMarker", 1), ("Light, no model", 1) }, g.Kinds);
+            static Vector2? Top(Vector3 p) => new Vector2(p.X, p.Y);   // a top-down picture: x, y are the pixel
+            var hit = g.At(new Vector2(505, 4), Top, 14f);
+            Assert.Equal(Boxes.Key(2), hit!.Key);
+            Assert.Equal($"XMarkerHeading (editor marker)\n{Boxes.Key(2)}\nbase XMarkerHeading {Boxes.Key(0x902)}", hit.Tip);
+            Assert.Null(g.At(new Vector2(250, 0), Top, 14f));                    // nothing near
+            ViewLayers.ChooseMarkerKind("XMarkerHeading", false);
+            g.Rebuild();
+            Assert.Equal(2, g.Shown);
+            Assert.Null(g.At(new Vector2(505, 4), Top, 14f));                    // a hidden kind answers no hover
+            Assert.Equal(Boxes.Key(4), g.At(new Vector2(1500, 0), Top, 14f)!.Key);
+            g.Enabled = false;
+            Assert.Null(g.At(new Vector2(1500, 0), Top, 14f));                   // the layer off: no tip at all
+        }
+        finally { ViewLayers.Reset(); }
     }
 }
 
