@@ -1114,7 +1114,7 @@ public static class DetectorModel
     /// inside (<see cref="PhysicalStep"/>, <see cref="PhysicalStepBandTop"/>) is one a walking humanoid gets over by size
     /// and pace, and the why names it with the measured rates.</para></summary>
     public static (RouteCutVerdict Verdict, string Why) RouteCut(bool judged, int touched, bool lineFound, string lineWhy,
-                                                                  bool cut, float passage, float blockedBelow = 48f, float cutRise = float.NaN,
+                                                                  bool cut, float passage, float blockedBelow = BlockedBelow, float cutRise = float.NaN,
                                                                   float cutFloat = float.NaN, bool cutOnStairs = false)
     {
         if (!judged) return (RouteCutVerdict.Unjudgeable, "the window could not be measured");
@@ -1130,6 +1130,10 @@ public static class DetectorModel
             return (RouteCutVerdict.Blocked, $"cuts the path line at capsule width with {passage:0} u open beside it (under {blockedBelow:0} u){band}");
         return (RouteCutVerdict.LikelyBlocked, $"cuts the path line at capsule width with {passage:0} u open beside it — the engine takes such a passage {LikelyBlockedPassageShare}{band}");
     }
+
+    /// <summary>The route-cut rule's passage boundary: a cut that leaves less room than this beside the object is Blocked,
+    /// more is LikelyBlocked. Named so the app's plain words state the rule's own figure.</summary>
+    public const float BlockedBelow = 48f;
 
     /// <summary>How often the engine takes a passage the route-cut rule calls LikelyBlocked: the rule's sentence and blockprobe's
     /// rows file (--rows) both read it here, so the two cannot drift.</summary>

@@ -24,6 +24,16 @@ static class RouteCutRows
         /// navmesh's height under it, with a point wherever the line crosses a triangle edge (RouteDrape, item 46), so the
         /// viewer's line follows the ground. Null when no line was found or the row was not judged.</summary>
         public IReadOnlyList<int[]>? Route { get; init; }
+        /// <summary>On a cut row (Blocked, LikelyBlocked): how far the object's lowest surface floats above the floor at the
+        /// cut, how far it rises above the floor there, and whether every contact at the cut is on stairs, whole units; the
+        /// figures the rule's sentence states, as fields so the app can say them in its own words (item 46). Null when the
+        /// rule did not measure them.</summary>
+        public int? CutFloat { get; init; }
+        /// <summary>The EditorID of the base the object loads with (after the swap layer), when it has one: the app names
+        /// the row's object by it, as it names an Overlap row's (item 46).</summary>
+        public string? BaseEditorId { get; init; }
+        public int? CutRise { get; init; }
+        public bool? OnStairs { get; init; }
     }
 
     public sealed record Judged(string FormKey, string Cell, string Verdict, bool Navcut, string? Why)
@@ -65,11 +75,23 @@ static class RouteCutRows
         {
             CellKey = cellKey,
             Route = ground is { Count: >= 2 }
-                ? ground.Select(p => new[] { (int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(p.Z) }).ToList()
+                ? Distinct(ground.Select(p => new[] { (int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(p.Z) }))
                 : l is { Points.Length: >= 2 } && float.IsFinite(z)
                 ? l.Points.Select(p => new[] { (int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(z) }).ToList()
                 : null,
+            CutFloat = l is { Cut: true } && float.IsFinite(l.CutFloat) ? Round(l.CutFloat) : null,
+            CutRise = l is { Cut: true } && float.IsFinite(l.CutRise) ? Round(l.CutRise) : null,
+            OnStairs = l is { Cut: true } ? l.CutOnStairs : null,
         };
+    }
+
+    /// <summary>The points with a point equal to the one before it (after rounding) left out.</summary>
+    static List<int[]> Distinct(IEnumerable<int[]> pts)
+    {
+        var res = new List<int[]>();
+        foreach (var p in pts)
+            if (res.Count == 0 || !res[^1].AsSpan().SequenceEqual(p)) res.Add(p);
+        return res;
     }
 
     public static void Write(string path, IReadOnlyList<string> targets, string population,

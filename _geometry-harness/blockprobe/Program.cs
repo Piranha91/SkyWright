@@ -294,6 +294,7 @@ var winRef = walk.WinRef;                 // ref FormKey -> winning placement
 var winRefCell = walk.WinRefCell;         // ref FormKey -> winning cell
 var winNav = walk.WinNav;
 var baseMesh = new Dictionary<FormKey, (string Mesh, string Type)>();
+var baseEdid = new Dictionary<FormKey, string>();   // a modeled base's EditorID: the rows name their object by it (item 46)
 var cellMeta = walk.CellMeta;
 var npcFacts = new Dictionary<FormKey, ActorBand.NpcFacts>();
 var raceFacts = new Dictionary<FormKey, ActorBand.RaceFacts>();
@@ -334,7 +335,10 @@ for (int plugin = 0; plugin < paths.Count; plugin++)
                 if (rec is ICollisionLayerGetter coll)
                 { collByIndex[coll.Index] = (coll.EditorID, coll.Flags.HasFlag(CollisionLayer.Flag.NavmeshObstacle)); continue; }
                 if (rec is IModeledGetter mo && mo.Model?.File is { } f && !string.IsNullOrWhiteSpace(f.GivenPath))
+                {
                     baseMesh[rec.FormKey] = (f.GivenPath, rec.GetType().Name.Replace("BinaryOverlay", ""));
+                    if (rec.EditorID is { Length: > 0 } ed) baseEdid[rec.FormKey] = ed;
+                }
                 ActorBand.CollectRecord(rec, npcFacts, raceFacts);
             }
 
@@ -565,7 +569,7 @@ void Tally(Dictionary<RouteVerdict, int> d, RouteVerdict v) { d.TryGetValue(v, o
 var cutTally = new Dictionary<RouteCutVerdict, int>();
 var crossTab = new Dictionary<(RouteVerdict Old, RouteCutVerdict New), int>();
 var noLineWhy = new Dictionary<LineStatus, int>();
-var cutHits = new List<(RouteCutVerdict V, RouteVerdict Old, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z, List<Vector3>? Ground)>();
+var cutHits = new List<(RouteCutVerdict V, RouteVerdict Old, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z, List<Vector3>? Ground, string? BaseEdid)>();
 void TallyCut(RouteCutVerdict v) { cutTally.TryGetValue(v, out var n); cutTally[v] = n + 1; }
 // The same verdicts per target plugin (P51): a reference two targets both carry counts under each.
 var cutByTarget = new Dictionary<(string Target, RouteCutVerdict V), int>();
@@ -858,7 +862,8 @@ foreach (var (cellKey, tcell) in targetCells)
                                  (facts.Judged ? vc.Why + $" [storeys {facts.Storeys}, z {facts.StoreyZ:0}]" : facts.Why)
                                  + (eff.Resolution is { } bres ? " {" + BosHook.Describe(bres) + "}" : ""), facts.Touched, line,
                                  cellKey.ToString(), facts.Judged ? facts.StoreyZ : float.NaN,
-                                 line is { Points.Length: >= 2 } && facts.Judged ? RouteDrape.OnGround(index, line.Points, facts.StoreyZ) : null));
+                                 line is { Points.Length: >= 2 } && facts.Judged ? RouteDrape.OnGround(index, line.Points, facts.StoreyZ) : null,
+                                 baseEdid.TryGetValue(eff.Base, out var bed) ? bed : null));
             }
         }
 
@@ -1008,7 +1013,7 @@ if (rowsPath is not null)
     var cutRows = new List<RouteCutRows.Row>();
     foreach (var h in cutHits.Where(h => RouteCutRows.Listed(h.V)))
         cutRows.Add(RouteCutRows.Of(h.V, h.Old.ToString(), h.Cell, h.Mesh, h.Fk,
-                                    judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false, h.CellKey, h.Z, h.Ground));
+                                    judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false, h.CellKey, h.Z, h.Ground) with { BaseEditorId = h.BaseEdid });
     foreach (var (nk2, _) in nears)
         if (!judgedList.ContainsKey(nk2))
             Judge(nk2, "?", "NotJudged", "not held in the targets' cell under this order (deleted, or moved to another cell)");
