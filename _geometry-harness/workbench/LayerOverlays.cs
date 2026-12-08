@@ -106,13 +106,8 @@ internal sealed class CellBorders : IRenderOverlay
 
     public void Draw(GlRenderer renderer, in OverlayContext context)
     {
-        if (Outline && _outline.Count > 0 && renderer.BeginOverlayLinePass(context, out var lines))
-        {
-            // the line pass turns the depth test off; behind-objects turns it back on (the pass restores what it saved)
-            if (!Through) { GL.Enable(EnableCap.DepthTest); GL.DepthFunc(DepthFunction.Lequal); }
-            renderer.DrawOverlayLines(_outline, 3f, context);
-            renderer.EndOverlayLinePass(lines);
-        }
+        // turning the line pass's depth test back on hid nothing (item 52): DepthLines draws hidden lines in the scene
+        if (Outline) DepthLines.Draw(renderer, context, _outline, 3f, Through);
         if (!Enabled) return;
         if (_ownTris is null) Build();
         if (_ownTris!.Count < 18 && _ringTris!.Count < 18) return;
