@@ -440,7 +440,8 @@ internal sealed class StateTools
             var m = await DecisionCompare.RowAsync(s, d, r, hub.Standings);
             rows.Add((r, d, m));
         }
-        var keys = s.Listed.Select(r => Decisions.RowKey(r.Row)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // a merged row's held rows are in this run too: their decisions were stored with the row's (item 34)
+        var keys = s.Listed.SelectMany(r => r.Also.Prepend(r)).Select(r => Decisions.RowKey(r.Row)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var gone = store is not null && s.Binding is { } bb
             ? store.Of(bb.Instance, bb.Profile).Where(d => !keys.Contains(d.RowKey)).ToList()
             : new List<Decision>();

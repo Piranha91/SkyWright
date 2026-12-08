@@ -948,6 +948,26 @@ public sealed class StateToolsTests : IAsyncLifetime
         Assert.Contains("gone now", File.ReadAllText(Path.Combine(work, "review-decisions.json")));
     }
 
+    // B3 (item 34, review point 4): deciding a merged row also decides the row it holds, and that row is in this run, so its
+    // decision is not listed as one whose row is gone
+    [Fact]
+    public async Task B3_a_decision_on_a_merged_row_keeps_the_row_it_holds_in_this_run()
+    {
+        var work = NewWorkFolder();
+        _surface.WorkFolder = work;
+        var host = _surface.Rows.Single(r => r.Rank == 1);
+        var held = host with
+        {
+            Rank = 9,
+            Row = host.Row with { Identity = "state-contact|" + host.Row.Identity, CheckId = "state.conditional-geometry", Kind = "STATE-CONTACT@2BA380:SurWR.esp@Unknown" },
+        };
+        _surface.Rows = _surface.Rows.Select(r => r.Rank == 1 ? r with { Also = new[] { held } } : r).ToList();
+        await Ok("workbench_act", A(("verb", "decide"), ("conflict", 1), ("verdict", "real problem"), ("reason", "the scaffold sinks")));
+        Assert.Contains("state-contact|", File.ReadAllText(Path.Combine(work, "review-decisions.json")));
+        var st = await Ok("workbench_state", A(("project", new[] { "decisions" })));
+        Assert.Empty(P(st, "decisions", "notInThisRun").EnumerateArray());
+    }
+
     // B3: a decision is remembered by a new process on the same Work Folder
     [Fact]
     public async Task B3_a_decision_is_remembered_by_a_new_process_on_the_same_work_folder()
