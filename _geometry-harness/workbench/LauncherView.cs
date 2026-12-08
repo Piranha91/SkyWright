@@ -538,7 +538,9 @@ internal static class LauncherView
             _stopDrawnAt = null;
             if (running) FullCheck.Dispatcher.BeginInvoke(() => { if (L.RunTask is { IsCompleted: false }) _stopDrawnAt = DateTime.UtcNow; }, DispatcherPriority.ContextIdle);
         }
-        FullCheck.Background = Theme.Brush(running ? Theme.Tile : Theme.AccentFill);
+        // while a scan runs the main button is a red Abort (item 40); at rest the accent blue
+        if (running) { FullCheck.Style = (Style)Theme.Dark["Danger"]; FullCheck.ClearValue(Control.BackgroundProperty); }
+        else { FullCheck.ClearValue(FrameworkElement.StyleProperty); FullCheck.Background = Theme.Brush(Theme.AccentFill); }
         FullCheck.IsEnabled = b.MainEnabled;
         if (b.Tip is not null) FullCheck.ToolTip = b.Tip;
         CheckAgain.Visibility = b.CheckAgain ? Visibility.Visible : Visibility.Collapsed;
@@ -662,7 +664,7 @@ internal static class LauncherView
             FullCheck.IsEnabled = one || running;
             ToolTipService.SetShowOnDisabled(FullCheck, true);
             int off = ticked.Count(t => !t.Enabled);
-            FullCheck.ToolTip = running ? "stop the scan: every check it started is stopped"
+            FullCheck.ToolTip = running ? "Abort the scan: every check it started is stopped"
                 : ticked.Count == 0 ? "tick the mod you want to check"
                 : $"checks {Launcher.Phrase(ticked.OrderBy(t => t.TickOrder).Select(t => t.Name).ToList())}{(off == 0 ? "" : ticked.Count == 1 ? " (disabled in MO2, checked as if enabled)" : $" together ({off} disabled in MO2, checked as if enabled)")} against every mod enabled in this profile, with every check switched on below";
             FullCheckReason.Text = one || running ? "" : (string)FullCheck.ToolTip;
@@ -906,7 +908,7 @@ internal static class StartPage
     internal static Buttons For(bool running, bool done, int clashes, bool one, string? blocked)
     {
         bool review = done && clashes > 0;
-        string main = running ? "Stop" : review ? $"Review {clashes.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} clash{(clashes == 1 ? "" : "es")}" : "Check compatibility with my load order";
+        string main = running ? "Abort" : review ? $"Review {clashes.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} clash{(clashes == 1 ? "" : "es")}" : "Check compatibility with my load order";
         // while a write or re-check runs in the 3D view, no button offers a scan (it would be refused until it ends)
         if (!running && blocked is not null)
             return review ? new Buttons(main, true, null, false, done ? AgainNote : ScanNote)

@@ -436,7 +436,7 @@ public sealed class ScanPipelineTests : IDisposable
         }
         // the state tool's run ["main"] sent twice: the second, 0.3 s after the start, is taken as part of the start
         var twice = Going();
-        Assert.Equal("The scan has just started, so this did not stop it; press Stop again to stop it.", twice.Main(now: start.AddMilliseconds(300)));
+        Assert.Equal("The scan has just started, so this did not stop it; press Abort again to stop it.", twice.Main(now: start.AddMilliseconds(300)));
         Assert.NotEqual("aborted", twice.RunState);
         Assert.Equal("Stopping the scan and every check it started.", twice.Main(now: start.AddSeconds(2)));
         // a click on the Stop the page has drawn stops it at once

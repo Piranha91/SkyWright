@@ -12,6 +12,8 @@ internal static class Theme
     // A check SkyWright holds back (not validated yet): its name in this orange wherever it is shown (Piranha's item 33).
     // About 8:1 against Back, apart from the amber of a found count.
     internal const string HeldBack = "#FF9F43";
+    // A button that stops something (the Start page's Abort, Piranha's item 40): a filled red with white text, about 5.9:1.
+    internal const string DangerFill = "#C42B1C";
 
     const string Xaml = $$$"""
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -354,6 +356,22 @@ internal static class Theme
     </Setter>
   </Style>
   <Style TargetType="ProgressBar"><Setter Property="Foreground" Value="#3D8BFD"/><Setter Property="Background" Value="#3A3A40"/><Setter Property="BorderBrush" Value="#3A3A40"/></Style>
+  <Style x:Key="Danger" TargetType="Button">
+    <Setter Property="Background" Value="{{{DangerFill}}}"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="BorderBrush" Value="#E5534B"/><Setter Property="Padding" Value="8,2"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="3" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#D83B2C"/><Setter TargetName="Bd" Property="BorderBrush" Value="#FFFFFF"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="#9E2216"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="Pill" TargetType="ToggleButton">
     <Setter Property="Width" Value="42"/><Setter Property="Height" Value="22"/><Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template">

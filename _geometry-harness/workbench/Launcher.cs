@@ -178,7 +178,7 @@ internal sealed class Launcher : IAsyncDisposable
 
     /// <summary>The Start page's main button: Stop while a scan runs (what Advanced's Abort does), else run the switched-on checks.
     /// A press within <see cref="StopGrace"/> of the start is taken as part of the start (a double click, or the state
-    /// tool's run ["main"] sent twice), unless the caller saw "Stop" drawn before the press (<paramref name="seenStop"/>).</summary>
+    /// tool's run ["main"] sent twice), unless the caller saw "Abort" drawn before the press (<paramref name="seenStop"/>).</summary>
     internal string Main(bool seenStop = false, DateTimeOffset? now = null)
     {
         if (RunTask is not { IsCompleted: false }) return RunChecked();
@@ -189,7 +189,7 @@ internal sealed class Launcher : IAsyncDisposable
 
     internal static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(1.5);
     /// <summary>What a press on Stop that is taken as part of the start says (the page and the state tool alike).</summary>
-    internal const string JustStarted = "The scan has just started, so this did not stop it; press Stop again to stop it.";
+    internal const string JustStarted = "The scan has just started, so this did not stop it; press Abort again to stop it.";
     (string Key, PipeModel Model)? _endedModel;
 
     /// <summary>When the current (or last) scan started, and when the app saw it end (null while it runs).</summary>
