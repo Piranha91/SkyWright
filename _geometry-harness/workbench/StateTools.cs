@@ -143,7 +143,7 @@ internal sealed class StateTools
                  "Manual mode (the launcher): open_profile (`mode` free with `instance`, `profile`, optional `game`), select_mods (`mods`, `how` " +
                  "set/add/remove), select_probes (`checks`: check ids, probe names or [\"all\"]), set_output (`path`, the Output Folder every " +
                  "write goes under), set_work_folder (`path`, where a run keeps its files), run (the ticked probes, only `checks`, or [\"all\"]: every available probe except those requiring a separate selection), " +
-                 "abort (one probe of the running run by `checks`, leaving the rest running; with no checks, the whole run), capture_window (`path`, a .png of the window), show_tab (`tab`, by its header), search_mods (`search`, filters the Start tab's mod list by name), search_records (`search`, the Explore > Records tab's Find), press (`search`: scan or check again, a Start page button pressed as a click presses it, a refusal opening its popup at the button; or output or work folder with `path`, typed into that Settings box and Enter pressed). " +
+                 "abort (one probe of the running run by `checks`, leaving the rest running; with no checks, the whole run), capture_window (`path`, a .png of the window), show_tab (`tab`, by its header), search_mods (`search`, filters the Start tab's mod list by name), search_records (`search`, the Explore > Records tab's Find; with how pick, its first matching reference picked as a click picks it, the camera going to it), press (`search`: scan or check again, a Start page button pressed as a click presses it, a refusal opening its popup at the button; or output or work folder with `path`, typed into that Settings box and Enter pressed). " +
                  "results (the Results tab of an opened evaluation: `pair`, `groups`, `categories`, `setup` and `search` choose what is listed; `row` opens a row: its values, and its cell in the setup before or after the patch with the camera on its object). " +
                  "world (the World tab of an opened load order: `search` filters its cells; `cell` opens a cell; `ref` opens the cell a record is in and lands on it; read-only). " +
                  "layer (`layer`: one of the 3D view's layers, navmesh, borders, markers, planes, terrain, water, grass, trees, clutter, statics, marks, boxes or outlines; `show` true or false: as the toolbar's button does; a layer this scene cannot draw is refused with the reason, and navmesh in a cell opened without it opens the cell again with it; borders.through and borders.fence are the cell borders' options on the arrow beside their button: the outline drawn through objects, and the fence). " +
@@ -738,7 +738,7 @@ internal sealed class StateTools
                 "show_tab" => Shell.ShowTab(tab),
                 "search_mods" => LauncherView.Search(search),
                 "press" => LauncherView.Press(search, path),
-                "search_records" => Shell.SearchRecords(search),
+                "search_records" => Shell.SearchRecords(search, how?.Trim().ToLowerInvariant() == "pick"),
                 "open" => OpenBar.Open(path),
                 _ => checks is [var only] && string.Equals(only, "all", StringComparison.OrdinalIgnoreCase) ? l.RunAll()
                      // the Start page's main button: the switched-on checks, or Stop while a scan runs

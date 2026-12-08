@@ -192,8 +192,7 @@ internal static class Shell
         {
             if (_following || e.NewValue is not TreeViewItem { Tag: TreeNode { Kind: "ref" } n } item) return;
             CurrentRow = null;
-            var treeCell = (ItemsControl.ItemsControlFromItemContainer(item) as TreeViewItem)?.Tag is TreeNode { Kind: "cell", Key.Length: > 0 } c ? c.Key : null;
-            OpenRef(n.Key, CellOfRef(n.Key) ?? treeCell);
+            PickRecord(n, (ItemsControl.ItemsControlFromItemContainer(item) as TreeViewItem)?.Tag as TreeNode);
         };
         RecordsFind.TextChanged += (_, _) => FillTree(Tree);
         ScrollViewer.SetHorizontalScrollBarVisibility(FindingList, ScrollBarVisibility.Disabled);   // its lines wrap instead
@@ -805,11 +804,34 @@ internal static class Shell
     const int FindOpensUpTo = 300;
 
     /// <summary>Type into the Records tab's Find (the state tools' search_records): how many references it keeps.</summary>
-    internal static string SearchRecords(string? text)
+    internal static string SearchRecords(string? text, bool pick = false)
     {
         RecordsFind.Text = text ?? "";
         FillTree(Tree);
-        return RecordsFind.Text.Trim().Length == 0 ? "Records lists every record" : RecordsFindCount.Text;
+        var said = RecordsFind.Text.Trim().Length == 0 ? "Records lists every record" : RecordsFindCount.Text;
+        if (!pick) return said;
+        // the first matching reference picked as a click picks it (its cell's entries made first when the cell is shut)
+        foreach (var cell in Records.Items.OfType<TreeViewItem>().SelectMany(Within).ToList())
+        {
+            if (cell.Tag is not TreeNode { Kind: "cell" } c) continue;
+            cell.IsExpanded = true;
+            if (cell.Items.OfType<TreeViewItem>().FirstOrDefault(i => i.Tag is TreeNode { Kind: "ref" }) is not { Tag: TreeNode r } hit) continue;
+            _following = true;
+            try { hit.IsSelected = true; hit.BringIntoView(); } finally { _following = false; }
+            PickRecord(r, c);
+            return $"{said}; picked {r.Label}";
+        }
+        throw new InvalidOperationException($"no reference in Records matches '{text}'.");
+        static IEnumerable<TreeViewItem> Within(TreeViewItem t) => new[] { t }.Concat(t.Items.OfType<TreeViewItem>().SelectMany(Within));
+    }
+
+    /// <summary>A reference picked in Records: the camera goes to it, in the cell a clash row names for it or else its own
+    /// cell in the tree (item 57).</summary>
+    static void PickRecord(TreeNode n, TreeNode? cellNode)
+    {
+        CurrentRow = null;
+        var treeCell = cellNode is { Kind: "cell", Key.Length: > 0 } ? cellNode.Key : null;
+        OpenRef(n.Key, CellOfRef(n.Key) ?? treeCell);
     }
 
     internal static void FillTree(IReadOnlyList<TreeNode> tree)
