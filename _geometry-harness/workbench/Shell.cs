@@ -94,6 +94,20 @@ internal static class Shell
     internal static void OpenFindingRow(RankedFinding f)
     {
         CurrentRow = null;
+        Current?.RowOpened();
+        // item 48: a navmesh row shows its cell with each plugin's version of the navmesh drawn over it
+        if (f.Row.RefKey is { } nk && (f.Row.RefRole == "navmesh" || FindingWords.NavmeshIn(nk, f.Row.Summary))
+            && FormKey.TryFactory(nk, out var nav) && f.Row.A.Length > 0)
+        {
+            var second = f.Row.B.Length > 0 ? f.Row.B : f.Row.A;
+            if (Current is { } h && (f.Row.Cell is null || string.Equals(h.SceneCell, f.Row.Cell, StringComparison.OrdinalIgnoreCase)))
+            { _ = ShowNav(h, nav, f.Row.A, second); return; }
+            if (BundleOrder is not { } bo || f.Row.Cell is null) { SetBanner("This navmesh's cell cannot be opened: the check's load order is not available."); return; }
+            PendingNav = (nav, f.Row.A, second);
+            try { SceneDirector.Request(new SceneRequest(bo, f.Row.Cell, null, $"to show navmesh {nav}", ReadOnly: false)); }
+            catch (InvalidOperationException ex) { PendingNav = null; SetBanner(ex.Message); }
+            return;
+        }
         PartnerFor = PairOf(f.Row.RefKey, f.Row.OtherKey);
         OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route);
     }
@@ -1031,6 +1045,15 @@ internal static class Shell
 
     /// <summary>A second place to mark when the next landing happens (a lighting row's gone fixture), and what it marks.</summary>
     internal static (System.Numerics.Vector3 At, string What)? PendingPoint;
+    /// <summary>Item 48: the navmesh and its two plugins the next scene draws, when a navmesh row asked for another cell.</summary>
+    internal static (FormKey Nav, string First, string Second)? PendingNav;
+
+    /// <summary>Draw a navmesh's two versions in the shown scene and say what was drawn.</summary>
+    internal static async Task ShowNav(WorkbenchHost h, FormKey nav, string first, string second)
+    {
+        try { var said = await h.ShowNavVersionsAsync(nav, first, second); LastLanding = said; SetBanner(said); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
+    }
     /// <summary>The route the next landing draws (a blocked-path row's path line, item 29) and the object it was opened
     /// for: every open replaces it, a refused open clears it, and a landing on any other object draws none of it.</summary>
     internal static (string Ref, IReadOnlyList<System.Numerics.Vector3> Points)? PendingRoute;

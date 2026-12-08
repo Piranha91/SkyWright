@@ -390,7 +390,8 @@ internal sealed class Launcher : IAsyncDisposable
         SettingsNote = LauncherSettings.Save(SettingsPath, new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null,
             Weather: WeatherChoice.Current, Clouds: WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
             DragonLanding: DragonLandingChoice.Word(DragonLandingChoice.Current),
-            Report: Report == ReportMode.Everything ? ReportChoice.Word(Report) : null));
+            Report: Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
+            NavColours: Workbench.NavColours.Word(Workbench.NavColours.Current)));
     }
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
@@ -435,6 +436,11 @@ internal sealed class Launcher : IAsyncDisposable
         {
             try { DragonLandingChoice.Set(DragonLandingChoice.Parse(s.DragonLanding)); if (s.DragonLanding is not null) said.Add(DragonLandingChoice.Current == DragonLanding.Dragon ? "dragon landing markers as the dragon model" : "dragon landing markers as the landing pad"); }
             catch (InvalidOperationException ex) { refused.Add("the saved dragon landing marker shape was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); }
+        }
+        // the navmesh comparison colours (no saved choice is the default, orange and sky blue)
+        {
+            try { NavColours.Set(NavColours.Parse(s.NavColours)); if (s.NavColours is not null) said.Add($"navmesh colours {NavColours.Current.Label.ToLowerInvariant()}"); }
+            catch (InvalidOperationException ex) { refused.Add("the saved navmesh colours were not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); }
         }
         // what a scan reports, before opening the profile writes the settings back (no saved choice is the default)
         Report = ReportChoice.Parse(s.Report) ?? ReportMode.LoadOrder;

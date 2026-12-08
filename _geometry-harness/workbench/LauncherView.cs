@@ -129,6 +129,28 @@ internal static class LauncherView
             : $"Dragon landing markers will be drawn as {(choice == DragonLanding.Dragon ? "the dragon model" : "the Creation Kit's landing pad")}.";
     }
 
+    // the Settings tab's navmesh comparison colours (item 48)
+    static readonly ComboBox NavBox = new() { MinWidth = 200, HorizontalAlignment = HorizontalAlignment.Left };
+    static bool _fillingNav;
+    static readonly TextBlock NavSays = PathBox.Note();
+
+    static void ShowNavChoice()
+    {
+        _fillingNav = true;
+        try { NavBox.SelectedIndex = NavColours.Presets.ToList().IndexOf(NavColours.Current); }
+        finally { _fillingNav = false; }
+    }
+
+    /// <summary>Choose the colours a navmesh row's two versions are drawn in: remembered with the view's weather, and a shown
+    /// comparison redrawn. One sentence back.</summary>
+    internal static string ChooseNavColours(NavColours.Preset p)
+    {
+        NavColours.Set(p);
+        Shell.Launcher.RememberView();
+        if (NavBox.IsLoaded) ShowNavChoice();
+        return Shell.Current is { } h ? h.SetNavColours(p) : $"Navmesh versions will be drawn in {p.FirstName} and {p.SecondName}.";
+    }
+
     static void Try(Func<string> act) { try { Say(act()); } catch (InvalidOperationException ex) { Say(ex.Message); } Fill(); }
     // the Settings tab: the Mod Organizer 2 fields, the folders and the editing switches; what each control did is said in
     // the line under it (item 41), not at the bottom of the tab
@@ -323,6 +345,21 @@ internal static class LauncherView
         settings.Children.Add(dragonRow);
         DragonSays.Margin = new Thickness(174, 0, 4, 6);
         settings.Children.Add(DragonSays);
+        foreach (var p in NavColours.Presets) NavBox.Items.Add(p.Label);
+        NavBox.ToolTip = "The colours a navmesh row draws each plugin's version in: the first for the checked mod's, the second for the other plugin's.";
+        NavBox.DropDownOpened += (_, _) => ShowNavChoice();
+        NavBox.SelectionChanged += (_, _) =>
+        {
+            if (_fillingNav || NavBox.SelectedIndex < 0) return;
+            PathBox.Say(NavSays, Callout.Sentence(ChooseNavColours(NavColours.Presets[NavBox.SelectedIndex])));
+        };
+        NavBox.Loaded += (_, _) => ShowNavChoice();
+        var navRow = Row("Navmesh comparison colours", NavBox);
+        navRow.ColumnDefinitions[0].Width = new GridLength(170);
+        navRow.SizeChanged += (_, _) => { if (navRow.ActualWidth >= 340) navRow.ColumnDefinitions[0].Width = new GridLength(170); };
+        settings.Children.Add(navRow);
+        NavSays.Margin = new Thickness(174, 0, 4, 6);
+        settings.Children.Add(NavSays);
         _settings = new ScrollViewer { Content = settings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = Theme.Brush(Theme.Panel) };
         Mode.ToolTip = "free: open any MO2 instance; housecarl: the instance your houseCARL server manages";
         Output.ToolTip = "where SkyWright writes patch plugins; press Enter or leave the box to use what you typed";

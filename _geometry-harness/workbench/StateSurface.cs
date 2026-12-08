@@ -94,6 +94,9 @@ internal interface IWorkbenchScene
     /// and Draw through; one sentence saying what was done.</summary>
     string SetEye(FormKey key, bool shown) => throw new InvalidOperationException("this scene has no key to switch objects off in.");
     string SetDrawThrough(bool on) => throw new InvalidOperationException("this scene cannot draw objects through what covers them.");
+    /// <summary>Item 48: draw two plugins' versions of a navmesh (the same plugin twice: a stand-in second version).</summary>
+    string SetNavCleared() => "no navmesh versions are drawn.";
+    Task<string> ShowNavVersions(FormKey navmesh, string first, string second) => throw new InvalidOperationException("this scene cannot draw a navmesh's versions.");
     /// <summary>Item 51: Drop to surface on a drawn object: the sentence, its IDs for a tooltip, and whether it landed.</summary>
     (string Said, string? Tip, bool Landed) Drop(FormKey key)
     {

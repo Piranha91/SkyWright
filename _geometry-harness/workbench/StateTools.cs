@@ -178,7 +178,7 @@ internal sealed class StateTools
         [Description("stage: lock the move to x, y, z or xy.")] string? axis = null,
         [Description("stage: round the axes the edit moved to this grid, in units (0 or absent: off).")] float? snap = null,
         [Description("stage: round a turn about the vertical to this step, in degrees.")] float? angle_snap = null,
-        [Description("view: show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through). parents: open, take, undo_all, menu, capture or window_menu.")] string? op = null,
+        [Description("view: show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through), nav_compare (ref: a navmesh; plugin: \"first.esp,second.esp\", one name for a stand-in second version), nav_clear, nav_colours (plugin: orange-skyblue, yellow-blue, magenta-green or cyan-magenta). parents: open, take, undo_all, menu, capture or window_menu.")] string? op = null,
         [Description("view hide_part: which part of the reference, counting its drawn shapes from 0.")] int? part = null,
         [Description("view see_through: a mod folder, as the launcher lists it; the references its plugins win are drawn see-through.")] string? mod = null,
         [Description("view see_through: a plugin file name; the references it wins are drawn see-through. load_order: the plugin to switch off (show false) or on (show true), or all with show true; with `ref`, for that drawn object only. parents take or menu: the plugin whose value is taken or whose menu opens.")] string? plugin = null,
@@ -318,6 +318,15 @@ internal sealed class StateTools
                     said = sc.SetEye(ek, op!.Trim().ToLowerInvariant() == "eye_on"); break;
                 case "through_on": said = sc.SetDrawThrough(true); break;
                 case "through_off": said = sc.SetDrawThrough(false); break;
+                case "nav_compare":
+                {
+                    if (refKey is null || Key(refKey, out var nwhy) is not { } nk) return Refuse("nav_compare needs ref, the navmesh's FormKey.");
+                    var names = (plugin ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                    if (names.Length is < 1 or > 2) return Refuse("nav_compare needs plugin: the two plugins, as \"first.esp,second.esp\", or one for a stand-in second version.");
+                    said = await sc.ShowNavVersions(nk, names[0], names[^1]); break;
+                }
+                case "nav_clear": said = sc.SetNavCleared(); break;
+                case "nav_colours": said = LauncherView.ChooseNavColours(NavColours.Parse(plugin)); break;
                 case "see_through":
                     if (mod is not null || plugin is not null)
                     {
@@ -335,7 +344,7 @@ internal sealed class StateTools
                     said = v.Isolate(a, s.PartnerOf(a)); break;
                 }
                 case "restore": said = v.Restore(); break;
-                default: return Refuse($"'{op}' is not a view operation; use show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through).");
+                default: return Refuse($"'{op}' is not a view operation; use show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through), nav_compare, nav_clear or nav_colours.");
             }
         }
         catch (InvalidOperationException ex) { return Refuse(ex.Message); }

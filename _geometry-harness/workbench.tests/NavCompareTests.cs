@@ -1,0 +1,103 @@
+using Mutagen.Bethesda.Plugins;
+using SkyWright.Engine;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>Item 48: a navmesh row's two versions. A triangle is the same in both versions whatever its index and winding;
+/// only the triangles one version lacks are tinted strongly; each version is lifted its own height, the second's edges
+/// dashed; the colour presets are saved by name, the default writing nothing.</summary>
+[Trait("tier", "unit")]
+public sealed class NavCompareTests
+{
+    static readonly FormKey Nav = FormKey.Factory("105319:Skyrim.esm");
+
+    /// <summary>A strip of <paramref name="n"/> squares 100 units wide at height <paramref name="z"/>, two triangles each.</summary>
+    static NavmeshGeometry Strip(int n, float z = 0, bool reversed = false)
+    {
+        var v = new List<Vec3>(); var t = new List<NavTri>();
+        for (int i = 0; i <= n; i++) { v.Add(new Vec3(i * 100, 0, z)); v.Add(new Vec3(i * 100, 100, z)); }
+        for (int i = 0; i < n; i++)
+        {
+            short a = (short)(2 * i), b = (short)(2 * i + 1), c = (short)(2 * i + 2), d = (short)(2 * i + 3);
+            t.Add(reversed ? new NavTri(c, b, a, 0) : new NavTri(a, b, c, 0));
+            t.Add(reversed ? new NavTri(d, c, b, 0) : new NavTri(b, d, c, 0));
+        }
+        if (reversed) t.Reverse();
+        return new NavmeshGeometry(Nav, v, t, new Vec3(0, 0, z), new Vec3(n * 100, 100, z));
+    }
+
+    [Fact]
+    public void TheSameTriangleIsSharedWhateverItsIndexOrWinding()
+    {
+        var a = Strip(3);
+        var b = Strip(4, reversed: true);                                  // one square more, wound and ordered the other way
+        Assert.Equal((0, 2, 6), NavCompare.Compare(a, b));
+        Assert.Equal((0, 0, 6), NavCompare.Compare(a, a));
+        var lifted = Strip(3, z: 5);                                       // moved 5 units up: nothing shared
+        Assert.Equal((6, 6, 0), NavCompare.Compare(a, lifted));
+    }
+
+    [Fact]
+    public void OnlyTheTrianglesOneVersionLacksAreStrongAndEachVersionHasItsOwnLift()
+    {
+        var c = new NavCompare();
+        c.Show(Nav.ToString(), new NavCompare.Version("SurWR.esp", Strip(3)), new NavCompare.Version("SkyrimSewers.esp", Strip(4)));
+        var (fo, fs, so, ss, fe, se) = c.Built();
+        int Tris(IReadOnlyList<float> f) => f.Count / 18;
+        Assert.Equal(0, Tris(fo));                                         // the first has nothing the second lacks
+        Assert.Equal(6, Tris(fs));
+        Assert.Equal(2, Tris(so));                                         // the second's extra square, strong
+        Assert.Equal(6, Tris(ss));
+        // height is the second float of each corner (Y up): the first version 3 up, the second 7
+        Assert.All(Enumerable.Range(0, fs.Count / 6), i => Assert.Equal(NavCompare.LiftFirst, fs[6 * i + 1]));
+        Assert.All(Enumerable.Range(0, so.Count / 6), i => Assert.Equal(NavCompare.LiftSecond, so[6 * i + 1]));
+        Assert.All(Enumerable.Range(0, fs.Count / 6), i => Assert.True(fs[6 * i + 4] > 0.99f));   // facing up, so it is drawn from above
+        // the first's edges are whole; the second's are dashed into pieces at most 24 units long
+        Assert.Contains(fe, e => (e.B - e.A).Length > 99);
+        Assert.All(se, e => Assert.True((e.B - e.A).Length <= 24.01f));
+        Assert.True(se.Count > fe.Count);
+        var key = c.KeyEntries();
+        Assert.Equal(2, key.Count);
+        Assert.StartsWith("SurWR.esp's navmesh", key[0].Words);
+        Assert.StartsWith("SkyrimSewers.esp's navmesh", key[1].Words);
+        Assert.Equal(NavColours.Current.First, key[0].Colour);
+    }
+
+    [Fact]
+    public void AStandInLacksEveryThirdTriangleAndSaysSo()
+    {
+        var a = Strip(3);
+        var s = NavCompare.StandIn(a);
+        Assert.Equal((2, 0, 4), NavCompare.Compare(a, s));
+        var c = new NavCompare();
+        c.Show(Nav.ToString(), new NavCompare.Version("SurWR.esp", a), new NavCompare.Version("SurWR.esp", s, StandIn: true));
+        Assert.Contains("stand-in", c.KeyEntries()[1].Words);
+    }
+
+    [Fact]
+    public void ThePresetsAreSavedByNameAndTheDefaultWritesNothing()
+    {
+        Assert.Equal(4, NavColours.Presets.Count);
+        Assert.Equal("Orange and sky blue", NavColours.Presets[0].Label);
+        Assert.Null(NavColours.Word(NavColours.Presets[0]));
+        Assert.Same(NavColours.Presets[0], NavColours.Parse(null));
+        foreach (var p in NavColours.Presets.Skip(1)) Assert.Same(p, NavColours.Parse(NavColours.Word(p)));
+        Assert.Throws<InvalidOperationException>(() => NavColours.Parse("plaid"));
+
+        var dir = Path.Combine(Path.GetTempPath(), "sw-navcol-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, LauncherSettings.FileName);
+            var s = new LauncherSettings("X:/Lab", "Default", "C:/Game", "X:/Out", null);
+            Assert.Null(LauncherSettings.Save(path, s with { NavColours = NavColours.Word(NavColours.Presets[2]) }));
+            Assert.Contains("\"magenta-green\"", File.ReadAllText(path), StringComparison.Ordinal);
+            Assert.Same(NavColours.Presets[2], NavColours.Parse(LauncherSettings.Load(path).Settings!.NavColours));
+            Assert.Null(LauncherSettings.Save(path, s with { NavColours = NavColours.Word(NavColours.Presets[0]) }));
+            Assert.DoesNotContain("navColours", File.ReadAllText(path), StringComparison.Ordinal);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+}

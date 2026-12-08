@@ -308,7 +308,7 @@ internal static class FindingWords
     internal static string Object(string key, string? editorId, bool withId = false) =>
         editorId is { Length: > 0 } ? $"{editorId} ({(withId ? key : key[(key.IndexOf(':') + 1)..])})" : key;
 
-    static bool NavmeshIn(string key, string summary)
+    internal static bool NavmeshIn(string key, string summary)
     {
         int i = summary.IndexOf(key, StringComparison.Ordinal);
         return i >= 0 && summary[..i].EndsWith("navmesh ", StringComparison.Ordinal);

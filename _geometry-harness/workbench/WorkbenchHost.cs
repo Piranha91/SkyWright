@@ -116,6 +116,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _marks.Changed = () => ui.BeginInvoke(() => { UpdateKey(); Invalidate("marks"); });
         if (!ReadOnly) renderer.Overlays.Add(_gizmo);     // a read-only scene has no move handles
         renderer.Overlays.Insert(0, _tints);
+        renderer.Overlays.Add(_navCompare);
         BuildLayers(renderer);
         _input = new ViewInput(_session, _gizmo, Project, RayAt, PickAt, FitGizmo)
         {
@@ -278,6 +279,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _key.Children.Add(landed ? Item(C(ViewTints.LandedColour), false, $"{nm}: dropped onto", "Drop to surface lowered the selected object onto this")
                                      : Item(C(ViewTints.InTheWayColour), false, $"{nm}: in the way of the drop", "the selected object already passes through this, so Drop to surface refused"));
         }
+        foreach (var ne in _navCompare.KeyEntries()) _key.Children.Add(Item(C(ne.Colour), false, ne.Words, ne.Tip));
         if (_viewState?.NavHighlighted == true && ViewLayers.IsOn(Layer.Navmesh))
             _key.Children.Add(Item(C(ViewTints.NavUnderColour), false, "navmesh under the selected object", "the navmesh triangles under where the selected object is now; the Navmesh button shows or hides them"));
         var words = ResultRules.Groups.ToDictionary(g => g.Value.Mark, g => g.Value.Words);
@@ -320,7 +322,52 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>Another row was opened: the key's eyes are all on again.</summary>
-    internal void RowOpened() { _viewState?.ClearEyes(); UpdateKey(); }
+    internal void RowOpened() { _viewState?.ClearEyes(); _navCompare.Clear(); UpdateKey(); Invalidate("row"); }
+
+    // ---- item 48: a navmesh row's two versions -----------------------------------------------------------------------
+    readonly NavCompare _navCompare = new();
+    internal NavCompare NavComparison => _navCompare;
+
+    /// <summary>Each plugin's own version of a navmesh, read from its file in the scene's load order (the first copy MO2
+    /// would load), or why not.</summary>
+    async Task<(NavmeshGeometry? Mesh, string? Why)> NavmeshOf(FormKey navmesh, string plugin)
+    {
+        var t = (await WriterAsync()).Target;
+        var file = Mo2LoadOrder.LocatePlugin(t.ProfileDir, t.ModsDir, t.DataDir, t.Folders.OverwriteDir, plugin).FirstOrDefault(h => h.Enabled)?.Path;
+        if (file is null) return (null, $"{plugin} was not found in this load order, so its version of the navmesh cannot be drawn.");
+        return await Task.Run(() =>
+        {
+            using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(file, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
+            var m = PlacementExtract.ReadNavmesh(mod, navmesh);
+            return m is null ? ((NavmeshGeometry?)null, $"{plugin} has no version of navmesh {navmesh}.") : (m, (string?)null);
+        });
+    }
+
+    /// <summary>Item 48: draw two plugins' versions of a navmesh over the scene, the checked mod's first, frame the camera
+    /// on it, and name each colour's plugin in the key. The same plugin twice draws a stand-in second version (said so).</summary>
+    internal async Task<string> ShowNavVersionsAsync(FormKey navmesh, string first, string second)
+    {
+        var (a, whyA) = await NavmeshOf(navmesh, first);
+        if (a is null) return whyA!;
+        bool standIn = string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+        NavmeshGeometry? b;
+        if (standIn) b = NavCompare.StandIn(a);
+        else { string? whyB; (b, whyB) = await NavmeshOf(navmesh, second); if (b is null) return whyB!; }
+        _navCompare.Show(navmesh.ToString(), new NavCompare.Version(first, a), new NavCompare.Version(second, b, standIn));
+        FrameBox(new Vector3(a.Min.X, a.Min.Y, a.Min.Z), new Vector3(a.Max.X, a.Max.Y, a.Max.Z));
+        UpdateKey(); Invalidate("navmesh versions");
+        var (fo, so, sh) = NavCompare.Compare(a, b);
+        return $"Navmesh {navmesh}: {first}'s version and {second}'s{(standIn ? " (a stand-in)" : "")}; {fo} triangle(s) only in the first, {so} only in the second, {sh} in both.";
+    }
+
+    /// <summary>A three-quarter view of a box in Skyrim space, as <see cref="FrameScene"/> frames a cell.</summary>
+    internal void FrameBox(Vector3 min, Vector3 max)
+    {
+        var centre = (min + max) * 0.5f;
+        float radius = MathF.Max(MathF.Max(max.X - min.X, max.Y - min.Y) * 0.5f, 400f);
+        _yaw = 20f; _pitch = 40f; _eye = centre - Forward() * (radius * 2.2f);
+        SyncCamera();
+    }
 
     /// <summary>Why the open row's other reference is not marked, when it is not; null otherwise.</summary>
     internal string? PartnerNote { get; private set; }
@@ -527,6 +574,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; }
             else if (ViewLayers.TakePose(SceneDirector.Showing?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);   // the same cell again, for a layer
             else if (SceneDirector.Showing is not null) FrameScene();   // a cell asked for with no reference to land on
+            if (Shell.PendingNav is { } pn) { Shell.PendingNav = null; _ = Shell.ShowNav(this, pn.Nav, pn.First, pn.Second); }   // item 48
             ScheduleCell();   // the rest of the loaded square, once the window draws
             StartNudgeNeighbourhood();   // review F1: the scene's nudge neighbourhood, read in the background
             ApplyLod();       // distant LOD streams around the camera from the first frames
@@ -1985,6 +2033,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>The Settings tab's Dragon landing markers choice (item 39), taken by the shown scene: only the Markers layer
     /// is drawn again, from the meshes already read; a mesh not read yet is read now if the layer is shown, else when it is
     /// shown. One sentence back.</summary>
+    /// <summary>Item 48: redraw a shown navmesh comparison in the chosen colours; one sentence back.</summary>
+    internal string SetNavColours(NavColours.Preset p)
+    {
+        UpdateKey(); Invalidate("navmesh colours");
+        return _navCompare.Shown ? $"The navmesh versions are now drawn in {p.FirstName} and {p.SecondName}." : $"Navmesh versions will be drawn in {p.FirstName} and {p.SecondName}.";
+    }
+
     internal string SetDragonLanding(DragonLanding choice)
     {
         var what = choice == DragonLanding.Dragon ? "the dragon model" : "the Creation Kit's landing pad";
@@ -2929,6 +2984,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     PickHit? IWorkbenchScene.PickCentre() => PickAt(new Vector2(W / 2f, H / 2f));
     PickHit? IWorkbenchScene.PickToward(FormKey key) => PickToward(key);
     string IWorkbenchScene.SetEye(FormKey key, bool shown) { var s = _viewState.SetEye(key, shown); UpdateKey(); Invalidate("eye"); return s; }
+    string IWorkbenchScene.SetNavCleared() { _navCompare.Clear(); UpdateKey(); Invalidate("navmesh versions"); return "The navmesh versions are no longer drawn."; }
+    Task<string> IWorkbenchScene.ShowNavVersions(FormKey navmesh, string first, string second) => ShowNavVersionsAsync(navmesh, first, second);
     string IWorkbenchScene.SetDrawThrough(bool on) { var s = _viewState.SetDrawThrough(on, ClashObjects()); _throughButton.IsChecked = on; Invalidate("through"); return s; }
 
     /// <summary>Item 51: what Drop may land on: the shapes the view draws now (not switched off, hidden by a layer, by
