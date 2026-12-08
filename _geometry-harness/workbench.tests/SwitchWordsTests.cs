@@ -1,0 +1,95 @@
+using System.Text;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>Item 44, the list half: a row of "Clashes after a switch" says in one short line which object switches,
+/// whether it appears or goes away, which switch (its editor ID and plugin), what then happens to the other object and
+/// whether SkyWright knows what flips the switch; what it saw flip it is behind the row's toggle.</summary>
+[Trait("tier", "unit")]
+public sealed class SwitchWordsTests
+{
+    static readonly string[] Internal = { "StateConditional", "host", "dependent", "Triggered", "Unknown", "something else", "as authored", "capsule", "controller", "Q25" };
+
+    static void Plain(string s)
+    {
+        foreach (var w in Internal) Assert.DoesNotContain(w, s, StringComparison.Ordinal);
+    }
+
+    static FindingRow Row(string kind, string summary, string? other, string? otherEd) =>
+        new("state.conditional-geometry", kind, "SurWR.esp", "SkyrimSewers.esp", summary, "259CA7:SurWR.esp", "01A270:Skyrim.esm", null, "finding", "x")
+        { RefBaseEditorId = "WRScafGuardTowerBase01Test", OtherKey = other, OtherBaseEditorId = otherEd };
+
+    [Fact]
+    public void EachShapeOfTheChecksSentenceReadsAsOneShortPlainLine()
+    {
+        var facts = new Dictionary<string, SwitchFacts> { ["2BA380:SurWR.esp"] = new(true, "Unknown", "no binding", Array.Empty<string>()) };
+        SwitchFacts? Census(string k) => facts.GetValueOrDefault(k);
+
+        // the modder's row: the scaffold goes away, the manhole door then sits inside what is there instead
+        const string left = "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves — Sunk: the host leaves with the flip — hung from the host as authored (0u gap); under the winner it sits 32.7u inside something else in 01A270:Skyrim.esm (ext)";
+        var r = Row("STATE-CONTACT@2BA380:SurWR.esp@Unknown", left, "035CB8:SkyrimSewers.esp", "SSewersSolitudeManhole");
+        var c = SwitchWords.Of(r.Kind, r.Summary, Census)!;
+        var row = r with { Switch = c, Summary = SwitchWords.Detail(r, c) };
+        Assert.Equal("WRScafGuardTowerBase01Test (SurWR.esp) goes away when PlankwayDisabler (SurWR.esp), on when a game starts, flips; "
+                     + "SSewersSolitudeManhole (SkyrimSewers.esp) then sits 32.7 u inside what is there instead. SkyWright could not tell what flips this.",
+                     FindingWords.Participants(row));
+        Assert.Contains("hung from WRScafGuardTowerBase01Test (SurWR.esp) with a 0 u gap", row.Summary);
+        Assert.Contains("No script, quest stage or dialogue SkyWright read flips it", row.Summary);
+        Assert.Contains("259CA7:SurWR.esp", FindingWords.Participants(row, true));
+        Plain(FindingWords.Participants(row)); Plain(row.Summary);
+
+        // an arriving object that closes over the other; its switch's trigger known, with what was seen flipping it
+        facts["2BA380:SurWR.esp"] = new(false, "Triggered", "quest stage+ref event OnLoad", new[] { "quest SwQ stage 10 (SwQ_QF.Fragment_3: Alias_x.GetRef().Enable())" });
+        var enc = Row("STATE-CONTACT@2BA380:SurWR.esp@Triggered", "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] arrives — Sunk: the arriving host encloses the dependent 12.5u deep in WhiterunOrigin (ext)", "035CB8:SkyrimSewers.esp", "SSewersSolitudeManhole");
+        var ce = SwitchWords.Of(enc.Kind, enc.Summary, Census)!;
+        var encLine = SwitchWords.Line(enc, ce, false);
+        Assert.Equal("WRScafGuardTowerBase01Test (SurWR.esp) appears when PlankwayDisabler (SurWR.esp), off when a game starts, flips and closes over SSewersSolitudeManhole (SkyrimSewers.esp), 12.5 u deep. "
+                     + "What flips this is known: a quest stage or a script on an object.", encLine);
+        Assert.Contains("Seen flipping it: quest SwQ stage 10 (SwQ_QF.Fragment_3: Alias_x.GetRef().Enable()).", SwitchWords.Detail(enc, ce));
+
+        // an arriving object inside the other; no census: neither start state nor seen triggers are claimed
+        var ins = Row("STATE-CONTACT@2BA380:SurWR.esp@Unknown", "Contact StateConditional under CWHeimskrNewHome (Skyrim.esm): 259CA7:SurWR.esp WhiterunHeimskrCampBed [Furniture Bedroll01F] arrives — Sunk: the arriving dependent sits 23.5u inside something enabled in the state in 01A270:Skyrim.esm (ext)", "035CB8:SkyrimSewers.esp", "SSewersSolitudeManhole");
+        Assert.Equal("WRScafGuardTowerBase01Test (SurWR.esp) appears when CWHeimskrNewHome (Skyrim.esm) flips and sits 23.5 u inside SSewersSolitudeManhole (SkyrimSewers.esp). SkyWright could not tell what flips this.",
+                     SwitchWords.Line(ins, SwitchWords.Of(ins.Kind, ins.Summary, null)!, false));
+
+        // a blocked path after a switch: one object, no other
+        var route = Row("STATE-ROUTE@2BA380:SurWR.esp@Unknown", "Route StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] arrives — LikelyBlocked: cuts the path line at capsule width with 96 u open beside it in WhiterunWindDistrict03 (ext)", null, null);
+        var rl = SwitchWords.Line(route, SwitchWords.Of(route.Kind, route.Summary, null)!, false);
+        Assert.Equal("WRScafGuardTowerBase01Test (SurWR.esp) appears when PlankwayDisabler (SurWR.esp) flips and likely blocks a path NPCs walk. SkyWright could not tell what flips this.", rl);
+
+        // a sentence of no shape this reads keeps the row as it was
+        Assert.Null(SwitchWords.Of("STATE-CONTACT@x@Unknown", "something else entirely", Census));
+    }
+
+    /// <summary>The run copy (Piranha's manual test of 2026-12-08), read as the app reads it: the row he named says its
+    /// line in full, and every row of the check is read, says when its switch is on and whether its trigger is known, in
+    /// plain words, under the one section name both tabs use.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void TheRunCopysSwitchRowsSayWhatSwitchesHowAndWhatFlipsIt()
+    {
+        var dir = Environment.GetEnvironmentVariable("WB_RUNCOPY_BUNDLE")!;
+        var whole = BundleConflicts.Read(dir, "candidate-01", Path.Combine(dir, "verify.json"), "verify: the run copy's own verdict").In(ReportMode.Everything);
+        var rows = whole.Findings.Where(f => f.CheckId == SwitchWords.CheckId).ToList();
+        Assert.Equal(14, rows.Count);   // the check's differential rows the app reads (85 in its file)
+        var log = new StringBuilder();
+        foreach (var f in rows)
+        {
+            Assert.NotNull(f.Switch);
+            var line = FindingWords.Participants(f);
+            Plain(line); Plain(f.Summary);
+            Assert.True(line.Contains(" when a game starts, flips", StringComparison.Ordinal), line);
+            Assert.True(line.EndsWith(SwitchWords.Unknown, StringComparison.Ordinal) || line.Contains("What flips this is known: ", StringComparison.Ordinal), line);
+            Assert.Equal(f.Kind.EndsWith("@Triggered", StringComparison.Ordinal), f.Switch!.TriggerKnown);
+            Assert.Equal("Clashes after a switch", FindingWords.KindTitle(f.Kind));
+            if (log.Length < 6000) log.AppendLine($"{line}\n    {f.Summary}");
+        }
+        var manhole = rows.Single(f => f.RefKey == "259CA7:SurWR.esp" && f.OtherKey == "035CB8:SkyrimSewers.esp");
+        Assert.Equal("WRScafGuardTowerBase01Test (SurWR.esp) goes away when PlankwayDisabler (SurWR.esp), on when a game starts, flips; "
+                     + "SSewersSolitudeManhole (SkyrimSewers.esp) then sits 32.7 u inside what is there instead. SkyWright could not tell what flips this.",
+                     FindingWords.Participants(manhole));
+        if (Environment.GetEnvironmentVariable("WB_RUNCOPY_OUT") is { Length: > 0 } outDir)
+            File.WriteAllText(Path.Combine(outDir, "switch-rows.txt"), $"{rows.Count} rows\n\n{log}");
+    }
+}

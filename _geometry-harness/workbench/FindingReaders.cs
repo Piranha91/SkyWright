@@ -39,6 +39,9 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     /// <summary>Why the check could not judge this place, in plain words; null when it judged it (a blocked path row with no
     /// path to test is not an issue, items 61 (a) and 49).</summary>
     internal string? NotJudged { get; init; }
+    /// <summary>A switch-on row's change, read off its sentence with the switch census's facts (item 44): its line in the
+    /// lists says it (<see cref="SwitchWords"/>); null for any other row.</summary>
+    internal SwitchChange? Switch { get; init; }
     /// <summary>Where the row stands against the checked mod (<see cref="ScanScope.Of(FindingRow)"/>), stamped as the bundle
     /// is read; a row made by hand stands as a conflict.</summary>
     internal RowScope Standing { get; init; } = RowScope.Conflict;
@@ -267,6 +270,8 @@ internal static class FindingWords
                        + (r.OtherKey is { } ok && r.OtherTriangle is { } ot ? $", its link to triangle {ot} of navmesh {ok}" : "");
             return mods.Length > 0 ? $"{mesh}  ·  {mods}" : mesh;
         }
+        // a switch-on row says what switches, how and by which switch (item 44)
+        if (r.Switch is { } sw) return SwitchWords.Line(r, sw, withIds);
         // a row that holds both objects names them as a clash row does; its mods are in its sentence
         if (r.RefKey is { } a && r.OtherKey is { } b)
             return $"{Object(a, r.RefBaseEditorId ?? EditorIdIn(a, r.Summary), withIds)}  ·  {Object(b, r.OtherBaseEditorId ?? EditorIdIn(b, r.Summary), withIds)}";

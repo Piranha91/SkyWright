@@ -1,0 +1,153 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Workbench;
+
+/// <summary>What the switch census knows of one enable marker (state.switch-census's "switches" entry): whether it is on
+/// when a game starts (null when the census could not settle it), whether what flips it is known, how, and what SkyWright
+/// saw flip it (scripts, quest stages, dialogue), each as the census words it.</summary>
+internal sealed record SwitchFacts(bool? OnAtStart, string Status, string? How, IReadOnlyList<string> SeenFlipping);
+
+/// <summary>One row of the switch-on check, read off its sentence: the object that switches, whether it appears or goes
+/// away, the switch (its editor ID and plugin), what it does to the row's other object, and what the census knows of the
+/// switch.</summary>
+internal sealed record SwitchChange(string Switch, string SwitchPlugin, bool Appears, string Effect, string? Depth,
+                                    string? AsPlaced, bool TriggerKnown, SwitchFacts? Facts);
+
+/// <summary>A row of the switch-on check (state.conditional-geometry) in a modder's words (item 44): one short line that
+/// says which object switches, whether it appears or goes away, which switch does it and whether SkyWright knows what flips
+/// the switch; behind the row's toggle, what it saw flip it. The one owner of these words; the facts are the probe's own
+/// row (its sentence and its kind's trigger part) and the switch census of the same load order.</summary>
+internal static class SwitchWords
+{
+    internal const string CheckId = "state.conditional-geometry";
+    internal const string Unknown = "SkyWright could not tell what flips this.";
+
+    // "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test]
+    // leaves — Sunk: the host leaves with the flip — hung from the host as authored (0u gap); under the winner it sits 32.7u
+    // inside something else in 01A270:Skyrim.esm (ext)" (conditional-geometry's own sentence)
+    static readonly Regex Sentence = new(@"^(?<lane>\w+) StateConditional under (?<sw>.+?) \((?<swp>[^()]+)\): (?<key>\S+)(?: \S+)? \[\w+ [^\]]+\] (?<dir>arrives|leaves) — (?<verdict>\w+): (?<rest>.*)$",
+                                         RegexOptions.CultureInvariant);
+    static readonly Regex Inside = new(@"sits (?<n>[\d.]+) ?u inside", RegexOptions.CultureInvariant);
+    static readonly Regex Deep = new(@"encloses the dependent (?<n>[\d.]+) ?u deep", RegexOptions.CultureInvariant);
+    static readonly Regex Placed = new(@"— (?<how>hung from|was mounted against|rested on) the host as authored \((?<gap>[\d.]+) ?u gap", RegexOptions.CultureInvariant);
+
+    /// <summary>The row's change, or null when its sentence is of no shape this reads (the row then keeps its sentence).
+    /// <paramref name="kind"/> is the row's kind ("STATE-CONTACT@marker@Unknown"); <paramref name="census"/> the switch
+    /// census's facts by the marker's FormKey, when the scan has them.</summary>
+    internal static SwitchChange? Of(string kind, string summary, Func<string, SwitchFacts?>? census)
+    {
+        var m = Sentence.Match(summary);
+        if (!m.Success) return null;
+        var parts = kind.Split('@');
+        string? marker = parts.Length >= 3 ? parts[1] : null;
+        bool known = parts.Length >= 3 && parts[^1] == "Triggered";
+        bool appears = m.Groups["dir"].Value == "arrives";
+        string rest = m.Groups["rest"].Value, effect;
+        string? depth = null;
+        if (m.Groups["lane"].Value == "Route") effect = m.Groups["verdict"].Value == "LikelyBlocked" ? "likely-blocks" : "blocks";
+        else if (!appears) { effect = "left"; depth = Inside.Match(rest) is { Success: true } i ? i.Groups["n"].Value : null; }
+        else if (Deep.Match(rest) is { Success: true } d) { effect = "encloses"; depth = d.Groups["n"].Value; }
+        else { effect = "inside"; depth = Inside.Match(rest) is { Success: true } i2 ? i2.Groups["n"].Value : null; }
+        string? asPlaced = Placed.Match(rest) is { Success: true } p ? $"{p.Groups["how"].Value.Replace("was mounted against", "mounted against")}|{p.Groups["gap"].Value}" : null;
+        var facts = marker is null ? null : census?.Invoke(marker);
+        return new SwitchChange(m.Groups["sw"].Value, m.Groups["swp"].Value, appears, effect, depth, asPlaced, known || facts?.Status == "Triggered", facts);
+    }
+
+    /// <summary>The row's short line: the object, whether it appears or goes away, the switch, what then happens to the
+    /// other object, and whether what flips the switch is known. Objects carry their IDs when <paramref name="withIds"/>.</summary>
+    internal static string Line(FindingRow r, SwitchChange c, bool withIds)
+    {
+        string who = r.RefKey is { } k ? FindingWords.Object(k, r.RefBaseEditorId, withIds) : "an object";
+        string other = r.OtherKey is { } o ? FindingWords.Object(o, r.OtherBaseEditorId, withIds) : "another object";
+        string start = c.Facts?.OnAtStart switch { true => ", on when a game starts,", false => ", off when a game starts,", _ => "" };
+        string sw = $"{c.Switch} ({c.SwitchPlugin}){start}";
+        string u = c.Depth is { } d ? $"{d} u " : "";
+        string what = c.Effect switch
+        {
+            "left" => $"{who} goes away when {sw} flips; {other} then sits {u}inside what is there instead.",
+            "encloses" => $"{who} appears when {sw} flips and closes over {other}{(c.Depth is { } d2 ? $", {d2} u deep" : "")}.",
+            "inside" => $"{who} appears when {sw} flips and sits {u}inside {other}.",
+            "blocks" => $"{who} appears when {sw} flips and blocks a path NPCs walk.",
+            _ => $"{who} appears when {sw} flips and likely blocks a path NPCs walk.",
+        };
+        return $"{what} {(c.TriggerKnown ? Known(c.Facts?.How) : Unknown)}";
+    }
+
+    /// <summary>What the row's toggle shows under it: the line with the objects' IDs, how the other object stood as its mod
+    /// placed it, and what SkyWright saw flip the switch, or that it saw nothing.</summary>
+    internal static string Detail(FindingRow r, SwitchChange c)
+    {
+        var s = Line(r, c, true);
+        if (c.AsPlaced is { } ap && r.OtherKey is { } o)
+        {
+            var bits = ap.Split('|');
+            s += $" As its mod placed it, {FindingWords.Object(o, r.OtherBaseEditorId)} {bits[0]} {FindingWords.Object(r.RefKey ?? "", r.RefBaseEditorId)} with a {bits[1]} u gap.";
+        }
+        if (c.Facts is { SeenFlipping.Count: > 0 } f) s += " Seen flipping it: " + string.Join("; ", f.SeenFlipping) + ".";
+        else if (!c.TriggerKnown)
+            s += " No script, quest stage or dialogue SkyWright read flips it; the console, an SKSE plugin or a script SkyWright cannot follow may.";
+        return s;
+    }
+
+    /// <summary>"What flips it is known: a quest stage." from the census's kind ("quest stage", "ref event OnActivate",
+    /// "quest+ref event OnLoad", ...), each part once.</summary>
+    static string Known(string? how)
+    {
+        if (how is not { Length: > 0 }) return "SkyWright knows what flips this.";
+        var words = how.Split('+').Select(h => h.Trim() switch
+        {
+            "quest" => "a quest's script",
+            "quest stage" => "a quest stage",
+            "dialogue" => "dialogue",
+            "scene" => "a scene",
+            "activator" => "an activator",
+            "npc" => "a character's script",
+            var x when x.StartsWith("ref event", StringComparison.Ordinal) => "a script on an object",
+            var x => x,
+        }).Distinct().ToList();
+        return $"What flips this is known: {string.Join(" or ", words)}.";
+    }
+
+    /// <summary>The switch census's facts by marker FormKey, from its output file; empty when the file says none.</summary>
+    internal static Dictionary<string, SwitchFacts> Census(string path)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        var r = doc.RootElement;
+        var res = new Dictionary<string, SwitchFacts>(StringComparer.OrdinalIgnoreCase);
+        // a quest stage the census saw flip several switches together names them by editor ID
+        var joint = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        if (r.TryGetProperty("jointFlips", out var jf) && jf.ValueKind == JsonValueKind.Array)
+            foreach (var e in jf.EnumerateArray())
+                if (Str(e, "stage") is { } stage && e.TryGetProperty("switches", out var ss) && ss.ValueKind == JsonValueKind.Array)
+                    foreach (var s in ss.EnumerateArray())
+                        if (s.ValueKind == JsonValueKind.String)
+                        {
+                            if (!joint.TryGetValue(s.GetString()!, out var l)) joint[s.GetString()!] = l = new();
+                            l.Add(FindingWords.QuestStage(stage) + ", with other switches");
+                        }
+        if (!r.TryGetProperty("switches", out var sw) || sw.ValueKind != JsonValueKind.Array) return res;
+        foreach (var e in sw.EnumerateArray())
+        {
+            if (Str(e, "key") is not { } key) continue;
+            bool? on = e.TryGetProperty("baselineResolved", out var br) && br.ValueKind == JsonValueKind.True
+                       && e.TryGetProperty("baselineEnabled", out var be) && be.ValueKind is JsonValueKind.True or JsonValueKind.False ? be.GetBoolean() : null;
+            string status = "Unknown"; string? how = null; var seen = new List<string>();
+            if (e.TryGetProperty("trigger", out var t) && t.ValueKind == JsonValueKind.Object)
+            {
+                status = Str(t, "status") ?? status; how = Str(t, "kind");
+                if (t.TryGetProperty("by", out var by) && by.ValueKind == JsonValueKind.Array)
+                    seen.AddRange(by.EnumerateArray().Where(b => b.ValueKind == JsonValueKind.String).Select(b => Balanced(b.GetString()!)));
+            }
+            if (Str(e, "edid") is { } ed && joint.TryGetValue(ed, out var js)) seen.AddRange(js);
+            res[key] = new SwitchFacts(on, status, how, seen.Distinct().ToList());
+        }
+        return res;
+    }
+
+    // the census leaves a call's bracket open ("quest Q (script.Fn: x.EnableNoWait()"): closed, so the sentence reads whole
+    static string Balanced(string s) => s + new string(')', Math.Max(0, s.Count(ch => ch == '(') - s.Count(ch => ch == ')')));
+
+    static string? Str(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+}

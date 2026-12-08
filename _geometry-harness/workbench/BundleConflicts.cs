@@ -445,7 +445,10 @@ internal sealed class BundleConflicts
                     var file = ConflictIo.Read(full);
                     config ??= file.Configuration;
                     if (baseFile is { } bf) before = DifferentialRows.Of(ConflictIo.Read(bf)).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    got = FindingRowsOf(file, check, names);
+                    // a switch-on row says whether its switch is on when a game starts and what flips it: the census of the same arm
+                    Dictionary<string, SwitchFacts>? census = check == SwitchWords.CheckId && ReceiptKey("state.switch-census", arm) is { } ck
+                        && ArmEmit(ck) is { } cf ? SwitchWords.Census(cf) : null;
+                    got = FindingRowsOf(file, check, names, census is null ? null : k => census.GetValueOrDefault(k));
                 }
                 else
                 {
@@ -542,7 +545,7 @@ internal sealed class BundleConflicts
     /// <summary>The bundle's names enrichment: per reference its winning cell and base, per base its type and EditorID.</summary>
     /// <summary>The Findings rows of a check whose emit is a conflict file (the bundle's findings path): one per differential
     /// row, its cell from the names read.</summary>
-    internal static List<FindingRow> FindingRowsOf(ConflictFile file, string check, Names? names)
+    internal static List<FindingRow> FindingRowsOf(ConflictFile file, string check, Names? names, Func<string, SwitchFacts?>? census = null)
     {
         var summaries = SummariesById(file);
         var records = RecordsById(file);
@@ -560,7 +563,8 @@ internal sealed class BundleConflicts
                 OtherTriangle = linkTri.TryGetValue(x.Id, out var lt) ? lt : null,
                 PairCells = CellRule.PairKey(rn?.Cell, x.Other is { } o2 ? names?.Ref(o2)?.Cell : null),
             };
-        }).ToList();
+        }).Select(f => f.CheckId == SwitchWords.CheckId && SwitchWords.Of(f.Kind, f.Summary, census) is { } sc
+            ? f with { Switch = sc, Summary = SwitchWords.Detail(f, sc) } : f).ToList();
     }
 
     /// <summary>The conflict rows of a placed-object check's conflict file: one per necessary record, its other object the
