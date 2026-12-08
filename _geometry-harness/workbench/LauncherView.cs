@@ -673,7 +673,7 @@ internal static class LauncherView
         string? first = null, second = null; bool details = true, include = false;
         var scope = ScanPipeline.Scope(L.ScopeNote);
         // the checks that found clashes, counted once for the finished line and Details' tally
-        int withClashes = StartPage.WithClashes(m, clashes);
+        int? withClashes = StartPage.WithClashes(m, clashes);
         if (running)
         {
             int mods = L.ScanMods.Count;
@@ -984,21 +984,28 @@ internal static class StartPage
           + (canContinue && continueHere ? $". \"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere: Continue searches further." : "");
 
     /// <summary>The checks that found clashes, counted once for the finished line, Details' tally and the state tools: per
-    /// check from the open results when this scan's are open, else the channel's own word.</summary>
-    internal static int WithClashes(PipeModel m, (Dictionary<string, int> Per, int Total)? clashes) =>
-        clashes?.Per.Count(kv => kv.Value > 0) ?? m.Checks.Count(c => c.Result == "found something");
+    /// check from the open results, sorted by the report's choice (ScanScope), when this scan's are open. Without them only
+    /// 0 is known, when no finished check has a row at all; otherwise null: a row in the run's ledger may be the mod's own or
+    /// one that cannot be sorted, so it is never counted as a clash (B2).</summary>
+    internal static int? WithClashes(PipeModel m, (Dictionary<string, int> Per, int Total)? clashes) =>
+        clashes is { } cl ? cl.Per.Count(kv => kv.Value > 0)
+        : m.Checks.Any(c => c.State == "done" && c.Result != "nothing found") ? null : 0;
+
+    /// <summary>The finished line while this scan's results are not open: the run's own rows are not sorted yet, so it says
+    /// where the count is, never a count (B2).</summary>
+    internal static string UncountedLine(string mod) => $"The scan finished; open its results to see what clashes with {mod}.";
 
     internal static string EndedLine(PipeCheck c) => (c.End ?? CheckEnds.For("failed", c.Name)).Sentence;
 
     /// <summary>The line under the buttons once a scan has finished (<paramref name="clashes"/>: the clashes to review when
-    /// the results are open, else null and <paramref name="withClashes"/> counts the checks that found something). Whenever a
+    /// the results are open, else null; <paramref name="withClashes"/> is null when only the open results can count them). Whenever a
     /// check could not run here or ended without a result, the same sentence says how many and how each ended (in its tube's
     /// words); when none finished, it says only that (never "No check found a clash" for a scan in which nothing was measured).</summary>
-    internal static string FinishedLine(string mod, PipeModel m, int withClashes, int? clashes, int? own = null)
+    internal static string FinishedLine(string mod, PipeModel m, int? withClashes, int? clashes, int? own = null)
     {
         int refused = m.Checks.Count(c => c.State == "blocked"), unfinished = m.Checks.Count(c => c.State == "failed"), stopped = m.Checks.Count(c => c.State == "stopped");
-        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes, cl, own)
-            : withClashes == 0 ? $"No check found anything between {mod} and your load order." : $"{withClashes} check{(withClashes == 1 ? "" : "s")} found something between {mod} and your load order.";
+        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes ?? 0, cl, own)
+            : withClashes == 0 ? $"No check found anything between {mod} and your load order." : UncountedLine(mod);
         int not = refused + unfinished + stopped;
         if (not == 0) return found;
         var parts = Others(m);
@@ -1025,11 +1032,12 @@ internal static class StartPage
 
     /// <summary>Details' count of what every check of a finished scan did, from the same model and the same count of checks
     /// with clashes as the finished line (<see cref="FinishedLine"/>), so the two always agree.</summary>
-    internal static string TallyLine(PipeModel m, int withClashes)
+    internal static string TallyLine(PipeModel m, int? withClashes)
     {
         int done = m.Checks.Count(c => c.State == "done");
         var parts = new List<string>();
-        if (withClashes > 0) parts.Add($"{withClashes} found clashes");
+        if (withClashes is null) { if (done > 0) parts.Add($"{done} finished"); }
+        else if (withClashes > 0) parts.Add($"{withClashes} found clashes");
         if (done - withClashes > 0) parts.Add($"{done - withClashes} found nothing");
         parts.AddRange(Others(m));
         return parts.Count == 0 ? $"None of the {m.Planned} checks has a result." : $"Of the {m.Planned} check{(m.Planned == 1 ? "" : "s")}, {And(parts)}.";

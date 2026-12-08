@@ -151,6 +151,67 @@ public sealed class ReportChoiceTests
         Assert.Equal(Launcher.ClashCounts(new[] { dflt }, null).Total, Launcher.ClashCounts(new[] { all }, null).Total);
     }
 
+    /// <summary>A finished scan as the channel reads it from the run's ledger: each check done, "found something" when it has
+    /// any row, and Found (the clashes to review) only when the results are open.</summary>
+    static PipeModel Finished(IEnumerable<(string Id, int Rows)> checks, IReadOnlyDictionary<string, int>? found)
+    {
+        var done = new PipeRun("done");
+        var list = checks.Select(c => new PipeCheck(c.Id, c.Id, false, "done", done, done, null, c.Rows > 0 ? "found something" : "nothing found",
+            found is null ? null : found.GetValueOrDefault(c.Id))).ToList();
+        return new PipeModel("done", 4, "done", list, list.Count, list.Count, null, 900);
+    }
+
+    /// <summary>B2: the finished line, Details' tally and each check's pill count only what the report's choice lists. While
+    /// the results are not open nothing is counted from the ledger: a check with rows says "done", not "found something".</summary>
+    [Fact]
+    public void TheFinishedLineAndThePillsNeverCountTheLedgersRows()
+    {
+        var ledger = Finished(new[] { ("a", 5), ("b", 3), ("c", 0) }, null);
+        Assert.Null(StartPage.WithClashes(ledger, null));
+        Assert.Equal(StartPage.UncountedLine("Mod"), StartPage.FinishedLine("Mod", ledger, StartPage.WithClashes(ledger, null), null));
+        Assert.Equal("Of the 3 checks, 3 finished.", StartPage.TallyLine(ledger, null));
+        Assert.Equal(("done", false), ScanPipeline.DoneWord(ledger.Checks[0]));
+        Assert.Equal(("nothing found", false), ScanPipeline.DoneWord(ledger.Checks[2]));
+        // a scan with no row anywhere is known to have found nothing, results open or not
+        var none = Finished(new[] { ("a", 0), ("b", 0) }, null);
+        Assert.Equal(0, StartPage.WithClashes(none, null));
+        Assert.Equal("No check found anything between Mod and your load order.", StartPage.FinishedLine("Mod", none, 0, null));
+        // open: a check whose rows are all the mod's own (or unsorted) has no clash and no pill
+        var per = new Dictionary<string, int> { ["a"] = 4, ["b"] = 0, ["c"] = 0 };
+        var open = Finished(new[] { ("a", 5), ("b", 3), ("c", 0) }, per);
+        Assert.Equal(1, StartPage.WithClashes(open, (per, 4)));
+        Assert.Equal(("4 to review", true), ScanPipeline.DoneWord(open.Checks[0]));
+        Assert.Equal(("nothing found", false), ScanPipeline.DoneWord(open.Checks[1]));
+    }
+
+    /// <summary>B2 on the run copy: in the default choice its blocked paths (226 rows, none sortable as a conflict) give the
+    /// blocked-path check no pill and no place in the finished line's count of checks with clashes, and before the results
+    /// are open no check is counted at all.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void TheRunCopysBlockedPathsAreNotCountedAsAClashInTheDefault()
+    {
+        var c = Read();
+        var ran = c.Default.Checks.Where(x => x.State == "ran").ToList();
+        var dflt = Launcher.ClashCounts(ran, null);
+        var ledger = ran.Select(x => (x.CheckId, Rows: c.Everything.Checks.Single(e => e.CheckId == x.CheckId).Rows ?? 0)).ToList();
+        int ledgerFound = ledger.Count(x => x.Rows > 0);
+        var closed = Finished(ledger, null);
+        Assert.Null(StartPage.WithClashes(closed, null));
+        Assert.DoesNotContain("found something", StartPage.FinishedLine(c.Mod, closed, null, null));
+        var open = Finished(ledger, dflt.Per);
+        int with = StartPage.WithClashes(open, dflt)!.Value;
+        Assert.Equal(dflt.Per.Count(kv => kv.Value > 0), with);
+        Assert.True(with < ledgerFound, $"the ledger has {ledgerFound} checks with rows; the default lists clashes in {with}");
+        var route = open.Checks.Single(x => x.Id == "geometry.route-cut");
+        Assert.Equal(("nothing found", false), ScanPipeline.DoneWord(route));
+        Assert.Equal(ScanPipeline.DoneLine(c.Mod, with, dflt.Total, null), StartPage.FinishedLine(c.Mod, open, with, dflt.Total));
+        if (Environment.GetEnvironmentVariable("WB_RUNCOPY_OUT") is { Length: > 0 } outDir)
+            File.WriteAllText(Path.Combine(outDir, "b2-finished-line.txt"),
+                $"checks with rows in the ledger: {ledgerFound}\nchecks with clashes in the default: {with}\nfinished line, results open: {StartPage.FinishedLine(c.Mod, open, with, dflt.Total)}\n"
+                + $"finished line, results not open: {StartPage.FinishedLine(c.Mod, closed, null, null)}\n"
+                + string.Join("\n", open.Checks.Select(x => $"{x.Id}: ledger rows {ledger.Single(l => l.CheckId == x.Id).Rows}, pill {ScanPipeline.DoneWord(x)}")));
+    }
+
     [WhenSetFact("WB_RUNCOPY_BUNDLE")]
     public void TheCountsAndTheHeadlineFollowTheChoice()
     {

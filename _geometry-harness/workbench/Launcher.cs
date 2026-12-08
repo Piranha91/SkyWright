@@ -260,7 +260,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         try
         {
-            var m = Pipeline();
+            var m = Pipeline(RunState == "done" ? Clashes()?.Per : null);   // B2: each check's count as the page shows it
             return new
             {
                 phase = m.Phase, top = ScanPipeline.TopLine(m), done = m.Done, planned = m.Planned,
@@ -1197,7 +1197,7 @@ internal sealed class Launcher : IAsyncDisposable
     internal string? TallyNow()
     {
         if (RunState != "done" || RunTask is { IsCompleted: false }) return null;
-        try { var m = Pipeline(); return StartPage.TallyLine(m, StartPage.WithClashes(m, Clashes())); }
+        try { var cl = Clashes(); var m = Pipeline(cl?.Per); return StartPage.TallyLine(m, StartPage.WithClashes(m, cl)); }
         catch (InvalidOperationException) { return null; }
     }
 

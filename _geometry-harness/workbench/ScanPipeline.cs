@@ -549,6 +549,13 @@ internal static class ScanPipeline
         : ($"{mod} {(mods > 1 ? "change" : "changes")} {Plural(s.Cells, "cell", "cells")}. " + (s.Others == 0 ? "No other enabled plugin touches the same cells." : $"{Plural(s.Others, "enabled plugin touches", "enabled plugins touch")} the same cells."),
            s.Disabled > 0 ? $"{Plural(s.Disabled, "disabled mod also edits", "disabled mods also edit")} those cells." : null);
 
+    /// <summary>A finished check's word on its tube once the scan is done, and whether it shows as a pill: the clashes to
+    /// review from the open results (Found, sorted by the report's choice); without them, "nothing found" only when the run
+    /// has no row at all, else plain "done", since a row may be the mod's own or one that cannot be sorted (B2).</summary>
+    internal static (string Word, bool Pill) DoneWord(PipeCheck c) => c.Found is { } n
+        ? (n > 0 ? ($"{n} to review", true) : ("nothing found", false))
+        : (c.Result == "nothing found" ? "nothing found" : "done", false);
+
     /// <summary>The line under the buttons when a scan has finished: how many checks found clashes, and how many; under
     /// "Everything", the mod's own issues (<paramref name="own"/>) counted apart, in their own words (items 61 (a) and 49).</summary>
     internal static string DoneLine(string mod, int checksWithClashes, int clashes, int? own = null)

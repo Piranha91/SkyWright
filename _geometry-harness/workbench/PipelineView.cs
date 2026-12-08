@@ -180,7 +180,7 @@ internal static class PipelineView
                 string status = ready ? "" : c.State switch
                 {
                     "running" => ScanPipeline.RunWords(mod, run.Item2, run.Item1, usual(run.Item1.Exe), run.Item2 ? m.WithSetup : m.WithoutSetup, without),
-                    "done" when m.Phase == "done" => c.Found is { } n ? (n > 0 ? $"{n} to review" : "nothing found") : c.Result ?? "done",
+                    "done" when m.Phase == "done" => ScanPipeline.DoneWord(c).Word,
                     "done" => "done",
                     "failed" => c.End?.Word ?? "ended without a result",
                     "blocked" => "could not run here",
@@ -188,7 +188,7 @@ internal static class PipelineView
                     "waiting" when c.WaitsForMemory => "waiting for memory",
                     _ => "",
                 };
-                bool pill = m.Phase == "done" && (c.Found is > 0 || c.Found is null && c.Result == "found something");
+                bool pill = m.Phase == "done" && c.State == "done" && ScanPipeline.DoneWord(c).Pill;
                 bool off = ready && c.Bypass == "switched off";
                 Set(t, off ? 0 : k, w,ready ? "ready" : c.State switch { "done" => "done", "running" => "active", "failed" or "stopped" or "blocked" => "done", _ => "wait" },
                     ready, status, pill ? status : null, failed: c.State == "failed", stops: Stops(c));
