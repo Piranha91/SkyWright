@@ -3313,6 +3313,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                             worldChain[ws.FormKey.ToString()] =
                                 (waterFields.RawDefault, waterFields.Parent?.ToString());
                         if (ws.FormKey != targetWorldspace) continue;
+                        // the scene names its worldspace by this (B23), so it is taken from the record even when it holds no water
+                        if (stationWorldspaceEd.Length == 0 && ws.EditorID is { Length: > 0 } wsEd) stationWorldspaceEd = wsEd;
                         if (takesWorld)
                         {
                             stationWorldspaceEd = waterFields.EditorId ?? stationWorldspaceEd;
@@ -5626,6 +5628,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 CellLabel = cellLabel,
                 CellKey = cellKey,
                 Worldspace = targetWorldspace,
+                WorldspaceEditorId = stationWorldspaceEd.Length > 0 ? stationWorldspaceEd : null,
                 Interior = interior,
                 Grid = interior ? null : targetGrid,
                 RefCells = refCellOf,

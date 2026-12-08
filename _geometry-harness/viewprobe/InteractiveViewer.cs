@@ -122,6 +122,7 @@ sealed class InteractiveOptions
     // the scene's references by cell (the conflict review workbench's Records tree). The fly-through does not use them.
     public FormKey? CellKey;
     public FormKey Worldspace;
+    public string? WorldspaceEditorId;                       // its editor ID from the walk's own read (B23), null when unknown
     public bool Interior;
     public (int X, int Y)? Grid;                           // an exterior scene's own cell on the worldspace grid
     public IReadOnlyDictionary<FormKey, FormKey>? RefCells;

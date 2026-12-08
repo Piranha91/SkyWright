@@ -1020,8 +1020,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var unloaded = Shell.Ranked.Where(r => r.Row.Cell is { } c && !loadedCells.Contains(c))
             .GroupBy(r => r.Row.Cell!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(r => r.Row.RefKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
-        string? wsEditorId = null;
-        try { wsEditorId = WorldView.Index?.Worldspaces.FirstOrDefault(w => string.Equals(w.Key, _opt.Worldspace.ToString(), StringComparison.OrdinalIgnoreCase))?.EditorId; } catch (ObjectDisposedException) { }
+        // the worldspace's name from the scene's own world read (B23); the World tab's index only when the read had none
+        string? wsEditorId = _opt.WorldspaceEditorId;
+        if (wsEditorId is null) try { wsEditorId = WorldView.Index?.Worldspaces.FirstOrDefault(w => string.Equals(w.Key, _opt.Worldspace.ToString(), StringComparison.OrdinalIgnoreCase))?.EditorId; } catch (ObjectDisposedException) { }
         string ws = _opt.Interior ? $"interior {_opt.CellLabel}" : RecordsTree.WorldspaceLine(_opt.Worldspace.ToString(), wsEditorId);
         // each cell named (item 57): the scene's own by its label; a nearby one by the World tab's editor ID when its index
         // has the cell, and by its grid square
