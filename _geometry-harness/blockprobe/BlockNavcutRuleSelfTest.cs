@@ -119,5 +119,32 @@ static class BlockNavcutRuleSelfTest
         var v5a = Judge(whole, beside.Columns, beside.World); var v5b = Judge(holed, beside.Columns, beside.World);
         t.Check("BN-C5 a post on the line beside the box: LikelyBlocked on the uncut corridor, neither Blocked nor LikelyBlocked once the box cuts the path",
                 v5a == RouteCutVerdict.LikelyBlocked && v5b is not (RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked), $"{v5a} -> {v5b}");
+
+        // BN-D1: the drawn test path lies on the navmesh (RouteDrape). The corridor tilted to z = x / 4 (the bottom edge) and
+        // z = x / 4 + 20 (the top edge), so each triangle has its own slope; a line from (-100, 30) to (100, 100) is laid on it.
+        var slope = corridor with { Vertices = corridor.Vertices.Select(p => new Vec3(p.X, p.Y, p.X / 4f + (p.Y > 67 ? 20f : 0f))).ToList() };
+        var sIndex = NavmeshIndex.Build(new[] { slope }, out _);
+        var draped = RouteDrape.OnGround(sIndex, new[] { new Vector2(-100, 30), new Vector2(100, 100) }, 0f);
+        float Truth(Vector2 xy)   // the plane of the triangle holding xy, worked out from the corridor's own layout
+        {
+            int i = (int)MathF.Floor((xy.X + 600) / Width); float x0 = -600 + i * Width;
+            var b0 = new Vector3(x0, 3, x0 / 4f); var b1 = new Vector3(x0 + Width, 3, (x0 + Width) / 4f); var t1 = new Vector3(x0 + Width, 131, (x0 + Width) / 4f + 20); var t0 = new Vector3(x0, 131, x0 / 4f + 20);
+            bool lower = (xy.Y - 3) * Width <= (xy.X - x0) * 128;   // below the diagonal b0 -> t1: T0 (b0, b1, t1), else T1 (b0, t1, t0)
+            var (a, b, c) = lower ? (b0, b1, t1) : (b0, t1, t0);
+            var n = Vector3.Cross(b - a, c - a);
+            return a.Z - (n.X * (xy.X - a.X) + n.Y * (xy.Y - a.Y)) / n.Z;
+        }
+        float worst = draped.Count == 0 ? float.NaN : draped.Max(p => MathF.Abs(p.Z - Truth(new Vector2(p.X, p.Y))));
+        // BN-D2: the line keeps to its own floor. The flat corridor with squares X 0..80 missing (a gap), and the same corridor
+        // 200 u above: points over the gap take the lower floor's height between its grounded neighbours, never the floor above.
+        var lower = corridor with { Triangles = corridor.Triangles.Where((_, i) => i < 30 || i > 33).ToList() };
+        var upper = corridor with { FormKey = new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x801), Vertices = corridor.Vertices.Select(p => new Vec3(p.X, p.Y, 200)).ToList() };
+        var twoFloors = RouteDrape.OnGround(NavmeshIndex.Build(new[] { lower, upper }, out _), new[] { new Vector2(-200, 67), new Vector2(200, 67) }, 0f);
+        float high = twoFloors.Count == 0 ? float.NaN : twoFloors.Max(p => MathF.Abs(p.Z));
+        t.Check("BN-D2 the drawn test path keeps to its own floor across a gap, never taking the height of the floor 200 u above",
+                twoFloors.Count > 2 && high < 0.05f, $"{twoFloors.Count} points, highest {high:0.0} u");
+
+        t.Check("BN-D1 the drawn test path lies on the navmesh: every point at the triangle's height, a point at each triangle edge it crosses",
+                draped.Count == 11 /* 2 ends, 5 square edges (x -80..80), the diagonals of the 4 whole squares between them */ && worst < 0.05f, $"{draped.Count} points, worst height error {worst:0.000} u");
     }
 }

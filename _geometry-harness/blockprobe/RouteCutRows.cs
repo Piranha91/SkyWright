@@ -20,8 +20,9 @@ static class RouteCutRows
     {
         /// <summary>The cell's FormKey (Cell is its editor ID, for reading): the viewer opens the row by it (item 29).</summary>
         public string? CellKey { get; init; }
-        /// <summary>The path line the rule measured, as Skyrim-space points at its storey's ground height, whole units: the
-        /// viewer draws it, so the route the object cuts can be seen. Null when no line was found or the row was not judged.</summary>
+        /// <summary>The path line the rule measured, as Skyrim-space points on the navmesh, whole units: each point at the
+        /// navmesh's height under it, with a point wherever the line crosses a triangle edge (RouteDrape, item 46), so the
+        /// viewer's line follows the ground. Null when no line was found or the row was not judged.</summary>
         public IReadOnlyList<int[]>? Route { get; init; }
     }
 
@@ -50,7 +51,8 @@ static class RouteCutRows
         v is RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked or RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable;
 
     public static Row Of(RouteCutVerdict v, string? old, string cell, string? mesh, FormKey fk, IReadOnlyList<string> by,
-                         int touched, RouteLine? line, string why, bool navcut, string? cellKey = null, float z = float.NaN)
+                         int touched, RouteLine? line, string why, bool navcut, string? cellKey = null, float z = float.NaN,
+                         IReadOnlyList<System.Numerics.Vector3>? ground = null)
     {
         var l = line;
         bool hasPassage = l is not null && float.IsFinite(l.Passage);
@@ -62,7 +64,9 @@ static class RouteCutRows
                        navcut, why)
         {
             CellKey = cellKey,
-            Route = l is { Points.Length: >= 2 } && float.IsFinite(z)
+            Route = ground is { Count: >= 2 }
+                ? ground.Select(p => new[] { (int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(p.Z) }).ToList()
+                : l is { Points.Length: >= 2 } && float.IsFinite(z)
                 ? l.Points.Select(p => new[] { (int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(z) }).ToList()
                 : null,
         };
