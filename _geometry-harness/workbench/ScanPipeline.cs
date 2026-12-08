@@ -565,6 +565,9 @@ internal static class ScanPipeline
     {
         "ready" => "Ready",
         "preparing" => $"Getting ready · {PipeModel.PrepWords[Math.Min(3, m.PrepPart)]} · {Clock(m.Seconds)} so far",
+        // checks running together (item 35): how many are done and how many run, not one check's name
+        "checking" when m.Checks.Count(k => k.State == "running") is var running and > 1
+            => $"{m.Done} of {m.Planned} checks done · {running} running · {Clock(m.Seconds)} so far",
         "checking" => $"Check {Math.Min(m.Planned, m.Done + 1)} of {m.Planned}" + (m.Current is { } c ? $" · {c}" : "") + $" · {Clock(m.Seconds)} so far",
         "collecting" => $"Collecting the results · {Clock(m.Seconds)} so far",
         "done" => $"Finished in {Clock(m.Seconds)}",

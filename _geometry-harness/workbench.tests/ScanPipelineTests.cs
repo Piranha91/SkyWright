@@ -551,6 +551,8 @@ public sealed class ScanPipelineTests : IDisposable
         var m = Read(1620);
         Assert.Equal("3 of 4 cells", m.Checks.Single(c => c.Id == "geometry.route-cut").With.Count);
         Assert.Equal("10 of 100 scenes", m.Checks.Single(c => c.Id == "environment.lighting").With.Count);
+        // the top line says how many are done and how many run, not one check's name (review of round 6, 35 point 7)
+        Assert.Equal($"{m.Done} of {m.Planned} checks done · 2 running · {ScanPipeline.Clock(m.Seconds)} so far", ScanPipeline.TopLine(m));
         var census = m.Checks.Single(c => c.Id == "state.switch-census");
         Assert.Equal("waiting", census.State);
         Assert.True(census.WaitsForMemory);
