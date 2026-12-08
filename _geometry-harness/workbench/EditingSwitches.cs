@@ -20,28 +20,33 @@ internal static class EditingSwitches
     internal const string DefaultFolderText = "the instance's own SkyWright Backups folder";
 
     /// <summary>The Backup folder row: where backups (and the record of a write under way) go, the instance's own
-    /// <c>SkyWright Backups</c> folder by default. Set checks the folder (<see cref="ExistingPlugin.BackupFolderRefusal"/>,
-    /// against the instance <paramref name="instance"/> names when it is known) and says a refusal under the row; Default
-    /// goes back to the instance's own folder.</summary>
+    /// <c>SkyWright Backups</c> folder by default. The box checks the folder (<see cref="ExistingPlugin.BackupFolderRefusal"/>,
+    /// against the instance <paramref name="instance"/> names when it is known) on Enter and on leaving the box, and says what
+    /// it did under the row; Default goes back to the instance's own folder.</summary>
     internal static UIElement BackupFolder(Func<string?> instance)
     {
         var box = new TextBox { Text = EditingSettings.Current.BackupFolder ?? "", MinWidth = 60, Margin = new Thickness(4, 0, 4, 0),
                                 ToolTip = "where SkyWright keeps the backups of plugins it writes into; empty: " + DefaultFolderText };
-        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(20, 2, 0, 0) };
-        void Say(string? s) { note.Text = s ?? ""; note.Visibility = s is null ? Visibility.Collapsed : Visibility.Visible; }
-        var set = new Button { Content = "Set", Margin = new Thickness(2, 0, 2, 0), Padding = new Thickness(8, 1, 8, 1) };
+        var note = PathBox.Note();
         var reset = new Button { Content = "Default", Margin = new Thickness(2, 0, 2, 0), Padding = new Thickness(8, 1, 8, 1),
                                  ToolTip = "keep backups in " + DefaultFolderText };
-        set.Click += (_, _) => Say(Choose(box.Text, instance()));
-        reset.Click += (_, _) => { box.Text = ""; Say(Choose("", instance())); };
+        // item 41: applied on Enter and on leaving the box (no Set button), the result said under it
+        // Choose's sentence is a refusal, or (set, not checked against the instance's folders) the success said with its caveat
+        string Apply(string text) => Choose(text, instance()) is not { } said ? Taken(text)
+            : said.StartsWith("The backup folder is set", StringComparison.Ordinal) ? said : throw new InvalidOperationException(said);
+        PathBox.Wire(box, note, () => EditingSettings.Current.BackupFolder ?? "", Apply);
+        reset.Click += (_, _) => { box.Text = ""; PathBox.Apply("", note, Apply); };
         var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
         var label = new TextBlock { Text = "Backup folder", VerticalAlignment = VerticalAlignment.Center, MinWidth = 90 };
-        DockPanel.SetDock(label, Dock.Left); DockPanel.SetDock(reset, Dock.Right); DockPanel.SetDock(set, Dock.Right);
-        row.Children.Add(label); row.Children.Add(reset); row.Children.Add(set); row.Children.Add(box);
+        DockPanel.SetDock(label, Dock.Left); DockPanel.SetDock(reset, Dock.Right);
+        row.Children.Add(label); row.Children.Add(reset); row.Children.Add(box);
         var panel = new StackPanel();
         panel.Children.Add(row); panel.Children.Add(note);
         return panel;
     }
+
+    /// <summary>What the Backup folder box says once a folder is taken.</summary>
+    static string Taken(string text) => text.Trim().Length == 0 ? "Backups go to " + DefaultFolderText + "." : $"Backups go to {text.Trim()}.";
 
     /// <summary>Set the backup folder to <paramref name="text"/> ("" for the instance's own), checked first against the
     /// instance's MO2 folders and the game's Data folder when <paramref name="instance"/> is known: the sentence refusing it

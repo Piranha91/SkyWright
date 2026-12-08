@@ -123,10 +123,16 @@ internal static class LauncherView
     }
 
     static void Try(Func<string> act) { try { Say(act()); } catch (InvalidOperationException ex) { Say(ex.Message); } Fill(); }
-    static void TrySetting(Func<string> act) { try { SettingsSays.Text = act(); } catch (InvalidOperationException ex) { SettingsSays.Text = ex.Message; } Fill(); }
+    // the Settings tab: the Mod Organizer 2 fields, the folders and the editing switches; what each control did is said in
+    // the line under it (item 41), not at the bottom of the tab
+    static readonly TextBlock ProfileSays = PathBox.Note(), OutputSays = PathBox.Note(), WorkSays = PathBox.Note(), DragonSays = PathBox.Note();
+    // the folders the boxes last showed from the launcher: a box is refilled only when that changes, so a refused or
+    // unapplied edit stays in the box to be corrected
+    static string? _outShown, _workShown;
 
-    // the Settings tab: the Mod Organizer 2 fields, the folders and the editing switches; its own line says what a Set did
-    static readonly TextBlock SettingsSays = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
+    /// <summary>Apply the Output or Work box as Enter does, saying the result under it (Browse, and the state tools' press).</summary>
+    static string ApplyOutput() { var said = PathBox.Apply(Output.Text, OutputSays, t => L.SetOutput(t)); Fill(); return said; }
+    static string ApplyWork() { var said = PathBox.Apply(Work.Text, WorkSays, t => L.SetWorkFolder(t)); Fill(); return said; }
     static ScrollViewer? _settings;
 
     /// <summary>The Settings tab's content (built with the Start page, whose fields it shares).</summary>
@@ -152,14 +158,13 @@ internal static class LauncherView
         var open = new Button { Content = "Open profile", Margin = new Thickness(4, 0, 0, 0) };
         open.Click += async (_, _) =>
         {
-            try { SettingsSays.Text = await L.OpenProfileAsync((string)Mode.SelectedItem, Instance.Text, Profile.Text.Length > 0 ? Profile.Text : null, null); }
-            catch (InvalidOperationException ex) { SettingsSays.Text = ex.Message; }
+            try { PathBox.Say(ProfileSays, "\u2714 " + Callout.Sentence(await L.OpenProfileAsync((string)Mode.SelectedItem, Instance.Text, Profile.Text.Length > 0 ? Profile.Text : null, null)), "#7BC47F"); }
+            catch (InvalidOperationException ex) { PathBox.Say(ProfileSays, Callout.Sentence(ex.Message), "#F28B82"); }
             Fill();
         };
-        var setOut = new Button { Content = "Set", Margin = new Thickness(4, 0, 0, 0) };
-        setOut.Click += (_, _) => TrySetting(() => L.SetOutput(Output.Text));
-        var setWork = new Button { Content = "Set", Margin = new Thickness(4, 0, 0, 0) };
-        setWork.Click += (_, _) => TrySetting(() => L.SetWorkFolder(Work.Text));
+        // item 41: the folder boxes apply on Enter and on leaving them; no Set button
+        PathBox.Wire(Output, OutputSays, () => L.Output, t => L.SetOutput(t), Fill);
+        PathBox.Wire(Work, WorkSays, () => L.WorkFolder, t => L.SetWorkFolder(t), Fill);
         FullCheck.PreviewMouseLeftButtonDown += (_, e) => { _pressAt = DateTime.UtcNow; _pressCount = e.ClickCount; };
         FullCheck.Click += (_, _) => MainButton();
         CheckAgain.Click += (_, _) => Start(CheckAgain);
@@ -257,10 +262,13 @@ internal static class LauncherView
         settings.Children.Add(Row("Mode", Mode));
         settings.Children.Add(Row("Instance", Instance, Browse(Instance, () => FillProfiles())));
         settings.Children.Add(Row("Profile", Profile, open));
+        settings.Children.Add(ProfileSays);
         var folders = Heading("Folders"); folders.Margin = new Thickness(0, 16, 0, 8);
         settings.Children.Add(folders);
-        settings.Children.Add(Row("Output", Output, Browse(Output, () => TrySetting(() => L.SetOutput(Output.Text))), setOut));
-        settings.Children.Add(Row("Work folder", Work, Browse(Work, () => TrySetting(() => L.SetWorkFolder(Work.Text))), setWork));
+        settings.Children.Add(Row("Output", Output, Browse(Output, () => ApplyOutput())));
+        settings.Children.Add(OutputSays);
+        settings.Children.Add(Row("Work folder", Work, Browse(Work, () => ApplyWork())));
+        settings.Children.Add(WorkSays);
         settings.Children.Add(DiskLine);
         var editing = Heading("Editing"); editing.Margin = new Thickness(0, 16, 0, 8);
         settings.Children.Add(editing);
@@ -276,18 +284,19 @@ internal static class LauncherView
         DragonBox.SelectionChanged += (_, _) =>
         {
             if (_fillingDragon || DragonBox.SelectedIndex < 0) return;
-            SettingsSays.Text = ChooseDragonLanding(DragonLandingChoice.Items[DragonBox.SelectedIndex].Choice);
+            PathBox.Say(DragonSays, Callout.Sentence(ChooseDragonLanding(DragonLandingChoice.Items[DragonBox.SelectedIndex].Choice)));
         };
         DragonBox.Loaded += (_, _) => ShowDragonChoice();
         var dragonRow = Row("Dragon landing markers", DragonBox);
         dragonRow.ColumnDefinitions[0].Width = new GridLength(170);
         dragonRow.SizeChanged += (_, _) => { if (dragonRow.ActualWidth >= 340) dragonRow.ColumnDefinitions[0].Width = new GridLength(170); };
         settings.Children.Add(dragonRow);
-        settings.Children.Add(SettingsSays);
+        DragonSays.Margin = new Thickness(174, 0, 4, 6);
+        settings.Children.Add(DragonSays);
         _settings = new ScrollViewer { Content = settings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = Theme.Brush(Theme.Panel) };
         Mode.ToolTip = "free: open any MO2 instance; housecarl: the instance your houseCARL server manages";
-        Output.ToolTip = "where SkyWright writes patch plugins";
-        Work.ToolTip = "where SkyWright keeps its working files and run records";
+        Output.ToolTip = "where SkyWright writes patch plugins; press Enter or leave the box to use what you typed";
+        Work.ToolTip = "where SkyWright keeps its working files and run records; press Enter or leave the box to use what you typed";
         // the run read again every second: each probe's progress from its own run record, and the whole run's line
         var tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         tick.Tick += (_, _) =>
@@ -355,7 +364,8 @@ internal static class LauncherView
         try
         {
             if (L.Instance is not null) { Instance.Text = L.Instance; FillProfiles(); Profile.Text = L.Profile ?? ""; }
-            Output.Text = L.Output ?? Output.Text; Work.Text = L.WorkFolder ?? Work.Text;
+            if (L.Output != _outShown) { _outShown = L.Output; Output.Text = L.Output ?? Output.Text; }
+            if (L.WorkFolder != _workShown) { _workShown = L.WorkFolder; Work.Text = L.WorkFolder ?? Work.Text; }
             // the boxes are built once per opened profile (a large list is slow to rebuild); a tick only updates them
             var shown = $"{L.Instance}|{L.Profile}|{string.Join(",", L.Mods.Select(m => m.Name))}";
             if (shown != _modsShown)
@@ -492,8 +502,9 @@ internal static class LauncherView
     }
 
     /// <summary>Press one of the page's buttons as a click does (the state tools' "press"): "scan" (the main button) or
-    /// "check again". What it shows: the popup's sentence when it refused, else the page's line.</summary>
-    internal static string Press(string? name)
+    /// "check again"; or type <paramref name="text"/> into the Settings tab's "output" or "work folder" box and press Enter.
+    /// What it shows: the popup's sentence when it refused, the line under the box, or the main button's words.</summary>
+    internal static string Press(string? name, string? text = null)
     {
         switch ((name ?? "").Trim().ToLowerInvariant())
         {
@@ -501,7 +512,12 @@ internal static class LauncherView
             case "check again":
                 if (CheckAgain.Visibility != Visibility.Visible) throw new InvalidOperationException("\"Check again\" is not on the page now; it shows once a scan has finished with clashes.");
                 Start(CheckAgain); break;
-            default: throw new InvalidOperationException($"'{name}' is not a button of the Start page; press takes scan or check again.");
+            // the Settings tab's folder boxes: the text typed, then Enter (item 41)
+            case "output" or "work folder":
+                var box = name!.Trim().ToLowerInvariant() == "output" ? Output : Work;
+                box.Text = text ?? "";
+                return box == Output ? ApplyOutput() : ApplyWork();
+            default: throw new InvalidOperationException($"'{name}' is not a button of the Start page or a folder box of the Settings tab; press takes scan, check again, output or work folder.");
         }
         return Callout.Shown is { } c ? "refused, in a popup at the button: " + c : (FullCheck.Content as TextBlock)?.Text is { } t ? $"pressed; the main button now reads \"{t}\"" : "pressed";
     }
