@@ -391,7 +391,7 @@ public sealed class PipelineViewRenderTests
                     _ => c,
                 }).ToList() };
                 fin = fin with { Done = fin.Planned };
-                foreach (var width in new[] { 560, 340 })
+                foreach (var width in new[] { 560, 420, 340 })   // the mock-up's width, the app's default panel (Shell: 420), the narrowest
                 {
                     Draw(ScanPipeline.Ready(offPlan), width, $"round2-heldback-ready-{width}.png");
                     Draw(fin, width, $"round2-heldback-finished-{width}.png", width == 560 ? ScanPipeline.FinishedTip(fin.Checks.First(c => c.Bypass is null)) : null);
@@ -401,8 +401,8 @@ public sealed class PipelineViewRenderTests
             finally { if (owner is not null && at >= 0) owner.Children.Insert(at, el0); }
         });
         Assert.True(failed is null, "the comb did not draw: " + failed);
-        // no result word is cut on a finished page, at the default width or the narrowest (correction A1)
-        Assert.Equal(2, cut.Count);
+        // no result word is cut on a finished page, at the mock-up's width, the app's default or the narrowest (correction A1)
+        Assert.Equal(3, cut.Count);
         Assert.All(cut, kv => Assert.True(kv.Value.Count == 0, $"{kv.Key}: cut {string.Join("; ", kv.Value)}"));
         Assert.Equal((Color)ColorConverter.ConvertFromString(Theme.HeldBack), heldName);           // its name in orange
         Assert.StartsWith("Not validated: held back until", offTip);
