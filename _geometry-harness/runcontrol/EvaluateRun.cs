@@ -109,6 +109,24 @@ public static class EvaluateRun
         return SkyWright.Engine.ScanSchedule.Groups(rows).Select(g => g.Select(i => checks[i]).ToList()).ToList();
     }
 
+    /// <summary>The ledger in the order the checks run one at a time write it: the entries it had kept where they were, and
+    /// the new ones by the plan's schedule (the swept checks at the first of them), each check's in the order it wrote them;
+    /// derived checks after (they are settled after the loop).</summary>
+    static void InPlanOrder(Executor ex, IReadOnlySet<string> before, List<PyDict> sweepChecks)
+    {
+        var order = Schedule(ex.Plan).ToList();
+        int sweptAt = order.FindIndex(c => sweepChecks.Any(s => ReferenceEquals(s, c)));
+        var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < order.Count; i++)
+        {
+            var c = order[i];
+            if (Ev.Eq(PyValue.Dict(c["adapter"]).Get("kind"), "derived")) continue;
+            bool swept = sweepChecks.Any(s => ReferenceEquals(s, c));
+            rank.TryAdd(Ev.Str(c["checkId"]), swept ? sweptAt : i);
+        }
+        ex.Ledger.Reorder(before, e => rank.TryGetValue(Ev.Str(e.Get("checkId")), out int r) ? r : int.MaxValue);
+    }
+
     /// <summary>Every row of the plan settled: reused, accounted by its plan status, or measured. The swept checks are
     /// settled once, at the position of the first; the derived checks after the loop.</summary>
     public static void Execute(Executor ex, Run parent) => Execute(ex, () => { parent.Advance(); });
@@ -192,8 +210,13 @@ public static class EvaluateRun
             bool Swept(PyDict c) => sweepChecks.Any(s => ReferenceEquals(s, c));
             var groups = Grouped(plan);
             var firstSwept = groups.SelectMany(g => g).FirstOrDefault(Swept);
-            GroupRun.Run(ex, groups.Select(g => g.Where(c => !Swept(c) || ReferenceEquals(c, firstSwept)).ToList()).ToList(), Settle,
-                c => GroupRun.Need(Swept(c) ? sweepChecks : [c]));
+            var before = ex.Ledger.Entries.Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
+            try
+            {
+                GroupRun.Run(ex, groups.Select(g => g.Where(c => !Swept(c) || ReferenceEquals(c, firstSwept)).ToList()).ToList(), Settle,
+                    c => GroupRun.Need(Swept(c) ? sweepChecks : [c]));
+            }
+            finally { InPlanOrder(ex, before, sweepChecks); }
         }
         else foreach (var check in Schedule(plan)) Settle(check);
 

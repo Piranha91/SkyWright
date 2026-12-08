@@ -177,6 +177,8 @@ public static partial class SelfTestFinalize
                 string? Clockless(string? s) => s is null ? null : ReceiptIdText.Replace(ClockText.Replace(s, "\"<t>\""), "\"<id>\"");   // a receipt's id hashes its clock readings
                 string? Rows(string? s) => !together || s is null ? s : string.Join("\n", Clockless(s)!.Split('\n').OrderBy(l => l, StringComparer.Ordinal));
                 string? Doc(string? s) => !together || s is null ? s : PyJson.Canonical(PyJson.Loads(Clockless(s)!));
+                // the ledger keeps the plan's order whichever way the checks ran (review of round 6, point 8)
+                static string? EntryOrder(string? s) => s is null ? null : string.Join(" ", PyValue.Dict(PyValue.Dict(PyJson.Loads(s))["entries"]).Select(kv => kv.Key));
                 object? Set(object? v) => together && v is List<object?> l ? l.OrderBy(x => PyJson.Dumps(x), StringComparer.Ordinal).ToList() : v;
                 string? why = Same("raised", raised, (string?)step["raised"])
                               ?? SameJson("the sweep's command line", t.Mask(argv), step["argv"])
@@ -186,6 +188,7 @@ public static partial class SelfTestFinalize
                               ?? Same("children", $"{children} {stops}", $"{Ev.Str(step["children"])} {Ev.Str(step["deadlineStops"])}")
                               ?? Same("printed", Rows(t.Mask(stdout)), Rows(S(step["stdout"])))
                               ?? Same("ledger.json", Doc(Text("ledger.json")), Doc(Unpack(want["ledger"])))
+                              ?? Same("ledger order", EntryOrder(Text("ledger.json")), EntryOrder(Unpack(want["ledger"])))
                               ?? Same("journal.jsonl", Rows(Clockless(Text("journal.jsonl"))), Rows(Clockless(Unpack(want["journal"]))));
                 if (why == null)
                 {

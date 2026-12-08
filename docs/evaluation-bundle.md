@@ -569,13 +569,18 @@ requires before what it merely prefers.
 the entry's `evaluation.together` is `false`), `run` and `resume` take the plan's checks in the groups the engine's
 `ScanSchedule.Groups` gives (every check of a group has its prerequisites in earlier groups; the order sweep is one
 member of its group) and start a group's checks together, each its own probe process with its own log, receipt,
-ledger row and run record. How many run at once comes from the free physical memory measured when the group starts:
-a check starts while the memory of the checks running, its own included (the probe's measured peak, `GroupRun.cs`),
-stays under that figure less a 4 GB reserve; the others wait, are named in `evaluation/waiting.json` and print a
-`waiting for memory` line, and start as running ones end. One check always runs. A check that fails or is stopped
-leaves the others running; an error in runcontrol's own work starts nothing more, lets the running checks end and
-then stops the invocation. runcontrol's own bookkeeping (ledger, receipts, identity checks) takes one turn at a
-time; only the probes overlap. Without `--together` the checks run one at a time in `ScanSchedule.Order`.
+ledger row and run record. How many run at once comes from free physical memory: a check starts beside others only
+while the memory of the checks running, its own included (the probe's measured peak, `GroupRun.cs`), stays under the
+memory free when the group started less a 4 GB reserve, and the memory free now, read again at each start, less the
+reserve covers its own figure; the others wait, are named in `evaluation/waiting.json` and print a `waiting for
+memory` line, and start when memory allows. One check always runs. A check that fails or is stopped leaves the others
+running. A probe that fails by its exit code while another check's probe ran beside it is run once more on its own
+after the rest of its group, with one line saying so; only that second result is recorded, and the first log is kept
+as `<job>.beside.txt` (not for a check stopped, a refusal, or an error in runcontrol's own work). An error in
+runcontrol's own work starts nothing more, lets the running checks end and then stops the invocation with the first
+error; each further one is printed as it happens. runcontrol's own bookkeeping (ledger, receipts, identity checks)
+takes one turn at a time; only the probes overlap, and the ledger's new entries are put back in the order the checks
+run one at a time give them. Without `--together` the checks run one at a time in `ScanSchedule.Order`.
 
 **The budget is a deadline.** `--budget-minutes` (frozen into the plan; 0 or absent = no budget, and nothing
 below applies) is a wall-time deadline for EACH `run` or `resume` invocation, measured with a monotonic

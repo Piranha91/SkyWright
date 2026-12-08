@@ -174,6 +174,21 @@ public sealed class Ledger
         Save();
     }
 
+    /// <summary>The entries not in <paramref name="before"/> put after those that are, in the order of <paramref name="rank"/>
+    /// (entries of equal rank in the order they came), and the ledger saved when that changed it: checks run together end
+    /// in any order, and the ledger keeps the order the plan's checks run one at a time give it.</summary>
+    public void Reorder(IReadOnlySet<string> before, Func<PyDict, int> rank)
+    {
+        var all = Entries.ToList();
+        var sorted = all.Select((kv, i) => (kv, i))
+            .OrderBy(x => before.Contains(x.kv.Key) ? -1 : rank(PyValue.Dict(x.kv.Value))).ThenBy(x => x.i).Select(x => x.kv).ToList();
+        if (sorted.Select(kv => kv.Key).SequenceEqual(all.Select(kv => kv.Key), StringComparer.Ordinal)) return;
+        var entries = new PyDict();
+        foreach (var kv in sorted) entries[kv.Key] = kv.Value;
+        Doc["entries"] = entries;
+        Save();
+    }
+
     /// <summary>Writes ledger.json atomically.</summary>
     public void Save() => PyJson.WriteEvalFile(PathFile, Doc);
 
