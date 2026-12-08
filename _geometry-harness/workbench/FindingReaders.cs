@@ -21,6 +21,9 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     /// <summary>The second object a conflict-file row names (its Alternative), and both objects' base EditorIDs from the
     /// bundle's names, when known: a row that holds two objects names both, as an Overlap row does (correction 12).</summary>
     internal string? OtherKey { get; init; }
+    /// <summary>For a navmesh row whose edge link names a triangle of the other navmesh: that triangle. Rows of one navmesh
+    /// linking to one other navmesh differ only here, so the lists say it (item 46).</summary>
+    internal int? OtherTriangle { get; init; }
     internal string? RefBaseEditorId { get; init; }
     internal string? OtherBaseEditorId { get; init; }
     /// <summary>The row's record as its conflict names it: its role (navmesh, placed-ref) and its label (its cell, for a
@@ -239,7 +242,19 @@ internal static class FindingWords
     /// <summary>A row as the lists name it: only what takes part (the object, by its base's EditorID or its model's name
     /// when the row's sentence gives one, and the two mods); the sentence is behind the row's toggle (item 28). The lists
     /// put the row's number within its section in front (correction 13).</summary>
-    internal static string Participants(FindingRow r)
+    internal static string Participants(FindingRow r) => Participants(r, false);
+
+    /// <summary>The lines of one section: each row as <paramref name="line"/> names it, short; rows that would read the same
+    /// as another name their objects with their IDs too (withIds), so no row duplicates another in what it shows (item 46).</summary>
+    internal static IReadOnlyList<string> Lines<T>(IReadOnlyList<T> rows, Func<T, bool, string> line)
+    {
+        var plain = rows.Select(r => line(r, false)).ToList();
+        var twice = plain.GroupBy(s => s, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        return rows.Select((r, i) => twice.Contains(plain[i]) ? line(r, true) : plain[i]).ToList();
+    }
+
+    /// <summary><see cref="Participants(FindingRow)"/>, its objects named with their IDs when <paramref name="withIds"/>.</summary>
+    internal static string Participants(FindingRow r, bool withIds)
     {
         string mods = r.A.Length > 0 && r.B.Length > 0 && !string.Equals(r.A, r.B, StringComparison.OrdinalIgnoreCase) ? $"{r.A} / {r.B}"
                     : r.A.Length > 0 ? r.A : r.B;
@@ -248,14 +263,15 @@ internal static class FindingWords
         if (r.RefKey is { } nk && (r.RefRole == "navmesh" || NavmeshIn(nk, r.Summary)))
         {
             var place = CellName(r.RefLabel) ?? CellNameIn(nk, r.Summary);
-            var mesh = $"navmesh {nk}" + (place is null ? "" : $" in {place}");
+            var mesh = $"navmesh {nk}" + (place is null ? "" : $" in {place}")
+                       + (r.OtherKey is { } ok && r.OtherTriangle is { } ot ? $", its link to triangle {ot} of navmesh {ok}" : "");
             return mods.Length > 0 ? $"{mesh}  ·  {mods}" : mesh;
         }
         // a row that holds both objects names them as a clash row does; its mods are in its sentence
         if (r.RefKey is { } a && r.OtherKey is { } b)
-            return $"{Object(a, r.RefBaseEditorId ?? EditorIdIn(a, r.Summary))}  ·  {Object(b, r.OtherBaseEditorId ?? EditorIdIn(b, r.Summary))}";
+            return $"{Object(a, r.RefBaseEditorId ?? EditorIdIn(a, r.Summary), withIds)}  ·  {Object(b, r.OtherBaseEditorId ?? EditorIdIn(b, r.Summary), withIds)}";
         // one object: by its base's EditorID as an Overlap row names it, else what its sentence calls it (item 46)
-        string? who = r.RefKey is { } k ? r.RefBaseEditorId is { Length: > 0 } ed ? Object(k, ed) : Named(k, r.Summary) : null;
+        string? who = r.RefKey is { } k ? r.RefBaseEditorId is { Length: > 0 } ed ? Object(k, ed, withIds) : Named(k, r.Summary) : null;
         return who is null ? (mods.Length > 0 ? mods : Untied(r)) : mods.Length > 0 ? $"{who}  ·  {mods}" : who;
     }
 
@@ -282,10 +298,10 @@ internal static class FindingWords
         return c > 0 && int.TryParse(key![(c + 1)..], out var n) ? $"quest {key[..c]}, stage {n}" : $"quest stage {key}";
     }
 
-    /// <summary>An object as the lists name it: its base's EditorID and the plugin of its FormKey, else its FormKey (the
-    /// one spelling clash rows and finding rows share).</summary>
-    internal static string Object(string key, string? editorId) =>
-        editorId is { Length: > 0 } ? $"{editorId} ({key[(key.IndexOf(':') + 1)..]})" : key;
+    /// <summary>An object as the lists name it: its base's EditorID and the plugin of its FormKey (its whole FormKey when
+    /// <paramref name="withId"/>), else its FormKey (the one spelling clash rows and finding rows share).</summary>
+    internal static string Object(string key, string? editorId, bool withId = false) =>
+        editorId is { Length: > 0 } ? $"{editorId} ({(withId ? key : key[(key.IndexOf(':') + 1)..])})" : key;
 
     static bool NavmeshIn(string key, string summary)
     {

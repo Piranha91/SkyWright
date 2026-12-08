@@ -160,9 +160,10 @@ internal static class Shell
 
     /// <summary>A row under its kind's section (item 26): its rank and the two objects that clash, each by its base's
     /// EditorID and the plugin of its FormKey; the rest is in its tooltip.</summary>
-    internal static string RowObjects(RankedRow r) =>
-        FindingWords.Object(r.Row.RefKey, r.Row.RefBaseEditorId)
-        + (r.Row.OtherKey is { } o ? $"  ·  {FindingWords.Object(o, r.Row.OtherBaseEditorId)}" : "");
+    internal static string RowObjects(RankedRow r) => RowObjects(r, false);
+    internal static string RowObjects(RankedRow r, bool withIds) =>
+        FindingWords.Object(r.Row.RefKey, r.Row.RefBaseEditorId, withIds)
+        + (r.Row.OtherKey is { } o ? $"  ·  {FindingWords.Object(o, r.Row.OtherBaseEditorId, withIds)}" : "");
 
     internal const double MinWidth = 420 + 360, MinHeight = 480;   // the tabs' width plus a 360-wide view; device-independent units
 
@@ -685,17 +686,18 @@ internal static class Shell
             var head = SectionItem($"{g.Key} ({g.Count()}){ReviewList.NotValidated(check)}", PipelineView.HeldNote(check));
             head.Margin = new Thickness(14, 2, 0, 0);
             FindingList.Items.Add(head);
-            int n = 0;
-            foreach (var f in g) FindingList.Items.Add(FindingItem(f, manual, ++n));
+            var fs = g.ToList();
+            var lines = FindingWords.Lines(fs, (f, ids) => FindingWords.Participants(f.Row, ids));
+            for (int i = 0; i < fs.Count; i++) FindingList.Items.Add(FindingItem(fs[i], manual, i + 1, lines[i]));
         }
     }
 
     /// <summary>A Findings row's line on the Other issues tab; <paramref name="number"/> is its place in its section.</summary>
-    internal static ListBoxItem FindingItem(RankedFinding f, bool manual, int number)
+    internal static ListBoxItem FindingItem(RankedFinding f, bool manual, int number, string? shown = null)
     {
         // the row names only what takes part; its toggle shows the whole sentence under it (item 28). Both wrap at the list's
         // width (the list scrolls only up and down). The toggle is a button, so a click on it does not open the row.
-        var label = new TextBlock { Text = $"{number}. {FindingWords.Participants(f.Row)}", TextWrapping = TextWrapping.Wrap };
+        var label = new TextBlock { Text = $"{number}. {shown ?? FindingWords.Participants(f.Row)}", TextWrapping = TextWrapping.Wrap };
         var detail = new TextBlock { Text = FindingWords.Line(f, manual), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
                                      Margin = new Thickness(22, 2, 0, 4), Foreground = Theme.Brush(Theme.Dim), FontWeight = FontWeights.Normal };
         var toggle = new Button { Content = "\u25B8", Width = 20, Padding = new Thickness(0), Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Top,

@@ -132,10 +132,11 @@ internal static class ReviewList
             {
                 var check = g.First().Row.Row.CheckId;
                 items.Add(new ListItem("section", $"{FindingWords.KindTitle(g.Key)} ({g.Count()}){NotValidated(check)}", null, PipelineView.HeldNote(check)));
-                int n = 0;
                 // a merged row (item 34) carries its other check's note; that row's own words are in the tooltip
-                foreach (var e in g) items.Add(new ListItem("row", $"{++n}. {Shell.RowObjects(e.Row)}{ClashMerge.Tag(e.Row, policyOf)}", e,
-                    ClashMerge.Tip(e.Row, policyOf)));
+                var es = g.ToList();
+                var lines = FindingWords.Lines(es, (e, ids) => Shell.RowObjects(e.Row, ids));
+                for (int i = 0; i < es.Count; i++) items.Add(new ListItem("row", $"{i + 1}. {lines[i]}{ClashMerge.Tag(es[i].Row, policyOf)}", es[i],
+                    ClashMerge.Tip(es[i].Row, policyOf)));
             }
             var fr = sv.Scene.FindingRanks;
             int show = expanded.Contains(sv.Scene.Number) ? fr.Count : Math.Min(fr.Count, foldAt);
@@ -145,8 +146,9 @@ internal static class ReviewList
             foreach (var g in fr.Take(show).Select(r => findings.TryGetValue(r, out var f) ? f : null).OfType<RankedFinding>().GroupBy(f => f.Row.CheckId))
             {
                 items.Add(new ListItem("section", $"{ProbeNames.Of(g.Key)} ({perCheck.GetValueOrDefault(g.Key)}){NotValidated(g.Key)}", null, PipelineView.HeldNote(g.Key)));
-                int n = 0;
-                foreach (var f in g) items.Add(new ListItem("finding", $"   {++n}. {FindingWords.Participants(f.Row)}", f, FindingWords.Line(f, manual)));
+                var fs = g.ToList();
+                var lines = FindingWords.Lines(fs, (f, ids) => FindingWords.Participants(f.Row, ids));
+                for (int i = 0; i < fs.Count; i++) items.Add(new ListItem("finding", $"   {i + 1}. {lines[i]}", fs[i], FindingWords.Line(fs[i], manual)));
             }
             if (show < fr.Count)
                 items.Add(new ListItem("fold", $"   {fr.Count - show} more other issues in this place (click to show them)", new FoldTag(sv.Scene.Number)));

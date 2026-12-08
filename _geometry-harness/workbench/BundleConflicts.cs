@@ -105,6 +105,20 @@ internal sealed class BundleConflicts
         return by;
     }
 
+    /// <summary>The triangle of the other navmesh a row's edge link names (its first alternative's), by row id: what tells
+    /// apart the rows of one navmesh whose links lead to the same other navmesh (item 46's duplicate rows).</summary>
+    internal static Dictionary<string, int> LinkTriangleById(ConflictFile file)
+    {
+        var by = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in file.Conflicts)
+        {
+            string? other = c.Alternative is { Count: > 0 } alt ? alt[0].FormKey : null;
+            if (c.Alternative is not { Count: > 0 } alt2 || alt2[0].Triangle is not { } part) continue;
+            foreach (var r in c.Necessary) by.TryAdd(ConflictIo.RowIdentity(c.Kind, r.FormKey, other, c.A, part), part);
+        }
+        return by;
+    }
+
     internal static Dictionary<string, string> SummariesById(ConflictFile file)
     {
         var by = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -532,6 +546,7 @@ internal sealed class BundleConflicts
     {
         var summaries = SummariesById(file);
         var records = RecordsById(file);
+        var linkTri = LinkTriangleById(file);
         return DifferentialRows.Of(file).GroupBy(x => x.Id).Select(g => g.First()).Select(x =>
         {
             var rn = names?.Ref(x.FormKey);
@@ -542,6 +557,7 @@ internal sealed class BundleConflicts
                 BaseType = rn?.BaseType, RefBaseEditorId = rn?.BaseEditorId,
                 RefRole = records.GetValueOrDefault(x.Id)?.Role, RefLabel = records.GetValueOrDefault(x.Id)?.Label,
                 OtherKey = x.Other, OtherBaseEditorId = x.Other is { } o ? names?.Ref(o)?.BaseEditorId : null,
+                OtherTriangle = linkTri.TryGetValue(x.Id, out var lt) ? lt : null,
                 PairCells = CellRule.PairKey(rn?.Cell, x.Other is { } o2 ? names?.Ref(o2)?.Cell : null),
             };
         }).ToList();
