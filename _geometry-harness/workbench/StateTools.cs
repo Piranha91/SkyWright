@@ -930,9 +930,11 @@ internal sealed class StateTools
     }
 
     /// <summary>The state as <c>workbench_state</c> answers it, built from the live objects each time.</summary>
-    static object ReviewJson(ReviewEntry e, RankedRow? open, IReadOnlyDictionary<int, int>? sceneOf = null)
+    static object ReviewJson(ReviewEntry e, RankedRow? open, IReadOnlyDictionary<int, int>? sceneOf = null, IReadOnlyDictionary<int, RankedRow>? holding = null)
     {
         var r = e.Row;
+        // what the row holds in the list as it is (item 34): the Findings rows of the same clash, each in full
+        var holds = holding?.GetValueOrDefault(r.Rank)?.Also.Select(FindingRowJson).ToList();
         return new
         {
             scene = sceneOf is not null && sceneOf.TryGetValue(r.Rank, out var sn) ? sn : (int?)null,
@@ -941,6 +943,7 @@ internal sealed class StateTools
             other = r.Row.OtherKey, otherBase = r.Row.OtherBaseEditorId, cell = r.Row.Cell, summary = r.Row.Summary,
             physical = r.PhysicalLabel, evidence = r.EvidenceLabel, isNew = r.NewLabel, severity = r.Severity,
             verdict = e.Decision?.Verdict, reason = e.Decision?.Reason, standing = e.Standing.Standing.ToString().ToLowerInvariant(), decisionSentence = e.Standing.Sentence,
+            holds,
         };
     }
 
@@ -958,12 +961,13 @@ internal sealed class StateTools
             bool Has(string? v) => v is not null && filter is not null && v.Contains(filter, StringComparison.OrdinalIgnoreCase);
             var review = ReviewList.For(s, s.Listed, standings ?? new(StringComparer.OrdinalIgnoreCase), includeDecided);
             var sceneOf = SceneNumbers(s);
+            var holding = ReviewList.ScenesViewFor(s, standings ?? new(StringComparer.OrdinalIgnoreCase), includeDecided, includeFindingsOnly: true)?.Holding;
             var rows = review.Where(e => filter is null || Has(e.Row.Row.Kind) || Has(e.Row.Row.A) || Has(e.Row.Row.B) || Has(e.Row.Row.RefKey) || Has(e.Row.Row.OtherKey)
                                            || Has(e.Row.Row.RefBaseEditorId) || Has(e.Row.Row.OtherBaseEditorId)).ToList();
             d["conflicts"] = new
             {
                 total = s.Total, listed = review.Count, hiddenDecided = s.Listed.Count - review.Count, matched = rows.Count, offset, limit,
-                rows = rows.Skip(offset).Take(limit).Select(e => ReviewJson(e, s.OpenRow, sceneOf)),
+                rows = rows.Skip(offset).Take(limit).Select(e => ReviewJson(e, s.OpenRow, sceneOf, holding)),
             };
         }
         if (parts.Contains("selection"))

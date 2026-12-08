@@ -968,6 +968,23 @@ public sealed class StateToolsTests : IAsyncLifetime
         Assert.Empty(P(st, "decisions", "notInThisRun").EnumerateArray());
     }
 
+    // review of round 6, 34 point 8: an AI client reading the conflicts part sees what a row holds
+    [Fact]
+    public async Task The_conflicts_part_writes_the_switch_on_rows_a_row_holds()
+    {
+        var host = _surface.Rows.Single(r => r.Rank == 1);
+        var held = new RankedFinding(9, new FindingRow("state.conditional-geometry", "STATE-CONTACT@2BA380:SurWR.esp@Unknown", "SurWR.esp", "SkyrimSewers.esp",
+            "the scaffold sinks after the switch", host.Row.OtherKey ?? host.Row.RefKey, host.Row.Cell, null, "finding", "state-contact|held") { OtherKey = host.Row.RefKey }, true, "", 0);
+        Assert.NotNull(host.Row.OtherKey);
+        _surface.ScenePolicy = SceneKeyPolicy.Load(ReviewSpeedPart2Tests.ScenePolicy());
+        _surface.Findings = new[] { held };
+        var st = await Ok("workbench_state", A(("project", new[] { "conflicts" })));
+        var row = P(st, "conflicts", "rows").EnumerateArray().Single(x => P(x, "rank").GetInt32() == 1);
+        var holds = P(row, "holds").EnumerateArray().ToList();
+        Assert.Equal("state-contact|held", P(Assert.Single(holds), "identity").GetString());
+        Assert.Equal("the scaffold sinks after the switch", P(holds[0], "summary").GetString());
+    }
+
     // B3: a decision is remembered by a new process on the same Work Folder
     [Fact]
     public async Task B3_a_decision_is_remembered_by_a_new_process_on_the_same_work_folder()
