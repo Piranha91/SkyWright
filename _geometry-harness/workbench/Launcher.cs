@@ -1182,7 +1182,14 @@ internal sealed class Launcher : IAsyncDisposable
     {
         if (RunBundle is not { } rb || Shell.Bundle is not { } ob
             || !string.Equals(Path.GetFullPath(ob.Dir), Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)) return null;
-        return ob.Mode == ReportMode.Everything ? ob.Checks.Where(c => c.State == "ran").Sum(c => c.Own) : null;
+        return ob.Mode == ReportMode.Everything ? OwnIssues(ob.Checks, Shell.HeldOwnNow()) : null;
+    }
+
+    /// <summary>The mod's own issues as the list shows them: each check's own rows, less those held inside another row,
+    /// which the list shows once there (B5).</summary>
+    internal static int OwnIssues(IEnumerable<CheckStatus> checks, int heldOwn)
+    {
+        return Math.Max(0, checks.Where(c => c.State == "ran").Sum(c => c.Own) - heldOwn);
     }
 
     /// <summary>The state tools' <c>run.tally</c>: Details' tally of a finished scan, from the same model and the same count

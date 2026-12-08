@@ -242,6 +242,31 @@ public sealed class ClashMergeTests
         Assert.Contains("resolved, but part of what the patch changed was not measured", Recheck.Banner(plain));
     }
 
+    /// <summary>B5: a held row that is itself the mod's own is out of the clash total once (as own), never twice; and the "in
+    /// the mod itself" count shows a merged own pair once. The real Sewers fold (13 switch rows held in Overlap rows) with one
+    /// held switch row made the mod's own.</summary>
+    [Fact]
+    public void A_held_row_of_the_mods_own_is_taken_away_once()
+    {
+        var (ranked, _, _, _) = Read();
+        bool first = true;
+        var marked = ranked.Select(r =>
+        {
+            if (r.Also.Count == 0 || !first) return r;
+            first = false;
+            return r with { Also = r.Also.Select((a, i) => i == 0 ? a with { Row = a.Row with { Standing = RowScope.Own } } : a).ToList() };
+        }).ToList();
+        Assert.Equal(12, ClashMerge.FoldedAway(marked)[State]);
+        Assert.Equal(1, ClashMerge.FoldedOwn(marked));
+        // 14 switch rows: 1 the mod's own (the held one), 12 held as clashes in Overlap rows, 1 left on its own
+        var checks = new[] { new CheckStatus(Overlap, "ran", 14, null), new CheckStatus(State, "ran", 14, null) { Own = 1 } };
+        Assert.Equal(1, Launcher.ClashCounts(checks, ClashMerge.FoldedAway(marked)).Per[State]);
+        Assert.Equal(15, Launcher.ClashCounts(checks, ClashMerge.FoldedAway(marked)).Total);
+        // the mod's own: the held switch row is shown inside its Overlap row; when that row is the mod's own too, the pair is one
+        var ownChecks = new[] { new CheckStatus(Overlap, "ran", 14, null) { Own = 1 }, new CheckStatus(State, "ran", 14, null) { Own = 1 } };
+        Assert.Equal(1, Launcher.OwnIssues(ownChecks, ClashMerge.FoldedOwn(marked)));
+    }
+
     /// <summary>The Other issues tab's line for the switch-on check counts only the rows that did not fold, and says where
     /// the others are.</summary>
     [Fact]

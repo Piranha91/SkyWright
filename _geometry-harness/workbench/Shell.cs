@@ -170,6 +170,9 @@ internal static class Shell
     /// <summary>Per check, the Findings rows held inside a conflict row the list shows now (item 34).</summary>
     internal static IReadOnlyDictionary<string, int> HeldNow() => ViewNow()?.Held ?? new Dictionary<string, int>();
 
+    /// <summary>How many of the mod's own rows the list holds inside another row now (B5).</summary>
+    internal static int HeldOwnNow() => ViewNow()?.HeldOwn ?? 0;
+
     /// <summary>A conflict row with what it holds in the list as it is now (item 34); the row as it is when it holds nothing.</summary>
     internal static RankedRow WithHeld(RankedRow r) => ViewNow()?.Holding.GetValueOrDefault(r.Rank) ?? r;
 

@@ -16,6 +16,8 @@ internal sealed record ScenesView(IReadOnlyList<SceneView> Scenes, int FindingsO
     /// <summary>Per check, the Findings rows held inside a conflict row the list shows (item 34); every clash total
     /// subtracts these, so the totals and the lists agree in each filter state.</summary>
     internal IReadOnlyDictionary<string, int> Held { get; init; } = new Dictionary<string, int>();
+    /// <summary>How many of the mod's own rows the list holds inside another row (B5).</summary>
+    internal int HeldOwn { get; init; }
     /// <summary>The listed conflict rows that hold Findings rows, by rank (what the state tools write and a re-check reads).</summary>
     internal IReadOnlyDictionary<int, RankedRow> Holding { get; init; } = new Dictionary<int, RankedRow>();
 }
@@ -111,7 +113,7 @@ internal static class ReviewList
         }).ToList();
         return new ScenesView(views, list.FindingsOnlyCells, list.FindingsOnlyRows, list.UnplacedFindings)
         {
-            Held = ClashMerge.FoldedAway(holding.Values.ToList()), Holding = holding,
+            Held = ClashMerge.FoldedAway(holding.Values.ToList()), HeldOwn = ClashMerge.FoldedOwn(holding.Values.ToList()), Holding = holding,
         };
     }
 

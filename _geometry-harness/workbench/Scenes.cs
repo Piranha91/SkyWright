@@ -106,13 +106,22 @@ internal static class ClashMerge
     }
 
     /// <summary>How many rows of each check are held inside a conflict row (each counted there, once); the one count every
-    /// clash total subtracts, so the totals and the lists agree.</summary>
+    /// clash total subtracts, so the totals and the lists agree. Only a held row its check counted as a clash is taken away:
+    /// one of the mod's own, one that cannot be sorted, or one counted and not a clash is already out of the total (B5).</summary>
     internal static Dictionary<string, int> FoldedAway(IReadOnlyList<RankedRow>? ranked)
     {
         var away = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var a in (ranked ?? Array.Empty<RankedRow>()).SelectMany(r => r.Also)) away[a.Row.CheckId] = away.GetValueOrDefault(a.Row.CheckId) + 1;
+        foreach (var a in (ranked ?? Array.Empty<RankedRow>()).SelectMany(r => r.Also).Where(a => a.Row.Standing == RowScope.Conflict && Counted(a.Row)))
+            away[a.Row.CheckId] = away.GetValueOrDefault(a.Row.CheckId) + 1;
         return away;
     }
+
+    /// <summary>How many of the mod's own rows are held inside another row (B5): the mod's own issues the list shows once
+    /// within that row, so the "in the mod itself" count takes them away.</summary>
+    internal static int FoldedOwn(IReadOnlyList<RankedRow>? ranked) =>
+        (ranked ?? Array.Empty<RankedRow>()).SelectMany(r => r.Also).Count(a => a.Row.Standing == RowScope.Own && Counted(a.Row));
+
+    static bool Counted(FindingRow f) => f.Role != "counted, not a clash";
 
     /// <summary>The note a merged row shows after its objects (" · also after a switch"); "" for a row that holds no other.</summary>
     internal static string Tag(RankedRow r, SceneKeyPolicy? policy) => r.Also.Count == 0 ? ""
