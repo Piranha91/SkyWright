@@ -105,8 +105,36 @@ internal static class Shell
     internal static IReadOnlyList<TreeNode> Tree = Array.Empty<TreeNode>();
     internal static WorkbenchHost? Current;
 
-    /// <summary>The list as it is now (the same switches the Conflicts tab uses); null with no grouping data.</summary>
-    internal static ScenesView? ViewNow() => Bundle is null ? null : ReviewList.ScenesViewFor(new LiveSurface(), Standings, ShowDecided, ShowFindingsOnly);
+    /// <summary>The list as it is now (the same switches the Conflicts tab uses); null with no grouping data. It is built
+    /// when the list changes (the Conflicts tab's rebuild stores it: rows loaded, a filter switched, a decision made) and
+    /// read from there, so the Start page's one-second refresh reads stored figures (last corrections, 34 point 5). What it
+    /// was built from is kept with it, and anything changed since (another bundle's rows, a switch, the decisions file)
+    /// builds it again on the next ask.</summary>
+    internal static ScenesView? ViewNow()
+    {
+        var from = ViewInputs();
+        if (_view is { } v && v.From.Equals(from)) return v.View;
+        return Store(Bundle is null ? null : ReviewList.ScenesViewFor(new LiveSurface(), Standings, ShowDecided, ShowFindingsOnly), from);
+    }
+
+    static (ScenesView? View, ViewFrom From)? _view;
+
+    /// <summary>What the list is built from: the rows (by identity), the switches, and the decisions file as it is on disk.</summary>
+    readonly record struct ViewFrom(object? Bundle, object Ranked, object Findings, bool ShowAll, bool ShowDecided, bool ShowFindingsOnly,
+                                    DateTime DecisionsWritten, long DecisionsLength);
+
+    static ViewFrom ViewInputs()
+    {
+        DateTime written = default; long length = -1;
+        if (new LiveSurface().WorkFolder is { Length: > 0 } wf)
+        {
+            var f = new FileInfo(Path.Combine(wf, DecisionStore.FileName));
+            if (f.Exists) { written = f.LastWriteTimeUtc; length = f.Length; }
+        }
+        return new(Bundle, Ranked, Findings, ShowAll, ShowDecided, ShowFindingsOnly, written, length);
+    }
+
+    static ScenesView? Store(ScenesView? view, ViewFrom from) { _view = (view, from); return view; }
 
     /// <summary>Per check, the Findings rows held inside a conflict row the list shows now (item 34).</summary>
     internal static IReadOnlyDictionary<string, int> HeldNow() => ViewNow()?.Held ?? new Dictionary<string, int>();
@@ -551,8 +579,11 @@ internal static class Shell
         }
         var live = new LiveSurface();
         // the one list model the conflicts and scenes state parts render: scenes by cell, decision order inside each,
-        // intentional rows behind the toggle
-        if (ReviewList.ScenesViewFor(live, Standings, ShowDecided, ShowFindingsOnly) is { } view)
+        // intentional rows behind the toggle; stored, so the counts read elsewhere are the list's as drawn (ViewNow)
+        var from = ViewInputs();
+        var built = ReviewList.ScenesViewFor(live, Standings, ShowDecided, ShowFindingsOnly);
+        Store(Bundle is null ? null : built, from);
+        if (built is { } view)
         {
             // Findings indexed by rank once; long runs folded; findings-only cells counted unless the toggle lists them
             var byRank = Findings.GroupBy(f => f.Rank).ToDictionary(g => g.Key, g => g.First());

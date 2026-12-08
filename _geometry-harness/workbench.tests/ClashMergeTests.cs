@@ -34,7 +34,7 @@ public sealed class ClashMergeTests
 
     /// <summary>The bundle's rows for the cut-down files, as the app reads them: overlap rows as conflict rows, switch-on rows as
     /// Findings rows, each ranked as the app ranks them, then folded.</summary>
-    static (IReadOnlyList<RankedRow> Ranked, IReadOnlyList<RankedFinding> Findings, IReadOnlyList<RankedRow> Rows, IReadOnlyList<RankedFinding> All) Read(
+    internal static (IReadOnlyList<RankedRow> Ranked, IReadOnlyList<RankedFinding> Findings, IReadOnlyList<RankedRow> Rows, IReadOnlyList<RankedFinding> All) Read(
         Func<IReadOnlyList<FindingRow>, IReadOnlyList<FindingRow>>? alter = null, string? namesJson = null)
     {
         var names = BundleConflicts.Names.Load(namesJson ?? Fixture("names.json"));
