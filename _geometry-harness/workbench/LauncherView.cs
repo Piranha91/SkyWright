@@ -262,6 +262,7 @@ internal static class LauncherView
         ModsSection.Children.Add(new Border { BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = ModScroll });
         var mainButtons = new WrapPanel();
         mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun); mainButtons.Children.Add(ReportBox);
+        System.Windows.Automation.AutomationProperties.SetName(ReportBox, "What a scan reports");   // screen readers and UI Automation
         ReportBox.SelectionChanged += (_, _) =>
         {
             if (_syncingReport || ReportBox.SelectedItem is not ComboBoxItem { Tag: ReportMode m }) return;
