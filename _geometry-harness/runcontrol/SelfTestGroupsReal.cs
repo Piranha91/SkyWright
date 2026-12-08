@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using HarnessShared;
 using SkyWright.Engine;
+using SkyWright.RunLog;
 
 namespace RunControl;
 
@@ -31,7 +32,7 @@ public static partial class SelfTestFinalize
                 ["candidateSha256"] = ConfigurationIdentity.Sha256File(candidate), ["requested"] = new PyDict { ["plugins"] = new List<object?>() } };
             Plan = new() { ["planId"] = "fixture-real-group", ["arms"] = new List<object?> { Arm }, ["checks"] = new List<object?>(),
                 ["targets"] = new List<object?>(), ["options"] = new PyDict { ["harness"] = Checkout.Harness }, ["budgets"] = new PyDict(),
-                ["configuration"] = new PyDict(),
+                ["configuration"] = new PyDict(), ["tools"] = new PyDict(),
                 ["registry"] = new PyDict { ["path"] = Checkout.Registry, ["sha256"] = Registry.Sha256(Checkout.Registry),
                     ["registryVersion"] = (long)VerifyBundle.CurrentRegistryVersion },
                 ["scope"] = new PyDict { ["path"] = scope, ["sha256"] = Hashing.Sha256File(scope) } };
@@ -215,6 +216,79 @@ public static partial class SelfTestFinalize
             if (g.Marked("a")) return "the mark outlived the result it labelled";
             if (g.Status("a") != "rejected(stopped-by-you)") return $"a is {g.Status("a")}: {g.Detail("a")}";
             return g.Status("b") == "completed" ? null : $"b is {g.Status("b")}";
+        });
+
+        // last corrections, 35 point 3: the swept checks start through one ordersweep child, which runs each probe in turn;
+        // the modder's Stop kills one probe and the sweep goes on with the others
+        Case("sweep, real children: a probe killed from outside reads failed in the sweep's record, and the other probe still runs", () =>
+        {
+            string root = Path.Combine(Path.GetTempPath(), "rc-sweep-stop-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(root, "cands"));
+            try
+            {
+                string pidFile = Path.Combine(root, "a-pid"), killed = Path.Combine(root, "a-killed");
+                // fakea: its first run waits to be stopped; later runs end at once nonzero (the app stops every later pass)
+                string fakea = Path.Combine(root, "fakea.cmd");
+                File.WriteAllText(fakea, $"@echo off\r\nif exist \"{killed}\" exit /b 1\r\npowershell -NoProfile -NonInteractive -Command \"Set-Content '{pidFile}' $PID; Start-Sleep -Seconds 20\"\r\nexit /b %errorlevel%\r\n");
+                // fakeb and the comparison: write an emit with no conflicts wherever --emit points, and exit 0
+                string stub = Path.Combine(root, "stub.cmd");
+                File.WriteAllText(stub, "@echo off\r\n:loop\r\nif \"%~1\"==\"\" goto end\r\nif \"%~1\"==\"--emit\" echo {\"Conflicts\": []}> \"%~2\"\r\nshift\r\ngoto loop\r\n:end\r\nexit /b 0\r\n");
+                foreach (var name in new[] { "candidate-00-baseline.json", "candidate-01.json" })
+                    File.WriteAllText(Path.Combine(root, "cands", name), "{\"SchemaVersion\": 1, \"Name\": \"" + name + "\", \"BaseProfile\": \"P\", \"Plugins\": [\"A.esm\"], \"Changes\": []}");
+                var stop = Task.Run(() =>
+                {
+                    for (int i = 0; i < 400 && !File.Exists(pidFile); i++) Thread.Sleep(50);
+                    Thread.Sleep(200);
+                    File.WriteAllText(killed, "");
+                    using var pr = Process.GetProcessById(int.Parse(File.ReadAllText(pidFile).Trim()));
+                    pr.Kill(entireProcessTree: true);
+                });
+                bool was = RunLog.Enabled; RunLog.Enabled = false;
+                int code = -99;
+                try
+                {
+                    Captured(() => code = OrderSweep.Sweep(SweepArgs.Parse(new[]
+                    {
+                        "--candidates", Path.Combine(root, "cands"), "--out", Path.Combine(root, "out"), "--probes", "fakea,fakeb", "--harness", root,
+                        "--probe-cmd", "fakea=" + PyOrder.Fwd(fakea), "--probe-cmd", "fakeb=" + PyOrder.Fwd(stub), "--probe-cmd", "conflictdiff=" + PyOrder.Fwd(stub),
+                    })));
+                }
+                catch (SweepExit e) { return $"the sweep stopped as a whole when one probe was killed: {e.Message}"; }
+                finally { RunLog.Enabled = was; }
+                stop.Wait();
+                var jobs = SweepReading.ReadSweepJobs(Path.Combine(root, "out"));
+                if (!SweepRows.ProbeFailedHere(jobs, "fakea")) return $"the killed probe does not read failed: {PyJson.Dumps(jobs)}";
+                if (SweepRows.ProbeFailedHere(jobs, "fakeb")) return $"the other probe reads failed: {PyJson.Dumps(jobs)}";
+                return Ev.Eq(Ev.OrEmpty(jobs.Get("fakeb-candidate-01")).Get("exitCode"), 0L) ? null
+                    : $"the sweep did not go on to the other probe's candidate (exit {code}): {PyJson.Dumps(jobs)}";
+            }
+            finally { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        });
+
+        Case("sweep: a swept check the modder stopped is left out of the sweep, recorded stopped by them, and left so on a resume", () =>
+        {
+            using var g = new RealGroup();
+            var check = new PyDict
+            {
+                ["checkId"] = "geometry.fixture-swept", ["status"] = "planned",
+                ["adapter"] = new PyDict { ["kind"] = "ordersweep-probe", ["exe"] = "fakeprobe" },
+                ["evidence"] = new PyDict { ["strength"] = "calibrated-inference" },
+                ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline", ["status"] = "planned" } },
+            };
+            StopMarks.Write(g.Store, "geometry.fixture-swept");
+            int steps = 0;
+            var (_, said, _) = Captured(() => { SweepRows.Settle(g.Ex, [check], () => steps++); return 0; });
+            string Status() => Ev.Str(g.Ledger.Entry("geometry.fixture-swept", "baseline", "arm")?.Get("status") ?? "(none)");
+            if (Status() != "rejected(stopped-by-you)") return $"the swept check is {Status()}: {said}";
+            if (Directory.Exists(Path.Combine(g.Root, "sweep"))) return "a sweep was started for a check the modder stopped";
+            if (g.Marked("geometry.fixture-swept")) return "the mark outlived the result it labelled";
+            if (steps != 1) return $"{steps} step(s) counted for one arm";
+            string at = Ev.Str(g.Ledger.Entry("geometry.fixture-swept", "baseline", "arm")!.Get("updatedUtc"));
+            var (_, again, _) = Captured(() => { SweepRows.Settle(g.Ex, [check], () => steps++); return 0; });
+            if (Directory.Exists(Path.Combine(g.Root, "sweep"))) return $"a resume started a sweep for it: {again}";
+            if (Status() != "rejected(stopped-by-you)" || Ev.Str(g.Ledger.Entry("geometry.fixture-swept", "baseline", "arm")!.Get("updatedUtc")) != at)
+                return $"a resume rewrote its entry: {Status()}";
+            return said.Contains("was stopped by you; it is not started again") ? null : $"not said: {said}";
         });
 
         Case("together, real children: a child killed with no mark (a crash) beside another is still run again on its own", () =>

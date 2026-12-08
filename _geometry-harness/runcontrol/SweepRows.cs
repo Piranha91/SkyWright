@@ -138,6 +138,19 @@ public static class SweepRows
     /// sweep child launched and its jobs split into receipts.</summary>
     public static void Settle(Executor ex, List<PyDict> sweepChecks, Action advance)
     {
+        // a swept check the modder stopped is left out of the sweep: on a resume, or stopped before the sweep reached it
+        // (last corrections, 35 point 3); the others are swept as ever
+        var stopped = sweepChecks.Where(c => ex.StoppedByYou(Ev.Str(c["checkId"])) || StopMarks.Take(Ev.Str(c["checkId"]))).ToList();
+        foreach (var c in stopped)
+        {
+            Console.Out.WriteLine($"   check {Ev.Str(c["checkId"])} was stopped by you; it is not started again");
+            AccountStoppedByYou(ex, c, _ => false, advance, $"check {Ev.Str(c["checkId"])} was not started: you stopped this check in SkyWright");
+        }
+        if (stopped.Count > 0)
+        {
+            sweepChecks = sweepChecks.Except(stopped).ToList();
+            if (sweepChecks.Count == 0) return;
+        }
         var allowed = ArmsAllowed(ex, sweepChecks);
         bool pending = Needed(ex, sweepChecks, []);
         if (pending && !ex.BudgetLeft())
@@ -463,6 +476,15 @@ public static class SweepRows
             foreach (var check in sweepChecks)
             {
                 string probe = Ev.Str(PyValue.Dict(check["adapter"])["exe"]);
+                // the modder's Stop on this check killed its probe inside the sweep (the others went on): its failed job is
+                // their stop, not a failure
+                if (ProbeFailedHere(jobs, probe) && StopMarks.Take(Ev.Str(check["checkId"])))
+                {
+                    Console.Out.WriteLine($"   check {Ev.Str(check["checkId"])} was stopped by you while the sweep ran it; it is not run again");
+                    AccountStoppedByYou(ex, check, KeptOut, advance,
+                        $"check {Ev.Str(check["checkId"])} was stopped by you in SkyWright while the sweep ran it; nothing it wrote is used");
+                    continue;
+                }
                 // the baseline arm first: every candidate part is credited only on the baseline arm emit this split accepted
                 foreach (var armRow in BaselineFirst(check))
                 {
@@ -483,6 +505,35 @@ public static class SweepRows
         }
         finally { ex.Checked = ["preflight"]; }
         ex.StopIfChanged();
+    }
+
+    /// <summary>Whether a job of <paramref name="probe"/> in this launch failed: stopped, or ran to a nonzero exit (a probe
+    /// killed from outside ends so).</summary>
+    public static bool ProbeFailedHere(PyDict? jobs, string probe) =>
+        jobs != null && jobs.Any(kv => kv.Key.StartsWith(probe + "-", StringComparison.Ordinal) && kv.Value is PyDict r && Ev.Eq(r.Get("kind"), "probe")
+            && (Ev.Eq(r.Get("outcome"), "stopped") || (Ev.Eq(r.Get("outcome"), "ran") && !Ev.Eq(r.Get("exitCode"), 0L))));
+
+    /// <summary>A swept check the modder stopped, accounted as theirs: every part not already accepted (an arm the plan
+    /// never measures keeps its own cause; an arm kept out of this launch was accounted already; a part already stopped
+    /// by them is left as it is). One step per arm.</summary>
+    public static void AccountStoppedByYou(Executor ex, PyDict check, Func<string, bool> keptOut, Action advance, string detail)
+    {
+        foreach (var armRow in ArmRows(check))
+        {
+            string aid = Ev.Str(armRow["armId"]);
+            if (!keptOut(aid))
+            {
+                var arm = ex.Arm(aid);
+                foreach (string part in AllParts(arm))
+                {
+                    object? st = ex.Ledger.Entry(check["checkId"], aid, part)?.Get("status");
+                    if (EvalStore.IsTerminalOk(st) || Ev.Eq(st, "rejected(stopped-by-you)")) continue;
+                    if (AccountUnplannedPart(ex, check, arm, armRow.Get("status"), part)) continue;
+                    ex.Account(check, arm, "rejected(stopped-by-you)", "stopped-by-you", detail, part: part);
+                }
+            }
+            advance();
+        }
     }
 
     // A job record that produced its emit: it ran to exit 0 and wrote it, or was served from a cache.
