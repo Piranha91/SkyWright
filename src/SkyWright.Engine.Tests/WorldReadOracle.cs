@@ -94,7 +94,7 @@ public sealed class WorldReadOracle
           .Append(K(r.EnableParent)).Append('|').Append(r.EnableParentOpposite).Append('|');
         sb.Append(r.LinkedReferences is null ? "null" : "[" + string.Join(";", r.LinkedReferences.Select(l => $"{l.Reference}/{K(l.Keyword)}")) + "]").Append('|');
         sb.Append(r.ActivateParents is null ? "null" : "[" + string.Join(";", r.ActivateParents.Select(a => $"{a.Reference}/{Bits(a.Delay)}")) + "]").Append('|');
-        sb.Append(r.Primitive is { } pr ? $"{pr.Type}/{V(pr.Bounds)}" : "null").Append('|')
+        sb.Append(r.Primitive is { } pr ? $"{pr.Type}/{V(pr.Bounds)}/{(pr.Colour is { } pc ? V(pc) : "-")}" : "null").Append('|')
           .Append(K(r.EncounterZone)).Append('|').Append(r.CollisionLayerIndex?.ToString(CultureInfo.InvariantCulture) ?? "null").Append('|')
           .Append(r.OpenByDefault).Append('|').Append(r.RecordFlags.ToString("X8", CultureInfo.InvariantCulture)).Append('|');
         sb.Append(r.Scripts is null ? "null" : "[" + string.Join(";", r.Scripts) + "]").Append('|')

@@ -17,7 +17,7 @@ namespace SkyWright.Engine;
 //             total file length (int64), section count (int32), then per section: kind (int32), offset (int64),
 //             length (int64), sha256 of its bytes (32 bytes)
 //    sections Placements (every cell's placed records, one blob per cell), Meta (plugin name, key table), Cells,
-//             Directory, Bases; later schemas add kinds to the table. Schema 8 adds raw base/enable-parent -> cell memberships.
+//             Directory, Bases; later schemas add kinds to the table. Schema 8 adds raw base/enable-parent -> cell memberships; 9 a primitive's colour.
 //             Schema 6 adds conservative
 //             navmesh vertex-grid bounds and completeness to cell rows, and duplicate bits to the navmesh directory. Schema 5 gives each cell row
 //             the box of the grid squares its placed records stand in, and each directory row a duplicate bit. Schema 3 gives each
@@ -678,7 +678,7 @@ static class WorldReadFile
             w.Write(r.ActivateParents?.Count ?? -1);
             foreach (var a in r.ActivateParents ?? Array.Empty<PlacedActivateParent>()) { WriteKey(w, a.Reference, t); w.Write(a.Delay); }
             w.Write(r.Primitive is not null);
-            if (r.Primitive is { } pr) { w.Write(pr.Type); WriteVec(w, pr.Bounds); }
+            if (r.Primitive is { } pr) { w.Write(pr.Type); WriteVec(w, pr.Bounds); w.Write(pr.Colour is not null); if (pr.Colour is { } pc) WriteVec(w, pc); }
             WriteKey(w, r.EncounterZone, t);
             w.Write(r.CollisionLayerIndex is not null); if (r.CollisionLayerIndex is { } cl) w.Write(cl);
             w.Write(r.RecordFlags);
@@ -713,7 +713,7 @@ static class WorldReadFile
             for (int k = 0; k < nl; k++) links!.Add(new PlacedLink(ReadKey(rd, keys), ReadNKey(rd, keys)));
             int na = rd.ReadInt32(); List<PlacedActivateParent>? aps = na < 0 ? null : new List<PlacedActivateParent>(na);
             for (int k = 0; k < na; k++) aps!.Add(new PlacedActivateParent(ReadKey(rd, keys), rd.ReadSingle()));
-            PlacedPrimitiveInfo? prim = rd.ReadBoolean() ? new PlacedPrimitiveInfo(rd.ReadString(), ReadVec(rd)) : null;
+            PlacedPrimitiveInfo? prim = rd.ReadBoolean() ? new PlacedPrimitiveInfo(rd.ReadString(), ReadVec(rd), rd.ReadBoolean() ? ReadVec(rd) : null) : null;
             var ez = ReadNKey(rd, keys);
             uint? cl = rd.ReadBoolean() ? rd.ReadUInt32() : null;
             uint rf = rd.ReadUInt32();

@@ -107,8 +107,8 @@ public sealed record PlacedRef(
 /// bounds as stored. <paramref name="Bounds"/> are FULL extents, centred on the reference's position: the vanilla
 /// occlusion planes that also carry the CK-era <c>OcclusionPlane</c> subrecord store exactly half of X and Z there as
 /// Width and Height (2026-09-04, every unaltered vanilla row), so the box spans ±Bounds/2 about the ref along each of
-/// its local axes.</summary>
-public readonly record struct PlacedPrimitiveInfo(string Type, Vec3 Bounds);
+/// its local axes. <paramref name="Colour"/> is the colour the editor draws it in (RGB 0..1), null where not read.</summary>
+public readonly record struct PlacedPrimitiveInfo(string Type, Vec3 Bounds, Vec3? Colour = null);
 
 /// <summary>One XLKR entry: the linked ref and the keyword the link is filed under (null for a bare link).</summary>
 public readonly record struct PlacedLink(FormKey Reference, FormKey? Keyword);
@@ -424,7 +424,7 @@ public static class PlacementExtract
         var prop = PrimitiveProp.GetOrAdd(placed.GetType(),
             static t => t.GetProperty("Primitive", BindingFlags.Public | BindingFlags.Instance));
         if (prop is null || prop.GetValue(placed) is not IPlacedPrimitiveGetter pp) return null;
-        return new PlacedPrimitiveInfo(pp.Type.ToString(), Vec3.From(pp.Bounds));
+        return new PlacedPrimitiveInfo(pp.Type.ToString(), Vec3.From(pp.Bounds), new Vec3(pp.Color.R / 255f, pp.Color.G / 255f, pp.Color.B / 255f));
     }
 
     static NavmeshGeometry? ToNav(INavigationMeshGetter nav)
