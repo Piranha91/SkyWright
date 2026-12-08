@@ -26,7 +26,7 @@ internal static class ViewLayers
     {
         new(Layer.Navmesh, "navmesh", "Navmesh", "the navmesh, as a translucent sheet with its triangle edges; red where a finding names it", true),
         new(Layer.Borders, "borders", "Cell borders", "the exterior cell grid: a white dashed outline around this scene's cell; the arrow beside the button draws it through objects or adds a fence (a gold curtain around this cell, pale blue around the cells loaded beside it)", true),
-        new(Layer.Markers, "markers", "Markers", "objects the game does not draw: editor markers as violet stems with an arrow the way they face, and objects with no model, such as most lights and sound markers, as yellow diamonds; the arrow beside the button chooses which kinds, and holding the mouse over one names it", false),
+        new(Layer.Markers, "markers", "Markers", "objects the game does not draw, in the Creation Kit's marker shapes (a yellow diamond where none exists); the arrow chooses which kinds", false),
         new(Layer.Planes, "planes", "Occlusion", "occlusion planes: grey vanilla, gold inherited, magenta added, teal moved", false),
         new(Layer.Terrain, "terrain", "Terrain", "the landscape", true),
         new(Layer.Water, "water", "Water", "the water surfaces", true),
