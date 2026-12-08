@@ -547,6 +547,10 @@ internal sealed partial class RecordReads
                                        IReadOnlyList<string> Deltas, int AgreedCount, bool Complete, string? Error)
     {
         public bool IsPartial { get; init; }
+        /// <summary>How many of <see cref="Deltas"/> are no-verdict lines, and whether a side's read stopped at its cap
+        /// (FieldsDiff.Result): what a reader needs to account for every reason the node is incomplete (B27).</summary>
+        public int NoVerdictCount { get; init; }
+        public bool Capped { get; init; }
     }
 
     /// <summary>One record's project=tree row: every provider in load order, each diffed against the
@@ -681,7 +685,7 @@ internal sealed partial class RecordReads
                     bool partial = view.IsPartialProvider(keys[j], touchers.Count - 1 - node);
                     if (isRef) { nodes[j][node] = new TreeNodeDelta(plugin, isWinner, true, Array.Empty<string>(), 0, true, null) { IsPartial = partial }; return true; }
                     var d = FieldsDiff.Compare(read, refFields[j]!, referenceLabel: refLabel[j]);
-                    nodes[j][node] = new TreeNodeDelta(plugin, isWinner, false, d.Deltas, d.AgreedCount, d.Complete, null) { IsPartial = partial };
+                    nodes[j][node] = new TreeNodeDelta(plugin, isWinner, false, d.Deltas, d.AgreedCount, d.Complete, null) { IsPartial = partial, NoVerdictCount = d.NoVerdictCount, Capped = d.Capped };
                     return true;
                 });
 

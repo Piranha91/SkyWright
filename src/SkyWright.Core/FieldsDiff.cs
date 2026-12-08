@@ -13,7 +13,11 @@ public static class FieldsDiff
     /// <summary>Field-level deltas, preformatted for the conflict-tree render; <see cref="Complete"/> false means an empty <see cref="Deltas"/> must NOT be rendered as "identical to winner".</summary>
     /// <param name="NoVerdictCount">How many of <paramref name="Deltas"/> are UNREADABLE no-verdict lines rather than value differences.</param>
     public sealed record Result(IReadOnlyList<string> Deltas, bool Complete,
-        int AgreedCount, IReadOnlyList<string> AgreedSample, int NoVerdictCount);
+        int AgreedCount, IReadOnlyList<string> AgreedSample, int NoVerdictCount)
+    {
+        /// <summary>A side's read stopped at its expansion cap: the read is incomplete with no line to say which field (B27).</summary>
+        public bool Capped { get; init; }
+    }
 
     /// <summary>True when a value is a read-engine "no value here" sentinel; <see cref="ReadEngine.PresentNullLinkNote"/> is deliberately not one.</summary>
     static bool IsAbsentSentinel(string val) =>
@@ -154,7 +158,7 @@ public static class FieldsDiff
 
         // On a CAPPED comparison the agreed set would be a where-the-cap-fell artifact; an unreadable leaf does not touch it.
         if (capped) { agreedCount = 0; agreedSample.Clear(); }
-        return new Result(deltas, complete, agreedCount, agreedSample, noVerdict.Count);
+        return new Result(deltas, complete, agreedCount, agreedSample, noVerdict.Count) { Capped = capped };
     }
 
     /// <summary>How many agreed-field paths to keep for the render — a small sample, not the full set.</summary>

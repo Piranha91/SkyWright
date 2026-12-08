@@ -63,6 +63,9 @@ static class LostEditSelfTest
             return new Dictionary<string, object?> { ["form"] = "summary", ["total"] = m.Count, ["truncated"] = false, ["matches"] = m };
         }
 
+        // what the server's writer counts and says (FieldsDiff): its no-verdict lines, in the two forms it writes them, and no cap
+        static int NoVerdict(IEnumerable<string> lines) => lines.Count(l => l.Contains(": NOT COMPARED ", StringComparison.Ordinal) || l.Contains(": UNREADABLE ", StringComparison.Ordinal));
+
         static object Tree(Rec r) => new Dictionary<string, object?>
         {
             ["formid"] = r.FormId, ["type"] = r.Type, ["editorid"] = r.Edid, ["touchers"] = r.Touchers,
@@ -71,7 +74,8 @@ static class LostEditSelfTest
                 var node = t == (r.Winner ?? r.Touchers[^1])
                     ? new Dictionary<string, object?> { ["plugin"] = t, ["is_winner"] = true }
                     : new Dictionary<string, object?> { ["plugin"] = t, ["is_winner"] = false, ["complete"] = r.Incomplete?.Contains(t) != true,
-                                                        ["deltas"] = r.VsWinner.GetValueOrDefault(t) ?? Array.Empty<string>() };
+                                                        ["deltas"] = r.VsWinner.GetValueOrDefault(t) ?? Array.Empty<string>(),
+                                                        ["no_verdict_count"] = NoVerdict(r.VsWinner.GetValueOrDefault(t) ?? Array.Empty<string>()), ["capped"] = false };
                 if (r.Partials?.Contains(t) == true) node["is_partial"] = true;
                 return node;
             }).ToList(),
@@ -96,7 +100,9 @@ static class LostEditSelfTest
                 if (i == 0) return new Dictionary<string, object?> { ["formid"] = r.FormId, ["error"] = $"versus: no previous provider — '{source}' DEFINES {r.FormId} (bottom of the touching list); there is nothing beneath it to compare against." };
                 versus = r.Touchers[i - 1];
             }
-            return new Dictionary<string, object?> { ["formid"] = r.FormId, ["type"] = r.Type, ["complete"] = !AuthIncomplete.Contains((source, versus, r.FormId)), ["deltas"] = Auth.GetValueOrDefault((source, versus, r.FormId)) ?? Array.Empty<string>() };
+            var lines = Auth.GetValueOrDefault((source, versus, r.FormId)) ?? Array.Empty<string>();
+            return new Dictionary<string, object?> { ["formid"] = r.FormId, ["type"] = r.Type, ["complete"] = !AuthIncomplete.Contains((source, versus, r.FormId)), ["deltas"] = lines,
+                                                     ["no_verdict_count"] = NoVerdict(lines), ["capped"] = false };
         }
     }
 

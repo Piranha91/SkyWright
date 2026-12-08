@@ -643,6 +643,7 @@ static class JsonWire
         w.WriteNumber("delta_count", d.Deltas.Count);
         // How many of those lines are NO-VERDICTS rather than value differences.
         w.WriteNumber("no_verdict_count", d.NoVerdictCount);
+        w.WriteBoolean("capped", d.Capped);
         if (cut) { w.WriteNumber("deltas_rendered", rendered); w.WriteBoolean("deltas_truncated", true); }
         w.WriteNumber("agreed_count", d.AgreedCount);
         w.WriteEndObject();
@@ -755,6 +756,8 @@ static class JsonWire
                 WriteStringArray(w, "deltas", n.Deltas);
                 w.WriteNumber("delta_count", n.Deltas.Count);
                 w.WriteNumber("agreed_count", n.AgreedCount);
+                w.WriteNumber("no_verdict_count", n.NoVerdictCount);
+                w.WriteBoolean("capped", n.Capped);
             }
             w.WriteEndObject();
         }

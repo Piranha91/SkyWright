@@ -720,6 +720,9 @@ public sealed class PartialFormWinnerTests : IDisposable
         Assert.True(nodes.Single(n => n.GetProperty("plugin").GetString() == PartialName).GetProperty("is_partial").GetBoolean());
         Assert.False(nodes.Single(n => n.GetProperty("plugin").GetString() == MasterName).TryGetProperty("is_partial", out _));
         Assert.True(nodes[0].GetProperty("delta_count").GetInt32() > 0);
+        // B27: a compared node carries the writer's no-verdict count and whether its read was capped
+        Assert.True(nodes[0].TryGetProperty("no_verdict_count", out var nv) && nv.ValueKind == JsonValueKind.Number && nv.GetInt32() == 0, "no_verdict_count 0 on a compared node");
+        Assert.True(nodes[0].TryGetProperty("capped", out var cp) && cp.ValueKind == JsonValueKind.False, "capped false on a compared node");
     }
     [Theory]
     [InlineData("apply", false)]

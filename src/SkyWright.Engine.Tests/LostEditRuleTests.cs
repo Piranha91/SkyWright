@@ -154,20 +154,20 @@ public sealed class LostEditRuleTests
         var scope = RecordFieldScope.Shipped;
         const string subCells = "SubCells: NOT COMPARED here (not compared: element [0] passed the comparison read's 50000-line bound; read this field alone with fields=)";
         const string texture = @"HdLodDiffuseTexture=Data\Textures\Landscape\Mountains\MountainSlab02.dds (Z.esp data\textures\landscape\mountains\mountainslab02.dds)";
-        var read = LostEditRule.ForCheck("Worldspace", new[] { subCells, texture }, false, scope);
+        var read = LostEditRule.ForCheck("Worldspace", new[] { subCells, texture }, false, scope, 1, false);
         Assert.True(read.Complete);
         Assert.Equal(new[] { texture }, read.Lines);
         // a field the scope does not leave out with no verdict: still incomplete, its line kept. MaxHeight is derived data (B19:
         // not a field the check compares under tolerances), but only a field the scope leaves OUT drops its line here:
         // whether a derived field is set aside is the judge's call, made with the tolerances on (LostEditRule.Judge)
         const string maxHeight = "MaxHeight: NOT COMPARED here (not compared: element [0] passed the comparison read's 50000-line bound; read this field alone with fields=)";
-        var compared = LostEditRule.ForCheck("Worldspace", new[] { subCells, maxHeight }, false, scope);
+        var compared = LostEditRule.ForCheck("Worldspace", new[] { subCells, maxHeight }, false, scope, 2, false);
         Assert.False(compared.Complete);
         Assert.Equal(new[] { maxHeight }, compared.Lines);
-        Assert.False(LostEditRule.ForCheck("Worldspace", new[] { "MaxHeight: UNREADABLE here — not compared (unreadable: x)" }, false, scope).Complete);
+        Assert.False(LostEditRule.ForCheck("Worldspace", new[] { "MaxHeight: UNREADABLE here — not compared (unreadable: x)" }, false, scope, 1, false).Complete);
         // marked incomplete with no line to say why: incomplete
-        Assert.False(LostEditRule.ForCheck("Worldspace", new[] { texture }, false, scope).Complete);
-        Assert.True(LostEditRule.ForCheck("Worldspace", new[] { texture }, true, scope).Complete);
+        Assert.False(LostEditRule.ForCheck("Worldspace", new[] { texture }, false, scope, 0, false).Complete);
+        Assert.True(LostEditRule.ForCheck("Worldspace", new[] { texture }, true, scope, 0, false).Complete);
     }
 
     /// <summary>B18: a no-verdict line whose path the reader's pattern cannot read is a compared field with no verdict, never
@@ -182,9 +182,61 @@ public sealed class LostEditRuleTests
     {
         var scope = RecordFieldScope.Shipped;
         const string subCells = "SubCells: NOT COMPARED here (not compared: element [0] passed the comparison read's 50000-line bound; read this field alone with fields=)";
-        var read = LostEditRule.ForCheck("Worldspace", new[] { subCells, odd }, false, scope);
+        var read = LostEditRule.ForCheck("Worldspace", new[] { subCells, odd }, false, scope, 2, false);
         Assert.False(read.Complete);
         Assert.Equal(new[] { odd }, read.Lines);
+    }
+
+    /// <summary>B27: the field a no-verdict line names is the text before its marker, so a list path the old pattern could
+    /// not read ("SubCells[5…]") is still the child records the scope leaves out.</summary>
+    [Fact]
+    public void A_left_out_list_path_with_an_ellipsis_is_still_left_out()
+    {
+        const string subCells5 = "SubCells[5…]: NOT COMPARED here (not compared: element [5] passed the comparison read's 50000-line bound; read this field alone with fields=)";
+        const string texture = @"HdLodDiffuseTexture=Data\Textures\Landscape\Mountains\MountainSlab02.dds (Z.esp data\textures\landscape\mountains\mountainslab02.dds)";
+        var read = LostEditRule.ForCheck("Worldspace", new[] { subCells5, texture }, false, RecordFieldScope.Shipped, 1, false);
+        Assert.True(read.Complete);
+        Assert.Equal(new[] { texture }, read.Lines);
+    }
+
+    /// <summary>B27: an incomplete read passes as complete only when its lines account for every reason it is incomplete:
+    /// each of the writer's no-verdict lines read and left out, and no cap. The reader's line formats: FieldsDiff writes
+    /// "{path}: NOT COMPARED {side}…" and "{path}: UNREADABLE {side} — not compared…" and counts them (no_verdict_count); a
+    /// capped read writes no line at all. A line carrying a marker in any other form, one carrying none that the writer
+    /// counted, a cap, or a read with no count or cap flag keeps the read incomplete.</summary>
+    [Theory]
+    [InlineData("MaxHeight: NOT COMPARED", 2, false)]                 // a marker with no trailing space: still a no-verdict line, on a compared field
+    [InlineData("MaxHeight: not compared here", 2, false)]            // the writer counted a line carrying neither marker
+    [InlineData("SubCells: UNREADABLE", 3, false)]                     // both left out, but the writer counted one more no-verdict line than they are
+    [InlineData(null, 1, true)]                                        // the read stopped at its cap: no line names what it missed
+    [InlineData(null, 1, null)]                                        // a read that does not say whether it was capped
+    [InlineData(null, null, false)]                                    // a read that does not carry the writer's count
+    public void An_incomplete_read_passes_as_complete_only_when_its_lines_account_for_it(string? extra, int? noVerdictCount, bool? capped)
+    {
+        const string subCells = "SubCells: NOT COMPARED here (not compared: element [0] passed the comparison read's 50000-line bound; read this field alone with fields=)";
+        var lines = extra is null ? new[] { subCells } : new[] { subCells, extra };
+        Assert.False(LostEditRule.ForCheck("Worldspace", lines, false, RecordFieldScope.Shipped, noVerdictCount, capped).Complete);
+        // control: the same read with its lines accounting for it, left out only, uncapped
+        Assert.True(LostEditRule.ForCheck("Worldspace", new[] { subCells }, false, RecordFieldScope.Shipped, 1, false).Complete);
+    }
+
+    /// <summary>B27, the writer's side: a read that stopped at its cap says so (FieldsDiff.Result.Capped, written as "capped"),
+    /// with no line naming what it missed, and the check keeps it incomplete even beside a left-out SubCells line.</summary>
+    [Fact]
+    public void A_capped_read_says_it_is_capped_and_stays_incomplete()
+    {
+        static SkyWright.Core.RecordFields Read(params SkyWright.Core.FieldValue[] f) => new("WRLD", "000D74:Skyrim.esm", "Tamriel", f);
+        static SkyWright.Core.FieldValue V(string path, string? token) => new(path, token is not null, token, null);
+        var theirs = Read(V("Name", "A"), V("…", null));
+        var winner = Read(V("Name", "B"));
+        var d = SkyWright.Core.FieldsDiff.Compare(theirs, winner);
+        Assert.True(d.Capped);
+        Assert.False(d.Complete);
+        Assert.Equal(0, d.NoVerdictCount);
+        var uncapped = SkyWright.Core.FieldsDiff.Compare(Read(V("Name", "A")), winner);
+        Assert.False(uncapped.Capped);
+        const string subCells = "SubCells: NOT COMPARED here (not compared: element [0] passed the comparison read's 50000-line bound; read this field alone with fields=)";
+        Assert.False(LostEditRule.ForCheck("Worldspace", d.Deltas.Append(subCells).ToArray(), d.Complete, RecordFieldScope.Shipped, 1, d.Capped).Complete);
     }
 
     /// <summary>Batch B, 2026-12-08: the plugins Tamriel was built on (Skyrim to Dragonborn) hold its group bookkeeping and

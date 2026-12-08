@@ -64,21 +64,30 @@ public static class LostEditRule
     public static bool IsNavmesh(string rtype) => rtype == "NavigationMesh";
 
     /// <summary>A line of a comparison read for a field it gave no verdict on: too large to compare ("NOT COMPARED") or
-    /// unreadable. A comparison read names every such field on its own line and is marked incomplete for it. Any line
-    /// holding either marker is one (B18), whatever its path looks like; this pattern only reads the path where it can, for
-    /// the scope to say whether the check leaves the field out.</summary>
+    /// unreadable. FieldsDiff writes each as "{path}: NOT COMPARED {side}…" or "{path}: UNREADABLE {side} — not compared…",
+    /// one line per field, and counts them (no_verdict_count). Any line holding either marker anywhere is one (B18, B27),
+    /// whatever surrounds it.</summary>
     static bool IsNoVerdict(string line) =>
-        line.Contains(": NOT COMPARED ", StringComparison.Ordinal) || line.Contains(": UNREADABLE ", StringComparison.Ordinal);
+        line.Contains("NOT COMPARED", StringComparison.Ordinal) || line.Contains("UNREADABLE", StringComparison.Ordinal);
 
-    static readonly System.Text.RegularExpressions.Regex NoVerdictLine = new(@"^([A-Za-z0-9_.\[\]]+): (?:NOT COMPARED|UNREADABLE) ", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    /// <summary>The field a no-verdict line names: the text before its marker (B27: a path the old pattern could not read,
+    /// "SubCells[5…]", is still a path the scope reduces to its top field); null when the marker does not follow ": ".</summary>
+    static string? NoVerdictPath(string line)
+    {
+        int at = new[] { line.IndexOf(": NOT COMPARED", StringComparison.Ordinal), line.IndexOf(": UNREADABLE", StringComparison.Ordinal) }
+            .Where(i => i > 0).DefaultIfEmpty(-1).Min();
+        return at > 0 ? line[..at] : null;
+    }
 
     /// <summary>One copy's comparison read as this check sees it (Batch B, 2026-12-08): a field the read gave no verdict on
     /// but the field scope leaves out (a worldspace's child cells, for one) is no part of what the check compares, so its
     /// line is dropped and it does not make the read incomplete. A read stays incomplete while any field it compares has no
-    /// verdict, or when it is marked incomplete with no such line to say why. A no-verdict line whose path this reader cannot
-    /// read (a key holding ':' or spaces, "List[5…]", "*parent") is never taken as left out: only the scope can prove that,
-    /// and it needs the path (B18).</summary>
-    public static (IReadOnlyList<string> Lines, bool Complete) ForCheck(string rtype, IReadOnlyList<string> lines, bool complete, RecordFieldScope scope)
+    /// verdict (a line whose field the scope does not leave out, or that names none: B18), and whenever every reason it is
+    /// incomplete is not accounted for by its lines (B27): the writer's count of no-verdict lines
+    /// (<paramref name="noVerdictCount"/>, null when the read does not carry it) must equal the lines holding a marker, and
+    /// a read that stopped at its cap (<paramref name="capped"/>, null when unknown) names no field at all.</summary>
+    public static (IReadOnlyList<string> Lines, bool Complete) ForCheck(string rtype, IReadOnlyList<string> lines, bool complete, RecordFieldScope scope,
+        int? noVerdictCount, bool? capped)
     {
         var kept = new List<string>(lines.Count);
         int leftOut = 0, compared = 0;
@@ -86,12 +95,13 @@ public static class LostEditRule
         {
             if (IsNoVerdict(line))
             {
-                if (NoVerdictLine.Match(line) is { Success: true } m && scope.Excluded(rtype, m.Groups[1].Value) is not null) { leftOut++; continue; }
+                if (NoVerdictPath(line) is { } path && scope.Excluded(rtype, path) is not null) { leftOut++; continue; }
                 compared++;
             }
             kept.Add(line);
         }
-        return (kept, complete || (leftOut > 0 && compared == 0));
+        bool accounted = capped == false && noVerdictCount == leftOut + compared;
+        return (kept, complete || (accounted && leftOut > 0 && compared == 0));
     }
 
     /// <summary>The field a delta line begins with, for a line of no shape <see cref="RecordDelta.Parse"/> knows.</summary>

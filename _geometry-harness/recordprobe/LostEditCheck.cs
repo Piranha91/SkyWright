@@ -55,6 +55,8 @@ static class LostEditCheck
     static List<string> Lines(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array
         ? v.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : new List<string>();
     static bool Complete(JsonElement e) => !e.TryGetProperty("complete", out var c) || c.ValueKind != JsonValueKind.False;
+    static int? NoVerdictCount(JsonElement e) => e.TryGetProperty("no_verdict_count", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var i) ? i : null;
+    static bool? Capped(JsonElement e) => e.TryGetProperty("capped", out var c) && c.ValueKind is JsonValueKind.True or JsonValueKind.False ? c.GetBoolean() : null;
 
     /// <summary>Rows of the formids asked, batched; a batch that returns fewer rows than it asked for refuses.</summary>
     static Dictionary<string, JsonElement> Rows(RecordContext ctx, IEnumerable<string> ids, Func<string[], Dictionary<string, object?>> args, string what)
@@ -111,7 +113,7 @@ static class LostEditCheck
         // one copy's read as the check compares it: a field the scope leaves out never makes it incomplete (LostEditRule.ForCheck);
         // the instrument keeps the Python capture's reading
         (IReadOnlyList<string> Lines, bool Complete) Read(JsonElement e, string rtype) => ctx.Instrument
-            ? (Lines(e, "deltas"), Complete(e)) : LostEditRule.ForCheck(rtype, Lines(e, "deltas"), Complete(e), scope);
+            ? (Lines(e, "deltas"), Complete(e)) : LostEditRule.ForCheck(rtype, Lines(e, "deltas"), Complete(e), scope, NoVerdictCount(e), Capped(e));
         var byName = order.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
         var direct = order.ToDictionary(p => p.Name, p => p.Masters, StringComparer.OrdinalIgnoreCase);
         var closures = new Dictionary<string, (IReadOnlySet<string> Closure, bool Blind)>(StringComparer.OrdinalIgnoreCase);
