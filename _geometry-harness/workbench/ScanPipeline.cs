@@ -573,6 +573,9 @@ internal static class ScanPipeline
         return Math.Clamp((prep + Math.Min(checks, m.Planned) + collect) / (m.Planned + 2), 0, 1);
     }
 
+    /// <summary>A finished scan's top line begins so (B10): it names the scan, so beside a load it reads as what it is.</summary>
+    internal const string FinishedLead = "Scan finished in";
+
     /// <summary>The top strip's line: where the scan is and its time since it started (not the time in the current step).</summary>
     internal static string TopLine(PipeModel m) => m.Phase switch
     {
@@ -583,7 +586,7 @@ internal static class ScanPipeline
             => $"{m.Done} of {m.Planned} checks done · {running} running · {Clock(m.Seconds)} so far",
         "checking" => $"Check {Math.Min(m.Planned, m.Done + 1)} of {m.Planned}" + (m.Current is { } c ? $" · {c}" : "") + $" · {Clock(m.Seconds)} so far",
         "collecting" => $"Collecting the results · {Clock(m.Seconds)} so far",
-        "done" => $"Finished in {Clock(m.Seconds)}",
+        "done" => $"{FinishedLead} {Clock(m.Seconds)}",
         "stopped" => $"Stopped after {Plural(m.Done, "check", "checks")} of {m.Planned} · {Clock(m.Seconds)}",
         // failed: the scan's own program ended badly (every check that ended without a result says its own reason)
         _ => $"The scan ended with an error · {Clock(m.Seconds)}",

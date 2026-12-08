@@ -82,13 +82,16 @@ internal static class Loading
     }
 
     /// <summary>The strip's line: the newest load's words, then " · also " and the others' short names, each once and none
-    /// that is the newest's own.</summary>
+    /// that is the newest's own. A finished scan's line is not a load: it follows them as itself ("scan finished in 8:08",
+    /// B10), never "also".</summary>
     internal static string Line(IReadOnlyList<string> newestFirst)
     {
         if (newestFirst.Count == 0) return "";
         var top = Short(newestFirst[0]);
-        var also = newestFirst.Skip(1).Select(Short).Where(s => !string.Equals(s, top, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return newestFirst[0] + (also.Count > 0 ? "   · also " + string.Join(", ", also) : "");
+        var others = newestFirst.Skip(1).Select(Short).Where(s => !string.Equals(s, top, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        static bool Finished(string s) => s.StartsWith(ScanPipeline.FinishedLead, StringComparison.OrdinalIgnoreCase);
+        var also = others.Where(s => !Finished(s)).ToList();
+        return newestFirst[0] + (also.Count > 0 ? "   · also " + string.Join(", ", also) : "") + string.Concat(others.Where(Finished).Select(s => "   · " + s));
     }
 
     /// <summary>Another load's line, as the strip names it beside the first: its words up to the first " · ", ": " or " | ".</summary>

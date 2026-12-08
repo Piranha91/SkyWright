@@ -298,6 +298,9 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("Preparing 81 plugins · 0 done", Loading.Line(new[] { first, WorldReadPrepare.Words("profile 'Test Drive'", 12, 81) }));
         Assert.Equal("Preparing 81 plugins · 0 done   · also opening the profile 'Test Drive'",
                      Loading.Line(new[] { first, "Opening the profile 'Test Drive'", "Opening the profile 'Test Drive'" }));
+        // B10: a finished scan beside a load is said as itself, never "also"
+        Assert.Equal("Loading the scene: 1,385 of 2,450 references   · scan finished in 08:08",
+                     Loading.Line(new[] { "Loading the scene: 1,385 of 2,450 references", "Scan finished in 08:08" }));
         Assert.Contains("so its cells open faster", WorldReadPrepare.Why("profile 'Test Drive'"));
         Assert.Contains("waits for it", WorldReadPrepare.Why("profile 'Test Drive'"));
     }
@@ -886,7 +889,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal(15, m.Done);
         Assert.Equal(4, m.Checks.Single(c => c.Id == "geometry.route-cut").Found);
         Assert.Equal("nothing found", m.Checks.Single(c => c.Id == "environment.lighting").Result);
-        Assert.Equal("Finished in 25:00", ScanPipeline.TopLine(m));
+        Assert.Equal("Scan finished in 25:00", ScanPipeline.TopLine(m));   // CORRECTED (B10): names the scan
     }
 
     [Fact]
