@@ -48,7 +48,7 @@ internal static class PipelineView
         internal required TextBlock Name, Status, Clock;
         internal required Border Pill;
         internal ToggleButton? Switch;
-        internal bool Rev, Lane;
+        internal bool Rev, Lane, Held;
         internal required Canvas Notches;
         internal double[] Stops = Array.Empty<double>();
     }
@@ -179,9 +179,9 @@ internal static class PipelineView
                 string? compare = c.State == "running" && run.Item1.Pass is not null && run.Item1.Count is null
                     ? ScanPipeline.TimeToCompare(usual(run.Item1.Exe), without) : null;
                 if (t.Shell.Parent is FrameworkElement holder)
-                    holder.ToolTip = Tip(c.Id, ((c.Why ?? c.End?.Sentence) is { } why ? why : c.Sweep ? SweepNote : null) is { } note
+                    holder.ToolTip = WithHeld(c.Id, Tip(c.Id, ((c.Why ?? c.End?.Sentence) is { } why ? why : c.Sweep ? SweepNote : null) is { } note
                         ? note + (compare is null ? "" : $" This run so far: {ScanPipeline.Clock(run.Item1.Seconds)}; {compare}.")
-                        : compare is null ? null : $"This run so far: {ScanPipeline.Clock(run.Item1.Seconds)}; {compare}.");
+                        : compare is null ? null : $"This run so far: {ScanPipeline.Clock(run.Item1.Seconds)}; {compare}."));
             }
             else if (Lines.TryGetValue(c.Id, out var line))
             {
@@ -202,6 +202,13 @@ internal static class PipelineView
 
     /// <summary>A sweep check's tooltip line: why its bar waits half full while the other checks of its group run.</summary>
     internal const string SweepNote = "One of a group of checks that each run without the mod first, then each again with it. The left half of its bar is the run without the mod, the right half the run with it; the bar waits half full in between.";
+
+    /// <summary>A held-back check's tooltip ends with why it is held back (item 33), in the page's one plain reason.</summary>
+    static string? WithHeld(string id, string? tip) => HeldNote(id) is not { } held ? tip : tip is null ? held : tip + Environment.NewLine + Environment.NewLine + held;
+
+    /// <summary>"Not validated: why", for a check SkyWright holds back; null for any other.</summary>
+    internal static string? HeldNote(string id) => ProbeNames.Says(id).Length > 0 && Launcher.IsHeld(id)
+        ? $"Not validated: {Launcher.HeldReasonOf(id)}." : null;
 
     /// <summary>What a check looks for, then a second paragraph when there is one.</summary>
     static string? Tip(string id, string? more) =>
@@ -252,7 +259,7 @@ internal static class PipelineView
         {
             bool rev = rows.Count % 2 == 1;
             if (c.Bypass is not null)
-                rows.Add((c.Id, 28, 14, 14, BypassLine(c.Id, $"{c.Name} · {c.Bypass}", ready && c.Bypass == "switched off" ? c.Id : null, 28)));
+                rows.Add((c.Id, 28, 14, 14, BypassLine(c.Id, $"{c.Name} · {c.Bypass}", ready && c.Bypass is "switched off" or Launcher.HeldBypass ? c.Id : null, 28)));
             else rows.Add((c.Id, 28, 14, 14, MakeTube(c.Id, c.Name, false, 28, rev, ready ? c.Id : null)));
         }
         rows.Add(("collect", 28, 14, 14, MakeTube("collect", "Collecting the results", false, 28, rows.Count % 2 == 1, null)));
@@ -288,7 +295,7 @@ internal static class PipelineView
         {
             Background = B(Theme.Back), Padding = new Thickness(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             // its whole label in its own tooltip when the row trims it (round 3, point 9)
-            Child = new TextBlock { Text = label, FontSize = 12, Foreground = B(Theme.Dim), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = label },
+            Child = new TextBlock { Text = label, FontSize = 12, Foreground = B(Launcher.IsHeld(id) ? Theme.HeldBack : Theme.Dim), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = label },
         });
         if (switchFor is not null) g.Children.Add(MakeSwitch(switchFor, false, h));
         return g;
@@ -302,6 +309,16 @@ internal static class PipelineView
             Margin = new Thickness(0, 0, lane ? 6 : 10, 0), LayoutTransform = lane ? new ScaleTransform(0.7, 0.7) : new ScaleTransform(0.85, 0.85),
             ToolTip = "run this check when you check your load order",
         };
+        // a held-back check's switch: off at every start, its tooltip why it is held back; greyed with the reason when a scan
+        // cannot run it at all (item 33: no switch that does nothing)
+        if (HeldNote(id) is { } held)
+        {
+            var cannot = Launcher.Registry().FirstOrDefault(c => c.Id == id) is { } rc ? Launcher.HeldCannotRun(rc) : null;
+            sw.IsEnabled = cannot is null;
+            ToolTipService.SetShowOnDisabled(sw, true);
+            sw.ToolTip = cannot is null ? held + " Switch it on to run it in your next scan; it is off again when SkyWright starts."
+                                        : held + $" It cannot be switched on: {cannot}.";
+        }
         System.Windows.Automation.AutomationProperties.SetName(sw, "run " + ScanPipeline.ShortName(id));
         sw.Click += (_, _) => Switched?.Invoke(id, sw.IsChecked == true);
         return sw;
@@ -334,6 +351,7 @@ internal static class PipelineView
         shell.SizeChanged += (_, _) => inner.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(0, shell.ActualWidth - 4), Math.Max(0, shell.ActualHeight - 4)), r - 2, r - 2);
         // the name stays whole (correction 10): the status gives way, trimmed, with its whole words in its tooltip
         var nameText = new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, FontSize = lane ? 11 : 13, VerticalAlignment = VerticalAlignment.Center };
+        bool held = HeldNote(id) is not null;
         var status = new TextBlock { FontSize = lane ? 11 : 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         // the running clock keeps its own column (round 3, point 9): the words before it shorten, the clock never does
         var clock = new TextBlock { FontSize = lane ? 11 : 12, VerticalAlignment = VerticalAlignment.Center, Foreground = B("#FFFFFF") };
@@ -349,12 +367,12 @@ internal static class PipelineView
         words.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(pill, 1);
         words.Children.Add(nameText); words.Children.Add(pill);
-        var g = new Grid { Height = h, ToolTip = Says(id) };
+        var g = new Grid { Height = h, ToolTip = WithHeld(id, Says(id)) };
         g.ContextMenu = Menu(id, g);
         g.Children.Add(shell); g.Children.Add(words);
         ToggleButton? sw = null;
         if (switchFor is not null) { sw = MakeSwitch(switchFor, lane, h); g.Children.Add(sw); }
-        var tube = Tubes[id] = new Tube { Shell = shell, FillCol = fill, WorkCol = work, RestCol = rest, FillRect = fillRect, WorkRect = workRect, Name = nameText, Status = status, Clock = clock, Pill = pill, Switch = sw, Rev = rev, Lane = lane, Notches = notches };
+        var tube = Tubes[id] = new Tube { Shell = shell, FillCol = fill, WorkCol = work, RestCol = rest, FillRect = fillRect, WorkRect = workRect, Name = nameText, Status = status, Clock = clock, Pill = pill, Switch = sw, Rev = rev, Lane = lane, Held = held, Notches = notches };
         notches.SizeChanged += (_, _) => PlaceNotches(tube);
         return g;
     }
@@ -390,7 +408,8 @@ internal static class PipelineView
         t.RestCol.Width = new GridLength(Math.Max(0, 1 - k - w), GridUnitType.Star);
         if (t.Shell.BorderThickness.Left >= 2) t.Shell.BorderBrush = B(state switch { "done" => Fill, "active" => Blue, _ => Grey });
         // a check left part done (the sweep comes back to it) keeps a readable name over its fill
-        t.Name.Foreground = B(ready ? Theme.Text : state == "wait" ? (k > 0 ? Theme.Text : Theme.Dim) : "#FFFFFF");
+        // a held-back check's name stays orange whatever its state (item 33)
+        t.Name.Foreground = B(t.Held ? Theme.HeldBack : ready ? Theme.Text : state == "wait" ? (k > 0 ? Theme.Text : Theme.Dim) : "#FFFFFF");
         var (words, clock) = ScanPipeline.SplitClock(status);
         t.Status.Text = words;
         t.Clock.Text = clock is null ? "" : words.Length == 0 ? clock : " · " + clock;

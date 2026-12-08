@@ -88,6 +88,63 @@ public sealed class IncludeSomeTests : IDisposable
         finally { Environment.SetEnvironmentVariable("WB_RUNCONTROL", null); }
     }
 
+    /// <summary>Item 33: a held-back check is planned if and only if its switch is on. Off at every start (a new launcher has
+    /// none on); on, the main button's scan selects it and asks runcontrol to plan it (evaluation.optIn, which runcontrol's
+    /// own self-tests hold planned only then), so its plan, and with it the plan's identity, differs from the scan without it.</summary>
+    [Fact]
+    public void AHeldBackCheckIsPlannedOnlyWhileItsSwitchIsOn()
+    {
+        const string held = "geometry.load-door";
+        var inst = Path.Combine(_root, "inst");
+        var l = new Launcher { SettingsPath = Path.Combine(_root, "settings.json") };
+        l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+        l.SelectMods(new[] { "JK" }, "set");
+        l.SetOutput(Path.Combine(_root, "out"));
+        (string[] Select, string[] OptIn) Planned()
+        {
+            l.Main();
+            l.RunTask!.Wait(TimeSpan.FromSeconds(60));
+            using var e = JsonDocument.Parse(File.ReadAllText(Path.Combine(l.RunFolder!, "entry.json")));
+            var ev = e.RootElement.GetProperty("evaluation");
+            Thread.Sleep(1100);                                                    // one run folder per second
+            string[] Ids(string k) => ev.GetProperty(k).EnumerateArray().Select(x => x.GetString()!).OrderBy(x => x).ToArray();
+            return (Ids("select"), Ids("optIn"));
+        }
+        // off by default: every held-back check is skipped and none is planned
+        foreach (var c in Launcher.Registry().Where(c => c.Held && Launcher.ProbeKinds.Contains(c.Kind)))
+        {
+            Assert.DoesNotContain(c.Id, l.SwitchedOn());
+            Assert.Equal(Launcher.HeldBypass, l.Planned().Single(p => p.Id == c.Id).Bypass);
+        }
+        Environment.SetEnvironmentVariable("WB_RUNCONTROL", Path.Combine(_root, "fake_runcontrol.cmd"));
+        try
+        {
+            var off = Planned();
+            Assert.DoesNotContain(held, off.Select); Assert.Empty(off.OptIn);
+            Assert.StartsWith($"\"{ScanPipeline.ShortName(held)}\" is on until SkyWright closes; it is not validated yet: held back until", l.SetSwitch(held, true));
+            var on = Planned();
+            Assert.Contains(held, on.Select); Assert.Equal(new[] { held }, on.OptIn);
+            Assert.Equal(off.Select.Append(held).OrderBy(x => x), on.Select);     // the same scan, with the held check added
+            Assert.Equal("\"" + ScanPipeline.ShortName(held) + "\" is off.", l.SetSwitch(held, false));
+            var again = Planned();
+            Assert.Equal(off.Select, again.Select); Assert.Empty(again.OptIn);
+        }
+        finally { Environment.SetEnvironmentVariable("WB_RUNCONTROL", null); }
+        // not remembered: the next start has it off again
+        l.SetSwitch(held, true);
+        var next = new Launcher { SettingsPath = Path.Combine(_root, "settings.json") };
+        next.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+        Assert.DoesNotContain(held, next.SwitchedOn());
+        // before a scan, the page draws a switched-on held check as a check to run, not as skipped
+        Assert.Equal(Launcher.HeldBypass, next.Planned().Single(p => p.Id == held).Bypass);
+        next.SetSwitch(held, true);
+        Assert.Null(next.Planned().Single(p => p.Id == held).Bypass);
+        // the results mark its rows; a validated check's rows carry no mark
+        Assert.Equal(" · not validated", ReviewList.NotValidated(held));
+        Assert.Equal("", ReviewList.NotValidated("geometry.object-overlap"));
+        Assert.StartsWith("Not validated: held back until", PipelineView.HeldNote(held));
+    }
+
     [Fact]
     public void TheLinesSayHowManyModsTheScanChecks()
     {

@@ -9,6 +9,9 @@ internal static class Theme
     internal const string Back = "#1E1E1E", Panel = "#252526", Tile = "#2D2D33", Line = "#3F3F46", Text = "#E6E6E6", Dim = "#9A9A9A", Accent = "#3D8BFD";
     // The brighter accent marks borders; filled surfaces need a darker blue for small white text.
     internal const string AccentFill = "#286AC4";
+    // A check SkyWright holds back (not validated yet): its name in this orange wherever it is shown (Piranha's item 33).
+    // About 8:1 against Back, apart from the amber of a found count.
+    internal const string HeldBack = "#FF9F43";
 
     const string Xaml = $$$"""
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

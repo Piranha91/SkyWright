@@ -977,7 +977,9 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("switched off", l.Planned().Single(p => p.Id == "state.conditional-geometry").Bypass);
         Assert.Equal("\"Clashes after objects switch on\" is on, and \"Objects that switch on and off\" with it: it makes the list of enable markers \"Clashes after objects switch on\" needs.", l.SetSwitch("state.conditional-geometry", true));
         Assert.Contains("state.switch-census", l.SwitchedOn());
-        Assert.Throws<InvalidOperationException>(() => l.SetSwitch("loadability.dangling-references", false));   // held: not in a scan
+        // held: off unless switched on (item 33); switching it off says so
+        Assert.Equal($"\"{ScanPipeline.ShortName("loadability.dangling-references")}\" is off.", l.SetSwitch("loadability.dangling-references", false));
+        Assert.Throws<InvalidOperationException>(() => l.SetSwitch("functional.linked-dependencies", true));   // not a check a scan runs
     }
 
     [Fact]

@@ -122,10 +122,18 @@ internal sealed class Launcher : IAsyncDisposable
         if (RunTask is { IsCompleted: false }) throw new InvalidOperationException("A scan is running; switch checks on or off when it has finished.");
         var c = Registry().FirstOrDefault(x => string.Equals(x.Id, check?.Trim(), StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException($"'{check}' is not a check; read workbench_state project launcher for the checks.");
-        if (!ProbeKinds.Contains(c.Kind) || c.Held) throw new InvalidOperationException($"\"{ScanPipeline.ShortName(c.Id)}\" is not one of the checks a scan runs, so it has no switch.");
+        if (!ProbeKinds.Contains(c.Kind) && !c.Held) throw new InvalidOperationException($"\"{ScanPipeline.ShortName(c.Id)}\" is not one of the checks a scan runs, so it has no switch.");
         string name = ScanPipeline.ShortName(c.Id);
         lock (_gate)
         {
+            // a held-back check: off unless the modder switches it on, and only until SkyWright closes (item 33)
+            if (c.Held)
+            {
+                if (HeldCannotRun(c) is { } cannot) throw new InvalidOperationException($"\"{name}\" cannot be switched on: {cannot}.");
+                if (!on) { HeldOn.Remove(c.Id); return $"\"{name}\" is off."; }
+                HeldOn.Add(c.Id);
+                return $"\"{name}\" is on until SkyWright closes; it is not validated yet: {HeldReasonOf(c.Id)}.";
+            }
             if (on)
             {
                 SwitchedOff.Remove(c.Id);
@@ -149,7 +157,24 @@ internal sealed class Launcher : IAsyncDisposable
     }
 
     /// <summary>The checks the main button runs: every check that can run here and is not switched off.</summary>
-    internal List<string> SwitchedOn() => Registry().Where(c => ProbeKinds.Contains(c.Kind) && SelectByDefault(c) && !SwitchedOff.Contains(c.Id)).Select(c => c.Id).ToList();
+    internal List<string> SwitchedOn() => Registry().Where(c => ProbeKinds.Contains(c.Kind)
+        && (c.Held ? HeldOn.Contains(c.Id) && WhyNotHere(c) is null : SelectByDefault(c) && !SwitchedOff.Contains(c.Id))).Select(c => c.Id).ToList();
+
+    /// <summary>The held-back checks the modder switched on (item 33). Never saved: every start of SkyWright begins with them
+    /// off, so a check that is not validated runs only when the modder chose it in this session.</summary>
+    internal HashSet<string> HeldOn { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether the registry holds <paramref name="id"/> back (its `optIn`): not validated yet.</summary>
+    internal static bool IsHeld(string id) => Registry().Any(c => c.Held && string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Why a held-back check is held, in the modder's words: the one plain reason the page already gives
+    /// (<see cref="ProbeNames.HeldWhy"/>), else that it is not confirmed yet.</summary>
+    internal static string HeldReasonOf(string id) => ProbeNames.HeldWhy(id) ?? "held back until what it finds has been confirmed";
+
+    /// <summary>Why a held-back check cannot run from a scan at all, or null when its switch can turn it on: a check with no
+    /// program a scan runs has a switch that would do nothing, so it is drawn greyed with this reason.</summary>
+    internal static string? HeldCannotRun(RegistryCheck c) =>
+        !ProbeKinds.Contains(c.Kind) || c.Exe is null ? $"it {ProbeNames.NotAProbe(c.Kind)}, so a scan has nothing to run for it" : null;
 
     /// <summary>The Start page's main button: Stop while a scan runs (what Advanced's Abort does), else run the switched-on checks.
     /// A press within <see cref="StopGrace"/> of the start is taken as part of the start (a double click, or the state
@@ -191,9 +216,9 @@ internal sealed class Launcher : IAsyncDisposable
         foreach (var c in ScanPipeline.RegistryOrder(Registry()))
         {
             if (!ProbeKinds.Contains(c.Kind)) continue;
-            // held back by the registry: skipped, unless this scan ran it (one a modder may run on its own); its reason is
-            // the registry's own, and with none it is said only as held back (correction 4: no reason is made up here)
-            if (c.Held && !(ran && RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase)))
+            // held back by the registry: skipped, unless this scan ran it or (before a scan) the modder switched it on; its
+            // reason is the page's own plain one (correction 4: no reason is made up here)
+            if (c.Held && !(ran ? RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase) : HeldOn.Contains(c.Id) && WhyNotHere(c) is null))
             {
                 list.Add(new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe, HeldBypass,
                     "Skipped: " + (ProbeNames.HeldWhy(c.Id) ?? "held back") + "."));
@@ -561,7 +586,7 @@ internal sealed class Launcher : IAsyncDisposable
     internal string? WhyNotHere(RegistryCheck c)
     {
         if (!ProbeKinds.Contains(c.Kind)) return $"it is not a check a scan runs; it {ProbeNames.NotAProbe(c.Kind)}";
-        if (c.Held && !c.RequiresExplicitSelection) return c.HeldReason ?? HeldWhy;
+        if (c.Held && !c.RequiresExplicitSelection && !HeldOn.Contains(c.Id)) return c.HeldReason ?? HeldWhy;
         if (Instance is null) return null;
         if (c.Id == "geometry.bos-overlay")
         {

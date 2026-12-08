@@ -112,7 +112,8 @@ internal static class ReviewList
             // (correction 13: both lists number their rows the same way)
             foreach (var g in sv.Rows.GroupBy(e => e.Row.Row.Kind))
             {
-                items.Add(new ListItem("section", $"{FindingWords.KindTitle(g.Key)} ({g.Count()})", null));
+                var check = g.First().Row.Row.CheckId;
+                items.Add(new ListItem("section", $"{FindingWords.KindTitle(g.Key)} ({g.Count()}){NotValidated(check)}", null, PipelineView.HeldNote(check)));
                 int n = 0;
                 foreach (var e in g) items.Add(new ListItem("row", $"{++n}. {Shell.RowObjects(e.Row)}", e, Shell.RowText(e.Row)));
             }
@@ -123,7 +124,7 @@ internal static class ReviewList
                              .GroupBy(c => c!).ToDictionary(g => g.Key, g => g.Count());
             foreach (var g in fr.Take(show).Select(r => findings.TryGetValue(r, out var f) ? f : null).OfType<RankedFinding>().GroupBy(f => f.Row.CheckId))
             {
-                items.Add(new ListItem("section", $"{ProbeNames.Of(g.Key)} ({perCheck.GetValueOrDefault(g.Key)})", null));
+                items.Add(new ListItem("section", $"{ProbeNames.Of(g.Key)} ({perCheck.GetValueOrDefault(g.Key)}){NotValidated(g.Key)}", null, PipelineView.HeldNote(g.Key)));
                 int n = 0;
                 foreach (var f in g) items.Add(new ListItem("finding", $"   {++n}. {FindingWords.Participants(f.Row)}", f, FindingWords.Line(f, manual)));
             }
@@ -138,6 +139,10 @@ internal static class ReviewList
                                    $"{S(v.Unplaced, "It names", "They name")} no cell or no reference; the Other issues tab lists {S(v.Unplaced, "it", "them")}."));
         return items;
     }
+
+    /// <summary>The short mark a held-back check's rows carry in the results (item 33); its reason is the section's tooltip.</summary>
+    internal static string NotValidated(string checkId) => PipelineView.HeldNote(checkId) is null ? "" : " · " + NotValidatedMark;
+    internal const string NotValidatedMark = "not validated";
 
     /// <summary>A scene's header: its cell, its rows, clusters and groups, the Findings rows listed with it, and how many are hidden.</summary>
     internal static string Header(Scene sc, int rows, int hidden, string? name = null)

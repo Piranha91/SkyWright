@@ -551,7 +551,7 @@ internal static class Shell
                 ConflictList.Items.Add(it.Kind switch
                 {
                     "header" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
-                    "section" => SectionItem(it.Text),
+                    "section" => SectionItem(it.Text, it.Tip),
                     "row" => RowItem((ReviewEntry)it.Tag!, it.Text),
                     "finding" => new ListBoxItem { Content = Wrapped(it.Text.TrimStart()), Tag = it.Tag, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                     "fold" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontStyle = FontStyles.Italic, Foreground = Brushes.LightSkyBlue },
@@ -572,9 +572,11 @@ internal static class Shell
     }
 
     /// <summary>A section's line: one kind of clash, one check or one kind of issue, with its count; it is not a row to open.</summary>
-    internal static ListBoxItem SectionItem(string text) =>
-        new() { Content = text, FontWeight = FontWeights.SemiBold, Foreground = Theme.Brush(Theme.Text), Focusable = false, IsHitTestVisible = false,
-                Margin = new Thickness(0, 4, 0, 0) };
+    /// <summary>A section's line; one with a tooltip (a held-back check's "not validated", item 33) is in orange and answers the
+    /// mouse so its tooltip shows, still not selectable.</summary>
+    internal static ListBoxItem SectionItem(string text, string? tip = null) =>
+        new() { Content = text, FontWeight = FontWeights.SemiBold, Foreground = Theme.Brush(tip is null ? Theme.Text : Theme.HeldBack), Focusable = false,
+                IsHitTestVisible = tip is not null, ToolTip = tip, Margin = new Thickness(0, 4, 0, 0) };
 
     /// <summary>A row's words under its section: indented, and wrapped at the panel's edge, every line under the first
     /// (correction 11).</summary>
@@ -619,7 +621,8 @@ internal static class Shell
     {
         foreach (var g in rows.GroupBy(f => FindingWords.KindTitle(f.Row.Kind)))
         {
-            var head = SectionItem($"{g.Key} ({g.Count()})");
+            var check = g.First().Row.CheckId;
+            var head = SectionItem($"{g.Key} ({g.Count()}){ReviewList.NotValidated(check)}", PipelineView.HeldNote(check));
             head.Margin = new Thickness(14, 2, 0, 0);
             FindingList.Items.Add(head);
             int n = 0;
@@ -694,7 +697,9 @@ internal static class Shell
             if (c.State == "ran") { more = CheckStatusWords.Rows(c); words = CheckStatusWords.Short(c); }
             else if (words.IndexOf(": ", StringComparison.Ordinal) is var cut and > 0) { more = words[(cut + 2)..]; words = words[..cut]; }
         }
-        var rest = ": " + words;
+        // a held-back check that ran says so on its line, its reason first in the tooltip (item 33)
+        var rest = ": " + words + ReviewList.NotValidated(c.CheckId);
+        if (PipelineView.HeldNote(c.CheckId) is { } held) more = more is { Length: > 0 } ? held + " " + char.ToUpperInvariant(more[0]) + more[1..] : held;
         var line = new TextBlock { TextWrapping = TextWrapping.Wrap };
         if (ProbeHelp.Of(c.CheckId) is not null)
         {
