@@ -238,6 +238,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (_marks.Selected is not null) { _marks.StandIn = new(); _marks.StandInTris = new(); _marks.StandInFor = null; }
         _marks.PointTris = new(); _marks.PointFor = null;   // a marked place belongs to the landing that made it
         _marks.Set(_marks.Selected, _marks.Partner);
+        _viewState?.ApplyThrough(ClashObjects());
         UpdateKey();
         LoadOrderPanel.Selection(_session.Selected?.ToString(), other);
     }
@@ -263,8 +264,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         static System.Windows.Media.Color C(OpenTK.Mathematics.Vector3 v) => System.Windows.Media.Color.FromRgb((byte)(v.X * 255), (byte)(v.Y * 255), (byte)(v.Z * 255));
         if (_marks.Enabled && _marks.Route.Count > 0) _key.Children.Add(Item(C(ConflictMarks.RouteColour), false, "test path", "the walking path SkyWright tested across this object, laid on the navmesh; drawn through anything in front"));
         if (_marks.Enabled && _marks.StandInFor is { } standIn) _key.Children.Add(Item(C(ConflictMarks.SelectedColour), true, "stand-in for " + standIn, "an object with no model has nothing of its own to draw; this cyan shape stands in for it"));
-        if (_marks.Enabled && _marks.Selected is { } sel) _key.Children.Add(Item(C(ConflictMarks.SelectedColour), false, $"{NameOf(sel)}, selected", "tinted cyan; Outlines shows its outline through anything in front"));
-        if (_marks.Enabled && _marks.Partner is { } par) _key.Children.Add(Item(C(ConflictMarks.PartnerColour), false, $"{NameOf(par)}, the other object of the clash", "tinted magenta; Outlines shows its outline through anything in front"));
+        if (_marks.Enabled && _marks.Selected is { } sel) _key.Children.Add(WithEye(sel, Item(C(ConflictMarks.SelectedColour), false, $"{NameOf(sel)}, selected", "tinted cyan; Outlines shows its outline through anything in front")));
+        if (_marks.Enabled && _marks.Partner is { } par) _key.Children.Add(WithEye(par, Item(C(ConflictMarks.PartnerColour), false, $"{NameOf(par)}, the other object of the clash", "tinted magenta; Outlines shows its outline through anything in front")));
         if (_marks.Enabled && _marks.Selected is not null && _marks.Partner is not null)
             _key.Children.Add(Item(C(ConflictMarks.OverlapColour), false, _marks.CrossingSegments > 0 ? "where they pass into each other" : _marks.Overlap ?? "measuring where they cross",
                                    "a band along where the two objects' own surfaces meet; Outlines shows the line where they cross through anything in front"));
@@ -277,6 +278,40 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _key.Children.Add(Item(C(colour), true, $"{shape}: a listed row, {words[style]}", $"the Results tab marks each listed row of the open pair that this scene draws, {colourName}"));
         }
     }
+
+    /// <summary>Item 44: an eye before a clash object's entry in the key. Off hides the object until another row is opened
+    /// or it is switched back; it stages and writes nothing.</summary>
+    UIElement WithEye(RefOcclusion ro, UIElement entry)
+    {
+        var key = ro.Ref.RefKey;
+        bool off = _viewState?.EyeOff(key) == true;
+        var eye = new Button
+        {
+            Content = off ? "\uED1A" : "\uE890", FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"), FontSize = 13,
+            Padding = new Thickness(3, 0, 3, 0), Margin = new Thickness(0, 0, 4, 2), VerticalAlignment = VerticalAlignment.Center,
+            Background = System.Windows.Media.Brushes.Transparent, BorderThickness = new Thickness(0),
+            Foreground = off ? Theme.Brush(Theme.Dim) : System.Windows.Media.Brushes.White,
+            ToolTip = off ? $"Show {NameOf(ro)} again" : $"Hide {NameOf(ro)} until another row is opened (nothing is staged)",
+        };
+        System.Windows.Automation.AutomationProperties.SetName(eye, (off ? "Show " : "Hide ") + key);
+        eye.Click += (_, _) => { Do(() => _viewState!.SetEye(key, off)); UpdateKey(); };
+        if (off) entry.Opacity = 0.5;
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        sp.Children.Add(eye); sp.Children.Add(entry);
+        return sp;
+    }
+
+    /// <summary>The open clash's objects with their key colours, for Draw through.</summary>
+    IReadOnlyList<(RefOcclusion Ref, OpenTK.Mathematics.Vector3 Colour)> ClashObjects()
+    {
+        var l = new List<(RefOcclusion, OpenTK.Mathematics.Vector3)>();
+        if (_marks.Selected is { } a) l.Add((a, ConflictMarks.SelectedColour));
+        if (_marks.Partner is { } b) l.Add((b, ConflictMarks.PartnerColour));
+        return l;
+    }
+
+    /// <summary>Another row was opened: the key's eyes are all on again.</summary>
+    internal void RowOpened() { _viewState?.ClearEyes(); UpdateKey(); }
 
     /// <summary>Why the open row's other reference is not marked, when it is not; null otherwise.</summary>
     internal string? PartnerNote { get; private set; }
@@ -2883,6 +2918,19 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                              .Select(f => f.Row.Summary).ToList();
     }
     PickHit? IWorkbenchScene.PickCentre() => PickAt(new Vector2(W / 2f, H / 2f));
+    PickHit? IWorkbenchScene.PickToward(FormKey key) => PickToward(key);
+    string IWorkbenchScene.SetEye(FormKey key, bool shown) { var s = _viewState.SetEye(key, shown); UpdateKey(); Invalidate("eye"); return s; }
+    string IWorkbenchScene.SetDrawThrough(bool on) { var s = _viewState.SetDrawThrough(on, ClashObjects()); _throughButton.IsChecked = on; Invalidate("through"); return s; }
+
+    /// <summary>Hide in front's pick (item 44): the eye's ray through the object's drawn centre when that is on screen, so
+    /// the view need not be centred on it first; else the screen-centre ray.</summary>
+    internal PickHit? PickToward(FormKey k)
+    {
+        if (_session.IsDrawn(k) && _session.RefOf(k) is { } ro && ro.Min.X <= ro.Max.X
+            && Project((ro.Min + ro.Max) * 0.5f) is { } px && px.X >= 0 && px.Y >= 0 && px.X < W && px.Y < H)
+            return PickAt(px);
+        return PickAt(new Vector2(W / 2f, H / 2f));
+    }
     float[]? IWorkbenchScene.Camera { get => new[] { _eye.X, _eye.Y, _eye.Z, _yaw, _pitch }; set { if (value is { Length: 5 } c) SetPose(new Vector3(c[0], c[1], c[2]), c[3], c[4]); } }
     string? IWorkbenchScene.PatchFolderOf(string patch) => PatchFolderOf(patch);
     Task<string> IWorkbenchScene.RevertWrittenAsync(FormKey key) => RevertWrittenAsync(key);
@@ -2941,6 +2989,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     readonly Button _restore = new() { Content = "Restore visibility", Margin = new Thickness(4), Width = 300, Background = System.Windows.Media.Brushes.IndianRed,
                                        Foreground = System.Windows.Media.Brushes.White, FontWeight = FontWeights.Bold, Visibility = Visibility.Hidden };
     readonly StackPanel _pendingRows = new();
+    /// <summary>Item 44: Draw through, the open clash's objects seen through whatever covers them.</summary>
+    readonly System.Windows.Controls.Primitives.ToggleButton _throughButton = new() { Content = "Draw through", Margin = new Thickness(4),
+        ToolTip = "see the open clash's objects through whatever covers them, each in its colour in the key" };
     readonly TextBox _reason = new() { Width = 180, Margin = new Thickness(4), ToolTip = "a few words saying why" };
 
     static Button B(string text, string tip, Action click) { var b = new Button { Content = text, Margin = new Thickness(4), ToolTip = tip }; b.Click += (_, _) => click(); return b; }
@@ -2958,20 +3009,25 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         ghost.Checked += (_, _) => Do(() => { _viewState.Ghost = true; return "ghost shown"; });
         ghost.Unchecked += (_, _) => Do(() => { _viewState.Ghost = false; return "ghost hidden"; });
         if (!ReadOnly) { row.Children.Add(original); row.Children.Add(ghost); }   // both are about edits, which a read-only scene has none of
-        row.Children.Add(B("Hide in front", "hide whatever stands between the camera and the selected object (Alt+click hides one object, Alt+Shift+click one part)",
-            () => Do(() => _session.Selected is { } k ? _viewState.HideInFront(k, () => PickAt(new Vector2(W / 2f, H / 2f))) : "select an object first")));
-        row.Children.Add(B("See-through", "draw the selected object as a flat see-through tint", () => Do(() => _session.Selected is { } k ? _viewState.SeeThrough(k) : "select an object first")));
-        var mod = new TextBox { Width = 140, Margin = new Thickness(4), ToolTip = "a mod folder, as the launcher lists it" };
-        row.Children.Add(mod);
-        row.Children.Add(B("Mod see-through", "draw every object the named mod folder's plugins win as a see-through tint", async () =>
+        row.Children.Add(B("Hide in front", "hide whatever stands between the camera and the selected object, wherever it is on screen (Alt+click hides one object, Alt+Shift+click one part)",
+            () => Do(() => _session.Selected is { } k ? _viewState.HideInFront(k, () => PickToward(k)) : "select an object first")));
+        // Item 44: one See-through for the selected object or, with a mod folder typed beside it, every object that mod wins (was two buttons)
+        var mod = new TextBox { Width = 140, Margin = new Thickness(4), ToolTip = "a mod folder, as the launcher lists it: See-through then draws every object its plugins win" };
+        row.Children.Add(B("See-through", "draw the selected object as a flat see-through tint; with a mod folder typed beside it, every object that mod's plugins win", async () =>
         {
+            var name = mod.Text.Trim();
+            if (name.Length == 0) { Do(() => _session.Selected is { } k ? _viewState.SeeThrough(k) : "select an object first, or type a mod folder"); return; }
             try
             {
-                var (refs, why, note) = await RefsOfModAsync(mod.Text.Trim(), null);
-                Do(() => (why ?? (refs.Count == 0 ? $"no object drawn here is won by {mod.Text.Trim()}" : _viewState.SeeThrough(refs, mod.Text.Trim()))) + (note.Length > 0 ? "; " + note : ""));
+                var (refs, why, note) = await RefsOfModAsync(name, null);
+                Do(() => (why ?? (refs.Count == 0 ? $"no object drawn here is won by {name}" : _viewState.SeeThrough(refs, name))) + (note.Length > 0 ? "; " + note : ""));
             }
             catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
         }));
+        row.Children.Add(mod);
+        _throughButton.Checked += (_, _) => { if (!_viewState.DrawThrough) Do(() => _viewState.SetDrawThrough(true, ClashObjects())); };
+        _throughButton.Unchecked += (_, _) => { if (_viewState.DrawThrough) Do(() => _viewState.SetDrawThrough(false, ClashObjects())); };
+        row.Children.Add(_throughButton);
         row.Children.Add(B("Isolate", "hide everything but the selected object and the open conflict's other object", () => Do(() =>
         {
             if (_session.Selected is not { } a) return "select an object first";

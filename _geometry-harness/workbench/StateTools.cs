@@ -178,7 +178,7 @@ internal sealed class StateTools
         [Description("stage: lock the move to x, y, z or xy.")] string? axis = null,
         [Description("stage: round the axes the edit moved to this grid, in units (0 or absent: off).")] float? snap = null,
         [Description("stage: round a turn about the vertical to this step, in degrees.")] float? angle_snap = null,
-        [Description("view: show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate or restore. parents: open, take, undo_all, menu, capture or window_menu.")] string? op = null,
+        [Description("view: show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through). parents: open, take, undo_all, menu, capture or window_menu.")] string? op = null,
         [Description("view hide_part: which part of the reference, counting its drawn shapes from 0.")] int? part = null,
         [Description("view see_through: a mod folder, as the launcher lists it; the references its plugins win are drawn see-through.")] string? mod = null,
         [Description("view see_through: a plugin file name; the references it wins are drawn see-through. load_order: the plugin to switch off (show false) or on (show true), or all with show true; with `ref`, for that drawn object only. parents take or menu: the plugin whose value is taken or whose menu opens.")] string? plugin = null,
@@ -277,6 +277,7 @@ internal sealed class StateTools
         available = true, showingOriginal = v.ShowingOriginal, ghost = v.Ghost,
         hidden = v.Hidden.Select(k => k.ToString()).ToList(), hiddenParts = v.HiddenParts,
         seeThrough = v.SeeThroughRefs.Select(k => k.ToString()).ToList(), active = v.Active, label = v.Label,
+        eyesOff = v.EyesOff.Select(k => k.ToString()).ToList(), drawThrough = v.DrawThrough, throughMeshes = v.ThroughMeshes.Count,
     };
 
     static async Task<CallToolResult> ViewOnUi(IWorkbenchSurface s, string? op, string? refKey, int? part, string? mod, string? plugin)
@@ -309,7 +310,13 @@ internal sealed class StateTools
                 }
                 case "hide_in_front":
                     if (K() is not { } fk) return Refuse("hide_in_front needs ref, or a selected reference.");
-                    said = v.HideInFront(fk, sc.PickCentre); break;
+                    said = v.HideInFront(fk, () => sc.PickToward(fk)); break;
+                case "eye_off":
+                case "eye_on":
+                    if (K() is not { } ek) return Refuse($"{op} needs ref, or a selected reference.");
+                    said = sc.SetEye(ek, op!.Trim().ToLowerInvariant() == "eye_on"); break;
+                case "through_on": said = sc.SetDrawThrough(true); break;
+                case "through_off": said = sc.SetDrawThrough(false); break;
                 case "see_through":
                     if (mod is not null || plugin is not null)
                     {
@@ -327,7 +334,7 @@ internal sealed class StateTools
                     said = v.Isolate(a, s.PartnerOf(a)); break;
                 }
                 case "restore": said = v.Restore(); break;
-                default: return Refuse($"'{op}' is not a view operation; use show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate or restore.");
+                default: return Refuse($"'{op}' is not a view operation; use show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through).");
             }
         }
         catch (InvalidOperationException ex) { return Refuse(ex.Message); }

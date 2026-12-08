@@ -999,6 +999,7 @@ internal static class Shell
     internal static void OpenRow(RankedRow r)
     {
         WorkbenchHost.Say($"open conflict {r.Rank}: {r.Row.Identity}"); CurrentRow = r; PartnerFor = null;
+        Current?.RowOpened();                    // item 44: the key's eyes last until another row is opened
         if (r.Row.Occlusion is { } witness)
         {
             if (BundleOrder is not { } order)

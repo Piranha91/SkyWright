@@ -114,7 +114,85 @@ internal sealed class ViewState
     void HideMeshes(IEnumerable<GlMesh> meshes) { foreach (var m in meshes) if (_meshesHidden.Add(m)) m.IsHiddenByHost = true; }
 
     /// <summary>Show a mesh again unless the other owner of the host switch (a hide here, or a layer switched off) still holds it.</summary>
-    void Unhide(GlMesh m) => m.IsHiddenByHost = _meshesHidden.Contains(m) || _layerHidden.Contains(m) || _versionHidden.Contains(m) || _disabledHidden.Contains(m);
+    void Unhide(GlMesh m) => m.IsHiddenByHost = _meshesHidden.Contains(m) || _layerHidden.Contains(m) || _versionHidden.Contains(m) || _disabledHidden.Contains(m)
+                                               || _eyeHidden.Contains(m);
+
+    // ---- item 44: an eye per object of the open clash in the key, and Draw through ---------------------------------------
+    readonly Dictionary<FormKey, GlMesh[]> _eyesOff = new();
+    readonly HashSet<GlMesh> _eyeHidden = new();             // the fifth owner of the host switch: an eye switched off in the key
+
+    internal bool EyeOff(FormKey key) => _eyesOff.ContainsKey(key);
+    internal IReadOnlyCollection<FormKey> EyesOff => _eyesOff.Keys;
+
+    /// <summary>The key's eye on one object of the open clash: off hides the object, on draws it again. View only: nothing
+    /// is staged or written, and it lasts until another row is opened (<see cref="ClearEyes"/>) or Restore.</summary>
+    internal string SetEye(FormKey key, bool shown)
+    {
+        string said;
+        if (shown)
+        {
+            if (!_eyesOff.Remove(key, out var was)) return $"{key} is already shown";
+            foreach (var m in was) if (_eyeHidden.Remove(m)) Unhide(m);
+            said = $"showing {key} again";
+        }
+        else
+        {
+            var meshes = Drawn(key).Meshes.ToArray();
+            _eyesOff[key] = meshes;
+            foreach (var m in meshes) { _eyeHidden.Add(m); m.IsHiddenByHost = true; }
+            said = $"hid {key} until another row is opened; the view only, nothing is staged";
+        }
+        Say(said);
+        return said;
+    }
+
+    /// <summary>Another row was opened: every eye switched off in the key is on again.</summary>
+    internal void ClearEyes()
+    {
+        if (_eyesOff.Count == 0) return;
+        var all = _eyeHidden.ToList();
+        _eyesOff.Clear(); _eyeHidden.Clear();
+        foreach (var m in all) Unhide(m);
+        Say("every object switched off in the key is shown again");
+    }
+
+    /// <summary>How strongly a clash object shows through what covers it, and how far (units, toward the eye) its own
+    /// surface must be behind something before it counts as covered, so its visible surface is never tinted.</summary>
+    internal const float ThroughAlpha = 0.6f, ThroughTolerance = -2f;
+    readonly HashSet<GlMesh> _through = new();
+
+    /// <summary>Draw through: the open clash's objects are seen through whatever covers them, each in its key colour, where
+    /// it is covered (SkyRender's hidden-surface tint); where nothing covers them they are drawn as usual.</summary>
+    internal bool DrawThrough { get; private set; }
+
+    internal string SetDrawThrough(bool on, IReadOnlyList<(RefOcclusion Ref, OpenTK.Mathematics.Vector3 Colour)> clash)
+    {
+        DrawThrough = on;
+        ApplyThrough(clash);
+        var said = !on ? "the clash's objects are hidden again by what stands in front of them"
+                 : clash.Count == 0 ? "Draw through shows the open clash's objects; open a row first"
+                 : $"drawing {(clash.Count == 1 ? "the clash's object" : $"the clash's {clash.Count} objects")} through whatever covers {(clash.Count == 1 ? "it" : "them")}";
+        Say(said);
+        return said;
+    }
+
+    /// <summary>Puts Draw through on the clash shown now (the selection changed): the old objects lose their tint.</summary>
+    internal void ApplyThrough(IReadOnlyList<(RefOcclusion Ref, OpenTK.Mathematics.Vector3 Colour)> clash)
+    {
+        foreach (var m in _through) m.HiddenSurfaceTint = null;
+        _through.Clear();
+        if (DrawThrough)
+            foreach (var (ro, colour) in clash)
+                foreach (var m in ro.Meshes)
+                {
+                    m.HiddenSurfaceTint = new Vector3(colour.X, colour.Y, colour.Z); m.HiddenSurfaceAlpha = ThroughAlpha; m.HiddenSurfaceDepthBias = ThroughTolerance;
+                    _through.Add(m);
+                }
+        Version++;
+    }
+
+    /// <summary>The meshes Draw through tints now.</summary>
+    internal IReadOnlyCollection<GlMesh> ThroughMeshes => _through;
 
     /// <summary>The load-order panel's one-object switch: these meshes stay hidden while the object is shown as a load order
     /// without some plugins has it, and that load order does not have it (no plugin left has it, or it is deleted or disabled).</summary>
@@ -177,7 +255,7 @@ internal sealed class ViewState
                 // only the meshes this call hid: a part hidden before stays hidden
                 foreach (var m in _meshesHidden.Where(m => !hiddenBefore.Contains(m)).ToList()) { _meshesHidden.Remove(m); Unhide(m); }
                 foreach (var k in hidNow) _hidden.Remove(k);
-                var miss = $"the centre ray does not reach {subject}, so nothing was hidden; point the view at it first";
+                var miss = $"the eye's ray to {subject} does not reach it, so nothing was hidden; point the view at it first";
                 Say(miss);
                 return miss;
             }
@@ -253,7 +331,9 @@ internal sealed class ViewState
         var shown = _meshesHidden.ToList();
         _meshesHidden.Clear();
         foreach (var m in shown) Unhide(m);
-        int n = _hidden.Count + _seeThrough.Count + _hiddenParts.Count;
+        int n = _hidden.Count + _seeThrough.Count + _hiddenParts.Count + _eyesOff.Count;
+        var eyes = _eyeHidden.ToList(); _eyesOff.Clear(); _eyeHidden.Clear();
+        foreach (var m in eyes) Unhide(m);
         _meshesHidden.Clear(); _hidden.Clear(); _hiddenParts.Clear(); _seeThrough.Clear(); _tint = null; _candidates.Clear();
         var said = n == 0 ? "nothing was hidden or see-through" : "visibility restored: everything is drawn as the scene built it";
         Say(said);
@@ -298,7 +378,7 @@ internal sealed class ViewState
     internal int HiddenParts => _hiddenParts.Count;
 
     /// <summary>Anything view-only is in effect.</summary>
-    internal bool Active => _hidden.Count > 0 || _hiddenParts.Count > 0 || _seeThrough.Count > 0;
+    internal bool Active => _hidden.Count > 0 || _hiddenParts.Count > 0 || _seeThrough.Count > 0 || _eyesOff.Count > 0;
 
     /// <summary>The Restore button's text, e.g. "Restore visibility (3 hidden, 12 see-through)"; empty when nothing is changed.</summary>
     internal string Label
@@ -310,6 +390,7 @@ internal sealed class ViewState
             if (_hidden.Count > 0) bits.Add($"{_hidden.Count} hidden");
             if (_hiddenParts.Count > 0) bits.Add($"{_hiddenParts.Count} part{(_hiddenParts.Count == 1 ? "" : "s")} hidden");
             if (_seeThrough.Count > 0) bits.Add($"{_seeThrough.Count} see-through");
+            if (_eyesOff.Count > 0) bits.Add($"{_eyesOff.Count} off in the key");
             return $"Restore visibility ({string.Join(", ", bits)})";
         }
     }

@@ -87,6 +87,13 @@ internal interface IWorkbenchScene
         throw new InvalidOperationException("this scene has no write target to read the row's objects from; open it from the launcher's profile.");
     /// <summary>What the screen-centre ray hits first (a drawn, not hidden, reference or the terrain); null for nothing.</summary>
     PickHit? PickCentre() => null;
+    /// <summary>What the eye's ray toward a reference's drawn centre hits first (the screen-centre ray when that centre is
+    /// off screen), for Hide in front.</summary>
+    PickHit? PickToward(FormKey key) => PickCentre();
+    /// <summary>Item 44: the key's eye on an object of the open clash (shown false hides it until another row is opened)
+    /// and Draw through; one sentence saying what was done.</summary>
+    string SetEye(FormKey key, bool shown) => throw new InvalidOperationException("this scene has no key to switch objects off in.");
+    string SetDrawThrough(bool on) => throw new InvalidOperationException("this scene cannot draw objects through what covers them.");
     /// <summary>Undo a written edit by removing its override from its patch; one sentence saying what was done.</summary>
     Task<string> RevertWrittenAsync(FormKey key) => throw new InvalidOperationException("this scene has no write target to remove a written edit with; open it from the launcher's profile.");
     /// <summary>The folder of a patch this session wrote, by its plugin name; null when not known.</summary>
