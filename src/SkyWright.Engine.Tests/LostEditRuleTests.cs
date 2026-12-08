@@ -157,7 +157,9 @@ public sealed class LostEditRuleTests
         var read = LostEditRule.ForCheck("Worldspace", new[] { subCells, texture }, false, scope);
         Assert.True(read.Complete);
         Assert.Equal(new[] { texture }, read.Lines);
-        // a compared field with no verdict: still incomplete, its line kept
+        // a field the scope does not leave out with no verdict: still incomplete, its line kept. MaxHeight is derived data (B19:
+        // not a field the check compares under tolerances), but only a field the scope leaves OUT drops its line here:
+        // whether a derived field is set aside is the judge's call, made with the tolerances on (LostEditRule.Judge)
         const string maxHeight = "MaxHeight: NOT COMPARED here (not compared: element [0] passed the comparison read's 50000-line bound; read this field alone with fields=)";
         var compared = LostEditRule.ForCheck("Worldspace", new[] { subCells, maxHeight }, false, scope);
         Assert.False(compared.Complete);
@@ -191,12 +193,26 @@ public sealed class LostEditRuleTests
     [Fact]
     public void Only_a_compared_field_is_unjudged_for_built_on_disagreement()
     {
-        var p = Providers(("Skyrim.esm", new[] { "SubCellsTimestamp=10869 (Z.esp 9802)", "OffsetData=AA (Z.esp BB)", "TopCell.Timestamp=10869 (Z.esp 9802)", "DistantLodMultiplier=1 (Z.esp 2)" }),
-                          ("A.esp", new[] { "SubCellsTimestamp=2322950 (Z.esp 9802)", "OffsetData=CC (Z.esp BB)", "TopCell.Timestamp=2322950 (Z.esp 9802)", "DistantLodMultiplier=1.5 (Z.esp 2)" }));
+        var p = Providers(("Skyrim.esm", new[] { "SubCellsTimestamp=10869 (Z.esp 9802)", "OffsetData=AA (Z.esp BB)", "TopCell.Timestamp=10869 (Z.esp 9802)", "DistantLodMultiplier=1 (Z.esp 2)", "MaxHeight=AA (Z.esp BB)" }),
+                          ("A.esp", new[] { "SubCellsTimestamp=2322950 (Z.esp 9802)", "OffsetData=CC (Z.esp BB)", "TopCell.Timestamp=2322950 (Z.esp 9802)", "DistantLodMultiplier=1.5 (Z.esp 2)", "MaxHeight=CC (Z.esp BB)" }));
         var d = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, p, Lists, RecordFieldScope.Shipped, "Worldspace");
         Assert.Equal(new[] { "DistantLodMultiplier" }, d!.ToArray());
-        // without the scope every field they hold differently counts: the scope is what leaves the rest out
-        Assert.Equal(4, LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, p, Lists)!.Count);
+        // without the scope every field they hold differently counts: the scope is what leaves the rest out, MaxHeight (derived
+        // data, B19: the half of the rule no test held) among them
+        var all = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, p, Lists)!;
+        Assert.Equal(5, all.Count);
+        Assert.Contains("MaxHeight", all);
+    }
+
+    /// <summary>B19: a field only the winner holds ("&lt;f&gt; only in &lt;winner&gt;: &lt;value&gt;", the plugin built on lacks it) is that
+    /// plugin's value "none": two plugins that both lack it agree, and one that lacks it disagrees with one that holds it.</summary>
+    [Fact]
+    public void A_field_only_the_winner_holds_is_none_for_each_plugin_built_on()
+    {
+        var bothLack = Providers(("Skyrim.esm", new[] { "Climate only in Z.esp: 00ABCD" }), ("A.esp", new[] { "Climate only in Z.esp: 00ABCD" }));
+        Assert.Empty(LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, bothLack, Lists, RecordFieldScope.Shipped, "Worldspace")!);
+        var oneHolds = Providers(("Skyrim.esm", new[] { "Climate only in Z.esp: 00ABCD" }), ("A.esp", new[] { "Climate=001234 (Z.esp 00ABCD)" }));
+        Assert.Equal(new[] { "Climate" }, LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, oneHolds, Lists, RecordFieldScope.Shipped, "Worldspace")!.ToArray());
     }
 
     /// <summary>Codex's review of core 3, MF2: the cell's regions in Skyrim, A and B are [R0], [R1] and [R2], and Z wins with
