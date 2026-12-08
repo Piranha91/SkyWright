@@ -164,7 +164,8 @@ public sealed class ScanPipelineTests : IDisposable
         // item 36: top to bottom in the order the scan runs them (ScanSchedule over the registry's required checks and
         // prerequisites), the sweep's lanes drawn as one block at the place of its first
         var all = Launcher.Registry();
-        var run = SkyWright.Engine.ScanSchedule.Ids(all.Select(c => new SkyWright.Engine.ScheduledCheck(c.Id, c.Required, c.Prerequisites ?? Array.Empty<string>())).ToList());
+        var run = SkyWright.Engine.ScanSchedule.Groups(all.Select(c => new SkyWright.Engine.ScheduledCheck(c.Id, c.Required, c.Prerequisites ?? Array.Empty<string>())).ToList())
+            .SelectMany(g => g).Select(i => all[i].Id).ToList();
         var reg = run.Select(id => all.Single(c => c.Id == id)).Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held).ToList();
         var expect = reg.Select(c => c.Id).ToList();
         Assert.Equal("loadability.masters-and-order", expect[0]);                        // everything needs it

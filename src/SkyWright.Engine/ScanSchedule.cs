@@ -8,10 +8,13 @@ public sealed record ScheduledCheck(string Id, bool Required, IReadOnlyList<stri
 /// planned scan's checks in it. A pure function of the plan: it reads no clock, machine or running scan.</summary>
 public static class ScanSchedule
 {
-    /// <summary>The checks' positions in <paramref name="checks"/>, in the order they run: the groups of
-    /// <see cref="Groups"/> one after another (item 35: a check ready only after a group has finished never goes before
-    /// a check of that group).</summary>
-    public static List<int> Order(IReadOnlyList<ScheduledCheck> checks) => Groups(checks).SelectMany(g => g).ToList();
+    /// <summary>The checks' positions in <paramref name="checks"/>, in the order runcontrol runs them one at a time: a
+    /// topological pass over the prerequisites in which, among the checks whose prerequisites are already scheduled,
+    /// required ones go first and plan order breaks ties. A prerequisite no check has counts as met. A cycle cannot stall
+    /// it: what remains is appended in plan order. A repeated id keeps its last check and its last place, as runcontrol's
+    /// plan dictionary does. (Its order is pinned by runcontrol's parity self-tests; <see cref="Groups"/> is the order a
+    /// runner that runs a group's checks together keeps.)</summary>
+    public static List<int> Order(IReadOnlyList<ScheduledCheck> checks) => Pass(checks);
 
     /// <summary>The checks that are ready together (Piranha's item 35), as positions in <paramref name="checks"/>: each
     /// group holds the checks whose prerequisites are all in earlier groups, so its checks need nothing of one another and
@@ -37,7 +40,7 @@ public static class ScanSchedule
         return groups;
     }
 
-    /// <summary>The topological pass <see cref="Groups"/> orders each group by; a cycle's remainder in plan order at its end.</summary>
+    /// <summary>The topological pass (<see cref="Order"/>), which also orders each group of <see cref="Groups"/>.</summary>
     static List<int> Pass(IReadOnlyList<ScheduledCheck> checks)
     {
         var place = new Dictionary<string, int>(StringComparer.Ordinal);

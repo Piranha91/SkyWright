@@ -58,8 +58,9 @@ internal static class ScanPipeline
     /// the rule runcontrol runs it by) from the first moment.</summary>
     internal static List<Launcher.RegistryCheck> RegistryOrder(IReadOnlyList<Launcher.RegistryCheck> reg)
     {
-        // the order a scan runs them in (ScanSchedule, item 36: top to bottom in run order), the sweep as one block
-        var order = SkyWright.Engine.ScanSchedule.Order(Scheduled(reg)).Select(i => reg[i]).ToList();
+        // item 36: top to bottom in the order of the checks' groups (ScanSchedule.Groups: the checks ready together, the
+        // order a runner that runs a group together keeps), the sweep as one block
+        var order = SkyWright.Engine.ScanSchedule.Groups(Scheduled(reg)).SelectMany(g => g).Select(i => reg[i]).ToList();
         var sweep = order.Where(c => c.Kind == "ordersweep-probe").ToList();
         if (sweep.Count == 0) return order;
         int at = order.FindIndex(c => c.Kind == "ordersweep-probe");
