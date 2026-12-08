@@ -144,6 +144,44 @@ public sealed class LostEditRuleTests
     static Dictionary<string, (IReadOnlyList<string> Lines, bool Complete)> Providers(params (string Plugin, string[] Lines)[] ps) =>
         ps.ToDictionary(p => p.Plugin.ToLowerInvariant(), p => ((IReadOnlyList<string>)p.Lines, true));
 
+    /// <summary>Batch B, 2026-12-08 (the run copy's "Reverted record changes: could judge nothing"): the base game's copy of
+    /// Tamriel and of WhiterunWorld read "incomplete" only because a worldspace's child cells passed the comparison read's
+    /// bound. The scope leaves child cells out, so that read is complete for this check and its line is dropped; a field the
+    /// check does compare with no verdict keeps the read incomplete, and so does an incomplete read that names no field.</summary>
+    [Fact]
+    public void A_read_incomplete_only_in_a_field_the_check_leaves_out_is_complete_for_it()
+    {
+        var scope = RecordFieldScope.Shipped;
+        const string subCells = "SubCells: NOT COMPARED here (not compared: element [0] passed the comparison read's 50000-line bound; read this field alone with fields=)";
+        const string texture = @"HdLodDiffuseTexture=Data\Textures\Landscape\Mountains\MountainSlab02.dds (Z.esp data\textures\landscape\mountains\mountainslab02.dds)";
+        var read = LostEditRule.ForCheck("Worldspace", new[] { subCells, texture }, false, scope);
+        Assert.True(read.Complete);
+        Assert.Equal(new[] { texture }, read.Lines);
+        // a compared field with no verdict: still incomplete, its line kept
+        const string maxHeight = "MaxHeight: NOT COMPARED here (not compared: element [0] passed the comparison read's 50000-line bound; read this field alone with fields=)";
+        var compared = LostEditRule.ForCheck("Worldspace", new[] { subCells, maxHeight }, false, scope);
+        Assert.False(compared.Complete);
+        Assert.Equal(new[] { maxHeight }, compared.Lines);
+        Assert.False(LostEditRule.ForCheck("Worldspace", new[] { "MaxHeight: UNREADABLE here — not compared (unreadable: x)" }, false, scope).Complete);
+        // marked incomplete with no line to say why: incomplete
+        Assert.False(LostEditRule.ForCheck("Worldspace", new[] { texture }, false, scope).Complete);
+        Assert.True(LostEditRule.ForCheck("Worldspace", new[] { texture }, true, scope).Complete);
+    }
+
+    /// <summary>Batch B, 2026-12-08: the plugins Tamriel was built on (Skyrim to Dragonborn) hold its group bookkeeping and
+    /// offset table differently, which the check never compares (and MaxHeight, derived data, is set aside); only a field it compares can be one it leaves unjudged for
+    /// that (the run copy counted 38 such fields of bookkeeping before).</summary>
+    [Fact]
+    public void Only_a_compared_field_is_unjudged_for_built_on_disagreement()
+    {
+        var p = Providers(("Skyrim.esm", new[] { "SubCellsTimestamp=10869 (Z.esp 9802)", "OffsetData=AA (Z.esp BB)", "TopCell.Timestamp=10869 (Z.esp 9802)", "DistantLodMultiplier=1 (Z.esp 2)" }),
+                          ("A.esp", new[] { "SubCellsTimestamp=2322950 (Z.esp 9802)", "OffsetData=CC (Z.esp BB)", "TopCell.Timestamp=2322950 (Z.esp 9802)", "DistantLodMultiplier=1.5 (Z.esp 2)" }));
+        var d = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, p, Lists, RecordFieldScope.Shipped, "Worldspace");
+        Assert.Equal(new[] { "DistantLodMultiplier" }, d!.ToArray());
+        // without the scope every field they hold differently counts: the scope is what leaves the rest out
+        Assert.Equal(4, LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, p, Lists)!.Count);
+    }
+
     /// <summary>Codex's review of core 3, MF2: the cell's regions in Skyrim, A and B are [R0], [R1] and [R2], and Z wins with
     /// [R3]; each built-on copy's line against Z reads "1 vs Z.esp 1 item(s), contents differ". The counts agree; the lists
     /// do not, so the field is one the built-on copies hold differently (not judged), never one they agree on.</summary>

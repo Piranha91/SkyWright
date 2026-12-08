@@ -63,6 +63,30 @@ public static class LostEditRule
 
     public static bool IsNavmesh(string rtype) => rtype == "NavigationMesh";
 
+    /// <summary>A line of a comparison read for a field it gave no verdict on: too large to compare ("NOT COMPARED") or
+    /// unreadable. A comparison read names every such field on its own line and is marked incomplete for it.</summary>
+    static readonly System.Text.RegularExpressions.Regex NoVerdictLine = new(@"^([A-Za-z0-9_.\[\]]+): (?:NOT COMPARED|UNREADABLE) ", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>One copy's comparison read as this check sees it (Batch B, 2026-12-08): a field the read gave no verdict on
+    /// but the field scope leaves out (a worldspace's child cells, for one) is no part of what the check compares, so its
+    /// line is dropped and it does not make the read incomplete. A read stays incomplete while any field it compares has no
+    /// verdict, or when it is marked incomplete with no such line to say why.</summary>
+    public static (IReadOnlyList<string> Lines, bool Complete) ForCheck(string rtype, IReadOnlyList<string> lines, bool complete, RecordFieldScope scope)
+    {
+        var kept = new List<string>(lines.Count);
+        int leftOut = 0, compared = 0;
+        foreach (var line in lines)
+        {
+            if (NoVerdictLine.Match(line) is { Success: true } m)
+            {
+                if (scope.Excluded(rtype, m.Groups[1].Value) is not null) { leftOut++; continue; }
+                compared++;
+            }
+            kept.Add(line);
+        }
+        return (kept, complete || (leftOut > 0 && compared == 0));
+    }
+
     /// <summary>The field a delta line begins with, for a line of no shape <see cref="RecordDelta.Parse"/> knows.</summary>
     static readonly System.Text.RegularExpressions.Regex FieldNamed = new(@"^([A-Za-z0-9_.\[\]]+)(?:=|:| only in )", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -70,7 +94,8 @@ public static class LostEditRule
     /// review's SF4) hold differently, read off the record's tree (each provider's lines against the winner; no line is the
     /// winner's value). The version's own change to such a field depends on which of them it took, so it is not judged. With
     /// one plugin (or none) built on, none. A provider the tree marks incomplete, or one it does not list, counts as holding
-    /// every field differently from the others it names (null: none can be told).</summary>
+    /// every field differently from the others it names (null: none can be told). A field the scope leaves out or names
+    /// derived data is never among them: the check does not judge it either way.</summary>
     public static IReadOnlySet<string>? Disagreeing(IReadOnlyList<string> builtOn,
         IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)> providers, IReadOnlyList<string> plugins,
         RecordFieldScope? scope = null, string? rtype = null, Func<bool?>? exterior = null)
@@ -116,6 +141,9 @@ public static class LostEditRule
             && vs.All(v => Resolve(f, v) is var r && (r is null || !r.StartsWith('\u0000')) && scope.ExteriorSame(rtype, f, r, r));
         foreach (var f in held.SelectMany(d => d.Keys).Distinct(StringComparer.Ordinal))
         {
+            // a field the check does not compare (left out by the scope) or sets aside (derived data) is never one it leaves
+            // unjudged for disagreement (Batch B, 2026-12-08: a worldspace's group bookkeeping counted as 38 unjudged fields)
+            if (scope is not null && rtype is not null && (scope.Excluded(rtype, f) is not null || scope.Derived(rtype, RecordDelta.Top(f)))) continue;
             var vals = held.Select(d => d.TryGetValue(f, out var v) ? v : "\u0000winner").ToList();
             if (!vals.Distinct(StringComparer.Ordinal).Skip(1).Any()) continue;
             if (AllDefault(f, vals) && exterior?.Invoke() == true) continue;

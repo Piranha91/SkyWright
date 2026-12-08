@@ -108,6 +108,10 @@ static class LostEditCheck
         var scope = RecordFieldScope.Shipped;
         var order = ctx.Order;
         var names = order.Select(p => p.Name).ToList();
+        // one copy's read as the check compares it: a field the scope leaves out never makes it incomplete (LostEditRule.ForCheck);
+        // the instrument keeps the Python capture's reading
+        (IReadOnlyList<string> Lines, bool Complete) Read(JsonElement e, string rtype) => ctx.Instrument
+            ? (Lines(e, "deltas"), Complete(e)) : LostEditRule.ForCheck(rtype, Lines(e, "deltas"), Complete(e), scope);
         var byName = order.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
         var direct = order.ToDictionary(p => p.Name, p => p.Masters, StringComparer.OrdinalIgnoreCase);
         var closures = new Dictionary<string, (IReadOnlySet<string> Closure, bool Blind)>(StringComparer.OrdinalIgnoreCase);
@@ -166,7 +170,7 @@ static class LostEditCheck
             var listed = touchers;
             touchers = MadeFrom.FullCopies(listed, i => partialNames.Contains(listed[i])).Where(fullNames.Contains).ToList();
             var providers = fullProviders.GroupBy(n => S(n, "plugin")!.ToLowerInvariant())
-                .ToDictionary(g => g.Key, g => ((IReadOnlyList<string>)Lines(g.First(), "deltas"), Complete(g.First())));
+                .ToDictionary(g => g.Key, g => Read(g.First(), type));
             foreach (var n in nodes)
             {
                 string loser = RecordDelta.Spelling(S(n, "plugin"), names) ?? S(n, "plugin") ?? "";
@@ -176,7 +180,8 @@ static class LostEditCheck
                 var admit = LostEditRule.Admit(type, End(byName, loser), End(byName, winner), wm.Closure.Contains(loser), lm.Blind || wm.Blind, ctx.Instrument, scope, registration);
                 if (!admit.Judge) { if (admit.SetAside is { } sa) Add(setAside, sa); if (admit.NotJudged is { } nj) Add(unjudged, nj); continue; }
                 string? versus = ctx.Instrument ? "previous_provider" : MadeFrom.Pole(touchers, loser, lm.Closure);
-                pending.Add(new Version(fid, type, S(tree, "editorid"), loser, winner, touchers, Lines(n, "deltas"), Complete(n), versus, providers));
+                var own = Read(n, type);
+                pending.Add(new Version(fid, type, S(tree, "editorid"), loser, winner, touchers, own.Lines.ToList(), own.Complete, versus, providers));
             }
         }
 
@@ -257,7 +262,7 @@ static class LostEditCheck
                     if (ctx.Instrument && err.Contains("DEFINES", StringComparison.Ordinal)) defines = true;
                     else { Add(unjudged, NoCompare); continue; }
                 }
-                else { authored = Lines(row, "deltas"); complete &= Complete(row); }
+                else { var made = Read(row, v.Type); authored = made.Lines.ToList(); complete &= made.Complete; }
             }
             var lm = MastersOf(v.Loser);
             // the parent rule's measure (the final review's SF4): the version's change is read against its newest master's copy
@@ -291,7 +296,7 @@ static class LostEditCheck
             bool? changed;
             if (wPole is null) changed = LostEditRule.WinnerChanged(f.Field, Array.Empty<string>(), true, true, v.Type, names, scope);
             else if (!winnerDeltas.TryGetValue((v.Winner, wPole, v.FormId), out var wr) || S(wr, "error") is not null) changed = null;
-            else changed = LostEditRule.WinnerChanged(f.Field, Lines(wr, "deltas"), Complete(wr), false, v.Type, names, scope);
+            else { var wl = Read(wr, v.Type); changed = LostEditRule.WinnerChanged(f.Field, wl.Lines.ToList(), wl.Complete, false, v.Type, names, scope); }
             var lp = byName.GetValueOrDefault(v.Loser); var wp = byName.GetValueOrDefault(v.Winner);
             string sentence = f.Item is not null ? ItemSentence(lp, v.Loser, wp, v.Winner, v.Type, v.EditorId, v.FormId, f)
                                                  : Sentence(lp, v.Loser, wp, v.Winner, v.Type, v.EditorId, v.FormId, f, changed, ctx.Instrument);
