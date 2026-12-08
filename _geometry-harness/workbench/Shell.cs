@@ -769,6 +769,7 @@ internal static class Shell
             toggle.Content = (open ? "▾ " : "▸ ") + text;
             toggle.ToolTip = open ? "hide these rows" : "show these rows";
         };
+        System.Windows.Automation.AutomationProperties.SetName(toggle, text);
         FindingList.Items.Add(new ListBoxItem { Content = toggle, Focusable = false, Tag = "fold" });
         foreach (var it in items) FindingList.Items.Add(it);
     }
@@ -790,6 +791,8 @@ internal static class Shell
             toggle.Content = open ? "\u25BE" : "\u25B8";
             toggle.ToolTip = open ? "hide the details" : "show the details";
         };
+        // a screen reader (and UI Automation) tells the toggles apart by their row's words
+        System.Windows.Automation.AutomationProperties.SetName(toggle, "details of " + label.Text);
         var head = new DockPanel();
         DockPanel.SetDock(toggle, Dock.Left);
         head.Children.Add(toggle); head.Children.Add(label);
