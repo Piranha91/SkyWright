@@ -39,6 +39,15 @@ public static partial class SelfTest
         return _red == 0 ? 0 : 1;
     }
 
+    /// <summary>Focused: the checks run together (item 35), the stand-in cases and those with real children.</summary>
+    public static int RunGroupsOnly()
+    {
+        _green = _red = _skipped = 0;
+        SelfTestFinalize.RunGroups(Case);
+        Console.WriteLine($"checks run together: {_green} passed, {_red} failed");
+        return _red == 0 ? 0 : 1;
+    }
+
     /// <summary>Focused door integration, including the real differential owner; a missing build is a failure.</summary>
     public static int RunDoors()
     {

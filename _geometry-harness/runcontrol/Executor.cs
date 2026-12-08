@@ -370,7 +370,7 @@ public sealed class Executor
         res = AgainAloneIfFailedBeside(job, res, beside, what, log,
             () => FailedByExit(Validator.Validate(check, arm, part, adapter, res.ExitCodeUnsigned, Ev.Exists(log) ? Ev.ReadText(log) : "",
                 Ev.Eq(PyValue.Truthy(adapter.Get("output")) ? adapter["output"] : "conflict-file", "text") && Ev.Exists(log) ? [log, .. outputs] : outputs,
-                pre, started)),
+                pre, started, remember: false)),
             () => { startedIso = EvalStore.UtcNow(); started = (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds; });
         if (!string.IsNullOrEmpty(res.Stopped))
         {

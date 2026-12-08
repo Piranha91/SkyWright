@@ -214,5 +214,7 @@ public static partial class SelfTestFinalize
             var got = EvaluateRun.Grouped(plan).Select(g => string.Join("+", g.Select(c => Ev.Str(c["checkId"])))).ToList();
             return Same("groups", string.Join(" | ", got), "masters | light+census | state");
         });
+
+        RunGroupsReal();
     }
 }

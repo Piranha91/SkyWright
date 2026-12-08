@@ -1,0 +1,111 @@
+using System.Diagnostics;
+using HarnessShared;
+using SkyWright.Engine;
+
+namespace RunControl;
+
+// Item 35, review of round 6 points 1 and 2: the checks run together through the executor's real RunChild path, each
+// with a real child process (a short PowerShell script), validated and receipted in a real ledger. The stand-ins of
+// SelfTestGroups decide "failed by its exit code" themselves; these cases let the executor decide it.
+public static partial class SelfTestFinalize
+{
+    sealed class RealGroup : IDisposable
+    {
+        internal readonly string Root = Path.Combine(Path.GetTempPath(), "rc-real-group-" + Guid.NewGuid().ToString("N"));
+        internal readonly PyDict Plan, Arm;
+        internal readonly Ledger Ledger;
+        internal readonly Executor Ex;
+        internal readonly string Store;
+        readonly string? _storeBefore;
+
+        internal RealGroup()
+        {
+            Directory.CreateDirectory(Root);
+            Store = Path.Combine(Root, "runlog");
+            Directory.CreateDirectory(Store);
+            _storeBefore = Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR");
+            Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", Store);
+            string candidate = Path.Combine(Root, "fixture.json"); File.WriteAllText(candidate, "{}");
+            string scope = Path.Combine(Root, "scope.json"); File.WriteAllText(scope, "{}");
+            Arm = new() { ["armId"] = "baseline", ["kind"] = "baseline", ["candidateFile"] = "fixture.json", ["candidatePath"] = candidate,
+                ["candidateSha256"] = ConfigurationIdentity.Sha256File(candidate), ["requested"] = new PyDict { ["plugins"] = new List<object?>() } };
+            Plan = new() { ["planId"] = "fixture-real-group", ["arms"] = new List<object?> { Arm }, ["checks"] = new List<object?>(),
+                ["targets"] = new List<object?>(), ["options"] = new PyDict { ["harness"] = Checkout.Harness }, ["budgets"] = new PyDict(),
+                ["configuration"] = new PyDict(),
+                ["registry"] = new PyDict { ["path"] = Checkout.Registry, ["sha256"] = Registry.Sha256(Checkout.Registry),
+                    ["registryVersion"] = (long)VerifyBundle.CurrentRegistryVersion },
+                ["scope"] = new PyDict { ["path"] = scope, ["sha256"] = Hashing.Sha256File(scope) } };
+            var opts = Ev.OrEmpty(Plan.Get("options"));
+            Plan["toolIdentity"] = new PyDict { ["programs"] = new PyDict { [PlanIdentity.Controller] = PlanIdentity.Measure(opts, Checkout.Harness, PlanIdentity.Controller) },
+                ["contract"] = 1L };
+            Ledger = new Ledger(Root, Plan) { Doc = new PyDict { ["planId"] = Plan["planId"], ["entries"] = new PyDict() } };
+            Ex = new Executor(Root, Plan, Ledger, false);
+        }
+
+        // a check whose result is its child's log (adapter output "text"): no program of its own to identify
+        internal static PyDict Check(string id) => new()
+        {
+            ["checkId"] = id, ["status"] = "planned",
+            ["adapter"] = new PyDict { ["kind"] = "fixture-text", ["output"] = "text" },
+            ["evidence"] = new PyDict { ["strength"] = "calibrated-inference" },
+        };
+
+        internal static List<string> Ps(string script) => ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script];
+
+        // runs the checks together (one group) through RunChild, each with its own child's argv
+        internal void Run(Dictionary<string, List<string>> argv)
+        {
+            var checks = argv.Keys.Select(Check).ToList();
+            GroupRun.Run(Ex, [checks], c => Ex.RunChild(c, Arm, null, argv[Ev.Str(c["checkId"])], new List<string>()), _ => 0.1);
+        }
+
+        internal string Status(string id) => Ev.Str(Ledger.Entry(id, "baseline", null)?.Get("status") ?? "(none)");
+        internal string Detail(string id) => PyJson.Dumps(Ledger.Entry(id, "baseline", null));
+
+        public void Dispose()
+        {
+            Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", _storeBefore);
+            try { Directory.Delete(Root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    static void RunGroupsReal()
+    {
+        Case("together, real children: a check that fails beside another and succeeds on its own is accepted, not a duplicate receipt", () =>
+        {
+            using var g = new RealGroup();
+            string flag = Path.Combine(g.Root, "a-ran-once");
+            var (_, stdout, _) = Captured(() =>
+            {
+                g.Run(new()
+                {
+                    // a: exits 3 the first time (while b runs), 0 once it is run again on its own
+                    ["a"] = RealGroup.Ps($"if (Test-Path '{flag}') {{ 'a alone'; exit 0 }} else {{ New-Item -ItemType File '{flag}' | Out-Null; Start-Sleep -Milliseconds 300; 'a beside'; exit 3 }}"),
+                    ["b"] = RealGroup.Ps("Start-Sleep -Milliseconds 2500; 'b'; exit 0"),
+                });
+                return 0;
+            });
+            if (!stdout.Contains("check a [baseline] failed while other checks ran beside it (exit 3); running it again on its own")) return $"a was not run again on its own: {stdout}";
+            if (g.Status("a") != "completed") return $"a is {g.Status("a")} after its run on its own succeeded: {g.Detail("a")}";
+            return g.Status("b") == "completed" ? null : $"b is {g.Status("b")}";
+        });
+
+        Case("together, real children: a refusal beside another is recorded as the refusal it is, and not run again", () =>
+        {
+            using var g = new RealGroup();
+            string count = Path.Combine(g.Root, "a-runs");
+            var (_, stdout, _) = Captured(() =>
+            {
+                g.Run(new()
+                {
+                    ["a"] = RealGroup.Ps($"Add-Content '{count}' 'run'; Start-Sleep -Milliseconds 300; 'REFUSED: the fixture refuses'; exit 2"),
+                    ["b"] = RealGroup.Ps("Start-Sleep -Milliseconds 2500; 'b'; exit 0"),
+                });
+                return 0;
+            });
+            int runs = File.Exists(count) ? File.ReadAllLines(count).Length : 0;
+            if (runs != 1) return $"a ran {runs} time(s); a refusal is not run again";
+            return g.Status("a") == "rejected(refused)" ? null : $"a is {g.Status("a")}, not rejected(refused): {g.Detail("a")}";
+        });
+    }
+}

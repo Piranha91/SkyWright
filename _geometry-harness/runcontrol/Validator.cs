@@ -255,17 +255,21 @@ public sealed class Validator
     // ---- the checks
 
     /// <summary>One child's result judged: {accepted, rejections, detector, findings, coverage, verdict, identity,
-    /// identityLimits}. `started` is the wall-clock second the child was launched at.</summary>
+    /// identityLimits}. `started` is the wall-clock second the child was launched at. With <paramref name="remember"/>
+    /// false the result is only asked about: nothing is recorded, so the receipt's own judgement later is not a duplicate.</summary>
     public PyDict Validate(PyDict check, PyDict arm, string? part, PyDict adapter, long? exitCode, string? logText,
-        IReadOnlyList<string> outputs, IReadOnlyDictionary<string, string?> preHashes, double? started)
+        IReadOnlyList<string> outputs, IReadOnlyDictionary<string, string?> preHashes, double? started, bool remember = true)
     {
         var rej = new List<object?>();
         var identityLimits = new List<object?>();
         object? outKind = PyValue.Truthy(adapter.Get("output")) ? adapter["output"] : "conflict-file";
         string key = Ledger.Key(check["checkId"], arm["armId"], part);
-        if (_seenKeys.Contains(key))
-            rej.Add(Rejection("duplicate-receipt", $"{key} was already receipted in this invocation"));
-        _seenKeys.Add(key);
+        if (remember)
+        {
+            if (_seenKeys.Contains(key))
+                rej.Add(Rejection("duplicate-receipt", $"{key} was already receipted in this invocation"));
+            _seenKeys.Add(key);
+        }
         string log = logText ?? "";
 
         string? primary = outputs.Count > 0 ? outputs[0] : null;
