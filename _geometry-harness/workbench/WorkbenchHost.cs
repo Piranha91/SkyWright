@@ -397,7 +397,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         pendingPanel.Children.Add(edits); pendingPanel.Children.Add(context);
         _layerBar = new LayerBar(() => _layers, (l, on) => { try { Shell.SetBanner(SetLayer(l, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } },
                                  (o, on) => { try { Shell.SetBanner(SetBorderOption(o, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } },
-                                 () => _markerGizmos?.Kinds ?? Array.Empty<(string, int)>(), (k, on) => Shell.SetBanner(SetMarkerKind(k, on)));
+                                 () => _markerGizmos?.Kinds ?? Array.Empty<(string, int)>(), (k, on) => Shell.SetBanner(SetMarkerKind(k, on)),
+                                 on => Shell.SetBanner(SetAllMarkerKinds(on)));
         // the layer toggles, with the frame-rate switch at the row's right end and its readout under the row when shown
         var topRow = new DockPanel();
         var fps = FpsToggle();
@@ -1944,6 +1945,19 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var said = $"Dragon landing markers are drawn as {what}"
                  + (_layers.Has(Layer.Markers) && !g.Enabled ? "; the Markers layer is hidden, so they show when Markers is shown." : ".");
         Say(said);
+        return said;
+    }
+
+    /// <summary>The Markers arrow's Show all and Hide all (item 53): every kind this scene has drawn or not, one redraw.</summary>
+    internal string SetAllMarkerKinds(bool on)
+    {
+        var kinds = _markerGizmos?.Kinds ?? Array.Empty<(string Kind, int Count)>();
+        foreach (var (k, _) in kinds) ViewLayers.ChooseMarkerKind(k, on);
+        _markerGizmos?.Rebuild();
+        HoverMarker(null);
+        var said = $"Markers: all {kinds.Count} kinds {(on ? "shown" : "hidden")}"
+                 + (on && _layers.Has(Layer.Markers) && _markerGizmos is { Enabled: false } ? "; the Markers layer is hidden, so they show when Markers is shown" : "");
+        Say(said); _layerBar?.Refresh(); Invalidate("layer");
         return said;
     }
 

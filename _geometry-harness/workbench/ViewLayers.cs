@@ -290,7 +290,7 @@ internal sealed class LayerBar
     internal UIElement Element { get; }
 
     internal LayerBar(Func<SceneLayers> scene, Action<Layer, bool> press, Action<BorderOption, bool> option,
-                      Func<IReadOnlyList<(string Kind, int Count)>>? markerKinds = null, Action<string, bool>? markerKind = null)
+                      Func<IReadOnlyList<(string Kind, int Count)>>? markerKinds = null, Action<string, bool>? markerKind = null, Action<bool>? markerAll = null)
     {
         _scene = scene;
         _markerKinds = markerKinds ?? (() => Array.Empty<(string, int)>());
@@ -307,7 +307,7 @@ internal sealed class LayerBar
             _buttons[layer] = b;
             row.Children.Add(b);
             if (arrow && i.Layer == Layer.Borders) row.Children.Add(_borderArrow = OptionsArrow(option));
-            else if (arrow) row.Children.Add(_markerArrow = KindsArrow(markerKind!));
+            else if (arrow) row.Children.Add(_markerArrow = KindsArrow(markerKind!, markerAll ?? (on => { foreach (var (k, _) in _markerKinds()) markerKind!(k, on); })));
         }
         Element = row;
         Refresh();
@@ -334,8 +334,8 @@ internal sealed class LayerBar
     }
 
     /// <summary>The arrow beside Markers: a menu of the kinds this scene has, with how many of each, each a check box
-    /// (item 5). The menu is built when it opens, so it lists the scene showing then.</summary>
-    Button KindsArrow(Action<string, bool> choose)
+    /// (item 5), under Show all and Hide all (item 53). The menu is built when it opens, so it lists the scene showing then.</summary>
+    Button KindsArrow(Action<string, bool> choose, Action<bool> chooseAll)
     {
         var menu = new ContextMenu();
         var a = new Button { Content = "\u25BE", Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), Focusable = false, ContextMenu = menu };
@@ -346,12 +346,14 @@ internal sealed class LayerBar
         {
             menu.Items.Clear();
             var kinds = _markerKinds();
-            if (kinds.Count > 1)
+            // Show all and Hide all, above the kinds: every kind at once, one redraw (item 53)
+            foreach (var (label, on) in new[] { ("Show all", true), ("Hide all", false) })
             {
-                var all = new MenuItem { Header = "Show all", StaysOpenOnClick = true };
-                all.Click += (_, _) => { foreach (var (k, _) in kinds) choose(k, true); foreach (var mi in menu.Items.OfType<MenuItem>().Where(m => m.IsCheckable)) mi.IsChecked = true; };
-                menu.Items.Add(all); menu.Items.Add(new Separator());
+                var all = new MenuItem { Header = label, StaysOpenOnClick = true };
+                all.Click += (_, _) => { chooseAll(on); foreach (var mi in menu.Items.OfType<MenuItem>().Where(m => m.IsCheckable)) mi.IsChecked = on; };
+                menu.Items.Add(all);
             }
+            menu.Items.Add(new Separator());
             foreach (var (kind, count) in kinds)
             {
                 var item = new MenuItem { Header = $"{kind} ({count})", IsCheckable = true, StaysOpenOnClick = true, IsChecked = ViewLayers.MarkerKindOn(kind) };
