@@ -133,6 +133,9 @@ internal static class ReportChoice
 {
     internal const string FileName = "report-choice.json";
 
+    /// <summary>The two words in front of the choice box (B9): "Results show: Only conflicts with my load order".</summary>
+    internal const string Label = "Results show";
+
     /// <summary>The choice's own words, as the scan page offers it.</summary>
     internal static string Words(ReportMode m) => m == ReportMode.Everything ? "Everything, including the mod's own issues" : "Only conflicts with my load order";
 

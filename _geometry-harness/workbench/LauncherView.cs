@@ -62,7 +62,7 @@ internal static class LauncherView
     // what a scan reports (items 61 (a) and 49), beside the scan button; with results open it lists them in the choice at once
     internal static readonly ComboBox ReportBox = new()
     {
-        Margin = new Thickness(10, 10, 0, 4), VerticalAlignment = VerticalAlignment.Center, MinWidth = 260,
+        Margin = new Thickness(0, 10, 0, 4), VerticalAlignment = VerticalAlignment.Center, MinWidth = 260,
         ItemsSource = new[] { ReportMode.LoadOrder, ReportMode.Everything }.Select(m => new ComboBoxItem { Content = ReportChoice.Words(m), Tag = m, ToolTip = ReportChoice.Tip(m) }).ToList(),
     };
     static readonly TextBlock FullCheckReason = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Visibility = Visibility.Collapsed };
@@ -283,7 +283,11 @@ internal static class LauncherView
         ModsSection.Children.Add(columns);
         ModsSection.Children.Add(new Border { BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = ModScroll });
         var mainButtons = new WrapPanel();
-        mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun); mainButtons.Children.Add(ReportBox);
+        // the choice box with its two-word label in front (B9), kept together when the buttons wrap
+        var report = new StackPanel { Orientation = Orientation.Horizontal };
+        report.Children.Add(new TextBlock { Text = ReportChoice.Label, Margin = new Thickness(12, 10, 6, 4), VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) });
+        report.Children.Add(ReportBox);
+        mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun); mainButtons.Children.Add(report);
         System.Windows.Automation.AutomationProperties.SetName(ReportBox, "What a scan reports");   // screen readers and UI Automation
         ReportBox.SelectionChanged += (_, _) =>
         {
