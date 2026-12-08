@@ -562,6 +562,19 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.False(Read(1620, ended: true).Checks.Single(c => c.Id == "state.switch-census").WaitsForMemory);
     }
 
+    /// <summary>Review of round 6, 35 point 4: when runcontrol could not read free memory it writes no figure, and the
+    /// tooltip says so instead of "0 GB free now".</summary>
+    [Fact]
+    public void AMemoryWaitWithFreeMemoryUnreadSaysSoAndNamesNoFigure()
+    {
+        var path = Path.Combine(_run, "waiting-unread.json");
+        File.WriteAllText(path, "{\"schema\": 1, \"checks\": [{\"checkId\": \"a\", \"needGB\": 4.0, \"freeGB\": null}, {\"checkId\": \"b\", \"needGB\": 2.0, \"freeGB\": 9.5}]}");
+        var w = ScanPipeline.MemoryWaits(path);
+        Assert.Equal("Waiting for memory: it needs about 4 GB beside the checks running, and free memory could not be read just now, so it waits until it can be or the others end.", w["a"]);
+        Assert.DoesNotContain("GB free now", w["a"]);
+        Assert.EndsWith("(9.5 GB free now).", w["b"]);
+    }
+
     /// <summary>Review of round 6, 35 point 3: a probe killed or crashed leaves its record open. Only programs still alive
     /// count: route-cut's dead probe neither shows its frozen level nor keeps its comparison's level hidden.</summary>
     [Fact]

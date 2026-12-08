@@ -13,7 +13,7 @@ public static partial class SelfTestFinalize
         public int InFlight, MostInFlight, InGate, MostInGate;
         public readonly List<string> Started = [], Ended = [];
         public readonly Dictionary<string, int?> Exit = new(StringComparer.Ordinal);
-        public readonly List<string> WaitingSeen = [];
+        public readonly List<string> WaitingSeen = [], WaitingRaw = [];
         public readonly HashSet<string> Beside = [];
         public readonly Dictionary<string, bool> AloneAgain = new(StringComparer.Ordinal);
     }
@@ -45,8 +45,9 @@ public static partial class SelfTestFinalize
             }
             if (File.Exists(PyPath.Join(t.Root, GroupRun.WaitingFile)))
             {
-                var doc = PyValue.Dict(PyJson.Loads(File.ReadAllText(PyPath.Join(t.Root, GroupRun.WaitingFile))));
-                lock (p.Lock) p.WaitingSeen.AddRange(PyValue.Iter(doc["checks"]).Select(c => Ev.Str(PyValue.Dict(c)["checkId"])));
+                string raw = File.ReadAllText(PyPath.Join(t.Root, GroupRun.WaitingFile));
+                var doc = PyValue.Dict(PyJson.Loads(raw));
+                lock (p.Lock) { p.WaitingSeen.AddRange(PyValue.Iter(doc["checks"]).Select(c => Ev.Str(PyValue.Dict(c)["checkId"]))); p.WaitingRaw.Add(raw); }
             }
             Thread.Sleep(ms[job.Id]);
             lock (p.Lock)
@@ -175,6 +176,21 @@ public static partial class SelfTestFinalize
             if (p.MostInFlight != 1) return $"{p.MostInFlight} ran at once while the memory free now covered one";
             if (reads < 3) return $"free memory was read {reads} time(s); it is read at each start beside others";
             return stdout.Contains("waiting for memory: c needs about 3 GB") ? null : $"the wait was not said: {stdout}";
+        });
+
+        Case("together: free memory that cannot be read mid-group makes a check wait, said so, with no figure written", () =>
+        {
+            using var t = new Temp();
+            int reads = 0;
+            var need = new Dictionary<string, double> { ["b"] = 3, ["c"] = 3, ["d"] = 3 };
+            var (p, raised, stdout) = RunGroups(t, [["b", "c", "d"]], ms, need: need,
+                freeNow: () => Interlocked.Increment(ref reads) == 1 ? 100 : double.NaN);
+            if (raised is not null) return $"raised {raised.Message}";
+            if (p.MostInFlight != 1) return $"{p.MostInFlight} ran at once while free memory could not be read";
+            if (!stdout.Contains("waiting for memory: c needs about 3 GB beside the checks running; free memory could not be read")) return $"the wait was not said as unread: {stdout}";
+            if (stdout.Contains("0 GB are free")) return $"a figure was said for memory that could not be read: {stdout}";
+            var withC = p.WaitingRaw.FirstOrDefault(r => r.Contains("\"c\""));
+            return withC is not null && withC.Contains("\"freeGB\": null") ? null : $"waiting.json wrote {withC ?? "nothing for c"}";
         });
 
         Case("together: each further error in runcontrol's own work is said when it happens; the first stops the run", () =>

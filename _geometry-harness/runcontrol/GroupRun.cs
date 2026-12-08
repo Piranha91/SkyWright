@@ -113,7 +113,8 @@ public static class GroupRun
                 lock (turns.Lock) { turns.Unfinished = waiting.Count; turns.Stopping = false; }
                 while (true)
                 {
-                    double now = free;
+                    // NaN while free memory cannot be read: a check then waits, and no figure is said or written for it
+                    double now = unread ? double.NaN : free;
                     for (int k = 0; first is null && k < waiting.Count;)
                     {
                         var (check, n) = waiting[k];
@@ -121,9 +122,8 @@ public static class GroupRun
                         if (running.Count - solo > 0)
                         {
                             // beside others: under the group's budget, and the memory free now covers it as well
-                            now = unread ? 0 : FreeGB();
-                            if (double.IsNaN(now)) now = 0;
-                            if (running.Sum(r => r.Need) - soloNeed + n > budget || now - ReserveGB < n) { k++; continue; }
+                            now = unread ? double.NaN : FreeGB();
+                            if (running.Sum(r => r.Need) - soloNeed + n > budget || double.IsNaN(now) || now - ReserveGB < n) { k++; continue; }
                         }
                         waiting.RemoveAt(k);
                         running.Add((Task.Run(() =>
@@ -138,7 +138,8 @@ public static class GroupRun
                     Publish(ex, nowWaiting, now);
                     foreach (var (check, n) in nowWaiting)
                         if (said.Add(Ev.Str(check["checkId"])))
-                            Console.Out.WriteLine($"   waiting for memory: {Ev.Str(check["checkId"])} needs about {n:0.#} GB beside the checks running; {now:0.#} GB are free");
+                            Console.Out.WriteLine($"   waiting for memory: {Ev.Str(check["checkId"])} needs about {n:0.#} GB beside the checks running; "
+                                                  + (double.IsNaN(now) ? "free memory could not be read" : $"{now:0.#} GB are free"));
                     if (running.Count == 0) break;
                     // a check ending, or a while to look at free memory again while checks wait (it changes outside the scan)
                     int done = Task.WaitAny(running.Select(r => r.Task).ToArray(), nowWaiting.Count > 0 ? LookAgainMs : Timeout.Infinite);
@@ -172,7 +173,8 @@ public static class GroupRun
             ["schema"] = 1L,
             ["checks"] = waiting.Select(w => (object?)new PyDict
             {
-                ["checkId"] = Ev.Str(w.Check["checkId"]), ["needGB"] = Math.Round(w.Need, 1), ["freeGB"] = Math.Round(free, 1),
+                // null when free memory could not be read: no stale figure
+                ["checkId"] = Ev.Str(w.Check["checkId"]), ["needGB"] = Math.Round(w.Need, 1), ["freeGB"] = double.IsNaN(free) ? null : Math.Round(free, 1),
             }).ToList(),
         };
         string tmp = path + ".tmp";

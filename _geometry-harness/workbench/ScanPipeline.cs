@@ -375,8 +375,12 @@ internal static class ScanPipeline
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var d = JsonDocument.Parse(fs);
             foreach (var c in d.RootElement.GetProperty("checks").EnumerateArray())
-                waits[c.GetProperty("checkId").GetString()!] = string.Create(CultureInfo.InvariantCulture,
-                    $"Waiting for memory: it needs about {c.GetProperty("needGB").GetDouble():0.#} GB beside the checks running and starts when that is free ({c.GetProperty("freeGB").GetDouble():0.#} GB free now).");
+                waits[c.GetProperty("checkId").GetString()!] = c.TryGetProperty("freeGB", out var free) && free.ValueKind == JsonValueKind.Number
+                    ? string.Create(CultureInfo.InvariantCulture,
+                        $"Waiting for memory: it needs about {c.GetProperty("needGB").GetDouble():0.#} GB beside the checks running and starts when that is free ({free.GetDouble():0.#} GB free now).")
+                    // runcontrol could not read free memory just now, so it names no figure
+                    : string.Create(CultureInfo.InvariantCulture,
+                        $"Waiting for memory: it needs about {c.GetProperty("needGB").GetDouble():0.#} GB beside the checks running, and free memory could not be read just now, so it waits until it can be or the others end.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException) { }
         return waits;
