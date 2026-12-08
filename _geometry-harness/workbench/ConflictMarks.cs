@@ -32,6 +32,12 @@ internal sealed class ConflictMarks : IRenderOverlay
     internal List<(Vector3 A, Vector3 B)> StandIn = new();
     /// <summary>The route a blocked-path row's object cuts (item 29), Y-up segments, drawn through anything in front.</summary>
     internal List<(Vector3 A, Vector3 B)> Route = new();
+    /// <summary>Item 45: the test path as wide as the check's walker (<see cref="RouteBand"/>), translucent green through
+    /// anything in front, and the parts of drawn objects standing in that walker's way, tinted red on their own surfaces.</summary>
+    internal List<float> RouteBandTris = new(), InTheWayTris = new();
+    internal List<Mutagen.Bethesda.Plugins.FormKey> InTheWayOf = new();
+    internal static readonly GlVec3 InTheWayColour = new(0.95f, 0.15f, 0.15f);   // red
+    const float RouteBandAlpha = 0.35f, InTheWayAlpha = 0.7f;
     /// <summary>The stand-in's own triangles, filled half-transparent cyan: an occlusion plane's (flat, both sides) or a
     /// diamond's (shaded, so its faces read as a solid).</summary>
     internal List<float> StandInTris = new();
@@ -332,6 +338,13 @@ internal sealed class ConflictMarks : IRenderOverlay
         if (renderer.BeginOverlaySurfacePass(context, out var st))
         {
             var none = Array.Empty<(int, int, GlVec3)>();
+            if (RouteBandTris.Count >= 18)
+            {
+                // a flat band on the ground: unlit, so it reads as one green at any angle, and through anything in front
+                renderer.SetOverlayShaded(false);
+                renderer.DrawOverlayTranslucentTint(RouteBandTris, RouteColour, RouteBandAlpha, none, depthTested: false);
+                renderer.SetOverlayShaded(true);
+            }
             if (_partnerTris.Count >= 18) renderer.DrawOverlayTranslucentTint(_partnerTris, PartnerColour, TintAlpha, none);
             if (_selTris.Count >= 18) renderer.DrawOverlayTranslucentTint(_selTris, SelectedColour, TintAlpha, none);
             if (PointTris.Count >= 18) renderer.DrawOverlayTranslucentTint(PointTris, PartnerColour, StandInAlpha, none);
@@ -348,6 +361,7 @@ internal sealed class ConflictMarks : IRenderOverlay
             CutOutTint(renderer, Selected, SelectedColour, context);
             var overlap = _overlapTris;
             if (overlap.Count >= 18) renderer.DrawOverlayTranslucentTint(overlap, OverlapColour, OverlapAlpha, none);
+            if (InTheWayTris.Count >= 18) renderer.DrawOverlayTranslucentTint(InTheWayTris, InTheWayColour, InTheWayAlpha, none);
             var buried = _buriedTris;
             // through the object it is buried in: it is inside, so behind that object's own surface
             if (buried.Count >= 18) renderer.DrawOverlayTranslucentTint(buried, BuriedColour, BuriedAlpha, none, depthTested: false);
