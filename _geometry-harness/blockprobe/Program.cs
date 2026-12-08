@@ -569,7 +569,7 @@ void Tally(Dictionary<RouteVerdict, int> d, RouteVerdict v) { d.TryGetValue(v, o
 var cutTally = new Dictionary<RouteCutVerdict, int>();
 var crossTab = new Dictionary<(RouteVerdict Old, RouteCutVerdict New), int>();
 var noLineWhy = new Dictionary<LineStatus, int>();
-var cutHits = new List<(RouteCutVerdict V, RouteVerdict Old, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z, List<Vector3>? Ground, string? BaseEdid, IReadOnlyList<FormKey> GroundNavs)>();
+var cutHits = new List<(RouteCutVerdict V, RouteVerdict Old, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z, List<Vector3>? Ground, string? BaseEdid, IReadOnlyList<FormKey> GroundNavs, string? NotTested)>();
 void TallyCut(RouteCutVerdict v) { cutTally.TryGetValue(v, out var n); cutTally[v] = n + 1; }
 // The same verdicts per target plugin (P51): a reference two targets both carry counts under each.
 var cutByTarget = new Dictionary<(string Target, RouteCutVerdict V), int>();
@@ -690,6 +690,8 @@ Func<float, float, float, float> FloorRead(FloorField field, FormKey judged)
 // run's population take away the walkable ground under them before any path is found; what each box cut is kept for the
 // console and for the proposal of a "cuts another mod's path" row.
 var cellCuts = new Dictionary<FormKey, IReadOnlyList<NavmeshGeometry>>();
+var cellCutBoxes = new Dictionary<FormKey, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)>>();
+long cutUnder = 0, cutBeside = 0;   // B13: objects whose solid entered only cut triangles' columns, under a box or beside one
 var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, List<string> NavOf)>();
 var navcutCutCounted = new HashSet<FormKey>();
 long navcutSkippedDisabled = 0, navcutNoCross = 0, navcutCutting = 0;
@@ -711,6 +713,7 @@ IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeo
         navcutCuts.Add((cname, keys[i], definedBy.TryGetValue(keys[i], out var dp) ? dp : "?", per[i],
                         navsPer[i].Select(n => navPlugins[n]).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()));
     }
+    cellCutBoxes[cellKey] = boxes;
     return cellCuts[cellKey] = cut;
 }
 
@@ -774,10 +777,11 @@ foreach (var (cellKey, tcell) in targetCells)
         if (targetGaveNav) testedWithNav++; else testedNoNav++;
 
         MeshColumnIndex? columns = null; bool built = false;
-        int nTris = 0, broadTris = 0, partial = 0, nTrisAny = 0, nCross = 0, nSever = 0, nSeverTight = 0;
+        int nTris = 0, broadTris = 0, partial = 0, nTrisAny = 0, nCross = 0, nSever = 0, nSeverTight = 0, cutBroad = 0;
         foreach (var t in index.Query(q))
         {
-            if ((t.Flags & 0x08) != 0) continue;               // Deleted triangle
+            if ((t.Flags & 0x08) != 0)                         // Deleted triangle: by the record, or by a navcut box (B13: counted)
+            { if ((navs[t.NavIndex].Nav.Triangles[t.TriangleIndex].Flags & NavcutRule.Removed) == 0) cutBroad++; continue; }
             broadTris++;
             if (!built) { columns = BuildColumns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
             if (columns is null) continue;
@@ -826,6 +830,27 @@ foreach (var (cellKey, tcell) in targetCells)
         partialTotal += partial;
         if (broadTris > 0 && nTris == 0) refsBroadOnly++;
 
+        // ---- B13: an object whose solid enters no walkable triangle's column but a cut one is never left out without a word.
+        // Under a navcut box the ground is gone (not measured, said so); beside one, on a triangle the box cut only part of, the
+        // whole triangle was taken with it (no game source says the cut is that coarse), so it is listed as not tested.
+        if (nCross == 0 && cutBroad > 0)
+        {
+            if (!built) { columns = BuildColumns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
+            var stand = columns is null ? NavcutRule.CutStand.None
+                : NavcutRule.Stand(index, (n, ti) => (index.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (navs[n].Nav.Triangles[ti].Flags & NavcutRule.Removed) == 0,
+                                   columns, world, cellCutBoxes.TryGetValue(cellKey, out var cb) ? cb : Array.Empty<(MeshColumnIndex, Aabb)>(), Clearance, ActorHeight, TriInset);
+            if (stand == NavcutRule.CutStand.Under) { cutUnder++; Judge(r.FormKey, cname, "NotMeasured", NavcutRule.UnderWhy); continue; }
+            if (stand == NavcutRule.CutStand.Beside)
+            {
+                cutBeside++;
+                Judge(r.FormKey, cname, nameof(RouteCutVerdict.Unjudgeable), NavcutRule.BesideWhy);
+                cutHits.Add((RouteCutVerdict.Unjudgeable, RouteVerdict.Unjudgeable, tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, r.FormKey,
+                             NavcutRule.BesideWhy, 0, null, cellKey.ToString(), float.NaN, null, baseEdid.TryGetValue(eff.Base, out var bed0) ? bed0 : null,
+                             navs.Select(n => n.Nav.FormKey).ToList(), NavcutRule.BesideWhy));
+                continue;
+            }
+        }
+
         // ---- the route rule, for every reference whose solid entered an actor column ----
         // A Door base record is passable by design — the navmesh runs through the doorway and actors open it — so
         // it is counted apart, never judged Blocked.
@@ -866,7 +891,7 @@ foreach (var (cellKey, tcell) in targetCells)
                                  line is { Points.Length: >= 2 } && facts.Judged ? RouteDrape.OnGround(index, line.Points, facts.StoreyZ, groundOn) : null,
                                  baseEdid.TryGetValue(eff.Base, out var bed) ? bed : null,
                                  // the navmesh(es) the path is on (B1): those the drawn path grounded on, else the cell's own, which the rule measured on
-                                 groundOn.Count > 0 ? groundOn.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToList() : navs.Select(n => n.Nav.FormKey).ToList()));
+                                 groundOn.Count > 0 ? groundOn.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToList() : navs.Select(n => n.Nav.FormKey).ToList(), null));
             }
         }
 
@@ -984,6 +1009,8 @@ if (targets.Count > 1)
 {
     Console.WriteLine($"   navcut boxes in the target's cells (population '{pop.StateName}') — never obstacles (item 46): {navcutCutting:N0} cut walkable ground "
                     + $"({navcutCuts.Sum(c => c.Tris):N0} navmesh triangles removed before any path was found), {navcutNoCross:N0} over no walkable ground, {navcutSkippedDisabled:N0} not present in it");
+    Console.WriteLine($"   objects on the ground the boxes cut (B13): {cutUnder:N0} under a box (not measured: the ground is gone), "
+                    + $"{cutBeside:N0} beside one on a triangle the cut took out whole (not tested; listed as Unjudgeable rows)");
     foreach (var c in navcutCuts.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
         Console.WriteLine($"      {c.Cell,-26} {c.Fk} {{NAVCUT by {c.Plugin}}} cuts {c.Tris,4} triangles of the navmesh of {string.Join(" + ", c.NavOf)}"
                         + (c.NavOf.Any(n => !n.Equals(c.Plugin, StringComparison.OrdinalIgnoreCase)) ? "   (another mod's navmesh)" : ""));
@@ -1019,6 +1046,7 @@ if (rowsPath is not null)
                                     judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false, h.CellKey, h.Z, h.Ground) with
                                     {
                                         BaseEditorId = h.BaseEdid,
+                                        NotTested = h.NotTested,
                                         GroundNavmeshes = h.GroundNavs.Select(k => k.ToString()).ToList(),
                                         GroundBy = h.GroundNavs.SelectMany(k => walk.NavVersions.TryGetValue(k, out var vs) ? vs : new List<string>())
                                                                .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),

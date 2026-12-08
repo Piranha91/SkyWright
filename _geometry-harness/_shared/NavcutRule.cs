@@ -76,6 +76,51 @@ static class NavcutRule
         return false;
     }
 
+    /// <summary>What the rows say of an object under a navcut box: the walkable ground under it is gone (B13).</summary>
+    public const string UnderWhy = "it stands on ground a navcut box takes away";
+
+    /// <summary>Why an object beside a navcut box, on a triangle the box cuts only part of, was not tested (B13), in a
+    /// modder's words: the cut is taken a whole triangle at a time, so the ground it stands on was taken out with it.</summary>
+    public const string BesideWhy = "a navcut box cuts part of the navmesh triangle it stands on, and SkyWright takes that whole triangle out, so it was not tested";
+
+    /// <summary>Where an object whose solid enters no walkable triangle's actor column stands against the cut (B13).</summary>
+    public enum CutStand
+    {
+        /// <summary>It enters no cut triangle's column either: nothing the cut took away.</summary>
+        None,
+        /// <summary>It stands inside a navcut box: the ground under it is truly gone.</summary>
+        Under,
+        /// <summary>It stands outside every box, on a triangle a box cut only part of: the cut took its ground with the triangle.</summary>
+        Beside,
+    }
+
+    /// <summary>Where an object stands against the cut (B13), for an object that entered no walkable triangle's actor column:
+    /// whether its solid (<paramref name="columns"/>, its world box <paramref name="world"/>) enters the column of a triangle
+    /// the cut removed (<paramref name="removedByCut"/>: removed in <paramref name="cut"/> and not in the record), at the
+    /// gate's own settings; if so, whether its centre in plan, at the step and at mid-band above that ground, lies inside
+    /// one of the cell's present navcut boxes. Whole-triangle removal has no game source, so an object beside the box is
+    /// never left out silently: the caller lists it as not tested.</summary>
+    public static CutStand Stand(NavmeshIndex cut, Func<int, int, bool> removedByCut, MeshColumnIndex columns, Aabb world,
+                                 IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes, float clearance, float top, float inset)
+    {
+        int n = 0; float zSum = 0;
+        foreach (var t in cut.Query(SpatialOverlap.GrowDown(world, top)))
+        {
+            if (!removedByCut(t.NavIndex, t.TriangleIndex)) continue;
+            var nav = cut.NavAt(t.NavIndex); var tri = nav.Triangles[t.TriangleIndex];
+            var pa = nav.Vertices[tri.A]; var pb = nav.Vertices[tri.B]; var pc = nav.Vertices[tri.C];
+            var a = new Vector3(pa.X, pa.Y, pa.Z); var b = new Vector3(pb.X, pb.Y, pb.Z); var c = new Vector3(pc.X, pc.Y, pc.Z);
+            if (columns.CountSurfaceCrossings(a, b, c, clearance, top, inset, 1f, 0.5f, stopAfter: 1) <= 0) continue;
+            n++; zSum += (a.Z + b.Z + c.Z) / 3f;
+        }
+        if (n == 0) return CutStand.None;
+        var centre = new Vector3((world.Min.X + world.Max.X) * 0.5f, (world.Min.Y + world.Max.Y) * 0.5f, zSum / n);
+        foreach (var box in boxes)
+            foreach (var lift in new[] { clearance + 1f, (clearance + top) * 0.5f })
+                if (box.Columns.Classify(centre + new Vector3(0, 0, lift)) == ColumnPosition.Inside) return CutStand.Under;
+        return CutStand.Beside;
+    }
+
     /// <summary>The navmeshes with every triangle a box cuts marked <see cref="Removed"/>, how many triangles each box cut,
     /// and which navmeshes (by their index in <paramref name="navs"/>) each box cut.</summary>
     public static (IReadOnlyList<NavmeshGeometry> Navs, int[] CutPerBox, HashSet<int>[] NavsPerBox) Cut(

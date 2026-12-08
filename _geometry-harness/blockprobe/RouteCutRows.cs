@@ -40,6 +40,10 @@ static class RouteCutRows
         /// second party, the plugins whose ground the object stands across (B1).</summary>
         public IReadOnlyList<string>? GroundBy { get; init; }
         public bool? OnStairs { get; init; }
+        /// <summary>Why the object was not tested, in a modder's words, when the reason is not the verdict's own (B13: it
+        /// stands beside a navcut box on a triangle the cut took out whole); null otherwise.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? NotTested { get; init; }
     }
 
     public sealed record Judged(string FormKey, string Cell, string Verdict, bool Navcut, string? Why)

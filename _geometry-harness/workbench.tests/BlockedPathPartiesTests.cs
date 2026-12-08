@@ -55,6 +55,22 @@ public sealed class BlockedPathPartiesTests
         Assert.Equal("3 row(s) could not be sorted; scan again", ScanScope.UnsortedLine(3));
     }
 
+    /// <summary>B13: an object beside a navcut box, on a triangle the cut took out whole, is a row of its own the check could not
+    /// judge, with its reason in a modder's words; the app lists it as not tested and says that reason, never the verdict's
+    /// generic one.</summary>
+    [Fact]
+    public void AnObjectBesideANavcutBoxIsNotTestedWithItsOwnReason()
+    {
+        const string why = "a navcut box cuts part of the navmesh triangle it stands on, and SkyWright takes that whole triangle out, so it was not tested";
+        var r = ReadRows(new { Verdict = "Unjudgeable", FormKey = "000805:Mod.esp", Cell = "ModCell", Mesh = "meshes\\fence.nif", By = new[] { "Mod.esp" },
+                               Touched = 0, Navcut = false, Why = why, NotTested = why, GroundNavmeshes = new[] { "000900:Skyrim.esm" }, GroundBy = new[] { "Skyrim.esm" } },
+                         new { Verdict = "Unjudgeable", FormKey = "000806:Mod.esp", Cell = "ModCell", Mesh = "meshes\\x.nif", By = new[] { "Mod.esp" },
+                               Touched = 0, Navcut = false, Why = "w", GroundNavmeshes = new[] { "000900:Skyrim.esm" }, GroundBy = new[] { "Skyrim.esm" } });
+        Assert.True(ScanScope.NotTested(r["000805:Mod.esp"]));
+        Assert.Equal(why, ScanScope.NotTestedWhy(r["000805:Mod.esp"]));
+        Assert.Equal(FindingReaders.RouteNotJudged("Unjudgeable"), ScanScope.NotTestedWhy(r["000806:Mod.esp"]));
+    }
+
     /// <summary>A rows file blockprobe wrote since B1 (WB_ROUTE_ROWS, on the run copy's order), read by the app's own reader
     /// and sorted by the run copy's own scope (WB_RUNCOPY_BUNDLE): every row records its ground, so none is left unsorted, and
     /// each row's ground plugins are the plugins with a version of the navmesh it names.</summary>

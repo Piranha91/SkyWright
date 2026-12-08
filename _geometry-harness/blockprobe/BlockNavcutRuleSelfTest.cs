@@ -13,6 +13,8 @@ using Mutagen.Bethesda.Plugins;
 //   BN-C4  a post standing on the cut ground enters no walkable triangle, so it is judged against no path;
 //   BN-C5  a post on the line beside the box is LikelyBlocked on the uncut corridor and neither Blocked nor LikelyBlocked
 //          once the box has cut the path it stood on.
+//   BN-B13 a box touching one corner of a 500 u triangle takes the whole triangle out; a fence at its far end then meets no
+//          walkable ground and is told apart (Beside: listed as not tested) from a post under the box (Under: the ground is gone).
 static class BlockNavcutRuleSelfTest
 {
     const float Width = 40f;
@@ -43,15 +45,18 @@ static class BlockNavcutRuleSelfTest
             Primitive: new PlacedPrimitiveInfo("Box", new Vec3(2 * h, 2 * h, 2 * h)), CollisionLayerIndex: layer);
 
     /// <summary>A 20 u post, 100 u tall, standing at (x, y): its columns and world box.</summary>
-    static (MeshColumnIndex Columns, Aabb World) Post(float x, float y)
+    static (MeshColumnIndex Columns, Aabb World) Post(float x, float y) => Solid(x, y, 10, 10, 100);
+
+    /// <summary>An upright block of half widths (hx, hy) and height h standing at (x, y): its columns and world box.</summary>
+    static (MeshColumnIndex Columns, Aabb World) Solid(float x, float y, float hx, float hy, float h)
     {
-        var lo = new Vector3(-10, -10, 0); var hi = new Vector3(10, 10, 100);
+        var lo = new Vector3(-hx, -hy, 0); var hi = new Vector3(hx, hy, h);
         var v = new[] { new Vector3(lo.X, lo.Y, lo.Z), new Vector3(hi.X, lo.Y, lo.Z), new Vector3(hi.X, hi.Y, lo.Z), new Vector3(lo.X, hi.Y, lo.Z),
                         new Vector3(lo.X, lo.Y, hi.Z), new Vector3(hi.X, lo.Y, hi.Z), new Vector3(hi.X, hi.Y, hi.Z), new Vector3(lo.X, hi.Y, hi.Z) };
         var idx = new[] { 0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7 };
         var at = new Vector3(x, y, 0);
         return (MeshColumnIndex.Build(v.Select(p => p + at).ToArray(), idx),
-                new Aabb(new Vec3(x - 10, y - 10, 0), new Vec3(x + 10, y + 10, 100), false));
+                new Aabb(new Vec3(x - hx, y - hy, 0), new Vec3(x + hx, y + hy, h), false));
     }
 
     const float Top = 112f;
@@ -130,6 +135,33 @@ static class BlockNavcutRuleSelfTest
         var v5a = Judge(whole, beside.Columns, beside.World); var v5b = Judge(holed, beside.Columns, beside.World);
         t.Check("BN-C5 a post on the line beside the box: LikelyBlocked on the uncut corridor, neither Blocked nor LikelyBlocked once the box cuts the path",
                 v5a == RouteCutVerdict.LikelyBlocked && v5b is not (RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked), $"{v5a} -> {v5b}");
+
+        // BN-B13 (B13): the cut takes a triangle out whole, so an object beside the box on the same triangle meets no walkable
+        // ground; it is never left out without a word. One 500 u triangle T0 (0,0)-(500,0)-(0,500) and its neighbour T1 across
+        // the long edge; a navcut box (half extent 80, the corridor's) at (-40,-40) reaches 40 u into T0's corner at the origin and nothing more; a fence (10 x 80,
+        // 100 u tall) stands at (380, 60), the far end of T0; a post stands at (15, 15), under the box; a post on T1 at (400, 400).
+        {
+            var big = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x801),
+                new[] { new Vec3(0, 0, 0), new Vec3(500, 0, 0), new Vec3(0, 500, 0), new Vec3(500, 500, 0) },
+                new[] { new NavTri(0, 1, 2, 0, -1, 1, -1), new NavTri(1, 3, 2, 0, -1, -1, 0) },
+                new Vec3(0, 0, 0), new Vec3(500, 500, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+            var cornerBox = NavcutRule.Box(Box(0x920, -40, -40, 80, 49))!.Value;
+            var (bigCut, bigPer, _) = NavcutRule.Cut(new[] { big }, new[] { cornerBox }, ActorBand.StepHeight, Top, 12f);
+            var bigWhole = NavmeshIndex.Build(new[] { big }, out _);
+            var bigHoled = NavmeshIndex.Build(bigCut.ToList(), out _);
+            bool RemovedByCut(int n, int ti) => (bigHoled.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (big.Triangles[ti].Flags & NavcutRule.Removed) == 0;
+            var fence = Solid(380, 60, 5, 40, 100);
+            var under = Post(15, 15);
+            var onT1 = Post(400, 400);
+            NavcutRule.CutStand Stand((MeshColumnIndex Columns, Aabb World) o) =>
+                NavcutRule.Stand(bigHoled, RemovedByCut, o.Columns, o.World, new[] { cornerBox }, ActorBand.StepHeight, Top, 12f);
+            int fenceWhole = Crossings(bigWhole, fence.Columns, fence.World), fenceHoled = Crossings(bigHoled, fence.Columns, fence.World);
+            t.Check("BN-B13 a box touching one corner of a 500 u triangle takes the whole triangle; the fence at its far end then meets no walkable ground and stands Beside (listed as not tested), the post under the box stands Under, a post on the kept triangle stands None",
+                    bigPer[0] == 1 && (bigCut[0].Triangles[0].Flags & NavcutRule.Removed) != 0 && (bigCut[0].Triangles[1].Flags & NavcutRule.Removed) == 0
+                    && fenceWhole > 0 && fenceHoled == 0 && Stand(fence) == NavcutRule.CutStand.Beside
+                    && Stand(under) == NavcutRule.CutStand.Under && Stand(onT1) == NavcutRule.CutStand.None,
+                    $"cut {bigPer[0]} (T0 {(bigCut[0].Triangles[0].Flags & NavcutRule.Removed) != 0}, T1 {(bigCut[0].Triangles[1].Flags & NavcutRule.Removed) != 0}); fence crossings {fenceWhole} -> {fenceHoled}, stands {Stand(fence)}; post under the box {Stand(under)}; post on T1 {Stand(onT1)}");
+        }
 
         // BN-D1: the drawn test path lies on the navmesh (RouteDrape). The corridor tilted to z = x / 4 (the bottom edge) and
         // z = x / 4 + 20 (the top edge), so each triangle has its own slope; a line from (-100, 30) to (100, 100) is laid on it.

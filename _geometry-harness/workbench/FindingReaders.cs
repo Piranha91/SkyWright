@@ -171,11 +171,12 @@ internal static class FindingReaders
                     // the cell's FormKey when the check wrote it (its editor ID is for reading), and the path line it measured
                     // the row's sentence in plain words: what blocks, the room beside it, how sure (item 46); a row the
                     // check could not judge says why in plain words; the rule's own sentence stays in the rows file
-                    var said = RouteWords.Of(e) ?? RouteNotJudged(v) ?? S(e, "Why");
+                    var notTested = S(e, "NotTested") ?? RouteNotJudged(v);   // a reason of the row's own first (B13)
+                    var said = RouteWords.Of(e) ?? notTested ?? S(e, "Why");
                     var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{S(e, "FormKey")} ({S(e, "Mesh")}): {said}", role, S(e, "FormKey") ?? "")
                                  with
                                  {
-                                     Parties = Plugins(e, "By"), NotJudged = RouteNotJudged(v), RefBaseEditorId = S(e, "BaseEditorId"),
+                                     Parties = Plugins(e, "By"), NotJudged = notTested, RefBaseEditorId = S(e, "BaseEditorId"),
                                      // the plugins of the navmesh the path is on: the path's second party (B1); a row that does not
                                      // record it (a scan made before the check wrote it) has a second party it does not name
                                      GroundParties = Plugins(e, "GroundBy"),
