@@ -14,7 +14,8 @@ internal enum RowScope { Conflict, Own, NotAboutMod, NotTested, Unsorted }
 /// <list type="bullet">
 /// <item>Checked plugins: the checked mod's plugins in the scan.</item>
 /// <item>Trusted set: the checked plugins and every master of theirs, followed all the way down
-/// (<see cref="SkyWright.Core.MadeFrom.Masters"/>, the closure's one owner).</item>
+/// (<see cref="SkyWright.Core.MadeFrom.Masters"/>, the closure's one owner), and the mod folder that provides each of them
+/// (B6: a mesh row's side is a mod folder, and a master's own folder is that master's author's).</item>
 /// <item>A row is a conflict with the load order when it is evidence about the checked mod (new with the mod, or naming a
 /// checked plugin) and at least one of its parties is outside the trusted set; the mod's own issue when every party is
 /// inside; not about the mod when it is neither new with the mod nor names a checked plugin; not tested when the check
@@ -34,7 +35,9 @@ internal sealed class ScanScope
 
     /// <param name="checkedPlugins">The checked mod's plugins in the scan.</param>
     /// <param name="direct">A plugin's masters as its header declares them, or null when its header cannot be read.</param>
-    internal ScanScope(IEnumerable<string> checkedPlugins, Func<string, IReadOnlyList<string>?> direct)
+    /// <param name="folderOf">The mod folder (or the game's Data) a plugin was read from, or null when not known or when it is
+    /// the overwrite layer, which mixes everything.</param>
+    internal ScanScope(IEnumerable<string> checkedPlugins, Func<string, IReadOnlyList<string>?> direct, Func<string, string?>? folderOf = null)
     {
         var chk = new HashSet<string>(checkedPlugins.Where(p => p.Length > 0), StringComparer.OrdinalIgnoreCase);
         var trusted = new HashSet<string>(chk, StringComparer.OrdinalIgnoreCase);
@@ -45,6 +48,9 @@ internal sealed class ScanScope
             trusted.UnionWith(closure);
             blind |= b;
         }
+        if (folderOf is not null)
+            foreach (var p in trusted.ToList())
+                if (folderOf(p) is { Length: > 0 } folder) trusted.Add(folder);
         Checked = chk; Trusted = trusted; Blind = blind;
     }
 

@@ -531,7 +531,8 @@ internal sealed class BundleConflicts
 
     /// <summary>The checked mod's scope: its plugins (the plan's targets, and its mod folders, which have no masters) and every
     /// master of theirs, from the configuration the checks read (each plugin's header masters), else the plan's own record of
-    /// the targets' masters; a plugin in neither is unread, and the scope says it is blind.</summary>
+    /// the targets' masters; a plugin in neither is unread, and the scope says it is blind. The trusted set also holds the
+    /// folder each trusted plugin was read from (B6).</summary>
     static ScanScope ScopeOf(JsonElement plan, IReadOnlyList<string> targets, ConfigurationIdentity? config)
     {
         var heads = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
@@ -540,7 +541,13 @@ internal sealed class BundleConflicts
                 heads[t.GetProperty("name").GetString()!] = ms.EnumerateArray().Select(m => m.GetString()!).ToList();
         foreach (var p in config?.Plugins ?? Array.Empty<ConfigPlugin>()) heads[p.Name] = p.Masters;
         static bool Plugin(string n) => Path.GetExtension(n) is var e && (e.Equals(".esp", StringComparison.OrdinalIgnoreCase) || e.Equals(".esm", StringComparison.OrdinalIgnoreCase) || e.Equals(".esl", StringComparison.OrdinalIgnoreCase));
-        return new ScanScope(targets, p => heads.TryGetValue(p, out var m) ? m : Plugin(p) ? null : Array.Empty<string>());
+        // the folder each plugin was read from, so a mesh from a trusted master's own folder is trusted too (B6); the
+        // overwrite layer holds anything, so it is never trusted
+        var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in config?.Plugins ?? Array.Empty<ConfigPlugin>())
+            if (p.Provider is { Length: > 0 } pr && !pr.Equals("overwrite", StringComparison.OrdinalIgnoreCase)) folders[p.Name] = pr;
+        return new ScanScope(targets, p => heads.TryGetValue(p, out var m) ? m : Plugin(p) ? null : Array.Empty<string>(),
+                             p => folders.TryGetValue(p, out var f) ? f : null);
     }
 
     /// <summary>Row identities the arm's differential lists as new defects (<c>orderEvaluation.created.newExamples</c> of

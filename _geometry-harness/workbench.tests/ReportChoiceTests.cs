@@ -250,6 +250,42 @@ public sealed class ReportChoiceTests
         Assert.StartsWith("This scan did not record what it reports.", ReportChoice.Heading(listed.Mode!.Value, listed.ModeRecorded));
     }
 
+    /// <summary>B6: a mesh row's side is the mod folder whose mesh is used. The trusted set holds the folder each trusted
+    /// plugin was read from, so a mesh from a master's own folder is the mod's own; a folder that provides no trusted plugin
+    /// (a loose-mesh mod) stays a party outside, a conflict; the overwrite layer is never trusted.</summary>
+    [Fact]
+    public void AMeshFromAMastersOwnFolderIsTrusted()
+    {
+        string? Folder(string p) => p switch { "Lib.esm" => "Lib Mod", "Mod.esp" => "The Mod", "Other.esp" => "Other Mod", _ => null };
+        var scope = new ScanScope(new[] { "Mod.esp" }, Heads, Folder);
+        Assert.Contains("Lib Mod", scope.Trusted);
+        Assert.Contains("The Mod", scope.Trusted);
+        Assert.DoesNotContain("Other Mod", scope.Trusted);
+        Assert.DoesNotContain("Lib Mod", scope.Checked);                 // a master's folder is trusted, not checked
+        Assert.Equal(RowScope.Own, scope.Of(new[] { "000801:Mod.esp", "Lib Mod" }, true));
+        Assert.Equal(RowScope.Conflict, scope.Of(new[] { "000801:Mod.esp", "Loose Meshes" }, true));
+        Assert.Equal(RowScope.Conflict, scope.Of(new[] { "000801:Mod.esp", "Other Mod" }, true));
+        // without the folders (an older reader), a master's folder reads as a party outside
+        Assert.Equal(RowScope.Conflict, new ScanScope(new[] { "Mod.esp" }, Heads).Of(new[] { "000801:Mod.esp", "Lib Mod" }, true));
+    }
+
+    /// <summary>B6 on the run copy, opened by the app's own reader: the trusted set learns its folders from the configuration
+    /// the checks read. Sewers' masters are all base-game plugins read from the game's Data, so the folders it trusts are its
+    /// own and Data, no other (WB_RUNCOPY_OUT gets the list and any mesh rows; the run copy has none).</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void TheRunCopyTrustsItsOwnFolderAndItsMastersData()
+    {
+        var c = Read();
+        static bool IsPlugin(string t) => Path.GetExtension(t).ToLowerInvariant() is ".esm" or ".esp" or ".esl";
+        var folders = c.Whole.Scope!.Trusted.Where(t => !IsPlugin(t)).OrderBy(t => t, StringComparer.Ordinal).ToList();
+        var mesh = c.Whole.Rows.Where(r => r.Mesh is not null).ToList();
+        if (Environment.GetEnvironmentVariable("WB_RUNCOPY_OUT") is { Length: > 0 } outDir)
+            File.WriteAllText(Path.Combine(outDir, "b6-mesh-rows.txt"),
+                $"mesh rows: {mesh.Count}\ntrusted folders: {string.Join(", ", folders)}\n"
+                + string.Join("\n", mesh.Select(r => $"{r.CheckId} {r.RefKey} folder {r.Mesh!.Folder}: {r.Standing}")));
+        Assert.Equal(new[] { "Data", "Skyrim Sewers 4" }, folders);
+    }
+
     [WhenSetFact("WB_RUNCOPY_BUNDLE")]
     public void TheCountsAndTheHeadlineFollowTheChoice()
     {
