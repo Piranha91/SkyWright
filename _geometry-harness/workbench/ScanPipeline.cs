@@ -58,13 +58,30 @@ internal static class ScanPipeline
     /// the rule runcontrol runs it by) from the first moment.</summary>
     internal static List<Launcher.RegistryCheck> RegistryOrder(IReadOnlyList<Launcher.RegistryCheck> reg)
     {
-        var order = reg.ToList();
+        // the order a scan runs them in (ScanSchedule, item 36: top to bottom in run order), the sweep as one block
+        var order = SkyWright.Engine.ScanSchedule.Order(Scheduled(reg)).Select(i => reg[i]).ToList();
         var sweep = order.Where(c => c.Kind == "ordersweep-probe").ToList();
         if (sweep.Count == 0) return order;
         int at = order.FindIndex(c => c.Kind == "ordersweep-probe");
         order.RemoveAll(c => c.Kind == "ordersweep-probe");
         order.InsertRange(at, sweep);
         return order;
+    }
+
+    /// <summary>The registry's checks as the schedule reads them, with the registry's own required flag. A held-back check
+    /// switched on is required in its scan's plan, so inside its group it may run earlier than drawn here; its group, which
+    /// is all the comb shows of when it runs, is the same.</summary>
+    static List<SkyWright.Engine.ScheduledCheck> Scheduled(IReadOnlyList<Launcher.RegistryCheck> reg) =>
+        reg.Select(c => new SkyWright.Engine.ScheduledCheck(c.Id, c.Required, c.Prerequisites ?? Array.Empty<string>())).ToList();
+
+    /// <summary>Each check's group: the checks that are ready together (<see cref="SkyWright.Engine.ScanSchedule.Groups"/>),
+    /// numbered in run order; the comb draws one group as one stretch of its spine (item 36).</summary>
+    internal static Dictionary<string, int> GroupOf(IReadOnlyList<Launcher.RegistryCheck> reg)
+    {
+        var groups = SkyWright.Engine.ScanSchedule.Groups(Scheduled(reg));
+        var of = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int g = 0; g < groups.Count; g++) foreach (int i in groups[g]) of[reg[i].Id] = g;
+        return of;
     }
 
     /// <summary>The checks in the order given (the registry's), the same before, during and after a scan (correction 11):

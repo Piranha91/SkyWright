@@ -301,6 +301,98 @@ public sealed class PipelineViewRenderTests
         foreach (var c in plan.Where(p => p.Bypass == Launcher.HeldBypass)) Assert.Contains($"{c.Name} · {Launcher.HeldBypass}", said);
     }
 
+    /// <summary>Items 33 and 36 drawn: the comb before a scan (spine on the left, one tooth per check in run order, the
+    /// checks ready together sharing one stretch of the spine), the held-back checks' switches off then one on (orange name,
+    /// its tooltip why it is held back), mid-scan with a group filling together, and in a narrow window. Drawn under
+    /// WB_RENDER_DIR when it is set; the mid-scan picture is drawn from a model, not a live scan.</summary>
+    [Fact]
+    public void TheCombDrawsItsGroupsTheHeldBackSwitchesAndANarrowWindow()
+    {
+        const string door = "geometry.load-door";
+        var l = new Launcher();
+        var offPlan = l.Planned();
+        l.SetSwitch(door, true);
+        var onPlan = l.Planned();
+        var group = ScanPipeline.GroupOf(Launcher.Registry());
+        var ready = ScanPipeline.Ready(onPlan);
+        // mid-scan: masters done; three checks of its next group under way at once, the held-back door check among them
+        var g1 = ready.Checks.Where(c => c.Bypass is null && group[c.Id] == group["records.contested-fields"]).Select(c => c.Id).ToList();
+        string[] together = { "records.contested-fields", "geometry.declared-dependencies", door };
+        Assert.All(together, id => Assert.Contains(id, g1));                       // ready together: one group
+        var mid = ready with { Phase = "checking", PrepPart = 4, Seconds = 300, Checks = ready.Checks.Select(c =>
+            c.Id == "loadability.masters-and-order" ? c with { State = "done", Without = new PipeRun("done", 6), With = new PipeRun("done", 7) }
+            : c.Id == "records.contested-fields" ? c with { State = "running", Without = new PipeRun("done", 20), With = new PipeRun("running", 14, 0.45, "45 of 100 records") }
+            : c.Id == "geometry.declared-dependencies" ? c with { State = "running", Without = new PipeRun("running", 30, 0.7, "70 of 100 plugins") }
+            : c.Id == door ? c with { State = "running", Without = new PipeRun("running", 25, Exe: "doorprobe") }
+            : c).ToList() };
+        Exception? failed = null; (int Parts, int Lit) idle = default, during = default;
+        Color? heldName = null; string? switchTip = null, tubeTip = null, offTip = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var el0 = (FrameworkElement)PipelineView.Element;
+            var owner = el0.Parent as Panel; int at = owner?.Children.IndexOf(el0) ?? -1;
+            owner?.Children.Remove(el0);
+            try
+            {
+                void Png(FrameworkElement e, string name)
+                {
+                    if (Environment.GetEnvironmentVariable("WB_RENDER_DIR") is not { Length: > 0 } dir) return;
+                    var bmp = new RenderTargetBitmap((int)Math.Ceiling(e.ActualWidth * 1.5), (int)Math.Ceiling(e.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32);
+                    bmp.Render(e);
+                    var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+                    Directory.CreateDirectory(dir);
+                    using var fs = File.Create(Path.Combine(dir, name)); enc.Save(fs);
+                }
+                // the comb with a tooltip beside it (a ToolTip cannot be drawn outside its popup: its text in the theme's colours)
+                void Draw(PipeModel m, double width, string name, string? tip = null)
+                {
+                    PipelineView.Show(m, "Skyrim Sewers 4", _ => null);
+                    var row = new StackPanel { Orientation = Orientation.Horizontal };
+                    row.Children.Add(new Border { Width = width, Child = el0, Padding = new Thickness(8, 0, 8, 12) });
+                    if (tip is not null)
+                        row.Children.Add(new Border { Background = Theme.Brush("#2D2D30"), BorderBrush = Theme.Brush("#55555C"), BorderThickness = new Thickness(1), Padding = new Thickness(6, 3, 6, 3),
+                            MaxWidth = 360, Margin = new Thickness(8, 40, 8, 0), VerticalAlignment = VerticalAlignment.Top,
+                            Child = new TextBlock { Text = tip, TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Text) } });
+                    var host = new Border { Background = Theme.Brush(Theme.Back), Child = row };
+                    host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize)); host.UpdateLayout();
+                    Png(host, name);
+                    ((Border)row.Children[0]).Child = null;
+                }
+                string? SwitchTip(string id) => Find<System.Windows.Controls.Primitives.ToggleButton>(el0)
+                    .FirstOrDefault(t => System.Windows.Automation.AutomationProperties.GetName(t) == "run " + ScanPipeline.ShortName(id))?.ToolTip as string;
+                PipelineView.Show(ScanPipeline.Ready(offPlan), "Skyrim Sewers 4", _ => null);
+                offTip = SwitchTip(door);
+                Draw(ScanPipeline.Ready(offPlan), 560, "item-33-toggles-off.png", offTip);
+                PipelineView.Show(ready, "Skyrim Sewers 4", _ => null);
+                idle = PipelineView.SpineState();
+                switchTip = SwitchTip(door); tubeTip = PipelineView.TipOf(door);
+                heldName = (Blocks(el0).FirstOrDefault(b => b.Text == ScanPipeline.ShortName(door))?.Foreground as SolidColorBrush)?.Color;
+                Draw(ready, 560, "item-33-toggles-on.png", switchTip);
+                Draw(ready, 560, "item-36-comb-before-scan.png");
+                PipelineView.Show(mid, "Skyrim Sewers 4", _ => null);
+                during = PipelineView.SpineState();
+                Draw(mid, 560, "item-36-comb-mid-scan-group.png", PipelineView.GroupTip);
+                Draw(mid, 340, "item-36-comb-narrow.png");
+            }
+            catch (Exception ex) { failed = ex; }
+            finally { if (owner is not null && at >= 0) owner.Children.Insert(at, el0); }
+        });
+        Assert.True(failed is null, "the comb did not draw: " + failed);
+        Assert.Equal((Color)ColorConverter.ConvertFromString(Theme.HeldBack), heldName);           // its name in orange
+        Assert.StartsWith("Not validated: held back until", offTip);
+        Assert.Contains("it is off again when SkyWright starts", switchTip);
+        Assert.Contains("Not validated: held back until", tubeTip);
+        Assert.True(idle.Parts > 0 && idle.Lit == 0, $"before a scan no part of the spine is lit ({idle})");
+        Assert.True(during.Lit > idle.Lit, $"mid-scan the parts reached are lit ({during})");
+    }
+
+    static IEnumerable<T> Find<T>(DependencyObject d) where T : DependencyObject
+    {
+        if (d is T t) yield return t;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            foreach (var x in Find<T>(VisualTreeHelper.GetChild(d, i))) yield return x;
+    }
+
     static IEnumerable<TextBlock> Blocks(DependencyObject d)
     {
         if (d is TextBlock t) yield return t;

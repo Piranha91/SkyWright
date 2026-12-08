@@ -159,11 +159,16 @@ public sealed class ScanPipelineTests : IDisposable
     };
 
     [Fact]
-    public void BeforeAScanTheChannelDrawsTheRegistrysOrder()
+    public void BeforeAScanTheChannelDrawsTheOrderTheScanRunsIn()
     {
-        var reg = Launcher.Registry().Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held).ToList();
-        // the registry's order, the sweep's lanes drawn as one block at the place of its first
+        // item 36: top to bottom in the order the scan runs them (ScanSchedule over the registry's required checks and
+        // prerequisites), the sweep's lanes drawn as one block at the place of its first
+        var all = Launcher.Registry();
+        var run = SkyWright.Engine.ScanSchedule.Ids(all.Select(c => new SkyWright.Engine.ScheduledCheck(c.Id, c.Required, c.Prerequisites ?? Array.Empty<string>())).ToList());
+        var reg = run.Select(id => all.Single(c => c.Id == id)).Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held).ToList();
         var expect = reg.Select(c => c.Id).ToList();
+        Assert.Equal("loadability.masters-and-order", expect[0]);                        // everything needs it
+        Assert.True(expect.IndexOf("state.conditional-geometry") > expect.IndexOf("records.contested-fields"), "a check ready only after the switch census goes after the checks ready with it");
         var sweep = reg.Where(c => c.Kind == "ordersweep-probe").Select(c => c.Id).ToList();
         int at = expect.IndexOf(sweep[0]);
         expect.RemoveAll(sweep.Contains); expect.InsertRange(at, sweep);
@@ -688,8 +693,8 @@ public sealed class ScanPipelineTests : IDisposable
         }
         Assert.Equal(m.Planned, m.Done);
         var line = StartPage.FinishedLine(Mod, m with { Phase = "done" }, 0, 0);
-        // the ends are counted in the channel's order, which is the registry's (correction 11)
-        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check needed another check to pass, 1 ended with an error, 1 found no program to run, 1 never started and 1 could not read a plugin.", line);
+        // the ends are counted in the channel's order, the order the scan runs them in (item 36; the same before, during and after, correction 11)
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check ended with an error, 1 found no program to run, 1 never started, 1 needed another check to pass and 1 could not read a plugin.", line);
         ShellCollection.Ui.Value.Invoke(() =>
         {
             PipelineView.Show(m, Mod, _ => null);

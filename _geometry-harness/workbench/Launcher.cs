@@ -478,8 +478,10 @@ internal sealed class Launcher : IAsyncDisposable
     /// <param name="Held">The registry marks the check opt-in (`optIn`): built, not yet confirmed, so automatic selections leave it out.</param>
     /// <param name="HeldReason">The registry's own sentence for why the check is held (`heldWhy`), when it gives one.</param>
     /// <param name="AllowExplicitSelection">The registry permits choosing this held check individually; this does not admit its findings.</param>
+    /// <param name="Required">The registry requires the check by default (`required`).</param>
+    /// <param name="Prerequisites">The checks it needs first (`prerequisites`), for the scan's schedule.</param>
     internal sealed record RegistryCheck(string Id, string Kind, string Title, string? Exe, bool Held = false, string? HeldReason = null,
-        bool AllowExplicitSelection = false)
+        bool AllowExplicitSelection = false, bool Required = false, IReadOnlyList<string>? Prerequisites = null)
     {
         internal bool RequiresExplicitSelection => Held && AllowExplicitSelection;
     }
@@ -501,7 +503,11 @@ internal sealed class Launcher : IAsyncDisposable
             string? S(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             bool held = c.TryGetProperty("optIn", out var oi) && oi.ValueKind == JsonValueKind.True;
             bool explicitSelection = c.TryGetProperty("allowExplicitSelection", out var es) && es.ValueKind == JsonValueKind.True;
-            return new RegistryCheck(c.GetProperty("id").GetString()!, S(ad, "kind") ?? "unsupported", S(c, "title") ?? "", S(ad, "exe"), held, S(c, "heldWhy"), explicitSelection);
+            bool required = c.TryGetProperty("required", out var rq) && rq.ValueKind == JsonValueKind.True;
+            var pre = c.TryGetProperty("prerequisites", out var pr) && pr.ValueKind == JsonValueKind.Array
+                ? pr.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : new List<string>();
+            return new RegistryCheck(c.GetProperty("id").GetString()!, S(ad, "kind") ?? "unsupported", S(c, "title") ?? "", S(ad, "exe"), held, S(c, "heldWhy"), explicitSelection,
+                required, pre);
         }).ToList();
         return _registry;
     }

@@ -7,8 +7,9 @@ using System.Windows.Shapes;
 
 namespace Workbench;
 
-/// <summary>The Start page's channel: one tube per check in the order the scan runs them, joined by bends (the sweep's
-/// checks too: they take turns, so they are drawn one after another, not side by side), and a thin bypass line for a
+/// <summary>The Start page's comb (Piranha's item 36): a spine down the left and one tooth per check, top to bottom in the
+/// order the scan runs them (ScanSchedule); each tooth is that check's bar, growing rightward. The checks that are ready
+/// together (ScanSchedule.Groups) share one stretch of the spine, apart from the next group's by a gap; a thin line is a
 /// check that does not apply, is switched off or is held back. A tube fills from its two runs (without the selected mods,
 /// with them), with a notch where one run ends and the next begins (the scan may leave a check there and come back): a
 /// level only from a real counter (ScanPipeline); a run with none shows the moving "working" stripes across its half,
@@ -20,7 +21,9 @@ internal static class PipelineView
     const string Blue = "#3D8BFD", Fill = "#286AC4", Grey = "#3F3F46", Amber = "#F0B429";
     static readonly Grid Root = new() { Margin = new Thickness(0, 12, 0, 0) };
     static readonly Dictionary<string, Tube> Tubes = new(StringComparer.Ordinal);
-    static readonly List<(Border Bend, string After, string Next)> Bends = new();
+    /// <summary>The spine's parts: each group's stretch lights when a check of it has started, each tooth's stub when its
+    /// check has; the joint between two groups when the first is over.</summary>
+    static readonly List<(Border Part, Func<PipeModel, bool> Lit)> Spine = new();
     static readonly Dictionary<string, Border> Lines = new(StringComparer.Ordinal);
     static string? _shape;
     static bool _animating;
@@ -193,9 +196,8 @@ internal static class PipelineView
         var collect = Tubes["collect"];
         Set(collect, m.CollectState == "done" ? 1 : 0, m.CollectState == "running" ? 1 : 0, ready ? "ready" : m.CollectState switch { "done" => "done", "running" => "active", _ => "wait" },
             ready, m.CollectState switch { "done" => "done", "running" => "writing what the checks found", "stopped" => "stopped", _ => "" }, null);
-        // a bend carries liquid once the tube before it is done
-        // (or once the step after it has started: the sweep's checks leave a check half done and come back to it)
-        foreach (var (bend, after, next) in Bends) Pour(bend, !ready && (Passed(m, after) || Started(m, next)));
+        // the spine carries colour to each part the scan has reached
+        foreach (var (part, lit) in Spine) Pour(part, !ready && lit(m));
         Animate(m.Checks.Any(c => c.State == "running" && (c.Without is { State: "running", Fraction: null } || c.With is { State: "running", Fraction: null }))
                 || m.Phase == "preparing" || m.CollectState == "running");
     }
@@ -245,44 +247,83 @@ internal static class PipelineView
         return c.State is "done" or "failed" or "blocked" or "stopped";
     }
 
+    /// <summary>The width of the spine's column, and the spine's own thickness.</summary>
+    const double SpineCol = 30, SpineW = 6;
+
     static void Build(PipeModel m, bool ready)
     {
-        Root.Children.Clear(); Root.RowDefinitions.Clear(); Root.ColumnDefinitions.Clear(); Tubes.Clear(); Bends.Clear(); Lines.Clear(); Menus.Clear();
-        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+        Root.Children.Clear(); Root.RowDefinitions.Clear(); Root.ColumnDefinitions.Clear(); Tubes.Clear(); Spine.Clear(); Lines.Clear(); Menus.Clear();
+        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SpineCol) });
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
-        // the rows: Getting ready, each check (the sweep as one block), Collecting the results
-        var rows = new List<(string Id, double Height, double Join, double Leave, FrameworkElement El)>();
-        rows.Add(("prep", 28, 14, 14, MakeTube("prep", "Getting ready", false, 28, rev: false, null)));
-        // the sweep's checks take turns, so each is a row of its own like any other check (Piranha's item 15)
+        // the teeth: Getting ready, each check in run order, Collecting the results; each with its group (the steps around
+        // the checks are groups of their own)
+        var group = ScanPipeline.GroupOf(Launcher.Registry());
+        var teeth = new List<(string Id, int Group, FrameworkElement El)> { ("prep", -1, MakeTube("prep", "Getting ready", false, 28, rev: false, null)) };
         foreach (var c in m.Checks)
+            teeth.Add((c.Id, group.GetValueOrDefault(c.Id, int.MaxValue - 1),
+                c.Bypass is not null ? BypassLine(c.Id, $"{c.Name} · {c.Bypass}", ready && c.Bypass is "switched off" or Launcher.HeldBypass ? c.Id : null, 28)
+                                     : MakeTube(c.Id, c.Name, false, 28, rev: false, ready ? c.Id : null)));
+        teeth.Add(("collect", int.MaxValue, MakeTube("collect", "Collecting the results", false, 28, rev: false, null)));
+        // rows: a tooth, then a gap (wider between groups, where the spine breaks)
+        int row = 0;
+        var firstRow = new Dictionary<int, int>(); var lastRow = new Dictionary<int, int>();
+        var ids = new Dictionary<int, List<string>>();
+        for (int i = 0; i < teeth.Count; i++)
         {
-            bool rev = rows.Count % 2 == 1;
-            if (c.Bypass is not null)
-                rows.Add((c.Id, 28, 14, 14, BypassLine(c.Id, $"{c.Name} · {c.Bypass}", ready && c.Bypass is "switched off" or Launcher.HeldBypass ? c.Id : null, 28)));
-            else rows.Add((c.Id, 28, 14, 14, MakeTube(c.Id, c.Name, false, 28, rev, ready ? c.Id : null)));
-        }
-        rows.Add(("collect", 28, 14, 14, MakeTube("collect", "Collecting the results", false, 28, rows.Count % 2 == 1, null)));
-        for (int i = 0; i < rows.Count; i++)
-        {
-            Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(rows[i].Height) });
-            if (i < rows.Count - 1) Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(12) });
-            Grid.SetRow(rows[i].El, 2 * i); Grid.SetColumn(rows[i].El, 1);
-            Root.Children.Add(rows[i].El);
-            if (i == rows.Count - 1) continue;
-            // the bend to the next row: on the right after an even row, on the left after an odd one
-            bool right = i % 2 == 0;
-            var bend = new Border
+            var (id, g, el) = teeth[i];
+            Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
+            Grid.SetRow(el, row); Grid.SetColumn(el, 1);
+            el.Margin = new Thickness(0);
+            Root.Children.Add(el);
+            if (!firstRow.ContainsKey(g)) firstRow[g] = row;
+            lastRow[g] = row;
+            (ids.TryGetValue(g, out var l) ? l : ids[g] = new()).Add(id);
+            // the tooth's stub from the spine
+            var stub = new Border { Height = SpineW, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(SpineW + 2, 0, 0, 0), Background = B(Grey),
+                                    CornerRadius = new CornerRadius(0, 3, 3, 0) };
+            Grid.SetRow(stub, row); Grid.SetColumn(stub, 0);
+            Root.Children.Add(stub);
+            string tid = id;
+            Spine.Add((stub, mm => Started(mm, tid) || Passed(mm, tid)));
+            row++;
+            if (i < teeth.Count - 1)
             {
-                BorderBrush = B(Grey), BorderThickness = right ? new Thickness(0, 6, 6, 6) : new Thickness(6, 6, 0, 6),
-                CornerRadius = right ? new CornerRadius(0, 16, 16, 0) : new CornerRadius(16, 0, 0, 16),
-                Margin = new Thickness(right ? -2 : 4, rows[i].Leave - 3, right ? 4 : -2, rows[i + 1].Height - rows[i + 1].Join - 3),
-            };
-            Grid.SetRow(bend, 2 * i); Grid.SetRowSpan(bend, 3); Grid.SetColumn(bend, right ? 2 : 0);
-            Root.Children.Add(bend);
-            Bends.Add((bend, rows[i].Id, rows[i + 1].Id));
+                bool between = teeth[i + 1].Group != g;
+                Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(between ? 16 : 8) });
+                if (between)
+                {
+                    // the joint to the next group: a thin line down the spine's middle, lit once this group is over
+                    var joint = new Border { Width = 2, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(SpineW / 2 + 1, 0, 0, 0), Background = B(Grey) };
+                    Grid.SetRow(joint, row); Grid.SetColumn(joint, 0);
+                    Root.Children.Add(joint);
+                    var done = ids[g].ToList();
+                    Spine.Add((joint, mm => done.All(d => Passed(mm, d))));
+                }
+                row++;
+            }
+        }
+        // each group's stretch of the spine, top of its first tooth to bottom of its last; a group of several checks says
+        // what it is in its tooltip
+        foreach (var g in firstRow.Keys)
+        {
+            var members = ids[g].ToList();
+            var part = new Border { Width = SpineW, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(2, 4, 0, 4), CornerRadius = new CornerRadius(3), Background = B(Grey) };
+            Grid.SetRow(part, firstRow[g]); Grid.SetRowSpan(part, lastRow[g] - firstRow[g] + 1); Grid.SetColumn(part, 0);
+            if (members.Count > 1)
+            {
+                part.ToolTip = GroupTip;
+                Panel.SetZIndex(part, 1);
+            }
+            Root.Children.Add(part);
+            Spine.Add((part, mm => members.Any(d => Started(mm, d) || Passed(mm, d))));
         }
     }
+
+    /// <summary>A group's tooltip on the spine.</summary>
+    internal const string GroupTip = "These checks need nothing from one another, so they can run at the same time.";
+
+    /// <summary>The spine's parts, for the state tools and tests: how many there are and which are lit now.</summary>
+    internal static (int Parts, int Lit) SpineState() => (Spine.Count, Spine.Count(p => p.Part.Background is SolidColorBrush b && b.Color == (Color)ColorConverter.ConvertFromString(Blue)));
 
     static FrameworkElement BypassLine(string id, string label, string? switchFor, double h)
     {
@@ -426,11 +467,10 @@ internal static class PipelineView
     static void Pour(Border bend, bool passed)
     {
         var target = (Color)ColorConverter.ConvertFromString(passed ? Blue : Grey);
-        bool isBend = double.IsNaN(bend.Width);
-        var brush = isBend ? bend.BorderBrush as SolidColorBrush : bend.Background as SolidColorBrush;
+        var brush = bend.Background as SolidColorBrush;
         if (brush is not null && brush.Color == target) return;
         var fresh = new SolidColorBrush(brush?.Color ?? target);
-        if (isBend) bend.BorderBrush = fresh; else bend.Background = fresh;
+        bend.Background = fresh;
         if (passed && bend.IsLoaded && Motion()) fresh.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(target, TimeSpan.FromMilliseconds(600)));
         else fresh.Color = target;
     }
