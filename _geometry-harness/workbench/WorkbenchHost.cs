@@ -302,6 +302,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                                      : Item(C(ViewTints.InTheWayColour), false, $"{nm}: in the way of the drop", "the selected object already passes through this, so Drop to surface refused"));
         }
         foreach (var ne in _navCompare.KeyEntries()) _key.Children.Add(Item(C(ne.Colour), false, ne.Words, ne.Tip));
+        // item 47: the Markers layer's collision and navcut boxes, told apart by colour
+        if (_markerGizmos is { Enabled: true } mg)
+        {
+            static OpenTK.Mathematics.Vector3 G(Vector3 v) => new(v.X, v.Y, v.Z);
+            if (mg.Showing(MarkerShapeTable.CollisionBoxKind) is var cbn and > 0)
+                _key.Children.Add(Item(C(G(MarkerShapeTable.CollisionBoxColour)), false, $"collision box ({cbn})", "a collision box at its real size, in its own colour: NPCs and the player collide with it"));
+            if (mg.Showing(MarkerShapeTable.NavcutBoxKind) is var ncn and > 0)
+                _key.Children.Add(Item(C(G(MarkerShapeTable.NavcutBoxColour)), false, $"navcut box ({ncn})", "a navcut box at its real size: the game takes the navmesh under it away, so NPCs do not walk there"));
+        }
         if (_viewState?.NavHighlighted == true && ViewLayers.IsOn(Layer.Navmesh))
             _key.Children.Add(Item(C(ViewTints.NavUnderColour), false, "navmesh under the selected object", "the navmesh triangles under where the selected object is now; the Navmesh button shows or hides them"));
         var words = ResultRules.Groups.ToDictionary(g => g.Value.Mark, g => g.Value.Words);
@@ -1117,6 +1126,29 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 var n = Vector3.Cross(corners[1] - corners[0], corners[2] - corners[0]);
                 if (n.X * n.X + n.Y * n.Y > 1e-6f) faceYaw = (MathF.Atan2(n.X, n.Y) * 180f / MathF.PI + 360f) % 360f;
             }
+        }
+        else if (_opt.UndrawnAt is { } boxAt && boxAt.TryGetValue(key, out var boxPlace) && MarkerPlaceOf(key, boxPlace) is var mp
+                 && MarkerShapeTable.BoxKind(mp.BaseEditorId, mp.Primitive, mp.Navcut) is { } boxKind)
+        {
+            // item 47: a collision or navcut box is drawn as its own box at real size, as the Markers layer draws it
+            var corners = new List<Vector3>();
+            foreach (var (a, b2, c2) in MarkerGizmos.VolumeTriangles(mp))
+            {
+                ConflictMarks.AddTriangle(tris, TexturedScene.YUp(a), TexturedScene.YUp(b2), TexturedScene.YUp(c2));
+                corners.Add(a); corners.Add(b2); corners.Add(c2);
+            }
+            min = corners.Aggregate(Vector3.Min); max = corners.Aggregate(Vector3.Max);
+            // its twelve edges: each box face is two triangles, and the edges one triangle of a face has are the face's own
+            var turn = SpatialOverlap.RefrRotation(mp.Rotation);
+            var h = new Vector3(mp.Primitive!.Value.Bounds.X, mp.Primitive.Value.Bounds.Y, mp.Primitive.Value.Bounds.Z) * 0.5f;
+            Vector3 V(int x, int y, int z) => TexturedScene.YUp(mp.World(new Vector3(x * h.X, y * h.Y, z * h.Z), turn));
+            foreach (var (x, y, z, dx, dy, dz) in new[] { (-1, -1, -1, 1, 0, 0), (-1, 1, -1, 1, 0, 0), (-1, -1, 1, 1, 0, 0), (-1, 1, 1, 1, 0, 0),
+                                                         (-1, -1, -1, 0, 1, 0), (1, -1, -1, 0, 1, 0), (-1, -1, 1, 0, 1, 0), (1, -1, 1, 0, 1, 0),
+                                                         (-1, -1, -1, 0, 0, 1), (1, -1, -1, 0, 0, 1), (-1, 1, -1, 0, 0, 1), (1, 1, -1, 0, 0, 1) })
+                lines.Add((V(x, y, z), V(x + 2 * dx, y + 2 * dy, z + 2 * dz)));
+            var bb = mp.Primitive.Value.Bounds;
+            what = FormattableString.Invariant($"its {boxKind.ToLowerInvariant()}, {bb.X * mp.Scale:0} by {bb.Y * mp.Scale:0} by {bb.Z * mp.Scale:0} units as the record sizes it");
+            shaded = true;
         }
         else if (_opt.UndrawnAt is { } at && at.TryGetValue(key, out var place))
         {
@@ -1962,17 +1994,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var planes = _opt.PickShapes.Where(s => s.Kind == PickKind.Plane && s.Plane is not null).Select(s => s.Plane!.Key).ToHashSet();
         var places = (_opt.UndrawnAt ?? new Dictionary<FormKey, UndrawnPlace>()).Where(kv => !planes.Contains(kv.Key))
             .Where(kv => !_live.Available || _live.HoldsWhole(LiveSlicer.CellOf(kv.Value.Position.X, kv.Value.Position.Y)))   // markers of the loaded cells
-            .Select(kv =>
-            {
-                var (outcome, baseEd) = _opt.RefOutcomes is { } ro && ro.TryGetValue(kv.Key, out var o) ? o : ("", null);
-                bool marker = outcome == "marker";
-                var b = kv.Value.Base;
-                string? type = !b.IsNull && _opt.BaseTypes is { } bt && bt.TryGetValue(b, out var t) ? t : null;
-                var p = kv.Value.Position;
-                var u = kv.Value;
-                return new MarkerPlace(kv.Key, new Vector3(p.X, p.Y, p.Z), u.Rotation, marker, MarkerPlace.KindOf(marker, baseEd, type), b, baseEd,
-                                       u.Scale > 0 ? u.Scale : 1f, u.Model, type, u.Light, u.Primitive);
-            }).ToList();
+            .Select(kv => MarkerPlaceOf(kv.Key, kv.Value)).ToList();
         _markerGizmos = new MarkerGizmos(places, DragonLandingChoice.Current);
         renderer.Overlays.Add(_markerGizmos);
         var facts = new LayerFacts(_opt.Interior, NavBuilt: navEntry != "off", NavLeftOut: SceneDirector.Order is { Navmesh: false },
@@ -1982,7 +2004,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Navmesh: on => { InteractiveViewer.ApplyNavMode(_opt, on ? navEntry : "off"); UpdateKey(); },
             Planes: on => _opt.ShowPlanes = on,
             Borders: on => { _bordersOn = on; ApplyBorders(); },
-            Markers: on => { _markerGizmos.Enabled = on; if (on) ReadMarkerShapes(_markerGizmos); },   // read once shown, not before
+            Markers: on => { _markerGizmos.Enabled = on; if (on) ReadMarkerShapes(_markerGizmos); UpdateKey(); },   // read once shown, not before
             Marks: on => { _marks.Enabled = on; UpdateKey(); },
             Boxes: on => { _resultMarks.Enabled = on; UpdateKey(); },
             Outlines: on => _marks.Outlines = on,
@@ -1991,6 +2013,20 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     bool _bordersOn;
+
+    /// <summary>A place the game does not draw, as the Markers layer lists and draws it: its kind (a collision or navcut box
+    /// by <see cref="MarkerShapeTable.BoxKind"/>, else <see cref="MarkerPlace.KindOf"/>), its base and its shape's facts.</summary>
+    MarkerPlace MarkerPlaceOf(FormKey key, UndrawnPlace u)
+    {
+        var (outcome, baseEd) = _opt.RefOutcomes is { } ro && ro.TryGetValue(key, out var o) ? o : ("", null);
+        bool marker = outcome == "marker";
+        var b = u.Base;
+        string? type = !b.IsNull && _opt.BaseTypes is { } bt && bt.TryGetValue(b, out var t) ? t : null;
+        var p = u.Position;
+        return new MarkerPlace(key, new Vector3(p.X, p.Y, p.Z), u.Rotation, marker,
+                               MarkerShapeTable.BoxKind(baseEd, u.Primitive, u.Navcut) ?? MarkerPlace.KindOf(marker, baseEd, type), b, baseEd,
+                               u.Scale > 0 ? u.Scale : 1f, u.Model, type, u.Light, u.Primitive, u.Navcut);
+    }
 
     // The Markers layer's meshes, read through the scene's load order's own assets (its archives and loose files, so a
     // mod's replacement wins), once per load order and once per mesh.
@@ -2090,7 +2126,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         HoverMarker(null);
         var said = $"Markers: all {kinds.Count} kinds {(on ? "shown" : "hidden")}"
                  + (on && _layers.Has(Layer.Markers) && _markerGizmos is { Enabled: false } ? "; the Markers layer is hidden, so they show when Markers is shown" : "");
-        Say(said); _layerBar?.Refresh(); Invalidate("layer");
+        Say(said); _layerBar?.Refresh(); UpdateKey(); Invalidate("layer");
         return said;
     }
 
@@ -2104,7 +2140,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         int shown = kinds.Count(k => ViewLayers.MarkerKindOn(k.Kind));
         var said = $"Markers: {kind} {(on ? "shown" : "hidden")} ({shown} of {kinds.Count} kinds shown)"
                  + (_layers.Has(Layer.Markers) && !_markerGizmos!.Enabled ? "; the Markers layer is hidden, so it shows when Markers is shown" : "");
-        Say(said); _layerBar?.Refresh(); Invalidate("layer");
+        Say(said); _layerBar?.Refresh(); UpdateKey(); Invalidate("layer");
         return said;
     }
 

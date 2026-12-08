@@ -28,6 +28,9 @@ internal readonly record struct MarkerShape(MarkerDraw Draw, string? Mesh = null
 /// <item>A base with no model takes the Creation Kit's shape for its record type: an idle marker, a sound marker, a
 /// decal (a texture set placed on its own), and a light by its kind (<see cref="LightMesh"/>).</item>
 /// <item>An activator with no model and a box or sphere primitive of its own (a trigger) is drawn as that volume.</item>
+/// <item>A collision box (the Creation Kit's CollisionMarker with a box primitive, item 47) is drawn as its box at real
+/// size, in its primitive's own colour; a navcut box (one on a navmesh-obstacle collision layer, <see cref="SkyWright.Engine.NavcutLayers"/>)
+/// in <see cref="NavcutBoxColour"/>, so the two are told apart. Each is its own kind in the Markers menu and the key.</item>
 /// <item>Anything else keeps the stem or diamond: no shape is invented for it.</item>
 /// <item>A dragon landing marker is its landing pad, or, when the Settings tab chooses <see cref="DragonLanding.Dragon"/>,
 /// the posed dragon model tinted in the pad's own colour, with the pad drawn instead if the model cannot be read.</item>
@@ -43,6 +46,32 @@ internal static class MarkerShapeTable
     internal static readonly Vector4 DragonTint = new(0.77f, 0.23f, 0.17f, 0.4f);
 
     internal static MarkerShape For(MarkerPlace p) => For(p, DragonLanding.Pad);
+
+    /// <summary>The Creation Kit's collision box base (Skyrim.esm 000021): a collision box and a navcut box are both one.</summary>
+    internal const string CollisionMarker = "CollisionMarker";
+    internal const string CollisionBoxKind = "Collision box", NavcutBoxKind = "Navcut box";
+    /// <summary>A navcut box's colour: teal, apart from the collision box's own yellow (both carry yellow in their
+    /// primitive, so the record's colour cannot tell them apart), the trigger's orange and the markers' violet. A named
+    /// choice; the Creation Kit's own colour for navcut boxes was not established.</summary>
+    internal static readonly Vector3 NavcutBoxColour = new(0.1f, 0.8f, 0.7f);
+    /// <summary>The key's swatch for a collision box: the yellow its primitive carries in the game's files (each box is drawn
+    /// in its own primitive's colour).</summary>
+    internal static readonly Vector3 CollisionBoxColour = new(1f, 1f, 0f);
+    /// <summary>A volume whose primitive names no colour.</summary>
+    internal static readonly Vector3 VolumeColour = new(1f, 0.55f, 0.1f);
+
+    /// <summary>Whether a place is a collision box or a navcut box: the collision marker base with a box of its own.</summary>
+    internal static bool IsCollisionBox(string? baseEditorId, SkyWright.Engine.PlacedPrimitiveInfo? prim) =>
+        string.Equals(baseEditorId, CollisionMarker, StringComparison.OrdinalIgnoreCase) && prim is { Type: "Box" } b && b.Bounds.X > 0 && b.Bounds.Y > 0 && b.Bounds.Z > 0;
+
+    /// <summary>The kind a box place is listed as (the Markers menu, the tip, the key), or null for any other place.</summary>
+    internal static string? BoxKind(string? baseEditorId, SkyWright.Engine.PlacedPrimitiveInfo? prim, bool navcut) =>
+        IsCollisionBox(baseEditorId, prim) ? (navcut ? NavcutBoxKind : CollisionBoxKind) : null;
+
+    /// <summary>The colour a volume is drawn in: a navcut box's own, else its primitive's colour, else <see cref="VolumeColour"/>.</summary>
+    internal static Vector3 VolumeColourOf(MarkerPlace p) =>
+        p.Navcut && IsCollisionBox(p.BaseEditorId, p.Primitive) ? NavcutBoxColour
+        : p.Primitive?.Colour is { } pc && (pc.X > 0 || pc.Y > 0 || pc.Z > 0) ? new Vector3(pc.X, pc.Y, pc.Z) : VolumeColour;
 
     internal static MarkerShape For(MarkerPlace p, DragonLanding dragon)
     {
@@ -61,6 +90,7 @@ internal static class MarkerShapeTable
             _ => null,
         };
         if (mesh is not null) return new(MarkerDraw.Mesh, mesh);
+        if (IsCollisionBox(p.BaseEditorId, p.Primitive)) return new(MarkerDraw.Volume);
         if (p.BaseType == "Activator" && p.Primitive is { Type: "Box" or "Sphere" } prim && prim.Bounds.X > 0 && prim.Bounds.Y > 0 && prim.Bounds.Z > 0)
             return new(MarkerDraw.Volume);
         return new(MarkerDraw.Diamond);

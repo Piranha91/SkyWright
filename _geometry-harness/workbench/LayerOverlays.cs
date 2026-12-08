@@ -123,7 +123,8 @@ internal sealed class CellBorders : IRenderOverlay
 /// kind in the modder's words (<see cref="KindOf"/>), its base, and what shapes it: its scale, the base's model (an
 /// editor marker's), its base's record type, a light's kind and its own primitive (<see cref="UndrawnPlace"/>).</summary>
 internal sealed record MarkerPlace(FormKey Key, Vector3 At, Vec3 Rotation, bool Marker, string Kind, FormKey Base, string? BaseEditorId,
-                                   float Scale = 1f, string? Model = null, string? BaseType = null, string? Light = null, PlacedPrimitiveInfo? Primitive = null)
+                                   float Scale = 1f, string? Model = null, string? BaseType = null, string? Light = null, PlacedPrimitiveInfo? Primitive = null,
+                                   bool Navcut = false)
 {
     /// <summary>A static editor marker's kind is its base's editor ID (XMarkerHeading, MapMarker...), a few each scene;
     /// any other marker is named by its base's record type (furniture markers for sitting and leaning, activator markers
@@ -156,8 +157,6 @@ internal sealed record MarkerPlace(FormKey Key, Vector3 At, Vec3 Rotation, bool 
 internal sealed class MarkerGizmos : IRenderOverlay
 {
     internal static readonly GlVec3 MarkerColour = new(0.65f, 0.45f, 1f), NoModelColour = new(1f, 0.9f, 0.3f);
-    /// <summary>A trigger whose primitive names no colour is drawn in this one.</summary>
-    internal static readonly Vector3 VolumeColour = new(1f, 0.55f, 0.1f);
     /// <summary>The shapes' own alphas run from 0.2 (a light's outer shell) to 1; the faintest are lifted to this so they read
     /// over the scene, and alphas are drawn in steps of <see cref="AlphaStep"/> (one draw each). A trigger's volume, often
     /// hundreds of units across, is fainter so what stands inside it still reads.</summary>
@@ -296,13 +295,10 @@ internal sealed class MarkerGizmos : IRenderOverlay
                     _boxes[i] = (min, max);
                     break;
                 case MarkerDraw.Volume:
-                    var prim = p.Primitive!.Value;
-                    var colour = prim.Colour is { } pc && (pc.X > 0 || pc.Y > 0 || pc.Z > 0) ? new Vector3(pc.X, pc.Y, pc.Z) : VolumeColour;
-                    var half = new Vector3(prim.Bounds.X, prim.Bounds.Y, prim.Bounds.Z) * 0.5f;   // Bounds are full extents
+                    var colour = MarkerShapeTable.VolumeColourOf(p);
                     var vmin = new Vector3(float.MaxValue); var vmax = new Vector3(float.MinValue);
-                    foreach (var (a, b, c) in prim.Type == "Sphere" ? SphereTriangles(half.X) : BoxTriangles(half))
+                    foreach (var (wa, wb, wc) in VolumeTriangles(p))
                     {
-                        Vector3 wa = p.World(a, turn), wb = p.World(b, turn), wc = p.World(c, turn);
                         vmin = Vector3.Min(vmin, Vector3.Min(wa, Vector3.Min(wb, wc))); vmax = Vector3.Max(vmax, Vector3.Max(wa, Vector3.Max(wb, wc)));
                         Shell(byAlpha, colour, VolumeAlpha, wa, wb, wc);
                         tris++;
@@ -421,6 +417,20 @@ internal sealed class MarkerGizmos : IRenderOverlay
         yield return (tip, tip - face * 20f + side * 13f);
         yield return (tip, tip - face * 20f - side * 13f);
     }
+
+    /// <summary>A place's own primitive in the world (Skyrim space), at real size: its bounds are full extents, so the
+    /// volume reaches half of each way from where the reference stands, scaled and turned as it is.</summary>
+    internal static IEnumerable<(Vector3, Vector3, Vector3)> VolumeTriangles(MarkerPlace p)
+    {
+        if (p.Primitive is not { } prim) yield break;
+        var turn = SpatialOverlap.RefrRotation(p.Rotation);
+        var half = new Vector3(prim.Bounds.X, prim.Bounds.Y, prim.Bounds.Z) * 0.5f;   // Bounds are full extents
+        foreach (var (a, b, c) in prim.Type == "Sphere" ? SphereTriangles(half.X) : BoxTriangles(half))
+            yield return (p.World(a, turn), p.World(b, turn), p.World(c, turn));
+    }
+
+    /// <summary>How many places of <paramref name="kind"/> the layer draws now (its kind switched on in the menu).</summary>
+    internal int Showing(string kind) => ViewLayers.MarkerKindOn(kind) ? _places.Count(p => p.Kind == kind) : 0;
 
     /// <summary>A box of half extents <paramref name="h"/> about the origin, 12 triangles wound outward.</summary>
     internal static IEnumerable<(Vector3, Vector3, Vector3)> BoxTriangles(Vector3 h)
