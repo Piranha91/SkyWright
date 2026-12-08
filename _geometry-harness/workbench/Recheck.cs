@@ -17,8 +17,10 @@ internal sealed record RecheckResult(RowVerdict Row, IReadOnlyList<RowVerdict> N
 {
     /// <summary>What the patch actually changes, read back from the bytes the probes measured (proposal 03 R0, R1).</summary>
     public PatchDelta? Delta { get; init; }
-    /// <summary>A merged row's re-check in short parts (<see cref="ClashMerge.Parts"/>); null for a row that holds no other.</summary>
-    public string? Parts { get; init; }
+    /// <summary>A merged row's re-check (item 34): the sentence for what it holds (<see cref="ClashMerge.Recheck"/>) and,
+    /// in the modder's words, what was re-checked ("overlapping objects"); null for a row that holds no other.</summary>
+    public string? Held { get; init; }
+    public string? Own { get; init; }
     /// <summary>The proof's receipt beside its emits (R1).</summary>
     public string? Receipt { get; init; }
     /// <summary>The proof's coverage counts (R3).</summary>
@@ -565,13 +567,16 @@ internal static class Recheck
         string what = r.Disabled is not null ? $"the disabled object(s) {r.Disabled}" : r.Nudged is not null ? $"the nudged object(s) {r.Nudged}" : "the moved reference";
         var created = r.New.Concat(r.ContactNew ?? Array.Empty<RowVerdict>()).ToList();
         string news = created.Count == 0 ? $"no new conflict involving {what}" : $"{created.Count} new conflict(s) involving {what}: " + string.Join("; ", created.Select(n => n.Id));
-        string word = r.ContactNote is { } note ? $"{r.Row.Word} as an overlap, but {note}" : r.Parts?.TrimEnd('.') ?? r.Row.Word;
-        if (r.Row.Word == "resolved" && LostWords(r) is { } lost) word += $", but {lost}, so it is not called resolved";
+        string said = ClashMerge.Said(r.Row.Word, r.Own);
+        string word = r.ContactNote is { } note ? $"{said} as an overlap, but {note}" : said;
+        // the same predicate NudgeBanner and NudgeOutcome use: a merged row's "resolved where re-checked" loses it too
+        if (ClashMerge.ResolvedHere(r.Row.Word) && LostWords(r) is { } lost) word += $", but {lost}, so it is not called resolved";
         // R5: the properties proved, stated: an overlap re-check says nothing about navigation over a navmesh the patch changes
         if (r.Delta is { Navmesh.Count: > 0 } nd) word += $" (the patch also changes {nd.Navmesh.Count} navmesh record(s), which this re-check does not judge; navigation is not shown sound by it)";
         if (r.Others is { Count: > 0 } others)
             news += $". The {others.Count} other row(s) naming them: " + string.Join(", ", others.GroupBy(o => o.Word).Select(g => $"{g.Count()} {g.Key}"));
-        return FormattableString.Invariant($"re-check of {Which(r, nameOf ?? (k => k))}: {word}. {news}. ({r.Verdict}; {r.WallSeconds:0.0} s)");
+        // what a merged row holds is its own plain sentence after the word, not a clause inside it
+        return FormattableString.Invariant($"re-check of {Which(r, nameOf ?? (k => k))}: {word}.{(r.Held is { } h ? " " + h : "")} {news}. ({r.Verdict}; {r.WallSeconds:0.0} s)");
     }
 
     /// <summary>A nudge's re-check in a few words, for the Edits line (review E2); the same conditions as <see cref="NudgeBanner"/>.</summary>
@@ -659,7 +664,7 @@ internal static class Recheck
         bool routeOk = r.Route?.Word == "held";
         var oldCut = r.Route is { Remains.Count: > 0 } rr ? $"; {string.Join(" and ", rr.Remains.Select(nameOf))} already blocked a walking route before the move and still {(rr.Remains.Count == 1 ? "does" : "do")}" : "";
         if (contactOk && routeOk && r.TouchesWhy is null && r.Delta is not { Class: PatchClass.Outside } && LostWords(r) is null)
-            return $"{head}: {(r.Parts is { } parts ? parts : "resolved.")} {me} is clear of {them}, nothing is left in the air and no walking route is cut{touches}{oldCut}.";
+            return $"{head}: {ClashMerge.Said(r.Row.Word, r.Own)}. {me} is clear of {them}, nothing is left in the air and no walking route is cut{touches}{oldCut}.{(r.Held is { } h ? " " + h : "")}";
         var missing = NudgeMissing(r);
         string tail = missing.Count == 0 ? "So it is not called resolved." : $"{char.ToUpperInvariant(missing[0][0])}{missing[0][1..]}{string.Concat(missing.Skip(1).Select(m => ", and " + m))}, so it is not called resolved.";
         return $"{head}: {me} is clear of {them}{(contactOk ? " and nothing is left in the air" : "")}{touches}. {tail}";

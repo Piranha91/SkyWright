@@ -3676,9 +3676,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             // counted as resolved for that part
             if (open.Also.Count > 0)
             {
-                var (word, parts, said) = ClashMerge.Recheck(open, r.Row.Word, Shell.ScenePolicy);
+                var (word, held, said) = ClashMerge.Recheck(open, r.Row.Word, Shell.ScenePolicy);
                 foreach (var line in said) Say(line);
-                r = r with { Row = r.Row with { Word = word }, Parts = parts };
+                r = r with { Row = r.Row with { Word = word }, Held = held, Own = ProbeNames.Of(open.Row.CheckId).ToLowerInvariant() };
             }
             LastRecheck = r;
             Shell.SetBanner(Recheck.Banner(r, NameOf));

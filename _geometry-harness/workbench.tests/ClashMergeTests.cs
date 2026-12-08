@@ -200,22 +200,43 @@ public sealed class ClashMergeTests
     public void A_merged_rows_recheck_reads_in_two_parts()
     {
         var merged = Read().Ranked.First(r => r.Also.Count == 1);
-        var (word, parts, said) = ClashMerge.Recheck(merged, "resolved", Policy());
+        var (word, held, said) = ClashMerge.Recheck(merged, "resolved", Policy());
         Assert.Equal(ClashMerge.ResolvedWhereRechecked, word);
-        Assert.Equal($"{ProbeNames.Of(Overlap)}: resolved. After a switch: not re-checked here; scan again to confirm.", parts);
-        Assert.Equal(new[] { "re-check: after a switch: not re-checked here; scan again to confirm." }, said);
-        foreach (var text in said.Append(parts!).Append(word))
+        Assert.Equal("After a switch, it is not re-checked here; scan again to confirm.", held);
+        Assert.Equal(new[] { "re-check: after a switch, it is not re-checked here; scan again to confirm." }, said);
+        foreach (var text in said.Append(held!).Append(word))
             Assert.DoesNotMatch(@"state\.|geometry\.|\brow\b|probe", text);
         Assert.True(ClashMerge.ResolvedHere(word));
         // any word but resolved stands as it is
         Assert.Equal("still there", ClashMerge.Recheck(merged, "still there", Policy()).Word);
         // a row that holds nothing re-checks as before
         var rim = Read().Ranked.Single(r => r.Row.RefKey == Rim);
-        Assert.Equal(("resolved", (string?)null), (ClashMerge.Recheck(rim, "resolved", Policy()).Word, ClashMerge.Recheck(rim, "resolved", Policy()).Parts));
-        // the banner a re-check shows says the parts, not "not resolved"
-        var r = new RecheckResult(new RowVerdict("row-1", word, "", ""), Array.Empty<RowVerdict>(), "v", Array.Empty<string>(), "b", 1) { Parts = parts };
-        Assert.Contains(parts!, Recheck.Banner(r));
+        Assert.Equal(("resolved", (string?)null), (ClashMerge.Recheck(rim, "resolved", Policy()).Word, ClashMerge.Recheck(rim, "resolved", Policy()).Held));
+        // the banner: two plain sentences, the word naming what was re-checked, then what it holds (review of round 6, 34 point 10)
+        string own = ProbeNames.Of(Overlap).ToLowerInvariant();
+        var r = new RecheckResult(new RowVerdict("row-1", word, "", ""), Array.Empty<RowVerdict>(), "v", Array.Empty<string>(), "b", 1) { Held = held, Own = own };
+        Assert.StartsWith($"re-check of the open clash: resolved for {own}. After a switch, it is not re-checked here; scan again to confirm. no new conflict", Recheck.Banner(r));
         Assert.DoesNotContain("not resolved", Recheck.Banner(r));
+    }
+
+    /// <summary>Review of round 6, 34 point 6 (a "resolved" claim): a merged row whose re-check lost coverage is not called
+    /// resolved, on the same predicate as a nudge's banner, and no part of the banner says it is.</summary>
+    [Fact]
+    public void A_merged_recheck_that_lost_coverage_is_not_called_resolved()
+    {
+        var merged = Read().Ranked.First(r => r.Also.Count == 1);
+        var (word, held, _) = ClashMerge.Recheck(merged, "resolved", Policy());
+        var r = new RecheckResult(new RowVerdict("row-1", word, "", ""), Array.Empty<RowVerdict>(), "v", Array.Empty<string>(), "b", 1)
+        {
+            Held = held, Own = ProbeNames.Of(Overlap).ToLowerInvariant(), Coverage = new ProofCoverage(3, 0, 0, null) { Lost = new[] { "2 cells" } },
+        };
+        var banner = Recheck.Banner(r);
+        Assert.Contains("but part of what the patch changed was not measured (2 cells), so it is not called resolved", banner);
+        Assert.DoesNotContain(": resolved.", banner);
+        Assert.DoesNotContain("resolved for overlapping objects.", banner);
+        // a plain row's resolved word keeps the caveat it always had
+        var plain = r with { Row = r.Row with { Word = "resolved" }, Held = null, Own = null };
+        Assert.Contains("resolved, but part of what the patch changed was not measured", Recheck.Banner(plain));
     }
 
     /// <summary>The Other issues tab's line for the switch-on check counts only the rows that did not fold, and says where

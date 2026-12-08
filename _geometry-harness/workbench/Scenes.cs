@@ -137,18 +137,22 @@ internal static class ClashMerge
     internal static string PartName(string check, SceneKeyPolicy? policy) =>
         policy?.FoldTag.GetValueOrDefault(check) is { Length: > 0 } tag ? (tag.StartsWith("also ", StringComparison.Ordinal) ? tag[5..] : tag) : ProbeNames.Of(check).ToLowerInvariant();
 
-    /// <summary>A merged row's re-check: its word and its sentence in short parts, each in the modder's words ("Overlapping
-    /// objects: resolved. After a switch: not re-checked here; scan again to confirm."), and the Log lines for the held
-    /// parts. Nothing is re-run for a held part. The sentence is null for a row that holds no other.</summary>
-    internal static (string Word, string? Parts, IReadOnlyList<string> Said) Recheck(RankedRow open, string own, SceneKeyPolicy? policy)
+    /// <summary>A merged row's re-check: its word, one plain sentence for what it holds ("After a switch, it is not
+    /// re-checked here; scan again to confirm."), and the Log lines for the held parts. Nothing is re-run for a held part.
+    /// The sentence is null for a row that holds no other.</summary>
+    internal static (string Word, string? Held, IReadOnlyList<string> Said) Recheck(RankedRow open, string own, SceneKeyPolicy? policy)
     {
         if (open.Also.Count == 0) return (own, null, Array.Empty<string>());
         static string Cap(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
         var parts = open.Also.Select(a => PartName(a.Row.CheckId, policy)).Distinct().ToList();
         return (Word(own, open.Also.Count),
-                $"{ProbeNames.Of(open.Row.CheckId)}: {own}. " + string.Join(" ", parts.Select(p => $"{Cap(p)}: not re-checked here; scan again to confirm.")),
-                parts.Select(p => $"re-check: {p}: not re-checked here; scan again to confirm.").ToList());
+                string.Join(" ", parts.Select(p => $"{Cap(p)}, it is not re-checked here; scan again to confirm.")),
+                parts.Select(p => $"re-check: {p}, it is not re-checked here; scan again to confirm.").ToList());
     }
+
+    /// <summary>A re-check word as the banner says it: "resolved where re-checked" names what was re-checked ("resolved for
+    /// overlapping objects"); any other word as it is.</summary>
+    internal static string Said(string word, string? own) => word == ResolvedWhereRechecked && own is { Length: > 0 } o ? $"resolved for {o}" : word;
 }
 
 /// <summary>Rows of one cluster with equal group-key values: instances of one problem.</summary>
