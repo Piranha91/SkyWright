@@ -57,6 +57,9 @@ public sealed class StateTally
     public int NoGeometry, NoBox, NotObstructing, Volume, PairsTested, SameSetPairs, Unchanged, StateOverlapUnmeasured;
     public int HostsLeaving, HostsArriving, DepsArriving, DepsLeaving, DepsRemainOnHost, ReSupported, FloatingOnArrival, TouchingOnArrival, ContactUnmeasured;
     public int RouteAsked, RouteUnjudged, RouteNoLine, RouteClipped, RouteNone;
+    /// <summary>Of <see cref="RouteUnjudged"/>, those the route oracle left Unjudgeable for where they stand against the state's
+    /// navcut boxes (B24), by its reason.</summary>
+    public Dictionary<string, int> RouteCutStand = new(StringComparer.Ordinal);
     /// <summary>Navcut boxes a state brings in or takes away, never asked as an obstacle (item 46, B11: NavcutRule).</summary>
     public int RouteNavcutNeverObstacle;
     public double ElapsedMs;
@@ -405,7 +408,11 @@ public sealed class StateEvaluator
                 if (!_routeMemo.TryGetValue((arm.Name, key), out var rm)) { var v0 = Route(arm, key, navcut || pbox, out var w0); _routeMemo[(arm.Name, key)] = rm = (v0, w0); if (tm is not null) Interlocked.Increment(ref tm.RouteCalls); }
                 else if (tm is not null) Interlocked.Increment(ref tm.RouteMemoHits);
                 tally.RouteAsked++;
-                if (rm.V is null || rm.V == RouteCutVerdict.Unjudgeable) tally.RouteUnjudged++;
+                if (rm.V is null || rm.V == RouteCutVerdict.Unjudgeable)
+                {
+                    tally.RouteUnjudged++;
+                    if (rm.V == RouteCutVerdict.Unjudgeable && NavcutRule.CutStandReason(rm.Why)) tally.RouteCutStand[rm.Why] = tally.RouteCutStand.GetValueOrDefault(rm.Why) + 1;
+                }
                 else if (rm.V == RouteCutVerdict.NoLine) tally.RouteNoLine++;
                 else if (rm.V == RouteCutVerdict.Clipped) tally.RouteClipped++;
                 else if (rm.V == RouteCutVerdict.None) tally.RouteNone++;

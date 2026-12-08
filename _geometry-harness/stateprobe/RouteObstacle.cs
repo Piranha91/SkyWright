@@ -34,4 +34,22 @@ static class RouteObstacle
         }
         return crosses;
     }
+
+    /// <summary>The oracle's gate before the route measurement (B24): first where the obstacle stands against the state's
+    /// navcut boxes, by the rule blockprobe asks (NavcutRule.Stand): under a box, beside one on a triangle the cut took out
+    /// whole, or partly in and partly beside, it is Unjudgeable with that reason, never a silent None; then the cheap test
+    /// (<see cref="EntersActorColumn"/>): no actor column over walkable ground is None. Null: measure the route.</summary>
+    public static RouteCutVerdict? Gate(NavCell cell, MeshColumnIndex columns, Aabb world, float top, out string why)
+    {
+        why = "";
+        if (cell.Boxes.Count > 0)
+        {
+            if (NavcutRule.NotTested(NavcutRule.Stand(cell.Index, cell.RemovedByCut, columns, world, cell.Boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset)) is { } notTested)
+            { why = notTested; return RouteCutVerdict.Unjudgeable; }
+        }
+        if (!EntersActorColumn(cell.Index, columns, SpatialOverlap.GrowDown(world, top), top)) { why = NeverEnters; return RouteCutVerdict.None; }
+        return null;
+    }
+
+    public const string NeverEnters = "never enters an actor column over walkable ground";
 }

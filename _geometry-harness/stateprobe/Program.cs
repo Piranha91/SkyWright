@@ -458,11 +458,7 @@ if (routeOn)
         var cuts = NavcutRule.Present(around, r => sx.IsNavcut(r.FormKey), r => statePop.Enabled(r.FormKey), cutGrid);
         float cutTop = field.Top;
         var ni = navIndex.GetOrAdd((w.Cell, $"{cutTop:0.###}|{string.Join(",", cuts.Select(r => r.FormKey.ToString()))}"), _ => new Lazy<NavCell>(() =>
-        {
-            var boxes = cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList();
-            var (cutNavs, _, _) = NavcutRule.Cut(navs.Values.ToList(), boxes, NavcutRule.CutClearance, cutTop, NavcutRule.CutInset);
-            return new NavCell(NavmeshIndex.Build(cutNavs.ToList(), out var _));
-        })).Value;
+            NavCell.Cut(navs.Values.ToList(), cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), cutTop))).Value;
         if (ni.Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
         TriangleSoup soup; Aabb model;
         if (navcut)
@@ -486,10 +482,13 @@ if (routeOn)
         var world = SpatialOverlap.ToWorld(model, w.Pos, w.Rot, w.Scale);
         var verts = NavcutGeometry.WorldVertices(soup, w.Pos, w.Rot, w.Scale);
         var columns = MeshColumnIndex.Build(verts, soup.Indices, triangleMaterials: soup.TriangleMaterials);
-        // The cheap test first, as blockprobe does: does the solid enter an actor column over any walkable triangle?
-        var q = SpatialOverlap.GrowDown(world, field.Top);
-        bool crosses = RouteObstacle.EntersActorColumn(ni.Index, columns, q, field.Top);
-        if (!crosses) { why = "never enters an actor column over walkable ground"; Interlocked.Increment(ref routeNoCross); return RouteCutVerdict.None; }
+        // Where it stands against the state's navcut boxes, then the cheap test, as blockprobe does (RouteObstacle.Gate, B24)
+        if (RouteObstacle.Gate(ni, columns, world, field.Top, out var gateWhy) is { } gated)
+        {
+            why = gateWhy;
+            if (gated == RouteCutVerdict.None) Interlocked.Increment(ref routeNoCross);
+            return gated;
+        }
         var graph = ni.Graph.Value;
         var facts = RouteConnectivity.Measure(ni.Index, columns, world, 256f, 16f, ActorBand.PhysicalStep, field.Top, Ladder, graph: graph, floorAt: field.Floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
         var line = facts.Line;
@@ -672,7 +671,7 @@ static void Merge(StateTally a, StateTally b)
     a.States += b.States; a.Changes += b.Changes; a.Arrivals += b.Arrivals; a.Departures += b.Departures; a.SwitchesThemselves += b.SwitchesThemselves;
     a.NoGeometry += b.NoGeometry; a.NoBox += b.NoBox; a.NoBody += b.NoBody; a.NoBodyActivator += b.NoBodyActivator; a.NoBodyDoor += b.NoBodyDoor; a.EditorMarker += b.EditorMarker; a.MarkerPrimitive += b.MarkerPrimitive; a.MarkerPrimitiveSolid += b.MarkerPrimitiveSolid; a.MarkerPrimitiveNotSolid += b.MarkerPrimitiveNotSolid; a.Decal += b.Decal; a.PlacedTrap += b.PlacedTrap; a.ActorDeparts += b.ActorDeparts; a.ActorClear += b.ActorClear; a.ActorOffNavmesh += b.ActorOffNavmesh; a.ActorInSolid += b.ActorInSolid; a.ActorFloating += b.ActorFloating; a.ActorBuried += b.ActorBuried; a.ActorUnmeasured += b.ActorUnmeasured; a.ActorCensus.AddRange(b.ActorCensus); a.PlacedTrapCensus.AddRange(b.PlacedTrapCensus); a.EffectVolume += b.EffectVolume; a.TypeOutsideRoles += b.TypeOutsideRoles; a.OverSizeCap += b.OverSizeCap; a.NotObstructing += b.NotObstructing; a.Volume += b.Volume; a.PairsTested += b.PairsTested; a.SameSetPairs += b.SameSetPairs; a.Unchanged += b.Unchanged; a.StateOverlapUnmeasured += b.StateOverlapUnmeasured;
     a.HostsLeaving += b.HostsLeaving; a.HostsArriving += b.HostsArriving; a.DepsArriving += b.DepsArriving; a.DepsLeaving += b.DepsLeaving; a.ReSupported += b.ReSupported; a.FloatingOnArrival += b.FloatingOnArrival; a.TouchingOnArrival += b.TouchingOnArrival; a.ContactUnmeasured += b.ContactUnmeasured;
-    a.RouteAsked += b.RouteAsked; a.RouteUnjudged += b.RouteUnjudged; a.RouteNoLine += b.RouteNoLine; a.RouteClipped += b.RouteClipped; a.RouteNone += b.RouteNone; a.RouteNavcutNeverObstacle += b.RouteNavcutNeverObstacle; a.ElapsedMs += b.ElapsedMs;
+    a.RouteAsked += b.RouteAsked; a.RouteUnjudged += b.RouteUnjudged; foreach (var (k, n) in b.RouteCutStand) a.RouteCutStand[k] = a.RouteCutStand.GetValueOrDefault(k) + n; a.RouteNoLine += b.RouteNoLine; a.RouteClipped += b.RouteClipped; a.RouteNone += b.RouteNone; a.RouteNavcutNeverObstacle += b.RouteNavcutNeverObstacle; a.ElapsedMs += b.ElapsedMs;
     a.OutsidePopulation += b.OutsidePopulation; a.MergedContactRows += b.MergedContactRows;
 }
 double totalS = sw.Elapsed.TotalSeconds;
@@ -911,7 +910,7 @@ if (emitPath is not null)
         new("state-overlap changed obstructing references", 0,
             new Dictionary<string, long> { ["ActualSurfacePredicateUnavailable"] = tally.StateOverlapUnmeasured }, null,
             "STATE-OVERLAP is withheld: this evaluator does not yet carry strict placed render surfaces; diagnostic boxes provide no finding or repair credit"),
-        new("route obstacles", routeMeasured, new Dictionary<string, long> { ["NoNavmesh"] = routeNoNav, ["NoGeometry"] = routeNoGeo, ["Unjudged"] = tally.RouteUnjudged }, new Dictionary<string, long> { ["DoorOrMovable"] = routeSetAside, ["NeverEntersColumn"] = routeNoCross }),
+        new("route obstacles", routeMeasured, new Dictionary<string, long> { ["NoNavmesh"] = routeNoNav, ["NoGeometry"] = routeNoGeo, ["Unjudged"] = tally.RouteUnjudged - tally.RouteCutStand.Values.Sum() }.Concat(tally.RouteCutStand.Where(kv => kv.Value > 0).Select(kv => KeyValuePair.Create(kv.Key, (long)kv.Value))).ToDictionary(kv => kv.Key, kv => kv.Value), new Dictionary<string, long> { ["DoorOrMovable"] = routeSetAside, ["NeverEntersColumn"] = routeNoCross }),
         new("contact pairs", tally.HostsLeaving + tally.HostsArriving + tally.DepsArriving, new Dictionary<string, long> { ["Unmeasured"] = tally.ContactUnmeasured }, new Dictionary<string, long> { ["ReSupported"] = tally.ReSupported, ["TouchingOnArrival"] = tally.TouchingOnArrival, ["FloatingOnArrival"] = tally.FloatingOnArrival }),
     };
     if (es is not null)

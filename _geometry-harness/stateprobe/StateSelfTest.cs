@@ -75,6 +75,43 @@ static class StateSelfTest
         t.Check("PD4-S-X4 control: O3's pose over the unflagged corridor SB2 enters", Enters(navB2, F.O3), "");
     }
 
+    /// <summary>A closed block from <paramref name="lo"/> to <paramref name="hi"/>: its columns and world box.</summary>
+    static (MeshColumnIndex Columns, Aabb World) Block(System.Numerics.Vector3 lo, System.Numerics.Vector3 hi)
+    {
+        var v = new[] { new System.Numerics.Vector3(lo.X, lo.Y, lo.Z), new(hi.X, lo.Y, lo.Z), new(hi.X, hi.Y, lo.Z), new(lo.X, hi.Y, lo.Z),
+                        new(lo.X, lo.Y, hi.Z), new(hi.X, lo.Y, hi.Z), new(hi.X, hi.Y, hi.Z), new(lo.X, hi.Y, hi.Z) };
+        var idx = new[] { 0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7 };
+        return (MeshColumnIndex.Build(v, idx), new Aabb(new Vec3(lo.X, lo.Y, lo.Z), new Vec3(hi.X, hi.Y, hi.Z), false));
+    }
+
+    /// <summary>ST-B24: the route oracle's own wiring for the navcut rule, NavCell.Cut and RouteObstacle.Gate (what Program.cs's
+    /// oracle calls), on blockprobe's BN-B13 fixture: one 500 u triangle T0 (0,0)-(500,0)-(0,500) and T1 across its long edge,
+    /// a navcut box (X, Y -120..40) over T0's corner. The cut takes T0 out whole; T1 stays.</summary>
+    static void RouteGateChecks(ProbeSelfTest t)
+    {
+        var big = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x801),
+            new[] { new Vec3(0, 0, 0), new Vec3(500, 0, 0), new Vec3(0, 500, 0), new Vec3(500, 500, 0) },
+            new[] { new NavTri(0, 1, 2, 0, -1, 1, -1), new NavTri(1, 3, 2, 0, -1, -1, 0) },
+            new Vec3(0, 0, 0), new Vec3(500, 500, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+        const float top = 112f;
+        var box = Block(new(-120, -120, -80), new(40, 40, 80));
+        var cell = NavCell.Cut(new[] { big }, new[] { box }, top);
+        var uncut = new NavCell(NavmeshIndex.Build(new[] { big }, out _));
+        (RouteCutVerdict? V, string Why) Gate(NavCell c, (MeshColumnIndex Columns, Aabb World) o) { var v = RouteObstacle.Gate(c, o.Columns, o.World, top, out var w); return (v, w); }
+        var fence = Block(new(375, 20, 0), new(385, 100, 100));     // on T0's far end, beside the box
+        var under = Block(new(5, 5, 0), new(25, 25, 100));          // under the box
+        var plank = Block(new(-60, 10, 0), new(100, 20, 100));      // across the box's edge
+        var onT1 = Block(new(390, 390, 0), new(410, 410, 100));     // on the kept triangle
+        var f = Gate(cell, fence); var u = Gate(cell, under); var p = Gate(cell, plank); var k = Gate(cell, onT1);
+        t.Check("ST-B24 the oracle's gate asks where an object stands against the state's navcut boxes: beside on the triangle the cut took out whole, under the box and across its edge are each Unjudgeable with the rule's reason; one on the kept triangle goes on to the route measurement",
+                f == (RouteCutVerdict.Unjudgeable, NavcutRule.BesideWhy) && u == (RouteCutVerdict.Unjudgeable, NavcutRule.UnderWhy)
+                && p == (RouteCutVerdict.Unjudgeable, NavcutRule.StraddlesWhy) && k.V is null,
+                $"fence {f}, under {u}, plank {p}, on T1 {k}");
+        var fu = Gate(uncut, fence);
+        t.Check("ST-B24 control: on the uncut navmesh the fence goes on to the route measurement (it is the cut, read by the gate, that makes it not tested)",
+                fu.V is null, $"{fu}");
+    }
+
     static string Row(StateRow r) => $"{r.Kind} {r.Verdict} {r.Member}/{(r.Other is { } o ? o.ToString() : "-")} {r.Population}{(r.SameSet ? " same-set" : "")}{(r.SameAuthor ? " same-author" : "")}";
     static string Rows(IEnumerable<StateRow> rows) => string.Join("; ", rows.Select(Row).OrderBy(x => x, StringComparer.Ordinal));
 
@@ -136,6 +173,7 @@ static class StateSelfTest
                 $"class {Rows(split.Class)} | resolved {Rows(split.Resolved)} | own floor {Rows(split.OwnFloor)}");
         var emitted = StateFindings.Emitted(split.Class).ToList();
         RouteChecks(t, pl);
+        RouteGateChecks(t);
         t.Check("PD4-S-E  the emit carries C1 and W1; C2 and W3 (Bethesda floor) are withheld",
                 string.Join(" ", emitted.Select(r => r.Member.ToString()).OrderBy(x => x)) == string.Join(" ", new[] { F.C1, F.W1 }.Select(k => k.ToString()).OrderBy(x => x)),
                 Rows(emitted));
