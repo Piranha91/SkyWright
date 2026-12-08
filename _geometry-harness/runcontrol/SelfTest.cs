@@ -198,6 +198,7 @@ public static partial class SelfTest
         SelfTestFinalize.RunRows(Case);
         EntryCopyCases();
         SelfTestFinalize.RunOwnCases(Case);
+        SelfTestFinalize.RunGroups(Case);
         SelfTestLighting.Run(Case);
         BoundaryCases(Skip);
         LiveCases();

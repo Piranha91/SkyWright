@@ -6164,7 +6164,7 @@ Continue a run that stopped at its budget or was interrupted, or re-check a fini
 
 Selector: `resume`
 
-Inputs: The RUN folder of a plan this program froze (--run), optionally --budget-minutes N and --rebuild-ledger (the ledger rebuilt from journal.jsonl and the receipts).
+Inputs: The RUN folder of a plan this program froze (--run), optionally --budget-minutes N, --together (the checks that are ready together run together as free memory allows; the pipeline's evaluate stage passes it unless the entry's evaluation.together is false) and --rebuild-ledger (the ledger rebuilt from journal.jsonl and the receipts).
 
 Outputs: The same files as run --run, with the line `resume: N receipt(s) reused, N invalidated, N refused-reuse`; exit 0, or 2 with one REFUSED sentence.
 
@@ -6179,7 +6179,7 @@ Source: [_geometry-harness/runcontrol/EvaluateRun.cs](../_geometry-harness/runco
 
 **How do I run a frozen plan's checks?**
 
-With --entry: take a run folder through the bundle (evalpipeline.py continues it from there). With --run RUN [--budget-minutes N]: run a plan this program froze, which the pipeline's evaluate stage starts as a child.
+With --entry: take a run folder through the bundle (evalpipeline.py continues it from there). With --run RUN [--budget-minutes N] [--together]: run a plan this program froze, which the pipeline's evaluate stage starts as a child.
 
 Selector: `run`
 

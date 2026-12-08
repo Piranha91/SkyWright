@@ -30,8 +30,8 @@ using RunControl;
 //        runcontrol bundle --run RUN [--out DIR] [--reader-cmd CMD] [--reader-env K=V]... [--mod-name PLUGIN=NAME]... [--no-names]
 //                          [--registry FILE] [--scope FILE] [--search FILE]   assemble one evidence bundle (evalrun bundle)
 //        runcontrol verify-bundle DIR [--out FILE]   check a bundle from its own files only (evalrun verify-bundle)
-//        runcontrol run    --run RUN [--budget-minutes N]   run the plan's checks (evalrun run); `run --entry` is the pipeline's
-//        runcontrol resume --run RUN [--budget-minutes N] [--rebuild-ledger]   re-check what is kept, redo the rest (evalrun resume)
+//        runcontrol run    --run RUN [--budget-minutes N] [--together]   run the plan's checks (evalrun run); `run --entry` is the pipeline's
+//        runcontrol resume --run RUN [--budget-minutes N] [--together] [--rebuild-ledger]   re-check what is kept, redo the rest (evalrun resume)
 //        runcontrol status --run RUN     print the ledger as a table (evalrun status); `status --out` is the pipeline's
 //        runcontrol population --plugin PATH... [--mod NAME...] [--instance DIR] [--target NAME...] --out FILE   (evalrun population)
 //        runcontrol tool-replay --script FILE --out DIR   replay fixed houseCARL tool calls and configuration identities into DIR

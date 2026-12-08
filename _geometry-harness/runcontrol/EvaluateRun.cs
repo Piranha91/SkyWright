@@ -44,7 +44,7 @@ public static class EvaluateRun
             {
                 object? limit = a.BudgetMinutes is { } minutes ? minutes : null;
                 ledger.OpenInvocation(resuming ? "resume" : "run", parent.RunId, null, budgetMinutes: limit);
-                var ex = new Executor(run, plan, ledger, resuming, limit) { ParentRunId = parent.RunId, Preflight = measured };
+                var ex = new Executor(run, plan, ledger, resuming, limit) { ParentRunId = parent.RunId, Preflight = measured, Together = a.Together };
                 int healed = ledger.HealInterrupted();
                 if (healed > 0) Console.Out.WriteLine($"   {healed} interrupted entr{(healed == 1 ? "y" : "ies")} re-queued");
 
@@ -99,6 +99,16 @@ public static class EvaluateRun
         return SkyWright.Engine.ScanSchedule.Order(rows).Select(i => checks[i]).ToList();
     }
 
+    /// <summary>The plan's checks in the groups that are ready together, in turn (<see cref="SkyWright.Engine.ScanSchedule.Groups"/>,
+    /// the rule the app draws the scan's comb with): every check of a group has its prerequisites in earlier groups.</summary>
+    public static List<List<PyDict>> Grouped(PyDict plan)
+    {
+        var checks = PyValue.Iter(plan["checks"]).Select(PyValue.Dict).ToList();
+        var rows = checks.Select(c => new SkyWright.Engine.ScheduledCheck(Ev.Str(c["checkId"]), PyValue.Truthy(c.Get("required")),
+            Ev.Items(c.Get("prerequisites")).OfType<string>().ToList())).ToList();
+        return SkyWright.Engine.ScanSchedule.Groups(rows).Select(g => g.Select(i => checks[i]).ToList()).ToList();
+    }
+
     /// <summary>Every row of the plan settled: reused, accounted by its plan status, or measured. The swept checks are
     /// settled once, at the position of the first; the derived checks after the loop.</summary>
     public static void Execute(Executor ex, Run parent) => Execute(ex, () => { parent.Advance(); });
@@ -117,16 +127,16 @@ public static class EvaluateRun
         var sweepChecks = SweepRows.Planned(plan);
         bool sweepDone = false;
 
-        foreach (var check in Schedule(plan))
+        // one check settled: its arms reused, accounted or measured (the swept checks all at once, at the first)
+        void Settle(PyDict check)
         {
             var adapter = PyValue.Dict(check["adapter"]);
             object? kind = adapter.Get("kind");
             string cid = Ev.Str(check["checkId"]);
             if (Ev.Eq(kind, "ordersweep-probe") && sweepChecks.Any(c => ReferenceEquals(c, check)))
             {
-                if (!sweepDone) SweepRows.Settle(ex, sweepChecks, advance);
-                sweepDone = true;
-                continue;
+                if (!sweepDone) { sweepDone = true; SweepRows.Settle(ex, sweepChecks, advance); }
+                return;
             }
             foreach (var armRow in PyValue.Iter(check["arms"]).Select(PyValue.Dict))
             {
@@ -175,6 +185,17 @@ public static class EvaluateRun
                 advance();
             }
         }
+
+        if (ex.Together)
+        {
+            // the checks ready together run together, as free memory allows; the swept checks are one of them, at the first
+            bool Swept(PyDict c) => sweepChecks.Any(s => ReferenceEquals(s, c));
+            var groups = Grouped(plan);
+            var firstSwept = groups.SelectMany(g => g).FirstOrDefault(Swept);
+            GroupRun.Run(ex, groups.Select(g => g.Where(c => !Swept(c) || ReferenceEquals(c, firstSwept)).ToList()).ToList(), Settle,
+                c => GroupRun.Need(Swept(c) ? sweepChecks : [c]));
+        }
+        else foreach (var check in Schedule(plan)) Settle(check);
 
         foreach (var check in Schedule(plan))
         {

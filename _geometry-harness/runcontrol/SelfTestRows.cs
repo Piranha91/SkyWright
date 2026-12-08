@@ -21,7 +21,7 @@ public static partial class SelfTestFinalize
         SweepSmallCases(L(D(ka["small"])["rows"]));
         Case("sweep: conflictdiff_refusal, conflictdiff's own reason read from its job log", () => Rows(L(ka["refusal"]), row =>
             Same("refusal", SweepRows.ConflictdiffRefusal((string?)row["text"]), (string?)row["want"])));
-        foreach (var c in L(ka["execute"]).Select(D)) ExecuteCase(c);
+        foreach (var c in L(ka["execute"]).Select(D)) { ExecuteCase(c); ExecuteCase(c, together: true); }
         BundleStageCases(L(ka["bundleStage"]));
         SuiteCases();
     }
@@ -109,9 +109,23 @@ public static partial class SelfTestFinalize
         res.Get("launchedExitCode") == null ? null : unchecked((int)(uint)(long)res["launchedExitCode"]!), (string?)res.Get("refused"));
 
     // One recorded run folder and the invocations of execute over it, the sweep child stood in for.
-    static void ExecuteCase(PyDict c)
+    static readonly Regex ClockText = new(@"""2026-01-01T\d\d:\d\d:\d\dZ""");
+    static readonly Regex ReceiptIdText = new(@"""[0-9a-f]{16}""");
+
+    static void ExecuteCase(PyDict c, bool together = false)
     {
-        Case($"sweep and derived rows: {S(c["name"])}", () =>
+        // together (item 35): the same rows, run by the groups that are ready together, give Python's bytes too
+        Case($"sweep and derived rows{(together ? " (together)" : "")}: {S(c["name"])}", () =>
+        {
+            var savedFree = GroupRun.FreeGB;
+            GroupRun.FreeGB = () => 1000;
+            try { return ExecuteSteps(c, together); }
+            finally { GroupRun.FreeGB = savedFree; }
+        });
+    }
+
+    static string? ExecuteSteps(PyDict c, bool together)
+    {
         {
             using var t = new Temp();
             BuildTimed(t, c["tree"]);
@@ -132,7 +146,7 @@ public static partial class SelfTestFinalize
                 {
                     var ledger = new Ledger(t.Root, plan);
                     ledger.OpenInvocation("run", $"run-{n}", null);
-                    var ex = new Executor(t.Root, plan, ledger, resume: false, budgetMinutes: step["budget"]) { ParentRunId = $"parent-{n}" };
+                    var ex = new Executor(t.Root, plan, ledger, resume: false, budgetMinutes: step["budget"]) { ParentRunId = $"parent-{n}", Together = together };
                     ex.Preflight = D(Py.Copy(programs));
                     ex.MeasureProgram = pid =>
                     {
@@ -158,21 +172,27 @@ public static partial class SelfTestFinalize
                 if (argv != null && argv.IndexOf("--deadline-seconds") is var at and >= 0) argv[at + 1] = "<seconds>";
                 string Text(string rel) => MtimeText.Replace(t.Mask(Lines(t.At(rel)))!, "\"mtimeUtc\": \"<mtime>\"");
                 var want = D(step["want"]);
+                // together, the checks of a group settle in the order they end: the same rows, files and words, in
+                // another order and under other clock readings, so those are compared by content
+                string? Clockless(string? s) => s is null ? null : ReceiptIdText.Replace(ClockText.Replace(s, "\"<t>\""), "\"<id>\"");   // a receipt's id hashes its clock readings
+                string? Rows(string? s) => !together || s is null ? s : string.Join("\n", Clockless(s)!.Split('\n').OrderBy(l => l, StringComparer.Ordinal));
+                string? Doc(string? s) => !together || s is null ? s : PyJson.Canonical(PyJson.Loads(Clockless(s)!));
+                object? Set(object? v) => together && v is List<object?> l ? l.OrderBy(x => PyJson.Dumps(x), StringComparer.Ordinal).ToList() : v;
                 string? why = Same("raised", raised, (string?)step["raised"])
                               ?? SameJson("the sweep's command line", t.Mask(argv), step["argv"])
                               ?? SameJson("the sweep's environment", env, step["env"])
-                              ?? SameJson("programs measured", measured, step["measured"])
+                              ?? SameJson("programs measured", Set(measured), Set(step["measured"]))
                               ?? Same("rows counted", advanced.ToString(), Ev.Str(step["advanced"]))
                               ?? Same("children", $"{children} {stops}", $"{Ev.Str(step["children"])} {Ev.Str(step["deadlineStops"])}")
-                              ?? Same("printed", t.Mask(stdout), S(step["stdout"]))
-                              ?? Same("ledger.json", Text("ledger.json"), Unpack(want["ledger"]))
-                              ?? Same("journal.jsonl", Text("journal.jsonl"), Unpack(want["journal"]));
+                              ?? Same("printed", Rows(t.Mask(stdout)), Rows(S(step["stdout"])))
+                              ?? Same("ledger.json", Doc(Text("ledger.json")), Doc(Unpack(want["ledger"])))
+                              ?? Same("journal.jsonl", Rows(Clockless(Text("journal.jsonl"))), Rows(Clockless(Unpack(want["journal"]))));
                 if (why == null)
                 {
                     var keys = Directory.GetFiles(t.At("receipts"), "*.json").Select(p => Path.GetFileNameWithoutExtension(p)).ToList();
                     why = Same("receipts written", string.Join(" ", PyOrder.SortedByCodePoint(keys)), string.Join(" ", PyOrder.SortedByCodePoint(D(want["receipts"]).Keys)));
                     foreach (var (key, text) in D(want["receipts"]))
-                        why ??= Same($"receipt {key}", Text($"receipts/{key}.json"), Unpack(text));
+                        why ??= Same($"receipt {key}", Doc(Text($"receipts/{key}.json")), Doc(Unpack(text)));
                     var files = Directory.GetFiles(t.Root, "*", SearchOption.AllDirectories).Select(p => PyOrder.Fwd(Path.GetRelativePath(t.Root, p)))
                         .Where(rel => !rel.StartsWith("receipts/", StringComparison.Ordinal));
                     why ??= Same("files", string.Join(" ", PyOrder.SortedByCodePoint(files)), string.Join(" ", Strings(want["files"])));
@@ -180,7 +200,7 @@ public static partial class SelfTestFinalize
                 if (why != null) return $"step '{S(step["name"])}': {why}";
             }
             return null;
-        });
+        }
     }
 
     // ---- the bundle stage, its three children stood in for

@@ -38,6 +38,8 @@ public static class StageEvaluate
             object? limit = Driver.BudgetDiffers(ctx.Entry, ctx.Out);
             var args = new List<string> { "--run", PyOrder.Fwd(run) };
             if (limit != null) args.AddRange(["--budget-minutes", PyText.Str(limit)]);
+            // the checks that are ready together run together (item 35) unless the entry asks for one at a time
+            if (ev.Get("together") is not false) args.Add("--together");
             var r = ChildLaunch.Run(ctx, PyPath.Join(sdir, "commands"), $"evaluate-{attempt:00}", ChildLaunch.Controller(verb, args), heavy: true,
                 purpose: $"runcontrol {ctx.Id} evaluate", deadlineMin: backstop, holdMin: backstop);
             var after = LedgerCounts(run);

@@ -9,6 +9,8 @@ public sealed class EvalArgs
     public string EnablePopulation = "load-time";
     public double? BudgetMinutes;
     public bool RebuildLedger;
+    /// <summary>`--together`: the checks that are ready together run together, as free memory allows.</summary>
+    public bool Together;
     public List<string> Plugins = [], Mods = [], Targets = [];
 }
 
@@ -63,6 +65,7 @@ public static class EvalCommands
                 a.BudgetMinutes = PlanArgs.PyFloat(text) ?? throw new Refusal($"{command}: --budget-minutes {PyText.Repr(text)} is not a number.");
             }
             else if (flag == "--rebuild-ledger" && command == "resume" && joined == null) a.RebuildLedger = true;
+            else if (flag == "--together" && has("run", "resume") && joined == null) a.Together = true;
             else if (flag == "--out" && has("verify-bundle", "population")) a.Out = Value();
             else if (flag == "--plugin" && command == "population") a.Plugins.Add(Value());
             else if (flag == "--mod" && command == "population") a.Mods.Add(Value());

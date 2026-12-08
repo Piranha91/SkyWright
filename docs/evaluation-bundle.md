@@ -565,6 +565,18 @@ required geometry sweep had started. Budget exhaustion is a scheduling outcome, 
 picks decides which checks get to be measured at all: it must spend the budget on what the evaluation
 requires before what it merely prefers.
 
+**Checks that are ready together run together.** With `--together` (the pipeline's evaluate stage passes it unless
+the entry's `evaluation.together` is `false`), `run` and `resume` take the plan's checks in the groups the engine's
+`ScanSchedule.Groups` gives (every check of a group has its prerequisites in earlier groups; the order sweep is one
+member of its group) and start a group's checks together, each its own probe process with its own log, receipt,
+ledger row and run record. How many run at once comes from the free physical memory measured when the group starts:
+a check starts while the memory of the checks running, its own included (the probe's measured peak, `GroupRun.cs`),
+stays under that figure less a 4 GB reserve; the others wait, are named in `evaluation/waiting.json` and print a
+`waiting for memory` line, and start as running ones end. One check always runs. A check that fails or is stopped
+leaves the others running; an error in runcontrol's own work starts nothing more, lets the running checks end and
+then stops the invocation. runcontrol's own bookkeeping (ledger, receipts, identity checks) takes one turn at a
+time; only the probes overlap. Without `--together` the checks run one at a time in `ScanSchedule.Order`.
+
 **The budget is a deadline.** `--budget-minutes` (frozen into the plan; 0 or absent = no budget, and nothing
 below applies) is a wall-time deadline for EACH `run` or `resume` invocation, measured with a monotonic
 high-resolution clock from the moment that invocation opens its executor — after the plan, ledger and premise

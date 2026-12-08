@@ -55,7 +55,21 @@ public sealed class Executor
     PyDict MeasureNow(string pid) => MeasureProgram != null ? MeasureProgram(pid) : PlanIdentity.Measure(Opts, ProbeHarness, pid);
 
     /// <summary>One child through the runner, under this invocation's deadline, its log in logs/ID.txt.</summary>
-    public ChildResult Launch(ChildJob job) => RunJob != null ? RunJob(job) : new ChildRunner("evalrun-check", Logs, Deadline).Run(job, echo: true);
+    public ChildResult Launch(ChildJob job)
+    {
+        // checks run together hold the gate for all of runcontrol's own work and let it go only while their child runs
+        var gate = Gate;
+        gate?.Release();
+        try { return RunJob != null ? RunJob(job) : new ChildRunner("evalrun-check", Logs, Deadline).Run(job, echo: true); }
+        finally { gate?.Wait(); }
+    }
+
+    /// <summary>Whether the checks that are ready together run together (`run --together`, <see cref="GroupRun"/>).</summary>
+    public bool Together { get; init; }
+
+    /// <summary>While checks run together: the one turn at runcontrol's own work (the ledger, receipts, identity checks).
+    /// A check's worker holds it from start to end except while its child runs (<see cref="Launch"/>). Null when serial.</summary>
+    public SemaphoreSlim? Gate { get; set; }
 
     public Executor(string run, PyDict plan, Ledger ledger, bool resume, object? budgetMinutes = null)
     {

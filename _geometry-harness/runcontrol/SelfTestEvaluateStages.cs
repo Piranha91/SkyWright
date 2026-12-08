@@ -98,7 +98,7 @@ public static partial class SelfTest
                    ?? Same("log folder", seen[0].dir, t.At("out/evaluate/commands"))
                    ?? Same("hold", After("--max-min"), "40") ?? Same("purpose", After("--purpose"), "runcontrol m evaluate")
                    ?? Same("lock", After("--lock"), PyOrder.Fwd(t.At("locks/HEAVY-LOCK-m-evaluate-01")))
-                   ?? Same("the command", string.Join(" ", argv.Skip(argv.IndexOf("--") + 1)), $"{Environment.ProcessPath} run --run {PyOrder.Fwd(run)}")
+                   ?? Same("the command", string.Join(" ", argv.Skip(argv.IndexOf("--") + 1)), $"{Environment.ProcessPath} run --run {PyOrder.Fwd(run)} --together")   // item 35: the checks ready together run together
                    // the outer deadline sits past the slot's own waits and hold: 60 + 20 + 40 + the margin
                    ?? (minutes > 124.9 && minutes < 125.2 ? null : $"the outer deadline is {minutes:0.00} min from the launch, not 125")
                    ?? Same("evaluate.json", PyJson.Dumps(record),
@@ -153,13 +153,13 @@ public static partial class SelfTest
             if (!first.StartsWith("exit 0") || !first.Contains(open) || !first.Contains(ScenesLine)) return "the first run: " + first;
             var status = D(PyJson.ReadPipelineFile(t.At("run/status.json")));
             string? why = Same("status", $"{status["status"]} {status["through"]} {L(status["refusals"]).Count}", "incomplete scenes 2")
-                          ?? Same("the first run's command", string.Join(" ", jobs[0].Argv.Skip(1)), $"run --run {PyOrder.Fwd(run)}");
+                          ?? Same("the first run's command", string.Join(" ", jobs[0].Argv.Skip(1)), $"run --run {PyOrder.Fwd(run)} --together");
             if (why != null) return why;
             // the next run: evaluate is not reused, and its child is `resume`; a budget the entry changed is this run's limit
             var raised = new PyDict(entry) { ["evaluation"] = Json("{\"select\": [\"geometry.object-overlap\"], \"depth\": \"standard\", \"budgetMinutes\": 120}") };
             var (jobs2, second) = EvaluateStages(t, raised, (job, n) => { StandInLedger(run, "completed", "stopped(deadline)", "completed", "skipped-user"); return Done(job); });
             if (jobs2.Count != 1) return "the second run started no evaluation: " + second;
-            why = Same("the second run's command", string.Join(" ", jobs2[0].Argv.Skip(1)), $"resume --run {PyOrder.Fwd(run)} --budget-minutes 120")
+            why = Same("the second run's command", string.Join(" ", jobs2[0].Argv.Skip(1)), $"resume --run {PyOrder.Fwd(run)} --budget-minutes 120 --together")
                   ?? (second.Contains("plan: reused (inputs and outputs unchanged)") ? null : "a budget-only change planned again: " + second)
                   ?? (second.Contains("evaluation stopped at its budget of 120 min with 1 rows open (1 stopped, 0 not started)") ? null : "the second run: " + second);
             if (why != null) return why;
