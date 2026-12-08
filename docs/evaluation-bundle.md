@@ -354,6 +354,7 @@ A normal exit is not enough. Every cause below is decided from evidence on disk:
 | `stale-inputs` | on re-validation, a consumed input is gone or no longer hashes to its recorded value, or cannot be verified at all (§6) |
 | `mixed-snapshot` | two accepted receipts of one arm consumed different content for one plugin |
 | `budget-exhausted` | the budget's deadline was reached before this check launched (`skipped-budget`), or while its child was still running (`stopped(deadline)`, §4.7 "The budget is a deadline") |
+| `stopped-by-you` | the modder stopped this one check in SkyWright while its child ran (the app's mark under the run-log folder, `StopMarks`); the receipt is `rejected(stopped-by-you)`, not a budget stop, and it is never run again in this invocation |
 | `blocked-prerequisite` | a prerequisite has no accepted receipt |
 | `completion-missing` | an ordersweep job has no record in the `jobs.jsonl` of THIS launch's folder, or a diff has no row in the `summary.json` that launch wrote (§4.4) |
 | `tool-changed` | a program the result rests on (§3.1, by role) no longer had the plan's identity when the child returned: a deploy or an edit while it ran. The receipt is `rejected(tool-changed)` and the invocation stops (§6) |

@@ -107,5 +107,62 @@ public static partial class SelfTestFinalize
             if (runs != 1) return $"a ran {runs} time(s); a refusal is not run again";
             return g.Status("a") == "rejected(refused)" ? null : $"a is {g.Status("a")}, not rejected(refused): {g.Detail("a")}";
         });
+
+        Case("together, real children: a check the modder stops mid-group (its probe killed from outside) is recorded stopped by them and not run again", () =>
+        {
+            using var g = new RealGroup();
+            string count = Path.Combine(g.Root, "a-runs"), pidFile = Path.Combine(g.Root, "a-pid");
+            // the app's Stop, as Launcher.AbortProbe does it: the mark, then the probe's process tree killed
+            var stop = Task.Run(() =>
+            {
+                for (int i = 0; i < 300 && !File.Exists(pidFile); i++) Thread.Sleep(50);
+                Thread.Sleep(200);
+                int pid = int.Parse(File.ReadAllText(pidFile).Trim());
+                StopMarks.Write(g.Store, "a");
+                using var p = Process.GetProcessById(pid);
+                p.Kill(entireProcessTree: true);
+            });
+            var (_, stdout, _) = Captured(() =>
+            {
+                g.Run(new()
+                {
+                    ["a"] = RealGroup.Ps($"Add-Content '{count}' 'run'; Set-Content '{pidFile}' $PID; Start-Sleep -Seconds 20; exit 0"),
+                    ["b"] = RealGroup.Ps("Start-Sleep -Milliseconds 4000; 'b'; exit 0"),
+                });
+                return 0;
+            });
+            stop.Wait();
+            int runs = File.Exists(count) ? File.ReadAllLines(count).Length : 0;
+            if (runs != 1) return $"a ran {runs} time(s); a check stopped by the modder is not run again: {stdout}";
+            if (g.Status("a") != "rejected(stopped-by-you)") return $"a is {g.Status("a")}, not {"rejected(stopped-by-you)"}: {g.Detail("a")}";
+            if (!stdout.Contains("check a [baseline] was stopped by you while it ran; it is not run again")) return $"the stop was not said: {stdout}";
+            return g.Status("b") == "completed" ? null : $"b is {g.Status("b")}; the other check ends on its own";
+        });
+
+        Case("together, real children: a child killed with no mark (a crash) beside another is still run again on its own", () =>
+        {
+            using var g = new RealGroup();
+            string count = Path.Combine(g.Root, "a-runs"), pidFile = Path.Combine(g.Root, "a-pid");
+            var crash = Task.Run(() =>
+            {
+                for (int i = 0; i < 300 && !File.Exists(pidFile); i++) Thread.Sleep(50);
+                Thread.Sleep(200);
+                using var p = Process.GetProcessById(int.Parse(File.ReadAllText(pidFile).Trim()));
+                p.Kill(entireProcessTree: true);
+            });
+            Captured(() =>
+            {
+                g.Run(new()
+                {
+                    // the first run is killed; the run on its own finds the pid file already there and ends at once
+                    ["a"] = RealGroup.Ps($"Add-Content '{count}' 'run'; if (Test-Path '{pidFile}') {{ 'a alone'; exit 0 }}; Set-Content '{pidFile}' $PID; Start-Sleep -Seconds 20; exit 0"),
+                    ["b"] = RealGroup.Ps("Start-Sleep -Milliseconds 4000; 'b'; exit 0"),
+                });
+                return 0;
+            });
+            crash.Wait();
+            int runs = File.Exists(count) ? File.ReadAllLines(count).Length : 0;
+            return runs == 2 && g.Status("a") == "completed" ? null : $"a ran {runs} time(s) and is {g.Status("a")}";
+        });
     }
 }

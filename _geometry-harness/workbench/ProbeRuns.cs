@@ -235,6 +235,8 @@ internal static class CheckEnds
         ["blocked(uncontained)"] = "could-not-start",
         // the time limit
         ["stopped(deadline)"] = "time", ["skipped-budget"] = "time-before",
+        // the modder's Stop on this one check (runcontrol's Executor.RunChild, StopMarks)
+        ["rejected(stopped-by-you)"] = "stopped-by-you",
         // a check this SkyWright cannot run in a scan
         ["unsupported"] = "not-built", ["manual"] = "manual",
         // continuing the search for wrongly hidden objects
@@ -342,6 +344,7 @@ internal static class CheckEnds
             "program-changed" => new("program-changed", "ran while SkyWright changed", $"{t} has no result because one of SkyWright's own programs changed while the scan ran (its files were replaced, for example by a rebuild or an update). Check again once SkyWright is not being changed."),
             "could-not-start" => new("could-not-start", "could not be started", $"{t} could not be started, because Windows would not let SkyWright watch over its program. Check again; if it happens again, send {Log}."),
             "time" => new("time", "ran out of time", $"{t} was stopped when the scan reached its time limit, so it has no result. Try \"Run only this check\", so it has the scan's whole time to itself."),
+            "stopped-by-you" => new("stopped-by-you", "stopped by you", $"You stopped {t} while it ran, so it has no result. Try \"Run only this check\" to run it again."),
             "time-before" => new("time-before", "ran out of time", $"The scan reached its time limit before {t} could start, so it has no result. Try \"Run only this check\"."),
             "not-built" => new("not-built", "cannot run here yet", $"{t} cannot run in this version of SkyWright yet, so it has no result. Switch it off, or update SkyWright."),
             // what to do is the registry's own sentence for the modder (unsupportedReason), which runcontrol puts in the row's

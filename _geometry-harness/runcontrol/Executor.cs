@@ -365,6 +365,16 @@ public sealed class Executor
         var job = new ChildJob(jobId, argv, Env: ScenePreflight.ChildEnv(Opts));
         var res = Launch(job, out bool beside);
         string log = PyPath.Join(Logs, $"{jobId}.txt");
+        // the modder's Stop on this check kills its probe from outside, which ends it like a crash; the app's mark says which
+        // it was (StopMarks): a check stopped so is recorded as stopped by them and never run again
+        if (string.IsNullOrEmpty(res.Stopped) && res.ExitCode != 0 && StopMarks.Has(Ev.Str(check["checkId"])))
+        {
+            Console.Out.WriteLine($"   {what} was stopped by you while it ran; it is not run again");
+            // a rejection, not stopped(…): the evaluate stage would take a stopped row for a budget stop to resume
+            Account(check, arm, "rejected(stopped-by-you)", "stopped-by-you", $"{what} was stopped by you in SkyWright while it ran (exit {res.ExitCode}); nothing it wrote is used",
+                part: part, runId: res.RunId, log: Ev.Exists(log) ? log : null);
+            return null;
+        }
         // a probe that failed while other checks ran beside it is run once more on its own after them; only that result
         // is recorded (not for a check stopped, a refusal, or an error in runcontrol's own work)
         res = AgainAloneIfFailedBeside(job, res, beside, what, log,

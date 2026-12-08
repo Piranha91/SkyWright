@@ -863,6 +863,8 @@ internal sealed class Launcher : IAsyncDisposable
         var exe = ExeOf(id) ?? throw new InvalidOperationException($"{ProbeNames.Of(id)} names no program in the registry.");
         var sharing = SharingProgram(id);
         lock (_gate) { AbortedChecks.Add(id); foreach (var c in sharing) AbortedChecks.Add(c); }
+        // the mark first: runcontrol reads it when the probe's end reaches it, to tell this Stop from a crash
+        foreach (var c in sharing.Prepend(id)) SkyWright.Engine.StopMarks.Write(store, c);
         var stopped = ProbeRuns.Abort(store, exe);
         // one sentence on the page's status line: what stopped, and that the rest of the scan goes on
         return (stopped.Count > 0 ? $"Stopped \"{ProbeNames.Of(id)}\"" : $"\"{ProbeNames.Of(id)}\" will stop as soon as it starts")
