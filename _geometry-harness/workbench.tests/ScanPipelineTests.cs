@@ -586,6 +586,18 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.False(ProbeRuns.Alive(r));
     }
 
+    /// <summary>The same for Stop: an open record whose process number now belongs to a process the app may not open is
+    /// left alone, and stopping does not throw (the app's stop enforcer calls it every second on a timer).</summary>
+    [Fact]
+    public void StoppingAProbeWhoseProcessNumberTheAppMayNotOpenStopsNothingAndDoesNotThrow()
+    {
+        var csrss = System.Diagnostics.Process.GetProcessesByName("csrss");
+        Assert.NotEmpty(csrss);
+        var r = new RunRecord { RunId = "reused-" + Guid.NewGuid().ToString("N"), Op = "overlapprobe", StartedUtc = _t0, Pid = csrss[0].Id, ProcessStartUtc = _t0 };
+        File.WriteAllText(Path.Combine(_run, "runlog", "active", r.RunId + ".json"), JsonSerializer.Serialize(r, RunContract.Json));
+        Assert.Empty(ProbeRuns.Abort(Path.Combine(_run, "runlog"), "overlapprobe"));
+    }
+
     /// <summary>Review of round 6, 35 point 3: a probe killed or crashed leaves its record open. Only programs still alive
     /// count: route-cut's dead probe neither shows its frozen level nor keeps its comparison's level hidden.</summary>
     [Fact]

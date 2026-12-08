@@ -796,6 +796,7 @@ internal static class ProbeRuns
             }
             catch (ArgumentException) { }                       // already gone
             catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }    // a reused pid the app may not open: not the probe
         }
         return stopped;
     }
