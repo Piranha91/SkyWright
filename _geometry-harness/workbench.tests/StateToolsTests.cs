@@ -611,7 +611,7 @@ public sealed class StateToolsTests : IAsyncLifetime
         var probes = P(r, "launcher", "probes").EnumerateArray().ToList();
         var census = probes.Single(p => P(p, "checkId").GetString() == "state.switch-census");
         Assert.True(P(census, "selected").GetBoolean(), "the switch census was not added");
-        Assert.Contains("Clashes after objects switch on", P(census, "addedFor").GetString());
+        Assert.Contains("Clashes after a switch", P(census, "addedFor").GetString());
         Assert.Equal("deep", P(r, "launcher", "depth").GetString());
         Assert.Contains("thorough", P(r, "said").GetString());
     }

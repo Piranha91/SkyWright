@@ -1061,11 +1061,11 @@ public sealed class ScanPipelineTests : IDisposable
         var l = new Launcher();
         Assert.Contains("state.switch-census", l.SwitchedOn());
         var said = l.SetSwitch("state.switch-census", false);
-        Assert.Equal("\"Objects that switch on and off\" is off, and \"Clashes after objects switch on\" with it: it needs the list of enable markers \"Objects that switch on and off\" makes.", said);
+        Assert.Equal("\"Objects that switch on and off\" is off, and \"Clashes after a switch\" with it: it needs the list of enable markers \"Objects that switch on and off\" makes.", said);
         Assert.DoesNotContain("state.switch-census", l.SwitchedOn());
         Assert.DoesNotContain("state.conditional-geometry", l.SwitchedOn());
         Assert.Equal("switched off", l.Planned().Single(p => p.Id == "state.conditional-geometry").Bypass);
-        Assert.Equal("\"Clashes after objects switch on\" is on, and \"Objects that switch on and off\" with it: it makes the list of enable markers \"Clashes after objects switch on\" needs.", l.SetSwitch("state.conditional-geometry", true));
+        Assert.Equal("\"Clashes after a switch\" is on, and \"Objects that switch on and off\" with it: it makes the list of enable markers \"Clashes after a switch\" needs.", l.SetSwitch("state.conditional-geometry", true));
         Assert.Contains("state.switch-census", l.SwitchedOn());
         // held: off unless switched on (item 33); switching it off says so
         Assert.Equal($"\"{ScanPipeline.ShortName("loadability.dangling-references")}\" is off.", l.SetSwitch("loadability.dangling-references", false));

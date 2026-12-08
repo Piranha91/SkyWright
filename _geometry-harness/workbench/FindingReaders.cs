@@ -348,7 +348,8 @@ internal static class FindingWords
     /// <summary>A row's kind of issue as the lists head its section, in a modder's words (item 28).</summary>
     internal static string KindTitle(string kind) => kind.Split('@')[0] switch
     {
-        "STATE-CONTACT" => "Sunk or floating after objects switch on",
+        // a switch's rows head their section with the check's own name, on both tabs (item 44: one owner, true for on and off)
+        "STATE-CONTACT" or "STATE-ROUTE" => ProbeNames.Of("state.conditional-geometry"),
         "CLOBBERED" => "Navmesh changed by two mods",
         "EDGE-IDX" => "Navmesh edges linked to a triangle that is not there",
         "EDGE-NOMATCH" => "Navmesh edges linked where they do not line up",
