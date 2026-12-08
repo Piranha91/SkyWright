@@ -136,6 +136,9 @@ internal static class LauncherView
     // the folders the boxes last showed from the launcher: a box is refilled only when that changes, so a refused or
     // unapplied edit stays in the box to be corrected
     static string? _outShown, _workShown;
+    static bool _workChosenShown;
+    // the Work Folder's default, greyed inside its box while the box is empty (correction A2)
+    internal static readonly TextBlock WorkHint = new();
 
     /// <summary>Apply the Output or Work box as Enter does, saying the result under it (Browse, and the state tools' press).</summary>
     static string ApplyOutput() { var said = PathBox.Apply(Output.Text, OutputSays, t => L.SetOutput(t)); Fill(); return said; }
@@ -171,7 +174,7 @@ internal static class LauncherView
         };
         // item 41: the folder boxes apply on Enter and on leaving them; no Set button
         PathBox.Wire(Output, OutputSays, () => L.Output, t => L.SetOutput(t), Fill);
-        PathBox.Wire(Work, WorkSays, () => L.WorkFolder, t => L.SetWorkFolder(t), Fill);
+        PathBox.Wire(Work, WorkSays, () => L.WorkFolderChosen ? L.WorkFolder : "", t => L.SetWorkFolder(t), Fill);
         FullCheck.PreviewMouseLeftButtonDown += (_, e) => { _pressAt = DateTime.UtcNow; _pressCount = e.ClickCount; };
         FullCheck.Click += (_, _) => MainButton();
         CheckAgain.Click += (_, _) => Start(CheckAgain);
@@ -291,7 +294,9 @@ internal static class LauncherView
         settings.Children.Add(folders);
         settings.Children.Add(Row("Output", Output, Browse(Output, () => ApplyOutput())));
         settings.Children.Add(OutputSays);
-        settings.Children.Add(Row("Work folder", Work, Browse(Work, () => ApplyWork())));
+        settings.Children.Add(Row("Work folder", PathBox.WithHint(Work, WorkHint), Browse(Work, () => ApplyWork())));
+        System.Windows.Automation.AutomationProperties.SetName(Work, "Work folder");
+        System.Windows.Automation.AutomationProperties.SetName(Output, "Output");
         settings.Children.Add(WorkSays);
         settings.Children.Add(DiskLine);
         var editing = Heading("Editing"); editing.Margin = new Thickness(0, 16, 0, 8);
@@ -389,7 +394,15 @@ internal static class LauncherView
         {
             if (L.Instance is not null) { Instance.Text = L.Instance; FillProfiles(); Profile.Text = L.Profile ?? ""; }
             if (L.Output != _outShown) { _outShown = L.Output; Output.Text = L.Output ?? Output.Text; }
-            if (L.WorkFolder != _workShown) { _workShown = L.WorkFolder; Work.Text = L.WorkFolder ?? Work.Text; }
+            // a Work Folder the modder chose is in the box; the default is greyed inside the empty box, not said in Output's line
+            if (L.WorkFolder != _workShown || L.WorkFolderChosen != _workChosenShown)
+            {
+                _workShown = L.WorkFolder; _workChosenShown = L.WorkFolderChosen;
+                if (L.WorkFolderChosen) Work.Text = L.WorkFolder ?? Work.Text;
+                else if (!Work.IsKeyboardFocusWithin) Work.Text = "";
+                WorkHint.Text = L.WorkFolderChosen || L.WorkFolder is null ? "" : L.WorkFolder;
+                Work.ToolTip = L.WorkFolderChosen || L.WorkFolder is null ? null : $"Empty: SkyWright uses {L.WorkFolder}. Type a folder to use another.";
+            }
             // the boxes are built once per opened profile (a large list is slow to rebuild); a tick only updates them
             var shown = $"{L.Instance}|{L.Profile}|{string.Join(",", L.Mods.Select(m => m.Name))}";
             if (shown != _modsShown)
