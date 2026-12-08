@@ -62,6 +62,9 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         // Stage's own sentences (the profile has no folder) pass through as they are.
         catch (SkyWright.Core.ProfileUnreadableException ex)
         { throw new InvalidOperationException(HeldWords(ex, off, "open the results again"), ex); }
+        // round 5, point 3: a profile file unreadable for another reason is the profile's, not the Work Folder's
+        catch (ProfileReadException ex)
+        { throw new InvalidOperationException($"the file {Path.GetFileName(ex.ProfilePath)} of profile '{Profile}' could not be read, {off}; check that Windows lets you read the files in MO2's profile folder, then open the results again.", ex); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { throw new InvalidOperationException($"the check's load order could not be copied into the Work Folder '{workDir}', {off}; choose a Work Folder you can write to, then open the results again.", ex); }
         return this with

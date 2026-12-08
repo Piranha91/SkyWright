@@ -9,6 +9,12 @@ namespace Workbench;
 /// <c>modlist.txt</c>, <c>loadorder.txt</c> and <c>plugins.txt</c> set to the candidate's mods and plugins, a mod MO2 has
 /// switched off included. The writer then reads the order the scene was built on, so a patch that moves an object of
 /// that mod gets its plugin as a master. Nothing is written into the instance.</summary>
+/// <summary>A profile file that could not be read for a reason other than another program holding it (access denied, say).</summary>
+internal sealed class ProfileReadException(string path, Exception inner) : Exception($"the profile file '{path}' could not be read: {inner.Message}", inner)
+{
+    internal string ProfilePath { get; } = path;
+}
+
 internal static class CandidateProfile
 {
     /// <summary>Stage the candidate file <paramref name="orderFile"/> over <paramref name="baseProfileDir"/> under
@@ -25,7 +31,7 @@ internal static class CandidateProfile
         // under the Work Folder is a separate step, whose fault is the Work Folder's
         foreach (var f in Directory.EnumerateFiles(baseProfileDir))
         {
-            var bytes = SkyWright.Core.Mo2LoadOrder.ReadProfileFile(f);
+            var bytes = ReadProfile(f);
             File.WriteAllBytes(Path.Combine(dir, Path.GetFileName(f)), bytes);
         }
         if (cand.Mods is { } mods)
@@ -38,8 +44,18 @@ internal static class CandidateProfile
         return dir;
     }
 
+    /// <summary>A profile file's bytes under the load order's own rule (a held file is its ProfileUnreadableException); any
+    /// other fault reading it is a <see cref="ProfileReadException"/>, so it is never taken for a Work Folder fault (round 5,
+    /// point 3).</summary>
+    static byte[] ReadProfile(string path)
+    {
+        try { return SkyWright.Core.Mo2LoadOrder.ReadProfileFile(path); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException && ex is not SkyWright.Core.ProfileUnreadableException)
+        { throw new ProfileReadException(path, ex); }
+    }
+
     static HashSet<string> ReadNames(string path) =>
         File.Exists(path)
-            ? new StreamReader(new MemoryStream(SkyWright.Core.Mo2LoadOrder.ReadProfileFile(path))).ReadToEnd().Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.TrimStart('*')).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            ? new StreamReader(new MemoryStream(ReadProfile(path))).ReadToEnd().Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.TrimStart('*')).ToHashSet(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 }

@@ -220,6 +220,24 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.Equal(target.WriteRefusal, ex.Message);
     }
 
+    /// <summary>Round 5, point 3: a profile file Windows will not let SkyWright read (access denied, not held) is said as the
+    /// profile's, never as a Work Folder fault.</summary>
+    [Fact]
+    public void A_profile_file_that_cannot_be_read_for_access_is_said_as_the_profiles()
+    {
+        var file = new FileInfo(Path.Combine(Profile, "plugins.txt"));
+        var rule = new System.Security.AccessControl.FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+            System.Security.AccessControl.FileSystemRights.ReadData, System.Security.AccessControl.AccessControlType.Deny);
+        var acl = file.GetAccessControl(); acl.AddAccessRule(rule); file.SetAccessControl(acl);
+        try
+        {
+            Assert.Throws<UnauthorizedAccessException>(() => File.ReadAllBytes(file.FullName));
+            var target = Opened(work: Path.Combine(_root, "work-denied"));
+            Assert.Equal("the file plugins.txt of profile 'Test Drive' could not be read, so writes are off for these results; check that Windows lets you read the files in MO2's profile folder, then open the results again.", target.WriteRefusal);
+        }
+        finally { acl = file.GetAccessControl(); acl.RemoveAccessRule(rule); file.SetAccessControl(acl); }
+    }
+
     /// <summary>Round 4, point 3: the staging's own sentence (the profile has no folder) is said as it is, not wrapped as a
     /// Work Folder fault.</summary>
     [Fact]
