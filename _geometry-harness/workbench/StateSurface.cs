@@ -12,6 +12,9 @@ internal interface IWorkbenchSurface
     IReadOnlyList<RankedRow> Listed { get; }
     int Total { get; }
     RankedRow? OpenRow { get; }
+    /// <summary>The other object Isolate keeps beside the selected one: the open clash's other object (Shell.PartnerOf).</summary>
+    Mutagen.Bethesda.Plugins.FormKey? PartnerOf(Mutagen.Bethesda.Plugins.FormKey selected) =>
+        OpenRow?.Row.OtherKey is { } o && Mutagen.Bethesda.Plugins.FormKey.TryFactory(o, out var k) && k != selected ? k : null;
     string Banner { get; }
     /// <summary>The cell a cell switch is loading, or null. Also read off the UI thread, while that thread is busy.</summary>
     string? Loading { get; }
@@ -131,6 +134,7 @@ internal sealed class LiveSurface : IWorkbenchSurface
     public IReadOnlyList<RankedRow> Listed => Shell.Visible;
     public int Total => Shell.Ranked.Count;
     public RankedRow? OpenRow => Shell.CurrentRow;
+    public Mutagen.Bethesda.Plugins.FormKey? PartnerOf(Mutagen.Bethesda.Plugins.FormKey selected) => Shell.PartnerOf(selected);
     public string Banner => Shell.BannerText;
     public string? Loading => Shell.SwitchClock is not null ? Shell.SwitchCell : null;
     public IWorkbenchScene? Scene => Shell.Current;
@@ -155,8 +159,7 @@ internal sealed class LiveSurface : IWorkbenchSurface
 
     public string OpenFinding(RankedFinding row)
     {
-        Shell.CurrentRow = null;
-        Shell.OpenRef(row.Row.RefKey!, row.Row.Cell, row.Row.Route);
+        Shell.OpenFindingRow(row);
         return Shell.SwitchClock is not null
             ? $"finding {row.Rank} is in cell {row.Row.Cell}, which is not loaded: the window is rebuilding the scene for it; read the state again in a minute."
             : $"opened finding {row.Rank} ({row.Row.CheckId}) at {row.Row.RefKey}: " + (Shell.LastLanding ?? Shell.BannerText);

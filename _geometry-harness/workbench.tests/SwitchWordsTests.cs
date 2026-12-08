@@ -93,3 +93,23 @@ public sealed class SwitchWordsTests
             File.WriteAllText(Path.Combine(outDir, "switch-rows.txt"), $"{rows.Count} rows\n\n{log}");
     }
 }
+
+/// <summary>Item 44: an issue row that names two objects (a switch row) opens with both marked, keyed and kept by Isolate,
+/// as an Overlap row's are: each is the other's partner, and an open conflict row's other object still comes first.</summary>
+[Trait("tier", "unit")]
+public sealed class IssuePartnerTests
+{
+    [Fact]
+    public void AnIssueRowsTwoObjectsAreEachOthersPartner()
+    {
+        var scaffold = Mutagen.Bethesda.Plugins.FormKey.Factory("259CA7:SurWR.esp");
+        var manhole = Mutagen.Bethesda.Plugins.FormKey.Factory("035CB8:SkyrimSewers.esp");
+        var pair = Shell.PairOf("259CA7:SurWR.esp", "035CB8:SkyrimSewers.esp");
+        Assert.Equal(manhole, Shell.PartnerOf(scaffold, null, pair));
+        Assert.Equal(scaffold, Shell.PartnerOf(manhole, null, pair));
+        Assert.Null(Shell.PartnerOf(Mutagen.Bethesda.Plugins.FormKey.Factory("000801:A.esp"), null, pair));
+        // a row with one object names no partner
+        Assert.Null(Shell.PairOf("259CA7:SurWR.esp", null));
+        Assert.Null(Shell.PartnerOf(scaffold, null, null));
+    }
+}

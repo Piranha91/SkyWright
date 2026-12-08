@@ -73,6 +73,30 @@ internal static class Shell
     internal static bool ReadOnlyScene;
     /// <summary>For a scene opened from a list with no conflict row open: the other reference to mark beside the selected one.</summary>
     internal static Func<string, string?>? PartnerFor;
+
+    /// <summary>The other object of the open clash for the selected one: the open conflict row's other object, else the
+    /// partner the open issue or Results row names (item 44: a switch row keeps both objects, as an Overlap row does).</summary>
+    internal static FormKey? PartnerOf(FormKey selected) => PartnerOf(selected, CurrentRow, PartnerFor);
+
+    /// <summary><see cref="PartnerOf(FormKey)"/> over the open conflict row and the partner a list named.</summary>
+    internal static FormKey? PartnerOf(FormKey selected, RankedRow? open, Func<string, string?>? partnerFor)
+    {
+        string? o = open is { } r ? r.Row.OtherKey : partnerFor?.Invoke(selected.ToString());
+        return o is not null && FormKey.TryFactory(o, out var k) && k != selected ? k : null;
+    }
+
+    /// <summary>Each of a row's two objects the other's partner; null for a row that names fewer than two.</summary>
+    internal static Func<string, string?>? PairOf(string? a, string? b) => a is null || b is null ? null
+        : sel => string.Equals(sel, a, StringComparison.OrdinalIgnoreCase) ? b : string.Equals(sel, b, StringComparison.OrdinalIgnoreCase) ? a : null;
+
+    /// <summary>Open an issue row (Other issues, or an issue section of the clash list) in the 3D view: on its object, with
+    /// the other object it names marked, keyed and kept by Isolate beside it (item 44), as an Overlap row's are.</summary>
+    internal static void OpenFindingRow(RankedFinding f)
+    {
+        CurrentRow = null;
+        PartnerFor = PairOf(f.Row.RefKey, f.Row.OtherKey);
+        OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route);
+    }
     /// <summary>A few words the status line leads with while a read-only scene is shown (which setup it is), or null.</summary>
     internal static string? SceneCaption;
     internal static bool ShowAll;
@@ -200,7 +224,7 @@ internal static class Shell
         FindingList.SelectionChanged += (_, _) =>
         {
             if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f } || _markingFinding) return;
-            if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); CurrentRow = null; OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route); }
+            if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); OpenFindingRow(f); }
             else SetBanner("This issue does not open in the 3D view.", $"{ProbeNames.Of(f.Row.CheckId)}: {f.Row.WhyNot}");
         };
         DecidedRows.Checked += (_, _) => { ShowDecided = true; FillConflicts(); };
@@ -859,7 +883,7 @@ internal static class Shell
     /// cell in the tree (item 57).</summary>
     static void PickRecord(TreeNode n, TreeNode? cellNode)
     {
-        CurrentRow = null;
+        CurrentRow = null; PartnerFor = null;
         var treeCell = cellNode is { Kind: "cell", Key.Length: > 0 } ? cellNode.Key : null;
         OpenRef(n.Key, CellOfRef(n.Key) ?? treeCell);
     }
@@ -948,7 +972,7 @@ internal static class Shell
     /// <summary>A click on a Conflicts row: land on the row's reference (its Necessary record, the one a fix touches).</summary>
     internal static void OpenRow(RankedRow r)
     {
-        WorkbenchHost.Say($"open conflict {r.Rank}: {r.Row.Identity}"); CurrentRow = r;
+        WorkbenchHost.Say($"open conflict {r.Rank}: {r.Row.Identity}"); CurrentRow = r; PartnerFor = null;
         if (r.Row.Occlusion is { } witness)
         {
             if (BundleOrder is not { } order)

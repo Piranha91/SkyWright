@@ -324,8 +324,7 @@ internal sealed class StateTools
                 case "isolate":
                 {
                     if (K() is not { } a) return Refuse("isolate needs ref, or a selected reference.");
-                    FormKey? b = s.OpenRow is { } o && o.Row.OtherKey is { } other && FormKey.TryFactory(other, out var ok) && ok != a ? ok : null;
-                    said = v.Isolate(a, b); break;
+                    said = v.Isolate(a, s.PartnerOf(a)); break;
                 }
                 case "restore": said = v.Restore(); break;
                 default: return Refuse($"'{op}' is not a view operation; use show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate or restore.");

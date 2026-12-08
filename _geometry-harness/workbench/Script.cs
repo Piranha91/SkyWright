@@ -288,7 +288,7 @@ internal sealed class Script
             {
                 var node = RecordsTree.Walk(Shell.Tree).FirstOrDefault(t => t.Kind == "ref" && string.Equals(t.Key, a[1], StringComparison.OrdinalIgnoreCase));
                 if (node is null) { WorkbenchHost.Say($"treeref {a[1]}: the Records tree has no such reference"); break; }
-                Shell.CurrentRow = null; Shell.OpenRef(node.Key, Shell.CellOfRef(node.Key)); _wait = 3; break;
+                Shell.CurrentRow = null; Shell.PartnerFor = null; Shell.OpenRef(node.Key, Shell.CellOfRef(node.Key)); _wait = 3; break;
             }
             case "tab": WorkbenchHost.Say(Shell.ShowTab(string.Join(' ', a.Skip(1)))); _wait = 2; break;
             case "conflictrecords": Shell.SetOnlyConflictRecords(a[1] == "on"); _wait = 2; break;

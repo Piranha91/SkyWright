@@ -2973,8 +2973,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         row.Children.Add(B("Isolate", "hide everything but the selected object and the open conflict's other object", () => Do(() =>
         {
             if (_session.Selected is not { } a) return "select an object first";
-            FormKey? b = Shell.CurrentRow?.Row.OtherKey is { } o && FormKey.TryFactory(o, out var ok) && ok != a ? ok : null;
-            return _viewState.Isolate(a, b);
+            return _viewState.Isolate(a, Shell.PartnerOf(a));
         })));
         _restore.Click += (_, _) => Do(() => _viewState.Restore());
         _viewState.Changed += _ => { _restore.Content = _viewState.Label.Length > 0 ? _viewState.Label : "Restore visibility"; _restore.Visibility = _viewState.Active ? Visibility.Visible : Visibility.Hidden; };
