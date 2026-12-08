@@ -1190,6 +1190,29 @@ public static class DetectorModel
     /// low draw inside the coin.</summary>
     public const float PhysicalStepBandTop = 76f;
 
+    // moved here from ActorBand on 2026-12-08 (ActorBand forwards): the walker's head and controller top
+    /// <summary>Head height of a scale-1 humanoid above the ground — the constant the band top used to be.</summary>
+    public const float ScaleOneHeight = 128f;
+    /// <summary>What the character controller actually ducks under, as a fraction of the nominal head height the
+    /// records give. MEASURED 2026-09-02 (roadmap 4.7 Part C, the overhead ladder): a scale-1 Nord — 128 × 1.03 =
+    /// 132 u nominal — stopped at a beam whose underside was 100 u above the floor and walked under one at 120 u,
+    /// so its controller's top lies in (100, 120) u: a factor in (0.76, 0.91). 0.85 is the middle of that interval
+    /// (112 u for the Nord). One walker, one race, one arm per rung; a taller or shorter race was not measured, and
+    /// the factor is applied to every derived top on the assumption the controller scales with the model.</summary>
+    public const float ControllerFactor = 0.85f;
+
+    /// <summary>The controller's top ABOVE THE NAVMESH at the measuring station: the derived nominal top scaled to the
+    /// controller's. What the route rule's band top was until Q24; still the record of the measurement.</summary>
+    public static float ControllerTop(float nominalTop) => nominalTop * ControllerFactor;
+
+    /// <summary>The controller's top above the FEET: the navmesh-relative controller top plus the station's offset —
+    /// 122.5 u for the 1.03 Nord, inside the (110.4, 130.4) u the overhead ladder measured above its feet (stopped by an
+    /// underside 100 u above the navmesh, under one at 120); 97.4 u for the child race, inside its (95.4, 110.4). Additive
+    /// rather than a refitted factor: the same measured interval, restated from the floor the walker stands on (a
+    /// multiplied 0.92 would put the child's top below its measured interval). The route rule's band top once it reads
+    /// the physical floor (RouteConnectivity.Measure with floorAt).</summary>
+    public static float PhysicalControllerTop(float nominalTop) => ControllerTop(nominalTop) + StationOffset;
+
     /// <summary>What a floor field assumes under a raster cell with no floor within reach: the navmesh minus the
     /// station's offset, so an unread floor reproduces the band exactly as it was measured. Every such read is counted
     /// and the probes print the count.</summary>

@@ -16,8 +16,10 @@ using Mutagen.Bethesda.Skyrim;
 
 internal static class ActorBand
 {
-    /// <summary>Head height of a scale-1 humanoid above the ground — the constant the band top used to be.</summary>
-    public const float ScaleOneHeight = 128f;
+    /// <summary>Head height of a scale-1 humanoid, the controller factor and the controller's top: their home is
+    /// <see cref="DetectorModel"/> since 2026-12-08 (the workbench draws the walker's body column from them, and DetectorModel
+    /// is compiled into it; this file is not). These forward so the band's callers keep one name.</summary>
+    public const float ScaleOneHeight = DetectorModel.ScaleOneHeight;
     /// <summary>Step height — the band's bottom, above the navmesh. MEASURED 2026-09-05 (header): 48 u. The constant's
     /// home is <see cref="DetectorModel.StepHeight"/> (DetectorModel is compiled into every probe; this file is not);
     /// this forwards so the band's callers keep one name.</summary>
@@ -26,17 +28,8 @@ internal static class ActorBand
     /// <summary>The top of the step band (48, 60] the route-cut verdict names — <see cref="DetectorModel.StepBandTop"/>.</summary>
     public const float StepBandTop = DetectorModel.StepBandTop;
 
-    /// <summary>What the character controller actually ducks under, as a fraction of the nominal head height the
-    /// records give. MEASURED 2026-09-02 (roadmap 4.7 Part C, the overhead ladder): a scale-1 Nord — 128 × 1.03 =
-    /// 132 u nominal — stopped at a beam whose underside was 100 u above the floor and walked under one at 120 u,
-    /// so its controller's top lies in (100, 120) u: a factor in (0.76, 0.91). 0.85 is the middle of that interval
-    /// (112 u for the Nord). One walker, one race, one arm per rung; a taller or shorter race was not measured, and
-    /// the factor is applied to every derived top on the assumption the controller scales with the model.</summary>
-    public const float ControllerFactor = 0.85f;
-
-    /// <summary>The controller's top ABOVE THE NAVMESH at the measuring station: the derived nominal top scaled to the
-    /// controller's. What the route rule's band top was until Q24; still the record of the measurement.</summary>
-    public static float ControllerTop(float nominalTop) => nominalTop * ControllerFactor;
+    public const float ControllerFactor = DetectorModel.ControllerFactor;
+    public static float ControllerTop(float nominalTop) => DetectorModel.ControllerTop(nominalTop);
 
     /// <summary>The measuring station's navmesh-to-floor offset (<see cref="DetectorModel.StationOffset"/>, 10.4 u) and the
     /// band's ends above the walker's FEET (Q24, 2026-09-05): the measured rungs plus that offset.</summary>
@@ -48,13 +41,7 @@ internal static class ActorBand
     /// more above the floor along the cut is a wall whatever its rise — <see cref="DetectorModel.FloatWall"/>.</summary>
     public const float FloatWall = DetectorModel.FloatWall;
 
-    /// <summary>The controller's top above the FEET: the navmesh-relative controller top plus the station's offset —
-    /// 122.5 u for the 1.03 Nord, inside the (110.4, 130.4) u the overhead ladder measured above its feet (stopped by an
-    /// underside 100 u above the navmesh, under one at 120); 97.4 u for the child race, inside its (95.4, 110.4). Additive
-    /// rather than a refitted factor: the same measured interval, restated from the floor the walker stands on (a
-    /// multiplied 0.92 would put the child's top below its measured interval). The route rule's band top once it reads
-    /// the physical floor (RouteConnectivity.Measure with floorAt).</summary>
-    public static float PhysicalControllerTop(float nominalTop) => ControllerTop(nominalTop) + StationOffset;
+    public static float PhysicalControllerTop(float nominalTop) => DetectorModel.PhysicalControllerTop(nominalTop);
 
     /// <param name="Templated">The NPC has a template at all (any template flag): what the band count reports.</param>
     /// <param name="Template">Its template (an NPC or a leveled NPC list), FormKey.Null when it has none.</param>
