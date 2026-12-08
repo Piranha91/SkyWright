@@ -552,7 +552,7 @@ internal static class Shell
                 {
                     "header" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
                     "section" => SectionItem(it.Text, it.Tip),
-                    "row" => RowItem((ReviewEntry)it.Tag!, it.Text),
+                    "row" => RowItem((ReviewEntry)it.Tag!, it.Text, it.Tip),
                     "finding" => new ListBoxItem { Content = Wrapped(it.Text.TrimStart()), Tag = it.Tag, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                     "fold" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontStyle = FontStyles.Italic, Foreground = Brushes.LightSkyBlue },
                     _ => new ListBoxItem { Content = it.Text, FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
@@ -583,12 +583,13 @@ internal static class Shell
     static TextBlock Wrapped(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 0, 0, 0) };
 
     /// <summary>A clash row: under its kind's section, the list's own words for it (<paramref name="inSection"/>, its number
-    /// within the section and its objects); else its whole label.</summary>
-    static ListBoxItem RowItem(ReviewEntry e, string? inSection = null)
+    /// within the section and its objects); else its whole label. Its tooltip is the list's (<paramref name="tip"/>: a merged
+    /// row's carries each held row's own sentence), else the row's grades.</summary>
+    static ListBoxItem RowItem(ReviewEntry e, string? inSection = null, string? tip = null)
     {
         var r = e.Row;
         string decided = e.Decision is { } d ? $"\n   {d.Verdict}: {d.Reason} — {e.Standing.Sentence}" : "";
-        var item = new ListBoxItem { Content = inSection is not null ? Wrapped(inSection + decided) : RowLabel(r) + decided, Tag = r, ToolTip = RowText(r) };
+        var item = new ListBoxItem { Content = inSection is not null ? Wrapped(inSection + decided) : RowLabel(r) + decided, Tag = r, ToolTip = tip ?? RowText(r) };
         if (r.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
         if (e.Standing.Standing == Standing.Reconsider) item.Foreground = Brushes.Salmon;
         else if (e.Decision is not null) item.Foreground = Brushes.DarkGray;

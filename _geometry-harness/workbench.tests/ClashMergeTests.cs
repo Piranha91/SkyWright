@@ -5,9 +5,9 @@ using Xunit;
 namespace WorkbenchTests;
 
 /// <summary>Piranha's item 34, one clash, one row: a row of the switch-on check that names the same two placed objects in
-/// the same cell as an overlap row is the same clash. It folds into the overlap row (the overlap is there in the load order
-/// the game starts with: overlapprobe's emit says State baseline) and is counted once everywhere; a clash that exists only
-/// after the switch keeps its own row. The shapes are those of WhiterunPLainsDistrict03 in the Skyrim Sewers scan
+/// the same cell as an overlap row is the same two objects seen again after a switch (the switch-on check measures them only
+/// once an enable marker switches them on). It folds into the overlap row and is counted once everywhere; a pair only the
+/// switch-on check finds keeps its own row. The shapes are those of WhiterunPLainsDistrict03 in the Skyrim Sewers scan
 /// (C:/hc-runs/2026-12-07-feedback-fixes/STATUS.md, Batch B): 14 overlap pairs, 13 of them also switch-on rows.</summary>
 [Trait("tier", "unit")]
 public sealed class ClashMergeTests
