@@ -423,9 +423,9 @@ internal sealed class Launcher : IAsyncDisposable
             catch (InvalidOperationException ex) { refused.Add("the saved weather was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); }
         }
         if (s.Clouds is bool clouds) { WeatherChoice.SetClouds(clouds); said.Add(clouds ? "clouds shown" : "clouds hidden"); }
-        if (s.DragonLanding is not null)
+        // no saved choice is the default, the dragon model (set every time, so a restore never keeps an earlier choice)
         {
-            try { DragonLandingChoice.Set(DragonLandingChoice.Parse(s.DragonLanding)); said.Add(DragonLandingChoice.Current == DragonLanding.Dragon ? "dragon landing markers as the dragon model" : "dragon landing markers as the landing pad"); }
+            try { DragonLandingChoice.Set(DragonLandingChoice.Parse(s.DragonLanding)); if (s.DragonLanding is not null) said.Add(DragonLandingChoice.Current == DragonLanding.Dragon ? "dragon landing markers as the dragon model" : "dragon landing markers as the landing pad"); }
             catch (InvalidOperationException ex) { refused.Add("the saved dragon landing marker shape was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); }
         }
         try { said.Add(await OpenProfileAsync("free", s.Instance, s.Profile, s.Game)); }

@@ -286,8 +286,8 @@ internal static class LauncherView
         var view = Heading("3D view"); view.Margin = new Thickness(0, 16, 0, 8);
         settings.Children.Add(view);
         foreach (var (label, _) in DragonLandingChoice.Items) DragonBox.Items.Add(label);
-        DragonBox.ToolTip = "The landing pad is what the Creation Kit shows: the flat area a dragon lands on. "
-                          + "The dragon model shows a dragon standing on that place, at its own size.";
+        DragonBox.ToolTip = "The dragon model (the default) shows a dragon standing on that place, at its own size. "
+                          + "The landing pad is what the Creation Kit shows: the flat area a dragon lands on.";
         DragonBox.DropDownOpened += (_, _) => ShowDragonChoice();       // a restored choice shows when the list is opened
         DragonBox.SelectionChanged += (_, _) =>
         {
