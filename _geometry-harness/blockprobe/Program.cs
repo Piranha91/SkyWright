@@ -55,13 +55,11 @@ using SkyWright.RunLog;
 //   --flags    the flag-only population: each record's own initially-disabled flag, no chain — what every run before
 //              2026-09-06 judged, kept so those numbers can be reproduced. Not with --state.
 //   NAVCUTS    a placed reference whose XTRI collision layer is a COLL record flagged NavmeshObstacle cuts the navmesh
-//              wherever it stands. Since Q27 the boxes standing in the target's cells are measured in EVERY run, on the
-//              run's own population (before then, only under --state), tallied apart and listed with {NAVCUT}.
-//              These rows are UNCONFIRMED CANDIDATES and the output says so. The only in-game reading of a navcut is
-//              Q20's Part D, where a SET's boxes were switched on and made a room unreachable; a box that is already on
-//              at load has never been watched, and the rule still measures each box alone where Part D showed a set
-//              cutting more together than any one of them does. Whether such a row is a problem is a question for a
-//              review of the findings, not for the measurement.
+//              wherever it stands. Since item 46 (2026-12-08) such a box is never an obstacle and never a row: the boxes
+//              present in the run's population take the walkable ground under them away before any path is found, so no
+//              object is judged against a path a navcut removes (NavcutRule.cs, the rule's one owner). The console lists
+//              what each box cut, and whose navmesh, with {NAVCUT}. The only in-game reading of a navcut is Q20's Part D,
+//              where a SET's boxes were switched on and made a room unreachable.
 //   --geometry as navprobe's: collision (default since 2026-09-02) runs the rules on the decoded Havok solid restricted
 //              to actor-solid layers, skipping objects with no such body and falling back to render (labelled) when a
 //              decode is incomplete; render reproduces every run before that date.
@@ -429,13 +427,13 @@ else pop = popMode == PopulationMode.Flags ? EnablePopulation.Flags(enableFacts)
 // numbers come out of the legacy code rather than a re-implementation of it.
 Func<FormKey, bool>? enabledOf = pop.Predicate;
 
-// The NAVCUT boxes standing in the target's cells — any plugin's — measured on the run's own population since Q27
-// (before then, only under --state). A navcut is a placed reference whose XTRI names a COLL record flagged
-// NavmeshObstacle; its obstacle is its XPRM box at its transform.
+// The NAVCUT boxes standing in the target's cells — any plugin's — read on the run's own population since Q27. A navcut is a
+// placed reference whose XTRI names a COLL record flagged NavmeshObstacle; the ground under its XPRM box at its transform
+// is not walkable (NavcutRule).
 // Which boxes can cut a target cell's navmesh is NavcutReach.ForCell's (NavcutReach.cs).
 var navcutsByCell = new Dictionary<FormKey, List<FormKey>>();
 var navcutRef = new Dictionary<FormKey, PlacedRef>();
-bool IsNavcut(PlacedRef r) => r.CollisionLayerIndex is { } cl && collByIndex.TryGetValue(cl, out var layer) && layer.NavmeshObstacle;
+bool IsNavcut(PlacedRef r) => NavcutRule.IsNavcut(r, collByIndex);
 var heldByCell = winRef.Values.GroupBy(r => winRefCell[r.FormKey]).ToDictionary(g => g.Key, g => g.ToList());
 // Cells in the order their first held navcut appears in the walk, then the rest in target order: the order the pass and its
 // listing have always used.
@@ -459,9 +457,6 @@ Console.WriteLine($"   {navcutsByCell.Values.Sum(l => l.Count):N0} navcut boxes 
                 + $"({navcutsByCell.Values.Sum(l => l.Count(NavcutPresent)):N0} present in this population; listed with {{NAVCUT}}"
                 + ")");
 
-var navcutTally = new Dictionary<RouteCutVerdict, int>();
-var navcutHits = new List<(RouteCutVerdict V, string Cell, FormKey Fk, string Why, int Touched, RouteLine? Line, string Plugin, string CellKey, float Z)>();
-long navcutMeasured = 0, navcutSkippedDisabled = 0, navcutNoCross = 0;
 
 // ---------- 3. geometry cache ----------
 var geoCache = new Dictionary<string, Geo>(StringComparer.OrdinalIgnoreCase);
@@ -687,6 +682,34 @@ Func<float, float, float, float> FloorRead(FloorField field, FormKey judged)
     };
 }
 
+// Item 46 (2026-12-08): a navcut box is a navmesh edit, never an obstacle (NavcutRule). Per cell, the boxes present in the
+// run's population take away the walkable ground under them before any path is found; what each box cut is kept for the
+// console and for the proposal of a "cuts another mod's path" row.
+var cellCuts = new Dictionary<FormKey, IReadOnlyList<NavmeshGeometry>>();
+var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, List<string> NavOf)>();
+var navcutCutCounted = new HashSet<FormKey>();
+long navcutSkippedDisabled = 0, navcutNoCross = 0, navcutCutting = 0;
+// The cell's navmeshes as the path search reads them: the triangles each present navcut box cuts are removed.
+IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float top)
+{
+    if (cellCuts.TryGetValue(cellKey, out var had)) return had;
+    var keys = new List<FormKey>();
+    var boxes = new List<(MeshColumnIndex Columns, Aabb World)>();
+    foreach (var nk in navcutsByCell.TryGetValue(cellKey, out var l) ? l : new List<FormKey>())
+        if (NavcutPresent(nk) && NavcutRule.Box(navcutRef[nk]) is { } b) { keys.Add(nk); boxes.Add(b); }
+    var (cut, per, navsPer) = NavcutRule.Cut(navs, boxes, Clearance, top, TriInset);
+    string cname = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
+    for (int i = 0; i < keys.Count; i++)
+    {
+        if (!navcutCutCounted.Add(keys[i])) continue;
+        if (per[i] == 0) continue;
+        navcutCutting++;
+        navcutCuts.Add((cname, keys[i], definedBy.TryGetValue(keys[i], out var dp) ? dp : "?", per[i],
+                        navsPer[i].Select(n => navPlugins[n]).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()));
+    }
+    return cellCuts[cellKey] = cut;
+}
+
 sw.Restart();
 foreach (var (cellKey, tcell) in targetCells)
 {
@@ -709,6 +732,8 @@ foreach (var (cellKey, tcell) in targetCells)
     if (FloorLandProblem(cellKey) is { } landWhy) { Console.WriteLine($"UNJUDGEABLE floor in {cellKey}: LAND gives no heights at {landWhy}"); floorLandUnjudged++; All("NotJudged", "the floor under the cell gives no heights"); continue; }
     ActorHeight = band.Top;
     float physicalTop = controllerBand ? ActorBand.PhysicalControllerTop(band.Top) : band.Top;
+    // the navcut rule (item 46): the ground the present navcut boxes cut is not walkable for any object judged here
+    index = NavmeshIndex.Build(CellCut(cellKey, navs.Select(n => n.Nav).ToList(), navs.Select(n => n.Plugin).ToList(), physicalTop).ToList(), out _);
     var floor = FloorFor(cellKey, cellRefs);
     if (band.Actors > 0) cellsWithActors++;
     if (band.Actors > 0 && band.Templated == band.Actors) cellsTemplatedOnly++;
@@ -721,6 +746,7 @@ foreach (var (cellKey, tcell) in targetCells)
         // the target's own copy is not what the game uses.
         if (RefAdmission.Winning(tref.FormKey, cellKey, winRef, winRefCell) is not { } r)
         { Judge(tref.FormKey, cname, "NotJudged", "not held in this cell: a later plugin moved it to a cell this run does not judge, or deleted it"); skipped++; continue; }
+        if (!NavcutRule.Obstacle(r, IsNavcut)) { Judge(r.FormKey, cname, "NotMeasured", NavcutRule.NeverObstacle, navcut: true); skipped++; continue; }
         if (refBy.TryGetValue((cellKey, tref.FormKey), out var placedBy)) judgedBy[r.FormKey] = placedBy;
         // The Base Object Swapper layer: the base and transform the game LOADS for this reference (the record's own under
         // --bos off).
@@ -856,54 +882,26 @@ foreach (var (cellKey, tcell) in targetCells)
     }
 }
 
-// The navcut boxes standing in the target's cells, present in this run's population, through the route-cut rule — the
-// cut a quest stage (or a marker already on at load) brings to the target's navmesh. Measured after the target's own
-// refs so the tallies stay apart. Since Q27 this runs in every mode, on that mode's population.
-    foreach (var (cellKey, navcuts) in navcutsByCell)
+// The navcut boxes standing in the target's cells (item 46): never judged as obstacles. Each is listed in the Judged rows with
+// why; a present box's cut is the one CellCut made for the objects (or, in a cell with no judged object, made here).
+foreach (var (cellKey, navcuts) in navcutsByCell)
+{
+    string ncell = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
+    bool hasNav = navByCell.TryGetValue(cellKey, out var navs) && navs.Count > 0;
+    if (hasNav && !cellCuts.ContainsKey(cellKey))
     {
-        if (!navByCell.TryGetValue(cellKey, out var navs) || navs.Count == 0) continue;
-        var index = NavmeshIndex.Build(navs.Select(n => n.Nav).ToList(), out _);
-        if (index.TriangleCount == 0) continue;
         var band = ActorBand.ForCell(winRefsByCell.TryGetValue(cellKey, out var cellRefs2) ? cellRefs2 : Array.Empty<PlacedRef>(), npcFacts, raceFacts, fallbackTop, fallbackSrc, enabledOf);
-        if (!float.IsFinite(band.Top)) { Console.WriteLine($"UNJUDGEABLE actor band in {cellKey}: {band.Source}"); continue; }
-        if (FloorLandProblem(cellKey) is { } landWhy2) { Console.WriteLine($"UNJUDGEABLE floor in {cellKey}: LAND gives no heights at {landWhy2}"); floorLandUnjudged++; continue; }
-        float routeTop = controllerBand ? ActorBand.PhysicalControllerTop(band.Top) : band.Top;
-        var floor = FloorFor(cellKey, cellRefs2);
-        Dictionary<NavGraph.TriRef, NavGraph.Node>? gnodes = null;
-        string ncell = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
-        foreach (var nk in navcuts)
-        {
-            if (nearSet is not null && !nearSet.Contains(nk)) continue;
-            if (!NavcutPresent(nk)) { navcutSkippedDisabled++; Judge(nk, ncell, "NotMeasured", "not present when the cell loads", navcut: true); continue; }
-            var wr = navcutRef[nk];
-            var w = (Pos: wr.Position, Rot: wr.Rotation, Scale: wr.Scale);
-            var prim = wr.Primitive!.Value;
-            var model = NavcutGeometry.ModelBox(prim);
-            if (model.IsEmpty) continue;
-            var soup = NavcutGeometry.Soup(prim);
-            var world = SpatialOverlap.ToWorld(model, w.Pos, w.Rot, w.Scale);
-            var columns = MeshColumnIndex.Build(NavcutGeometry.WorldVertices(soup, w.Pos, w.Rot, w.Scale), soup.Indices, triangleMaterials: soup.TriangleMaterials);
-            bool crosses = false;
-            foreach (var t in index.Query(SpatialOverlap.GrowDown(world, routeTop)))
-            {
-                if ((t.Flags & 0x08) != 0) continue;
-                var nav = index.NavAt(t.NavIndex); var tri = nav.Triangles[t.TriangleIndex];
-                var pa = nav.Vertices[tri.A]; var pb = nav.Vertices[tri.B]; var pc = nav.Vertices[tri.C];
-                if (columns.CountSurfaceCrossings(new Vector3(pa.X, pa.Y, pa.Z), new Vector3(pb.X, pb.Y, pb.Z), new Vector3(pc.X, pc.Y, pc.Z), Clearance, routeTop, TriInset, 1f, 0.5f, stopAfter: 1) > 0) { crosses = true; break; }
-            }
-            if (!crosses) { navcutNoCross++; Judge(nk, ncell, "NotMeasured", "over no walkable ground", navcut: true); continue; }
-            gnodes ??= NavGraph.Build(index).Nodes;
-            var facts = RouteConnectivity.Measure(index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, routeTop, Ladder, graph: gnodes, floorAt: FloorRead(floor, nk), isStairsMaterial: DetectorModel.IsStairsMaterial);
-            var line = facts.Line;
-            var vc = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN, cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
-            navcutMeasured++;
-            Judge(nk, ncell, vc.Verdict.ToString(), null, navcut: true);
-            navcutTally.TryGetValue(vc.Verdict, out var nt); navcutTally[vc.Verdict] = nt + 1;
-            string plugin = definedBy.TryGetValue(nk, out var dp) ? dp : "?";
-            navcutHits.Add((vc.Verdict, targetCells[cellKey].CellEditorId ?? cellKey.ToString(), nk, facts.Judged ? vc.Why : facts.Why, facts.Touched, line, plugin,
-                            cellKey.ToString(), facts.Judged ? facts.StoreyZ : float.NaN));
-        }
+        if (float.IsFinite(band.Top))
+            CellCut(cellKey, navs!.Select(n => n.Nav).ToList(), navs!.Select(n => n.Plugin).ToList(), controllerBand ? ActorBand.PhysicalControllerTop(band.Top) : band.Top);
     }
+    foreach (var nk in navcuts)
+    {
+        if (nearSet is not null && !nearSet.Contains(nk)) continue;
+        if (!NavcutPresent(nk)) { navcutSkippedDisabled++; Judge(nk, ncell, "NotMeasured", "not present when the cell loads", navcut: true); continue; }
+        if (!navcutCuts.Any(c => c.Fk == nk)) navcutNoCross++;
+        Judge(nk, ncell, "NotMeasured", NavcutRule.NeverObstacle, navcut: true);
+    }
+}
 
 Console.WriteLine($"==== {target} — navmesh blockage ====");
 Console.WriteLine($"population        : {pop.Describe()}");
@@ -975,14 +973,11 @@ if (targets.Count > 1)
                                                   .Select(v => $"{v} {(cutByTarget.TryGetValue((t, v), out var c) ? c : 0):N0}")));
 }
 {
-    Console.WriteLine($"   navcut boxes in the target's cells (population '{pop.StateName}') — {navcutMeasured:N0} measured, {navcutSkippedDisabled:N0} not present in it, {navcutNoCross:N0} over no walkable ground: "
-                    + string.Join(", ", new[] { RouteCutVerdict.Blocked, RouteCutVerdict.LikelyBlocked, RouteCutVerdict.Clipped, RouteCutVerdict.NoLine, RouteCutVerdict.None, RouteCutVerdict.Unjudgeable }
-                                        .Select(v => $"{v} {(navcutTally.TryGetValue(v, out var b) ? b : 0):N0}")) + "   (the cut a navmesh-obstacle box makes in the target's navmesh; listed with {NAVCUT})");
-    Console.WriteLine("      UNCONFIRMED CANDIDATES: a navcut box is authored to cut the navmesh, and no load-time navcut has been watched in game "
-                    + "(Q20 Part D watched a SET switched on). The rule also reads each box alone, where that set cut more together than any one box did. "
-                    + "Read these rows as candidates for review, never as findings.");
-    foreach (var h in navcutHits.Where(h => h.V is RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked or RouteCutVerdict.NoLine).OrderBy(h => h.V == RouteCutVerdict.Blocked ? 0 : h.V == RouteCutVerdict.LikelyBlocked ? 1 : 2).Take(listN))
-        Console.WriteLine($"      {h.V,-14} touched {h.Touched,4}  {h.Cell,-26} {h.Fk} {{NAVCUT by {h.Plugin}}}   {h.Why}");
+    Console.WriteLine($"   navcut boxes in the target's cells (population '{pop.StateName}') — never obstacles (item 46): {navcutCutting:N0} cut walkable ground "
+                    + $"({navcutCuts.Sum(c => c.Tris):N0} navmesh triangles removed before any path was found), {navcutNoCross:N0} over no walkable ground, {navcutSkippedDisabled:N0} not present in it");
+    foreach (var c in navcutCuts.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
+        Console.WriteLine($"      {c.Cell,-26} {c.Fk} {{NAVCUT by {c.Plugin}}} cuts {c.Tris,4} triangles of the navmesh of {string.Join(" + ", c.NavOf)}"
+                        + (c.NavOf.Any(n => !n.Equals(c.Plugin, StringComparison.OrdinalIgnoreCase)) ? "   (another mod's navmesh)" : ""));
 }
 if (bosOn)
     Console.WriteLine($"   of which BOS swapped or moved: {cutTallyBos.Values.Sum():N0} measured — "
@@ -1013,8 +1008,6 @@ if (rowsPath is not null)
     foreach (var h in cutHits.Where(h => RouteCutRows.Listed(h.V)))
         cutRows.Add(RouteCutRows.Of(h.V, h.Old.ToString(), h.Cell, h.Mesh, h.Fk,
                                     judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false, h.CellKey, h.Z));
-    foreach (var h in navcutHits.Where(h => RouteCutRows.Listed(h.V)))
-        cutRows.Add(RouteCutRows.Of(h.V, null, h.Cell, null, h.Fk, new[] { h.Plugin }, h.Touched, h.Line, h.Why, navcut: true, h.CellKey, h.Z));
     foreach (var (nk2, _) in nears)
         if (!judgedList.ContainsKey(nk2))
             Judge(nk2, "?", "NotJudged", "not held in the targets' cell under this order (deleted, or moved to another cell)");

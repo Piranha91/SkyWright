@@ -54,6 +54,9 @@ static class BlockRouteSelfTest
         t.Check("PD3-K-3 a MoveableStatic is set aside as pushed aside", Aside(F.PushBase) == "MoveableStatic Movable", Aside(F.PushBase));
         t.Check("PD3-K-4 a Static is measured (control)", Aside(F.WallBase) == "Static Measure", Aside(F.WallBase));
 
+        // Item 46: the navcut rule — a navcut box cuts the navmesh and is never an obstacle (BlockNavcutRuleSelfTest.cs)
+        BlockNavcutRuleSelfTest.Checks(t);
+
         // Gate E: the per-reference arm (--near), run as the app runs it (BlockNearSelfTest.cs)
         BlockNearSelfTest.Checks(t);
     });

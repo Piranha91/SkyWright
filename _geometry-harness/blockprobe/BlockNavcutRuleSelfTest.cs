@@ -1,0 +1,123 @@
+using System.Numerics;
+using HarnessShared;
+using SkyWright.Engine;
+using Mutagen.Bethesda.Plugins;
+
+// blockprobe --self-test, item 46's part: the navcut rule (NavcutRule.cs) on a synthetic corridor. The corridor is a 128 u
+// strip along X (Y 3..131, the path line at Y 67) made of 40 u squares, each two triangles linked to their neighbours, so
+// removing a few triangles leaves the rest a walkable mesh. A navcut box (layer 49, a NavmeshObstacle layer in the COLL
+// table below) stands across it at X 0; a post stands on the line beside it. Expectations are worked out by hand:
+//   BN-C1  the box cuts the triangles under it, and only those (X -80..80 grown by one 40 u square either side at most);
+//   BN-C2  control: measured as a solid on the uncut corridor the box would be Blocked (the verdict the old rule gave it);
+//   BN-C3  the rule never judges the box as an obstacle, and still judges a box on an ordinary layer as one;
+//   BN-C4  a post standing on the cut ground enters no walkable triangle, so it is judged against no path;
+//   BN-C5  a post on the line beside the box is LikelyBlocked on the uncut corridor and neither Blocked nor LikelyBlocked
+//          once the box has cut the path it stood on.
+static class BlockNavcutRuleSelfTest
+{
+    const float Width = 40f;
+    const int Squares = 30;   // X -600..600
+
+    static NavmeshGeometry Corridor()
+    {
+        var v = new List<Vec3>();
+        for (int i = 0; i <= Squares; i++) { float x = -600 + i * Width; v.Add(new Vec3(x, 3, 0)); v.Add(new Vec3(x, 131, 0)); }
+        var t = new List<NavTri>();
+        for (int i = 0; i < Squares; i++)
+        {
+            short b0 = (short)(2 * i), t0 = (short)(2 * i + 1), b1 = (short)(2 * i + 2), t1 = (short)(2 * i + 3);
+            // T0 (b_i, b_i+1, t_i+1): edge b_i+1..t_i+1 is the next square's T1; the diagonal is this square's T1.
+            t.Add(new NavTri(b0, b1, t1, 0, -1, (short)(i + 1 < Squares ? 2 * (i + 1) + 1 : -1), (short)(2 * i + 1)));
+            // T1 (b_i, t_i+1, t_i): the diagonal is T0; edge t_i..b_i is the previous square's T0.
+            t.Add(new NavTri(b0, t1, t0, 0, (short)(2 * i), -1, (short)(i > 0 ? 2 * (i - 1) : -1)));
+        }
+        return new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x800), v, t,
+                                   new Vec3(-600, 3, 0), new Vec3(600, 131, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+    }
+
+    static readonly ModKey BoxMod = ModKey.FromNameAndExtension("Boxes.esp");
+
+    /// <summary>A placed XPRM box of half extent <paramref name="h"/> about (x, y, 0), on collision layer <paramref name="layer"/>.</summary>
+    static PlacedRef Box(uint id, float x, float y, float h, uint layer) =>
+        new(new FormKey(BoxMod, id), "PlacedObject", null, new Vec3(x, y, 0), new Vec3(0, 0, 0), 1f, null, false, false, false,
+            Primitive: new PlacedPrimitiveInfo("Box", new Vec3(2 * h, 2 * h, 2 * h)), CollisionLayerIndex: layer);
+
+    /// <summary>A 20 u post, 100 u tall, standing at (x, y): its columns and world box.</summary>
+    static (MeshColumnIndex Columns, Aabb World) Post(float x, float y)
+    {
+        var lo = new Vector3(-10, -10, 0); var hi = new Vector3(10, 10, 100);
+        var v = new[] { new Vector3(lo.X, lo.Y, lo.Z), new Vector3(hi.X, lo.Y, lo.Z), new Vector3(hi.X, hi.Y, lo.Z), new Vector3(lo.X, hi.Y, lo.Z),
+                        new Vector3(lo.X, lo.Y, hi.Z), new Vector3(hi.X, lo.Y, hi.Z), new Vector3(hi.X, hi.Y, hi.Z), new Vector3(lo.X, hi.Y, hi.Z) };
+        var idx = new[] { 0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7 };
+        var at = new Vector3(x, y, 0);
+        return (MeshColumnIndex.Build(v.Select(p => p + at).ToArray(), idx),
+                new Aabb(new Vec3(x - 10, y - 10, 0), new Vec3(x + 10, y + 10, 100), false));
+    }
+
+    const float Top = 112f;
+    static readonly float[] Ladder = { 0f, 32f, 64f, 96f, 128f };
+
+    static RouteCutVerdict Judge(NavmeshIndex index, MeshColumnIndex columns, Aabb world)
+    {
+        var facts = RouteConnectivity.Measure(index, columns, world, 256f, 16f, ActorBand.PhysicalStep, Top, Ladder);
+        return DetectorModel.RouteCut(facts.Judged, facts.Touched, facts.Line?.Found ?? false, facts.Line?.Why ?? "", facts.Line?.Cut ?? false, facts.Line?.Passage ?? float.NaN).Verdict;
+    }
+
+    /// <summary>How many walkable (not removed) triangles of <paramref name="index"/> a solid's face enters the actor column of:
+    /// the probe's own gate before it measures a path for an object.</summary>
+    static int Crossings(NavmeshIndex index, MeshColumnIndex columns, Aabb world)
+    {
+        int n = 0;
+        foreach (var t in index.Query(SpatialOverlap.GrowDown(world, Top)))
+        {
+            if ((t.Flags & NavcutRule.Removed) != 0) continue;
+            var nav = index.NavAt(t.NavIndex); var tri = nav.Triangles[t.TriangleIndex];
+            var pa = nav.Vertices[tri.A]; var pb = nav.Vertices[tri.B]; var pc = nav.Vertices[tri.C];
+            if (columns.CountSurfaceCrossings(new Vector3(pa.X, pa.Y, pa.Z), new Vector3(pb.X, pb.Y, pb.Z), new Vector3(pc.X, pc.Y, pc.Z), ActorBand.StepHeight, Top, 12f, 1f, 0.5f, stopAfter: 1) > 0) n++;
+        }
+        return n;
+    }
+
+    public static void Checks(ProbeSelfTest t)
+    {
+        var coll = new Dictionary<uint, (string? Edid, bool NavmeshObstacle)> { [49] = ("L_NAVCUT", true), [7] = ("L_STATIC", false) };
+        bool IsNavcut(PlacedRef r) => NavcutRule.IsNavcut(r, coll);
+        var corridor = Corridor();
+        var navcut = Box(0x900, 0, 67, 80, 49);
+        var plain = Box(0x901, 0, 67, 80, 7);
+        var box = NavcutRule.Box(navcut)!.Value;
+
+        // BN-C1: the cut
+        var (cut, per, navsPer) = NavcutRule.Cut(new[] { corridor }, new[] { box }, ActorBand.StepHeight, Top, 12f);
+        var removed = Enumerable.Range(0, cut[0].Triangles.Count).Where(i => (cut[0].Triangles[i].Flags & NavcutRule.Removed) != 0).ToList();
+        float Cx(int i) { var tr = corridor.Triangles[i]; return (corridor.Vertices[tr.A].X + corridor.Vertices[tr.B].X + corridor.Vertices[tr.C].X) / 3f; }
+        t.Check("BN-C1 the navcut box removes the corridor triangles under it (X -80..80), and none further than one square away",
+                removed.Count >= 8 && per[0] == removed.Count && navsPer[0].SetEquals(new[] { 0 }) && removed.All(i => MathF.Abs(Cx(i)) <= 80 + Width)
+                && corridor.Triangles.All(tr => (tr.Flags & NavcutRule.Removed) == 0),
+                $"{removed.Count} removed, centres x {string.Join(",", removed.Select(i => Cx(i).ToString("0")))}");
+
+        var whole = NavmeshIndex.Build(new[] { corridor }, out _);
+        var holed = NavmeshIndex.Build(cut.ToList(), out _);
+
+        // BN-C2: the control — the old rule's verdict for the box as a solid
+        var asSolid = Judge(whole, box.Columns, box.World);
+        t.Check("BN-C2 control: measured as a solid on the uncut corridor, the box would be Blocked", asSolid == RouteCutVerdict.Blocked, asSolid.ToString());
+
+        // BN-C3: never an obstacle
+        t.Check("BN-C3 the rule never judges a navcut box as an obstacle; a box on an ordinary layer still is one",
+                !NavcutRule.Obstacle(navcut, IsNavcut) && NavcutRule.Obstacle(plain, IsNavcut) && IsNavcut(navcut) && !IsNavcut(plain),
+                $"navcut obstacle {NavcutRule.Obstacle(navcut, IsNavcut)}, plain obstacle {NavcutRule.Obstacle(plain, IsNavcut)}");
+
+        // BN-C4: an object on the cut ground meets no walkable triangle
+        var onCut = Post(24, 40);   // inside square X 0..40, under the box (a vertex column would meet only inset corners)
+        int before4 = Crossings(whole, onCut.Columns, onCut.World), after4 = Crossings(holed, onCut.Columns, onCut.World);
+        t.Check("BN-C4 a post on the ground the box cuts enters walkable triangles on the uncut corridor and none once it is cut",
+                before4 > 0 && after4 == 0, $"crossings {before4} -> {after4}");
+
+        // BN-C5: an object beside the box is not judged against the path the box removed
+        var beside = Post(200, 67);
+        var v5a = Judge(whole, beside.Columns, beside.World); var v5b = Judge(holed, beside.Columns, beside.World);
+        t.Check("BN-C5 a post on the line beside the box: LikelyBlocked on the uncut corridor, neither Blocked nor LikelyBlocked once the box cuts the path",
+                v5a == RouteCutVerdict.LikelyBlocked && v5b is not (RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked), $"{v5a} -> {v5b}");
+    }
+}
