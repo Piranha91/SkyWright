@@ -73,7 +73,7 @@ internal sealed class RunEngine
         string exe = ControllerExe();
         return new (ProcessStartInfo, int[])[]
         {
-            (Start(exe, ["resume", "--run", evaluation], runlogDir), [0]),
+            (Start(exe, ["resume", "--run", evaluation, "--together"], runlogDir), [0]),   // as the scan ran it (item 35)
             (Start(exe, ["finalize", "--run", evaluation], runlogDir), [0, 3]),
             (Start(exe, ["bundle", "--run", evaluation, "--out", bundle], runlogDir), [0]),
             (Start(exe, ["verify-bundle", bundle], runlogDir), [0]),

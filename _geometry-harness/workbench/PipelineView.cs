@@ -169,6 +169,7 @@ internal static class PipelineView
                     "failed" => c.End?.Word ?? "ended without a result",
                     "blocked" => "could not run here",
                     "stopped" => "stopped",
+                    "waiting" when c.WaitsForMemory => "waiting for memory",
                     _ => "",
                 };
                 bool pill = m.Phase == "done" && (c.Found is > 0 || c.Found is null && c.Result == "found something");

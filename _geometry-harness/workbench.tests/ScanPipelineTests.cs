@@ -531,6 +531,31 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal($"with {Mod} · 298 of 360 scenes", ScanPipeline.RunWords(Mod, true, light.With, 60));
     }
 
+    /// <summary>Item 35: checks of one group run together. Each reads its own probe's counter (lighting started just
+    /// before route-cut, so the earliest live probe is not route-cut's), and a check that waits for memory says so, with
+    /// runcontrol's figures in its tooltip; once the scan has ended the wait is not said.</summary>
+    [Fact]
+    public void ChecksRunningTogetherEachReadTheirOwnProbeAndAMemoryWaitIsSaid()
+    {
+        Pipe("evaluate");
+        Check("environment.lighting", "candidate-01", "lightprobe", 1600, null, stage: new RunStage { Id = "cells", Processed = 10, Total = 100, Unit = "scenes" });
+        Check("geometry.route-cut", "candidate-01", "blockprobe", 1600.2, null, stage: new RunStage { Id = "cells", Processed = 3, Total = 4, Unit = "cells" });
+        Row("environment.lighting", "candidate-01", "running");
+        Row("geometry.route-cut", "candidate-01", "running");
+        Directory.CreateDirectory(Path.Combine(_run, "evaluation"));
+        File.WriteAllText(Path.Combine(_run, "evaluation", "waiting.json"),
+            "{\"schema\": 1, \"checks\": [{\"checkId\": \"state.switch-census\", \"needGB\": 4.0, \"freeGB\": 9.5}]}");
+        var m = Read(1620);
+        Assert.Equal("3 of 4 cells", m.Checks.Single(c => c.Id == "geometry.route-cut").With.Count);
+        Assert.Equal("10 of 100 scenes", m.Checks.Single(c => c.Id == "environment.lighting").With.Count);
+        var census = m.Checks.Single(c => c.Id == "state.switch-census");
+        Assert.Equal("waiting", census.State);
+        Assert.True(census.WaitsForMemory);
+        Assert.Equal("Waiting for memory: it needs about 4 GB beside the checks running, and 9.5 GB was free when they started. It starts when one of them ends.", census.Why);
+        Assert.False(m.Checks.Single(c => c.Id == "records.cell-attributes").WaitsForMemory);
+        Assert.False(Read(1620, ended: true).Checks.Single(c => c.Id == "state.switch-census").WaitsForMemory);
+    }
+
     [Fact]
     public void TwoChecksThatShareAProbeAreToldApartByTheirOwnRecords()
     {

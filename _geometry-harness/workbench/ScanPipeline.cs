@@ -27,7 +27,12 @@ internal sealed record PipeRun(string State, double Seconds = 0, double? Fractio
 /// it ended without a result, <see cref="CheckEnd.Word"/>). Why is runcontrol's own sentence on a refused check, read from
 /// its receipt (the sentence's one owner); null otherwise. End: how a failed check ended, in the page's own words.</summary>
 internal sealed record PipeCheck(string Id, string Name, bool Sweep, string State, PipeRun Without, PipeRun With, string? Bypass, string? Result = null, int? Found = null,
-    string? Why = null, CheckEnd? End = null);
+    string? Why = null, CheckEnd? End = null)
+{
+    /// <summary>Item 35: the check is ready but waits for memory beside the checks of its group that run (runcontrol's
+    /// waiting.json); Why then says how much it needs and what was free.</summary>
+    internal bool WaitsForMemory { get; init; }
+}
 
 /// <summary>The whole scan as the channel draws it. Phase: ready, preparing, checking, collecting, done, stopped or failed.
 /// PrepPart is the preparation step going now (0..3: reading the mods, setting up the load orders, checking they load,
@@ -143,6 +148,7 @@ internal static class ScanPipeline
         var finished = history.Select(r => r.RunId).ToHashSet(StringComparer.Ordinal);
         var all = history.Concat(active.Where(r => !finished.Contains(r.RunId))).ToList();
         var ledger = Cached(Path.Combine(runDir, "evaluation", "ledger.json"), Ledger);
+        var memoryWaits = ended ? new Dictionary<string, string>() : Cached(Path.Combine(runDir, "evaluation", "waiting.json"), MemoryWaits);
         var pf = Cached(Path.Combine(runDir, "evaluation", "plan.json"), ReadPlan);
         var arms = pf.Arms;
         bool Base(string arm) => pf.BaselineArms.Contains(arm);
@@ -162,11 +168,14 @@ internal static class ScanPipeline
         double? stepSeconds = pipe is null ? null : Math.Max(0, ((pipe.EndedUtc ?? now) - (stageAt ?? pipe.StartedUtc)).TotalSeconds);
         bool collecting = stage is "scenes" or "records" or "bundle";
 
-        RunRecord? LiveProbe(DateTimeOffset since) => all.Where(r => r.EndedUtc is null && r.ParentRunId is null && probes.Contains(r.Op) && r.StartedUtc >= since)
-                                                          .OrderBy(r => r.StartedUtc).FirstOrDefault();   // the run's own probe starts right after it
-        PipeRun Running(RunRecord child, string? pass)
+        // the run's own probe starts right after it; checks that run together start together, so a check's own program
+        // (its probe, or conflictdiff comparing its results) is the one read, when it is known
+        RunRecord? LiveProbe(DateTimeOffset since, string? exe) => all.Where(r => r.EndedUtc is null && r.ParentRunId is null && probes.Contains(r.Op) && r.StartedUtc >= since
+                                                                       && (exe is null || string.Equals(r.Op, exe, StringComparison.OrdinalIgnoreCase) || r.Op == "conflictdiff"))
+                                                                .OrderBy(r => r.StartedUtc).FirstOrDefault();
+        PipeRun Running(RunRecord child, string? pass, string? exe)
         {
-            var probe = LiveProbe(child.StartedUtc);
+            var probe = LiveProbe(child.StartedUtc, exe);
             var st = probe is null ? null : probe.Stages.LastOrDefault(s => s.Id == probe.Stage) ?? probe.Stages.LastOrDefault();
             // a level only from a counter with a total, and not the plugin read every probe starts with (it shows full while
             // the probe goes on working), and not a one-of-one stage (overlapprobe's "1 of 1 artifacts" is a step, not a level)
@@ -180,7 +189,7 @@ internal static class ScanPipeline
         // what a sweep's run does is runcontrol's to say (OrderSweep names each in its plan record, correction 9); a run it
         // has not named (an older runcontrol, another probe's turn) is said by its count
         var sweepStep = sweepPlan?.Stages.LastOrDefault(s => s.Id == "candidates");
-        PipeRun FromRecords(IReadOnlyList<RunRecord> recs, int? parts, string? lane = null)
+        PipeRun FromRecords(IReadOnlyList<RunRecord> recs, int? parts, string? lane = null, string? exe = null)
         {
             if (recs.Count == 0) return PipeRun.Waiting;
             var open = recs.FirstOrDefault(r => r.EndedUtc is null);
@@ -193,7 +202,7 @@ internal static class ScanPipeline
             // check in a job object that ends it with the scan, ChildRunner.cs); while the scan still runs, it crashed
             if (open is not null && !stopped && (ended || !ProbeRuns.Alive(open)))
                 return new PipeRun("failed", recs.Where(r => r.EndedUtc is not null).Sum(r => r.WallSeconds), End: ended ? CheckEnds.ScanEnded : CheckEnds.Crashed);
-            if (open is not null) return Running(open, pass) with { Seconds = recs.Where(r => r.EndedUtc is not null).Sum(r => r.WallSeconds) + (now - open.StartedUtc).TotalSeconds };
+            if (open is not null) return Running(open, pass, exe ?? lane) with { Seconds = recs.Where(r => r.EndedUtc is not null).Sum(r => r.WallSeconds) + (now - open.StartedUtc).TotalSeconds };
             double wall = recs.Sum(r => r.WallSeconds);
             if (recs.Any(r => r.Outcome is not (RunOutcome.Ok or RunOutcome.Unknown))) return new PipeRun("failed", wall, End: "failed");
             if (parts is null) return new PipeRun(ended ? "stopped" : "waiting", wall);
@@ -232,7 +241,7 @@ internal static class ScanPipeline
                 var since = sweepPlan?.StartedUtc ?? DateTimeOffset.MinValue;
                 var b = all.Where(r => r.Op == exe + "-baseline" && r.StartedUtc >= since).OrderBy(r => r.StartedUtc).ToList();
                 var c = all.Where(r => r.StartedUtc >= since && (r.Op.StartsWith(exe + "-candidate", StringComparison.Ordinal) || r.Op.StartsWith("diff-" + exe + "-", StringComparison.Ordinal))).OrderBy(r => r.StartedUtc).ToList();
-                without = Judge(FromRecords(b, 1), rows.Where(r => Base(r.Arm)).ToList());
+                without = Judge(FromRecords(b, 1, exe: exe), rows.Where(r => Base(r.Arm)).ToList());
                 with = Judge(FromRecords(c, passes, exe), rows.Where(r => !Base(r.Arm)).ToList());
             }
             else
@@ -240,8 +249,8 @@ internal static class ScanPipeline
                 bool BaseOp(RunRecord r) => r.Op.StartsWith(p.Id + "__", StringComparison.Ordinal) && Base(r.Op[(p.Id.Length + 2)..]);
                 var b = all.Where(BaseOp).OrderBy(r => r.StartedUtc).ToList();
                 var c = all.Where(r => r.Op.StartsWith(p.Id + "__", StringComparison.Ordinal) && !BaseOp(r)).OrderBy(r => r.StartedUtc).ToList();
-                without = Judge(FromRecords(b.TakeLast(1).ToList(), 1), rows.Where(r => Base(r.Arm)).ToList());
-                with = Judge(FromRecords(c.TakeLast(1).ToList(), 1), rows.Where(r => !Base(r.Arm)).ToList());
+                without = Judge(FromRecords(b.TakeLast(1).ToList(), 1, exe: p.Exe), rows.Where(r => Base(r.Arm)).ToList());
+                with = Judge(FromRecords(c.TakeLast(1).ToList(), 1, exe: p.Exe), rows.Where(r => !Base(r.Arm)).ToList());
             }
             // a setup the plan gives nothing to measure (lighting is measured only with the selected mods)
             if (arms.TryGetValue(p.Id, out var planned))
@@ -296,7 +305,11 @@ internal static class ScanPipeline
             }
             // the result says what the tube says: a refusal reads "could not run here" also beside a setup that completed
             string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here", "done" => Result(rows), _ => null };
-            checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null, why, end));
+            // ready, and waiting for memory beside the checks of its group that run (item 35): said, never a silent wait
+            bool memoryWait = state == "waiting" && memoryWaits.ContainsKey(p.Id);
+            if (memoryWait) why = memoryWaits[p.Id];
+            checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null, why, end)
+                { WaitsForMemory = memoryWait });
         }
         // a check blocked on an earlier one: its sentence says how that one ended here (switched off, stopped, without a
         // result), read from the earlier check's own state once every check has one
@@ -345,6 +358,24 @@ internal static class ScanPipeline
     internal static bool RefusedByDesign(string status) => Blocked(status) && status.EndsWith(')') && Refusals.Contains(status["blocked(".Length..^1], StringComparer.Ordinal);
 
     /// <summary>A receipt's own sentence on its result (<c>result.note</c>), or "" when it has none.</summary>
+    /// <summary>runcontrol's waiting.json: each check waiting for memory, with the sentence its tooltip says. None when the
+    /// file is absent or unreadable (it is rewritten whole while the scan runs).</summary>
+    internal static Dictionary<string, string> MemoryWaits(string path)
+    {
+        var waits = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!File.Exists(path)) return waits;
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var d = JsonDocument.Parse(fs);
+            foreach (var c in d.RootElement.GetProperty("checks").EnumerateArray())
+                waits[c.GetProperty("checkId").GetString()!] = string.Create(CultureInfo.InvariantCulture,
+                    $"Waiting for memory: it needs about {c.GetProperty("needGB").GetDouble():0.#} GB beside the checks running, and {c.GetProperty("freeGB").GetDouble():0.#} GB was free when they started. It starts when one of them ends.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException) { }
+        return waits;
+    }
+
     static string ReceiptNote(string path)
     {
         if (!File.Exists(path)) return "";
