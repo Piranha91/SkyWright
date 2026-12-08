@@ -18,6 +18,29 @@ internal sealed class NoClaimsAttribute : Attribute
     internal NoClaimsAttribute(string reason) => Reason = reason;
 }
 
+/// <summary>A write's text answer read back by the sentence's owner (round 5, point 2): the plugin it says it wrote
+/// (<see cref="WriteSentences.NewOrExtendedArtifact"/>'s "wrote NAME (" or "extended NAME (" line and the "mod folder: FOLDER"
+/// line after it) under the root the write went to. The name ends at its plugin extension, so a name with brackets in it
+/// ("Foo (fix).esp") reads whole. Null when the answer names none.</summary>
+public static class WriteAnswer
+{
+    public static string? WrittenFile(string answer, string root)
+    {
+        var lines = answer.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        int i = lines.FindIndex(l => l.StartsWith(WriteSentences.WrotePrefix, StringComparison.Ordinal) || l.StartsWith(WriteSentences.ExtendedPrefix, StringComparison.Ordinal));
+        if (i < 0) return null;
+        var line = lines[i];
+        int start = line.StartsWith(WriteSentences.WrotePrefix, StringComparison.Ordinal) ? WriteSentences.WrotePrefix.Length : WriteSentences.ExtendedPrefix.Length;
+        int end = PluginFile.Extensions.Select(ext => line.IndexOf(ext + " (", start, StringComparison.OrdinalIgnoreCase) is var k and >= 0 ? k + ext.Length : -1)
+                                       .Where(k => k > start).DefaultIfEmpty(-1).Min();
+        var folderLine = lines.Skip(i + 1).FirstOrDefault(l => l.StartsWith(WriteSentences.ModFolderPrefix, StringComparison.Ordinal));
+        if (end < 0 || folderLine is null) return null;
+        var folder = folderLine[WriteSentences.ModFolderPrefix.Length..];
+        if (folder.IndexOf(WriteSentences.ModFolderTail, StringComparison.Ordinal) is var cut and >= 0) folder = folder[..cut];
+        return Path.Combine(root, folder, line[start..end]);
+    }
+}
+
 /// <summary>One source per sentence for the write surface's user-facing prose: every outcome renders twice, text and json.
 /// Contracts in docs/architecture/write-path.md.</summary>
 internal static class WriteSentences
@@ -98,11 +121,14 @@ internal static class WriteSentences
         _ => $"could not fully read {p.Plugin}: {p.Reason}",
     };
 
+    // the words WriteAnswer reads this sentence back by (one owner: change them together)
+    internal const string WrotePrefix = "wrote ", ExtendedPrefix = "extended ", ModFolderPrefix = "mod folder: ", ModFolderTail = "  — ";
+
     internal static string NewOrExtendedArtifact(bool extended, string file, long bytes, string modFolder) =>
-        (extended ? $"extended {file} (existing patch grown; {bytes} bytes)\n"
-                  : $"wrote {file} (new patch; {bytes} bytes)\n")
-      + (extended ? $"mod folder: {modFolder}\n"
-                  : $"mod folder: {modFolder}  — enable it in MO2 to use the patch; MO2 adds a newly activated plugin at the END of the load order, so it overrides what is already there\n");
+        (extended ? $"{ExtendedPrefix}{file} (existing patch grown; {bytes} bytes)\n"
+                  : $"{WrotePrefix}{file} (new patch; {bytes} bytes)\n")
+      + (extended ? $"{ModFolderPrefix}{modFolder}\n"
+                  : $"{ModFolderPrefix}{modFolder}{ModFolderTail}enable it in MO2 to use the patch; MO2 adds a newly activated plugin at the END of the load order, so it overrides what is already there\n");
 
     internal static string Masters(IReadOnlyList<string> masters) =>
         $"masters: {(masters.Count == 0 ? "(none)" : string.Join(", ", masters))}\n";

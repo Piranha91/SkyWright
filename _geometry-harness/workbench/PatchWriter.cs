@@ -404,18 +404,8 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// (" line and the "mod folder: FOLDER" line after it. The core may take another name than the one asked for (with
     /// "SkyWright - X" standing it writes X_001.esp in "SkyWright - X_001"), so a read-back reads this file, never one found
     /// by the asked name (round 4, point 6). Null when the answer names none.</summary>
-    internal static string? WrittenFile(string answer, string root)
-    {
-        var lines = answer.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-        int i = lines.FindIndex(l => l.StartsWith("wrote ", StringComparison.Ordinal) || l.StartsWith("extended ", StringComparison.Ordinal));
-        if (i < 0) return null;
-        int start = lines[i].IndexOf(' ') + 1, end = lines[i].IndexOf(" (", start, StringComparison.Ordinal);
-        var folderLine = lines.Skip(i + 1).FirstOrDefault(l => l.StartsWith("mod folder: ", StringComparison.Ordinal));
-        if (end <= start || folderLine is null) return null;
-        var folder = folderLine["mod folder: ".Length..];
-        if (folder.IndexOf("  —", StringComparison.Ordinal) is var cut and >= 0) folder = folder[..cut];
-        return Path.Combine(root, folder.Trim(), lines[i][start..end]);
-    }
+    /// The parse is the sentence's owner's (SkyWright.Patch WriteAnswer, beside WriteSentences.NewOrExtendedArtifact).
+    internal static string? WrittenFile(string answer, string root) => SkyWright.Patch.WriteAnswer.WrittenFile(answer, root);
 
     /// <summary>The masters sentence when a write's answer names no plugin to read back.</summary>
     internal const string NoWrittenName = "the write's answer does not name the plugin it wrote, so its masters were not checked; check in MO2 that every plugin it needs is enabled before playing.";

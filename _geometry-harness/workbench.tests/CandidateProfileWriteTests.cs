@@ -318,6 +318,18 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.Equal(oldBytes, File.ReadAllBytes(PatchPath));
     }
 
+    /// <summary>Round 5, point 2: a patch named with brackets reads back whole, through the core's own answer (so the parse
+    /// and the sentence cannot drift apart unseen): the written file is found, and its masters are read.</summary>
+    [Fact]
+    public async Task A_patch_named_with_brackets_is_read_back_by_its_whole_name()
+    {
+        var answer = await Commit(Opened(), patch: "Foo (fix)");
+        var file = PatchWriter.WrittenFile(answer, Output);
+        Assert.Equal(Path.Combine(Output, "SkyWright - Foo (fix)", "Foo (fix).esp"), file);
+        Assert.True(File.Exists(file), answer);
+        Assert.DoesNotContain("could not be found", answer);
+    }
+
     /// <summary>Round 4, point 5: an order with no mod list (as orderprobe writes its searched orders) records no winning
     /// files, so the results open with writes off, in one sentence, and nothing is staged or written.</summary>
     [Fact]
