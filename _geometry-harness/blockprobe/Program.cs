@@ -694,7 +694,7 @@ var cellCutBoxes = new Dictionary<FormKey, IReadOnlyList<(MeshColumnIndex Column
 long cutUnder = 0, cutBeside = 0;   // B13: objects whose solid entered only cut triangles' columns, under a box or beside one
 var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, List<string> NavOf)>();
 var navcutCutCounted = new HashSet<FormKey>();
-long navcutSkippedDisabled = 0, navcutNoCross = 0, navcutCutting = 0;
+long navcutSkippedDisabled = 0, navcutNoCross = 0, navcutCutting = 0, navcutNoNavmesh = 0;
 // The cell's navmeshes as the path search reads them: the triangles each present navcut box cuts are removed.
 IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float top)
 {
@@ -707,8 +707,9 @@ IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeo
     string cname = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
     for (int i = 0; i < keys.Count; i++)
     {
-        if (!navcutCutCounted.Add(keys[i])) continue;
-        if (per[i] == 0) continue;
+        // a box is counted once, by the first cell it cuts (B15: marking it before testing the cut lost a box that cuts only
+        // in a later cell of the 3x3)
+        if (per[i] == 0 || !navcutCutCounted.Add(keys[i])) continue;
         navcutCutting++;
         navcutCuts.Add((cname, keys[i], definedBy.TryGetValue(keys[i], out var dp) ? dp : "?", per[i],
                         navsPer[i].Select(n => navPlugins[n]).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()));
@@ -932,7 +933,8 @@ foreach (var (cellKey, navcuts) in navcutsByCell)
     {
         if (nearSet is not null && !nearSet.Contains(nk)) continue;
         if (!NavcutPresent(nk)) { navcutSkippedDisabled++; Judge(nk, ncell, "NotMeasured", "not present when the cell loads", navcut: true); continue; }
-        if (!navcutCuts.Any(c => c.Fk == nk)) navcutNoCross++;
+        if (!hasNav) navcutNoNavmesh++;                      // B15: a cell with no navmesh has no walkable ground to be over
+        else if (!navcutCuts.Any(c => c.Fk == nk)) navcutNoCross++;
         Judge(nk, ncell, "NotMeasured", NavcutRule.NeverObstacle, navcut: true);
     }
 }
@@ -1008,7 +1010,7 @@ if (targets.Count > 1)
 }
 {
     Console.WriteLine($"   navcut boxes in the target's cells (population '{pop.StateName}') — never obstacles (item 46): {navcutCutting:N0} cut walkable ground "
-                    + $"({navcutCuts.Sum(c => c.Tris):N0} navmesh triangles removed before any path was found), {navcutNoCross:N0} over no walkable ground, {navcutSkippedDisabled:N0} not present in it");
+                    + $"({navcutCuts.Sum(c => c.Tris):N0} navmesh triangles removed before any path was found), {navcutNoCross:N0} over no walkable ground, {navcutNoNavmesh:N0} in a cell with no navmesh, {navcutSkippedDisabled:N0} not present in it");
     Console.WriteLine($"   objects on the ground the boxes cut (B13): {cutUnder:N0} under a box (not measured: the ground is gone), "
                     + $"{cutBeside:N0} beside one on a triangle the cut took out whole (not tested; listed as Unjudgeable rows)");
     foreach (var c in navcutCuts.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
