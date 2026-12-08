@@ -152,8 +152,11 @@ internal static class FindingReaders
                     var v = S(e, "Verdict") ?? "";
                     var role = v is "Blocked" or "LikelyBlocked" or "Clipped" ? "finding" : v == "Unjudgeable" ? "incomplete" : "context";
                     // the cell's FormKey when the check wrote it (its editor ID is for reading), and the path line it measured
-                    var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{v}: {S(e, "FormKey")} ({S(e, "Mesh")}): {S(e, "Why")}", role, S(e, "FormKey") ?? "")
-                                 with { Parties = Plugins(e, "By"), NotJudged = RouteNotJudged(v) };
+                    // the row's sentence in plain words: what blocks, the room beside it, how sure (item 46); a row the
+                    // check could not judge says why in plain words; the rule's own sentence stays in the rows file
+                    var said = RouteWords.Of(e) ?? RouteNotJudged(v) ?? S(e, "Why");
+                    var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{S(e, "FormKey")} ({S(e, "Mesh")}): {said}", role, S(e, "FormKey") ?? "")
+                                 with { Parties = Plugins(e, "By"), NotJudged = RouteNotJudged(v), RefBaseEditorId = S(e, "BaseEditorId") };
                     rows.Add(RoutePoints(e) is { } route ? placed with { Route = route } : placed);
                 }
                 break;
@@ -251,7 +254,8 @@ internal static class FindingWords
         // a row that holds both objects names them as a clash row does; its mods are in its sentence
         if (r.RefKey is { } a && r.OtherKey is { } b)
             return $"{Object(a, r.RefBaseEditorId ?? EditorIdIn(a, r.Summary))}  ·  {Object(b, r.OtherBaseEditorId ?? EditorIdIn(b, r.Summary))}";
-        string? who = r.RefKey is { } k ? Named(k, r.Summary) : null;
+        // one object: by its base's EditorID as an Overlap row names it, else what its sentence calls it (item 46)
+        string? who = r.RefKey is { } k ? r.RefBaseEditorId is { Length: > 0 } ed ? Object(k, ed) : Named(k, r.Summary) : null;
         return who is null ? (mods.Length > 0 ? mods : Untied(r)) : mods.Length > 0 ? $"{who}  ·  {mods}" : who;
     }
 

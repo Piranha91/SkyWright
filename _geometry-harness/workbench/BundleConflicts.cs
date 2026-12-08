@@ -436,7 +436,7 @@ internal sealed class BundleConflicts
                 else
                 {
                     got = FindingReaders.Read(check, full, fk => names?.Ref(fk)?.Cell)
-                        .Select(g => names?.Ref(g.RefKey ?? "") is { } rn2 ? g with { BaseType = rn2.BaseType } : g).ToList();
+                        .Select(g => names?.Ref(g.RefKey ?? "") is { } rn2 ? g with { BaseType = rn2.BaseType, RefBaseEditorId = g.RefBaseEditorId ?? rn2.BaseEditorId } : g).ToList();
                     if (baseFile is { } bj)
                         before = FindingReaders.Read(check, bj).Select(x => x.Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 }
