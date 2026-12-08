@@ -5,8 +5,10 @@ namespace Workbench;
 internal enum ReportMode { LoadOrder, Everything }
 
 /// <summary>Where one row stands against the checked mod: a conflict with the load order, the mod's own issue, not
-/// evidence about the mod at all, or a place the check could not judge.</summary>
-internal enum RowScope { Conflict, Own, NotAboutMod, NotTested }
+/// evidence about the mod at all, a place the check could not judge, or a row whose second party the row does not record
+/// (B1: a blocked-path row of a scan made before the check wrote whose navmesh the path is on), which cannot be sorted
+/// and is never taken for the mod's own.</summary>
+internal enum RowScope { Conflict, Own, NotAboutMod, NotTested, Unsorted }
 
 /// <summary>The one owner of items 61 (a) and 49's definitions; every list, count and headline asks it.
 /// <list type="bullet">
@@ -17,6 +19,10 @@ internal enum RowScope { Conflict, Own, NotAboutMod, NotTested }
 /// checked plugin) and at least one of its parties is outside the trusted set; the mod's own issue when every party is
 /// inside; not about the mod when it is neither new with the mod nor names a checked plugin; not tested when the check
 /// could not judge the place.</item>
+/// <item>A row has no second party by nature when its check is about one plugin's own records (it names every party it
+/// has); it has one the row does not record when its kind of issue takes two sides and the row names only one (B1). Such a
+/// row is a conflict when a party it does name is outside the trusted set, else it cannot be sorted
+/// (<see cref="RowScope.Unsorted"/>), never the mod's own.</item>
 /// </list></summary>
 internal sealed class ScanScope
 {
@@ -54,13 +60,14 @@ internal sealed class ScanScope
     /// <summary>Where a row stands: <paramref name="parties"/> are the plugins (or form keys) of everything the row names
     /// as taking part; <paramref name="newWithMod"/> whether the row is new with the mod (null when the scan did not
     /// compare); <paramref name="notTested"/> when the check could not judge the place.</summary>
-    internal RowScope Of(IEnumerable<string?> parties, bool? newWithMod, bool notTested = false)
+    /// <paramref name="secondPartyUnknown"/> when the row's kind of issue has a second party the row does not record.</summary>
+    internal RowScope Of(IEnumerable<string?> parties, bool? newWithMod, bool notTested = false, bool secondPartyUnknown = false)
     {
         if (notTested) return RowScope.NotTested;
         var ps = parties.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)).ToList();
         bool about = newWithMod == true || ps.Any(Checked.Contains);
         if (!about) return RowScope.NotAboutMod;
-        return ps.Any(p => !Trusted.Contains(p)) ? RowScope.Conflict : RowScope.Own;
+        return ps.Any(p => !Trusted.Contains(p)) ? RowScope.Conflict : secondPartyUnknown ? RowScope.Unsorted : RowScope.Own;
     }
 
     /// <summary>Where a placed-object row stands: its parties are the two sides its check names (the plugins whose versions
@@ -76,15 +83,16 @@ internal sealed class ScanScope
     /// <summary>Where an Other issues row stands: its parties as <see cref="Parties(FindingRow)"/> names them; a row the
     /// check could not judge (<see cref="FindingRow.NotJudged"/>, or a statement that part of what it reads went unread) is
     /// not tested.</summary>
-    internal RowScope Of(FindingRow r) => Of(Parties(r), r.NewOnArm, NotTested(r));
+    internal RowScope Of(FindingRow r) => Of(Parties(r), r.NewOnArm, NotTested(r), r.SecondPartyUnknown);
 
     /// <summary>A placed-object row's parties: its two sides and its two objects' plugins (a mesh row's mod folder is its side).</summary>
     internal static IEnumerable<string?> Parties(ConflictRow r) => new[] { r.A, r.B, r.RefKey, r.OtherKey, r.Mesh?.Folder };
 
     /// <summary>An Other issues row's parties: its two sides (a conflict file's A and B), its objects' plugins, and any party
-    /// its check's reader names besides (<see cref="FindingRow.Parties"/>: a blocked path's "placed by" plugins).</summary>
+    /// its check's reader names besides (<see cref="FindingRow.Parties"/>: a blocked path's "placed by" plugins; and
+    /// <see cref="FindingRow.GroundParties"/>: every plugin with a version of the navmesh the path is on, B1).</summary>
     internal static IEnumerable<string?> Parties(FindingRow r) =>
-        new[] { r.A, r.B, r.RefKey, r.OtherKey }.Concat(r.Parties ?? Array.Empty<string>());
+        new[] { r.A, r.B, r.RefKey, r.OtherKey }.Concat(r.Parties ?? Array.Empty<string>()).Concat(r.GroundParties ?? Array.Empty<string>());
 
     /// <summary>A row the check could not judge: the reader says why (<see cref="FindingRow.NotJudged"/>), or its role says part
     /// of what the check reads went unread.</summary>
@@ -93,8 +101,16 @@ internal sealed class ScanScope
     /// <summary>Why a not-tested row was not judged, for the "?" behind its check's one line.</summary>
     internal static string NotTestedWhy(FindingRow r) => r.NotJudged ?? r.WhyNot ?? "the check could not read or measure it";
 
-    /// <summary>Whether a row of this standing is listed and counted in <paramref name="mode"/>.</summary>
-    internal static bool Listed(RowScope s, ReportMode mode) => s == RowScope.Conflict || s == RowScope.Own && mode == ReportMode.Everything;
+    /// <summary>Whether a row of this standing is listed and counted in <paramref name="mode"/>.
+    /// A row that cannot be sorted is listed under "Everything"; in the default choice its check says it in one line
+    /// (<see cref="UnsortedLine"/>).</summary>
+    internal static bool Listed(RowScope s, ReportMode mode) => s == RowScope.Conflict || s is RowScope.Own or RowScope.Unsorted && mode == ReportMode.Everything;
+
+    /// <summary>The one line a check says in the default choice for its rows that cannot be sorted (B1).</summary>
+    internal static string UnsortedLine(int n) => $"{n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} row(s) could not be sorted; scan again";
+
+    /// <summary>Why, behind the line's "?".</summary>
+    internal const string UnsortedWhy = "These rows come from a scan made before SkyWright recorded whose navmesh each tested path is on, so it cannot tell whether they are conflicts with your load order or the mod's own issues. Scan again to sort them.";
 }
 
 /// <summary>The choice of what a scan reports, as the modder reads it and as a run records it (items 61 (a) and 49): the

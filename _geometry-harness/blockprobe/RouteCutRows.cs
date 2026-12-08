@@ -33,6 +33,12 @@ static class RouteCutRows
         /// the row's object by it, as it names an Overlap row's (item 46).</summary>
         public string? BaseEditorId { get; init; }
         public int? CutRise { get; init; }
+        /// <summary>The navmesh record(s) the tested path is on (item 61 (a), B1): those whose triangles the drawn path grounded
+        /// on, else the cell's own navmeshes, which the rule measured on.</summary>
+        public IReadOnlyList<string>? GroundNavmeshes { get; init; }
+        /// <summary>Every plugin of the order with a version of those navmeshes, the winner's included: a blocked path's
+        /// second party, the plugins whose ground the object stands across (B1).</summary>
+        public IReadOnlyList<string>? GroundBy { get; init; }
         public bool? OnStairs { get; init; }
     }
 

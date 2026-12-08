@@ -698,6 +698,8 @@ internal static class Shell
             FindingList.Items.Add(CheckItem(c, view?.Held));
             // the places it could not judge are not issues: under "Everything", one line with the reason behind its "?"
             if (Bundle?.Mode == ReportMode.Everything && NotTestedItem(c) is { } nt) FindingList.Items.Add(nt);
+            // rows that cannot be sorted (B1) are never taken for the mod's own: in the default choice, one line says them
+            if (Bundle?.Mode == ReportMode.LoadOrder && UnsortedItem(c) is { } us) FindingList.Items.Add(us);
             if (byCheck.Remove(c.CheckId, out var own)) AddIssueSections(own, manual);
         }
         if (Bundle is null) FindingList.Items.Add(EmptyItem("Nothing checked yet. Check a mod on the Start tab, or load earlier results."));
@@ -786,6 +788,17 @@ internal static class Shell
         line.Inlines.Add(new System.Windows.Documents.Run($"Not tested ({c.NotTested.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)})"));
         line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(c.NotTestedWhy ?? "the check could not judge these places")) { BaselineAlignment = BaselineAlignment.Center });
         return new ListBoxItem { Content = line, Foreground = Brushes.DarkGray, Tag = "not tested" };
+    }
+
+    /// <summary>A check's rows that cannot be sorted, as one line in the default choice (B1): "N row(s) could not be sorted;
+    /// scan again", why behind a "?"; null when it has none.</summary>
+    internal static ListBoxItem? UnsortedItem(CheckStatus c)
+    {
+        if (c.Unsorted <= 0 || c.UnsortedListed) return null;
+        var line = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 0, 0, 0) };
+        line.Inlines.Add(new System.Windows.Documents.Run(ScanScope.UnsortedLine(c.Unsorted)));
+        line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(ScanScope.UnsortedWhy)) { BaselineAlignment = BaselineAlignment.Center });
+        return new ListBoxItem { Content = line, Tag = "not sorted" };
     }
 
     /// <summary>List the open results in <paramref name="mode"/> (items 61 (a) and 49), from the rows as read, without a new

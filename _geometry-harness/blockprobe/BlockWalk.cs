@@ -30,6 +30,9 @@ sealed class BlockWalk
     /// the walk goes: Program.cs takes it before the walk.</summary>
     readonly LastSightingNavSet _navs = new();
     public readonly Dictionary<FormKey, (NavmeshGeometry Nav, string Plugin, FormKey Cell)> WinNav = new();
+    /// <summary>Every plugin of the order with a version of a target cell's navmesh (its own record of it, the winner's
+    /// included), in load order: the parties of a blocked path on that navmesh (item 61 (a), B1).</summary>
+    public readonly Dictionary<FormKey, List<string>> NavVersions = new();
     public readonly Dictionary<FormKey, CellPlacements> CellMeta = new();
     public readonly Dictionary<FormKey, string> DefinedBy = new();     // ref -> the first plugin that placed it, for the {NAVCUT by …} line
 
@@ -90,7 +93,11 @@ sealed class BlockWalk
             bool targetCell = TargetCells.ContainsKey(cp.Cell);
             _win.Observe(cp, (c, _) => targetCell);
             foreach (var k in _navs.Observe(cp, (_, _) => targetCell))
+            {
                 if (_navs.Navs.TryGetValue(k, out var nav)) WinNav[k] = (nav, name, _navs.CellOf[k]); else WinNav.Remove(k);
+                if (!NavVersions.TryGetValue(k, out var vs)) NavVersions[k] = vs = new List<string>();
+                if (!vs.Contains(name, StringComparer.OrdinalIgnoreCase)) vs.Add(name);
+            }
             if (!targetCell) continue;
             CellMeta[cp.Cell] = cp;
             foreach (var r in cp.Refs) DefinedBy.TryAdd(r.FormKey, name);

@@ -121,6 +121,30 @@ public sealed class ReportChoiceTests
         Assert.Contains("6: ", route.NotTestedWhy);
     }
 
+    /// <summary>B1: the run copy's scan was made before blockprobe wrote whose navmesh each tested path is on, so none of its
+    /// blocked-path rows records its second party. None is taken for the mod's own: each is a conflict when a party it does
+    /// name is outside the mod and its masters, else it cannot be sorted; the default lists none of those and its check says
+    /// how many in one line; "Everything" lists them, counted apart.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void AnOlderScansBlockedPathsAreNeverTakenForTheModsOwn()
+    {
+        var c = Read();
+        var route = c.Whole.Findings.Where(f => f.CheckId == "geometry.route-cut" && !ScanScope.NotTested(f)).ToList();
+        Assert.All(route, f => Assert.True(f.SecondPartyUnknown, $"{f.RefKey} records a ground it cannot have"));
+        Assert.DoesNotContain(route, f => f.Standing == RowScope.Own);
+        Assert.Equal(226, route.Count(f => f.Standing == RowScope.Unsorted));
+        Assert.Equal(0, route.Count(f => f.Standing == RowScope.Conflict));
+        var dflt = c.Default.Checks.Single(x => x.CheckId == "geometry.route-cut");
+        Assert.Equal(226, dflt.Unsorted);
+        Assert.False(dflt.UnsortedListed);
+        Assert.DoesNotContain(c.Default.Findings, f => f.Standing == RowScope.Unsorted);
+        var all = c.Everything.Checks.Single(x => x.CheckId == "geometry.route-cut");
+        Assert.True(all.UnsortedListed);
+        Assert.Contains("226 not sorted", CheckStatusWords.Short(all));
+        // the clash count is the conflicts alone, in both choices
+        Assert.Equal(Launcher.ClashCounts(new[] { dflt }, null).Total, Launcher.ClashCounts(new[] { all }, null).Total);
+    }
+
     [WhenSetFact("WB_RUNCOPY_BUNDLE")]
     public void TheCountsAndTheHeadlineFollowTheChoice()
     {

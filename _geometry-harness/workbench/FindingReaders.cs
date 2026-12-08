@@ -41,6 +41,12 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     /// <summary>Parties the row's check names besides its sides and objects (a blocked path's "placed by" plugins), for
     /// <see cref="ScanScope"/>; null when it names none.</summary>
     internal IReadOnlyList<string>? Parties { get; init; }
+    /// <summary>A blocked path's second party (B1): every plugin with a version of the navmesh the tested path is on; null
+    /// when the row does not record it.</summary>
+    internal IReadOnlyList<string>? GroundParties { get; init; }
+    /// <summary>The row's kind of issue has a second party the row does not record (B1: a blocked-path row from a scan made
+    /// before the check wrote whose navmesh the path is on); <see cref="ScanScope"/> never takes such a row for the mod's own.</summary>
+    internal bool SecondPartyUnknown { get; init; }
     /// <summary>Why the check could not judge this place, in plain words; null when it judged it (a blocked path row with no
     /// path to test is not an issue, items 61 (a) and 49).</summary>
     internal string? NotJudged { get; init; }
@@ -167,7 +173,14 @@ internal static class FindingReaders
                     // check could not judge says why in plain words; the rule's own sentence stays in the rows file
                     var said = RouteWords.Of(e) ?? RouteNotJudged(v) ?? S(e, "Why");
                     var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{S(e, "FormKey")} ({S(e, "Mesh")}): {said}", role, S(e, "FormKey") ?? "")
-                                 with { Parties = Plugins(e, "By"), NotJudged = RouteNotJudged(v), RefBaseEditorId = S(e, "BaseEditorId") };
+                                 with
+                                 {
+                                     Parties = Plugins(e, "By"), NotJudged = RouteNotJudged(v), RefBaseEditorId = S(e, "BaseEditorId"),
+                                     // the plugins of the navmesh the path is on: the path's second party (B1); a row that does not
+                                     // record it (a scan made before the check wrote it) has a second party it does not name
+                                     GroundParties = Plugins(e, "GroundBy"),
+                                     SecondPartyUnknown = !(e.TryGetProperty("GroundBy", out var gb) && gb.ValueKind == JsonValueKind.Array && gb.GetArrayLength() > 0),
+                                 };
                     rows.Add(RoutePoints(e) is { } route ? placed with { Route = route } : placed);
                 }
                 break;

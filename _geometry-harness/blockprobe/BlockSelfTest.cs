@@ -59,6 +59,11 @@ static class BlockSelfTest
                       new Dictionary<FormKey, (FormKey? Cell, float X)> { [F.NVR] = (F.E00, 1420), [F.NVC] = (F.E00, 1510) });
         t.Check("B3-prov NVR's provider is the plugin of its last sighting (MrB.esp)",
                 walk.WinNav.TryGetValue(F.NVR, out var nvr) && nvr.Plugin == "MrB.esp", walk.WinNav.TryGetValue(F.NVR, out var nvr2) ? nvr2.Plugin : "absent");
+        // B1 (item 61 (a)): every plugin with a version of a target cell's navmesh, its deletion included, in load order: a
+        // blocked path's second party. NVR: the master's, A's deletion, B's restoration; NVC: the master's and A's override.
+        string Versions(FormKey k) => walk.NavVersions.TryGetValue(k, out var vs) ? string.Join(" ", vs) : "absent";
+        t.Check("B1-nav NVR's versions are MrMaster.esm, MrA.esp (its deletion) and MrB.esp", Versions(F.NVR) == "MrMaster.esm MrA.esp MrB.esp", Versions(F.NVR));
+        t.Check("B1-nav NVC's versions are MrMaster.esm and MrA.esp", Versions(F.NVC) == "MrMaster.esm MrA.esp", Versions(F.NVC));
 
         // The floor under the target cells (their 3x3 neighbourhoods), and the LAND of the grids inside them.
         t.CheckFloor("B2", walk.FloorRefsByWorld.GetValueOrDefault(F.W), walk.FloorLandByWorld.GetValueOrDefault(F.W),

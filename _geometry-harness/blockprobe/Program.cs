@@ -569,7 +569,7 @@ void Tally(Dictionary<RouteVerdict, int> d, RouteVerdict v) { d.TryGetValue(v, o
 var cutTally = new Dictionary<RouteCutVerdict, int>();
 var crossTab = new Dictionary<(RouteVerdict Old, RouteCutVerdict New), int>();
 var noLineWhy = new Dictionary<LineStatus, int>();
-var cutHits = new List<(RouteCutVerdict V, RouteVerdict Old, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z, List<Vector3>? Ground, string? BaseEdid)>();
+var cutHits = new List<(RouteCutVerdict V, RouteVerdict Old, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z, List<Vector3>? Ground, string? BaseEdid, IReadOnlyList<FormKey> GroundNavs)>();
 void TallyCut(RouteCutVerdict v) { cutTally.TryGetValue(v, out var n); cutTally[v] = n + 1; }
 // The same verdicts per target plugin (P51): a reference two targets both carry counts under each.
 var cutByTarget = new Dictionary<(string Target, RouteCutVerdict V), int>();
@@ -857,13 +857,16 @@ foreach (var (cellKey, tcell) in targetCells)
                 if (eff.Touched) { cutTallyBos.TryGetValue(vc.Verdict, out var bt); cutTallyBos[vc.Verdict] = bt + 1; }
                 crossTab.TryGetValue((v64.Verdict, vc.Verdict), out var xt); crossTab[(v64.Verdict, vc.Verdict)] = xt + 1;
                 if (vc.Verdict == RouteCutVerdict.NoLine && line is not null) { noLineWhy.TryGetValue(line.Status, out var nl); noLineWhy[line.Status] = nl + 1; }
+                var groundOn = new HashSet<FormKey>();
                 if (vc.Verdict is RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked or RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable)
                     cutHits.Add((vc.Verdict, v64.Verdict, tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, r.FormKey,
                                  (facts.Judged ? vc.Why + $" [storeys {facts.Storeys}, z {facts.StoreyZ:0}]" : facts.Why)
                                  + (eff.Resolution is { } bres ? " {" + BosHook.Describe(bres) + "}" : ""), facts.Touched, line,
                                  cellKey.ToString(), facts.Judged ? facts.StoreyZ : float.NaN,
-                                 line is { Points.Length: >= 2 } && facts.Judged ? RouteDrape.OnGround(index, line.Points, facts.StoreyZ) : null,
-                                 baseEdid.TryGetValue(eff.Base, out var bed) ? bed : null));
+                                 line is { Points.Length: >= 2 } && facts.Judged ? RouteDrape.OnGround(index, line.Points, facts.StoreyZ, groundOn) : null,
+                                 baseEdid.TryGetValue(eff.Base, out var bed) ? bed : null,
+                                 // the navmesh(es) the path is on (B1): those the drawn path grounded on, else the cell's own, which the rule measured on
+                                 groundOn.Count > 0 ? groundOn.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToList() : navs.Select(n => n.Nav.FormKey).ToList()));
             }
         }
 
@@ -1013,7 +1016,13 @@ if (rowsPath is not null)
     var cutRows = new List<RouteCutRows.Row>();
     foreach (var h in cutHits.Where(h => RouteCutRows.Listed(h.V)))
         cutRows.Add(RouteCutRows.Of(h.V, h.Old.ToString(), h.Cell, h.Mesh, h.Fk,
-                                    judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false, h.CellKey, h.Z, h.Ground) with { BaseEditorId = h.BaseEdid });
+                                    judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false, h.CellKey, h.Z, h.Ground) with
+                                    {
+                                        BaseEditorId = h.BaseEdid,
+                                        GroundNavmeshes = h.GroundNavs.Select(k => k.ToString()).ToList(),
+                                        GroundBy = h.GroundNavs.SelectMany(k => walk.NavVersions.TryGetValue(k, out var vs) ? vs : new List<string>())
+                                                               .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                                    });
     foreach (var (nk2, _) in nears)
         if (!judgedList.ContainsKey(nk2))
             Judge(nk2, "?", "NotJudged", "not held in the targets' cell under this order (deleted, or moved to another cell)");

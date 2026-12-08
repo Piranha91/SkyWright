@@ -69,6 +69,10 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     /// <summary>Places the check could not judge (never rows, items 61 (a) and 49), and why, for the one "Not tested" line.</summary>
     internal int NotTested { get; init; }
     internal string? NotTestedWhy { get; init; }
+    /// <summary>Rows that cannot be sorted (B1, <see cref="RowScope.Unsorted"/>): listed among <see cref="Rows"/> under
+    /// "Everything" (<see cref="UnsortedListed"/>); in the default choice not listed, and said in one line.</summary>
+    internal int Unsorted { get; init; }
+    internal bool UnsortedListed { get; init; }
 }
 
 /// <summary>A check's rows in words: in a manual run, how many are new with the selected mods and how many were there before.</summary>
@@ -76,12 +80,18 @@ internal static class CheckStatusWords
 {
     internal static string Rows(CheckStatus c) => (c.Before is { } b
         ? $"{c.Rows} new with the selected mods; {b} already there without them (not listed)"
-        : $"{c.Rows} row(s)") + (c.Own > 0 ? $", {c.Own} of them in the mod itself" : "") + string.Concat(c.Lines.Select(l => "; " + l));
+        : $"{c.Rows} row(s)") + (c.Own > 0 ? $", {c.Own} of them in the mod itself" : "") + (c.UnsortedListed && c.Unsorted > 0 ? $", {c.Unsorted} of them not sorted" : "")
+        + string.Concat(c.Lines.Select(l => "; " + l));
 
     /// <summary>A check that ran, as its line on the Other issues list says it: how many are new, or found; the counts
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
-    internal static string Short(CheckStatus c) => (c.Own > 0 && c.Rows is int all
-        ? (all - c.Own > 0 ? $"{all - c.Own} {(c.Before is not null ? "new" : "found")}, {c.Own} in the mod itself" : $"{c.Own} in the mod itself")
+    internal static string Short(CheckStatus c) => (c.Rows is int all && (c.Own > 0 || c.UnsortedListed && c.Unsorted > 0)
+        ? string.Join(", ", new[]
+          {
+              all - c.Own - (c.UnsortedListed ? c.Unsorted : 0) is var conflicts and > 0 ? $"{conflicts} {(c.Before is not null ? "new" : "found")}" : null,
+              c.Own > 0 ? $"{c.Own} in the mod itself" : null,
+              c.UnsortedListed && c.Unsorted > 0 ? $"{c.Unsorted} not sorted" : null,
+          }.Where(x => x is not null))
         : c.Before is not null
         ? (c.Rows is int n && n > 0 ? $"{n} new" : "nothing new")
         : (c.Rows is int m && m > 0 ? $"{m} found" : "nothing found")) + string.Concat(c.Lines.Select(l => "; " + l));
@@ -182,7 +192,9 @@ internal sealed class BundleConflicts
             if (c.State != "ran" || c.Rows is null) return c with { NotTested = untested.Count, NotTestedWhy = why };
             int listed = rows.Count(r => r.CheckId == c.CheckId) + findings.Count(f => f.CheckId == c.CheckId && Counted(f));
             int own = rows.Count(r => r.CheckId == c.CheckId && r.Standing == RowScope.Own) + findings.Count(f => f.CheckId == c.CheckId && Counted(f) && f.Standing == RowScope.Own);
-            return c with { Rows = listed, Own = own, NotTested = untested.Count, NotTestedWhy = why };
+            int unsorted = whole.Rows.Count(r => r.CheckId == c.CheckId && r.Standing == RowScope.Unsorted)
+                         + whole.Findings.Count(f => f.CheckId == c.CheckId && Counted(f) && f.Standing == RowScope.Unsorted);
+            return c with { Rows = listed, Own = own, NotTested = untested.Count, NotTestedWhy = why, Unsorted = unsorted, UnsortedListed = mode == ReportMode.Everything };
         }).ToList();
         return new BundleConflicts
         {

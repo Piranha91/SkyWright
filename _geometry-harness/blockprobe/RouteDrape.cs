@@ -18,8 +18,9 @@ static class RouteDrape
 
     /// <summary>The path line <paramref name="pts"/> on the navmesh of <paramref name="index"/>, from the storey at
     /// <paramref name="storeyZ"/>; a point over no ground reachable from the last grounded point (a gap, or only another
-    /// floor) takes the height between its grounded neighbours.</summary>
-    public static List<Vector3> OnGround(NavmeshIndex index, IReadOnlyList<Vector2> pts, float storeyZ)
+    /// floor) takes the height between its grounded neighbours. <paramref name="on"/>, when given, gathers the navmesh
+    /// records whose triangles gave the line its ground (item 61 (a), B1: the navmeshes a blocked path's row is about).</summary>
+    public static List<Vector3> OnGround(NavmeshIndex index, IReadOnlyList<Vector2> pts, float storeyZ, ISet<Mutagen.Bethesda.Plugins.FormKey>? on = null)
     {
         var res = new List<Vector3>();
         if (pts.Count < 2) return res;
@@ -33,15 +34,15 @@ static class RouteDrape
             var p = pts[s]; var q = pts[s + 1];
             var box = new Aabb(new Vec3(MathF.Min(p.X, q.X) - 1, MathF.Min(p.Y, q.Y) - 1, storeyZ - zReach),
                                new Vec3(MathF.Max(p.X, q.X) + 1, MathF.Max(p.Y, q.Y) + 1, storeyZ + zReach), false);
-            var tris = new List<(Vector3 A, Vector3 B, Vector3 C)>();
+            var tris = new List<(Vector3 A, Vector3 B, Vector3 C, Mutagen.Bethesda.Plugins.FormKey Nav)>();
             foreach (var h in index.Query(box))
             {
                 var nav = index.NavAt(h.NavIndex); var t = nav.Triangles[h.TriangleIndex];
                 var a = nav.Vertices[t.A]; var b = nav.Vertices[t.B]; var c = nav.Vertices[t.C];
-                tris.Add((new Vector3(a.X, a.Y, a.Z), new Vector3(b.X, b.Y, b.Z), new Vector3(c.X, c.Y, c.Z)));
+                tris.Add((new Vector3(a.X, a.Y, a.Z), new Vector3(b.X, b.Y, b.Z), new Vector3(c.X, c.Y, c.Z), nav.FormKey));
             }
             var ts = new List<float> { 0f, 1f };
-            foreach (var (a, b, c) in tris)
+            foreach (var (a, b, c, _) in tris)
                 foreach (var (u, v) in new[] { (a, b), (b, c), (c, a) })
                     if (Cross(p, q, new Vector2(u.X, u.Y), new Vector2(v.X, v.Y)) is { } t && t > 0f && t < 1f) ts.Add(t);
             ts.Sort();
@@ -53,8 +54,8 @@ static class RouteDrape
                 if (s > 0 && t == 0f) continue;   // the previous segment ended here
                 var xy = Vector2.Lerp(p, q, t);
                 // the first ground is taken near the storey; after it, only ground reachable from the last ground point
-                float? z = lastZ is { } lz ? HeightAt(tris, xy, lz, StepSlack + Vector2.Distance(lastXY, xy)) : HeightAt(tris, xy, storeyZ, StoreyReach);
-                if (z is { } found) { lastZ = found; lastXY = xy; }
+                var (z, navOf) = lastZ is { } lz ? HeightAt(tris, xy, lz, StepSlack + Vector2.Distance(lastXY, xy)) : HeightAt(tris, xy, storeyZ, StoreyReach);
+                if (z is { } found) { lastZ = found; lastXY = xy; on?.Add(navOf); }
                 xys.Add(xy); zs.Add(z);
             }
         }
@@ -91,11 +92,11 @@ static class RouteDrape
     }
 
     /// <summary>The height of the triangle under <paramref name="xy"/> nearest <paramref name="near"/> (the line's last
-    /// height), among those within <paramref name="reach"/> of it; null when none holds the point.</summary>
-    static float? HeightAt(List<(Vector3 A, Vector3 B, Vector3 C)> tris, Vector2 xy, float near, float reach)
+    /// height), among those within <paramref name="reach"/> of it, with the navmesh it belongs to; null when none holds the point.</summary>
+    static (float? Z, Mutagen.Bethesda.Plugins.FormKey Nav) HeightAt(List<(Vector3 A, Vector3 B, Vector3 C, Mutagen.Bethesda.Plugins.FormKey Nav)> tris, Vector2 xy, float near, float reach)
     {
-        float? best = null;
-        foreach (var (a, b, c) in tris)
+        float? best = null; var bestNav = Mutagen.Bethesda.Plugins.FormKey.Null;
+        foreach (var (a, b, c, n) in tris)
         {
             float d = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
             if (MathF.Abs(d) < 1e-6f) continue;
@@ -106,8 +107,8 @@ static class RouteDrape
             if (l1 < e || l2 < e || l3 < e) continue;
             float z = l1 * a.Z + l2 * b.Z + l3 * c.Z;
             if (MathF.Abs(z - near) > reach) continue;
-            if (best is null || MathF.Abs(z - near) < MathF.Abs(best.Value - near)) best = z;
+            if (best is null || MathF.Abs(z - near) < MathF.Abs(best.Value - near)) { best = z; bestNav = n; }
         }
-        return best;
+        return (best, bestNav);
     }
 }

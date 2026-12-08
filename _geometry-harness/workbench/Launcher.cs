@@ -1166,13 +1166,13 @@ internal sealed class Launcher : IAsyncDisposable
     }
 
     /// <summary>The clashes to review per check and their total: each check's conflicts with the load order (its rows less
-    /// the mod's own issues, items 61 (a) and 49) less those held inside another check's row (item 34,
+    /// the mod's own issues, items 61 (a) and 49, and rows that cannot be sorted, B1) less those held inside another check's row (item 34,
     /// <see cref="ClashMerge.FoldedAway"/>), so a clash two checks find counts once, as the list shows it.</summary>
     internal static (Dictionary<string, int> Per, int Total) ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held)
     {
         var away = held ?? new Dictionary<string, int>();
         var per = checks.Where(c => c.State == "ran" && c.Rows is not null)
-                        .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - c.Own - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
+                        .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - c.Own - (c.UnsortedListed ? c.Unsorted : 0) - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
         return (per, per.Values.Sum());
     }
 
