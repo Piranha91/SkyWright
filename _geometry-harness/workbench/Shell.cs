@@ -99,13 +99,7 @@ internal static class Shell
         if (f.Row.RefKey is { } nk && (f.Row.RefRole == "navmesh" || FindingWords.NavmeshIn(nk, f.Row.Summary))
             && FormKey.TryFactory(nk, out var nav) && f.Row.A.Length > 0)
         {
-            var second = f.Row.B.Length > 0 ? f.Row.B : f.Row.A;
-            if (Current is { } h && (f.Row.Cell is null || string.Equals(h.SceneCell, f.Row.Cell, StringComparison.OrdinalIgnoreCase)))
-            { _ = ShowNav(h, nav, f.Row.A, second); return; }
-            if (BundleOrder is not { } bo || f.Row.Cell is null) { SetBanner("This navmesh's cell cannot be opened: the check's load order is not available."); return; }
-            PendingNav = (nav, f.Row.A, second);
-            try { SceneDirector.Request(new SceneRequest(bo, f.Row.Cell, null, $"to show navmesh {nav}", ReadOnly: false)); }
-            catch (InvalidOperationException ex) { PendingNav = null; SetBanner(ex.Message); }
+            _ = OpenNavRow(nav, f.Row.A, f.Row.B.Length > 0 ? f.Row.B : f.Row.A, f.Row.Cell);
             return;
         }
         PartnerFor = PairOf(f.Row.RefKey, f.Row.OtherKey);
@@ -1047,6 +1041,45 @@ internal static class Shell
     internal static (System.Numerics.Vector3 At, string What)? PendingPoint;
     /// <summary>Item 48: the navmesh and its two plugins the next scene draws, when a navmesh row asked for another cell.</summary>
     internal static (FormKey Nav, string First, string Second)? PendingNav;
+
+    /// <summary>Item 48: open a navmesh row's cell with each plugin's version drawn over it. The navmesh check records no
+    /// cell for its rows, so the cell is the one the first plugin files the navmesh under, read from that plugin's file in
+    /// the check's load order (<see cref="NavmeshCellIn"/>).</summary>
+    static async Task OpenNavRow(FormKey nav, string first, string second, string? cell)
+    {
+        if (BundleOrder is not { } bo)
+        {
+            if (Current is { } h0 && (cell is null || string.Equals(h0.SceneCell, cell, StringComparison.OrdinalIgnoreCase))) await ShowNav(h0, nav, first, second);
+            else SetBanner("This navmesh's cell cannot be opened: the check's load order is not available.");
+            return;
+        }
+        if (cell is null)
+        {
+            try { cell = await Task.Run(() => NavmeshCellIn(LoadOrderIndexes.PathsOf(bo), nav, first)); }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException)
+            { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; return; }
+            if (cell is null)
+            {
+                var why = $"{first} has no version of navmesh {nav} in this load order, so its cell cannot be found; check that {first} is still enabled.";
+                SetBanner(why); LastLanding = "refused: " + why; return;
+            }
+        }
+        if (Current is { } h && !h.ReadOnly && SceneDirector.Order?.Key == bo.Key && string.Equals(h.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
+        { await ShowNav(h, nav, first, second); return; }
+        PendingNav = (nav, first, second);
+        try { SceneDirector.Request(new SceneRequest(bo, cell, null, $"to show navmesh {nav}", ReadOnly: false)); }
+        catch (InvalidOperationException ex) { PendingNav = null; SetBanner(ex.Message); }
+    }
+
+    /// <summary>The cell (as a FormKey) that <paramref name="plugin"/>, found among a load order's plugin files, files a
+    /// navmesh under; null when the order has no such plugin or the plugin no version of the navmesh.</summary>
+    internal static string? NavmeshCellIn(IEnumerable<string> orderPaths, FormKey nav, string plugin)
+    {
+        var file = orderPaths.LastOrDefault(p => string.Equals(Path.GetFileName(p), plugin, StringComparison.OrdinalIgnoreCase));
+        if (file is null) return null;
+        using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(file, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
+        return SkyWright.Engine.PlacementExtract.NavmeshCell(mod, nav)?.ToString();
+    }
 
     /// <summary>Draw a navmesh's two versions in the shown scene and say what was drawn.</summary>
     internal static async Task ShowNav(WorkbenchHost h, FormKey nav, string first, string second)

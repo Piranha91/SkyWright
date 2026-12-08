@@ -100,4 +100,15 @@ public sealed class NavCompareTests
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
+
+    /// <summary>The navmesh check records no cell for its rows: the row opens the cell the checked plugin files the navmesh
+    /// under, read from that plugin's file in the load order; a plugin with no version of it, or not in the order, finds none.</summary>
+    [Fact]
+    public void A_navmesh_row_with_no_cell_opens_the_cell_its_plugin_files_the_navmesh_under()
+    {
+        using var w = new WorldTreeWorld();
+        Assert.Equal(WorldTreeWorld.Wild01.ToString(), Shell.NavmeshCellIn(w.Paths, WorldTreeWorld.NavWild, WorldTreeWorld.Base.FileName));
+        Assert.Null(Shell.NavmeshCellIn(w.Paths, WorldTreeWorld.NavWild, WorldTreeWorld.Gone.FileName));   // overrides the cell, not the navmesh
+        Assert.Null(Shell.NavmeshCellIn(w.Paths, WorldTreeWorld.NavWild, "NotInThisOrder.esp"));
+    }
 }

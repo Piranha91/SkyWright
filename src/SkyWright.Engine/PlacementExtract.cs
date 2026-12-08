@@ -278,6 +278,16 @@ public static class PlacementExtract
         return null;
     }
 
+    /// <summary>The cell a plugin files one NAVM under (its first occurrence, in the same order as <see cref="ReadNavmesh"/>),
+    /// or null when the plugin has no version of it. A navmesh row that names no cell opens this one.</summary>
+    public static FormKey? NavmeshCell(ISkyrimModGetter mod, FormKey key)
+    {
+        foreach (var (cell, _) in CellRecords(mod))
+            foreach (var nav in cell.NavigationMeshes)
+                if (nav.FormKey == key) return cell.FormKey;
+        return null;
+    }
+
     static bool HasDeletions(CellPlacements cp) => cp.DeletedRefs!.Count > 0 || cp.DeletedNavmeshes!.Count > 0;
 
     /// <summary>One cell's placed content. <paramref name="worldspace"/> is the containing worldspace's key, or
