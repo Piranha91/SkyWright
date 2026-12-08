@@ -644,7 +644,8 @@ internal static class LauncherView
         DetailsText.Visibility = _details && details && first is not null && said.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         FillTryAlone();
         DetailsTry.Visibility = DetailsText.Visibility == Visibility.Visible && DetailsTry.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        PipelineView.Show(m, mod, L.Usual);
+        // an aborted scan's comb goes back to its rest state (item 40): the line under the button says where it stopped
+        PipelineView.Show(!running && L.RunState == "aborted" ? ScanPipeline.Ready(L.Planned(next: true)) : m, mod, L.Usual);
         // a scan just started (from the main button, Advanced or the state tools): the channel comes into view and follows it
         if (running && L.RunFolder != _followFolder) { _followFolder = L.RunFolder; _follow = true; FollowChannel(start: true); }
         else if (running) FollowChannel(); else _follow = false;

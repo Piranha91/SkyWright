@@ -209,9 +209,10 @@ internal sealed class Launcher : IAsyncDisposable
     /// when it does not apply here or is switched off, and each check the registry holds back (`optIn`) on a row of its own
     /// marked skipped, its reason in the row's tooltip (Piranha's 2026-12-06 item 20). While a scan runs or after it, a check
     /// that scan did not run is bypassed.</summary>
-    internal IReadOnlyList<PipePlanned> Planned()
+    internal IReadOnlyList<PipePlanned> Planned(bool next = false)
     {
-        bool ran = RunFolder is not null && RunChecks.Count > 0;
+        // next: the channel as the next scan would run it (the page at rest after an aborted scan), not as the last one ran
+        bool ran = !next && RunFolder is not null && RunChecks.Count > 0;
         var list = new List<PipePlanned>();
         foreach (var c in ScanPipeline.RegistryOrder(Registry()))
         {

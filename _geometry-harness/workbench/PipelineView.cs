@@ -259,12 +259,14 @@ internal static class PipelineView
         // the teeth: Getting ready, each check in run order, Collecting the results; each with its group (the steps around
         // the checks are groups of their own)
         var group = ScanPipeline.GroupOf(Launcher.Registry());
-        var teeth = new List<(string Id, int Group, FrameworkElement El)> { ("prep", -1, MakeTube("prep", "Getting ready", false, 28, rev: false, null)) };
+        // at rest the steps around the checks are named as steps, not as work going on (item 40: "Getting ready" read as a
+        // scan that had started)
+        var teeth = new List<(string Id, int Group, FrameworkElement El)> { ("prep", -1, MakeTube("prep", ready ? RestPrep : "Getting ready", false, 28, rev: false, null)) };
         foreach (var c in m.Checks)
             teeth.Add((c.Id, group.GetValueOrDefault(c.Id, int.MaxValue - 1),
                 c.Bypass is not null ? BypassLine(c.Id, $"{c.Name} · {c.Bypass}", ready && c.Bypass is "switched off" or Launcher.HeldBypass ? c.Id : null, 28)
                                      : MakeTube(c.Id, c.Name, false, 28, rev: false, ready ? c.Id : null)));
-        teeth.Add(("collect", int.MaxValue, MakeTube("collect", "Collecting the results", false, 28, rev: false, null)));
+        teeth.Add(("collect", int.MaxValue, MakeTube("collect", ready ? RestCollect : "Collecting the results", false, 28, rev: false, null)));
         // rows: a tooth, then a gap (wider between groups, where the spine breaks)
         int row = 0;
         var firstRow = new Dictionary<int, int>(); var lastRow = new Dictionary<int, int>();
@@ -319,6 +321,9 @@ internal static class PipelineView
             Spine.Add((part, mm => members.Any(d => Started(mm, d) || Passed(mm, d))));
         }
     }
+
+    /// <summary>The first and last teeth's names before a scan starts (and after one was aborted).</summary>
+    internal const string RestPrep = "Preparation", RestCollect = "Results";
 
     /// <summary>A group's tooltip on the spine.</summary>
     internal const string GroupTip = "These checks need nothing from one another, so they can run at the same time.";
