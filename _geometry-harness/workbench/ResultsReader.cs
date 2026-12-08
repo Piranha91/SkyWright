@@ -119,6 +119,24 @@ internal sealed class ResultPair
     internal string? SealedRun { get; }
     /// <summary>The run scored with the patch in the load order, or null when it is not on disk.</summary>
     internal string? PatchedRun { get; }
+    /// <summary>The checks the run that made the predictions ran (its ledger's entries completed or reused); none when that
+    /// run or its ledger is not on disk.</summary>
+    internal IReadOnlyList<string> ChecksRan { get; } = Array.Empty<string>();
+
+    /// <summary>The checks a run's ledger records as having run (an entry completed or reused), each once, in the ledger's
+    /// order; none when the ledger cannot be read.</summary>
+    internal static IReadOnlyList<string> RanIn(string ledger)
+    {
+        try
+        {
+            using var d = ResultFiles.Json(File.ReadAllBytes(ledger));
+            if (ResultFiles.O(d.RootElement, "entries") is not { } entries) return Array.Empty<string>();
+            return entries.EnumerateObject().Select(e => e.Value)
+                .Where(e => ResultFiles.S(e, "status") is "completed" or "reused").Select(e => ResultFiles.S(e, "checkId"))
+                .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return Array.Empty<string>(); }
+    }
     internal ResultSetup? Before { get; }
     internal ResultSetup? After { get; }
     internal ResultCounts Counts { get { lock (_state) return _counts with { NotScored = _notScored }; } }
@@ -172,7 +190,7 @@ internal sealed class ResultPair
         else
         {
             var at = ResultFiles.Slash(src.Locate?.Invoke(_sealedRecorded) ?? _sealedRecorded);
-            if (Directory.Exists(at)) SealedRun = at;
+            if (Directory.Exists(at)) { SealedRun = at; ChecksRan = RanIn(Path.Combine(at, "bundle", "evidence", "ledger.json")); }
             else _notes.Add($"the run that made the predictions ({at}) is not on disk, so values, cells and predicted overlaps are not shown for this pair");
         }
         if (src.OverlapPins.TryGetValue(_manifestSha, out var pin)) _overlapPin = pin;

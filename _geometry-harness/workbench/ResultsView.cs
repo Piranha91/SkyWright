@@ -38,6 +38,16 @@ internal static class ResultRules
     internal static bool PlacedOnOpen(ResultRow r) =>
         r.Place.Cell is null && (r.Place.InPersistentCell && r.Place.RefKey is not null || r.RecordType is "NAVM" or "LAND");
 
+    /// <summary>The held-back checks among those that ran (item 33), named in a line, and each one's "Not validated" note as
+    /// its tooltip; null when none of them is held back.</summary>
+    internal static (string Text, string Tip)? HeldRan(IEnumerable<string> ran)
+    {
+        var held = ran.Distinct(StringComparer.OrdinalIgnoreCase).Where(id => PipelineView.HeldNote(id) is not null).ToList();
+        return held.Count == 0 ? null
+            : ($"Ran {(held.Count == 1 ? "a check" : "checks")} not validated: {string.Join(", ", held.Select(ProbeNames.Of))}",
+               string.Join(Environment.NewLine, held.Select(id => $"{ProbeNames.Of(id)}: {PipelineView.HeldNote(id)}")));
+    }
+
     internal static string CategoryWords(int? category) => category switch
     {
         3 => "3: a new value",
@@ -72,6 +82,8 @@ internal static class ResultsView
 
     static readonly TextBlock Header = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 4, 6, 2) };
     static readonly TextBlock Means = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 2), Text = AddressedMeans, Foreground = Theme.Brush(Theme.Dim) };
+    // the held-back checks the shown pairs' runs ran, in the held-back colour (item 33)
+    static readonly TextBlock HeldLine = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 2), Foreground = Theme.Brush(Theme.HeldBack), FontSize = 11 };
     static readonly TextBlock NotesLine = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 2), Foreground = Theme.Brush(Theme.Dim), FontSize = 11 };
     static readonly ComboBox PairBox = new() { Margin = new Thickness(6, 2, 6, 2) };
     static readonly Dictionary<ResultGroup, CheckBox> GroupBoxes = new();
@@ -187,7 +199,7 @@ internal static class ResultsView
                     + "; cyan: the row's object, magenta: its other object. " + NotScoredMeans;
         // the finer filters, the notes and the marks' legend fold away, so the rows keep the height
         var about = new StackPanel { Margin = new Thickness(6, 2, 6, 2) };
-        about.Children.Add(cats); about.Children.Add(NotesLine); about.Children.Add(Legend);
+        about.Children.Add(cats); about.Children.Add(HeldLine); about.Children.Add(NotesLine); about.Children.Add(Legend);
         var aboutBox = new Expander { Header = "More filters, notes and the scene's marks", IsExpanded = false, Content = about, Margin = new Thickness(6, 0, 6, 2) };
         var panel = new DockPanel();
         // the pair list with its label, so it reads as a choice and not as a summary line
@@ -282,6 +294,10 @@ internal static class ResultsView
         var notes = r.Notes.Concat(Pair is null ? Enumerable.Empty<string>() : r.Pairs.Where(p => p.Id == Pair).SelectMany(p => p.Notes)).Distinct().ToList();
         NotesLine.Text = string.Join(" ", notes.Select(n => n.TrimEnd('.') + "."));
         NotesLine.Visibility = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var held = ResultRules.HeldRan(r.Pairs.Where(p => Pair is null || p.Id == Pair).SelectMany(p => p.ChecksRan));
+        HeldLine.Text = held?.Text ?? "";
+        HeldLine.ToolTip = held?.Tip;
+        HeldLine.Visibility = held is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     static void FillPairs()
