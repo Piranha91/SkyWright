@@ -175,6 +175,28 @@ public static partial class SelfTestFinalize
             return stdout.Contains("check a [baseline] was stopped by you; it is not started again") ? null : $"the resume did not say why a was not started: {stdout}";
         });
 
+        Case("together, real children: a check the modder stops during its run on its own is recorded stopped by them", () =>
+        {
+            using var g = new RealGroup();
+            string count = Path.Combine(g.Root, "a-runs"), flag = Path.Combine(g.Root, "a-beside"), pidFile = Path.Combine(g.Root, "a-alone-pid");
+            var stop = g.StopWhen(pidFile, "a");
+            var (_, stdout, _) = Captured(() =>
+            {
+                g.Run(new()
+                {
+                    // beside b it fails by its exit (3); on its own it runs long, and is stopped there
+                    ["a"] = RealGroup.Ps($"Add-Content '{count}' 'run'; if (Test-Path '{flag}') {{ Set-Content '{pidFile}' $PID; Start-Sleep -Seconds 20; exit 0 }} else {{ New-Item -ItemType File '{flag}' | Out-Null; Start-Sleep -Milliseconds 300; exit 3 }}"),
+                    ["b"] = RealGroup.Ps("Start-Sleep -Milliseconds 2500; 'b'; exit 0"),
+                });
+                return 0;
+            });
+            stop.Wait();
+            if (RealGroup.Runs(count) != 2) return $"a ran {RealGroup.Runs(count)} time(s), not beside and then on its own: {stdout}";
+            if (g.Status("a") != "rejected(stopped-by-you)") return $"a is {g.Status("a")}, not stopped by you: {g.Detail("a")}";
+            if (g.Marked("a")) return "the mark outlived the result it labelled";
+            return stdout.Contains("check a [baseline] was stopped by you while it ran; it is not run again") ? null : $"the stop was not said: {stdout}";
+        });
+
         Case("together, real children: a check the modder stopped before it started is never started", () =>
         {
             using var g = new RealGroup();

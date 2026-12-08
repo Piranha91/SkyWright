@@ -393,6 +393,7 @@ public sealed class Executor
                 Ev.Eq(PyValue.Truthy(adapter.Get("output")) ? adapter["output"] : "conflict-file", "text") && Ev.Exists(log) ? [log, .. outputs] : outputs,
                 pre, started, remember: false)),
             () => { startedIso = EvalStore.UtcNow(); started = (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds; });
+        if (StoppedNow(res)) return null;   // stopped during its run on its own
         if (!string.IsNullOrEmpty(res.Stopped))
         {
             // a child stopped at (or refused by) the deadline is never validated: what it wrote is partial
