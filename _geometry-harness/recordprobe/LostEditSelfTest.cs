@@ -252,6 +252,17 @@ static class LostEditSelfTest
             fx.Recs[0] = fx.Recs[0] with { Incomplete = new() { "Base.esp" } };
             return Expect(Run(fx), [], [(RecordClashRule.NotSelected, 1)], [(LostEditRule.Incomplete, 1)]);
         }),
+        ("LE16b (B19) the selection's own read, marked incomplete only for a field the check leaves out (VersionControl, file bookkeeping), is judged as LE14's row; incomplete for a field it compares, it is not judged as LE16", () =>
+        {
+            var fx = Moved("Other.esp", "Base.esp");
+            var vs = fx.Recs[0].VsWinner["Base.esp"];
+            fx.Recs[0] = fx.Recs[0] with { Incomplete = new() { "Base.esp" }, VsWinner = new() { ["Base.esp"] = vs.Append("VersionControl: NOT COMPARED here (not compared: a test)").ToArray() } };
+            var leftOut = Expect(Run(fx), [("Base.esp", "Other.esp", "Placement")], [(RecordClashRule.NotSelected, 1)]);
+            if (leftOut is not null) return "left-out field: " + leftOut;
+            fx.Recs[0] = fx.Recs[0] with { VsWinner = new() { ["Base.esp"] = vs.Append("Scale: NOT COMPARED here (not compared: a test)").ToArray() } };
+            var compared = Expect(Run(fx), [], [(RecordClashRule.NotSelected, 1)], [(LostEditRule.Incomplete, 1)]);
+            return compared is null ? null : "compared field: " + compared;
+        }),
         ("LE17 two plugins of one mod are 0 rows, counted as one mod's own business", () =>
             Expect(Run(Moved("Base - Extra.esp", "Base.esp")), [], [(RecordClashRule.SameModEdit, 1), (RecordClashRule.NotSelected, 1)])),
         ("LE18 a game file's version lost to a mod is 0 rows, counted as the game's own file", () =>
