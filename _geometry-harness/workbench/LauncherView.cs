@@ -162,7 +162,7 @@ internal static class LauncherView
         setWork.Click += (_, _) => TrySetting(() => L.SetWorkFolder(Work.Text));
         FullCheck.PreviewMouseLeftButtonDown += (_, e) => { _pressAt = DateTime.UtcNow; _pressCount = e.ClickCount; };
         FullCheck.Click += (_, _) => MainButton();
-        CheckAgain.Click += (_, _) => Start();
+        CheckAgain.Click += (_, _) => Start(CheckAgain);
         PipelineView.Switched = (id, on) => Try(() => L.SetSwitch(id, on));
         ContinueRun.Click += (_, _) => Try(() => L.Continue());
         // a tube's right-click runs its check alone (what each Advanced tile's Run did)
@@ -450,34 +450,60 @@ internal static class LauncherView
         if (L.RunTask is { IsCompleted: false })
         {
             // Stop counts only for a single press made after the page drew "Stop" for this scan
-            if (!StartPage.StopClickCounts(_stopDrawnAt, _pressAt ?? DateTime.UtcNow, _pressAt is null ? 1 : _pressCount)) { _pressAt = null; Say(Launcher.JustStarted); return; }   // said, not silently ignored
+            if (!StartPage.StopClickCounts(_stopDrawnAt, _pressAt ?? DateTime.UtcNow, _pressAt is null ? 1 : _pressCount)) { _pressAt = null; Callout.Show(FullCheck, Launcher.JustStarted); return; }   // said at the button, not silently ignored
             _pressAt = null;
-            Try(() => L.Main(seenStop: true));
-            Say("");                                        // the line under the button says the scan was stopped
+            try { L.Main(seenStop: true); Say(""); }        // the line under the button says the scan was stopped
+            catch (InvalidOperationException ex) { Refuse(FullCheck, ex); }
+            Fill();
             return;
         }
         _pressAt = null;
         if (L.RunState == "done" && Clashes() is { Total: > 0 })
         {
-            try { Say(Shell.ShowTab("Conflicts")); } catch (InvalidOperationException ex) { Say(ex.Message); }
+            try { Say(Shell.ShowTab("Conflicts")); } catch (InvalidOperationException ex) { Refuse(FullCheck, ex); }
             return;
         }
-        Start();
+        Start(FullCheck);
     }
 
-    /// <summary>Start a scan of the switched-on checks; what the start says goes behind Details, a refusal stays in view.</summary>
-    static void Start()
+    /// <summary>Start a scan of the switched-on checks; what the start says goes behind Details. A refusal is said in a
+    /// popup at the button pressed (<paramref name="at"/>, item 40), with a button to the Settings tab when the fix is there.</summary>
+    static void Start(FrameworkElement at)
     {
         try
         {
+            Callout.Close();
             L.RunChecked();
             Say("");
             // the page's own sentence for Details, for this scan only
             _started = StartPage.StartedLine(L.RunChecks.Count, L.ScanMod ?? "the selected mod", L.RunFolder ?? "");
             _startedFolder = L.RunFolder;
         }
-        catch (InvalidOperationException ex) { Say(ex.Message); }
+        catch (InvalidOperationException ex) { Refuse(at, ex); }
         Fill();
+    }
+
+    /// <summary>A refusal of the button at <paramref name="at"/>: its sentence in a popup at that button, with "Open Settings"
+    /// when the fix is a folder on the Settings tab.</summary>
+    static void Refuse(FrameworkElement at, InvalidOperationException ex)
+    {
+        Say("");
+        Callout.Show(at, ex.Message, ex is SettingsRefusal ? ("Open Settings", () => { try { Shell.ShowTab("Settings"); } catch (InvalidOperationException) { } }) : null);
+    }
+
+    /// <summary>Press one of the page's buttons as a click does (the state tools' "press"): "scan" (the main button) or
+    /// "check again". What it shows: the popup's sentence when it refused, else the page's line.</summary>
+    internal static string Press(string? name)
+    {
+        switch ((name ?? "").Trim().ToLowerInvariant())
+        {
+            case "scan" or "main": _pressAt = DateTime.UtcNow; _pressCount = 1; MainButton(); break;
+            case "check again":
+                if (CheckAgain.Visibility != Visibility.Visible) throw new InvalidOperationException("\"Check again\" is not on the page now; it shows once a scan has finished with clashes.");
+                Start(CheckAgain); break;
+            default: throw new InvalidOperationException($"'{name}' is not a button of the Start page; press takes scan or check again.");
+        }
+        return Callout.Shown is { } c ? "refused, in a popup at the button: " + c : (FullCheck.Content as TextBlock)?.Text is { } t ? $"pressed; the main button now reads \"{t}\"" : "pressed";
     }
 
     static string? _startedFolder, _followFolder;

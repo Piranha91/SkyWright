@@ -939,9 +939,9 @@ internal sealed class Launcher : IAsyncDisposable
         if (only is null && Probes.Count == 0) throw new InvalidOperationException("no check is switched on; switch on the checks to run.");
         var (checks, depth) = only is null ? (Probes.ToList(), Depth) : Expand(only);
         if (checks.Count == 0) throw new InvalidOperationException("run needs at least one check.");
-        if (Output is null) throw new InvalidOperationException("choose an Output Folder first.");
-        if (WorkFolder is null) throw new InvalidOperationException("with the Output Folder at the instance's mods folder there is no default Work Folder; choose one outside the instance and the game folder.");
-        if (WorkFolderRule.Check(WorkFolder, Instance, Profile!, Game!) is { } bad) throw new InvalidOperationException(bad);
+        if (Output is null) throw new SettingsRefusal("choose an Output Folder first.");
+        if (WorkFolder is null) throw new SettingsRefusal("with the Output Folder at the instance's mods folder there is no default Work Folder; choose one outside the instance and the game folder.");
+        if (WorkFolderRule.Check(WorkFolder, Instance, Profile!, Game!) is { } bad) throw new SettingsRefusal(bad);
         var engine = Engine;
         engine.NeedProgram();                                           // before any file of the run is written
         if (BeforeRun?.Invoke() is { } kept) throw new InvalidOperationException(kept);
@@ -1239,3 +1239,7 @@ internal sealed class Launcher : IAsyncDisposable
         }
     }
 }
+
+/// <summary>A refusal whose fix is on the Settings tab (an Output or Work Folder to choose): the page offers a button to it
+/// beside the sentence (item 40).</summary>
+internal sealed class SettingsRefusal(string message) : InvalidOperationException(message);
