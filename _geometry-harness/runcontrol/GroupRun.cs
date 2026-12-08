@@ -147,6 +147,8 @@ public static class GroupRun
                     if (task.Exception is not { } failed) continue;
                     var error = failed.InnerExceptions.Count == 1 ? failed.InnerException! : failed;
                     if (first is null) { first = error; turns.Stop(); }
+                    // each further error is said when it happens; the first is the one the run stops with
+                    else Console.Out.WriteLine($"   a further error while checks ran together: {error.Message}");
                 }
             }
         }

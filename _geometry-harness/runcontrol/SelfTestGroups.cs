@@ -177,6 +177,15 @@ public static partial class SelfTestFinalize
             return stdout.Contains("waiting for memory: c needs about 3 GB") ? null : $"the wait was not said: {stdout}";
         });
 
+        Case("together: each further error in runcontrol's own work is said when it happens; the first stops the run", () =>
+        {
+            using var t = new Temp();
+            // c (250 ms) raises first, then b (400 ms) while the run is stopping
+            var (p, raised, stdout) = RunGroups(t, groups, ms, throwAfter: ["b", "c"]);
+            if (raised is not ToolChanged tc || !tc.Message.Contains("of c ")) return $"raised {raised?.Message ?? "nothing"}; the first error is c's";
+            return stdout.Contains("a further error while checks ran together: the program of b changed while it ran.") ? null : $"b's error was not said: {stdout}";
+        });
+
         Case("together: a check stopped during its group (the modder's Stop on one check) leaves the others to end on their own", () =>
         {
             using var t = new Temp();
