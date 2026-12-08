@@ -261,7 +261,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             return sp;
         }
         static System.Windows.Media.Color C(OpenTK.Mathematics.Vector3 v) => System.Windows.Media.Color.FromRgb((byte)(v.X * 255), (byte)(v.Y * 255), (byte)(v.Z * 255));
-        if (_marks.Enabled && _marks.Route.Count > 0) _key.Children.Add(Item(C(ConflictMarks.RouteColour), false, "the route NPCs take here", "the path line the blocked-path check measured across this object, drawn through anything in front"));
+        if (_marks.Enabled && _marks.Route.Count > 0) _key.Children.Add(Item(C(ConflictMarks.RouteColour), false, "test path", "the walking path SkyWright tested across this object, laid on the navmesh; drawn through anything in front"));
         if (_marks.Enabled && _marks.StandInFor is { } standIn) _key.Children.Add(Item(C(ConflictMarks.SelectedColour), true, "stand-in for " + standIn, "an object with no model has nothing of its own to draw; this cyan shape stands in for it"));
         if (_marks.Enabled && _marks.Selected is { } sel) _key.Children.Add(Item(C(ConflictMarks.SelectedColour), false, $"{NameOf(sel)}, selected", "tinted cyan; Outlines shows its outline through anything in front"));
         if (_marks.Enabled && _marks.Partner is { } par) _key.Children.Add(Item(C(ConflictMarks.PartnerColour), false, $"{NameOf(par)}, the other object of the clash", "tinted magenta; Outlines shows its outline through anything in front"));
@@ -925,7 +925,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var pending = Shell.PendingRoute; Shell.PendingRoute = null;
         var route = pending is { } pr && pr.Ref == key.ToString() ? pr.Points : null;     // a route opened for another object is not this one's
         _marks.Route = route is null ? new() : route.Zip(route.Skip(1), (a, b) => (TexturedScene.YUp(a + new Vector3(0, 0, 4f)), TexturedScene.YUp(b + new Vector3(0, 0, 4f)))).ToList();
-        if (route is not null) { Shell.LastLanding = (Shell.LastLanding ?? "") + $"; the green line is the route it cuts ({route.Count} points)"; Invalidate("route"); UpdateKey(); }
+        if (route is not null) { Shell.LastLanding = (Shell.LastLanding ?? "") + $"; the green line is the test path it cuts ({route.Count} points)"; Invalidate("route"); UpdateKey(); }
         // a lighting row's gone fixture: the scene shows the combination, where it is not, so its own setup's spot is marked
         if (Shell.PendingPoint is { } pp)
         {
