@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
 using Workbench;
 using Xunit;
 
@@ -143,6 +145,86 @@ public sealed class IncludeSomeTests : IDisposable
         Assert.Equal(" · not validated", ReviewList.NotValidated(held));
         Assert.Equal("", ReviewList.NotValidated("geometry.object-overlap"));
         Assert.StartsWith("Not validated: held back until", PipelineView.HeldNote(held));
+    }
+
+    /// <summary>Item 58: once a scan has ended, every row of the comb keeps its switch (the held-back rows too), each showing
+    /// what the next scan runs, and the second scan in the same session runs a held-back check only when its switch on that
+    /// finished page was turned on. The switch is flipped through the comb's own control and callback, as a click does.</summary>
+    [Fact]
+    public void AfterAScanTheSwitchesStayAndChooseTheSecondScansChecks()
+    {
+        const string held = "geometry.load-door";
+        var inst = Path.Combine(_root, "inst");
+        var l = new Launcher { SettingsPath = Path.Combine(_root, "settings.json") };
+        l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+        l.SelectMods(new[] { "JK" }, "set");
+        l.SetOutput(Path.Combine(_root, "out"));
+        string[] Scan(Func<string> start)
+        {
+            start();
+            l.RunTask!.Wait(TimeSpan.FromSeconds(60));
+            using var e = JsonDocument.Parse(File.ReadAllText(Path.Combine(l.RunFolder!, "entry.json")));
+            Thread.Sleep(1100);                                                    // one run folder per second
+            return e.RootElement.GetProperty("evaluation").GetProperty("select").EnumerateArray().Select(x => x.GetString()!).ToArray();
+        }
+        // the finished page as the comb draws it: the scan's own channel, or a finished one of the same plan
+        PipeModel Finished()
+        {
+            var m = l.Pipeline();
+            if (PipelineView.Ended(m)) return m;
+            var done = new PipeRun("done", 30);
+            return new PipeModel("done", 4, "done", m.Checks.Select(c => c.Bypass is not null ? c : c with { State = "done", Without = done, With = done }).ToList(), m.Planned, m.Planned, null, 60);
+        }
+        // the page's switch for a check on the finished page: drawn, and showing what the next scan runs
+        (bool Drawn, bool On) Flip(string id, bool? to)
+        {
+            (bool, bool) r = default; Exception? failed = null;
+            ShellCollection.Ui.Value.Invoke(() =>
+            {
+                var el0 = (FrameworkElement)PipelineView.Element;
+                var owner = el0.Parent as Panel; int at = owner?.Children.IndexOf(el0) ?? -1;
+                owner?.Children.Remove(el0);
+                var (sw0, next0) = (PipelineView.Switched, PipelineView.NextScan);
+                try
+                {
+                    PipelineView.Switched = (c, on, _) => l.SetSwitch(c, on);
+                    PipelineView.NextScan = () => l.SwitchedOn();
+                    PipelineView.Show(Finished(), "JK", _ => null);
+                    if (PipelineView.SwitchOf(id) is not { } sw) { r = (false, false); return; }
+                    if (to is { } want && sw.IsChecked != want)
+                    {
+                        sw.IsChecked = want;
+                        sw.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        PipelineView.Show(Finished(), "JK", _ => null);
+                    }
+                    r = (true, PipelineView.SwitchOf(id)?.IsChecked == true);
+                }
+                catch (Exception ex) { failed = ex; }
+                finally { (PipelineView.Switched, PipelineView.NextScan) = (sw0, next0); if (owner is not null && el0.Parent is null) owner.Children.Insert(at, el0); }
+            });
+            Assert.True(failed is null, "the comb did not draw: " + failed);
+            return r;
+        }
+        Environment.SetEnvironmentVariable("WB_RUNCONTROL", Path.Combine(_root, "fake_runcontrol.cmd"));
+        try
+        {
+            var first = Scan(() => l.Main());
+            Assert.DoesNotContain(held, first);
+            // every check the first scan ran, and the held-back one it skipped, has its switch on the finished page
+            foreach (var id in first) Assert.True(Flip(id, null).Drawn, $"the finished page has no switch for \"{ScanPipeline.ShortName(id)}\"");
+            Assert.Equal((true, false), Flip(held, null));
+            // switched on there, it runs in the second scan, started as Check again starts it
+            Assert.Equal((true, true), Flip(held, true));
+            var second = Scan(() => l.RunChecked());
+            Assert.Contains(held, second);
+            Assert.Equal(first.Append(held).OrderBy(x => x), second.OrderBy(x => x));
+            // switched off again on the second scan's finished page, the third scan leaves it out
+            Assert.Equal((true, false), Flip(held, false));
+            var third = Scan(() => l.RunChecked());
+            Assert.DoesNotContain(held, third);
+            Assert.Equal(first.OrderBy(x => x), third.OrderBy(x => x));
+        }
+        finally { Environment.SetEnvironmentVariable("WB_RUNCONTROL", null); }
     }
 
     [Fact]

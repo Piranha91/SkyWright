@@ -35,8 +35,16 @@ internal static class PipelineView
         GradientStops = { new GradientStop(Color.FromArgb(0x6B, 0x3D, 0x8B, 0xFD), 0), new GradientStop(Color.FromArgb(0x14, 0x3D, 0x8B, 0xFD), 0.5), new GradientStop(Color.FromArgb(0x6B, 0x3D, 0x8B, 0xFD), 1) },
     };
 
-    /// <summary>Called with a check id and the switch's new state when the modder flips a switch before a scan.</summary>
-    internal static Action<string, bool>? Switched;
+    /// <summary>Called with a check id, the switch's new state and the switch itself when the modder flips a switch (before a
+    /// scan, or on a finished page for the next one).</summary>
+    internal static Action<string, bool, FrameworkElement>? Switched;
+    /// <summary>The checks the next scan runs (the launcher's switches as they stand); set by the page. A switch drawn on a
+    /// finished page shows this, not what the last scan ran (item 58).</summary>
+    internal static Func<IReadOnlyCollection<string>>? NextScan;
+    static readonly Dictionary<string, ToggleButton> Switches = new(StringComparer.Ordinal);
+
+    /// <summary>A check's switch as drawn now, or null when its row has none (the state tools and tests).</summary>
+    internal static ToggleButton? SwitchOf(string id) => Switches.GetValueOrDefault(id);
 
     internal static UIElement Element => Root;
 
@@ -131,8 +139,12 @@ internal static class PipelineView
     internal static void Show(PipeModel m, string mod, Func<string?, double?> usual)
     {
         bool ready = m.Phase == "ready";
-        var shape = (ready ? "R|" : "S|") + string.Join(",", m.Checks.Select(c => c.Id + ":" + (c.Bypass ?? "")));
-        if (shape != _shape) { _shape = shape; Build(m, ready); }
+        // no scan running (before one, or once one has ended): every check's row has its switch for the next scan (item 58)
+        bool idle = ready || Ended(m);
+        var shape = (ready ? "R|" : idle ? "E|" : "S|") + string.Join(",", m.Checks.Select(c => c.Id + ":" + (c.Bypass ?? "")));
+        if (shape != _shape) { _shape = shape; Build(m, ready, idle); }
+        // what the next scan runs: before a scan the channel's own bypasses say it; after one, the launcher's switches
+        var next = ready ? null : NextScan?.Invoke();
         _running = m.Checks.FirstOrDefault(c => c.State == "running")?.Id;
         RunningNow.Clear();
         foreach (var c in m.Checks.Where(c => c.State == "running")) RunningNow.Add(c.Id);
@@ -178,7 +190,7 @@ internal static class PipelineView
                     ready, status, pill ? status : null, failed: c.State == "failed", stops: Stops(c));
                 // a finished bar says how long its check took, not "done" (item 43)
                 if (ScanPipeline.FinishedTip(c) is { } finished) t.Pill.ToolTip = finished;
-                if (t.Switch is { } sw) sw.IsChecked = c.Bypass is null;
+                if (t.Switch is { } sw) sw.IsChecked = next?.Contains(c.Id) ?? c.Bypass is null;
                 // a check runcontrol refused to start says why in its tooltip, in runcontrol's own sentence; one that ended
                 // without a result says what happened and what to try, in the page's own (CheckEnds)
                 // a run in passes says its time to compare with here, not on the tube
@@ -192,6 +204,7 @@ internal static class PipelineView
             else if (Lines.TryGetValue(c.Id, out var line))
             {
                 line.Background = B(Passed(m, c.Id) ? Blue : Grey);
+                if (Switches.TryGetValue(c.Id, out var lsw)) lsw.IsChecked = next?.Contains(c.Id) ?? c.Bypass is null;
                 // a held-back check's reason, under what it looks for
                 if (line.Parent is FrameworkElement holder) holder.ToolTip = Tip(c.Id, c.Why);
             }
@@ -256,9 +269,16 @@ internal static class PipelineView
     /// <summary>The width of the spine's column, and the spine's own thickness.</summary>
     const double SpineCol = 30, SpineW = 6;
 
-    static void Build(PipeModel m, bool ready)
+    /// <summary>Whether the scan drawn has ended (finished, stopped or ended with an error).</summary>
+    internal static bool Ended(PipeModel m) => m.Phase is "done" or "stopped" or "failed";
+
+    /// <summary>The bypasses whose row keeps a switch: a check the modder can turn on for a scan (switched off, held back, or
+    /// left out of the last scan); not one that cannot run here.</summary>
+    static bool Switchable(string? bypass) => bypass is "switched off" or Launcher.HeldBypass or "not in this scan";
+
+    static void Build(PipeModel m, bool ready, bool idle)
     {
-        Root.Children.Clear(); Root.RowDefinitions.Clear(); Root.ColumnDefinitions.Clear(); Tubes.Clear(); Spine.Clear(); Lines.Clear(); Menus.Clear();
+        Root.Children.Clear(); Root.RowDefinitions.Clear(); Root.ColumnDefinitions.Clear(); Tubes.Clear(); Spine.Clear(); Lines.Clear(); Menus.Clear(); Switches.Clear();
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SpineCol) });
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         // the teeth: Getting ready, each check in run order, Collecting the results; each with its group (the steps around
@@ -269,8 +289,8 @@ internal static class PipelineView
         var teeth = new List<(string Id, int Group, FrameworkElement El)> { ("prep", -1, MakeTube("prep", ready ? RestPrep : "Getting ready", false, 28, rev: false, null)) };
         foreach (var c in m.Checks)
             teeth.Add((c.Id, group.GetValueOrDefault(c.Id, int.MaxValue - 1),
-                c.Bypass is not null ? BypassLine(c.Id, $"{c.Name} · {c.Bypass}", ready && c.Bypass is "switched off" or Launcher.HeldBypass ? c.Id : null, 28)
-                                     : MakeTube(c.Id, c.Name, false, 28, rev: false, ready ? c.Id : null)));
+                c.Bypass is not null ? BypassLine(c.Id, $"{c.Name} · {c.Bypass}", idle && Switchable(c.Bypass) ? c.Id : null, 28)
+                                     : MakeTube(c.Id, c.Name, false, 28, rev: false, idle ? c.Id : null)));
         teeth.Add(("collect", int.MaxValue, MakeTube("collect", ready ? RestCollect : "Collecting the results", false, 28, rev: false, null)));
         // rows: a tooth, then a gap (wider between groups, where the spine breaks)
         int row = 0;
@@ -377,7 +397,8 @@ internal static class PipelineView
                                         : held + $" It cannot be switched on: {cannot}.";
         }
         System.Windows.Automation.AutomationProperties.SetName(sw, "run " + ScanPipeline.ShortName(id));
-        sw.Click += (_, _) => Switched?.Invoke(id, sw.IsChecked == true);
+        sw.Click += (_, _) => Switched?.Invoke(id, sw.IsChecked == true, sw);
+        Switches[id] = sw;
         return sw;
     }
 
@@ -419,7 +440,8 @@ internal static class PipelineView
         statusRow.Children.Add(status); statusRow.Children.Add(clock);
         var pill = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 1, 9, 1), VerticalAlignment = VerticalAlignment.Center, Child = statusRow,
                                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
-        var words = new Grid { Margin = new Thickness(lane ? 12 : 14, 0, lane ? 12 : 14, 0) };
+        // with a switch at its right end, the words stop short of it, so a result beside the switch is not under it
+        var words = new Grid { Margin = new Thickness(lane ? 12 : 14, 0, (lane ? 12 : 14) + (switchFor is null ? 0 : 46), 0) };
         words.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         words.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(pill, 1);

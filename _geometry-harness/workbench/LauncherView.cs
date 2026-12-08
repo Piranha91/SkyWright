@@ -168,7 +168,15 @@ internal static class LauncherView
         FullCheck.PreviewMouseLeftButtonDown += (_, e) => { _pressAt = DateTime.UtcNow; _pressCount = e.ClickCount; };
         FullCheck.Click += (_, _) => MainButton();
         CheckAgain.Click += (_, _) => Start(CheckAgain);
-        PipelineView.Switched = (id, on) => Try(() => L.SetSwitch(id, on));
+        // a switch, before a scan or on a finished page for the next one (item 58); what it says beyond its own state (another
+        // check switched with it) or a refusal is said at the switch
+        PipelineView.Switched = (id, on, at) =>
+        {
+            try { var said = L.SetSwitch(id, on); if (said.Contains(" with it", StringComparison.Ordinal)) Callout.Show(at, said); }
+            catch (InvalidOperationException ex) { Callout.Show(at, ex.Message); }
+            Fill();
+        };
+        PipelineView.NextScan = () => L.SwitchedOn();
         ContinueRun.Click += (_, _) => Try(() => L.Continue());
         // a tube's right-click runs its check alone (what each Advanced tile's Run did)
         PipelineView.RunAlone = id => Try(() => L.Run(new[] { id }));
