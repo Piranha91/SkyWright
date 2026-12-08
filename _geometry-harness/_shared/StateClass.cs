@@ -57,6 +57,8 @@ public sealed class StateTally
     public int NoGeometry, NoBox, NotObstructing, Volume, PairsTested, SameSetPairs, Unchanged, StateOverlapUnmeasured;
     public int HostsLeaving, HostsArriving, DepsArriving, DepsLeaving, DepsRemainOnHost, ReSupported, FloatingOnArrival, TouchingOnArrival, ContactUnmeasured;
     public int RouteAsked, RouteUnjudged, RouteNoLine, RouteClipped, RouteNone;
+    /// <summary>Navcut boxes a state brings in or takes away, never asked as an obstacle (item 46, B11: NavcutRule).</summary>
+    public int RouteNavcutNeverObstacle;
     public double ElapsedMs;
     /// <summary>Changed references a population scope did not process (window 2, task 1).</summary>
     public int OutsidePopulation;
@@ -392,9 +394,12 @@ public sealed class StateEvaluator
 
             if (tm is not null) Lap(ref tm.Other);
             // ---- ROUTE ----
-            if (Route is not null && (f.Role & (Role.Navcut | Role.Physical | Role.PrimitiveBox)) != 0)
+            // a navcut box is a navmesh edit, never an obstacle (NavcutRule, B11): the route test of what a state brings in
+            // reads the ground the state's navcut boxes leave (the probe's RouteAsk), and the box itself is never asked
+            if (Route is not null && (f.Role & Role.Navcut) != 0 && !NavcutRule.Obstacle(isNavcut: true)) tally.RouteNavcutNeverObstacle++;
+            if (Route is not null && (f.Role & (Role.Navcut | Role.Physical | Role.PrimitiveBox)) != 0 && NavcutRule.Obstacle(isNavcut: (f.Role & Role.Navcut) != 0))
             {
-                bool navcut = (f.Role & Role.Navcut) != 0, pbox = (f.Role & Role.PrimitiveBox) != 0;
+                bool navcut = false, pbox = (f.Role & Role.PrimitiveBox) != 0;
                 // Memoised per (state, reference): the same reference measured in two different states can differ, because
                 // each state has its own floor and band (Q27). Before then the memo was keyed on the reference alone.
                 if (!_routeMemo.TryGetValue((arm.Name, key), out var rm)) { var v0 = Route(arm, key, navcut || pbox, out var w0); _routeMemo[(arm.Name, key)] = rm = (v0, w0); if (tm is not null) Interlocked.Increment(ref tm.RouteCalls); }

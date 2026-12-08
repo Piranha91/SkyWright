@@ -52,6 +52,7 @@
     <Compile Include="..\_shared\CellBoundaryFixture.cs" Link="CellBoundaryFixture.cs" />
     <Compile Include="..\_shared\NifBoxFixture.cs" Link="NifBoxFixture.cs" />
     <Compile Include="..\_shared\WorldState.cs" Link="WorldState.cs" />
+    <Compile Include="..\_shared\NavcutRule.cs" Link="NavcutRule.cs" />
     <Compile Include="..\_shared\StateClass.cs" Link="StateClass.cs" />
     <Compile Include="..\_shared\StateArm.cs" Link="StateArm.cs" />
     <Compile Include="..\_shared\StateFieldKey.cs" Link="StateFieldKey.cs" />

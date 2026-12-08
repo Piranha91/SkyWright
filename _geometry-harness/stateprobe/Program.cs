@@ -318,7 +318,8 @@ if (routeOn)
     var (fallbackTop, fallbackSrc) = ActorBand.TallestPlayable(raceFacts);
     Console.WriteLine($"route oracle: winning navmesh read for {winNav.Count:N0} of {wantedCells.Count:N0} cells; actor band fallback {fallbackSrc}; the band stands on the physical floor (Q24: {floorRefsByWorld.Values.Sum(w => w.Values.Sum(d => d.Count)):N0} exterior floor refs filed for {cellGridOf.Count:N0} exterior cells' neighbourhoods)  ({sw.Elapsed.TotalSeconds:0.0}s)");
     // The navmesh and its walkable graph do not depend on the state; the floor and the band do (see FieldFor).
-    var navIndex = new System.Collections.Concurrent.ConcurrentDictionary<FormKey, Lazy<NavCell>>();
+    // a cell's navmesh as one state's route test reads it: keyed by the navcut boxes present in that state (B11)
+    var navIndex = new System.Collections.Concurrent.ConcurrentDictionary<(FormKey Cell, string Cuts), Lazy<NavCell>>();
     // The actor reading's own: an exterior cell's index holds its navmesh and its eight neighbours' (RouteWalk.GridNav), since
     // an actor near a border can stand on the next cell's navmesh. An interior cell reads its own, as the route does.
     var actorNavIndex = new System.Collections.Concurrent.ConcurrentDictionary<FormKey, Lazy<NavCell>>();
@@ -446,15 +447,30 @@ if (routeOn)
         var win = idx.History.Winning(key);
         if (win is not { } w) { why = "no winning placement"; return null; }
         if (!winNav.TryGetValue(w.Cell, out var navs) || navs.Count == 0) { why = "the cell has no navmesh"; Interlocked.Increment(ref routeNoNav); return null; }
-        var ni = navIndex.GetOrAdd(w.Cell, _ => new Lazy<NavCell>(() => new NavCell(NavmeshIndex.Build(navs.Values.ToList(), out var _)))).Value;
         if (FieldFor(w.Cell, arm, out var fieldWhy) is not { } field) { why = fieldWhy; return null; }
+        // the navcut rule (item 46, B11; _shared/NavcutRule.cs), as blockprobe applies it: the navcut boxes present in this
+        // state take the walkable ground under them away before any path is found, so what a switch brings in is judged on
+        // the ground that state leaves; a navcut box is never asked here as an obstacle (StateClass)
+        var statePop = PopOfArm(arm);
+        (int X, int Y)? cutGrid = cellGridOf.TryGetValue(w.Cell, out var cgN) ? (cgN.X, cgN.Y) : null;
+        List<PlacedRef> around;
+        lock (nbByCell) around = nbByCell.TryGetValue(w.Cell, out var nbN) ? nbN.Refs : cellRefs.TryGetValue(w.Cell, out var crN) ? crN : new List<PlacedRef>();
+        var cuts = NavcutRule.Present(around, r => sx.IsNavcut(r.FormKey), r => statePop.Enabled(r.FormKey), cutGrid);
+        float cutTop = field.Top;
+        var ni = navIndex.GetOrAdd((w.Cell, $"{cutTop:0.###}|{string.Join(",", cuts.Select(r => r.FormKey.ToString()))}"), _ => new Lazy<NavCell>(() =>
+        {
+            var boxes = cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList();
+            var (cutNavs, _, _) = NavcutRule.Cut(navs.Values.ToList(), boxes, NavcutRule.CutClearance, cutTop, NavcutRule.CutInset);
+            return new NavCell(NavmeshIndex.Build(cutNavs.ToList(), out var _));
+        })).Value;
         if (ni.Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
         TriangleSoup soup; Aabb model;
         if (navcut)
         {
-            if (!idx.RefPrimitive.TryGetValue(key, out var prim)) { why = "navcut without a primitive"; Interlocked.Increment(ref routeNoGeo); return null; }
+            // a collision marker measured solid by its primitive box (station Q); a navcut box never reaches here
+            if (!idx.RefPrimitive.TryGetValue(key, out var prim)) { why = "a collision box without a primitive"; Interlocked.Increment(ref routeNoGeo); return null; }
             model = NavcutGeometry.ModelBox(prim); soup = NavcutGeometry.Soup(prim);
-            if (model.IsEmpty) { why = "navcut with an empty box"; Interlocked.Increment(ref routeNoGeo); return null; }
+            if (model.IsEmpty) { why = "a collision box with an empty box"; Interlocked.Increment(ref routeNoGeo); return null; }
         }
         else
         {
@@ -655,7 +671,7 @@ static void Merge(StateTally a, StateTally b)
     a.States += b.States; a.Changes += b.Changes; a.Arrivals += b.Arrivals; a.Departures += b.Departures; a.SwitchesThemselves += b.SwitchesThemselves;
     a.NoGeometry += b.NoGeometry; a.NoBox += b.NoBox; a.NoBody += b.NoBody; a.NoBodyActivator += b.NoBodyActivator; a.NoBodyDoor += b.NoBodyDoor; a.EditorMarker += b.EditorMarker; a.MarkerPrimitive += b.MarkerPrimitive; a.MarkerPrimitiveSolid += b.MarkerPrimitiveSolid; a.MarkerPrimitiveNotSolid += b.MarkerPrimitiveNotSolid; a.Decal += b.Decal; a.PlacedTrap += b.PlacedTrap; a.ActorDeparts += b.ActorDeparts; a.ActorClear += b.ActorClear; a.ActorOffNavmesh += b.ActorOffNavmesh; a.ActorInSolid += b.ActorInSolid; a.ActorFloating += b.ActorFloating; a.ActorBuried += b.ActorBuried; a.ActorUnmeasured += b.ActorUnmeasured; a.ActorCensus.AddRange(b.ActorCensus); a.PlacedTrapCensus.AddRange(b.PlacedTrapCensus); a.EffectVolume += b.EffectVolume; a.TypeOutsideRoles += b.TypeOutsideRoles; a.OverSizeCap += b.OverSizeCap; a.NotObstructing += b.NotObstructing; a.Volume += b.Volume; a.PairsTested += b.PairsTested; a.SameSetPairs += b.SameSetPairs; a.Unchanged += b.Unchanged; a.StateOverlapUnmeasured += b.StateOverlapUnmeasured;
     a.HostsLeaving += b.HostsLeaving; a.HostsArriving += b.HostsArriving; a.DepsArriving += b.DepsArriving; a.DepsLeaving += b.DepsLeaving; a.ReSupported += b.ReSupported; a.FloatingOnArrival += b.FloatingOnArrival; a.TouchingOnArrival += b.TouchingOnArrival; a.ContactUnmeasured += b.ContactUnmeasured;
-    a.RouteAsked += b.RouteAsked; a.RouteUnjudged += b.RouteUnjudged; a.RouteNoLine += b.RouteNoLine; a.RouteClipped += b.RouteClipped; a.RouteNone += b.RouteNone; a.ElapsedMs += b.ElapsedMs;
+    a.RouteAsked += b.RouteAsked; a.RouteUnjudged += b.RouteUnjudged; a.RouteNoLine += b.RouteNoLine; a.RouteClipped += b.RouteClipped; a.RouteNone += b.RouteNone; a.RouteNavcutNeverObstacle += b.RouteNavcutNeverObstacle; a.ElapsedMs += b.ElapsedMs;
     a.OutsidePopulation += b.OutsidePopulation; a.MergedContactRows += b.MergedContactRows;
 }
 double totalS = sw.Elapsed.TotalSeconds;
@@ -786,7 +802,7 @@ Console.WriteLine($"   by switch owner: " + string.Join(", ", cls.GroupBy(r => C
 Console.WriteLine($"   same-author rows (the mod's own set against its own geometry, not the class): " + string.Join(", ", ownFloor.GroupBy(r => PluginName(r.MemberPlacer)).OrderByDescending(g => g.Count()).Take(6).Select(g => $"{Short(g.Key, 40)} {g.Count():N0}")));
 Console.WriteLine($"   contact verdicts: " + string.Join(", ", cls.Where(r => r.Kind == StateRowKind.Contact).GroupBy(r => $"{r.ContactVerdict} {(r.Arrives ? "(member arrives)" : "(host leaves)")}").OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count():N0}")));
 Console.WriteLine($"   route verdicts: " + string.Join(", ", cls.Where(r => r.Kind == StateRowKind.Route).GroupBy(r => $"{r.Route}{(r.Navcut ? " navcut" : "")}").OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count():N0}"))
-                + $"; counted: {tally.RouteAsked:N0} asked, NoLine {tally.RouteNoLine:N0}, Clipped {tally.RouteClipped:N0}, None {tally.RouteNone:N0}");
+                + $"; counted: {tally.RouteAsked:N0} asked, NoLine {tally.RouteNoLine:N0}, Clipped {tally.RouteClipped:N0}, None {tally.RouteNone:N0}; {tally.RouteNavcutNeverObstacle:N0} navcut box(es) never asked as an obstacle (they cut the ground the route test reads)");
 Console.WriteLine("   contact geometry: the CORE collision surface (no Havok radius) — contactprobe reads the radius for its gap by default since 2026-10-03; this probe does not yet (follow-up)");
 Console.WriteLine($"   contact counted: hosts leaving {tally.HostsLeaving:N0}, arriving {tally.HostsArriving:N0}; dependents arriving {tally.DepsArriving:N0} (touching {tally.TouchingOnArrival:N0}, floating {tally.FloatingOnArrival:N0}), re-supported {tally.ReSupported:N0}, unmeasured {tally.ContactUnmeasured:N0}; {tally.MergedContactRows:N0} rows read one pair a second way, merged");
 Console.WriteLine($"   by trigger kind of the switch: (see switchprobe's map; a state is evaluated whatever its trigger)");
@@ -836,7 +852,7 @@ if (jsonPath is not null)
         generated = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), instance = Instance, profile = profileName, plugins = paths.Count,
         measurementPolicy = StateMeasurementPolicy(),
         states = arms.Count, elapsedSeconds = totalS, cellStates, routeMeasured, bodilessLights, bodilessActivators, bodilessDoors,
-        tally = new { tally.Changes, tally.Arrivals, tally.Departures, tally.NoBox, tally.NoBody, tally.NoBodyActivator, tally.NoBodyDoor, tally.EditorMarker, tally.MarkerPrimitive, tally.MarkerPrimitiveSolid, tally.MarkerPrimitiveNotSolid, tally.Decal, tally.PlacedTrap, tally.ActorDeparts, tally.ActorClear, tally.ActorOffNavmesh, tally.ActorInSolid, tally.ActorFloating, tally.ActorBuried, tally.ActorUnmeasured, tally.EffectVolume, tally.TypeOutsideRoles, tally.OverSizeCap, tally.PairsTested, tally.SameSetPairs, tally.StateOverlapUnmeasured, tally.HostsLeaving, tally.HostsArriving, tally.DepsArriving, tally.ReSupported, tally.FloatingOnArrival, tally.TouchingOnArrival, tally.ContactUnmeasured, tally.MergedContactRows, tally.RouteAsked, tally.RouteUnjudged, tally.RouteNoLine, tally.RouteClipped, tally.RouteNone, routeNoNav, routeNoGeo, routeSetAside, routeNoCross },
+        tally = new { tally.Changes, tally.Arrivals, tally.Departures, tally.NoBox, tally.NoBody, tally.NoBodyActivator, tally.NoBodyDoor, tally.EditorMarker, tally.MarkerPrimitive, tally.MarkerPrimitiveSolid, tally.MarkerPrimitiveNotSolid, tally.Decal, tally.PlacedTrap, tally.ActorDeparts, tally.ActorClear, tally.ActorOffNavmesh, tally.ActorInSolid, tally.ActorFloating, tally.ActorBuried, tally.ActorUnmeasured, tally.EffectVolume, tally.TypeOutsideRoles, tally.OverSizeCap, tally.PairsTested, tally.SameSetPairs, tally.StateOverlapUnmeasured, tally.HostsLeaving, tally.HostsArriving, tally.DepsArriving, tally.ReSupported, tally.FloatingOnArrival, tally.TouchingOnArrival, tally.ContactUnmeasured, tally.MergedContactRows, tally.RouteAsked, tally.RouteUnjudged, tally.RouteNoLine, tally.RouteClipped, tally.RouteNone, tally.RouteNavcutNeverObstacle, routeNoNav, routeNoGeo, routeSetAside, routeNoCross },
         placedTrapBases,
         actorCensus = tally.ActorCensus.Select(a => new { state = a.State, actor = a.Key.ToString(), placement = a.Placement.ToString(), detail = a.Detail }),
         actorColumnsBuilt, actorSolidTests, actorSeconds,

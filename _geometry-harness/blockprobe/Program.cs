@@ -701,7 +701,7 @@ IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeo
     var boxes = new List<(MeshColumnIndex Columns, Aabb World)>();
     foreach (var nk in navcutsByCell.TryGetValue(cellKey, out var l) ? l : new List<FormKey>())
         if (NavcutPresent(nk) && NavcutRule.Box(navcutRef[nk]) is { } b) { keys.Add(nk); boxes.Add(b); }
-    var (cut, per, navsPer) = NavcutRule.Cut(navs, boxes, Clearance, top, TriInset);
+    var (cut, per, navsPer) = NavcutRule.Cut(navs, boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset);
     string cname = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
     for (int i = 0; i < keys.Count; i++)
     {

@@ -280,7 +280,7 @@ static class StateProof
         Check("class/overlap policy: the default evaluator withholds legacy box overlap while contact and route remain active",
               defaultM2.All(r => r.Kind != StateRowKind.Overlap)
            && defaultTallyM2.StateOverlapUnmeasured > 0 && defaultTallyM2.PairsTested == 0
-           && defaultM2.Count(r => r.Kind == StateRowKind.Route) == 1
+           && defaultM2.Count(r => r.Kind == StateRowKind.Route) == 0 && defaultTallyM2.RouteNavcutNeverObstacle == 1   // N1 is a navcut box (B11)
            && defaultM5.All(r => r.Kind != StateRowKind.Overlap)
            && defaultM5.Count(r => r.Kind == StateRowKind.Contact) == 1,
               $"M2 {string.Join(", ", defaultM2.Select(r => r.Kind))}; M5 {string.Join(", ", defaultM5.Select(r => r.Kind))}");
@@ -299,9 +299,11 @@ static class StateProof
               ov2.Count(r => !r.SameSet) == 1 && ov2.Single(r => !r.SameSet) is { Verdict: StateVerdict.StateConditional, Member: var mm, Other: var oo, Depth: 150f, Population: StatePopulation.BethesdaFloor } && mm == R(6) && oo == R(7)
            && ov2.Count(r => r.SameSet) == 1 && tally.SameSetPairs == 1,
               string.Join("; ", ov2.Select(r => $"{r.Verdict} {idx.RefEditorId.GetValueOrDefault(r.Member)} x {(r.Other is { } o2 ? idx.RefEditorId.GetValueOrDefault(o2) : "-")} d{r.Depth:0} f{r.Frac:0.00} same={r.SameSet}")));
-        Check("class/route: M2's navcut N1 arrives LIKELY-BLOCKED on the stand-in oracle — a StateConditional route row, navcut = true",
-              rowsM2.Count(r => r.Kind == StateRowKind.Route) == 1 && rowsM2.Single(r => r.Kind == StateRowKind.Route) is { Verdict: StateVerdict.StateConditional, Navcut: true, Route: RouteCutVerdict.LikelyBlocked, Member: var nm } && nm == R(9),
-              string.Join("; ", rowsM2.Where(r => r.Kind == StateRowKind.Route).Select(r => $"{r.Verdict} {r.Route} navcut={r.Navcut}")));
+        // B11 (item 46's rule in the switch check): a navcut box is a navmesh edit, never an obstacle. Before 2026-12-08 the
+        // stand-in's LikelyBlocked for N1 made a route row; now N1 is never asked, and counted.
+        Check("class/route: M2's navcut N1 arrives — never asked as an obstacle (NavcutRule): no route row, counted once",
+              rowsM2.Count(r => r.Kind == StateRowKind.Route) == 0 && tally.RouteNavcutNeverObstacle == 1,
+              string.Join("; ", rowsM2.Where(r => r.Kind == StateRowKind.Route).Select(r => $"{r.Verdict} {r.Route} navcut={r.Navcut}")) + $"; navcuts never asked {tally.RouteNavcutNeverObstacle}");
         var rowsM4 = ev.Evaluate(StateArm.Parse("M4", sx), Van, Us, tally);
         Check("class/overlap: flipping M4 takes W4 out of K4's box — one StateResolved overlap, reported, not a finding",
               rowsM4.Count == 1 && rowsM4[0] is { Kind: StateRowKind.Overlap, Verdict: StateVerdict.StateResolved, Arrives: false }, string.Join("; ", rowsM4.Select(r => $"{r.Kind} {r.Verdict}")));
@@ -335,10 +337,19 @@ static class StateProof
         var t8 = new StateTally();
         var rowsM8 = ev.Evaluate(StateArm.Parse("M8", sx), Van, Us, t8);
         var rowsM9 = ev.Evaluate(StateArm.Parse("M9", sx), Van, Us, t8);
-        Check("class/route: N8 arriving BLOCKED is a StateConditional route row, S8 CLIPPED is counted; N9 departing BLOCKED is StateResolved",
-              rowsM8.Count(r => r.Kind == StateRowKind.Route) == 1 && rowsM8.Single(r => r.Kind == StateRowKind.Route) is { Verdict: StateVerdict.StateConditional, Route: RouteCutVerdict.Blocked, Navcut: true }
-           && t8.RouteClipped == 1 && rowsM9.Count(r => r.Kind == StateRowKind.Route) == 1 && rowsM9.Single(r => r.Kind == StateRowKind.Route).Verdict == StateVerdict.StateResolved,
-              $"M8: {string.Join("; ", rowsM8.Select(r => $"{r.Kind} {r.Verdict} {r.Route}"))} clipped {t8.RouteClipped}; M9: {string.Join("; ", rowsM9.Select(r => $"{r.Kind} {r.Verdict}"))}");
+        Check("class/route: the navcut boxes N8 (arriving) and N9 (departing) make no route row and are counted; S8 CLIPPED is counted",
+              rowsM8.All(r => r.Kind != StateRowKind.Route) && rowsM9.All(r => r.Kind != StateRowKind.Route)
+           && t8.RouteClipped == 1 && t8.RouteNavcutNeverObstacle == 2,
+              $"M8: {string.Join("; ", rowsM8.Select(r => $"{r.Kind} {r.Verdict} {r.Route}"))} clipped {t8.RouteClipped}; M9: {string.Join("; ", rowsM9.Select(r => $"{r.Kind} {r.Verdict}"))}; navcuts never asked {t8.RouteNavcutNeverObstacle}");
+        // a solid a switch brings in, read BLOCKED (the stand-in now says S8 blocks), is still a StateConditional route row
+        var evS8 = new StateEvaluator(cidx, sx, allowLegacyBoundsOverlapForProof: true)
+        {
+            Route = (StateArm _, FormKey k, bool pb, out string why) => { why = "stand-in: across the line"; return k == R(26) ? RouteCutVerdict.Blocked : route(StateArm.Baseline(), k, pb, out var _w); },
+        };
+        var rowsS8 = evS8.Evaluate(StateArm.Parse("M8", sx), Van, Us, new StateTally());
+        Check("class/route: S8 arriving BLOCKED is a StateConditional route row, not a navcut",
+              rowsS8.Count(r => r.Kind == StateRowKind.Route) == 1 && rowsS8.Single(r => r.Kind == StateRowKind.Route) is { Verdict: StateVerdict.StateConditional, Route: RouteCutVerdict.Blocked, Navcut: false, Member: var s8 } && s8 == R(26),
+              string.Join("; ", rowsS8.Where(r => r.Kind == StateRowKind.Route).Select(r => $"{r.Verdict} {r.Route} navcut={r.Navcut} {idx.RefEditorId.GetValueOrDefault(r.Member)}")));
         Check("class/route: without an oracle the route half is skipped and counted, never invented",
               new StateEvaluator(cidx, sx).Evaluate(StateArm.Parse("M8", sx), Van, Us, new StateTally()).All(r => r.Kind != StateRowKind.Route), "");
         Check("class/baseline: the baseline arm yields no rows", ev.Evaluate(StateArm.Baseline(), Van, Us, new StateTally()).Count == 0, "");

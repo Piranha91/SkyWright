@@ -108,6 +108,17 @@ static class BlockNavcutRuleSelfTest
                 !NavcutRule.Obstacle(navcut, IsNavcut) && NavcutRule.Obstacle(plain, IsNavcut) && IsNavcut(navcut) && !IsNavcut(plain),
                 $"navcut obstacle {NavcutRule.Obstacle(navcut, IsNavcut)}, plain obstacle {NavcutRule.Obstacle(plain, IsNavcut)}");
 
+        // BN-S1 (B11): the boxes that cut a cell in one state, as stateprobe takes them for the switch check: present in the
+        // state, a navcut box, undeleted, reaching into the cell's square (grid 0,0 is x 0..4096, y 0..4096)
+        var inState = Box(0x910, 100, 100, 40, 49); var offInState = Box(0x911, 300, 100, 40, 49); var notNavcut = Box(0x912, 500, 100, 40, 7);
+        var outside = Box(0x913, -200, 100, 40, 49);          // in the 3x3, but its box stays west of x 0
+        var straddles = Box(0x914, -20, 100, 40, 49);         // anchored west of the square, its box reaches in
+        var gone = Box(0x915, 700, 100, 40, 49) with { Deleted = true };
+        var picked = NavcutRule.Present(new[] { straddles, offInState, inState, notNavcut, outside, gone, inState }, IsNavcut, r => r.FormKey != offInState.FormKey, (0, 0));
+        t.Check("BN-S1 the boxes that cut a cell in a state: present, navcut, undeleted and reaching into the square, each once",
+                picked.Select(r => r.FormKey).SequenceEqual(new[] { inState.FormKey, straddles.FormKey }),
+                string.Join(", ", picked.Select(r => r.FormKey.ToString())));
+
         // BN-C4: an object on the cut ground meets no walkable triangle
         var onCut = Post(24, 40);   // inside square X 0..40, under the box (a vertex column would meet only inset corners)
         int before4 = Crossings(whole, onCut.Columns, onCut.World), after4 = Crossings(holed, onCut.Columns, onCut.World);

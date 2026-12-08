@@ -57,6 +57,13 @@ if (args.Length == 2 && args[0] == "--only" && args[1] == "state-field")
     Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
     return fail == 0 ? 0 : 1;
 }
+// --only state: the state-conditional class's proof alone (StateProof), as the whole run runs it
+if (args.Length == 2 && args[0] == "--only" && args[1] == "state")
+{
+    StateProof.Run(Check);
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    return fail == 0 ? 0 : 1;
+}
 if (args.Length == 2 && args[0] == "--only" && args[1] == "anchor-reach")
 {
     AnchorReachProof.Run(Check);

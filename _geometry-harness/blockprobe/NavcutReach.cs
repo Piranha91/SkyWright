@@ -20,16 +20,13 @@ static class NavcutReach
         var picked = held.Where(r => !r.Deleted && r.Primitive is not null && isNavcut(r)).ToList();
         if (floorGrids is null || target.Interior || target.Grid is not { } g) return picked;
         var have = picked.Select(r => r.FormKey).ToHashSet();
-        float x0 = g.X * 4096f, y0 = g.Y * 4096f, x1 = x0 + 4096f, y1 = y0 + 4096f;
         for (int dx = -1; dx <= 1; dx++)
             for (int dy = -1; dy <= 1; dy++)
             {
                 if (!floorGrids.TryGetValue((g.X + dx, g.Y + dy), out var refs)) continue;
                 foreach (var r in refs.Values.OrderBy(r => r.FormKey.ToString(), StringComparer.Ordinal))
                 {
-                    if (have.Contains(r.FormKey) || r.Deleted || r.Primitive is not { } prim || !isNavcut(r)) continue;
-                    var box = SpatialOverlap.ToWorld(NavcutGeometry.ModelBox(prim), r.Position, r.Rotation, r.Scale);
-                    if (box.IsEmpty || box.Max.X < x0 || box.Min.X > x1 || box.Max.Y < y0 || box.Min.Y > y1) continue;
+                    if (have.Contains(r.FormKey) || r.Deleted || r.Primitive is null || !isNavcut(r) || !NavcutRule.ReachesCell(r, (g.X, g.Y))) continue;
                     picked.Add(r); have.Add(r.FormKey);
                 }
             }

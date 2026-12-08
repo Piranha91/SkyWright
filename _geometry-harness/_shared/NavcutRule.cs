@@ -6,8 +6,15 @@ using SkyWright.Engine;
 // is a COLL record flagged NavmeshObstacle (XTRI holds the layer's INDEX into the COLL table, not a form ID) and that
 // carries an XPRM box. It is a navmesh edit, not an obstacle: the game takes the walkable ground under it away. So it is
 // never judged as a blocker, and the ground it cuts is not walkable when a test path is found for any other object.
+// Shared (B11, B12): blockprobe's route test and stateprobe's (the switch check's) both call it; proofprobe links it with
+// the state classifier. Which references are navcut boxes is SkyWright.Engine.NavcutLayers'.
 static class NavcutRule
 {
+    /// <summary>The actor column a box must reach into to cut a triangle: from one step above the triangle (lower is
+    /// stepped over), the triangle inset by the probes' edge-graze forgiveness.</summary>
+    public const float CutClearance = ActorBand.StepHeight;
+    public const float CutInset = 12f;
+
     /// <summary>What the rows file says of a navcut box (its Judged entry), in plain words.</summary>
     public const string NeverObstacle = "a navcut box: the game takes the walkable ground under it away, so it is never an obstacle";
 
@@ -21,7 +28,28 @@ static class NavcutRule
         NavcutLayers.IsNavcut(r.CollisionLayerIndex, cl => collByIndex.TryGetValue(cl, out var layer) && layer.NavmeshObstacle);
 
     /// <summary>Whether a placed reference is judged as an obstacle on the route: never a navcut box.</summary>
-    public static bool Obstacle(PlacedRef r, Func<PlacedRef, bool> isNavcut) => !isNavcut(r);
+    public static bool Obstacle(PlacedRef r, Func<PlacedRef, bool> isNavcut) => Obstacle(isNavcut(r));
+
+    /// <summary>The same, for a reference already known to be a navcut box or not.</summary>
+    public static bool Obstacle(bool isNavcut) => !isNavcut;
+
+    /// <summary>Whether a navcut box placed anywhere in a cell's 3x3 reaches into the cell's square (<paramref name="grid"/>,
+    /// an exterior's grid; an interior's own boxes always do): its placed box overlaps the square in plan.</summary>
+    public static bool ReachesCell(PlacedRef r, (int X, int Y)? grid)
+    {
+        if (grid is not { } g) return true;
+        if (r.Primitive is not { } prim) return false;
+        var box = SpatialOverlap.ToWorld(NavcutGeometry.ModelBox(prim), r.Position, r.Rotation, r.Scale);
+        float x0 = g.X * 4096f, y0 = g.Y * 4096f, x1 = x0 + 4096f, y1 = y0 + 4096f;
+        return !box.IsEmpty && box.Max.X >= x0 && box.Min.X <= x1 && box.Max.Y >= y0 && box.Min.Y <= y1;
+    }
+
+    /// <summary>The navcut boxes that cut a cell's navmesh in one state (B11): among <paramref name="around"/> (the cell's
+    /// references, or an exterior's 3x3), every undeleted navcut box carrying a box that is present in that state and
+    /// reaches into the cell's square (<paramref name="grid"/>, null for an interior); each once, in FormKey order.</summary>
+    public static List<PlacedRef> Present(IEnumerable<PlacedRef> around, Func<PlacedRef, bool> isNavcut, Func<PlacedRef, bool> present, (int X, int Y)? grid) =>
+        around.Where(r => !r.Deleted && r.Primitive is not null && isNavcut(r) && present(r) && ReachesCell(r, grid))
+              .GroupBy(r => r.FormKey).Select(g => g.First()).OrderBy(r => r.FormKey.ToString(), StringComparer.Ordinal).ToList();
 
     /// <summary>A navcut box's solid in world space: its columns (for the crossing and inside tests) and its world box; null
     /// when it carries no box.</summary>
