@@ -9,5 +9,8 @@
             "geometry.navmesh-ownership": "navmesh", "geometry.placement-contact": "contact",
             "environment.lighting": "light", "geometry.stranded-object": "stranded",
             "geometry.load-door": "door"},
-  "otherType": "other"
+  "otherType": "other",
+  "foldInto": {"state.conditional-geometry": ["geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space"]},
+  "foldTag": {"state.conditional-geometry": "also after a switch"},
+  "foldWhy": "One clash, one row (Piranha's item 34, 2026-12-07). A row of a check named here is the same clash as a row of one of the checks it folds into when both name the same two placed objects in the same cell: the review lists it once, under the check it folds into, with the tag as a short note and its own sentence in the row's tooltip. Those checks measure the load order as the game starts it (their emits say State baseline), so the clash is there from the start; a clash that exists only after a switch has no such row and keeps its own row under its own check. A decision, a re-check and an undo on the merged row cover every row it holds. Stored bundles are not rewritten: rows are folded as they are read."
 }

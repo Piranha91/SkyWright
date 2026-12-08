@@ -483,6 +483,14 @@ internal sealed class StateTools
                 var key = Decisions.RowKey(row.Row);
                 store.Put(new Decision(b.Instance, b.Profile, row.Row.CheckId, key, v, reason.Trim(), DateTimeOffset.UtcNow, state, objects, build));
                 standings[key] = new DecisionMatch(Standing.Applies, "applies, decided just now.");
+                // a merged row's decision is each of its rows' (item 34): the same clash, decided once
+                foreach (var also in row.Also)
+                {
+                    var (aState, aObjects, aBuild) = await sc.DecisionInputsAsync(also);
+                    var aKey = Decisions.RowKey(also.Row);
+                    store.Put(new Decision(b.Instance, b.Profile, also.Row.CheckId, aKey, v, reason.Trim(), DateTimeOffset.UtcNow, aState, aObjects, aBuild));
+                    standings[aKey] = new DecisionMatch(Standing.Applies, "applies, decided just now.");
+                }
                 ReviewList.RaiseChanged();
                 var next = ReviewList.NextUndecided(ReviewList.For(s, s.Listed, standings, includeDecided: true), n);
                 said = $"recorded {v} for conflict {n} ({reason.Trim()})";

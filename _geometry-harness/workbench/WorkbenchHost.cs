@@ -3671,6 +3671,28 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var routeAt = nudged is null ? null : Recheck.RouteTargets(_session, nudged);
             var r = await Task.Run(() => Recheck.RunAll(dir, arm, row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
                 buildDirs, harness, s => _window?.Dispatcher.BeginInvoke(() => Say("re-check: " + s)), disabled, nudged, routeAt: routeAt, pairReuse: _proofPairs, scanPairs: b.PairResults));
+            // a merged row (item 34): each row it holds is re-checked on the same patch, and the row is called resolved only
+            // when all of them are; one that cannot be re-checked here keeps it from being called resolved
+            var also = new List<(string Check, string Word)>();
+            foreach (var a in open.Also)
+            {
+                string aWord;
+                try
+                {
+                    var ar = await Task.Run(() => Recheck.RunAll(dir, arm, a.Row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
+                        buildDirs, harness, s => _window?.Dispatcher.BeginInvoke(() => Say("re-check: " + s)), disabled, nudged, routeAt: routeAt, pairReuse: _proofPairs, scanPairs: b.PairResults));
+                    aWord = ar.Row.Word;
+                    Say("re-check: the same clash " + ProbeNames.Of(a.Row.CheckId).ToLowerInvariant() + ", row " + ar.Row.Id + ": " + ar.Row.Sentence);
+                }
+                catch (Exception ex)
+                {
+                    aWord = "not re-checked (" + (ex is AggregateException ae2 ? ae2.GetBaseException().Message : ex.Message).TrimEnd('.') + ")";
+                    Say("re-check: the same clash " + ProbeNames.Of(a.Row.CheckId).ToLowerInvariant() + " was not re-checked: " + aWord);
+                }
+                also.Add((a.Row.CheckId, aWord));
+            }
+            var merged = ClashMerge.Word(r.Row.Word, also);
+            if (merged != r.Row.Word) r = r with { Row = r.Row with { Word = merged } };
             LastRecheck = r;
             Shell.SetBanner(Recheck.Banner(r, NameOf));
             // the Edits line of each nudged object says this re-check's short words (review E2)

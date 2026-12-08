@@ -547,7 +547,7 @@ internal static class Shell
         {
             // Findings indexed by rank once; long runs folded; findings-only cells counted unless the toggle lists them
             var byRank = Findings.GroupBy(f => f.Rank).ToDictionary(g => g.Key, g => g.First());
-            foreach (var it in ReviewList.Items(view, byRank, ReviewList.FindingsFoldAt, ExpandedScenes, Bundle?.Manual == true))
+            foreach (var it in ReviewList.Items(view, byRank, ReviewList.FindingsFoldAt, ExpandedScenes, Bundle?.Manual == true, ScenePolicy))
                 ConflictList.Items.Add(it.Kind switch
                 {
                     "header" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },

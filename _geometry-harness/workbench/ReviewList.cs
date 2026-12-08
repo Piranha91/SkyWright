@@ -100,7 +100,8 @@ internal static class ReviewList
 
     /// <summary>The Conflicts tab's lines for these scenes: each header, its rows, its Findings rows up to
     /// <paramref name="foldAt"/> and a fold for the rest unless the scene is expanded, then the count of what is left out.</summary>
-    internal static IReadOnlyList<ListItem> Items(ScenesView v, IReadOnlyDictionary<int, RankedFinding> findings, int foldAt, IReadOnlySet<int> expanded, bool manual = false)
+    internal static IReadOnlyList<ListItem> Items(ScenesView v, IReadOnlyDictionary<int, RankedFinding> findings, int foldAt, IReadOnlySet<int> expanded, bool manual = false,
+        SceneKeyPolicy? policyOf = null)
     {
         static string S(int n, string one, string many) => n == 1 ? one : many;
         var items = new List<ListItem>();
@@ -115,7 +116,9 @@ internal static class ReviewList
                 var check = g.First().Row.Row.CheckId;
                 items.Add(new ListItem("section", $"{FindingWords.KindTitle(g.Key)} ({g.Count()}){NotValidated(check)}", null, PipelineView.HeldNote(check)));
                 int n = 0;
-                foreach (var e in g) items.Add(new ListItem("row", $"{++n}. {Shell.RowObjects(e.Row)}", e, Shell.RowText(e.Row)));
+                // a merged row (item 34) carries its other check's note; that row's own words are in the tooltip
+                foreach (var e in g) items.Add(new ListItem("row", $"{++n}. {Shell.RowObjects(e.Row)}{ClashMerge.Tag(e.Row, policyOf)}", e,
+                    Shell.RowText(e.Row) + string.Concat(e.Row.Also.Select(a => $"\n\n{ProbeNames.Of(a.Row.CheckId)}: {a.Row.Summary}"))));
             }
             var fr = sv.Scene.FindingRanks;
             int show = expanded.Contains(sv.Scene.Number) ? fr.Count : Math.Min(fr.Count, foldAt);

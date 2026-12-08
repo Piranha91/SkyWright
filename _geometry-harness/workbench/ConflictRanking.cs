@@ -37,7 +37,11 @@ internal sealed class SeverityTable
 
 /// <summary>A ranked row: the row and the value of each sort key, as the Conflicts tab shows them.</summary>
 internal sealed record RankedRow(int Rank, ConflictRow Row, bool InvolvesTarget, int PhysicalGrade, string PhysicalLabel,
-                                 int EvidenceGrade, string EvidenceLabel, int NewGrade, string NewLabel, int Severity, string SeverityLabel);
+                                 int EvidenceGrade, string EvidenceLabel, int NewGrade, string NewLabel, int Severity, string SeverityLabel)
+{
+    /// <summary>The rows of the same clash folded into this one (<see cref="ClashMerge"/>, item 34); empty for most rows.</summary>
+    internal IReadOnlyList<RankedRow> Also { get; init; } = Array.Empty<RankedRow>();
+}
 
 /// <summary>DESIGN.md section 3's sort: first difference wins. 1 involves a plan target; 2 the physical half Holds
 /// before Unmeasured/unknown before anything else; 3 the check's evidence grade (the same for every row of a check);

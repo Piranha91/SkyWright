@@ -6,6 +6,12 @@ namespace Workbench;
 /// clash type map and the type a check outside the map takes. The workbench folds rows by this data, as the report does.</summary>
 internal sealed record SceneKeyPolicy(IReadOnlyList<string> Keys, IReadOnlyDictionary<string, string> Types, string OtherType)
 {
+    /// <summary>The checks whose rows fold into a row of another check when both name the same two placed objects in the same
+    /// cell (foldInto, item 34): each folding check with the checks it folds into.</summary>
+    internal IReadOnlyDictionary<string, IReadOnlyList<string>> FoldInto { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+    /// <summary>The short note a folded row leaves on the row it folds into (foldTag), by folding check.</summary>
+    internal IReadOnlyDictionary<string, string> FoldTag { get; init; } = new Dictionary<string, string>();
+
     /// <summary>The key names a Conflicts row has a value for.</summary>
     internal static readonly string[] Known = { "type", "pair", "cell", "field" };
 
@@ -26,7 +32,17 @@ internal sealed record SceneKeyPolicy(IReadOnlyList<string> Keys, IReadOnlyDicti
         if (v.TryGetProperty("types", out var t) && t.ValueKind == JsonValueKind.Object)
             foreach (var p in t.EnumerateObject()) if (p.Value.GetString() is { } s) types[p.Name] = s;
         var other = v.TryGetProperty("otherType", out var o) && o.GetString() is { } os ? os : "other";
-        return new SceneKeyPolicy(keys, types, other);
+        var fold = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        if (v.TryGetProperty("foldInto", out var fi) && fi.ValueKind == JsonValueKind.Object)
+            foreach (var p in fi.EnumerateObject())
+                fold[p.Name] = p.Value.ValueKind == JsonValueKind.Array ? p.Value.EnumerateArray().Select(e => e.GetString() ?? "").Where(e => e.Length > 0).ToList()
+                    : throw new InvalidOperationException($"the grouping data's foldInto names '{p.Name}' without a list of checks, so rows are not grouped into scenes.");
+        var tags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (v.TryGetProperty("foldTag", out var ft) && ft.ValueKind == JsonValueKind.Object)
+            foreach (var p in ft.EnumerateObject()) if (p.Value.GetString() is { } s) tags[p.Name] = s;
+        if (fold.Keys.FirstOrDefault(k => !tags.ContainsKey(k)) is { } untagged)
+            throw new InvalidOperationException($"the grouping data folds '{untagged}' into other rows but gives it no foldTag, so rows are not grouped into scenes.");
+        return new SceneKeyPolicy(keys, types, other) { FoldInto = fold, FoldTag = tags };
     }
 
     /// <summary>The clash type of a check id, by the grouping data's map.</summary>
@@ -41,6 +57,50 @@ internal sealed record SceneKeyPolicy(IReadOnlyList<string> Keys, IReadOnlyDicti
         "cell" => r.Cell ?? "",
         _ => "",
     }).ToList();
+}
+
+/// <summary>One clash, one row (item 34): the rows of a check the grouping data folds (foldInto) are folded into the row of
+/// a check they fold into that names the same two placed objects in the same cell. The folded rows ride on that row
+/// (<see cref="RankedRow.Also"/>), so every list, section, scene header and total counts the clash once; a folded row with
+/// no such row stays a row of its own. The bundle is not changed: rows are folded as they are read.</summary>
+internal static class ClashMerge
+{
+    /// <summary>What makes two rows one clash: the same cell and the same two placed objects, in either order; null for a
+    /// row that names one object or no cell.</summary>
+    internal static string? Key(ConflictRow r) => r.OtherKey is not { Length: > 0 } o || r.Cell is not { Length: > 0 } c ? null
+        : c.ToLowerInvariant() + "|" + string.Join("|", new[] { r.RefKey, o }.Select(k => k.ToLowerInvariant()).OrderBy(k => k, StringComparer.Ordinal));
+
+    internal static IReadOnlyList<RankedRow> Fold(IReadOnlyList<RankedRow> ranked, SceneKeyPolicy? policy)
+    {
+        if (policy is null || policy.FoldInto.Count == 0) return ranked;
+        var hostChecks = policy.FoldInto.Values.SelectMany(v => v).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var hosts = ranked.Where(r => hostChecks.Contains(r.Row.CheckId) && Key(r.Row) is not null)
+                          .GroupBy(r => Key(r.Row)!).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Rank).ToList(), StringComparer.Ordinal);
+        var onto = new Dictionary<int, List<RankedRow>>();
+        var folded = new HashSet<int>();
+        foreach (var r in ranked.OrderBy(r => r.Rank))
+            if (policy.FoldInto.TryGetValue(r.Row.CheckId, out var into) && Key(r.Row) is { } k && hosts.TryGetValue(k, out var hs)
+                && hs.FirstOrDefault(h => into.Contains(h.Row.CheckId, StringComparer.OrdinalIgnoreCase)) is { } host)
+            {
+                if (!onto.TryGetValue(host.Rank, out var list)) onto[host.Rank] = list = new();
+                list.Add(r); folded.Add(r.Rank);
+            }
+        return folded.Count == 0 ? ranked
+            : ranked.Where(r => !folded.Contains(r.Rank)).Select(r => onto.TryGetValue(r.Rank, out var l) ? r with { Also = l } : r).ToList();
+    }
+
+    /// <summary>The note a merged row shows after its objects (" · also after a switch"); "" for a row that holds no other.</summary>
+    internal static string Tag(RankedRow r, SceneKeyPolicy? policy) => r.Also.Count == 0 ? ""
+        : " · " + string.Join(" · ", r.Also.Select(a => policy?.FoldTag.GetValueOrDefault(a.Row.CheckId) ?? ProbeNames.Of(a.Row.CheckId)).Distinct());
+
+    /// <summary>A merged row's re-check word: "resolved" only when the row and every row it holds read resolved; else the
+    /// first word that is not, with the clash it belongs to named when it is a held row's.</summary>
+    internal static string Word(string own, IReadOnlyList<(string Check, string Word)> also)
+    {
+        if (own != "resolved") return own;
+        return also.FirstOrDefault(a => a.Word != "resolved") is { Check: { } c } bad
+            ? $"not called resolved: the same clash {ProbeNames.Of(c).ToLowerInvariant()} reads {bad.Word}" : own;
+    }
 }
 
 /// <summary>Rows of one cluster with equal group-key values: instances of one problem.</summary>
