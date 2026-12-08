@@ -63,10 +63,12 @@ internal sealed class ScanScope
     /// <paramref name="secondPartyUnknown"/> when the row's kind of issue has a second party the row does not record.</summary>
     internal RowScope Of(IEnumerable<string?> parties, bool? newWithMod, bool notTested = false, bool secondPartyUnknown = false)
     {
-        if (notTested) return RowScope.NotTested;
         var ps = parties.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)).ToList();
         bool about = newWithMod == true || ps.Any(Checked.Contains);
+        // a place is about the checked mod before it is anything else: one the check could not judge counts as not tested
+        // only when it is about the mod (B3)
         if (!about) return RowScope.NotAboutMod;
+        if (notTested) return RowScope.NotTested;
         return ps.Any(p => !Trusted.Contains(p)) ? RowScope.Conflict : secondPartyUnknown ? RowScope.Unsorted : RowScope.Own;
     }
 

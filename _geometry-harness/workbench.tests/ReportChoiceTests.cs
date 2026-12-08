@@ -31,6 +31,10 @@ public sealed class ReportChoiceTests
         Assert.Equal(RowScope.NotAboutMod, s.Of(new[] { "Skyrim.esm", "Other.esp" }, null));     // names no checked plugin
         Assert.Equal(RowScope.Conflict, s.Of(new[] { "Skyrim.esm", "Other.esp" }, true));        // new with the mod
         Assert.Equal(RowScope.NotTested, s.Of(new[] { "Mod.esp", "Other.esp" }, true, notTested: true));
+        // B3: a place the check could not judge counts as not tested only when it is about the mod
+        Assert.Equal(RowScope.NotTested, s.Of(new[] { "000801:Mod.esp" }, null, notTested: true));
+        Assert.Equal(RowScope.NotAboutMod, s.Of(new[] { "Skyrim.esm", "Other.esp" }, null, notTested: true));
+        Assert.Equal(RowScope.NotAboutMod, s.Of(new[] { "000802:Skyrim.esm" }, false, notTested: true));
         Assert.True(ScanScope.Listed(RowScope.Conflict, ReportMode.LoadOrder));
         Assert.False(ScanScope.Listed(RowScope.Own, ReportMode.LoadOrder));
         Assert.True(ScanScope.Listed(RowScope.Own, ReportMode.Everything));
@@ -113,11 +117,13 @@ public sealed class ReportChoiceTests
             Assert.DoesNotContain(b.Findings, f => f.Kind is "NoLine" or "Unjudgeable" || f.Role == "incomplete");
             Assert.DoesNotContain(b.Rows, r => r.Light?.Verdict == "not judged");
         }
-        Assert.Equal(4, c.Everything.Checks.Single(x => x.CheckId == "environment.lighting").NotTested);
-        // the blocked-path check counts them once, on its own status: 169 with no path to test and 6 with no ground past them
+        // CORRECTED (B3): only places about the checked mod are counted. Before, 179 counted: the lighting check's 4 (none
+        // about Sewers) and 7 blocked-path places of Skyrim.esm's alone were among them; 168 are Sewers' places.
+        Assert.Equal(0, c.Everything.Checks.Single(x => x.CheckId == "environment.lighting").NotTested);
+        // the blocked-path check counts them once, on its own status: 162 with no path to test and 6 with no ground past them
         var route = c.Everything.Checks.Single(x => x.CheckId == "geometry.route-cut");
-        Assert.Equal(175, route.NotTested);
-        Assert.Contains("169: ", route.NotTestedWhy);
+        Assert.Equal(168, route.NotTested);
+        Assert.Contains("162: ", route.NotTestedWhy);
         Assert.Contains("6: ", route.NotTestedWhy);
     }
 
