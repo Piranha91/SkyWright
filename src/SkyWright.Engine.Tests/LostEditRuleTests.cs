@@ -217,6 +217,24 @@ public sealed class LostEditRuleTests
         Assert.Equal(new[] { "Grid.Flags" }, D("5576960", "-410465791")!.ToArray());
     }
 
+    /// <summary>B20: a field the plugins built on hold differently is not judged only where the version can lose it. When the winner
+    /// holds this version's value (no line against the winner names the field: his run, SurWR.esp's Regions on Tamriel's persistent
+    /// cell) it cannot be lost whatever it was made with, so it is compared; a line naming it, or a line naming no field, leaves it not judged.</summary>
+    [Fact]
+    public void A_disagreed_field_the_winner_holds_alike_is_compared_not_unjudged()
+    {
+        VersionResult J(params string[] vsWinner) => LostEditRule.Judge("PlacedObject", new[] { "Scale=2 (Skyrim.esm 1)" }, vsWinner, Lists, RecordFieldScope.Shipped,
+            builtOnDisagree: new HashSet<string> { "Scale" });
+        var kept = J();
+        Assert.Equal(1, kept.FieldsJudged);
+        Assert.False(kept.NotJudged.ContainsKey(LostEditRule.BuiltOnDisagree));
+        Assert.Empty(kept.Lost);
+        var differs = J("Scale=2 (Z.esp 3)");
+        Assert.Equal(0, differs.FieldsJudged);
+        Assert.Equal(1, differs.NotJudged[LostEditRule.BuiltOnDisagree]);
+        Assert.Equal(1, J("Wiggle~ a line of no known shape").NotJudged[LostEditRule.BuiltOnDisagree]);
+    }
+
     /// <summary>B19: a field only the winner holds ("&lt;f&gt; only in &lt;winner&gt;: &lt;value&gt;", the plugin built on lacks it) is that
     /// plugin's value "none": two plugins that both lack it agree, and one that lacks it disagrees with one that holds it.</summary>
     [Fact]

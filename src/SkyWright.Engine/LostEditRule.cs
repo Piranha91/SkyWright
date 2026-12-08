@@ -252,9 +252,14 @@ public static class LostEditRule
         var unjudged = new Dictionary<string, long>(StringComparer.Ordinal);
         void Count(string why) => unjudged[why] = unjudged.GetValueOrDefault(why) + 1;
         if (!complete) { Count(Incomplete); return new VersionResult(Array.Empty<LostField>(), 0, unjudged); }
-        // a field the plugins it was built on hold differently: not judged, once per field (Disagreeing)
+        // a field the plugins it was built on hold differently: not judged, once per field (Disagreeing), unless the winner holds
+        // this version's value (no line against the winner names it): then it cannot be lost, whatever it was made with (B20)
         var disagree = builtOnDisagree ?? new HashSet<string>();
-        foreach (var _ in disagree) Count(BuiltOnDisagree);
+        var namedVsWinner = vsWinnerLines.Select(l => RecordDelta.Parse(l, plugins)?.Field ?? (FieldNamed.Match(l) is { Success: true } fm ? fm.Groups[1].Value : null))
+            .ToList();
+        bool Named(string f) => namedVsWinner.Any(n => n is null || n == f || RecordDelta.Top(n) == RecordDelta.Top(f));
+        long keptAlike = 0;
+        foreach (var f in disagree) if (Named(f)) Count(BuiltOnDisagree); else keptAlike++;
         var authored = new Ordered<Authored>();
         var against = new Ordered<DeltaLine>();
         var lacking = new List<DeltaLine>();
@@ -302,7 +307,7 @@ public static class LostEditRule
         if (scope.FlagsField is { } ff && authored.Contains(ff))
             foreach (var view in scope.FlagsViews) authored.Remove(view);   // the same header bits under a per-type name: judged once
         var rows = new Ordered<List<(string Field, string? Own, string? Winner, string? Prev)>>();
-        long judged = 0;
+        long judged = keptAlike;
         foreach (var (field, a) in authored.Items)
         {
             if (scope.Excluded(rtype, field) is not null) continue;
