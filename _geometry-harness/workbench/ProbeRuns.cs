@@ -551,6 +551,8 @@ internal static class ProbeRuns
         }
         catch (ArgumentException) { return false; }
         catch (InvalidOperationException) { return false; }
+        // a reused process number the app may not open (a system or elevated process): not the probe
+        catch (System.ComponentModel.Win32Exception) { return false; }
     }
 
     static string Clock(double seconds) => TimeSpan.FromSeconds(Math.Max(0, Math.Round(seconds))).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);

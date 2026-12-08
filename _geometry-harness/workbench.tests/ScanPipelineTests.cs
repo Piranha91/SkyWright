@@ -575,6 +575,17 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.EndsWith("(9.5 GB free now).", w["b"]);
     }
 
+    /// <summary>Last corrections, 35 point 4: an open record whose process number now belongs to a process the app may not
+    /// open (here a protected system process) is not alive, and asking does not throw out of the page's refresh.</summary>
+    [Fact]
+    public void ARecordWhoseProcessNumberTheAppMayNotOpenIsNotAlive()
+    {
+        var csrss = System.Diagnostics.Process.GetProcessesByName("csrss");
+        Assert.NotEmpty(csrss);
+        var r = new RunRecord { RunId = "reused", Op = "overlapprobe", StartedUtc = _t0, Pid = csrss[0].Id, ProcessStartUtc = _t0 };
+        Assert.False(ProbeRuns.Alive(r));
+    }
+
     /// <summary>Review of round 6, 35 point 3: a probe killed or crashed leaves its record open. Only programs still alive
     /// count: route-cut's dead probe neither shows its frozen level nor keeps its comparison's level hidden.</summary>
     [Fact]
