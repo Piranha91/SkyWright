@@ -997,7 +997,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var p = new Vector3(place.Position.X, place.Position.Y, place.Position.Z);
             bool marker = outcome == "marker";
             min = p - new Vector3(48f); max = p + new Vector3(48f, 48f, marker ? 96f : 48f);
-            what = marker ? "a solid diamond over the marker the Markers layer draws at its place (a stem with an arrow the way it faces)" : "a solid diamond at its place";
+            what = marker ? "a solid diamond over the marker the Markers layer draws at its place (a stem with an arrow the way it faces stands in for its shape)" : "a solid diamond at its place";
             // a marker's stem and arrow, under a solid diamond so the small mark is found among the others
             if (marker) foreach (var (a, b2) in MarkerGizmos.MarkerLines(p, place.Rotation)) lines.Add((TexturedScene.YUp(a), TexturedScene.YUp(b2)));
             MarkerGizmos.DiamondTriangles(tris, p + new Vector3(0, 0, marker ? 48f : 0f), marker ? 32f : 40f);
@@ -1842,10 +1842,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 var b = kv.Value.Base;
                 string? type = !b.IsNull && _opt.BaseTypes is { } bt && bt.TryGetValue(b, out var t) ? t : null;
                 var p = kv.Value.Position;
-                return new MarkerPlace(kv.Key, new Vector3(p.X, p.Y, p.Z), kv.Value.Rotation, marker, MarkerPlace.KindOf(marker, baseEd, type), b, baseEd);
+                var u = kv.Value;
+                return new MarkerPlace(kv.Key, new Vector3(p.X, p.Y, p.Z), u.Rotation, marker, MarkerPlace.KindOf(marker, baseEd, type), b, baseEd,
+                                       u.Scale > 0 ? u.Scale : 1f, u.Model, type, u.Light, u.Primitive);
             }).ToList();
         _markerGizmos = new MarkerGizmos(places);
         renderer.Overlays.Add(_markerGizmos);
+        ReadMarkerShapes(_markerGizmos);
         var facts = new LayerFacts(_opt.Interior, NavBuilt: navEntry != "off", NavLeftOut: SceneDirector.Order is { Navmesh: false },
             CanAskAgain: SceneDirector.Showing is not null && SceneDirector.Order is not null, _opt.PlaneCount, _borders is null ? 0 : _opt.LandCells.Count,
             places.Count, _opt.LayerMeshes, DrawnAll().ToList(), _opt.BaseTypes);
@@ -1862,6 +1865,50 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     bool _bordersOn;
+
+    // The Markers layer's meshes, read through the scene's load order's own assets (its archives and loose files, so a
+    // mod's replacement wins), once per load order and once per mesh.
+    readonly object _markerAssetsGate = new();
+    (LoadOrderSpec Order, BuildingMeshes Assets)? _markerAssets;
+
+    /// <summary>Read the meshes the Markers layer's shapes name, off the window's thread; until they are read the layer
+    /// draws stems and diamonds. The Log says once each kind that stays a stem or diamond and why.</summary>
+    void ReadMarkerShapes(MarkerGizmos gizmos)
+    {
+        var wanted = gizmos.MeshesWanted;
+        if (wanted.Count == 0) return;
+        if (SceneDirector.Order is not { } order)
+        {
+            Say("The Markers layer draws its markers as stems and diamonds: this scene names no load order to read their shapes from.");
+            return;
+        }
+        var ui = Dispatcher.CurrentDispatcher;
+        Task.Run(() =>
+        {
+            BuildingMeshes assets;
+            lock (_markerAssetsGate)
+            {
+                if (_markerAssets is { } known && known.Order == order) assets = known.Assets;
+                else
+                {
+                    _markerAssets?.Assets.Dispose();
+                    assets = BuildingMeshes.For(order);
+                    _markerAssets = (order, assets);
+                }
+            }
+            return (IReadOnlyDictionary<string, MarkerShapesRead>)wanted.ToDictionary(m => m, assets.ShapesOf, StringComparer.OrdinalIgnoreCase);
+        }).ContinueWith(t => ui.BeginInvoke(() =>
+        {
+            if (!ReferenceEquals(gizmos, _markerGizmos)) return;              // the scene was built again meanwhile
+            if (!t.IsCompletedSuccessfully)
+            {
+                Say($"The Markers layer draws its markers as stems and diamonds: the game's meshes could not be read ({t.Exception?.GetBaseException().Message}).");
+                return;
+            }
+            foreach (var line in gizmos.UseMeshes(t.Result)) Say(line);
+            if (_window is not null) Invalidate("markers");
+        }));
+    }
 
     /// <summary>The cell borders as the layer and its two options say: the outline, drawn through what is in front or
     /// hidden behind it, and the fence standing on it.</summary>
@@ -1908,6 +1955,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         hovered = Hovered?.Tip,
         onScreen = _markerGizmos?.OnScreen(Project, W, H).Take(8).Select(x => new { kind = x.Place.Kind, key = x.Place.Key.ToString(), px = new[] { x.Px.X, x.Px.Y } }),
         viewInWindow = ViewInWindow(),
+        shapeTriangles = _markerGizmos?.ShapeTriangles,
+        samples = _markerGizmos?.KindSamples().Select(x => new { kind = x.Kind, drawnAs = x.DrawnAs, key = x.Key.ToString(),
+            at = new[] { x.At.X, x.At.Y, x.At.Z }, middle = new[] { x.Middle.X, x.Middle.Y, x.Middle.Z }, size = x.Size }),
     };
 
     /// <summary>The view's top-left corner in the window's client area, in device pixels (a driver adds a view pixel to it).</summary>

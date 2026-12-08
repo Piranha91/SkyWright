@@ -12,6 +12,7 @@ internal sealed class BuildingMeshes : IDisposable
 {
     readonly AssetResolver _assets;
     readonly Dictionary<string, TriangleSoup?> _soups = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, MarkerShapesRead> _shapes = new(StringComparer.OrdinalIgnoreCase);
     readonly object _gate = new();
 
     BuildingMeshes(AssetResolver assets) => _assets = assets;
@@ -52,6 +53,28 @@ internal sealed class BuildingMeshes : IDisposable
             }
             catch (Exception) { soup = null; }               // a mesh the reader cannot take is drawn as its box
             return _soups[meshPath] = soup;
+        }
+    }
+
+    /// <summary>A mesh's every shape in its vertex colours, the editor-marker shapes included (<see cref="MarkerShapes.Read"/>),
+    /// read once; <see cref="MarkerShapesRead.Why"/> says why there is nothing to draw.</summary>
+    internal MarkerShapesRead ShapesOf(string meshPath)
+    {
+        lock (_gate)
+        {
+            if (_shapes.TryGetValue(meshPath, out var known)) return known;
+            MarkerShapesRead read;
+            try
+            {
+                var res = _assets.ResolveForPlacement(meshPath);
+                read = res.Sources.Count == 0 ? new(Array.Empty<ColouredTriangle>(), 0, "is not in the game's files")
+                     : MarkerShapes.Read(AssetResolver.ReadPlacementSource(res.Sources[0]).Bytes);
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                read = new(Array.Empty<ColouredTriangle>(), 0, $"could not be read ({e.Message})");
+            }
+            return _shapes[meshPath] = read;
         }
     }
 

@@ -125,8 +125,10 @@ internal sealed class CellBorders : IRenderOverlay
 }
 
 /// <summary>One object the game does not draw: where it stands, which way it faces, whether it is an editor marker, its
-/// kind in the modder's words (<see cref="KindOf"/>) and its base.</summary>
-internal sealed record MarkerPlace(FormKey Key, Vector3 At, Vec3 Rotation, bool Marker, string Kind, FormKey Base, string? BaseEditorId)
+/// kind in the modder's words (<see cref="KindOf"/>), its base, and what shapes it: its scale, the base's model (an
+/// editor marker's), its base's record type, a light's kind and its own primitive (<see cref="UndrawnPlace"/>).</summary>
+internal sealed record MarkerPlace(FormKey Key, Vector3 At, Vec3 Rotation, bool Marker, string Kind, FormKey Base, string? BaseEditorId,
+                                   float Scale = 1f, string? Model = null, string? BaseType = null, string? Light = null, PlacedPrimitiveInfo? Primitive = null)
 {
     /// <summary>A static editor marker's kind is its base's editor ID (XMarkerHeading, MapMarker...), a few each scene;
     /// any other marker is named by its base's record type (furniture markers for sitting and leaning, activator markers
@@ -146,26 +148,66 @@ internal sealed record MarkerPlace(FormKey Key, Vector3 At, Vec3 Rotation, bool 
     /// <summary>The hover tip: the kind, then the reference's FormKey, then its base.</summary>
     internal string Tip =>
         $"{Kind}{(Marker ? " (editor marker)" : "")}\n{Key}\nbase {(string.IsNullOrWhiteSpace(BaseEditorId) ? "" : BaseEditorId + " ")}{(Base.IsNull ? "not read" : Base.ToString())}";
+
+    /// <summary>Model space to the world: scaled, turned as the reference is, moved to where it stands.</summary>
+    internal Vector3 World(Vector3 local, Matrix4x4 turn) => At + Vector3.TransformNormal(local * Scale, turn);
 }
 
-/// <summary>What the game does not draw, where the walk met it (<see cref="InteractiveOptions.UndrawnAt"/>): an editor
-/// marker as a violet stem with an arrow the way it faces, and an object with no model (most lights, sound markers) as a
-/// yellow diamond, drawn solid (a wire diamond was not read as a shape until seen filled). Drawn through anything in front.</summary>
+/// <summary>What the game does not draw, where the walk met it (<see cref="InteractiveOptions.UndrawnAt"/>), as the
+/// Creation Kit draws it (item 38): each place takes the shape <see cref="MarkerShapeTable"/> gives it, at true size and
+/// turned as the reference is, in its own vertex colours, translucent and depth-tested. Until the meshes are read, and
+/// for a kind whose mesh cannot be read, an editor marker is a violet stem with an arrow the way it faces and anything
+/// else a solid yellow diamond.</summary>
 internal sealed class MarkerGizmos : IRenderOverlay
 {
     internal static readonly GlVec3 MarkerColour = new(0.65f, 0.45f, 1f), NoModelColour = new(1f, 0.9f, 0.3f);
+    /// <summary>A trigger whose primitive names no colour is drawn in this one.</summary>
+    internal static readonly Vector3 VolumeColour = new(1f, 0.55f, 0.1f);
+    /// <summary>The shapes' own alphas run from 0.2 (a light's outer shell) to 1; the faintest are lifted to this so they read
+    /// over the scene, and alphas are drawn in steps of <see cref="AlphaStep"/> (one draw each). A trigger's volume, often
+    /// hundreds of units across, is fainter so what stands inside it still reads.</summary>
+    internal const float MinAlpha = 0.3f, MaxAlpha = 0.85f, AlphaStep = 0.1f, VolumeAlpha = 0.2f;
     internal bool Enabled;
     readonly List<OverlayLineSegment> _lines = new();
     readonly List<float> _diamonds = new();
     readonly List<MarkerPlace> _places;
+    readonly MarkerShape[] _shapes;
+    readonly (Vector3 Min, Vector3 Max)?[] _boxes;
+    IReadOnlyDictionary<string, MarkerShapesRead>? _meshes;
+    readonly List<(float Alpha, List<float> Tris, List<(int, int, GlVec3)> Ranges)> _shells = new();
     internal int Markers { get; }
     internal int NoModel { get; }
+    /// <summary>Triangles the shapes draw now (the kinds switched on), for the frame-rate figures.</summary>
+    internal int ShapeTriangles { get; private set; }
 
     internal MarkerGizmos(IEnumerable<MarkerPlace> places)
     {
         _places = places.ToList();
         Markers = _places.Count(p => p.Marker); NoModel = _places.Count - Markers;
+        _shapes = _places.Select(MarkerShapeTable.For).ToArray();
+        _boxes = new (Vector3, Vector3)?[_places.Count];
         Rebuild();
+    }
+
+    /// <summary>The meshes the places' shapes name (each once), for the host to read off the window's thread.</summary>
+    internal IReadOnlyCollection<string> MeshesWanted =>
+        _shapes.Where(s => s.Draw == MarkerDraw.Mesh).Select(s => s.Mesh!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Take the read meshes and draw again. Returns one plain line per kind drawn as its stem or diamond
+    /// because its mesh could not be read, for the Log.</summary>
+    internal IReadOnlyList<string> UseMeshes(IReadOnlyDictionary<string, MarkerShapesRead> meshes)
+    {
+        _meshes = meshes;
+        var said = new List<string>();
+        foreach (var g in _places.Select((p, i) => (p, s: _shapes[i])).Where(x => x.s.Draw == MarkerDraw.Mesh).GroupBy(x => x.p.Kind))
+        {
+            var bad = g.Select(x => (x.s.Mesh!, Read: meshes.GetValueOrDefault(x.s.Mesh!))).FirstOrDefault(x => x.Read is not { Triangles.Count: > 0 });
+            if (bad.Item1 is null) continue;
+            var fallback = g.First().p.Marker ? "a stem" : "a diamond";
+            said.Add($"The Markers layer draws {g.Key} as {fallback}: its shape {bad.Item1} {(bad.Read?.Why ?? "is not in the game's files")}.");
+        }
+        Rebuild();
+        return said;
     }
 
     /// <summary>Each kind in this scene with how many it has, editor markers first, then the most numerous: the Markers
@@ -177,40 +219,140 @@ internal sealed class MarkerGizmos : IRenderOverlay
     /// <summary>How many places are drawn now, after the kinds switched off in the menu.</summary>
     internal int Shown => _places.Count(p => ViewLayers.MarkerKindOn(p.Kind));
 
+    /// <summary>What a place is drawn as now: its table shape, or its fallback while the meshes are unread or where its
+    /// mesh could not be read.</summary>
+    internal MarkerDraw DrawnAs(int i)
+    {
+        var s = _shapes[i];
+        if (s.Draw != MarkerDraw.Mesh) return s.Draw;
+        return _meshes?.GetValueOrDefault(s.Mesh!) is { Triangles.Count: > 0 } ? MarkerDraw.Mesh : s.Fallback(_places[i].Marker).Draw;
+    }
+
     /// <summary>Draw again from the places whose kind the menu has on.</summary>
     internal void Rebuild()
     {
-        _lines.Clear(); _diamonds.Clear();
-        foreach (var p in _places)
+        _lines.Clear(); _diamonds.Clear(); _shells.Clear();
+        var byAlpha = new SortedDictionary<int, Dictionary<(int, int, int), List<float>>>();
+        int tris = 0;
+        for (int i = 0; i < _places.Count; i++)
         {
+            var p = _places[i];
+            _boxes[i] = null;
             if (!ViewLayers.MarkerKindOn(p.Kind)) continue;
-            if (p.Marker) foreach (var (a, b) in MarkerLines(p.At, p.Rotation)) Add(a, b, MarkerColour);
-            else DiamondTriangles(_diamonds, p.At, 20f);
+            var turn = SpatialOverlap.RefrRotation(p.Rotation);
+            switch (DrawnAs(i))
+            {
+                case MarkerDraw.Mesh:
+                    var min = new Vector3(float.MaxValue); var max = new Vector3(float.MinValue);
+                    foreach (var t in _meshes![_shapes[i].Mesh!].Triangles)
+                    {
+                        Vector3 a = p.World(t.A, turn), b = p.World(t.B, turn), c = p.World(t.C, turn);
+                        min = Vector3.Min(min, Vector3.Min(a, Vector3.Min(b, c))); max = Vector3.Max(max, Vector3.Max(a, Vector3.Max(b, c)));
+                        Shell(byAlpha, new Vector3(t.Colour.X, t.Colour.Y, t.Colour.Z), Math.Clamp(t.Colour.W, MinAlpha, MaxAlpha), a, b, c);
+                        tris++;
+                    }
+                    _boxes[i] = (min, max);
+                    break;
+                case MarkerDraw.Volume:
+                    var prim = p.Primitive!.Value;
+                    var colour = prim.Colour is { } pc && (pc.X > 0 || pc.Y > 0 || pc.Z > 0) ? new Vector3(pc.X, pc.Y, pc.Z) : VolumeColour;
+                    var half = new Vector3(prim.Bounds.X, prim.Bounds.Y, prim.Bounds.Z) * 0.5f;   // Bounds are full extents
+                    var vmin = new Vector3(float.MaxValue); var vmax = new Vector3(float.MinValue);
+                    foreach (var (a, b, c) in prim.Type == "Sphere" ? SphereTriangles(half.X) : BoxTriangles(half))
+                    {
+                        Vector3 wa = p.World(a, turn), wb = p.World(b, turn), wc = p.World(c, turn);
+                        vmin = Vector3.Min(vmin, Vector3.Min(wa, Vector3.Min(wb, wc))); vmax = Vector3.Max(vmax, Vector3.Max(wa, Vector3.Max(wb, wc)));
+                        Shell(byAlpha, colour, VolumeAlpha, wa, wb, wc);
+                        tris++;
+                    }
+                    _boxes[i] = (vmin, vmax);
+                    break;
+                case MarkerDraw.Stem:
+                    foreach (var (a, b) in MarkerLines(p.At, p.Rotation)) Add(a, b, MarkerColour);
+                    break;
+                default:
+                    DiamondTriangles(_diamonds, p.At, 20f);
+                    break;
+            }
+        }
+        foreach (var (step, byColour) in byAlpha)
+        {
+            var list = new List<float>(); var ranges = new List<(int, int, GlVec3)>();
+            foreach (var (key, part) in byColour)
+            {
+                ranges.Add((list.Count / 6, part.Count / 6, new GlVec3(key.Item1 / 31f, key.Item2 / 31f, key.Item3 / 31f)));
+                list.AddRange(part);
+            }
+            _shells.Add((step * AlphaStep, list, ranges));
+        }
+        ShapeTriangles = tris;
+    }
+
+    /// <summary>A world triangle into its alpha step's list for its colour (colours to 1/31, alphas to <see cref="AlphaStep"/>).
+    /// <paramref name="alpha"/> is the one to draw it at.</summary>
+    static void Shell(SortedDictionary<int, Dictionary<(int, int, int), List<float>>> byAlpha, Vector3 colour, float alpha, Vector3 a, Vector3 b, Vector3 c)
+    {
+        int step = Math.Max(1, (int)MathF.Round(alpha / AlphaStep));
+        if (!byAlpha.TryGetValue(step, out var byColour)) byAlpha[step] = byColour = new();
+        var key = ((int)MathF.Round(Math.Clamp(colour.X, 0f, 1f) * 31f), (int)MathF.Round(Math.Clamp(colour.Y, 0f, 1f) * 31f), (int)MathF.Round(Math.Clamp(colour.Z, 0f, 1f) * 31f));
+        if (!byColour.TryGetValue(key, out var list)) byColour[key] = list = new();
+        ConflictMarks.AddTriangle(list, TexturedScene.YUp(a), TexturedScene.YUp(b), TexturedScene.YUp(c));
+    }
+
+    /// <summary>For each kind: what its places are drawn as now (a mesh's path, "volume", "stem" or "diamond") and one shown
+    /// place (its key, where it stands, the middle and size of what is drawn), so a driver can aim the camera at one.</summary>
+    internal IEnumerable<(string Kind, string DrawnAs, FormKey Key, Vector3 At, Vector3 Middle, float Size)> KindSamples()
+    {
+        foreach (var g in Enumerable.Range(0, _places.Count).Where(i => ViewLayers.MarkerKindOn(_places[i].Kind)).GroupBy(i => _places[i].Kind))
+        {
+            var words = g.Select(i => DrawnAs(i) switch { MarkerDraw.Mesh => _shapes[i].Mesh!, MarkerDraw.Volume => "volume", MarkerDraw.Stem => "stem", _ => "diamond" })
+                         .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
+            int first = g.First();
+            float size = _boxes[first] is { } bx ? Vector3.Distance(bx.Min, bx.Max) : 96f;
+            yield return (g.Key, string.Join(", ", words), _places[first].Key, _places[first].At, Middle(first), size);
         }
     }
+
+    /// <summary>Where a shown place is found on screen: its drawn shape's box, or its stem or diamond.</summary>
+    Vector3 Middle(int i) => _boxes[i] is { } bx ? (bx.Min + bx.Max) * 0.5f : _places[i].Marker && DrawnAs(i) == MarkerDraw.Stem ? _places[i].At + new Vector3(0, 0, 48f) : _places[i].At;
 
     /// <summary>Shown places whose middle lands inside a <paramref name="w"/> by <paramref name="h"/> picture, with that
     /// pixel (the state readout, so a driver can hover one).</summary>
     internal IEnumerable<(MarkerPlace Place, Vector2 Px)> OnScreen(Func<Vector3, Vector2?> project, int w, int h)
     {
         if (!Enabled) yield break;
-        foreach (var p in _places)
-            if (ViewLayers.MarkerKindOn(p.Kind) && project(p.Marker ? p.At + new Vector3(0, 0, 48f) : p.At) is { } s && s.X >= 0 && s.Y >= 0 && s.X < w && s.Y < h)
-                yield return (p, s);
+        for (int i = 0; i < _places.Count; i++)
+            if (ViewLayers.MarkerKindOn(_places[i].Kind) && project(Middle(i)) is { } s && s.X >= 0 && s.Y >= 0 && s.X < w && s.Y < h)
+                yield return (_places[i], s);
     }
 
-    /// <summary>The shown place nearest the screen point, within <paramref name="withinPx"/> of its stem or diamond (the
-    /// hover tip, item 7), or null.</summary>
+    /// <summary>The shown place under the screen point (the hover tip, item 7), or null: a drawn shape is found anywhere over
+    /// its box on screen, the nearest middle winning where boxes overlap; a stem or diamond within <paramref name="withinPx"/>
+    /// of it.</summary>
     internal MarkerPlace? At(Vector2 px, Func<Vector3, Vector2?> project, float withinPx)
     {
         if (!Enabled) return null;
-        MarkerPlace? best = null; float bestD = withinPx;
-        foreach (var p in _places)
+        MarkerPlace? best = null; float bestD = float.MaxValue;
+        for (int i = 0; i < _places.Count; i++)
         {
+            var p = _places[i];
             if (!ViewLayers.MarkerKindOn(p.Kind)) continue;
+            if (_boxes[i] is { } bx)
+            {
+                var lo = new Vector2(float.MaxValue); var hi = new Vector2(float.MinValue); int seen = 0;
+                for (int c = 0; c < 8; c++)
+                    if (project(new Vector3((c & 1) == 0 ? bx.Min.X : bx.Max.X, (c & 2) == 0 ? bx.Min.Y : bx.Max.Y, (c & 4) == 0 ? bx.Min.Z : bx.Max.Z)) is { } s)
+                    { lo = Vector2.Min(lo, s); hi = Vector2.Max(hi, s); seen++; }
+                if (seen == 0 || project(Middle(i)) is not { } mid) continue;
+                var edge = Vector2.Distance(px, Vector2.Clamp(px, lo, hi));
+                if (edge > withinPx) continue;
+                float d = Vector2.Distance(px, mid) + edge * 4f;
+                if (d < bestD) { bestD = d; best = p; }
+                continue;
+            }
             var probes = p.Marker ? new[] { p.At, p.At + new Vector3(0, 0, 48f), p.At + new Vector3(0, 0, 96f) } : new[] { p.At };
             foreach (var q in probes)
-                if (project(q) is { } s && Vector2.Distance(s, px) is var d && d <= bestD) { bestD = d; best = p; }
+                if (project(q) is { } s && Vector2.Distance(s, px) is var d && d <= withinPx && d < bestD) { bestD = d; best = p; }
         }
         return best;
     }
@@ -236,6 +378,37 @@ internal sealed class MarkerGizmos : IRenderOverlay
         yield return (at + lift, tip);
         yield return (tip, tip - face * 20f + side * 13f);
         yield return (tip, tip - face * 20f - side * 13f);
+    }
+
+    /// <summary>A box of half extents <paramref name="h"/> about the origin, 12 triangles wound outward.</summary>
+    internal static IEnumerable<(Vector3, Vector3, Vector3)> BoxTriangles(Vector3 h)
+    {
+        Vector3 V(int x, int y, int z) => new(x * h.X, y * h.Y, z * h.Z);
+        var faces = new (Vector3 A, Vector3 B, Vector3 C, Vector3 D)[]
+        {
+            (V(1, -1, -1), V(1, 1, -1), V(1, 1, 1), V(1, -1, 1)), (V(-1, 1, -1), V(-1, -1, -1), V(-1, -1, 1), V(-1, 1, 1)),
+            (V(1, 1, -1), V(-1, 1, -1), V(-1, 1, 1), V(1, 1, 1)), (V(-1, -1, -1), V(1, -1, -1), V(1, -1, 1), V(-1, -1, 1)),
+            (V(-1, -1, 1), V(1, -1, 1), V(1, 1, 1), V(-1, 1, 1)), (V(-1, 1, -1), V(1, 1, -1), V(1, -1, -1), V(-1, -1, -1)),
+        };
+        foreach (var f in faces) { yield return (f.A, f.B, f.C); yield return (f.A, f.C, f.D); }
+    }
+
+    /// <summary>A sphere of radius <paramref name="r"/> about the origin, 8 bands of 12, wound outward.</summary>
+    internal static IEnumerable<(Vector3, Vector3, Vector3)> SphereTriangles(float r)
+    {
+        const int Bands = 8, Around = 12;
+        Vector3 P(int band, int k)
+        {
+            float lat = MathF.PI * band / Bands - MathF.PI / 2f, lon = 2f * MathF.PI * k / Around;
+            return r * new Vector3(MathF.Cos(lat) * MathF.Cos(lon), MathF.Cos(lat) * MathF.Sin(lon), MathF.Sin(lat));
+        }
+        for (int b = 0; b < Bands; b++)
+            for (int k = 0; k < Around; k++)
+            {
+                Vector3 a = P(b, k), c = P(b, k + 1), d = P(b + 1, k + 1), e = P(b + 1, k);
+                if (b > 0) yield return (a, c, d);
+                if (b < Bands - 1) yield return (a, d, e);
+            }
     }
 
     /// <summary>A diamond (an octahedron's 12 edges) of radius <paramref name="r"/> around the point.</summary>
@@ -276,10 +449,13 @@ internal sealed class MarkerGizmos : IRenderOverlay
 
     public void Draw(GlRenderer renderer, in OverlayContext context)
     {
-        if (!Enabled || (_lines.Count == 0 && _diamonds.Count == 0)) return;
-        if (_diamonds.Count >= 18 && renderer.BeginOverlaySurfacePass(context, out var st))
+        if (!Enabled || (_lines.Count == 0 && _diamonds.Count == 0 && _shells.Count == 0)) return;
+        if ((_diamonds.Count >= 18 || _shells.Count > 0) && renderer.BeginOverlaySurfacePass(context, out var st))
         {
-            renderer.DrawOverlaySolidTriangles(_diamonds, NoModelColour);
+            if (_diamonds.Count >= 18) renderer.DrawOverlaySolidTriangles(_diamonds, NoModelColour);
+            // the shapes: one draw per alpha step, one range per colour, depth-tested so a wall hides what stands behind it
+            foreach (var (alpha, tris, ranges) in _shells)
+                renderer.DrawOverlayTranslucentTint(tris, NoModelColour, alpha, ranges, depthTested: true);
             renderer.EndOverlaySurfacePass(st);
         }
         if (_lines.Count == 0 || !renderer.BeginOverlayLinePass(context, out var state)) return;
