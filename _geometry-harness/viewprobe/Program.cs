@@ -1500,7 +1500,7 @@ var bosLight = new List<(ModKey Key, bool Light)>();
 var refCellOf = new Dictionary<FormKey, FormKey>();
 var refOutcome = new Dictionary<FormKey, (string Outcome, string? BaseEditorId)>();
 // Where each ref left out as a marker or for having no model stands, for a host that draws them as gizmos.
-var refUndrawnAt = new Dictionary<FormKey, (Vec3 Position, Vec3 Rotation, FormKey Base)>();
+var refUndrawnAt = new Dictionary<FormKey, ViewProbe.UndrawnPlace>();
 var winWalk = new ViewProbe.WinningRefWalk(winRef, persistentWin, refCellOf);
 // The ring edge (WinningRefs.cs): references the game loads two cells out whose bounds enter the 3x3, per shot.
 int edgeAdmittedCount = 0, edgePlanesAdmittedCount = 0;
@@ -1515,6 +1515,8 @@ var baseEditorId = new Dictionary<FormKey, string>();
 // --inside-at (whose box a point is in). Modeled bases only — the set baseMesh covers —
 // winner-takes-all in load order like everything here.
 var baseType = new Dictionary<FormKey, string>();
+// A light base's kind (RenderBaseFacts.LightKind), which picks its marker's shape in a host's Markers layer.
+var baseLight = new Dictionary<FormKey, string>();
 var baseObnd = new Dictionary<FormKey, (Vec3 Min, Vec3 Max)>();
 // Model-space render soups for the --inside-at ray test, by mesh path (the flat build keeps its
 // own cache further down; this one is filled only for the few refs whose box encloses a query).
@@ -1873,7 +1875,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     winNav.Clear(); navByPlugin.Clear();
     navVersionPlugins.Clear(); foreach (var plugin in cliNavVersionPlugins) navVersionPlugins.Add(plugin);
     refCellOf.Clear();
-    baseMesh.Clear(); baseIsMarker.Clear(); baseEditorId.Clear(); baseType.Clear(); baseObnd.Clear();
+    baseMesh.Clear(); baseIsMarker.Clear(); baseEditorId.Clear(); baseType.Clear(); baseObnd.Clear(); baseLight.Clear();
     ltexToTxst.Clear(); ltexEditorId.Clear(); txstDiffuse.Clear(); txstNormal.Clear();
     baseMato.Clear(); matoRec.Clear(); watrRec.Clear(); cellWater.Clear();
     wsWater = null; wsDefaultWaterHeight = float.MaxValue;
@@ -2219,7 +2221,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     if (!string.IsNullOrWhiteSpace(txst.Diffuse?.GivenPath)) txstDiffuse[txst.FormKey] = txst.Diffuse!.GivenPath;
                     if (!string.IsNullOrWhiteSpace(txst.NormalOrGloss?.GivenPath)) txstNormal[txst.FormKey] = txst.NormalOrGloss!.GivenPath;
                     // a texture set placed on its own is a decal (a shadow mark): the 3D view names it by its editor ID and type
-                    ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd);
+                    ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd, baseLight);
                     continue;
                 }
                 // WATR — the water body's own colours and wave-noise layers. Values are COPIED
@@ -2270,7 +2272,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 }
                 // Preserve known model-less bases and winning removals; BaseModel owns the
                 // world-model choice and the header flag alone identifies editor markers.
-                ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd);
+                ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd, baseLight);
                 // STAT.Material -> MATO, with STAT.MaxAngle beside it. This is the ONLY path a
                 // covering reaches the world by (Static is the only modeled record type carrying
                 // a FormLink<IMaterialObjectGetter>), so this one line is the whole wiring.
@@ -2386,6 +2388,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         foreach (var x in f.MarkerBases) baseIsMarker.Add(x);
         foreach (var x in f.BaseEditorIds) baseEditorId[x.Key] = x.Value;
         foreach (var x in f.BaseTypes) baseType[x.Key] = x.Value;
+        foreach (var x in f.BaseLights) baseLight[x.Key] = x.Value;
         foreach (var x in f.BaseBounds) baseObnd[x.Key] = x.Value;
         foreach (var x in f.LtexToTxst) ltexToTxst[x.Key] = x.Value;
         foreach (var x in f.LtexEditorIds) ltexEditorId[x.Key] = x.Value;
@@ -2437,7 +2440,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 x => (x.Value.Cell, x.Value.CellEd, ViewProbe.CellWalkFacts.Copy(x.Value.Ref))),
             Navigation = navGraph,
             BaseMeshes = new(baseMesh), MarkerBases = baseIsMarker.ToHashSet(),
-            BaseEditorIds = new(baseEditorId), BaseTypes = new(baseType), BaseBounds = new(baseObnd),
+            BaseEditorIds = new(baseEditorId), BaseTypes = new(baseType), BaseLights = new(baseLight), BaseBounds = new(baseObnd),
             LtexToTxst = new(ltexToTxst), LtexEditorIds = new(ltexEditorId), TxstDiffuse = new(txstDiffuse), TxstNormal = new(txstNormal),
             BaseMato = new(baseMato), Mato = new(matoRec), WaterRecords = new(watrRec),
             CellWater = new(), WorldWater = null, WorldDefaultWaterHeight = float.MaxValue,
@@ -2878,7 +2881,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             {
                 noModel++;
                 if (!baseType.ContainsKey(bk)) unreadBase++;
-                refOutcome[r.FormKey] = ("no-model", BaseEd(r)); refUndrawnAt[r.FormKey] = (rPos, rRot, bk); continue;
+                refOutcome[r.FormKey] = ("no-model", BaseEd(r));
+                refUndrawnAt[r.FormKey] = new ViewProbe.UndrawnPlace(rPos, rRot, bk, rScale, null, baseLight.GetValueOrDefault(bk), r.Primitive);
+                continue;
             }
             // Effect meshes (beams, mists, glows) are translucent volumes that drown a first-person
             // shot; the game draws them subtly, this flat-lit pass cannot. Skipped by default,
@@ -2897,7 +2902,12 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             if (!keepFx && !fxStatic && isFx) { fxSkipped++; refOutcome[r.FormKey] = ("effect", BaseEd(r)); continue; }
             // Editor markers are not world geometry; the game never draws them. --markers keeps them
             // as a translucent extra layer instead of dropping them.
-            if (isMarker && !showMarkers) { markerSkipped++; refOutcome[r.FormKey] = ("marker", BaseEd(r)); refUndrawnAt[r.FormKey] = (rPos, rRot, bk); continue; }
+            if (isMarker && !showMarkers)
+            {
+                markerSkipped++; refOutcome[r.FormKey] = ("marker", BaseEd(r));
+                refUndrawnAt[r.FormKey] = new ViewProbe.UndrawnPlace(rPos, rRot, bk, rScale, rel, baseLight.GetValueOrDefault(bk), r.Primitive);
+                continue;
+            }
             var explicitlyHighlighted = highlightColors.TryGetValue(r.FormKey, out var highlightColor);
             if (!explicitlyHighlighted && conflictDoors.Contains(r.FormKey)) highlightColor = new(1f,.35f,.10f);
             scene.Add(new ViewProbe.SceneRef(rel, rPos, rRot, rScale,

@@ -12,7 +12,7 @@ static class RenderBaseFacts
 {
     internal static void Note(IMajorRecordGetter record, Dictionary<FormKey, string> meshes,
         HashSet<FormKey> markers, Dictionary<FormKey, string> editorIds, Dictionary<FormKey, string> types,
-        Dictionary<FormKey, (Vec3 Min, Vec3 Max)> bounds)
+        Dictionary<FormKey, (Vec3 Min, Vec3 Max)> bounds, Dictionary<FormKey, string>? lights = null)
     {
         if (record is not IModeledGetter && record is not IArmorGetter)
         {
@@ -35,11 +35,25 @@ static class RenderBaseFacts
         if (!string.IsNullOrWhiteSpace(rec.EditorID)) editorIds[rec.FormKey] = rec.EditorID;
         else editorIds.Remove(rec.FormKey);
         types[rec.FormKey] = rec.GetType().Name.Replace("BinaryOverlay", "");
+        if (lights is not null)
+        {
+            if (record is ILightGetter light) lights[rec.FormKey] = LightKind(light.Flags);
+            else lights.Remove(rec.FormKey);
+        }
         if (record is IObjectBoundedGetter ob && ob.ObjectBounds is { } b)
             bounds[rec.FormKey] = (new(Math.Min(b.First.X, b.Second.X), Math.Min(b.First.Y, b.Second.Y), Math.Min(b.First.Z, b.Second.Z)),
                                   new(Math.Max(b.First.X, b.Second.X), Math.Max(b.First.Y, b.Second.Y), Math.Max(b.First.Z, b.Second.Z)));
         else bounds.Remove(rec.FormKey);
     }
+
+    /// <summary>A light's kind in the editor's words, from its flags: a spot or not, and whether it casts shadows (the
+    /// 3D view's Markers layer picks the light's marker shape by it).</summary>
+    internal static string LightKind(Light.Flag flags) =>
+        flags.HasFlag(Light.Flag.ShadowSpotlight) ? "shadow spot"
+        : flags.HasFlag(Light.Flag.SpotLight) ? "spot"
+        : flags.HasFlag(Light.Flag.ShadowHemisphere) ? "shadow hemisphere"
+        : flags.HasFlag(Light.Flag.ShadowOmnidirectional) ? "shadow omni"
+        : "omni";
 
     internal static void SelfTest(Action<string, bool, bool> check)
     {

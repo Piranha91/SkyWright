@@ -101,6 +101,13 @@ sealed record PickHit(PickShape Shape, int LocalTri, float T, Vector3 HitY)
     public IReadOnlyList<PickHit>? PlanesBeyond { get; init; }
 }
 
+/// <summary>A reference the game does not draw (an editor marker, or one whose base has no model): where it stands, its base,
+/// its scale, the base's model for a marker (null for one with no model), a light base's kind
+/// (<see cref="ViewProbe.RenderBaseFacts.LightKind"/>) and its own primitive (XPRM; bounds are full extents). A host's
+/// Markers layer draws it by these.</summary>
+sealed record UndrawnPlace(SkyWright.Engine.Vec3 Position, SkyWright.Engine.Vec3 Rotation, FormKey Base, float Scale = 1f,
+                           string? Model = null, string? Light = null, SkyWright.Engine.PlacedPrimitiveInfo? Primitive = null);
+
 /// <summary>Everything the fly-through needs that the scene build cannot derive itself:
 /// the window, identity formatters, and the annotation-layer identities. PickShapes and
 /// NavFill/NavFillRed are OUTPUTS of the build — TexturedScene fills them while baking the
@@ -215,7 +222,7 @@ sealed class InteractiveOptions
     public Func<float, float, float?>? TerrainHeightAt;    // ground height at Skyrim X,Y on the drawn terrain; null off the land
     public IReadOnlyCollection<(int X, int Y)> LandCells = Array.Empty<(int, int)>();   // grid cells whose land the scene read
     public IReadOnlyDictionary<FormKey, string>? BaseTypes; // a modeled base's record type (Static, Tree, Light, ...)
-    public IReadOnlyDictionary<FormKey, (SkyWright.Engine.Vec3 Position, SkyWright.Engine.Vec3 Rotation, FormKey Base)>? UndrawnAt;   // refs left out as markers or for having no model, with their base
+    public IReadOnlyDictionary<FormKey, UndrawnPlace>? UndrawnAt;   // refs left out as markers or for having no model: where, their base and what shapes them
 
     public void AddLayerMesh(string layer, GlMesh mesh)
     {

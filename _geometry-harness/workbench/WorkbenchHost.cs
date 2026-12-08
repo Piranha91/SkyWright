@@ -1833,8 +1833,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         // a plane is a marker too, and the planes layer draws it as what it is
         var planes = _opt.PickShapes.Where(s => s.Kind == PickKind.Plane && s.Plane is not null).Select(s => s.Plane!.Key).ToHashSet();
-        var places = (_opt.UndrawnAt ?? new Dictionary<FormKey, (Vec3, Vec3, FormKey)>()).Where(kv => !planes.Contains(kv.Key))
-            .Where(kv => !_live.Available || _live.HoldsWhole(LiveSlicer.CellOf(kv.Value.Item1.X, kv.Value.Item1.Y)))   // markers of the loaded cells
+        var places = (_opt.UndrawnAt ?? new Dictionary<FormKey, UndrawnPlace>()).Where(kv => !planes.Contains(kv.Key))
+            .Where(kv => !_live.Available || _live.HoldsWhole(LiveSlicer.CellOf(kv.Value.Position.X, kv.Value.Position.Y)))   // markers of the loaded cells
             .Select(kv =>
             {
                 var (outcome, baseEd) = _opt.RefOutcomes is { } ro && ro.TryGetValue(kv.Key, out var o) ? o : ("", null);

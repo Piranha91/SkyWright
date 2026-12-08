@@ -14,7 +14,7 @@ namespace ViewProbe;
 /// </summary>
 internal sealed class LiveArea
 {
-    const int Version = 4;   // 2: an undrawn reference carries its base (the 3D view names a marker's kind); 3: bases with no model are named; 4: decals' texture sets too
+    const int Version = 5;   // 2: an undrawn reference carries its base (the 3D view names a marker's kind); 3: bases with no model are named; 4: decals' texture sets too; 5: its scale, model, light kind and primitive (the marker's shape)
     const string Magic = "SWLIVEAREA";
 
     internal (int X, int Y) Centre;
@@ -33,7 +33,7 @@ internal sealed class LiveArea
     internal Dictionary<FormKey, (int X, int Y)> CellGrids = new();
     internal Dictionary<FormKey, (string Outcome, string? BaseEditorId)> Outcomes = new();
     internal Dictionary<FormKey, string> BaseTypes = new();
-    internal Dictionary<FormKey, (Vec3 Position, Vec3 Rotation, FormKey Base)> Undrawn = new();
+    internal Dictionary<FormKey, UndrawnPlace> Undrawn = new();
 
     // ---- writing -------------------------------------------------------------------------------------------------------
     internal void Write(string path)
@@ -90,7 +90,13 @@ internal sealed class LiveArea
             f.Write(CellGrids.Count); foreach (var (k, g) in CellGrids) { K(f, k); G(f, g); }
             f.Write(Outcomes.Count); foreach (var (k, o) in Outcomes) { K(f, k); f.Write(o.Outcome); S(f, o.BaseEditorId); }
             f.Write(BaseTypes.Count); foreach (var (k, t) in BaseTypes) { K(f, k); f.Write(t); }
-            f.Write(Undrawn.Count); foreach (var (k, u) in Undrawn) { K(f, k); P(f, u.Position); P(f, u.Rotation); K(f, u.Base); }
+            f.Write(Undrawn.Count);
+            foreach (var (k, u) in Undrawn)
+            {
+                K(f, k); P(f, u.Position); P(f, u.Rotation); K(f, u.Base); f.Write(u.Scale); S(f, u.Model); S(f, u.Light);
+                f.Write(u.Primitive is not null);
+                if (u.Primitive is { } pr) { f.Write(pr.Type); P(f, pr.Bounds); f.Write(pr.Colour is not null); if (pr.Colour is { } c) P(f, c); }
+            }
         }
         File.Move(tmp, path, overwrite: true);   // a reader never meets a half-written file
     }
@@ -165,7 +171,9 @@ internal sealed class LiveArea
         for (int n = f.ReadInt32(); n > 0; n--) a.CellGrids[K(f)] = G(f);
         for (int n = f.ReadInt32(); n > 0; n--) a.Outcomes[K(f)] = (f.ReadString(), S(f));
         for (int n = f.ReadInt32(); n > 0; n--) a.BaseTypes[K(f)] = f.ReadString();
-        for (int n = f.ReadInt32(); n > 0; n--) a.Undrawn[K(f)] = (P(f), P(f), K(f));
+        for (int n = f.ReadInt32(); n > 0; n--)
+            a.Undrawn[K(f)] = new UndrawnPlace(P(f), P(f), K(f), f.ReadSingle(), S(f), S(f),
+                f.ReadBoolean() ? new PlacedPrimitiveInfo(f.ReadString(), P(f), f.ReadBoolean() ? P(f) : null) : null);
         return a;
     }
 
