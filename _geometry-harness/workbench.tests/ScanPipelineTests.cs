@@ -1131,4 +1131,15 @@ public sealed class ScanPipelineTests : IDisposable
         // correction 11: the order is the registry's, as before the scan, not the plan's run order
         Assert.Equal(RegistryOrder(), atStart);
     }
+
+    /// <summary>Item 43: a finished bar's tooltip says how long its check took, and each run's time when it ran twice.</summary>
+    [Fact]
+    public void AFinishedBarSaysHowLongItsCheckTook()
+    {
+        var both = new PipeCheck("geometry.object-overlap", "Overlap", true, "done", new PipeRun("done", 65), new PipeRun("done", 3735), null);
+        Assert.Equal("Finished in 01:03:20 (without the mod 00:01:05, with it 01:02:15)", ScanPipeline.FinishedTip(both));
+        var one = both with { Without = new PipeRun("na") };
+        Assert.Equal("Finished in 01:02:15", ScanPipeline.FinishedTip(one));
+        Assert.Null(ScanPipeline.FinishedTip(both with { State = "running" }));
+    }
 }

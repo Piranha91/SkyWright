@@ -628,5 +628,16 @@ internal static class ScanPipeline
         return at < 0 ? (status, null) : (string.Join(" · ", parts[..at]), parts[at]);
     }
 
+    /// <summary>A finished check's tooltip line (Piranha's item 43): "Finished in hh:mm:ss", the time its runs took, and each
+    /// run's own time behind it when it ran on both load orders. Null for a check that has not finished.</summary>
+    internal static string? FinishedTip(PipeCheck c)
+    {
+        if (c.State != "done") return null;
+        static string Hms(double s) => TimeSpan.FromSeconds(Math.Max(0, Math.Round(s))).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
+        var runs = new[] { c.Without, c.With }.Where(r => r.State == "done").ToList();
+        var said = $"Finished in {Hms(runs.Sum(r => r.Seconds))}";
+        return c.Without.State == "done" && c.With.State == "done" ? said + $" (without the mod {Hms(c.Without.Seconds)}, with it {Hms(c.With.Seconds)})" : said;
+    }
+
     internal static string Clock(double seconds) => TimeSpan.FromSeconds(Math.Max(0, Math.Round(seconds))).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
 }

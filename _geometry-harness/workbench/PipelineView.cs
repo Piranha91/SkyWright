@@ -176,6 +176,8 @@ internal static class PipelineView
                 bool off = ready && c.Bypass == "switched off";
                 Set(t, off ? 0 : k, w,ready ? "ready" : c.State switch { "done" => "done", "running" => "active", "failed" or "stopped" or "blocked" => "done", _ => "wait" },
                     ready, status, pill ? status : null, failed: c.State == "failed", stops: Stops(c));
+                // a finished bar says how long its check took, not "done" (item 43)
+                if (ScanPipeline.FinishedTip(c) is { } finished) t.Pill.ToolTip = finished;
                 if (t.Switch is { } sw) sw.IsChecked = c.Bypass is null;
                 // a check runcontrol refused to start says why in its tooltip, in runcontrol's own sentence; one that ended
                 // without a result says what happened and what to try, in the page's own (CheckEnds)
@@ -183,9 +185,9 @@ internal static class PipelineView
                 string? compare = c.State == "running" && run.Item1.Pass is not null && run.Item1.Count is null
                     ? ScanPipeline.TimeToCompare(usual(run.Item1.Exe), without) : null;
                 if (t.Shell.Parent is FrameworkElement holder)
-                    holder.ToolTip = WithHeld(c.Id, Tip(c.Id, ((c.Why ?? c.End?.Sentence) is { } why ? why : c.Sweep ? SweepNote : null) is { } note
+                    holder.ToolTip = Finished(c, WithHeld(c.Id, Tip(c.Id, ((c.Why ?? c.End?.Sentence) is { } why ? why : c.Sweep ? SweepNote : null) is { } note
                         ? note + (compare is null ? "" : $" This run so far: {ScanPipeline.Clock(run.Item1.Seconds)}; {compare}.")
-                        : compare is null ? null : $"This run so far: {ScanPipeline.Clock(run.Item1.Seconds)}; {compare}."));
+                        : compare is null ? null : $"This run so far: {ScanPipeline.Clock(run.Item1.Seconds)}; {compare}.")));
             }
             else if (Lines.TryGetValue(c.Id, out var line))
             {
@@ -202,6 +204,9 @@ internal static class PipelineView
         Animate(m.Checks.Any(c => c.State == "running" && (c.Without is { State: "running", Fraction: null } || c.With is { State: "running", Fraction: null }))
                 || m.Phase == "preparing" || m.CollectState == "running");
     }
+
+    /// <summary>A finished check's tooltip: how long it took first, then the rest.</summary>
+    static string? Finished(PipeCheck c, string? tip) => ScanPipeline.FinishedTip(c) is not { } f ? tip : tip is null ? f : f + Environment.NewLine + Environment.NewLine + tip;
 
     /// <summary>A sweep check's tooltip line: why its bar waits half full while the other checks of its group run.</summary>
     internal const string SweepNote = "One of a group of checks that each run without the mod first, then each again with it. The left half of its bar is the run without the mod, the right half the run with it; the bar waits half full in between.";
