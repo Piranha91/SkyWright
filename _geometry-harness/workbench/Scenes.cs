@@ -75,8 +75,10 @@ internal static class ClashMerge
     internal static readonly AsyncLocal<Func<string?, string?>?> KeyCellSeam = new();
     static string? KeyCell(string? cell) => KeyCellSeam.Value is { } f ? f(cell) : cell;
 
-    internal static string? Key(ConflictRow r) => Key(KeyCell(r.Cell), r.RefKey, r.OtherKey);
-    internal static string? Key(FindingRow f) => Key(KeyCell(f.Cell), f.RefKey, f.OtherKey);
+    // the cell part is the pair's, by one rule for both kinds of row (CellRule.PairKey); a row built without it (a hand-made
+    // row) keys on its own cell
+    internal static string? Key(ConflictRow r) => Key(KeyCell(r.PairCells ?? r.Cell), r.RefKey, r.OtherKey);
+    internal static string? Key(FindingRow f) => Key(KeyCell(f.PairCells ?? f.Cell), f.RefKey, f.OtherKey);
 
     /// <summary>One clash, one row (item 34): a Findings row of a check the grouping data folds (foldInto) that names the
     /// same two placed objects in the same cell as a conflict row of a check it folds into is held by that conflict row

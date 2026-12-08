@@ -12,6 +12,8 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
 {
     internal bool Clickable => RefKey is not null && Cell is not null;
     internal string? BaseType { get; init; }
+    /// <summary>Where the row's two objects are, by <see cref="CellRule.PairKey"/>; the cell part of item 34's fold key.</summary>
+    internal string? PairCells { get; init; }
     internal string? Arm { get; init; }
     internal string? Source { get; init; }
     internal bool? NewOnArm { get; init; }

@@ -35,9 +35,9 @@ public sealed class ClashMergeTests
     /// <summary>The bundle's rows for the cut-down files, as the app reads them: overlap rows as conflict rows, switch-on rows as
     /// Findings rows, each ranked as the app ranks them, then folded.</summary>
     static (IReadOnlyList<RankedRow> Ranked, IReadOnlyList<RankedFinding> Findings, IReadOnlyList<RankedRow> Rows, IReadOnlyList<RankedFinding> All) Read(
-        Func<IReadOnlyList<FindingRow>, IReadOnlyList<FindingRow>>? alter = null)
+        Func<IReadOnlyList<FindingRow>, IReadOnlyList<FindingRow>>? alter = null, string? namesJson = null)
     {
-        var names = BundleConflicts.Names.Load(Fixture("names.json"));
+        var names = BundleConflicts.Names.Load(namesJson ?? Fixture("names.json"));
         Assert.NotNull(names);
         var overlap = BundleConflicts.PlacedRowsOf(ConflictIo.Read(Fixture("overlap-candidate-01.json")), Overlap, names, "calibrated-inference", null).ToList();
         IReadOnlyList<FindingRow> state = BundleConflicts.FindingRowsOf(ConflictIo.Read(Fixture("switch-on-candidate-01.json")), State, names);
@@ -98,15 +98,35 @@ public sealed class ClashMergeTests
         Assert.Same(all, none.Findings);
     }
 
-    /// <summary>The same two objects in another cell is another clash: a switch-on row moved to the worldspace's persistent
+    /// <summary>The same two objects in another cell is another clash: a switch-on row whose pair is in another exterior
     /// cell keeps its own row.</summary>
     [Fact]
     public void The_same_two_objects_in_another_cell_keep_their_own_row()
     {
-        var moved = Read(state => state.Select(f => f.OtherKey == "06AABB:SkyrimSewers.esp" ? f with { Cell = "01A270:Skyrim.esm!persistent" } : f).ToList());
+        var moved = Read(state => state.Select(f => f.OtherKey == "06AABB:SkyrimSewers.esp" ? f with { Cell = "01A27B:Skyrim.esm", PairCells = "01a27b:skyrim.esm" } : f).ToList());
         Assert.Equal(12, moved.Ranked.Count(r => r.Also.Count == 1));
         Assert.Equal(2, moved.Findings.Count);
         Assert.Contains(moved.Findings, f => f.Row.OtherKey == "06AABB:SkyrimSewers.esp");
+    }
+
+    /// <summary>Review of round 6, 34 point 7: one cell rule for both kinds of row. With the scaffold filed in the worldspace's
+    /// persistent cell, the switch-on row's own cell is the persistent one while the overlap row's is the drawable one; the
+    /// pair is still in one place, so each is still one clash. The manhole row stays on its own (no overlap row names it).</summary>
+    [Fact]
+    public void A_pair_with_one_object_in_the_persistent_cell_is_one_clash()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "clash-merge-names-" + Guid.NewGuid().ToString("N") + ".json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Fixture("names.json")))!;
+        node["refs"]![Scaffold]!["cells"] = new System.Text.Json.Nodes.JsonObject { ["SurWR.esp"] = "01A270:Skyrim.esm!persistent" };
+        File.WriteAllText(path, node.ToJsonString());
+        try
+        {
+            var (ranked, findings, _, all) = Read(namesJson: path);
+            Assert.All(all, f => Assert.EndsWith("!persistent", f.Row.Cell));             // the switch-on rows' own cell
+            Assert.Equal(13, ranked.Count(r => r.Also.Count == 1));
+            Assert.Equal(Manhole, Assert.Single(findings).Row.OtherKey);
+        }
+        finally { File.Delete(path); }
     }
 
     /// <summary>Sabotage arm: a key that ignores the cell folds the moved row too. The arm must fail on the cell assertion

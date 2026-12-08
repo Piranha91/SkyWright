@@ -15,6 +15,14 @@ internal static class CellRule
     internal const string PersistentWhy = "its reference is filed in its worldspace's persistent cell, which is not built as one cell";
     internal static bool Persistent(string? cell) => cell is not null && cell.EndsWith("!persistent", StringComparison.OrdinalIgnoreCase);
     internal static string? Drawable(string? cell, string? other) => !Persistent(cell) ? cell : other is not null && !Persistent(other) ? other : null;
+
+    /// <summary>Where a pair of placed objects is, the same for the pair in either order (item 34's one clash, one row): the
+    /// cells of the two that can be drawn, persistent cells left out, lower case and sorted; null when neither can be.</summary>
+    internal static string? PairKey(string? cell, string? other)
+    {
+        var drawn = new[] { cell, other }.Where(c => c is { Length: > 0 } && !Persistent(c)).Select(c => c!.ToLowerInvariant()).Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList();
+        return drawn.Count == 0 ? null : string.Join("+", drawn);
+    }
 }
 
 /// <summary>One row of the Conflicts tab: one row identity of a placed-object check's emit, as conflictdiff keys it
@@ -25,6 +33,8 @@ internal sealed record ConflictRow(
     string? Cell, string? RefBaseType, string? RefBaseEditorId, string? OtherBaseType, string? OtherBaseEditorId,
     string EvidenceStrength, bool? NewOnArm, MeshCause? Mesh = null)
 {
+    /// <summary>Where the two objects are, by <see cref="CellRule.PairKey"/>; the cell part of item 34's fold key.</summary>
+    internal string? PairCells { get; init; }
     /// <summary>A lighting row's own facts (class, verdict, scene, where the view opens); null on every other check's row.</summary>
     internal LightDetail? Light { get; init; }
     internal OcclusionWitness? Occlusion { get; init; }
@@ -462,6 +472,7 @@ internal sealed class BundleConflicts
                 BaseType = rn?.BaseType, RefBaseEditorId = rn?.BaseEditorId,
                 RefRole = records.GetValueOrDefault(x.Id)?.Role, RefLabel = records.GetValueOrDefault(x.Id)?.Label,
                 OtherKey = x.Other, OtherBaseEditorId = x.Other is { } o ? names?.Ref(o)?.BaseEditorId : null,
+                PairCells = CellRule.PairKey(rn?.Cell, x.Other is { } o2 ? names?.Ref(o2)?.Cell : null),
             };
         }).ToList();
     }
@@ -480,7 +491,7 @@ internal sealed class BundleConflicts
                 var rn = names?.Ref(r.FormKey); var on = other is null ? null : names?.Ref(other);
                 yield return new ConflictRow(id, check, c.Kind, c.A, c.B, c.Summary, r.FormKey, other, r.Physical,
                     CellRule.Drawable(rn?.Cell, on?.Cell), rn?.BaseType, rn?.BaseEditorId, on?.BaseType, on?.BaseEditorId,
-                    strength, newOnArm is null ? null : newOnArm.Contains(id), c.Mesh);
+                    strength, newOnArm is null ? null : newOnArm.Contains(id), c.Mesh) { PairCells = CellRule.PairKey(rn?.Cell, on?.Cell) };
             }
         }
     }
