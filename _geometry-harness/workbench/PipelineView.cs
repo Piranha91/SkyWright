@@ -58,8 +58,12 @@ internal static class PipelineView
         internal required Rectangle FillRect, WorkRect;
         internal required TextBlock Name, Status, Clock;
         internal required Border Pill;
+        internal required Grid Words, Row;
         internal ToggleButton? Switch;
         internal bool Rev, Lane, Held;
+        // a result (no clock, not running) is never cut: Under when it sits on its own line under the name (correction A1)
+        internal bool Result, Under;
+        internal double H;
         internal required Canvas Notches;
         internal double[] Stops = Array.Empty<double>();
     }
@@ -441,9 +445,11 @@ internal static class PipelineView
         var pill = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 1, 9, 1), VerticalAlignment = VerticalAlignment.Center, Child = statusRow,
                                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
         // with a switch at its right end, the words stop short of it, so a result beside the switch is not under it
-        var words = new Grid { Margin = new Thickness(lane ? 12 : 14, 0, (lane ? 12 : 14) + (switchFor is null ? 0 : 46), 0) };
+        var words = new Grid { Margin = new Thickness(lane ? 12 : 14, 0, (lane ? 12 : 14) + (switchFor is null ? 0 : 46), 0), VerticalAlignment = VerticalAlignment.Center };
         words.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         words.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        words.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        words.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetColumn(pill, 1);
         words.Children.Add(nameText); words.Children.Add(pill);
         var g = new Grid { Height = h, ToolTip = WithHeld(id, Says(id)) };
@@ -451,8 +457,9 @@ internal static class PipelineView
         g.Children.Add(shell); g.Children.Add(words);
         ToggleButton? sw = null;
         if (switchFor is not null) { sw = MakeSwitch(switchFor, lane, h); g.Children.Add(sw); }
-        var tube = Tubes[id] = new Tube { Shell = shell, FillCol = fill, WorkCol = work, RestCol = rest, FillRect = fillRect, WorkRect = workRect, Name = nameText, Status = status, Clock = clock, Pill = pill, Switch = sw, Rev = rev, Lane = lane, Held = held, Notches = notches };
+        var tube = Tubes[id] = new Tube { Shell = shell, FillCol = fill, WorkCol = work, RestCol = rest, FillRect = fillRect, WorkRect = workRect, Name = nameText, Status = status, Clock = clock, Pill = pill, Switch = sw, Rev = rev, Lane = lane, Held = held, Notches = notches, Words = words, Row = g, H = h };
         notches.SizeChanged += (_, _) => PlaceNotches(tube);
+        words.SizeChanged += (_, _) => Fit(tube);
         return g;
     }
 
@@ -500,7 +507,42 @@ internal static class PipelineView
         t.Pill.Background = pill is not null ? B(Theme.Back) : Brushes.Transparent;
         t.Pill.Padding = pill is not null ? new Thickness(9, 1, 9, 1) : new Thickness(0);
         t.Pill.Visibility = status.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        t.Result = !ready && clock is null && state != "active";
+        Fit(t);
     }
+
+    /// <summary>A result is never cut (correction A1): when the name and the result do not fit side by side, the result goes on
+    /// its own line under the name and the tube grows to hold it; words still changing (a running check's) keep their place
+    /// and give way, trimmed, as correction 10 has it, so the row does not jump while a check runs.</summary>
+    static void Fit(Tube t)
+    {
+        double room = t.Words.ActualWidth;
+        if (room <= 0) return;
+        bool under = t.Result && t.Pill.Visibility == Visibility.Visible
+                     && t.Name.ActualWidth + 8 + t.Pill.Padding.Left + t.Pill.Padding.Right + WholeWidth(t.Status) > room;
+        if (under == t.Under) return;
+        t.Under = under;
+        Grid.SetRow(t.Pill, under ? 1 : 0); Grid.SetColumn(t.Pill, under ? 0 : 1); Grid.SetColumnSpan(t.Pill, under ? 2 : 1);
+        t.Pill.HorizontalAlignment = under ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        t.Pill.Margin = under ? new Thickness(0, 0, 0, 4) : new Thickness(8, 0, 0, 0);
+        // on its own line a result wraps rather than cut, however narrow the window
+        t.Status.TextWrapping = under ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        t.Status.TextTrimming = under ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+        t.Row.Height = under ? double.NaN : t.H;
+        t.Shell.Height = under ? double.NaN : t.H;
+        t.Shell.MinHeight = t.H;
+    }
+
+    /// <summary>The width a text block's words take on one line, uncut.</summary>
+    static double WholeWidth(TextBlock b) =>
+        new FormattedText(b.Text ?? "", System.Globalization.CultureInfo.CurrentUICulture, b.FlowDirection,
+                          new Typeface(b.FontFamily, b.FontStyle, b.FontWeight, b.FontStretch), b.FontSize, Brushes.White,
+                          VisualTreeHelper.GetDpi(b).PixelsPerDip).WidthIncludingTrailingWhitespace;
+
+    /// <summary>The checks whose result the page shows cut short now (tests): a result wider than the room it is given.</summary>
+    internal static IReadOnlyList<string> CutResults() => Tubes.Where(kv => kv.Value.Result && kv.Value.Pill.Visibility == Visibility.Visible
+            && kv.Value.Status.ActualWidth > 0 && kv.Value.Status.TextTrimming != TextTrimming.None && WholeWidth(kv.Value.Status) > kv.Value.Status.ActualWidth + 0.5)
+        .Select(kv => $"{kv.Key}: {kv.Value.Status.Text}").ToList();
 
     static void Pour(Border bend, bool passed)
     {

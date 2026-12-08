@@ -327,6 +327,7 @@ public sealed class PipelineViewRenderTests
             : c).ToList() };
         Exception? failed = null; (int Parts, int Lit) idle = default, during = default;
         Color? heldName = null; string? switchTip = null, tubeTip = null, offTip = null;
+        var cut = new Dictionary<string, IReadOnlyList<string>>();
         ShellCollection.Ui.Value.Invoke(() =>
         {
             var el0 = (FrameworkElement)PipelineView.Element;
@@ -354,7 +355,9 @@ public sealed class PipelineViewRenderTests
                             MaxWidth = 360, Margin = new Thickness(8, 40, 8, 0), VerticalAlignment = VerticalAlignment.Top,
                             Child = new TextBlock { Text = tip, TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Text) } });
                     var host = new Border { Background = Theme.Brush(Theme.Back), Child = row };
-                    host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize)); host.UpdateLayout();
+                    // twice: a result that moves under its name (correction A1) grows its row after the first pass
+                    for (int pass = 0; pass < 2; pass++) { host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize)); host.UpdateLayout(); }
+                    if (m.Phase == "done") cut[name] = PipelineView.CutResults();
                     Png(host, name);
                     ((Border)row.Children[0]).Child = null;
                 }
@@ -378,6 +381,15 @@ public sealed class PipelineViewRenderTests
                 var ran = new PipeRun("done", 95);
                 var fin = ScanPipeline.Ready(offPlan) with { Phase = "done", PrepPart = 4, CollectState = "done", Current = null, Seconds = 812, Checks = ScanPipeline.Ready(offPlan).Checks.Select(c =>
                     c.Bypass is not null ? c : c with { State = "done", Without = ran, With = new PipeRun("done", 1384), Result = "nothing found" }).ToList() };
+                // the result words Piranha found cut on the finished page (correction A1): a count to review, a long one, and
+                // "could judge nothing", beside long names
+                fin = fin with { Checks = fin.Checks.Select(c => c.Id switch
+                {
+                    "state.conditional-geometry" => c with { Found = 1 },
+                    "geometry.route-cut" => c with { Found = 403 },
+                    "records.contested-fields" => c with { Result = "could judge nothing" },
+                    _ => c,
+                }).ToList() };
                 fin = fin with { Done = fin.Planned };
                 foreach (var width in new[] { 560, 340 })
                 {
@@ -389,6 +401,9 @@ public sealed class PipelineViewRenderTests
             finally { if (owner is not null && at >= 0) owner.Children.Insert(at, el0); }
         });
         Assert.True(failed is null, "the comb did not draw: " + failed);
+        // no result word is cut on a finished page, at the default width or the narrowest (correction A1)
+        Assert.Equal(2, cut.Count);
+        Assert.All(cut, kv => Assert.True(kv.Value.Count == 0, $"{kv.Key}: cut {string.Join("; ", kv.Value)}"));
         Assert.Equal((Color)ColorConverter.ConvertFromString(Theme.HeldBack), heldName);           // its name in orange
         Assert.StartsWith("Not validated: held back until", offTip);
         Assert.Contains("it is off again when SkyWright starts", switchTip);
