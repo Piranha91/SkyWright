@@ -65,16 +65,6 @@ public sealed class ReportChoiceTests
         return _copy = new Copy(whole, whole.In(ReportMode.LoadOrder), whole.In(ReportMode.Everything), oracle, t.GetProperty("provider").GetString()!);
     }
 
-    static string Plugin(string party) => party.Contains(':') ? party[(party.IndexOf(':') + 1)..] : party;
-
-    /// <summary>Every plugin a row names as taking part, read off the row itself.</summary>
-    static IEnumerable<string> PartyPlugins(ConflictRow r) =>
-        new[] { r.A, r.B, r.RefKey, r.OtherKey, r.Mesh?.Folder }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => Plugin(p!));
-    static IEnumerable<string> PartyPlugins(FindingRow r) =>
-        new[] { r.A, r.B, r.RefKey, r.OtherKey }.Concat(r.Parties ?? Array.Empty<string>()).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => Plugin(p!));
-
-    static bool AllTrusted(IEnumerable<string> plugins, HashSet<string> trusted) { var l = plugins.ToList(); return l.Count > 0 && l.All(trusted.Contains); }
-
     [WhenSetFact("WB_RUNCOPY_BUNDLE")]
     public void TheRunCopysTrustedSetIsTheModAndItsMasters()
     {
@@ -84,28 +74,107 @@ public sealed class ReportChoiceTests
         Assert.Equal(c.Oracle.OrderBy(x => x, StringComparer.OrdinalIgnoreCase), c.Whole.Scope.Trusted.Where(p => p.Contains('.')).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
     }
 
+    /// <summary>B7 (b): where each section's rows stand on the run copy, as literal counts (conflict, own, not about the mod,
+    /// not tested, cannot be sorted), not worked out again by a copy of the scope's own party rule. Read off
+    /// counts/report-choice-counts.txt and checked against what is known apart from the rule: the navmesh check's 22 own
+    /// rows are its status's own count, the 168 not tested are B3's 162 + 6, and the 226 unsorted are the blocked paths that a
+    /// newer scan (B1) finds all Sewers' own.</summary>
     [WhenSetFact("WB_RUNCOPY_BUNDLE")]
-    public void ByDefaultNoListedRowHasOnlyTrustedParties()
+    public void EachSectionsRowsStandAsCounted()
     {
         var c = Read();
-        var bad = c.Default.Rows.Where(r => AllTrusted(PartyPlugins(r), c.Oracle)).Select(r => r.Identity)
-            .Concat(c.Default.Findings.Where(f => AllTrusted(PartyPlugins(f), c.Oracle)).Select(f => f.Identity)).ToList();
-        Assert.True(bad.Count == 0, $"{bad.Count} row(s) listed by default have only the mod and its masters as parties: {string.Join(", ", bad.Take(5))}");
-        // and every listed row is about the mod and reaches outside it
+        var expected = new Dictionary<string, (int Conflict, int Own, int NotAbout, int NotTested, int Unsorted)>
+        {
+            ["environment.lighting | Not judged: a light behind a wall"] = (0, 0, 4, 0, 0),
+            ["geometry.navmesh-ownership | Navmesh changed by two mods"] = (2, 0, 0, 0, 0),
+            ["geometry.navmesh-ownership | Navmesh edges linked one way only"] = (7, 0, 0, 0, 0),
+            ["geometry.navmesh-ownership | Navmesh edges linked to a triangle that is not there"] = (2, 18, 0, 0, 0),
+            ["geometry.navmesh-ownership | Navmesh edges linked where they do not line up"] = (5, 4, 0, 0, 0),
+            ["geometry.object-overlap | OVERLAP"] = (14, 0, 0, 0, 0),
+            ["geometry.route-cut | Could not be judged"] = (0, 0, 0, 6, 0),
+            ["geometry.route-cut | Path blocked"] = (0, 0, 1, 0, 80),
+            ["geometry.route-cut | Path likely blocked"] = (0, 0, 1, 0, 146),
+            ["geometry.route-cut | Where NPCs walk, blocking not tested"] = (0, 0, 7, 162, 0),
+            ["state.conditional-geometry | Clashes after a switch"] = (14, 0, 0, 0, 0),
+        };
+        var got = c.Whole.Rows.Select(r => (Key: r.CheckId + " | " + r.Kind.Split('@')[0], r.Standing))
+            .Concat(c.Whole.Findings.Select(f => (Key: f.CheckId + " | " + FindingWords.KindTitle(f.Kind), f.Standing)))
+            .GroupBy(x => x.Key).ToDictionary(g => g.Key, g => (g.Count(x => x.Standing == RowScope.Conflict), g.Count(x => x.Standing == RowScope.Own),
+                g.Count(x => x.Standing == RowScope.NotAboutMod), g.Count(x => x.Standing == RowScope.NotTested), g.Count(x => x.Standing == RowScope.Unsorted)));
+        Assert.Equal(expected.Keys.OrderBy(k => k, StringComparer.Ordinal), got.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        foreach (var (k, v) in expected) Assert.True(v == got[k], $"{k}: expected {v}, got {got[k]}");
+        // each choice lists what its standing allows, and Everything lists all the default does
         Assert.All(c.Default.Rows, r => Assert.Equal(RowScope.Conflict, r.Standing));
         Assert.All(c.Default.Findings, f => Assert.Equal(RowScope.Conflict, f.Standing));
-    }
-
-    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
-    public void EverythingListsTheModsOwnIssuesToo()
-    {
-        var c = Read();
-        int own = c.Everything.Rows.Count(r => AllTrusted(PartyPlugins(r), c.Oracle)) + c.Everything.Findings.Count(f => AllTrusted(PartyPlugins(f), c.Oracle));
-        Assert.True(own > 0, "Everything lists no row whose parties are all the mod and its masters");
-        // everything the default lists, and the mod's own issues besides
         Assert.Subset(c.Everything.Findings.Select(f => f.Identity).ToHashSet(), c.Default.Findings.Select(f => f.Identity).ToHashSet());
         Assert.Subset(c.Everything.Rows.Select(r => r.Identity).ToHashSet(), c.Default.Rows.Select(r => r.Identity).ToHashSet());
-        Assert.Equal(c.Default.Rows.Count + c.Default.Findings.Count + own, c.Everything.Rows.Count + c.Everything.Findings.Count);
+        Assert.Equal(44, c.Default.Rows.Count + c.Default.Findings.Count);                 // rows listed, before one clash, one row merges
+        Assert.Equal(44 + 22 + 226, c.Everything.Rows.Count + c.Everything.Findings.Count);  // and the mod's own and the unsorted
+    }
+
+    /// <summary>B7 (c): the trusted set is the whole master chain, not the masters the plan records for the checked plugin.
+    /// Through the bundle's own scope reader: the plan says Mod.esp masters Lib.esm only; the configuration the checks read says
+    /// Lib.esm masters Base.esm. Base.esm is trusted; a plugin's name is matched whatever its case.</summary>
+    [Fact]
+    public void TheTrustedSetFollowsTheWholeMasterChainInAnyCase()
+    {
+        using var plan = JsonDocument.Parse("""{ "targets": [ { "name": "Mod.esp", "footprint": { "masters": [ "Lib.esm" ] } } ] }""");
+        static HarnessShared.ConfigPlugin P(string name, params string[] masters) => new(name, name, "", 0, "Data", true, false, masters);
+        var config = new HarnessShared.ConfigurationIdentity(1, "fp", "test", new[] { P("Lib.esm", "Base.esm"), P("Base.esm") },
+            Array.Empty<HarnessShared.ConfigProvider>(), Array.Empty<HarnessShared.ConfigOverlay>(), "load-time", "baseline",
+            Array.Empty<string>(), new Dictionary<string, string>());
+        var scope = BundleConflicts.ScopeOf(plan.RootElement, new[] { "Mod.esp" }, config);
+        Assert.Contains("Base.esm", scope.Trusted);
+        Assert.False(scope.Blind);
+        Assert.Equal(RowScope.Own, scope.Of(new[] { "000801:Mod.esp", "000900:Base.esm" }, null));
+        // the plan's record alone (no configuration) knows only the direct master: Base.esm is unread, and the scope says so
+        var direct = BundleConflicts.ScopeOf(plan.RootElement, new[] { "Mod.esp" }, null);
+        Assert.DoesNotContain("Base.esm", direct.Trusted);
+        Assert.True(direct.Blind);
+        // names in any case: a row naming MOD.ESP and base.ESM is the mod's own
+        Assert.Equal(RowScope.Own, scope.Of(new[] { "000801:MOD.ESP", "base.ESM" }, null));
+    }
+
+    /// <summary>B7 (d): a check that judged nothing, or did not run, says so in either choice, in the same words: the choice
+    /// sorts rows, never a check's status. On the run copy every check that did not run reads the same both ways, among them
+    /// the contested-fields check, which the scan rejected.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void ACheckWithNoResultSaysSoInEitherChoice()
+    {
+        var c = Read();
+        var notRan = c.Whole.Checks.Where(x => x.State != "ran").Select(x => x.CheckId).ToList();
+        Assert.Contains("records.contested-fields", notRan);
+        foreach (var id in notRan)
+        {
+            var d = c.Default.Checks.Single(x => x.CheckId == id);
+            var e = c.Everything.Checks.Single(x => x.CheckId == id);
+            Assert.Equal(d.State, e.State);
+            Assert.Equal(Shell.CheckStateWords(d), Shell.CheckStateWords(e));
+        }
+        Assert.Equal("rejected", c.Default.Checks.Single(x => x.CheckId == "records.contested-fields").State);
+    }
+
+    /// <summary>B7 (d): the choice file a scan writes as it starts reads back as written, in either choice, from the results'
+    /// folder or the two above it; a damaged file reads as no choice recorded.</summary>
+    [Fact]
+    public void TheChoiceFileReadsBackAsWritten()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"b7-{Guid.NewGuid():N}");
+        var evidence = Path.Combine(dir, "run", "bundle");
+        Directory.CreateDirectory(evidence);
+        try
+        {
+            Assert.Null(ReportChoice.Of(evidence));
+            foreach (var m in new[] { ReportMode.LoadOrder, ReportMode.Everything })
+            {
+                ReportChoice.Write(dir, m);
+                Assert.Equal(m, ReportChoice.Of(evidence));
+                Assert.Equal(m, ReportChoice.Of(dir));
+            }
+            File.WriteAllText(Path.Combine(dir, ReportChoice.FileName), "{ not json");
+            Assert.Null(ReportChoice.Of(evidence));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [WhenSetFact("WB_RUNCOPY_BUNDLE")]
@@ -314,17 +383,16 @@ public sealed class ReportChoiceTests
         if (Environment.GetEnvironmentVariable("WB_RUNCOPY_OUT") is { Length: > 0 } outDir)
         {
             var sb = new StringBuilder();
-            sb.AppendLine($"headline, default: {lineDefault}");
-            sb.AppendLine($"headline, everything: {lineAll}");
-            sb.AppendLine("check | section | before (all rows read) | conflict | own | not about the mod | not tested | default lists | everything lists");
+            sb.AppendLine($"rows listed per choice, before one clash, one row merges: default {dflt.Total}, everything {all.Total} and {ownAll} own (the headline the app shows counts a merged clash once: b7-headline.txt)");
+            sb.AppendLine("check | section | before (all rows read) | conflict | own | not about the mod | not tested | cannot be sorted | default lists | everything lists");
             foreach (var g in c.Whole.Rows.Select(r => (r.CheckId, Kind: r.Kind.Split('@')[0], r.Standing))
                          .Concat(c.Whole.Findings.Select(f => (f.CheckId, Kind: FindingWords.KindTitle(f.Kind), f.Standing)))
                          .GroupBy(x => (x.CheckId, x.Kind)).OrderBy(g => g.Key.CheckId, StringComparer.Ordinal).ThenBy(g => g.Key.Kind, StringComparer.Ordinal))
             {
                 int n(RowScope s) => g.Count(x => x.Standing == s);
-                sb.AppendLine($"{g.Key.CheckId} | {g.Key.Kind} | {g.Count()} | {n(RowScope.Conflict)} | {n(RowScope.Own)} | {n(RowScope.NotAboutMod)} | {n(RowScope.NotTested)} | {n(RowScope.Conflict)} | {n(RowScope.Conflict) + n(RowScope.Own)}");
+                sb.AppendLine($"{g.Key.CheckId} | {g.Key.Kind} | {g.Count()} | {n(RowScope.Conflict)} | {n(RowScope.Own)} | {n(RowScope.NotAboutMod)} | {n(RowScope.NotTested)} | {n(RowScope.Unsorted)} | {n(RowScope.Conflict)} | {n(RowScope.Conflict) + n(RowScope.Own) + n(RowScope.Unsorted)}");
             }
-            sb.AppendLine($"total | | {c.Whole.Rows.Count + c.Whole.Findings.Count} | | | | | {c.Default.Rows.Count + c.Default.Findings.Count} | {c.Everything.Rows.Count + c.Everything.Findings.Count}");
+            sb.AppendLine($"total | | {c.Whole.Rows.Count + c.Whole.Findings.Count} | | | | | | {c.Default.Rows.Count + c.Default.Findings.Count} | {c.Everything.Rows.Count + c.Everything.Findings.Count}");
             foreach (var s in c.Everything.Checks) sb.AppendLine($"status {s.CheckId}: {s.State}, rows {s.Rows}, own {s.Own}, not tested {s.NotTested} ({s.NotTestedWhy})");
             Directory.CreateDirectory(outDir);
             File.WriteAllText(Path.Combine(outDir, "report-choice-counts.txt"), sb.ToString());

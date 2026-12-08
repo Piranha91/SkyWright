@@ -533,7 +533,7 @@ internal sealed class BundleConflicts
     /// master of theirs, from the configuration the checks read (each plugin's header masters), else the plan's own record of
     /// the targets' masters; a plugin in neither is unread, and the scope says it is blind. The trusted set also holds the
     /// folder each trusted plugin was read from (B6).</summary>
-    static ScanScope ScopeOf(JsonElement plan, IReadOnlyList<string> targets, ConfigurationIdentity? config)
+    internal static ScanScope ScopeOf(JsonElement plan, IReadOnlyList<string> targets, ConfigurationIdentity? config)
     {
         var heads = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var t in plan.GetProperty("targets").EnumerateArray())

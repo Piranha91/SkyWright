@@ -25,7 +25,7 @@ public sealed class ClashMergeTests
     static SceneKeyPolicy Policy() => SceneKeyPolicy.Load(ReviewSpeedPart2Tests.ScenePolicy());
     static (Decision?, DecisionMatch) Undecided(RankedRow r) => (null, new DecisionMatch(Standing.Undecided, "undecided"));
 
-    static SeverityTable Severity()
+    internal static SeverityTable Severity()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, CheckoutLayout.Marker))) root = root.Parent;
