@@ -45,7 +45,7 @@ internal static class RecordsTree
             .Select(g => new TreeNode("cell", g.Key is { } c ? K(c) : "", g.Key is { } c2 ? cellLabel(c2) : "(cell not recorded by the walk)",
                 g.Any(d => conflictRefs.Contains(K(d.Ref))), true,
                 g.OrderBy(d => K(d.Ref), StringComparer.Ordinal)
-                 .Select(d => new TreeNode("ref", K(d.Ref), $"{K(d.Ref)}  {d.BaseEditorId ?? "(base EditorID not recorded)"}" + (d.NotDrawn is { } why ? $"  [not drawn: {why}]" : ""),
+                 .Select(d => new TreeNode("ref", K(d.Ref), $"{K(d.Ref)}  {d.BaseEditorId ?? "(no editor ID recorded)"}" + (d.NotDrawn is { } why ? $"  ({NotDrawnWords(why)})" : ""),
                                            conflictRefs.Contains(K(d.Ref)), true, Array.Empty<TreeNode>()) { NotDrawn = d.NotDrawn })
                  .ToList()))
             .ToList();
@@ -57,6 +57,48 @@ internal static class RecordsTree
                         x.Value.OrderBy(r => r, StringComparer.Ordinal).Select(r => new TreeNode("ref", r, r, true, false, Array.Empty<TreeNode>())).ToList()))
                     .ToList()));
         return roots;
+    }
+
+    /// <summary>Why the scene did not draw a reference, in plain words (item 57: the walk's one-word outcome was shown).</summary>
+    internal static string NotDrawnWords(string why) => why switch
+    {
+        "no-model" => "not drawn: it has no model",
+        "unresolved-mesh" => "not drawn: its model could not be read",
+        "deleted" => "not drawn: deleted",
+        "disabled" => "not drawn: off at the start of a game",
+        "no-base" => "not drawn: its base record is missing",
+        "effect" => "not drawn: a visual effect",
+        "marker" => "not drawn: an editor marker",
+        _ => "not drawn",
+    };
+
+    /// <summary>A cell's line in the tree: its editor ID, or its grid square for an unnamed exterior cell, with its ID after
+    /// it (item 57: cells were listed by ID alone). <paramref name="editorId"/>: the cell's editor ID where known;
+    /// <paramref name="grid"/>: its square; <paramref name="note"/>: what it is to this scene.</summary>
+    internal static string CellLine(string key, string? editorId, (int X, int Y)? grid, string note)
+    {
+        var square = grid is { } g ? $"({g.X}, {g.Y})" : null;
+        var name = editorId is { Length: > 0 } e ? (square is null ? e : $"{e} {square}") : square is null ? "cell" : $"unnamed cell {square}";
+        return $"{name}  [{key}]  {note}";
+    }
+
+    /// <summary>Find on the Records tab (item 57): the references whose line holds <paramref name="text"/> (any case: their
+    /// form ID, plugin or editor ID), each under its cell and worldspace; a cell whose own line holds it keeps all its
+    /// references. Empty text keeps the whole tree.</summary>
+    internal static IReadOnlyList<TreeNode> Filter(IEnumerable<TreeNode> nodes, string? text)
+    {
+        var q = (text ?? "").Trim();
+        if (q.Length == 0) return nodes.ToList();
+        bool Hit(TreeNode n) => n.Label.Contains(q, StringComparison.OrdinalIgnoreCase) || n.Key.Contains(q, StringComparison.OrdinalIgnoreCase);
+        var kept = new List<TreeNode>();
+        foreach (var n in nodes)
+        {
+            if (n.Kind == "cell" && Hit(n)) { kept.Add(n); continue; }
+            if (n.Kind == "ref") { if (Hit(n)) kept.Add(n); continue; }
+            var children = Filter(n.Children, q);
+            if (children.Count > 0) kept.Add(n with { Children = children });
+        }
+        return kept;
     }
 
     /// <summary>The tree with only what a conflict involves: the conflict references, and the cells and worldspaces that

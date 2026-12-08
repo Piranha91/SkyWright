@@ -335,6 +335,9 @@ internal sealed class WorldIndex : IDisposable
         return ParseKey(worldspaceKey) is { } wk && Live().CellsOfWorld.TryGetValue(wk, out var list) ? list : Array.Empty<CellRow>();
     }
 
+    /// <summary>A cell by its key, or null when the index has no such cell (the Records tree's cell names, item 57).</summary>
+    public CellRow? CellOf(string cellKey) => ParseKey(cellKey) is { } ck && Live().Cells.TryGetValue(ck, out var row) ? row : null;
+
     /// <summary>The cell record on a worldspace's grid square, or null.</summary>
     public CellRow? CellAt(string worldspaceKey, int x, int y)
     {

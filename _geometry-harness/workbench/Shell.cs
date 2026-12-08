@@ -187,7 +187,15 @@ internal static class Shell
                     break;
             }
         };
-        Records.SelectedItemChanged += (_, e) => { if (!_following && e.NewValue is TreeViewItem { Tag: TreeNode { Kind: "ref" } n }) { CurrentRow = null; OpenRef(n.Key, CellOfRef(n.Key)); } };
+        // a reference picked in Records: the camera goes to it; its cell is the tree's own when no clash row names it (item 57)
+        Records.SelectedItemChanged += (_, e) =>
+        {
+            if (_following || e.NewValue is not TreeViewItem { Tag: TreeNode { Kind: "ref" } n } item) return;
+            CurrentRow = null;
+            var treeCell = (ItemsControl.ItemsControlFromItemContainer(item) as TreeViewItem)?.Tag is TreeNode { Kind: "cell", Key.Length: > 0 } c ? c.Key : null;
+            OpenRef(n.Key, CellOfRef(n.Key) ?? treeCell);
+        };
+        RecordsFind.TextChanged += (_, _) => FillTree(Tree);
         ScrollViewer.SetHorizontalScrollBarVisibility(FindingList, ScrollBarVisibility.Disabled);   // its lines wrap instead
         FindingList.SelectionChanged += (_, _) =>
         {
@@ -268,8 +276,15 @@ internal static class Shell
         ConflictRecordsOnly.Checked += (_, _) => { if (!OnlyConflictRecords) SetOnlyConflictRecords(true); };
         ConflictRecordsOnly.Unchecked += (_, _) => { if (OnlyConflictRecords) SetOnlyConflictRecords(false); };
         var recordsTab = new DockPanel();
+        // Find, as the Start tab's mod list has it (item 57): the tree keeps its height while it filters
+        var findRow = new DockPanel { Margin = new Thickness(6, 4, 6, 2) };
+        var findLabel = new TextBlock { Text = "Find", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        DockPanel.SetDock(findLabel, Dock.Left); DockPanel.SetDock(RecordsFindCount, Dock.Right);
+        findRow.Children.Add(findLabel); findRow.Children.Add(RecordsFindCount); findRow.Children.Add(RecordsFind);
+        System.Windows.Automation.AutomationProperties.SetLabeledBy(RecordsFind, findLabel);
+        DockPanel.SetDock(findRow, Dock.Top);
         DockPanel.SetDock(ConflictRecordsOnly, Dock.Top);
-        recordsTab.Children.Add(ConflictRecordsOnly); recordsTab.Children.Add(Records);
+        recordsTab.Children.Add(findRow); recordsTab.Children.Add(ConflictRecordsOnly); recordsTab.Children.Add(Records);
         var tabs = Tabs = new TabControl { MinWidth = 340 };
         var start = new TabItem { Header = "Start", Content = LauncherView.Build(), ToolTip = "load a Data folder, a profile or earlier results, and check a mod" };
         Views["Start"] = (start, null, "Start");
@@ -783,6 +798,20 @@ internal static class Shell
         else FollowScene();
     }
 
+    // Find on the Records tab (item 57) and how many references it keeps
+    static readonly TextBox RecordsFind = new() { ToolTip = "find a record by form ID, editor ID or plugin" };
+    static readonly TextBlock RecordsFindCount = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Foreground = Theme.Brush(Theme.Dim) };
+    /// <summary>At most this many found references open their cells by themselves; more stay folded under their cells.</summary>
+    const int FindOpensUpTo = 300;
+
+    /// <summary>Type into the Records tab's Find (the state tools' search_records): how many references it keeps.</summary>
+    internal static string SearchRecords(string? text)
+    {
+        RecordsFind.Text = text ?? "";
+        FillTree(Tree);
+        return RecordsFind.Text.Trim().Length == 0 ? "Records lists every record" : RecordsFindCount.Text;
+    }
+
     internal static void FillTree(IReadOnlyList<TreeNode> tree)
     {
         Tree = tree;
@@ -790,10 +819,15 @@ internal static class Shell
         ConflictRecordsOnly.Visibility = hasConflicts ? Visibility.Visible : Visibility.Collapsed;
         bool filtered = OnlyConflictRecords && hasConflicts;
         Records.Items.Clear();
-        foreach (var n in filtered ? RecordsTree.OnlyConflicts(tree) : tree) Records.Items.Add(Item(n, !filtered));
-        static TreeViewItem Item(TreeNode n, bool highlight)
+        var shown = RecordsTree.Filter(filtered ? RecordsTree.OnlyConflicts(tree) : tree, RecordsFind.Text);
+        bool finding = RecordsFind.Text.Trim().Length > 0;
+        int found = RecordsTree.Walk(shown).Count(n => n.Kind == "ref");
+        RecordsFindCount.Text = finding ? $"{found:N0} record{(found == 1 ? "" : "s")} match" : "";
+        bool open = finding && found <= FindOpensUpTo;
+        foreach (var n in shown) Records.Items.Add(Item(n, !filtered, open));
+        static TreeViewItem Item(TreeNode n, bool highlight, bool open)
         {
-            var t = new TreeViewItem { Header = n.Label + (n.Conflict && n.Kind == "ref" ? "   (conflict)" : ""), Tag = n, IsExpanded = n.Kind == "worldspace" };
+            var t = new TreeViewItem { Header = n.Label + (n.Conflict && n.Kind == "ref" ? "   (conflict)" : ""), Tag = n, IsExpanded = n.Kind == "worldspace" || open && n.Kind is "cell" or "group" };
             if (n.Conflict) { t.Foreground = Brushes.Salmon; if (n.Kind == "ref") t.FontWeight = FontWeights.Bold; }
             // every record listed: a conflict reference stands out by its background too (a header, so its children keep their own)
             if (highlight && n.Conflict && n.Kind == "ref") t.Header = new TextBlock { Text = (string)t.Header, Background = ConflictBack, Padding = new Thickness(2, 0, 2, 0) };
@@ -801,11 +835,12 @@ internal static class Shell
             // A cell's references are made when the cell is first expanded: a city scene draws thousands.
             if (n.Kind == "cell" && n.Children.Count > 0)
             {
-                t.Items.Add(new TreeViewItem { Header = $"{n.Children.Count} reference(s)" });
                 bool filled = false;
-                t.Expanded += (_, _) => { if (filled) return; filled = true; t.Items.Clear(); foreach (var c in n.Children) t.Items.Add(Item(c, highlight)); };
+                void Fill() { if (filled) return; filled = true; t.Items.Clear(); foreach (var c in n.Children) t.Items.Add(Item(c, highlight, open)); }
+                if (t.IsExpanded) Fill();
+                else { t.Items.Add(new TreeViewItem { Header = $"{n.Children.Count} reference(s)" }); t.Expanded += (_, _) => Fill(); }
             }
-            else foreach (var c in n.Children) t.Items.Add(Item(c, highlight));
+            else foreach (var c in n.Children) t.Items.Add(Item(c, highlight, open));
             return t;
         }
     }

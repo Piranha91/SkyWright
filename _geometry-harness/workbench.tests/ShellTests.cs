@@ -158,7 +158,7 @@ public class ShellTests
         var tree = RecordsTree.Build("w", e.Values, c => c.ToString(), new HashSet<string>(), new Dictionary<string, IReadOnlyList<string>>());
         var node = RecordsTree.Walk(tree).Single(n => n.Key == K(0x802).ToString());
         Assert.Equal("marker", node.NotDrawn);
-        Assert.Contains("[not drawn: marker]", node.Label);
+        Assert.Contains("(not drawn: an editor marker)", node.Label);      // item 57: plain words
     }
 
     [Fact]

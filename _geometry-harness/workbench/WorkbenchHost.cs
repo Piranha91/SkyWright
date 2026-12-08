@@ -898,8 +898,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             .GroupBy(r => r.Row.Cell!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(r => r.Row.RefKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         string ws = _opt.Interior ? $"interior {_opt.CellLabel}" : $"worldspace {_opt.Worldspace}";
-        return RecordsTree.Build(ws, drawn, c => c == _opt.CellKey ? $"{c} {_opt.CellLabel} (this scene's cell)" : $"{c} (loaded ring)",
-                                 conflictRefs, unloaded);
+        // each cell named (item 57): the scene's own by its label; a nearby one by the World tab's editor ID when its index
+        // has the cell, and by its grid square
+        string CellName(FormKey c)
+        {
+            if (c == _opt.CellKey) return $"{_opt.CellLabel}  [{c}]  (this scene's cell)";
+            string? editorId = null;
+            try { editorId = WorldView.Index?.CellOf(c.ToString())?.EditorId; } catch (ObjectDisposedException) { }
+            return RecordsTree.CellLine(c.ToString(), editorId, _opt.CellGrids.TryGetValue(c, out var g) ? g : null, "(nearby, loaded)");
+        }
+        return RecordsTree.Build(ws, drawn, CellName, conflictRefs, unloaded);
     }
 
     /// <summary>Every drawn reference of the scene, one entry per reference.</summary>
