@@ -20,6 +20,8 @@ using Mutagen.Bethesda.Plugins;
 //          removed triangle, not drawn (and said) over no ground or, at an end, over ground only on another level.
 //   BN-B13 a box touching one corner of a 500 u triangle takes the whole triangle out; a fence at its far end then meets no
 //          walkable ground and is told apart (Beside: listed as not tested) from a post under the box (Under: the ground is gone).
+//   BN-B25 a wall partly on the triangle the cut took out whole beside the box and partly on kept ground is Beside (not
+//          tested), though it meets walkable ground; BN-B26 a plank with its centre inside the box and most of it beside is Straddles, not Under.
 static class BlockNavcutRuleSelfTest
 {
     const float Width = 40f;
@@ -245,6 +247,42 @@ static class BlockNavcutRuleSelfTest
                     && fenceWhole > 0 && fenceHoled == 0 && Stand(fence) == NavcutRule.CutStand.Beside
                     && Stand(under) == NavcutRule.CutStand.Under && Stand(onT1) == NavcutRule.CutStand.None,
                     $"cut {bigPer[0]} (T0 {(bigCut[0].Triangles[0].Flags & NavcutRule.Removed) != 0}, T1 {(bigCut[0].Triangles[1].Flags & NavcutRule.Removed) != 0}); fence crossings {fenceWhole} -> {fenceHoled}, stands {Stand(fence)}; post under the box {Stand(under)}; post on T1 {Stand(onT1)}");
+            // BN-B25: a wall across T0's long edge (x + y = 500) stands partly on T0, which the cut took out whole beside the box,
+            // and partly on the kept T1: it meets walkable ground, so the old gate (only an object meeting none) sent it to the
+            // route rule on a path missing the over-cut part; it now stands Beside, not tested
+            var wall = Solid(250, 250, 10, 60, 100);
+            var wallOld = Judge(bigHoled, wall.Columns, wall.World);
+            int wallX = Crossings(bigHoled, wall.Columns, wall.World);
+            t.Check("BN-B25 a wall partly on the triangle the cut took out whole beside the box and partly on kept ground meets walkable ground (the old gate sent it to the route rule), and now stands Beside: not tested",
+                    wallX > 0 && Stand(wall) == NavcutRule.CutStand.Beside,
+                    $"crossings on the cut navmesh {wallX}, stands {Stand(wall)}; the route rule on the cut navmesh said {wallOld} (the verdict the old gate would have listed)");
+        }
+
+        // BN-B26: where an object stands is read from its own columns (NavcutRule.Stand), never from its centre. On the corridor
+        // the box covers X -80..80 and the cut takes out exactly the triangles under it.
+        {
+            bool CutOnly(int n, int ti) => (holed.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (corridor.Triangles[ti].Flags & NavcutRule.Removed) == 0;
+            NavcutRule.CutStand Stand((MeshColumnIndex Columns, Aabb World) o) =>
+                NavcutRule.Stand(holed, CutOnly, o.Columns, o.World, new[] { box }, ActorBand.StepHeight, Top, 12f);
+            var plank = Solid(70, 67, 110, 5, 100);          // X -40..180: its centre (X 70) is inside the box, most of it beside
+            var deep = Post(0, 67);                          // wholly inside the box
+            t.Check("BN-B26 a plank whose centre is inside the box but most of it beside stands Straddles (by its columns, never its centre: the old rule said Under); a post wholly inside stands Under",
+                    Stand(plank) == NavcutRule.CutStand.Straddles && Stand(deep) == NavcutRule.CutStand.Under,
+                    $"plank {Stand(plank)}, post inside {Stand(deep)}");
+            // BN-B25b: a box of half extent 60 ends mid-square, so the cut takes the square X 40..80 out whole; a wall at X 62..110
+            // stands partly on that over-cut ground and partly on kept ground. The old gate sent it to the route rule on the cut
+            // corridor, which reads the over-cut square as a hole beside it; it now stands Beside, not tested.
+            var mid = NavcutRule.Box(Box(0x930, 0, 67, 60, 49))!.Value;
+            var (midCut, _, _) = NavcutRule.Cut(new[] { corridor }, new[] { mid }, ActorBand.StepHeight, Top, 12f);
+            var midHoled = NavmeshIndex.Build(midCut.ToList(), out _);
+            bool MidOnly(int n, int ti) => (midHoled.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (corridor.Triangles[ti].Flags & NavcutRule.Removed) == 0;
+            var midWall = Solid(86, 67, 24, 30, 100);
+            var midOld = Judge(midHoled, midWall.Columns, midWall.World);
+            var midStand = NavcutRule.Stand(midHoled, MidOnly, midWall.Columns, midWall.World, new[] { mid }, ActorBand.StepHeight, Top, 12f);
+            int midX = Crossings(midHoled, midWall.Columns, midWall.World);
+            t.Check("BN-B25b a wall partly on a square the cut took out whole beside a box that ends mid-square, and partly on kept ground: the old gate's route verdict on the cut corridor was NoLine or Blocked; it now stands Beside, not tested",
+                    midX > 0 && midOld is RouteCutVerdict.NoLine or RouteCutVerdict.Blocked && midStand == NavcutRule.CutStand.Beside,
+                    $"crossings {midX}; the old gate's route verdict {midOld}; stands {midStand}");
         }
 
         // BN-D1: the drawn test path lies on the navmesh (RouteDrape). The corridor tilted to z = x / 4 (the bottom edge) and
