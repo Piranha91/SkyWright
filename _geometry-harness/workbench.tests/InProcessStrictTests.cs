@@ -164,6 +164,31 @@ public sealed partial class InProcessStrictTests
         Assert.Equal(TiltedRefWorld.Pos.X, pos.X, 3);
     }
 
+    /// <summary>Round 5, point 5: beside a residue folder "SkyWright - WbRes" (no plugin in it) the core writes WbRes_001.
+    /// The session records the name the answer gives (WorkbenchHost.WrittenFileOf), and Undo finds the patch's folder by it
+    /// (Recheck.PatchFolder, as PatchFolderOf does), so the override is removed from WbRes_001.esp and the residue is
+    /// untouched; by the asked name nothing would be found.</summary>
+    [Fact]
+    public async Task A_write_beside_a_residue_folder_is_undone_by_the_name_it_was_written_under()
+    {
+        using var w = new TiltedRefWorld();
+        var o = NewOut(w.Root);
+        var residue = Path.Combine(o, "SkyWright - WbRes"); Directory.CreateDirectory(residue);
+        File.WriteAllText(Path.Combine(residue, "notes.txt"), "left by hand");
+        var after = Drawn with { Position = new Vec3(640f, -256f, 64f) };
+        await using var p = Open(w, o);
+        var answer = await p.CommitStagedAsync(new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after) }, "WbRes", dryRun: false, _ => false);
+        var written = WorkbenchHost.WrittenFileOf(answer, o);
+        Assert.Equal(Path.Combine(o, "SkyWright - WbRes_001", "WbRes_001.esp"), written);
+        Assert.Throws<InvalidOperationException>(() => Recheck.PatchFolder(o, "WbRes.esp"));
+        static int Overrides(string f, FormKey k) { using var m = SkyrimMod.CreateFromBinaryOverlay(f, SkyrimRelease.SkyrimSE); return m.EnumerateMajorRecords<IPlacedObjectGetter>().Count(r => r.FormKey == k); }
+        Assert.Equal(1, Overrides(written, TiltedRefWorld.Ref));
+        await p.RevertWrittenAsync(TiltedRefWorld.Ref, Recheck.PatchFolder(o, Path.GetFileName(written)));
+        Assert.Equal(0, Overrides(written, TiltedRefWorld.Ref));
+        Assert.Equal(new[] { "notes.txt" }, Directory.EnumerateFiles(residue).Select(Path.GetFileName));
+        Assert.Equal("left by hand", File.ReadAllText(Path.Combine(residue, "notes.txt")));
+    }
+
     /// <summary>A decision is keyed on what read its objects: the in-process writer names houseCARL's build by its
     /// assemblies' bytes, and a decision stored under another build says the reader changed. Rejects an identity that
     /// does not follow the reader (Decisions.Compare would then say nothing changed).</summary>

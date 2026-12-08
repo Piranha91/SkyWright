@@ -3109,6 +3109,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     readonly ViewTints _tints = new();
     internal ViewState View => _viewState;
 
+    /// <summary>The file a write's answer says it wrote under <paramref name="patchRoot"/>; the session records, undoes and
+    /// re-checks the patch by its name (round 5, point 5), which is not the asked one when the core had to take X_001.</summary>
+    internal static string WrittenFileOf(string answer, string patchRoot) => PatchWriter.WrittenFile(answer, patchRoot)
+        ?? throw new InvalidOperationException("the write's answer does not name the plugin it wrote, so it could not be read back against the staged change; the answer is in the Log.");
+
     /// <summary>The folder of a patch this session wrote, by plugin name, under the write target's patch root.</summary>
     internal string? PatchFolderOf(string patch)
     {
@@ -3556,29 +3561,32 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var text = (parents is null ? "" : parents + "\n") + await w.CommitStagedAsync(net, patchName, dryRun, _session.Proving, sent);
             Say((dryRun ? "dry run" : "write") + " answer:\n" + text);
             // A written edit stays drawn where the patch puts it, labelled (stage-4 review M-1), and the camera follows it.
+            // The plugin is recorded, labelled, undone and re-checked by the name the write's answer gives it (round 5, point
+            // 5): with "SkyWright - X" standing the core writes X_001.esp
+            var writtenPlugin = PluginName(patchName);
             if (!dryRun && text.Contains("wrote ", StringComparison.Ordinal))
             {
-                _session.MarkWritten(PluginName(patchName), null, net, staged);
+                // the file the answer says it wrote (round 4, point 6), not one found by the asked name
+                var file = WrittenFileOf(text, w.Target.PatchRoot);
+                writtenPlugin = Path.GetFileName(file);
+                _session.MarkWritten(writtenPlugin, null, net, staged);
                 hold?.Dispose(); hold = null; WriteControls(true);
                 ParentChoices.Written(sent);   // the choices it sent are in the written patch now; any made since stay
                 if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
                 // proposal 03 R4: the written patch read back against what was staged, after the session owns the write (so Undo
                 // can take back a patch that fails it); a patch that is not the staged change is not re-checked
-                // the file the answer says it wrote (round 4, point 6), not one found by the asked name
-                var file = PatchWriter.WrittenFile(text, w.Target.PatchRoot)
-                    ?? throw new InvalidOperationException("the write's answer does not name the plugin it wrote, so it could not be read back against the staged change; the answer is in the Log.");
                 var order = w.Target.LoadOrder().OrderedPaths;
                 var (off, said) = await Task.Run(() => Recheck.WrittenReadBack(file, order, net));
                 Say(said);
                 // the write replaces whatever the banner said before it (a proof's "nothing is written until you commit"): what was
                 // written, or why the patch on disk is not the staged change
-                Shell.SetBanner(off ?? NudgeRule.WrittenBanner(net, PluginName(patchName)));
+                Shell.SetBanner(off ?? NudgeRule.WrittenBanner(net, writtenPlugin));
                 if (off is not null) throw new InvalidOperationException(off);
             }
             // After a write, the detector re-runs on the patch's cell when a conflict row is open (stage 4).
             if (!dryRun && Shell.Bundle is not null && Shell.CurrentRow is not null)
             {
-                var t = RecheckAsync(patchName);
+                var t = RecheckAsync(writtenPlugin);
                 RecheckRunning = t;
                 if (awaitRecheck) await t;
             }
