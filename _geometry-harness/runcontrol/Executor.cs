@@ -354,6 +354,15 @@ public sealed class Executor
         string jobId = key + jobSuffix;
         if (jobId.Length > 100) jobId = jobId[..100];
         string what = $"check {Ev.Str(check["checkId"])} [{Ev.Str(arm["armId"])}]";
+        string cid = Ev.Str(check["checkId"]);
+        // a check the modder stopped is not started again: not a later pass of it (another setup or part), not one stopped
+        // before it started, and not on a resume (last corrections, 35 point 1)
+        if (StoppedByYou(cid) || StopMarks.Take(cid))
+        {
+            Console.Out.WriteLine($"   {what} was stopped by you; it is not started again");
+            Account(check, arm, "rejected(stopped-by-you)", "stopped-by-you", $"{what} was not started: you stopped this check in SkyWright", part: part);
+            return null;
+        }
         var pids = Receipts.ReceiptRoles(new PyDict { ["adapter"] = adapter, ["part"] = part }, MoreLaunchKinds).Select(kv => Ev.Str(kv.Value)).ToList();
         CheckLaunch(pids, what);   // before anything of this job is written
         foreach (string p in outputs) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(p))!);
@@ -366,15 +375,17 @@ public sealed class Executor
         var res = Launch(job, out bool beside);
         string log = PyPath.Join(Logs, $"{jobId}.txt");
         // the modder's Stop on this check kills its probe from outside, which ends it like a crash; the app's mark says which
-        // it was (StopMarks): a check stopped so is recorded as stopped by them and never run again
-        if (string.IsNullOrEmpty(res.Stopped) && res.ExitCode != 0 && StopMarks.Has(Ev.Str(check["checkId"])))
+        // it was (StopMarks), read on whichever result is final (the first, or the run on its own after it), and used up
+        bool StoppedNow(ChildResult r)
         {
+            if (!string.IsNullOrEmpty(r.Stopped) || r.ExitCode == 0 || !StopMarks.Take(cid)) return false;
             Console.Out.WriteLine($"   {what} was stopped by you while it ran; it is not run again");
             // a rejection, not stopped(…): the evaluate stage would take a stopped row for a budget stop to resume
-            Account(check, arm, "rejected(stopped-by-you)", "stopped-by-you", $"{what} was stopped by you in SkyWright while it ran (exit {res.ExitCode}); nothing it wrote is used",
-                part: part, runId: res.RunId, log: Ev.Exists(log) ? log : null);
-            return null;
+            Account(check, arm, "rejected(stopped-by-you)", "stopped-by-you", $"{what} was stopped by you in SkyWright while it ran (exit {r.ExitCode}); nothing it wrote is used",
+                part: part, runId: r.RunId, log: Ev.Exists(log) ? log : null);
+            return true;
         }
+        if (StoppedNow(res)) return null;
         // a probe that failed while other checks ran beside it is run once more on its own after them; only that result
         // is recorded (not for a check stopped, a refusal, or an error in runcontrol's own work)
         res = AgainAloneIfFailedBeside(job, res, beside, what, log,
@@ -413,6 +424,10 @@ public sealed class Executor
         StopIfChanged();
         return receipt;
     }
+
+    /// <summary>Whether the ledger records <paramref name="checkId"/> stopped by the modder on any setup or part.</summary>
+    public bool StoppedByYou(string checkId) =>
+        Ledger.Entries.Select(kv => kv.Value).OfType<PyDict>().Any(e => Ev.Eq(e.Get("checkId"), checkId) && Ev.Eq(e.Get("status"), "rejected(stopped-by-you)"));
 
     /// <summary>The result to record for a child: when it failed by its exit code alone (<paramref name="failedByExit"/>)
     /// while another child ran beside it, it is run again once on its own, once the rest of its group has ended, and that

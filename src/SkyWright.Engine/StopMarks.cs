@@ -34,4 +34,17 @@ public static class StopMarks
         store ??= Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR");
         return !string.IsNullOrWhiteSpace(store) && File.Exists(PathOf(store, checkId));
     }
+
+    /// <summary>Whether the modder stopped <paramref name="checkId"/>, with the mark used up: runcontrol takes it when it
+    /// labels a result with it, so it never labels a later run (a resume's own crash). <c>SKYWRIGHT_RUNLOG_DIR</c> unless
+    /// <paramref name="store"/> names the run-log folder.</summary>
+    public static bool Take(string checkId, string? store = null)
+    {
+        store ??= Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR");
+        if (string.IsNullOrWhiteSpace(store)) return false;
+        var path = PathOf(store, checkId);
+        if (!File.Exists(path)) return false;
+        try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        return true;
+    }
 }

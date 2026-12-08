@@ -59,6 +59,20 @@ public static partial class SelfTestFinalize
             GroupRun.Run(Ex, [checks], c => Ex.RunChild(c, Arm, null, argv[Ev.Str(c["checkId"])], new List<string>()), _ => 0.1);
         }
 
+        internal bool Marked(string id) => File.Exists(Path.Combine(Store, StopMarks.Folder, id + ".txt"));
+        internal static int Runs(string countFile) => File.Exists(countFile) ? File.ReadAllLines(countFile).Length : 0;
+
+        // the app's Stop, as Launcher.AbortProbe does it: once the child has written its pid file, the mark, then its tree killed
+        internal Task StopWhen(string pidFile, string id) => Task.Run(() =>
+        {
+            for (int i = 0; i < 400 && !File.Exists(pidFile); i++) Thread.Sleep(50);
+            Thread.Sleep(200);
+            int pid = int.Parse(File.ReadAllText(pidFile).Trim());
+            StopMarks.Write(Store, id);
+            using var p = Process.GetProcessById(pid);
+            p.Kill(entireProcessTree: true);
+        });
+
         internal string Status(string id) => Ev.Str(Ledger.Entry(id, "baseline", null)?.Get("status") ?? "(none)");
         internal string Detail(string id) => PyJson.Dumps(Ledger.Entry(id, "baseline", null));
 
@@ -137,6 +151,48 @@ public static partial class SelfTestFinalize
             if (g.Status("a") != "rejected(stopped-by-you)") return $"a is {g.Status("a")}, not {"rejected(stopped-by-you)"}: {g.Detail("a")}";
             if (!stdout.Contains("check a [baseline] was stopped by you while it ran; it is not run again")) return $"the stop was not said: {stdout}";
             return g.Status("b") == "completed" ? null : $"b is {g.Status("b")}; the other check ends on its own";
+        });
+
+        Case("together, real children: a check the modder stopped is not started on a resume, and its mark is used up", () =>
+        {
+            using var g = new RealGroup();
+            string count = Path.Combine(g.Root, "a-runs"), pidFile = Path.Combine(g.Root, "a-pid");
+            var stop = g.StopWhen(pidFile, "a");
+            var argv = new Dictionary<string, List<string>>
+            {
+                // the first run is stopped; a later start would find the pid file and crash at once (exit 5)
+                ["a"] = RealGroup.Ps($"Add-Content '{count}' 'run'; if (Test-Path '{pidFile}') {{ exit 5 }}; Set-Content '{pidFile}' $PID; Start-Sleep -Seconds 20; exit 0"),
+                ["b"] = RealGroup.Ps("Start-Sleep -Milliseconds 4000; 'b'; exit 0"),
+            };
+            Captured(() => { g.Run(argv); return 0; });
+            stop.Wait();
+            if (g.Status("a") != "rejected(stopped-by-you)") return $"a is {g.Status("a")} after the stop: {g.Detail("a")}";
+            if (g.Marked("a")) return "the mark outlived the result it labelled";
+            // Continue: the same run again on the same ledger
+            var (_, stdout, _) = Captured(() => { g.Run(argv); return 0; });
+            if (RealGroup.Runs(count) != 1) return $"a was started {RealGroup.Runs(count)} time(s); a resume does not start a check the modder stopped: {stdout}";
+            if (g.Status("a") != "rejected(stopped-by-you)") return $"a is {g.Status("a")} after the resume, not stopped by you: {g.Detail("a")}";
+            return stdout.Contains("check a [baseline] was stopped by you; it is not started again") ? null : $"the resume did not say why a was not started: {stdout}";
+        });
+
+        Case("together, real children: a check the modder stopped before it started is never started", () =>
+        {
+            using var g = new RealGroup();
+            string count = Path.Combine(g.Root, "a-runs");
+            StopMarks.Write(g.Store, "a");
+            Captured(() =>
+            {
+                g.Run(new()
+                {
+                    ["a"] = RealGroup.Ps($"Add-Content '{count}' 'run'; exit 0"),
+                    ["b"] = RealGroup.Ps("'b'; exit 0"),
+                });
+                return 0;
+            });
+            if (RealGroup.Runs(count) != 0) return $"a was started {RealGroup.Runs(count)} time(s)";
+            if (g.Marked("a")) return "the mark outlived the result it labelled";
+            if (g.Status("a") != "rejected(stopped-by-you)") return $"a is {g.Status("a")}: {g.Detail("a")}";
+            return g.Status("b") == "completed" ? null : $"b is {g.Status("b")}";
         });
 
         Case("together, real children: a child killed with no mark (a crash) beside another is still run again on its own", () =>

@@ -161,6 +161,8 @@ public static class EvaluateRun
                 var arm = ex.Arm(armRow["armId"]);
                 object? aid = arm["armId"];
                 object? st = armRow["status"];
+                // a check the modder stopped stays as it is: a resume does not run it again (its row keeps its sentence)
+                if (Ev.Eq(ledger.Entry(cid, aid, null)?.Get("status"), "rejected(stopped-by-you)")) { advance(); continue; }
                 if (AlreadyDone(cid, aid))
                 {
                     string? pre = Ev.Eq(st, "planned") ? Prerequisites.ReuseBlockedBy(ex, check, aid) : null;
