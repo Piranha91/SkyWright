@@ -50,7 +50,9 @@ internal static class Program
         var sevPath = Piece(HarnessShared.CheckoutLayout.Piece.Severity, "severity table workbench-severity.json");
         Shell.Severity = SeverityTable.Load(sevPath);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        Shell.Bundle = BundleConflicts.Open(dir, arm, Path.Combine(work, "bundle-verify.json"), Shell.Launcher.Engine);
+        // listed in the choice the scan was made with (items 61 (a) and 49); a scan made before the choice, in today's choice
+        Shell.Bundle = BundleConflicts.Open(dir, arm, Path.Combine(work, "bundle-verify.json"), Shell.Launcher.Engine)
+                                      .In(ReportChoice.Of(dir) ?? Shell.Launcher.Report);
         // the session's writes read the load order the scene is built on (correction 1 to items 21 and 25): a patch that
         // moves an object of a mod MO2 has switched off gets that mod's plugin as a master
         if (WorkbenchHost.TargetFromEnv() is { } mt) WorkbenchHost.ManualTarget = ResultsTarget(mt, Shell.BundleOrder?.OrderFile, work);

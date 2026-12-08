@@ -56,6 +56,20 @@ internal static class ProbeHelpPopup
         return b;
     }
 
+    /// <summary>A "?" that says <paramref name="why"/>: in its tooltip, and in a popup at it when pressed.</summary>
+    internal static Button Why(string why)
+    {
+        var b = new Button
+        {
+            Content = "?", Width = 20, Height = 20, Padding = new Thickness(0), FontSize = 11, FontWeight = FontWeights.Bold,
+            Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, ToolTip = why,
+        };
+        b.Template = RoundTemplate();
+        AutomationProperties.SetName(b, "Why: " + why);
+        b.Click += (_, _) => Callout.Show(b, why);
+        return b;
+    }
+
     /// <summary>Open the help for <paramref name="id"/> under <paramref name="target"/>, closing any other first.</summary>
     internal static void Show(string id, UIElement target)
     {

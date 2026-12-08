@@ -394,7 +394,9 @@ public sealed class FindingsTests
         Assert.Null(args);                                                   // no scene to build
         var findings = (System.Collections.ICollection)typeof(PatchWriter).Assembly.GetType("Workbench.Shell")!
             .GetField("Findings", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        Assert.Equal(variant == "clean" ? 0 : 9 + 1, findings.Count);
+        // opened in the default choice of what a scan reports (items 61 (a) and 49): the three navmesh rows new with the checked
+        // plugin (N1, N2, N3); the six there before it and the water row are the rest of the load order's, listed in neither choice
+        Assert.Equal(variant == "clean" ? 0 : 3, findings.Count);
     }
 
     [Fact]

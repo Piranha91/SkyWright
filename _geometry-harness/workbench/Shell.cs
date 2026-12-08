@@ -664,6 +664,8 @@ internal static class Shell
         foreach (var c in Bundle?.Checks ?? Array.Empty<CheckStatus>())
         {
             FindingList.Items.Add(CheckItem(c, view?.Held));
+            // the places it could not judge are not issues: under "Everything", one line with the reason behind its "?"
+            if (Bundle?.Mode == ReportMode.Everything && NotTestedItem(c) is { } nt) FindingList.Items.Add(nt);
             if (byCheck.Remove(c.CheckId, out var own)) AddIssueSections(own, manual);
         }
         if (Bundle is null) FindingList.Items.Add(EmptyItem("Nothing checked yet. Check a mod on the Start tab, or load earlier results."));
@@ -740,6 +742,32 @@ internal static class Shell
                 => ($"could not read a plugin: {CheckEnds.For(c.Execution, ProbeNames.Of(c.CheckId), plugin).Sentence}", true),
             _ => Ended(true),
         };
+    }
+
+    /// <summary>A check's places it could not judge, as one line (items 61 (a) and 49): "Not tested (N)" with why behind a
+    /// "?"; null when it judged every place it read.</summary>
+    internal static ListBoxItem? NotTestedItem(CheckStatus c)
+    {
+        if (c.NotTested <= 0) return null;
+        var line = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 0, 0, 0) };
+        line.Inlines.Add(new System.Windows.Documents.Run($"Not tested ({c.NotTested.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)})"));
+        line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(c.NotTestedWhy ?? "the check could not judge these places")) { BaselineAlignment = BaselineAlignment.Center });
+        return new ListBoxItem { Content = line, Foreground = Brushes.DarkGray, Tag = "not tested" };
+    }
+
+    /// <summary>List the open results in <paramref name="mode"/> (items 61 (a) and 49), from the rows as read, without a new
+    /// scan; the row the view is on stays selected when the choice still lists it. Says what it did, or why not.</summary>
+    internal static string ApplyReport(ReportMode mode)
+    {
+        if (Bundle is not { } b) return "no results are open; the choice applies to the next scan.";
+        if (b.Mode == mode) return $"the results already list {ReportChoice.Words(mode).ToLowerInvariant()}.";
+        var at = CurrentRow?.Row.Identity;
+        Bundle = (b.Whole ?? b).In(mode);
+        Ranked = ConflictRanking.Rank(Bundle.Rows, Bundle.Targets, Severity);
+        Findings = FindingRanking.Rank(Bundle.Findings, Bundle.Targets, Severity);
+        if (at is not null) CurrentRow = Ranked.FirstOrDefault(r => r.Row.Identity == at);
+        if (Window is not null) { FillConflicts(); FillFindings(); }
+        return $"the results now list {ReportChoice.Words(mode).ToLowerInvariant()}: {Ranked.Count} on In the world, {Findings.Count} on Other issues.";
     }
 
     /// <summary>A ticked check's line on the Findings tab: the check in words (<see cref="ProbeNames"/>), with the probe's

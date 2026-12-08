@@ -118,11 +118,19 @@ internal static class LoadMenu
         return host;
     }
 
-    /// <summary>A recent path as a button: its last folder name, the full path in the tooltip.</summary>
+    /// <summary>A recent path as a button: its last folder name, under it what the scan reported when its folder records
+    /// it (items 61 (a) and 49), the full path in the tooltip.</summary>
     internal static Button RecentButton(string path, double width, Action? after = null)
     {
         var name = Path.GetFileName(path.TrimEnd('\\', '/'));
-        var b = new Button { Content = new TextBlock { Text = name.Length > 0 ? name : path, TextWrapping = TextWrapping.Wrap }, ToolTip = path, Width = width,
+        var face = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        face.Inlines.Add(new System.Windows.Documents.Run(name.Length > 0 ? name : path));
+        if (ReportChoice.Of(path) is { } chosen)
+        {
+            face.Inlines.Add(new System.Windows.Documents.LineBreak());
+            face.Inlines.Add(new System.Windows.Documents.Run(ReportChoice.Words(chosen)) { FontSize = 11, Foreground = Theme.Brush(Theme.Dim) });
+        }
+        var b = new Button { Content = face, ToolTip = path, Width = width,
                              HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 0, 4) };
         b.Click += (_, _) => { after?.Invoke(); _ = OpenAsync(path); };
         return b;

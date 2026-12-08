@@ -1,0 +1,144 @@
+namespace Workbench;
+
+/// <summary>What a scan reports (items 61 (a) and 49): only the conflicts with the modder's load order (the default; he
+/// trusts the mod's author with the mod itself and its masters), or everything, the mod's own issues too.</summary>
+internal enum ReportMode { LoadOrder, Everything }
+
+/// <summary>Where one row stands against the checked mod: a conflict with the load order, the mod's own issue, not
+/// evidence about the mod at all, or a place the check could not judge.</summary>
+internal enum RowScope { Conflict, Own, NotAboutMod, NotTested }
+
+/// <summary>The one owner of items 61 (a) and 49's definitions; every list, count and headline asks it.
+/// <list type="bullet">
+/// <item>Checked plugins: the checked mod's plugins in the scan.</item>
+/// <item>Trusted set: the checked plugins and every master of theirs, followed all the way down
+/// (<see cref="SkyWright.Core.MadeFrom.Masters"/>, the closure's one owner).</item>
+/// <item>A row is a conflict with the load order when it is evidence about the checked mod (new with the mod, or naming a
+/// checked plugin) and at least one of its parties is outside the trusted set; the mod's own issue when every party is
+/// inside; not about the mod when it is neither new with the mod nor names a checked plugin; not tested when the check
+/// could not judge the place.</item>
+/// </list></summary>
+internal sealed class ScanScope
+{
+    internal IReadOnlySet<string> Checked { get; }
+    internal IReadOnlySet<string> Trusted { get; }
+    /// <summary>A master's header could not be read on the way down: the trusted set may miss plugins, so a row the mod's
+    /// own may read as a conflict (shown, never hidden wrongly).</summary>
+    internal bool Blind { get; }
+
+    /// <param name="checkedPlugins">The checked mod's plugins in the scan.</param>
+    /// <param name="direct">A plugin's masters as its header declares them, or null when its header cannot be read.</param>
+    internal ScanScope(IEnumerable<string> checkedPlugins, Func<string, IReadOnlyList<string>?> direct)
+    {
+        var chk = new HashSet<string>(checkedPlugins.Where(p => p.Length > 0), StringComparer.OrdinalIgnoreCase);
+        var trusted = new HashSet<string>(chk, StringComparer.OrdinalIgnoreCase);
+        bool blind = false;
+        foreach (var p in chk)
+        {
+            var (closure, b) = SkyWright.Core.MadeFrom.Masters(p, direct);
+            trusted.UnionWith(closure);
+            blind |= b;
+        }
+        Checked = chk; Trusted = trusted; Blind = blind;
+    }
+
+    /// <summary>A party as a plugin name: a form key's plugin ("036228:SkyrimSewers.esp" is SkyrimSewers.esp), or the
+    /// name as given.</summary>
+    internal static string PluginOf(string party)
+    {
+        var p = party.Trim();
+        int i = p.IndexOf(':');
+        return i >= 0 && i < p.Length - 1 ? p[(i + 1)..] : p;
+    }
+
+    /// <summary>Where a row stands: <paramref name="parties"/> are the plugins (or form keys) of everything the row names
+    /// as taking part; <paramref name="newWithMod"/> whether the row is new with the mod (null when the scan did not
+    /// compare); <paramref name="notTested"/> when the check could not judge the place.</summary>
+    internal RowScope Of(IEnumerable<string?> parties, bool? newWithMod, bool notTested = false)
+    {
+        if (notTested) return RowScope.NotTested;
+        var ps = parties.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)).ToList();
+        bool about = newWithMod == true || ps.Any(Checked.Contains);
+        if (!about) return RowScope.NotAboutMod;
+        return ps.Any(p => !Trusted.Contains(p)) ? RowScope.Conflict : RowScope.Own;
+    }
+
+    /// <summary>Where a placed-object row stands: its parties are the two sides its check names (the plugins whose versions
+    /// clash) and the plugins of the two objects.</summary>
+    internal RowScope Of(ConflictRow r) => Of(Parties(r), r.NewOnArm, NotTested(r));
+
+    /// <summary>A placed-object row the check could not judge: a lighting row whose verdict is "not judged".</summary>
+    internal static bool NotTested(ConflictRow r) => r.Light?.Verdict == "not judged";
+
+    /// <summary>Why a not-tested placed-object row was not judged.</summary>
+    internal static string NotTestedWhy(ConflictRow r) => r.Light?.Reason is { Length: > 0 } why ? why : "the check could not judge this light";
+
+    /// <summary>Where an Other issues row stands: its parties as <see cref="Parties(FindingRow)"/> names them; a row the
+    /// check could not judge (<see cref="FindingRow.NotJudged"/>, or a statement that part of what it reads went unread) is
+    /// not tested.</summary>
+    internal RowScope Of(FindingRow r) => Of(Parties(r), r.NewOnArm, NotTested(r));
+
+    /// <summary>A placed-object row's parties: its two sides and its two objects' plugins (a mesh row's mod folder is its side).</summary>
+    internal static IEnumerable<string?> Parties(ConflictRow r) => new[] { r.A, r.B, r.RefKey, r.OtherKey, r.Mesh?.Folder };
+
+    /// <summary>An Other issues row's parties: its two sides (a conflict file's A and B), its objects' plugins, and any party
+    /// its check's reader names besides (<see cref="FindingRow.Parties"/>: a blocked path's "placed by" plugins).</summary>
+    internal static IEnumerable<string?> Parties(FindingRow r) =>
+        new[] { r.A, r.B, r.RefKey, r.OtherKey }.Concat(r.Parties ?? Array.Empty<string>());
+
+    /// <summary>A row the check could not judge: the reader says why (<see cref="FindingRow.NotJudged"/>), or its role says part
+    /// of what the check reads went unread.</summary>
+    internal static bool NotTested(FindingRow r) => r.NotJudged is not null || r.Role == "incomplete";
+
+    /// <summary>Why a not-tested row was not judged, for the "?" behind its check's one line.</summary>
+    internal static string NotTestedWhy(FindingRow r) => r.NotJudged ?? r.WhyNot ?? "the check could not read or measure it";
+
+    /// <summary>Whether a row of this standing is listed and counted in <paramref name="mode"/>.</summary>
+    internal static bool Listed(RowScope s, ReportMode mode) => s == RowScope.Conflict || s == RowScope.Own && mode == ReportMode.Everything;
+}
+
+/// <summary>The choice of what a scan reports, as the modder reads it and as a run records it (items 61 (a) and 49): the
+/// scan's folder holds <see cref="FileName"/>, written when the scan starts, and its results open in that choice.</summary>
+internal static class ReportChoice
+{
+    internal const string FileName = "report-choice.json";
+
+    /// <summary>The choice's own words, as the scan page offers it.</summary>
+    internal static string Words(ReportMode m) => m == ReportMode.Everything ? "Everything, including the mod's own issues" : "Only conflicts with my load order";
+
+    /// <summary>The tooltip of each choice, in the modder's sense.</summary>
+    internal static string Tip(ReportMode m) => m == ReportMode.Everything
+        ? "Also lists what is wrong inside the mod itself and its masters (for example where its own objects block its own paths). Those are its author's to fix; they are counted apart from the conflicts."
+        : "Lists only where the mod clashes with the rest of your load order. You trust the mod's author with the mod itself and its masters, so issues inside them are left out.";
+
+    /// <summary>A few words near the results' headline saying which choice they were made with.</summary>
+    internal static string Shown(ReportMode m) => m == ReportMode.Everything ? "Showing everything, the mod's own issues too" : "Showing only conflicts with your load order";
+
+    /// <summary>The word a file holds: "everything", or "load-order".</summary>
+    internal static string Word(ReportMode m) => m == ReportMode.Everything ? "everything" : "load-order";
+    internal static ReportMode? Parse(string? w) => w switch { "everything" => ReportMode.Everything, "load-order" => ReportMode.LoadOrder, _ => null };
+
+    /// <summary>Record the choice in a scan's folder as the scan starts.</summary>
+    internal static void Write(string scanFolder, ReportMode m) =>
+        File.WriteAllText(Path.Combine(scanFolder, FileName), System.Text.Json.JsonSerializer.Serialize(new { schema = 1, report = Word(m) }));
+
+    /// <summary>The choice the scan whose results are at <paramref name="resultsDir"/> was made with: its folder is the results'
+    /// folder or one of the two above it (the scan's folder holds run\bundle); null for a scan made before the choice existed
+    /// or a folder without it.</summary>
+    internal static ReportMode? Of(string resultsDir)
+    {
+        var d = new DirectoryInfo(Path.GetFullPath(resultsDir));
+        for (int up = 0; up < 4 && d is not null; up++, d = d.Parent)
+        {
+            var f = Path.Combine(d.FullName, FileName);
+            if (!File.Exists(f)) continue;
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(f));
+                return doc.RootElement.TryGetProperty("report", out var r) && r.ValueKind == System.Text.Json.JsonValueKind.String ? Parse(r.GetString()) : null;
+            }
+            catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { return null; }
+        }
+        return null;
+    }
+}

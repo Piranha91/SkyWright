@@ -549,10 +549,15 @@ internal static class ScanPipeline
         : ($"{mod} {(mods > 1 ? "change" : "changes")} {Plural(s.Cells, "cell", "cells")}. " + (s.Others == 0 ? "No other enabled plugin touches the same cells." : $"{Plural(s.Others, "enabled plugin touches", "enabled plugins touch")} the same cells."),
            s.Disabled > 0 ? $"{Plural(s.Disabled, "disabled mod also edits", "disabled mods also edit")} those cells." : null);
 
-    /// <summary>The line under the buttons when a scan has finished: how many checks found clashes, and how many.</summary>
-    internal static string DoneLine(string mod, int checksWithClashes, int clashes) => clashes == 0
-        ? $"No check found a clash between {mod} and your load order."
-        : $"{Plural(checksWithClashes, "check", "checks")} found {Plural(clashes, "clash", "clashes")} between {mod} and your load order.";
+    /// <summary>The line under the buttons when a scan has finished: how many checks found clashes, and how many; under
+    /// "Everything", the mod's own issues (<paramref name="own"/>) counted apart, in their own words (items 61 (a) and 49).</summary>
+    internal static string DoneLine(string mod, int checksWithClashes, int clashes, int? own = null)
+    {
+        var line = clashes == 0
+            ? $"No check found a clash between {mod} and your load order"
+            : $"{Plural(checksWithClashes, "check", "checks")} found {Plural(clashes, "clash", "clashes")} between {mod} and your load order";
+        return own is > 0 ? $"{line}, and {Plural(own.Value, "issue", "issues")} in {mod} itself." : line + ".";
+    }
 
     /// <summary>The top strip's bar: the scan's steps done of its steps, a step being each planned check and, last,
     /// collecting the results (so the bar is not full while the results are still being collected).</summary>

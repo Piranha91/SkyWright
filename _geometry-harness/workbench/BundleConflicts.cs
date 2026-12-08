@@ -38,6 +38,9 @@ internal sealed record ConflictRow(
     /// <summary>A lighting row's own facts (class, verdict, scene, where the view opens); null on every other check's row.</summary>
     internal LightDetail? Light { get; init; }
     internal OcclusionWitness? Occlusion { get; init; }
+    /// <summary>Where the row stands against the checked mod (<see cref="ScanScope.Of(ConflictRow)"/>), stamped as the bundle
+    /// is read; a row made by hand stands as a conflict.</summary>
+    internal RowScope Standing { get; init; } = RowScope.Conflict;
     /// <summary>For a row a mod folder's mesh alone creates (<see cref="Mesh"/> set): what happens, in a modder's words.</summary>
     internal string? MeshSentence => Mesh is not { } m ? null
         : Kind == "CONTACT"
@@ -60,6 +63,12 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     internal IReadOnlyList<string> Lines { get; init; } = Array.Empty<string>();
     /// <summary>The receipt's own execution status (the scan's reason, as the ledger writes it); "" when it states none.</summary>
     internal string Execution { get; init; } = "";
+    /// <summary>Of <see cref="Rows"/>, the rows that are the checked mod's own issues (listed only under "Everything"; 0 in
+    /// the default choice). <see cref="Rows"/> less these are its conflicts with the load order.</summary>
+    internal int Own { get; init; }
+    /// <summary>Places the check could not judge (never rows, items 61 (a) and 49), and why, for the one "Not tested" line.</summary>
+    internal int NotTested { get; init; }
+    internal string? NotTestedWhy { get; init; }
 }
 
 /// <summary>A check's rows in words: in a manual run, how many are new with the selected mods and how many were there before.</summary>
@@ -67,11 +76,13 @@ internal static class CheckStatusWords
 {
     internal static string Rows(CheckStatus c) => (c.Before is { } b
         ? $"{c.Rows} new with the selected mods; {b} already there without them (not listed)"
-        : $"{c.Rows} row(s)") + string.Concat(c.Lines.Select(l => "; " + l));
+        : $"{c.Rows} row(s)") + (c.Own > 0 ? $", {c.Own} of them in the mod itself" : "") + string.Concat(c.Lines.Select(l => "; " + l));
 
     /// <summary>A check that ran, as its line on the Other issues list says it: how many are new, or found; the counts
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
-    internal static string Short(CheckStatus c) => (c.Before is not null
+    internal static string Short(CheckStatus c) => (c.Own > 0 && c.Rows is int all
+        ? (all - c.Own > 0 ? $"{all - c.Own} {(c.Before is not null ? "new" : "found")}, {c.Own} in the mod itself" : $"{c.Own} in the mod itself")
+        : c.Before is not null
         ? (c.Rows is int n && n > 0 ? $"{n} new" : "nothing new")
         : (c.Rows is int m && m > 0 ? $"{m} found" : "nothing found")) + string.Concat(c.Lines.Select(l => "; " + l));
 }
@@ -124,6 +135,8 @@ internal sealed class BundleConflicts
     internal required string PlanId { get; init; }
     internal required string Arm { get; init; }
     internal required IReadOnlyList<string> Targets { get; init; }
+    /// <summary>The checked mod's scope the rows were stamped with; null on a bundle made by hand.</summary>
+    internal ScanScope? Scope { get; init; }
     internal required string VerifyPath { get; init; }
     internal required string VerifySummary { get; init; }
     internal required IReadOnlyList<ConflictRow> Rows { get; init; }
@@ -132,6 +145,39 @@ internal sealed class BundleConflicts
     /// <summary>Each ticked check on the arm: ran with its row count, or why it did not (rejected, blocked, not applicable).</summary>
     internal IReadOnlyList<CheckStatus> Checks { get; init; } = Array.Empty<CheckStatus>();
     internal bool OcclusionPending { get; init; }
+    /// <summary>What these rows report (items 61 (a) and 49): <see cref="In"/> sets it; a bundle as read lists every row it reads.</summary>
+    internal ReportMode? Mode { get; init; }
+    /// <summary>The bundle as read, every row stamped, when this one is <see cref="In"/> a choice; null on the bundle as read.</summary>
+    internal BundleConflicts? Whole { get; init; }
+
+    /// <summary>The bundle as the choice of what a scan reports lists it (items 61 (a) and 49), from the rows as read, so the
+    /// results can switch choice without a new scan: rows listed in <paramref name="mode"/> by <see cref="ScanScope.Listed"/>;
+    /// rows the check could not judge never listed, counted on their check's status; each check that ran counting its listed
+    /// rows and, among them, the mod's own.</summary>
+    internal BundleConflicts In(ReportMode mode)
+    {
+        var whole = Whole ?? this;
+        var rows = whole.Rows.Where(r => ScanScope.Listed(r.Standing, mode)).ToList();
+        var findings = whole.Findings.Where(f => ScanScope.Listed(f.Standing, mode)).ToList();
+        static bool Counted(FindingRow f) => f.Role != "counted, not a clash";
+        var checks = whole.Checks.Select(c =>
+        {
+            var untested = whole.Findings.Where(f => f.CheckId == c.CheckId && f.Standing == RowScope.NotTested).Select(ScanScope.NotTestedWhy)
+                .Concat(whole.Rows.Where(r => r.CheckId == c.CheckId && r.Standing == RowScope.NotTested).Select(ScanScope.NotTestedWhy)).ToList();
+            var why = untested.Count == 0 ? null : string.Join("; ", untested.GroupBy(w => w).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()}: {g.Key}"));
+            if (c.State != "ran" || c.Rows is null) return c with { NotTested = untested.Count, NotTestedWhy = why };
+            int listed = rows.Count(r => r.CheckId == c.CheckId) + findings.Count(f => f.CheckId == c.CheckId && Counted(f));
+            int own = rows.Count(r => r.CheckId == c.CheckId && r.Standing == RowScope.Own) + findings.Count(f => f.CheckId == c.CheckId && Counted(f) && f.Standing == RowScope.Own);
+            return c with { Rows = listed, Own = own, NotTested = untested.Count, NotTestedWhy = why };
+        }).ToList();
+        return new BundleConflicts
+        {
+            Dir = whole.Dir, PlanId = whole.PlanId, Arm = whole.Arm, Targets = whole.Targets, Scope = whole.Scope, VerifyPath = whole.VerifyPath,
+            VerifySummary = whole.VerifySummary, Rows = rows, Findings = findings, Checks = checks, OcclusionPending = whole.OcclusionPending,
+            PairResults = whole.PairResults, Manual = whole.Manual, RowsBefore = whole.RowsBefore, FindingsBefore = whole.FindingsBefore,
+            Notes = whole.Notes, EmitsRead = whole.EmitsRead, Mode = mode, Whole = whole,
+        };
+    }
     internal IReadOnlyList<RecheckPairReuse.Receipt> PairResults { get; init; } = Array.Empty<RecheckPairReuse.Receipt>();
     /// <summary>A manual run's bundle opened on its review arm: rows the setup without the selected mods has too are
     /// conflicts of the rest of the load order, not of the selection, so they are counted and not reported.</summary>
@@ -283,6 +329,7 @@ internal sealed class BundleConflicts
         var lightCounted = new List<FindingRow>();
         var read = new List<(string, string)>();
         bool occlusionPending = false;
+        ConfigurationIdentity? config = null;   // the load order the checks read, with each plugin's masters (for the scope)
 
         foreach (var check in PlacedChecks)
         {
@@ -340,6 +387,7 @@ internal sealed class BundleConflicts
                     throw new InvalidOperationException($"'{rel}' changed after verify-bundle checked it; reopen the bundle.");
                 read.Add((key, rel));
                 var file = ConflictIo.Read(full);
+                config ??= file.Configuration;
                 {
                     foreach (var row in PlacedRowsOf(file, check, names, strength.GetValueOrDefault(check, "unknown"), newOnArm))
                         if (seen.Add(row.Identity)) rows.Add(row);
@@ -381,6 +429,7 @@ internal sealed class BundleConflicts
                 if (conflictFile)
                 {
                     var file = ConflictIo.Read(full);
+                    config ??= file.Configuration;
                     if (baseFile is { } bf) before = DifferentialRows.Of(ConflictIo.Read(bf)).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     got = FindingRowsOf(file, check, names);
                 }
@@ -433,12 +482,33 @@ internal sealed class BundleConflicts
             if (rowsBefore + findingsBefore > 0)
                 notes.Add($"{rowsBefore + findingsBefore} row(s) the profile without the selected mods has too are the rest of the load order's own conflicts, so they are counted and not listed");
         }
+        // where each row stands against the checked mod (items 61 (a) and 49): the scope's one owner, on the checked plugins
+        // and their masters as the configuration the checks read records them
+        var scope = ScopeOf(plan, targets, config);
+        rows = rows.Select(x => x with { Standing = scope.Of(x) }).ToList();
+        findings = findings.Select(x => x with { Standing = scope.Of(x) }).ToList();
+        if (scope.Blind) notes.Add("a master's header could not be read, so some rows of the mod's own may be listed as conflicts with the load order");
         return new BundleConflicts
         {
+            Scope = scope,
             Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
             Dir = dir, PlanId = planId, Arm = arm, Targets = targets, VerifyPath = verifyPath, VerifySummary = verifySummary,
             Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Checks = checks, OcclusionPending = occlusionPending, PairResults = pairResults,
         };
+    }
+
+    /// <summary>The checked mod's scope: its plugins (the plan's targets, and its mod folders, which have no masters) and every
+    /// master of theirs, from the configuration the checks read (each plugin's header masters), else the plan's own record of
+    /// the targets' masters; a plugin in neither is unread, and the scope says it is blind.</summary>
+    static ScanScope ScopeOf(JsonElement plan, IReadOnlyList<string> targets, ConfigurationIdentity? config)
+    {
+        var heads = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in plan.GetProperty("targets").EnumerateArray())
+            if (t.TryGetProperty("footprint", out var fp) && fp.ValueKind == JsonValueKind.Object && fp.TryGetProperty("masters", out var ms) && ms.ValueKind == JsonValueKind.Array)
+                heads[t.GetProperty("name").GetString()!] = ms.EnumerateArray().Select(m => m.GetString()!).ToList();
+        foreach (var p in config?.Plugins ?? Array.Empty<ConfigPlugin>()) heads[p.Name] = p.Masters;
+        static bool Plugin(string n) => Path.GetExtension(n) is var e && (e.Equals(".esp", StringComparison.OrdinalIgnoreCase) || e.Equals(".esm", StringComparison.OrdinalIgnoreCase) || e.Equals(".esl", StringComparison.OrdinalIgnoreCase));
+        return new ScanScope(targets, p => heads.TryGetValue(p, out var m) ? m : Plugin(p) ? null : Array.Empty<string>());
     }
 
     /// <summary>Row identities the arm's differential lists as new defects (<c>orderEvaluation.created.newExamples</c> of

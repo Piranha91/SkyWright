@@ -59,6 +59,12 @@ internal static class LauncherView
         FontWeight = FontWeights.SemiBold, FontSize = 14, Padding = new Thickness(16, 8, 16, 8),
         Margin = new Thickness(0, 10, 0, 4), Background = Theme.Brush(Theme.AccentFill), Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left,
     };
+    // what a scan reports (items 61 (a) and 49), beside the scan button; with results open it lists them in the choice at once
+    internal static readonly ComboBox ReportBox = new()
+    {
+        Margin = new Thickness(10, 10, 0, 4), VerticalAlignment = VerticalAlignment.Center, MinWidth = 260,
+        ItemsSource = new[] { ReportMode.LoadOrder, ReportMode.Everything }.Select(m => new ComboBoxItem { Content = ReportChoice.Words(m), Tag = m, ToolTip = ReportChoice.Tip(m) }).ToList(),
+    };
     static readonly TextBlock FullCheckReason = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Visibility = Visibility.Collapsed };
     // when a new scan cannot start in this window: one sentence saying how to check again
     static readonly TextBlock BlockedNote = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
@@ -91,6 +97,7 @@ internal static class LauncherView
     internal const string ChannelTitle = "Conflict Detection Workflow";
     static readonly TextBlock ChannelHeading = new() { Text = ChannelTitle, FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 20, 0, 0) };
     static bool _filling;
+    static bool _syncingReport;   // the page setting the report choice to the launcher's (not the modder choosing)
     // under Details: a link per check the registry lets a modder try on its own though no scan runs it
     static readonly TextBlock DetailsTry = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Margin = new Thickness(12, 6, 0, 0), Visibility = Visibility.Collapsed };
 
@@ -251,7 +258,16 @@ internal static class LauncherView
         ModsSection.Children.Add(columns);
         ModsSection.Children.Add(new Border { BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = ModScroll });
         var mainButtons = new WrapPanel();
-        mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun);
+        mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun); mainButtons.Children.Add(ReportBox);
+        ReportBox.SelectionChanged += (_, _) =>
+        {
+            if (_syncingReport || ReportBox.SelectedItem is not ComboBoxItem { Tag: ReportMode m }) return;
+            ReportBox.ToolTip = ReportChoice.Tip(m);
+            if (m == L.Report && (Shell.Bundle is null || Shell.Bundle.Mode == m)) return;
+            L.SetReport(m);
+            if (Shell.Bundle is not null) Say(Shell.ApplyReport(m));
+            Refresh();
+        };
         ModsSection.Children.Add(mainButtons);
         ModsSection.Children.Add(FullCheckReason);
         ModsSection.Children.Add(BlockedNote);
@@ -476,7 +492,7 @@ internal static class LauncherView
             return;
         }
         _pressAt = null;
-        if (L.RunState == "done" && Clashes() is { Total: > 0 })
+        if (L.RunState == "done" && (Clashes() is { Total: > 0 } || L.OwnIssues() is > 0))
         {
             try { Say(Shell.ShowTab("Conflicts")); } catch (InvalidOperationException ex) { Refuse(FullCheck, ex); }
             return;
@@ -558,7 +574,7 @@ internal static class LauncherView
         }, DispatcherPriority.Loaded);
     }
 
-    static StartPage.Buttons Buttons(bool running, bool done, int clashes, bool one, string? blocked) => StartPage.For(running, done, clashes, one, blocked);
+    static StartPage.Buttons Buttons(bool running, bool done, int clashes, bool one, string? blocked, int own) => StartPage.For(running, done, clashes, one, blocked, own);
 
     /// <summary>Clashes to review per check, from the scan's results when they are the ones open; null otherwise.</summary>
     static (Dictionary<string, int> Per, int Total)? Clashes() => L.Clashes();
@@ -580,7 +596,13 @@ internal static class LauncherView
         try { m = L.Pipeline(clashes?.Per); }
         catch (InvalidOperationException ex) { Line1.Text = ex.Message; return; }
         bool done = !running && L.RunState == "done";
-        var b = Buttons(running, done, clashes?.Total ?? 0, one, running ? null : L.RunBlocker?.Invoke());
+        // the choice shows what the next scan reports; a running scan keeps the choice it started with
+        _syncingReport = true;
+        try { ReportBox.SelectedIndex = L.Report == ReportMode.Everything ? 1 : 0; } finally { _syncingReport = false; }
+        ReportBox.ToolTip = ReportChoice.Tip(L.Report);
+        ReportBox.IsEnabled = !running;
+        var own = L.RunState == "done" ? L.OwnIssues() : null;
+        var b = Buttons(running, done, clashes?.Total ?? 0, one, running ? null : L.RunBlocker?.Invoke(), own ?? 0);
         if ((FullCheck.Content as TextBlock)?.Text != b.Main)
         {
             FullCheck.Content = new TextBlock { Text = b.Main, TextWrapping = TextWrapping.Wrap };
@@ -608,7 +630,12 @@ internal static class LauncherView
             first ??= m.Phase == "preparing" ? $"Reading what {mod} {(mods > 1 ? "change" : "changes")}." : null;
             // while it runs, only the count: the main button is Stop now, so there is nothing to tick for
         }
-        else if (done) first = StartPage.FinishedLine(mod, m, withClashes, clashes?.Total);
+        else if (done)
+        {
+            first = StartPage.FinishedLine(mod, m, withClashes, clashes?.Total, own);
+            // which choice of what a scan reports the results list, in a few words beside the headline (items 61 (a) and 49)
+            if (clashes is not null && Shell.Bundle?.Mode is { } shown) first += " " + ReportChoice.Shown(shown) + ".";
+        }
         else if (L.RunState == "aborted") first = StartPage.StoppedLine(m.Done, m.Planned);
         else if (L.RunState == "refused") first = StartPage.FailedLine;
         else if (one) first = StartPage.ReadyLine(L.Mods.Count(x => x.Selected));
@@ -694,7 +721,7 @@ internal static class LauncherView
         FilterMods();
         ModScroll.BringIntoView();
         // after a scan with clashes the main button reads "Review N clashes": the sentence names "Check again" instead
-        bool review = L.RunTask is not { IsCompleted: false } && L.RunState == "done" && Clashes() is { Total: > 0 };
+        bool review = L.RunTask is not { IsCompleted: false } && L.RunState == "done" && (Clashes() is { Total: > 0 } || L.OwnIssues() is > 0);
         Say(StartPage.IncludeLine(L.ScanMod ?? "the mod", named, review));
     }
 
@@ -893,10 +920,10 @@ internal static class StartPage
     /// the results are open, else null and <paramref name="withClashes"/> counts the checks that found something). Whenever a
     /// check could not run here or ended without a result, the same sentence says how many and how each ended (in its tube's
     /// words); when none finished, it says only that (never "No check found a clash" for a scan in which nothing was measured).</summary>
-    internal static string FinishedLine(string mod, PipeModel m, int withClashes, int? clashes)
+    internal static string FinishedLine(string mod, PipeModel m, int withClashes, int? clashes, int? own = null)
     {
         int refused = m.Checks.Count(c => c.State == "blocked"), unfinished = m.Checks.Count(c => c.State == "failed"), stopped = m.Checks.Count(c => c.State == "stopped");
-        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes, cl)
+        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes, cl, own)
             : withClashes == 0 ? $"No check found anything between {mod} and your load order." : $"{withClashes} check{(withClashes == 1 ? "" : "s")} found something between {mod} and your load order.";
         int not = refused + unfinished + stopped;
         if (not == 0) return found;
@@ -956,10 +983,14 @@ internal static class StartPage
 
     internal const string BlockedTip = "A write or re-check is running in the 3D view; a scan can start when it has finished.";
 
-    internal static Buttons For(bool running, bool done, int clashes, bool one, string? blocked)
+    /// <param name="own">The mod's own issues the results list (only under "Everything", items 61 (a) and 49): with no clash
+    /// to review, the button reviews those.</param>
+    internal static Buttons For(bool running, bool done, int clashes, bool one, string? blocked, int own = 0)
     {
-        bool review = done && clashes > 0;
-        string main = running ? "Abort" : review ? $"Review {clashes.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} clash{(clashes == 1 ? "" : "es")}" : "Check compatibility with my load order";
+        bool review = done && (clashes > 0 || own > 0);
+        static string N(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        string main = running ? "Abort" : review ? (clashes > 0 ? $"Review {N(clashes)} clash{(clashes == 1 ? "" : "es")}" : $"Review {N(own)} issue{(own == 1 ? "" : "s")} in the mod")
+                    : "Check compatibility with my load order";
         // while a write or re-check runs in the 3D view, no button offers a scan (it would be refused until it ends)
         if (!running && blocked is not null)
             return review ? new Buttons(main, true, null, false, done ? AgainNote : ScanNote)

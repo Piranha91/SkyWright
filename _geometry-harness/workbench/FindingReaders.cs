@@ -30,6 +30,15 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     /// <summary>The route a blocked-path row's object cuts, Skyrim-space points (route-cut's path line): drawn in the 3D
     /// view when the row opens (item 29). Null when the check recorded none.</summary>
     internal IReadOnlyList<System.Numerics.Vector3>? Route { get; init; }
+    /// <summary>Parties the row's check names besides its sides and objects (a blocked path's "placed by" plugins), for
+    /// <see cref="ScanScope"/>; null when it names none.</summary>
+    internal IReadOnlyList<string>? Parties { get; init; }
+    /// <summary>Why the check could not judge this place, in plain words; null when it judged it (a blocked path row with no
+    /// path to test is not an issue, items 61 (a) and 49).</summary>
+    internal string? NotJudged { get; init; }
+    /// <summary>Where the row stands against the checked mod (<see cref="ScanScope.Of(FindingRow)"/>), stamped as the bundle
+    /// is read; a row made by hand stands as a conflict.</summary>
+    internal RowScope Standing { get; init; } = RowScope.Conflict;
 }
 
 /// <summary>One reader per json-output probe (D4, "Expand into rows"), each unpacking its result into one row per entry,
@@ -49,6 +58,26 @@ internal static class FindingReaders
                 pts.Add(new System.Numerics.Vector3(p[0].GetSingle(), p[1].GetSingle(), p[2].GetSingle()));
         return pts.Count >= 2 ? pts : null;
     }
+
+    /// <summary>The plugins an entry's field names: a JSON array of names, or the text of a list ("['A.esp', 'B.esm']", as
+    /// route-cut writes "By"); null when it names none.</summary>
+    internal static IReadOnlyList<string>? Plugins(JsonElement e, string k)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(k, out var v)) return null;
+        var names = v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList()
+                  : v.ValueKind == JsonValueKind.String ? System.Text.RegularExpressions.Regex.Matches(v.GetString()!, @"[^'"",\[\]\s]+\.(?:esp|esm|esl)", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Select(m => m.Value).ToList()
+                  : new List<string>();
+        return names.Count > 0 ? names : null;
+    }
+
+    /// <summary>Why route-cut could not judge a place, in plain words, or null when it judged it: no path across the
+    /// object's place to test ("NoLine"), or no walkable ground reaching past it ("Unjudgeable").</summary>
+    internal static string? RouteNotJudged(string verdict) => verdict switch
+    {
+        "NoLine" => "the object stands on walkable ground, but no walking path crosses its place, so there was nothing to test it against",
+        "Unjudgeable" => "no walkable ground reaches past the object, so there was no path to test",
+        _ => null,
+    };
 
     static string? S(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
@@ -123,7 +152,8 @@ internal static class FindingReaders
                     var v = S(e, "Verdict") ?? "";
                     var role = v is "Blocked" or "LikelyBlocked" or "Clipped" ? "finding" : v == "Unjudgeable" ? "incomplete" : "context";
                     // the cell's FormKey when the check wrote it (its editor ID is for reading), and the path line it measured
-                    var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{v}: {S(e, "FormKey")} ({S(e, "Mesh")}): {S(e, "Why")}", role, S(e, "FormKey") ?? "");
+                    var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{v}: {S(e, "FormKey")} ({S(e, "Mesh")}): {S(e, "Why")}", role, S(e, "FormKey") ?? "")
+                                 with { Parties = Plugins(e, "By"), NotJudged = RouteNotJudged(v) };
                     rows.Add(RoutePoints(e) is { } route ? placed with { Route = route } : placed);
                 }
                 break;

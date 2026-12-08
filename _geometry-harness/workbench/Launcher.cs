@@ -389,7 +389,8 @@ internal sealed class Launcher : IAsyncDisposable
         if (Mode != "free" || Instance is null) return;
         SettingsNote = LauncherSettings.Save(SettingsPath, new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null,
             Weather: WeatherChoice.Current, Clouds: WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
-            DragonLanding: DragonLandingChoice.Word(DragonLandingChoice.Current)));
+            DragonLanding: DragonLandingChoice.Word(DragonLandingChoice.Current),
+            Report: Report == ReportMode.Everything ? ReportChoice.Word(Report) : null));
     }
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
@@ -397,6 +398,13 @@ internal sealed class Launcher : IAsyncDisposable
 
     /// <summary>The Dragon landing markers choice changed: written with the rest (free mode only, as the rest is).</summary>
     internal void RememberView() => Remember();
+
+    /// <summary>What the next scan reports (items 61 (a) and 49): only conflicts with the load order (the default) or
+    /// everything; the scan records it in its folder as it starts.</summary>
+    internal ReportMode Report { get; private set; } = ReportMode.LoadOrder;
+
+    /// <summary>Choose what the next scan reports; remembered with the rest (free mode only, as the rest is).</summary>
+    internal void SetReport(ReportMode m) { Report = m; Remember(); }
 
     /// <summary>Open what the settings file remembers: the instance and profile, then the Output Folder and a chosen Work
     /// Folder. Each refusal is said; nothing is restored silently in part.</summary>
@@ -428,6 +436,9 @@ internal sealed class Launcher : IAsyncDisposable
             try { DragonLandingChoice.Set(DragonLandingChoice.Parse(s.DragonLanding)); if (s.DragonLanding is not null) said.Add(DragonLandingChoice.Current == DragonLanding.Dragon ? "dragon landing markers as the dragon model" : "dragon landing markers as the landing pad"); }
             catch (InvalidOperationException ex) { refused.Add("the saved dragon landing marker shape was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); }
         }
+        // what a scan reports, before opening the profile writes the settings back (no saved choice is the default)
+        Report = ReportChoice.Parse(s.Report) ?? ReportMode.LoadOrder;
+        if (Report == ReportMode.Everything) said.Add("scans report everything, the mod's own issues too");
         try { said.Add(await OpenProfileAsync("free", s.Instance, s.Profile, s.Game)); }
         catch (InvalidOperationException ex) { SettingsNote ??= gone; return "the saved instance could not be opened: " + ex.Message + (gone is null ? "" : " " + gone); }
         if (s.Output is not null) { try { said.Add(SetOutput(s.Output)); } catch (InvalidOperationException ex) { refused.Add("the saved Output Folder was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); } }
@@ -961,6 +972,7 @@ internal sealed class Launcher : IAsyncDisposable
         var m = Environment.GetEnvironmentVariable("WB_MACHINE") is { Length: > 0 } mf && File.Exists(mf)
             ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(mf))!.AsObject() : new System.Text.Json.Nodes.JsonObject();
         File.WriteAllText(machine, m.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        ReportChoice.Write(dir, Report);   // the results open in the choice the scan was made with
         var run = Path.Combine(dir, "run");
         var psi = engine.Pipeline(entry, machine, run, WorkFolder, Path.Combine(dir, "runlog"));
         lock (_gate)
@@ -1147,14 +1159,24 @@ internal sealed class Launcher : IAsyncDisposable
         return ClashCounts(ob.Checks, Shell.HeldNow());
     }
 
-    /// <summary>The clashes to review per check and their total: each check's rows less those held inside another check's
-    /// row (item 34, <see cref="ClashMerge.FoldedAway"/>), so a clash two checks find counts once, as the list shows it.</summary>
+    /// <summary>The clashes to review per check and their total: each check's conflicts with the load order (its rows less
+    /// the mod's own issues, items 61 (a) and 49) less those held inside another check's row (item 34,
+    /// <see cref="ClashMerge.FoldedAway"/>), so a clash two checks find counts once, as the list shows it.</summary>
     internal static (Dictionary<string, int> Per, int Total) ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held)
     {
         var away = held ?? new Dictionary<string, int>();
         var per = checks.Where(c => c.State == "ran" && c.Rows is not null)
-                        .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
+                        .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - c.Own - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
         return (per, per.Values.Sum());
+    }
+
+    /// <summary>The checked mod's own issues the open results list (only under "Everything", items 61 (a) and 49), counted
+    /// apart from the clashes; null while this scan's results are not open or list none of them.</summary>
+    internal int? OwnIssues()
+    {
+        if (RunBundle is not { } rb || Shell.Bundle is not { } ob
+            || !string.Equals(Path.GetFullPath(ob.Dir), Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)) return null;
+        return ob.Mode == ReportMode.Everything ? ob.Checks.Where(c => c.State == "ran").Sum(c => c.Own) : null;
     }
 
     /// <summary>The state tools' <c>run.tally</c>: Details' tally of a finished scan, from the same model and the same count
