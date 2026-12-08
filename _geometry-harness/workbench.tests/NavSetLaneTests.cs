@@ -386,6 +386,36 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         Assert.False(File.Exists(Path.Combine(mods, RepairLedger.FileName)));
     }
 
+    /// <summary>Round 5, point 1: a repair list that cannot be read neither orphans a written repair nor stops its take back.
+    /// Written with the list broken: the repair is recorded for Take back and its sentence says what the broken list means.
+    /// Broken after the write: Take back still removes the repair and its folder, and the fault is logged.</summary>
+    [Fact]
+    public async Task A_broken_repair_list_neither_orphans_a_written_repair_nor_stops_its_take_back()
+    {
+        var output = Path.Combine(_w.Root, "out-ledger"); Directory.CreateDirectory(output);
+        var ledger = Path.Combine(output, RepairLedger.FileName);
+        var (desk, _) = Desk(output, "ledger");
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        // the list is broken before the write
+        File.WriteAllText(ledger, "{ not json");
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        var said = P(await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavLg1"))), "said").GetString()!;
+        Assert.EndsWith(" SkyWright's list of its own repairs (.skywright-repairs.json in the Output Folder) could not be updated, so while WbNavLg1.esp is enabled in MO2 the next write on these results is refused until the check is run again.", said);
+        Assert.NotNull(desk.Made);
+        await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
+        Assert.False(Directory.Exists(Path.Combine(output, "SkyWright - WbNavLg1")));
+        // the list is broken after the write
+        File.Delete(ledger);
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavLg2")));
+        Assert.True(File.Exists(ledger));
+        File.WriteAllText(ledger, "{ not json");
+        await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
+        Assert.False(Directory.Exists(Path.Combine(output, "SkyWright - WbNavLg2")));
+        string[] log; lock (WorkbenchHost.Log) log = WorkbenchHost.Log.ToArray();
+        Assert.Contains(log, l => l.Contains("could not be updated to forget", StringComparison.Ordinal) && l.Contains("WbNavLg2.esp", StringComparison.Ordinal));
+    }
+
     /// <summary>Round 3, point 5: a set written on a staged order that loads Mover.esp, while the real profile has it off: the
     /// patch masters Mover.esp, and the repair's sentence says the profile has it switched off.</summary>
     [Fact]

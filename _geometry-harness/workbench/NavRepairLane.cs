@@ -133,7 +133,9 @@ internal static class NavRepairLane
                                                     ?? $"navedit write exited {exit} without saying why; its log is {log}.");
             // the patch is in the Output Folder from here; noted as this app's repair, so the write gate lets it through when
             // the modder enables it (round 4, point 1)
-            if (File.Exists(esp)) { RepairLedger.Note(target.PatchRoot, esp); placed?.Invoke(esp); }
+            // placed first, so Take back has its record whatever the ledger does (round 5, point 1)
+            string? ledger = null;
+            if (File.Exists(esp)) { placed?.Invoke(esp); ledger = RepairLedger.Note(target.PatchRoot, esp); }
             // navedit's read-back, printed and beside the patch: moved into the work folder, so the patch's folder holds the patch alone
             var rbBeside = Path.Combine(folder, stem + ".readback.json");
             var rbPath = Path.Combine(work, "readback.json");
@@ -153,7 +155,7 @@ internal static class NavRepairLane
             WorkbenchHost.Say($"repair read-back of {esp}: {rbSentence}");
             var (verdicts, created, _, doc) = RecheckPatch(p, plugin, folder, probe, target.Instance, target.Profile, target.Game, work);
             return new RepairWritten(esp, holds, rbSentence, checkedRecords, Array.Empty<string>(), verdicts, created,
-                                     SetWritten(doc, p, created, plugin, Path.GetFileName(folder), holds) + Also(masters), "navedit");
+                                     SetWritten(doc, p, created, plugin, Path.GetFileName(folder), holds) + Also(masters) + Also(ledger), "navedit");
         }, ct);
 
     /// <summary>navedit write's arguments for a repair plan into <paramref name="esp"/>, with the record view's choices for the

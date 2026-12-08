@@ -35,22 +35,41 @@ internal static class RepairLedger
         File.Move(tmp, f, overwrite: true);
     }
 
-    /// <summary>Note the set repair <paramref name="plugin"/> just written under <paramref name="root"/>, as it is now.</summary>
-    internal static void Note(string root, string plugin)
+    /// <summary>Note the set repair <paramref name="plugin"/> just written under <paramref name="root"/>, as it is now. Null
+    /// when noted; else one sentence saying what a ledger it cannot read or write means for the modder (round 5, point 1):
+    /// the repair is written and recorded for Take back, only the gate will not know it. The fault itself goes to the log.</summary>
+    internal static string? Note(string root, string plugin)
     {
-        var rel = Rel(root, plugin);
-        var entries = Read(root).Where(e => !string.Equals(e.Plugin, rel, StringComparison.OrdinalIgnoreCase)).ToList();
-        entries.Add(new Entry(rel, Hash(plugin)));
-        Save(root, entries);
+        try
+        {
+            var rel = Rel(root, plugin);
+            var entries = Read(root).Where(e => !string.Equals(e.Plugin, rel, StringComparison.OrdinalIgnoreCase)).ToList();
+            entries.Add(new Entry(rel, Hash(plugin)));
+            Save(root, entries);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            WorkbenchHost.Say($"repair list {LedgerOf(root)} could not be updated for {plugin}: {ex.Message}");
+            return $"SkyWright's list of its own repairs ({FileName} in the Output Folder) could not be updated, so while {Path.GetFileName(plugin)} is enabled in MO2 the next write on these results is refused until the check is run again.";
+        }
     }
 
-    /// <summary>Forget <paramref name="plugin"/> (taken back); nothing when the ledger does not name it.</summary>
+    /// <summary>Forget <paramref name="plugin"/> (taken back); nothing when the ledger does not name it. A ledger that cannot
+    /// be read or written is logged and left as it is: its entry lets nothing through once the plugin is gone.</summary>
     internal static void Forget(string root, string plugin)
     {
-        if (!File.Exists(LedgerOf(root))) return;
-        var rel = Rel(root, plugin);
-        var entries = Read(root);
-        if (entries.RemoveAll(e => string.Equals(e.Plugin, rel, StringComparison.OrdinalIgnoreCase)) > 0) Save(root, entries);
+        try
+        {
+            if (!File.Exists(LedgerOf(root))) return;
+            var rel = Rel(root, plugin);
+            var entries = Read(root);
+            if (entries.RemoveAll(e => string.Equals(e.Plugin, rel, StringComparison.OrdinalIgnoreCase)) > 0) Save(root, entries);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            WorkbenchHost.Say($"repair list {LedgerOf(root)} could not be updated to forget {plugin} ({ex.Message}); its entry stays and lets nothing through, since the plugin is gone.");
+        }
     }
 
     /// <summary>Is <paramref name="plugin"/> a set repair this app wrote under <paramref name="root"/>, with the bytes it wrote.
