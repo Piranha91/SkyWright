@@ -359,15 +359,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     readonly NavCompare _navCompare = new();
     internal NavCompare NavComparison => _navCompare;
 
-    /// <summary>Each plugin's own version of a navmesh, read from its file in the scene's load order (the first copy MO2
-    /// would load), or why not.</summary>
-    async Task<(NavmeshGeometry? Mesh, string? Why)> NavmeshOf(FormKey navmesh, string plugin)
+    /// <summary>Each plugin's own version of a navmesh, read from its file in the scene's load order, or why not. A view
+    /// only: it needs the scene's load order, not a place to write (no Output Folder).</summary>
+    static async Task<(NavmeshGeometry? Mesh, string? Why)> NavmeshOf(FormKey navmesh, string plugin)
     {
-        var t = (await WriterAsync()).Target;
-        var file = Mo2LoadOrder.LocatePlugin(t.ProfileDir, t.ModsDir, t.DataDir, t.Folders.OverwriteDir, plugin).FirstOrDefault(h => h.Enabled)?.Path;
-        if (file is null) return (null, $"{plugin} was not found in this load order, so its version of the navmesh cannot be drawn.");
+        if (SceneDirector.Order is not { } order) return (null, "This scene's load order is not known, so a plugin's version of the navmesh cannot be read.");
         return await Task.Run(() =>
         {
+            var file = Shell.PluginFileIn(LoadOrderIndexes.PathsOf(order), plugin);
+            if (file is null) return ((NavmeshGeometry?)null, $"{plugin} is not in this scene's load order, so its version of the navmesh cannot be drawn.");
             using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(file, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
             var m = PlacementExtract.ReadNavmesh(mod, navmesh);
             return m is null ? ((NavmeshGeometry?)null, $"{plugin} has no version of navmesh {navmesh}.") : (m, (string?)null);

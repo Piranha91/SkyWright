@@ -1074,11 +1074,14 @@ internal static class Shell
     /// navmesh under; null when the order has no such plugin or the plugin no version of the navmesh.</summary>
     internal static string? NavmeshCellIn(IEnumerable<string> orderPaths, FormKey nav, string plugin)
     {
-        var file = orderPaths.LastOrDefault(p => string.Equals(Path.GetFileName(p), plugin, StringComparison.OrdinalIgnoreCase));
-        if (file is null) return null;
+        if (PluginFileIn(orderPaths, plugin) is not { } file) return null;
         using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(file, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
         return SkyWright.Engine.PlacementExtract.NavmeshCell(mod, nav)?.ToString();
     }
+
+    /// <summary>A plugin's file among a load order's plugin files (winner last), by its file name; null when it is not there.</summary>
+    internal static string? PluginFileIn(IEnumerable<string> orderPaths, string plugin) =>
+        orderPaths.LastOrDefault(p => string.Equals(Path.GetFileName(p), plugin, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Draw a navmesh's two versions in the shown scene and say what was drawn.</summary>
     internal static async Task ShowNav(WorkbenchHost h, FormKey nav, string first, string second)
