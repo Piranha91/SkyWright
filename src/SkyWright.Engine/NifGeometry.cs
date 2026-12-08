@@ -633,7 +633,7 @@ public static class NifGeometry
     /// keeps them on its GeometryData as <c>Vertices</c>. Looking for the PROPERTY means a vertex-bearing type nifly
     /// gains later needs no code here. Null when neither shape nor data exposes a readable list — reported by the
     /// caller as <c>VerticesRead: false</c>, never silently treated as an empty mesh.</summary>
-    static List<Vector3>? TryGetVertexPositions(NifFile nif, INiShape shape)
+    internal static List<Vector3>? TryGetVertexPositions(NifFile nif, INiShape shape)
     {
         if (Read(shape) is { } direct) return direct;
         try { if (shape.GeometryData is { } data && Read(data) is { } viaData) return viaData; } catch { }
