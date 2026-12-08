@@ -198,9 +198,10 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// the bytes it wrote (<see cref="RepairLedger"/>; navedit's folders carry no mark, round 4, point 1).</summary>
     bool OwnPatch(string plugin)
     {
-        var folder = Path.GetDirectoryName(Path.GetFullPath(plugin));
-        var root = Path.GetFullPath(PatchRoot).TrimEnd('\\', '/');
-        return string.Equals(Path.GetDirectoryName(folder), root, StringComparison.OrdinalIgnoreCase)
+        // Output Folder paths in the one rule that owns them (round 5, point 4)
+        var folder = SkyWright.Core.OutputFolderPolicy.Full(Path.GetDirectoryName(Path.GetFullPath(plugin))!);
+        var root = SkyWright.Core.OutputFolderPolicy.Full(PatchRoot);
+        return string.Equals(SkyWright.Core.OutputFolderPolicy.Full(Path.GetDirectoryName(folder)!), root, StringComparison.OrdinalIgnoreCase)
             && (SkyWright.Core.HousecarlOwnerMeta.MarksOwned(folder) || RepairLedger.Holds(root, plugin));
     }
 
