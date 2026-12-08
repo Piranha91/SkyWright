@@ -144,6 +144,16 @@ public static class LostEditRule
         // (the round-4 review's should-fix 5): asked whether the cell is exterior only for such a set
         string? Resolve(string f, string v) => v == "\u0000absent" ? null
             : v == "\u0000winner" ? (winnerOf.TryGetValue(f, out var w) ? w : "\u0000unknown") : v;
+        // two copies hold a field alike when the judge would call the values equal (B20): bits of a flags field the game does
+        // not read, a rotation equal in game, a number within its tolerance; never two values this reader could not read
+        bool Same(string f, string a, string b)
+        {
+            if (a == b) return true;
+            string? x = Resolve(f, a), y = Resolve(f, b);
+            if (x is null || y is null || x.StartsWith('\u0000') || y.StartsWith('\u0000')) return false;
+            return RecordFieldScope.SameValue(x, y) || scope is not null && rtype is not null
+                   && (scope.AngleEqual(f, x, y) || scope.Near(f, x, y) || scope.MaskedEqual(rtype, f, x, y));
+        }
         bool AllDefault(string f, IEnumerable<string> vs) => scope is not null && rtype is not null
             && vs.All(v => Resolve(f, v) is var r && (r is null || !r.StartsWith('\u0000')) && scope.ExteriorSame(rtype, f, r, r));
         foreach (var f in held.SelectMany(d => d.Keys).Distinct(StringComparer.Ordinal))
@@ -152,7 +162,7 @@ public static class LostEditRule
             // unjudged for disagreement (Batch B, 2026-12-08: a worldspace's group bookkeeping counted as 38 unjudged fields)
             if (scope is not null && rtype is not null && (scope.Excluded(rtype, f) is not null || scope.Derived(rtype, RecordDelta.Top(f)))) continue;
             var vals = held.Select(d => d.TryGetValue(f, out var v) ? v : "\u0000winner").ToList();
-            if (!vals.Distinct(StringComparer.Ordinal).Skip(1).Any()) continue;
+            if (vals.All(x => vals.All(y => Same(f, x, y)))) continue;
             if (AllDefault(f, vals) && exterior?.Invoke() == true) continue;
             fields.Add(f);
         }

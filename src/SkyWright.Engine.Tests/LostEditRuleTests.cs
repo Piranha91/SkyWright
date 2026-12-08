@@ -204,6 +204,19 @@ public sealed class LostEditRuleTests
         Assert.Contains("MaxHeight", all);
     }
 
+    /// <summary>B20: two plugins built on that hold a cell's grid flags differently only in the bits the game does not read (his run:
+    /// Tamriel's persistent cell, 5576960 in Dragonborn.esm and -410465792 in SurWR.esp's master chain, both 0 in the low byte) hold
+    /// them alike, as the judge reads them (LE8); a difference in the byte the game reads is still a disagreement.</summary>
+    [Fact]
+    public void Built_on_copies_differing_only_in_unread_flag_bits_agree()
+    {
+        IReadOnlySet<string>? D(string a, string b) => LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" },
+            Providers(("Skyrim.esm", new[] { $"Grid.Flags={a} (Z.esp -1462371584)" }), ("A.esp", new[] { $"Grid.Flags={b} (Z.esp -1462371584)" })),
+            Lists, RecordFieldScope.Shipped, "Cell");
+        Assert.Empty(D("5576960", "-410465792")!);
+        Assert.Equal(new[] { "Grid.Flags" }, D("5576960", "-410465791")!.ToArray());
+    }
+
     /// <summary>B19: a field only the winner holds ("&lt;f&gt; only in &lt;winner&gt;: &lt;value&gt;", the plugin built on lacks it) is that
     /// plugin's value "none": two plugins that both lack it agree, and one that lacks it disagrees with one that holds it.</summary>
     [Fact]
