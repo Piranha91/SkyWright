@@ -11,7 +11,14 @@ internal sealed record SceneView(Scene Scene, IReadOnlyList<ReviewEntry> Rows, i
 }
 
 /// <summary>The scenes as drawn, and what is left out: cells holding only Findings rows (behind a toggle) and rows no scene placed.</summary>
-internal sealed record ScenesView(IReadOnlyList<SceneView> Scenes, int FindingsOnlyCells, int FindingsOnlyRows, int Unplaced);
+internal sealed record ScenesView(IReadOnlyList<SceneView> Scenes, int FindingsOnlyCells, int FindingsOnlyRows, int Unplaced)
+{
+    /// <summary>Per check, the Findings rows held inside a conflict row the list shows (item 34); every clash total
+    /// subtracts these, so the totals and the lists agree in each filter state.</summary>
+    internal IReadOnlyDictionary<string, int> Held { get; init; } = new Dictionary<string, int>();
+    /// <summary>The listed conflict rows that hold Findings rows, by rank (what the state tools write and a re-check reads).</summary>
+    internal IReadOnlyDictionary<int, RankedRow> Holding { get; init; } = new Dictionary<int, RankedRow>();
+}
 
 /// <summary>One line of the Conflicts tab: a scene header, a section (one kind of clash or one check), a Conflicts row, a
 /// Findings row, a fold ("show K more") or a count; <paramref name="Tip"/> is its tooltip.</summary>
@@ -84,6 +91,13 @@ internal static class ReviewList
     internal static ScenesView BuildScenesView(IReadOnlyList<RankedRow> rows, IReadOnlyList<RankedFinding> findings, SceneKeyPolicy policy,
         Func<RankedRow, (Decision? Decision, DecisionMatch Standing)> standing, bool includeDecided, bool includeFindingsOnly)
     {
+        // one clash, one row (item 34): a Findings row is held only by a conflict row the list shows, after the filters
+        // (the checked mod's rows, rows marked as intended); one whose row is not listed stays in its own section
+        var listed = Build(rows, standing, includeDecided).Select(e => e.Row).ToList();
+        var (foldedListed, left) = ClashMerge.Fold(listed, findings, policy);
+        var holding = foldedListed.Where(r => r.Also.Count > 0).ToDictionary(r => r.Rank);
+        rows = rows.Select(r => holding.TryGetValue(r.Rank, out var h) ? h : r).ToList();
+        findings = left;
         var byRank = rows.GroupBy(r => r.Rank).ToDictionary(g => g.Key, g => g.First());
         var fByRank = findings.GroupBy(f => f.Rank).ToDictionary(g => g.Key, g => g.First());
         var list = Scenes.Build(rows, findings, policy, includeFindingsOnly);
@@ -95,7 +109,10 @@ internal static class ReviewList
             var name = NameOf(sceneRows.Select(r => (string?)r.Row.Summary).Concat(sc.FindingRanks.Take(5).Select(f => fByRank.TryGetValue(f, out var x) ? x.Row.Summary : null)));
             return new SceneView(sc, shown, hidden, Header(sc, sceneRows.Count, hidden, name)) { Title = name ?? $"cell {sc.Cell}" };
         }).ToList();
-        return new ScenesView(views, list.FindingsOnlyCells, list.FindingsOnlyRows, list.UnplacedFindings);
+        return new ScenesView(views, list.FindingsOnlyCells, list.FindingsOnlyRows, list.UnplacedFindings)
+        {
+            Held = ClashMerge.FoldedAway(holding.Values.ToList()), Holding = holding,
+        };
     }
 
     /// <summary>The Conflicts tab's lines for these scenes: each header, its rows, its Findings rows up to

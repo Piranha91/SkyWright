@@ -57,7 +57,7 @@ public sealed class ClashMergeTests
 
     /// <summary>The acceptance this item is held to, on the real rows: 14 overlap rows, 13 tagged, the manhole rim's row
     /// untagged, one switch-on row left (the scaffold with the manhole), and the button's total equal to the rows listed.</summary>
-    static void AssertTheSewersCell(IReadOnlyList<RankedRow> ranked, IReadOnlyList<RankedFinding> findings, IReadOnlyList<RankedFinding> all)
+    static void AssertTheSewersCell(IReadOnlyList<RankedRow> ranked, IReadOnlyList<RankedFinding> findings, IReadOnlyList<RankedRow> rows, IReadOnlyList<RankedFinding> all)
     {
         Assert.Equal(14, all.Count);                                                  // what the switch-on check found here
         Assert.Equal(14, ranked.Count);
@@ -72,11 +72,13 @@ public sealed class ClashMergeTests
         Assert.Equal(Manhole, left.Row.OtherKey);
         Assert.Equal("SSewersSolitudeManhole", left.Row.OtherBaseEditorId);
 
-        var items = Items(ranked, findings);
+        // the app's own path: the bundle's rows as read, folded by the list against the rows it shows
+        var v = ReviewList.BuildScenesView(rows, all, Policy(), Undecided, false, includeFindingsOnly: true);
+        var items = ReviewList.Items(v, all.ToDictionary(f => f.Rank), ReviewList.FindingsFoldAt, new HashSet<int>(), false, Policy());
         var listed = items.Count(i => i.Kind is "row" or "finding");
         Assert.Equal(15, listed);
         var checks = new[] { new CheckStatus(Overlap, "ran", 14, null), new CheckStatus(State, "ran", 14, null) };
-        Assert.Equal(listed, Launcher.ClashCounts(checks, ranked).Total);             // the "Review N clashes" button
+        Assert.Equal(listed, Launcher.ClashCounts(checks, v.Held).Total);             // the "Review N clashes" button
         // the switch-on section lists only the row that did not fold, and its header counts it
         var section = Assert.Single(items, i => i.Kind == "section" && i.Text.StartsWith(ProbeNames.Of(State), StringComparison.Ordinal));
         Assert.StartsWith($"{ProbeNames.Of(State)} (1)", section.Text);
@@ -86,7 +88,7 @@ public sealed class ClashMergeTests
     public void The_real_sewers_rows_fold_into_the_overlap_rows_and_the_totals_agree_with_the_lists()
     {
         var (ranked, findings, rows, all) = Read();
-        AssertTheSewersCell(ranked, findings, all);
+        AssertTheSewersCell(ranked, findings, rows, all);
         // the bundle's rows are not changed: folding reads them, and folding again changes nothing
         Assert.All(rows, r => Assert.Empty(r.Also));
         var again = ClashMerge.Fold(ranked, findings, Policy());
@@ -96,6 +98,40 @@ public sealed class ClashMergeTests
         var none = ClashMerge.Fold(rows, all, null);
         Assert.Same(rows, none.Rows);
         Assert.Same(all, none.Findings);
+    }
+
+    /// <summary>Review of round 6, 34 point 5: a switch-on row is held only by a conflict row the list shows. In each filter
+    /// state every switch-on row is either held by a listed row or listed in its own section (never both, never neither), and
+    /// the switch-on check's total is the rows its section lists.</summary>
+    [Fact]
+    public void A_switch_on_row_is_held_only_by_a_listed_row_in_every_filter_state()
+    {
+        var (_, _, rows, all) = Read();
+        var intended = rows.Single(r => r.Row.RefKey == "06AABB:SkyrimSewers.esp");
+        (Decision?, DecisionMatch) MarkedIntended(RankedRow r) => r.Rank == intended.Rank
+            ? (new Decision("i", "p", r.Row.CheckId, Decisions.RowKey(r.Row), "intentional", "r", DateTimeOffset.UtcNow, new RowState(null, "", ""), Array.Empty<ObjectState>(), ""),
+               new DecisionMatch(Standing.Applies, "applies"))
+            : Undecided(r);
+        var states = new (string Name, IReadOnlyList<RankedRow> Rows, Func<RankedRow, (Decision?, DecisionMatch)> Standing, bool Decided, int Held)[]
+        {
+            ("every row shown", rows, Undecided, false, 13),
+            ("only the checked mod's rows, none of them here", Array.Empty<RankedRow>(), Undecided, false, 0),
+            ("one row marked as intended and hidden", rows, MarkedIntended, false, 12),
+            ("rows marked as intended shown", rows, MarkedIntended, true, 13),
+        };
+        foreach (var (name, listedRows, standing, decided, held) in states)
+        {
+            var v = ReviewList.BuildScenesView(listedRows, all, Policy(), standing, decided, includeFindingsOnly: true);
+            var items = ReviewList.Items(v, all.ToDictionary(f => f.Rank), ReviewList.FindingsFoldAt, new HashSet<int>(), false, Policy());
+            var inSection = items.Where(i => i.Kind == "finding").Select(i => ((RankedFinding)i.Tag!).Rank).ToList();
+            var heldRanks = items.Where(i => i.Kind == "row").SelectMany(i => ((ReviewEntry)i.Tag!).Row.Also).Select(a => a.Rank).ToList();
+            Assert.True(held == heldRanks.Count, $"{name}: {heldRanks.Count} held, {held} expected");
+            Assert.True(all.Select(f => f.Rank).OrderBy(r => r).SequenceEqual(inSection.Concat(heldRanks).OrderBy(r => r)), $"{name}: a switch-on row is in neither list or in both");
+            var checks = new[] { new CheckStatus(Overlap, "ran", 14, null), new CheckStatus(State, "ran", 14, null) };
+            Assert.True(inSection.Count == Launcher.ClashCounts(checks, v.Held).Per[State], $"{name}: the switch-on total is not the rows its section lists");
+            if (inSection.Count > 0)
+                Assert.Contains(items, i => i.Kind == "section" && i.Text.StartsWith($"{ProbeNames.Of(State)} ({inSection.Count})", StringComparison.Ordinal));
+        }
     }
 
     /// <summary>The same two objects in another cell is another clash: a switch-on row whose pair is in another exterior

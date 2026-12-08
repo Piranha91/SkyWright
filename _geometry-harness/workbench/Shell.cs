@@ -105,6 +105,15 @@ internal static class Shell
     internal static IReadOnlyList<TreeNode> Tree = Array.Empty<TreeNode>();
     internal static WorkbenchHost? Current;
 
+    /// <summary>The list as it is now (the same switches the Conflicts tab uses); null with no grouping data.</summary>
+    internal static ScenesView? ViewNow() => Bundle is null ? null : ReviewList.ScenesViewFor(new LiveSurface(), Standings, ShowDecided, ShowFindingsOnly);
+
+    /// <summary>Per check, the Findings rows held inside a conflict row the list shows now (item 34).</summary>
+    internal static IReadOnlyDictionary<string, int> HeldNow() => ViewNow()?.Held ?? new Dictionary<string, int>();
+
+    /// <summary>A conflict row with what it holds in the list as it is now (item 34); the row as it is when it holds nothing.</summary>
+    internal static RankedRow WithHeld(RankedRow r) => ViewNow()?.Holding.GetValueOrDefault(r.Rank) ?? r;
+
     /// <summary>The rows the Conflicts tab lists now: subject rows (A or B a plan target) unless the toggle shows all.</summary>
     internal static IReadOnlyList<RankedRow> Visible => ShowAll ? Ranked : Ranked.Where(r => r.InvolvesTarget).ToList();
 
@@ -603,10 +612,13 @@ internal static class Shell
         // each ticked check first: ran with its rows, or why not, so a check that failed never reads as one that found nothing
         // and right under its line, that check's rows, one section per kind of issue (items 27, 28)
         bool manual = Bundle?.Manual == true;
-        var byCheck = Findings.GroupBy(f => f.Row.CheckId).ToDictionary(g => g.Key, g => g.ToList());
+        // a row held inside a clash In the world lists (item 34) is listed there, and here only counted in its check's tooltip
+        var view = ViewNow();
+        var heldRanks = (view?.Holding.Values ?? Enumerable.Empty<RankedRow>()).SelectMany(r => r.Also).Select(a => a.Rank).ToHashSet();
+        var byCheck = Findings.Where(f => !heldRanks.Contains(f.Rank)).GroupBy(f => f.Row.CheckId).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var c in Bundle?.Checks ?? Array.Empty<CheckStatus>())
         {
-            FindingList.Items.Add(CheckItem(c));
+            FindingList.Items.Add(CheckItem(c, view?.Held));
             if (byCheck.Remove(c.CheckId, out var own)) AddIssueSections(own, manual);
         }
         if (Bundle is null) FindingList.Items.Add(EmptyItem("Nothing checked yet. Check a mod on the Start tab, or load earlier results."));
@@ -687,10 +699,10 @@ internal static class Shell
 
     /// <summary>A ticked check's line on the Findings tab: the check in words (<see cref="ProbeNames"/>), with the probe's
     /// "?" help after its name when the check is a probe, then its state in plain words; it wraps at the list's width.</summary>
-    internal static ListBoxItem CheckItem(CheckStatus c)
+    internal static ListBoxItem CheckItem(CheckStatus c, IReadOnlyDictionary<string, int>? heldNow = null)
     {
         // rows held by a clash on In the world (item 34) are counted there, not here
-        int folded = ClashMerge.FoldedAway(Ranked).GetValueOrDefault(c.CheckId);
+        int folded = (heldNow ?? HeldNow()).GetValueOrDefault(c.CheckId);
         if (folded > 0 && c.Rows is int all) c = c with { Rows = Math.Max(0, all - folded) };
         var (words, actOn) = CheckStateWords(c);
         // a line that needs nothing done says its state in a word or two, the rest in its tooltip (item 27); a line to act on
