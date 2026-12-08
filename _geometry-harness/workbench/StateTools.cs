@@ -579,7 +579,7 @@ internal sealed class StateTools
         if (!string.Equals(verb?.Trim(), "select", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(Refuse("finding is an input of select only."));
         var row = s.Findings.FirstOrDefault(r => r.Rank == rank);
         if (row is null) return Task.FromResult(Refuse($"no Findings row ranked {rank} is listed; read workbench_state with project [\"findings\"] to see the ranks."));
-        if (!row.Row.Clickable) return Task.FromResult(Refuse($"finding {rank} does not open the viewer: {row.Row.WhyNot}."));
+        if (!row.Row.Opens) return Task.FromResult(Refuse($"finding {rank} does not open the viewer: {row.Row.WhyNot}."));
         string said;
         try { said = s.OpenFinding(row); } catch (InvalidOperationException ex) { return Task.FromResult(Refuse(ex.Message)); }
         return Task.FromResult(Answer(new { said, state = Project(s, DefaultParts, 20, 0, null) }));
@@ -588,7 +588,7 @@ internal sealed class StateTools
     static object FindingRowJson(RankedFinding f) => new
     {
         rank = f.Rank, checkId = f.Row.CheckId, arm = f.Row.Arm, kind = f.Row.Kind, a = f.Row.A, b = f.Row.B, summary = f.Row.Summary,
-        @ref = f.Row.RefKey, cell = f.Row.Cell, clickable = f.Row.Clickable, whyNot = f.Row.WhyNot, role = f.Row.Role,
+        @ref = f.Row.RefKey, cell = f.Row.Cell, clickable = f.Row.Opens, whyNot = f.Row.Opens ? null : f.Row.WhyNot, role = f.Row.Role,
         isNew = f.NewLabel, evidence = f.Row.EvidenceStrength, severity = f.Severity, identity = f.Row.Identity, source = f.Row.Source,
     };
 

@@ -11,6 +11,11 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
                                   string? WhyNot, string Role, string Identity, PhysicalState? Physical = null)
 {
     internal bool Clickable => RefKey is not null && Cell is not null;
+    /// <summary>A navmesh row (item 48): it names a navmesh and the plugin whose version is checked. The navmesh check
+    /// records no cell, so the row's cell is found from that plugin's file when the row is opened.</summary>
+    internal bool IsNavmeshRow => RefKey is { } k && A.Length > 0 && (RefRole == "navmesh" || FindingWords.NavmeshIn(k, Summary));
+    /// <summary>Whether opening the row shows it in the 3D view: a row with its cell, or a navmesh row.</summary>
+    internal bool Opens => Clickable || IsNavmeshRow;
     internal string? BaseType { get; init; }
     /// <summary>Where the row's two objects are, by <see cref="CellRule.PairKey"/>; the cell part of item 34's fold key.</summary>
     internal string? PairCells { get; init; }
@@ -237,7 +242,7 @@ internal static class FindingWords
         };
         var parts = new List<string> { isNew };
         if (f.Row.Role is { Length: > 0 } role && role != "finding") parts.Add(role);
-        parts.Add(f.Row.Clickable ? "opens in the 3D view" : "does not open in the 3D view");
+        parts.Add(f.Row.Opens ? "opens in the 3D view" : "does not open in the 3D view");
         // the row's number is on the row itself; its detail does not repeat it (correction 14)
         return $"{f.Row.Summary}   ({string.Join("; ", parts)})";
     }

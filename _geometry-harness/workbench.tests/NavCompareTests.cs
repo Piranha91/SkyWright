@@ -111,4 +111,20 @@ public sealed class NavCompareTests
         Assert.Null(Shell.NavmeshCellIn(w.Paths, WorldTreeWorld.NavWild, WorldTreeWorld.Gone.FileName));   // overrides the cell, not the navmesh
         Assert.Null(Shell.NavmeshCellIn(w.Paths, WorldTreeWorld.NavWild, "NotInThisOrder.esp"));
     }
+
+    /// <summary>A navmesh row opens in the 3D view though the check recorded no cell for it (its cell is found when it is
+    /// opened), and its line says so; any other row with no cell still does not open.</summary>
+    [Fact]
+    public void A_navmesh_row_with_no_cell_opens_and_another_row_with_no_cell_does_not()
+    {
+        var nav = new FindingRow("geometry.navmesh-ownership", "EDGE-IDX", "Skyrim.esm", "SkyrimSewers.esp",
+            "navmesh 0FC120:Skyrim.esm in WindhelmExterior01 (ext) edge-links 079BD9:Skyrim.esm triangle 57 of 57",
+            "0FC120:Skyrim.esm", null, "the bundle records no cell for this reference", "finding", "edge-idx|0fc120");
+        var clobbered = nav with { Kind = "CLOBBERED", Summary = "1 navmesh record(s) re-cut by SurWR.esp and then re-cut again by SkyrimSewers.esp", RefRole = "navmesh" };
+        var other = nav with { CheckId = "geometry.route-cut", Kind = "Blocked", Summary = "0FC120:Skyrim.esm stands across the path", RefKey = "0FC120:Skyrim.esm" };
+        Assert.True(nav.Opens); Assert.True(clobbered.Opens);
+        Assert.False(other.Opens);
+        Assert.Contains("opens in the 3D view", FindingWords.Line(new RankedFinding(1, nav, true, "", 25), manual: false));
+        Assert.Contains("does not open in the 3D view", FindingWords.Line(new RankedFinding(2, other, true, "", 25), manual: false));
+    }
 }

@@ -96,8 +96,7 @@ internal static class Shell
         CurrentRow = null;
         Current?.RowOpened();
         // item 48: a navmesh row shows its cell with each plugin's version of the navmesh drawn over it
-        if (f.Row.RefKey is { } nk && (f.Row.RefRole == "navmesh" || FindingWords.NavmeshIn(nk, f.Row.Summary))
-            && FormKey.TryFactory(nk, out var nav) && f.Row.A.Length > 0)
+        if (f.Row.IsNavmeshRow && FormKey.TryFactory(f.Row.RefKey!, out var nav))
         {
             _ = OpenNavRow(nav, f.Row.A, f.Row.B.Length > 0 ? f.Row.B : f.Row.A, f.Row.Cell);
             return;
@@ -232,7 +231,7 @@ internal static class Shell
         FindingList.SelectionChanged += (_, _) =>
         {
             if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f } || _markingFinding) return;
-            if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); OpenFindingRow(f); }
+            if (f.Row.Opens) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); OpenFindingRow(f); }
             else SetBanner("This issue does not open in the 3D view.", $"{ProbeNames.Of(f.Row.CheckId)}: {f.Row.WhyNot}");
         };
         DecidedRows.Checked += (_, _) => { ShowDecided = true; FillConflicts(); };
