@@ -14,6 +14,8 @@ public static partial class SelfTestFinalize
         public readonly List<string> Started = [], Ended = [];
         public readonly Dictionary<string, int?> Exit = new(StringComparer.Ordinal);
         public readonly List<string> WaitingSeen = [];
+        public readonly HashSet<string> Beside = [];
+        public readonly Dictionary<string, bool> AloneAgain = new(StringComparer.Ordinal);
     }
 
     static PyDict GroupCheck(string id) => new()
@@ -23,23 +25,37 @@ public static partial class SelfTestFinalize
 
     // runs the groups (check ids) with stood-in children: `ms` how long each child runs, `exit` its code (default 0),
     // `throwAfter` a check whose own work raises once its child has returned, `need` its memory, `free` the memory free
+    // `exit` is a check's child's exit code on its first run, `again` on a run after (default 0); a positive code is a failure
+    // by its exit code unless the check is in `refused`; `freeNow` the memory free at each reading (default: `free` always)
     static (GroupProbe p, Exception? raised, string stdout) RunGroups(Temp t, string[][] groups, Dictionary<string, int> ms,
-        Dictionary<string, int>? exit = null, string? throwAfter = null, Dictionary<string, double>? need = null, double free = 1000)
+        Dictionary<string, int>? exit = null, string[]? throwAfter = null, Dictionary<string, double>? need = null, double free = 1000,
+        Dictionary<string, int>? again = null, string[]? refused = null, Func<double>? freeNow = null)
     {
         var p = new GroupProbe();
         var plan = new PyDict { ["options"] = new PyDict { ["harness"] = t.Root }, ["budgets"] = new PyDict(), ["arms"] = new List<object?>() };
         var ex = new Executor(t.Root, plan, null!, resume: false);
         ex.RunJob = job =>
         {
-            lock (p.Lock) { p.InFlight++; p.MostInFlight = Math.Max(p.MostInFlight, p.InFlight); p.Started.Add(job.Id); }
+            int runs;
+            lock (p.Lock)
+            {
+                p.InFlight++; p.MostInFlight = Math.Max(p.MostInFlight, p.InFlight); p.Started.Add(job.Id);
+                runs = p.Started.Count(s => s == job.Id);
+                if (runs > 1) p.AloneAgain[job.Id] = p.InFlight == 1 && p.Ended.Count(e => e != job.Id) == p.Started.Count(s => s != job.Id);
+            }
             if (File.Exists(PyPath.Join(t.Root, GroupRun.WaitingFile)))
             {
                 var doc = PyValue.Dict(PyJson.Loads(File.ReadAllText(PyPath.Join(t.Root, GroupRun.WaitingFile))));
                 lock (p.Lock) p.WaitingSeen.AddRange(PyValue.Iter(doc["checks"]).Select(c => Ev.Str(PyValue.Dict(c)["checkId"])));
             }
             Thread.Sleep(ms[job.Id]);
-            lock (p.Lock) { p.InFlight--; p.Ended.Add(job.Id); }
-            return new ChildResult(job.Id, exit?.GetValueOrDefault(job.Id, 0) ?? 0, ms[job.Id] / 1000.0, null, 1);
+            lock (p.Lock)
+            {
+                p.InFlight--; p.Ended.Add(job.Id);
+                if (runs == 1 && p.InFlight > 0) p.Beside.Add(job.Id);
+            }
+            int code = runs == 1 ? exit?.GetValueOrDefault(job.Id, 0) ?? 0 : again?.GetValueOrDefault(job.Id, 0) ?? 0;
+            return new ChildResult(job.Id, code, ms[job.Id] / 1000.0, null, 1);
         };
         void Own()
         {
@@ -51,13 +67,19 @@ public static partial class SelfTestFinalize
         {
             string id = Ev.Str(check["checkId"]);
             Own();
-            var res = ex.Launch(new ChildJob(id, ["stand-in", id]));
+            var job = new ChildJob(id, ["stand-in", id]);
+            var res = ex.Launch(job, out bool beside);
+            // the executor's own decision, as RunChild makes it
+            res = ex.AgainAloneIfFailedBeside(job, res, beside, $"check {id}", PyPath.Join(t.Root, $"{id}.txt"),
+                () => res.ExitCode > 0 && refused?.Contains(id) != true);
             Own();
             lock (p.Lock) p.Exit[id] = res.ExitCode;
-            if (id == throwAfter) throw new ToolChanged($"the program of {id} changed while it ran.");
+            if (throwAfter?.Contains(id) == true) throw new ToolChanged($"the program of {id} changed while it ran.");
         }
         var saved = GroupRun.FreeGB;
-        GroupRun.FreeGB = () => free;
+        int savedMs = GroupRun.LookAgainMs;
+        GroupRun.FreeGB = freeNow ?? (() => free);
+        GroupRun.LookAgainMs = 20;
         Exception? raised = null;
         try
         {
@@ -69,7 +91,7 @@ public static partial class SelfTestFinalize
             });
             return (p, raised, stdout);
         }
-        finally { GroupRun.FreeGB = saved; }
+        finally { GroupRun.FreeGB = saved; GroupRun.LookAgainMs = savedMs; }
     }
 
     public static void RunGroups(Action<string, Func<string?>> @case)
@@ -107,10 +129,52 @@ public static partial class SelfTestFinalize
         Case("together: a check whose child fails leaves the others of its group running, and each keeps its own result", () =>
         {
             using var t = new Temp();
-            var (p, raised, _) = RunGroups(t, groups, ms, exit: new() { ["c"] = 3 });
+            // c fails beside b and d, and again on its own: the second failure is its result
+            var (p, raised, _) = RunGroups(t, groups, ms, exit: new() { ["c"] = 3 }, again: new() { ["c"] = 3 });
             if (raised is not null) return $"a probe's failure raised {raised.Message}; it is that check's row, not the scan's";
             if (p.Exit["c"] != 3 || p.Exit["b"] != 0 || p.Exit["d"] != 0 || !p.Exit.ContainsKey("e")) return $"results {string.Join(",", p.Exit.Select(kv => kv.Key + "=" + kv.Value))}";
             return p.MostInFlight == 3 ? null : "the group did not run together";
+        });
+
+        Case("together: a check whose probe fails beside others runs once more on its own after them, and only that result counts", () =>
+        {
+            using var t = new Temp();
+            var (p, raised, stdout) = RunGroups(t, groups, ms, exit: new() { ["c"] = 3 });
+            if (raised is not null) return $"raised {raised.Message}";
+            if (p.Started.Count(s => s == "c") != 2) return $"c ran {p.Started.Count(s => s == "c")} time(s): started {string.Join(",", p.Started)}";
+            if (p.AloneAgain.GetValueOrDefault("c") != true) return $"c's second run was not on its own after b and d: started {string.Join(",", p.Started)}, ended {string.Join(",", p.Ended)}";
+            if (p.Started.IndexOf("e") < p.Started.LastIndexOf("c")) return "the next group started before c's run on its own";
+            if (p.Exit["c"] != 0) return $"c's first result ({p.Exit["c"]}) was recorded, not its run on its own";
+            return stdout.Contains("check c failed while other checks ran beside it (exit 3); running it again on its own") ? null : $"the run again was not said: {stdout}";
+        });
+
+        Case("together: a failure with nothing beside it, a refusal and a stop are not run again", () =>
+        {
+            using var t = new Temp();
+            // one at a time (memory for one): c's failure had nothing beside it
+            var need = new Dictionary<string, double> { ["b"] = 3, ["c"] = 3, ["d"] = 3 };
+            var (p, raised, _) = RunGroups(t, groups, ms, exit: new() { ["c"] = 3 }, need: need, free: GroupRun.ReserveGB + 3);
+            if (raised is not null || p.Started.Count(s => s == "c") != 1 || p.Exit["c"] != 3) return $"alone: started {string.Join(",", p.Started)}, c={p.Exit["c"]}";
+            using var t2 = new Temp();
+            (p, raised, _) = RunGroups(t2, groups, ms, exit: new() { ["c"] = 3 }, refused: ["c"]);
+            if (raised is not null || p.Started.Count(s => s == "c") != 1 || p.Exit["c"] != 3) return $"refused: started {string.Join(",", p.Started)}, c={p.Exit["c"]}";
+            using var t3 = new Temp();
+            (p, raised, _) = RunGroups(t3, groups, ms, exit: new() { ["c"] = -1 });
+            return raised is null && p.Started.Count(s => s == "c") == 1 ? null : $"stopped: started {string.Join(",", p.Started)}";
+        });
+
+        Case("together: memory is read again at every start; a check waits while the memory free now does not cover it", () =>
+        {
+            using var t = new Temp();
+            // plenty free when the group starts, then only 2 GB over the reserve: b, c, d (3 GB each) run one at a time
+            int reads = 0;
+            var need = new Dictionary<string, double> { ["b"] = 3, ["c"] = 3, ["d"] = 3 };
+            var (p, raised, stdout) = RunGroups(t, [["b", "c", "d"]], ms, need: need,
+                freeNow: () => Interlocked.Increment(ref reads) == 1 ? 100 : GroupRun.ReserveGB + 2);
+            if (raised is not null) return $"raised {raised.Message}";
+            if (p.MostInFlight != 1) return $"{p.MostInFlight} ran at once while the memory free now covered one";
+            if (reads < 3) return $"free memory was read {reads} time(s); it is read at each start beside others";
+            return stdout.Contains("waiting for memory: c needs about 3 GB") ? null : $"the wait was not said: {stdout}";
         });
 
         Case("together: a check stopped during its group (the modder's Stop on one check) leaves the others to end on their own", () =>
@@ -128,7 +192,7 @@ public static partial class SelfTestFinalize
             using var t = new Temp();
             var need = new Dictionary<string, double> { ["b"] = 2, ["c"] = 2, ["d"] = 2 };
             // c ends first and raises while b runs; d waits for memory and is never started; e's group never starts
-            var (p, raised, _) = RunGroups(t, groups, new(ms) { ["c"] = 30 }, throwAfter: "c", need: need, free: GroupRun.ReserveGB + 4);
+            var (p, raised, _) = RunGroups(t, groups, new(ms) { ["c"] = 30 }, throwAfter: ["c"], need: need, free: GroupRun.ReserveGB + 4);
             if (raised is not ToolChanged) return $"raised {raised?.GetType().Name ?? "nothing"}; the run stops with the error itself";
             if (!p.Ended.Contains("b")) return "b, running beside c, was not let end";
             return p.Started.Contains("d") || p.Started.Contains("e") ? $"started {string.Join(",", p.Started)} after the error" : null;

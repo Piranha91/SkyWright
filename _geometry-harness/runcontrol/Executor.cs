@@ -55,12 +55,41 @@ public sealed class Executor
     PyDict MeasureNow(string pid) => MeasureProgram != null ? MeasureProgram(pid) : PlanIdentity.Measure(Opts, ProbeHarness, pid);
 
     /// <summary>One child through the runner, under this invocation's deadline, its log in logs/ID.txt.</summary>
-    public ChildResult Launch(ChildJob job)
+    public ChildResult Launch(ChildJob job) => Launch(job, out _);
+
+    /// <summary>The same, saying whether another child ran at any time beside this one (checks run together).</summary>
+    public ChildResult Launch(ChildJob job, out bool beside)
     {
         // checks run together hold the gate for all of runcontrol's own work and let it go only while their child runs
         var gate = Gate;
+        var me = new object();
+        beside = false;
+        lock (_children)
+        {
+            if (_children.Count > 0) { _sawOthers.Add(me); _sawOthers.UnionWith(_children); }
+            _children.Add(me);
+        }
         gate?.Release();
         try { return RunJob != null ? RunJob(job) : new ChildRunner("evalrun-check", Logs, Deadline).Run(job, echo: true); }
+        finally
+        {
+            gate?.Wait();
+            lock (_children) { _children.Remove(me); beside = _sawOthers.Remove(me); }
+        }
+    }
+
+    readonly HashSet<object> _children = [], _sawOthers = [];
+
+    /// <summary>While checks run together: the turns of the group running (<see cref="GroupRun.Turns"/>). Null when serial.</summary>
+    public GroupRun.Turns? Turns { get; set; }
+
+    /// <summary>Waits, outside the gate, until this check is the only one of its group left (<see cref="GroupRun.Turns.WaitAlone"/>).</summary>
+    bool WaitAlone()
+    {
+        if (Turns is not { } turns) return false;
+        var gate = Gate;
+        gate?.Release();
+        try { return turns.WaitAlone(); }
         finally { gate?.Wait(); }
     }
 
@@ -334,8 +363,15 @@ public sealed class Executor
         string startedIso = EvalStore.UtcNow();
         double started = (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds;
         var job = new ChildJob(jobId, argv, Env: ScenePreflight.ChildEnv(Opts));
-        var res = Launch(job);
+        var res = Launch(job, out bool beside);
         string log = PyPath.Join(Logs, $"{jobId}.txt");
+        // a probe that failed while other checks ran beside it is run once more on its own after them; only that result
+        // is recorded (not for a check stopped, a refusal, or an error in runcontrol's own work)
+        res = AgainAloneIfFailedBeside(job, res, beside, what, log,
+            () => FailedByExit(Validator.Validate(check, arm, part, adapter, res.ExitCodeUnsigned, Ev.Exists(log) ? Ev.ReadText(log) : "",
+                Ev.Eq(PyValue.Truthy(adapter.Get("output")) ? adapter["output"] : "conflict-file", "text") && Ev.Exists(log) ? [log, .. outputs] : outputs,
+                pre, started)),
+            () => { startedIso = EvalStore.UtcNow(); started = (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds; });
         if (!string.IsNullOrEmpty(res.Stopped))
         {
             // a child stopped at (or refused by) the deadline is never validated: what it wrote is partial
@@ -367,6 +403,24 @@ public sealed class Executor
         StopIfChanged();
         return receipt;
     }
+
+    /// <summary>The result to record for a child: when it failed by its exit code alone (<paramref name="failedByExit"/>)
+    /// while another child ran beside it, it is run again once on its own, once the rest of its group has ended, and that
+    /// result is the one recorded; its first log is kept beside as <c>.beside.txt</c>. A child stopped, one that exited 0
+    /// and a run that is stopping are returned as they are.</summary>
+    public ChildResult AgainAloneIfFailedBeside(ChildJob job, ChildResult res, bool beside, string what, string log, Func<bool> failedByExit,
+        Action? restarted = null)
+    {
+        if (!beside || Turns is null || !string.IsNullOrEmpty(res.Stopped) || res.ExitCode == 0 || !failedByExit() || !WaitAlone()) return res;
+        if (Ev.Exists(log)) File.Move(log, Path.ChangeExtension(log, ".beside.txt"), overwrite: true);
+        Console.Out.WriteLine($"   {what} failed while other checks ran beside it (exit {res.ExitCode}); running it again on its own");
+        restarted?.Invoke();
+        return Launch(job);
+    }
+
+    // a result rejected for its exit code alone: not a refusal, not a configuration the game would not load
+    static bool FailedByExit(PyDict v) =>
+        !PyValue.Truthy(v["accepted"]) && Ev.Items(v["rejections"]).FirstOrDefault() is { } r && Ev.Eq(PyValue.Dict(r)["cause"], "exit-nonzero");
 
     /// <summary>A validated result written: the receipt with what was consumed and the identities it was accepted
     /// under, and the ledger transition. A result resting on a program that changed while it ran is rejected.</summary>

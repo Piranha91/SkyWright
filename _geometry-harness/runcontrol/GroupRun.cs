@@ -48,11 +48,50 @@ public static class GroupRun
         return need;
     }
 
-    /// <summary>Each group in turn, its checks settled together through <paramref name="settle"/> as memory allows.</summary>
+    /// <summary>How often a group with checks waiting looks at free memory again, in milliseconds.</summary>
+    public static int LookAgainMs { get; set; } = 1000;
+
+    /// <summary>The checks of one group still to end, and those waiting to run again on their own (<see cref="WaitAlone"/>).</summary>
+    public sealed class Turns
+    {
+        internal readonly object Lock = new();
+        internal int Unfinished, Solo;
+        internal double SoloNeed;
+        internal bool Stopping;
+
+        /// <summary>Blocks a check whose probe failed while others ran beside it until it is the only check of its group left
+        /// (others waiting the same way take turns); false when the run is stopping and it is not to run again. Its memory
+        /// is not counted while it waits, so the checks still waiting can start.</summary>
+        public bool WaitAlone()
+        {
+            double need = UnitNeed.Value;
+            lock (Lock)
+            {
+                Solo++; SoloNeed += need;
+                Monitor.PulseAll(Lock);
+                while (!Stopping && Unfinished - Solo > 0) Monitor.Wait(Lock);
+                Solo--; SoloNeed -= need;
+                return !Stopping;
+            }
+        }
+
+        internal void Ended() { lock (Lock) { Unfinished--; Monitor.PulseAll(Lock); } }
+        internal void Stop() { lock (Lock) { Stopping = true; Monitor.PulseAll(Lock); } }
+        internal (int Solo, double Need) Waiting() { lock (Lock) return (Solo, SoloNeed); }
+    }
+
+    /// <summary>The memory the check a worker settles needs (read by <see cref="Turns.WaitAlone"/>).</summary>
+    static readonly AsyncLocal<double> UnitNeed = new();
+
+    /// <summary>Each group in turn, its checks settled together through <paramref name="settle"/> as memory allows: a check
+    /// starts beside others only while the group's budget (free memory at its start, less the reserve) and the memory
+    /// free now, less the reserve, both cover it.</summary>
     public static void Run(Executor ex, IReadOnlyList<List<PyDict>> groups, Action<PyDict> settle, Func<PyDict, double> need)
     {
         var gate = new SemaphoreSlim(1, 1);
+        var turns = new Turns();
         ex.Gate = gate;
+        ex.Turns = turns;
         Exception? first = null;
         try
         {
@@ -60,47 +99,61 @@ public static class GroupRun
             {
                 if (first is not null) break;
                 double free = FreeGB();
-                if (double.IsNaN(free))
+                bool unread = double.IsNaN(free);
+                if (unread)
                 {
                     Console.Out.WriteLine("   free memory could not be read, so the checks of this group run one at a time");
                     free = 0;
                 }
-                double budget = free - ReserveGB, inUse = 0;
+                double budget = free - ReserveGB;
                 var waiting = group.Select(c => (Check: c, Need: need(c))).ToList();
                 var running = new List<(Task Task, double Need)>();
                 var said = new HashSet<string>(StringComparer.Ordinal);
+                lock (turns.Lock) { turns.Unfinished = waiting.Count; turns.Stopping = false; }
                 while (true)
                 {
+                    double now = free;
                     for (int k = 0; first is null && k < waiting.Count;)
                     {
                         var (check, n) = waiting[k];
-                        if (running.Count > 0 && inUse + n > budget) { k++; continue; }
+                        var (solo, soloNeed) = turns.Waiting();
+                        if (running.Count - solo > 0)
+                        {
+                            // beside others: under the group's budget, and the memory free now covers it as well
+                            now = unread ? 0 : FreeGB();
+                            if (double.IsNaN(now)) now = 0;
+                            if (running.Sum(r => r.Need) - soloNeed + n > budget || now - ReserveGB < n) { k++; continue; }
+                        }
                         waiting.RemoveAt(k);
-                        inUse += n;
                         running.Add((Task.Run(() =>
                         {
+                            UnitNeed.Value = n;
                             gate.Wait();
                             try { settle(check); }
-                            finally { gate.Release(); }
+                            finally { gate.Release(); turns.Ended(); }
                         }), n));
                     }
                     var nowWaiting = first is null ? waiting : [];
-                    Publish(ex, nowWaiting, free);
+                    Publish(ex, nowWaiting, now);
                     foreach (var (check, n) in nowWaiting)
                         if (said.Add(Ev.Str(check["checkId"])))
-                            Console.Out.WriteLine($"   waiting for memory: {Ev.Str(check["checkId"])} needs about {n:0.#} GB beside the checks running; {free:0.#} GB were free when its group started");
+                            Console.Out.WriteLine($"   waiting for memory: {Ev.Str(check["checkId"])} needs about {n:0.#} GB beside the checks running; {now:0.#} GB are free");
                     if (running.Count == 0) break;
-                    int done = Task.WaitAny(running.Select(r => r.Task).ToArray());
-                    var (task, used) = running[done];
+                    // a check ending, or a while to look at free memory again while checks wait (it changes outside the scan)
+                    int done = Task.WaitAny(running.Select(r => r.Task).ToArray(), nowWaiting.Count > 0 ? LookAgainMs : Timeout.Infinite);
+                    if (done < 0) continue;
+                    var (task, _) = running[done];
                     running.RemoveAt(done);
-                    inUse -= used;
-                    if (task.Exception is { } failed && first is null) first = failed.InnerExceptions.Count == 1 ? failed.InnerException! : failed;
+                    if (task.Exception is not { } failed) continue;
+                    var error = failed.InnerExceptions.Count == 1 ? failed.InnerException! : failed;
+                    if (first is null) { first = error; turns.Stop(); }
                 }
             }
         }
         finally
         {
             ex.Gate = null;
+            ex.Turns = null;
             Publish(ex, [], 0);
         }
         if (first is not null) ExceptionDispatchInfo.Capture(first).Throw();
