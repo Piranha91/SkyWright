@@ -857,12 +857,24 @@ internal static class Shell
     /// <summary>At most this many found references open their cells by themselves; more stay folded under their cells.</summary>
     const int FindOpensUpTo = 300;
 
+    /// <summary>What Find's count line says now, link words included (the state tools and tests read it).</summary>
+    internal static string FindCountText => string.Concat(RecordsFindCount.Inlines.Select(i => i switch
+        { System.Windows.Documents.Run r => r.Text, System.Windows.Documents.Hyperlink h => string.Concat(h.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text)), _ => "" }));
+
+    /// <summary>Press the "more outside conflicts" link beside Find's count, as a click does (tests and the state tools).</summary>
+    internal static bool ShowFindOutsideConflicts()
+    {
+        if (RecordsFindCount.Inlines.OfType<System.Windows.Documents.Hyperlink>().FirstOrDefault() is not { } h) return false;
+        h.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent, h));
+        return true;
+    }
+
     /// <summary>Type into the Records tab's Find (the state tools' search_records): how many references it keeps.</summary>
     internal static string SearchRecords(string? text, bool pick = false)
     {
         RecordsFind.Text = text ?? "";
         FillTree(Tree);
-        var said = RecordsFind.Text.Trim().Length == 0 ? "Records lists every record" : RecordsFindCount.Text;
+        var said = RecordsFind.Text.Trim().Length == 0 ? "Records lists every record" : FindCountText;
         if (!pick) return said;
         // the first matching reference picked as a click picks it (its cell's entries made first when the cell is shut)
         foreach (var cell in Records.Items.OfType<TreeViewItem>().SelectMany(Within).ToList())
@@ -898,7 +910,21 @@ internal static class Shell
         var shown = RecordsTree.Filter(filtered ? RecordsTree.OnlyConflicts(tree) : tree, RecordsFind.Text);
         bool finding = RecordsFind.Text.Trim().Length > 0;
         int found = RecordsTree.Walk(shown).Count(n => n.Kind == "ref");
-        RecordsFindCount.Text = finding ? $"{found:N0} record{(found == 1 ? "" : "s")} match" : "";
+        // matches the conflict tick hides are counted beside, with one click to see them (correction A6)
+        int hidden = finding && filtered ? RecordsTree.Walk(RecordsTree.Filter(tree, RecordsFind.Text)).Count(n => n.Kind == "ref") - found : 0;
+        RecordsFindCount.Inlines.Clear();
+        if (finding)
+        {
+            var (count, more) = RecordsTree.FindCount(found, hidden);
+            RecordsFindCount.Inlines.Add(new System.Windows.Documents.Run(count));
+            if (more is not null)
+            {
+                RecordsFindCount.Inlines.Add(new System.Windows.Documents.Run(" · "));
+                var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(more)) { Foreground = Theme.Brush(Theme.Accent), ToolTip = "show every record, not only those in a conflict" };
+                link.Click += (_, _) => SetOnlyConflictRecords(false);
+                RecordsFindCount.Inlines.Add(link);
+            }
+        }
         bool open = finding && found <= FindOpensUpTo;
         foreach (var n in shown) Records.Items.Add(Item(n, !filtered, open));
         static TreeViewItem Item(TreeNode n, bool highlight, bool open)

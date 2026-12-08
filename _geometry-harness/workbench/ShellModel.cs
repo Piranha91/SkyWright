@@ -45,7 +45,7 @@ internal static class RecordsTree
             .Select(g => new TreeNode("cell", g.Key is { } c ? K(c) : "", g.Key is { } c2 ? cellLabel(c2) : "(cell not recorded by the walk)",
                 g.Any(d => conflictRefs.Contains(K(d.Ref))), true,
                 g.OrderBy(d => K(d.Ref), StringComparer.Ordinal)
-                 .Select(d => new TreeNode("ref", K(d.Ref), $"{K(d.Ref)}  {d.BaseEditorId ?? "(no editor ID recorded)"}" + (d.NotDrawn is { } why ? $"  ({NotDrawnWords(why)})" : ""),
+                 .Select(d => new TreeNode("ref", K(d.Ref), $"{d.BaseEditorId ?? "(no editor ID recorded)"} {K(d.Ref)}" + (d.NotDrawn is { } why ? $"  ({NotDrawnWords(why)})" : ""),
                                            conflictRefs.Contains(K(d.Ref)), true, Array.Empty<TreeNode>()) { NotDrawn = d.NotDrawn })
                  .ToList()))
             .ToList();
@@ -81,6 +81,16 @@ internal static class RecordsTree
         var name = editorId is { Length: > 0 } e ? (square is null ? e : $"{e} {square}") : square is null ? "cell" : $"unnamed cell {square}";
         return $"{name}  [{key}]  {note}";
     }
+
+    /// <summary>A worldspace's line in the tree, named as cells are (correction A5): its editor ID first, its ID after.</summary>
+    internal static string WorldspaceLine(string key, string? editorId) =>
+        editorId is { Length: > 0 } e ? $"{e}  [{key}]" : $"worldspace  [{key}]";
+
+    /// <summary>What Find's count says (correction A6): how many references the tree keeps, and, when "show only records in a
+    /// conflict" hides some that match, how many more there are outside conflicts (the second part is the one-click link).</summary>
+    internal static (string Count, string? More) FindCount(int shown, int hidden) =>
+        hidden > 0 ? ($"{shown:N0} match here", $"{hidden:N0} more outside conflicts")
+                   : ($"{shown:N0} record{(shown == 1 ? "" : "s")} match", null);
 
     /// <summary>Find on the Records tab (item 57): the references whose line holds <paramref name="text"/> (any case: their
     /// form ID, plugin or editor ID), each under its cell and worldspace; a cell whose own line holds it keeps all its
