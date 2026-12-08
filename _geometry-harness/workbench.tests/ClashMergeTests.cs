@@ -108,4 +108,19 @@ public sealed class ClashMergeTests
         var (still, _) = await ClashMerge.RecheckMerged(held, "resolved", a => Task.FromResult("still there"), said.Add, Policy());
         Assert.Equal("still there", still);
     }
+
+    /// <summary>Review point 3: every clash total counts a merged row once; the per-check counts the button and the tally
+    /// read add up to the rows the list shows.</summary>
+    [Fact]
+    public void The_clash_total_equals_the_rows_the_list_shows()
+    {
+        var folded = ClashMerge.Fold(Rows, Policy());
+        var checks = new[] { new CheckStatus(Overlap, "ran", 2, null), new CheckStatus(State, "ran", 3, null) };
+        var (per, total) = Launcher.ClashCounts(checks, folded);
+        var v = ReviewList.BuildScenesView(folded, Array.Empty<RankedFinding>(), Policy(), Undecided, false, includeFindingsOnly: false);
+        var items = ReviewList.Items(v, new Dictionary<int, RankedFinding>(), ReviewList.FindingsFoldAt, new HashSet<int>(), false, Policy());
+        Assert.Equal(items.Count(i => i.Kind == "row"), total);
+        Assert.Equal(2, per[State]);
+        Assert.Equal(5, Launcher.ClashCounts(checks, Rows).Total);                       // unfolded rows: each counted
+    }
 }

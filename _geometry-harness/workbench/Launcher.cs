@@ -1132,7 +1132,16 @@ internal sealed class Launcher : IAsyncDisposable
     {
         if (RunBundle is not { } rb || Shell.Bundle is not { } ob
             || !string.Equals(Path.GetFullPath(ob.Dir), Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)) return null;
-        var per = ob.Checks.Where(c => c.State == "ran" && c.Rows is not null).ToDictionary(c => c.CheckId, c => c.Rows!.Value, StringComparer.OrdinalIgnoreCase);
+        return ClashCounts(ob.Checks, Shell.Ranked);
+    }
+
+    /// <summary>The clashes to review per check and their total: each check's rows less those held inside another check's
+    /// row (item 34, <see cref="ClashMerge.FoldedAway"/>), so a clash two checks find counts once, as the list shows it.</summary>
+    internal static (Dictionary<string, int> Per, int Total) ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyList<RankedRow>? ranked)
+    {
+        var away = ClashMerge.FoldedAway(ranked);
+        var per = checks.Where(c => c.State == "ran" && c.Rows is not null)
+                        .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
         return (per, per.Values.Sum());
     }
 

@@ -89,6 +89,15 @@ internal static class ClashMerge
             : ranked.Where(r => !folded.Contains(r.Rank)).Select(r => onto.TryGetValue(r.Rank, out var l) ? r with { Also = l } : r).ToList();
     }
 
+    /// <summary>How many rows of each check are held inside another check's row (each counted there, once); the one count
+    /// every clash total subtracts, so the totals and the list agree.</summary>
+    internal static Dictionary<string, int> FoldedAway(IReadOnlyList<RankedRow>? ranked)
+    {
+        var away = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in (ranked ?? Array.Empty<RankedRow>()).SelectMany(r => r.Also)) away[a.Row.CheckId] = away.GetValueOrDefault(a.Row.CheckId) + 1;
+        return away;
+    }
+
     /// <summary>The note a merged row shows after its objects (" · also after a switch"); "" for a row that holds no other.</summary>
     internal static string Tag(RankedRow r, SceneKeyPolicy? policy) => r.Also.Count == 0 ? ""
         : " · " + string.Join(" · ", r.Also.Select(a => policy?.FoldTag.GetValueOrDefault(a.Row.CheckId) ?? ProbeNames.Of(a.Row.CheckId)).Distinct());
