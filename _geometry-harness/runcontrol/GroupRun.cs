@@ -17,14 +17,15 @@ public static class GroupRun
     /// <summary>What a check whose probe has no measured figure is taken to need, in GB.</summary>
     public const double DefaultNeedGB = 4;
 
-    /// <summary>Peak working set per probe, in GB: the larger of the two measured scans of 2026-12-07 (Skyrim Sewers 4, serial
-    /// and together, C:/hc-runs/2026-12-07-feedback-fixes/r6-measure/*/samples.jsonl and recordprobe's own log line), rounded
-    /// up to the next half GB. A probe not listed (depprobe, driftprobe, scopeprobe, seamprobe, waterprobe: not caught by the
-    /// sampler) needs the default.</summary>
+    /// <summary>Peak working set per probe, in GB, rounded up to the next half GB. Most are the larger of the two measured scans
+    /// of 2026-12-07 (Skyrim Sewers 4, serial and together, C:/hc-runs/2026-12-07-feedback-fixes/r6-measure/*/samples.jsonl and
+    /// recordprobe's own log line). driftprobe (1.2 GB) and depprobe (1.7 GB) are the owner's machine-lock notes of 2026-11-27
+    /// (read-only probe runs), which the sampler missed; switchprobe is the larger of those notes' 3.5 GB and the scans' 2.5.
+    /// A probe not listed (scopeprobe, seamprobe, waterprobe: not caught by the sampler) needs the default.</summary>
     static readonly Dictionary<string, double> MeasuredGB = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["blockprobe"] = 1, ["contactprobe"] = 3, ["lightprobe"] = 5, ["navownprobe"] = 3, ["overlapprobe"] = 2.5, ["recordprobe"] = 1.5,
-        ["stateprobe"] = 7, ["switchprobe"] = 2.5,
+        ["blockprobe"] = 1, ["contactprobe"] = 3, ["depprobe"] = 2, ["driftprobe"] = 1.5, ["lightprobe"] = 5, ["navownprobe"] = 3,
+        ["overlapprobe"] = 2.5, ["recordprobe"] = 1.5, ["stateprobe"] = 7, ["switchprobe"] = 3.5,
     };
 
     /// <summary>Test seam: free physical memory, in GB, measured when a group starts; NaN when it cannot be read (the group
