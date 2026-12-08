@@ -75,11 +75,37 @@ public sealed class ClashMergeTests
     [Fact]
     public void A_merged_row_reads_resolved_only_when_every_finding_it_holds_does()
     {
-        Assert.Equal("resolved", ClashMerge.Word("resolved", new[] { (State, "resolved") }));
-        Assert.Equal("resolved", ClashMerge.Word("resolved", Array.Empty<(string, string)>()));
-        Assert.Equal($"not called resolved: the same clash {ProbeNames.Of(State).ToLowerInvariant()} reads still there",
-            ClashMerge.Word("resolved", new[] { (State, "still there") }));
-        Assert.StartsWith("not called resolved", ClashMerge.Word("resolved", new[] { (State, "not re-checked (no switch map)") }));
-        Assert.Equal("still there", ClashMerge.Word("still there", new[] { (State, "resolved") }));
+        Assert.Equal("resolved", ClashMerge.Word("resolved", new (string, string?)[] { (State, "resolved") }));
+        Assert.Equal("resolved", ClashMerge.Word("resolved", Array.Empty<(string, string?)>()));
+        Assert.Equal("still there", ClashMerge.Word("resolved", new (string, string?)[] { (State, "still there") }));
+        Assert.Equal(ClashMerge.ResolvedWhereRechecked, ClashMerge.Word("resolved", new (string, string?)[] { (State, null) }));
+        Assert.Equal("still there", ClashMerge.Word("still there", new (string, string?)[] { (State, "resolved") }));
+        Assert.True(ClashMerge.ResolvedHere(ClashMerge.ResolvedWhereRechecked));
+    }
+
+    /// <summary>Review points 1 and 2: the re-check path of a merged row. The switch-on part has no re-run here, so it is never
+    /// attempted (the stand-in re-run would throw); the overlap part re-checked resolved; the row reads resolved where
+    /// re-checked, in two short parts in the modder's words, and nothing said names a check id, a row or a probe.</summary>
+    [Fact]
+    public async Task A_merged_rows_recheck_says_each_part_truly_and_never_tries_a_part_it_cannot_rerun()
+    {
+        var merged = ClashMerge.Fold(Rows, Policy()).Single(r => r.Rank == 1);
+        var said = new List<string>();
+        var tried = new List<string>();
+        var (word, parts) = await ClashMerge.RecheckMerged(merged, "resolved", a => { tried.Add(a.Row.CheckId); throw new InvalidOperationException("must not run"); }, said.Add, Policy());
+        Assert.Empty(tried);
+        Assert.Equal(ClashMerge.ResolvedWhereRechecked, word);
+        Assert.Equal($"{ProbeNames.Of(Overlap)}: resolved. After a switch: not re-checked here; scan again to confirm.", parts);
+        Assert.Equal(new[] { "re-check: after a switch: not re-checked here; scan again to confirm." }, said);
+        foreach (var text in said.Append(parts!).Append(word))
+            Assert.DoesNotMatch(@"state\.|geometry\.|\brow\b|probe", text);
+        // the banner a re-check shows says the parts, not "not resolved"
+        var r = new RecheckResult(new RowVerdict("row-1", word, "", ""), Array.Empty<RowVerdict>(), "v", Array.Empty<string>(), "b", 1) { Parts = parts };
+        Assert.Contains(parts!, Recheck.Banner(r));
+        Assert.DoesNotContain("not resolved", Recheck.Banner(r));
+        // a part that can be re-run is re-run, and its word counts
+        var held = merged with { Also = new[] { merged.Also[0] with { Row = merged.Also[0].Row with { CheckId = "geometry.placement-contact" } } } };
+        var (still, _) = await ClashMerge.RecheckMerged(held, "resolved", a => Task.FromResult("still there"), said.Add, Policy());
+        Assert.Equal("still there", still);
     }
 }

@@ -93,13 +93,60 @@ internal static class ClashMerge
     internal static string Tag(RankedRow r, SceneKeyPolicy? policy) => r.Also.Count == 0 ? ""
         : " · " + string.Join(" · ", r.Also.Select(a => policy?.FoldTag.GetValueOrDefault(a.Row.CheckId) ?? ProbeNames.Of(a.Row.CheckId)).Distinct());
 
-    /// <summary>A merged row's re-check word: "resolved" only when the row and every row it holds read resolved; else the
-    /// first word that is not, with the clash it belongs to named when it is a held row's.</summary>
-    internal static string Word(string own, IReadOnlyList<(string Check, string Word)> also)
+    /// <summary>The word of a merged row whose own part re-checked resolved while a part it holds could not be re-checked
+    /// here: not counted as resolved, and not unresolved either.</summary>
+    internal const string ResolvedWhereRechecked = "resolved where re-checked";
+
+    /// <summary>Whether a re-check word says the part that was re-checked is resolved.</summary>
+    internal static bool ResolvedHere(string word) => word is "resolved" or ResolvedWhereRechecked;
+
+    /// <summary>A merged row's re-check word from its own part's word and each held part's (null: not re-checked here):
+    /// "resolved" only when every part re-checked resolved; a part that re-checked otherwise gives its word; parts that
+    /// could not be re-checked leave <see cref="ResolvedWhereRechecked"/>.</summary>
+    internal static string Word(string own, IReadOnlyList<(string Check, string? Word)> also)
     {
-        if (own != "resolved") return own;
-        return also.FirstOrDefault(a => a.Word != "resolved") is { Check: { } c } bad
-            ? $"not called resolved: the same clash {ProbeNames.Of(c).ToLowerInvariant()} reads {bad.Word}" : own;
+        if (own != "resolved" || also.Count == 0) return own;
+        if (also.FirstOrDefault(a => a.Word is { } w && w != "resolved") is { Word: { } bad }) return bad;
+        return also.All(a => a.Word == "resolved") ? own : ResolvedWhereRechecked;
+    }
+
+    /// <summary>The words a held part goes by in the merged row's re-check: its tag without "also" ("after a switch").</summary>
+    internal static string PartName(string check, SceneKeyPolicy? policy) =>
+        policy?.FoldTag.GetValueOrDefault(check) is { Length: > 0 } tag ? (tag.StartsWith("also ", StringComparison.Ordinal) ? tag[5..] : tag) : ProbeNames.Of(check).ToLowerInvariant();
+
+    /// <summary>A merged row's re-check in short parts, each in the modder's words: "Overlapping objects: resolved. After a
+    /// switch: not re-checked here; scan again to confirm." Null for a row that holds no other.</summary>
+    internal static string? Parts(string ownCheck, string own, IReadOnlyList<(string Check, string? Word)> also, SceneKeyPolicy? policy)
+    {
+        if (also.Count == 0) return null;
+        static string Cap(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+        return $"{ProbeNames.Of(ownCheck)}: {own}. " + string.Join(" ", also.Select(a =>
+            $"{Cap(PartName(a.Check, policy))}: {a.Word ?? "not re-checked here; scan again to confirm"}."));
+    }
+
+    /// <summary>Re-checks each part a merged row holds through <paramref name="recheckOne"/>, which is called only for a part
+    /// whose check has a re-run here (<see cref="Recheck.ProbeOfCheck"/>); a part without one is not attempted. A re-run that
+    /// fails leaves its part not re-checked, said in the Log in plain words. Returns the row's word and its parts sentence.</summary>
+    internal static async Task<(string Word, string? Parts)> RecheckMerged(RankedRow open, string own, Func<RankedRow, Task<string>> recheckOne,
+        Action<string> say, SceneKeyPolicy? policy)
+    {
+        var also = new List<(string Check, string? Word)>();
+        foreach (var a in open.Also)
+        {
+            string part = PartName(a.Row.CheckId, policy);
+            string? word = null;
+            if (!Recheck.ProbeOfCheck.ContainsKey(a.Row.CheckId)) say($"re-check: {part}: not re-checked here; scan again to confirm.");
+            else
+            {
+                try { word = await recheckOne(a); say($"re-check: {part}: {word}."); }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or AggregateException)
+                {
+                    say($"re-check: {part}: could not be re-checked ({(ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message).TrimEnd('.')}); scan again to confirm.");
+                }
+            }
+            also.Add((a.Row.CheckId, word));
+        }
+        return (Word(own, also), Parts(open.Row.CheckId, own, also, policy));
     }
 }
 

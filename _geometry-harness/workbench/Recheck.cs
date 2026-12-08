@@ -17,6 +17,8 @@ internal sealed record RecheckResult(RowVerdict Row, IReadOnlyList<RowVerdict> N
 {
     /// <summary>What the patch actually changes, read back from the bytes the probes measured (proposal 03 R0, R1).</summary>
     public PatchDelta? Delta { get; init; }
+    /// <summary>A merged row's re-check in short parts (<see cref="ClashMerge.Parts"/>); null for a row that holds no other.</summary>
+    public string? Parts { get; init; }
     /// <summary>The proof's receipt beside its emits (R1).</summary>
     public string? Receipt { get; init; }
     /// <summary>The proof's coverage counts (R3).</summary>
@@ -563,7 +565,7 @@ internal static class Recheck
         string what = r.Disabled is not null ? $"the disabled object(s) {r.Disabled}" : r.Nudged is not null ? $"the nudged object(s) {r.Nudged}" : "the moved reference";
         var created = r.New.Concat(r.ContactNew ?? Array.Empty<RowVerdict>()).ToList();
         string news = created.Count == 0 ? $"no new conflict involving {what}" : $"{created.Count} new conflict(s) involving {what}: " + string.Join("; ", created.Select(n => n.Id));
-        string word = r.ContactNote is { } note ? $"{r.Row.Word} as an overlap, but {note}" : r.Row.Word;
+        string word = r.ContactNote is { } note ? $"{r.Row.Word} as an overlap, but {note}" : r.Parts?.TrimEnd('.') ?? r.Row.Word;
         if (r.Row.Word == "resolved" && LostWords(r) is { } lost) word += $", but {lost}, so it is not called resolved";
         // R5: the properties proved, stated: an overlap re-check says nothing about navigation over a navmesh the patch changes
         if (r.Delta is { Navmesh.Count: > 0 } nd) word += $" (the patch also changes {nd.Navmesh.Count} navmesh record(s), which this re-check does not judge; navigation is not shown sound by it)";
@@ -576,10 +578,10 @@ internal static class Recheck
     internal static string NudgeOutcome(RecheckResult r)
     {
         if (r.New.Concat(r.ContactNew ?? Array.Empty<RowVerdict>()).Any()) return "not resolved: it made a new conflict or left something in the air";
-        if (r.Row.Word != "resolved") return r.Row.Word == "still there" ? "not resolved: the conflict is still there" : $"not resolved: the conflict reads {r.Row.Word}";
+        if (!ClashMerge.ResolvedHere(r.Row.Word)) return r.Row.Word == "still there" ? "not resolved: the conflict is still there" : $"not resolved: the conflict reads {r.Row.Word}";
         if (r.Route?.Word == "cut") return "not resolved: it blocks a walking route";
         var missing = NudgeMissing(r);
-        if (missing.Count == 0 && r.TouchesWhy is null) return "resolved";
+        if (missing.Count == 0 && r.TouchesWhy is null) return r.Row.Word;
         if (missing.Count == 0) return "not called resolved: it touches something not shown to have been there before the move";
         return "not called resolved: " + string.Join(", and ", missing.Select(x => System.Text.RegularExpressions.Regex.Replace(x, @" \(.*\)$", "")));
     }
@@ -645,7 +647,7 @@ internal static class Recheck
         var created = r.New.Concat(r.ContactNew ?? Array.Empty<RowVerdict>()).ToList();
         if (created.Count > 0)
             return $"{head}: not resolved. The nudge of {me} made {created.Count} new conflict(s) or left something in the air; the Log names each.";
-        if (r.Row.Word != "resolved")
+        if (!ClashMerge.ResolvedHere(r.Row.Word))
             return $"{head}: not resolved. The conflict between {me} and {them} {(r.Row.Word == "still there" ? "is still there" : $"reads {r.Row.Word}")}; the Log has the probes' lines.";
         if (r.Route?.Word == "cut")
             return $"{head}: not resolved. {me} is clear of {them}, but {r.Route.Sentence}.";
@@ -657,7 +659,7 @@ internal static class Recheck
         bool routeOk = r.Route?.Word == "held";
         var oldCut = r.Route is { Remains.Count: > 0 } rr ? $"; {string.Join(" and ", rr.Remains.Select(nameOf))} already blocked a walking route before the move and still {(rr.Remains.Count == 1 ? "does" : "do")}" : "";
         if (contactOk && routeOk && r.TouchesWhy is null && r.Delta is not { Class: PatchClass.Outside } && LostWords(r) is null)
-            return $"{head}: resolved. {me} is clear of {them}, nothing is left in the air and no walking route is cut{touches}{oldCut}.";
+            return $"{head}: {(r.Parts is { } parts ? parts : "resolved.")} {me} is clear of {them}, nothing is left in the air and no walking route is cut{touches}{oldCut}.";
         var missing = NudgeMissing(r);
         string tail = missing.Count == 0 ? "So it is not called resolved." : $"{char.ToUpperInvariant(missing[0][0])}{missing[0][1..]}{string.Concat(missing.Skip(1).Select(m => ", and " + m))}, so it is not called resolved.";
         return $"{head}: {me} is clear of {them}{(contactOk ? " and nothing is left in the air" : "")}{touches}. {tail}";
