@@ -171,43 +171,86 @@ internal sealed class MarkerGizmos : IRenderOverlay
     readonly List<OverlayLineSegment> _lines = new();
     readonly List<float> _diamonds = new();
     readonly List<MarkerPlace> _places;
-    readonly MarkerShape[] _shapes;
+    MarkerShape[] _shapes;
     readonly (Vector3 Min, Vector3 Max)?[] _boxes;
-    IReadOnlyDictionary<string, MarkerShapesRead>? _meshes;
+    // the meshes read so far (each read once, merged as they come) and those asked for, so none is asked for twice
+    readonly Dictionary<string, MarkerShapesRead> _meshes = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _asked = new(StringComparer.OrdinalIgnoreCase);
+    // each kind's fallback is said once, for the mesh it fell back from
+    readonly HashSet<(string Kind, string Mesh)> _said = new();
     readonly List<(float Alpha, List<float> Tris, List<(int, int, GlVec3)> Ranges)> _shells = new();
     internal int Markers { get; }
     internal int NoModel { get; }
     /// <summary>Triangles the shapes draw now (the kinds switched on), for the frame-rate figures.</summary>
     internal int ShapeTriangles { get; private set; }
 
-    internal MarkerGizmos(IEnumerable<MarkerPlace> places)
+    internal MarkerGizmos(IEnumerable<MarkerPlace> places, DragonLanding dragon = DragonLanding.Pad)
     {
         _places = places.ToList();
         Markers = _places.Count(p => p.Marker); NoModel = _places.Count - Markers;
-        _shapes = _places.Select(MarkerShapeTable.For).ToArray();
+        Dragon = dragon;
+        _shapes = _places.Select(p => MarkerShapeTable.For(p, dragon)).ToArray();
         _boxes = new (Vector3, Vector3)?[_places.Count];
         Rebuild();
     }
 
-    /// <summary>The meshes the places' shapes name (each once), for the host to read off the window's thread.</summary>
-    internal IReadOnlyCollection<string> MeshesWanted =>
-        _shapes.Where(s => s.Draw == MarkerDraw.Mesh).Select(s => s.Mesh!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    /// <summary>What the dragon landing markers are drawn as (the Settings tab's choice, item 39).</summary>
+    internal DragonLanding Dragon { get; private set; }
 
-    /// <summary>Take the read meshes and draw again. Returns one plain line per kind drawn as its stem or diamond
-    /// because its mesh could not be read, for the Log.</summary>
+    /// <summary>Take the Settings tab's dragon landing choice: the table gives each place its shape again and the layer is
+    /// drawn again from the meshes already read (a mesh not read yet is in <see cref="MeshesToRead"/>).</summary>
+    internal void Choose(DragonLanding dragon)
+    {
+        Dragon = dragon;
+        _shapes = _places.Select(p => MarkerShapeTable.For(p, dragon)).ToArray();
+        Rebuild();
+    }
+
+    /// <summary>The meshes the places' shapes name (each once, a fallback mesh included).</summary>
+    internal IReadOnlyCollection<string> MeshesWanted =>
+        _shapes.Where(s => s.Draw == MarkerDraw.Mesh).SelectMany(s => s.Instead is { } i ? new[] { s.Mesh!, i } : new[] { s.Mesh! })
+               .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The wanted meshes not read or asked for yet, now marked asked, for the host to read off the window's thread.</summary>
+    internal IReadOnlyCollection<string> MeshesToRead()
+    {
+        var todo = MeshesWanted.Where(m => !_meshes.ContainsKey(m) && !_asked.Contains(m)).ToList();
+        _asked.UnionWith(todo);
+        return todo;
+    }
+
+    /// <summary>A read that failed as a whole: its meshes may be asked for again.</summary>
+    internal void ReadFailed(IEnumerable<string> meshes) => _asked.ExceptWith(meshes);
+
+    /// <summary>Take the read meshes and draw again. Returns one plain line per kind drawn as something else because its
+    /// mesh could not be read (its fallback mesh, its stem or its diamond), each said once, for the Log.</summary>
     internal IReadOnlyList<string> UseMeshes(IReadOnlyDictionary<string, MarkerShapesRead> meshes)
     {
-        _meshes = meshes;
+        foreach (var (k, v) in meshes) _meshes[k] = v;
         var said = new List<string>();
-        foreach (var g in _places.Select((p, i) => (p, s: _shapes[i])).Where(x => x.s.Draw == MarkerDraw.Mesh).GroupBy(x => x.p.Kind))
+        foreach (var g in _places.Select((p, i) => (p, s: _shapes[i], i)).Where(x => x.s.Draw == MarkerDraw.Mesh).GroupBy(x => x.p.Kind))
         {
-            var bad = g.Select(x => (x.s.Mesh!, Read: meshes.GetValueOrDefault(x.s.Mesh!))).FirstOrDefault(x => x.Read is not { Triangles.Count: > 0 });
-            if (bad.Item1 is null) continue;
-            var fallback = g.First().p.Marker ? "a stem" : "a diamond";
-            said.Add($"The Markers layer draws {g.Key} as {fallback}: its shape {bad.Item1} {(bad.Read?.Why ?? "is not in the game's files")}.");
+            var bad = g.Where(x => _meshes.ContainsKey(x.s.Mesh!) && !Readable(x.s.Mesh!)).Select(x => (x.p, x.s, x.i)).FirstOrDefault();
+            if (bad.p is null || !_said.Add((g.Key, bad.s.Mesh!))) continue;
+            var instead = MeshOf(bad.i) is { } used ? Path.GetFileName(used)
+                        : !Readable(bad.s.Instead) && bad.s.Instead is not null && !_meshes.ContainsKey(bad.s.Instead) ? null      // its fallback is still being read
+                        : bad.p.Marker ? "a stem" : "a diamond";
+            if (instead is null) { _said.Remove((g.Key, bad.s.Mesh!)); continue; }
+            said.Add($"The Markers layer draws {g.Key} as {instead}: its shape {bad.s.Mesh} {(_meshes[bad.s.Mesh!].Why ?? "is not in the game's files")}.");
         }
         Rebuild();
         return said;
+    }
+
+    bool Readable(string? mesh) => mesh is not null && _meshes.GetValueOrDefault(mesh) is { Triangles.Count: > 0 };
+
+    /// <summary>The mesh place <paramref name="i"/> is drawn with now: its shape's own, else its fallback mesh, once read;
+    /// null while neither is (it is then its stem or diamond).</summary>
+    string? MeshOf(int i)
+    {
+        var s = _shapes[i];
+        if (s.Draw != MarkerDraw.Mesh) return null;
+        return Readable(s.Mesh) ? s.Mesh : Readable(s.Instead) ? s.Instead : null;
     }
 
     /// <summary>Each kind in this scene with how many it has, editor markers first, then the most numerous: the Markers
@@ -225,7 +268,7 @@ internal sealed class MarkerGizmos : IRenderOverlay
     {
         var s = _shapes[i];
         if (s.Draw != MarkerDraw.Mesh) return s.Draw;
-        return _meshes?.GetValueOrDefault(s.Mesh!) is { Triangles.Count: > 0 } ? MarkerDraw.Mesh : s.Fallback(_places[i].Marker).Draw;
+        return MeshOf(i) is not null ? MarkerDraw.Mesh : s.Fallback(_places[i].Marker).Draw;
     }
 
     /// <summary>Draw again from the places whose kind the menu has on.</summary>
@@ -244,11 +287,15 @@ internal sealed class MarkerGizmos : IRenderOverlay
             {
                 case MarkerDraw.Mesh:
                     var min = new Vector3(float.MaxValue); var max = new Vector3(float.MinValue);
-                    foreach (var t in _meshes![_shapes[i].Mesh!].Triangles)
+                    var mesh = MeshOf(i)!;
+                    // a tint stands for the colours of a model that has none of its own (the dragon), never for its fallback's
+                    var tint = mesh == _shapes[i].Mesh ? _shapes[i].Tint : null;
+                    foreach (var t in _meshes[mesh].Triangles)
                     {
                         Vector3 a = p.World(t.A, turn), b = p.World(t.B, turn), c = p.World(t.C, turn);
                         min = Vector3.Min(min, Vector3.Min(a, Vector3.Min(b, c))); max = Vector3.Max(max, Vector3.Max(a, Vector3.Max(b, c)));
-                        Shell(byAlpha, new Vector3(t.Colour.X, t.Colour.Y, t.Colour.Z), Math.Clamp(t.Colour.W, MinAlpha, MaxAlpha), a, b, c);
+                        var col = tint ?? t.Colour;
+                        Shell(byAlpha, new Vector3(col.X, col.Y, col.Z), Math.Clamp(col.W, MinAlpha, MaxAlpha), a, b, c);
                         tris++;
                     }
                     _boxes[i] = (min, max);
@@ -305,7 +352,7 @@ internal sealed class MarkerGizmos : IRenderOverlay
     {
         foreach (var g in Enumerable.Range(0, _places.Count).Where(i => ViewLayers.MarkerKindOn(_places[i].Kind)).GroupBy(i => _places[i].Kind))
         {
-            var words = g.Select(i => DrawnAs(i) switch { MarkerDraw.Mesh => _shapes[i].Mesh!, MarkerDraw.Volume => "volume", MarkerDraw.Stem => "stem", _ => "diamond" })
+            var words = g.Select(i => DrawnAs(i) switch { MarkerDraw.Mesh => MeshOf(i)!, MarkerDraw.Volume => "volume", MarkerDraw.Stem => "stem", _ => "diamond" })
                          .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
             int first = g.First();
             float size = _boxes[first] is { } bx ? Vector3.Distance(bx.Min, bx.Max) : 96f;

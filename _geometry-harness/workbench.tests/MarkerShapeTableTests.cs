@@ -9,6 +9,7 @@ namespace WorkbenchTests;
 /// <summary>Item 38: which shape each kind of place takes in the Markers layer (<see cref="MarkerShapeTable"/>, its one owner).</summary>
 public sealed class MarkerShapeTableTests
 {
+    const string PAD = @"Meshes\Markers\Marker_DragonLanding.nif";
     static readonly FormKey Key = new(ModKey.FromNameAndExtension("Skyrim.esm"), 0x800), Base = new(ModKey.FromNameAndExtension("Skyrim.esm"), 0x34);
 
     static MarkerPlace Place(bool marker, string? type, string? edid = null, string? model = null, string? light = null, PlacedPrimitiveInfo? prim = null) =>
@@ -75,6 +76,58 @@ public sealed class MarkerShapeTableTests
         Assert.Equal(MarkerDraw.Diamond, MarkerShapeTable.For(Place(false, null)).Draw);               // "Other, no model"
         Assert.Equal(MarkerDraw.Diamond, MarkerShapeTable.For(Place(false, "Activator", "NoModelActivator")).Draw);
         Assert.Equal(MarkerDraw.Stem, MarkerShapeTable.For(Place(true, "Static", "XMarker")).Draw);     // a marker whose model was not read
+    }
+
+    [Fact]
+    public void A_dragon_landing_marker_is_its_pad_or_the_tinted_dragon_with_the_pad_instead()
+    {
+        var landing = Place(true, "Static", "DragonMarker", PAD);
+        Assert.Equal(new MarkerShape(MarkerDraw.Mesh, PAD), MarkerShapeTable.For(landing));                       // the default
+        Assert.Equal(new MarkerShape(MarkerDraw.Mesh, PAD), MarkerShapeTable.For(landing, DragonLanding.Pad));
+        var dragon = MarkerShapeTable.For(landing, DragonLanding.Dragon);
+        Assert.Equal(new MarkerShape(MarkerDraw.Mesh, MarkerShapeTable.DragonMesh, MarkerShapeTable.DragonTint, PAD), dragon);
+        Assert.Equal(MarkerDraw.Stem, dragon.Fallback(true).Draw);                                                 // neither readable
+        // the choice changes the landing marker alone
+        foreach (var other in new[] { Place(true, "Static", "XMarker", "MarkerX.nif"), Place(false, "Light", "L", light: "spot"), Place(true, "Static", "XMarker") })
+            Assert.Equal(MarkerShapeTable.For(other), MarkerShapeTable.For(other, DragonLanding.Dragon));
+    }
+
+    static MarkerShapesRead Tri(float size, Vector4 colour) =>
+        new([new ColouredTriangle(new(-size, -size, 0), new(size, -size, 0), new(0, size, 0), colour)], 1, null);
+
+    [Fact]
+    public void The_dragon_choice_redraws_the_markers_from_the_meshes_read_and_falls_back_to_the_pad()
+    {
+        var at = new MarkerPlace(Key, new Vector3(100, 200, 0), new Vec3(0, 0, 0), true, "DragonMarker", Base, "DragonMarker", 2f, PAD, "Static", null, null);
+        var g = new MarkerGizmos(new[] { at });
+        string padMesh = MarkerShapeTable.MeshPath(PAD);
+        Assert.Equal(new[] { padMesh }, g.MeshesToRead());
+        Assert.Empty(g.UseMeshes(new Dictionary<string, MarkerShapesRead> { [padMesh] = Tri(700, new(0.77f, 0.23f, 0.17f, 0.25f)) }));
+        Assert.Equal(padMesh, g.KindSamples().Single().DrawnAs);
+        Assert.Equal(2800f * MathF.Sqrt(2f), g.KindSamples().Single().Size, 1f);         // placed at the reference's scale
+
+        g.Choose(DragonLanding.Dragon);                                                      // only the dragon is still to read
+        Assert.Equal(new[] { MarkerShapeTable.DragonMesh }, g.MeshesToRead());
+        Assert.Empty(g.MeshesToRead());                                                      // asked for once
+        Assert.Equal(padMesh, g.KindSamples().Single().DrawnAs);                            // the pad until the dragon is read
+        Assert.Empty(g.UseMeshes(new Dictionary<string, MarkerShapesRead> { [MarkerShapeTable.DragonMesh] = Tri(900, new(0.7f, 0.7f, 0.7f, 0.5f)) }));
+        Assert.Equal(MarkerShapeTable.DragonMesh, g.KindSamples().Single().DrawnAs);
+
+        g.Choose(DragonLanding.Pad);                                                         // back: nothing read again
+        Assert.Empty(g.MeshesToRead());
+        Assert.Equal(padMesh, g.KindSamples().Single().DrawnAs);
+
+        // a dragon model that cannot be read: the pad instead, said once
+        var h = new MarkerGizmos(new[] { at }, DragonLanding.Dragon);
+        Assert.Equal(new[] { MarkerShapeTable.DragonMesh, padMesh }, h.MeshesToRead().Order(StringComparer.OrdinalIgnoreCase).ToArray());
+        var said = h.UseMeshes(new Dictionary<string, MarkerShapesRead>
+        {
+            [MarkerShapeTable.DragonMesh] = new([], 0, "is not in the game's files"),
+            [padMesh] = Tri(700, new(0.77f, 0.23f, 0.17f, 0.25f)),
+        });
+        Assert.Equal("The Markers layer draws DragonMarker as Marker_DragonLanding.nif: its shape " + MarkerShapeTable.DragonMesh + " is not in the game's files.", Assert.Single(said));
+        Assert.Equal(padMesh, h.KindSamples().Single().DrawnAs);
+        Assert.Empty(h.UseMeshes(new Dictionary<string, MarkerShapesRead>()));
     }
 
     [Fact]
