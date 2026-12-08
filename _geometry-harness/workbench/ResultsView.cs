@@ -199,7 +199,7 @@ internal static class ResultsView
                     + "; cyan: the row's object, magenta: its other object. " + NotScoredMeans;
         // the finer filters, the notes and the marks' legend fold away, so the rows keep the height
         var about = new StackPanel { Margin = new Thickness(6, 2, 6, 2) };
-        about.Children.Add(cats); about.Children.Add(HeldLine); about.Children.Add(NotesLine); about.Children.Add(Legend);
+        about.Children.Add(cats); about.Children.Add(NotesLine); about.Children.Add(Legend);
         var aboutBox = new Expander { Header = "More filters, notes and the scene's marks", IsExpanded = false, Content = about, Margin = new Thickness(6, 0, 6, 2) };
         var panel = new DockPanel();
         // the pair list with its label, so it reads as a choice and not as a summary line
@@ -210,7 +210,8 @@ internal static class ResultsView
         pairRow.Children.Add(pairLabel); pairRow.Children.Add(PairBox);
         // the explanations are tooltips, not lines of grey text: what "addressed" means on the filters, the count on the header
         filters.ToolTip = AddressedMeans + " " + NotScoredMeans;
-        foreach (var top in new UIElement[] { Header, pairRow, filters, controls, aboutBox }) { DockPanel.SetDock(top, Dock.Top); panel.Children.Add(top); }
+        // a check not validated is said under the header, never folded away (review of round 6, point 10)
+        foreach (var top in new UIElement[] { Header, HeldLine, pairRow, filters, controls, aboutBox }) { DockPanel.SetDock(top, Dock.Top); panel.Children.Add(top); }
         // the open row's values fill the tab; the rows themselves are the table the window shows across its full width
         // under the view (Table), while this tab is in front
         // under them, the open row's values and the load order its scene is built on share the pane, the load order the larger
