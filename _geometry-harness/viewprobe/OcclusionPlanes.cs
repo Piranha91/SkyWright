@@ -90,6 +90,10 @@ static class PlanePalette
     public static readonly Vector3 Inherited = new(1.00f, 0.78f, 0.15f);
     public static readonly Vector3 Added = new(0.90f, 0.25f, 0.95f);
     public static readonly Vector3 Moved = new(0.10f, 0.80f, 0.75f);
+    /// <summary>The planes' outline in the solid style (item 60): one colour for every plane, the white 120 of the 123
+    /// planes Capital Whiterun Expansion places carry in their own record (XPRM colour; three carry red). Not established
+    /// as the colour the game shows a plane in: a named value, to be replaced from a picture of the planes in game.</summary>
+    public static readonly Vector3 SolidStyle = new(1f, 1f, 1f);
     /// <summary>The tint a culled ref wears in the `diff` occlusion preview: a red wash, distinct from the
     /// finding's red outline by being a surface tint rather than a line.</summary>
     public static readonly Vector3 CulledTint = new(1.00f, 0.15f, 0.10f);
@@ -286,11 +290,12 @@ static class PlaneOverlay
 
     public static float HalfWidthAt(float d) => Math.Clamp(d * 0.0015f, 0.5f, 20f);
 
-    public static (List<float> QuadFill, List<float> BoxFill, List<float> Solid, List<float> Dash)
+    public static (List<float> QuadFill, List<float> BoxFill, List<float> Solid, List<float> Dash, List<float> SolidStyle)
         Build(IReadOnlyList<PlaneRender> planes, Vector3 eye)
     {
         var quadFill = new List<float>(); var boxFill = new List<float>();
-        var solid = new List<float>(); var dash = new List<float>();
+        var solid = new List<float>(); var dash = new List<float>(); var style = new List<float>();
+        var white = PlanePalette.SolidStyle / 1.5f;
         foreach (var p in planes)
         {
             var col = p.Colour / 1.5f;                       // pre-divided for the overlay shader's x1.5 lift
@@ -299,6 +304,7 @@ static class PlaneOverlay
                 var q = p.Quad;
                 Fill(quadFill, q, col);
                 Outline(solid, dash, new[] { q[0], q[1], q[2], q[3], q[0] }, col, eye);
+                TexturedScene.Overlay.SolidPolyline(style, new[] { q[0], q[1], q[2], q[3], q[0] }, white, HalfWidthAt, eye);
             }
             else
             {
@@ -306,10 +312,13 @@ static class PlaneOverlay
                 foreach (var (ring, _) in PlaneGeometry.BoxFaces)
                     Fill(boxFill, new[] { c[ring[0]], c[ring[1]], c[ring[2]], c[ring[3]] }, col);
                 foreach (var (a, b) in PlaneGeometry.BoxEdges)
+                {
                     Outline(solid, dash, new[] { c[a], c[b] }, col, eye);
+                    TexturedScene.Overlay.SolidPolyline(style, new[] { c[a], c[b] }, white, HalfWidthAt, eye);
+                }
             }
         }
-        return (quadFill, boxFill, solid, dash);
+        return (quadFill, boxFill, solid, dash, style);
     }
 
     static void Fill(List<float> dst, Vector3[] ring, Vector3 col)

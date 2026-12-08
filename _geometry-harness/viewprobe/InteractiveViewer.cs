@@ -205,6 +205,8 @@ sealed class InteractiveOptions
     public Dictionary<string, List<GlMesh>> LayerMeshes = new();   // "terrain", "water", "grass": the build's meshes of each
     public bool ShowCellOutline = true;                    // the target cell's white dashed outline, read per frame by the overlay draw
     public bool CellOutlineThrough = true;                 // that outline drawn through what stands in front of it (false: depth-tested), read per frame
+    public bool PlaneOutlineThrough = true;                // the planes' outlines drawn (dashed) through what stands in front of them (false: hidden behind it), read per frame
+    public bool PlaneOutlineSolid;                         // the planes' outlines as one solid line in PlanePalette.SolidStyle (false: provenance colours, dashed where hidden), read per frame
 
     // ---- the live scene (LiveScene.cs): cells a host adds to and drops from the scene it shows, without a rebuild ----------
     public LiveSession? Live;                              // set by the build just before the host's loop; dead after it

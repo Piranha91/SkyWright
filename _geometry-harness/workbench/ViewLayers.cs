@@ -11,9 +11,10 @@ namespace Workbench;
 /// <summary>A layer of the 3D view that the toolbar above the view's buttons switches.</summary>
 internal enum Layer { Navmesh, Borders, Markers, Planes, Terrain, Water, Grass, Trees, Clutter, Statics, Marks, Boxes, Outlines }
 
-/// <summary>The cell borders' options, on the arrow beside their button: the dashed outline drawn through what stands
-/// in front of it, and the fence (the translucent curtain standing on the outline).</summary>
-internal enum BorderOption { Through, Fence }
+/// <summary>A layer's options, on the arrow beside its button. The cell borders': the dashed outline drawn through what
+/// stands in front of it, and the fence (the translucent curtain standing on the outline). The occlusion planes' (item
+/// 60): the outline drawn through what stands in front of it, and the outline as one solid line.</summary>
+internal enum LayerOption { Through, Fence, PlaneThrough, PlaneSolid }
 
 /// <summary>The window's choice of layers: one on or off per layer, kept across cell switches (the choice is the
 /// window's, not the scene's). What each scene can draw is <see cref="SceneLayers"/>.</summary>
@@ -27,7 +28,7 @@ internal static class ViewLayers
         new(Layer.Navmesh, "navmesh", "Navmesh", "the navmesh, as a translucent sheet with its triangle edges; red where a finding names it", true),
         new(Layer.Borders, "borders", "Cell borders", "the exterior cell grid: a white dashed outline around this scene's cell; the arrow beside the button draws it through objects or adds a fence (a gold curtain around this cell, pale blue around the cells loaded beside it)", true),
         new(Layer.Markers, "markers", "Markers", "objects the game does not draw, in the Creation Kit's marker shapes (a yellow diamond where none exists); the arrow chooses which kinds", false),
-        new(Layer.Planes, "planes", "Occlusion", "occlusion planes: grey vanilla, gold inherited, magenta added, teal moved", false),
+        new(Layer.Planes, "planes", "Occlusion", "occlusion planes: grey vanilla, gold inherited, magenta added, teal moved; the arrow beside the button hides their outlines behind objects or draws them as one solid line", false),
         new(Layer.Terrain, "terrain", "Terrain", "the landscape", true),
         new(Layer.Water, "water", "Water", "the water surfaces", true),
         new(Layer.Grass, "grass", "Grass", "the grass the landscape grows", true),
@@ -43,33 +44,51 @@ internal static class ViewLayers
 
     static readonly Dictionary<Layer, bool> On = All.ToDictionary(i => i.Layer, i => i.Default);
 
-    internal sealed record OptionInfo(BorderOption Option, string Name, string Label, string Tip);
+    internal sealed record OptionInfo(LayerOption Option, string Name, string Label, string Tip, Layer Owner = Layer.Borders, bool Default = false);
 
     /// <summary>The cell borders' options, both off by default: the outline hides behind what stands in front of it, and
     /// no fence stands on it.</summary>
     internal static readonly IReadOnlyList<OptionInfo> BorderOptions = new OptionInfo[]
     {
-        new(BorderOption.Through, "through", "Draw through objects", "the dashed outline drawn through anything in front of it, so the whole border shows behind a hill or a building"),
-        new(BorderOption.Fence, "fence", "Show fence", "a translucent curtain standing on the border: gold around this cell, pale blue around the cells loaded beside it"),
+        new(LayerOption.Through, "through", "Draw through objects", "the dashed outline drawn through anything in front of it, so the whole border shows behind a hill or a building"),
+        new(LayerOption.Fence, "fence", "Show fence", "a translucent curtain standing on the border: gold around this cell, pale blue around the cells loaded beside it"),
     };
 
-    static readonly Dictionary<BorderOption, bool> Options = BorderOptions.ToDictionary(o => o.Option, _ => false);
-    internal static bool IsOn(BorderOption o) => Options[o];
+    /// <summary>The occlusion planes' options (item 60): drawn through objects by default (each outline dashed where it is
+    /// hidden, as it always was), in provenance colours.</summary>
+    internal static readonly IReadOnlyList<OptionInfo> PlaneOptions = new OptionInfo[]
+    {
+        new(LayerOption.PlaneThrough, "through", "Draw through objects", "each plane's outline drawn through anything in front of it, so a plane behind a wall or a hill still shows", Layer.Planes, Default: true),
+        new(LayerOption.PlaneSolid, "solid", "Solid outline", "each plane's outline as one solid white line, instead of its provenance colour with dashes where it is hidden", Layer.Planes),
+    };
+
+    internal static IEnumerable<OptionInfo> AllOptions => BorderOptions.Concat(PlaneOptions);
+    /// <summary>The options a layer has on its arrow (none for most).</summary>
+    internal static IReadOnlyList<OptionInfo> OptionsOf(Layer l) => AllOptions.Where(o => o.Owner == l).ToList();
+
+    static readonly Dictionary<LayerOption, bool> Options = AllOptions.ToDictionary(o => o.Option, o => o.Default);
+    internal static bool IsOn(LayerOption o) => Options[o];
 
     // ---- the Markers arrow's menu (item 5): which kinds draw, by name, the window's choice kept across scenes ---------
     static readonly HashSet<string> MarkerKindsOff = new(StringComparer.OrdinalIgnoreCase);
     internal static bool MarkerKindOn(string kind) => !MarkerKindsOff.Contains(kind);
     internal static void ChooseMarkerKind(string kind, bool on) { if (on) MarkerKindsOff.Remove(kind); else MarkerKindsOff.Add(kind); }
-    internal static void Choose(BorderOption o, bool on) => Options[o] = on;
-    internal static OptionInfo Of(BorderOption o) => BorderOptions.First(i => i.Option == o);
+    internal static void Choose(LayerOption o, bool on) => Options[o] = on;
+    internal static OptionInfo Of(LayerOption o) => AllOptions.First(i => i.Option == o);
 
     /// <summary>The script's <c>borders through|fence on|off</c> step, or the sentence refusing it.</summary>
-    internal static ((BorderOption Option, bool On)? Step, string? Why) ParseBorderStep(IReadOnlyList<string> a)
+    internal static ((LayerOption Option, bool On)? Step, string? Why) ParseBorderStep(IReadOnlyList<string> a) => ParseOptionStep(Layer.Borders, a);
+
+    /// <summary>A layer's <c>LAYER NAME on|off</c> option step (borders through, planes solid...), or the sentence refusing it.</summary>
+    internal static ((LayerOption Option, bool On)? Step, string? Why) ParseOptionStep(Layer layer, IReadOnlyList<string> a)
     {
-        string names = string.Join(" or ", BorderOptions.Select(o => o.Name));
-        if (a.Count != 3) return (null, $"the borders step is 'borders NAME on|off', with NAME {names}.");
-        var hit = BorderOptions.FirstOrDefault(o => string.Equals(o.Name, a[1].Trim(), StringComparison.OrdinalIgnoreCase));
-        if (hit is null) return (null, $"'{a[1]}' is not an option of the cell borders; use {names}.");
+        var opts = OptionsOf(layer);
+        string names = string.Join(" or ", opts.Select(o => o.Name)), word = Of(layer).Name;
+        string noun = layer switch { Layer.Borders => "the cell borders", Layer.Planes => "the occlusion planes", _ => $"the {Of(layer).Label.ToLowerInvariant()} layer" };
+        if (opts.Count == 0) return (null, $"{noun} have no options.");
+        if (a.Count != 3) return (null, $"the {word} step is '{word} NAME on|off', with NAME {names}.");
+        var hit = opts.FirstOrDefault(o => string.Equals(o.Name, a[1].Trim(), StringComparison.OrdinalIgnoreCase));
+        if (hit is null) return (null, $"'{a[1]}' is not an option of {noun}; use {names}.");
         return OnOff(a[2]) is { } on ? ((hit.Option, on), null) : (null, $"'{a[2]}' is not on or off.");
     }
 
@@ -89,7 +108,7 @@ internal static class ViewLayers
     /// <summary>Back to the defaults (a new window; the tests).</summary>
     internal static void Reset()
     {
-        foreach (var i in All) On[i.Layer] = i.Default; foreach (var o in BorderOptions) Options[o.Option] = false; MarkerKindsOff.Clear(); WantsNavmesh = false; _pose = null;
+        foreach (var i in All) On[i.Layer] = i.Default; foreach (var o in AllOptions) Options[o.Option] = o.Default; MarkerKindsOff.Clear(); WantsNavmesh = false; _pose = null;
         LodOn = true; foreach (var k in LodKinds) LodKindOn[k.Kind] = true;
     }
 
@@ -273,7 +292,7 @@ internal sealed class SceneLayers
     {
         layer = i.Name, label = i.Label, available = Has(i.Layer), on = ViewLayers.IsOn(i.Layer), shown = Shown(i.Layer),
         count = Count(i.Layer), why = Has(i.Layer) ? null : Why(i.Layer), canLoad = i.Layer == Layer.Navmesh && NavLoadable ? true : (bool?)null,
-        options = i.Layer == Layer.Borders ? ViewLayers.BorderOptions.ToDictionary(o => o.Name, o => ViewLayers.IsOn(o.Option)) : null,
+        options = ViewLayers.OptionsOf(i.Layer) is { Count: > 0 } os ? os.ToDictionary(o => o.Name, o => ViewLayers.IsOn(o.Option)) : null,
     }).ToList();
 }
 
@@ -282,14 +301,14 @@ internal sealed class SceneLayers
 internal sealed class LayerBar
 {
     readonly Dictionary<Layer, ToggleButton> _buttons = new();
-    readonly Dictionary<BorderOption, MenuItem> _options = new();
-    readonly Button? _borderArrow;
+    readonly Dictionary<LayerOption, MenuItem> _options = new();
+    readonly Dictionary<Layer, Button> _optionArrows = new();
     Button? _markerArrow;
     readonly Func<SceneLayers> _scene;
     readonly Func<IReadOnlyList<(string Kind, int Count)>> _markerKinds;
     internal UIElement Element { get; }
 
-    internal LayerBar(Func<SceneLayers> scene, Action<Layer, bool> press, Action<BorderOption, bool> option,
+    internal LayerBar(Func<SceneLayers> scene, Action<Layer, bool> press, Action<LayerOption, bool> option,
                       Func<IReadOnlyList<(string Kind, int Count)>>? markerKinds = null, Action<string, bool>? markerKind = null, Action<bool>? markerAll = null)
     {
         _scene = scene;
@@ -299,25 +318,25 @@ internal sealed class LayerBar
         Layer[] gap = { Layer.Terrain, Layer.Marks };       // overlays | the scene's own geometry | marks
         foreach (var i in ViewLayers.All)
         {
-            bool arrow = i.Layer is Layer.Borders || i.Layer is Layer.Markers && markerKind is not null;
+            bool arrow = ViewLayers.OptionsOf(i.Layer).Count > 0 || i.Layer is Layer.Markers && markerKind is not null;
             var b = new ToggleButton { Content = i.Label, Margin = new Thickness(gap.Contains(i.Layer) ? 12 : 2, 2, arrow ? 0 : 2, 2), Padding = new Thickness(6, 1, 6, 1), Focusable = false };
             ToolTipService.SetShowOnDisabled(b, true);
             var layer = i.Layer;
             b.Click += (_, _) => press(layer, b.IsChecked == true);
             _buttons[layer] = b;
             row.Children.Add(b);
-            if (arrow && i.Layer == Layer.Borders) row.Children.Add(_borderArrow = OptionsArrow(option));
+            if (arrow && i.Layer != Layer.Markers) row.Children.Add(_optionArrows[i.Layer] = OptionsArrow(option, i.Layer));
             else if (arrow) row.Children.Add(_markerArrow = KindsArrow(markerKind!, markerAll ?? (on => { foreach (var (k, _) in _markerKinds()) markerKind!(k, on); })));
         }
         Element = row;
         Refresh();
     }
 
-    /// <summary>The arrow beside Cell borders: a menu of the borders' options, each a check box.</summary>
-    Button OptionsArrow(Action<BorderOption, bool> option)
+    /// <summary>The arrow beside a layer with options (Cell borders, Occlusion): a menu of its options, each a check box.</summary>
+    Button OptionsArrow(Action<LayerOption, bool> option, Layer layer)
     {
         var menu = new ContextMenu();
-        foreach (var o in ViewLayers.BorderOptions)
+        foreach (var o in ViewLayers.OptionsOf(layer))
         {
             var item = new MenuItem { Header = o.Label, IsCheckable = true, StaysOpenOnClick = true, ToolTip = Capital(o.Tip) + "." };
             var which = o.Option;
@@ -389,11 +408,14 @@ internal sealed class LayerBar
                                  : off == 0 ? $"Marker kinds: all {kinds.Count} shown. Choose which kinds draw."
                                  : $"Marker kinds: {kinds.Count - off} of {kinds.Count} shown. Choose which kinds draw.";
         }
-        if (_borderArrow is null) return;
-        bool borders = s.Has(Layer.Borders);
-        _borderArrow.IsEnabled = borders;
-        _borderArrow.ToolTip = borders ? "Cell border options: " + string.Join("; ", ViewLayers.BorderOptions.Select(o => $"{o.Label} {(ViewLayers.IsOn(o.Option) ? "on" : "off")}")) + "."
-                                       : $"Cell border options: {s.Why(Layer.Borders)}";
+        foreach (var (layer, arrowButton) in _optionArrows)
+        {
+            bool has = s.Has(layer);
+            string what = layer == Layer.Borders ? "Cell border options" : $"{ViewLayers.Of(layer).Label} options";
+            arrowButton.IsEnabled = has;
+            arrowButton.ToolTip = has ? $"{what}: " + string.Join("; ", ViewLayers.OptionsOf(layer).Select(o => $"{o.Label} {(ViewLayers.IsOn(o.Option) ? "on" : "off")}")) + "."
+                                      : $"{what}: {s.Why(layer)}";
+        }
         foreach (var (o, item) in _options) item.IsChecked = ViewLayers.IsOn(o);
     }
 

@@ -384,8 +384,9 @@ internal sealed class Script
                 _wait = 3; break;
             }
             case "borders":
+            case "planes":
             {
-                var (step, why) = ViewLayers.ParseBorderStep(a);
+                var (step, why) = ViewLayers.ParseOptionStep(a[0] == "planes" ? Layer.Planes : Layer.Borders, a);
                 if (step is { } st) _h.SetBorderOption(st.Option, st.On); else WorkbenchHost.Say("step refused: " + why);
                 _wait = 3; break;
             }

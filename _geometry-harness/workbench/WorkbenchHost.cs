@@ -2002,7 +2002,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             places.Count, _opt.LayerMeshes, DrawnAll().ToList(), _opt.BaseTypes);
         _layers = SceneLayers.From(facts, new LayerSwitches(
             Navmesh: on => { InteractiveViewer.ApplyNavMode(_opt, on ? navEntry : "off"); UpdateKey(); },
-            Planes: on => _opt.ShowPlanes = on,
+            Planes: on => { _opt.ShowPlanes = on; ApplyPlanes(); },
             Borders: on => { _bordersOn = on; ApplyBorders(); },
             Markers: on => { _markerGizmos.Enabled = on; if (on) ReadMarkerShapes(_markerGizmos); UpdateKey(); },   // read once shown, not before
             Marks: on => { _marks.Enabled = on; UpdateKey(); },
@@ -2080,11 +2080,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // the outline is the borders' own (it follows the scene's cell when the view recentres); viewprobe's draws only
         // when the scene has no borders overlay
         _opt.ShowCellOutline = _bordersOn && _borders is null;
-        _opt.CellOutlineThrough = ViewLayers.IsOn(BorderOption.Through);
+        _opt.CellOutlineThrough = ViewLayers.IsOn(LayerOption.Through);
         if (_borders is not null)
         {
-            _borders.Enabled = _bordersOn && ViewLayers.IsOn(BorderOption.Fence);
-            _borders.Outline = _bordersOn; _borders.Through = ViewLayers.IsOn(BorderOption.Through);
+            _borders.Enabled = _bordersOn && ViewLayers.IsOn(LayerOption.Fence);
+            _borders.Outline = _bordersOn; _borders.Through = ViewLayers.IsOn(LayerOption.Through);
         }
     }
 
@@ -2195,8 +2195,25 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _tip.IsOpen = true;
     }
 
-    internal string SetBorderOption(BorderOption o, bool on)
+    /// <summary>The occlusion planes' outline as the layer's two options say (item 60): drawn through what is in front or
+    /// hidden behind it, in provenance colours (dashed where hidden) or as one solid line.</summary>
+    void ApplyPlanes()
     {
+        _opt.PlaneOutlineThrough = ViewLayers.IsOn(LayerOption.PlaneThrough);
+        _opt.PlaneOutlineSolid = ViewLayers.IsOn(LayerOption.PlaneSolid);
+    }
+
+    internal string SetBorderOption(LayerOption o, bool on)
+    {
+        if (ViewLayers.Of(o).Owner == Layer.Planes)
+        {
+            ViewLayers.Choose(o, on);
+            ApplyPlanes();
+            var told = $"Occlusion planes: {ViewLayers.Of(o).Label} {(on ? "on" : "off")}"
+                     + (_layers.Has(Layer.Planes) ? (ViewLayers.IsOn(Layer.Planes) ? "" : "; the occlusion planes are hidden, so it shows when they are shown") : $"; {_layers.Why(Layer.Planes)}");
+            Say(told); UpdateStatus(); _layerBar?.Refresh(); Invalidate("layer");
+            return told;
+        }
         ViewLayers.Choose(o, on);
         ApplyBorders();
         var said = $"Cell borders: {ViewLayers.Of(o).Label} {(on ? "on" : "off")}"

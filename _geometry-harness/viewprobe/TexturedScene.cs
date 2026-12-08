@@ -3696,11 +3696,13 @@ static class TexturedScene
             // when asked, so a default render carries no plane geometry at all.
             if (showPlanes || interactive is not null)
             {
-                var (quadFill, boxFill, pSolid, pDash) = PlaneOverlay.Build(planes, cam.Eye);
+                var (quadFill, boxFill, pSolid, pDash, pStyle) = PlaneOverlay.Build(planes, cam.Eye);
                 if (quadFill.Count > 0) AddLayer("plane-quad", (quadFill.ToArray(), true, false, 4, PlaneOverlay.QuadAlpha));
                 if (boxFill.Count > 0) AddLayer("plane-box", (boxFill.ToArray(), true, false, 4, PlaneOverlay.BoxAlpha));
-                if (pSolid.Count > 0) AddLayer("plane-solid", (pSolid.ToArray(), true, false, 4, 1f));
-                if (pDash.Count > 0) AddLayer("plane-dash", (pDash.ToArray(), false, false, 4, 1f));
+                // tags 6-8 (item 60): the outline's own, so a host chooses its style and whether it shows through what is in front
+                if (pSolid.Count > 0) AddLayer("plane-solid", (pSolid.ToArray(), true, false, 6, 1f));
+                if (pDash.Count > 0) AddLayer("plane-dash", (pDash.ToArray(), false, false, 7, 1f));
+                if (pStyle.Count > 0 && interactive is not null) AddLayer("plane-solid-style", (pStyle.ToArray(), false, false, 8, 1f));
                 int nPortal = planes.Count(p => p.Kind == PlaneKind.PortalBox);
                 Console.WriteLine($"   planes layer: {planes.Count} {(showPlanes ? "drawn" : "resident, hidden until L")} — {nPortal} PortalBox as translucent mid-quads, "
                                 + $"{planes.Count - nPortal} Box as fainter boxes; outline solid where visible, dashed where hidden; "
@@ -3758,7 +3760,11 @@ static class TexturedScene
                     if (nav == 1 && interactive is { ShowNavWire: false }) continue;
                     if (nav == 2 && interactive is { ShowNavRedWire: false }) continue;
                     if (nav == 3 && interactive is { ShowRoute: false }) continue;
-                    if (nav == 4 && interactive is { ShowPlanes: false }) continue;
+                    if (nav is 4 or 6 or 7 or 8 && interactive is { ShowPlanes: false }) continue;
+                    // the planes' outline: provenance colours, solid where seen and dashed where hidden (tags 6, 7), or one
+                    // solid line (tag 8, a host's choice only); the hidden part drawn only when the host draws it through
+                    if (nav is 6 or 7 && interactive is { PlaneOutlineSolid: true }) continue;
+                    if (nav == 8 && interactive is not { PlaneOutlineSolid: true }) continue;
                     if (nav == 5 && interactive is { ShowCellOutline: false }) continue;
                     // At alpha 1 this is what the loop always did; below it, ordinary source-alpha
                     // blending, which is the whole mechanism behind a translucent overlay layer.
@@ -3770,7 +3776,8 @@ static class TexturedScene
                     }
                     else { GL.Disable(EnableCap.Blend); GL.Uniform1(alphaLoc, 1.0f); }
                     // the cell outline is built drawn through everything; a host can have it hidden behind what is in front
-                    if (depthTested || (nav == 5 && interactive is { CellOutlineThrough: false })) { GL.Enable(EnableCap.DepthTest); GL.DepthFunc(DepthFunction.Lequal); }
+                    if (depthTested || (nav == 5 && interactive is { CellOutlineThrough: false })
+                        || (nav is 7 or 8 && interactive is { PlaneOutlineThrough: false })) { GL.Enable(EnableCap.DepthTest); GL.DepthFunc(DepthFunction.Lequal); }
                     else GL.Disable(EnableCap.DepthTest);
                     if (cullBack) { GL.Enable(EnableCap.CullFace); GL.CullFace(CullFaceMode.Back); }
                     else GL.Disable(EnableCap.CullFace);
@@ -3780,7 +3787,7 @@ static class TexturedScene
                         1 => "nav-wire",
                         2 => "red-nav-wire",
                         3 => "route",
-                        4 => "planes",
+                        4 or 6 or 7 or 8 => "planes",
                         _ => "grid-seam-outline-mask"
                     }, wireVbo, data, layerLabels?.GetValueOrDefault(data));
                     GL.DrawArrays(PrimitiveType.Triangles, 0, data.Length / 9);

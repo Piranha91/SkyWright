@@ -194,7 +194,7 @@ internal sealed class StateTools
         [Description("results: which setup a row's scene is built on: own (each row's own), before or after the patch.")] string? setup = null,
         [Description("results: the key of the row to open, as workbench_state's results list it (pair|f3, pair|e12, pair|o7).")] string? row = null,
         [Description("world: the FormKey of the cell to open.")] string? cell = null,
-        [Description("layer: the layer to switch, by its name (navmesh, borders, markers, planes, terrain, water, grass, trees, clutter, statics, marks, boxes, outlines), or a cell borders option (borders.through, borders.fence).")] string? layer = null,
+        [Description("layer: the layer to switch, by its name (navmesh, borders, markers, planes, terrain, water, grass, trees, clutter, statics, marks, boxes, outlines), or an option (borders.through, borders.fence, planes.through, planes.solid).")] string? layer = null,
         [Description("layer: true shows the layer, false hides it.")] bool? show = null,
         [Description("map: the worldspace to show, by EditorID or FormKey.")] string? worldspace = null,
         [Description("map: the point to centre on, [x, y] in Skyrim units (+X east, +Y north).")] double[]? map_centre = null,
@@ -259,10 +259,11 @@ internal sealed class StateTools
     static CallToolResult LayerOnUi(string? name, bool? show)
     {
         if (Shell.Current is not { } h) return Refuse("no scene is open, so there is no view to switch a layer of.");
-        if ((name ?? "").Trim().StartsWith("borders.", StringComparison.OrdinalIgnoreCase))
+        if ((name ?? "").Trim() is var nm && (nm.StartsWith("borders.", StringComparison.OrdinalIgnoreCase) || nm.StartsWith("planes.", StringComparison.OrdinalIgnoreCase)))
         {
-            if (show is not { } set) return Refuse("a cell borders option needs show: true to turn it on or false to turn it off.");
-            var (step, refused) = ViewLayers.ParseBorderStep(["borders", name!.Trim()["borders.".Length..], set ? "on" : "off"]);
+            var owner = nm.StartsWith("planes.", StringComparison.OrdinalIgnoreCase) ? Layer.Planes : Layer.Borders;
+            if (show is not { } set) return Refuse("a layer option needs show: true to turn it on or false to turn it off.");
+            var (step, refused) = ViewLayers.ParseOptionStep(owner, [ViewLayers.Of(owner).Name, nm[(nm.IndexOf('.') + 1)..], set ? "on" : "off"]);
             if (step is not { } st) return Refuse(refused!);
             var told = h.SetBorderOption(st.Option, st.On); Shell.SetBanner(told); return Answer(new { said = told, layers = h.Layers.State() });
         }

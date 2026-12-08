@@ -121,14 +121,31 @@ public class ViewLayersTests : IDisposable
     public void The_cell_border_options_start_off_parse_and_reset()
     {
         ViewLayers.Reset();
-        Assert.False(ViewLayers.IsOn(BorderOption.Through), "the outline is drawn through objects by default");
-        Assert.False(ViewLayers.IsOn(BorderOption.Fence), "the fence is shown by default");
-        Assert.Equal((BorderOption.Fence, true), ViewLayers.ParseBorderStep(new[] { "borders", "FENCE", "on" }).Step);
-        Assert.Equal((BorderOption.Through, false), ViewLayers.ParseBorderStep(new[] { "borders", "through", "off" }).Step);
+        Assert.False(ViewLayers.IsOn(LayerOption.Through), "the outline is drawn through objects by default");
+        Assert.False(ViewLayers.IsOn(LayerOption.Fence), "the fence is shown by default");
+        Assert.Equal((LayerOption.Fence, true), ViewLayers.ParseBorderStep(new[] { "borders", "FENCE", "on" }).Step);
+        Assert.Equal((LayerOption.Through, false), ViewLayers.ParseBorderStep(new[] { "borders", "through", "off" }).Step);
         Assert.Equal("'roof' is not an option of the cell borders; use through or fence.", ViewLayers.ParseBorderStep(new[] { "borders", "roof", "on" }).Why);
-        ViewLayers.Choose(BorderOption.Fence, true);
+        ViewLayers.Choose(LayerOption.Fence, true);
         ViewLayers.Reset();
-        Assert.False(ViewLayers.IsOn(BorderOption.Fence), "Reset kept the fence on");
+        Assert.False(ViewLayers.IsOn(LayerOption.Fence), "Reset kept the fence on");
+    }
+
+    [Fact]
+    public void The_occlusion_plane_options_start_through_and_dashed_parse_and_reset()
+    {
+        ViewLayers.Reset();
+        Assert.True(ViewLayers.IsOn(LayerOption.PlaneThrough), "the planes' outlines are drawn through objects by default, as they always were");
+        Assert.False(ViewLayers.IsOn(LayerOption.PlaneSolid), "the planes' outlines are dashed where hidden by default");
+        Assert.Equal(new[] { "through", "solid" }, ViewLayers.OptionsOf(Layer.Planes).Select(o => o.Name));
+        Assert.Equal((LayerOption.PlaneSolid, true), ViewLayers.ParseOptionStep(Layer.Planes, new[] { "planes", "Solid", "on" }).Step);
+        Assert.Equal((LayerOption.PlaneThrough, false), ViewLayers.ParseOptionStep(Layer.Planes, new[] { "planes", "through", "off" }).Step);
+        Assert.Equal("'fence' is not an option of the occlusion planes; use through or solid.", ViewLayers.ParseOptionStep(Layer.Planes, new[] { "planes", "fence", "on" }).Why);
+        Assert.Equal(Layer.Planes, ViewLayers.Of(LayerOption.PlaneSolid).Owner);
+        ViewLayers.Choose(LayerOption.PlaneThrough, false); ViewLayers.Choose(LayerOption.PlaneSolid, true);
+        ViewLayers.Reset();
+        Assert.True(ViewLayers.IsOn(LayerOption.PlaneThrough), "Reset left the planes hidden behind objects");
+        Assert.False(ViewLayers.IsOn(LayerOption.PlaneSolid), "Reset kept the solid outline");
     }
 
     [Fact]
