@@ -306,7 +306,7 @@ public sealed class OverlapIndex
             if (rec is IPlacedGetter pg) { Deletions.Note(plugin, pg.FormKey, pg.IsDeleted, pg.Placement is not null); continue; }
             if (rec is ICollisionLayerGetter coll)
             {
-                CollisionLayersByIndex[coll.Index] = (coll.FormKey, coll.EditorID, coll.Flags.HasFlag(CollisionLayer.Flag.NavmeshObstacle));
+                CollisionLayersByIndex[coll.Index] = (coll.FormKey, coll.EditorID, NavcutLayers.CutsNavmesh(coll.Flags));
                 CollisionLayerRecords[coll.Index] = (coll.FormKey, coll.EditorID, coll.Flags.HasFlag(CollisionLayer.Flag.TriggerVolume),
                                                      coll.Flags.HasFlag(CollisionLayer.Flag.Sensor), (coll.CollidesWith ?? []).Select(l => l.FormKey).ToList());
                 continue;

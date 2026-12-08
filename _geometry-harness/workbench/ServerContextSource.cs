@@ -157,7 +157,8 @@ internal sealed class ServerContextSource : IContextSource
             // XTRI is the collision layer's Index, not a link: the COLL record with that index says whether it cuts the navmesh
             var coll = await Records(new() { ["types"] = new[] { "COLL" }, ["where"] = new[] { $"Index = {index}" },
                 ["project"] = new Dictionary<string, object?> { ["form"] = "fields", ["fields"] = new[] { "Flags" } } }).ConfigureAwait(false);
-            navcut = Rows(coll, "matches").SelectMany(r => Rows(r, "fields")).Any(f => S(f, "path") == "Flags" && (S(f, "value") ?? "").Contains("NavmeshObstacle", StringComparison.Ordinal));
+            var flagged = Rows(coll, "matches").SelectMany(r => Rows(r, "fields")).Any(f => S(f, "path") == "Flags" && NavcutLayers.CutsNavmesh(S(f, "value")));
+            navcut = NavcutLayers.IsNavcut(index, _ => flagged);
         }
         // the base record: its type, EditorID and flags (the Is-Marker flag), by the same reader
         string? baseType = null, baseEdid = null; long baseRaw = 0;

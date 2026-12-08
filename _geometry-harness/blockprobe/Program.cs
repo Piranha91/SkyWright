@@ -333,7 +333,7 @@ for (int plugin = 0; plugin < paths.Count; plugin++)
                 bos.Record(rec);
                 if (rec is IPlacedGetter pg) { if (pg.IsDeleted) enableFacts.NoteDeleted(pg.FormKey); continue; }
                 if (rec is ICollisionLayerGetter coll)
-                { collByIndex[coll.Index] = (coll.EditorID, coll.Flags.HasFlag(CollisionLayer.Flag.NavmeshObstacle)); continue; }
+                { collByIndex[coll.Index] = (coll.EditorID, NavcutLayers.CutsNavmesh(coll.Flags)); continue; }
                 if (rec is IModeledGetter mo && mo.Model?.File is { } f && !string.IsNullOrWhiteSpace(f.GivenPath))
                 {
                     baseMesh[rec.FormKey] = (f.GivenPath, rec.GetType().Name.Replace("BinaryOverlay", ""));

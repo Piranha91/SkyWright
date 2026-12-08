@@ -1,5 +1,6 @@
 using System.Numerics;
 using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
 using SkyWright.Engine;
 using Workbench;
 using Xunit;
@@ -66,5 +67,20 @@ public sealed class CollisionBoxMarkerTests
         Assert.False(NavcutLayers.IsNavcut(35, i => layers.GetValueOrDefault(i)));
         Assert.False(NavcutLayers.IsNavcut(null, i => layers.GetValueOrDefault(i)));
         Assert.False(NavcutLayers.IsNavcut(7, i => layers.GetValueOrDefault(i)));             // a layer the table does not hold
+    }
+
+    /// <summary>B12: the one owner reads a COLL layer's flags as a record read writes them (the enum's own text, or a number
+    /// for bits with no name), so the workbench's server read and the probes' record read agree.</summary>
+    [Fact]
+    public void ALayersFlagsTextSaysWhetherItCutsTheNavmesh()
+    {
+        Assert.True(NavcutLayers.CutsNavmesh("NavmeshObstacle"));
+        Assert.True(NavcutLayers.CutsNavmesh((CollisionLayer.Flag.TriggerVolume | CollisionLayer.Flag.NavmeshObstacle).ToString()));
+        Assert.True(NavcutLayers.CutsNavmesh(((int)CollisionLayer.Flag.NavmeshObstacle).ToString()));
+        Assert.False(NavcutLayers.CutsNavmesh(CollisionLayer.Flag.Sensor.ToString()));
+        Assert.False(NavcutLayers.CutsNavmesh("0"));
+        Assert.False(NavcutLayers.CutsNavmesh(""));
+        Assert.False(NavcutLayers.CutsNavmesh(null));
+        Assert.True(NavcutLayers.CutsNavmesh(CollisionLayer.Flag.NavmeshObstacle | CollisionLayer.Flag.Sensor));
     }
 }
