@@ -262,6 +262,8 @@ Console.WriteLine($"cells touched by the states' changes: {wantedCells.Count:N0}
 RouteAsk? oracle = null;
 ActorAsk? actorAsk = null;   // task 3: where an arriving actor stands (route on only)
 long actorColumnsBuilt = 0, actorSolidTests = 0; double actorSeconds = 0;
+// B24: each object the route oracle left not tested for where it stands against a state's navcut boxes, for --json
+var routeNotTested = new System.Collections.Concurrent.ConcurrentBag<(string State, string Ref, string Why)>();
 Func<string>? routeFloorLine = null;
 Dictionary<FormKey, (FormKey Wrld, int X, int Y)>? routeCellGrid = null;
 long routeMeasured = 0, routeNoNav = 0, routeNoGeo = 0, routeSetAside = 0, routeNoCross = 0;
@@ -487,6 +489,7 @@ if (routeOn)
         {
             why = gateWhy;
             if (gated == RouteCutVerdict.None) Interlocked.Increment(ref routeNoCross);
+            else routeNotTested.Add((arm.Name, key.ToString(), gateWhy));
             return gated;
         }
         var graph = ni.Graph.Value;
@@ -688,7 +691,8 @@ if (population is not null)
     Console.WriteLine($"   population: {tally.OutsidePopulation:N0} changed reference-states not processed; distinct changed references kept by rule "
                     + string.Join(", ", new[] { "contact", "route-interior", "route-ring", "large-ref" }.Select(k => $"{k} {keptByRule.GetValueOrDefault(k):N0}"))
                     + $", dropped {keysDropped:N0}");
-Console.WriteLine($"   set aside (rule 6): {tally.NoBox:N0} changed refs without a box (no geometry or a navcut without a primitive); {tally.MarkerPrimitive:N0} changed markers carrying a primitive (unjudged); {tally.EditorMarker:N0} changed editor markers; {tally.NoBody:N0} changed lights, {tally.NoBodyActivator:N0} activators and {tally.NoBodyDoor:N0} doors with no model (no body); route: {routeNoNav:N0} in a cell without navmesh, {routeNoGeo:N0} without actor-solid geometry, {routeSetAside:N0} doors / movables, {routeNoCross:N0} never entering an actor column, {tally.RouteUnjudged:N0} unjudged");
+Console.WriteLine($"   set aside (rule 6): {tally.NoBox:N0} changed refs without a box (no geometry or a navcut without a primitive); {tally.MarkerPrimitive:N0} changed markers carrying a primitive (unjudged); {tally.EditorMarker:N0} changed editor markers; {tally.NoBody:N0} changed lights, {tally.NoBodyActivator:N0} activators and {tally.NoBodyDoor:N0} doors with no model (no body); route: {routeNoNav:N0} in a cell without navmesh, {routeNoGeo:N0} without actor-solid geometry, {routeSetAside:N0} doors / movables, {routeNoCross:N0} never entering an actor column, {tally.RouteUnjudged:N0} unjudged"
+    + (tally.RouteCutStand.Count == 0 ? "" : $" (of those, by where they stand against the state's navcut boxes: {string.Join(", ", tally.RouteCutStand.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key} {kv.Value:N0}"))})"));
 Console.WriteLine($"   changed references without a box, by cause: {tally.PlacedTrap:N0} placed hazards or traps (body not measured), {tally.EffectVolume:N0} effects meshes in no role, {tally.TypeOutsideRoles:N0} of a type in no role, {tally.OverSizeCap:N0} over the volume cap in no role (unjudged); {tally.Decal:N0} decals (set aside); {tally.NoBox:N0} with no geometry (NoBox)");
 // The placed hazards and traps above, by the arm's own base link (PlacedRef.ArmBase; Base is empty on those arms). Unjudged
 // still: this names the HAZD or PROJ for attribution, it does not judge a body. Never in --emit; the --json dump has every entry.
@@ -856,6 +860,7 @@ if (jsonPath is not null)
         placedTrapBases,
         actorCensus = tally.ActorCensus.Select(a => new { state = a.State, actor = a.Key.ToString(), placement = a.Placement.ToString(), detail = a.Detail }),
         actorColumnsBuilt, actorSolidTests, actorSeconds,
+        routeNotTested = routeNotTested.OrderBy(x => x.State, StringComparer.Ordinal).ThenBy(x => x.Ref, StringComparer.Ordinal).Select(x => new { state = x.State, reference = x.Ref, why = x.Why }).ToList(),
         perState = perState.Select(p => new { state = p.Arm.Name, flips = p.Arm.Flips.Select(f => f.ToString()), p.Changes, p.Rows, p.Conditional, ms = p.Ms }),
         rows = rows.Select(r => new
         {

@@ -105,8 +105,15 @@ static class NavcutRule
     /// is not the game's.</summary>
     public const string StraddlesWhy = "it stands partly on ground a navcut box takes away and partly beside the box, where SkyWright takes whole navmesh triangles out, so it was not tested";
 
-    /// <summary>Whether a reason is one of <see cref="Stand"/>'s (under, beside, partly in and partly beside a box).</summary>
-    public static bool CutStandReason(string? why) => why is UnderWhy or BesideWhy or StraddlesWhy;
+    /// <summary>The coverage key a check counts one of <see cref="Stand"/>'s reasons under (under, beside, partly in and
+    /// partly beside a box); null for any other reason.</summary>
+    public static string? CoverageKey(string? why) => why switch
+    {
+        UnderWhy => "NavcutUnder",
+        BesideWhy => "NavcutBeside",
+        StraddlesWhy => "NavcutStraddles",
+        _ => null,
+    };
 
     /// <summary>The Not tested reason for where an object stands (blockprobe and stateprobe both ask here); null for
     /// <see cref="CutStand.None"/>: the object is judged on the ground the cut left.</summary>
