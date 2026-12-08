@@ -279,7 +279,8 @@ internal static class PipelineView
         for (int i = 0; i < teeth.Count; i++)
         {
             var (id, g, el) = teeth[i];
-            Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
+            // a skipped check's label may wrap to a second line at a narrow width rather than be cut off: its row grows
+            Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 28 });
             Grid.SetRow(el, row); Grid.SetColumn(el, 1);
             el.Margin = new Thickness(0);
             Root.Children.Add(el);
@@ -338,18 +339,22 @@ internal static class PipelineView
 
     static FrameworkElement BypassLine(string id, string label, string? switchFor, double h)
     {
-        var g = new Grid { Height = h, ToolTip = Says(id), Background = Brushes.Transparent };
+        // the label has the row's width less the switch's column, and wraps there rather than run under the switch and be
+        // cut off (the held-back rows at a narrow panel, 2026-12-08)
+        var g = new Grid { MinHeight = h, ToolTip = Says(id), Background = Brushes.Transparent };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ContextMenu = Menu(id, g);
         var line = new Border { Height = 6, CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center, Background = B(Grey) };
+        Grid.SetColumnSpan(line, 2);
         Lines[id] = line;
         g.Children.Add(line);
         g.Children.Add(new Border
         {
-            Background = B(Theme.Back), Padding = new Thickness(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            // its whole label in its own tooltip when the row trims it (round 3, point 9)
-            Child = new TextBlock { Text = label, FontSize = 12, Foreground = B(Launcher.IsHeld(id) ? Theme.HeldBack : Theme.Dim), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = label },
+            Background = B(Theme.Back), Padding = new Thickness(12, 2, 12, 2), Margin = new Thickness(0, 2, 0, 2), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = label, FontSize = 12, Foreground = B(Launcher.IsHeld(id) ? Theme.HeldBack : Theme.Dim), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
         });
-        if (switchFor is not null) g.Children.Add(MakeSwitch(switchFor, false, h));
+        if (switchFor is not null) { var sw = MakeSwitch(switchFor, false, h); Grid.SetColumn(sw, 1); g.Children.Add(sw); }
         return g;
     }
 
