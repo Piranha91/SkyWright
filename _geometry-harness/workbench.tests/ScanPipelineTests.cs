@@ -56,8 +56,8 @@ public sealed class ScanPipelineTests : IDisposable
         Rec(exe, start + 0.5, end, outcome, stage: stage);
     }
 
-    void Row(string id, string arm, string status, string? detector = null, string? part = null, string? detail = null) =>
-        _ledger[$"{id}__{arm}" + (part is null ? "" : "__" + part)] = new { checkId = id, armId = arm, part, status, detector, detail };
+    void Row(string id, string arm, string status, string? detector = null, string? part = null, string? detail = null, string? receiptPath = null) =>
+        _ledger[$"{id}__{arm}" + (part is null ? "" : "__" + part)] = new { checkId = id, armId = arm, part, status, detector, detail, receiptPath };
 
     void Pipe(string stage, bool ended = false, double stageAt = 0)
     {
@@ -677,6 +677,37 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("na", route.Without.State);
         Assert.Equal("done", route.State);
         Assert.Equal("found something", route.Result);
+    }
+
+    /// <summary>B21: a check that read records but compared no field (his run's Cells check: 5 versions, 0 fields compared)
+    /// says "nothing compared" on its tube and pill, never "nothing found"; an emit from before the count had its own key says
+    /// it in its note, and is read the same; a check that compares no fields (no count) keeps "nothing found".</summary>
+    [Fact]
+    public void ACheckThatComparedNoFieldSaysNothingComparedNotNothingFound()
+    {
+        Pipe("evaluate", ended: true);
+        Directory.CreateDirectory(Path.Combine(_run, "evaluation", "receipts"));
+        var checks = new[] { ("records.cell-attributes", """{"Judged": 5, "Compared": 0}"""), ("geometry.route-cut", """{"Judged": 2}"""),
+                             ("records.contested-fields", """{"Judged": 3, "Note": "rows 0; fields compared 0; a version is judged when"}""") };
+        double t = 100;
+        foreach (var (id, line) in checks)
+        {
+            foreach (var arm in new[] { "baseline", "candidate-01" })
+            {
+                Check(id, arm, "recordprobe", t, t + 5); t += 6;
+                File.WriteAllText(Path.Combine(_run, "evaluation", "receipts", $"{id}__{arm}.json"), "{\"result\": {\"coverage\": [" + line + "]}}");
+                Row(id, arm, "completed", "no-finding", receiptPath: $"receipts/{id}__{arm}.json");
+            }
+        }
+        var m = Read(915, ended: true);
+        PipeCheck C(string id) => m.Checks.Single(c => c.Id == id);
+        Assert.Equal("done", C("records.cell-attributes").State);
+        Assert.Equal(CheckCoverage.NothingCompared, C("records.cell-attributes").Result);
+        Assert.Equal((CheckCoverage.NothingCompared, false), ScanPipeline.DoneWord(C("records.cell-attributes")));
+        Assert.Equal((CheckCoverage.NothingCompared, false), ScanPipeline.DoneWord(C("records.cell-attributes") with { Found = 0 }));
+        Assert.Equal("nothing found", C("geometry.route-cut").Result);
+        Assert.Equal(CheckCoverage.NothingCompared, C("records.contested-fields").Result);
+        Assert.Contains("compared nothing", StartPage.TallyLine(m, StartPage.WithClashes(m, null)));
     }
 
     /// <summary>Review of round 3, should-fix 1: a check runcontrol refused to start (ledger blocked(...), as lighting was in

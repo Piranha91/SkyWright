@@ -309,6 +309,15 @@ static class LostEditSelfTest
             var compared = Changed("Scale: NOT COMPARED here (not compared: a test)");
             return leftOut == "yes" && compared == "unknown" ? null : $"the winner changed it: left-out field '{leftOut}' (want yes), compared field '{compared}' (want unknown)";
         }),
+        ("LE16f (B21) the coverage line carries how many fields were compared: LE3's version 1; a version whose change is only file bookkeeping is judged and compares 0", () =>
+        {
+            var one = Run(Moved("Other.esp", "Base.esp")).Coverage[0];
+            var fx = Moved("Other.esp", "Base.esp");
+            fx.Recs[0] = fx.Recs[0] with { VsWinner = new() { ["Base.esp"] = new[] { "VersionControl=5 (Other.esp 6)" } } };
+            fx.Auth[("Base.esp", "Skyrim.esm", R1)] = new[] { "VersionControl=5 (Skyrim.esm 1)" };
+            var none = Run(fx).Coverage[0];
+            return one.Compared == 1 && none.Judged == 1 && none.Compared == 0 ? null : $"compared {one.Compared} (want 1); bookkeeping only: judged {none.Judged} (want 1), compared {none.Compared} (want 0)";
+        }),
         ("LE17 two plugins of one mod are 0 rows, counted as one mod's own business", () =>
             Expect(Run(Moved("Base - Extra.esp", "Base.esp")), [], [(RecordClashRule.SameModEdit, 1), (RecordClashRule.NotSelected, 1)])),
         ("LE18 a game file's version lost to a mod is 0 rows, counted as the game's own file", () =>

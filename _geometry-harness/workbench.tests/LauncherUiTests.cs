@@ -114,6 +114,10 @@ public sealed class LauncherUiTests : IDisposable
         Assert.Equal("failed", y.State);
         Assert.Contains("exit code 1", y.Line);
         Assert.Null(ProbeRuns.Verdict(ev, "c.none"));
+        // B21: a check that read records and compared no field says so, never "nothing found"
+        File.WriteAllText(Path.Combine(ev, "receipts", "c.json"), """{"result": {"coverage": [{"Judged": 5, "Compared": 0}]}}""");
+        Assert.Contains($"with the ticked mods: {CheckCoverage.NothingCompared} ({CheckCoverage.NothingComparedWhy})", ProbeRuns.Verdict(ev, "c.x")!.Line);
+        Assert.DoesNotContain("with the ticked mods: nothing found", ProbeRuns.Verdict(ev, "c.x")!.Line);
     }
 
     [Fact]

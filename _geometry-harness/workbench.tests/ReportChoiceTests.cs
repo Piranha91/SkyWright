@@ -313,6 +313,31 @@ public sealed class ReportChoiceTests
                 + string.Join("\n", open.Checks.Select(x => $"{x.Id}: ledger rows {ledger.Single(l => l.CheckId == x.Id).Rows}, pill {ScanPipeline.DoneWord(x)}")));
     }
 
+    /// <summary>B21 on the run copy: its Cells check read 5 versions and compared no field ("fields compared 0" in an emit from
+    /// before the count had its own key), so its line on Other issues says "nothing compared" with why in the tooltip, never
+    /// "nothing found". Its fields check judged none (an emit from before B18), so it is not that case; no other check is.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void TheRunCopysRecordChecksSayTheyComparedNothing()
+    {
+        var c = Read();
+        var s = c.Default.Checks.Single(x => x.CheckId == "records.cell-attributes");
+        Assert.True(s.ComparedNothing);
+        Assert.Equal(CheckCoverage.NothingCompared, CheckStatusWords.Short(s));
+        Assert.Contains(CheckCoverage.NothingComparedWhy, CheckStatusWords.Rows(s));
+        Assert.Equal(new[] { "records.cell-attributes" }, c.Default.Checks.Where(x => x.ComparedNothing).Select(x => x.CheckId).ToArray());
+    }
+
+    /// <summary>B21: a check's line says "nothing compared" whether or not its rows were compared with the setup without the
+    /// selected mods; a check with rows says its rows.</summary>
+    [Fact]
+    public void A_check_that_compared_nothing_never_reads_nothing_found_or_nothing_new()
+    {
+        var s = new CheckStatus("records.cell-attributes", "ran", 0, null) { ComparedNothing = true };
+        Assert.Equal(CheckCoverage.NothingCompared, CheckStatusWords.Short(s));
+        Assert.Equal(CheckCoverage.NothingCompared, CheckStatusWords.Short(s with { Before = 0 }));
+        Assert.Equal("nothing found", CheckStatusWords.Short(s with { ComparedNothing = false }));
+    }
+
     /// <summary>B4: open results always say which choice they are listed in; a scan whose folder records no choice is listed
     /// in today's and says it did not record one. A choice the modder makes here is theirs, so it is not called unrecorded.</summary>
     [Fact]

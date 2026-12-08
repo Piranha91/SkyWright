@@ -993,7 +993,7 @@ internal static class StartPage
     /// one that cannot be sorted, so it is never counted as a clash (B2).</summary>
     internal static int? WithClashes(PipeModel m, (Dictionary<string, int> Per, int Total)? clashes) =>
         clashes is { } cl ? cl.Per.Count(kv => kv.Value > 0)
-        : m.Checks.Any(c => c.State == "done" && c.Result != "nothing found") ? null : 0;
+        : m.Checks.Any(c => c.State == "done" && c.Result is not ("nothing found" or CheckCoverage.NothingCompared)) ? null : 0;
 
     /// <summary>The finished line while this scan's results are not open: the run's own rows are not sorted yet, so it says
     /// where the count is, never a count (B2).</summary>
@@ -1042,7 +1042,9 @@ internal static class StartPage
         var parts = new List<string>();
         if (withClashes is null) { if (done > 0) parts.Add($"{done} finished"); }
         else if (withClashes > 0) parts.Add($"{withClashes} found clashes");
-        if (done - withClashes > 0) parts.Add($"{done - withClashes} found nothing");
+        int comparedNothing = m.Checks.Count(c => c.State == "done" && c.Result == CheckCoverage.NothingCompared);   // B21: never counted as found nothing
+        if (done - withClashes - comparedNothing > 0) parts.Add($"{done - withClashes - comparedNothing} found nothing");
+        if (comparedNothing > 0) parts.Add($"{comparedNothing} compared nothing");
         parts.AddRange(Others(m));
         return parts.Count == 0 ? $"None of the {m.Planned} checks has a result." : $"Of the {m.Planned} check{(m.Planned == 1 ? "" : "s")}, {And(parts)}.";
     }

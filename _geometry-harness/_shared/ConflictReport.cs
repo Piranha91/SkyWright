@@ -91,12 +91,16 @@ public sealed record Predicate(string Kind, string A, string B, string FormKey, 
 /// <summary>One population a probe judged. <paramref name="Judged"/> and <paramref name="Unjudgeable"/> share the
 /// unit <paramref name="Population"/> names; <paramref name="SetAside"/> lists what the class excludes by
 /// definition (rule 6's counted exclusions — volume-scale, markers, non-obstructing types), so the reader sees
-/// them without their counting as unjudgeable. Every number comes from a counter the probe already prints.</summary>
+/// them without their counting as unjudgeable. Every number comes from a counter the probe already prints.
+/// <paramref name="Compared"/>: for a check that compares the fields of what it judged (the lost-edit checks), how many fields
+/// it compared; 0 while it judged something means it had nothing to compare, which is not "nothing found" (B21). Null for a
+/// check that compares no fields.</summary>
 public sealed record CoverageLine(string Population, long Judged,
                                   IReadOnlyDictionary<string, long>? Unjudgeable = null,
                                   IReadOnlyDictionary<string, long>? SetAside = null,
                                   string? Note = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? Compared { get; init; }
     [JsonIgnore] public long UnjudgeableTotal => Unjudgeable?.Values.Sum() ?? 0;
     /// <summary>unjudgeable / (judged + unjudgeable); 0 when nothing was in the population.</summary>
     [JsonIgnore] public double UnjudgeableFraction => Judged + UnjudgeableTotal == 0 ? 0 : (double)UnjudgeableTotal / (Judged + UnjudgeableTotal);

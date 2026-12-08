@@ -73,6 +73,8 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     /// "Everything" (<see cref="UnsortedListed"/>); in the default choice not listed, and said in one line.</summary>
     internal int Unsorted { get; init; }
     internal bool UnsortedListed { get; init; }
+    /// <summary>B21: it judged records but compared no field (<see cref="CheckCoverage"/>): it says "nothing compared", never "nothing found".</summary>
+    internal bool ComparedNothing { get; init; }
 }
 
 /// <summary>A check's rows in words: in a manual run, how many are new with the selected mods and how many were there before.</summary>
@@ -81,7 +83,7 @@ internal static class CheckStatusWords
     internal static string Rows(CheckStatus c) => (c.Before is { } b
         ? $"{c.Rows} new with the selected mods; {b} already there without them (not listed)"
         : $"{c.Rows} row(s)") + (c.Own > 0 ? $", {c.Own} of them in the mod itself" : "") + (c.UnsortedListed && c.Unsorted > 0 ? $", {c.Unsorted} of them not sorted" : "")
-        + string.Concat(c.Lines.Select(l => "; " + l));
+        + string.Concat(c.Lines.Select(l => "; " + l)) + (c.ComparedNothing ? "; " + CheckCoverage.NothingComparedWhy : "");
 
     /// <summary>A check that ran, as its line on the Other issues list says it: how many are new, or found; the counts
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
@@ -93,8 +95,8 @@ internal static class CheckStatusWords
               c.UnsortedListed && c.Unsorted > 0 ? $"{c.Unsorted} not sorted" : null,
           }.Where(x => x is not null))
         : c.Before is not null
-        ? (c.Rows is int n && n > 0 ? $"{n} new" : "nothing new")
-        : (c.Rows is int m && m > 0 ? $"{m} found" : "nothing found")) + string.Concat(c.Lines.Select(l => "; " + l));
+        ? (c.Rows is int n && n > 0 ? $"{n} new" : c.ComparedNothing ? CheckCoverage.NothingCompared : "nothing new")
+        : (c.Rows is int m && m > 0 ? $"{m} found" : c.ComparedNothing ? CheckCoverage.NothingCompared : "nothing found")) + string.Concat(c.Lines.Select(l => "; " + l));
 }
 
 internal sealed class BundleConflicts
@@ -499,7 +501,8 @@ internal sealed class BundleConflicts
             // "new with the selected mods" only when every row of the check was compared with the setup without them
             bool compared = !rows.Any(x => x.CheckId == check && x.NewOnArm is null) && !findings.Any(x => x.CheckId == check && x.NewOnArm is null && x.Role != "counted, not a clash");
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, state == "ran" && manual && compared && !checkLines.ContainsKey(check) ? before : null)
-                       { Lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? new List<string>() : new List<string>(), Execution = exec });
+                       { Lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? new List<string>() : new List<string>(), Execution = exec,
+                         ComparedNothing = state == "ran" && res.ValueKind == JsonValueKind.Object && res.TryGetProperty("coverage", out var cov) && CheckCoverage.ComparedNothing(cov) });
         }
         // a reference filed in its worldspace's persistent cell has no cell of its own to build; a Findings row names one
         // reference, so it says so instead of handing the viewer a cell it cannot open

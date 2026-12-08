@@ -317,7 +317,7 @@ static class LostEditCheck
         var line = new CoverageLine(population, judged, unjudged, setAside,
             $"rows {rows.Count}; fields compared {fields}; " + (ctx.Instrument
                 ? "INSTRUMENT: the earlier Python capture's rule (selected plugins as losers, against the plugin beneath, no between-mods clause), never a scan"
-                : "a version is judged when its plugin or the winner is in the selection, against what its plugin was made with"));
+                : "a version is judged when its plugin or the winner is in the selection, against what its plugin was made with")) { Compared = fields };
         return new CheckResult(rows, new[] { line }, detail);
     }
 

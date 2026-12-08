@@ -311,7 +311,7 @@ internal static class ScanPipeline
                 end = CheckEnds.For(endReason, p.Name, unreadable, endDetail, side: side);
             }
             // the result says what the tube says: a refusal reads "could not run here" also beside a setup that completed
-            string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here", "done" => Result(rows), _ => null };
+            string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here", "done" => Result(rows, r => Cached(Path.Combine(runDir, "evaluation", r.ReceiptPath!), p => CheckCoverage.ComparedNothing(p) ? "yes" : "") == "yes"), _ => null };
             // ready, and waiting for memory beside the checks of its group that run (item 35): said, never a silent wait
             bool memoryWait = state == "waiting" && memoryWaits.ContainsKey(p.Id);
             if (memoryWait) why = memoryWaits[p.Id];
@@ -345,10 +345,13 @@ internal static class ScanPipeline
     }
 
     /// <summary>The run's word on a finished check, from its ledger rows with the selected mods: "found something" when a
-    /// row found something, else "nothing found". Read only for a check whose state is done (a refused or failed check's
-    /// result follows its state).</summary>
-    static string? Result(IReadOnlyList<Row> rows) =>
-        rows.Count == 0 ? null : rows.Any(r => r.Arm != "baseline" && r.Detector == "finding") ? "found something" : "nothing found";
+    /// row found something; "nothing compared" when every row with them that found nothing read records but compared no field
+    /// (<see cref="CheckCoverage"/>, B21); else "nothing found". Read only for a check whose state is done (a refused or failed
+    /// check's result follows its state).</summary>
+    static string? Result(IReadOnlyList<Row> rows, Func<Row, bool> comparedNothing) =>
+        rows.Count == 0 ? null : rows.Any(r => r.Arm != "baseline" && r.Detector == "finding") ? "found something"
+        : rows.Where(r => r.Arm != "baseline" && r.Detector == "no-finding").ToList() is { Count: > 0 } on && on.All(r => r.ReceiptPath is not null && comparedNothing(r))
+            ? CheckCoverage.NothingCompared : "nothing found";
 
     /// <summary>A ledger status runcontrol gives a check it refused to start (<c>blocked(…)</c>).</summary>
     static bool Blocked(string status) => status.StartsWith("blocked(", StringComparison.Ordinal);
@@ -553,8 +556,8 @@ internal static class ScanPipeline
     /// review from the open results (Found, sorted by the report's choice); without them, "nothing found" only when the run
     /// has no row at all, else plain "done", since a row may be the mod's own or one that cannot be sorted (B2).</summary>
     internal static (string Word, bool Pill) DoneWord(PipeCheck c) => c.Found is { } n
-        ? (n > 0 ? ($"{n} to review", true) : ("nothing found", false))
-        : (c.Result == "nothing found" ? "nothing found" : "done", false);
+        ? (n > 0 ? ($"{n} to review", true) : (c.Result == CheckCoverage.NothingCompared ? CheckCoverage.NothingCompared : "nothing found", false))
+        : (c.Result is "nothing found" or CheckCoverage.NothingCompared ? c.Result! : "done", false);
 
     /// <summary>The line under the buttons when a scan has finished: how many checks found clashes, and how many; under
     /// "Everything", the mod's own issues (<paramref name="own"/>) counted apart, in their own words (items 61 (a) and 49).</summary>
