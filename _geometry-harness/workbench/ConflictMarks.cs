@@ -54,6 +54,7 @@ internal sealed class ConflictMarks : IRenderOverlay
     internal Action? Changed;
 
     RefOcclusion? _builtSel, _builtPartner;
+    (int Sel, int Partner) _builtHidden;
     List<float> _selTris = new(), _partnerTris = new(), _overlapTris = new(), _buriedTris = new();
     readonly List<OverlayLineSegment> _lines = new();
     List<(Vector3 A, Vector3 B)> _crossing = new();
@@ -117,6 +118,19 @@ internal sealed class ConflictMarks : IRenderOverlay
         }
     }
 
+    static int HiddenShapes(RefOcclusion? ro) => ro?.Shapes.Count(s => s.Mesh is { IsHiddenByHost: true }) ?? 0;
+
+    /// <summary>The selected and partner tints the next frame draws, rebuilt when the pair changes, and when the view hides
+    /// or shows a shape of either without changing the pair (an eye switched off in the key, item 44, or a layer): a hidden
+    /// object keeps no tint over what was behind it. Only the tints are rebuilt then; the crossing is not measured again.</summary>
+    internal (IReadOnlyList<float> Selected, IReadOnlyList<float> Partner) Tints()
+    {
+        if (!ReferenceEquals(Selected, _builtSel) || !ReferenceEquals(Partner, _builtPartner)) Rebuild();
+        var hidden = (HiddenShapes(Selected), HiddenShapes(Partner));
+        if (hidden != _builtHidden) { _builtHidden = hidden; _selTris = Triangles(Selected); _partnerTris = Triangles(Partner); }
+        return (_selTris, _partnerTris);
+    }
+
     /// <summary>Whether every shape of the reference is hidden by the view (then its outline is not drawn either).</summary>
     static bool AllHidden(RefOcclusion ro) => ro.Shapes.Count > 0 && ro.Shapes.All(s => s.Mesh is { IsHiddenByHost: true });
 
@@ -167,6 +181,7 @@ internal sealed class ConflictMarks : IRenderOverlay
     {
         _builtSel = Selected; _builtPartner = Partner;
         _selTris = Triangles(Selected); _partnerTris = Triangles(Partner);
+        _builtHidden = (HiddenShapes(Selected), HiddenShapes(Partner));
         _overlapTris = new(); _buriedTris = new(); _crossing = new(); Overlap = null; Buried = null;
         _measuring?.Cancel(); _burying?.Cancel();
         if (Selected is not { } a || Partner is not { } b) return;
@@ -333,7 +348,7 @@ internal sealed class ConflictMarks : IRenderOverlay
     public void Draw(GlRenderer renderer, in OverlayContext context)
     {
         if (!Enabled || (Selected is null && Partner is null && StandIn.Count == 0 && PointTris.Count == 0 && Route.Count == 0)) return;
-        if (!ReferenceEquals(Selected, _builtSel) || !ReferenceEquals(Partner, _builtPartner)) Rebuild();
+        Tints();
         // the solid tints, on the objects' own visible surfaces
         if (renderer.BeginOverlaySurfacePass(context, out var st))
         {

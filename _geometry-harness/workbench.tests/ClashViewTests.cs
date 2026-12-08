@@ -36,6 +36,22 @@ public sealed class ClashViewTests
         Assert.False(v.EyeOff(scaffold.Ref.RefKey));
     }
 
+    /// <summary>The object's cyan or magenta mark goes with it: a scaffold switched off in the key leaves no tint over the
+    /// manhole it covered, and its mark comes back with it.</summary>
+    [Fact]
+    public void AnObjectSwitchedOffInTheKeyLosesItsMarkToo()
+    {
+        var (_, v, scaffold, manhole) = Clash();
+        var marks = new ConflictMarks();
+        marks.Set(scaffold, manhole);
+        Assert.NotEmpty(marks.Tints().Selected);
+        v.SetEye(scaffold.Ref.RefKey, shown: false);
+        Assert.Empty(marks.Tints().Selected);
+        Assert.NotEmpty(marks.Tints().Partner);                           // the other object keeps its mark
+        v.SetEye(scaffold.Ref.RefKey, shown: true);
+        Assert.NotEmpty(marks.Tints().Selected);
+    }
+
     [Fact]
     public void AnEyeSwitchedBackOnLeavesOtherHidesInPlace()
     {
