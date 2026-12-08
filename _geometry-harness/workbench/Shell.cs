@@ -245,6 +245,7 @@ internal static class Shell
         AllRows.Checked += (_, _) => { ShowAll = true; FillConflicts(); };
         AllRows.Unchecked += (_, _) => { ShowAll = false; FillConflicts(); };
         var conflictsTab = new DockPanel();
+        DockPanel.SetDock(ConflictsChoice, Dock.Top); conflictsTab.Children.Add(ConflictsChoice);
         DockPanel.SetDock(AllRows, Dock.Top); DockPanel.SetDock(DecidedRows, Dock.Top); DockPanel.SetDock(FindingsOnlyRows, Dock.Top);
         conflictsTab.Children.Add(AllRows); conflictsTab.Children.Add(DecidedRows); conflictsTab.Children.Add(FindingsOnlyRows); conflictsTab.Children.Add(ConflictList);
         // a navmesh Findings row's repair (RepairDesk): previewed, then written to a new patch, read back and re-checked
@@ -304,6 +305,7 @@ internal static class Shell
         var repairBar = new StackPanel { Orientation = Orientation.Horizontal };
         repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite); repairBar.Children.Add(repairParents); repairBar.Children.Add(repairTakeBack);
         var findingsTab = new DockPanel();
+        DockPanel.SetDock(FindingsChoice, Dock.Top); findingsTab.Children.Add(FindingsChoice);
         DockPanel.SetDock(repairBar, Dock.Top);
         findingsTab.Children.Add(repairBar); findingsTab.Children.Add(FindingList);
         // Three tabs: Start (load, check), Conflicts (what was found, three ways), Explore (the load order as it is)
@@ -612,9 +614,19 @@ internal static class Shell
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException) { return (null, ex.Message); }
     });
 
+    /// <summary>B4: the line above each results list saying which choice it is listed in, whichever scan made it.</summary>
+    static readonly TextBlock ConflictsChoice = ChoiceLine(), FindingsChoice = ChoiceLine();
+    static TextBlock ChoiceLine() => new() { Margin = new Thickness(6, 4, 6, 2), TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim) };
+    static void ShowChoice(TextBlock line)
+    {
+        line.Text = Bundle is { Mode: { } m } b ? ReportChoice.Heading(m, b.ModeRecorded) : "";
+        line.Visibility = line.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     internal static void FillConflicts()
     {
         ConflictList.Items.Clear();
+        ShowChoice(ConflictsChoice);
         // the switches sort a check's rows: with no check open they have nothing to sort
         AllRows.Visibility = DecidedRows.Visibility = FindingsOnlyRows.Visibility = Bundle is null ? Visibility.Collapsed : Visibility.Visible;
         // a clash list loaded with no check open: its clashes, as written
@@ -689,6 +701,7 @@ internal static class Shell
     internal static void FillFindings()
     {
         FindingList.Items.Clear();
+        ShowChoice(FindingsChoice);
         // each ticked check first: ran with its rows, or why not, so a check that failed never reads as one that found nothing
         // and right under its line, that check's rows, one section per kind of issue (items 27, 28)
         bool manual = Bundle?.Manual == true;

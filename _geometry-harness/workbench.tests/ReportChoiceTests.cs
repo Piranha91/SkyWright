@@ -212,6 +212,44 @@ public sealed class ReportChoiceTests
                 + string.Join("\n", open.Checks.Select(x => $"{x.Id}: ledger rows {ledger.Single(l => l.CheckId == x.Id).Rows}, pill {ScanPipeline.DoneWord(x)}")));
     }
 
+    /// <summary>B4: open results always say which choice they are listed in; a scan whose folder records no choice is listed
+    /// in today's and says it did not record one. A choice the modder makes here is theirs, so it is not called unrecorded.</summary>
+    [Fact]
+    public void OpenResultsSayWhichChoiceTheyAreListedIn()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"b4-{Guid.NewGuid():N}");
+        var bundle = Path.Combine(dir, "run", "bundle");
+        Directory.CreateDirectory(bundle);
+        try
+        {
+            var whole = new BundleConflicts { Dir = bundle, PlanId = "p", Arm = "candidate-01", Targets = new[] { "Mod.esp" }, VerifyPath = "v", VerifySummary = "v", Rows = [], Notes = [], EmitsRead = [] };
+            var older = ReportChoice.ListIn(whole, bundle, ReportMode.LoadOrder);
+            Assert.Equal(ReportMode.LoadOrder, older.Mode);
+            Assert.False(older.ModeRecorded);
+            Assert.Equal("This scan did not record what it reports. Showing only conflicts with your load order.", ReportChoice.Heading(older.Mode!.Value, older.ModeRecorded));
+            Assert.True((older.Whole ?? older).In(ReportMode.Everything).ModeRecorded);   // the modder's own choice, as ApplyReport lists it
+            ReportChoice.Write(dir, ReportMode.Everything);
+            var recorded = ReportChoice.ListIn(whole, bundle, ReportMode.LoadOrder);
+            Assert.Equal(ReportMode.Everything, recorded.Mode);
+            Assert.True(recorded.ModeRecorded);
+            Assert.Equal("Showing everything, the mod's own issues too.", ReportChoice.Heading(recorded.Mode!.Value, recorded.ModeRecorded));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>B4 on the run copy, a scan made before the choice existed: opened as the app opens it, it is listed in today's
+    /// choice and its results say the scan did not record one.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void TheRunCopySaysItDidNotRecordItsChoice()
+    {
+        var c = Read();
+        Assert.Null(ReportChoice.Of(RunCopy!));
+        var listed = ReportChoice.ListIn(c.Whole, RunCopy!, ReportMode.Everything);
+        Assert.Equal(ReportMode.Everything, listed.Mode);
+        Assert.False(listed.ModeRecorded);
+        Assert.StartsWith("This scan did not record what it reports.", ReportChoice.Heading(listed.Mode!.Value, listed.ModeRecorded));
+    }
+
     [WhenSetFact("WB_RUNCOPY_BUNDLE")]
     public void TheCountsAndTheHeadlineFollowTheChoice()
     {

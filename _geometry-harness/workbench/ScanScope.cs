@@ -132,6 +132,16 @@ internal static class ReportChoice
     /// <summary>A few words near the results' headline saying which choice they were made with.</summary>
     internal static string Shown(ReportMode m) => m == ReportMode.Everything ? "Showing everything, the mod's own issues too" : "Showing only conflicts with your load order";
 
+    /// <summary>B4: the line above open results, whichever scan made them: the choice they are listed in, and, for a scan that
+    /// did not record its choice, that it did not and that today's is shown.</summary>
+    internal static string Heading(ReportMode m, bool recorded) => recorded ? Shown(m) + "."
+        : $"This scan did not record what it reports. {Shown(m)}.";
+
+    /// <summary>The results at <paramref name="dir"/> listed in the choice their scan recorded, or in <paramref name="today"/>
+    /// for a scan that recorded none, marked so (<see cref="BundleConflicts.ModeRecorded"/>).</summary>
+    internal static BundleConflicts ListIn(BundleConflicts whole, string dir, ReportMode today) =>
+        Of(dir) is { } chosen ? whole.In(chosen) : whole.In(today, recorded: false);
+
     /// <summary>The word a file holds: "everything", or "load-order".</summary>
     internal static string Word(ReportMode m) => m == ReportMode.Everything ? "everything" : "load-order";
     internal static ReportMode? Parse(string? w) => w switch { "everything" => ReportMode.Everything, "load-order" => ReportMode.LoadOrder, _ => null };

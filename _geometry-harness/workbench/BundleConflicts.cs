@@ -173,12 +173,15 @@ internal sealed class BundleConflicts
     internal ReportMode? Mode { get; init; }
     /// <summary>The bundle as read, every row stamped, when this one is <see cref="In"/> a choice; null on the bundle as read.</summary>
     internal BundleConflicts? Whole { get; init; }
+    /// <summary>B4: false when the scan did not record its choice (a scan made before the choice existed), so the results are
+    /// listed in today's choice and say so; true when the scan's folder records it, or the modder chose it here.</summary>
+    internal bool ModeRecorded { get; init; } = true;
 
     /// <summary>The bundle as the choice of what a scan reports lists it (items 61 (a) and 49), from the rows as read, so the
     /// results can switch choice without a new scan: rows listed in <paramref name="mode"/> by <see cref="ScanScope.Listed"/>;
     /// rows the check could not judge never listed, counted on their check's status; each check that ran counting its listed
     /// rows and, among them, the mod's own.</summary>
-    internal BundleConflicts In(ReportMode mode)
+    internal BundleConflicts In(ReportMode mode, bool recorded = true)
     {
         var whole = Whole ?? this;
         var rows = whole.Rows.Where(r => ScanScope.Listed(r.Standing, mode)).ToList();
@@ -201,7 +204,7 @@ internal sealed class BundleConflicts
             Dir = whole.Dir, PlanId = whole.PlanId, Arm = whole.Arm, Targets = whole.Targets, Scope = whole.Scope, VerifyPath = whole.VerifyPath,
             VerifySummary = whole.VerifySummary, Rows = rows, Findings = findings, Checks = checks, OcclusionPending = whole.OcclusionPending,
             PairResults = whole.PairResults, Manual = whole.Manual, RowsBefore = whole.RowsBefore, FindingsBefore = whole.FindingsBefore,
-            Notes = whole.Notes, EmitsRead = whole.EmitsRead, Mode = mode, Whole = whole,
+            Notes = whole.Notes, EmitsRead = whole.EmitsRead, Mode = mode, Whole = whole, ModeRecorded = recorded,
         };
     }
     internal IReadOnlyList<RecheckPairReuse.Receipt> PairResults { get; init; } = Array.Empty<RecheckPairReuse.Receipt>();
