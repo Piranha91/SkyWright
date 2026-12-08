@@ -833,9 +833,11 @@ internal static class Shell
             else if (words.IndexOf(": ", StringComparison.Ordinal) is var cut and > 0) { more = words[(cut + 2)..]; words = words[..cut]; }
         }
         if (folded > 0) more = (more is { Length: > 0 } ? more.TrimEnd('.') + ". " : "") + $"{folded} more are the same clashes as rows on In the world, and are listed there.";
-        // a held-back check that ran says so on its line, its reason first in the tooltip (item 33)
-        var rest = ": " + words + ReviewList.NotValidated(c.CheckId);
-        if (PipelineView.HeldNote(c.CheckId) is { } held) more = more is { Length: > 0 } ? held + " " + char.ToUpperInvariant(more[0]) + more[1..] : held;
+        // a held-back check that ran says so on its line, its reason first in the tooltip (item 33); one that did not run (it
+        // cannot be checked yet, does not apply, or is a step done by hand) has nothing not validated to say (B22)
+        bool attempted = c.State is not ("unsupported" or "not-applicable" or "manual");
+        var rest = ": " + words + (attempted ? ReviewList.NotValidated(c.CheckId) : "");
+        if (attempted && PipelineView.HeldNote(c.CheckId) is { } held) more = more is { Length: > 0 } ? held + " " + char.ToUpperInvariant(more[0]) + more[1..] : held;
         var line = new TextBlock { TextWrapping = TextWrapping.Wrap };
         if (ProbeHelp.Of(c.CheckId) is not null)
         {

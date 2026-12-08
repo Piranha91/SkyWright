@@ -125,6 +125,31 @@ public sealed class ProbeHelpTests
         Assert.True(without.Count == 0, "checks without help on their tube: " + string.Join(", ", without));
     }
 
+    /// <summary>B22 (item 33's mark): a held-back check that ran says "not validated" on its line and gives its reason in the
+    /// tooltip; the same check that did not run (it cannot be checked yet) says neither.</summary>
+    [Fact]
+    public void Only_a_held_back_check_that_ran_is_marked_not_validated()
+    {
+        Exception? failed = null; string? ran = null, unsupported = null; object? ranTip = null, unsupportedTip = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            try
+            {
+                string Text(ListBoxItem i) => string.Concat(Descendants(i).OfType<System.Windows.Documents.Run>().Select(r => r.Text)) is { Length: > 0 } t ? t : ((TextBlock)i.Content).Text;
+                var r = Shell.CheckItem(new CheckStatus("environment.occlusion", "ran", 2, null)); ran = Text(r); ranTip = r.ToolTip;
+                var u = Shell.CheckItem(new CheckStatus("environment.occlusion", "unsupported", null, "no natural-defect occlusion detector exists to adapt."));
+                unsupported = Text(u); unsupportedTip = u.ToolTip;
+            }
+            catch (Exception ex) { failed = ex; }
+        });
+        Assert.True(failed is null, "a check line did not build: " + failed);
+        Assert.NotNull(PipelineView.HeldNote("environment.occlusion"));
+        Assert.Contains(" · " + ReviewList.NotValidatedMark, ran);
+        Assert.StartsWith(PipelineView.HeldNote("environment.occlusion")!, ranTip as string ?? "");
+        Assert.DoesNotContain(ReviewList.NotValidatedMark, unsupported);
+        Assert.Equal("No natural-defect occlusion detector exists to adapt.", unsupportedTip);
+    }
+
     [Fact]
     public void A_probe_check_line_on_the_Findings_tab_carries_a_help_button_and_other_checks_do_not()
     {
