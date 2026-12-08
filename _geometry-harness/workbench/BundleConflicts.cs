@@ -330,19 +330,9 @@ internal sealed class BundleConflicts
                     throw new InvalidOperationException($"'{rel}' changed after verify-bundle checked it; reopen the bundle.");
                 read.Add((key, rel));
                 var file = ConflictIo.Read(full);
-                foreach (var c in file.Conflicts)
                 {
-                    string? other = c.Alternative is { Count: > 0 } alt ? alt[0].FormKey : null;
-                    int? part = c.Alternative is { Count: > 0 } alt2 ? alt2[0].Triangle : null;
-                    foreach (var r in c.Necessary)
-                    {
-                        var id = ConflictIo.RowIdentity(c.Kind, r.FormKey, other, c.A, part);
-                        if (!seen.Add(id)) continue;
-                        var rn = names?.Ref(r.FormKey); var on = other is null ? null : names?.Ref(other);
-                        rows.Add(new ConflictRow(id, check, c.Kind, c.A, c.B, c.Summary, r.FormKey, other, r.Physical,
-                            CellRule.Drawable(rn?.Cell, on?.Cell), rn?.BaseType, rn?.BaseEditorId, on?.BaseType, on?.BaseEditorId,
-                            strength.GetValueOrDefault(check, "unknown"), newOnArm is null ? null : newOnArm.Contains(id), c.Mesh));
-                    }
+                    foreach (var row in PlacedRowsOf(file, check, names, strength.GetValueOrDefault(check, "unknown"), newOnArm))
+                        if (seen.Add(row.Identity)) rows.Add(row);
                 }
             }
         }
@@ -382,20 +372,7 @@ internal sealed class BundleConflicts
                 {
                     var file = ConflictIo.Read(full);
                     if (baseFile is { } bf) before = DifferentialRows.Of(ConflictIo.Read(bf)).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    var summaries = SummariesById(file);
-                    var records = RecordsById(file);
-                    got = DifferentialRows.Of(file).GroupBy(x => x.Id).Select(g => g.First()).Select(x =>
-                    {
-                        var rn = names?.Ref(x.FormKey);
-                        string? why = rn is null ? "the names read did not reach this reference, so its cell is not known" : rn.Value.Cell is null ? "the bundle records no cell for this reference" : null;
-                        var summary = summaries.GetValueOrDefault(x.Id) ?? x.Kind;
-                        return new FindingRow(check, x.Kind, x.A ?? "", x.B ?? "", summary, x.FormKey, rn?.Cell, why, "finding", x.Id, x.Physical)
-                        {
-                            BaseType = rn?.BaseType, RefBaseEditorId = rn?.BaseEditorId,
-                            RefRole = records.GetValueOrDefault(x.Id)?.Role, RefLabel = records.GetValueOrDefault(x.Id)?.Label,
-                            OtherKey = x.Other, OtherBaseEditorId = x.Other is { } o ? names?.Ref(o)?.BaseEditorId : null,
-                        };
-                    }).ToList();
+                    got = FindingRowsOf(file, check, names);
                 }
                 else
                 {
@@ -469,6 +446,45 @@ internal sealed class BundleConflicts
     }
 
     /// <summary>The bundle's names enrichment: per reference its winning cell and base, per base its type and EditorID.</summary>
+    /// <summary>The Findings rows of a check whose emit is a conflict file (the bundle's findings path): one per differential
+    /// row, its cell from the names read.</summary>
+    internal static List<FindingRow> FindingRowsOf(ConflictFile file, string check, Names? names)
+    {
+        var summaries = SummariesById(file);
+        var records = RecordsById(file);
+        return DifferentialRows.Of(file).GroupBy(x => x.Id).Select(g => g.First()).Select(x =>
+        {
+            var rn = names?.Ref(x.FormKey);
+            string? why = rn is null ? "the names read did not reach this reference, so its cell is not known" : rn.Value.Cell is null ? "the bundle records no cell for this reference" : null;
+            var summary = summaries.GetValueOrDefault(x.Id) ?? x.Kind;
+            return new FindingRow(check, x.Kind, x.A ?? "", x.B ?? "", summary, x.FormKey, rn?.Cell, why, "finding", x.Id, x.Physical)
+            {
+                BaseType = rn?.BaseType, RefBaseEditorId = rn?.BaseEditorId,
+                RefRole = records.GetValueOrDefault(x.Id)?.Role, RefLabel = records.GetValueOrDefault(x.Id)?.Label,
+                OtherKey = x.Other, OtherBaseEditorId = x.Other is { } o ? names?.Ref(o)?.BaseEditorId : null,
+            };
+        }).ToList();
+    }
+
+    /// <summary>The conflict rows of a placed-object check's conflict file: one per necessary record, its other object the
+    /// first alternative, its cell the drawable one of the two.</summary>
+    internal static IEnumerable<ConflictRow> PlacedRowsOf(ConflictFile file, string check, Names? names, string strength, HashSet<string>? newOnArm)
+    {
+        foreach (var c in file.Conflicts)
+        {
+            string? other = c.Alternative is { Count: > 0 } alt ? alt[0].FormKey : null;
+            int? part = c.Alternative is { Count: > 0 } alt2 ? alt2[0].Triangle : null;
+            foreach (var r in c.Necessary)
+            {
+                var id = ConflictIo.RowIdentity(c.Kind, r.FormKey, other, c.A, part);
+                var rn = names?.Ref(r.FormKey); var on = other is null ? null : names?.Ref(other);
+                yield return new ConflictRow(id, check, c.Kind, c.A, c.B, c.Summary, r.FormKey, other, r.Physical,
+                    CellRule.Drawable(rn?.Cell, on?.Cell), rn?.BaseType, rn?.BaseEditorId, on?.BaseType, on?.BaseEditorId,
+                    strength, newOnArm is null ? null : newOnArm.Contains(id), c.Mesh);
+            }
+        }
+    }
+
     internal sealed class Names
     {
         // FormKey text, case-insensitively: the enrichment keeps each FormKey in the case its source spelled the plugin.

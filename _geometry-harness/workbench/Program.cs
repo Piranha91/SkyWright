@@ -58,8 +58,8 @@ internal static class Program
                           + FormattableString.Invariant($"verified and read in {sw.Elapsed.TotalSeconds:0.0} s"));
         foreach (var n in Shell.Bundle.Notes) WorkbenchHost.Say("bundle note: " + n);
         // one clash, one row: the grouping data's folds are applied as the rows are read (item 34)
-        Shell.Ranked = ClashMerge.Fold(ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity), Shell.ScenePolicy);
-        Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+        (Shell.Ranked, Shell.Findings) = ClashMerge.Fold(ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity),
+            FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity), Shell.ScenePolicy);
         var first = Shell.Visible.FirstOrDefault(r => r.Row.Cell is not null);
         // a review saved earlier reopens on the row it was on, so its cell (and that cell's edits) come back first
         try

@@ -689,6 +689,9 @@ internal static class Shell
     /// "?" help after its name when the check is a probe, then its state in plain words; it wraps at the list's width.</summary>
     internal static ListBoxItem CheckItem(CheckStatus c)
     {
+        // rows held by a clash on In the world (item 34) are counted there, not here
+        int folded = ClashMerge.FoldedAway(Ranked).GetValueOrDefault(c.CheckId);
+        if (folded > 0 && c.Rows is int all) c = c with { Rows = Math.Max(0, all - folded) };
         var (words, actOn) = CheckStateWords(c);
         // a line that needs nothing done says its state in a word or two, the rest in its tooltip (item 27); a line to act on
         // keeps its whole sentence: what went wrong and what to try
@@ -698,6 +701,7 @@ internal static class Shell
             if (c.State == "ran") { more = CheckStatusWords.Rows(c); words = CheckStatusWords.Short(c); }
             else if (words.IndexOf(": ", StringComparison.Ordinal) is var cut and > 0) { more = words[(cut + 2)..]; words = words[..cut]; }
         }
+        if (folded > 0) more = (more is { Length: > 0 } ? more.TrimEnd('.') + ". " : "") + $"{folded} more are the same clashes as rows on In the world, and are listed there.";
         // a held-back check that ran says so on its line, its reason first in the tooltip (item 33)
         var rest = ": " + words + ReviewList.NotValidated(c.CheckId);
         if (PipelineView.HeldNote(c.CheckId) is { } held) more = more is { Length: > 0 } ? held + " " + char.ToUpperInvariant(more[0]) + more[1..] : held;

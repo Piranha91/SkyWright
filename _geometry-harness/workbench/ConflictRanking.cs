@@ -40,7 +40,7 @@ internal sealed record RankedRow(int Rank, ConflictRow Row, bool InvolvesTarget,
                                  int EvidenceGrade, string EvidenceLabel, int NewGrade, string NewLabel, int Severity, string SeverityLabel)
 {
     /// <summary>The rows of the same clash folded into this one (<see cref="ClashMerge"/>, item 34); empty for most rows.</summary>
-    internal IReadOnlyList<RankedRow> Also { get; init; } = Array.Empty<RankedRow>();
+    internal IReadOnlyList<RankedFinding> Also { get; init; } = Array.Empty<RankedFinding>();
 }
 
 /// <summary>DESIGN.md section 3's sort: first difference wins. 1 involves a plan target; 2 the physical half Holds

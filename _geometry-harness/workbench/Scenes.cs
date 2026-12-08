@@ -67,30 +67,44 @@ internal static class ClashMerge
 {
     /// <summary>What makes two rows one clash: the same cell and the same two placed objects, in either order; null for a
     /// row that names one object or no cell.</summary>
-    internal static string? Key(ConflictRow r) => r.OtherKey is not { Length: > 0 } o || r.Cell is not { Length: > 0 } c ? null
-        : c.ToLowerInvariant() + "|" + string.Join("|", new[] { r.RefKey, o }.Select(k => k.ToLowerInvariant()).OrderBy(k => k, StringComparer.Ordinal));
+    internal static string? Key(string? cell, string? refKey, string? otherKey) =>
+        otherKey is not { Length: > 0 } o || refKey is not { Length: > 0 } r || cell is not { Length: > 0 } c ? null
+        : c.ToLowerInvariant() + "|" + string.Join("|", new[] { r, o }.Select(k => k.ToLowerInvariant()).OrderBy(k => k, StringComparer.Ordinal));
 
-    internal static IReadOnlyList<RankedRow> Fold(IReadOnlyList<RankedRow> ranked, SceneKeyPolicy? policy)
+    /// <summary>Test seam for the sabotage arm, set only inside that test's own flow: what the key takes as the cell.</summary>
+    internal static readonly AsyncLocal<Func<string?, string?>?> KeyCellSeam = new();
+    static string? KeyCell(string? cell) => KeyCellSeam.Value is { } f ? f(cell) : cell;
+
+    internal static string? Key(ConflictRow r) => Key(KeyCell(r.Cell), r.RefKey, r.OtherKey);
+    internal static string? Key(FindingRow f) => Key(KeyCell(f.Cell), f.RefKey, f.OtherKey);
+
+    /// <summary>One clash, one row (item 34): a Findings row of a check the grouping data folds (foldInto) that names the
+    /// same two placed objects in the same cell as a conflict row of a check it folds into is held by that conflict row
+    /// (the best-ranked one) and leaves the Findings rows. The switch-on check's rows are always Findings rows: the bundle
+    /// reads only the placed-object checks, lighting and occlusion as conflict rows (BundleConflicts.PlacedChecks).</summary>
+    internal static (IReadOnlyList<RankedRow> Rows, IReadOnlyList<RankedFinding> Findings) Fold(IReadOnlyList<RankedRow> ranked,
+        IReadOnlyList<RankedFinding> findings, SceneKeyPolicy? policy)
     {
-        if (policy is null || policy.FoldInto.Count == 0) return ranked;
+        if (policy is null || policy.FoldInto.Count == 0) return (ranked, findings);
         var hostChecks = policy.FoldInto.Values.SelectMany(v => v).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var hosts = ranked.Where(r => hostChecks.Contains(r.Row.CheckId) && Key(r.Row) is not null)
                           .GroupBy(r => Key(r.Row)!).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Rank).ToList(), StringComparer.Ordinal);
-        var onto = new Dictionary<int, List<RankedRow>>();
-        var folded = new HashSet<int>();
-        foreach (var r in ranked.OrderBy(r => r.Rank))
-            if (policy.FoldInto.TryGetValue(r.Row.CheckId, out var into) && Key(r.Row) is { } k && hosts.TryGetValue(k, out var hs)
+        var onto = new Dictionary<int, List<RankedFinding>>();
+        var folded = new HashSet<RankedFinding>(ReferenceEqualityComparer.Instance);
+        foreach (var f in findings.OrderBy(f => f.Rank))
+            if (policy.FoldInto.TryGetValue(f.Row.CheckId, out var into) && Key(f.Row) is { } k && hosts.TryGetValue(k, out var hs)
                 && hs.FirstOrDefault(h => into.Contains(h.Row.CheckId, StringComparer.OrdinalIgnoreCase)) is { } host)
             {
                 if (!onto.TryGetValue(host.Rank, out var list)) onto[host.Rank] = list = new();
-                list.Add(r); folded.Add(r.Rank);
+                list.Add(f); folded.Add(f);
             }
-        return folded.Count == 0 ? ranked
-            : ranked.Where(r => !folded.Contains(r.Rank)).Select(r => onto.TryGetValue(r.Rank, out var l) ? r with { Also = l } : r).ToList();
+        if (folded.Count == 0) return (ranked, findings);
+        return (ranked.Select(r => onto.TryGetValue(r.Rank, out var l) ? r with { Also = r.Also.Concat(l).ToList() } : r).ToList(),
+                findings.Where(f => !folded.Contains(f)).ToList());
     }
 
-    /// <summary>How many rows of each check are held inside another check's row (each counted there, once); the one count
-    /// every clash total subtracts, so the totals and the list agree.</summary>
+    /// <summary>How many rows of each check are held inside a conflict row (each counted there, once); the one count every
+    /// clash total subtracts, so the totals and the lists agree.</summary>
     internal static Dictionary<string, int> FoldedAway(IReadOnlyList<RankedRow>? ranked)
     {
         var away = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -102,60 +116,36 @@ internal static class ClashMerge
     internal static string Tag(RankedRow r, SceneKeyPolicy? policy) => r.Also.Count == 0 ? ""
         : " · " + string.Join(" · ", r.Also.Select(a => policy?.FoldTag.GetValueOrDefault(a.Row.CheckId) ?? ProbeNames.Of(a.Row.CheckId)).Distinct());
 
-    /// <summary>The word of a merged row whose own part re-checked resolved while a part it holds could not be re-checked
-    /// here: not counted as resolved, and not unresolved either.</summary>
+    /// <summary>A merged row's tooltip: the conflict row's own text, then each held row's own sentence under its check's name.</summary>
+    internal static string Tip(RankedRow r) =>
+        Shell.RowText(r) + string.Concat(r.Also.Select(a => $"\n\n{ProbeNames.Of(a.Row.CheckId)}: {a.Row.Summary}"));
+
+    /// <summary>The word of a merged row whose own part re-checked resolved: what it holds has no re-check here, so it is not
+    /// counted as resolved, and not as unresolved either.</summary>
     internal const string ResolvedWhereRechecked = "resolved where re-checked";
 
     /// <summary>Whether a re-check word says the part that was re-checked is resolved.</summary>
     internal static bool ResolvedHere(string word) => word is "resolved" or ResolvedWhereRechecked;
 
-    /// <summary>A merged row's re-check word from its own part's word and each held part's (null: not re-checked here):
-    /// "resolved" only when every part re-checked resolved; a part that re-checked otherwise gives its word; parts that
-    /// could not be re-checked leave <see cref="ResolvedWhereRechecked"/>.</summary>
-    internal static string Word(string own, IReadOnlyList<(string Check, string? Word)> also)
-    {
-        if (own != "resolved" || also.Count == 0) return own;
-        if (also.FirstOrDefault(a => a.Word is { } w && w != "resolved") is { Word: { } bad }) return bad;
-        return also.All(a => a.Word == "resolved") ? own : ResolvedWhereRechecked;
-    }
+    /// <summary>A merged row's re-check word from its own part's word: a held Findings row has no re-check, so "resolved"
+    /// becomes <see cref="ResolvedWhereRechecked"/>; any other word stands.</summary>
+    internal static string Word(string own, int held) => own == "resolved" && held > 0 ? ResolvedWhereRechecked : own;
 
     /// <summary>The words a held part goes by in the merged row's re-check: its tag without "also" ("after a switch").</summary>
     internal static string PartName(string check, SceneKeyPolicy? policy) =>
         policy?.FoldTag.GetValueOrDefault(check) is { Length: > 0 } tag ? (tag.StartsWith("also ", StringComparison.Ordinal) ? tag[5..] : tag) : ProbeNames.Of(check).ToLowerInvariant();
 
-    /// <summary>A merged row's re-check in short parts, each in the modder's words: "Overlapping objects: resolved. After a
-    /// switch: not re-checked here; scan again to confirm." Null for a row that holds no other.</summary>
-    internal static string? Parts(string ownCheck, string own, IReadOnlyList<(string Check, string? Word)> also, SceneKeyPolicy? policy)
+    /// <summary>A merged row's re-check: its word and its sentence in short parts, each in the modder's words ("Overlapping
+    /// objects: resolved. After a switch: not re-checked here; scan again to confirm."), and the Log lines for the held
+    /// parts. Nothing is re-run for a held part. The sentence is null for a row that holds no other.</summary>
+    internal static (string Word, string? Parts, IReadOnlyList<string> Said) Recheck(RankedRow open, string own, SceneKeyPolicy? policy)
     {
-        if (also.Count == 0) return null;
+        if (open.Also.Count == 0) return (own, null, Array.Empty<string>());
         static string Cap(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
-        return $"{ProbeNames.Of(ownCheck)}: {own}. " + string.Join(" ", also.Select(a =>
-            $"{Cap(PartName(a.Check, policy))}: {a.Word ?? "not re-checked here; scan again to confirm"}."));
-    }
-
-    /// <summary>Re-checks each part a merged row holds through <paramref name="recheckOne"/>, which is called only for a part
-    /// whose check has a re-run here (<see cref="Recheck.ProbeOfCheck"/>); a part without one is not attempted. A re-run that
-    /// fails leaves its part not re-checked, said in the Log in plain words. Returns the row's word and its parts sentence.</summary>
-    internal static async Task<(string Word, string? Parts)> RecheckMerged(RankedRow open, string own, Func<RankedRow, Task<string>> recheckOne,
-        Action<string> say, SceneKeyPolicy? policy)
-    {
-        var also = new List<(string Check, string? Word)>();
-        foreach (var a in open.Also)
-        {
-            string part = PartName(a.Row.CheckId, policy);
-            string? word = null;
-            if (!Recheck.ProbeOfCheck.ContainsKey(a.Row.CheckId)) say($"re-check: {part}: not re-checked here; scan again to confirm.");
-            else
-            {
-                try { word = await recheckOne(a); say($"re-check: {part}: {word}."); }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException or AggregateException)
-                {
-                    say($"re-check: {part}: could not be re-checked ({(ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message).TrimEnd('.')}); scan again to confirm.");
-                }
-            }
-            also.Add((a.Row.CheckId, word));
-        }
-        return (Word(own, also), Parts(open.Row.CheckId, own, also, policy));
+        var parts = open.Also.Select(a => PartName(a.Row.CheckId, policy)).Distinct().ToList();
+        return (Word(own, open.Also.Count),
+                $"{ProbeNames.Of(open.Row.CheckId)}: {own}. " + string.Join(" ", parts.Select(p => $"{Cap(p)}: not re-checked here; scan again to confirm.")),
+                parts.Select(p => $"re-check: {p}: not re-checked here; scan again to confirm.").ToList());
     }
 }
 

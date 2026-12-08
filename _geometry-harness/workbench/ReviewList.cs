@@ -118,7 +118,7 @@ internal static class ReviewList
                 int n = 0;
                 // a merged row (item 34) carries its other check's note; that row's own words are in the tooltip
                 foreach (var e in g) items.Add(new ListItem("row", $"{++n}. {Shell.RowObjects(e.Row)}{ClashMerge.Tag(e.Row, policyOf)}", e,
-                    Shell.RowText(e.Row) + string.Concat(e.Row.Also.Select(a => $"\n\n{ProbeNames.Of(a.Row.CheckId)}: {a.Row.Summary}"))));
+                    ClashMerge.Tip(e.Row)));
             }
             var fr = sv.Scene.FindingRanks;
             int show = expanded.Contains(sv.Scene.Number) ? fr.Count : Math.Min(fr.Count, foldAt);

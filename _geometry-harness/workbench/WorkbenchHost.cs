@@ -3671,15 +3671,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var routeAt = nudged is null ? null : Recheck.RouteTargets(_session, nudged);
             var r = await Task.Run(() => Recheck.RunAll(dir, arm, row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
                 buildDirs, harness, s => _window?.Dispatcher.BeginInvoke(() => Say("re-check: " + s)), disabled, nudged, routeAt: routeAt, pairReuse: _proofPairs, scanPairs: b.PairResults));
-            // a merged row (item 34): each part it holds that has a re-run here is re-checked on the same patch; the row reads
-            // resolved only when every part does, and a part that cannot be re-checked here is said as such, not as unresolved
+            // a merged row (item 34): what it holds (a Findings row) has no re-check, so the row reads in two parts and is not
+            // counted as resolved for that part
             if (open.Also.Count > 0)
             {
-                var (word, parts) = await ClashMerge.RecheckMerged(open, r.Row.Word, a => Task.Run(() => Recheck.RunAll(dir, arm, a.Row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
-                    buildDirs, harness, s => _window?.Dispatcher.BeginInvoke(() => Say("re-check: " + s)), disabled, nudged, routeAt: routeAt, pairReuse: _proofPairs, scanPairs: b.PairResults).Row.Word),
-                    Say, Shell.ScenePolicy);
-                r = r with { Row = r.Row with { Word = word } };
-                r = r with { Parts = parts };
+                var (word, parts, said) = ClashMerge.Recheck(open, r.Row.Word, Shell.ScenePolicy);
+                foreach (var line in said) Say(line);
+                r = r with { Row = r.Row with { Word = word }, Parts = parts };
             }
             LastRecheck = r;
             Shell.SetBanner(Recheck.Banner(r, NameOf));

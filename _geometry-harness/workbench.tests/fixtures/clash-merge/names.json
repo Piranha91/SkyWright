@@ -1,0 +1,543 @@
+{
+ "schema": "names-v1",
+ "mods": {
+  "SkyrimSewers.esp": {
+   "name": "Skyrim Sewers 4",
+   "source": "nexus-catalogue",
+   "sourceFile": {
+    "path": "C:\\Users\\Piranha\\AppData\\Local\\houseCARL\\nexus-catalog\\pages\\9320\\snapshot.json",
+    "sha256": "05bee77cabdb282c0b25cedf4ae822b120fd12ec65839f80519ab7658f1a1816"
+   }
+  }
+ },
+ "unread": {
+  "objects": [],
+  "bases": []
+ },
+ "readOrder": [
+  "Skyrim.esm",
+  "Update.esm",
+  "ccbgssse031-advcyrus.esm",
+  "SurWR.esp",
+  "SkyrimSewers.esp"
+ ],
+ "missing": [
+  {
+   "formKey": "00915F:Skyrim.esm",
+   "editorId": "WhitewatchTowerExterior01",
+   "type": "Cell"
+  },
+  {
+   "formKey": "00B4B9:Skyrim.esm",
+   "editorId": "WindhelmDocksExterior01",
+   "type": "Cell"
+  },
+  {
+   "formKey": "00B4BA:Skyrim.esm",
+   "editorId": "WindhelmExterior02",
+   "type": "Cell"
+  },
+  {
+   "formKey": "00929B:Skyrim.esm",
+   "editorId": "SolitudeDocks02",
+   "type": "Cell"
+  },
+  {
+   "formKey": "052580:Skyrim.esm",
+   "editorId": "WindhelmMarketplaceExterior",
+   "type": "Cell"
+  },
+  {
+   "formKey": "03837E:Skyrim.esm",
+   "editorId": "WindhelmOrigin",
+   "type": "Cell"
+  },
+  {
+   "formKey": "038380:Skyrim.esm",
+   "editorId": "WindhelmPalaceOfTheKingsExterior",
+   "type": "Cell"
+  },
+  {
+   "formKey": "038382:Skyrim.esm",
+   "editorId": "WindhelmCandlehearthHallExterior",
+   "type": "Cell"
+  },
+  {
+   "formKey": "020EE7:Skyrim.esm",
+   "editorId": "MarkarthOrigin",
+   "type": "Cell"
+  },
+  {
+   "formKey": "020EED:Skyrim.esm",
+   "editorId": "MarkarthMines",
+   "type": "Cell"
+  },
+  {
+   "formKey": "01A27A:Skyrim.esm",
+   "editorId": "WhiterunPLainsDistrict03",
+   "type": "Cell"
+  },
+  {
+   "formKey": "01A27B:Skyrim.esm",
+   "editorId": "WhiterunWindDistrict02",
+   "type": "Cell"
+  },
+  {
+   "formKey": "037EE9:Skyrim.esm",
+   "editorId": "SolitudeOrigin",
+   "type": "Cell"
+  },
+  {
+   "formKey": "037EF0:Skyrim.esm",
+   "editorId": "SolitudeRow",
+   "type": "Cell"
+  },
+  {
+   "formKey": "00593E:SurWR.esp",
+   "editorId": "WRScafGuardTowerBase01Test",
+   "type": "Static"
+  },
+  {
+   "formKey": "00597A:SurWR.esp",
+   "editorId": "WRHouseBanneredMare01Bsae",
+   "type": "Static"
+  },
+  {
+   "formKey": "00DC19:Dawnguard.esm",
+   "editorId": "DLC1LavaShimmer01",
+   "type": "Static"
+  },
+  {
+   "formKey": "00FC88:SurWR.esp",
+   "editorId": "WRWoodBridge01Sur",
+   "type": "Static"
+  },
+  {
+   "formKey": "01819A:Skyrim.esm",
+   "editorId": "RockL02",
+   "type": "Static"
+  },
+  {
+   "formKey": "022E46:Skyrim.esm",
+   "editorId": "WRHouseBlackSmith01",
+   "type": "Static"
+  },
+  {
+   "formKey": "02CC5F:Skyrim.esm",
+   "editorId": "WRHouseBanneredMare01",
+   "type": "Static"
+  },
+  {
+   "formKey": "03103A:Skyrim.esm",
+   "editorId": "HayMound02",
+   "type": "Static"
+  },
+  {
+   "formKey": "036226:SkyrimSewers.esp",
+   "editorId": "SSewersManholeRim01",
+   "type": "Static"
+  },
+  {
+   "formKey": "03E221:Skyrim.esm",
+   "editorId": "ImpStoneBlock01",
+   "type": "Static"
+  },
+  {
+   "formKey": "0462DD:Skyrim.esm",
+   "editorId": "RockPileM03Rocks01WRDirt",
+   "type": "Static"
+  },
+  {
+   "formKey": "046358:Skyrim.esm",
+   "editorId": "RockPileS03Rocks01WRDirt",
+   "type": "Static"
+  },
+  {
+   "formKey": "04635D:Skyrim.esm",
+   "editorId": "RockPileS02Rocks01WRDirt",
+   "type": "Static"
+  },
+  {
+   "formKey": "04635E:Skyrim.esm",
+   "editorId": "RockPileM02Rocks01WRDirt",
+   "type": "Static"
+  },
+  {
+   "formKey": "0506ED:Skyrim.esm",
+   "editorId": "WRUlfberhPlatform01",
+   "type": "Static"
+  },
+  {
+   "formKey": "056ABC:Skyrim.esm",
+   "editorId": "WRCastleEntrance01",
+   "type": "Static"
+  },
+  {
+   "formKey": "05B1E9:Skyrim.esm",
+   "editorId": "CivilWarRubble02",
+   "type": "Static"
+  },
+  {
+   "formKey": "063FB6:Skyrim.esm",
+   "editorId": "WRScafRailCor01",
+   "type": "Static"
+  },
+  {
+   "formKey": "076E46:SurWR.esp",
+   "editorId": "WRScafGuardTower01WRTest",
+   "type": "Static"
+  },
+  {
+   "formKey": "0A3C53:Skyrim.esm",
+   "editorId": "RockPileS01FieldGrass01WR",
+   "type": "Static"
+  },
+  {
+   "formKey": "0A3C56:Skyrim.esm",
+   "editorId": "RockCliff07FieldGrass01WR",
+   "type": "Static"
+  },
+  {
+   "formKey": "0A7329:Skyrim.esm",
+   "editorId": "TreeThicket01",
+   "type": "Tree"
+  },
+  {
+   "formKey": "0AAE74:Skyrim.esm",
+   "editorId": "TreeYellowShrub02",
+   "type": "Tree"
+  },
+  {
+   "formKey": "0AAE85:Skyrim.esm",
+   "editorId": "TreeTundraShrub07",
+   "type": "Tree"
+  },
+  {
+   "formKey": "0AAE87:Skyrim.esm",
+   "editorId": "TreeTundraShrub08",
+   "type": "Tree"
+  },
+  {
+   "formKey": "0B3E17:SurWR.esp",
+   "editorId": "WRIntCastleRoofSupportBeamWing02test",
+   "type": "Static"
+  },
+  {
+   "formKey": "0B5D65:Skyrim.esm",
+   "editorId": "CivilWarRubble02WR",
+   "type": "Static"
+  },
+  {
+   "formKey": "0B5D66:Skyrim.esm",
+   "editorId": "CivilWarRubble03WR",
+   "type": "Static"
+  },
+  {
+   "formKey": "0B5D94:Skyrim.esm",
+   "editorId": "WRShutterSingle01",
+   "type": "Static"
+  },
+  {
+   "formKey": "0B8321:Skyrim.esm",
+   "editorId": "WRBurialPyre01",
+   "type": "Static"
+  },
+  {
+   "formKey": "0B8A65:Skyrim.esm",
+   "editorId": "TreeSwordFernCluster03",
+   "type": "Tree"
+  },
+  {
+   "formKey": "0C842B:Skyrim.esm",
+   "editorId": "GlazedCandlesStatic02",
+   "type": "Static"
+  },
+  {
+   "formKey": "0FC8A7:Skyrim.esm",
+   "editorId": "WRHouseGreyMane01Destroyed",
+   "type": "Static"
+  },
+  {
+   "formKey": "10CC39:Skyrim.esm",
+   "editorId": "LoadScreenWhiterunShield",
+   "type": "Static"
+  },
+  {
+   "formKey": "10CC3C:Skyrim.esm",
+   "editorId": "LoadScreenDragonSkull",
+   "type": "Static"
+  },
+  {
+   "formKey": "10F130:Skyrim.esm",
+   "editorId": "LoadScreenImperialShield",
+   "type": "Static"
+  },
+  {
+   "formKey": "1D09B7:SurWR.esp",
+   "editorId": "0WRClutterMountedSkull",
+   "type": "Static"
+  }
+ ],
+ "derivedFrom": [
+  {
+   "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\Skyrim.esm",
+   "sha256": "e198c3b85e5e48e0c92a6580d8f66e644256b68d812ee32b61735cf9b753df73",
+   "plugin": "Skyrim.esm",
+   "outside": true
+  },
+  {
+   "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\Update.esm",
+   "sha256": "b298b0f65fa0127fd13c1f5ef6bb30eaf9d21fd19f5e6f8f91f829c9007d3280",
+   "plugin": "Update.esm",
+   "outside": true
+  },
+  {
+   "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\ccbgssse031-advcyrus.esm",
+   "sha256": "4159b3763be26dc441013d9fb1e07657481584c1f444d2692c4fe76fa2ba980a",
+   "plugin": "ccbgssse031-advcyrus.esm",
+   "outside": true
+  },
+  {
+   "path": "X:/Skyrim Conflict Lab\\mods\\Capital Whiterun Expansion\\SurWR.esp",
+   "sha256": "79fe1939d92163396fd5fcd68906fd58e6d24e4b8433286b702aa6b0630ae276",
+   "plugin": "SurWR.esp",
+   "outside": true
+  },
+  {
+   "path": "X:/Skyrim Conflict Lab\\mods\\Skyrim Sewers 4\\SkyrimSewers.esp",
+   "sha256": "2d2d3e1b78e32affc5b1979c0a165ba15cdcd6c21228ac9600ad030a8c76a47d",
+   "plugin": "SkyrimSewers.esp",
+   "outside": true
+  }
+ ],
+ "capture": [
+  {
+   "path": "enrichment/names/01-request.jsonl",
+   "sha256": "88903a34eff8e1f144f0f6b807581744f8512717d611d89577b64e355afad322"
+  },
+  {
+   "path": "enrichment/names/02-response.jsonl",
+   "sha256": "c8213a7054418bbf3849f37d0cdd4b08a2affa9eb0ec31d96b28a29978f51f7e"
+  }
+ ],
+ "limits": "each place or object is read from its defining master, the evaluated mods and the patches; a name another mod in the order gives it is not read",
+ "refs": {
+  "035CB8:SkyrimSewers.esp": {
+   "base": "000D62:SkyrimSewers.esp",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.85,
+   "cells": {
+    "SkyrimSewers.esp": "01A270:Skyrim.esm!persistent"
+   }
+  },
+  "036228:SkyrimSewers.esp": {
+   "base": "036226:SkyrimSewers.esp",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 1.4,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06A552:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.66,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06A553:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.68,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06A554:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.66,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06A555:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.66,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06A556:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.66,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06A557:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.66,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06A558:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.66,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06A559:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.66,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06AAB9:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.66,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06AABA:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.68,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06AABB:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.68,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06AABC:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.68,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "06AABD:SkyrimSewers.esp": {
+   "base": "03E221:Skyrim.esm",
+   "carriedBy": [
+    "SkyrimSewers.esp"
+   ],
+   "scale": 0.68,
+   "cells": {
+    "SkyrimSewers.esp": "01A27A:Skyrim.esm"
+   }
+  },
+  "259CA7:SurWR.esp": {
+   "base": "00593E:SurWR.esp",
+   "carriedBy": [
+    "SurWR.esp"
+   ],
+   "scale": 1.21,
+   "cells": {
+    "SurWR.esp": "01A27A:Skyrim.esm"
+   }
+  }
+ },
+ "bases": {
+  "000D62:SkyrimSewers.esp": {
+   "type": "Door",
+   "editorId": "SSewersSolitudeManhole",
+   "model": "Architecture\\Solitude\\SSewersDoor02.nif",
+   "bounds": [
+    -40.0,
+    -54.0,
+    -516.0,
+    40.0,
+    54.0,
+    -516.0
+   ]
+  },
+  "00593E:SurWR.esp": {
+   "type": "Static",
+   "editorId": "WRScafGuardTowerBase01Test",
+   "model": "SurWhiterunMeshes\\SurScafWalkwayNew.nif",
+   "bounds": [
+    -103.0,
+    -151.0,
+    -389.0,
+    99.0,
+    143.0,
+    1.0
+   ]
+  },
+  "036226:SkyrimSewers.esp": {
+   "type": "Static",
+   "editorId": "SSewersManholeRim01",
+   "model": "Architecture\\Solitude\\Doors\\SMdDoorHoleCei01.nif",
+   "bounds": [
+    -31.0,
+    -32.0,
+    259.0,
+    31.0,
+    31.0,
+    280.0
+   ]
+  },
+  "03E221:Skyrim.esm": {
+   "type": "Static",
+   "editorId": "ImpStoneBlock01",
+   "model": "Dungeons\\Imperial\\ClutterKits\\ImpStoneBlock01.nif",
+   "bounds": [
+    -21.0,
+    -15.0,
+    0.0,
+    21.0,
+    15.0,
+    30.0
+   ]
+  }
+ },
+ "places": {},
+ "objects": {},
+ "quests": {}
+}

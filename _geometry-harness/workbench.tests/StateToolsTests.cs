@@ -951,19 +951,19 @@ public sealed class StateToolsTests : IAsyncLifetime
     // B3 (item 34, review point 4): deciding a merged row also decides the row it holds, and that row is in this run, so its
     // decision is not listed as one whose row is gone
     [Fact]
-    public async Task B3_a_decision_on_a_merged_row_keeps_the_row_it_holds_in_this_run()
+    public async Task B3_a_decision_on_a_merged_row_is_the_conflict_rows_alone()
     {
         var work = NewWorkFolder();
         _surface.WorkFolder = work;
         var host = _surface.Rows.Single(r => r.Rank == 1);
-        var held = host with
-        {
-            Rank = 9,
-            Row = host.Row with { Identity = "state-contact|" + host.Row.Identity, CheckId = "state.conditional-geometry", Kind = "STATE-CONTACT@2BA380:SurWR.esp@Unknown" },
-        };
+        // what a merged row holds is a switch-on finding (item 34): it has no decision of its own and stores nothing
+        var held = new RankedFinding(9, new FindingRow("state.conditional-geometry", "STATE-CONTACT@2BA380:SurWR.esp@Unknown", "SurWR.esp", "SkyrimSewers.esp",
+            "the scaffold sinks after the switch", host.Row.RefKey, host.Row.Cell, null, "finding", "state-contact|held") { OtherKey = host.Row.OtherKey }, true, "", 0);
         _surface.Rows = _surface.Rows.Select(r => r.Rank == 1 ? r with { Also = new[] { held } } : r).ToList();
         await Ok("workbench_act", A(("verb", "decide"), ("conflict", 1), ("verdict", "real problem"), ("reason", "the scaffold sinks")));
-        Assert.Contains("state-contact|", File.ReadAllText(Path.Combine(work, "review-decisions.json")));
+        var file = File.ReadAllText(Path.Combine(work, "review-decisions.json"));
+        Assert.DoesNotContain("state-contact|held", file);
+        Assert.Contains(Decisions.RowKey(host.Row), file);
         var st = await Ok("workbench_state", A(("project", new[] { "decisions" })));
         Assert.Empty(P(st, "decisions", "notInThisRun").EnumerateArray());
     }

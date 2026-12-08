@@ -1,126 +1,174 @@
 using HarnessShared;
 using Workbench;
 using Xunit;
+using Xunit.Sdk;
 
 namespace WorkbenchTests;
 
-/// <summary>Piranha's item 34, one clash, one row: a row of the switch-on check that names the same two placed objects in
-/// the same cell as an overlap row is the same two objects seen again after a switch (the switch-on check measures them only
-/// once an enable marker switches them on). It folds into the overlap row and is counted once everywhere; a pair only the
-/// switch-on check finds keeps its own row. The shapes are those of WhiterunPLainsDistrict03 in the Skyrim Sewers scan
-/// (C:/hc-runs/2026-12-07-feedback-fixes/STATUS.md, Batch B): 14 overlap pairs, 13 of them also switch-on rows.</summary>
+/// <summary>Piranha's item 34, one clash, one row. The switch-on check's rows are Findings rows (the bundle reads only the
+/// placed-object checks, lighting and occlusion as conflict rows); a switch-on row that names the same two placed objects in
+/// the same cell as an overlap row is the same clash seen again after a switch. It folds into the overlap row, which shows
+/// "also after a switch" and holds the switch-on row's own sentence in its tooltip, and every total counts it once.
+///
+/// The rows are the real ones: <c>fixtures/clash-merge</c> is a cut-down copy of the Skyrim Sewers scan's emit files
+/// (run copy C:/hc-runs/2026-12-07-feedback-fixes/runcopy/20261207T081450Z, evidence/sweep/inv-0001/overlapprobe/candidate-01.json
+/// and evidence/outputs/state.conditional-geometry/candidate-01.json, and enrichment/names/names.json), trimmed to the
+/// Sewers pairs of WhiterunPLainsDistrict03 and the scaffold's one switch-on row with the manhole, read through the
+/// bundle's own readers.</summary>
 [Trait("tier", "unit")]
 public sealed class ClashMergeTests
 {
-    const string Cell = "0094B2:Skyrim.esm", OtherCell = "0094B3:Skyrim.esm", Scaffold = "259CA7:SurWR.esp";
     const string Overlap = "geometry.object-overlap", State = "state.conditional-geometry";
+    const string Scaffold = "259CA7:SurWR.esp", Rim = "036228:SkyrimSewers.esp", Manhole = "035CB8:SkyrimSewers.esp";
 
-    static RankedRow Row(int rank, string check, string kind, string refKey, string other, string cell, string summary) =>
-        new(rank, new ConflictRow($"row-{rank}", check, kind, "SurWR.esp", "SkyrimSewers.esp", summary, refKey, other, PhysicalState.Holds, cell,
-                                  "Static", "S", "Static", "O", "calibrated-inference", true), true, 0, "", 0, "", 0, "", 0, "");
-
+    static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "fixtures", "clash-merge", name);
     static SceneKeyPolicy Policy() => SceneKeyPolicy.Load(ReviewSpeedPart2Tests.ScenePolicy());
     static (Decision?, DecisionMatch) Undecided(RankedRow r) => (null, new DecisionMatch(Standing.Undecided, "undecided"));
 
-    // the overlap row names the Sewers static first; the switch-on row names the scaffold first (the host that leaves)
-    static readonly RankedRow[] Rows =
+    static SeverityTable Severity()
     {
-        Row(1, Overlap, "OVERLAP", "06AABB:SkyrimSewers.esp", Scaffold, Cell, "crossing, 25 triangle pairs"),
-        Row(2, Overlap, "OVERLAP", "036228:SkyrimSewers.esp", Scaffold, Cell, "crossing, 9 triangle pairs"),
-        Row(3, State, "STATE-CONTACT@2BA380:SurWR.esp@Unknown", Scaffold, "06AABB:SkyrimSewers.esp", Cell, "the scaffold leaves with the switch; sunk 18.4u"),
-        // only after a switch: no overlap row names this pair
-        Row(4, State, "STATE-CONTACT@2BA380:SurWR.esp@Unknown", Scaffold, "06AABC:SkyrimSewers.esp", Cell, "only after the switch"),
-        // the same two objects in another cell is another clash
-        Row(5, State, "STATE-CONTACT@2BA380:SurWR.esp@Unknown", Scaffold, "06AABB:SkyrimSewers.esp", OtherCell, "in the next cell"),
-    };
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, CheckoutLayout.Marker))) root = root.Parent;
+        return SeverityTable.Load(CheckoutLayout.Severity(root!.FullName));
+    }
+
+    /// <summary>The bundle's rows for the cut-down files, as the app reads them: overlap rows as conflict rows, switch-on rows as
+    /// Findings rows, each ranked as the app ranks them, then folded.</summary>
+    static (IReadOnlyList<RankedRow> Ranked, IReadOnlyList<RankedFinding> Findings, IReadOnlyList<RankedRow> Rows, IReadOnlyList<RankedFinding> All) Read(
+        Func<IReadOnlyList<FindingRow>, IReadOnlyList<FindingRow>>? alter = null)
+    {
+        var names = BundleConflicts.Names.Load(Fixture("names.json"));
+        Assert.NotNull(names);
+        var overlap = BundleConflicts.PlacedRowsOf(ConflictIo.Read(Fixture("overlap-candidate-01.json")), Overlap, names, "calibrated-inference", null).ToList();
+        IReadOnlyList<FindingRow> state = BundleConflicts.FindingRowsOf(ConflictIo.Read(Fixture("switch-on-candidate-01.json")), State, names);
+        if (alter is not null) state = alter(state);
+        var sev = Severity();
+        var rows = ConflictRanking.Rank(overlap, Array.Empty<string>(), sev);
+        var all = FindingRanking.Rank(state, Array.Empty<string>(), sev);
+        var (ranked, findings) = ClashMerge.Fold(rows, all, Policy());
+        return (ranked, findings, rows, all);
+    }
+
+    static IReadOnlyList<ListItem> Items(IReadOnlyList<RankedRow> ranked, IReadOnlyList<RankedFinding> findings)
+    {
+        var v = ReviewList.BuildScenesView(ranked, findings, Policy(), Undecided, false, includeFindingsOnly: true);
+        return ReviewList.Items(v, findings.ToDictionary(f => f.Rank), ReviewList.FindingsFoldAt, new HashSet<int>(), false, Policy());
+    }
+
+    /// <summary>The acceptance this item is held to, on the real rows: 14 overlap rows, 13 tagged, the manhole rim's row
+    /// untagged, one switch-on row left (the scaffold with the manhole), and the button's total equal to the rows listed.</summary>
+    static void AssertTheSewersCell(IReadOnlyList<RankedRow> ranked, IReadOnlyList<RankedFinding> findings, IReadOnlyList<RankedFinding> all)
+    {
+        Assert.Equal(14, all.Count);                                                  // what the switch-on check found here
+        Assert.Equal(14, ranked.Count);
+        Assert.All(ranked, r => Assert.Equal(Overlap, r.Row.CheckId));
+        Assert.Equal(13, ranked.Count(r => r.Also.Count == 1));
+        var rim = ranked.Single(r => r.Row.RefKey == Rim);
+        Assert.Empty(rim.Also);
+        Assert.Equal("", ClashMerge.Tag(rim, Policy()));
+        Assert.All(ranked.Where(r => r.Row.RefKey != Rim), r => Assert.Equal(" · also after a switch", ClashMerge.Tag(r, Policy())));
+        var left = Assert.Single(findings);
+        Assert.Equal(Scaffold, left.Row.RefKey);
+        Assert.Equal(Manhole, left.Row.OtherKey);
+        Assert.Equal("SSewersSolitudeManhole", left.Row.OtherBaseEditorId);
+
+        var items = Items(ranked, findings);
+        var listed = items.Count(i => i.Kind is "row" or "finding");
+        Assert.Equal(15, listed);
+        var checks = new[] { new CheckStatus(Overlap, "ran", 14, null), new CheckStatus(State, "ran", 14, null) };
+        Assert.Equal(listed, Launcher.ClashCounts(checks, ranked).Total);             // the "Review N clashes" button
+        // the switch-on section lists only the row that did not fold, and its header counts it
+        var section = Assert.Single(items, i => i.Kind == "section" && i.Text.StartsWith(ProbeNames.Of(State), StringComparison.Ordinal));
+        Assert.StartsWith($"{ProbeNames.Of(State)} (1)", section.Text);
+    }
 
     [Fact]
-    public void A_switch_on_row_of_the_same_two_objects_in_the_same_cell_folds_into_the_overlap_row()
+    public void The_real_sewers_rows_fold_into_the_overlap_rows_and_the_totals_agree_with_the_lists()
     {
-        var folded = ClashMerge.Fold(Rows, Policy());
-        Assert.Equal(new[] { 1, 2, 4, 5 }, folded.Select(r => r.Rank));
-        var merged = folded.Single(r => r.Rank == 1);
-        Assert.Equal(Overlap, merged.Row.CheckId);                                   // listed under Overlap
-        Assert.Equal(new[] { 3 }, merged.Also.Select(a => a.Rank));                   // holding the switch-on finding
-        Assert.Empty(folded.Single(r => r.Rank == 2).Also);                           // the 14th pair has no switch-on row
-        Assert.Equal(" · also after a switch", ClashMerge.Tag(merged, Policy()));
-        Assert.Equal("", ClashMerge.Tag(folded.Single(r => r.Rank == 2), Policy()));
+        var (ranked, findings, rows, all) = Read();
+        AssertTheSewersCell(ranked, findings, all);
         // the bundle's rows are not changed: folding reads them, and folding again changes nothing
-        Assert.Equal(5, Rows.Length);
-        Assert.Empty(Rows[0].Also);
-        Assert.Equal(folded.Select(r => (r.Rank, r.Also.Count)), ClashMerge.Fold(folded, Policy()).Select(r => (r.Rank, r.Also.Count)));
+        Assert.All(rows, r => Assert.Empty(r.Also));
+        var again = ClashMerge.Fold(ranked, findings, Policy());
+        Assert.Equal(ranked.Select(r => (r.Rank, r.Also.Count)), again.Rows.Select(r => (r.Rank, r.Also.Count)));
+        Assert.Same(findings, again.Findings);
         // with no grouping data nothing is folded
-        Assert.Same(Rows, ClashMerge.Fold(Rows, null));
+        var none = ClashMerge.Fold(rows, all, null);
+        Assert.Same(rows, none.Rows);
+        Assert.Same(all, none.Findings);
+    }
+
+    /// <summary>The same two objects in another cell is another clash: a switch-on row moved to the worldspace's persistent
+    /// cell keeps its own row.</summary>
+    [Fact]
+    public void The_same_two_objects_in_another_cell_keep_their_own_row()
+    {
+        var moved = Read(state => state.Select(f => f.OtherKey == "06AABB:SkyrimSewers.esp" ? f with { Cell = "01A270:Skyrim.esm!persistent" } : f).ToList());
+        Assert.Equal(12, moved.Ranked.Count(r => r.Also.Count == 1));
+        Assert.Equal(2, moved.Findings.Count);
+        Assert.Contains(moved.Findings, f => f.Row.OtherKey == "06AABB:SkyrimSewers.esp");
+    }
+
+    /// <summary>Sabotage arm: a key that ignores the cell folds the moved row too. The arm must fail on the cell assertion
+    /// itself (13 tagged where 12 belong), not by a crash.</summary>
+    [Fact]
+    public void Sabotage_a_key_that_ignores_the_cell_is_caught()
+    {
+        ClashMerge.KeyCellSeam.Value = _ => "any cell";
+        try
+        {
+            var ex = Assert.ThrowsAny<XunitException>(The_same_two_objects_in_another_cell_keep_their_own_row);
+            Assert.Contains("Expected: 12", ex.Message);
+            Assert.Contains("Actual:   13", ex.Message);
+        }
+        finally { ClashMerge.KeyCellSeam.Value = null; }
     }
 
     [Fact]
-    public void Each_clash_is_counted_once_in_its_section_and_its_scene_and_opens_in_one_scene()
+    public void A_merged_rows_line_and_tooltip_say_both_facts_in_the_modders_words()
     {
-        var folded = ClashMerge.Fold(Rows, Policy());
-        var v = ReviewList.BuildScenesView(folded, Array.Empty<RankedFinding>(), Policy(), Undecided, false, includeFindingsOnly: false);
-        Assert.Equal(2, v.Scenes.Count);                                              // the two cells
-        var here = v.Scenes.Single(s => s.Scene.Cell == Cell);
-        Assert.Equal(3, here.Rows.Count);                                             // 1 (with 3 in it), 2 and 4
-        Assert.Contains("3 conflicts", here.Header);
-        var items = ReviewList.Items(v, new Dictionary<int, RankedFinding>(), ReviewList.FindingsFoldAt, new HashSet<int>(), false, Policy());
-        var sections = items.Where(i => i.Kind == "section").Select(i => i.Text).ToList();
-        Assert.Contains(sections, s => s.EndsWith("(2)", StringComparison.Ordinal) && s.StartsWith(FindingWords.KindTitle("OVERLAP"), StringComparison.Ordinal));
-        Assert.Equal(4, items.Count(i => i.Kind == "row"));                           // 3 here, 1 in the next cell: rank 3 has no line
-        var mergedLine = items.Single(i => i.Kind == "row" && ((ReviewEntry)i.Tag!).Row.Rank == 1);
-        Assert.EndsWith(" · also after a switch", mergedLine.Text);
-        Assert.Contains("the scaffold leaves with the switch; sunk 18.4u", mergedLine.Tip);   // the other fact, in its own words
-        Assert.Single(v.Scenes.SelectMany(s => s.Rows), e => e.Row.Rank == 1);        // the clash opens from one row in one scene
+        var (ranked, findings, _, _) = Read();
+        var items = Items(ranked, findings);
+        var merged = ranked.First(r => r.Also.Count == 1);
+        var line = items.Single(i => i.Kind == "row" && ((ReviewEntry)i.Tag!).Row.Rank == merged.Rank);
+        Assert.EndsWith(" · also after a switch", line.Text);
+        Assert.StartsWith(Shell.RowText(merged), line.Tip);                         // the overlap row's own words first
+        Assert.Contains($"{ProbeNames.Of(State)}: {merged.Also[0].Row.Summary}", line.Tip);   // then the switch-on row's own sentence
+        Assert.Single(items, i => i.Kind == "row" && ((ReviewEntry)i.Tag!).Row.Rank == merged.Rank);   // the clash has one line
+        Assert.DoesNotContain(items, i => i.Kind == "finding" && ClashMerge.Key(((RankedFinding)i.Tag!).Row) == ClashMerge.Key(merged.Row));
     }
 
+    /// <summary>A merged row's re-check reads in two parts: the overlap part as re-checked, the switch-on part not re-checked
+    /// here (a Findings row has no re-check). Nothing said names a check id, a row or a probe.</summary>
     [Fact]
-    public void A_merged_row_reads_resolved_only_when_every_finding_it_holds_does()
+    public void A_merged_rows_recheck_reads_in_two_parts()
     {
-        Assert.Equal("resolved", ClashMerge.Word("resolved", new (string, string?)[] { (State, "resolved") }));
-        Assert.Equal("resolved", ClashMerge.Word("resolved", Array.Empty<(string, string?)>()));
-        Assert.Equal("still there", ClashMerge.Word("resolved", new (string, string?)[] { (State, "still there") }));
-        Assert.Equal(ClashMerge.ResolvedWhereRechecked, ClashMerge.Word("resolved", new (string, string?)[] { (State, null) }));
-        Assert.Equal("still there", ClashMerge.Word("still there", new (string, string?)[] { (State, "resolved") }));
-        Assert.True(ClashMerge.ResolvedHere(ClashMerge.ResolvedWhereRechecked));
-    }
-
-    /// <summary>Review points 1 and 2: the re-check path of a merged row. The switch-on part has no re-run here, so it is never
-    /// attempted (the stand-in re-run would throw); the overlap part re-checked resolved; the row reads resolved where
-    /// re-checked, in two short parts in the modder's words, and nothing said names a check id, a row or a probe.</summary>
-    [Fact]
-    public async Task A_merged_rows_recheck_says_each_part_truly_and_never_tries_a_part_it_cannot_rerun()
-    {
-        var merged = ClashMerge.Fold(Rows, Policy()).Single(r => r.Rank == 1);
-        var said = new List<string>();
-        var tried = new List<string>();
-        var (word, parts) = await ClashMerge.RecheckMerged(merged, "resolved", a => { tried.Add(a.Row.CheckId); throw new InvalidOperationException("must not run"); }, said.Add, Policy());
-        Assert.Empty(tried);
+        var merged = Read().Ranked.First(r => r.Also.Count == 1);
+        var (word, parts, said) = ClashMerge.Recheck(merged, "resolved", Policy());
         Assert.Equal(ClashMerge.ResolvedWhereRechecked, word);
         Assert.Equal($"{ProbeNames.Of(Overlap)}: resolved. After a switch: not re-checked here; scan again to confirm.", parts);
         Assert.Equal(new[] { "re-check: after a switch: not re-checked here; scan again to confirm." }, said);
         foreach (var text in said.Append(parts!).Append(word))
             Assert.DoesNotMatch(@"state\.|geometry\.|\brow\b|probe", text);
+        Assert.True(ClashMerge.ResolvedHere(word));
+        // any word but resolved stands as it is
+        Assert.Equal("still there", ClashMerge.Recheck(merged, "still there", Policy()).Word);
+        // a row that holds nothing re-checks as before
+        var rim = Read().Ranked.Single(r => r.Row.RefKey == Rim);
+        Assert.Equal(("resolved", (string?)null), (ClashMerge.Recheck(rim, "resolved", Policy()).Word, ClashMerge.Recheck(rim, "resolved", Policy()).Parts));
         // the banner a re-check shows says the parts, not "not resolved"
         var r = new RecheckResult(new RowVerdict("row-1", word, "", ""), Array.Empty<RowVerdict>(), "v", Array.Empty<string>(), "b", 1) { Parts = parts };
         Assert.Contains(parts!, Recheck.Banner(r));
         Assert.DoesNotContain("not resolved", Recheck.Banner(r));
-        // a part that can be re-run is re-run, and its word counts
-        var held = merged with { Also = new[] { merged.Also[0] with { Row = merged.Also[0].Row with { CheckId = "geometry.placement-contact" } } } };
-        var (still, _) = await ClashMerge.RecheckMerged(held, "resolved", a => Task.FromResult("still there"), said.Add, Policy());
-        Assert.Equal("still there", still);
     }
 
-    /// <summary>Review point 3: every clash total counts a merged row once; the per-check counts the button and the tally
-    /// read add up to the rows the list shows.</summary>
+    /// <summary>The Other issues tab's line for the switch-on check counts only the rows that did not fold, and says where
+    /// the others are.</summary>
     [Fact]
-    public void The_clash_total_equals_the_rows_the_list_shows()
+    public void Other_issues_counts_only_the_switch_on_rows_that_did_not_fold()
     {
-        var folded = ClashMerge.Fold(Rows, Policy());
-        var checks = new[] { new CheckStatus(Overlap, "ran", 2, null), new CheckStatus(State, "ran", 3, null) };
-        var (per, total) = Launcher.ClashCounts(checks, folded);
-        var v = ReviewList.BuildScenesView(folded, Array.Empty<RankedFinding>(), Policy(), Undecided, false, includeFindingsOnly: false);
-        var items = ReviewList.Items(v, new Dictionary<int, RankedFinding>(), ReviewList.FindingsFoldAt, new HashSet<int>(), false, Policy());
-        Assert.Equal(items.Count(i => i.Kind == "row"), total);
-        Assert.Equal(2, per[State]);
-        Assert.Equal(5, Launcher.ClashCounts(checks, Rows).Total);                       // unfolded rows: each counted
+        var (ranked, _, _, _) = Read();
+        Assert.Equal(13, ClashMerge.FoldedAway(ranked)[State]);
+        Assert.False(ClashMerge.FoldedAway(ranked).ContainsKey(Overlap));
     }
 }
