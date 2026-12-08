@@ -61,6 +61,7 @@ internal static class InputReaders
     {
         var m = Detect(path);
         WorkbenchHost.Say($"open: '{m.Path}' is {m.What}");
+        LauncherView.Opened(m.Path);   // an ended scan's top line gives way to what is opened now (correction A8)
         return m.Reader.Open(m);
     }
 }

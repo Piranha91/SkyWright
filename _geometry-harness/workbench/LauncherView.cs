@@ -717,10 +717,33 @@ internal static class LauncherView
         ChannelHeading.Visibility = PipelineView.Element.Visibility;
         // the top strip: checks finished of checks planned, and the scan's time since it started
         if (running) Loading.Set("run", ScanPipeline.TopLine(m), ScanPipeline.Bar(m));
-        else if (done && m.Phase == "done") Loading.Set("run", ScanPipeline.TopLine(m), 1);
-        // a stopped or failed scan keeps its line (where it stopped, and its time, which no longer moves)
-        else if (L.RunFolder is not null && m.Phase is "stopped" or "failed" && L.RunState is "aborted" or "refused") Loading.Set("run", ScanPipeline.TopLine(m), ScanPipeline.Bar(m));
+        else if (done && m.Phase == "done" && L.RunFolder != _lineDismissedFor) Loading.Set("run", ScanPipeline.TopLine(m), 1);
+        // a stopped or failed scan keeps its line (where it stopped, and its time, which no longer moves) until something
+        // else is opened (correction A8)
+        else if (L.RunFolder is not null && L.RunFolder != _lineDismissedFor && m.Phase is "stopped" or "failed" && L.RunState is "aborted" or "refused") Loading.Set("run", ScanPipeline.TopLine(m), ScanPipeline.Bar(m));
         else Loading.Clear("run");
+    }
+
+    // the ended scan whose top line was put away because something else was opened since (correction A8)
+    static string? _lineDismissedFor;
+
+    /// <summary>Something was opened in the window (Load, Earlier results, a folder, the state tools' open): an ended scan's top
+    /// line is put away, unless what opened is that scan's own results. A scan that runs keeps its line.</summary>
+    internal static void Opened(string path)
+    {
+        if (!PutsAwayScanLine(L.RunFolder, L.RunTask is { IsCompleted: false }, path)) return;
+        _lineDismissedFor = L.RunFolder;
+        Loading.Clear("run");
+    }
+
+    /// <summary>Whether opening <paramref name="opened"/> puts away the top line of the scan in <paramref name="runFolder"/>:
+    /// the scan has ended and what opened is not inside its folder.</summary>
+    internal static bool PutsAwayScanLine(string? runFolder, bool running, string opened)
+    {
+        if (runFolder is null || running) return false;
+        static string N(string p) { try { return Path.GetFullPath(p).TrimEnd('\\', '/'); } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return p; } }
+        var run = N(runFolder); var o = N(opened);
+        return !(o.Equals(run, StringComparison.OrdinalIgnoreCase) || o.StartsWith(run + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Include some: the disabled mods that also edit the scanned cells are ticked in the mod list, as the scope
