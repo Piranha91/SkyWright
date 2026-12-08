@@ -168,6 +168,23 @@ public sealed class LostEditRuleTests
         Assert.True(LostEditRule.ForCheck("Worldspace", new[] { texture }, true, scope).Complete);
     }
 
+    /// <summary>B18: a no-verdict line whose path the reader's pattern cannot read is a compared field with no verdict, never
+    /// one the scope leaves out: beside a left-out SubCells line it keeps the read incomplete and its line kept. Three path
+    /// shapes the pattern does not read: a key holding ':' and spaces, a list path with an ellipsis, a '*parent' path; and the
+    /// winner's-side form ("in X").</summary>
+    [Theory]
+    [InlineData("Ranks[Rank: Guard Captain].Title: UNREADABLE here — not compared (unreadable: x)")]
+    [InlineData("Conditions[5…]: NOT COMPARED in Skyrim.esm (not compared: element [5] passed the comparison read's 50000-line bound)")]
+    [InlineData("*parent: UNREADABLE on both sides — not compared (unreadable: x)")]
+    public void A_no_verdict_line_the_reader_cannot_read_keeps_the_read_incomplete(string odd)
+    {
+        var scope = RecordFieldScope.Shipped;
+        const string subCells = "SubCells: NOT COMPARED here (not compared: element [0] passed the comparison read's 50000-line bound; read this field alone with fields=)";
+        var read = LostEditRule.ForCheck("Worldspace", new[] { subCells, odd }, false, scope);
+        Assert.False(read.Complete);
+        Assert.Equal(new[] { odd }, read.Lines);
+    }
+
     /// <summary>Batch B, 2026-12-08: the plugins Tamriel was built on (Skyrim to Dragonborn) hold its group bookkeeping and
     /// offset table differently, which the check never compares (and MaxHeight, derived data, is set aside); only a field it compares can be one it leaves unjudged for
     /// that (the run copy counted 38 such fields of bookkeeping before).</summary>

@@ -64,22 +64,29 @@ public static class LostEditRule
     public static bool IsNavmesh(string rtype) => rtype == "NavigationMesh";
 
     /// <summary>A line of a comparison read for a field it gave no verdict on: too large to compare ("NOT COMPARED") or
-    /// unreadable. A comparison read names every such field on its own line and is marked incomplete for it.</summary>
+    /// unreadable. A comparison read names every such field on its own line and is marked incomplete for it. Any line
+    /// holding either marker is one (B18), whatever its path looks like; this pattern only reads the path where it can, for
+    /// the scope to say whether the check leaves the field out.</summary>
+    static bool IsNoVerdict(string line) =>
+        line.Contains(": NOT COMPARED ", StringComparison.Ordinal) || line.Contains(": UNREADABLE ", StringComparison.Ordinal);
+
     static readonly System.Text.RegularExpressions.Regex NoVerdictLine = new(@"^([A-Za-z0-9_.\[\]]+): (?:NOT COMPARED|UNREADABLE) ", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>One copy's comparison read as this check sees it (Batch B, 2026-12-08): a field the read gave no verdict on
     /// but the field scope leaves out (a worldspace's child cells, for one) is no part of what the check compares, so its
     /// line is dropped and it does not make the read incomplete. A read stays incomplete while any field it compares has no
-    /// verdict, or when it is marked incomplete with no such line to say why.</summary>
+    /// verdict, or when it is marked incomplete with no such line to say why. A no-verdict line whose path this reader cannot
+    /// read (a key holding ':' or spaces, "List[5…]", "*parent") is never taken as left out: only the scope can prove that,
+    /// and it needs the path (B18).</summary>
     public static (IReadOnlyList<string> Lines, bool Complete) ForCheck(string rtype, IReadOnlyList<string> lines, bool complete, RecordFieldScope scope)
     {
         var kept = new List<string>(lines.Count);
         int leftOut = 0, compared = 0;
         foreach (var line in lines)
         {
-            if (NoVerdictLine.Match(line) is { Success: true } m)
+            if (IsNoVerdict(line))
             {
-                if (scope.Excluded(rtype, m.Groups[1].Value) is not null) { leftOut++; continue; }
+                if (NoVerdictLine.Match(line) is { Success: true } m && scope.Excluded(rtype, m.Groups[1].Value) is not null) { leftOut++; continue; }
                 compared++;
             }
             kept.Add(line);
