@@ -197,6 +197,66 @@ static class BlockNavcutRuleSelfTest
         t.Check("BN-D2 the drawn test path keeps to its own floor across a gap, never taking the height of the floor 200 u above",
                 twoFloors.Count > 2 && high < 0.05f, $"{twoFloors.Count} points, highest {high:0.0} u");
 
+        // BN-D3 (B16): a 200 u gap with only the floor above past it. The lower floor stops at x 0 and comes back at x 400; the
+        // floor 200 u above runs the whole way. The line from x -200 to 500 must not climb to the floor above across the gap
+        // and stay there: past the gap it takes nothing until the lower floor comes back, and every point stays at 0.
+        var lowerStops = corridor with { Triangles = corridor.Triangles.Where((_, i) => i < 30 || i >= 50).ToList() };   // squares x 0..400 gone
+        var hop = RouteDrape.OnGround(NavmeshIndex.Build(new[] { lowerStops, upper }, out _), new[] { new Vector2(-200, 67), new Vector2(500, 67) }, 0f);
+        float hopHigh = hop.Count == 0 ? float.NaN : hop.Max(p => MathF.Abs(p.Z));
+        // the lower floor never comes back (x 0 on): past its edge only the floor above lies under the line, so that end is
+        // left out and the line says so, ending at the lower floor's edge, never on the floor above nor drawn at a guessed height
+        var stopsFor = corridor with { Triangles = corridor.Triangles.Where((_, i) => i < 30).ToList() };
+        var hop200 = RouteDrape.OnGround(NavmeshIndex.Build(new[] { stopsFor, upper }, out _), new[] { new Vector2(-200, 67), new Vector2(400, 67) }, 0f);
+        float narrowHigh = hop200.Count == 0 ? float.NaN : hop200.Max(p => MathF.Abs(p.Z)), narrowEnd = hop200.Count == 0 ? float.NaN : hop200[^1].X;
+        t.Check("BN-D3 across a 400 u gap with the floor 200 u above under it, the drawn test path never changes floor; where only the floor above lies under its end, that end is left out and said",
+                hop.Count > 2 && hopHigh < 0.05f && !hop.Partly && hop200.Count > 2 && narrowHigh < 0.05f && hop200.Partly && MathF.Abs(narrowEnd) < 0.5f,
+                $"{hop.Count} points, highest {hopHigh:0.0} u, partly {hop.Partly}; over the floor above to the end: {hop200.Count} points, highest {narrowHigh:0.0} u, ends at x {narrowEnd:0.0}, partly {hop200.Partly}");
+
+        // BN-D6 (B16): a long stair ramp still rises more than a storey's tolerance from one point to the next. One 600 x 200 u
+        // square rising 300 u along X (two triangles, as stair navmesh is laid): the line along it ends 295 u up, on the ramp.
+        var rampNav = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x802),
+            new[] { new Vec3(0, 0, 0), new Vec3(600, 0, 300), new Vec3(600, 200, 300), new Vec3(0, 200, 0) },
+            new[] { new NavTri(0, 1, 2, 0, -1, -1, 1), new NavTri(0, 2, 3, 0, 0, -1, -1) },
+            new Vec3(0, 0, 0), new Vec3(600, 200, 300), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+        var up = RouteDrape.OnGround(NavmeshIndex.Build(new[] { rampNav }, out _), new[] { new Vector2(10, 100), new Vector2(590, 100) }, 0f);
+        float rampWorst = up.Count == 0 ? float.NaN : up.Max(p => MathF.Abs(p.Z - p.X / 2f));
+        t.Check("BN-D6 along one long stair ramp the drawn test path keeps rising with the ground, more than a storey's tolerance between two points",
+                up.Count == 3 && rampWorst < 0.05f && up[^1].Z > 290f, $"{up.Count} points, last at {(up.Count > 0 ? up[^1].Z : float.NaN):0.0} u, worst height error {rampWorst:0.000} u");
+
+        // BN-D7 (B16): the line's start lies on ground outside the storey's tolerance (the ramp's foot, 245 u under a storey
+        // at 250): the line anchors where it first meets ground near the storey (the ramp's middle) and walks back to its
+        // start on the ramp, never drawing the start flat at the anchor's height nor leaving it out.
+        var back = RouteDrape.OnGround(NavmeshIndex.Build(new[] { rampNav }, out _), new[] { new Vector2(10, 100), new Vector2(590, 100) }, 250f);
+        float backWorst = back.Count == 0 ? float.NaN : back.Max(p => MathF.Abs(p.Z - p.X / 2f));
+        t.Check("BN-D7 a test path whose start lies below the storey's tolerance is laid back to its start on the ground",
+                back.Count == 3 && backWorst < 0.05f && !back.Partly && back[0].Z < 10f, $"{back.Count} points, first at {(back.Count > 0 ? back[0].Z : float.NaN):0.0} u, worst height error {backWorst:0.000} u, partly {back.Partly}");
+
+        // BN-D4 (B16): a removed triangle (a navcut box cut it, or the record deletes it) is not ground. Squares x 0..80 raised
+        // to 30 u and marked removed: the line takes the height between the kept squares beside them (0), never 30.
+        var raised = corridor with
+        {
+            Vertices = corridor.Vertices.Select(p => p.X is > 0 and < 80 ? new Vec3(p.X, p.Y, 30) : p).ToList(),
+            Triangles = corridor.Triangles.Select((tr, i) => i is >= 30 and <= 33 ? tr with { Flags = tr.Flags | NavcutRule.Removed } : tr).ToList(),
+        };
+        var overRemoved = RouteDrape.OnGround(NavmeshIndex.Build(new[] { raised }, out _), new[] { new Vector2(-100, 67), new Vector2(200, 67) }, 0f);
+        float removedHigh = overRemoved.Count == 0 ? float.NaN : overRemoved.Max(p => MathF.Abs(p.Z));
+        t.Check("BN-D4 the drawn test path takes no height from a removed triangle",
+                overRemoved.Count > 2 && removedHigh < 0.05f, $"{overRemoved.Count} points, highest {removedHigh:0.0} u");
+
+        // BN-D5 (B16): a line over no walkable ground at all is not drawn, and the row says why instead of drawing it flat at the
+        // storey's height. The line runs beside the corridor (y 300); the row the rows file writes for it has no Route and the
+        // note; a row whose line does lie on the ground has its Route and no note.
+        var nowhere = RouteDrape.OnGround(sIndex, new[] { new Vector2(-100, 300), new Vector2(100, 300) }, 0f);
+        var lineOf = RouteLine.None(LineStatus.Line, "", 2, 20f) with { Points = new[] { new Vector2(-100, 300), new Vector2(100, 300) } };
+        var noGroundRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Blocked", "Cell", null, new FormKey(BoxMod, 0x950), new List<string>(), 1, lineOf, "why", false, null, 0f, nowhere);
+        var groundRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Blocked", "Cell", null, new FormKey(BoxMod, 0x951), new List<string>(), 1, lineOf, "why", false, null, 0f, draped);
+        var partRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Blocked", "Cell", null, new FormKey(BoxMod, 0x952), new List<string>(), 1, lineOf, "why", false, null, 0f, hop200);
+        t.Check("BN-D5 a test path over no walkable ground is not drawn flat: no points, the row has no line and says why; a grounded one keeps its line; one left out in part says so",
+                nowhere.Count == 0 && noGroundRow.Route is null && noGroundRow.RouteNote == RouteDrape.NotDrawn
+                && groundRow.Route is { Count: >= 2 } && groundRow.RouteNote is null
+                && partRow.Route is { Count: >= 2 } && partRow.RouteNote == RouteDrape.PartlyDrawn,
+                $"{nowhere.Count} points; row line {(noGroundRow.Route is null ? "none" : noGroundRow.Route.Count + " points")}, note '{noGroundRow.RouteNote}'; grounded row line {groundRow.Route?.Count}, note '{groundRow.RouteNote}'");
+
         t.Check("BN-D1 the drawn test path lies on the navmesh: every point at the triangle's height, a point at each triangle edge it crosses",
                 draped.Count == 11 /* 2 ends, 5 square edges (x -80..80), the diagonals of the 4 whole squares between them */ && worst < 0.05f, $"{draped.Count} points, worst height error {worst:0.000} u");
     }

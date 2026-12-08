@@ -382,6 +382,26 @@ public sealed class FindingReaderTests : IDisposable
     }
 
     [Fact]
+    public void A_route_cut_row_whose_path_is_not_drawn_says_why_in_its_sentence()
+    {
+        // B16: blockprobe leaves out a path it cannot lay on the ground, whole or in part, and writes why; the row says it
+        const string none = "The test path is not drawn: SkyWright found no walkable ground under it.";
+        const string part = "Part of the test path is not drawn: past a gap, the only ground under it is on another level.";
+        var rows = Read("geometry.route-cut", $$"""
+            {"Probe":"blockprobe","Schema":"1","Targets":["Syn.esp"],"Population":"p","Tally":{},
+             "Rows":[{"Verdict":"Blocked","FormKey":"000802:Syn.esp","Cell":"SynTunnels03","CellKey":"000901:Syn.esp","Mesh":"m.nif","By":[],"Why":"w","Route":null,"RouteNote":"{{none}}"},
+                     {"Verdict":"Blocked","FormKey":"000803:Syn.esp","Cell":"SynTunnels03","CellKey":"000901:Syn.esp","Mesh":"m.nif","By":[],"Why":"w","Route":[[0,0,0],[10,0,0]],"RouteNote":"{{part}}"},
+                     {"Verdict":"Blocked","FormKey":"000804:Syn.esp","Cell":"SynTunnels03","CellKey":"000901:Syn.esp","Mesh":"m.nif","By":[],"Why":"w","Route":[[0,0,0],[10,0,0]]}]}
+            """);
+        string Said(object r) => (string)Contract.Prop(r, "Summary")!;
+        Assert.EndsWith(" " + none, Said(rows[0]));
+        Assert.Null(Contract.Prop(rows[0], "Route"));
+        Assert.EndsWith(" " + part, Said(rows[1]));
+        Assert.NotNull(Contract.Prop(rows[1], "Route"));
+        Assert.DoesNotContain("not drawn", Said(rows[2]));
+    }
+
+    [Fact]
     public void Switch_census_rows_one_per_switch_and_joint_flips_say_why_not()
     {
         var rows = Read("state.switch-census", """

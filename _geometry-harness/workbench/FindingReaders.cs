@@ -173,7 +173,8 @@ internal static class FindingReaders
                     // check could not judge says why in plain words; the rule's own sentence stays in the rows file
                     var notTested = S(e, "NotTested") ?? RouteNotJudged(v);   // a reason of the row's own first (B13)
                     var said = RouteWords.Of(e) ?? notTested ?? S(e, "Why");
-                    var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{S(e, "FormKey")} ({S(e, "Mesh")}): {said}", role, S(e, "FormKey") ?? "")
+                    // a measured line with no ground under it is not drawn, and the row's sentence says so (B16)
+                    var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{S(e, "FormKey")} ({S(e, "Mesh")}): {said}" + (S(e, "RouteNote") is { } rn ? " " + rn : ""), role, S(e, "FormKey") ?? "")
                                  with
                                  {
                                      Parties = Plugins(e, "By"), NotJudged = notTested, RefBaseEditorId = S(e, "BaseEditorId"),

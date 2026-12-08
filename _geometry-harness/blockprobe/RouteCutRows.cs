@@ -22,8 +22,13 @@ static class RouteCutRows
         public string? CellKey { get; init; }
         /// <summary>The path line the rule measured, as Skyrim-space points on the navmesh, whole units: each point at the
         /// navmesh's height under it, with a point wherever the line crosses a triangle edge (RouteDrape, item 46), so the
-        /// viewer's line follows the ground. Null when no line was found or the row was not judged.</summary>
+        /// viewer's line follows the ground. Null when no line was found, the row was not judged, or no point of the line
+        /// lies over walkable ground (then <see cref="RouteNote"/> says so; B16: never drawn flat at the storey's height).</summary>
         public IReadOnlyList<int[]>? Route { get; init; }
+        /// <summary>Why a judged row's measured line is not drawn (<see cref="RouteDrape.NotDrawn"/>), or not all of it
+        /// (<see cref="RouteDrape.PartlyDrawn"/>), in a modder's words; null when it is drawn whole or there was no line (B16).</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? RouteNote { get; init; }
         /// <summary>On a cut row (Blocked, LikelyBlocked): how far the object's lowest surface floats above the floor at the
         /// cut, how far it rises above the floor there, and whether every contact at the cut is on stairs, whole units; the
         /// figures the rule's sentence states, as fields so the app can say them in its own words (item 46). Null when the
@@ -84,11 +89,13 @@ static class RouteCutRows
                        navcut, why)
         {
             CellKey = cellKey,
+            // the line as laid on the ground; a measured line with no ground under it is not drawn at all, and the row says
+            // why (B16): drawn flat at the storey's height it would float or sink with nothing to say so
             Route = ground is { Count: >= 2 }
                 ? Distinct(ground.Select(p => new[] { (int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(p.Z) }))
-                : l is { Points.Length: >= 2 } && float.IsFinite(z)
-                ? l.Points.Select(p => new[] { (int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(z) }).ToList()
                 : null,
+            RouteNote = ground is not { Count: >= 2 } && l is { Points.Length: >= 2 } && float.IsFinite(z) ? RouteDrape.NotDrawn
+                      : ground is RouteDrape.Draped { Partly: true, Count: >= 2 } ? RouteDrape.PartlyDrawn : null,
             CutFloat = l is { Cut: true } && float.IsFinite(l.CutFloat) ? Round(l.CutFloat) : null,
             CutRise = l is { Cut: true } && float.IsFinite(l.CutRise) ? Round(l.CutRise) : null,
             OnStairs = l is { Cut: true } ? l.CutOnStairs : null,
