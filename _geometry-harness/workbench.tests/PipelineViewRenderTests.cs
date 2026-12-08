@@ -373,6 +373,17 @@ public sealed class PipelineViewRenderTests
                 during = PipelineView.SpineState();
                 Draw(mid, 560, "item-36-comb-mid-scan-group.png", PipelineView.GroupTip);
                 Draw(mid, 340, "item-36-comb-narrow.png");
+                // round 2: the held-back labels beside their switches, before a scan and on a finished page, at the default
+                // width and the narrowest; the finished page with its bar's "Finished in" tooltip (item 43)
+                var ran = new PipeRun("done", 95);
+                var fin = ScanPipeline.Ready(offPlan) with { Phase = "done", PrepPart = 4, CollectState = "done", Current = null, Seconds = 812, Checks = ScanPipeline.Ready(offPlan).Checks.Select(c =>
+                    c.Bypass is not null ? c : c with { State = "done", Without = ran, With = new PipeRun("done", 1384), Result = "nothing found" }).ToList() };
+                fin = fin with { Done = fin.Planned };
+                foreach (var width in new[] { 560, 340 })
+                {
+                    Draw(ScanPipeline.Ready(offPlan), width, $"round2-heldback-ready-{width}.png");
+                    Draw(fin, width, $"round2-heldback-finished-{width}.png", width == 560 ? ScanPipeline.FinishedTip(fin.Checks.First(c => c.Bypass is null)) : null);
+                }
             }
             catch (Exception ex) { failed = ex; }
             finally { if (owner is not null && at >= 0) owner.Children.Insert(at, el0); }
