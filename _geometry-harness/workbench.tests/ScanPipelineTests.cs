@@ -542,6 +542,9 @@ public sealed class ScanPipelineTests : IDisposable
         Check("geometry.route-cut", "candidate-01", "blockprobe", 1600.2, null, stage: new RunStage { Id = "cells", Processed = 3, Total = 4, Unit = "cells" });
         Row("environment.lighting", "candidate-01", "running");
         Row("geometry.route-cut", "candidate-01", "running");
+        // a comparison that does not say whose results it compares, started between lighting's start and its probe's: with
+        // two checks' programs running it is no check's level (review of round 6, point 10)
+        Rec("conflictdiff", 1600.1, null, stage: new RunStage { Id = "pairs", Processed = 7, Total = 9, Unit = "pairs" });
         Directory.CreateDirectory(Path.Combine(_run, "evaluation"));
         File.WriteAllText(Path.Combine(_run, "evaluation", "waiting.json"),
             "{\"schema\": 1, \"checks\": [{\"checkId\": \"state.switch-census\", \"needGB\": 4.0, \"freeGB\": 9.5}]}");
@@ -551,7 +554,7 @@ public sealed class ScanPipelineTests : IDisposable
         var census = m.Checks.Single(c => c.Id == "state.switch-census");
         Assert.Equal("waiting", census.State);
         Assert.True(census.WaitsForMemory);
-        Assert.Equal("Waiting for memory: it needs about 4 GB beside the checks running, and 9.5 GB was free when they started. It starts when one of them ends.", census.Why);
+        Assert.Equal("Waiting for memory: it needs about 4 GB beside the checks running and starts when that is free (9.5 GB free now).", census.Why);
         Assert.False(m.Checks.Single(c => c.Id == "records.cell-attributes").WaitsForMemory);
         Assert.False(Read(1620, ended: true).Checks.Single(c => c.Id == "state.switch-census").WaitsForMemory);
     }

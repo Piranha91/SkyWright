@@ -168,10 +168,13 @@ internal static class ScanPipeline
         double? stepSeconds = pipe is null ? null : Math.Max(0, ((pipe.EndedUtc ?? now) - (stageAt ?? pipe.StartedUtc)).TotalSeconds);
         bool collecting = stage is "scenes" or "records" or "bundle";
 
-        // the run's own probe starts right after it; checks that run together start together, so a check's own program
-        // (its probe, or conflictdiff comparing its results) is the one read, when it is known
+        // the run's own probe starts right after it; checks that run together start together, so a check's own probe is the
+        // one read. conflictdiff's record does not say whose results it compares, so it is read only while no other check's
+        // program is running; otherwise the bar shows no level rather than another check's
+        int openPrograms = all.Count(r => r.EndedUtc is null && r.ParentRunId is null && probes.Contains(r.Op) && r.Op != "conflictdiff");
         RunRecord? LiveProbe(DateTimeOffset since, string? exe) => all.Where(r => r.EndedUtc is null && r.ParentRunId is null && probes.Contains(r.Op) && r.StartedUtc >= since
-                                                                       && (exe is null || string.Equals(r.Op, exe, StringComparison.OrdinalIgnoreCase) || r.Op == "conflictdiff"))
+                                                                       && (exe is null ? r.Op != "conflictdiff" || openPrograms <= 1
+                                                                           : string.Equals(r.Op, exe, StringComparison.OrdinalIgnoreCase) || r.Op == "conflictdiff" && openPrograms <= 1))
                                                                 .OrderBy(r => r.StartedUtc).FirstOrDefault();
         PipeRun Running(RunRecord child, string? pass, string? exe)
         {
@@ -357,7 +360,6 @@ internal static class ScanPipeline
     /// <summary>A ledger status that is one of runcontrol's refusals by design (<see cref="Refusals"/>).</summary>
     internal static bool RefusedByDesign(string status) => Blocked(status) && status.EndsWith(')') && Refusals.Contains(status["blocked(".Length..^1], StringComparer.Ordinal);
 
-    /// <summary>A receipt's own sentence on its result (<c>result.note</c>), or "" when it has none.</summary>
     /// <summary>runcontrol's waiting.json: each check waiting for memory, with the sentence its tooltip says. None when the
     /// file is absent or unreadable (it is rewritten whole while the scan runs).</summary>
     internal static Dictionary<string, string> MemoryWaits(string path)
@@ -370,12 +372,13 @@ internal static class ScanPipeline
             using var d = JsonDocument.Parse(fs);
             foreach (var c in d.RootElement.GetProperty("checks").EnumerateArray())
                 waits[c.GetProperty("checkId").GetString()!] = string.Create(CultureInfo.InvariantCulture,
-                    $"Waiting for memory: it needs about {c.GetProperty("needGB").GetDouble():0.#} GB beside the checks running, and {c.GetProperty("freeGB").GetDouble():0.#} GB was free when they started. It starts when one of them ends.");
+                    $"Waiting for memory: it needs about {c.GetProperty("needGB").GetDouble():0.#} GB beside the checks running and starts when that is free ({c.GetProperty("freeGB").GetDouble():0.#} GB free now).");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException) { }
         return waits;
     }
 
+    /// <summary>A receipt's own sentence on its result (<c>result.note</c>), or "" when it has none.</summary>
     static string ReceiptNote(string path)
     {
         if (!File.Exists(path)) return "";
