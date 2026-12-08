@@ -387,11 +387,15 @@ internal sealed class Launcher : IAsyncDisposable
     {
         if (Mode != "free" || Instance is null) return;
         SettingsNote = LauncherSettings.Save(SettingsPath, new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null,
-            Weather: WeatherChoice.Current, Clouds: WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds));
+            Weather: WeatherChoice.Current, Clouds: WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
+            DragonLanding: DragonLandingChoice.Word(DragonLandingChoice.Current)));
     }
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
     internal void RememberWeather() => Remember();
+
+    /// <summary>The Dragon landing markers choice changed: written with the rest (free mode only, as the rest is).</summary>
+    internal void RememberView() => Remember();
 
     /// <summary>Open what the settings file remembers: the instance and profile, then the Output Folder and a chosen Work
     /// Folder. Each refusal is said; nothing is restored silently in part.</summary>
@@ -418,6 +422,11 @@ internal sealed class Launcher : IAsyncDisposable
             catch (InvalidOperationException ex) { refused.Add("the saved weather was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); }
         }
         if (s.Clouds is bool clouds) { WeatherChoice.SetClouds(clouds); said.Add(clouds ? "clouds shown" : "clouds hidden"); }
+        if (s.DragonLanding is not null)
+        {
+            try { DragonLandingChoice.Set(DragonLandingChoice.Parse(s.DragonLanding)); said.Add(DragonLandingChoice.Current == DragonLanding.Dragon ? "dragon landing markers as the dragon model" : "dragon landing markers as the landing pad"); }
+            catch (InvalidOperationException ex) { refused.Add("the saved dragon landing marker shape was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); }
+        }
         try { said.Add(await OpenProfileAsync("free", s.Instance, s.Profile, s.Game)); }
         catch (InvalidOperationException ex) { SettingsNote ??= gone; return "the saved instance could not be opened: " + ex.Message + (gone is null ? "" : " " + gone); }
         if (s.Output is not null) { try { said.Add(SetOutput(s.Output)); } catch (InvalidOperationException ex) { refused.Add("the saved Output Folder was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); } }
