@@ -20,6 +20,8 @@ static class LostEditSelfTest
         public List<OrderPlugin> Order = new();
         public List<Rec> Recs = new();
         public Dictionary<(string Source, string Versus, string FormId), string[]> Auth = new();
+        /// <summary>The change reads (form delta) houseCARL marks incomplete.</summary>
+        public HashSet<(string Source, string Versus, string FormId)> AuthIncomplete = new();
         /// <summary>The registration check's reads (RegistrationSelfTest): each copy's form-list items, by plugin and record,
         /// and the item a copy's read could not give (its line a note); and houseCARL's errors-check answer.</summary>
         public Dictionary<(string Source, string FormId), string[]> Items = new();
@@ -94,7 +96,7 @@ static class LostEditSelfTest
                 if (i == 0) return new Dictionary<string, object?> { ["formid"] = r.FormId, ["error"] = $"versus: no previous provider — '{source}' DEFINES {r.FormId} (bottom of the touching list); there is nothing beneath it to compare against." };
                 versus = r.Touchers[i - 1];
             }
-            return new Dictionary<string, object?> { ["formid"] = r.FormId, ["type"] = r.Type, ["complete"] = true, ["deltas"] = Auth.GetValueOrDefault((source, versus, r.FormId)) ?? Array.Empty<string>() };
+            return new Dictionary<string, object?> { ["formid"] = r.FormId, ["type"] = r.Type, ["complete"] = !AuthIncomplete.Contains((source, versus, r.FormId)), ["deltas"] = Auth.GetValueOrDefault((source, versus, r.FormId)) ?? Array.Empty<string>() };
         }
     }
 
@@ -262,6 +264,50 @@ static class LostEditSelfTest
             fx.Recs[0] = fx.Recs[0] with { VsWinner = new() { ["Base.esp"] = vs.Append("Scale: NOT COMPARED here (not compared: a test)").ToArray() } };
             var compared = Expect(Run(fx), [], [(RecordClashRule.NotSelected, 1)], [(LostEditRule.Incomplete, 1)]);
             return compared is null ? null : "compared field: " + compared;
+        }),
+        ("LE16c (B19) a plugin the version was built on, its read incomplete only for a field the check leaves out, still settles agreement (1 row); incomplete for a field it compares, the version is not judged", () =>
+        {
+            // Patch.esp (selected) masters Base.esp: built on Skyrim.esm and Base.esp, both of which hold the winner's Scale
+            const string id = "000811:Skyrim.esm";
+            Fx Fixture(string baseLine)
+            {
+                var fx = new Fx { Order = Order("Patch.esp"), Recs = { new Rec(id, "PlacedObject", new[] { "Skyrim.esm", "Base.esp", "Patch.esp", "Other.esp" },
+                    new() { ["Patch.esp"] = new[] { "Scale=2 (Other.esp 1)" }, ["Base.esp"] = new[] { baseLine } }) { Incomplete = new() { "Base.esp" } } } };
+                fx.Auth[("Patch.esp", "Base.esp", id)] = new[] { "Scale=2 (Base.esp 1)" };
+                return fx;
+            }
+            var leftOut = Expect(Run(Fixture("VersionControl: NOT COMPARED here (not compared: a test)")), [("Patch.esp", "Other.esp", "Scale")], [(RecordClashRule.NotSelected, 2)]);
+            if (leftOut is not null) return "left-out field: " + leftOut;
+            var compared = Expect(Run(Fixture("Scale: NOT COMPARED here (not compared: a test)")), [], [(RecordClashRule.NotSelected, 2)], [(LostEditRule.Incomplete, 1)]);
+            return compared is null ? null : "compared field: " + compared;
+        }),
+        ("LE16d (B19) the selection's change read (what it changed from what it was made with), incomplete only for a field the check leaves out, is LE3's row; incomplete for a field it compares, it is not judged", () =>
+        {
+            Fx Fixture(string extra)
+            {
+                var fx = Moved("Other.esp", "Base.esp");
+                fx.Auth[("Base.esp", "Skyrim.esm", R1)] = new[] { "Placement.Position=1,2,3 (Skyrim.esm 0,0,0)", extra };
+                fx.AuthIncomplete.Add(("Base.esp", "Skyrim.esm", R1));
+                return fx;
+            }
+            var leftOut = Expect(Run(Fixture("VersionControl: NOT COMPARED here (not compared: a test)")), [("Base.esp", "Other.esp", "Placement")], [(RecordClashRule.NotSelected, 1)]);
+            if (leftOut is not null) return "left-out field: " + leftOut;
+            var compared = Expect(Run(Fixture("Scale: NOT COMPARED here (not compared: a test)")), [], [(RecordClashRule.NotSelected, 1)], [(LostEditRule.Incomplete, 1)]);
+            return compared is null ? null : "compared field: " + compared;
+        }),
+        ("LE16e (B19) the winner's own change read, incomplete only for a field the check leaves out, still says the winner changed the field itself; incomplete for a field it compares, it says unknown", () =>
+        {
+            string? Changed(string extra)
+            {
+                var fx = Moved("Other.esp", "Base.esp");
+                fx.Auth[("Other.esp", "Skyrim.esm", R1)] = new[] { "Placement.Position=4,5,6 (Skyrim.esm 0,0,0)", extra };
+                fx.AuthIncomplete.Add(("Other.esp", "Skyrim.esm", R1));
+                var r = Run(fx);
+                return r.Rows.Count == 1 ? Value(r, 0, "winnerChangedIt") : $"{r.Rows.Count} rows";
+            }
+            var leftOut = Changed("VersionControl: NOT COMPARED here (not compared: a test)");
+            var compared = Changed("Scale: NOT COMPARED here (not compared: a test)");
+            return leftOut == "yes" && compared == "unknown" ? null : $"the winner changed it: left-out field '{leftOut}' (want yes), compared field '{compared}' (want unknown)";
         }),
         ("LE17 two plugins of one mod are 0 rows, counted as one mod's own business", () =>
             Expect(Run(Moved("Base - Extra.esp", "Base.esp")), [], [(RecordClashRule.SameModEdit, 1), (RecordClashRule.NotSelected, 1)])),
