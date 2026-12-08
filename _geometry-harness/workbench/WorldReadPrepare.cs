@@ -17,9 +17,13 @@ internal static class WorldReadPrepare
     static readonly object Gate = new();
     static readonly Dictionary<string, Task<Outcome>> Running = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>What the window's loading strip says while files are being made: never that they are ready.</summary>
-    internal static string Words(string label, int ready, int total) =>
-        $"Preparing the plugins of {label} so its cells open faster: {ready} of {total} done. A cell opened before this finishes waits for it.";
+    /// <summary>What the window's loading strip says while files are being made, in one short line (correction A4): never that
+    /// they are ready. The rest is <see cref="Why"/>, behind the strip's "?".</summary>
+    internal static string Words(string label, int ready, int total) => $"Preparing {total} plugins · {ready} done";
+
+    /// <summary>What the strip's "?" says of the preparation.</summary>
+    internal static string Why(string label) =>
+        $"SkyWright prepares the plugins of {label} so its cells open faster. A cell opened before this finishes waits for it.";
 
     /// <summary>The folder a view of the app reads prepared files from once <see cref="WorldReadFolder.Apply(string?)"/> has
     /// run for <paramref name="workFolder"/> (WorldReadSwitch.CacheFolder's rule).</summary>
@@ -85,7 +89,7 @@ internal static class WorldReadPrepare
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
-                    var read = WorldRead.Open(paths, folder, (ready, total) => Loading.Set(strip, Words(label, ready, total), total > 0 ? (double)ready / total : null));
+                    var read = WorldRead.Open(paths, folder, (ready, total) => Loading.Set(strip, Words(label, ready, total), total > 0 ? (double)ready / total : null, Why(label)));
                     return new Outcome(paths.Count, read.Prepared, read.Reused, read.Waited, sw.Elapsed.TotalSeconds, read.Folder, read.PastWaitNote);
                 }
                 finally { Loading.Clear(strip); }

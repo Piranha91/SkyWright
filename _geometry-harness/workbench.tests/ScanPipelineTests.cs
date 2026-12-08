@@ -288,6 +288,20 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("loading cell 001D98:SkyrimSewers.esp", Loading.Short("Loading cell 001D98:SkyrimSewers.esp. | it takes a moment"));
     }
 
+    /// <summary>Correction A4: the preparation's top line is one short line, its explanation behind the "?", and a second
+    /// preparation of the same profile is not named again beside it; another load still is.</summary>
+    [Fact]
+    public void ThePreparationSaysOneShortLineOnce()
+    {
+        var first = WorldReadPrepare.Words("profile 'Test Drive'", 0, 81);
+        Assert.Equal("Preparing 81 plugins · 0 done", first);
+        Assert.Equal("Preparing 81 plugins · 0 done", Loading.Line(new[] { first, WorldReadPrepare.Words("profile 'Test Drive'", 12, 81) }));
+        Assert.Equal("Preparing 81 plugins · 0 done   · also opening the profile 'Test Drive'",
+                     Loading.Line(new[] { first, "Opening the profile 'Test Drive'", "Opening the profile 'Test Drive'" }));
+        Assert.Contains("so its cells open faster", WorldReadPrepare.Why("profile 'Test Drive'"));
+        Assert.Contains("waits for it", WorldReadPrepare.Why("profile 'Test Drive'"));
+    }
+
     [Fact]
     public void AScanStartedFromAdvancedDrawsTheChecksItLeftOutAsNotInThisScan()
     {
