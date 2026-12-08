@@ -304,8 +304,19 @@ public sealed partial class StateArm
 /// triangles in the reference's own frame, for the route rule's column index at the reference's transform.</summary>
 public static class NavcutGeometry
 {
+    /// <summary>B14: whether the primitive is modelled. Only a box is (the XPRM kind "Box"); a sphere's or any other kind's
+    /// extents do not describe a box, and nothing in the corpus settles how the game shapes them, so they are counted and
+    /// said, never drawn as a box (one owner with <see cref="NavmeshReach.PrimitiveBoxSoup"/>, which builds only boxes).</summary>
+    public static bool Modelled(PlacedPrimitiveInfo prim) => string.Equals(prim.Type, "Box", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Why a primitive that is not a box was left out, in a modder's words.</summary>
+    public static string NotModelledWhy(PlacedPrimitiveInfo prim) =>
+        $"its collision primitive is a {prim.Type.ToLowerInvariant()}, and SkyWright models only boxes, so it was left out";
+
+    /// <summary>The primitive's box about the reference, or empty when the primitive is not a box (<see cref="Modelled"/>).</summary>
     public static Aabb ModelBox(PlacedPrimitiveInfo prim)
     {
+        if (!Modelled(prim)) return Aabb.Empty;
         var h = new Vec3(prim.Bounds.X / 2f, prim.Bounds.Y / 2f, prim.Bounds.Z / 2f);
         if (h.X <= 0 && h.Y <= 0 && h.Z <= 0) return Aabb.Empty;
         return new Aabb(new Vec3(-h.X, -h.Y, -h.Z), h, false);

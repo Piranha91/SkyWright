@@ -1988,6 +1988,10 @@ Outputs: Route widths, blocked routes and conflict-file evidence.
 
 Limit: Not covered: whether several changes, each passable alone, together cut a route NPCs need between two places. This probe judges one placed obstacle at a time: whether that object's solid cuts the walkable path line through a window around it. The collective check (functional.collective-route-connectivity in the world-edit-compatibility check registry) is unbuilt, and evaluation-reporting's SKILL.md records that the local connectivity engine does not certify NPC access between destinations.
 
+Limit: Not covered (B14): a navcut collision primitive that is not a box, such as a navcut sphere. Only boxes are modelled; each other kind is counted and named in the log ("navcut primitives that are not boxes") and the ground it cuts is not taken out.
+
+Limit: Not covered (B14): a navcut layer inside a mesh's own collision. Only placed navcut boxes take out the walkable ground; a navcut layer in a mesh's own collision is not read as one, so the ground under it is not taken out.
+
 Source: [_geometry-harness/blockprobe/Program.cs](../_geometry-harness/blockprobe/Program.cs) — `// Milestone 4, second half: the KNOWN-POSITIVE test.`
 
 

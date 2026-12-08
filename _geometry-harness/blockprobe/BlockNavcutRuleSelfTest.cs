@@ -113,6 +113,16 @@ static class BlockNavcutRuleSelfTest
                 !NavcutRule.Obstacle(navcut, IsNavcut) && NavcutRule.Obstacle(plain, IsNavcut) && IsNavcut(navcut) && !IsNavcut(plain),
                 $"navcut obstacle {NavcutRule.Obstacle(navcut, IsNavcut)}, plain obstacle {NavcutRule.Obstacle(plain, IsNavcut)}");
 
+        // BN-B14 (B14): only a box primitive is a navcut solid. A navcut sphere (its X the size, Y and Z zero) was read as a box
+        // and became a flat slab; it is now left out and said, as is any other kind that is not a box
+        var sphere = navcut with { Primitive = new PlacedPrimitiveInfo("Sphere", new Vec3(160, 0, 0)) };
+        var portal = navcut with { Primitive = new PlacedPrimitiveInfo("PortalBox", new Vec3(160, 160, 160)) };
+        t.Check("BN-B14 a navcut sphere or portal box is not modelled (no box, no cut) and says so; a box is, by its kind in any case",
+                NavcutRule.Box(sphere) is null && NavcutRule.Box(portal) is null && NavcutGeometry.ModelBox(sphere.Primitive!.Value).IsEmpty
+                && NavcutRule.Box(navcut) is not null && NavcutGeometry.Modelled(new PlacedPrimitiveInfo("box", new Vec3(1, 1, 1)))
+                && NavcutGeometry.NotModelledWhy(sphere.Primitive!.Value) == "its collision primitive is a sphere, and SkyWright models only boxes, so it was left out",
+                $"sphere box {NavcutRule.Box(sphere) is not null}, portal box {NavcutRule.Box(portal) is not null}, navcut box {NavcutRule.Box(navcut) is not null}");
+
         // BN-S1 (B11): the boxes that cut a cell in one state, as stateprobe takes them for the switch check: present in the
         // state, a navcut box, undeleted, reaching into the cell's square (grid 0,0 is x 0..4096, y 0..4096)
         var inState = Box(0x910, 100, 100, 40, 49); var offInState = Box(0x911, 300, 100, 40, 49); var notNavcut = Box(0x912, 500, 100, 40, 7);

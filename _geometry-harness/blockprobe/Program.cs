@@ -694,7 +694,8 @@ var cellCutBoxes = new Dictionary<FormKey, IReadOnlyList<(MeshColumnIndex Column
 long cutUnder = 0, cutBeside = 0;   // B13: objects whose solid entered only cut triangles' columns, under a box or beside one
 var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, List<string> NavOf)>();
 var navcutCutCounted = new HashSet<FormKey>();
-long navcutSkippedDisabled = 0, navcutNoCross = 0, navcutCutting = 0, navcutNoNavmesh = 0;
+long navcutSkippedDisabled = 0, navcutNoCross = 0, navcutCutting = 0, navcutNoNavmesh = 0, navcutNotModelled = 0;
+var navcutNotModelledList = new List<(string Cell, FormKey Fk, string Type)>();   // B14: navcut primitives that are not boxes
 // The cell's navmeshes as the path search reads them: the triangles each present navcut box cuts are removed.
 IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float top)
 {
@@ -933,6 +934,13 @@ foreach (var (cellKey, navcuts) in navcutsByCell)
     {
         if (nearSet is not null && !nearSet.Contains(nk)) continue;
         if (!NavcutPresent(nk)) { navcutSkippedDisabled++; Judge(nk, ncell, "NotMeasured", "not present when the cell loads", navcut: true); continue; }
+        // B14: a navcut primitive that is not a box cuts nothing here: counted and named, never drawn as a box
+        if (navcutRef[nk].Primitive is { } np && !NavcutGeometry.Modelled(np))
+        {
+            navcutNotModelled++; navcutNotModelledList.Add((ncell, nk, np.Type));
+            Judge(nk, ncell, "NotMeasured", NavcutGeometry.NotModelledWhy(np), navcut: true);
+            continue;
+        }
         if (!hasNav) navcutNoNavmesh++;                      // B15: a cell with no navmesh has no walkable ground to be over
         else if (!navcutCuts.Any(c => c.Fk == nk)) navcutNoCross++;
         Judge(nk, ncell, "NotMeasured", NavcutRule.NeverObstacle, navcut: true);
@@ -1011,6 +1019,9 @@ if (targets.Count > 1)
 {
     Console.WriteLine($"   navcut boxes in the target's cells (population '{pop.StateName}') — never obstacles (item 46): {navcutCutting:N0} cut walkable ground "
                     + $"({navcutCuts.Sum(c => c.Tris):N0} navmesh triangles removed before any path was found), {navcutNoCross:N0} over no walkable ground, {navcutNoNavmesh:N0} in a cell with no navmesh, {navcutSkippedDisabled:N0} not present in it");
+    Console.WriteLine($"   navcut primitives that are not boxes (B14): {navcutNotModelled:N0}, not modelled, so the ground they cut was not taken out");
+    foreach (var c in navcutNotModelledList.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
+        Console.WriteLine($"      {c.Cell,-26} {c.Fk} a navcut {c.Type.ToLowerInvariant()}");
     Console.WriteLine($"   objects on the ground the boxes cut (B13): {cutUnder:N0} under a box (not measured: the ground is gone), "
                     + $"{cutBeside:N0} beside one on a triangle the cut took out whole (not tested; listed as Unjudgeable rows)");
     foreach (var c in navcutCuts.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))

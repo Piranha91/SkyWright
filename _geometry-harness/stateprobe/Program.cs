@@ -469,6 +469,7 @@ if (routeOn)
         {
             // a collision marker measured solid by its primitive box (station Q); a navcut box never reaches here
             if (!idx.RefPrimitive.TryGetValue(key, out var prim)) { why = "a collision box without a primitive"; Interlocked.Increment(ref routeNoGeo); return null; }
+            if (!NavcutGeometry.Modelled(prim)) { why = NavcutGeometry.NotModelledWhy(prim); Interlocked.Increment(ref routeNoGeo); return null; }   // B14
             model = NavcutGeometry.ModelBox(prim); soup = NavcutGeometry.Soup(prim);
             if (model.IsEmpty) { why = "a collision box with an empty box"; Interlocked.Increment(ref routeNoGeo); return null; }
         }
