@@ -100,6 +100,28 @@ internal static class LauncherView
     /// <summary>The Start line; <paramref name="detail"/>, when given, is its tooltip (the line stays one short sentence).</summary>
     internal static void Say(string s, string? detail = null) { Status.Text = s; Status.ToolTip = detail; }
 
+    // the Settings tab's Dragon landing markers list (item 39)
+    static readonly ComboBox DragonBox = new() { MinWidth = 200, HorizontalAlignment = HorizontalAlignment.Left };
+    static bool _fillingDragon;
+
+    static void ShowDragonChoice()
+    {
+        _fillingDragon = true;
+        try { DragonBox.SelectedIndex = DragonLandingChoice.Items.ToList().FindIndex(i => i.Choice == DragonLandingChoice.Current); }
+        finally { _fillingDragon = false; }
+    }
+
+    /// <summary>Choose what dragon landing markers are drawn as (the Settings tab's list, the script's dragon step): the
+    /// shown scene redraws its Markers layer only, and the choice is remembered with the view's weather. One sentence back.</summary>
+    internal static string ChooseDragonLanding(DragonLanding choice)
+    {
+        DragonLandingChoice.Set(choice);
+        Shell.Launcher.RememberView();
+        if (DragonBox.IsLoaded) ShowDragonChoice();
+        return Shell.Current is { } h ? h.SetDragonLanding(choice)
+            : $"Dragon landing markers will be drawn as {(choice == DragonLanding.Dragon ? "the dragon model" : "the Creation Kit's landing pad")}.";
+    }
+
     static void Try(Func<string> act) { try { Say(act()); } catch (InvalidOperationException ex) { Say(ex.Message); } Fill(); }
     static void TrySetting(Func<string> act) { try { SettingsSays.Text = act(); } catch (InvalidOperationException ex) { SettingsSays.Text = ex.Message; } Fill(); }
 
@@ -245,6 +267,22 @@ internal static class LauncherView
         settings.Children.Add(EditingSwitches.AllowEditing());
         settings.Children.Add(EditingSwitches.AutoBackups());
         settings.Children.Add(EditingSwitches.BackupFolder(() => Instance.Text));
+        var view = Heading("3D view"); view.Margin = new Thickness(0, 16, 0, 8);
+        settings.Children.Add(view);
+        foreach (var (label, _) in DragonLandingChoice.Items) DragonBox.Items.Add(label);
+        DragonBox.ToolTip = "The landing pad is what the Creation Kit shows: the flat area a dragon lands on. "
+                          + "The dragon model shows a dragon standing on that place, at its own size.";
+        DragonBox.DropDownOpened += (_, _) => ShowDragonChoice();       // a restored choice shows when the list is opened
+        DragonBox.SelectionChanged += (_, _) =>
+        {
+            if (_fillingDragon || DragonBox.SelectedIndex < 0) return;
+            SettingsSays.Text = ChooseDragonLanding(DragonLandingChoice.Items[DragonBox.SelectedIndex].Choice);
+        };
+        DragonBox.Loaded += (_, _) => ShowDragonChoice();
+        var dragonRow = Row("Dragon landing markers", DragonBox);
+        dragonRow.ColumnDefinitions[0].Width = new GridLength(170);
+        dragonRow.SizeChanged += (_, _) => { if (dragonRow.ActualWidth >= 340) dragonRow.ColumnDefinitions[0].Width = new GridLength(170); };
+        settings.Children.Add(dragonRow);
         settings.Children.Add(SettingsSays);
         _settings = new ScrollViewer { Content = settings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = Theme.Brush(Theme.Panel) };
         Mode.ToolTip = "free: open any MO2 instance; housecarl: the instance your houseCARL server manages";

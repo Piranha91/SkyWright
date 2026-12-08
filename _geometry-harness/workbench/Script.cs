@@ -348,6 +348,13 @@ internal sealed class Script
                 try { WorkbenchHost.Say(_h.SetClouds(on)); } catch (InvalidOperationException ex) { WorkbenchHost.Say(ex.Message); }
                 _wait = 3; break;
             }
+            case "dragon":
+            {
+                // 'dragon pad|model': the Settings tab's Dragon landing markers choice, as picking it there would
+                if (a.Length != 2 || a[1].ToLowerInvariant() is not ("pad" or "model")) { WorkbenchHost.Say("step refused: the dragon step is 'dragon pad|model'."); _wait = 2; break; }
+                LauncherView.ChooseDragonLanding(a[1].Equals("model", StringComparison.OrdinalIgnoreCase) ? DragonLanding.Dragon : DragonLanding.Pad);   // the view says it in the Log
+                _wait = 3; break;
+            }
             case "lodkind":
             {
                 if (a.Length != 3 || ViewLayers.LodKindNamed(a[1]) is not { } k || ViewLayers.OnOff(a[2]) is not { } on)

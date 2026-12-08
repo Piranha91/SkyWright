@@ -1846,9 +1846,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 return new MarkerPlace(kv.Key, new Vector3(p.X, p.Y, p.Z), u.Rotation, marker, MarkerPlace.KindOf(marker, baseEd, type), b, baseEd,
                                        u.Scale > 0 ? u.Scale : 1f, u.Model, type, u.Light, u.Primitive);
             }).ToList();
-        _markerGizmos = new MarkerGizmos(places);
+        _markerGizmos = new MarkerGizmos(places, DragonLandingChoice.Current);
         renderer.Overlays.Add(_markerGizmos);
-        ReadMarkerShapes(_markerGizmos);
         var facts = new LayerFacts(_opt.Interior, NavBuilt: navEntry != "off", NavLeftOut: SceneDirector.Order is { Navmesh: false },
             CanAskAgain: SceneDirector.Showing is not null && SceneDirector.Order is not null, _opt.PlaneCount, _borders is null ? 0 : _opt.LandCells.Count,
             places.Count, _opt.LayerMeshes, DrawnAll().ToList(), _opt.BaseTypes);
@@ -1856,7 +1855,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Navmesh: on => InteractiveViewer.ApplyNavMode(_opt, on ? navEntry : "off"),
             Planes: on => _opt.ShowPlanes = on,
             Borders: on => { _bordersOn = on; ApplyBorders(); },
-            Markers: on => _markerGizmos.Enabled = on,
+            Markers: on => { _markerGizmos.Enabled = on; if (on) ReadMarkerShapes(_markerGizmos); },   // read once shown, not before
             Marks: on => { _marks.Enabled = on; UpdateKey(); },
             Boxes: on => { _resultMarks.Enabled = on; UpdateKey(); },
             Outlines: on => _marks.Outlines = on,
@@ -1871,11 +1870,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     readonly object _markerAssetsGate = new();
     (LoadOrderSpec Order, BuildingMeshes Assets)? _markerAssets;
 
-    /// <summary>Read the meshes the Markers layer's shapes name, off the window's thread; until they are read the layer
-    /// draws stems and diamonds. The Log says once each kind that stays a stem or diamond and why.</summary>
+    /// <summary>Read the meshes the Markers layer's shapes name and has not read yet, off the window's thread; until they are
+    /// read the layer draws stems and diamonds. The Log says once each kind that is drawn as something else and why.</summary>
     void ReadMarkerShapes(MarkerGizmos gizmos)
     {
-        var wanted = gizmos.MeshesWanted;
+        var wanted = gizmos.MeshesToRead();
         if (wanted.Count == 0) return;
         if (SceneDirector.Order is not { } order)
         {
@@ -1902,6 +1901,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             if (!ReferenceEquals(gizmos, _markerGizmos)) return;              // the scene was built again meanwhile
             if (!t.IsCompletedSuccessfully)
             {
+                gizmos.ReadFailed(wanted);
                 Say($"The Markers layer draws its markers as stems and diamonds: the game's meshes could not be read ({t.Exception?.GetBaseException().Message}).");
                 return;
             }
@@ -1927,6 +1927,26 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     /// <summary>Switch one of the cell borders' options for the window (the arrow's menu, the script's borders step, the
     /// state tool's layer verb); one sentence back. The choice is kept in a scene without cell borders too.</summary>
+    /// <summary>The Settings tab's Dragon landing markers choice (item 39), taken by the shown scene: only the Markers layer
+    /// is drawn again, from the meshes already read; a mesh not read yet is read now if the layer is shown, else when it is
+    /// shown. One sentence back.</summary>
+    internal string SetDragonLanding(DragonLanding choice)
+    {
+        var what = choice == DragonLanding.Dragon ? "the dragon model" : "the Creation Kit's landing pad";
+        if (_markerGizmos is not { } g) return $"Dragon landing markers are drawn as {what}.";
+        if (g.Dragon != choice)
+        {
+            g.Choose(choice);
+            if (g.Enabled) ReadMarkerShapes(g);
+            HoverMarker(null);
+            if (_window is not null) Invalidate("markers");
+        }
+        var said = $"Dragon landing markers are drawn as {what}"
+                 + (_layers.Has(Layer.Markers) && !g.Enabled ? "; the Markers layer is hidden, so they show when Markers is shown." : ".");
+        Say(said);
+        return said;
+    }
+
     /// <summary>The Markers arrow's menu: draw one kind of marker or not (item 5); one sentence says what changed.</summary>
     internal string SetMarkerKind(string kind, bool on)
     {
