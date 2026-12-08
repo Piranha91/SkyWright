@@ -7,12 +7,17 @@ using Mutagen.Bethesda.Plugins;
 // strip along X (Y 3..131, the path line at Y 67) made of 40 u squares, each two triangles linked to their neighbours, so
 // removing a few triangles leaves the rest a walkable mesh. A navcut box (layer 49, a NavmeshObstacle layer in the COLL
 // table below) stands across it at X 0; a post stands on the line beside it. Expectations are worked out by hand:
-//   BN-C1  the box cuts the triangles under it, and only those (X -80..80 grown by one 40 u square either side at most);
+//   BN-C1  the box cuts every triangle under it, and only those (X -80..80 grown by one 40 u square either side at most);
 //   BN-C2  control: measured as a solid on the uncut corridor the box would be Blocked (the verdict the old rule gave it);
 //   BN-C3  the rule never judges the box as an obstacle, and still judges a box on an ordinary layer as one;
 //   BN-C4  a post standing on the cut ground enters no walkable triangle, so it is judged against no path;
 //   BN-C5  a post on the line beside the box is LikelyBlocked on the uncut corridor and neither Blocked nor LikelyBlocked
 //          once the box has cut the path it stood on.
+//   BN-C6  (B17) a box initially disabled, or whose enable parent starts disabled, cuts nothing (the route test's selection);
+//   BN-C7  (B17) a box on the floor above leaves the floor below whole; BN-C8 a box's scale and rotation are applied;
+//   BN-C9  (B17) a box on an ordinary layer is no navcut box, is an obstacle, and blocks the path on the cell's cut ground.
+//   BN-D1..D7 the drawn test path (RouteDrape): on the triangles' heights, on its own floor across a gap (B16), never on a
+//          removed triangle, not drawn (and said) over no ground or, at an end, over ground only on another level.
 //   BN-B13 a box touching one corner of a 500 u triangle takes the whole triangle out; a fence at its far end then meets no
 //          walkable ground and is told apart (Beside: listed as not tested) from a post under the box (Under: the ground is gone).
 static class BlockNavcutRuleSelfTest
@@ -96,8 +101,14 @@ static class BlockNavcutRuleSelfTest
         var (cut, per, navsPer) = NavcutRule.Cut(new[] { corridor }, new[] { box }, ActorBand.StepHeight, Top, 12f);
         var removed = Enumerable.Range(0, cut[0].Triangles.Count).Where(i => (cut[0].Triangles[i].Flags & NavcutRule.Removed) != 0).ToList();
         float Cx(int i) { var tr = corridor.Triangles[i]; return (corridor.Vertices[tr.A].X + corridor.Vertices[tr.B].X + corridor.Vertices[tr.C].X) / 3f; }
-        t.Check("BN-C1 the navcut box removes the corridor triangles under it (X -80..80), and none further than one square away",
-                removed.Count >= 8 && per[0] == removed.Count && navsPer[0].SetEquals(new[] { 0 }) && removed.All(i => MathF.Abs(Cx(i)) <= 80 + Width)
+        // every triangle wholly under the box (all three corners within X -80..80) is removed (B17: not merely "at least 8")
+        var underBox = Enumerable.Range(0, corridor.Triangles.Count).Where(i =>
+        {
+            var tr = corridor.Triangles[i];
+            return new[] { tr.A, tr.B, tr.C }.All(v => MathF.Abs(corridor.Vertices[v].X) <= 80f);
+        }).ToList();
+        t.Check("BN-C1 the navcut box removes every corridor triangle under it (X -80..80), and none further than one square away",
+                underBox.Count == 8 && underBox.All(removed.Contains) && per[0] == removed.Count && navsPer[0].SetEquals(new[] { 0 }) && removed.All(i => MathF.Abs(Cx(i)) <= 80 + Width)
                 && corridor.Triangles.All(tr => (tr.Flags & NavcutRule.Removed) == 0),
                 $"{removed.Count} removed, centres x {string.Join(",", removed.Select(i => Cx(i).ToString("0")))}");
 
@@ -112,6 +123,69 @@ static class BlockNavcutRuleSelfTest
         t.Check("BN-C3 the rule never judges a navcut box as an obstacle; a box on an ordinary layer still is one",
                 !NavcutRule.Obstacle(navcut, IsNavcut) && NavcutRule.Obstacle(plain, IsNavcut) && IsNavcut(navcut) && !IsNavcut(plain),
                 $"navcut obstacle {NavcutRule.Obstacle(navcut, IsNavcut)}, plain obstacle {NavcutRule.Obstacle(plain, IsNavcut)}");
+
+        // the triangles a set of boxes removes from a navmesh, by index
+        List<int> RemovedBy(NavmeshGeometry nav, IEnumerable<(MeshColumnIndex Columns, Aabb World)> boxes)
+        {
+            var (c, _, _) = NavcutRule.Cut(new[] { nav }, boxes.ToList(), ActorBand.StepHeight, Top, 12f);
+            return Enumerable.Range(0, c[0].Triangles.Count).Where(i => (c[0].Triangles[i].Flags & NavcutRule.Removed) != 0).ToList();
+        }
+
+        // BN-C6 (B17): a navcut box that is not there when the cell loads cuts nothing: one initially disabled, and one whose
+        // enable parent starts disabled, through the selection blockprobe's route test makes (CuttingBoxes) with the run's
+        // population (the enable chain). A third box, there, cuts. In flags mode (no chain) only the box's own flag counts.
+        var parentKey = new FormKey(BoxMod, 0x93F);
+        var offFlag = Box(0x930, -400, 67, 80, 49) with { InitiallyDisabled = true };
+        var parentOff = Box(0x931, -200, 67, 80, 49) with { EnableParent = parentKey };
+        var there = Box(0x932, 200, 67, 80, 49);
+        var facts = new Dictionary<FormKey, EnableFacts>
+        {
+            [offFlag.FormKey] = new(true, null, false), [parentOff.FormKey] = new(false, parentKey, false),
+            [parentKey] = new(true, null, false), [there.FormKey] = new(false, null, false),
+        };
+        var loadTime = EnablePopulation.Of(k => facts.TryGetValue(k, out var f) ? f : null, "load");
+        var atLoad = NavcutRule.CuttingBoxes(new[] { offFlag, parentOff, there }, loadTime.Predicate);
+        var byFlag = NavcutRule.CuttingBoxes(new[] { offFlag, parentOff, there }, null);
+        var loadRemoved = RemovedBy(corridor, atLoad.Select(c => c.Box));
+        t.Check("BN-C6 a navcut box initially disabled, or whose enable parent starts disabled, cuts nothing; one that is there cuts under itself",
+                atLoad.Select(c => c.Key).SequenceEqual(new[] { there.FormKey }) && byFlag.Select(c => c.Key).SequenceEqual(new[] { parentOff.FormKey, there.FormKey })
+                && loadRemoved.Count > 0 && loadRemoved.All(i => MathF.Abs(Cx(i) - 200f) <= 80f + Width),
+                $"at load {string.Join(",", atLoad.Select(c => c.Key.ToString()))}; by flag {string.Join(",", byFlag.Select(c => c.Key.ToString()))}; removed centres x {string.Join(",", loadRemoved.Select(i => Cx(i).ToString("0")))}");
+
+        // BN-C7 (B17): a box on an upper floor (z 120..280) leaves the floor below whole and cuts the floor it stands on (z 200)
+        var upperBox = Box(0x940, 0, 67, 80, 49) with { Position = new Vec3(0, 67, 200) };
+        var floorAbove = corridor with { Vertices = corridor.Vertices.Select(p => new Vec3(p.X, p.Y, 200)).ToList() };
+        var belowRemoved = RemovedBy(corridor, new[] { NavcutRule.Box(upperBox)!.Value });
+        var aboveRemoved = RemovedBy(floorAbove, new[] { NavcutRule.Box(upperBox)!.Value });
+        t.Check("BN-C7 a navcut box on the floor above cuts nothing on the floor below, and cuts the floor it stands on",
+                belowRemoved.Count == 0 && aboveRemoved.Count > 0 && aboveRemoved.All(i => MathF.Abs(Cx(i)) <= 80f + Width),
+                $"floor below {belowRemoved.Count} removed; floor above {aboveRemoved.Count} removed");
+
+        // BN-C8 (B17): a box's rotation and scale are applied. Half scale of a 320 u cube cuts what a 160 u cube cuts; a 160 x 40
+        // box turned 90 degrees about Z cuts what a 40 x 160 box cuts, and not what it cuts unturned; turned about X it lies flat
+        var scaled = RemovedBy(corridor, new[] { NavcutRule.Box(Box(0x950, 0, 67, 160, 49) with { Scale = 0.5f })!.Value });
+        var small = RemovedBy(corridor, new[] { NavcutRule.Box(Box(0x951, 0, 67, 80, 49))!.Value });
+        PlacedRef Slab(uint id, float sx, float sy, float rz) => Box(id, 0, 67, 40, 49) with { Primitive = new PlacedPrimitiveInfo("Box", new Vec3(sx, sy, 160)), Rotation = new Vec3(0, 0, rz) };
+        var turned = RemovedBy(corridor, new[] { NavcutRule.Box(Slab(0x952, 160, 40, MathF.PI / 2))!.Value });
+        var tall = RemovedBy(corridor, new[] { NavcutRule.Box(Slab(0x953, 40, 160, 0))!.Value });
+        var wide = RemovedBy(corridor, new[] { NavcutRule.Box(Slab(0x954, 160, 40, 0))!.Value });
+        // the same 160 x 40 x 160 box turned 90 degrees about X lies flat (40 u tall, under the actor's band): it cuts nothing
+        var flat = RemovedBy(corridor, new[] { NavcutRule.Box(Slab(0x956, 160, 40, 0) with { Rotation = new Vec3(MathF.PI / 2, 0, 0) })!.Value });
+        t.Check("BN-C8 a navcut box's scale and rotation are applied to what it cuts",
+                scaled.Count > 0 && scaled.SequenceEqual(small) && !scaled.SequenceEqual(RemovedBy(corridor, new[] { NavcutRule.Box(Box(0x955, 0, 67, 160, 49))!.Value })) && turned.Count > 0 && turned.SequenceEqual(tall) && !turned.SequenceEqual(wide) && wide.Count > 0 && flat.Count == 0,
+                $"half-scale 320 {scaled.Count} vs 160 {small.Count}; turned {string.Join(",", turned)} vs 40x160 {string.Join(",", tall)} vs 160x40 {string.Join(",", wide)}; laid flat {flat.Count}");
+
+        // BN-C9 (B17): a box on an ordinary collision layer, through the route test's own path: it is not taken as a navcut
+        // box (so it cuts nothing), it is judged as an obstacle, and measured on the cell's ground as the navcut boxes leave it
+        // (one far off at x -400) it blocks the corridor
+        var cellRefs = new[] { Box(0x960, -400, 67, 40, 49), plain };
+        var cellCut = NavcutRule.CuttingBoxes(cellRefs.Where(IsNavcut), null);
+        var (cellNavs, _, _) = NavcutRule.Cut(new[] { corridor }, cellCut.Select(c => c.Box).ToList(), NavcutRule.CutClearance, Top, NavcutRule.CutInset);
+        var plainBox = NavcutRule.Box(plain)!.Value;
+        var plainVerdict = Judge(NavmeshIndex.Build(cellNavs.ToList(), out _), plainBox.Columns, plainBox.World);
+        t.Check("BN-C9 a box on an ordinary collision layer is no navcut box, is judged as an obstacle, and blocks the path on the cell's cut ground",
+                cellCut.Select(c => c.Key).SequenceEqual(new[] { cellRefs[0].FormKey }) && NavcutRule.Obstacle(plain, IsNavcut) && plainVerdict == RouteCutVerdict.Blocked,
+                $"cutting {string.Join(",", cellCut.Select(c => c.Key.ToString()))}; obstacle {NavcutRule.Obstacle(plain, IsNavcut)}; verdict {plainVerdict}");
 
         // BN-B14 (B14): only a box primitive is a navcut solid. A navcut sphere (its X the size, Y and Z zero) was read as a box
         // and became a flat slab; it is now left out and said, as is any other kind that is not a box

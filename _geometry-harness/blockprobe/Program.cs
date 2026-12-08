@@ -456,7 +456,7 @@ foreach (var (cellKey, picked, _) in pickedByCell.OrderBy(x => x.First))
     navcutsByCell[cellKey] = picked.Select(r => r.FormKey).ToList();
     foreach (var r in picked) navcutRef[r.FormKey] = r;
 }
-bool NavcutPresent(FormKey k) => enabledOf is null ? !navcutRef[k].InitiallyDisabled : enabledOf(k);
+bool NavcutPresent(FormKey k) => NavcutRule.PresentAtLoad(navcutRef[k], enabledOf);
 Console.WriteLine($"   {navcutsByCell.Values.Sum(l => l.Count):N0} navcut boxes stand in the target's cells "
                 + $"({navcutsByCell.Values.Sum(l => l.Count(NavcutPresent)):N0} present in this population; listed with {{NAVCUT}}"
                 + ")");
@@ -700,10 +700,10 @@ var navcutNotModelledList = new List<(string Cell, FormKey Fk, string Type)>(); 
 IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float top)
 {
     if (cellCuts.TryGetValue(cellKey, out var had)) return had;
-    var keys = new List<FormKey>();
-    var boxes = new List<(MeshColumnIndex Columns, Aabb World)>();
-    foreach (var nk in navcutsByCell.TryGetValue(cellKey, out var l) ? l : new List<FormKey>())
-        if (NavcutPresent(nk) && NavcutRule.Box(navcutRef[nk]) is { } b) { keys.Add(nk); boxes.Add(b); }
+    // the cell's navcut boxes there when it loads, each with its box (B17: the rule's own selection, which its self-test runs)
+    var cutting = NavcutRule.CuttingBoxes((navcutsByCell.TryGetValue(cellKey, out var l) ? l : new List<FormKey>()).Select(k => navcutRef[k]), enabledOf);
+    var keys = cutting.Select(c => c.Key).ToList();
+    var boxes = cutting.Select(c => c.Box).ToList();
     var (cut, per, navsPer) = NavcutRule.Cut(navs, boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset);
     string cname = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
     for (int i = 0; i < keys.Count; i++)

@@ -51,6 +51,23 @@ static class NavcutRule
         around.Where(r => !r.Deleted && r.Primitive is not null && isNavcut(r) && present(r) && ReachesCell(r, grid))
               .GroupBy(r => r.FormKey).Select(g => g.First()).OrderBy(r => r.FormKey.ToString(), StringComparer.Ordinal).ToList();
 
+    /// <summary>Whether a navcut box is there when the cell loads (B17): by the run's population (<paramref name="enabledOf"/>,
+    /// the enable chain: a box whose enable parent starts off is not there), or, in flags mode (null), by its own flag.</summary>
+    public static bool PresentAtLoad(PlacedRef r, Func<Mutagen.Bethesda.Plugins.FormKey, bool>? enabledOf) =>
+        enabledOf is null ? !r.InitiallyDisabled : enabledOf(r.FormKey);
+
+    /// <summary>The boxes that cut a cell's navmesh, as blockprobe's route test takes them (B17): each of the cell's navcut
+    /// boxes that is there when the cell loads (<see cref="PresentAtLoad"/>) and carries a box it models (<see cref="Box"/>),
+    /// in the order given.</summary>
+    public static List<(Mutagen.Bethesda.Plugins.FormKey Key, (MeshColumnIndex Columns, Aabb World) Box)> CuttingBoxes(
+        IEnumerable<PlacedRef> navcuts, Func<Mutagen.Bethesda.Plugins.FormKey, bool>? enabledOf)
+    {
+        var res = new List<(Mutagen.Bethesda.Plugins.FormKey, (MeshColumnIndex, Aabb))>();
+        foreach (var r in navcuts)
+            if (PresentAtLoad(r, enabledOf) && Box(r) is { } b) res.Add((r.FormKey, b));
+        return res;
+    }
+
     /// <summary>A navcut box's solid in world space: its columns (for the crossing and inside tests) and its world box; null
     /// when it carries no box.</summary>
     public static (MeshColumnIndex Columns, Aabb World)? Box(PlacedRef r)
