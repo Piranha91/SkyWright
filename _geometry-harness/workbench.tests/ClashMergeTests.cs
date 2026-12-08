@@ -189,7 +189,10 @@ public sealed class ClashMergeTests
         var line = items.Single(i => i.Kind == "row" && ((ReviewEntry)i.Tag!).Row.Rank == merged.Rank);
         Assert.EndsWith(" · also after a switch", line.Text);
         Assert.StartsWith(Shell.RowText(merged), line.Tip);                         // the overlap row's own words first
-        Assert.Contains($"{ProbeNames.Of(State)}: {merged.Also[0].Row.Summary}", line.Tip);   // then the switch-on row's own sentence
+        // then the switch-on row as the list names it, after its part's name; never the probe's raw sentence
+        Assert.EndsWith($"\n\nAfter a switch: {FindingWords.Participants(merged.Also[0].Row)}", line.Tip);
+        Assert.DoesNotContain(merged.Also[0].Row.Summary, line.Tip);
+        Assert.DoesNotContain("StateConditional", line.Tip);
         Assert.Single(items, i => i.Kind == "row" && ((ReviewEntry)i.Tag!).Row.Rank == merged.Rank);   // the clash has one line
         Assert.DoesNotContain(items, i => i.Kind == "finding" && ClashMerge.Key(((RankedFinding)i.Tag!).Row) == ClashMerge.Key(merged.Row));
     }

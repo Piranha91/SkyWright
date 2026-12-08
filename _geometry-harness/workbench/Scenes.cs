@@ -118,9 +118,14 @@ internal static class ClashMerge
     internal static string Tag(RankedRow r, SceneKeyPolicy? policy) => r.Also.Count == 0 ? ""
         : " · " + string.Join(" · ", r.Also.Select(a => policy?.FoldTag.GetValueOrDefault(a.Row.CheckId) ?? ProbeNames.Of(a.Row.CheckId)).Distinct());
 
-    /// <summary>A merged row's tooltip: the conflict row's own text, then each held row's own sentence under its check's name.</summary>
-    internal static string Tip(RankedRow r) =>
-        Shell.RowText(r) + string.Concat(r.Also.Select(a => $"\n\n{ProbeNames.Of(a.Row.CheckId)}: {a.Row.Summary}"));
+    /// <summary>A merged row's tooltip: the conflict row's own text, then each held row as the list names it (its short line,
+    /// FindingWords.Participants, item 28's owner) after its part's name ("After a switch: …"); never a probe's raw sentence.</summary>
+    internal static string Tip(RankedRow r, SceneKeyPolicy? policy = null) =>
+        Shell.RowText(r) + string.Concat(r.Also.Select(a =>
+        {
+            var part = PartName(a.Row.CheckId, policy);
+            return $"\n\n{char.ToUpperInvariant(part[0])}{part[1..]}: {FindingWords.Participants(a.Row)}";
+        }));
 
     /// <summary>The word of a merged row whose own part re-checked resolved: what it holds has no re-check here, so it is not
     /// counted as resolved, and not as unresolved either.</summary>
