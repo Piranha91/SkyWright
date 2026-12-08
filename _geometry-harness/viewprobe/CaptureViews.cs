@@ -136,8 +136,14 @@ public static class CaptureViews
         public HashSet<string> Crossing { get; init; } = new(StringComparer.Ordinal);
     }
 
-    /// <summary>How far a ref can be lowered straight down onto what is below it, and onto what; or why it cannot.</summary>
-    public sealed record DropAnswer(string Key, float? Distance, string? Onto, string? OntoName, string? Refusal);
+    /// <summary>How far a ref can be lowered straight down onto what is below it, and onto what; or why it cannot.
+    /// <see cref="Blocker"/> is the ref (or the terrain) a refused drop names as in the way, and <see cref="Detail"/> the
+    /// same in IDs, for a tooltip beside the short sentence.</summary>
+    public sealed record DropAnswer(string Key, float? Distance, string? Onto, string? OntoName, string? Refusal)
+    {
+        public string? Blocker { get; init; }
+        public string? Detail { get; init; }
+    }
 
     /// <summary>A live scene's drawn refs and terrain, from its pick shapes at their current placements.</summary>
     internal static Geometry FromPickShapes(IEnumerable<PickShape> shapes)
@@ -155,35 +161,36 @@ public static class CaptureViews
     public const string TerrainKey = "terrain";
 
     /// <summary>The support rays' answer as a distance: the nearest drawn surface below the ref's lowest band, which the
-    /// ref can be lowered onto. It lowers only: a ref another drawn surface already crosses (between its lowest band and
-    /// its top, at up to <see cref="SupportRays"/> sampled points) is refused, as is one with nothing within reach below.
-    /// The distance is measured from the lowest <see cref="SupportBand"/> units of the ref only, so a wider part higher up
-    /// that would touch first is not seen.</summary>
+    /// ref can be lowered onto. It lowers only: a ref whose surface already crosses another drawn surface (the contact
+    /// read's own crossing, <see cref="ContactAnswer.Crossing"/>) is refused, naming what it passes through, as is one with
+    /// nothing within reach below. The distance is measured from the lowest <see cref="SupportBand"/> units of the ref
+    /// only, so a wider part higher up that would touch first is not seen.</summary>
     public static DropAnswer Drop(Geometry g, string key)
     {
         if (!g.Refs.TryGetValue(key, out var p) || p.I.Count == 0)
             return new(key, null, null, null, $"{key} is not drawn in this scene, so it has nothing to drop.");
-        // sunk: cast from just under the top, over the lowest band's points; another surface above the band is one it is sunk into
-        // sampled like the support rays: up to SupportRays of the lowest band's points
-        float zmin = p.Box.Min.Z, zmax = p.Box.Max.Z;
-        var band = p.V.Where(v => v.Z <= zmin + SupportBand).ToList();
-        int stride = Math.Max(1, band.Count / SupportRays);
-        for (int i = 0; i < band.Count; i += stride)
+        // already inside something: a real crossing of the two surfaces (item 51), not a surface somewhere above its lowest band
+        var contact = Contacts(g, key);
+        if (contact.Crossing.Count > 0)
         {
-            var v = band[i];
-            var top = new Vector3(v.X, v.Y, zmax + 0.5f);
-            var (above, d) = FirstBelow(g, key, top, zmax - zmin);
-            if (above is not null && zmax + 0.5f - d > zmin + 0.5f)
-                return new(key, null, null, null, $"{Describe(g, above)} crosses {key} above its lowest {SupportBand:0} units, so it is already sunk into it; drop lowers only, so move it up first.");
+            var b = contact.Crossing.OrderBy(k => k == TerrainKey ? 1 : 0).ThenBy(k => k, StringComparer.Ordinal).First();
+            return new(key, null, null, null, PassesThrough(g, key, b)) { Blocker = b, Detail = $"{key} crosses {(b == TerrainKey ? "the terrain" : b)}" };
         }
         var hits = SupportHits(g, key, p).Where(h => h.Hit is not null).ToList();
         if (hits.Count == 0)
-            return new(key, null, null, null, $"nothing drawn lies within {SupportReach:0} units below {key}; drop lowers only, onto a drawn surface below it.");
+            return new(key, null, null, null, $"Nothing drawn lies within {SupportReach:0} units below {p.Name}. Drop lowers only, onto a drawn surface.") { Detail = key };
         var nearest = hits.MinBy(h => h.Distance);
         return new(key, MathF.Max(nearest.Distance - 0.5f, 0f), nearest.Hit, g.Refs[nearest.Hit!].Name, null);
     }
 
-    static string Describe(Geometry g, string k) => k == TerrainKey ? "the terrain" : $"{k} ({g.Refs[k].Name})";
+    /// <summary>"Planks passes through another Planks here. Move it clear, then drop.": each object once, by its name; one
+    /// that shares the moved object's name is "another".</summary>
+    static string PassesThrough(Geometry g, string key, string other)
+    {
+        string me = g.Refs[key].Name;
+        string them = other == TerrainKey ? "the terrain" : g.Refs[other].Name == me ? $"another {me}" : g.Refs[other].Name;
+        return $"{me} passes through {them} here. Move it clear, then drop.";
+    }
 
     static float BoxGap(Aabb a, Aabb b) => SpatialOverlap.BoxDistance(a, b);
 

@@ -94,6 +94,13 @@ internal interface IWorkbenchScene
     /// and Draw through; one sentence saying what was done.</summary>
     string SetEye(FormKey key, bool shown) => throw new InvalidOperationException("this scene has no key to switch objects off in.");
     string SetDrawThrough(bool on) => throw new InvalidOperationException("this scene cannot draw objects through what covers them.");
+    /// <summary>Item 51: Drop to surface on a drawn object: the sentence, its IDs for a tooltip, and whether it landed.</summary>
+    (string Said, string? Tip, bool Landed) Drop(FormKey key)
+    {
+        var (a, said, tip) = WorkbenchHost.DropOn(Session, Shapes, key);
+        if (a.Refusal is null) AfterStage();
+        return (said, tip, a.Refusal is null);
+    }
     /// <summary>Undo a written edit by removing its override from its patch; one sentence saying what was done.</summary>
     Task<string> RevertWrittenAsync(FormKey key) => throw new InvalidOperationException("this scene has no write target to remove a written edit with; open it from the launcher's profile.");
     /// <summary>The folder of a patch this session wrote, by its plugin name; null when not known.</summary>

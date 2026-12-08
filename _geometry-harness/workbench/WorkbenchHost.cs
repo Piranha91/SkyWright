@@ -239,6 +239,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _marks.PointTris = new(); _marks.PointFor = null;   // a marked place belongs to the landing that made it
         _marks.Set(_marks.Selected, _marks.Partner);
         _viewState?.ApplyThrough(ClashObjects());
+        _viewState?.MarkDrop(null, false);
         UpdateKey();
         LoadOrderPanel.Selection(_session.Selected?.ToString(), other);
     }
@@ -271,6 +272,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                                    "a band along where the two objects' own surfaces meet; Outlines shows the line where they cross through anything in front"));
         if (_marks.Enabled && _marks.Selected is not null && _marks.Partner is not null && _marks.Buried is { } buried)
             _key.Children.Add(Item(C(ConflictMarks.BuriedColour), false, buried.Words, buried.Tip));
+        if (_viewState?.DropMark is { } dm && DrawnRefs().FirstOrDefault(r => r.Ref.RefKey == dm.Key) is { } dro)
+        {
+            var (nm, landed) = (NameOf(dro), dm.Landed);
+            _key.Children.Add(landed ? Item(C(ViewTints.LandedColour), false, $"{nm}: dropped onto", "Drop to surface lowered the selected object onto this")
+                                     : Item(C(ViewTints.InTheWayColour), false, $"{nm}: in the way of the drop", "the selected object already passes through this, so Drop to surface refused"));
+        }
+        if (_viewState?.NavHighlighted == true && ViewLayers.IsOn(Layer.Navmesh))
+            _key.Children.Add(Item(C(ViewTints.NavUnderColour), false, "navmesh under the selected object", "the navmesh triangles under where the selected object is now; the Navmesh button shows or hides them"));
         var words = ResultRules.Groups.ToDictionary(g => g.Value.Mark, g => g.Value.Words);
         foreach (var style in _resultMarks.Enabled ? _resultMarks.StylesShown.OrderBy(x => x) : Enumerable.Empty<MarkStyle>())
         {
@@ -1898,7 +1907,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             CanAskAgain: SceneDirector.Showing is not null && SceneDirector.Order is not null, _opt.PlaneCount, _borders is null ? 0 : _opt.LandCells.Count,
             places.Count, _opt.LayerMeshes, DrawnAll().ToList(), _opt.BaseTypes);
         _layers = SceneLayers.From(facts, new LayerSwitches(
-            Navmesh: on => InteractiveViewer.ApplyNavMode(_opt, on ? navEntry : "off"),
+            Navmesh: on => { InteractiveViewer.ApplyNavMode(_opt, on ? navEntry : "off"); UpdateKey(); },
             Planes: on => _opt.ShowPlanes = on,
             Borders: on => { _bordersOn = on; ApplyBorders(); },
             Markers: on => { _markerGizmos.Enabled = on; if (on) ReadMarkerShapes(_markerGizmos); },   // read once shown, not before
@@ -2922,6 +2931,39 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     string IWorkbenchScene.SetEye(FormKey key, bool shown) { var s = _viewState.SetEye(key, shown); UpdateKey(); Invalidate("eye"); return s; }
     string IWorkbenchScene.SetDrawThrough(bool on) { var s = _viewState.SetDrawThrough(on, ClashObjects()); _throughButton.IsChecked = on; Invalidate("through"); return s; }
 
+    /// <summary>Item 51: what Drop may land on: the shapes the view draws now (not switched off, hidden by a layer, by
+    /// Isolate or by an eye in the key; <see cref="Pickable(PickShape)"/>), with the object's own shapes.</summary>
+    internal static CaptureViews.Geometry DropScene(IEnumerable<PickShape> shapes, IReadOnlyCollection<PickShape> own) =>
+        CaptureViews.FromPickShapes(shapes.Where(s => !own.Contains(s) && Pickable(s)).Concat(own));
+
+    /// <summary>Item 51: Drop to surface on <paramref name="k"/>. It lands only on what is drawn, says what it landed on and
+    /// tints it; a refused drop tints what is in the way. The sentence is short; the IDs are the tooltip.</summary>
+    internal (string Said, string? Tip, bool Landed) DropNow(FormKey k)
+    {
+        if (_viewState.ShowingOriginal) _viewState.ShowOriginal(false);     // measure where the edits put things
+        var (ans, said, tip) = DropOn(_session, _opt.PickShapes, k);
+        if (ans.Refusal is null) AfterStage();
+        string? marked = ans.Refusal is null ? (ans.Onto == CaptureViews.TerrainKey ? null : ans.Onto) : ans.Blocker;
+        _viewState.MarkDrop(marked is not null && FormKey.TryFactory(marked, out var mk) ? mk : null, landed: ans.Refusal is null);
+        UpdateKey();
+        return (said, tip, ans.Refusal is null);
+    }
+
+    /// <summary>Item 51, the one drop: measured on what the view draws (<see cref="DropScene"/>), staged as one lowering,
+    /// and said in a short sentence with the IDs apart for a tooltip.</summary>
+    internal static (CaptureViews.DropAnswer Answer, string Said, string? Tip) DropOn(EditSession session, IEnumerable<PickShape> shapes, FormKey k)
+    {
+        var ans = CaptureViews.Drop(DropScene(shapes, session.RefOf(k).Shapes), k.ToString());
+        if (ans.Refusal is { } why) return (ans, why, ans.Detail);
+        var dist = ans.Distance!.Value;
+        session.StageDelta(k, new Vector3(0, 0, -dist), Vector3.UnitZ, 0f);
+        bool terrain = ans.Onto == CaptureViews.TerrainKey;
+        var name = session.RefOf(k).Ref.BaseEditorId ?? k.ToString();
+        var onto = terrain ? "the terrain" : ans.OntoName == name ? $"another {name}" : ans.OntoName;
+        return (ans, FormattableString.Invariant($"Lowered {name} {dist:0.##} units onto {onto}."), terrain ? k.ToString() : $"{k} onto {ans.Onto}");
+    }
+    (string Said, string? Tip, bool Landed) IWorkbenchScene.Drop(FormKey k) => DropNow(k);
+
     /// <summary>Hide in front's pick (item 44): the eye's ray through the object's drawn centre when that is on screen, so
     /// the view need not be centred on it first; else the screen-centre ray.</summary>
     internal PickHit? PickToward(FormKey k)
@@ -3127,15 +3169,17 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Shell.SetBanner($"snap: grid {_input.SnapStep} units, turn {_input.AngleStep}°");
         };
         row.Children.Add(snap);
-        row.Children.Add(B("Drop to surface", "lower the selected object straight down onto the drawn surface or terrain below it; it lowers only", () => Do(() =>
+        row.Children.Add(B("Drop to surface", "lower the selected object straight down onto what the view draws below it; it lowers only", () =>
         {
-            if (_session.Selected is not { } k) return "select an object first";
-            var ans = CaptureViews.Drop(CaptureViews.FromPickShapes(_opt.PickShapes), k.ToString());
-            if (ans.Refusal is { } why) return why;
-            _session.StageDelta(k, new Vector3(0, 0, -ans.Distance!.Value), Vector3.UnitZ, 0f);
-            AfterStage();
-            return FormattableString.Invariant($"lowered {k} {ans.Distance:0.##} units onto {(ans.Onto == CaptureViews.TerrainKey ? "the terrain" : $"{ans.Onto} ({ans.OntoName})")}");
-        })));
+            if (_session.Selected is not { } k) { Shell.SetBanner("select an object first"); return; }
+            try
+            {
+                var (said, tip, _) = DropNow(k);
+                Say(said); Shell.SetBanner(said, tip);
+            }
+            catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
+            UpdateStatus(); Invalidate();
+        }));
 
         row.Children.Add(new TextBlock { Text = "  Decide:", VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(_reason);
@@ -3205,8 +3249,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _contextRows.Children.Add(B("Move ticked with it", "stage the selected reference's move for each ticked reference", () =>
                 Do(() => MoveWithRule.Apply(scene, k, ticks.Where(t => t.Box.IsChecked == true).Select(t => t.Key).ToList()))));
         Line("Before a commit: " + ContextRead.StaysBehind(a, ContextCache.MovedWith(scene, key), nudged));
-        if (a.Box is { } box)
+        var now = _session.IsDrawn(k) && _session.RefOf(k) is { } cur && cur.Min.X <= cur.Max.X ? Aabb.Empty.Add(cur.Min).Add(cur.Max) : a.Box;
+        if (now is { } box)
             _viewState.HighlightNav(ContextRead.TrianglesUnder(_opt.NavTris, box).Select(t => (t.A, t.B, t.C)));
+        UpdateKey();
         Invalidate();
     }
 

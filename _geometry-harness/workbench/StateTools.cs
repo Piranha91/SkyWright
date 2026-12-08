@@ -31,7 +31,7 @@ internal sealed class StateTools
     static readonly string[] EditVerbs = { "stage", "disable", "nudge", "undo", "commit", "recheck", "revert", "drop", "move_with", "find_clear", "choose" };
     /// <summary>Every verb workbench_act takes, as its description and its unknown-verb refusal name them (one list:
     /// <c>StateToolsTests</c> holds each to the dispatch).</summary>
-    internal const string VerbList = "parents, select, stage, disable, nudge, undo, revert, drop, view, decide, commit, recheck, move_with, find_clear, choose, repair_preview, repair_write, repair_take_back, layer, frame_log, load_order, map, results, world, open_profile, select_mods, select_probes, set_output, set_work_folder, run, continue, abort, capture_window, show_tab, search_mods, search_records, press or open";
+    internal const string VerbList = "parents, select, stage, disable, nudge, undo, revert, drop, dump_shapes, view, decide, commit, recheck, move_with, find_clear, choose, repair_preview, repair_write, repair_take_back, layer, frame_log, load_order, map, results, world, open_profile, select_mods, select_probes, set_output, set_work_folder, run, continue, abort, capture_window, show_tab, search_mods, search_records, press or open";
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     internal static CallToolResult Refuse(string sentence) => new() { IsError = true, Content = [new TextContentBlock { Text = sentence }] };
@@ -235,6 +235,7 @@ internal sealed class StateTools
             if (v == "repair_take_back") return await RepairTakeBack(hub.Surface);
             if (v == "disable") { var dr = await DisableOnUi(hub.Surface, @ref); if (dr.IsError != true) SaveSession(hub.Surface); return dr; }
             if (v == "nudge") return await NudgeOnUi(hub.Surface, @ref, op, plugin);
+            if (v == "dump_shapes") return DumpShapes(hub.Surface, @ref, path);
             if (finding is { } fr) return await SelectFinding(hub.Surface, verb, fr);
             var r = v switch
             {
@@ -405,6 +406,35 @@ internal sealed class StateTools
         catch (InvalidOperationException ex) { return Refuse(ex.Message); }
     }
 
+    /// <summary>Item 51's strict test reads real geometry: the scene's pick shapes within 1,500 units of a reference, in
+    /// Skyrim space, each with whether the view draws it now, written to <paramref name="path"/>.</summary>
+    static CallToolResult DumpShapes(IWorkbenchSurface s, string? refKey, string? path)
+    {
+        var sc = SceneOr(s, out var none); if (sc is null) return none!;
+        if (path is null) return Refuse("dump_shapes needs path, the .json to write.");
+        FormKey k;
+        if (refKey is not null) { var key = Key(refKey, out var bad); if (key is null) return bad!; k = key.Value; }
+        else if (sc.Session.Selected is { } sel) k = sel;
+        else return Refuse("dump_shapes needs ref, or a selected reference.");
+        if (!sc.Session.IsDrawn(k)) return Refuse($"{k} is not drawn in this scene.");
+        var ro = sc.Session.RefOf(k);
+        var c = ViewProbe.TexturedScene.YUp((ro.Min + ro.Max) * 0.5f); const float reach = 1500f;
+        var shapes = sc.Shapes.Where(sh => sh.Kind is ViewProbe.PickKind.Ref or ViewProbe.PickKind.Terrain
+                                           && sh.Max.X >= c.X - reach && sh.Min.X <= c.X + reach && sh.Max.Y >= c.Y - reach && sh.Min.Y <= c.Y + reach
+                                           && sh.Max.Z >= c.Z - reach && sh.Min.Z <= c.Z + reach)
+            .Select(sh => new
+            {
+                kind = sh.Kind == ViewProbe.PickKind.Terrain ? "terrain" : "ref",
+                key = sh.Kind == ViewProbe.PickKind.Terrain ? ViewProbe.CaptureViews.TerrainKey : sh.Ref.RefKey.ToString(),
+                name = sh.Kind == ViewProbe.PickKind.Terrain ? null : sh.Ref.BaseEditorId,
+                drawn = WorkbenchHost.Pickable(sh),
+                verts = sh.Verts.SelectMany(y => new[] { y.X, -y.Z, y.Y }).ToArray(),
+                tris = sh.Tris,
+            }).ToList();
+        File.WriteAllText(path, JsonSerializer.Serialize(new { subject = k.ToString(), shapes }));
+        return Answer(new { said = $"wrote {shapes.Count} shapes within {reach:0} units of {k} to {path}" });
+    }
+
     static CallToolResult DropOnUi(IWorkbenchSurface s, string? refKey)
     {
         var sc = SceneOr(s, out var none); if (sc is null) return none!;
@@ -414,16 +444,10 @@ internal sealed class StateTools
         else return Refuse("drop needs ref, or a selected reference.");
         try
         {
-            var own = sc.Session.RefOf(k).Shapes;
-            var shapes = sc.Shapes.Concat(own.Where(o => !sc.Shapes.Contains(o)));
-            var ans = CaptureViews.Drop(CaptureViews.FromPickShapes(shapes), k.ToString());
-            if (ans.Refusal is { } why) return Refuse(why);
-            var dist = ans.Distance!.Value;
-            sc.Session.StageDelta(k, new Vector3(0, 0, -dist), Vector3.UnitZ, 0f);
-            sc.AfterStage();
-            var onto = ans.Onto == CaptureViews.TerrainKey ? "the terrain" : $"{ans.Onto} ({ans.OntoName})";
-            var said = FormattableString.Invariant($"lowered {k} {dist:0.##} units onto {onto}; drop lowers onto drawn surfaces (render triangles), not collision");
-            return Answer(new { said, state = Project(s, DefaultParts, 20, 0, null) });
+            // the button's own drop (item 51): only what the view draws, the landing or the blocker tinted
+            var (said, tip, landed) = sc.Drop(k);
+            if (!landed) return Refuse(tip is null ? said : $"{said} In IDs: {tip}.");
+            return Answer(new { said, ids = tip, state = Project(s, DefaultParts, 20, 0, null) });
         }
         catch (InvalidOperationException ex) { return Refuse(ex.Message); }
     }

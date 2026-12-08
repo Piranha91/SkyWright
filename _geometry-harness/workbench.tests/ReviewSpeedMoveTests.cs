@@ -124,7 +124,8 @@ public class ReviewSpeedMoveTests
         // a second surface under the terrain: a sunk object is refused, never lowered onto what lies below
         var s = CaptureViews.Drop(World(sunk.Shapes.Append(Boxes.Terrain(0)).Append(Boxes.Terrain(-500)).ToArray()), sunk.Ref.RefKey.ToString());
         Assert.Null(s.Distance);
-        Assert.Contains("lowers only", s.Refusal);
+        Assert.Equal("TestBox passes through the terrain here. Move it clear, then drop.", s.Refusal);   // item 51: a real crossing, named
+        Assert.Equal(CaptureViews.TerrainKey, s.Blocker);
     }
 
     // M6j: the refactor keeps what Contacts says rests on what
