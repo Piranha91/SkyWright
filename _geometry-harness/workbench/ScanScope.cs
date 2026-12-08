@@ -114,6 +114,12 @@ internal sealed class ScanScope
     /// (<see cref="UnsortedLine"/>).</summary>
     internal static bool Listed(RowScope s, ReportMode mode) => s == RowScope.Conflict || s is RowScope.Own or RowScope.Unsorted && mode == ReportMode.Everything;
 
+    /// <summary>B8: under "Everything", the collapsed line a section's own rows sit under, after its conflicts.</summary>
+    internal static string OwnFoldLine(int n) => $"In the mod itself ({n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)})";
+
+    /// <summary>B8: the collapsed line a section's rows that cannot be sorted sit under, last.</summary>
+    internal static string UnsortedFoldLine(int n) => $"Could not be sorted ({n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)})";
+
     /// <summary>The one line a check says in the default choice for its rows that cannot be sorted (B1).</summary>
     internal static string UnsortedLine(int n) => $"{n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} row(s) could not be sorted; scan again";
 

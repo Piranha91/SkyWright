@@ -735,10 +735,42 @@ internal static class Shell
             var head = SectionItem($"{g.Key} ({g.Count()}){ReviewList.NotValidated(check)}", PipelineView.HeldNote(check));
             head.Margin = new Thickness(14, 2, 0, 0);
             FindingList.Items.Add(head);
-            var fs = g.ToList();
+            // B8: under "Everything", a section's conflicts first; the mod's own rows, and rows that cannot be sorted, each
+            // under a collapsed line of their own
+            var (clashes, own, unsorted) = BySide(g.ToList());
+            var fs = clashes.Concat(own).Concat(unsorted).ToList();
             var lines = FindingWords.Lines(fs, (f, ids) => FindingWords.Participants(f.Row, ids));
-            for (int i = 0; i < fs.Count; i++) FindingList.Items.Add(FindingItem(fs[i], manual, i + 1, lines[i]));
+            for (int i = 0; i < clashes.Count; i++) FindingList.Items.Add(FindingItem(fs[i], manual, i + 1, lines[i]));
+            AddFolded(ScanScope.OwnFoldLine(own.Count), fs, lines, clashes.Count, own.Count, manual);
+            AddFolded(ScanScope.UnsortedFoldLine(unsorted.Count), fs, lines, clashes.Count + own.Count, unsorted.Count, manual);
         }
+    }
+
+    /// <summary>B8: a section's rows by where they stand: conflicts with the load order (and any other row the choice lists),
+    /// the mod's own, and rows that cannot be sorted, each in rank order.</summary>
+    internal static (List<RankedFinding> Clashes, List<RankedFinding> Own, List<RankedFinding> Unsorted) BySide(IReadOnlyList<RankedFinding> rows) =>
+        (rows.Where(f => f.Row.Standing is not (RowScope.Own or RowScope.Unsorted)).ToList(),
+         rows.Where(f => f.Row.Standing == RowScope.Own).ToList(),
+         rows.Where(f => f.Row.Standing == RowScope.Unsorted).ToList());
+
+    /// <summary>A collapsed line, "In the mod itself (18)", with its rows under it, shown when the line is opened.</summary>
+    static void AddFolded(string text, IReadOnlyList<RankedFinding> fs, IReadOnlyList<string> lines, int from, int count, bool manual)
+    {
+        if (count == 0) return;
+        var items = Enumerable.Range(from, count).Select(i => FindingItem(fs[i], manual, i + 1, lines[i])).ToList();
+        foreach (var it in items) it.Visibility = Visibility.Collapsed;
+        var toggle = new Button { Content = "▸ " + text, Padding = new Thickness(2, 0, 2, 0), Margin = new Thickness(28, 2, 0, 2),
+                                  HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                                  Foreground = Theme.Brush(Theme.Dim), ToolTip = "show these rows" };
+        toggle.Click += (_, _) =>
+        {
+            bool open = items[0].Visibility != Visibility.Visible;
+            foreach (var it in items) it.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            toggle.Content = (open ? "▾ " : "▸ ") + text;
+            toggle.ToolTip = open ? "hide these rows" : "show these rows";
+        };
+        FindingList.Items.Add(new ListBoxItem { Content = toggle, Focusable = false, Tag = "fold" });
+        foreach (var it in items) FindingList.Items.Add(it);
     }
 
     /// <summary>A Findings row's line on the Other issues tab; <paramref name="number"/> is its place in its section.</summary>

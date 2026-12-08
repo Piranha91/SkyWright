@@ -154,6 +154,38 @@ public sealed class ReportChoiceTests
         Assert.Equal("rejected", c.Default.Checks.Single(x => x.CheckId == "records.contested-fields").State);
     }
 
+    /// <summary>B8: under "Everything" a section lists its conflicts first and the mod's own rows under a collapsed line of
+    /// their own, then rows that cannot be sorted under theirs. On the run copy the navmesh section of edges linked to a
+    /// triangle that is not there has 20 rows: 2 conflicts, then "In the mod itself (18)"; each blocked-path section's rows are
+    /// all under "Could not be sorted".</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void UnderEverythingASectionListsItsConflictsBeforeTheModsOwn()
+    {
+        var c = Read();
+        var ranked = FindingRanking.Rank(c.Everything.Findings, c.Everything.Targets, ClashMergeTests.Severity());
+        var section = ranked.Where(f => f.Row.CheckId == "geometry.navmesh-ownership"
+                                        && FindingWords.KindTitle(f.Row.Kind) == "Navmesh edges linked to a triangle that is not there").ToList();
+        Assert.Equal(20, section.Count);
+        var (clashes, own, unsorted) = Shell.BySide(section);
+        Assert.Equal(2, clashes.Count);
+        Assert.All(clashes, f => Assert.Equal(RowScope.Conflict, f.Row.Standing));
+        Assert.Equal(18, own.Count);
+        Assert.All(own, f => Assert.Equal(RowScope.Own, f.Row.Standing));
+        Assert.Empty(unsorted);
+        Assert.Equal("In the mod itself (18)", ScanScope.OwnFoldLine(own.Count));
+        // each part keeps the list's rank order
+        Assert.Equal(own.Select(f => f.Rank).OrderBy(r => r), own.Select(f => f.Rank));
+        var blocked = Shell.BySide(ranked.Where(f => f.Row.CheckId == "geometry.route-cut" && FindingWords.KindTitle(f.Row.Kind) == "Path blocked").ToList());
+        Assert.Empty(blocked.Clashes);
+        Assert.Empty(blocked.Own);
+        Assert.Equal(80, blocked.Unsorted.Count);
+        Assert.Equal("Could not be sorted (80)", ScanScope.UnsortedFoldLine(blocked.Unsorted.Count));
+        // the default lists conflicts only, so a section there has nothing to fold
+        var dflt = Shell.BySide(FindingRanking.Rank(c.Default.Findings, c.Default.Targets, ClashMergeTests.Severity()));
+        Assert.Empty(dflt.Own);
+        Assert.Empty(dflt.Unsorted);
+    }
+
     /// <summary>B7 (d): the choice file a scan writes as it starts reads back as written, in either choice, from the results'
     /// folder or the two above it; a damaged file reads as no choice recorded.</summary>
     [Fact]
