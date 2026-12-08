@@ -7133,6 +7133,7 @@
         "--names-self-test": "Run the record-name batching and real bundle-creation known answers without a live load-order read.",
         "--pairs-self-test": "Run the pair planning, differential sweep, and finalized-row known answers without a live load-order read.",
         "--occlusion-self-test": "Run the held occlusion registry, partial-result validation, portable artifact closure and executor receipt controls without a render or game.",
+        "--groups-self-test": "Run only the self-test's cases for checks run together (the checks that are ready start at the same time); exit 0 when every case passes.",
         "--entry": "the mod's selection entry (JSON), for run and arms",
         "--out": "the run folder, for run and status (arms takes it and reads nothing from it); for plan, the new evaluation folder; for bundle, the bundle folder (default RUN/bundle); for verify-bundle and population, the file to write",
         "--machine": "the machine file: lab, game, heavy-stage prefix, lock folder, disk figures",

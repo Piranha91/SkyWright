@@ -6236,6 +6236,7 @@ Modifiers (do not select a separate mode):
 - `--entry` — the mod's selection entry (JSON), for run and arms
 - `--exclude` — plan: CHECK=reason (repeatable); the reason is not optional
 - `--game` — plan: the game folder, whose Data is a layer the probes always walk
+- `--groups-self-test` — Run only the self-test's cases for checks run together (the checks that are ready start at the same time); exit 0 when every case passes.
 - `--harness` — plan: the folder the probe builds are under (default: this checkout's _geometry-harness)
 - `--include-env` — housecarl-launch: include environment values for a programmatic launch; inspection hides them by default.
 - `--instance` — plan: the MO2 instance the arms resolve in; population: the instance its --mod folders are in
