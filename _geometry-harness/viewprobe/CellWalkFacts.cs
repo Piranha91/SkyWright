@@ -57,6 +57,8 @@ internal sealed class CellWalkFacts
     internal required Dictionary<FormKey, string> BaseEditorIds { get; init; }
     internal required Dictionary<FormKey, string> BaseTypes { get; init; }
     internal Dictionary<FormKey, string> BaseLights { get; init; } = new();
+    /// <summary>COLL layer index → flagged NavmeshObstacle, winner by load order (<see cref="NavcutLayers"/>; item 47).</summary>
+    internal Dictionary<uint, bool> NavcutLayers { get; init; } = new();
     internal required Dictionary<FormKey, (Vec3 Min, Vec3 Max)> BaseBounds { get; init; }
     internal required Dictionary<FormKey, FormKey> LtexToTxst { get; init; }
     internal required Dictionary<FormKey, string> LtexEditorIds { get; init; }
@@ -117,7 +119,7 @@ internal sealed class CellWalkFacts
             Doors = Doors.ToDictionary(x => x.Key, x => (x.Value.Cell, x.Value.CellEd, Copy(x.Value.Ref))),
             Navigation = nav,
             BaseMeshes = new(BaseMeshes), MarkerBases = MarkerBases.ToHashSet(),
-            BaseEditorIds = new(BaseEditorIds), BaseTypes = new(BaseTypes), BaseLights = new(BaseLights), BaseBounds = new(BaseBounds),
+            BaseEditorIds = new(BaseEditorIds), BaseTypes = new(BaseTypes), BaseLights = new(BaseLights), NavcutLayers = new(NavcutLayers), BaseBounds = new(BaseBounds),
             LtexToTxst = new(LtexToTxst), LtexEditorIds = new(LtexEditorIds), TxstDiffuse = new(TxstDiffuse), TxstNormal = new(TxstNormal),
             BaseMato = new(BaseMato), Mato = new(Mato), WaterRecords = new(WaterRecords),
             CellWater = new(CellWater), WorldWater = WorldWater,

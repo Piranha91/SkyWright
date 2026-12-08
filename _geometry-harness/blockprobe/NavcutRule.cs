@@ -18,7 +18,7 @@ static class NavcutRule
     /// <summary>Whether <paramref name="r"/> is a navcut box: its XTRI layer index names a NavmeshObstacle layer in the COLL
     /// table read by index (<paramref name="collByIndex"/>).</summary>
     public static bool IsNavcut(PlacedRef r, IReadOnlyDictionary<uint, (string? Edid, bool NavmeshObstacle)> collByIndex) =>
-        r.CollisionLayerIndex is { } cl && collByIndex.TryGetValue(cl, out var layer) && layer.NavmeshObstacle;
+        NavcutLayers.IsNavcut(r.CollisionLayerIndex, cl => collByIndex.TryGetValue(cl, out var layer) && layer.NavmeshObstacle);
 
     /// <summary>Whether a placed reference is judged as an obstacle on the route: never a navcut box.</summary>
     public static bool Obstacle(PlacedRef r, Func<PlacedRef, bool> isNavcut) => !isNavcut(r);

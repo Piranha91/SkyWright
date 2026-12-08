@@ -113,6 +113,9 @@ public class LiveCellsTests
             var trigger = new FormKey(ModKey.FromNameAndExtension("Skyrim.esm"), 0x1235);
             a.Undrawn[trigger] = new UndrawnPlace(new Vec3(4, 5, 6), new Vec3(0, 0, 0), lightBase, 1f, @"Markers\XMarker.nif", null,
                 new PlacedPrimitiveInfo("Box", new Vec3(200, 100, 50), new Vec3(1f, 0.5f, 0f)));
+            var navcut = new FormKey(ModKey.FromNameAndExtension("SurWR.esp"), 0x62918);
+            a.Undrawn[navcut] = new UndrawnPlace(new Vec3(7, 8, 9), new Vec3(0, 0, 0.5f), lightBase, 1f, null, null,
+                new PlacedPrimitiveInfo("Box", new Vec3(208.52f, 481.43f, 160.09f), new Vec3(1f, 1f, 0f)), Navcut: true);
             var path = Path.Combine(dir, "area.bin");
             a.Write(path);
 
@@ -130,6 +133,8 @@ public class LiveCellsTests
             Assert.Equal(("drawn", (string?)"Rock01"), b.Outcomes[a.Refs[0].RefKey]);
             Assert.Equal(a.Undrawn[a.Refs[0].RefKey], b.Undrawn[a.Refs[0].RefKey]);   // the base names a marker's kind; its light kind its shape
             Assert.Equal(a.Undrawn[trigger], b.Undrawn[trigger]);                     // a model, and a primitive with its colour
+            Assert.True(b.Undrawn[navcut].Navcut);                                     // a navcut box stays one (item 47)
+            Assert.False(b.Undrawn[trigger].Navcut);
 
             File.WriteAllText(Path.Combine(dir, "other.bin"), "not an area");
             Assert.Throws<InvalidDataException>(() => LiveArea.Read(Path.Combine(dir, "other.bin")));

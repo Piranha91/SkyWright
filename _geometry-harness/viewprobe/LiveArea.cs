@@ -14,7 +14,7 @@ namespace ViewProbe;
 /// </summary>
 internal sealed class LiveArea
 {
-    const int Version = 5;   // 2: an undrawn reference carries its base (the 3D view names a marker's kind); 3: bases with no model are named; 4: decals' texture sets too; 5: its scale, model, light kind and primitive (the marker's shape)
+    const int Version = 6;   // 2: an undrawn reference carries its base (the 3D view names a marker's kind); 3: bases with no model are named; 4: decals' texture sets too; 5: its scale, model, light kind and primitive (the marker's shape); 6: whether it is a navcut box
     const string Magic = "SWLIVEAREA";
 
     internal (int X, int Y) Centre;
@@ -96,6 +96,7 @@ internal sealed class LiveArea
                 K(f, k); P(f, u.Position); P(f, u.Rotation); K(f, u.Base); f.Write(u.Scale); S(f, u.Model); S(f, u.Light);
                 f.Write(u.Primitive is not null);
                 if (u.Primitive is { } pr) { f.Write(pr.Type); P(f, pr.Bounds); f.Write(pr.Colour is not null); if (pr.Colour is { } c) P(f, c); }
+                f.Write(u.Navcut);
             }
         }
         File.Move(tmp, path, overwrite: true);   // a reader never meets a half-written file
@@ -173,7 +174,7 @@ internal sealed class LiveArea
         for (int n = f.ReadInt32(); n > 0; n--) a.BaseTypes[K(f)] = f.ReadString();
         for (int n = f.ReadInt32(); n > 0; n--)
             a.Undrawn[K(f)] = new UndrawnPlace(P(f), P(f), K(f), f.ReadSingle(), S(f), S(f),
-                f.ReadBoolean() ? new PlacedPrimitiveInfo(f.ReadString(), P(f), f.ReadBoolean() ? P(f) : null) : null);
+                f.ReadBoolean() ? new PlacedPrimitiveInfo(f.ReadString(), P(f), f.ReadBoolean() ? P(f) : null) : null, f.ReadBoolean());
         return a;
     }
 

@@ -103,10 +103,10 @@ sealed record PickHit(PickShape Shape, int LocalTri, float T, Vector3 HitY)
 
 /// <summary>A reference the game does not draw (an editor marker, or one whose base has no model): where it stands, its base,
 /// its scale, the base's model for a marker (null for one with no model), a light base's kind
-/// (<see cref="ViewProbe.RenderBaseFacts.LightKind"/>) and its own primitive (XPRM; bounds are full extents). A host's
-/// Markers layer draws it by these.</summary>
+/// (<see cref="ViewProbe.RenderBaseFacts.LightKind"/>), its own primitive (XPRM; bounds are full extents) and whether it is a
+/// navcut box (<see cref="SkyWright.Engine.NavcutLayers"/>). A host's Markers layer draws it by these.</summary>
 sealed record UndrawnPlace(SkyWright.Engine.Vec3 Position, SkyWright.Engine.Vec3 Rotation, FormKey Base, float Scale = 1f,
-                           string? Model = null, string? Light = null, SkyWright.Engine.PlacedPrimitiveInfo? Primitive = null);
+                           string? Model = null, string? Light = null, SkyWright.Engine.PlacedPrimitiveInfo? Primitive = null, bool Navcut = false);
 
 /// <summary>Everything the fly-through needs that the scene build cannot derive itself:
 /// the window, identity formatters, and the annotation-layer identities. PickShapes and
