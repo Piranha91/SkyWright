@@ -171,8 +171,12 @@ internal static class ScanPipeline
         // the run's own probe starts right after it; checks that run together start together, so a check's own probe is the
         // one read. conflictdiff's record does not say whose results it compares, so it is read only while no other check's
         // program is running; otherwise the bar shows no level rather than another check's
-        int openPrograms = all.Count(r => r.EndedUtc is null && r.ParentRunId is null && probes.Contains(r.Op) && r.Op != "conflictdiff");
-        RunRecord? LiveProbe(DateTimeOffset since, string? exe) => all.Where(r => r.EndedUtc is null && r.ParentRunId is null && probes.Contains(r.Op) && r.StartedUtc >= since
+        // a program is running while its record is open and its process is alive: a probe killed or crashed leaves its
+        // record open, and must neither hold the comparison's level shut nor show a level that no longer moves
+        var alive = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool Live(RunRecord r) => r.EndedUtc is null && (alive.TryGetValue(r.RunId, out var a) ? a : alive[r.RunId] = ProbeRuns.Alive(r));
+        int openPrograms = all.Count(r => r.ParentRunId is null && probes.Contains(r.Op) && r.Op != "conflictdiff" && Live(r));
+        RunRecord? LiveProbe(DateTimeOffset since, string? exe) => all.Where(r => r.ParentRunId is null && probes.Contains(r.Op) && r.StartedUtc >= since && Live(r)
                                                                        && (exe is null ? r.Op != "conflictdiff" || openPrograms <= 1
                                                                            : string.Equals(r.Op, exe, StringComparison.OrdinalIgnoreCase) || r.Op == "conflictdiff" && openPrograms <= 1))
                                                                 .OrderBy(r => r.StartedUtc).FirstOrDefault();

@@ -34,12 +34,13 @@ public sealed class ScanPipelineTests : IDisposable
             .Select(c => new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe,
                 c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : off.Contains(c.Id) ? "switched off" : null)).ToList();
 
-    RunRecord Rec(string op, double start, double? end, RunOutcome outcome = RunOutcome.Ok, string? parent = null, RunStage? stage = null)
+    RunRecord Rec(string op, double start, double? end, RunOutcome outcome = RunOutcome.Ok, string? parent = null, RunStage? stage = null, bool dead = false)
     {
         var r = new RunRecord
         {
-            // an open record's process is this test's own (alive); a finished one names none
-            RunId = $"{op}-{Guid.NewGuid():N}", Op = op, ParentRunId = parent, StartedUtc = _t0.AddSeconds(start), Pid = end is null ? Environment.ProcessId : 0,
+            // an open record's process is this test's own (alive) unless it is dead (a probe killed or crashed, its record
+            // left open); a finished one names none
+            RunId = $"{op}-{Guid.NewGuid():N}", Op = op, ParentRunId = parent, StartedUtc = _t0.AddSeconds(start), Pid = end is null && !dead ? Environment.ProcessId : 0,
             EndedUtc = end is { } e ? _t0.AddSeconds(e) : null, WallSeconds = end is { } e2 ? e2 - start : 0, Outcome = end is null ? RunOutcome.Unknown : outcome,
         };
         if (stage is not null) { r.Stages.Add(stage); r.Stage = stage.Id; }
@@ -559,6 +560,23 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("Waiting for memory: it needs about 4 GB beside the checks running and starts when that is free (9.5 GB free now).", census.Why);
         Assert.False(m.Checks.Single(c => c.Id == "records.cell-attributes").WaitsForMemory);
         Assert.False(Read(1620, ended: true).Checks.Single(c => c.Id == "state.switch-census").WaitsForMemory);
+    }
+
+    /// <summary>Review of round 6, 35 point 3: a probe killed or crashed leaves its record open. Only programs still alive
+    /// count: route-cut's dead probe neither shows its frozen level nor keeps its comparison's level hidden.</summary>
+    [Fact]
+    public void AProbeLeftOpenByACrashNeitherShowsALevelNorHidesTheComparisons()
+    {
+        Pipe("evaluate");
+        Rec("geometry.route-cut__candidate-01", 1600, null, parent: "evalrun-check-x");
+        Rec("blockprobe", 1600.5, null, stage: new RunStage { Id = "cells", Processed = 3, Total = 4, Unit = "cells" }, dead: true);
+        Check("environment.lighting", "candidate-01", "lightprobe", 1600.2, null, stage: new RunStage { Id = "cells", Processed = 10, Total = 100, Unit = "scenes" });
+        Rec("conflictdiff", 1601, null, stage: new RunStage { Id = "pairs", Processed = 7, Total = 9, Unit = "pairs" });
+        Row("environment.lighting", "candidate-01", "running");
+        Row("geometry.route-cut", "candidate-01", "running");
+        var m = Read(1620);
+        Assert.Equal("7 of 9 pairs", m.Checks.Single(c => c.Id == "geometry.route-cut").With.Count);
+        Assert.Equal("10 of 100 scenes", m.Checks.Single(c => c.Id == "environment.lighting").With.Count);
     }
 
     [Fact]
