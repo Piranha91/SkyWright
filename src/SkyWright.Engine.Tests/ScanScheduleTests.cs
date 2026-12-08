@@ -16,7 +16,24 @@ public sealed class ScanScheduleTests
             C("masters", true), C("records", false, "masters"), C("overlap", true, "masters"),
             C("census", true, "masters"), C("conditional", true, "census"),
         });
-        Assert.Equal(new[] { "masters", "overlap", "census", "conditional", "records" }, order);
+        // records is ready with overlap and census; conditional only once census is done (item 35), so it comes after them
+        Assert.Equal(new[] { "masters", "overlap", "census", "records", "conditional" }, order);
+    }
+
+    [Fact]
+    public void Checks_whose_prerequisites_are_all_in_earlier_groups_are_ready_together()
+    {
+        var checks = new[]
+        {
+            C("masters", true), C("records", false, "masters"), C("overlap", true, "masters"),
+            C("census", true, "masters"), C("conditional", true, "census"), C("free", false, "gone"),
+        };
+        var groups = ScanSchedule.Groups(checks).Select(g => g.Select(i => checks[i].Id).ToArray()).ToList();
+        Assert.Equal(new[] { new[] { "masters", "free" }, new[] { "overlap", "census", "records" }, new[] { "conditional" } }, groups);
+        Assert.Equal(groups.SelectMany(g => g), ScanSchedule.Ids(checks));
+        // a cycle is one last group; nothing in it is ready before the rest
+        var cyc = new[] { C("x", true, "y"), C("y", true, "x"), C("free", false) };
+        Assert.Equal(new[] { new[] { 2 }, new[] { 0, 1 } }, ScanSchedule.Groups(cyc).Select(g => g.ToArray()));
     }
 
     [Fact]

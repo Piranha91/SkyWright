@@ -8,11 +8,37 @@ public sealed record ScheduledCheck(string Id, bool Required, IReadOnlyList<stri
 /// planned scan's checks in it. A pure function of the plan: it reads no clock, machine or running scan.</summary>
 public static class ScanSchedule
 {
-    /// <summary>The checks' positions in <paramref name="checks"/>, in the order they run: a topological pass over the
-    /// prerequisites in which, among the checks whose prerequisites are already scheduled, required ones go first and plan
-    /// order breaks ties. A prerequisite no check has counts as met. A cycle cannot stall it: what remains is appended in
-    /// plan order. A repeated id keeps its last check and its last place, as runcontrol's plan dictionary does.</summary>
-    public static List<int> Order(IReadOnlyList<ScheduledCheck> checks)
+    /// <summary>The checks' positions in <paramref name="checks"/>, in the order they run: the groups of
+    /// <see cref="Groups"/> one after another (item 35: a check ready only after a group has finished never goes before
+    /// a check of that group).</summary>
+    public static List<int> Order(IReadOnlyList<ScheduledCheck> checks) => Groups(checks).SelectMany(g => g).ToList();
+
+    /// <summary>The checks that are ready together (Piranha's item 35), as positions in <paramref name="checks"/>: each
+    /// group holds the checks whose prerequisites are all in earlier groups, so its checks need nothing of one another and
+    /// may run at the same time. Inside a group: the order of a topological pass in which, among the checks whose
+    /// prerequisites are already scheduled, required ones go first and plan order breaks ties. A prerequisite no check has
+    /// counts as met. A cycle cannot stall it: what remains is one last group in plan order. A repeated id keeps its last
+    /// check and its last place, as runcontrol's plan dictionary does. A pure function of the plan.</summary>
+    public static List<List<int>> Groups(IReadOnlyList<ScheduledCheck> checks)
+    {
+        var place = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < checks.Count; i++) place[checks[i].Id] = i;
+        var level = new Dictionary<string, int>(StringComparer.Ordinal);
+        var cycle = new List<int>();
+        foreach (int i in Pass(checks))
+        {
+            var pre = checks[i].Prerequisites.Where(place.ContainsKey).ToList();
+            if (pre.Any(p => !level.ContainsKey(p))) { cycle.Add(i); continue; }      // a cycle's remainder
+            level[checks[i].Id] = pre.Count == 0 ? 0 : pre.Max(p => level[p]) + 1;
+        }
+        var groups = level.GroupBy(kv => kv.Value).OrderBy(g => g.Key)
+            .Select(g => Pass(checks).Where(i => level.TryGetValue(checks[i].Id, out var l) && l == g.Key && place[checks[i].Id] == i).ToList()).ToList();
+        if (cycle.Count > 0) groups.Add(cycle);
+        return groups;
+    }
+
+    /// <summary>The topological pass <see cref="Groups"/> orders each group by; a cycle's remainder in plan order at its end.</summary>
+    static List<int> Pass(IReadOnlyList<ScheduledCheck> checks)
     {
         var place = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < checks.Count; i++) place[checks[i].Id] = i;
