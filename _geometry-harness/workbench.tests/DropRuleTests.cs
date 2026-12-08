@@ -34,7 +34,7 @@ public sealed class DropRuleTests
     {
         var plank = Plank(0xA00, new Vec3(0, 0, 300));
         // another piece of the same scaffold over the plank's low (west) end, 11 units clear of it
-        var above = Boxes.Box(0xA01, new Vec3(-195, 0, 300), new Vector3(10, 10, 5), name: Name);
+        var above = Boxes.Box(0xA01, new Vec3(-195, 0, 300), new Vector3(10, 40, 5), name: Name);
         var g = CaptureViews.FromPickShapes(plank.Shapes.Concat(above.Shapes).Append(Boxes.Terrain(0)));
         var d = CaptureViews.Drop(g, plank.Ref.RefKey.ToString());
         Assert.True(d.Refusal is null, "a free-floating tilted plank was refused: " + d.Refusal);
