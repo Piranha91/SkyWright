@@ -806,6 +806,41 @@ public static partial class SelfTest
                     return $"'{line}': exit {exit}: {stderr.Trim()}";
             return null;
         });
+        Case("stages: V1-8 without the selection, a plugin in MO2's overwrite or the game's Data that needs a ticked master is unchecked in MO2, not ticked", () =>
+        {
+            foreach (string where in new[] { "overwrite", "Data" })
+            {
+                using var t = new Temp();
+                var (inst, game) = World(t, [new ModFolder("Lib", ("Lib.esm", ["Base.esm"]))], ["Lib"], ["Lib.esm", "Uses.esp"]);
+                WritePlugin(where == "overwrite" ? PyPath.Join(inst, "overwrite", "Uses.esp") : PyPath.Join(game, "Data", "Uses.esp"), ["Base.esm", "Lib.esm"]);
+                var entry = InPlaceEntry(inst, game, ["Lib"], ["geometry.object-overlap"]);
+                var res = new RunContext(entry, new PyDict(), t.At("run")).Resolve();
+                // the fixture: Uses.esp loads in both arms, from no mod folder
+                string? fx = Same($"{where}: without-selection plugins", Plugins(ArmsById(res)["without-selection"]), "Base.esm Uses.esp")
+                             ?? Same($"{where}: Uses.esp's mod", D(res["providers"]).Get("Uses.esp") as string ?? "none", "none");
+                if (fx != null) return fx;
+                var launched = new List<string>();
+                var saved = ChildLaunch.RunJob;
+                ChildLaunch.RunJob = (_, outDir, _, job) =>
+                {
+                    if (job.Id != "scope-candidate-00-baseline") return StandInScopeprobe(res, job, launched);
+                    Directory.CreateDirectory(outDir);
+                    File.WriteAllText(PyPath.Join(outDir, job.Id + ".txt"),
+                        "$ scopeprobe\n(exit 2, 0.1s)\n\n   ! REFUSED:   MISSING MASTER: 1 plugin names a master the order does not load.\n     - 'Uses.esp' needs 'Lib.esm'\n");
+                    return new ChildResult(job.Id, 2, 0.1, null, 1);
+                };
+                try
+                {
+                    var (exit, _, stderr) = Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false, MakeContext = a => new RunContext(entry, new PyDict(), a.Out!) },
+                                                  new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
+                    const string want = "scope: REFUSED: without the selected mods, Uses.esp needs Lib.esm, which only they load; uncheck Uses.esp in MO2's Plugins tab, or pick another mod.";
+                    string? why = exit == Exit.Choice ? Same($"{where}: refusal", stderr.Trim(), want) : $"{where}: exit {exit}: {stderr}";
+                    if (why != null) return why;
+                }
+                finally { ChildLaunch.RunJob = saved; }
+            }
+            return null;
+        });
         Case("stages: V1-7 a scope child that fails with no refusal of the order reader ends the scan as a fault, exit 2, with its log", () =>
         {
             var (exit, stderr, run) = CombinedScopeFails("Unhandled exception. System.IO.IOException: the device is not ready.");

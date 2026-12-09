@@ -236,7 +236,8 @@ public static class ScopeRules
             return combined
                 ? $"{Who(plugin)} needs {master}, which the load order this scan checks does not load; install {master} or check it in MO2's Plugins tab, or {Untick(plugin)}."
                 : $"without the selected mods, {Who(plugin)} needs {master}, which only they load; "
-                  + (ModOf(plugin) is { } pm ? $"tick {pm} too" : "tick the mod that needs it too") + ", or pick another mod.";
+                  // V1-8 (R85): a plugin in the game's Data or MO2's overwrite has no mod to tick; it is unchecked in MO2's Plugins tab
+                  + (ModOf(plugin) is { } pm ? $"tick {pm} too" : $"uncheck {plugin} in MO2's Plugins tab") + ", or pick another mod.";
         }
         string where = combined ? "the load order this scan checks" : "the profile without the selected mods";
         if (raw.Contains("CANNOT ENABLE") && quoted.Count >= 1)
