@@ -200,6 +200,43 @@ public class PlaneOriginTests
         Assert.Equal(0.15f, PlanePalette.FaceAlpha);
     }
 
+    /// <summary>P16: the edges are built once, for the eye at load time. A piece drawn as one quad facing that eye is a
+    /// hairline when the camera later looks along the quad's plane, so a thick edge read as thin. Each piece of every
+    /// plane edge (solid, the moved plane's dashes, the hidden dashes) keeps at least 0.7 of its width from every
+    /// direction across it.</summary>
+    [Fact]
+    public void P16_a_plane_edge_keeps_its_width_from_any_direction_the_camera_moves_to()
+    {
+        var eye = new Vector3(0, -20000, 0);
+        (List<float> Faces, List<float> Edges, List<float> Hidden) Build(PlaneOrigin o) =>
+            PlaneOverlay.Build(new[] { new PlaneRender(FormKey.Factory("000801:Test.esp"), PlaneKind.PortalBox, new Vector3(4000, 2, 2000),
+                Vector3.Zero, new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = o } }, eye);
+        var added = Build(PlaneOrigin.Added); var moved = Build(PlaneOrigin.Moved);
+        foreach (var (name, d) in new[] { ("added", added.Edges), ("moved", moved.Edges), ("hidden", moved.Hidden) })
+        {
+            // the quads of one piece share its two ends: group them by those, whatever their order
+            var pieces = Enumerable.Range(0, d.Count / 54).GroupBy(q =>
+            {
+                var a = (V(d, q * 6) + V(d, q * 6 + 1)) / 2; var b = (V(d, q * 6 + 2) + V(d, q * 6 + 5)) / 2;
+                return $"{a.X:F0},{a.Y:F0},{a.Z:F0}>{b.X:F0},{b.Y:F0},{b.Z:F0}";
+            }).ToList();
+            Assert.NotEmpty(pieces);
+            foreach (var piece in pieces)
+            {
+                int q0 = piece.First();
+                var e = Vector3.Normalize(V(d, q0 * 6 + 2) - V(d, q0 * 6 + 1));
+                var full = piece.Max(q => Vector3.Distance(V(d, q * 6), V(d, q * 6 + 1)));
+                var u = Vector3.Normalize(Vector3.Cross(e, MathF.Abs(e.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX)); var w = Vector3.Cross(e, u);
+                for (int deg = 0; deg < 180; deg += 5)
+                {
+                    var v = MathF.Cos(deg * MathF.PI / 180) * u + MathF.Sin(deg * MathF.PI / 180) * w;   // a view direction across the piece
+                    float seen = piece.Max(q => { var s = V(d, q * 6 + 1) - V(d, q * 6); return (s - Vector3.Dot(s, v) * v).Length(); });
+                    Assert.True(seen >= 0.7f * full, $"{name}: a piece {full:F0} wide is {seen:F1} wide seen from {deg} degrees about it");
+                }
+            }
+        }
+    }
+
     [Fact]
     public void The_key_names_each_edge_style_on_screen_and_the_hidden_part_and_faces_when_they_are_drawn()
     {
@@ -274,13 +311,14 @@ public class PlaneOriginTests
 
     // ---- reading the overlay's triangles: 9 floats a vertex (position, colour, normal), 6 vertices a ribbon quad --------
     static Vector3 V(List<float> d, int vertex) => new(d[vertex * 9], d[vertex * 9 + 1], d[vertex * 9 + 2]);
-    static int Dashes(List<float> d) => d.Count / 54;
+    const int Crossed = 2;   // P16: each plane-edge piece is two crossed quads of the same width
+    static int Dashes(List<float> d) => d.Count / (54 * Crossed);
     static float Width(List<float> d) => Vector3.Distance(V(d, 0), V(d, 1));
     static float Coverage(List<float> d, float length)
     {
         float sum = 0;
         for (int q = 0; q < Dashes(d); q++)
-            sum += Vector3.Distance((V(d, q * 6) + V(d, q * 6 + 1)) / 2, (V(d, q * 6 + 2) + V(d, q * 6 + 5)) / 2);
+            sum += Vector3.Distance((V(d, q * Crossed * 6) + V(d, q * Crossed * 6 + 1)) / 2, (V(d, q * Crossed * 6 + 2) + V(d, q * Crossed * 6 + 5)) / 2);
         return sum / length;
     }
     static Vector3 Colour(List<float> d) => new(d[3], d[4], d[5]);

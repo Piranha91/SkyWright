@@ -469,10 +469,11 @@ static class PlaneOverlay
         float d = MathF.Max(1f, Vector3.Distance((pts[0] + pts[^1]) * 0.5f, eye));
         bool thick = origin is PlaneOrigin.Added or PlaneOrigin.Moved;
         if (origin == PlaneOrigin.Moved)
-            TexturedScene.Overlay.DashedPolyline(edges, pts, col, HalfWidthAt(d) * ThickFactor, eye, MovedDash);
+            TexturedScene.Overlay.DashedPolyline(edges, pts, col, HalfWidthAt(d) * ThickFactor, eye, MovedDash, crossed: true);
         else
-            TexturedScene.Overlay.SolidPolyline(edges, pts, col, x => HalfWidthAt(x) * (thick ? ThickFactor : 1f), eye);
-        TexturedScene.Overlay.DashedPolyline(hidden, pts, col, HalfWidthAt(d) * HiddenFactor, eye, HiddenDash);
+            TexturedScene.Overlay.SolidPolyline(edges, pts, col, x => HalfWidthAt(x) * (thick ? ThickFactor : 1f), eye, crossed: true);
+        // P16: crossed, so the layer built for the load-time eye keeps an edge's width from wherever the camera moves
+        TexturedScene.Overlay.DashedPolyline(hidden, pts, col, HalfWidthAt(d) * HiddenFactor, eye, HiddenDash, crossed: true);
     }
 }
 

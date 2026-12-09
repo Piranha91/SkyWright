@@ -4463,8 +4463,11 @@ static class TexturedScene
         /// a constant width on screen along its whole length instead of tapering into the distance.
         /// Solid rather than dashed because this draws the grid, and a dashed ruler reads as a
         /// finding: every other dashed thing in this overlay means "hidden, but here".</summary>
+        /// <paramref name="crossed"/> (P16): each piece also gets a second quad turned a quarter about the line, so a
+        /// layer built once for one eye keeps at least 0.7 of its width from any other direction (one quad seen
+        /// along its own plane is a hairline, which made a thick plane edge read as thin).
         public static void SolidPolyline(List<float> dst, IReadOnlyList<Vector3> pts, Vector3 colour,
-                                         Func<float, float> halfWidthAt, Vector3 eye)
+                                         Func<float, float> halfWidthAt, Vector3 eye, bool crossed = false)
         {
             for (int i = 0; i + 1 < pts.Count; i++)
             {
@@ -4477,22 +4480,35 @@ static class TexturedScene
                 var toEye = Vector3.Normalize(eye - mid);
                 var side0 = Vector3.Cross(toEye, dir);
                 if (side0.LengthSquared() < 1e-8f) side0 = Vector3.UnitZ;
-                var side = YUp(Vector3.Normalize(side0) * halfWidthAt(MathF.Max(1f, Vector3.Distance(mid, eye))));
-                var pa = YUp(p); var pb = YUp(q);
-                Vertex(dst, pa - side, colour, Vector3.Zero);
-                Vertex(dst, pa + side, colour, Vector3.Zero);
-                Vertex(dst, pb + side, colour, Vector3.Zero);
-                Vertex(dst, pa - side, colour, Vector3.Zero);
-                Vertex(dst, pb + side, colour, Vector3.Zero);
-                Vertex(dst, pb - side, colour, Vector3.Zero);
+                var s = Vector3.Normalize(side0) * halfWidthAt(MathF.Max(1f, Vector3.Distance(mid, eye)));
+                Ribbon(dst, YUp(p), YUp(q), dir, s, colour, crossed);
             }
+        }
+
+        /// <summary>One piece of a ribbon from <paramref name="pa"/> to <paramref name="pb"/> (Y-up) with the Skyrim-space
+        /// half-width vector <paramref name="s"/>, and with <paramref name="crossed"/> a second one at a quarter turn about
+        /// the piece's direction <paramref name="dir"/> (Skyrim space), of the same half-width.</summary>
+        static void Ribbon(List<float> dst, Vector3 pa, Vector3 pb, Vector3 dir, Vector3 s, Vector3 colour, bool crossed)
+        {
+            Quad(dst, pa, pb, YUp(s), colour);
+            if (crossed) Quad(dst, pa, pb, YUp(Vector3.Normalize(Vector3.Cross(dir, s)) * s.Length()), colour);
+        }
+
+        static void Quad(List<float> dst, Vector3 pa, Vector3 pb, Vector3 side, Vector3 colour)
+        {
+            Vertex(dst, pa - side, colour, Vector3.Zero);
+            Vertex(dst, pa + side, colour, Vector3.Zero);
+            Vertex(dst, pb + side, colour, Vector3.Zero);
+            Vertex(dst, pa - side, colour, Vector3.Zero);
+            Vertex(dst, pb + side, colour, Vector3.Zero);
+            Vertex(dst, pb - side, colour, Vector3.Zero);
         }
 
         /// <summary>A dashed ribbon along a Skyrim-space polyline, turned to face the camera so it
         /// keeps its width whatever the ground underneath is doing. Dash length tracks distance,
         /// so the dashes read the same size near and far.</summary>
         public static void DashedPolyline(List<float> dst, IReadOnlyList<Vector3> pts, Vector3 colour,
-                                          float halfWidth, Vector3 eye, float dashPerUnit = 0.012f)
+                                          float halfWidth, Vector3 eye, float dashPerUnit = 0.012f, bool crossed = false)
         {
             float travelled = 0f;
             for (int i = 0; i + 1 < pts.Count; i++)
@@ -4510,19 +4526,13 @@ static class TexturedScene
                 var toEye = Vector3.Normalize(eye - mid);
                 var side0 = Vector3.Cross(toEye, dir);
                 if (side0.LengthSquared() < 1e-8f) side0 = Vector3.UnitZ;
-                var side = YUp(Vector3.Normalize(side0) * halfWidth);
+                var s = Vector3.Normalize(side0) * halfWidth;
                 // Phase off the polyline start so consecutive segments keep one dash rhythm.
                 for (float t = -(travelled % period); t < len; t += period)
                 {
                     float a = MathF.Max(t, 0f), b = MathF.Min(t + on, len);
                     if (b <= a) continue;
-                    var pa = YUp(p + dir * a); var pb = YUp(p + dir * b);
-                    Vertex(dst, pa - side, colour, Vector3.Zero);
-                    Vertex(dst, pa + side, colour, Vector3.Zero);
-                    Vertex(dst, pb + side, colour, Vector3.Zero);
-                    Vertex(dst, pa - side, colour, Vector3.Zero);
-                    Vertex(dst, pb + side, colour, Vector3.Zero);
-                    Vertex(dst, pb - side, colour, Vector3.Zero);
+                    Ribbon(dst, YUp(p + dir * a), YUp(p + dir * b), dir, s, colour, crossed);
                 }
                 travelled += len;
             }
