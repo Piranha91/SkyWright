@@ -272,6 +272,43 @@ static class StateSelfTest
         t.Check("ST-A5 a post in open ground near over-cut ground gives NoLine both ways for the same reason: one answer, NoLine with the note, through the oracle's step",
                 sA5.Outcome == RouteObstacle.StepOutcome.Measured && sA5.Verdict == RouteCutVerdict.NoLine && sA5.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
                 $"{sA5}");
+        // "never enters" near a navcut, through the oracle's own step (V1-4), on the cells blockprobe's cases of the same
+        // number build; the band's nominal top is 138, so the cut's top is 127.7
+        NavmeshGeometry Quad(uint id, float x0, float y0, float x1, float y1, float z) => new(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), id),
+            new[] { new Vec3(x0, y0, z), new Vec3(x1, y0, z), new Vec3(x1, y1, z), new Vec3(x0, y1, z) },
+            new[] { new NavTri(0, 1, 2, 0, -1, -1, 1), new NavTri(0, 2, 3, 0, 0, -1, -1) },
+            new Vec3(x0, y0, z), new Vec3(x1, y1, z), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+        NavmeshGeometry Tri(uint id, float x, float y, float leg, float z) => new(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), id),
+            new[] { new Vec3(x, y, z), new Vec3(x + leg, y, z), new Vec3(x, y + leg, z) },
+            new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+            new Vec3(x, y, z), new Vec3(x + leg, y + leg, z), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+        PlacedRef Prim(uint id, string kind, float x, float y, float z, float ex, float ey, float ez) => new(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), id), "PlacedObject", null,
+            new Vec3(x, y, z), new Vec3(0, 0, 0), 1f, null, false, false, false, Primitive: new PlacedPrimitiveInfo(kind, new Vec3(ex, ey, ez)));
+        var ladder5 = new[] { 0f, 32f, 64f, 96f, 128f };
+        RouteObstacle.StepResult StepIn(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<PlacedRef> cuts, Vec3 at, (TriangleSoup Soup, Aabb Model) o)
+            => RouteObstacle.Step(navs, cuts, 138f, null, at, new Vec3(0, 0, 0), 1f, o.Model, o.Soup, "", "Static", ladder5);
+        // what each measurement reads of an obstacle in a cell, for the fixtures' own figures (the oracle's settings)
+        string Said(NavmeshIndex ground, Vec3 at, (TriangleSoup Soup, Aabb Model) o)
+        {
+            var m = RouteConnectivity.Measure(ground, MeshColumnIndex.Build(NavcutGeometry.WorldVertices(o.Soup, at, new Vec3(0, 0, 0), 1f), o.Soup.Indices),
+                                              SpatialOverlap.ToWorld(o.Model, at, new Vec3(0, 0, 0), 1f), RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep,
+                                              RouteGate.CellCut.TopOf(138f, true), ladder5);
+            return $"judged {m.Judged} storeys {m.Storeys} middle {m.StoreyZ:0.#} touched {(m.Touched > 0 ? "some" : "0")}";
+        }
+        string Three(RouteGate.CellCut c, Vec3 at, (TriangleSoup Soup, Aabb Model) o) => $"as cut {Said(c.Index, at, o)}; kept {Said(c.Kept!.Value, at, o)}; whole {Said(c.Whole!.Value, at, o)}";
+        const string OverCutSentence = "a navcut box removes more walking ground here than the game does, and the answer depends on it";
+        // ST-A4: floor z 0, a balcony z 100 over a crate z 0..95, low ground z -30 and a raised triangle z 150 over-cut by a
+        // box at its corner: touched as cut (the storey's middle 35), under the balcony with the raised triangle back
+        // (middle 60): two answers
+        var a4Navs = new[] { Quad(0x809, 0, 260, 600, 600, 0), Quad(0x80A, 280, 280, 360, 360, 100), Quad(0x80B, 400, 400, 500, 500, -30), Tri(0x80C, 100, 100, 150, 150) };
+        var a4Cuts = new[] { Prim(0x934, "Box", 100, 100, 150, 40, 40, 200) };
+        var a4Crate = PostSoup(10, 10, 0, 95); var crateAt = new Vec3(320, 320, 0);
+        var a4Said = Three(RouteObstacle.CutOf(a4Navs, a4Cuts, 138f).Ground, crateAt, a4Crate);
+        var sA4 = StepIn(a4Navs, a4Cuts, crateAt, a4Crate);
+        t.Check("ST-A4 a crate the measurement on the cut touches, which the whole navmesh's one storey puts under a balcony, is Not tested, over-cut (two answers), through the oracle's step",
+                a4Said == "as cut judged True storeys 1 middle 35 touched some; kept judged True storeys 1 middle 60 touched 0; whole judged True storeys 1 middle 60 touched 0"
+                && sA4.Outcome == RouteObstacle.StepOutcome.NotTested && sA4.Verdict == RouteCutVerdict.Unjudgeable && sA4.Why == OverCutSentence,
+                $"{a4Said}; step {sA4}");
         var door = Gate(cell, fence, "Door");
         t.Check("ST-R42 a door beside the navcut box (on the triangle the cut took out whole) is set aside as passable by design, not listed as not tested",
                 door == ((RouteCutVerdict?)null, RouteGate.DoorWhy), $"{door}");

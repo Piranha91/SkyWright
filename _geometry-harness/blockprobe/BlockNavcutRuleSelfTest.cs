@@ -494,10 +494,14 @@ static class BlockNavcutRuleSelfTest
             var gA4 = Gate(a4Cut, a4Cols, a4World);
             var a4Whole = RouteConnectivity.Measure(a4Cut.Whole!.Value, a4Cols, a4World, RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep, Top, Ladder);
             var a4AsCut = RouteConnectivity.Measure(a4Cut.Index, a4Cols, a4World, RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep, Top, Ladder);
-            t.Check("BN-A4 a crate the measurement on the cut touches is not 'never enters' though the whole navmesh's one storey puts it under a balcony",
+            // V1-4: through the loop's own step, not the gate alone: the crate is measured both ways (touched as cut, under
+            // the balcony with the raised triangle kept), two answers, so Not tested with the over-cut sentence
+            var sA4 = BlockRoute.Step(a4Cut, "Static", a4Cols, a4World, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            t.Check("BN-A4 a crate the measurement on the cut touches is not 'never enters' though the whole navmesh's one storey puts it under a balcony: through the loop's step it is Not tested, over-cut (two answers)",
                     a4Cut.CutPerBox[0] > 0 && a4Whole.Judged && a4Whole.Storeys == 1 && a4Whole.Touched == 0 && a4AsCut.Touched > 0
-                    && gA4.G == RouteGate.Outcome.OverCut,
-                    $"cut {a4Cut.CutPerBox[0]}; whole judged {a4Whole.Judged} storeys {a4Whole.Storeys} touched {a4Whole.Touched}; as cut judged {a4AsCut.Judged} storeys {a4AsCut.Storeys} touched {a4AsCut.Touched}; gate {gA4}");
+                    && gA4.G == RouteGate.Outcome.OverCut
+                    && sA4.Gate == RouteGate.Outcome.NotTested && sA4.Why == "a navcut box removes more walking ground here than the game does, and the answer depends on it" && sA4.Facts is null,
+                    $"cut {a4Cut.CutPerBox[0]}; crate {a4World.Min}..{a4World.Max}; whole judged {a4Whole.Judged} storeys {a4Whole.Storeys} touched {a4Whole.Touched}; as cut judged {a4AsCut.Judged} storeys {a4AsCut.Storeys} touched {a4AsCut.Touched}; gate {gA4}; step ({sA4.Gate}, {sA4.Why})");
             // BN-A3 (the reviewer's triangle): (0,0), (900,0), (0,900), one box over y -10..130 and one over y 190..900, both
             // across its width. Each of the seven pulled samples is held by one box or the other, so it was "not over-cut",
             // removed in both measurements, though the y 130..190 strip between the boxes is walkable in game. A 60 u corridor
