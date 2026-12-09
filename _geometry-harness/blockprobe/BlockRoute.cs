@@ -67,7 +67,7 @@ static class BlockRoute
         {
             // R41's fallback, amended: measured again with the over-cut triangles kept whole; one answer stands (with its note),
             // two are Not tested
-            var (keptFacts, keptVerdict) = MeasureOn(cut.Kept!.Value, null);
+            var (keptFacts, keptVerdict) = MeasureOn(cut.Kept!.Value, cut.GraphOf(cut.Kept!.Value));   // A-10: built once per cell
             if (!RouteGate.Agree(cutVerdict.Verdict, facts.Line, keptVerdict.Verdict, keptFacts.Line))
                 return new(RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, stand, null, null, null, null);
             gate = RouteGate.Outcome.Measure; why = "";

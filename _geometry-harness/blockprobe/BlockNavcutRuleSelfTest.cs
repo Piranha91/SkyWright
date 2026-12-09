@@ -528,6 +528,13 @@ static class BlockNavcutRuleSelfTest
             t.Check("BN-R41c an object whose two measurements give two different classes (the over-cut triangle moves its path line) is not tested, over-cut",
                     sPath.Gate == RouteGate.Outcome.NotTested && sPath.Why == NavcutRule.OverCutWhy,
                     $"step ({sPath.Gate}, {sPath.Why}); both ways: {Both(cornerCut, pathCols, pathWorld)}");
+            // BN-A10: each ground's path graph is built once per cell: asked twice it is the same graph; the kept ground's and
+            // the cut's are their own; and the over-cut step above (BN-R41c) measured with them
+            var gKept1 = cornerCut.GraphOf(cornerCut.Kept!.Value); var gKept2 = cornerCut.GraphOf(cornerCut.Kept!.Value);
+            var gCut = cornerCut.GraphOf(cornerCut.Index);
+            t.Check("BN-A10 a cell's path graphs are built once: the kept ground's graph asked twice is one graph, the cut's is another",
+                    ReferenceEquals(gKept1, gKept2) && !ReferenceEquals(gKept1, gCut) && gKept1.Count > 0 && gCut.Count > 0,
+                    $"kept {gKept1.Count} nodes, same {ReferenceEquals(gKept1, gKept2)}; cut {gCut.Count} nodes");
             // BN-R114: blockprobe's own unread shapes take the gate's route through the loop's step, with no columns: on a cell
             // no box cuts, a model too large to read is not tested with its own reason, and as a Door it is set aside; in the
             // fence's place on T0, which the corner box removed, the stand comes first (Unreadable, as BN-R76). The labels: unparsed and collision

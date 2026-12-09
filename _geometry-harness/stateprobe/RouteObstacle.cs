@@ -70,7 +70,7 @@ static class RouteObstacle
         if (gated == RouteGate.Outcome.OverCut)
         {
             // R41's fallback, amended: measured again with the over-cut triangles kept whole; one answer stands, two are Not tested
-            var (vk, keptLine) = MeasureOn(ni.Ground.Kept!.Value, null);
+            var (vk, keptLine) = MeasureOn(ni.Ground.Kept!.Value, ni.Ground.GraphOf(ni.Ground.Kept!.Value));   // A-10: built once per cell
             if (!RouteGate.Agree(vc.Verdict, cutLine, vk.Verdict, keptLine)) return new(StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy);
             return new(StepOutcome.Measured, vc.Verdict, vc.Why + RouteGate.BothWaysNote);
         }

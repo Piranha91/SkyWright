@@ -61,6 +61,15 @@ static class RouteGate
         /// whole, the triangles the boxes cover whole still taken away; built when first asked.</summary>
         public Lazy<NavmeshIndex>? Kept { get; init; }
 
+        /// <summary>A-10: the path graph of one of this cell's grounds (<see cref="Index"/>, <see cref="Kept"/> or
+        /// <see cref="Whole"/>), built once per cell when first asked. The measurement builds a whole-cell graph per call when
+        /// given none, so without this an over-cut object cost up to two cell-wide graph builds of its own.</summary>
+        public IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node> GraphOf(NavmeshIndex ground)
+            => _graphs.GetOrAdd(ground, g => new Lazy<IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>>(() => NavGraph.Build(g).Nodes)).Value;
+
+        readonly System.Collections.Concurrent.ConcurrentDictionary<NavmeshIndex, Lazy<IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>>> _graphs
+            = new(ReferenceEqualityComparer.Instance);
+
         /// <summary>R119: the top the cell's ground is cut with, from the band's nominal top and its mode: the controller's
         /// physical top (<see cref="ActorBand.PhysicalControllerTop"/>) under the controller band, else the nominal top. The
         /// one derivation; a probe asks it here instead of working it out itself.</summary>
@@ -226,9 +235,11 @@ static class RouteGate
     public static bool? TouchesGround(CellCut cut, MeshColumnIndex columns, Aabb world, float[] ladder, Func<float, float, float, float>? floorAt)
     {
         if (cut.Whole is not { } whole) return null;
-        var f = RouteConnectivity.Measure(whole.Value, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder, floorAt: floorAt);
+        var f = RouteConnectivity.Measure(whole.Value, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder,
+                                          graph: cut.GraphOf(whole.Value), floorAt: floorAt);   // A-10: the cell's graph, built once
         if (f.Touched > 0) return true;
-        var c = RouteConnectivity.Measure(cut.Index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder, floorAt: floorAt);
+        var c = RouteConnectivity.Measure(cut.Index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder,
+                                          graph: cut.GraphOf(cut.Index), floorAt: floorAt);
         if (c.Touched > 0) return true;
         return f.Judged && f.Storeys == 1 ? false : null;
     }
