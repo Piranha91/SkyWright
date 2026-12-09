@@ -143,7 +143,8 @@ static class RouteCutRows
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var doc = new
         {
-            Probe = "blockprobe", Schema = "route-cut-rows/1", Targets = targets, Population = population,
+            Probe = "blockprobe", Schema = "route-cut-rows/1", MeasurementPolicy = RouteGate.MeasurementPolicy,   // R127
+            Targets = targets, Population = population,
             Tally = Enum.GetValues<RouteCutVerdict>().ToDictionary(v => v.ToString(), v => tally.TryGetValue(v, out var n) ? n : 0),
             Rows = rows,
             Near = near,

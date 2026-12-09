@@ -23,6 +23,10 @@ static class RouteGate
     /// ground: measure it both ways (<see cref="CellCut.Kept"/>, <see cref="Agree"/>); a caller that does not is Not tested.</summary>
     public enum Outcome { Measure, Door, Movable, NotTested, NeverEnters, OverCut }
 
+    /// <summary>R127: the gate's rule as one name, carried by blockprobe's route-cut rows so two emits made under different
+    /// rules do not read as comparable. Bump it whenever a change to this gate changes an answer (R110 to R112 and R124 did).</summary>
+    public const string MeasurementPolicy = "route-gate/r124";
+
     /// <summary>The note a verdict measured both ways carries (R41's fallback, amended).</summary>
     public const string BothWaysNote = " (measured with the over-cut ground taken away and kept whole: the same answer)";
 

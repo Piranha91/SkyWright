@@ -12,6 +12,15 @@ static class BlockRouteSelfTest
     public static int Run() => ProbeSelfTest.Run("blockprobe", "BlockFixture through the per-reference decisions", t =>
     {
         BlockReadFeedSelfTest.Check(t);
+        // R127: the rows document names the gate's rule it was judged under
+        var rowsAt = Path.Combine(t.Root, "r127-rows.json");
+        RouteCutRows.Write(rowsAt, new[] { "BkMover.esp" }, "baseline", new Dictionary<RouteCutVerdict, int>(), Array.Empty<RouteCutRows.Row>(),
+                           Array.Empty<RouteCutRows.Judged>(), null);
+        using (var rowsDoc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(rowsAt)))
+        {
+            string? policy = rowsDoc.RootElement.TryGetProperty("MeasurementPolicy", out var mp) ? mp.GetString() : null;
+            t.Check("R127 the route-cut rows carry the gate's measurement policy", policy == RouteGate.MeasurementPolicy, policy ?? "absent");
+        }
         var w = F.Write(t.Root);
         t.Check("PD3-K-F0 the fixture writes BkMaster.esm, BkMover.esp and meshes\\pd3\\box.nif",
                 w.Order.Count == 2 && w.Order.All(File.Exists) && File.Exists(Path.Combine(w.ModsDir, F.MasterKey.Name, "meshes", F.MeshRel)),
