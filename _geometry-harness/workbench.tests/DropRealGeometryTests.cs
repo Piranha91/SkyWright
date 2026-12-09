@@ -68,6 +68,53 @@ public sealed class DropRealGeometryTests
 
     static CaptureViews.DropAnswer DropAt(Vector3 d) => DropAt(Fixture.Value, d);
 
+    /// <summary>The scene with the scaffold lowered by <paramref name="down"/> from <paramref name="d"/>: what the contact read
+    /// says it crosses there. This shares no code with the drop's casts (R56).</summary>
+    static HashSet<string> CrossingAt(Vector3 d, float down)
+    {
+        var (all, own) = Moved(Fixture.Value, d - new Vector3(0, 0, down));
+        return CaptureViews.Contacts(WorkbenchHost.DropScene(all, own, terrainShown: true), Scaffold).Crossing;
+    }
+
+    /// <summary>R56, an oracle that is not the casts: at each landing the contact read's own crossing test says the scaffold
+    /// crosses nothing a twentieth of a unit short of the answer, and crosses the object it landed on a quarter unit past it.</summary>
+    [Theory]
+    [InlineData(191f, 12f, 237f, 175.73f, "0013D2:Update.esm")]
+    [InlineData(161.86f, -113.25f, 489.23f, 449.66f, "00AB48:SurWR.esp")]
+    public void TheLandingIsWhereTheContactReadsOwnCrossingBegins(float e, float n, float up, float distance, string onto)
+    {
+        var d = new Vector3(e, n, up);
+        Assert.Empty(CrossingAt(d, distance - 0.05f));
+        Assert.Contains(onto, CrossingAt(d, distance + 0.25f));
+    }
+
+    /// <summary>R52 (c), on the real pieces: 259CA7 set where its own drop lands it, resting on 00AB48's planks, and flat ground
+    /// 100 units under 00AB48's lowest point (the two pieces alone: in the mod's own scene 00AB48 passes through its
+    /// neighbours, which Drop refuses before it measures). The upper piece already rests on the lower. The lower one, with the
+    /// upper resting on it, lowers 100 onto the ground, never "0 units onto another WRScafGuardTowerBase01Test".</summary>
+    [Fact]
+    public void TheLowerPieceWithTheNextRestingOnItStillLowersOntoTheGround()
+    {
+        const string Lower = "00AB48:SurWR.esp";
+        var start = new Vector3(161.86f, -113.25f, 489.23f);
+        var landed = DropAt(start);
+        Assert.Equal(Lower, landed.Onto);
+        var (all, own) = Moved(Fixture.Value, start - new Vector3(0, 0, landed.Distance!.Value));
+        var lower = all.Where(s => s.Kind == PickKind.Ref && s.Ref.RefKey.ToString() == Lower).ToList();
+        var used = lower.SelectMany(s => s.Tris.Select(i => s.Verts[i])).ToList();          // Y-up: the height is Y
+        var ground = Boxes.Terrain(used.Min(v => v.Y) - 100f, used.Average(v => v.X), -used.Average(v => v.Z));
+        var scene = lower.Concat(own).Append(ground).ToList();
+
+        var upper = CaptureViews.Drop(WorkbenchHost.DropScene(scene, own, terrainShown: true), Scaffold);
+        Assert.Equal("WRScafGuardTowerBase01Test already rests on another WRScafGuardTowerBase01Test; there is nothing to lower.", upper.Refusal);
+        Assert.Equal(Lower, upper.Blocker);
+
+        var a = CaptureViews.Drop(WorkbenchHost.DropScene(scene, lower, terrainShown: true), Lower);
+        Assert.True(a.Refusal is null, "refused: " + a.Refusal);
+        Assert.Equal(CaptureViews.TerrainKey, a.Onto);
+        Assert.Equal(100f, a.Distance!.Value, 2);
+    }
+
     static CaptureViews.DropAnswer DropAt(Scene sc, Vector3 d)
     {
         var (all, own) = Moved(sc, d);

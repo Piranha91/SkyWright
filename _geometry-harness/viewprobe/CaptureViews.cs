@@ -154,6 +154,9 @@ public static class CaptureViews
         /// <summary>For a drop that lands: the sentence naming what the view hides that it passes through (C2), or null.</summary>
         public string? Hidden { get; init; }
         public IReadOnlyList<string> HiddenKeys { get; init; } = Array.Empty<string>();
+        /// <summary>R52: it already rests on <see cref="Onto"/> (the first thing that stops it does so where it is): refused,
+        /// there is nothing to lower. The nudge's settle reads it as settled where it is.</summary>
+        public bool Rests { get; init; }
     }
 
     /// <summary>A live scene's drawn refs and terrain, from its pick shapes at their current placements.</summary>
@@ -172,12 +175,14 @@ public static class CaptureViews
     public const string TerrainKey = "terrain";
 
     /// <summary>How far the ref can be lowered straight down onto a drawn surface, and onto what; or why it cannot. The
-    /// distance is to the first touch of any part of the ref, from its whole underside (<see cref="DropGap.Below"/>, C1). It
+    /// distance is to the first contact of any part of the ref that stops it (<see cref="DropGap.Below"/>, C1; what stops it is
+    /// the Engine's <see cref="VerticalContact"/> rule: a neighbour only touched beside, or one resting on it, does not). It
     /// lowers only. Refused, in one sentence naming what is in the way:
     /// <list type="bullet">
     /// <item>a ref whose surface already crosses another drawn surface (the contact read's own crossing,
     /// <see cref="ContactAnswer.Crossing"/>);</item>
     /// <item>a ref under the ground: terrain (drawn or not) straight above its highest point (C3);</item>
+    /// <item>a ref that already rests on what would stop it (R52): nothing to lower, <see cref="DropAnswer.Rests"/>;</item>
     /// <item>nothing drawn within <see cref="SupportReach"/> below; the sentence names a hidden surface that does lie below;</item>
     /// <item>a landed place whose contact read crosses a drawn surface.</item>
     /// </list>
@@ -209,6 +214,12 @@ public static class CaptureViews
                 + (under is null ? "" : $"; {under} lies below it, hidden in this view") + ". Drop lowers only, onto a drawn surface.") { Detail = key };
         }
         var (onto, gap) = gaps.OrderBy(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => (kv.Key, kv.Value)).First();
+        // R52: the first thing that stops it does so where it is: there is nothing to lower, and no move of 0 is staged
+        if (gap <= 0f)
+        {
+            string on = onto == TerrainKey ? "the terrain" : g.Refs[onto].Name == p.Name ? $"another {p.Name}" : g.Refs[onto].Name;
+            return new(key, null, onto, g.Refs[onto].Name, $"{p.Name} already rests on {on}; there is nothing to lower.") { Blocker = onto, Detail = $"{key} rests on {onto}", Rests = true };
+        }
         float dist = gap;   // to the touch: the gap is exact, so the ref lands on the surface, neither above nor in it
         // the landed place, read as any other: it must cross nothing drawn
         var landed = Lowered(g, p, dist);

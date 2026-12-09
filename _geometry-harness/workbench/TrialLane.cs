@@ -275,11 +275,14 @@ internal sealed class TrialLane
     }
 
     /// <summary>The candidate's settle rule: raised 20 units and lowered by the drop onto what is below; a refused drop keeps
-    /// the candidate at the reference's own height, and the refusal is its drop sentence.</summary>
+    /// the candidate at the reference's own height, and the refusal is its drop sentence. One that already rests on
+    /// something where it was raised to (R60) is settled there: that is where the drop would leave it.</summary>
     internal static (RefPlacementEdit.Pose Pose, string Drop) SettleBy(RefPlacementEdit.Pose target, Func<RefPlacementEdit.Pose, CaptureViews.DropAnswer> drop)
     {
         var raised = target with { Position = new Vec3(target.Position.X, target.Position.Y, target.Position.Z + 20f) };
         var d = drop(raised);
+        if (d.Rests)
+            return (raised, $"raised 20 units, where it rests on {(d.Onto == CaptureViews.TerrainKey ? "the terrain" : $"{d.Onto} ({d.OntoName})")}; drop lowers onto drawn surfaces (render triangles), not collision");
         if (d.Refusal is not null || d.Distance is not { } dist) return (target, d.Refusal ?? "the drop gave no distance");
         var onto = d.Onto == CaptureViews.TerrainKey ? "the terrain" : $"{d.Onto} ({d.OntoName})";
         return (raised with { Position = new Vec3(raised.Position.X, raised.Position.Y, raised.Position.Z - dist) },

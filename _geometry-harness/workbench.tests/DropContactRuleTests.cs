@@ -1,0 +1,199 @@
+using System.Numerics;
+using SkyWright.Engine;
+using SkyRender;
+using ViewProbe;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>R52, R54, R56, R60: what stops a drop, through the Drop button's own path (<see cref="WorkbenchHost.DropOn"/>) and
+/// the nudge's settle with the real drop. The rule itself is the Engine's (<see cref="VerticalContact"/>); its cases with
+/// literal figures are in the Engine's VerticalContactTests. The terrain is at 0 throughout.</summary>
+[Trait("tier", "unit")]
+public sealed class DropContactRuleTests
+{
+    static (EditSession S, ViewState V, List<PickShape> Shapes) Scene(params RefOcclusion[] refs)
+    {
+        var s = new EditSession(refs);
+        return (s, new ViewState(s, () => refs), refs.SelectMany(r => r.Shapes).Append(Boxes.Terrain(0)).ToList());
+    }
+
+    /// <summary>One object of several boxes: the first box's reference, with the others' shapes added to it.</summary>
+    static RefOcclusion Join(RefOcclusion first, params RefOcclusion[] more)
+    {
+        foreach (var m in more) { first.Shapes.AddRange(m.Shapes); first.Meshes.AddRange(m.Meshes); first.Min = Vector3.Min(first.Min, m.Min); first.Max = Vector3.Max(first.Max, m.Max); }
+        return first;
+    }
+
+    /// <summary>A wall with no thickness in the plane x = 0, from y -50 to 50.</summary>
+    static RefOcclusion Panel(uint id, string name, float z0, float z1)
+    {
+        var r = new SceneRef("meshes\\test.nif", new Vec3(0, 0, z0), new Vec3(0, 0, 0), 1f, false, RefKey: Boxes.Key(id), BaseEditorId: name);
+        var ro = new RefOcclusion { Ref = r };
+        var corners = new[] { new Vector3(0, -50, z0), new Vector3(0, 50, z0), new Vector3(0, 50, z1), new Vector3(0, -50, z1) };
+        var mesh = new GlMesh();
+        var ps = new PickShape { Kind = PickKind.Ref, Verts = corners.Select(TexturedScene.YUp).ToArray(), Tris = new[] { 0, 1, 2, 0, 2, 3 }, Ref = r, Mesh = mesh };
+        ps.ComputeBounds();
+        ro.Meshes.Add(mesh); ro.Shapes.Add(ps);
+        ro.Min = corners.Aggregate(Vector3.Min); ro.Max = corners.Aggregate(Vector3.Max);
+        return ro;
+    }
+
+    static RefOcclusion Table() => Join(Boxes.Box(0xB10, new Vec3(0, 0, 45), new Vector3(50, 50, 2.5f), name: "TestTable"),      // top slab 45..50
+                                        Boxes.Box(0xB10, new Vec3(0, 0, 5), new Vector3(10, 10, 20), name: "TestTable"));         // pedestal 5..45
+    static RefOcclusion Plate() => Boxes.Box(0xB11, new Vec3(0, 0, 50), new Vector3(10, 10, 1.5f), name: "TestPlate");             // 50..53, on the table
+
+    /// <summary>Case 1 (R52 a): a box 10 up with a neighbour snapped beside it, sharing its wall plane at the same heights.
+    /// The neighbour only touches it beside: it lowers 10 onto the terrain, not "0 units onto TestNeighbour".</summary>
+    [Fact]
+    public void A_neighbour_snapped_beside_does_not_stop_the_drop()
+    {
+        var box = Boxes.Box(0xB00, new Vec3(0, 0, 10), new Vector3(50, 50, 50));
+        var beside = Boxes.Box(0xB01, new Vec3(100, 0, 10), new Vector3(50, 50, 50), name: "TestNeighbour");
+        var (s, v, shapes) = Scene(box, beside);
+        var (a, said, _) = WorkbenchHost.DropOn(s, shapes, box.Ref.RefKey, v, terrainOn: true);
+        Assert.Equal("Lowered TestBox 10 units onto the terrain.", said);
+        Assert.Equal(10f, a.Distance!.Value, 3);
+        Assert.Single(s.Pending);
+    }
+
+    /// <summary>Case 4 (R52 b): a table 5 up with a plate resting on it leaves the plate behind and lands on the terrain.</summary>
+    [Fact]
+    public void What_rests_on_an_object_does_not_stop_its_drop()
+    {
+        var table = Table();
+        var (s, v, shapes) = Scene(table, Plate());
+        var (_, said, _) = WorkbenchHost.DropOn(s, shapes, table.Ref.RefKey, v, terrainOn: true);
+        Assert.Equal("Lowered TestTable 5 units onto the terrain.", said);
+    }
+
+    /// <summary>Case 5 (R52): the plate itself already rests on the table: refused in one sentence, and nothing is staged.</summary>
+    [Fact]
+    public void An_object_that_already_rests_on_what_is_under_it_is_refused_and_nothing_is_staged()
+    {
+        var table = Table(); var plate = Plate();
+        var (s, v, shapes) = Scene(table, plate);
+        var (a, said, _) = WorkbenchHost.DropOn(s, shapes, plate.Ref.RefKey, v, terrainOn: true);
+        Assert.Equal("TestPlate already rests on TestTable; there is nothing to lower.", said);
+        Assert.True(a.Rests);
+        Assert.Null(a.Distance);
+        Assert.Equal(table.Ref.RefKey.ToString(), a.Blocker);
+        Assert.Empty(s.Pending);
+    }
+
+    /// <summary>Case 7 (R54 a): two panels with no thickness in one vertical plane, the upper 100 above the lower. The upper
+    /// lands on the lower's top edge, never through it onto the terrain; the lower stands on the terrain already.</summary>
+    [Fact]
+    public void A_panel_over_another_in_one_vertical_plane_lands_on_it()
+    {
+        var upper = Panel(0xB20, "TestPanel", 200, 300); var lower = Panel(0xB21, "TestLowerPanel", 0, 100);
+        var (s, v, shapes) = Scene(upper, lower);
+        var (a, said, _) = WorkbenchHost.DropOn(s, shapes, upper.Ref.RefKey, v, terrainOn: true);
+        Assert.Equal("Lowered TestPanel 100 units onto TestLowerPanel.", said);
+        Assert.Equal(lower.Ref.RefKey.ToString(), a.Onto);
+        var (s2, v2, shapes2) = Scene(Panel(0xB20, "TestPanel", 200, 300), lower = Panel(0xB21, "TestLowerPanel", 0, 100));
+        var (_, said2, _) = WorkbenchHost.DropOn(s2, shapes2, lower.Ref.RefKey, v2, terrainOn: true);
+        Assert.Equal("TestLowerPanel already rests on the terrain; there is nothing to lower.", said2);
+        Assert.Empty(s2.Pending);
+    }
+
+    /// <summary>R54: the landed-crossing refusal is reached when two objects overlap seen from above by less than the rule's
+    /// slack (here 0.003 of a unit; the slack is 0.005), on a face small enough that the contact read still calls it a
+    /// crossing (it needs the pierced point more than a thousandth of the face inside it: here 0.003 of a face 2 wide). The
+    /// rule takes the two for side by side, so the box is not stopped 40 down on the neighbour's top; the landed place is then
+    /// read by the contact read, which sees the neighbour's top edges through the box's wall, and the drop is refused rather
+    /// than staged through a drawn object. On a wider face the same overlap is a touch to both, and the drop is staged.</summary>
+    [Fact]
+    public void A_landing_that_would_cross_a_neighbour_overlapping_by_less_than_the_slack_is_refused()
+    {
+        var box = Boxes.Box(0xB30, new Vec3(0, 0, 45), new Vector3(50, 30, 50));                                   // x -50..50
+        var beside = Boxes.Box(0xB31, new Vec3(50.997f, 0, 0), new Vector3(1, 1, 2.5f), name: "TestNeighbour");     // x 49.997..51.997, top 5
+        var (s, v, shapes) = Scene(box, beside);
+        var (a, said, _) = WorkbenchHost.DropOn(s, shapes, box.Ref.RefKey, v, terrainOn: true);
+        Assert.Equal("TestBox would pass through TestNeighbour where it lands. Move it clear, then drop.", said);
+        Assert.Null(a.Distance);
+        Assert.Empty(s.Pending);
+        // the same overlap on a face 100 wide is a touch to the contact read too: staged, 45 down
+        var wide = Boxes.Box(0xB31, new Vec3(99.997f, 0, 0), new Vector3(50, 50, 2.5f), name: "TestNeighbour");
+        var (s2, v2, shapes2) = Scene(box = Boxes.Box(0xB30, new Vec3(0, 0, 45), new Vector3(50, 30, 50)), wide);
+        Assert.Equal("Lowered TestBox 45 units onto the terrain.", WorkbenchHost.DropOn(s2, shapes2, box.Ref.RefKey, v2, terrainOn: true).Said);
+    }
+
+    // ---- R56: the paths no arm pinned
+
+    /// <summary>A hidden object the box already crosses is named, though the box lands (5 down) before it would meet any
+    /// part of it from above: only the already-crosses read finds it.</summary>
+    [Fact]
+    public void A_hidden_object_the_box_already_crosses_is_named()
+    {
+        var box = Boxes.Box(0xB40, new Vec3(0, 0, 5), new Vector3(20, 20, 20));                                     // z 5..45
+        var rod = Boxes.Box(0xB41, new Vec3(0, 0, 20), new Vector3(100, 5, 5), name: "TestRod");                    // z 20..30, through the box
+        var (s, v, shapes) = Scene(box, rod);
+        v.SetEye(rod.Ref.RefKey, shown: false);
+        var (a, said, _) = WorkbenchHost.DropOn(s, shapes, box.Ref.RefKey, v, terrainOn: true);
+        Assert.Equal("Lowered TestBox 5 units onto the terrain. It passes through TestRod, hidden in this view.", said);
+        Assert.Equal(new[] { rod.Ref.RefKey.ToString() }, a.HiddenKeys);
+    }
+
+    /// <summary>A box buried under terrain that is switched off is still under the ground: refused, not lowered.</summary>
+    [Fact]
+    public void An_object_under_terrain_that_is_switched_off_is_still_refused_as_under_the_ground()
+    {
+        var buried = Boxes.Box(0xB50, new Vec3(0, 0, -100), new Vector3(20, 20, 20));
+        var floor = Boxes.Box(0xB51, new Vec3(0, 0, -400), new Vector3(200, 200, 10), name: "TestFloor");
+        var (s, v, shapes) = Scene(buried, floor);
+        var (a, said, _) = WorkbenchHost.DropOn(s, shapes, buried.Ref.RefKey, v, terrainOn: false);
+        Assert.Equal("TestBox is under the ground here. Move it up, then drop.", said);
+        Assert.Empty(s.Pending);
+    }
+
+    /// <summary>With nothing drawn below, the sentence names the hidden object that does lie below.</summary>
+    [Fact]
+    public void Nothing_drawn_below_names_the_hidden_object_that_lies_below()
+    {
+        var box = Boxes.Box(0xB60, new Vec3(0, 0, 100), new Vector3(20, 20, 20));
+        var barrel = Boxes.Box(0xB61, new Vec3(0, 0, 30), new Vector3(10, 10, 20), name: "TestBarrel");
+        var refs = new[] { box, barrel };
+        var s = new EditSession(refs);
+        var v = new ViewState(s, () => refs);
+        v.SetEye(barrel.Ref.RefKey, shown: false);
+        var (a, said, _) = WorkbenchHost.DropOn(s, box.Shapes.Concat(barrel.Shapes).ToList(), box.Ref.RefKey, v, terrainOn: true);   // no terrain in this scene
+        Assert.Equal("Nothing drawn lies within 512 units below TestBox; TestBarrel lies below it, hidden in this view. Drop lowers only, onto a drawn surface.", said);
+        Assert.Empty(s.Pending);
+    }
+
+    // ---- R60: the nudge's settle, with the real drop
+
+    static CaptureViews.DropAnswer DropAt(uint id, RefPlacementEdit.Pose p, Vector3 half, params RefOcclusion[] others)
+    {
+        var moved = Boxes.Box(id, p.Position, half);
+        return CaptureViews.Drop(CaptureViews.FromPickShapes(moved.Shapes.Concat(others.SelectMany(o => o.Shapes)).Append(Boxes.Terrain(0))), moved.Ref.RefKey.ToString());
+    }
+
+    /// <summary>A candidate on the terrain with a neighbour snapped beside it: raised 20, it settles 20 back down onto the
+    /// terrain, not on the neighbour's edge where it was raised to.</summary>
+    [Fact]
+    public void A_candidate_with_a_snapped_neighbour_settles_back_onto_the_ground_under_it()
+    {
+        var half = new Vector3(50, 50, 50);
+        var beside = Boxes.Box(0xB71, new Vec3(100, 0, 0), half, name: "TestNeighbour");
+        var target = RefPlacementEdit.BakedPose(Boxes.Box(0xB70, new Vec3(0, 0, 0), half).Ref);
+        var (pose, said) = TrialLane.SettleBy(target, p => DropAt(0xB70, p, half, beside));
+        Assert.Equal(0f, pose.Position.Z, 3);
+        Assert.Equal("raised 20 units and lowered 20 units onto the terrain; drop lowers onto drawn surfaces (render triangles), not collision", said);
+    }
+
+    /// <summary>A candidate asked for 20 units into a platform: raised 20 it rests on the platform's top, and that is where it
+    /// is settled, said as such.</summary>
+    [Fact]
+    public void A_candidate_that_rests_on_something_where_it_was_raised_to_is_settled_there()
+    {
+        var half = new Vector3(20, 20, 20);
+        var platform = Boxes.Box(0xB81, new Vec3(0, 0, 0), new Vector3(100, 100, 30), name: "TestPlatform");   // top at 60
+        var target = RefPlacementEdit.BakedPose(Boxes.Box(0xB80, new Vec3(0, 0, 40), half).Ref);                  // 20 into the platform
+        var (pose, said) = TrialLane.SettleBy(target, p => DropAt(0xB80, p, half, platform));
+        Assert.Equal(60f, pose.Position.Z, 3);
+        Assert.Equal($"raised 20 units, where it rests on {platform.Ref.RefKey} (TestPlatform); drop lowers onto drawn surfaces (render triangles), not collision", said);
+    }
+}
