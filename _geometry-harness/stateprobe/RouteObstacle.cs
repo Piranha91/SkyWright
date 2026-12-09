@@ -68,11 +68,22 @@ static class RouteObstacle
         if (gated is RouteGate.Outcome.Door or RouteGate.Outcome.Movable) return new(StepOutcome.SetAside, null, gateWhy);
         if (gated == RouteGate.Outcome.NeverEnters) return new(StepOutcome.NeverEnters, RouteCutVerdict.None, gateWhy);
         if (gated == RouteGate.Outcome.NotTested) return new(StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, gateWhy);
-        var facts = RouteConnectivity.Measure(ni.Index, columns!, world, RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep, cutTop, ladder,
-                                              graph: ni.Graph.Value, floorAt: floorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
-        var line = facts.Line;
-        var vc = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN,
-                                        cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
+        ((RouteCutVerdict Verdict, string Why) V, RouteLine? Line) MeasureOn(NavmeshIndex ground, IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>? graph)
+        {
+            var facts = RouteConnectivity.Measure(ground, columns!, world, RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep, cutTop, ladder,
+                                                  graph: graph, floorAt: floorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
+            var line = facts.Line;
+            return (DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN,
+                                           cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false), line);
+        }
+        var (vc, cutLine) = MeasureOn(ni.Index, ni.Graph.Value);
+        if (gated == RouteGate.Outcome.OverCut)
+        {
+            // R41's fallback, amended: measured again with the over-cut triangles kept whole; one answer stands, two are Not tested
+            var (vk, keptLine) = MeasureOn(ni.Ground.Kept!.Value, null);
+            if (!RouteGate.Agree(vc.Verdict, cutLine, vk.Verdict, keptLine)) return new(StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy);
+            return new(StepOutcome.Measured, vc.Verdict, vc.Why + RouteGate.BothWaysNote);
+        }
         return new(StepOutcome.Measured, vc.Verdict, vc.Why);
     }
 }

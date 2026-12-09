@@ -150,7 +150,9 @@ static class NavcutRule
     /// probe reads (over 200,000 triangles): its shape is unknown, like an unread one, but for its size. A key of its own.</summary>
     public const string ShapeTooLargeWhy = "its model has too many triangles for SkyWright to read, so it was not tested";
 
-    public const string OverCutWhy = "a navcut box removes more walking ground here than the game does, so a blocked path cannot be told";
+    /// <summary>R41's fallback, amended: said only when the route measured with the over-cut ground taken away and with it
+    /// kept whole gives two answers (RouteGate.Agree).</summary>
+    public const string OverCutWhy = "a navcut box removes more walking ground here than the game does, and the answer depends on it";
 
     /// <summary>Whether a triangle the cut removed is over-cut (R41): some part of it lies outside every present box. Asked at
     /// seven places on it (its corners, edge middles and centre, each pulled a twentieth toward the centre) with

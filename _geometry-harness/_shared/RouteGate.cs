@@ -19,7 +19,12 @@ using SkyWright.Engine;
 // then is the route measured.
 static class RouteGate
 {
-    public enum Outcome { Measure, Door, Movable, NotTested, NeverEnters }
+    /// <summary><see cref="Outcome.OverCut"/>: over-cut ground (R41) is in the window and the measurement finds the object on
+    /// ground: measure it both ways (<see cref="CellCut.Kept"/>, <see cref="Agree"/>); a caller that does not is Not tested.</summary>
+    public enum Outcome { Measure, Door, Movable, NotTested, NeverEnters, OverCut }
+
+    /// <summary>The note a verdict measured both ways carries (R41's fallback, amended).</summary>
+    public const string BothWaysNote = " (measured with the over-cut ground taken away and kept whole: the same answer)";
 
     public const string DoorWhy = "a Door: passable by design, set aside";
     public const string MovableWhy = "a MoveableStatic: pushed aside, set aside";
@@ -48,6 +53,10 @@ static class RouteGate
         /// the cut took away), built when first asked.</summary>
         public Lazy<NavmeshIndex>? Whole { get; init; }
 
+        /// <summary>R41's fallback, amended: the cut with every over-cut triangle (<see cref="NavcutRule.OverCut"/>) kept
+        /// whole, the triangles the boxes cover whole still taken away; built when first asked.</summary>
+        public Lazy<NavmeshIndex>? Kept { get; init; }
+
         /// <summary>The one builder (R47): <see cref="NavcutRule.Cut"/> at <paramref name="top"/>, and a triangle removed by the
         /// cut when its copy here is removed and the record's is not.</summary>
         public static CellCut Of(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes,
@@ -57,7 +66,14 @@ static class RouteGate
             var index = NavmeshIndex.Build(cutNavs.ToList(), out _);
             bool Removed(int n, int ti) => (index.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (navs[n].Triangles[ti].Flags & NavcutRule.Removed) == 0;
             return new CellCut(index, Removed, boxes, notModelled, top, MathF.Max(top, nominalTop), per, navsPer)
-            { Whole = new Lazy<NavmeshIndex>(() => NavmeshIndex.Build(navs.ToList(), out _)) };
+            {
+                Whole = new Lazy<NavmeshIndex>(() => NavmeshIndex.Build(navs.ToList(), out _)),
+                Kept = new Lazy<NavmeshIndex>(() => NavmeshIndex.Build(cutNavs.Select((nav, n) => nav with
+                {
+                    Triangles = nav.Triangles.Select((t, ti) => Removed(n, ti) && NavcutRule.OverCut(index, n, ti, boxes, top)
+                                                        ? t with { Flags = t.Flags & ~NavcutRule.Removed } : t).ToList()
+                }).ToList(), out _)),
+            };
         }
     }
 
@@ -94,13 +110,13 @@ static class RouteGate
         if (columns is null) { why = unreadWhy ?? ShapeUnreadWhy; return Outcome.NotTested; }
         // the fallbacks: over-cut ground (R41) or a navcut sphere (R43) near it. R110, R124: one the route measurement finds on
         // no ground, kept or cut away, on its own floor, cannot block a path, so it never enters; every other is Not tested
-        string? fallback = removed.Any(r => NavcutRule.OverCut(cut.Index, r.Nav, r.Tri, cut.Boxes, cut.Top)) ? NavcutRule.OverCutWhy
-                         : NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled);
+        bool overCut = removed.Any(r => NavcutRule.OverCut(cut.Index, r.Nav, r.Tri, cut.Boxes, cut.Top));
+        string? fallback = overCut ? NavcutRule.OverCutWhy : NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled);
         if (fallback is not null)
         {
             if (ladder is not null && TouchesGround(cut, columns, world, ladder, floorOf?.Invoke()) == false) { why = NeverEntersWhy; return Outcome.NeverEnters; }
             why = fallback;
-            return Outcome.NotTested;
+            return overCut ? Outcome.OverCut : Outcome.NotTested;   // over-cut: the caller measures both ways (Agree)
         }
         if (!EntersActorColumn(cut.Index, columns, SpatialOverlap.GrowDown(world, cut.FilterTop), cut.FilterTop)) { why = NeverEntersWhy; return Outcome.NeverEnters; }
         why = "";
@@ -130,6 +146,23 @@ static class RouteGate
         foreach (var t in cut.Index.Query(window))
             if (cut.RemovedByCut(t.NavIndex, t.TriangleIndex)) res.Add((t.NavIndex, t.TriangleIndex));
         return res;
+    }
+
+    /// <summary>R41's fallback, amended: do the route measured as cut and measured with the over-cut triangles kept whole give
+    /// one answer? The game takes away at least the triangles a box covers whole and at most every triangle a box touches,
+    /// so the ground as cut lies inside the game's and the game's inside the kept: along one path line the passage beside the
+    /// object only widens as ground is added, so a class (Blocked, LikelyBlocked: by the passage; Clipped: the line not cut;
+    /// None: no cell touched, which more ground can only add to) reached at both ends is reached in between. The path line
+    /// is the graph's shortest path, which is not monotone in ground, so the two lines must be the same (point for point
+    /// within 1 u, or neither measured one): that is a condition, not a proof. NoLine and Unjudgeable are not bounded this
+    /// way and count as two answers.</summary>
+    public static bool Agree(RouteCutVerdict asCut, RouteLine? asCutLine, RouteCutVerdict kept, RouteLine? keptLine)
+    {
+        if (asCut != kept || asCut is RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable) return false;
+        var a = asCutLine?.Points ?? Array.Empty<Vector2>(); var b = keptLine?.Points ?? Array.Empty<Vector2>();
+        if (a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++) if (Vector2.Distance(a[i], b[i]) > 1f) return false;
+        return true;
     }
 
     /// <summary>R124: does the route measurement find the object on any walkable ground, kept or cut away? The measurement

@@ -101,7 +101,7 @@ static class StateSelfTest
         (RouteCutVerdict? V, string Why) GateOf(NavCell c, MeshColumnIndex? columns, Aabb world, string type = "Static")
         {
             var v = RouteObstacle.Gate(c, columns, world, type, out var w, ladder: new[] { 0f, 32f, 64f, 96f, 128f });   // R124: as the oracle's step passes it
-            return (v switch { RouteGate.Outcome.NotTested => RouteCutVerdict.Unjudgeable, RouteGate.Outcome.NeverEnters => RouteCutVerdict.None, _ => null }, w);
+            return (v switch { RouteGate.Outcome.NotTested or RouteGate.Outcome.OverCut => RouteCutVerdict.Unjudgeable, RouteGate.Outcome.NeverEnters => RouteCutVerdict.None, _ => null }, w);
         }
         (RouteCutVerdict? V, string Why) Gate(NavCell c, (MeshColumnIndex Columns, Aabb World) o, string type = "Static") => GateOf(c, o.Columns, o.World, type);
         var fence = Block(new(375, 20, 0), new(385, 100, 100));     // on T0's far end, beside the box
@@ -184,6 +184,35 @@ static class StateSelfTest
                 s124Post == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy)
                 && s124Rug.Outcome == RouteObstacle.StepOutcome.NeverEnters,
                 $"post {s124Post}; rug {s124Rug}");
+        // R41's fallback, amended, through the oracle's step: R41's post at (400, 400) near the over-cut T0 measures the same
+        // both ways and keeps its verdict, noted; R124's inset post measures two ways and is Not tested (ST-R124)
+        // the agree case: a wall across a corridor of 40 u squares (x -600..600, y 3..131, blockprobe's BN corridor) at x 0,
+        // with a small navmesh island in its window (x 100..180, y 200..260) whose triangle a box 80 x 80 at its corner
+        // over-cuts; the island does not shape the corridor's path
+        var cv = new List<Vec3>(); var ct = new List<NavTri>();
+        for (int i = 0; i <= 30; i++) { cv.Add(new Vec3(-600 + i * 40, 3, 0)); cv.Add(new Vec3(-600 + i * 40, 131, 0)); }
+        for (int i = 0; i < 30; i++)
+        {
+            short b0 = (short)(2 * i), t0 = (short)(2 * i + 1), b1 = (short)(2 * i + 2), t1 = (short)(2 * i + 3);
+            ct.Add(new NavTri(b0, b1, t1, 0, -1, (short)(i + 1 < 30 ? 2 * (i + 1) + 1 : -1), (short)(2 * i + 1)));
+            ct.Add(new NavTri(b0, t1, t0, 0, (short)(2 * i), -1, (short)(i > 0 ? 2 * (i - 1) : -1)));
+        }
+        var corridorNav = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x805), cv, ct, new Vec3(-600, 3, 0), new Vec3(600, 131, 0),
+                                              Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+        var island = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x804),
+            new[] { new Vec3(100, 200, 0), new Vec3(180, 200, 0), new Vec3(100, 260, 0) },
+            new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+            new Vec3(100, 200, 0), new Vec3(180, 260, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+        var islandBox = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x931), "PlacedObject", null, new Vec3(100, 200, 0), new Vec3(0, 0, 0), 1f, null,
+                                      false, false, false, Primitive: new PlacedPrimitiveInfo("Box", new Vec3(80, 80, 160)));
+        var agreeWall = PostSoup(30, 80, 0, 100);
+        var sAgree = RouteObstacle.Step(new[] { corridorNav, island }, new[] { islandBox }, top, 138f, null, new Vec3(0, 67, 0), new Vec3(0, 0, 0), 1f,
+                                        agreeWall.Model, agreeWall.Soup, "", "Static", new[] { 0f, 32f, 64f, 96f, 128f });
+        t.Check("ST-R41b the oracle's step measures an object near over-cut ground twice: where the two agree the verdict stands, noted as measured both ways",
+                sAgree.Outcome == RouteObstacle.StepOutcome.Measured && sAgree.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal)
+                && sAgree.Verdict is not (RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable)
+                && s124Post.Outcome == RouteObstacle.StepOutcome.NotTested,
+                $"agree {sAgree}; differ {s124Post}");
         // R114: what the model read could not give a shape for goes through the oracle's step to the gate, never "no
         // actor-solid geometry": an unparsed model (no box) in a state with a navcut box present; a model whose collision
         // was not read whole and whose model is too large (its box known, away from the box), with a reason and key of its

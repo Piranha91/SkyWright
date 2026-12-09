@@ -53,14 +53,28 @@ static class BlockRoute
         // the floor read once, whether the gate (R124) or the measurement asks for it first
         var floor = new Lazy<Func<float, float, float, float>?>(() => floorOf?.Invoke());
         var gate = RouteGate.Decide(baseType, cut, columns, world, out var why, out var stand, ladder: ladder, floorOf: () => floor.Value);
-        if (gate != RouteGate.Outcome.Measure || columns is null) return new(gate, why, stand, null, null, null, null);
-        var facts = RouteConnectivity.Measure(cut.Index, columns, world, RouteGate.RouteMargin, RouteStep, ActorBand.PhysicalStep, physicalTop, ladder,
-                                              graph: graphOf(cut.Index), floorAt: floor.Value, isStairsMaterial: DetectorModel.IsStairsMaterial);
+        if (gate is not (RouteGate.Outcome.Measure or RouteGate.Outcome.OverCut) || columns is null) return new(gate, why, stand, null, null, null, null);
+        (RouteFacts Facts, (RouteCutVerdict Verdict, string Why) V) MeasureOn(NavmeshIndex ground, IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>? graph)
+        {
+            var f = RouteConnectivity.Measure(ground, columns, world, RouteGate.RouteMargin, RouteStep, ActorBand.PhysicalStep, physicalTop, ladder,
+                                              graph: graph, floorAt: floor.Value, isStairsMaterial: DetectorModel.IsStairsMaterial);
+            var line = f.Line;
+            return (f, DetectorModel.RouteCut(f.Judged, f.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN,
+                                              cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false));
+        }
+        var (facts, cutVerdict) = MeasureOn(cut.Index, graphOf(cut.Index));
+        if (gate == RouteGate.Outcome.OverCut)
+        {
+            // R41's fallback, amended: measured again with the over-cut triangles kept whole; one answer stands (with its note),
+            // two are Not tested
+            var (keptFacts, keptVerdict) = MeasureOn(cut.Kept!.Value, null);
+            if (!RouteGate.Agree(cutVerdict.Verdict, facts.Line, keptVerdict.Verdict, keptFacts.Line))
+                return new(RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, stand, null, null, null, null);
+            gate = RouteGate.Outcome.Measure; why = "";
+            cutVerdict = (cutVerdict.Verdict, cutVerdict.Why + RouteGate.BothWaysNote);
+        }
         var at64 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, ladder, 64f);
         var at128 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, ladder, 128f);
-        var line = facts.Line;
-        var cutVerdict = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN,
-                                                cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
         return new(gate, why, stand, facts, at64, at128, cutVerdict);
     }
 }

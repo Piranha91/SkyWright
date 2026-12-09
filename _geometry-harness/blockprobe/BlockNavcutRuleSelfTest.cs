@@ -293,10 +293,10 @@ static class BlockNavcutRuleSelfTest
             var onCorridor = Solid(500, 67, 30, 80, 100);   // a wall across the corridor at x 470..530 (a 20 u post fits inside one inset triangle and crosses none)
             var gCorr = Gate(corridorCell, onCorridor.Columns, onCorridor.World);
             t.Check("BN-R41 a post on kept ground with an over-cut triangle in its route window is not tested, with the over-cut reason (7 u from the edge and at (400, 400)); with the box not present it is measured; a wall across the corridor whose window holds no removed triangle is measured",
-                    gNear == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
-                    && NavcutRule.OverCutWhy == "a navcut box removes more walking ground here than the game does, so a blocked path cannot be told"
+                    gNear == (RouteGate.Outcome.OverCut, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
+                    && NavcutRule.OverCutWhy == "a navcut box removes more walking ground here than the game does, and the answer depends on it"
                     && NavcutRule.CoverageKey(gNear.Why) == "NavcutOverCutNear"
-                    && gT1 == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
+                    && gT1 == (RouteGate.Outcome.OverCut, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
                     && gNearUncut.G == RouteGate.Outcome.Measure && gCorr.G == RouteGate.Outcome.Measure,
                     $"near the edge {gNear} ({NavcutRule.CoverageKey(gNear.Why)}); at (400, 400) {gT1}; box not present {gNearUncut}; corridor x 500 {gCorr}");
             // BN-R110: a rug in BN-R41's place, 4 u high, under the step: its route window holds the over-cut triangle, but it
@@ -335,7 +335,7 @@ static class BlockNavcutRuleSelfTest
                 new[] { 0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7 });
             var gHill = Gate(hillCell, hillCols, new Aabb(new Vec3(255, 255, 200), new Vec3(275, 275, 300), false));
             t.Check("BN-R111 a post on ground 200 above an over-cut triangle 7 u away in plan is not tested: the gate's window in height is the measurement's probe range",
-                    gHill == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None), $"{gHill}");
+                    gHill == (RouteGate.Outcome.OverCut, NavcutRule.OverCutWhy, NavcutRule.CutStand.None), $"{gHill}");
             // BN-R81b: the gate's cheap test runs at the band's nominal top (CellCut.FilterTop), not the cut's (the controller's,
             // lower): it reads from the navmesh while the measurement stands the band on the physical floor. A wall across the
             // corridor at x 500 whose solid spans z 120..200 is inside the band only between the cut's top (112) and the
@@ -411,10 +411,51 @@ static class BlockNavcutRuleSelfTest
             var s124Post = StepOn(496, 320, BoxSoup(2, 10, 0, 100));
             var s124Rug = StepOn(265, 265, BoxSoup(10, 10, 0, 4));
             t.Check("BN-R124 a post inside a triangle's 12 u inset with an over-cut triangle in its window is not tested, over-cut (the cheap test reads it on no ground); a rug under the step never enters; both through the gate and through the loop's step",
-                    !cheapSees && g124 == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
+                    !cheapSees && g124 == (RouteGate.Outcome.OverCut, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
                     && s124Post.Gate == RouteGate.Outcome.NotTested && s124Post.Why == NavcutRule.OverCutWhy
                     && s124Rug.Gate == RouteGate.Outcome.NeverEnters,
                     $"cheap test sees it {cheapSees}; gate {g124}; step: post ({s124Post.Gate}, {s124Post.Why}), rug ({s124Rug.Gate}, {s124Rug.Why})");
+            // BN-R41b (R41's fallback, amended): over-cut ground in the window, the loop's step measures twice, as cut and with
+            // the over-cut triangle kept whole. A wall across the corridor at x 0 (BN-C2's place) with a small navmesh island in
+            // its window (x 100..180, y 200..260), whose triangle a box 80 x 80 at its corner over-cuts: the island does not shape the corridor's
+            // path, the two agree and the verdict stands with the note. R124's inset post on `big`, where T0 cut away or kept
+            // changes the ground the path runs on: the two differ (BN-R124), Not tested with the over-cut sentence.
+            var island = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x804),
+                new[] { new Vec3(100, 200, 0), new Vec3(180, 200, 0), new Vec3(100, 260, 0) },
+                new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+                new Vec3(100, 200, 0), new Vec3(180, 260, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+            var islandBox = new PlacedRef(new FormKey(BoxMod, 0x922), "PlacedObject", null, new Vec3(100, 200, 0), new Vec3(0, 0, 0), 1f, null, false, false, false,
+                                          Primitive: new PlacedPrimitiveInfo("Box", new Vec3(80, 80, 160)), CollisionLayerIndex: 49);
+            var (islandCut, _) = BlockRoute.CutOf(new[] { corridor, island }, new[] { islandBox }, null, Top, Top);
+            var wallAt = new Vec3(0, 67, 0); var agreeWall = BoxSoup(30, 80, 0, 100);
+            var agreeCols = BlockRoute.Columns(agreeWall.Soup, wallAt, new Vec3(0, 0, 0), 1f)!; var agreeWorld = SpatialOverlap.ToWorld(agreeWall.Model, wallAt, new Vec3(0, 0, 0), 1f);
+            var sAgree = BlockRoute.Step(islandCut, "Static", agreeCols, agreeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            var gAgree = Gate(islandCut, agreeCols, agreeWorld);
+            string Both(RouteGate.CellCut c, MeshColumnIndex cols, Aabb w) => string.Join(" / ", new[] { c.Index, c.Kept!.Value }.Select(ix =>
+            {
+                var f = RouteConnectivity.Measure(ix, cols, w, 256f, 16f, ActorBand.PhysicalStep, Top, Ladder);
+                return $"{f.Judged} touched {f.Touched} line {f.Line?.Found} cut {f.Line?.Cut} pts {f.Line?.Points.Length} {(f.Line?.Points is { Length: > 0 } pp ? $"{pp[0]}..{pp[^1]}" : "")} {f.Line?.Why}";
+            }));
+            t.Check("BN-R41b the loop's step measures an object near over-cut ground twice: where the two agree the verdict stands, noted as measured both ways",
+                    gAgree.G == RouteGate.Outcome.OverCut && sAgree.Gate == RouteGate.Outcome.Measure && sAgree.Cut is { } ca && ca.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal)
+                    && ca.Verdict is not (RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable)
+                    && s124Post.Gate == RouteGate.Outcome.NotTested && s124Post.Why == NavcutRule.OverCutWhy,
+                    $"gate {gAgree.G}; both ways: {Both(islandCut, agreeCols, agreeWorld)}; agree: ({sAgree.Gate}, {sAgree.Cut}); differ: ({s124Post.Gate}, {s124Post.Why})");
+            // BN-R41c: "agree" is the same verdict and the same path. R41's post on T1 at (400, 400), with T0 over-cut in its
+            // window: whether T0 is walkable moves the path line the post is judged against
+            var pathPost = BoxSoup(10, 10, 0, 100); var pathAt = new Vec3(400, 400, 0);
+            var pathCols = BlockRoute.Columns(pathPost.Soup, pathAt, new Vec3(0, 0, 0), 1f)!; var pathWorld = SpatialOverlap.ToWorld(pathPost.Model, pathAt, new Vec3(0, 0, 0), 1f);
+            var sPath = StepOn(400, 400, pathPost);
+            t.Check("BN-R41c an object whose two measurements give one verdict on two different path lines is not tested, over-cut",
+                    sPath.Gate == RouteGate.Outcome.NotTested && sPath.Why == NavcutRule.OverCutWhy,
+                    $"step ({sPath.Gate}, {sPath.Why}); both ways: {Both(cornerCut, pathCols, pathWorld)}");
+            // BN-R41d: the agreement rule both steps call (RouteGate.Agree): one verdict on two path lines 2 u apart is two
+            // answers; one verdict on one line is one; NoLine is never one answer
+            var lineA = RouteLine.None(LineStatus.NotAsked, "", 2, 22f) with { Points = new[] { new Vector2(0, 0), new Vector2(300, 0) } };
+            var lineB = lineA with { Points = new[] { new Vector2(0, 2), new Vector2(300, 2) } };
+            t.Check("BN-R41d agreement is the same verdict on the same path line: Blocked on lines 2 u apart disagree, Blocked on one line agree, NoLine never agrees",
+                    !RouteGate.Agree(RouteCutVerdict.Blocked, lineA, RouteCutVerdict.Blocked, lineB) && RouteGate.Agree(RouteCutVerdict.Blocked, lineA, RouteCutVerdict.Blocked, lineA)
+                    && !RouteGate.Agree(RouteCutVerdict.NoLine, lineA, RouteCutVerdict.NoLine, lineA), "");
             // BN-R40: a wall of vertical faces only (no cap, so no surface span) is placed by its faces in the actor band: in the
             // fence's place on T0 it stands Beside, under the box it stands Under (the old rule read no column and said None for
             // both). With its shape unread (no columns) over the ground the cut removed it is Unreadable, never None; over
