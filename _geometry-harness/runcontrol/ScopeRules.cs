@@ -145,6 +145,26 @@ public static class ScopeRules
                + $"its meshes, {Split(r)}. " + notMeasured + WhyUnknown + Unloaded(r);
     }
 
+    /// <summary>RB0-6 (decided 2026-12-09): the refusal of a scan that would check nothing of the ticked mods, or null. It
+    /// holds when no ticked mod has a plugin the scan evaluates as its own, at least one has a plugin the scan loads but does
+    /// not evaluate (<see cref="ScanPlugins.UnseenClause"/>: replaced, or replacing a copy that still loads without it), and the
+    /// mesh reach is complete with no mesh file and no loaded archive in the folders the arms differ by (the case
+    /// <see cref="AssetOnlyLine"/> says "no mesh ... so no check here can measure it" of). A selection with no plugin at all
+    /// (a texture mod) is not refused here: it has no plugin to be unseen. One sentence: what would be checked (nothing), why,
+    /// and what to try.</summary>
+    public static string? NothingChecked(PyDict reach, PyDict res)
+    {
+        var record = InPlaceResolve.RecordOf(res);
+        if (record.Count == 0 || record.Any(m => m.Checked.Count > 0) || !record.Any(m => m.NotSeen.Count > 0)) return null;
+        var r = Read(reach);
+        if (!r.Complete || r.Meshes > 0 || r.Loaded > 0) return null;
+        var why = record.SelectMany(m => m.NotSeen.Count > 0 ? m.NotSeen.Select(u => ScanPlugins.UnseenClause(m, u)) : [$"{m.Mod} has no plugin"]).ToList();
+        var remedies = record.SelectMany(m => m.NotSeen).Select(ScanPlugins.UnseenRemedy).OfType<string>().Distinct().ToList();
+        string mods = string.Join(" or ", record.Select(m => m.Mod));
+        return $"Nothing of {mods} would be checked: {string.Join(", ", why)}, and {(record.Count == 1 ? $"{record[0].Mod} has" : "they have")} no mesh; "
+               + string.Concat(remedies.Select(x => x + ", or ")) + "pick another mod.";
+    }
+
     /// <summary>The mesh sentence after a plugin selection's scope line, when the arms differ by a mod folder that holds a mesh;
     /// null otherwise.</summary>
     public static string? MeshClause(PyDict reach)

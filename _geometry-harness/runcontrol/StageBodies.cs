@@ -181,6 +181,8 @@ public static class StageBodies
         }
         if (ctx.InPlace != null && accepted.ContainsKey("combined"))
         {
+            // RB0-6: nothing of the ticked mods would be checked (every plugin unseen, no mesh): refused before any check runs
+            if (subject.Count == 0 && ScopeRules.NothingChecked(reach!, res) is { } nothing) throw new ChoiceRefusal(nothing);
             string lineFile = PyPath.Join(sdir, "scope-line.json");
             var scope = Py.D(PyJson.ReadPipelineFile(Py.S(Py.D(accepted["combined"])["scope"])));
             // the line speaks of the selection's own plugins: an asset-only selection has none, and the plugin its

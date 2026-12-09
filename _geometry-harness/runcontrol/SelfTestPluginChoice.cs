@@ -361,6 +361,60 @@ public static partial class SelfTest
         }
         Case("case p59v RB0-1: two whole mods ticked, X's only plugin replaced by a copy in MO2's overwrite: the headline says X is not checked, the scope sentence that only Y edits the cells", () => TwoMods(shadow: false));
         Case("case p59w RB0-1: two whole mods ticked, X's only plugin replacing a lower mod's: the headline says X is not compared, the scope sentence that only Y edits the cells", () => TwoMods(shadow: true));
+        Case("case p59x RB0-6: a ticked mod whose only ticked plugin is replaced by a copy in MO2's overwrite, with no mesh, is refused; with a mesh, or the copy moved out, it is not", () =>
+        {
+            (string? why, string? line) Run(bool mesh, bool overwriteCopy)
+            {
+                using var t = new Temp();
+                var (inst, game) = World(t, [Mod("Multi", "Main.esp", "Extra.esp", "Lib.esm"), Mod("A", "A.esp")], ["Multi", "A"], ["Lib.esm", "A.esp", "Main.esp", "Extra.esp"]);
+                if (overwriteCopy) WritePlugin(PyPath.Join(inst, "overwrite", "Main.esp"), ["Base.esm"]);
+                if (mesh)
+                {
+                    Directory.CreateDirectory(PyPath.Join(inst, "mods", "Multi", "meshes", "multi"));
+                    File.WriteAllText(PyPath.Join(inst, "mods", "Multi", "meshes", "multi", "rock.nif"), "x");
+                }
+                // the fixture: Multi's folder holds a loose file exactly when the case gives it a mesh; the copy in overwrite as the case says
+                if (ScanPlugins.HasLooseFiles(PyPath.Join(inst, "mods", "Multi")) != mesh) return ($"the fixture: Multi's loose files are not {mesh}", null);
+                if (File.Exists(PyPath.Join(inst, "overwrite", "Main.esp")) != overwriteCopy) return ("the fixture: overwrite's Main.esp is not as the case says", null);
+                var (why, _, line, _) = ThroughScopeOf(t, inst, game, ["Multi"], Ticks("Main.esp"));
+                return (why, line);
+            }
+            var refused = Run(mesh: false, overwriteCopy: true);
+            string? bad = Same("no mesh", refused.why, $"exit {Exit.Choice}: scope: REFUSED: Nothing of Multi would be checked: Main.esp of Multi is replaced by the copy in "
+                                                         + "MO2's overwrite folder, and Multi has no mesh; move that copy out of MO2's overwrite folder, or pick another mod.");
+            if (bad != null) return bad;
+            var meshed = Run(mesh: true, overwriteCopy: true);
+            if (meshed.why != null) return "with one mesh: " + meshed.why;
+            bad = Same("with one mesh, today's words", meshed.line,
+                       "Main.esp of Multi is replaced by the copy in MO2's overwrite folder, so this check cannot see it. Multi has no plugin this check "
+                       + "can see, and no placed object uses any of its 1 mesh file, so object overlap and placement contact have nothing of it to compare. "
+                       + "Worn and actor meshes (body and armour replacers) are not measured, nor are its textures (0 files). With no plugin to read, the "
+                       + "two checks cannot be ruled out, so they show as not complete; that is not a fault in the mod.");
+            if (bad != null) return bad;
+            // the remedy holds: with the copy moved out of overwrite, Multi's own Main.esp is checked
+            var moved = Run(mesh: false, overwriteCopy: false);
+            return moved.why != null ? "with the copy moved out: " + moved.why
+                : Same("with the copy moved out", moved.line, "Main.esp of Multi edits 1 interior (Room); no other enabled plugin besides the base game touches "
+                                                              + "those cells or the 2 cells around them (persistent references placed into those cells are not read).");
+        });
+        Case("case p59y RB0-6: a ticked mod whose only plugin replaces a lower mod's, with no mesh, is refused; with the lower mod ticked too, it is not", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [Mod("Multi", "Main.esp"), Mod("Lower", "Main.esp"), Mod("A", "A.esp")], ["Multi", "Lower", "A"], ["A.esp", "Main.esp"]);
+            string? why = Same("meshes", Directory.EnumerateFiles(inst, "*.nif", SearchOption.AllDirectories).Count().ToString(), "0");
+            if (why != null) return why;
+            var (refused, _, _, _) = ThroughScopeOf(t, inst, game, ["Multi"], null);
+            why = Same("refusal", refused, $"exit {Exit.Choice}: scope: REFUSED: Nothing of Multi would be checked: Main.esp of Multi replaces the Main.esp in Lower, "
+                                           + "which still loads without Multi, and Multi has no mesh; tick Lower too, or pick another mod.");
+            if (why != null) return why;
+            using var t2 = new Temp();
+            var (inst2, game2) = World(t2, [Mod("Multi", "Main.esp"), Mod("Lower", "Main.esp"), Mod("A", "A.esp")], ["Multi", "Lower", "A"], ["A.esp", "Main.esp"]);
+            var (bad, _, line, _) = ThroughScopeOf(t2, inst2, game2, ["Multi", "Lower"], null);
+            return bad != null ? "with Lower ticked too: " + bad
+                : Same("with Lower ticked too", line, "Main.esp of Lower is replaced by the copy in Multi, so this check cannot see it. Multi edits 1 interior (Room); "
+                                                      + "no other enabled plugin besides the base game touches those cells or the 2 cells around them (persistent "
+                                                      + "references placed into those cells are not read).");
+        });
         Case("case p59m R108: a master whose only copy is in a mod MO2 has off names the mod to enable, checked in plugins.txt or not", () =>
         {
             string? Run(bool listedUnchecked, string want)

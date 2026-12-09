@@ -72,14 +72,32 @@ public static class ScanPlugins
     /// as the mod's (<see cref="ScanPluginsMod.NotSeen"/>), joined by spaces; empty when there is none. The scope sentence
     /// and the headline both say it by this rule.</summary>
     public static string UnseenLines(IReadOnlyList<ScanPluginsMod> mods) => string.Join(" ", mods.SelectMany(m => m.NotSeen.Select(u =>
-    {
-        string where = u.Where switch { "overwrite" => "MO2's overwrite folder", "Data" => "the game's Data folder", var w => w };
-        return u.Replaced
-            ? $"{u.Plugin} of {m.Mod} is replaced by the copy in {where}, so this check cannot see it"
+        UnseenClause(m, u) + (u.Replaced
+            ? ", so this check cannot see it"
               + (m.SwitchedOn.Contains(u.Plugin, StringComparer.OrdinalIgnoreCase) ? "; this check loads that copy as if checked, which MO2 has off" : "") + "."
             // V1-2b: both load orders the scan compares have the plugin, so it is not compared as the mod's
-            : $"{u.Plugin} of {m.Mod} replaces the {u.Plugin} in {where}, which still loads without {m.Mod}, so this check does not compare it.";
-    })));
+            : ", so this check does not compare it."))));
+
+    /// <summary>V1-2: what happens to an unseen plugin of a ticked mod, without the consequence: "Main.esp of Multi is
+    /// replaced by the copy in MO2's overwrite folder", "Main.esp of Multi replaces the Main.esp in Lower, which still loads
+    /// without Multi". <see cref="UnseenLines"/> and the refusal of a scan that would check nothing of the ticked mods (RB0-6)
+    /// both say it by this rule.</summary>
+    public static string UnseenClause(ScanPluginsMod m, ScanPluginsUnseen u)
+    {
+        string where = u.Where switch { "overwrite" => "MO2's overwrite folder", "Data" => "the game's Data folder", var w => w };
+        return u.Replaced ? $"{u.Plugin} of {m.Mod} is replaced by the copy in {where}"
+                          : $"{u.Plugin} of {m.Mod} replaces the {u.Plugin} in {where}, which still loads without {m.Mod}";
+    }
+
+    /// <summary>RB0-6: what the modder can change so an unseen plugin's own copy is compared, or null when only another
+    /// choice of mod helps (a copy in the game's Data folder): a copy in MO2's overwrite folder moved out of it; the mod whose
+    /// copy wins or whose lower copy still loads ticked too.</summary>
+    public static string? UnseenRemedy(ScanPluginsUnseen u) => u.Where switch
+    {
+        "overwrite" => "move that copy out of MO2's overwrite folder",
+        "Data" => null,
+        var mod => $"tick {mod} too",
+    };
 
     /// <summary>R96: a plugin box's tip, the same words for a plugin MO2 has on and one it has off: what ticking does, and
     /// that unticked it leaves with its archives (archives load only beside a loaded plugin of their name), with the loose
