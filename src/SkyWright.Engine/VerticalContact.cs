@@ -55,7 +55,9 @@ namespace SkyWright.Engine;
 /// (a) as open models): nothing has an inside to read, so Drop says the lowered one already rests on the other; nothing is
 /// staged. Sunk into such a model with their sides in one another, though, the lowered one can be lowered through it, and
 /// the move is staged: a closed crate sunk 0.03 into a chest the validator refuses (two boxes stacked in one model) is
-/// lowered 19.97 through the chest's top onto its middle face, for no edge of either pierces a face of the other. Likewise open, unvalidated or over-budget models are read by their edges only (R106): the volume read is skipped,
+/// lowered 19.97 through the chest's top onto its middle face, for no edge of either pierces a face of the other. The modder
+/// sees "Lowered TestCrate 19.97 units onto TestChest." with the crate ending inside the chest; Undo takes the move back.
+/// It needs sides exactly in one another and a model the validator refuses. Likewise open, unvalidated or over-budget models are read by their edges only (R106): the volume read is skipped,
 /// with nothing said on screen, for a model that is not a closed solid or that the validator refuses or cannot finish within
 /// its work, and a measure that reaches its cell budget before it settles answers by its certified lower bound alone. A
 /// closed shell is a solid whatever its material: the validator sees triangles, not glass or alpha, so a closed object
