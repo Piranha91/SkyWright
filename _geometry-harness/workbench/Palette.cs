@@ -45,7 +45,7 @@ internal static class Palette
         new(Role.CollisionBox, "Collision box", "#B5651D", "collision box"),
         new(Role.TriggerVolume, "Trigger volume", "#FF8FB3", "trigger volume"),
         new(Role.OcclusionPlane, "Occlusion plane", "#FFFFFF", "occlusion plane"),
-        new(Role.MarkerNoModelRead, "Editor marker whose model could not be read", "#A673FF", "marker, model not read"),
+        new(Role.MarkerNoModelRead, "Editor marker the game hides: a stem, a cross at its foot and an arrow the way it faces", "#A673FF", "editor marker"),
         new(Role.DragonLanding, "Dragon landing marker", "#C43B2B", "dragon landing"),
     };
 
