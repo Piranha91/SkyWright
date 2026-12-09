@@ -70,8 +70,21 @@ public static class InPlaceResolve
         // switched on here; so their archives do not load either (an archive loads beside a loaded plugin of its name).
         // Taken out before placement, so the ticked ones are placed as a whole mod's are.
         var leftOut = cPlugins.Where(p => !choice.Keeps(p, cProviders.Get(p) as string)).ToList();
+        var leftOutMod = leftOut.ToDictionary(p => p, p => choice.UntickedIn(p) ?? cProviders.Get(p) as string, StringComparer.OrdinalIgnoreCase);
         cPlugins = cPlugins.Where(p => !leftOut.Contains(p)).ToList();
         foreach (string p in leftOut) { cProviders.Pop(p); cHeaders.Pop(p); }
+        // R12: a plugin that stays can load only with its masters; one left unticked would make the probes' reader refuse
+        // the whole arm later, so the choice is refused here with what to change.
+        foreach (string p in cPlugins)
+            foreach (string m in Py.Strs(Py.DictOrEmpty(cHeaders.Get(p)).Get("masters")))
+                if (leftOutMod.TryGetValue(m, out string? mMod))
+                {
+                    string? pMod = cProviders.Get(p) as string;
+                    bool sameMod = mMod is null || string.Equals(mMod, pMod, StringComparison.OrdinalIgnoreCase);
+                    bool hasBox = pMod is not null && selLow.Contains(PyText.Lower(pMod));
+                    throw new Refusal($"{(pMod is null ? p : $"{p} of {pMod}")} needs {(sameMod ? m : $"{m} of {mMod}")}, which is unticked; "
+                                      + $"tick {m} too, or {(hasBox ? $"untick {p}" : $"uncheck {p} in MO2's Plugins tab")}.");
+                }
         if (added.Count > 0) cPlugins = NewPluginPlacement.Place(cPlugins, added, p => PluginFiles.IsMaster(p, cHeaders));
         var (wPlugins, wProviders, wHeaders) = View(withoutMods, active);
         var subject = cPlugins.Where(p => selLow.Contains(PyText.Lower(cProviders.Get(p) as string ?? "")) && !wPlugins.Contains(p)).ToList();
