@@ -16,15 +16,19 @@ public static class Candidates
         {
             var a = arms[i];
             string id = PyText.Str(a["id"]);
+            var provenance = new PyDict
+            {
+                ["arm"] = a["id"], ["role"] = a["role"], ["keys"] = a["keys"], ["variant"] = a.Get("variant"), ["entry"] = ctx.Id,
+            };
+            // item 59: the plugins of a ticked mod that were not ticked, for the write gate's words (data, not load-bearing);
+            // left out when none, so a whole mod's candidate is the same file as before
+            if (Py.ListOrEmpty(a.Get("leftOut")).Count > 0) provenance["leftOut"] = a["leftOut"];
             files.Add((i == 0 ? "candidate-00-baseline.json" : $"candidate-{i:00}.json", a, new PyDict
             {
                 ["SchemaVersion"] = 1L, ["Name"] = $"{ctx.Id}: {id}", ["BaseProfile"] = ctx.Profile,
                 ["Plugins"] = a["plugins"], ["Mods"] = a["mods"],
                 ["Changes"] = new List<object?> { $"runcontrol arm {id}" },
-                ["Provenance"] = new PyDict
-                {
-                    ["arm"] = a["id"], ["role"] = a["role"], ["keys"] = a["keys"], ["variant"] = a.Get("variant"), ["entry"] = ctx.Id,
-                },
+                ["Provenance"] = provenance,
             }));
         }
         return files;

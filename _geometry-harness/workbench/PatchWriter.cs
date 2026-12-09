@@ -17,6 +17,9 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// arm's plugins less the bundle's baseline arm's, as the bundle records them (round 3, point 1), never the profile as it
     /// is when the results are opened.</summary>
     internal IReadOnlySet<string>? AddedByCheck { get; init; }
+    /// <summary>Item 59: the plugins of a ticked mod the check left out (their boxes unticked), from the check's order file;
+    /// the gate names them as such when the profile loads one.</summary>
+    internal IReadOnlySet<string>? LeftOutByCheck { get; init; }
     /// <summary>Which file of each of <see cref="CheckPlugins"/> the check's order loads (its mod folder and name), as the
     /// staged order resolves it: two mods can ship the same plugin, and the gate compares the winning file, not the name.</summary>
     internal IReadOnlyDictionary<string, string>? CheckWinners { get; init; }
@@ -72,9 +75,15 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
             OrderProfileDir = staged,
             CheckPlugins = cand.Plugins.ToList(),
             AddedByCheck = added,
+            LeftOutByCheck = LeftOut(cand),
             CheckWinners = winners,
         };
     }
+
+    static HashSet<string> LeftOut(HarnessShared.CandidateFile cand) =>
+        cand.Provenance?.GetValueOrDefault("leftOut") is { ValueKind: JsonValueKind.Array } list
+            ? list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A profile file another program holds, in one sentence: which file of which profile, what that stopped
     /// (<paramref name="so"/>) and to let MO2 finish, then <paramref name="then"/>.</summary>
@@ -185,7 +194,14 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
             }
         }
         if (on.Count == 0 && off.Count == 0 && elsewhere.Count == 0 && !moved) return null;
+        // item 59: a plugin the modder left out of the check (unticked under its mod) that the profile loads was never measured
+        var leftOn = on.Where(p => LeftOutByCheck?.Contains(p) ?? false).ToList();
+        if (leftOn.Count == on.Count && off.Count == 0 && elsewhere.Count == 0 && !moved)
+            return $"profile '{Profile}' loads {Names(leftOn)}, which the check left out ({(leftOn.Count == 1 ? "its box was" : "their boxes were")} unticked under the mod), so nothing was written; "
+                   + $"switch {(leftOn.Count == 1 ? "it" : "them")} off in MO2's Plugins tab, or check {(leftOn.Count == 1 ? "it" : "them")} too, then write.";
         var what = new List<string>();
+        on = on.Except(leftOn).ToList();
+        if (leftOn.Count > 0) what.Add($"{Names(leftOn)} on, which the check left out");
         if (on.Count > 0) what.Add($"{Names(on)} switched on");
         if (off.Count > 0) what.Add($"{Names(off)} switched off");
         if (elsewhere.Count > 0) what.Add(string.Join("; ", elsewhere.Take(3)) + (elsewhere.Count > 3 ? $"; and {elsewhere.Count - 3} more from another mod" : ""));

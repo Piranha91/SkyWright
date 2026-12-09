@@ -272,6 +272,53 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.DoesNotContain("switched off", await Commit(target, VanillaRef));
     }
 
+    /// <summary>Item 59: the check ticked Sewers.esp of SewersMod and left SewersExtra.esp unticked; SewersExtra.esp overrides
+    /// the vanilla reference. Walked: (1) the profile loads SewersExtra.esp: the write is refused, naming it as left out;
+    /// (2) the profile has it unticked: the write goes ahead on the check's order, the patch's masters are the check's
+    /// (OffMaster.esm and Sewers.esp, never the left-out plugin) and the moved reference starts from Sewers.esp's override,
+    /// not SewersExtra.esp's.</summary>
+    [Fact]
+    public async Task A_plugin_left_out_of_the_check_is_named_by_the_gate_and_is_never_a_master()
+    {
+        // SewersExtra.esp in the same mod folder: its own override of the master's reference, somewhere else
+        var extraKey = ModKey.FromNameAndExtension("SewersExtra.esp");
+        var extra = new SkyrimMod(extraKey, SkyrimRelease.SkyrimSE);
+        var b = SkyrimMod.CreateFromBinaryOverlay(Path.Combine(Mods, "BaseMod", "OffMaster.esm"), SkyrimRelease.SkyrimSE);
+        var vcell = b.Cells.Records.SelectMany(bl => bl.SubBlocks).SelectMany(s => s.Cells).First(c => c.FormKey.ID == 0x801).DeepCopy();
+        var moved = vcell.Temporary.OfType<PlacedObject>().First(p => p.FormKey == VanillaRef);
+        moved.Placement = new Placement { Position = new P3Float(900, 900, 900), Rotation = new P3Float(0, 0, 0) };
+        vcell.Temporary.Clear(); vcell.Temporary.Add(moved);
+        b.Dispose();
+        PutCell(extra, vcell);
+        Save(extra, "SewersMod", Base);
+        // the check: SewersMod with Sewers.esp ticked, SewersExtra.esp left out (as runcontrol writes it)
+        new CandidateFile(ConfigurationIdentity.CurrentSchema, "combined", "Test Drive", new[] { "OffMaster.esm", "Sewers.esp" },
+            new[] { "SewersMod", "BaseMod" }, Array.Empty<string>(),
+            new Dictionary<string, System.Text.Json.JsonElement> { ["leftOut"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { "SewersExtra.esp" }) }).Write(OrderFile);
+        // (1) the modder enables SewersMod in MO2 and both its plugins are ticked in the Plugins tab
+        File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), new[] { "OffMaster.esm", "Sewers.esp", "SewersExtra.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*Sewers.esp", "*SewersExtra.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SewersMod", "+BaseMod" });
+        var target = new WriteTarget(Instance, "Test Drive", Data, Output).OnCheckOrder(OrderFile, Work);
+        Assert.Equal(new[] { "SewersExtra.esp" }, target.LeftOutByCheck!);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target, VanillaRef));
+        Assert.Equal("profile 'Test Drive' loads SewersExtra.esp, which the check left out (its box was unticked under the mod), so nothing was written; "
+                     + "switch it off in MO2's Plugins tab, or check it too, then write.", ex.Message);
+        Assert.False(File.Exists(PatchPath));
+        // (2) SewersExtra.esp unticked in the Plugins tab, as in the check
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*Sewers.esp", "SewersExtra.esp" });
+        Assert.Null(target.WriteGate());
+        var answer = await Commit(target, VanillaRef);
+        Assert.True(File.Exists(PatchPath), answer);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Equal(new[] { "OffMaster.esm", "Sewers.esp" }, written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String));
+        var placed = written.Cells.Records.SelectMany(bl => bl.SubBlocks).SelectMany(s => s.Cells).SelectMany(c => c.Temporary)
+                            .OfType<IPlacedObjectGetter>().Single(p => p.FormKey == VanillaRef);
+        // the edit's new place, on Sewers.esp's override (its own base), not the left-out plugin's record
+        Assert.Equal(new FormKey(Sewers, 0x803), placed.Base.FormKey);
+        Assert.Equal(new P3Float(40, 50, 60), placed.Placement!.Position);
+    }
+
     /// <summary>Round 2, point 2: after the check the modder switches on a mod with a plugin the check did not measure (it
     /// could override the moved object); the write is refused in one sentence and no patch is made.</summary>
     [Fact]

@@ -59,6 +59,13 @@ public static partial class SelfTest
                           ?? Same("left out", string.Join(" ", Strings(res["leftOut"]).Order(StringComparer.OrdinalIgnoreCase)), "Extra.esp Lib.esm")
                           ?? Same("without-selection plugins", Plugins(by["without-selection"]), "Base.esm A.esp");
             if (why != null) return why;
+            // the write gate names the plugins the check left out from the candidate's provenance; the arm without the mod has none
+            var files = Candidates.Files(ctx, res);
+            string LeftOutOf(string arm) => string.Join(" ", Py.ListOrEmpty(D(files.First(c => c.arm["id"] as string == arm).doc["Provenance"]).Get("leftOut")).Select(S)
+                                                                .Order(StringComparer.OrdinalIgnoreCase));
+            why = Same("the combined candidate's left-out plugins", LeftOutOf("combined"), "Extra.esp Lib.esm")
+                  ?? Same("the without-selection candidate's left-out plugins", LeftOutOf("without-selection"), "");
+            if (why != null) return why;
             var cfg = ReadByProbes(t, inst, game, ctx, res, "main");
             if (cfg.Refused) return "the probes' reader refused the candidate: " + cfg.RefusedReason;
             why = Same("loaded by the probes", string.Join(" ", cfg.Plugins.Select(p => p.Name)), "Base.esm A.esp Main.esp")
