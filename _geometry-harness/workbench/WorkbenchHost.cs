@@ -87,6 +87,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _camera.FieldOfView = _fov;
         // the live scene's cells (LiveCells.cs): the loaded square is built here, before anything reads the drawn references
         _live = new LiveCells(opt);
+        _live.SetFar(ViewChoices.FarGrid);                 // item 65: the modder's Far grid choice, kept between scenes and sessions
         if (_live.Available && opt.Grid is { } home)
         {
             // the scene's own cell before the window shows; the rest of the square is built, nearest first, once it draws
@@ -672,7 +673,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             else if (_loop != "wpf-tick") { _pacer = new FramePacer(_window.Dispatcher, PacedFrame); _pacer.Request(); }
             _sizeWatch ??= new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background,
                 (_, _) => { if (_view.ClientSize() != (_fbW, _fbH)) Invalidate("resize"); }, _window.Dispatcher);
-            ShowFps(_showFps);
+            ShowFps(ViewChoices.FrameRate);
             if (!Frames.Logging && !_launchLogStarted && Environment.GetEnvironmentVariable("WB_FPS_LOG") is { Length: > 0 } fl)
             { _launchLogStarted = true; Say(Frames.StartLog(fl, Now)); }
             if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
@@ -938,7 +939,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal static readonly FrameStats Frames = new();
     internal static double Now => ProcessClock.Elapsed.TotalMilliseconds;
     static readonly Stopwatch ProcessClock = Stopwatch.StartNew();
-    static bool _showFps = FrameStats.ShowByDefault;
+    // whether the readout shows is the modder's choice, kept in the settings file (item 65, ViewChoices.FrameRate)
     readonly TextBlock _fpsText = new() { Margin = new Thickness(8, 6, 8, 2), Width = 480, TextWrapping = TextWrapping.Wrap, FontFamily = new System.Windows.Media.FontFamily("Consolas"),
                                           ToolTip = "frame rate of the 3D view over the last two seconds: frames a second, the median frame time, the mean of the slowest 1%, the worst, and what paces the frames: the desktop compositor, or the view's own clock while the desktop composes slower than the display" };
     DispatcherTimer? _fpsTimer;
@@ -948,15 +949,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         // a plain button that names what it will do: the theme draws a checked toggle's text unreadably
         _fpsButton = new Button { Margin = new Thickness(4), ToolTip = "show or hide the 3D view's frame rate, under this row" };
-        _fpsButton.Click += (_, _) => ShowFps(!_showFps);
-        _fpsButton.Content = _showFps ? "Hide frame rate" : "Show frame rate";
+        _fpsButton.Click += (_, _) => ShowFps(!ViewChoices.FrameRate);
+        _fpsButton.Content = ViewChoices.FrameRate ? "Hide frame rate" : "Show frame rate";
         return _fpsButton;
     }
 
     /// <summary>Show or hide the readout; it is refreshed four times a second and never asks for a frame.</summary>
     internal void ShowFps(bool on)
     {
-        _showFps = on;
+        ViewChoices.FrameRate = on;
         if (_fpsButton is not null) _fpsButton.Content = on ? "Hide frame rate" : "Show frame rate";
         _fpsText.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (!on) { _fpsTimer?.Stop(); return; }
@@ -1564,7 +1565,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal string SetFar(bool on)
     {
         if (!_live.Available) throw new InvalidOperationException("Far grid: this scene cannot load cells around its own.");
-        _live.SetFar(on);
+        _live.SetFar(on); ViewChoices.FarGrid = on;
         return Replan(on ? $"Far grid {_live.FarWidth}x{_live.FarWidth} shown ({_opt.LargeGridSource})" : "Far grid hidden");
     }
 
@@ -1752,7 +1753,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     // ---- the loaded square follows the camera (the Follow camera toggle) --------------------------------------------------
-    bool _follow = true;
+    bool _follow = ViewChoices.FollowCamera;              // item 65: kept between scenes and sessions
     bool _beyondSaid;
     /// <summary>The eye has left the loaded square's centre cell (by more than 512 units): the square moves to the eye's cell,
     /// building the cells that come in and freeing the ones that go out. Past what the scene prepared, it says so once.</summary>
@@ -1782,7 +1783,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     // ---- preloading (viewprobe's LiveArea.cs): when the camera nears the edge of what the scene prepared, another viewprobe
     // process prepares the area around it in the background, and its cells join the scene when it is done ------------------
-    bool _preloadOn = true;
+    bool _preloadOn = ViewChoices.PreloadCells;           // item 65: kept between scenes and sessions
     (int X, int Y)? _preloading;
     (int X, int Y)? _preloadFailedAt;
     System.Diagnostics.Process? _preloadProcess;
@@ -1868,7 +1869,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>Preload cells around the camera in the background, or not (each preloaded area holds a few hundred MB).</summary>
     internal string SetPreload(bool on)
     {
-        _preloadOn = on; _preloadFailedAt = null;
+        _preloadOn = ViewChoices.PreloadCells = on; _preloadFailedAt = null;
         var said = on ? "Preload cells on: the cells around the camera are prepared in the background as it nears the edge of the prepared area"
                       : "Preload cells off: the scene keeps the cells it prepared when it opened";
         Say(said);
@@ -1879,7 +1880,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>Let the loaded square follow the camera, or hold it where it is. One sentence back.</summary>
     internal string SetFollow(bool on)
     {
-        _follow = on; _beyondSaid = false;
+        _follow = ViewChoices.FollowCamera = on; _beyondSaid = false;
         var said = on ? "Follow camera on: the loaded cells move with the camera, as the game's do with the player"
                       : $"Follow camera off: the loaded cells stay around cell {_live.Centre?.X},{_live.Centre?.Y}";
         Say(said);
@@ -3456,14 +3457,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         noOthers.Click += (_, _) => { var s = AnswerNudge(false); Say(s); };
         NudgeChanged += () => yesOthers.Visibility = noOthers.Visibility = _question is null ? Visibility.Collapsed : Visibility.Visible;
         row.Children.Add(yesOthers); row.Children.Add(noOthers);
-        var snap = new ComboBox { Margin = new Thickness(4), ToolTip = ViewGestures.SnapTip, ItemsSource = new[] { "no snap", "grid 1", "grid 8", "grid 32", "grid 128", "turn 5°", "turn 15°", "turn 45°" }, SelectedIndex = 0 };
+        // item 65: the snap is the modder's, kept between scenes and sessions (ViewChoices owns the list and the choice)
+        _input.SnapStep = ViewChoices.SnapGrid; _input.AngleStep = ViewChoices.SnapTurn;
+        var snap = new ComboBox { Margin = new Thickness(4), ToolTip = ViewGestures.SnapTip, ItemsSource = ViewChoices.SnapItems, SelectedIndex = ViewChoices.SnapIndex() };
         snap.ToolTipOpening += (_, _) => snap.ToolTip = ViewGestures.SnapTip;
         snap.SelectionChanged += (_, _) =>
         {
-            var t = (string)snap.SelectedItem;
-            if (t == "no snap") { _input.SnapStep = 0; _input.AngleStep = 0; }
-            else if (t.StartsWith("grid")) _input.SnapStep = float.Parse(t[5..], CultureInfo.InvariantCulture);
-            else _input.AngleStep = float.Parse(t[5..].TrimEnd('°'), CultureInfo.InvariantCulture);
+            ViewChoices.ChooseSnap((string)snap.SelectedItem);
+            _input.SnapStep = ViewChoices.SnapGrid; _input.AngleStep = ViewChoices.SnapTurn;
             Shell.SetBanner($"snap: grid {_input.SnapStep} units, turn {_input.AngleStep}°");
         };
         row.Children.Add(snap);

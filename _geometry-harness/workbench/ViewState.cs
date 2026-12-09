@@ -183,7 +183,8 @@ internal sealed class ViewState
 
     /// <summary>Item 63 (a): the modder's last Draw through choice in this session, on until they switch it off; every scene
     /// opens with it, so a clash row opens drawn through unless they chose otherwise.</summary>
-    internal static bool ThroughChoice { get; set; } = true;
+    internal static bool ThroughChoice { get => _throughChoice; set { if (_throughChoice == value) return; _throughChoice = value; ViewChoices.Touched(); } }
+    static bool _throughChoice = true;   // kept in the settings file (item 65, ViewChoices.cs)
 
     /// <summary>The open clash's objects and their key colours now (the host's), for Restore to draw them through again.</summary>
     internal Func<IReadOnlyList<(RefOcclusion Ref, OpenTK.Mathematics.Vector3 Colour)>>? ClashNow { get; set; }

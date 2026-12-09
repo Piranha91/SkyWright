@@ -424,7 +424,7 @@ internal sealed class Launcher : IAsyncDisposable
             Weather: WeatherChoice.Current, Clouds: WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
             DragonLanding: DragonLandingChoice.Word(DragonLandingChoice.Current),
             Report: Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
-            NavColours: Workbench.NavColours.Word(Workbench.NavColours.Current), Colours: Palette.ToSettings(), Controls: ViewGestures.ToSettings()));
+            NavColours: Workbench.NavColours.Word(Workbench.NavColours.Current), Colours: Palette.ToSettings(), Controls: ViewGestures.ToSettings(), View: ViewChoices.ToSettings()));
     }
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
@@ -481,6 +481,9 @@ internal sealed class Launcher : IAsyncDisposable
         // item 62: the view's controls the modder changed; an entry that is no gesture or clashes keeps its default, said once
         if (ViewGestures.FromSettings(s.Controls) is { } badControls) { refused.Add(badControls.TrimEnd('.')); said.Add(refused[^1]); }
         else if (s.Controls is { Count: > 0 } ks) said.Add($"{ks.Count} control{(ks.Count == 1 ? "" : "s")} of your own");
+        // item 65: the 3D view's other choices; an entry that names nothing the view has keeps its default, said once
+        if (ViewChoices.FromSettings(s.View) is { } badView) { refused.Add(badView.TrimEnd('.')); said.Add(refused[^1]); }
+        else if (s.View is not null) said.Add("the 3D view's layers and switches as you left them");
         // what a scan reports, before opening the profile writes the settings back (no saved choice is the default)
         Report = ReportChoice.Parse(s.Report) ?? ReportMode.LoadOrder;
         if (Report == ReportMode.Everything) said.Add("scans report everything, the mod's own issues too");

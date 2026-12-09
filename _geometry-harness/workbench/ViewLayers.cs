@@ -67,13 +67,16 @@ internal static class ViewLayers
     internal static IReadOnlyList<OptionInfo> OptionsOf(Layer l) => AllOptions.Where(o => o.Owner == l).ToList();
 
     static readonly Dictionary<LayerOption, bool> Options = AllOptions.ToDictionary(o => o.Option, o => o.Default);
+    // every change below that changes something is kept in the settings file (item 65, ViewChoices.cs)
     internal static bool IsOn(LayerOption o) => Options[o];
 
     // ---- the Markers arrow's menu (item 5): which kinds draw, by name, the window's choice kept across scenes ---------
     static readonly HashSet<string> MarkerKindsOff = new(StringComparer.OrdinalIgnoreCase);
     internal static bool MarkerKindOn(string kind) => !MarkerKindsOff.Contains(kind);
-    internal static void ChooseMarkerKind(string kind, bool on) { if (on) MarkerKindsOff.Remove(kind); else MarkerKindsOff.Add(kind); }
-    internal static void Choose(LayerOption o, bool on) => Options[o] = on;
+    internal static void ChooseMarkerKind(string kind, bool on) { if (on ? MarkerKindsOff.Remove(kind) : MarkerKindsOff.Add(kind)) ViewChoices.Touched(); }
+    /// <summary>The marker kinds switched off, by name.</summary>
+    internal static IReadOnlyCollection<string> MarkerKindsOffNow => MarkerKindsOff;
+    internal static void Choose(LayerOption o, bool on) { if (Options[o] == on) return; Options[o] = on; ViewChoices.Touched(); }
     internal static OptionInfo Of(LayerOption o) => AllOptions.First(i => i.Option == o);
 
     /// <summary>The script's <c>borders through|fence on|off</c> step, or the sentence refusing it.</summary>
@@ -94,7 +97,12 @@ internal static class ViewLayers
 
     internal static Info Of(Layer l) => All.First(i => i.Layer == l);
     internal static bool IsOn(Layer l) => On[l];
-    internal static void Choose(Layer l, bool on) { On[l] = on; if (l == Layer.Navmesh) WantsNavmesh = on; }
+    internal static void Choose(Layer l, bool on)
+    {
+        bool was = On[l];
+        On[l] = on; if (l == Layer.Navmesh) WantsNavmesh = on;
+        if (was != on) ViewChoices.Touched();
+    }
 
     /// <summary>The navmesh was switched on by hand: later cells whose load order leaves it out are asked for with it.</summary>
     internal static bool WantsNavmesh { get; set; }
@@ -109,7 +117,7 @@ internal static class ViewLayers
     internal static void Reset()
     {
         foreach (var i in All) On[i.Layer] = i.Default; foreach (var o in AllOptions) Options[o.Option] = o.Default; MarkerKindsOff.Clear(); WantsNavmesh = false; _pose = null;
-        LodOn = true; foreach (var k in LodKinds) LodKindOn[k.Kind] = true;
+        _lodOn = true; foreach (var k in LodKinds) LodKindOn[k.Kind] = true;
     }
 
     // ---- distant LOD beyond the loaded cells (the LOD button and its menu), the window's choice like the layers --------
@@ -121,10 +129,11 @@ internal static class ViewLayers
         new(LodKind.Trees, "trees", "Tree LOD"), new(LodKind.Water, "water", "Water LOD"),
     };
     /// <summary>Distant LOD is drawn beyond the loaded cells (on by default, as the game draws it).</summary>
-    internal static bool LodOn { get; set; } = true;
+    internal static bool LodOn { get => _lodOn; set { if (_lodOn == value) return; _lodOn = value; ViewChoices.Touched(); } }
+    static bool _lodOn = true;
     static readonly Dictionary<LodKind, bool> LodKindOn = LodKinds.ToDictionary(k => k.Kind, _ => true);
     internal static bool IsOn(LodKind k) => LodKindOn[k];
-    internal static void Choose(LodKind k, bool on) => LodKindOn[k] = on;
+    internal static void Choose(LodKind k, bool on) { if (LodKindOn[k] == on) return; LodKindOn[k] = on; ViewChoices.Touched(); }
     /// <summary>A LOD kind by the name a script or a state tool uses, or null.</summary>
     internal static LodKind? LodKindNamed(string? name) =>
         LodKinds.FirstOrDefault(k => string.Equals(k.Name, (name ?? "").Trim(), StringComparison.OrdinalIgnoreCase))?.Kind;

@@ -228,6 +228,7 @@ internal static class Program
             {
                 try { var said = await Shell.Launcher.RestoreAsync(); if (said != Launcher.NothingToRestore) LauncherView.Say(said, Shell.Launcher.RestoreDetail); }
                 catch (Exception ex) { LauncherView.Say("the last session's settings could not be restored: " + ex.GetBaseException().Message); }
+                ViewChoices.Changed += Shell.Launcher.RememberView;   // item 65: after the restore, each view choice changed is kept
                 LauncherView.Fill();
                 OpenBar.OpenAtStart();                           // the Data folder MO2 started the workbench in, when it did
             });
