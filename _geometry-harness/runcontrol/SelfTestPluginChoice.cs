@@ -334,6 +334,30 @@ public static partial class SelfTest
                            + "(persistent references placed into those cells are not read). No placed object uses any of its meshes.")
                    ?? Same("not seen", Unseen(rec), "Main.esp in Lower, not replaced");
         });
+        // RB0-1: two whole mods ticked, one of which has every plugin unseen; the results' headline says so
+        string? TwoMods(bool shadow)
+        {
+            using var t = new Temp();
+            ModFolder[] mods = shadow ? [Mod("X", "X.esp"), Mod("Lower", "X.esp"), Mod("Y", "Y.esp"), Mod("A", "A.esp")] : [Mod("X", "X.esp"), Mod("Y", "Y.esp"), Mod("A", "A.esp")];
+            var (inst, game) = World(t, mods, mods.Select(m => m.Name).ToArray(), ["A.esp", "X.esp", "Y.esp"]);
+            if (!shadow) WritePlugin(PyPath.Join(inst, "overwrite", "X.esp"), ["Base.esm"]);
+            // the fixture: where each copy of X.esp sits, and no mesh anywhere
+            string? why = Same("copies of X.esp", string.Join(" ", Directory.EnumerateFiles(inst, "X.esp", SearchOption.AllDirectories)
+                                   .Select(f => Path.GetRelativePath(inst, f).Replace('\\', '/')).Order(StringComparer.Ordinal)),
+                               shadow ? "mods/Lower/X.esp mods/X/X.esp" : "mods/X/X.esp overwrite/X.esp")
+                          ?? Same("meshes", Directory.EnumerateFiles(inst, "*.nif", SearchOption.AllDirectories).Count().ToString(), "0");
+            if (why != null) return why;
+            var (bad, written, _, headline) = ThroughScopeOf(t, inst, game, ["X", "Y"], null);
+            if (bad != null) return bad;
+            string unseen = shadow ? "X.esp of X replaces the X.esp in Lower, which still loads without X, so this check does not compare it."
+                                   : "X.esp of X is replaced by the copy in MO2's overwrite folder, so this check cannot see it.";
+            // the headline as the app reads it from the combined candidate: whole mods are ticked, so the record is written only
+            // because X has a plugin the scan does not see
+            return Same("headline", headline, "Checked none of X's plugins. " + unseen)
+                   ?? Same("checked of each mod", string.Join("; ", written!.Select(m => $"{m.Mod}: {string.Join(" ", m.Checked)}")), "X: ; Y: Y.esp");
+        }
+        Case("case p59v RB0-1: two whole mods ticked, X's only plugin replaced by a copy in MO2's overwrite: the headline says X is not checked", () => TwoMods(shadow: false));
+        Case("case p59w RB0-1: two whole mods ticked, X's only plugin replacing a lower mod's: the headline says X is not compared", () => TwoMods(shadow: true));
         Case("case p59m R108: a master whose only copy is in a mod MO2 has off names the mod to enable, checked in plugins.txt or not", () =>
         {
             string? Run(bool listedUnchecked, string want)
@@ -481,8 +505,20 @@ public static partial class SelfTest
     // headline (ScanPlugins.Headline, the call ScanScope.PluginsChecked makes).
     static (string? why, ScanPluginsMod? rec, string? line, string? headline) ThroughScope(Temp t, string inst, string game, PyDict ticks)
     {
-        var entry = InPlaceEntry(inst, game, ["Multi"], ["geometry.object-overlap"]);
-        D(entry["selection"])["plugins"] = ticks;
+        var (why, written, line, headline) = ThroughScopeOf(t, inst, game, ["Multi"], ticks);
+        if (why != null) return (why, null, null, null);
+        var rec = written!.SingleOrDefault(r => r.Mod == "Multi");
+        return rec is null ? ("the written record has no entry for Multi", null, null, null) : (null, rec, line, headline);
+    }
+
+    // The scan of the ticked mods (`ticks`: the plugin choice, or null for whole mods) through the scope stage by the driver, as
+    // ThroughScope. The mesh reach is stood in with each folder's mesh files as the fixture holds them on disk (*.nif under the
+    // mod's folder), so a case's "no mesh" is the fixture's. Returns the written record as the app's reader reads it, the scope
+    // sentence and the headline; or, when the run does not end with exit 0, why: "exit N: <what the driver printed>".
+    static (string? why, List<ScanPluginsMod>? written, string? line, string? headline) ThroughScopeOf(Temp t, string inst, string game, string[] mods, PyDict? ticks)
+    {
+        var entry = InPlaceEntry(inst, game, mods, ["geometry.object-overlap"]);
+        if (ticks is not null) D(entry["selection"])["plugins"] = ticks;
         PyDict res;
         try { res = new RunContext(entry, new PyDict(), t.At("run")).Resolve(); }
         catch (Refusal r) { return ("refused: " + r.Message, null, null, null); }
@@ -491,23 +527,23 @@ public static partial class SelfTest
         ChildLaunch.RunJob = (_, _, _, job) => StandInScopeprobe(res, job, launched);
         StandInReachNumbers = name => new PyDict
         {
-            ["name"] = name, ["meshFiles"] = name == "Multi" ? 1L : 0L, ["textureFiles"] = 0L,
+            ["name"] = name, ["textureFiles"] = 0L,
+            ["meshFiles"] = (long)(Directory.Exists(PyPath.Join(inst, "mods", name))
+                                   ? Directory.EnumerateFiles(PyPath.Join(inst, "mods", name), "*.nif", SearchOption.AllDirectories).Count() : 0),
             ["archives"] = new PyDict { ["held"] = new List<object?>(), ["loaded"] = new List<object?>() },
             ["references"] = 0L, ["credited"] = 0L, ["equalBytes"] = 0L, ["overriddenBy"] = new PyDict(), ["noFallback"] = 0L, ["unreadable"] = 0L,
             ["notLoaded"] = 0L, ["examples"] = new List<object?>(),
         };
         try
         {
-            var (exit, _, stderr) = Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false, MakeContext = a => new RunContext(entry, new PyDict(), a.Out!) },
-                                          new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
-            if (exit != Exit.Ok) return ($"exit {exit}: {stderr}", null, null, null);
+            var (exit, stdout, stderr) = Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false, MakeContext = a => new RunContext(entry, new PyDict(), a.Out!) },
+                                               new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
+            if (exit != Exit.Ok) return ($"exit {exit}: {(stderr.Trim().Length > 0 ? stderr.Trim() : stdout.Trim())}", null, null, null);
         }
         finally { ChildLaunch.RunJob = saved; StandInReachNumbers = null; }
         string cand = t.At("run/prepare/candidates/candidate-01.json");
         var written = CandidateFile.Read(cand).Provenance?.GetValueOrDefault(ScanPlugins.Key) is { } pr ? ScanPlugins.Read(pr) : new();
-        var rec = written.SingleOrDefault(r => r.Mod == "Multi");
-        if (rec is null) return ($"the written record has no entry for Multi ({cand})", null, null, null);
-        return (null, rec, S(D(PyJson.ReadPipelineFile(t.At("run/scope/scope-line.json")))["line"]), ScanPlugins.Headline(written));
+        return (null, written, S(D(PyJson.ReadPipelineFile(t.At("run/scope/scope-line.json")))["line"]), ScanPlugins.Headline(written));
     }
 
     static string Unseen(ScanPluginsMod rec) => string.Join("; ", rec.NotSeen.Select(u => $"{u.Plugin} in {u.Where}, {(u.Replaced ? "" : "not ")}replaced"));
