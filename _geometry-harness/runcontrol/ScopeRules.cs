@@ -211,6 +211,45 @@ public static class ScopeRules
         return null;
     }
 
+    /// <summary>B-2: the order reader's refusal in the probes' logs (<see cref="OrderRefusal"/>) read into its parts and said
+    /// as one plain sentence, for the scan's own load order (<paramref name="combined"/>) or the profile without the selected
+    /// mods; null when there is none, or when it cannot be read into parts (a fault, shown with the log). The plugin is named
+    /// with its mod (<paramref name="res"/>'s providers); the remedy is R85's: the plugin's own box, the mod's box for a
+    /// one-plugin mod, MO2's Plugins tab for a plugin of a mod not ticked.</summary>
+    public static string? OrderSentence(string logs, PyDict res, string modsDir, bool combined)
+    {
+        if (OrderRefusal(logs) is not { } raw) return null;
+        var providers = Py.DictOrEmpty(res.Get("providers"));
+        var sel = Py.Strs(res.Get("selection")).Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
+        string? ModOf(string p) => providers.Get(p) as string;
+        string Who(string p) => ModOf(p) is { } m ? $"{p} of {m}" : p;
+        string Untick(string p) => ModOf(p) is { } m && sel.Contains(PyText.Lower(m))
+            ? (PluginChoice.PluginFilesOf(modsDir, m).Count == 1 ? $"untick {m}" : $"untick {p}")
+            : $"uncheck {p} in MO2's Plugins tab";
+        var quoted = System.Text.RegularExpressions.Regex.Matches(raw, "'([^']+)'").Select(x => x.Groups[1].Value).ToList();
+        if (raw.Contains("MISSING MASTER") && quoted.Count >= 2)
+        {
+            // "'X' masters 'Y'" or "'X' needs 'Y'"; SyntheticOrder's "disabling 'Y' orphans 'X'" names the master first
+            bool masterFirst = raw.Contains(" orphans ");
+            string plugin = masterFirst ? quoted[1] : quoted[0], master = masterFirst ? quoted[0] : quoted[1];
+            return combined
+                ? $"{Who(plugin)} needs {master}, which the load order this scan checks does not load; install {master} or check it in MO2's Plugins tab, or {Untick(plugin)}."
+                : $"without the selected mods, {Who(plugin)} needs {master}, which only they load; "
+                  + (ModOf(plugin) is { } pm ? $"tick {pm} too" : "tick the mod that needs it too") + ", or pick another mod.";
+        }
+        string where = combined ? "the load order this scan checks" : "the profile without the selected mods";
+        if (raw.Contains("CANNOT ENABLE") && quoted.Count >= 1)
+        {
+            string p = quoted[0];
+            return raw.Contains("is listed in loadorder.txt")
+                ? $"{Who(p)} is in {where}, but no mod folder, MO2's overwrite folder or the game's Data folder has it; install the mod that provides {p}, or {Untick(p)}."
+                : $"{Who(p)} is in {where}, but the profile's loadorder.txt does not list it; open the profile in MO2 once so it lists {p}, or {Untick(p)}.";
+        }
+        if (raw.Contains("PROFILE MISMATCH"))
+            return $"{where} was written for another MO2 profile than the one open; open the profile again on the Start page and check again.";
+        return null;
+    }
+
     /// <summary>{plugin file name, lower case: mod folder} for the plugins of the profile's disabled mod folders nobody ticked.</summary>
     public static PyDict DisabledModOf(RunContext ctx, PyDict res)
     {

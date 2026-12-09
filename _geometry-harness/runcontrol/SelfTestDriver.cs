@@ -733,11 +733,38 @@ public static partial class SelfTest
             {
                 var (exit, _, stderr) = Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false, MakeContext = a => new RunContext(entry, new PyDict(), a.Out!) },
                                               new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
-                const string want = "scope: REFUSED: the profile without the selected mods would not load: ! REFUSED: MISSING MASTER: 1 plugin names a master the order "
-                                    + "does not load. - 'Uses.esp' needs 'Lib.esm'. Tick the mods that need the selection too, or pick another mod.";
+                const string want = "scope: REFUSED: without the selected mods, Uses.esp of Uses needs Lib.esm, which only they load; tick Uses too, or pick another mod.";
                 return exit == Exit.Choice ? Same("refusal", stderr.Trim(), want) : $"exit {exit}: {stderr}";
             }
             finally { ChildLaunch.RunJob = saved; }
+        });
+        Case("stages: B-2 each order-reader refusal, in the reader's own words, becomes one plain sentence; one it cannot read is not worded", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [new ModFolder("Lib", ("Lib.esm", ["Base.esm"])), new ModFolder("Uses", ("Uses.esp", ["Base.esm", "Lib.esm"]))],
+                                     ["Uses", "Lib"], ["Lib.esm", "Uses.esp"]);
+            var ctx = new RunContext(InPlaceEntry(inst, game, ["Uses"], ["geometry.object-overlap"]), new PyDict(), t.At("run"));
+            var res = ctx.Resolve();
+            string? Said(string line, bool combined)
+            {
+                string logs = t.At("logs-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(logs);
+                File.WriteAllLines(PyPath.Join(logs, "scope.txt"), ["$ scopeprobe", "(exit 2, 0.1s)", "", "   ! REFUSED:   " + line]);
+                return ScopeRules.OrderSentence(logs, res, ctx.Folders.ModsDir, combined);
+            }
+            return Same("missing master (the reader's)", Said("MISSING MASTER - 'Uses.esp' masters 'Lib.esm', which this order does not load; add it.", true),
+                        "Uses.esp of Uses needs Lib.esm, which the load order this scan checks does not load; install Lib.esm or check it in MO2's Plugins tab, or untick Uses.")
+                ?? Same("missing master (a what-if order's)", Said("MISSING MASTER: disabling 'Lib.esm' orphans 'Uses.esp', which masters it", false),
+                        "without the selected mods, Uses.esp of Uses needs Lib.esm, which only they load; tick Uses too, or pick another mod.")
+                ?? Same("cannot enable, listed", Said(HarnessShared.HarnessOrderCli.EnableRefusal([new HarnessShared.EnableGap("Uses.esp", true, false)]), true),
+                        "Uses.esp of Uses is in the load order this scan checks, but no mod folder, MO2's overwrite folder or the game's Data folder has it; "
+                        + "install the mod that provides Uses.esp, or untick Uses.")
+                ?? Same("cannot enable, not listed", Said(HarnessShared.HarnessOrderCli.EnableRefusal([new HarnessShared.EnableGap("Lib.esm", false, true)]), true),
+                        "Lib.esm of Lib is in the load order this scan checks, but the profile's loadorder.txt does not list it; open the profile in MO2 once so it "
+                        + "lists Lib.esm, or uncheck Lib.esm in MO2's Plugins tab.")
+                ?? Same("profile mismatch", Said("PROFILE MISMATCH - candidate BaseProfile 'Q' does not match --profile 'P' ('c.json').", true),
+                        "the load order this scan checks was written for another MO2 profile than the one open; open the profile again on the Start page and check again.")
+                ?? (Said("MISSING MASTER: something without names", true) is { } odd ? $"an unreadable refusal was worded: {odd}" : null);
         });
         Case("stages: R101 a scope that stops on the order reader's refusal names it for the load order the scan checks", () =>
         {
@@ -759,8 +786,8 @@ public static partial class SelfTest
             {
                 var (exit, _, stderr) = Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false, MakeContext = a => new RunContext(entry, new PyDict(), a.Out!) },
                                               new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
-                const string want = "scope: REFUSED: the load order this scan checks would not load: ! REFUSED: MISSING MASTER: 1 plugin names a master the order "
-                                    + "does not load. - 'Uses.esp' needs 'Lib.esm'. Install or check the master it names, or untick the plugin that needs it.";
+                const string want = "scope: REFUSED: Uses.esp of Uses needs Lib.esm, which the load order this scan checks does not load; install Lib.esm or check it "
+                                    + "in MO2's Plugins tab, or untick Uses.";
                 return exit == Exit.Choice ? Same("refusal", stderr.Trim(), want) : $"exit {exit}: {stderr}";
             }
             finally { ChildLaunch.RunJob = saved; }
@@ -827,8 +854,9 @@ public static partial class SelfTest
             PyJson.WritePipelineFile(t.At("entry.json"), InPlaceEntry(inst, game, ["Lib"], ["geometry.object-overlap"]));
             var (exit, output) = Self(t.At("runlog"), "run", "--entry", t.At("entry.json"), "--out", t.At("out"), "--through", "scope");
             if (exit != Exit.Choice) return $"exit {exit}: {(output.Length > 600 ? output[^600..] : output)}";
-            if (!output.Contains("MISSING MASTER") || !output.Contains("Uses.esp"))
-                return $"the refusal must come from the order check and name the dependent Uses.esp: {(output.Length > 600 ? output[^600..] : output)}";
+            if (!output.Contains("REFUSED: without the selected mods, Uses.esp of Uses needs Lib.esm, which only they load; tick Uses too, or pick another mod.")
+                || output.Contains("MISSING MASTER"))
+                return $"the refusal must come from the order check, said in one sentence naming the dependent Uses.esp: {(output.Length > 600 ? output[^600..] : output)}";
             var status = Self(t.At("runlog"), "status", "--out", t.At("out"));
             return status.exit == Exit.Ok && status.output.Contains("census               accepted ") && status.output.Contains("scope                not accepted (")
                 ? null : $"status: {status.output}";

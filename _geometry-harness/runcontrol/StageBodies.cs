@@ -143,14 +143,11 @@ public static class StageBodies
             var r = ChildLaunch.Run(ctx, PyPath.Join(adir, "commands"), "scope-" + stem, argv);
             if (r.ExitCode != 0 || !File.Exists(output))
             {
-                string? why = ScopeRules.OrderRefusal(PyPath.Join(adir, "commands"));
-                if (!string.IsNullOrEmpty(why) && ctx.InPlace != null && arm["id"] as string == "without-selection")
-                    throw new ChoiceRefusal($"the profile without the selected mods would not load: {why} Tick the mods that need the "
-                                      + "selection too, or pick another mod.");
-                // R101: the reader's own sentence for the arm the scan checks, too
-                if (!string.IsNullOrEmpty(why) && combined)
-                    throw new ChoiceRefusal($"the load order this scan checks would not load: {why} Install or check the master it names, "
-                                      + "or untick the plugin that needs it.");
+                // R101, B-2: the order reader's refusal, read into its parts and said in one sentence, for the arm the scan
+                // checks and for the profile without the selected mods; one it cannot read is a fault, with the log
+                bool without = ctx.InPlace != null && arm["id"] as string == "without-selection";
+                if ((without || combined) && ScopeRules.OrderSentence(PyPath.Join(adir, "commands"), res, ctx.Folders.ModsDir, combined) is { } said)
+                    throw new ChoiceRefusal(said);
                 throw new Refusal($"scope of arm {PyText.Str(arm["id"])} did not complete (exit {ChildLaunch.ExitText(r)}); read {PyOrder.Fwd(adir)}.");
             }
             var headers = Py.D(prep["headers"]);
