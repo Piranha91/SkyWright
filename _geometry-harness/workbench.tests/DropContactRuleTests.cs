@@ -59,6 +59,25 @@ public sealed class DropContactRuleTests
         Assert.Equal("Lowered TestBox 50 units onto TestHall.", WorkbenchHost.DropOn(s2, shapes2, high.Ref.RefKey, v2, terrainOn: true).Said);
     }
 
+    /// <summary>R98 (B3, B3b) and R100: a pillar from a hall piece's floor (a sheet at 100) to its ceiling (a sheet at 400, the same
+    /// object), the terrain 100 below the floor, and the same pillar 0.004 short of the ceiling. The read made before a drop
+    /// takes the ceiling the pillar's top only touches for a touch, not a crossing (R100), and the rule does not take that
+    /// ceiling for surface beside the pillar (R98): it already rests on the hall. With the far end inclusive both lowered 100
+    /// through the floor onto the terrain.</summary>
+    [Fact]
+    public void A_pillar_from_a_hall_pieces_floor_to_its_ceiling_already_rests_on_it()
+    {
+        foreach (var half in new[] { 150f, 149.998f })                                                              // z 100..400, 100..399.996
+        {
+            var pillar = Boxes.Box(0xB72, new Vec3(20, 60, 100), new Vector3(10, 10, half), name: "TestPillar");
+            var (s, v, shapes) = Scene(Join(Sheet(0xB70, "TestHall", 100), Sheet(0xB70, "TestHall", 400)), pillar);
+            var (a, said, _) = WorkbenchHost.DropOn(s, shapes, pillar.Ref.RefKey, v, terrainOn: true);
+            Assert.Equal("TestPillar already rests on TestHall; there is nothing to lower.", said);
+            Assert.True(a.Rests);
+            Assert.Empty(s.Pending);
+        }
+    }
+
     /// <summary>A wall with no thickness in the plane x = 0, from y -50 to 50.</summary>
     static RefOcclusion Panel(uint id, string name, float z0, float z1)
     {
@@ -153,23 +172,51 @@ public sealed class DropContactRuleTests
         Assert.Equal("Lowered TestBox 45 units onto the terrain.", WorkbenchHost.DropOn(s2, shapes2, box.Ref.RefKey, v2, terrainOn: true).Said);
     }
 
-    /// <summary>A known limit of the rule, pinned as what Drop answers: two tables overlapping seen from above with their tops
-    /// and undersides level are already through one another. The crossing read made before the drop does not see them (their
-    /// faces lie in one another, and it needs an edge to pierce a face), and the rule does not read either as resting on the
-    /// other (neither comes down onto the other). The rule then finds a stop 4 down, where a diagonal of the lowered table's
-    /// side face meets a diagonal of the other's underside, and the landed place's own crossing read refuses the drop: nothing
-    /// is staged, and the sentence names the other table.</summary>
+    /// <summary>R92: two tables, closed solids, overlapping seen from above (x -50..50 and x 10..110, both y -50..50) with their
+    /// tops and undersides level (z 40..50), are already through one another: 40 x 100 x 10 = 40,000 lies inside both. No edge
+    /// of either pierces a face of the other (their faces lie in one another), so the contact read's crossing does not see
+    /// them; the read made before a drop refuses them by the volume inside both, before any contact is read, and the same
+    /// however the faces are cut into triangles (the other table's faces cut along the other diagonals answers alike).</summary>
     [Fact]
-    public void Two_tables_through_one_another_at_one_height_are_refused_by_the_landed_places_crossing_read()
+    public void Two_solid_tables_through_one_another_at_one_height_already_pass_through_one_another()
     {
-        var table = Boxes.Box(0xB60, new Vec3(0, 0, 40), new Vector3(50, 50, 5), name: "TestTable");               // x -50..50, z 40..50
-        var other = Boxes.Box(0xB61, new Vec3(60, 0, 40), new Vector3(50, 50, 5), name: "TestOtherTable");         // x 10..110, z 40..50
+        foreach (var flipped in new[] { false, true })
+        {
+            var table = Boxes.Box(0xB60, new Vec3(0, 0, 40), new Vector3(50, 50, 5), name: "TestTable", solid: true);      // x -50..50, z 40..50
+            var other = Boxes.Box(0xB61, new Vec3(60, 0, 40), new Vector3(50, 50, 5), name: "TestOtherTable", solid: true); // x 10..110, z 40..50
+            if (flipped) other.Shapes[0].Tris = OtherDiagonals;
+            var (s, v, shapes) = Scene(table, other);
+            var (a, said, _) = WorkbenchHost.DropOn(s, shapes, table.Ref.RefKey, v, terrainOn: true);
+            Assert.Equal("TestTable already passes through TestOtherTable. Move it clear, then drop.", said);
+            Assert.Null(a.Distance);
+            Assert.False(a.Rests);
+            Assert.Equal(other.Ref.RefKey.ToString(), a.Blocker);
+            Assert.Empty(s.Pending);
+        }
+        // two solids that only touch share no volume: case 1's neighbour snapped beside, as solids, still lets it down
+        var box = Boxes.Box(0xB00, new Vec3(0, 0, 10), new Vector3(50, 50, 50), solid: true);
+        var beside = Boxes.Box(0xB01, new Vec3(100, 0, 10), new Vector3(50, 50, 50), name: "TestNeighbour", solid: true);
+        var (s1, v1, shapes1) = Scene(box, beside);
+        Assert.Equal("Lowered TestBox 10 units onto the terrain.", WorkbenchHost.DropOn(s1, shapes1, box.Ref.RefKey, v1, terrainOn: true).Said);
+    }
+
+    /// <summary>The solid box's faces, each wound outward as <c>Boxes</c>' solid box, but cut along the other diagonal.</summary>
+    static readonly int[] OtherDiagonals = Quads(new[] { (0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7) });
+    static int[] Quads((int A, int B, int C, int D)[] q) => q.SelectMany(f => new[] { f.A, f.B, f.D, f.B, f.C, f.D }).ToArray();
+
+    /// <summary>A known limit, pinned as what Drop answers (R92): the same two tables as models that are not closed solids
+    /// (each box's underside wound the same way as its top) have no inside, so nothing reads them as through one another;
+    /// on the line through each contact they are the same picture as a pillar touching a ceiling (R98), and Drop says the
+    /// lowered one already rests on the other. Nothing is staged.</summary>
+    [Fact]
+    public void Limit_two_open_tables_through_one_another_at_one_height_read_as_resting()
+    {
+        var table = Boxes.Box(0xB60, new Vec3(0, 0, 40), new Vector3(50, 50, 5), name: "TestTable");
+        var other = Boxes.Box(0xB61, new Vec3(60, 0, 40), new Vector3(50, 50, 5), name: "TestOtherTable");
         var (s, v, shapes) = Scene(table, other);
         var (a, said, _) = WorkbenchHost.DropOn(s, shapes, table.Ref.RefKey, v, terrainOn: true);
-        Assert.Equal("TestTable would pass through TestOtherTable where it lands. Move it clear, then drop.", said);
-        Assert.Null(a.Distance);
-        Assert.False(a.Rests);
-        Assert.Equal(other.Ref.RefKey.ToString(), a.Blocker);
+        Assert.Equal("TestTable already rests on TestOtherTable; there is nothing to lower.", said);
+        Assert.True(a.Rests);
         Assert.Empty(s.Pending);
     }
 

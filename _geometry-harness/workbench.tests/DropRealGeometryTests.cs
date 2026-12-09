@@ -192,6 +192,6 @@ public sealed class DropRealGeometryTests
         var a = DropAt(Centre("00593D:SurWR.esp") - Centre(Scaffold));
         Assert.Null(a.Distance);
         Assert.Equal("00593D:SurWR.esp", a.Blocker);
-        Assert.Equal("WRScafGuardTowerBase01Test passes through another WRScafGuardTowerBase01Test here. Move it clear, then drop.", a.Refusal);
+        Assert.Equal("WRScafGuardTowerBase01Test already passes through another WRScafGuardTowerBase01Test. Move it clear, then drop.", a.Refusal);
     }
 }

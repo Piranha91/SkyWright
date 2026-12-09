@@ -40,14 +40,18 @@ namespace SkyWright.Engine;
 /// triangle seen edge-on gives a corner above it only its top there, and a corner below it only its bottom. So a box sliding
 /// down flush beside a panel does not read as touching the panel's side edge all the way along it (case 13: it lands on the
 /// floor, 10 down).</para>
-/// <para>Two limits, known and accepted. (a) Two objects already through one another whose faces lie at one height (two
-/// tables overlapping seen from above, tops level) are not read as resting on one another: neither comes down onto the other
-/// on the line through such a contact. The crossing read made before a drop is what answers for them, not this rule. (b) The
+/// <para>Four limits, known and accepted. (a) Two objects already through one another whose faces lie at one height (two
+/// tables overlapping seen from above, tops level): on the line through such a contact they are the same picture as a
+/// pillar whose top touches a ceiling, so the rule reads them as resting (R98). Drop answers for them before this rule is asked, when both are closed solids, by the volume
+/// inside both (R92, viewprobe's CaptureViews.Drop): "X already passes through Y". For a model that is not a closed solid
+/// nothing answers for them, and Drop says the lowered one already rests on the other. (b) The
 /// line is the whole vertical line, so an object shaped like a C whose lower jaw carries a sheet with no thickness reads as
 /// already resting where it would in truth move away from the sheet: the cautious answer. (c) A panel with no thickness
 /// standing on a one-sided floor exactly in the plane of the same model's wall: the wall rises beside the panel from every
 /// contact with the floor, so each reads as the wall's foot beside the panel and the panel is lowered through that floor to
-/// what lies under it.</para></summary>
+/// what lies under it. (d) A hollow object lowered over a sheet with no thickness of another object that has nothing else
+/// on any contact line (a hall piece over a sheet floating inside it): the hall's ceiling and the sheet read as apart, each
+/// with nothing on the far side, so the hall passes through the sheet.</para></summary>
 public static class VerticalContact
 {
     /// <summary>The one slack, in height and in plan: 0.005 units plus 1e-7 of the coordinate's size (about two float steps, so
@@ -268,8 +272,9 @@ public static class VerticalContact
     /// <item>the two are apart: the lowered set has no surface above and the other none below, and one of them has more
     /// surface there (the lowered set below, or the other above); two bare sheets still meet;</item>
     /// <item>the other's underside is beside the lowered set: the other has no surface below, and has surface above within
-    /// the lowered set's own height above the contact (up to its highest surface on the line). A ceiling far above a box
-    /// standing on the same model's floor is not beside the box, so the floor stops it;</item>
+    /// the lowered set's own height above the contact (up to its highest surface on the line; that far end is strict and
+    /// inside the slack, R98, so a ceiling a pillar only touches with its top is not beside the pillar). A ceiling far above a
+    /// box standing on the same model's floor is not beside the box, so the floor stops it;</item>
     /// <item>the mirror, the lowered set's top beside the other: the lowered set has no surface above, and has surface below
     /// within the other's own depth below the contact.</item>
     /// </list></summary>
@@ -282,14 +287,14 @@ public static class VerticalContact
             double height = 0;   // the lowered set's own height above the contact on this line
             foreach (var (_, hi) in movingSpans) height = Math.Max(height, hi - zm);
             foreach (var (lo, hi) in otherSpans)
-                if (hi > zo + zt && lo <= zo + height + zt && height > zt) return false;
+                if (hi > zo + zt && lo < zo + height - zt) return false;   // R98: beside it over some of its height, not at its top
         }
         if (!moving.Above && moving.Below)
         {
             double depth = 0;   // the other's own depth below the contact on this line
             foreach (var (lo, _) in otherSpans) depth = Math.Max(depth, zo - lo);
             foreach (var (lo, hi) in movingSpans)
-                if (lo < zm - zt && hi >= zm - depth - zt && depth > zt) return false;
+                if (lo < zm - zt && hi > zm - depth + zt) return false;   // R98: strict at the far end, as above
         }
         return true;
     }

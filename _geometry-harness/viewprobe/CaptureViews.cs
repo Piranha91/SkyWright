@@ -180,7 +180,7 @@ public static class CaptureViews
     /// lowers only. Refused, in one sentence naming what is in the way:
     /// <list type="bullet">
     /// <item>a ref whose surface already crosses another drawn surface (the contact read's own crossing,
-    /// <see cref="ContactAnswer.Crossing"/>);</item>
+    /// <see cref="ContactAnswer.Crossing"/>), or a closed solid that already shares a volume with another (R92);</item>
     /// <item>a ref under the ground: terrain (drawn or not) straight above its highest point (C3);</item>
     /// <item>a ref that already rests on what would stop it (R52): nothing to lower, <see cref="DropAnswer.Rests"/>;</item>
     /// <item>nothing drawn within <see cref="SupportReach"/> below; the sentence names a hidden surface that does lie below;</item>
@@ -200,6 +200,9 @@ public static class CaptureViews
             var b = contact.Crossing.OrderBy(k => k == TerrainKey ? 1 : 0).ThenBy(k => k, StringComparer.Ordinal).First();
             return new(key, null, null, null, PassesThrough(g, key, b)) { Blocker = b, Detail = $"{key} crosses {(b == TerrainKey ? "the terrain" : b)}" };
         }
+        // R92: already through another closed solid with no edge piercing a face (their faces lie in one another)
+        if (SharesVolume(g, key, p) is { } within)
+            return new(key, null, null, null, PassesThrough(g, key, within)) { Blocker = within, Detail = $"{key} shares a volume with {within}" };
         // under the ground (C3): the terrain, drawn or not, lies straight above its highest point
         var terrain = new[] { g, hidden }.Where(x => x is not null && x.Refs.ContainsKey(TerrainKey)).Select(x => x!.Refs[TerrainKey]).ToList();
         var top = p.V.MaxBy(v => v.Z);
@@ -270,13 +273,37 @@ public static class CaptureViews
         _ => $"{n[0]}, {n[1]}, {n[2]} and {n.Count - 3} more",
     };
 
-    /// <summary>"Planks passes through another Planks here. Move it clear, then drop.": each object once, by its name; one
-    /// that shares the moved object's name is "another".</summary>
+    /// <summary>"Planks already passes through another Planks. Move it clear, then drop.": each object once, by its name; one
+    /// that shares the moved object's name is "another". One sentence for both reads that find it (R92).</summary>
     static string PassesThrough(Geometry g, string key, string other)
     {
         string me = g.Refs[key].Name;
         string them = other == TerrainKey ? "the terrain" : g.Refs[other].Name == me ? $"another {me}" : g.Refs[other].Name;
-        return $"{me} passes through {them} here. Move it clear, then drop.";
+        return $"{me} already passes through {them}. Move it clear, then drop.";
+    }
+
+    /// <summary>R92: the first other drawn ref (by key) that, with the ref, is a closed solid and holds a volume inside both, or
+    /// null. Two solids whose faces lie in one another (two tables level with one another, overlapping seen from above) have no
+    /// edge piercing a face, so the contact read's crossing misses them; whether they share a volume is the Engine's
+    /// <see cref="MeshVolume.Measure"/>, exact and the same however their faces are cut into triangles. A volume that a sliver
+    /// within the slack could hold (the slack times the largest face of the two boxes' overlap) is a touch, not a volume.
+    /// A model that is not a closed, outward-wound solid has no inside, so it is never answered here.</summary>
+    static string? SharesVolume(Geometry g, string key, Geometry.Ref p)
+    {
+        if (p.I.Count < 12 || MeshVolume.Solid(p.Soup).Status != "solid") return null;
+        foreach (var r in g.Refs.Values.OrderBy(r => r.Key, StringComparer.Ordinal))
+        {
+            if (r.Key == key || r.Key == TerrainKey || r.I.Count < 12 || r.Unassessed is not null || r.Box.IsEmpty) continue;
+            var lo = new Vector3(MathF.Max(p.Box.Min.X, r.Box.Min.X), MathF.Max(p.Box.Min.Y, r.Box.Min.Y), MathF.Max(p.Box.Min.Z, r.Box.Min.Z));
+            var hi = new Vector3(MathF.Min(p.Box.Max.X, r.Box.Max.X), MathF.Min(p.Box.Max.Y, r.Box.Max.Y), MathF.Min(p.Box.Max.Z, r.Box.Max.Z));
+            var d = hi - lo;
+            if (d.X <= 0 || d.Y <= 0 || d.Z <= 0) continue;
+            double size = Math.Max(Math.Max(Math.Abs(lo.X), Math.Abs(lo.Y)), Math.Max(Math.Abs(hi.X), Math.Abs(hi.Y)));
+            double sliver = VerticalContact.Slack(size) * Math.Max(d.X * d.Y, Math.Max(d.Y * d.Z, d.X * d.Z));
+            var m = MeshVolume.Measure(p.Soup, r.Soup, VolumeGeometry.Render);
+            if (m.Status == "measured" && m.Intersection is { } inside && inside.Lower > sliver) return r.Key;
+        }
+        return null;
     }
 
     static float BoxGap(Aabb a, Aabb b) => SpatialOverlap.BoxDistance(a, b);

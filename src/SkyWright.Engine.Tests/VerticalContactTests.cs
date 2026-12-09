@@ -208,6 +208,23 @@ public sealed class VerticalContactTests
         Assert.Equal("hall 0.006", Lower(Box(10, 50, 0.006, 30, 70, 20.006), Hall(), Ground(-100)));
     }
 
+    /// <summary>R98 (B3, B3b): a pillar 0..300 standing on the hall piece's floor and touching its ceiling with its top, and
+    /// the same pillar 0.004 short of the ceiling. The ceiling is at the pillar's top, not beside it: the pillar rests on the
+    /// floor. With an inclusive far end both read "ground 100".</summary>
+    [Fact]
+    public void B3_a_pillar_from_a_hall_pieces_floor_to_its_ceiling_rests_on_the_floor()
+    {
+        Assert.Equal("hall 0", Lower(Box(10, 50, 0, 30, 70, 300), Hall(), Ground(-100)));
+        Assert.Equal("hall 0", Lower(Box(10, 50, 0, 30, 70, 299.996), Hall(), Ground(-100)));
+    }
+
+    /// <summary>R99, limit (d), pinned as what the owner answers: a hall piece lowered over a sheet floating at 150 inside it,
+    /// the ground 400 below. The sheet has nothing else on any contact line, so the hall's ceiling and the sheet read as apart
+    /// and the hall passes through it to the ground; the truth is the ceiling stopping on the sheet 150 down.</summary>
+    [Fact]
+    public void Limit_a_hall_piece_lowered_over_a_sheet_floating_inside_it_passes_through_the_sheet() =>
+        Assert.Equal("ground 400", Lower(Hall().Tris, ("sheet", Sheet(-50, -50, 50, 50, 150)), Ground(-400)));
+
     /// <summary>A3: a cupboard (a shelf sheet at 0 and a top sheet at 40, one object) with a box 20 high on the shelf, the
     /// ground 30 below: the box rests on the shelf.</summary>
     [Fact]

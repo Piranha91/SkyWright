@@ -49,7 +49,7 @@ public sealed class DropRuleTests
         var g = CaptureViews.FromPickShapes(plank.Shapes.Concat(through.Shapes).Append(Boxes.Terrain(0)));
         var d = CaptureViews.Drop(g, plank.Ref.RefKey.ToString());
         Assert.Null(d.Distance);
-        Assert.Equal($"{Name} passes through another {Name} here. Move it clear, then drop.", d.Refusal);
+        Assert.Equal($"{Name} already passes through another {Name}. Move it clear, then drop.", d.Refusal);
         Assert.Equal(through.Ref.RefKey.ToString(), d.Blocker);
         Assert.Contains(through.Ref.RefKey.ToString(), d.Detail);
     }
