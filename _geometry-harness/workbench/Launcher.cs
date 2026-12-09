@@ -448,11 +448,12 @@ internal sealed class Launcher : IAsyncDisposable
         // item 65: the choices that depend on no profile are kept with no profile open too; then the instance, profile and
         // folders the file already names are kept as they are (a restore that could not open them must not forget them)
         LauncherSettings where;
+        // R21: never written over a file that could not be read unless it was kept aside (workbench-settings.bad.json)
+        var (before, why, safe) = LauncherSettings.Load(SettingsPath);
+        if (!safe) { SettingsNote = why; return; }
         if (Instance is not null) where = new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null);
         else
         {
-            var (before, why) = LauncherSettings.Load(SettingsPath);
-            if (why is not null) { SettingsNote = why; return; }   // never written over a file that could not be read
             where = before is null ? new LauncherSettings(null, null, null, null, null)
                   : new LauncherSettings(before.Instance, before.Profile, before.Game, before.Output, before.WorkFolder);
         }
@@ -462,7 +463,7 @@ internal sealed class Launcher : IAsyncDisposable
             DragonLanding = DragonLandingChoice.Word(DragonLandingChoice.Current),
             Report = Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
             NavColours = Workbench.NavColours.Word(Workbench.NavColours.Current), Colours = Palette.ToSettings(), Controls = ViewGestures.ToSettings(), View = ViewChoices.ToSettings(),
-        });
+        }) ?? why;   // R21: what could not be read, and where the file was kept, is said when it is written over
     }
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
@@ -490,12 +491,13 @@ internal sealed class Launcher : IAsyncDisposable
     {
         RestoreDetail = null;
         SettingsNote = LauncherSettings.CannotWrite(SettingsPath);
-        var (s, why) = LauncherSettings.Load(SettingsPath);
-        if (why is not null) { SettingsNote = why; return why; }
+        var (s, why, _) = LauncherSettings.Load(SettingsPath);
+        if (s is null && why is not null) { SettingsNote = why; return why; }
         var gone = GoneEngineNote(s);                                 // read before anything is written back
         if (s is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }
         var said = new List<string>();
         var refused = new List<string>();   // every refusal is on the short line too, never only in its tooltip
+        if (why is not null) { refused.Add(why.TrimEnd('.')); said.Add(refused[^1]); }   // R21: a section that could not be read
         // the view's Weather choice, before any scene opens (a weather this order lacks is said when the scene opens)
         if (s.Weather is not null)
         {
@@ -535,7 +537,13 @@ internal sealed class Launcher : IAsyncDisposable
             return "restored the last session's choices (no profile was open)" + string.Concat(refused.Select(r => "; " + r));
         }
         try { said.Add(await OpenProfileAsync("free", s.Instance, s.Profile, s.Game)); }
-        catch (InvalidOperationException ex) { SettingsNote ??= gone; return "the saved instance could not be opened: " + ex.Message + (gone is null ? "" : " " + gone); }
+        catch (InvalidOperationException ex)
+        {
+            SettingsNote ??= gone;
+            // what else could not be restored is said here too (R21: a section of the file that could not be read)
+            var also = refused.Count == 0 ? ex.Message : ex.Message.TrimEnd('.') + string.Concat(refused.Select(r => "; " + r)) + ".";
+            return "the saved instance could not be opened: " + also + (gone is null ? "" : " " + gone);
+        }
         if (s.Output is not null) { try { said.Add(SetOutput(s.Output)); } catch (InvalidOperationException ex) { refused.Add("the saved Output Folder was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); } }
         if (s.WorkFolder is not null) { try { said.Add(SetWorkFolder(s.WorkFolder)); } catch (InvalidOperationException ex) { refused.Add("the saved Work Folder was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); } }
         if (gone is not null) { SettingsNote ??= gone; refused.Add(gone.TrimEnd('.')); said.Add(refused[^1]); }

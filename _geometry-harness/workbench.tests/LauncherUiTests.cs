@@ -350,7 +350,7 @@ public sealed class LauncherUiTests : IDisposable
     public void The_settings_round_trip_and_an_unwritable_folder_is_said()
     {
         var path = Path.Combine(_root, LauncherSettings.FileName);
-        Assert.Equal((null, null), LauncherSettings.Load(path));
+        Assert.Equal((null, null, true), LauncherSettings.Load(path));
         var s = new LauncherSettings("X:/Lab", "Default", "C:/Game", "X:/Out", null);
         Assert.Null(LauncherSettings.Save(path, s));
         Assert.Equal(s, LauncherSettings.Load(path).Settings);
@@ -360,6 +360,26 @@ public sealed class LauncherUiTests : IDisposable
         Assert.Contains("not writable", why);
         File.WriteAllText(path, "{ not json");
         Assert.Contains("could not be read", LauncherSettings.Load(path).Refusal);
+    }
+
+    /// <summary>R21: two SkyWrights saving at once no longer share one temp file (the one that lost was told its folder was not
+    /// writable), and a settings file another program holds is said as that, leaving no temp file behind.</summary>
+    [Fact]
+    public void A_save_has_its_own_temp_file_and_a_file_in_use_is_said_as_such()
+    {
+        var path = Path.Combine(_root, "r21-" + LauncherSettings.FileName);
+        var s = new LauncherSettings("X:/Lab", "Default", "C:/Game", "X:/Out", null);
+        // the shared name the other process wrote through, held open by it: this save is not stopped by it
+        using (new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+            Assert.Null(LauncherSettings.Save(path, s));
+        Assert.Equal(s, LauncherSettings.Load(path).Settings);
+        File.Delete(path + ".tmp");
+        // the settings file itself held by another program
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Equal($"the settings file '{path}' is in use by another program (another SkyWright?), so this change was not saved; it is saved with the next change once that program lets go of it.",
+                LauncherSettings.Save(path, s with { Output = "X:/Other" }));
+        Assert.Empty(Directory.EnumerateFiles(_root, "r21-*.tmp"));                    // its own temp file is gone
+        Assert.Equal(s, LauncherSettings.Load(path).Settings);                          // and the file is as it was
     }
 
     [Fact]

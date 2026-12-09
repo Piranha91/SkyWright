@@ -25,13 +25,46 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
     /// <summary>The file beside the running exe (WB_SETTINGS names another, for a test or a demonstration).</summary>
     internal static string DefaultPath => Environment.GetEnvironmentVariable("WB_SETTINGS") is { Length: > 0 } p ? p : Path.Combine(AppContext.BaseDirectory, FileName);
 
-    /// <summary>The remembered settings, or null when none are saved; a file that cannot be read is said, never ignored.</summary>
-    internal static (LauncherSettings? Settings, string? Refusal) Load(string path)
+    /// <summary>The name an unreadable settings file is kept under beside it (R21).</summary>
+    internal static string BadCopy(string path) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileNameWithoutExtension(path) + ".bad.json");
+
+    /// <summary>The remembered settings, or null when none are saved; a file that cannot be read is said, never ignored.
+    /// R21: a value that cannot be read costs only its own section (view, colours, controls, ...), which keeps its defaults,
+    /// and the file as it was is kept as <see cref="BadCopy"/> and said once (Refusal beside the Settings read). Safe: the
+    /// file may be written over (read whole, absent, or kept aside); false when it could not even be kept aside.</summary>
+    internal static (LauncherSettings? Settings, string? Refusal, bool Safe) Load(string path)
     {
-        if (!File.Exists(path)) return (null, null);
-        try { return (JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(path), Json), null); }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        { return (null, $"the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so nothing was restored."); }
+        if (!File.Exists(path)) return (null, null, true);
+        string text;
+        try { text = File.ReadAllText(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return (null, $"the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so nothing was restored and they will not be written over; close what holds the file and start SkyWright again.", false); }
+        try { return (JsonSerializer.Deserialize<LauncherSettings>(text, Json), null, true); }
+        catch (JsonException whole)
+        {
+            // one section at a time: those that read are kept, each that does not keeps its defaults
+            System.Text.Json.Nodes.JsonObject? root = null;
+            try { root = System.Text.Json.Nodes.JsonNode.Parse(text) as System.Text.Json.Nodes.JsonObject; } catch (JsonException) { }
+            LauncherSettings? read = null;
+            var bad = new List<string>();
+            if (root is not null)
+            {
+                var good = new System.Text.Json.Nodes.JsonObject();
+                foreach (var (key, value) in root.ToList())
+                {
+                    try { JsonSerializer.Deserialize<LauncherSettings>(new System.Text.Json.Nodes.JsonObject { [key] = value?.DeepClone() }.ToJsonString(), Json); good[key] = value?.DeepClone(); }
+                    catch (JsonException ex) { bad.Add(ex.Path is { Length: > 2 } p ? p[2..] : key); }
+                }
+                read = JsonSerializer.Deserialize<LauncherSettings>(good.ToJsonString(), Json);
+            }
+            string aside = BadCopy(path), what = root is null
+                ? $"could not be read ({whole.Message.Split(" Path:")[0].TrimEnd('.')}), so nothing was restored"
+                : $"hold {(bad.Count == 1 ? "a value" : "values")} that could not be read ({string.Join(", ", bad)}), so {(bad.Count == 1 ? "its section keeps its" : "their sections keep their")} defaults";
+            try { File.Copy(path, aside, overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { return (read, $"the saved settings at '{path}' {what}; the file could not be kept aside as '{Path.GetFileName(aside)}' ({ex.Message.TrimEnd('.')}), so it will not be written over: fix or remove it.", false); }
+            return (read, $"the saved settings at '{path}' {what}; the file as it was is kept as '{Path.GetFileName(aside)}'.", true);
+        }
     }
 
     /// <summary>Whether the settings file's folder can be written, said before anything is opened; null when it can.</summary>
@@ -44,16 +77,34 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
     }
 
     /// <summary>Write the settings; returns the one sentence saying why not, or null when they were written.</summary>
+    /// <summary>Whether another program holds the file open so that it cannot be replaced: opening it alone fails with a
+    /// sharing or lock violation (ERROR_SHARING_VIOLATION 32, ERROR_LOCK_VIOLATION 33).</summary>
+    static bool InUse(string path)
+    {
+        if (!File.Exists(path)) return false;
+        try { using var _ = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return false; }
+        catch (IOException ex) when ((ex.HResult & 0xFFFF) is 32 or 33) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     internal static string? Save(string path, LauncherSettings s)
     {
+        string? tmp = null;
+        static void TryDelete(string? f) { try { if (f is not null) File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
         try
         {
-            var tmp = path + ".tmp";
+            // R21: a temp name of this write's own, so two SkyWrights saving at once never share one
+            tmp = $"{path}.{Environment.ProcessId}-{Guid.NewGuid():N}.tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(s with { Controller = null }, Json));   // a run engine is never written
             File.Move(tmp, path, overwrite: true);
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { return $"the workbench's folder '{Path.GetDirectoryName(path)}' is not writable ({ex.Message.TrimEnd('.')}), so the instance, profile and Output Folder are not remembered for the next session."; }
+        {
+            TryDelete(tmp);
+            if (InUse(path))
+                return $"the settings file '{path}' is in use by another program (another SkyWright?), so this change was not saved; it is saved with the next change once that program lets go of it.";
+            return $"the workbench's folder '{Path.GetDirectoryName(path)}' is not writable ({ex.Message.TrimEnd('.')}), so the instance, profile and Output Folder are not remembered for the next session.";
+        }
     }
 }

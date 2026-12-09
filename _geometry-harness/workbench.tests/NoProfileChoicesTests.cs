@@ -56,14 +56,77 @@ public class NoProfileChoicesTests : IDisposable
         Assert.False(kept.View?.FarGrid ?? true);
     }
 
+    // CORRECTED (R21): a file that cannot be read was never written over only with no profile open; opening one wrote a fresh
+    // file over it and every saved setting was gone, said nowhere. Now it is never lost: it is kept as
+    // workbench-settings.bad.json, said, and then written over; it is never written over when it could not be kept aside.
     [Fact]
-    public void A_settings_file_that_cannot_be_read_is_never_written_over()
+    public void A_settings_file_that_cannot_be_read_is_kept_aside_and_said_before_it_is_written_over()
     {
+        var bad = LauncherSettings.BadCopy(SettingsFile);
+        if (File.Exists(bad)) File.Delete(bad);
         File.WriteAllText(SettingsFile, "{ not json");
         var l = new Launcher { SettingsPath = SettingsFile };
         ViewChoices.PreloadCells = false;
         l.RememberView();
+        Assert.Equal("{ not json", File.ReadAllText(bad));
+        Assert.NotNull(LauncherSettings.Load(SettingsFile).Settings);          // written over with the choices, readable
+        Assert.StartsWith($"the saved settings at '{SettingsFile}' could not be read (", l.SettingsNote);
+        Assert.EndsWith("so nothing was restored; the file as it was is kept as 'workbench-settings.bad.json'.", l.SettingsNote);
+        // held open by another program, it cannot be kept aside... is not testable without a lock; one that cannot be read is
+        // never written over
+        File.WriteAllText(SettingsFile, "{ not json");
+        using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            l.RememberView();
+            Assert.StartsWith($"the saved settings at '{SettingsFile}' could not be read (", l.SettingsNote);
+            Assert.EndsWith("so nothing was restored and they will not be written over; close what holds the file and start SkyWright again.", l.SettingsNote);
+        }
         Assert.Equal("{ not json", File.ReadAllText(SettingsFile));
-        Assert.StartsWith($"the saved settings at '{SettingsFile}' could not be read", l.SettingsNote);
+        File.Delete(bad);
+    }
+
+    /// <summary>R21: a hand edit with one bad value per section ("snapGrid": "8" in the view, a number for a colour) costs
+    /// only those sections: the rest is restored, the two are said once, the file is kept aside, and the next write keeps every
+    /// section that was read.</summary>
+    [Fact]
+    public async Task A_bad_value_costs_only_its_own_section_and_the_rest_is_restored_and_kept()
+    {
+        var bad = LauncherSettings.BadCopy(SettingsFile);
+        if (File.Exists(bad)) File.Delete(bad);
+        string text = """
+            {
+              "instance": "X:/gone-instance",
+              "profile": "Test Drive",
+              "game": "C:/Game",
+              "output": "X:/Out",
+              "workFolder": null,
+              "weather": "area",
+              "colours": { "Overlap": 5 },
+              "controls": { "Undo": "Ctrl+U" },
+              "view": { "snapGrid": "8" }
+            }
+            """;
+        File.WriteAllText(SettingsFile, text);
+        var (s, why, safe) = LauncherSettings.Load(SettingsFile);
+        Assert.True(safe);
+        Assert.Equal($"the saved settings at '{SettingsFile}' hold values that could not be read (colours.Overlap, view.snapGrid), so their sections keep their defaults; the file as it was is kept as 'workbench-settings.bad.json'.", why);
+        Assert.Equal(("X:/gone-instance", "Test Drive", "area"), (s!.Instance, s.Profile, s.Weather));
+        Assert.Equal("Ctrl+U", s.Controls!["Undo"]);
+        Assert.Null(s.Colours);
+        Assert.Null(s.View);
+        Assert.Equal(text, File.ReadAllText(bad));
+        try
+        {
+            var l = new Launcher { SettingsPath = SettingsFile };
+            var said = await l.RestoreAsync();
+            Assert.Contains("hold values that could not be read (colours.Overlap, view.snapGrid)", said);   // said on the short line
+            ViewChoices.PreloadCells = false;
+            l.RememberView();
+            var kept = LauncherSettings.Load(SettingsFile);
+            Assert.Null(kept.Refusal);
+            Assert.Equal(("X:/gone-instance", "Test Drive", "area"), (kept.Settings!.Instance, kept.Settings.Profile, kept.Settings.Weather));
+            Assert.Equal("Ctrl+U", kept.Settings.Controls!["Undo"]);
+        }
+        finally { WeatherChoice.Set(null); File.Delete(bad); }
     }
 }
