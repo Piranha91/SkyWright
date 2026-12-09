@@ -334,7 +334,10 @@ public sealed class ReportChoiceTests
         var s = c.Default.Checks.Single(x => x.CheckId == "records.cell-attributes");
         Assert.True(s.ComparedNothing);
         Assert.Equal(CheckCoverage.NothingCompared, CheckStatusWords.Short(s));
-        Assert.Contains(CheckCoverage.NothingComparedWhy, CheckStatusWords.Rows(s));
+        // R32: its line gives the coverage's own counts (75 fields not judged, 197 set aside), not a reason it did not have
+        Assert.Contains("it compared no field: 75 could not be judged (most: a field the plugins a version was built on hold differently", CheckStatusWords.Rows(s));
+        Assert.Contains(", and 197 were set aside", CheckStatusWords.Rows(s));
+        Assert.DoesNotContain(CheckCoverage.NothingComparedWhy, CheckStatusWords.Rows(s));
         Assert.Equal(new[] { "records.cell-attributes" }, c.Default.Checks.Where(x => x.ComparedNothing).Select(x => x.CheckId).ToArray());
     }
 

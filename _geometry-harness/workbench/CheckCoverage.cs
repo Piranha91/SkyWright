@@ -33,17 +33,42 @@ internal static class CheckCoverage
         return counted && judged > 0 && compared == 0;
     }
 
-    /// <summary>The same, read from a receipt's <c>result.coverage</c>; false when the receipt cannot be read.</summary>
-    internal static bool ComparedNothing(string receiptPath)
+    /// <summary>R32: why a check compared no field, from its coverage lines' own counts: how many it could not judge (with
+    /// the most common reason, in the probe's own words) and how many it set aside. <see cref="NothingComparedWhy"/> only
+    /// when nothing was left unjudged, where it is true. Null when the lines do not say it compared nothing.</summary>
+    internal static string? NothingComparedReason(JsonElement coverage)
     {
-        if (!File.Exists(receiptPath)) return false;
+        if (!ComparedNothing(coverage)) return null;
+        long unjudged = 0, aside = 0, topN = -1; string? top = null;
+        foreach (var line in coverage.EnumerateArray())
+        {
+            if (line.ValueKind != JsonValueKind.Object) continue;
+            if (line.TryGetProperty("Unjudgeable", out var u) && u.ValueKind == JsonValueKind.Object)
+                foreach (var p in u.EnumerateObject())
+                    if (p.Value.TryGetInt64(out var n)) { unjudged += n; if (n > topN) (topN, top) = (n, p.Name); }
+            if (line.TryGetProperty("SetAside", out var s) && s.ValueKind == JsonValueKind.Object)
+                foreach (var p in s.EnumerateObject())
+                    if (p.Value.TryGetInt64(out var n)) aside += n;
+        }
+        if (unjudged == 0) return NothingComparedWhy;
+        static string N(long v) => v.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        return $"it compared no field: {N(unjudged)} could not be judged (most: {top})" + (aside > 0 ? $", and {N(aside)} were set aside" : "");
+    }
+
+    /// <summary>The same, read from a receipt's <c>result.coverage</c>; null when the receipt cannot be read.</summary>
+    internal static string? NothingComparedReason(string receiptPath)
+    {
+        if (!File.Exists(receiptPath)) return null;
         try
         {
             using var fs = new FileStream(receiptPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var d = JsonDocument.Parse(fs);
             return d.RootElement.TryGetProperty("result", out var r) && r.ValueKind == JsonValueKind.Object
-                   && r.TryGetProperty("coverage", out var cov) && ComparedNothing(cov);
+                   && r.TryGetProperty("coverage", out var cov) ? NothingComparedReason(cov) : null;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return false; }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
+
+    /// <summary>The same as a yes or no, read from a receipt; false when the receipt cannot be read.</summary>
+    internal static bool ComparedNothing(string receiptPath) => NothingComparedReason(receiptPath) is not null;
 }

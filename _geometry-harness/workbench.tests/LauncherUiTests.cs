@@ -118,6 +118,15 @@ public sealed class LauncherUiTests : IDisposable
         File.WriteAllText(Path.Combine(ev, "receipts", "c.json"), """{"result": {"coverage": [{"Judged": 5, "Compared": 0}]}}""");
         Assert.Contains($"with the ticked mods: {CheckCoverage.NothingCompared} ({CheckCoverage.NothingComparedWhy})", ProbeRuns.Verdict(ev, "c.x")!.Line);
         Assert.DoesNotContain("with the ticked mods: nothing found", ProbeRuns.Verdict(ev, "c.x")!.Line);
+        // R32: the run copy's own cells line: 75 fields not judged and 197 set aside is not "differ only in what it leaves out"
+        File.WriteAllText(Path.Combine(ev, "receipts", "c.json"), """
+            {"result": {"coverage": [{"Population": "versions of contested cells that do not win (one plugin's copy of one cell)", "Judged": 5,
+              "Unjudgeable": {"a field the plugins a version was built on hold differently, which is not judged for that version": 75},
+              "SetAside": {"one of the two is the game's own file": 197}, "Note": "rows 0; fields compared 0"}]}}
+            """);
+        var r32 = ProbeRuns.Verdict(ev, "c.x")!.Line;
+        Assert.Contains("with the ticked mods: nothing compared (it compared no field: 75 could not be judged (most: a field the plugins a version was built on hold differently, which is not judged for that version), and 197 were set aside)", r32);
+        Assert.DoesNotContain(CheckCoverage.NothingComparedWhy, r32);
     }
 
     [Fact]
