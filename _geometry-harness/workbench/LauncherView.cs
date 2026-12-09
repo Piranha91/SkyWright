@@ -1099,7 +1099,7 @@ internal static class StartPage
     internal static string FinishedLine(string mod, PipeModel m, int? withClashes, int? clashes, int? own = null)
     {
         int refused = m.Checks.Count(c => c.State == "blocked"), unfinished = m.Checks.Count(c => c.State == "failed"), stopped = m.Checks.Count(c => c.State == "stopped");
-        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes ?? 0, cl, own)
+        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes ?? 0, cl, own, m.Checks.Sum(c => c.Unsorted))
             : withClashes == 0 ? $"No check found anything between {mod} and your load order." : UncountedLine(mod);
         int not = refused + unfinished + stopped;
         if (not == 0) return found;
@@ -1134,7 +1134,10 @@ internal static class StartPage
         if (withClashes is null) { if (done > 0) parts.Add($"{done} finished"); }
         else if (withClashes > 0) parts.Add($"{withClashes} found clashes");
         int comparedNothing = m.Checks.Count(c => c.State == "done" && c.Result == CheckCoverage.NothingCompared);   // B21: never counted as found nothing
-        if (done - withClashes - comparedNothing > 0) parts.Add($"{done - withClashes - comparedNothing} found nothing");
+        // R3: a check whose rows are all the mod's own or could not be sorted found something, just no clash
+        int noClash = withClashes is null ? 0 : m.Checks.Count(c => c.State == "done" && c.Found == 0 && (c.Own > 0 || c.Unsorted > 0));
+        if (noClash > 0) parts.Add($"{noClash} found no clash, only rows in the mod itself or that could not be sorted");
+        if (done - withClashes - comparedNothing - noClash > 0) parts.Add($"{done - withClashes - comparedNothing - noClash} found nothing");
         if (comparedNothing > 0) parts.Add($"{comparedNothing} compared nothing");
         parts.AddRange(Others(m));
         return parts.Count == 0 ? $"None of the {m.Planned} checks has a result." : $"Of the {m.Planned} check{(m.Planned == 1 ? "" : "s")}, {And(parts)}.";

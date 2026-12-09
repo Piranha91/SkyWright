@@ -578,13 +578,17 @@ internal static class ScanPipeline
         : m with { Checks = m.Checks.Select(c => rest.TryGetValue(c.Id, out var r) ? c with { Own = r.Own, Unsorted = r.Unsorted } : c).ToList() };
 
     /// <summary>The line under the buttons when a scan has finished: how many checks found clashes, and how many; under
-    /// "Everything", the mod's own issues (<paramref name="own"/>) counted apart, in their own words (items 61 (a) and 49).</summary>
-    internal static string DoneLine(string mod, int checksWithClashes, int clashes, int? own = null)
+    /// "Everything", the mod's own issues (<paramref name="own"/>) counted apart, in their own words (items 61 (a) and 49);
+    /// and the rows that could not be sorted (<paramref name="unsorted"/>, R3), so every row the results hold is counted.</summary>
+    internal static string DoneLine(string mod, int checksWithClashes, int clashes, int? own = null, int unsorted = 0)
     {
         var line = clashes == 0
             ? $"No check found a clash between {mod} and your load order"
             : $"{Plural(checksWithClashes, "check", "checks")} found {Plural(clashes, "clash", "clashes")} between {mod} and your load order";
-        return own is > 0 ? $"{line}, and {Plural(own.Value, "issue", "issues")} in {mod} itself." : line + ".";
+        var more = new List<string>();
+        if (own is > 0) more.Add($"{Plural(own.Value, "issue", "issues")} in {mod} itself");
+        if (unsorted > 0) more.Add($"{Plural(unsorted, "row", "rows")} that could not be sorted");
+        return more.Count switch { 0 => line + ".", 1 => $"{line}, and {more[0]}.", _ => $"{line}, {more[0]} and {more[1]}." };
     }
 
     /// <summary>The top strip's bar: the scan's steps done of its steps, a step being each planned check and, last,

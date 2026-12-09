@@ -42,8 +42,11 @@ public sealed class ReportChoiceShellTests
             Assert.Equal(16, dflt.Per["geometry.navmesh-ownership"]);
             Assert.Equal(1, dflt.Per["state.conditional-geometry"]);
             int with = dflt.Per.Count(kv => kv.Value > 0);
-            var lineDefault = ScanPipeline.DoneLine(mod, with, dflt.Total, null);
-            Assert.Equal("3 checks found 31 clashes between Skyrim Sewers 4 and your load order.", lineDefault);
+            // R3: the rows that could not be sorted are counted too (the blocked paths, said on Other issues in this choice)
+            int unsorted = Launcher.RestCounts(Shell.Bundle.Checks).Values.Sum(r => r.Unsorted);
+            Assert.Equal(226, unsorted);
+            var lineDefault = ScanPipeline.DoneLine(mod, with, dflt.Total, null, unsorted);
+            Assert.Equal("3 checks found 31 clashes between Skyrim Sewers 4 and your load order, and 226 rows that could not be sorted.", lineDefault);
 
             // the choice switched on the open results (B7 d): the rows are listed again from the rows as read, no scan
             Assert.StartsWith("the results now list everything", Shell.ApplyReport(ReportMode.Everything));
@@ -53,8 +56,12 @@ public sealed class ReportChoiceShellTests
             Assert.Equal(31, all.Total);                                           // the clashes are the same in both choices
             int own = Launcher.OwnIssues(Shell.Bundle.Checks, Shell.HeldOwnNow());
             Assert.Equal(22, own);                                                 // 18 + 4 navmesh edges of Sewers' own
-            var lineAll = ScanPipeline.DoneLine(mod, with, all.Total, own);
-            Assert.Equal("3 checks found 31 clashes between Skyrim Sewers 4 and your load order, and 22 issues in Skyrim Sewers 4 itself.", lineAll);
+            int unsortedAll = Launcher.RestCounts(Shell.Bundle.Checks).Values.Sum(r => r.Unsorted);
+            Assert.Equal(226, unsortedAll);                                        // listed in this choice, and counted (R3)
+            var lineAll = ScanPipeline.DoneLine(mod, with, all.Total, own, unsortedAll);
+            Assert.Equal("3 checks found 31 clashes between Skyrim Sewers 4 and your load order, 22 issues in Skyrim Sewers 4 itself and 226 rows that could not be sorted.", lineAll);
+            // every row the list holds is counted: the clashes, the mod's own, the unsorted and the switch rows held in others
+            Assert.Equal(Shell.Bundle.Checks.Where(c => c.State == "ran").Sum(c => c.Rows ?? 0), all.Total + own + unsortedAll + Shell.HeldNow().Values.Sum() + Shell.HeldOwnNow());
             Assert.Equal("the results already list everything, including the mod's own issues.", Shell.ApplyReport(ReportMode.Everything));
             Assert.StartsWith("the results now list only conflicts with my load order", Shell.ApplyReport(ReportMode.LoadOrder));
             Assert.Equal(31, Launcher.ClashCounts(Shell.Bundle.Checks, Shell.HeldNow()).Total);

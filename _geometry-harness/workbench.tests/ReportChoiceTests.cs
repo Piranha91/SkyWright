@@ -314,7 +314,9 @@ public sealed class ReportChoiceTests
         Assert.True(with < ledgerFound, $"the ledger has {ledgerFound} checks with rows; the default lists clashes in {with}");
         var route = open.Checks.Single(x => x.Id == "geometry.route-cut");
         Assert.Equal(("226 could not be sorted", false), ScanPipeline.DoneWord(route));     // R1: its rows found, said, not "nothing found"
-        Assert.Equal(ScanPipeline.DoneLine(c.Mod, with, dflt.Total, null), StartPage.FinishedLine(c.Mod, open, with, dflt.Total));
+        Assert.Equal(ScanPipeline.DoneLine(c.Mod, with, dflt.Total, null, 226), StartPage.FinishedLine(c.Mod, open, with, dflt.Total));
+        Assert.EndsWith(", and 226 rows that could not be sorted.", StartPage.FinishedLine(c.Mod, open, with, dflt.Total));   // R3
+        Assert.Contains("1 found no clash, only rows in the mod itself or that could not be sorted", StartPage.TallyLine(open, with));   // R3
         if (Environment.GetEnvironmentVariable("WB_RUNCOPY_OUT") is { Length: > 0 } outDir)
             File.WriteAllText(Path.Combine(outDir, "b2-finished-line.txt"),
                 $"checks with rows in the ledger: {ledgerFound}\nchecks with clashes in the default: {with}\nfinished line, results open: {StartPage.FinishedLine(c.Mod, open, with, dflt.Total)}\n"
