@@ -86,10 +86,10 @@ public sealed class PluginChoiceLauncherTests : IDisposable
         Assert.False(Mod(l, "Multi").Tick);
         Assert.False(Mod(l, "Multi").Selected);
 
-        // set with every plugin is the whole mod, not a choice
+        // set with every plugin is the whole mod; the entry names what is ticked (R83), and the scan keeps it as no choice
         l.SelectPlugins("Multi", new[] { "Main.esp", "Extra.esp", "Lib.esm" }, "set");
         Assert.True(Mod(l, "Multi").Tick);
-        Assert.Empty(l.PluginChoice());
+        Assert.Equal(new[] { "Extra.esp", "Lib.esm", "Main.esp" }, Assert.Single(l.PluginChoice()).Value.Order());
     }
 
     [Fact]
@@ -129,7 +129,9 @@ public sealed class PluginChoiceLauncherTests : IDisposable
             Assert.Equal("Main.esp of Multi", l.ScanMod);
 
             var whole = Selection();
-            Assert.False(whole.TryGetProperty("plugins", out _), "a whole mod's scan carries no plugin choice");
+            // R83: the entry names the shown ticks of every ticked mod; runcontrol keeps the whole mod's list as no choice
+            Assert.Equal(new[] { "Extra.esp", "Lib.esm", "Main.esp" },
+                         whole.GetProperty("plugins").GetProperty("Multi").EnumerateArray().Select(m => m.GetString()).Order());
             Assert.Equal("Multi", l.ScanMod);
         }
         finally { Environment.SetEnvironmentVariable("WB_RUNCONTROL", null); }
@@ -211,7 +213,7 @@ public sealed class PluginChoiceLauncherTests : IDisposable
         l.SelectMods(new[] { "Multi" }, "add");
         Assert.Null(Mod(l, "Multi").Tick);
         Assert.Equal(new[] { "Lib.esm", "Main.esp" }, Mod(l, "Multi").TickedPlugins);
-        Assert.Empty(l.PluginChoice());
+        Assert.Equal(new[] { "Lib.esm", "Main.esp" }, Assert.Single(l.PluginChoice()).Value);   // R83: the shown ticks
         Assert.Equal("Multi", Mod(l, "Multi").Words);   // R79: as the profile has it, the mod's own name
 
         // the mixed box clicked ticks them all: Extra.esp is now ticked, so the scan carries the choice that loads it
@@ -224,9 +226,10 @@ public sealed class PluginChoiceLauncherTests : IDisposable
         l.SelectPlugins("Multi", new[] { "Extra.esp", "Main.esp" }, "set");
         Assert.Equal("Extra.esp and Main.esp of Multi, with Extra.esp, which MO2 has off", Mod(l, "Multi").Words);
 
-        // MO2's own checked plugins ticked by hand is again no choice
+        // MO2's own checked plugins ticked by hand is again the profile as it is
         l.SelectPlugins("Multi", new[] { "Main.esp", "Lib.esm" }, "set");
-        Assert.Empty(l.PluginChoice());
+        Assert.True(Mod(l, "Multi").AsProfileLoads);
+        Assert.Equal(new[] { "Lib.esm", "Main.esp" }, Assert.Single(l.PluginChoice()).Value);
 
         // R77 (decision i): a mod whose only plugin MO2 has unchecked starts as the profile has it, so its box switches
         // nothing on; it shows its plugin, flagged, with a box of its own, and that tick loads it
@@ -237,7 +240,7 @@ public sealed class PluginChoiceLauncherTests : IDisposable
         Assert.True(Mod(l, "One").HasPluginList);
         l.SelectPlugins("One", new[] { "One.esp" }, "add");
         Assert.True(Mod(l, "One").Tick);
-        Assert.Equal(new[] { "One.esp" }, Assert.Single(l.PluginChoice()).Value);
+        Assert.Equal(new[] { "One.esp" }, l.PluginChoice()["One"]);
     }
 
     /// <summary>R80 (decision iii): a plugin the game loads whatever MO2's Plugins tab says (a mod's cleaned Update.esm: in

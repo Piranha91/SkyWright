@@ -675,10 +675,12 @@ internal sealed class Launcher : IAsyncDisposable
         }
     }
 
-    /// <summary>The ticked mods' plugin choices for the scan's entry: only the mods whose ticks are not what the profile
-    /// loads of them (R13: runcontrol's PluginChoice reads the same default, so the two agree on every mod).</summary>
+    /// <summary>The ticked mods' plugins for the scan's entry: for every ticked mod with plugins, the ones the Start tab shows
+    /// ticked (R83: what the profile loads was read when it was opened, and MO2's checks may change after; the scan loads what
+    /// the modder saw ticked, never what MO2 says at scan time). runcontrol keeps a list that is what the profile loads of the
+    /// mod as no choice (R13), so the configuration is the same one.</summary>
     internal Dictionary<string, List<string>> PluginChoice() =>
-        Mods.Where(m => m.Selected && !m.AsProfileLoads).ToDictionary(m => m.Name, m => m.TickedPlugins.ToList());
+        Mods.Where(m => m.Selected && m.Plugins.Count > 0).ToDictionary(m => m.Name, m => m.TickedPlugins.ToList());
 
     /// <summary>The registry's checks whose adapter runs a probe; every other kind is not a probe.</summary>
     internal static readonly string[] ProbeKinds = { "scopeprobe", "ordersweep-probe", "probe-emit", "probe-json", "probe-target" };
