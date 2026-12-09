@@ -18,6 +18,14 @@ internal static class Program
     /// <summary>The rulebook the in-process houseCARL reads: WB_CORPUS, else the build's (Data\\corpus.json).</summary>
     internal static string Corpus() => Piece(HarnessShared.CheckoutLayout.Piece.Corpus, "rulebook corpus.json");
 
+    /// <summary>The start with --bundle or --instance: the last session's choices first (R62: the colours, controls, view
+    /// choices, weather and report choice; no profile is opened), then the results. What could not be restored is said.</summary>
+    internal static string[]? StartOnBundle(string[] args)
+    {
+        if (Shell.Launcher.RestoreChoicesOnly() is { } no) { WorkbenchHost.Say(no); Shell.SetBanner("The last session's choices were not all restored.", no); }
+        return OpenBundle(args);
+    }
+
     /// <summary>--bundle DIR [--arm A]: verify and read the bundle, rank its rows, and turn the cells its rows sit in into
     /// a worklist (one placeholder shot per cell: the workbench frames the camera on the reference after each build), so
     /// viewprobe's worklist cell switch is what loads another conflict's cell. Returns viewprobe's arguments.</summary>
@@ -209,8 +217,9 @@ internal static class Program
         string[]? first = null;
         if (!manual)
         {
-            try { first = OpenBundle(args); }
+            try { first = StartOnBundle(args); }
             catch (InvalidOperationException ex) { Console.Error.WriteLine("workbench: " + ex.Message); Tell(ex.Message); return 2; }
+            ViewChoices.Changed += Shell.Launcher.RememberView;   // as after the other start's restore: each view choice changed is kept
             if (first is null)
             {
                 // a bundle with nothing to open: shown in the window with no scene; the Open control and the tabs still work

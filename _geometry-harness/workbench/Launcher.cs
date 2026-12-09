@@ -481,17 +481,11 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Everything the last restore did, one clause each: the Start line's tooltip (the line itself is short).</summary>
     internal string? RestoreDetail { get; private set; }
 
-    internal async Task<string> RestoreAsync()
+    /// <summary>The choices half of a restore, which depends on no profile: the weather and clouds, the dragon landing
+    /// markers, the navmesh colours, the view's colours, controls, layers and switches, and what a scan reports. Each one
+    /// set is a clause of <paramref name="said"/>; each one refused is in <paramref name="refused"/> too.</summary>
+    void RestoreChoices(LauncherSettings s, List<string> said, List<string> refused)
     {
-        RestoreDetail = null;
-        SettingsNote = LauncherSettings.CannotWrite(SettingsPath);
-        var (s, why, _) = LauncherSettings.Load(SettingsPath);
-        if (s is null && why is not null) { SettingsNote = why; return why; }
-        var gone = GoneEngineNote(s);                                 // read before anything is written back
-        if (s is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }
-        var said = new List<string>();
-        var refused = new List<string>();   // every refusal is on the short line too, never only in its tooltip
-        if (why is not null) { refused.Add(why.TrimEnd('.')); said.Add(refused[^1]); }   // R21: a section that could not be read
         // the view's Weather choice, before any scene opens (a weather this order lacks is said when the scene opens)
         if (s.Weather is not null)
         {
@@ -521,6 +515,34 @@ internal sealed class Launcher : IAsyncDisposable
         // what a scan reports, before opening the profile writes the settings back (no saved choice is the default)
         Report = ReportChoice.Parse(s.Report) ?? ReportMode.LoadOrder;
         if (Report == ReportMode.Everything) said.Add("scans report everything, the mod's own issues too");
+    }
+
+    /// <summary>R62: a start that opens results (--bundle or --instance) opens no saved profile, but the saved choices are
+    /// this session's all the same: <see cref="Remember"/> writes every choice from memory, so a start that had not read
+    /// them wrote the defaults over them at the first change. Null, or the one sentence of what could not be restored.</summary>
+    internal string? RestoreChoicesOnly()
+    {
+        var (s, why, _) = LauncherSettings.Load(SettingsPath);
+        if (s is null) { if (why is not null) SettingsNote = why; return why; }
+        var said = new List<string>();
+        var refused = new List<string>();
+        if (why is not null) refused.Add(why.TrimEnd('.'));
+        RestoreChoices(s, said, refused);
+        return refused.Count == 0 ? null : "the last session's choices were not all restored: " + string.Join("; ", refused) + ".";
+    }
+
+    internal async Task<string> RestoreAsync()
+    {
+        RestoreDetail = null;
+        SettingsNote = LauncherSettings.CannotWrite(SettingsPath);
+        var (s, why, _) = LauncherSettings.Load(SettingsPath);
+        if (s is null && why is not null) { SettingsNote = why; return why; }
+        var gone = GoneEngineNote(s);                                 // read before anything is written back
+        if (s is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }
+        var said = new List<string>();
+        var refused = new List<string>();   // every refusal is on the short line too, never only in its tooltip
+        if (why is not null) { refused.Add(why.TrimEnd('.')); said.Add(refused[^1]); }   // R21: a section that could not be read
+        RestoreChoices(s, said, refused);
         // item 65: a file kept with no profile open holds the choices alone; they are back, and no profile opens
         if (s.Instance is null)
         {

@@ -346,10 +346,54 @@ public sealed class FindingsTests
         Assert.True(overlap.All(r => r.NewOnArm == true), $"{overlap.Count(r => r.NewOnArm == true)} of 7 created rows are marked new");
     }
 
-    /// <summary>Opens a bundle as the window does (OpenBundle, on an STA thread) and returns its answer or the failure.</summary>
-    static (string[]? Args, Exception? Failed) OpenOnSta(FindingsBundle f)
+    /// <summary>R62: a start with --bundle opens no saved profile, and it used not to read the saved choices either, while the
+    /// first change saved afterwards wrote every choice from memory: the saved colours, controls and layers were replaced by
+    /// the defaults. Through the start Main makes for --bundle (Program.StartOnBundle) and the save the view makes when the
+    /// weather changes (RememberWeather): the choices are this session's after the start, and still in the file after the
+    /// save.</summary>
+    [Fact]
+    public void R62_a_start_on_a_bundle_restores_the_saved_choices_and_a_later_save_keeps_them()
     {
-        var open = typeof(PatchWriter).Assembly.GetType("Workbench.Program")!.GetMethod("OpenBundle", BindingFlags.Static | BindingFlags.NonPublic)!;
+        static void Defaults() { ViewChoices.FromSettings(null); Palette.FromSettings(null); ViewGestures.FromSettings(null); }
+        using var f = new FindingsBundle();
+        var file = Path.Combine(f.Root, LauncherSettings.FileName);
+        var was = Shell.Launcher.SettingsPath;
+        try
+        {
+            // what an earlier session saved: a colour, a control and a layer of the modder's own
+            Defaults();
+            ViewLayers.Choose(Layer.Markers, true);
+            Palette.Set(Palette.Role.Navmesh, "#123456");
+            ViewGestures.Set(ViewGestures.Act.Undo, "Ctrl+U");
+            new Launcher { SettingsPath = file }.RememberView();
+            Defaults();                                                    // as after a restart
+            Assert.NotEqual("#123456", Palette.Hex(Palette.Role.Navmesh));
+
+            Shell.Launcher.SettingsPath = file;
+            var (_, failed) = OpenOnSta(f, "StartOnBundle");
+            Assert.Null(failed);
+            Assert.Equal("#123456", Palette.Hex(Palette.Role.Navmesh));
+            Assert.Equal("Ctrl+U", ViewGestures.Keys(ViewGestures.Act.Undo));
+            Assert.True(ViewLayers.IsOn(Layer.Markers));
+
+            ShellCollection.Ui.Value.Invoke(() => Shell.Launcher.RememberWeather());   // one change saved, as the Clouds toggle does
+            Assert.Null(Shell.Launcher.SettingsNote);
+            var kept = LauncherSettings.Load(file).Settings!;
+            Defaults();
+            Assert.Null(Palette.FromSettings(kept.Colours));
+            Assert.Null(ViewGestures.FromSettings(kept.Controls));
+            Assert.Null(ViewChoices.FromSettings(kept.View));
+            Assert.Equal("#123456", Palette.Hex(Palette.Role.Navmesh));
+            Assert.Equal("Ctrl+U", ViewGestures.Keys(ViewGestures.Act.Undo));
+            Assert.True(ViewLayers.IsOn(Layer.Markers));
+        }
+        finally { Shell.Launcher.SettingsPath = was; Defaults(); }
+    }
+
+    /// <summary>Opens a bundle as the window does (OpenBundle, on an STA thread) and returns its answer or the failure.</summary>
+    static (string[]? Args, Exception? Failed) OpenOnSta(FindingsBundle f, string start = "OpenBundle")
+    {
+        var open = typeof(PatchWriter).Assembly.GetType("Workbench.Program")!.GetMethod(start, BindingFlags.Static | BindingFlags.NonPublic)!;
         Environment.SetEnvironmentVariable("WB_RUNCONTROL", Path.Combine(f.Root, "fake_runcontrol.cmd"));
         Environment.SetEnvironmentVariable("WB_SEVERITY", Path.Combine(f.Root, "severity.json"));
         Environment.SetEnvironmentVariable("WB_OUT", Path.Combine(f.Root, "work"));
