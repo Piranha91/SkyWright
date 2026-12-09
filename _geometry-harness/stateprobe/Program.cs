@@ -264,6 +264,8 @@ ActorAsk? actorAsk = null;   // task 3: where an arriving actor stands (route on
 long actorColumnsBuilt = 0, actorSolidTests = 0; double actorSeconds = 0;
 // B24: each object the route oracle left not tested for where it stands against a state's navcut boxes, for --json
 var routeNotTested = new System.Collections.Concurrent.ConcurrentBag<(string State, string Ref, string Why)>();
+// R43: each navcut primitive that is not a box (B14) present in a state's cut cells, once per state: left out of the cut
+var cutNotModelled = new System.Collections.Concurrent.ConcurrentDictionary<(string State, string Ref), string>();
 Func<string>? routeFloorLine = null;
 Dictionary<FormKey, (FormKey Wrld, int X, int Y)>? routeCellGrid = null;
 long routeMeasured = 0, routeNoNav = 0, routeNoGeo = 0, routeSetAside = 0, routeNoCross = 0;
@@ -459,6 +461,8 @@ if (routeOn)
         lock (nbByCell) around = nbByCell.TryGetValue(w.Cell, out var nbN) ? nbN.Refs : cellRefs.TryGetValue(w.Cell, out var crN) ? crN : new List<PlacedRef>();
         var cuts = NavcutRule.Present(around, r => sx.IsNavcut(r.FormKey), r => statePop.Enabled(r.FormKey), cutGrid);
         float cutTop = field.Top;
+        var unmodelled = NavcutRule.NotModelled(cuts);
+        foreach (var (um, _) in unmodelled) cutNotModelled.TryAdd((arm.Name, um.FormKey.ToString()), um.Primitive!.Value.Type);
         var ni = navIndex.GetOrAdd((w.Cell, $"{cutTop:0.###}|{string.Join(",", cuts.Select(r => r.FormKey.ToString()))}"), _ => new Lazy<NavCell>(() =>
             NavCell.Cut(navs.Values.ToList(), cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), cutTop))).Value;
         if (ni.Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
@@ -485,13 +489,13 @@ if (routeOn)
         var columns = MeshColumnIndex.Build(verts, soup.Indices, triangleMaterials: soup.TriangleMaterials);
         // The route gate blockprobe calls too (R42, _shared/RouteGate.cs): set aside by type, then where it stands against the
         // state's navcut boxes, then the cheap test
-        var gated = RouteObstacle.Gate(ni, columns, world, field.Top, type, out var gateWhy);
+        var gated = RouteObstacle.Gate(ni, columns, world, field.Top, type, unmodelled, out var gateWhy);
         if (gated != RouteGate.Outcome.Measure) why = gateWhy;
         if (gated is RouteGate.Outcome.Door or RouteGate.Outcome.Movable) { Interlocked.Increment(ref routeSetAside); return null; }
         if (gated == RouteGate.Outcome.NeverEnters) { Interlocked.Increment(ref routeNoCross); return RouteCutVerdict.None; }
         if (gated == RouteGate.Outcome.NotTested) { routeNotTested.Add((arm.Name, key.ToString(), gateWhy)); return RouteCutVerdict.Unjudgeable; }
         var graph = ni.Graph.Value;
-        var facts = RouteConnectivity.Measure(ni.Index, columns, world, 256f, 16f, ActorBand.PhysicalStep, field.Top, Ladder, graph: graph, floorAt: field.Floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
+        var facts = RouteConnectivity.Measure(ni.Index, columns, world, RouteObstacle.RouteMargin, 16f, ActorBand.PhysicalStep, field.Top, Ladder, graph: graph, floorAt: field.Floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
         var line = facts.Line;
         var vc = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN, cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
         Interlocked.Increment(ref routeMeasured);
@@ -691,6 +695,9 @@ if (population is not null)
                     + $", dropped {keysDropped:N0}");
 Console.WriteLine($"   set aside (rule 6): {tally.NoBox:N0} changed refs without a box (no geometry or a navcut without a primitive); {tally.MarkerPrimitive:N0} changed markers carrying a primitive (unjudged); {tally.EditorMarker:N0} changed editor markers; {tally.NoBody:N0} changed lights, {tally.NoBodyActivator:N0} activators and {tally.NoBodyDoor:N0} doors with no model (no body); route: {routeNoNav:N0} in a cell without navmesh, {routeNoGeo:N0} without actor-solid geometry, {routeSetAside:N0} doors / movables, {routeNoCross:N0} never entering an actor column, {tally.RouteUnjudged:N0} unjudged"
     + (tally.RouteCutStand.Count == 0 ? "" : $" (of those, by where they stand against the state's navcut boxes: {string.Join(", ", tally.RouteCutStand.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key} {kv.Value:N0}"))})"));
+if (!cutNotModelled.IsEmpty)
+    Console.WriteLine($"   navcut primitives that are not boxes, left out of the cut (B14, R43; objects near one are Not tested): "
+                    + string.Join(", ", cutNotModelled.GroupBy(x => x.Key.State).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count():N0}")));
 Console.WriteLine($"   changed references without a box, by cause: {tally.PlacedTrap:N0} placed hazards or traps (body not measured), {tally.EffectVolume:N0} effects meshes in no role, {tally.TypeOutsideRoles:N0} of a type in no role, {tally.OverSizeCap:N0} over the volume cap in no role (unjudged); {tally.Decal:N0} decals (set aside); {tally.NoBox:N0} with no geometry (NoBox)");
 // The placed hazards and traps above, by the arm's own base link (PlacedRef.ArmBase; Base is empty on those arms). Unjudged
 // still: this names the HAZD or PROJ for attribution, it does not judge a body. Never in --emit; the --json dump has every entry.
@@ -858,6 +865,7 @@ if (jsonPath is not null)
         placedTrapBases,
         actorCensus = tally.ActorCensus.Select(a => new { state = a.State, actor = a.Key.ToString(), placement = a.Placement.ToString(), detail = a.Detail }),
         actorColumnsBuilt, actorSolidTests, actorSeconds,
+        navcutNotModelled = cutNotModelled.OrderBy(x => x.Key.State, StringComparer.Ordinal).ThenBy(x => x.Key.Ref, StringComparer.Ordinal).Select(x => new { state = x.Key.State, reference = x.Key.Ref, primitive = x.Value }).ToList(),
         routeNotTested = routeNotTested.OrderBy(x => x.State, StringComparer.Ordinal).ThenBy(x => x.Ref, StringComparer.Ordinal).Select(x => new { state = x.State, reference = x.Ref, why = x.Why }).ToList(),
         perState = perState.Select(p => new { state = p.Arm.Name, flips = p.Arm.Flips.Select(f => f.ToString()), p.Changes, p.Rows, p.Conditional, ms = p.Ms }),
         rows = rows.Select(r => new

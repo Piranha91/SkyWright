@@ -312,6 +312,12 @@ public static class NavcutGeometry
     public static string NotModelledWhy(PlacedPrimitiveInfo prim) =>
         $"its collision primitive is a {prim.Type.ToLowerInvariant()}, and SkyWright models only boxes, so it was left out";
 
+    /// <summary>The end of <see cref="NotModelledNearWhy"/>, the same for every kind (a check counts it by this).</summary>
+    public const string NotModelledNearTail = " near it takes away ground SkyWright does not model (it models only boxes), so it was not tested";
+
+    /// <summary>Why an object near a navcut primitive that is not a box was not tested (R43), in a modder's words.</summary>
+    public static string NotModelledNearWhy(PlacedPrimitiveInfo prim) => $"a navcut {prim.Type.ToLowerInvariant()}" + NotModelledNearTail;
+
     /// <summary>The primitive's box about the reference, or empty when the primitive is not a box (<see cref="Modelled"/>).</summary>
     public static Aabb ModelBox(PlacedPrimitiveInfo prim)
     {

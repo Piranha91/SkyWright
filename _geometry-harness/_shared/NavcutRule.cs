@@ -67,6 +67,36 @@ static class NavcutRule
         return res;
     }
 
+    /// <summary>R43: the navcut primitives among <paramref name="navcuts"/> that are not boxes (B14), so the cut leaves them out:
+    /// each with how far it may reach (<see cref="Reach"/>), in the order given.</summary>
+    public static List<(PlacedRef Ref, Aabb Reach)> NotModelled(IEnumerable<PlacedRef> navcuts) =>
+        navcuts.Where(r => r.Primitive is { } p && !NavcutGeometry.Modelled(p)).Select(r => (r, Reach(r))).ToList();
+
+    /// <summary>How far a navcut primitive that is not modelled may reach. Nothing in the corpus settles how the game shapes a
+    /// sphere's or another kind's extents, so the bound is the length of its full extents, scaled, in every direction about
+    /// its position: never smaller than the shape under any reading of them.</summary>
+    public static Aabb Reach(PlacedRef r)
+    {
+        var b = r.Primitive?.Bounds ?? new Vec3(0, 0, 0);
+        float rad = MathF.Sqrt(b.X * b.X + b.Y * b.Y + b.Z * b.Z) * MathF.Max(r.Scale, 0f);
+        return new Aabb(new Vec3(r.Position.X - rad, r.Position.Y - rad, r.Position.Z - rad), new Vec3(r.Position.X + rad, r.Position.Y + rad, r.Position.Z + rad), false);
+    }
+
+    /// <summary>R43: why an object is not tested when the window its route is measured in (its world box grown by
+    /// <paramref name="margin"/> in plan and down by <paramref name="top"/> to the ground under it) meets the reach of a
+    /// navcut primitive the cut leaves out (<see cref="NotModelled"/>): the ground the route would be found on may not be
+    /// the game's. Null when none does.</summary>
+    public static string? NearNotModelled(Aabb world, float margin, float top, IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled)
+    {
+        if (world.IsEmpty || notModelled.Count == 0) return null;
+        var q = SpatialOverlap.GrowDown(world, top);
+        foreach (var (r, reach) in notModelled)
+            if (q.Min.X - margin <= reach.Max.X && q.Max.X + margin >= reach.Min.X && q.Min.Y - margin <= reach.Max.Y && q.Max.Y + margin >= reach.Min.Y
+                && q.Min.Z <= reach.Max.Z && q.Max.Z >= reach.Min.Z)
+                return NavcutGeometry.NotModelledNearWhy(r.Primitive!.Value);
+        return null;
+    }
+
     /// <summary>A navcut box's solid in world space: its columns (for the crossing and inside tests) and its world box; null
     /// when it carries no box.</summary>
     public static (MeshColumnIndex Columns, Aabb World)? Box(PlacedRef r)
@@ -115,6 +145,7 @@ static class NavcutRule
         BesideWhy => "NavcutBeside",
         StraddlesWhy => "NavcutStraddles",
         UnreadableWhy => "NavcutUnreadable",
+        string w when w.EndsWith(NavcutGeometry.NotModelledNearTail, StringComparison.Ordinal) => "NavcutNotModelled",
         _ => null,
     };
 

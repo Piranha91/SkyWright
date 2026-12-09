@@ -97,9 +97,9 @@ static class StateSelfTest
         var box = Block(new(-120, -120, -80), new(40, 40, 80));
         var cell = NavCell.Cut(new[] { big }, new[] { box }, top);
         var uncut = new NavCell(NavmeshIndex.Build(new[] { big }, out _));
-        (RouteCutVerdict? V, string Why) Gate(NavCell c, (MeshColumnIndex Columns, Aabb World) o, string type = "Static")
+        (RouteCutVerdict? V, string Why) Gate(NavCell c, (MeshColumnIndex Columns, Aabb World) o, string type = "Static", IReadOnlyList<(PlacedRef Ref, Aabb Reach)>? left = null)
         {
-            var v = RouteObstacle.Gate(c, o.Columns, o.World, top, type, out var w);
+            var v = RouteObstacle.Gate(c, o.Columns, o.World, top, type, left ?? Array.Empty<(PlacedRef, Aabb)>(), out var w);
             return (v switch { RouteGate.Outcome.NotTested => RouteCutVerdict.Unjudgeable, RouteGate.Outcome.NeverEnters => RouteCutVerdict.None, _ => null }, w);
         }
         var fence = Block(new(375, 20, 0), new(385, 100, 100));     // on T0's far end, beside the box
@@ -115,6 +115,14 @@ static class StateSelfTest
         var door = Gate(cell, fence, "Door");
         t.Check("ST-R42 a door beside the navcut box (on the triangle the cut took out whole) is set aside as passable by design, not listed as not tested",
                 door == ((RouteCutVerdict?)null, RouteGate.DoorWhy), $"{door}");
+        // R43: a navcut sphere (the cut leaves it out, B14) 140 u from the fence: on the uncut navmesh the fence is not
+        // tested, the sphere named, where before it went on to be judged on ground the sphere may take away
+        var sphere = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x921), "PlacedObject", null, new Vec3(380, 200, 0), new Vec3(0, 0, 0), 1f, null, false, false, false,
+                                   Primitive: new PlacedPrimitiveInfo("Sphere", new Vec3(40, 40, 40)));
+        var nearSphere = Gate(uncut, fence, "Static", NavcutRule.NotModelled(new[] { sphere }));
+        t.Check("ST-R43 a fence on uncut ground 140 u from a navcut sphere the cut leaves out is not tested, the sphere named",
+                nearSphere == (RouteCutVerdict.Unjudgeable, "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"),
+                $"{nearSphere}");
         var fu = Gate(uncut, fence);
         t.Check("ST-B24 control: on the uncut navmesh the fence goes on to the route measurement (it is the cut, read by the gate, that makes it not tested)",
                 fu.V is null, $"{fu}");

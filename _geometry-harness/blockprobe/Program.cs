@@ -690,6 +690,8 @@ Func<float, float, float, float> FloorRead(FloorField field, FormKey judged)
 // console and for the proposal of a "cuts another mod's path" row.
 var cellCuts = new Dictionary<FormKey, IReadOnlyList<NavmeshGeometry>>();
 var cellCutBoxes = new Dictionary<FormKey, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)>>();
+var cellNotModelled = new Dictionary<FormKey, List<(PlacedRef Ref, Aabb Reach)>>();   // R43: present navcut primitives the cut leaves out
+long cutNearNotModelled = 0;
 long cutUnder = 0, cutBeside = 0, cutStraddles = 0, cutUnreadable = 0;   // B13, B25, B26: objects near the cut, by where their columns stand (NavcutRule.Stand)
 var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, List<string> NavOf)>();   // every cell each box cut
 var navcutTally = new NavcutTally();   // B29: each box counted once, by what it did anywhere (NavcutTally.cs)
@@ -701,6 +703,8 @@ IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeo
     // the cell's navcut boxes there when it loads, each with its box (B17: the rule's own selection, which its self-test runs)
     var cutting = NavcutRule.CuttingBoxes((navcutsByCell.TryGetValue(cellKey, out var l) ? l : new List<FormKey>()).Select(k => navcutRef[k]), enabledOf);
     var keys = cutting.Select(c => c.Key).ToList();
+    cellNotModelled[cellKey] = NavcutRule.NotModelled((navcutsByCell.TryGetValue(cellKey, out var l2) ? l2 : new List<FormKey>()).Select(k => navcutRef[k])
+                                                          .Where(r => NavcutRule.PresentAtLoad(r, enabledOf)));
     var boxes = cutting.Select(c => c.Box).ToList();
     var (cut, per, navsPer) = NavcutRule.Cut(navs, boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset);
     string cname = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
@@ -841,10 +845,13 @@ foreach (var (cellKey, tcell) in targetCells)
             return NavcutRule.Stand(index, (n, ti) => (index.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (navs[n].Nav.Triangles[ti].Flags & NavcutRule.Removed) == 0,
                                    columns, world, cellCutBoxes.TryGetValue(cellKey, out var cb) ? cb : Array.Empty<(MeshColumnIndex, Aabb)>(), Clearance, ActorHeight, TriInset);
         }
-        var gate = RouteGate.Decide(bm.Type, cutBroad > 0 ? StandOfRef : null, () => nCross > 0 && columns is not null, out var gateWhy, out var stand);
+        var gate = RouteGate.Decide(bm.Type, cutBroad > 0 ? StandOfRef : null,
+                                    () => NavcutRule.NearNotModelled(world, RouteMargin, ActorHeight, cellNotModelled.TryGetValue(cellKey, out var nm) ? nm : new()),
+                                    () => nCross > 0 && columns is not null, out var gateWhy, out var stand);
         if (gate == RouteGate.Outcome.NotTested)
         {
-            if (stand == NavcutRule.CutStand.Under) cutUnder++; else if (stand == NavcutRule.CutStand.Beside) cutBeside++;
+            if (stand == NavcutRule.CutStand.None) cutNearNotModelled++;
+            else if (stand == NavcutRule.CutStand.Under) cutUnder++; else if (stand == NavcutRule.CutStand.Beside) cutBeside++;
             else if (stand == NavcutRule.CutStand.Unreadable) cutUnreadable++; else cutStraddles++;
             Judge(r.FormKey, cname, nameof(RouteCutVerdict.Unjudgeable), gateWhy);
             cutHits.Add((RouteCutVerdict.Unjudgeable, RouteVerdict.Unjudgeable, tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, r.FormKey,
@@ -1022,7 +1029,7 @@ if (targets.Count > 1)
         Console.WriteLine($"      {c.Cell,-26} {c.Fk} a navcut {c.Type.ToLowerInvariant()}");
     Console.WriteLine($"   objects near the ground the boxes cut (B13, B25, B26; each a Not tested row): {cutUnder:N0} under a box (the ground is gone), "
                     + $"{cutBeside:N0} beside one on a triangle the cut took out whole, {cutStraddles:N0} partly inside a box and partly beside it, "
-                    + $"{cutUnreadable:N0} whose shape could not be read to tell");
+                    + $"{cutUnreadable:N0} whose shape could not be read to tell, {cutNearNotModelled:N0} near a navcut primitive that is not a box (R43)");
     foreach (var c in navcutCuts.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
         Console.WriteLine($"      {c.Cell,-26} {c.Fk} {{NAVCUT by {c.Plugin}}} cuts {c.Tris,4} triangles of the navmesh of {string.Join(" + ", c.NavOf)}"
                         + (c.NavOf.Any(n => !n.Equals(c.Plugin, StringComparison.OrdinalIgnoreCase)) ? "   (another mod's navmesh)" : ""));

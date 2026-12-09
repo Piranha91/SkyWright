@@ -25,13 +25,19 @@ static class RouteObstacle
         return crosses;
     }
 
+    /// <summary>How far round an obstacle its route is measured (the oracle's window, as blockprobe's).</summary>
+    public const float RouteMargin = 256f;
+
     /// <summary>The oracle's gate before the route measurement (B24, R42): the route gate blockprobe calls too
     /// (_shared/RouteGate.cs), on this state's cut: a Door or a MoveableStatic is set aside; then where the obstacle stands
     /// against the state's navcut boxes (NavcutRule.Stand): under a box, beside one on a triangle the cut took out whole, or
     /// partly in and partly beside, it is not tested with that reason, never a silent None; then the cheap test
-    /// (<see cref="EntersActorColumn"/>). <see cref="RouteGate.Outcome.Measure"/>: measure the route.</summary>
-    public static RouteGate.Outcome Gate(NavCell cell, MeshColumnIndex columns, Aabb world, float top, string baseType, out string why)
+    /// (<see cref="EntersActorColumn"/>). <see cref="RouteGate.Outcome.Measure"/>: measure the route. An object whose route
+    /// window meets a navcut primitive the cut leaves out (<paramref name="notModelled"/>, R43) is not tested.</summary>
+    public static RouteGate.Outcome Gate(NavCell cell, MeshColumnIndex columns, Aabb world, float top, string baseType,
+                                         IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, out string why)
         => RouteGate.Decide(baseType,
             cell.Boxes.Count > 0 ? () => NavcutRule.Stand(cell.Index, cell.RemovedByCut, columns, world, cell.Boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset) : null,
+            () => NavcutRule.NearNotModelled(world, RouteMargin, top, notModelled),
             () => EntersActorColumn(cell.Index, columns, SpatialOverlap.GrowDown(world, top), top), out why, out _);
 }
