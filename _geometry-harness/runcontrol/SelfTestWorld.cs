@@ -486,7 +486,7 @@ public static partial class SelfTest
         {
             using var t = new Temp();
             File.WriteAllText(t.At("Text.esp"), "not a plugin at all, only text");
-            return Refuses(() => PluginFiles.Header(t.At("Text.esp")), "Text.esp is not a plugin (no TES4 header)");
+            return Refuses(() => PluginFiles.Header(t.At("Text.esp")), "Text.esp is not a plugin the game can read (it has no TES4 header)");   // V1-7
         });
         Case("owner: modlist.txt is read by Mo2LoadOrder (a byte-order mark does not hide the first mod)", () =>
         {

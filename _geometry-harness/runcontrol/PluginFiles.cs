@@ -11,9 +11,12 @@ public static class PluginFiles
     /// <summary>A file whose name ends in a plugin extension (SkyWright.Core's rule).</summary>
     public static bool IsPlugin(string path) => SkyWright.Core.PluginFile.IsPlugin(path);
 
+    // V1-7: the file is in the modder's own folders (a mod, MO2's overwrite or the game's Data), so it is the scan's answer
+    // (a choice refusal), not a fault of SkyWright's
     static PluginHeader Read(string path) =>
         PluginHeader.TryRead(path)
-        ?? throw new Refusal($"{PyPath.Name(path)} is not a plugin (no TES4 header); check the file at {PyOrder.Fwd(path)}.");
+        ?? throw new ChoiceRefusal($"{PyPath.Name(path)} is not a plugin the game can read (it has no TES4 header); check the file at "
+                                   + $"{PyOrder.Fwd(path)}, and reinstall the mod it comes from or remove it.");
 
     /// <summary>One plugin's header as the preparation records it: path, sha256, masters, and the header's own ESM and
     /// ESL bits (what the file states; IsMaster is the load-group test).</summary>

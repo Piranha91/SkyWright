@@ -256,7 +256,10 @@ public static partial class SelfTest
             using var t = new Temp();
             string deep = t.At(string.Join("/", Enumerable.Repeat("a-long-folder-name", 9)));
             var (exit, _, stderr) = Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false }, new PipelineArgs(Entry: "e.json", Out: deep, Through: "scope"));
-            return exit == Exit.Refused && stderr.Contains("choose a shorter --out") && !Directory.Exists(deep) ? null : $"exit {exit}: {stderr}";
+            // V1-7: the Output Folder is the modder's choice, so this is the scan's answer (exit 4), in the Start tab's words
+            string want = $"the scan's folder {PyOrder.Fwd(PyPath.Resolve(deep))} is {PyOrder.Fwd(PyPath.Resolve(deep)).Length} characters long; the checks write deeper "
+                          + "files there and Windows refuses paths past 260 characters, so choose an Output Folder with a shorter path.";
+            return exit == Exit.Choice && stderr.Contains(want) && !Directory.Exists(deep) ? null : $"exit {exit}: {stderr}";
         });
     }
 
@@ -802,6 +805,25 @@ public static partial class SelfTest
                     || stderr.Trim() != $"scope: REFUSED: scope of arm combined did not complete (exit 2); read {PyOrder.Fwd(PyPath.Join(run, "scope", "candidate-01"))}."))
                     return $"'{line}': exit {exit}: {stderr.Trim()}";
             return null;
+        });
+        Case("stages: V1-7 a scope child that fails with no refusal of the order reader ends the scan as a fault, exit 2, with its log", () =>
+        {
+            var (exit, stderr, run) = CombinedScopeFails("Unhandled exception. System.IO.IOException: the device is not ready.");
+            string want = $"scope: REFUSED: scope of arm combined did not complete (exit 2); read {PyOrder.Fwd(PyPath.Join(run, "scope", "candidate-01"))}.";
+            return exit == Exit.Refused ? Same("refusal", stderr.Trim(), want) : $"exit {exit}: {stderr.Trim()}";
+        });
+        Case("driver: V1-7 a plugin with no TES4 header in a mod folder is the scan's answer (exit 4), named with where it is", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [Mod("Bad", "Bad.esp"), Mod("A", "A.esp")], ["Bad", "A"], ["A.esp", "Bad.esp"]);
+            string bad = PyPath.Join(inst, "mods", "Bad", "Bad.esp");
+            File.WriteAllText(bad, "xyz");
+            var entry = InPlaceEntry(inst, game, ["Bad"], ["geometry.object-overlap"]);
+            var (exit, _, stderr) = Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false, MakeContext = a => new RunContext(entry, new PyDict(), a.Out!) },
+                                          new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
+            string want = $"Bad.esp is not a plugin the game can read (it has no TES4 header); check the file at {PyOrder.Fwd(bad)}, and reinstall the mod it "
+                          + "comes from or remove it.";
+            return exit == Exit.Choice && stderr.Contains(want) ? null : $"exit {exit}: {stderr.Trim()}";
         });
     }
 

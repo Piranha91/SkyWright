@@ -54,9 +54,10 @@ public sealed class Driver
     {
         string outDir = PyPath.Str(a.Out!);
         string resolved = PyOrder.Fwd(PyPath.Resolve(outDir));
+        // V1-7: the run folder sits under the Output Folder the modder chose, so this is the scan's answer, in the Start tab's words
         if (resolved.Length > MaxPath - 80)
-            throw new Refusal($"the run folder path is {resolved.Length} characters; probes write deeper files and "
-                              + "Windows refuses past 260, so choose a shorter --out.");
+            throw new ChoiceRefusal($"the scan's folder {resolved} is {resolved.Length} characters long; the checks write deeper files there and "
+                                    + "Windows refuses paths past 260 characters, so choose an Output Folder with a shorter path.");
         Directory.CreateDirectory(outDir);
         string runlog = PyOrder.Fwd(PyPath.Join(outDir, "runlog"));
         if (SetsRunLogFolder && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR")))
