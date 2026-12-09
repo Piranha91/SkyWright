@@ -267,9 +267,9 @@ static class BlockNavcutRuleSelfTest
             // built by the one builder (RouteGate.CellCut.Of) that blockprobe's cell cut and stateprobe's NavCell.Cut use, and the
             // object's columns and world box; no lambdas, no top of the caller's own
             var none = Array.Empty<(PlacedRef, Aabb)>();
-            var bigCell = RouteGate.CellCut.Of(new[] { big }, new[] { cornerBox }, none, Top);
-            var bigUncut = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, Top);
-            var corridorCell = RouteGate.CellCut.Of(new[] { corridor }, new[] { box }, none, Top);
+            var bigCell = RouteGate.CellCut.Of(new[] { big }, new[] { cornerBox }, none, Top, Top);
+            var bigUncut = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, Top, Top);
+            var corridorCell = RouteGate.CellCut.Of(new[] { corridor }, new[] { box }, none, Top, Top);
             (RouteGate.Outcome G, string Why, NavcutRule.CutStand S) Gate(RouteGate.CellCut c, MeshColumnIndex? columns, Aabb world, string type = "Static")
                 => (RouteGate.Decide(type, c, columns, world, out var w, out var s), w, s);
             var offWalk = Post(500, 300);   // beside the corridor (y 3..131), on no navmesh, far from its cut
@@ -299,6 +299,21 @@ static class BlockNavcutRuleSelfTest
                     && gT1 == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
                     && gNearUncut.G == RouteGate.Outcome.Measure && gCorr.G == RouteGate.Outcome.Measure,
                     $"near the edge {gNear} ({NavcutRule.CoverageKey(gNear.Why)}); at (400, 400) {gT1}; box not present {gNearUncut}; corridor x 500 {gCorr}");
+            // BN-R81b: the gate's cheap test runs at the band's nominal top (CellCut.FilterTop), not the cut's (the controller's,
+            // lower): it reads from the navmesh while the measurement stands the band on the physical floor. A wall across the
+            // corridor at x 500 whose solid spans z 120..200 is inside the band only between the cut's top (112) and the
+            // nominal (138): it goes on to the measurement; with the filter at the cut's top it would never enter.
+            var corridorNominal = RouteGate.CellCut.Of(new[] { corridor }, new[] { box }, none, Top, 138f);
+            var raisedCols = MeshColumnIndex.Build(new[] {
+                    new Vector3(470, -13, 120), new Vector3(530, -13, 120), new Vector3(530, 147, 120), new Vector3(470, 147, 120),
+                    new Vector3(470, -13, 200), new Vector3(530, -13, 200), new Vector3(530, 147, 200), new Vector3(470, 147, 200) },
+                new[] { 0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7 });
+            var raisedWorld = new Aabb(new Vec3(470, -13, 120), new Vec3(530, 147, 200), false);
+            var gRaised = Gate(corridorNominal, raisedCols, raisedWorld);
+            var gRaisedAtCut = Gate(corridorCell, raisedCols, raisedWorld);
+            t.Check("BN-R81b the gate's cheap test runs at the band's nominal top: a wall across the corridor spanning z 120..200 (inside the band only above the cut's top of 112, below the nominal 138) goes on to the measurement; with the filter at the cut's top it never enters",
+                    corridorNominal.FilterTop == 138f && corridorNominal.Top == Top && gRaised.G == RouteGate.Outcome.Measure && gRaisedAtCut.G == RouteGate.Outcome.NeverEnters,
+                    $"filter top {corridorNominal.FilterTop}, cut top {corridorNominal.Top}; with the nominal {gRaised}; at the cut's top {gRaisedAtCut}");
             // BN-R76: an object whose shape could not be read (no columns) on the corridor far from the cut is not tested with
             // that reason, where the old call site read "never enters"; over the ground the cut removed it stays Unreadable
             var gUnread = Gate(corridorCell, null, onCorridor.World);
@@ -342,8 +357,8 @@ static class BlockNavcutRuleSelfTest
             // meets its reach, so the gate says it is not tested, with the sphere named; a wall across the corridor at x -500 goes on
             var navSphere = Primitive(0x921, "Sphere", 380, 200, 40, 49);
             var left = NavcutRule.NotModelled(new[] { Box(0x920, -40, -40, 80, 49), navSphere });
-            var sphereCell = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), left, Top);
-            var corridorSphere = RouteGate.CellCut.Of(new[] { corridor }, Array.Empty<(MeshColumnIndex, Aabb)>(), left, Top);
+            var sphereCell = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), left, Top, Top);
+            var corridorSphere = RouteGate.CellCut.Of(new[] { corridor }, Array.Empty<(MeshColumnIndex, Aabb)>(), left, Top, Top);
             var far = Solid(-500, 67, 30, 80, 100);   // a wall across the corridor at x -530..-470
             var gNearSphere = Gate(sphereCell, fence.Columns, fence.World);
             var gAway = Gate(corridorSphere, far.Columns, far.World);

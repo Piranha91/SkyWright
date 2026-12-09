@@ -109,12 +109,13 @@ sealed class NavCell
 
     /// <summary>A cell's navmeshes with no cut, for a reader that asks no route gate (where an actor stands).</summary>
     public NavCell(NavmeshIndex index)
-        : this(new RouteGate.CellCut(index, (_, _) => false, Array.Empty<(MeshColumnIndex, Aabb)>(), Array.Empty<(PlacedRef, Aabb)>(), float.NaN,
+        : this(new RouteGate.CellCut(index, (_, _) => false, Array.Empty<(MeshColumnIndex, Aabb)>(), Array.Empty<(PlacedRef, Aabb)>(), float.NaN, float.NaN,
                                      Array.Empty<int>(), Array.Empty<HashSet<int>>())) { }
 
-    /// <summary>A cell's navmeshes as a state's navcut boxes leave them, cut at the state's band top: the gate's one builder
+    /// <summary>A cell's navmeshes as a state's navcut boxes leave them, cut at the state's band top (the controller's), with
+    /// the band's nominal top for the gate's cheap test: the gate's one builder
     /// (<see cref="RouteGate.CellCut.Of"/>), which blockprobe's cell cut uses too.</summary>
     public static NavCell Cut(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes,
-                              IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, float top)
-        => new(RouteGate.CellCut.Of(navs, boxes, notModelled, top));
+                              IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, float top, float nominalTop)
+        => new(RouteGate.CellCut.Of(navs, boxes, notModelled, top, nominalTop));
 }

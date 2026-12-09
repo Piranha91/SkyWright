@@ -96,8 +96,8 @@ static class StateSelfTest
         const float top = 112f;
         var box = Block(new(-120, -120, -80), new(40, 40, 80));
         var none = Array.Empty<(PlacedRef, Aabb)>();
-        var cell = NavCell.Cut(new[] { big }, new[] { box }, none, top);
-        var uncut = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, top);
+        var cell = NavCell.Cut(new[] { big }, new[] { box }, none, top, top);
+        var uncut = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, top, top);
         (RouteCutVerdict? V, string Why) GateOf(NavCell c, MeshColumnIndex? columns, Aabb world, string type = "Static")
         {
             var v = RouteObstacle.Gate(c, columns, world, type, out var w);
@@ -134,7 +134,7 @@ static class StateSelfTest
         // tested, the sphere named, where before it went on to be judged on ground the sphere may take away
         var sphere = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x921), "PlacedObject", null, new Vec3(380, 200, 0), new Vec3(0, 0, 0), 1f, null, false, false, false,
                                    Primitive: new PlacedPrimitiveInfo("Sphere", new Vec3(40, 40, 40)));
-        var sphereCell = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), NavcutRule.NotModelled(new[] { sphere }), top);
+        var sphereCell = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), NavcutRule.NotModelled(new[] { sphere }), top, top);
         var nearSphere = Gate(sphereCell, fence);
         t.Check("ST-R43 a fence on uncut ground 140 u from a navcut sphere the cut leaves out is not tested, the sphere named",
                 nearSphere == (RouteCutVerdict.Unjudgeable, "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"),
@@ -147,7 +147,7 @@ static class StateSelfTest
                                                              Primitive: new PlacedPrimitiveInfo("Sphere", new Vec3(40, 40, 40)));
         var west = SphereAt(0x922, -30, 200); var short_ = SphereAt(0x923, -80, 400);
         var picked = NavcutRule.Present(new[] { west, short_ }, _ => true, _ => true, (0, 0));
-        var westCell = NavCell.Cut(new[] { big }, picked.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), NavcutRule.NotModelled(picked), top);
+        var westCell = NavCell.Cut(new[] { big }, picked.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), NavcutRule.NotModelled(picked), top, top);
         var nearWest = Gate(westCell, Block(new(100, 190, 0), new(120, 210, 100)));
         t.Check("ST-R74 a navcut sphere held in the west neighbour whose reach crosses into the exterior cell is picked by the oracle's selection and a post 130 u from it is not tested, naming it; one whose reach stops short is not picked",
                 picked.Count == 1 && picked[0].FormKey == west.FormKey

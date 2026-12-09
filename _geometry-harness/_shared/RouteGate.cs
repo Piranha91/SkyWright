@@ -29,19 +29,23 @@ static class RouteGate
 
     /// <summary>A cell's walkable ground as one state's present navcut boxes leave it: the cut navmeshes' index, which
     /// triangles the cut (not the record) removed, the boxes, the navcut primitives the cut leaves out, and the top it was
-    /// cut with, with how many triangles each box cut and which navmeshes (by index) it cut.</summary>
+    /// cut with, with how many triangles each box cut and which navmeshes (by index) it cut. <see cref="FilterTop"/> is the
+    /// top of the cheap test before the route measurement: the band's nominal top, never below <see cref="Top"/>. The cheap
+    /// test reads the band from the navmesh, the measurement stands it on the physical floor, so at the controller's top
+    /// the filter would be narrower than what is measured and drop objects the measurement judges (the run of 2026-12-09:
+    /// 27 LikelyBlocked and 2 Blocked rows in one blockprobe run).</summary>
     public sealed record CellCut(NavmeshIndex Index, Func<int, int, bool> RemovedByCut, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> Boxes,
-                                 IReadOnlyList<(PlacedRef Ref, Aabb Reach)> NotModelled, float Top, IReadOnlyList<int> CutPerBox, IReadOnlyList<HashSet<int>> NavsPerBox)
+                                 IReadOnlyList<(PlacedRef Ref, Aabb Reach)> NotModelled, float Top, float FilterTop, IReadOnlyList<int> CutPerBox, IReadOnlyList<HashSet<int>> NavsPerBox)
     {
         /// <summary>The one builder (R47): <see cref="NavcutRule.Cut"/> at <paramref name="top"/>, and a triangle removed by the
         /// cut when its copy here is removed and the record's is not.</summary>
         public static CellCut Of(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes,
-                                 IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, float top)
+                                 IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, float top, float nominalTop)
         {
             var (cutNavs, per, navsPer) = NavcutRule.Cut(navs, boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset);
             var index = NavmeshIndex.Build(cutNavs.ToList(), out _);
             bool Removed(int n, int ti) => (index.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (navs[n].Triangles[ti].Flags & NavcutRule.Removed) == 0;
-            return new CellCut(index, Removed, boxes, notModelled, top, per, navsPer);
+            return new CellCut(index, Removed, boxes, notModelled, top, MathF.Max(top, nominalTop), per, navsPer);
         }
     }
 
@@ -72,7 +76,7 @@ static class RouteGate
         }
         if (NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled) is { } unmodelled) { why = unmodelled; return Outcome.NotTested; }
         if (columns is null) { why = ShapeUnreadWhy; return Outcome.NotTested; }
-        if (!EntersActorColumn(cut.Index, columns, SpatialOverlap.GrowDown(world, cut.Top), cut.Top)) { why = NeverEntersWhy; return Outcome.NeverEnters; }
+        if (!EntersActorColumn(cut.Index, columns, SpatialOverlap.GrowDown(world, cut.FilterTop), cut.FilterTop)) { why = NeverEntersWhy; return Outcome.NeverEnters; }
         why = "";
         return Outcome.Measure;
     }

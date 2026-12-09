@@ -695,7 +695,7 @@ var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, Lis
 var navcutTally = new NavcutTally();   // B29: each box counted once, by what it did anywhere (NavcutTally.cs)
 var navcutNotModelledList = new List<(string Cell, FormKey Fk, string Type)>();   // B14: navcut primitives that are not boxes
 // The cell's navmeshes as the path search reads them: the triangles each present navcut box cuts are removed.
-RouteGate.CellCut CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float top)
+RouteGate.CellCut CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float top, float nominalTop)
 {
     if (cellCuts.TryGetValue(cellKey, out var had)) return had;
     // the cell's navcut boxes there when it loads, each with its box (B17: the rule's own selection, which its self-test runs)
@@ -705,7 +705,7 @@ RouteGate.CellCut CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, 
                                                  .Where(r => NavcutRule.PresentAtLoad(r, enabledOf)));
     var boxes = cutting.Select(c => c.Box).ToList();
     // the gate's one builder (R47, R81): the cut, which triangles it removed, the boxes and the top, as stateprobe's oracle builds it
-    var cut = RouteGate.CellCut.Of(navs, boxes, notModelled, top);
+    var cut = RouteGate.CellCut.Of(navs, boxes, notModelled, top, nominalTop);
     var (per, navsPer) = (cut.CutPerBox, cut.NavsPerBox);
     string cname = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
     for (int i = 0; i < keys.Count; i++)
@@ -742,7 +742,7 @@ foreach (var (cellKey, tcell) in targetCells)
     ActorHeight = band.Top;
     float physicalTop = controllerBand ? ActorBand.PhysicalControllerTop(band.Top) : band.Top;
     // the navcut rule (item 46): the ground the present navcut boxes cut is not walkable for any object judged here
-    var cellCut = CellCut(cellKey, navs.Select(n => n.Nav).ToList(), navs.Select(n => n.Plugin).ToList(), physicalTop);
+    var cellCut = CellCut(cellKey, navs.Select(n => n.Nav).ToList(), navs.Select(n => n.Plugin).ToList(), physicalTop, band.Top);
     index = cellCut.Index;
     var floor = FloorFor(cellKey, cellRefs);
     if (band.Actors > 0) cellsWithActors++;
@@ -927,7 +927,7 @@ foreach (var (cellKey, navcuts) in navcutsByCell)
     {
         var band = ActorBand.ForCell(winRefsByCell.TryGetValue(cellKey, out var cellRefs2) ? cellRefs2 : Array.Empty<PlacedRef>(), npcFacts, raceFacts, fallbackTop, fallbackSrc, enabledOf);
         if (float.IsFinite(band.Top))
-            CellCut(cellKey, navs!.Select(n => n.Nav).ToList(), navs!.Select(n => n.Plugin).ToList(), controllerBand ? ActorBand.PhysicalControllerTop(band.Top) : band.Top);
+            CellCut(cellKey, navs!.Select(n => n.Nav).ToList(), navs!.Select(n => n.Plugin).ToList(), controllerBand ? ActorBand.PhysicalControllerTop(band.Top) : band.Top, band.Top);
     }
     foreach (var nk in navcuts)
     {

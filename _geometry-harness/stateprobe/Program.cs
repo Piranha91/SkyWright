@@ -341,7 +341,7 @@ if (routeOn)
         return all;
     }
     // One field per (cell, effective population). Questions and rows still belong to each named state.
-    var fieldByCellState = new System.Collections.Concurrent.ConcurrentDictionary<(FormKey Cell, string State), Lazy<((float Top, FloorField Floor)? Field, string Why)>>();
+    var fieldByCellState = new System.Collections.Concurrent.ConcurrentDictionary<(FormKey Cell, string State), Lazy<((float Top, float BandTop, FloorField Floor)? Field, string Why)>>();
     var fieldKeys = new System.Collections.Concurrent.ConcurrentDictionary<(FormKey Cell, string State), Lazy<string>>();
     bool reuseStateFields = Environment.GetEnvironmentVariable("WB_STATE_FIELD_REUSE") != "0";
     routeFloorLine = () =>
@@ -401,7 +401,7 @@ if (routeOn)
         var a = new EnableArms(idx) { State = arm };
         return armPops[arm.Name] = EnablePopulation.Of(a.WinnerStateFacts, arm.Name);
     }
-    (float Top, FloorField Floor)? FieldFor(FormKey cell, StateArm arm, out string why)
+    (float Top, float BandTop, FloorField Floor)? FieldFor(FormKey cell, StateArm arm, out string why)
     {
         why = "";
         var pop = PopOfArm(arm);
@@ -431,7 +431,7 @@ if (routeOn)
         }
         fieldAsks.Value?.Add((cell, key));
         var nbHere = nb;
-        var made = fieldByCellState.GetOrAdd((cell, key), _ => new Lazy<((float Top, FloorField Floor)? Field, string Why)>(() =>
+        var made = fieldByCellState.GetOrAdd((cell, key), _ => new Lazy<((float Top, float BandTop, FloorField Floor)? Field, string Why)>(() =>
         {
             var band = ActorBand.ForCell(crefs, npcFacts, raceFacts, fallbackTop, fallbackSrc, usePop.Predicate);
             if (!float.IsFinite(band.Top)) return (null, $"UNJUDGEABLE actor band: {band.Source}");
@@ -440,7 +440,7 @@ if (routeOn)
             FloorField floor;
             if (nbHere is { } n) floor = FloorFeed.Build(n.Refs, FloorGeometry, n.Land, enabled: usePop.Predicate);
             else floor = FloorFeed.Build(crefs, FloorGeometry, null, enabled: usePop.Predicate);
-            return ((ActorBand.PhysicalControllerTop(band.Top), floor), "");
+            return ((ActorBand.PhysicalControllerTop(band.Top), band.Top, floor), "");   // the band's nominal top is the route gate's cheap test's (RouteGate.CellCut.FilterTop)
         })).Value;
         why = made.Why;
         return made.Field;
@@ -463,8 +463,8 @@ if (routeOn)
         float cutTop = field.Top;
         var unmodelled = NavcutRule.NotModelled(cuts);
         foreach (var (um, _) in unmodelled) cutNotModelled.TryAdd((arm.Name, um.FormKey.ToString()), um.Primitive!.Value.Type);
-        var ni = navIndex.GetOrAdd((w.Cell, $"{cutTop:0.###}|{string.Join(",", cuts.Select(r => r.FormKey.ToString()))}"), _ => new Lazy<NavCell>(() =>
-            NavCell.Cut(navs.Values.ToList(), cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), unmodelled, cutTop))).Value;
+        var ni = navIndex.GetOrAdd((w.Cell, $"{cutTop:0.###}/{field.BandTop:0.###}|{string.Join(",", cuts.Select(r => r.FormKey.ToString()))}"), _ => new Lazy<NavCell>(() =>
+            NavCell.Cut(navs.Values.ToList(), cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), unmodelled, cutTop, field.BandTop))).Value;
         if (ni.Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
         TriangleSoup soup; Aabb model; string type = "";
         if (navcut)
