@@ -106,4 +106,14 @@ public sealed class EditBarTests
         Assert.Equal(76, WorkbenchHost.KeyViewport(18.4));   // a part line rounds up: never a cut line
         Assert.Equal(0, WorkbenchHost.KeyViewport(19) % 19);
     }
+
+    /// <summary>P12: the status said "2 staged edit(s)" over one row of the Edits list: two gestures on one object. It says both.</summary>
+    [Fact]
+    public void The_status_counts_staged_edits_and_the_objects_they_are_on()
+    {
+        Assert.Equal("no staged edits", WorkbenchHost.StagedWords(0, 0));
+        Assert.Equal("1 staged edit on 1 object", WorkbenchHost.StagedWords(1, 1));
+        Assert.Equal("2 staged edits on 1 object", WorkbenchHost.StagedWords(2, 1));
+        Assert.Equal("3 staged edits on 2 objects", WorkbenchHost.StagedWords(3, 2));
+    }
 }

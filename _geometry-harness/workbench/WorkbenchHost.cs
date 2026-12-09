@@ -273,6 +273,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         LoadOrderPanel.Selection(_session.Selected?.ToString(), other);
     }
 
+    /// <summary>P12: the status's count of staged edits (one per gesture, each one Ctrl+Z step) and of the objects they are
+    /// on (the Edits list's rows, one per object), so "2 staged edits" over one row says why.</summary>
+    internal static string StagedWords(int edits, int objects) => edits == 0 ? "no staged edits"
+        : $"{edits} staged edit{(edits == 1 ? "" : "s")} on {objects} object{(objects == 1 ? "" : "s")}";
+
     // ---- the view's key: what each colour and box in the view is (walkthrough problem 5) ----------------------------------
     readonly WrapPanel _key = new() { Margin = new Thickness(6, 2, 6, 0) };
     /// <summary>The key shows up to <see cref="KeyLines"/> whole lines and scrolls past them, so the bar's tools keep their
@@ -560,7 +565,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         var wt = _writer?.Target ?? TargetFromEnv();
         string masters = wt is null ? "" : PatchMasters.Note(_session.Pending.Select(p => p.Ref), OffInProfile(wt), wt.Profile) is { } mn ? "\n" + mn : "";
-        _status.Text = $"{sel}  |  {_session.Pending.Count} staged edit(s)  |  writes go to {target}" + (recheck.Length > 0 ? "  |  " + recheck : "") + masters + written + (marks.Length > 0 ? "\n" + marks : "");
+        _status.Text = $"{sel}  |  {StagedWords(_session.Pending.Count, _session.Pending.Select(e => e.Ref).Distinct().Count())}  |  writes go to {target}" + (recheck.Length > 0 ? "  |  " + recheck : "") + masters + written + (marks.Length > 0 ? "\n" + marks : "");
     }
 
     // ---- the window ---------------------------------------------------------------------------------------------------
