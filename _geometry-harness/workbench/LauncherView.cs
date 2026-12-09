@@ -286,8 +286,9 @@ internal static class LauncherView
         ModsSection.Children.Add(columns);
         ModsSection.Children.Add(new Border { BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = ModScroll });
         var mainButtons = new WrapPanel();
-        // the choice box with its two-word label in front (B9), kept together when the buttons wrap
-        var report = new StackPanel { Orientation = Orientation.Horizontal };
+        // the choice box with its two-word label in front (B9), kept together when the buttons wrap; in a narrow pane the box
+        // goes under its label rather than past the pane's edge
+        var report = new WrapPanel();
         report.Children.Add(new TextBlock { Text = ReportChoice.Label, Margin = new Thickness(12, 10, 6, 4), VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) });
         report.Children.Add(ReportBox);
         mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun); mainButtons.Children.Add(report);
