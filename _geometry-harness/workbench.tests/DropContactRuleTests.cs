@@ -313,6 +313,21 @@ public sealed class DropContactRuleTests
         Assert.Equal(new[] { rod.Ref.RefKey.ToString() }, a.HiddenKeys);
     }
 
+    /// <summary>R107: a hidden closed solid the box is already in, with no edge piercing a face (a crate sunk 0.03 into a chest,
+    /// their sides in one another), is named as the edge crossings are: the volume read is asked of hidden objects too.
+    /// Before, only drawn ones were asked, and the crate was lowered through the hidden chest with nothing said.</summary>
+    [Fact]
+    public void A_hidden_closed_solid_the_box_is_already_in_is_named()
+    {
+        var chest = Boxes.Box(0xB82, new Vec3(0, 0, 0), new Vector3(20, 20, 20), name: "TestChest", solid: true);         // z 0..40
+        var crate = Boxes.Box(0xB83, new Vec3(0, 0, 39.97f), new Vector3(20, 20, 20), name: "TestCrate", solid: true);    // z 39.97..79.97
+        var (s, v, shapes) = Scene(chest, crate);
+        v.SetEye(chest.Ref.RefKey, shown: false);
+        var (a, said, _) = WorkbenchHost.DropOn(s, shapes, crate.Ref.RefKey, v, terrainOn: true);
+        Assert.Equal("Lowered TestCrate 39.97 units onto the terrain. It passes through TestChest, hidden in this view.", said);
+        Assert.Equal(new[] { chest.Ref.RefKey.ToString() }, a.HiddenKeys);
+    }
+
     /// <summary>A box buried under terrain that is switched off is still under the ground: refused, not lowered.</summary>
     [Fact]
     public void An_object_under_terrain_that_is_switched_off_is_still_refused_as_under_the_ground()

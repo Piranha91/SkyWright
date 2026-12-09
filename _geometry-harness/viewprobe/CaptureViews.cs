@@ -201,8 +201,10 @@ public static class CaptureViews
             var b = contact.Crossing.OrderBy(k => k == TerrainKey ? 1 : 0).ThenBy(k => k, StringComparer.Ordinal).First();
             return new(key, null, null, null, PassesThrough(g, key, b)) { Blocker = b, Detail = $"{key} crosses {(b == TerrainKey ? "the terrain" : b)}" };
         }
-        // R92: already through another closed solid with no edge piercing a face (their faces lie in one another)
-        if (SharesVolume(g, key, p) is { } within)
+        // R92: already through another closed solid with no edge piercing a face (their faces lie in one another). The
+        // lowered model is validated once per Drop (R105) and measured, as it is, against drawn and hidden neighbours (R107).
+        var solid = SolidOf(p);
+        if (solid is not null && SharedVolumes(g, key, p, solid).FirstOrDefault() is { } within)
             return new(key, null, null, null, PassesThrough(g, key, within)) { Blocker = within, Detail = $"{key} shares a volume with {within}" };
         // under the ground (C3): the terrain, drawn or not, lies straight above its highest point
         var terrain = new[] { g, hidden }.Where(x => x is not null && x.Refs.ContainsKey(TerrainKey)).Select(x => x!.Refs[TerrainKey]).ToList();
@@ -242,6 +244,7 @@ public static class CaptureViews
             both.Refs[key] = p;
             foreach (var r in hidden.Refs.Values) if (r.Key != key) both.Refs[r.Key] = r;
             through.AddRange(Contacts(both, key).Crossing);
+            if (solid is not null) through.AddRange(SharedVolumes(both, key, p, solid));   // R107: a hidden closed solid it is already in
             through.AddRange(hiddenGaps.Where(kv => kv.Value < dist).OrderBy(kv => kv.Value).Select(kv => kv.Key));
         }
         var names = through.Distinct(StringComparer.Ordinal).Select(k => HiddenName(hidden!, k)).Distinct(StringComparer.Ordinal).ToList();
@@ -283,8 +286,16 @@ public static class CaptureViews
         return $"{me} already passes through {them}. Move it clear, then drop.";
     }
 
-    /// <summary>R92: the first other drawn ref (by key) that, with the ref, is a closed solid and holds a volume inside both, or
-    /// null. Two solids whose faces lie in one another (two tables level with one another, overlapping seen from above) have no
+    /// <summary>The lowered model validated as a closed solid, once per Drop (R105); null for a model that is not one, or that
+    /// the validator refuses or cannot finish (read by its edges only: limit (e) in <see cref="VerticalContact"/>).</summary>
+    static PreparedSolid? SolidOf(Geometry.Ref p)
+    {
+        if (p.I.Count < 12) return null;
+        return MeshVolume.Prepare(p.Soup, out var solid).Status == "solid" ? solid : null;
+    }
+
+    /// <summary>R92: the other refs of <paramref name="g"/> (by key) that are closed solids holding a volume inside both them
+    /// and the ref. Two solids whose faces lie in one another (two tables level with one another, overlapping seen from above) have no
     /// edge piercing a face, so the contact read's crossing misses them; whether they share a volume is the Engine's
     /// <see cref="MeshVolume.Measure"/>, exact and the same however their faces are cut into triangles. A volume that a sliver
     /// within the slack could hold (the slack times the largest face of the two boxes' overlap) is a touch, not a volume.
@@ -293,10 +304,8 @@ public static class CaptureViews
     /// refused, one at or under it never, and one between may be either. (The default target, 1 % of the smaller volume,
     /// left the lower bound at 0 for a crate turned 30 degrees and sunk 0.03 into another.)
     /// A model that is not a closed, outward-wound solid has no inside, so it is never answered here.</summary>
-    static string? SharesVolume(Geometry g, string key, Geometry.Ref p)
+    static IEnumerable<string> SharedVolumes(Geometry g, string key, Geometry.Ref p, PreparedSolid solid)
     {
-        // the lowered model is validated once here and measured against each neighbour as it is (R105)
-        if (p.I.Count < 12 || MeshVolume.Prepare(p.Soup, out var solid).Status != "solid" || solid is null) return null;
         foreach (var r in g.Refs.Values.OrderBy(r => r.Key, StringComparer.Ordinal))
         {
             if (r.Key == key || r.Key == TerrainKey || r.I.Count < 12 || r.Unassessed is not null || r.Box.IsEmpty) continue;
@@ -307,9 +316,8 @@ public static class CaptureViews
             double size = Math.Max(Math.Max(Math.Abs(lo.X), Math.Abs(lo.Y)), Math.Max(Math.Abs(hi.X), Math.Abs(hi.Y)));
             double sliver = VerticalContact.Slack(size) * Math.Max(d.X * d.Y, Math.Max(d.Y * d.Z, d.X * d.Z));
             var m = MeshVolume.Measure(solid, r.Soup, VolumeGeometry.Render, new VolumeOptions(RelativeTarget: 0, AbsoluteTarget: sliver / 4, DecideAt: sliver));
-            if (m.Status == "measured" && m.Intersection is { } inside && inside.Lower > sliver) return r.Key;
+            if (m.Status == "measured" && m.Intersection is { } inside && inside.Lower > sliver) yield return r.Key;
         }
-        return null;
     }
 
     static float BoxGap(Aabb a, Aabb b) => SpatialOverlap.BoxDistance(a, b);
