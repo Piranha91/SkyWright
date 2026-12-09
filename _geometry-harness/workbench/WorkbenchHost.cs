@@ -390,20 +390,21 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>Item 48: draw two plugins' versions of a navmesh over the scene, the checked mod's first, frame the camera
-    /// on it, and name each colour's plugin in the key. The same plugin twice draws a stand-in second version (said so).</summary>
-    internal async Task<string> ShowNavVersionsAsync(FormKey navmesh, string first, string second)
+    /// on it, and name each colour's plugin in the key. With no other version (C7), the first alone, said why; stand-ins only
+    /// for the state tool's explicit picture call (<paramref name="standIn"/>), never from a row (<see cref="NavCompare.Arrange"/>).</summary>
+    internal async Task<string> ShowNavVersionsAsync(FormKey navmesh, string first, string? second, bool standIn = false)
     {
         var (a, whyA) = await NavmeshOf(navmesh, first);
         if (a is null) return whyA!;
-        bool standIn = string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
-        NavmeshGeometry? b;
-        if (standIn) b = NavCompare.StandIn(a);
-        else { string? whyB; (b, whyB) = await NavmeshOf(navmesh, second); if (b is null) return whyB!; }
-        _navCompare.Show(navmesh.ToString(), new NavCompare.Version(first, a), new NavCompare.Version(second, b, standIn));
+        NavmeshGeometry? b = null; string? whyB = null;
+        if (!standIn && !string.IsNullOrWhiteSpace(second) && !string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
+            (b, whyB) = await NavmeshOf(navmesh, second);
+        var (fv, sv, alone, said) = NavCompare.Arrange(navmesh.ToString(), first, a, second, b, whyB, standIn);
+        if (sv is null) _navCompare.ShowAlone(navmesh.ToString(), fv, alone!);
+        else _navCompare.Show(navmesh.ToString(), fv, sv);
         FrameBox(new Vector3(a.Min.X, a.Min.Y, a.Min.Z), new Vector3(a.Max.X, a.Max.Y, a.Max.Z));
         UpdateKey(); Invalidate("navmesh versions");
-        var (fo, so, sh) = NavCompare.Compare(a, b);
-        return $"Navmesh {navmesh}: {first}'s version and {second}'s{(standIn ? " (a stand-in)" : "")}; {fo} triangle(s) only in the first, {so} only in the second, {sh} in both.";
+        return said;
     }
 
     /// <summary>A three-quarter view of a box in Skyrim space, as <see cref="FrameScene"/> frames a cell.</summary>
@@ -3078,7 +3079,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     PickHit? IWorkbenchScene.PickToward(FormKey key) => PickToward(key);
     string IWorkbenchScene.SetEye(FormKey key, bool shown) { var s = _viewState.SetEye(key, shown); UpdateKey(); Invalidate("eye"); return s; }
     string IWorkbenchScene.SetNavCleared() { _navCompare.Clear(); UpdateKey(); Invalidate("navmesh versions"); return "The navmesh versions are no longer drawn."; }
-    Task<string> IWorkbenchScene.ShowNavVersions(FormKey navmesh, string first, string second) => ShowNavVersionsAsync(navmesh, first, second);
+    Task<string> IWorkbenchScene.ShowNavVersions(FormKey navmesh, string first, string? second, bool standIn) => ShowNavVersionsAsync(navmesh, first, second, standIn);
     string IWorkbenchScene.SetDrawThrough(bool on) { var s = _viewState.SetDrawThrough(on, ClashObjects()); _throughButton.IsChecked = on; Invalidate("through"); return s; }
 
     /// <summary>Item 51: what Drop may land on: the shapes the view draws now (not switched off, hidden by a layer, by

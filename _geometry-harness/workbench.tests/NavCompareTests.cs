@@ -65,15 +65,55 @@ public sealed class NavCompareTests
         Assert.Equal(NavColours.Current.First, key[0].Colour);
     }
 
+    /// <summary>C7: a row naming one plugin draws that plugin's version alone, in the first colour, never an invented second
+    /// version; the sentence and the key say there is no other. The same when the other plugin it names has no version.</summary>
     [Fact]
-    public void AStandInLacksEveryThirdTriangleAndSaysSo()
+    public void ARowNamingOnePluginDrawsItsVersionAloneAndSaysWhy()
     {
         var a = Strip(3);
-        var s = NavCompare.StandIn(a);
-        Assert.Equal((2, 0, 4), NavCompare.Compare(a, s));
+        foreach (var second in new[] { "", "SurWR.esp" })
+        {
+            var (f, s, alone, said) = NavCompare.Arrange(Nav.ToString(), "SurWR.esp", a, second, null, null, standIn: false);
+            Assert.Null(s);
+            Assert.Same(a, f.Mesh);
+            Assert.False(f.StandIn);
+            Assert.Equal("Navmesh 105319:Skyrim.esm: SurWR.esp's version is drawn alone, as the row names no other plugin with a version of navmesh 105319:Skyrim.esm.", said);
+            var c = new NavCompare();
+            c.ShowAlone(Nav.ToString(), f, alone!);
+            Assert.True(c.Shown);
+            var (fo, fs, so, ss, fe, se) = c.Built();
+            Assert.Equal(6, fo.Count / 18);                                 // every triangle in the first colour
+            Assert.Empty(fs); Assert.Empty(so); Assert.Empty(ss); Assert.Empty(se);
+            Assert.NotEmpty(fe);
+            var key = Assert.Single(c.KeyEntries());
+            Assert.Equal(NavColours.Current.First, key.Colour);
+            Assert.Equal("SurWR.esp's navmesh, drawn alone", key.Words);
+        }
+        var none = NavCompare.Arrange(Nav.ToString(), "Skyrim.esm", a, "SkyrimSewers.esp", null, "SkyrimSewers.esp has no version of navmesh 105319:Skyrim.esm.", standIn: false);
+        Assert.Null(none.Second);
+        Assert.Equal("Navmesh 105319:Skyrim.esm: Skyrim.esm's version is drawn alone, as SkyrimSewers.esp has no version of navmesh 105319:Skyrim.esm.", none.Said);
+        var two = NavCompare.Arrange(Nav.ToString(), "SurWR.esp", a, "SkyrimSewers.esp", Strip(4), null, standIn: false);
+        Assert.Equal("SkyrimSewers.esp", two.Second!.Plugin);
+        Assert.False(two.Second.StandIn);
+    }
+
+    /// <summary>C7: only the state tool's explicit picture call draws stand-ins: two copies of the one version, each with a
+    /// different third of its triangles left out, so both colours show strong; both said as stand-ins.</summary>
+    [Fact]
+    public void StandInsForAPictureLeaveDifferentTrianglesOutOfEachSide()
+    {
+        var a = Strip(3);
+        var (f, s, alone, said) = NavCompare.Arrange(Nav.ToString(), "SurWR.esp", a, null, null, null, standIn: true);
+        Assert.Null(alone);
+        Assert.True(f.StandIn); Assert.True(s!.StandIn);
+        Assert.Equal((2, 2, 2), NavCompare.Compare(f.Mesh, s.Mesh));
         var c = new NavCompare();
-        c.Show(Nav.ToString(), new NavCompare.Version("SurWR.esp", a), new NavCompare.Version("SurWR.esp", s, StandIn: true));
-        Assert.Contains("stand-in", c.KeyEntries()[1].Words);
+        c.Show(Nav.ToString(), f, s);
+        var (fo, _, so, _, _, _) = c.Built();
+        Assert.Equal(2, fo.Count / 18);
+        Assert.Equal(2, so.Count / 18);
+        Assert.All(c.KeyEntries(), k => Assert.Contains("stand-in", k.Words));
+        Assert.StartsWith("Navmesh 105319:Skyrim.esm: two stand-ins made from SurWR.esp's version, for a picture", said);
     }
 
     [Fact]

@@ -50,12 +50,14 @@ internal sealed class NavCompare : IRenderOverlay
     internal sealed record Version(string Plugin, NavmeshGeometry Mesh, bool StandIn = false);
 
     internal Version? First, Second;
+    /// <summary>Why the first version is drawn alone (C7): the other plugin has no version of it, or the row names none.</summary>
+    internal string? Alone;
     internal string? Navmesh;
     List<float> _firstOwn = new(), _firstShared = new(), _secondOwn = new(), _secondShared = new();
     readonly List<OverlayLineSegment> _firstEdges = new(), _secondEdges = new();
     string? _builtFor;
 
-    internal bool Shown => First is not null && Second is not null;
+    internal bool Shown => First is not null && (Second is not null || Alone is not null);
 
     /// <summary>What <see cref="Draw"/> draws, built for the current colours (the tests read it): each version's fill, six
     /// floats a corner (position, normal), split into the triangles the other version lacks and the shared ones, and edges.</summary>
@@ -63,8 +65,40 @@ internal sealed class NavCompare : IRenderOverlay
               IReadOnlyList<OverlayLineSegment> FirstEdges, IReadOnlyList<OverlayLineSegment> SecondEdges) Built()
     { Rebuild(); return (_firstOwn, _firstShared, _secondOwn, _secondShared, _firstEdges, _secondEdges); }
 
-    internal void Show(string navmesh, Version first, Version second) { Navmesh = navmesh; First = first; Second = second; _builtFor = null; }
-    internal void Clear() { Navmesh = null; First = Second = null; _builtFor = null; }
+    internal void Show(string navmesh, Version first, Version second) { Navmesh = navmesh; First = first; Second = second; Alone = null; _builtFor = null; }
+    /// <summary>One version drawn alone, in the first colour, and why there is no other (C7).</summary>
+    internal void ShowAlone(string navmesh, Version first, string why) { Navmesh = navmesh; First = first; Second = null; Alone = why; _builtFor = null; }
+    internal void Clear() { Navmesh = null; First = Second = null; Alone = null; _builtFor = null; }
+
+    /// <summary>What a navmesh comparison draws and says (C7), decided from what was read: <paramref name="b"/> null with
+    /// <paramref name="whyB"/> when the second plugin has no version of it (or is not in the order). A row never invents a
+    /// second version: with no other plugin named, or one with no version, the first is drawn alone and the sentence says
+    /// why. Only the state tool's explicit call for a picture (<paramref name="standIn"/>) draws stand-ins: two copies of the
+    /// first, each with a different third of its triangles left out, so both colours show strong where the other lacks one.</summary>
+    internal static (Version First, Version? Second, string? Alone, string Said) Arrange(string navmesh, string first, NavmeshGeometry a,
+                                                                                          string? second, NavmeshGeometry? b, string? whyB, bool standIn)
+    {
+        if (standIn)
+        {
+            var (sa, sb) = StandIns(a);
+            var (fo, so, sh) = Compare(sa, sb);
+            return (new Version(first, sa, StandIn: true), new Version(first, sb, StandIn: true), null,
+                    $"Navmesh {navmesh}: two stand-ins made from {first}'s version, for a picture; {fo} triangle(s) only in the first, {so} only in the second, {sh} in both.");
+        }
+        if (string.IsNullOrWhiteSpace(second) || string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
+        {
+            var why = $"the row names no other plugin with a version of navmesh {navmesh}";
+            return (new Version(first, a), null, why, $"Navmesh {navmesh}: {first}'s version is drawn alone, as {why}.");
+        }
+        if (b is null)
+        {
+            var why = (whyB ?? $"{second} has no version of navmesh {navmesh}.").TrimEnd('.');
+            return (new Version(first, a), null, why, $"Navmesh {navmesh}: {first}'s version is drawn alone, as {why}.");
+        }
+        var (f, s, both) = Compare(a, b);
+        return (new Version(first, a), new Version(second, b), null,
+                $"Navmesh {navmesh}: {first}'s version and {second}'s; {f} triangle(s) only in the first, {s} only in the second, {both} in both.");
+    }
 
     /// <summary>A triangle by its corners, rounded to the unit and in a fixed order, so the same triangle in both versions
     /// (whatever its index) has one key.</summary>
@@ -120,7 +154,16 @@ internal sealed class NavCompare : IRenderOverlay
         string key = $"{Navmesh}|{First?.Plugin}|{Second?.Plugin}|{p.Word}";
         if (_builtFor == key) return;
         _builtFor = key;
-        if (First is null || Second is null) return;
+        if (First is null) return;
+        if (Second is null)
+        {
+            // drawn alone: every triangle its own (no other version has it), in the first colour, solid edges
+            List<OverlayLineSegment> alone;
+            (_firstOwn, _firstShared, alone) = Build(First.Mesh, new HashSet<string>(), LiftFirst, p.First, dashed: false);
+            _secondOwn = new(); _secondShared = new();
+            _firstEdges.Clear(); _firstEdges.AddRange(alone); _secondEdges.Clear();
+            return;
+        }
         var ka = First.Mesh.Triangles.Where(t => Valid(First.Mesh, t)).Select(t => TriKey(First.Mesh, t)).ToHashSet();
         var kb = Second.Mesh.Triangles.Where(t => Valid(Second.Mesh, t)).Select(t => TriKey(Second.Mesh, t)).ToHashSet();
         List<OverlayLineSegment> fe, se;
@@ -150,18 +193,23 @@ internal sealed class NavCompare : IRenderOverlay
     /// <summary>The key's two entries: each colour's plugin, which version it is, and how many triangles only it has.</summary>
     internal IReadOnlyList<(GlVec3 Colour, string Words, string Tip)> KeyEntries()
     {
-        if (First is null || Second is null) return Array.Empty<(GlVec3, string, string)>();
+        if (First is null) return Array.Empty<(GlVec3, string, string)>();
         var p = NavColours.Current;
+        if (Second is null)
+            return [(p.First, $"{First.Plugin}'s navmesh, drawn alone", $"{p.FirstName}: {First.Plugin}'s version; {Alone}")];
         var (fo, so, sh) = Compare(First.Mesh, Second.Mesh);
         return
         [
-            (p.First, $"{First.Plugin}'s navmesh (solid edges)", $"{p.FirstName}: the checked mod's version; {fo} triangle(s) only it has are strong, the {sh} both have are faint"),
+            (p.First, $"{First.Plugin}'s navmesh (solid edges){(First.StandIn ? ", a stand-in" : "")}",
+             $"{p.FirstName}: {(First.StandIn ? $"a stand-in for a picture, {First.Plugin}'s version with a third of its triangles left out" : "the checked mod's version")}; {fo} triangle(s) only it has are strong, the {sh} both have are faint"),
             (p.Second, $"{Second.Plugin}'s navmesh (dashed edges){(Second.StandIn ? ", a stand-in" : "")}",
-             $"{p.SecondName}: the other plugin's version{(Second.StandIn ? " (a stand-in made from the first, for a picture)" : "")}; {so} triangle(s) only it has are strong"),
+             $"{p.SecondName}: {(Second.StandIn ? $"a stand-in for a picture, {Second.Plugin}'s version with another third of its triangles left out" : "the other plugin's version")}; {so} triangle(s) only it has are strong"),
         ];
     }
 
-    /// <summary>A stand-in second version for a picture where only one plugin has the navmesh: the first with every third
-    /// triangle left out, so the first shows strong where the stand-in lacks a triangle. Said as a stand-in in the key.</summary>
-    internal static NavmeshGeometry StandIn(NavmeshGeometry m) => m with { Triangles = m.Triangles.Where((_, i) => i % 3 != 0).ToList() };
+    /// <summary>Two stand-in versions for a picture where only one plugin has the navmesh (the state tool's explicit call,
+    /// never a row, C7): the version with every third triangle left out (from the first), and with the next third left out
+    /// (from the second), so each shows strong where the other lacks a triangle. Said as stand-ins in the key.</summary>
+    internal static (NavmeshGeometry First, NavmeshGeometry Second) StandIns(NavmeshGeometry m) =>
+        (m with { Triangles = m.Triangles.Where((_, i) => i % 3 != 0).ToList() }, m with { Triangles = m.Triangles.Where((_, i) => i % 3 != 1).ToList() });
 }
