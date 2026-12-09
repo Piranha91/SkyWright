@@ -295,7 +295,8 @@ public static class CaptureViews
     /// A model that is not a closed, outward-wound solid has no inside, so it is never answered here.</summary>
     static string? SharesVolume(Geometry g, string key, Geometry.Ref p)
     {
-        if (p.I.Count < 12 || MeshVolume.Solid(p.Soup).Status != "solid") return null;
+        // the lowered model is validated once here and measured against each neighbour as it is (R105)
+        if (p.I.Count < 12 || MeshVolume.Prepare(p.Soup, out var solid).Status != "solid" || solid is null) return null;
         foreach (var r in g.Refs.Values.OrderBy(r => r.Key, StringComparer.Ordinal))
         {
             if (r.Key == key || r.Key == TerrainKey || r.I.Count < 12 || r.Unassessed is not null || r.Box.IsEmpty) continue;
@@ -305,7 +306,7 @@ public static class CaptureViews
             if (d.X <= 0 || d.Y <= 0 || d.Z <= 0) continue;
             double size = Math.Max(Math.Max(Math.Abs(lo.X), Math.Abs(lo.Y)), Math.Max(Math.Abs(hi.X), Math.Abs(hi.Y)));
             double sliver = VerticalContact.Slack(size) * Math.Max(d.X * d.Y, Math.Max(d.Y * d.Z, d.X * d.Z));
-            var m = MeshVolume.Measure(p.Soup, r.Soup, VolumeGeometry.Render, new VolumeOptions(RelativeTarget: 0, AbsoluteTarget: sliver / 4, DecideAt: sliver));
+            var m = MeshVolume.Measure(solid, r.Soup, VolumeGeometry.Render, new VolumeOptions(RelativeTarget: 0, AbsoluteTarget: sliver / 4, DecideAt: sliver));
             if (m.Status == "measured" && m.Intersection is { } inside && inside.Lower > sliver) return r.Key;
         }
         return null;
