@@ -3367,9 +3367,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         _session.Changed += _ => FillContext();
         FillContext();
+        // C6: as tall as the bar leaves it, scrolling past that: a fixed height taller than what is left was cut off with
+        // its scroll bar out of sight, so a long sentence read as two lines and stopped
         return new Expander { Header = "Context: what follows a move and what stays", IsExpanded = true,
-                              Content = new ScrollViewer { Height = 90, Content = _contextRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
+                              Content = new ScrollViewer { Content = _contextRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
     }
+
+    /// <summary>The context panel's refusal while no Output Folder is chosen: its reads go through the patch writer (C6).</summary>
+    internal const string ContextNeedsOutputFolder = "Its context is read through the patch writer, which opens once an Output Folder is chosen on the Start page.";
 
     void Line(string text, System.Windows.Media.Brush? colour = null) =>
         _contextRows.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0), Foreground = colour ?? System.Windows.Media.Brushes.Black });
@@ -3387,7 +3392,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             if (_contextShown != key) { _contextShown = key; read.ContinueWith(_ => _window?.Dispatcher.BeginInvoke(FillContext), TaskScheduler.Default); }
             return;
         }
-        if (read.IsFaulted) { Line($"{key}: " + read.Exception!.GetBaseException().Message, System.Windows.Media.Brushes.Firebrick); return; }
+        // the selected object is named on the status line above. The read goes through the patch writer, which opens only with an
+        // Output Folder: that case in the panel's own words, short enough to fit (C6); any other refusal as it is
+        if (read.IsFaulted)
+        {
+            Line(TargetFromEnv() is { Output: null } ? ContextNeedsOutputFolder : "Its context cannot be read: " + read.Exception!.GetBaseException().Message,
+                 System.Windows.Media.Brushes.Firebrick);
+            return;
+        }
         var a = read.Result;
         var ticks = new List<(CheckBox Box, FormKey Key)>();
         void Tickable(string k2, string text)
@@ -3463,7 +3475,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         _session.Changed += _ => Fill();
         Fill();
-        return new Expander { Header = "Edits", IsExpanded = true, Content = new ScrollViewer { Height = 140, Content = _pendingRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
+        return new Expander { Header = "Edits", IsExpanded = true, Content = new ScrollViewer { Content = _pendingRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };   // as tall as the bar leaves it (C6)
     }
     readonly ViewTints _tints = new();
     internal ViewState View => _viewState;
