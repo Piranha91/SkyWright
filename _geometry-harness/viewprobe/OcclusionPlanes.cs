@@ -123,6 +123,30 @@ static class PlaneOrigins
         => Classify(history?.DefinedBy ?? plane.FormKey.ModKey.FileName.String, history?.ChangedBy, checkedPlugins, masters,
                     placers.EditedBy(plane, recordCell, worldspace, interior, checkedPlugins));
 
+    /// <summary>R68: the edge style each origin is drawn with, in the words the key and the static caption both use (this
+    /// is their one owner).</summary>
+    public static string EdgeWords(PlaneOrigin o) => o switch
+    {
+        PlaneOrigin.Added => "thick white edge",
+        PlaneOrigin.Moved => "thick dashed white edge",
+        PlaneOrigin.Inherited => "thin white edge",
+        _ => "thin grey edge",
+    };
+
+    /// <summary>R68: the static render's caption for its planes: each edge style drawn, with what it means and how many,
+    /// in the key's order; and the hidden part's dashes, which the static path draws.</summary>
+    public static string Caption(IReadOnlyDictionary<PlaneOrigin, int> counts, bool anyChecked)
+    {
+        string Meaning(PlaneOrigin o) => o switch
+        {
+            PlaneOrigin.Added => "added", PlaneOrigin.Moved => "moved", PlaneOrigin.Inherited => "from a master",
+            _ => anyChecked ? "left alone" : "(no mod is being checked)",
+        };
+        var shown = new[] { PlaneOrigin.Added, PlaneOrigin.Moved, PlaneOrigin.Inherited, PlaneOrigin.Standing }
+            .Where(o => counts.GetValueOrDefault(o) > 0).Select(o => $"{EdgeWords(o)} {Meaning(o)} {counts[o]}");
+        return $"PLANES {counts.Values.Sum()}: {string.Join(" · ", shown)} — thin short dashes where hidden";
+    }
+
     /// <summary>The origin in the hover's words.</summary>
     public static string Words(PlaneRender p) => p.Origin switch
     {

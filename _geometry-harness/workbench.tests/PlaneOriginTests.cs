@@ -223,6 +223,21 @@ public class PlaneOriginTests
         Assert.Empty(PlaneKey.Entries(new Dictionary<PlaneOrigin, int>(), through: true, filled: true, anyChecked: true));
     }
 
+    /// <summary>R68: the static render's caption names the edges it draws in the key's own words, never the old hues.</summary>
+    [Fact]
+    public void The_static_caption_describes_the_edges_in_the_keys_words()
+    {
+        Assert.Equal("PLANES 12: thick white edge added 1 · thin grey edge left alone 11 — thin short dashes where hidden",
+            PlaneOrigins.Caption(new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Standing] = 11, [PlaneOrigin.Added] = 1 }, anyChecked: true));
+        Assert.Equal("PLANES 12: thin grey edge (no mod is being checked) 12 — thin short dashes where hidden",
+            PlaneOrigins.Caption(new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Standing] = 12 }, anyChecked: false));
+        // and the key's entries begin with the same edge words
+        var key = PlaneKey.Entries(new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Added] = 1, [PlaneOrigin.Moved] = 1, [PlaneOrigin.Inherited] = 1, [PlaneOrigin.Standing] = 1 },
+                                   false, false, anyChecked: true);
+        Assert.Equal(new[] { PlaneOrigin.Added, PlaneOrigin.Moved, PlaneOrigin.Inherited, PlaneOrigin.Standing }.Select(o => PlaneOrigins.EdgeWords(o) + ":"),
+                     key.Select(e => e.Words[..(e.Words.IndexOf(':') + 1)]));
+    }
+
     /// <summary>R67: the scene is told the checked plugins and their masters from the scan's own scope (ScanScope: the
     /// masters down the whole chain), never its mod folders; a master's master is a master, which a header reader of the
     /// checked plugins alone missed.</summary>

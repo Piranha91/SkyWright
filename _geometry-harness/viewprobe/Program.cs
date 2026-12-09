@@ -4528,9 +4528,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                                     + (noPrimKinds.Count > 0 ? $" ({string.Join(", ", noPrimKinds.Select(kv => $"{kv.Key} {kv.Value}"))})" : ""));
                 if (!showPlanes && occlusionMode == "off" && !planesReport)
                     Console.WriteLine("      (--planes draws them; --occlusion on|diff previews their culling; --planes-report lists them)");
-                planeLegend = $"PLANES {planes.Count}: grey vanilla {nVan} · gold inherited {nInh} · magenta added {nAdd} · teal moved {nMov}"
-                            + (nBox > 0 ? $" — {nBox} Box kind drawn fainter as its box" : "")
-                            + " — outline dashed where hidden";
+                // R68: the caption describes the edges this path draws, in the key's words (PlaneOrigins owns them)
+                planeLegend = ViewProbe.PlaneOrigins.Caption(planes.GroupBy(p => p.Origin).ToDictionary(g => g.Key, g => g.Count()), checkedPlugins.Count > 0);
             }
             else if (showPlanes || occlusionMode != "off" || planesReport)
                 Console.WriteLine("   occlusion planes: none in this cell" + (interior || !ringRefs ? "" : " or its ring"));
