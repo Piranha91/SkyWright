@@ -112,7 +112,7 @@ internal sealed class ViewInput
         return stopped;
     }
 
-    // ---- the middle button (item 31): a drag moves the selected object freely, Ctrl+drag turns it freely --------------
+    // ---- the middle button (item 31): a drag moves the selected object freely, Shift+drag turns it freely (item 50) ----
     enum Free { None, Move, Turn }
     Free _free; Vector2 _freePress; RefPlacementEdit.Pose _freeStart, _freeLast; Vector3 _freeFacing, _freeHandle; bool _freeMoved, _freeLost;
 
@@ -127,8 +127,7 @@ internal sealed class ViewInput
 
     // ---- C17 (item 50): an axis key held during a middle drag locks it -------------------------------------------------
     /// <summary>The axis key held now ('X', 'Y' or 'Z'), read at each move: holding X, Y or Z locks a middle-drag move to
-    /// that world axis, and X or Y a Ctrl+middle turn to a turn about it. Z during a turn does not lock it (the turn stays
-    /// free; what Z should do there is not decided).</summary>
+    /// that world axis, and a Shift+middle turn to a turn about it (item 50: Z too, a turn about the upright only).</summary>
     internal Func<char?> AxisHeld = () => null;
     /// <summary>The axis the drag is locked to now, or null; the handle draws it as a long line in the axis's colour.</summary>
     internal char? LockedAxis { get; private set; }
@@ -152,7 +151,7 @@ internal sealed class ViewInput
         if (_freeMoved) _session.Preview(key, FreePose(_freeAt)); else SetLock(LockFor(AxisHeld()));
     }
 
-    char? LockFor(char? held) => _free == Free.Turn ? (held is 'X' or 'Y' ? held : null) : held;
+    static char? LockFor(char? held) => held;
 
     void SetLock(char? axis)
     {
@@ -164,7 +163,7 @@ internal sealed class ViewInput
             : $"move locked to the {x} axis while {x} is held");
     }
 
-    /// <summary>A middle press on the selected object's view starts a free move (or, with Ctrl, a free turn); it needs
+    /// <summary>A middle press on the selected object's view starts a free move (or, with Shift, a free turn); it needs
     /// no handle, and nothing is staged until the release.</summary>
     internal void OnMiddlePress(Vector2 px, bool turn)
     {
@@ -283,13 +282,13 @@ internal sealed class ViewInput
     }
     internal Action<string>? HandleToggled;
 
-    /// <summary>Told once a session, the first time Ctrl+middle turns an object drawn far from its record's origin (round 3,
+    /// <summary>Told once a session, the first time a Shift+middle turn turns an object drawn far from its record's origin (round 3,
     /// point 10): the turn is about the origin, as the game turns it, so the mesh swings on a wide arc.</summary>
     internal Action<string>? Told;
     bool _toldTurnArc;
     /// <summary>How far, in units, the drawn handle may sit from the record's origin before a turn is said to swing.</summary>
     internal const float TurnArcUnits = 64f;
-    internal const string TurnArcWords = "Ctrl+middle turns an object about its own origin, as the game does; this one is drawn far from it, so it swings on a wide arc.";
+    internal static string TurnArcWords => $"{ViewGestures.Keys(ViewGestures.Act.FreeTurn)} turns an object about its own origin, as the game does; this one is drawn far from it, so it swings on a wide arc.";
 
     RefPlacementEdit.Pose DragPose(Vector2 from, Vector2 to)
     {

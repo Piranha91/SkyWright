@@ -331,10 +331,10 @@ public class ClickTests
         Assert.Equal(20f + 240f, fe.After.Position.Y, 1);
     }
 
-    /// <summary>C17: X or Y held during a Ctrl+middle turn turns the object about that world axis only, by the mouse's travel
-    /// square to the axis on screen; Z held during a turn does not lock it (the turn stays free).</summary>
+    /// <summary>C17 and item 50: X, Y or Z held during a Shift+middle turn turns the object about that world axis only, by the
+    /// mouse's travel square to the axis on screen (Z, seen end-on from above, by the sideways travel).</summary>
     [Fact]
-    public void A_middle_turn_with_X_or_Y_held_turns_about_that_axis_and_Z_leaves_it_free()
+    public void A_middle_turn_with_an_axis_key_held_turns_about_that_axis_only()
     {
         foreach (var key in new[] { 'X', 'Y' })
         {
@@ -351,11 +351,28 @@ public class ClickTests
         var (zin, zs, _) = Perspective(new Vec3(0, 0, -1000), new Vector3(0, 0, -1000));
         zin.AxisHeld = () => 'Z';
         zin.OnMiddlePress(new Vector2(0, 0), turn: true);
-        Assert.Null(zin.LockedAxis);
-        zin.OnMiddleRelease(new Vector2(60, 0));
+        Assert.Equal('Z', zin.LockedAxis);
+        zin.OnMiddleRelease(new Vector2(60, 60));                          // a diagonal drag: about Z only, no tip
         var ze = Assert.Single(zs.Pending);
-        var spin = RefPlacementEdit.Turned(new Vec3(0, 0, 0), Vector3.UnitZ, float.DegreesToRadians(-30f));   // the free turn's spin
-        Assert.Equal(spin.Z, ze.After.Rotation.Z, 3);
+        var spin = RefPlacementEdit.Turned(new Vec3(0, 0, 0), Vector3.UnitZ, float.DegreesToRadians(-30f));
+        Assert.Equal(spin.X, ze.After.Rotation.X, 3); Assert.Equal(spin.Y, ze.After.Rotation.Y, 3); Assert.Equal(spin.Z, ze.After.Rotation.Z, 3);
+    }
+
+    /// <summary>Item 50: the middle button's press, by the mouse message's own flags: Shift turns, bare moves, and Ctrl (the
+    /// old turn) is refused with a sentence naming the new gestures; the tips name the gestures from the same table.</summary>
+    [Fact]
+    public void The_middle_press_turns_with_Shift_moves_bare_and_refuses_Ctrl()
+    {
+        const long button = 0x10;                                          // MK_MBUTTON, always set on the press
+        Assert.Equal(ViewGestures.Middle.Move, ViewGestures.MiddleFor(button));
+        Assert.Equal(ViewGestures.Middle.Turn, ViewGestures.MiddleFor(button | ViewGestures.MkShift));
+        Assert.Equal(ViewGestures.Middle.Turn, ViewGestures.MiddleFor(button | ViewGestures.MkShift | ViewGestures.MkControl));
+        Assert.Equal(ViewGestures.Middle.Refused, ViewGestures.MiddleFor(button | ViewGestures.MkControl));
+        Assert.Equal("Ctrl+middle-drag does nothing now: Shift+middle-drag turns the selected object, middle-drag moves it.", ViewGestures.CtrlMiddleWords);
+        Assert.Contains("Shift+middle-drag turns it freely", ViewGestures.SnapTip);
+        Assert.StartsWith("Shift+middle-drag turns an object", ViewInput.TurnArcWords);
+        Assert.Equal(ViewGestures.All.Count, ViewGestures.All.Select(g => g.Act).Distinct().Count());   // one gesture per action
+        Assert.Equal(ViewGestures.All.Count, ViewGestures.All.Select(g => g.Keys).Distinct().Count());  // no gesture does two
     }
 
     /// <summary>C17: a move locked to the axis the eye looks along cannot follow the mouse: it stays and says why, once.</summary>

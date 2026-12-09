@@ -782,7 +782,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             }
             case 0x201: OnPress(p); break;                                   // WM_LBUTTONDOWN
             case 0x202: OnRelease(p); break;                                 // WM_LBUTTONUP
-            case 0x207: _input.OnMiddlePress(p, turn: (wParam.ToInt64() & 0x8) != 0); break;   // WM_MBUTTONDOWN (MK_CONTROL: turn)
+            case 0x207:                                                      // WM_MBUTTONDOWN: item 50's gestures, from their one table
+                switch (ViewGestures.MiddleFor(wParam.ToInt64()))
+                {
+                    case ViewGestures.Middle.Move: _input.OnMiddlePress(p, turn: false); break;
+                    case ViewGestures.Middle.Turn: _input.OnMiddlePress(p, turn: true); break;
+                    default: Shell.SetBanner(ViewGestures.CtrlMiddleWords); break;
+                }
+                break;
             case 0x208:                                                      // WM_MBUTTONUP: one staged edit
                 try { _input.OnMiddleRelease(p); }
                 catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
@@ -3408,7 +3415,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         noOthers.Click += (_, _) => { var s = AnswerNudge(false); Say(s); };
         NudgeChanged += () => yesOthers.Visibility = noOthers.Visibility = _question is null ? Visibility.Collapsed : Visibility.Visible;
         row.Children.Add(yesOthers); row.Children.Add(noOthers);
-        var snap = new ComboBox { Margin = new Thickness(4), ToolTip = "snap moves to a grid and turns to a step. Drag the handle to move or turn along one axis; middle-drag moves the selected object freely (hold X, Y or Z to keep it on that axis), Ctrl+middle-drag turns it freely (hold X or Y to turn it about that axis)", ItemsSource = new[] { "no snap", "grid 1", "grid 8", "grid 32", "grid 128", "turn 5°", "turn 15°", "turn 45°" }, SelectedIndex = 0 };
+        var snap = new ComboBox { Margin = new Thickness(4), ToolTip = ViewGestures.SnapTip, ItemsSource = new[] { "no snap", "grid 1", "grid 8", "grid 32", "grid 128", "turn 5°", "turn 15°", "turn 45°" }, SelectedIndex = 0 };
         snap.SelectionChanged += (_, _) =>
         {
             var t = (string)snap.SelectedItem;
