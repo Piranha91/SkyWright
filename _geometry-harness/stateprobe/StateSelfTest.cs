@@ -128,6 +128,15 @@ static class StateSelfTest
         var rug = Gate(cell, Block(new(255, 255, 0), new(275, 275, 4)));
         t.Check("ST-R110 a rug under the step, with the over-cut triangle in its route window, never enters (the band test comes before the over-cut test)",
                 rug == (RouteCutVerdict.None, RouteGate.NeverEntersWhy), $"{rug}");
+        // R112: a box over a strip inside T1's 12 u inset along x = 500 cuts nothing; a post under it stands Under and is not
+        // tested (the stand is asked whenever a box meets the object's query, as before the gate had its trigger); with no box
+        // the cheap test calls it "never enters", for it lies within the 12 u inset by the edge (R120, step 5)
+        var stripCell = NavCell.Cut(new[] { big }, new[] { Block(new(492, 300, 0), new(510, 340, 120)) }, none, top, top);
+        var underStrip = Gate(stripCell, Block(new(494, 310, 0), new(498, 330, 100)));
+        var underStripUncut = Gate(uncut, Block(new(494, 310, 0), new(498, 330, 100)));
+        t.Check("ST-R112 a post under a navcut box that cuts no triangle (a strip inside the inset) stands Under and is not tested; with no box the cheap test says never enters (R120)",
+                stripCell.Ground.CutPerBox[0] == 0 && underStrip == (RouteCutVerdict.Unjudgeable, NavcutRule.NotTested(NavcutRule.CutStand.Under)) && underStripUncut == (RouteCutVerdict.None, RouteGate.NeverEntersWhy),
+                $"box cut {stripCell.Ground.CutPerBox[0]}; under it {underStrip}; no box {underStripUncut}");
         // R76: an obstacle whose shape could not be read (no columns) is said as such wherever it stands, never "never enters"
         var unread = GateOf(uncut, null, nearEdge.World);
         t.Check("ST-R76 an obstacle whose shape could not be read, on uncut ground, is not tested with that reason",

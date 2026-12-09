@@ -307,6 +307,19 @@ static class BlockNavcutRuleSelfTest
             var gRug = Gate(bigCell, rug.Columns, rug.World);
             t.Check("BN-R110 a rug under the step, with an over-cut triangle in its route window, never enters (the band test comes before the over-cut test)",
                     gRug == (RouteGate.Outcome.NeverEnters, RouteGate.NeverEntersWhy, NavcutRule.CutStand.None), $"{gRug}");
+            // BN-R112: a box over a strip inside T1's 12 u inset along its edge x = 500 (x 492..510, y 300..340) cuts nothing,
+            // so no removed triangle is in any window; a post under it (x 494..498) stands Under and is not tested, as stateprobe
+            // asked before the gate had its trigger. With the box not present the cheap test calls it "never enters": it lies
+            // within the 12 u inset by the edge (R120, step 5: the cheap test's inset, not this gate's trigger).
+            var strip = Solid(501, 320, 9, 20, 120);
+            var stripCell = RouteGate.CellCut.Of(new[] { big }, new[] { strip }, none, Top, Top);
+            var underStrip = Solid(496, 320, 2, 10, 100);
+            var gStrip = Gate(stripCell, underStrip.Columns, underStrip.World);
+            var gStripUncut = Gate(bigUncut, underStrip.Columns, underStrip.World);
+            t.Check("BN-R112 a post under a navcut box that cuts no triangle (a strip inside the inset) stands Under and is not tested; with no box the cheap test says never enters (R120)",
+                    stripCell.CutPerBox[0] == 0 && gStrip.G == RouteGate.Outcome.NotTested && gStrip.S == NavcutRule.CutStand.Under
+                    && gStripUncut.G == RouteGate.Outcome.NeverEnters,
+                    $"box cut {stripCell.CutPerBox[0]}; under it {gStrip}; no box {gStripUncut}");
             // BN-R81b: the gate's cheap test runs at the band's nominal top (CellCut.FilterTop), not the cut's (the controller's,
             // lower): it reads from the navmesh while the measurement stands the band on the physical floor. A wall across the
             // corridor at x 500 whose solid spans z 120..200 is inside the band only between the cut's top (112) and the

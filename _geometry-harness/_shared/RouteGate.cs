@@ -7,8 +7,9 @@ using SkyWright.Engine;
 // cell's cut itself (CellCut, built by CellCut.Of, the one builder both probes use), so the same object near the same navcut
 // box gets the same answer in both, at one top: the top the cell's ground was cut with. First the base record's type: a
 // Door is passable by design (the navmesh runs through the doorway), a MoveableStatic is pushed aside (Part C's urn); both
-// are set aside, whatever stands near them. Then, when the cell has a present navcut box and the object's route window
-// holds a triangle the cut removed (the gate's own trigger), where the object stands against the boxes (NavcutRule.Stand):
+// are set aside, whatever stands near them. Then, when the cell has a present navcut box and either a box meets the object's
+// own query (what Stand reads: a box over a strip inside a triangle's inset cuts nothing, but an object under it stands
+// Under, R112) or the object's route window holds a triangle the cut removed, where it stands against the boxes (NavcutRule.Stand):
 // under, beside or across one, it is not tested, with the rule's reason; and (R41's fallback) when a removed triangle in
 // that window is over-cut, the path left around it is not the game's, so it is not tested either. Then whether a navcut
 // primitive the cut leaves out (not a box, B14) lies near it (R43). (R110, R114) After the stand and before over-cut ground
@@ -70,7 +71,7 @@ static class RouteGate
         var aside = SetAside(baseType, out why);
         if (aside != Outcome.Measure) return aside;
         var removed = cut.Boxes.Count > 0 ? RemovedInWindow(cut, world) : new List<(int Nav, int Tri)>();
-        if (removed.Count > 0)
+        if (removed.Count > 0 || cut.Boxes.Count > 0 && BoxMeetsQuery(cut, world))
         {
             standing = NavcutRule.Stand(cut.Index, cut.RemovedByCut, columns, world, cut.Boxes, NavcutRule.CutClearance, cut.Top, NavcutRule.CutInset);
             if (NavcutRule.NotTested(standing) is { } notTested) { why = notTested; return Outcome.NotTested; }
@@ -84,6 +85,16 @@ static class RouteGate
         if (!EntersActorColumn(cut.Index, columns, SpatialOverlap.GrowDown(world, cut.FilterTop), cut.FilterTop)) { why = NeverEntersWhy; return Outcome.NeverEnters; }
         why = "";
         return Outcome.Measure;
+    }
+
+    /// <summary>R112: does any of the cell's present navcut boxes meet the object's own query (its world box grown down by
+    /// the cut's top), the ground <see cref="NavcutRule.Stand"/> reads? Under and Straddles need such a box.</summary>
+    static bool BoxMeetsQuery(CellCut cut, Aabb world)
+    {
+        if (world.IsEmpty) return false;
+        var q = SpatialOverlap.GrowDown(world, cut.Top);
+        return cut.Boxes.Any(b => !b.World.IsEmpty && b.World.Min.X <= q.Max.X && b.World.Max.X >= q.Min.X && b.World.Min.Y <= q.Max.Y
+                                  && b.World.Max.Y >= q.Min.Y && b.World.Min.Z <= q.Max.Z && b.World.Max.Z >= q.Min.Z);
     }
 
     /// <summary>The triangles the cut removed within the object's route window: its world box grown down by the cut's top and
