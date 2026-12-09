@@ -114,6 +114,44 @@ public class ControlsTests
         finally { G.ResetAll(); Directory.Delete(dir, recursive: true); }
     }
 
+    /// <summary>R19: controls the modder swapped or passed round in a chain survive a restart: the file's entries are read
+    /// first and the finished set judged as a whole, so only an entry that still clashes is refused (keeping its default).</summary>
+    [Fact]
+    public void Swapped_and_chained_controls_survive_a_restart_and_only_a_real_clash_is_refused()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "sw-controls-r19-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, LauncherSettings.FileName);
+        try
+        {
+            G.ResetAll();
+            // made as a modder makes them, one at a time through a free gesture: a swap (Undo and the handle) and a chain of three
+            G.Set(G.Act.Undo, "Ctrl+P"); G.Set(G.Act.ToggleHandle, "Ctrl+Z"); G.Set(G.Act.Undo, "H");
+            G.Set(G.Act.LockX, "P"); G.Set(G.Act.LockZ, "X"); G.Set(G.Act.LockY, "Z"); G.Set(G.Act.LockX, "Y");
+            var saved = G.ToSettings()!;
+            Assert.Equal(new Dictionary<string, string> { ["LockX"] = "Y", ["LockY"] = "Z", ["LockZ"] = "X", ["ToggleHandle"] = "Ctrl+Z", ["Undo"] = "H" }, saved);
+            Assert.Null(LauncherSettings.Save(path, new LauncherSettings(null, null, null, null, null, Controls: saved)));
+            G.ResetAll();
+            Assert.Null(G.FromSettings(LauncherSettings.Load(path).Settings!.Controls));          // as after a restart: nothing refused
+            Assert.Equal("H", G.Keys(G.Act.Undo));
+            Assert.Equal("Ctrl+Z", G.Keys(G.Act.ToggleHandle));
+            Assert.Equal(("Y", "Z", "X"), (G.Keys(G.Act.LockX), G.Keys(G.Act.LockY), G.Keys(G.Act.LockZ)));
+
+            // a real clash in the finished set: the show-original key on X, which the chain gives the Z lock; it alone keeps its default
+            var said = G.FromSettings(new Dictionary<string, string> { ["LockX"] = "Y", ["LockY"] = "Z", ["LockZ"] = "X", ["ShowOriginal"] = "X" });
+            Assert.Equal("the settings file's controls could not all be used (show the edited objects where they were (held): X already does \"keep a free move "
+                       + "or turn on the Z axis (held during the drag)\"; choose another, or give that one another gesture first), so that one keeps its default.", said);
+            Assert.Equal(("Y", "Z", "X", "Space"), (G.Keys(G.Act.LockX), G.Keys(G.Act.LockY), G.Keys(G.Act.LockZ), G.Keys(G.Act.ShowOriginal)));
+
+            // half a swap is a clash with the other's default: refused, and nothing else moves
+            said = G.FromSettings(new Dictionary<string, string> { ["Undo"] = "H" });
+            Assert.Equal("the settings file's controls could not all be used (take back the last staged edit: H already does \"hide or show the move handle\"; "
+                       + "choose another, or give that one another gesture first), so that one keeps its default.", said);
+            Assert.Equal(("Ctrl+Z", "H"), (G.Keys(G.Act.Undo), G.Keys(G.Act.ToggleHandle)));
+        }
+        finally { G.ResetAll(); Directory.Delete(dir, recursive: true); }
+    }
+
     /// <summary>Through the real path: the launcher's restore takes the file's controls, says one it could not use, and the
     /// settings it writes back keep the good one.</summary>
     [Fact]

@@ -157,21 +157,42 @@ internal static class ViewGestures
     internal static Dictionary<string, string>? ToSettings() =>
         Chosen.Count == 0 ? null : Chosen.OrderBy(kv => kv.Key).ToDictionary(kv => kv.Key.ToString(), kv => Text(kv.Value, Info(kv.Key).Kind));
 
-    /// <summary>Take the gestures a settings file holds. An entry that names no action, is not a gesture, or takes a gesture
-    /// another action has keeps its default and is said, once, in the sentence returned (null when every entry was taken).</summary>
+    /// <summary>Take the gestures a settings file holds. Every entry is read first and the finished set judged as a whole
+    /// (R19), so controls the modder swapped or passed round in a chain come back as saved. An entry that names no action, is
+    /// not a gesture, or still takes a gesture another action has in the finished set (the later of two entries in the file,
+    /// or the entry against a control left at its default) keeps its default and is said, once, in the sentence returned, in
+    /// the file's order (null when every entry was taken).</summary>
     internal static string? FromSettings(IReadOnlyDictionary<string, string>? saved)
     {
         Chosen.Clear();
-        var bad = new List<string>();
+        var bad = new List<(int At, string Said)>();
+        var taken = new List<(int At, Act Act, Gesture G)>();
+        int at = 0;
         foreach (var (name, text) in saved ?? new Dictionary<string, string>())
         {
-            if (!Enum.TryParse<Act>(name, ignoreCase: false, out var act) || !Enum.IsDefined(act)) { bad.Add($"'{name}' names no control"); continue; }
-            try { Set(act, text); }
-            catch (InvalidOperationException ex) { bad.Add($"{Info(act).Does}: {ex.Message.TrimEnd('.')}"); }
+            at++;
+            if (!Enum.TryParse<Act>(name, ignoreCase: false, out var act) || !Enum.IsDefined(act)) { bad.Add((at, $"'{name}' names no control")); continue; }
+            try { taken.Add((at, act, Parse(Info(act).Kind, text, Info(act).Does))); }
+            catch (InvalidOperationException ex) { bad.Add((at, $"{Info(act).Does}: {ex.Message.TrimEnd('.')}")); }
         }
+        // the finished set: refuse the later entry of a clash until none is left (each pass drops one entry, so it ends)
+        while (true)
+        {
+            Gesture Final(Act a) => taken.FindIndex(t => t.Act == a) is var i and >= 0 ? taken[i].G : Default(a);
+            var clash = (from t in taken
+                         from o in All
+                         where o.Act != t.Act && Same(Final(o.Act), t.G)
+                         let other = taken.FindIndex(x => x.Act == o.Act)
+                         where other < 0 || taken[other].At < t.At
+                         select (t, o)).FirstOrDefault();
+            if (clash.o is null) break;
+            taken.Remove(clash.t);
+            bad.Add((clash.t.At, $"{Info(clash.t.Act).Does}: {Text(clash.t.G, Info(clash.t.Act).Kind)} already does \"{clash.o.Does}\"; choose another, or give that one another gesture first"));
+        }
+        foreach (var (_, act, g) in taken) if (Same(g, Default(act))) Chosen.Remove(act); else Chosen[act] = g;
         Changed?.Invoke();
         return bad.Count == 0 ? null
-            : $"the settings file's controls could not all be used ({string.Join("; ", bad)}), so {(bad.Count == 1 ? "that one keeps its" : "those keep their")} default.";
+            : $"the settings file's controls could not all be used ({string.Join("; ", bad.OrderBy(b => b.At).Select(b => b.Said))}), so {(bad.Count == 1 ? "that one keeps its" : "those keep their")} default.";
     }
 
     // ---- decoding what the view receives -------------------------------------------------------------------------------
