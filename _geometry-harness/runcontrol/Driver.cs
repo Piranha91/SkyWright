@@ -166,7 +166,7 @@ public sealed class Driver
                 {
                     WriteStatus(outDir, new PyDict { ["status"] = "incomplete", ["stoppedAt"] = name, ["sentence"] = shortBy, ["at"] = PyText.UtcNowPlus() });
                     Report.Error(ScanRefusal.Line(shortBy, name));
-                    return Exit.Refused;
+                    return Exit.Choice;   // B-1: the modder's disk
                 }
             }
             sizeBefore ??= Hashing.UniqueBytes(outDir, topFiles: false);
@@ -195,7 +195,7 @@ public sealed class Driver
                 if (blocks)
                 {
                     Report.Error(ScanRefusal.Line(r.Message, name));
-                    return Exit.Refused;
+                    return Exit.Of(r);
                 }
                 Report.Line($"{name}: refused, not blocking: {r.Message}");
                 refusals.Add(new PyDict { ["stage"] = name, ["sentence"] = r.Message });

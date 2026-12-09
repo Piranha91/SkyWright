@@ -16,21 +16,21 @@ public static class InPlaceResolve
         string prof = ctx.Profile;
         string pdir = PyPath.Join(ctx.Folders.ProfilesDir, prof);
         if (!File.Exists(PyPath.Join(pdir, "modlist.txt")))
-            throw new Refusal($"the profile {prof} has no readable modlist.txt at {PyOrder.Fwd(pdir)}; name a profile of this instance.");
+            throw new ChoiceRefusal($"the profile {prof} has no readable modlist.txt at {PyOrder.Fwd(pdir)}; name a profile of this instance.");
         var comp = Mo2LoadOrder.ReadComposition(pdir);
         var sel = Py.Strs(Py.DictOrEmpty(ctx.Entry.Get("selection")).Get("mods"));
-        if (sel.Count == 0) throw new Refusal("the selection names no mod folder; tick at least one of the profile's mods.");
+        if (sel.Count == 0) throw new ChoiceRefusal("the selection names no mod folder; tick at least one of the profile's mods.");
         var known = comp.EnabledMods.Concat(comp.DisabledMods).Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
         foreach (string m in sel)
             if (!known.Contains(PyText.Lower(m)))
-                throw new Refusal($"{m} is not a mod folder of profile {prof}; pick one of the mods its modlist.txt lists.");
+                throw new ChoiceRefusal($"{m} is not a mod folder of profile {prof}; pick one of the mods its modlist.txt lists.");
         var selLow = sel.Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
         var choice = PluginChoice.Read(ctx.Entry, sel, ctx.Folders.ModsDir, prof, ProfilePlugins.Loads(comp), comp.EnabledMods, ProfilePlugins.AlwaysLoaded(comp));
         var enabledLow = comp.EnabledMods.Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
         var switchedOn = comp.DisabledMods.Where(m => selLow.Contains(PyText.Lower(m))).ToList();   // selected mods MO2 has disabled
         foreach (string need in new[] { "loadorder.txt", "plugins.txt" })
             if (!File.Exists(PyPath.Join(pdir, need)))
-                throw new Refusal($"the profile {prof} has no {need} at {PyOrder.Fwd(pdir)}, so its load order cannot be read; open the "
+                throw new ChoiceRefusal($"the profile {prof} has no {need} at {PyOrder.Fwd(pdir)}, so its load order cannot be read; open the "
                                   + "profile in MO2 once so it writes the file, or pick another profile.");
         var order = Py.Strs(ctx.Names.Many(comp.OrderedPluginNames));
         // a name plugins.txt lists without `*` is unchecked and does not load; every other name in loadorder.txt loads
@@ -109,15 +109,15 @@ public static class InPlaceResolve
                         if (mMod is not null) continue;
                         // R101: no mod folder has it; the game's Data or MO2's overwrite may, without loadorder.txt listing it
                         if (!copiesAnywhere.Value.TryGetValue(PyPath.Name(m), out var copy))
-                            throw new Refusal($"{who} needs {m}, which is not installed; install it, or {Untick(p, pMod)}.");
+                            throw new ChoiceRefusal($"{who} needs {m}, which is not installed; install it, or {Untick(p, pMod)}.");
                         string where = LayerInView(copy, allMods, modsDir, dataDir, overwriteDir) == "overwrite" ? "MO2's overwrite folder" : "the game's Data folder";
-                        throw new Refusal($"{who} needs {m}, which is in {where} but the profile's loadorder.txt does not list it; "
+                        throw new ChoiceRefusal($"{who} needs {m}, which is in {where} but the profile's loadorder.txt does not list it; "
                                           + $"open the profile in MO2 once so it lists {m}, or {Untick(p, pMod)}.");
                     }
                 }
                 bool sameMod = mMod is null || string.Equals(mMod, pMod, StringComparison.OrdinalIgnoreCase);
                 bool masterHasBox = !modOff && (leftOutMod.ContainsKey(m) || (mMod is not null && selLow.Contains(PyText.Lower(mMod))));
-                throw new Refusal($"{who} needs {(sameMod ? m : $"{m} of {mMod}")}, "
+                throw new ChoiceRefusal($"{who} needs {(sameMod ? m : $"{m} of {mMod}")}, "
                                   + (masterHasBox ? $"which is unticked; tick {m} too"
                                      : "which is off in MO2; " + (modOff
                                          ? (unchecked_.Contains(m) ? $"enable {mMod} in MO2 and check {m} in its Plugins tab" : $"enable {mMod} in MO2")
@@ -128,7 +128,7 @@ public static class InPlaceResolve
         // R13: what the ticks say is what loads; a plugin shown ticked that this view does not load is refused, never dropped
         foreach (var (mod, p) in choice.ShownTicked)
             if (!cPlugins.Contains(p, StringComparer.OrdinalIgnoreCase))
-                throw new Refusal(choice.UntickedIn(p) is { } other
+                throw new ChoiceRefusal(choice.UntickedIn(p) is { } other
                     ? $"{p} is ticked in {mod} but unticked in {other}; it is one plugin in the load order, so tick or untick it in both."
                     : $"{p} of {mod} is ticked, but the profile's loadorder.txt does not list it, so it cannot be placed as MO2 would; "
                       + $"open the profile in MO2 once so it lists {p}, or untick it.");

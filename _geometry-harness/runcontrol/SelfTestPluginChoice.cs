@@ -34,7 +34,7 @@ public static partial class SelfTest
     static string? RefusesExactly(Action act, string sentence)
     {
         try { act(); }
-        catch (Refusal r) { return Same("refusal", r.Message, sentence); }
+        catch (Refusal r) { return Same("refusal", r.Message, sentence) ?? (Exit.Of(r) == Exit.Choice ? null : $"'{r.Message}' ends with exit {Exit.Of(r)}, not the choice exit {Exit.Choice}"); }
         return $"expected the refusal '{sentence}'; it was accepted";
     }
 

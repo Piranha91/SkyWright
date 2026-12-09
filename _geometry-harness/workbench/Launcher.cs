@@ -89,8 +89,8 @@ internal sealed class Launcher : IAsyncDisposable
     internal Func<string?>? BeforeRun { get; set; }
     internal string RunState { get; private set; } = "idle";
     internal string? RunRefusal { get; private set; }
-    /// <summary>R103: the scan's own program refused (runcontrol's refusal line and its exit, <see cref="ScanRefusal"/>):
-    /// <see cref="RunRefusal"/> is its sentence alone, the scan's answer, not a crash.</summary>
+    /// <summary>R103, B-1: the scan's own program refused the modder's own choices (its exit <see cref="ScanRefusal.Choice"/>,
+    /// with its refusal line): <see cref="RunRefusal"/> is its sentence alone, the scan's answer, not a crash.</summary>
     internal bool RunRefusedByScan { get; private set; }
 
     // ---- the settings file (free mode), the probes of the current run, and what was aborted
@@ -1220,30 +1220,37 @@ internal sealed class Launcher : IAsyncDisposable
                         _activeRun = run; Untied = run.Untied;
                         if (_groupAborted) _stopTask ??= StopAndRecord(run);
                     }
-                    string? refusedSaid = null;   // R103: the program's own refusal sentence, when it said one
+                    string? refusedSaid = null;   // R103: the program's own refusal sentence, on its error stream, when it said one
                     void Out(string line)
                     {
                         lock (w) w.WriteLine(line);
                         RunLine = line;
-                        if (ScanRefusal.SentenceOf(line) is { } said) refusedSaid = said;
                         if (line.StartsWith("preparation: ", StringComparison.Ordinal)) PrepNote = PrepWords(line["preparation: ".Length..]);
                         if (line.StartsWith("scope: ", StringComparison.Ordinal)) ScopeNote = line["scope: ".Length..];
                     }
-                    void Err(string line) { lock (w) w.WriteLine(line); if (line.Trim().Length > 0) RunLine = line; if (ScanRefusal.SentenceOf(line) is { } said) refusedSaid = said; }
+                    string? lastErr = null;   // B-1: the error stream's last line, what a failure is quoted by (the two pumps race)
+                    void Err(string line)
+                    {
+                        lock (w) w.WriteLine(line);
+                        if (line.Trim().Length > 0) { RunLine = line; lastErr = line; }
+                        if (ScanRefusal.SentenceOf(line) is { } said) refusedSaid = said;
+                    }
                     var reading = new[] { Task.Run(() => Pump(run.Out, Out)), Task.Run(() => Pump(run.Err, Err)) };
                     var (_, code) = WaitAndSettle(run, reading);
                     Task? stopping;
                     lock (_gate) { stopping = _stopTask; _activeRun = null; }
                     stopping?.GetAwaiter().GetResult();
                     if (_groupAborted) return;
-                    // R103: a refusal is the scan's answer: its sentence alone, where the modder is looking
-                    if (code == ScanRefusal.Exit && refusedSaid is { } refusal)
+                    // R103, B-1: a refusal of the modder's own choices is the scan's answer: its sentence alone, where the modder is
+                    // looking. Its exit is the mark (ScanRefusal.Choice); every other exit, a refusal line or not, is a failure,
+                    // shown in the crash frame with the log
+                    if (code == ScanRefusal.Choice && refusedSaid is { } refusal)
                     {
                         lock (_gate) { RunState = "refused"; RunRefusedByScan = true; RunRefusal = char.ToUpperInvariant(refusal[0]) + refusal[1..]; }
                         return;
                     }
                     if (code is not { } exit || !step.Accepted.Contains(exit))
-                        throw new InvalidOperationException($"the scan's program ended with exit code {code?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}, and the last thing it said was \"{RunLine?.Trim()}\"");
+                        throw new InvalidOperationException($"the scan's program ended with exit code {code?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}, and the last thing it said was \"{(refusedSaid ?? lastErr ?? RunLine)?.Trim()}\"");
                 }
                 if (_groupAborted) { }                                                     // AbortRun said so already
                 else if (File.Exists(Path.Combine(bundle, "manifest.json")))

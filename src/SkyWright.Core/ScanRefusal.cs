@@ -7,8 +7,12 @@ namespace SkyWright.Core;
 /// scan's answer, not a crash.</summary>
 public static class ScanRefusal
 {
-    /// <summary>The exit code of a program that refused.</summary>
+    /// <summary>The exit code of a program that refused or failed: the Start tab shows it in the crash frame, with the log.</summary>
     public const int Exit = 2;
+
+    /// <summary>B-1: the exit code of a scan that refused the modder's own choices (their ticks, profile, folders, disk):
+    /// the scan's answer, which the Start tab shows as its sentence alone. This exit, not the line's text, is the mark.</summary>
+    public const int Choice = 4;
 
     const string Mark = "REFUSED: ";
 

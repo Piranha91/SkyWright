@@ -43,17 +43,17 @@ public sealed class PluginChoice
         foreach (var (mod, value) in raw)
         {
             if (!selectedMods.Any(m => string.Equals(m, mod, StringComparison.OrdinalIgnoreCase)))
-                throw new Refusal($"the plugin choice names {mod}, which is not a ticked mod of profile {profile}; tick the mod or leave it out of the choice.");
+                throw new ChoiceRefusal($"the plugin choice names {mod}, which is not a ticked mod of profile {profile}; tick the mod or leave it out of the choice.");
             var ticked = Py.Strs(value);
             if (ticked.Count == 0)
-                throw new Refusal($"no plugin of {mod} is ticked; tick at least one of its plugins, or untick the mod.");
+                throw new ChoiceRefusal($"no plugin of {mod} is ticked; tick at least one of its plugins, or untick the mod.");
             var files = PluginFilesOf(modsDir, mod);
             foreach (string p in ticked)
                 if (!files.Contains(p))
-                    throw new Refusal($"{p} is not a plugin in the folder of {mod}; tick one of its plugins ({string.Join(", ", files.Order(StringComparer.OrdinalIgnoreCase))}).");
+                    throw new ChoiceRefusal($"{p} is not a plugin in the folder of {mod}; tick one of its plugins ({string.Join(", ", files.Order(StringComparer.OrdinalIgnoreCase))}).");
             // R80: a plugin the game always loads cannot be left out of a mod that is ticked
             if (files.Where(always.Contains).FirstOrDefault(p => !ticked.Contains(p, StringComparer.OrdinalIgnoreCase)) is { } kept)
-                throw new Refusal(ProfilePlugins.AlwaysLoadedWhy(kept, mod) + "; tick it.");
+                throw new ChoiceRefusal(ProfilePlugins.AlwaysLoadedWhy(kept, mod) + "; tick it.");
             chosen[mod] = (mod, new HashSet<string>(ticked, StringComparer.OrdinalIgnoreCase));
         }
         foreach (string sm in selectedMods)

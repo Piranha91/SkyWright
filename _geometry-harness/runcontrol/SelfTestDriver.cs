@@ -35,7 +35,7 @@ public static partial class SelfTest
             catch (Refusal r)
             {
                 stderr.WriteLine(ScanRefusal.Line($"{r.Message}"));
-                exit = Exit.Refused;
+                exit = Exit.Of(r);
             }
             return (exit, stdout.ToString(), stderr.ToString());
         }
@@ -192,7 +192,7 @@ public static partial class SelfTest
             machine["heavyPrefix"] = Py.Objs(["--min-disk", $"{drive}=1000000000"]);
             var p = new StandInPipeline(t.At("alone/run"), CountedRes(t), machine);
             var (rc, ran) = p.Run(Json("{\"evaluation\": {}}"));
-            if (rc != Exit.Refused || ran.Count > 0) return $"a short disk must stop the run before any stage, got exit {rc}, ran {Ran(ran)}";
+            if (rc != Exit.Choice || ran.Count > 0) return $"a short disk must stop the run before any stage, got exit {rc}, ran {Ran(ran)}";
             var status = D(PyJson.ReadPipelineFile(PyPath.Join(p.Out, "status.json")));
             return (status.Get("sentence") as string ?? "").Contains("a test figure") ? null : $"the refusal does not name its figure: {PyJson.Dumps(status)}";
         });
@@ -735,7 +735,7 @@ public static partial class SelfTest
                                               new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
                 const string want = "scope: REFUSED: the profile without the selected mods would not load: ! REFUSED: MISSING MASTER: 1 plugin names a master the order "
                                     + "does not load. - 'Uses.esp' needs 'Lib.esm'. Tick the mods that need the selection too, or pick another mod.";
-                return exit == Exit.Refused ? Same("refusal", stderr.Trim(), want) : $"exit {exit}: {stderr}";
+                return exit == Exit.Choice ? Same("refusal", stderr.Trim(), want) : $"exit {exit}: {stderr}";
             }
             finally { ChildLaunch.RunJob = saved; }
         });
@@ -761,7 +761,7 @@ public static partial class SelfTest
                                               new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
                 const string want = "scope: REFUSED: the load order this scan checks would not load: ! REFUSED: MISSING MASTER: 1 plugin names a master the order "
                                     + "does not load. - 'Uses.esp' needs 'Lib.esm'. Install or check the master it names, or untick the plugin that needs it.";
-                return exit == Exit.Refused ? Same("refusal", stderr.Trim(), want) : $"exit {exit}: {stderr}";
+                return exit == Exit.Choice ? Same("refusal", stderr.Trim(), want) : $"exit {exit}: {stderr}";
             }
             finally { ChildLaunch.RunJob = saved; }
         });
@@ -826,7 +826,7 @@ public static partial class SelfTest
             File.WriteAllText(PyPath.Join(inst, "ModOrganizer.ini"), "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(P)\n");
             PyJson.WritePipelineFile(t.At("entry.json"), InPlaceEntry(inst, game, ["Lib"], ["geometry.object-overlap"]));
             var (exit, output) = Self(t.At("runlog"), "run", "--entry", t.At("entry.json"), "--out", t.At("out"), "--through", "scope");
-            if (exit != Exit.Refused) return $"exit {exit}: {(output.Length > 600 ? output[^600..] : output)}";
+            if (exit != Exit.Choice) return $"exit {exit}: {(output.Length > 600 ? output[^600..] : output)}";
             if (!output.Contains("MISSING MASTER") || !output.Contains("Uses.esp"))
                 return $"the refusal must come from the order check and name the dependent Uses.esp: {(output.Length > 600 ? output[^600..] : output)}";
             var status = Self(t.At("runlog"), "status", "--out", t.At("out"));

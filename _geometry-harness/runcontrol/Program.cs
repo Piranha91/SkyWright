@@ -118,7 +118,7 @@ try
 catch (Refusal r)
 {
     Console.Error.WriteLine(ScanRefusal.Line($"{r.Message}"));
-    return Exit.Refused;
+    return Exit.Of(r);
 }
 catch (CommandLineTooLongException tooLong)   // a child started outside the stage launcher (the plan's preflight)
 {
@@ -128,12 +128,12 @@ catch (CommandLineTooLongException tooLong)   // a child started outside the sta
 catch (PluginFolderUnreadableException unreadable)   // R94: its one sentence
 {
     Console.Error.WriteLine(ScanRefusal.Line(unreadable.Message));
-    return Exit.Refused;
+    return Exit.Choice;   // B-1: the modder's own folder
 }
 catch (ProfileUnreadableException locked)
 {
     Console.Error.WriteLine(ScanRefusal.Line($"{locked.Message}"));
-    return Exit.Refused;
+    return Exit.Choice;   // B-1: the modder's own profile
 }
 catch (KeyNotFoundException missing)
 {

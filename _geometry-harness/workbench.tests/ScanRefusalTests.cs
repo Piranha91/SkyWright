@@ -56,6 +56,32 @@ public sealed class ScanRefusalTests : IDisposable
         finally { Environment.SetEnvironmentVariable("WB_RUNCONTROL", was); }
     }
 
+    /// <summary>B-1: a scan whose program fails (a child that did not complete, which runcontrol says on a refusal line and
+    /// ends with exit 2) is a failure: the crash frame with the log advice, never the sentence alone. A stand-in program
+    /// in runcontrol's place (the run's test seam) says exactly what runcontrol says when scopeprobe dies, then one more line
+    /// on its output, so the crash sentence must quote the error stream, not whichever stream was read last.</summary>
+    [Fact]
+    public void B1_a_failed_scan_keeps_the_crash_frame_though_it_wrote_a_refusal_line()
+    {
+        var standIn = Path.Combine(_root, "crash.cmd");
+        File.WriteAllText(standIn, "@echo off\r\necho scope: started\r\necho scope: REFUSED: scope of arm combined did not complete (exit -1073741819); read C:/run/scope/candidate-01. 1>&2\r\necho scope: cleaning up\r\nexit /b 2\r\n");
+        string? was = Environment.GetEnvironmentVariable("WB_PIPELINE_CMD");
+        Environment.SetEnvironmentVariable("WB_PIPELINE_CMD", standIn);
+        try
+        {
+            var l = new Launcher { SettingsPath = Path.Combine(_root, "settings.json") };
+            l.OpenProfileAsync("free", Inst, "P", Inst).GetAwaiter().GetResult();
+            l.SetOutput(Path.Combine(_root, "out"));
+            l.SelectMods(new[] { "Multi" }, "set");
+            l.RunChecked();
+            Assert.True(l.RunTask!.Wait(TimeSpan.FromSeconds(60)), "the scan did not end");
+            Assert.True(l.RunState == "refused" && !l.RunRefusedByScan, $"state {l.RunState}, by scan {l.RunRefusedByScan}: {l.RunRefusal}");
+            Assert.Contains("did not complete (exit -1073741819)", l.RunRefusal);
+            Assert.Contains("Check again; if it stops again, send the scan's log", l.RunRefusal);
+        }
+        finally { Environment.SetEnvironmentVariable("WB_PIPELINE_CMD", was); }
+    }
+
     [Fact]
     public void R103_the_refusal_line_has_one_owner_and_other_lines_are_not_refusals()
     {
