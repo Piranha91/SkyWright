@@ -369,6 +369,7 @@ bool drawTerrainLayers = true;
 // first pass and picks the palette colour farthest from both the background and the reserved
 // conflict red; or force one of: green, cyan, magenta, yellow, blue.
 string navColor = "auto";
+var checkedPlugins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 // Background. The frame clears to a pale sky blue: what is behind the geometry IS sky, and
 // a sky-coloured gap reads as sky instead of as a hole in the render. --sky R,G,B overrides,
 // in either 0-255 or 0-1.
@@ -779,6 +780,8 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == "--clear-bounds" && i + 1 < args.Length) clearBounds = args[++i].ToLowerInvariant();
     else if (args[i] == "--inside-bounds" && i + 1 < args.Length) insideBounds = args[++i].ToLowerInvariant();
     else if (args[i] == "--nav-color" && i + 1 < args.Length) navColor = args[++i].ToLowerInvariant();
+    else if (args[i] == "--checked" && i + 1 < args.Length)   // item 60: the checked mod's plugins, the planes' origin is against
+        foreach (var c in args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) checkedPlugins.Add(c);
     else if (args[i] == "--npc" && i + 1 < args.Length) { npcSpecs.Add(args[++i]); textured = true; }
     else if (args[i] == "--npc-no-outfit") npcNoOutfit = true;
     else if (args[i] == "--npc-puck" && i + 1 < args.Length) npcPuck = args[++i].ToLowerInvariant();
@@ -1468,8 +1471,24 @@ var refEditorIdAll = new Dictionary<FormKey, string>();
 // a persistent plane merges into the scene by position, after the walk has decided its cell). The
 // plugins that contribute refs to the TARGET cell and are not a base master make it "contested".
 var planeMarkerKey = new FormKey(ModKey.FromNameAndExtension("Skyrim.esm"), 0x17);
+// item 60: the checked plugins' masters, from their own headers (read once, when the first plane needs them); a checked
+// plugin the order does not hold has none
+var checkedMasters = new Lazy<HashSet<string>>(() =>
+{
+    var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    for (int pi = 0; pi < order.OrderedPaths.Count; pi++)
+    {
+        var path = order.OrderedPaths[pi];
+        if (!checkedPlugins.Contains(Path.GetFileName(path))) continue;
+        var cm = ViewProbe.PluginRead.Open(path, pi, order.OrderedPaths.Count, "the checked plugins' masters");
+        try { foreach (var mr in cm.ModHeader.MasterReferences) set.Add(mr.Master.FileName.String); }
+        finally { (cm as IDisposable)?.Dispose(); }
+    }
+    return set;
+});
 var planeHist = new Dictionary<FormKey, ViewProbe.PlaneHistory>();
 var cellContestedBy = new List<string>();
+var cellPlacedBy = new List<string>();   // item 60: every plugin placing references in the target cell, by the records alone
 // --npc placement watch, same shape as the door watch: every PlacedNpc whose own FormKey OR
 // whose Base is a requested NPC, wherever it lives (per-ref "later plugin wins").
 var npcRefWhere = new Dictionary<FormKey, (FormKey Cell, string? CellEd, PlacedRef Ref)>();
@@ -1871,7 +1890,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     // block describe THIS picture. The process-wide total, which the exit code is spent on, is
     // kept separately and is not cleared here.
     ViewProbe.UnreadableAssets.BeginShot();
-    planeHist.Clear(); cellContestedBy.Clear();
+    planeHist.Clear(); cellContestedBy.Clear(); cellPlacedBy.Clear();
     npcRefWhere.Clear(); npcBaseWhere.Clear(); doorWhere.Clear(); refDeletedBy.Clear();
     winNav.Clear(); navByPlugin.Clear();
     navVersionPlugins.Clear(); foreach (var plugin in cliNavVersionPlugins) navVersionPlugins.Add(plugin);
@@ -2324,6 +2343,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 {
                     cellLabel = cp.CellEditorId ?? cp.Cell.ToString();
                     if (!ViewProbe.PlaneHistory.IsBethesda(plgName) && !cellContestedBy.Contains(plgName)) cellContestedBy.Add(plgName);
+                    if (!cellPlacedBy.Contains(plgName)) cellPlacedBy.Add(plgName);
                 }
             }
             walkCellsSw.Stop();
@@ -2378,6 +2398,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         foreach (var x in f.RefCells) refCellOf[x.Key] = x.Value;
         foreach (var x in f.PlaneHistories) planeHist[x.Key] = x.Value;
         cellContestedBy.AddRange(f.CellContestedBy);
+        cellPlacedBy.AddRange(f.CellPlacedBy);
         foreach (var x in f.NpcRefs) npcRefWhere[x.Key] = x.Value;
         foreach (var x in f.NpcBases) npcBaseWhere[x.Key] = x.Value;
         foreach (var x in f.Doors) doorWhere[x.Key] = x.Value;
@@ -2435,6 +2456,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             RefEditorIds = new(refEditorIdAll), RefCells = new(refCellOf),
             PlaneHistories = planeHist.ToDictionary(x => x.Key, x => x.Value.Copy()),
             CellContestedBy = cellContestedBy.ToArray(),
+            CellPlacedBy = cellPlacedBy.ToArray(),
             NpcRefs = npcRefWhere.ToDictionary(x => x.Key,
                 x => (x.Value.Cell, x.Value.CellEd, ViewProbe.CellWalkFacts.Copy(x.Value.Ref))),
             NpcBases = npcBaseWhere.ToDictionary(x => x.Key, x => x.Value.ToDictionary(y => y.Key,
@@ -4473,11 +4495,13 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 var h = planeHist.TryGetValue(r.FormKey, out var ph) ? ph : null;
                 string definedBy = h?.DefinedBy ?? r.FormKey.ModKey.FileName.String;
                 var prov = h?.Classify(cellContestedBy.Count > 0) ?? ViewProbe.PlaneProvenance.Added;
+                var origin = ViewProbe.PlaneOrigins.Classify(definedBy, h?.ChangedBy, checkedPlugins, checkedMasters.Value,
+                                                             cellPlacedBy.Any(checkedPlugins.Contains));
                 planes.Add(new ViewProbe.PlaneRender(r.FormKey, kind.Value,
                     new System.Numerics.Vector3(prim.Bounds.X, prim.Bounds.Y, prim.Bounds.Z),
                     new System.Numerics.Vector3(r.Position.X, r.Position.Y, r.Position.Z),
                     r.Rotation, r.Scale, prov, definedBy, h?.ChangedBy,
-                    h?.Chain ?? new List<string> { definedBy }, RuntimeId(r.FormKey)));
+                    h?.Chain ?? new List<string> { definedBy }, RuntimeId(r.FormKey)) { Origin = origin });
             }
             int nPortal = planes.Count(p => p.Kind == ViewProbe.PlaneKind.PortalBox), nBox = planes.Count - nPortal;
             int Prov(ViewProbe.PlaneProvenance pv) => planes.Count(p => p.Provenance == pv);
@@ -4493,6 +4517,10 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                                 + $" — {nPortal} PortalBox, {nBox} Box; {nVan} vanilla, {nInh} inherited, {nAdd} added, {nMov} moved");
                 if (nAdd > 0) Console.WriteLine($"      added by: {By(ViewProbe.PlaneProvenance.Added, p => p.DefinedBy)}");
                 if (nMov > 0) Console.WriteLine($"      moved by: {By(ViewProbe.PlaneProvenance.Moved, p => p.ChangedBy)}");
+                Console.WriteLine(checkedPlugins.Count == 0
+                    ? "      edges: no mod is checked, so every plane's edge is thin grey"
+                    : $"      edges against the checked mod ({string.Join(", ", checkedPlugins)}): "
+                      + string.Join(", ", Enum.GetValues<ViewProbe.PlaneOrigin>().Select(o => $"{planes.Count(p => p.Origin == o)} {o.ToString().ToLowerInvariant()}")));
                 Console.WriteLine(cellContestedBy.Count > 0
                     ? $"      cell contested by: {string.Join(", ", cellContestedBy)}"
                     : "      cell contested by: nobody — no plugin beyond the base masters places refs in it, so unchanged vanilla planes read as vanilla, not inherited");

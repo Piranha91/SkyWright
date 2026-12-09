@@ -3699,17 +3699,18 @@ static class TexturedScene
             // when asked, so a default render carries no plane geometry at all.
             if (showPlanes || interactive is not null)
             {
-                var (quadFill, boxFill, pSolid, pDash, pStyle) = PlaneOverlay.Build(planes, cam.Eye, interactive?.PlaneSolidColour);
-                if (quadFill.Count > 0) AddLayer("plane-quad", (quadFill.ToArray(), true, false, 4, PlaneOverlay.QuadAlpha));
-                if (boxFill.Count > 0) AddLayer("plane-box", (boxFill.ToArray(), true, false, 4, PlaneOverlay.BoxAlpha));
-                // tags 6-8 (item 60): the outline's own, so a host chooses its style and whether it shows through what is in front
-                if (pSolid.Count > 0) AddLayer("plane-solid", (pSolid.ToArray(), true, false, 6, 1f));
-                if (pDash.Count > 0) AddLayer("plane-dash", (pDash.ToArray(), false, false, 7, 1f));
-                if (pStyle.Count > 0 && interactive is not null) AddLayer("plane-solid-style", (pStyle.ToArray(), false, false, 8, 1f));
+                // item 60: tag 4 the faces (a host's filled style only), tag 6 the edge in its origin's style where seen,
+                // tag 7 the edge's hidden part, drawn only where something stands in front (and only when drawn through)
+                var (pFaces, pEdges, pHidden) = PlaneOverlay.Build(planes, cam.Eye, interactive?.PlaneFaceColour);
+                if (pFaces.Count > 0) AddLayer("plane-faces", (pFaces.ToArray(), true, false, 4, PlanePalette.FaceAlpha));
+                if (pEdges.Count > 0) AddLayer("plane-edges", (pEdges.ToArray(), true, false, 6, 1f));
+                if (pHidden.Count > 0) AddLayer("plane-hidden", (pHidden.ToArray(), false, false, 7, 1f));
+                if (interactive is not null)
+                    interactive.PlaneOrigins = planes.GroupBy(p => p.Origin).ToDictionary(g => g.Key, g => g.Count());
                 int nPortal = planes.Count(p => p.Kind == PlaneKind.PortalBox);
-                Console.WriteLine($"   planes layer: {planes.Count} {(showPlanes ? "drawn" : "resident, hidden until L")} — {nPortal} PortalBox as translucent mid-quads, "
-                                + $"{planes.Count - nPortal} Box as fainter boxes; outline solid where visible, dashed where hidden; "
-                                + "colour = provenance (grey vanilla, gold inherited, magenta added, teal moved)");
+                Console.WriteLine($"   planes layer: {planes.Count} {(showPlanes ? "drawn" : "resident, hidden until L")} — {nPortal} PortalBox, {planes.Count - nPortal} Box; "
+                                + "edge by origin against the checked mod (thin grey left alone, thin white inherited from a master, thick white added, "
+                                + "thick dashed white moved), thin short dashes where hidden; faint white faces in the filled style");
             }
             if (interactive is not null)
                 foreach (var p in planes)
@@ -3763,11 +3764,11 @@ static class TexturedScene
                     if (nav == 1 && interactive is { ShowNavWire: false }) continue;
                     if (nav == 2 && interactive is { ShowNavRedWire: false }) continue;
                     if (nav == 3 && interactive is { ShowRoute: false }) continue;
-                    if (nav is 4 or 6 or 7 or 8 && interactive is { ShowPlanes: false }) continue;
-                    // the planes' outline: provenance colours, solid where seen and dashed where hidden (tags 6, 7), or one
-                    // solid line (tag 8, a host's choice only); the hidden part drawn only when the host draws it through
-                    if (nav is 6 or 7 && interactive is { PlaneOutlineSolid: true }) continue;
-                    if (nav == 8 && interactive is not { PlaneOutlineSolid: true }) continue;
+                    if (nav is 4 or 6 or 7 && interactive is { ShowPlanes: false }) continue;
+                    // item 60: the faces in the host's filled style only (never on the static path); the hidden part only when
+                    // the host draws the planes through what is in front
+                    if (nav == 4 && interactive is not { PlaneFilled: true }) continue;
+                    if (nav == 7 && interactive is { PlaneOutlineThrough: false }) continue;
                     if (nav == 5 && interactive is { ShowCellOutline: false }) continue;
                     // At alpha 1 this is what the loop always did; below it, ordinary source-alpha
                     // blending, which is the whole mechanism behind a translucent overlay layer.
@@ -3779,8 +3780,8 @@ static class TexturedScene
                     }
                     else { GL.Disable(EnableCap.Blend); GL.Uniform1(alphaLoc, 1.0f); }
                     // the cell outline is built drawn through everything; a host can have it hidden behind what is in front
-                    if (depthTested || (nav == 5 && interactive is { CellOutlineThrough: false })
-                        || (nav is 7 or 8 && interactive is { PlaneOutlineThrough: false })) { GL.Enable(EnableCap.DepthTest); GL.DepthFunc(DepthFunction.Lequal); }
+                    if (nav == 7) { GL.Enable(EnableCap.DepthTest); GL.DepthFunc(DepthFunction.Greater); }   // where hidden only
+                    else if (depthTested || (nav == 5 && interactive is { CellOutlineThrough: false })) { GL.Enable(EnableCap.DepthTest); GL.DepthFunc(DepthFunction.Lequal); }
                     else GL.Disable(EnableCap.DepthTest);
                     if (cullBack) { GL.Enable(EnableCap.CullFace); GL.CullFace(CullFaceMode.Back); }
                     else GL.Disable(EnableCap.CullFace);
@@ -3790,10 +3791,11 @@ static class TexturedScene
                         1 => "nav-wire",
                         2 => "red-nav-wire",
                         3 => "route",
-                        4 or 6 or 7 or 8 => "planes",
+                        4 or 6 or 7 => "planes",
                         _ => "grid-seam-outline-mask"
                     }, wireVbo, data, layerLabels?.GetValueOrDefault(data));
                     GL.DrawArrays(PrimitiveType.Triangles, 0, data.Length / 9);
+                    if (nav == 7) GL.DepthFunc(DepthFunction.Lequal);
                 }
                 if (ghostData is not null)
                 {
@@ -4490,7 +4492,7 @@ static class TexturedScene
         /// keeps its width whatever the ground underneath is doing. Dash length tracks distance,
         /// so the dashes read the same size near and far.</summary>
         public static void DashedPolyline(List<float> dst, IReadOnlyList<Vector3> pts, Vector3 colour,
-                                          float halfWidth, Vector3 eye)
+                                          float halfWidth, Vector3 eye, float dashPerUnit = 0.012f)
         {
             float travelled = 0f;
             for (int i = 0; i + 1 < pts.Count; i++)
@@ -4502,7 +4504,7 @@ static class TexturedScene
                 var dir = seg / len;
                 var mid = (p + q) * 0.5f;
                 float camLen = MathF.Max(1f, Vector3.Distance(mid, eye));
-                float on = Math.Clamp(camLen * 0.012f, 3f, 400f);
+                float on = Math.Clamp(camLen * dashPerUnit, 3f, 400f);
                 float period = on * 1.9f;
                 // Camera-facing: cross(view direction, segment direction) is the on-screen normal.
                 var toEye = Vector3.Normalize(eye - mid);

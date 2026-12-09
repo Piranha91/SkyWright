@@ -206,9 +206,10 @@ sealed class InteractiveOptions
     public Dictionary<string, List<GlMesh>> LayerMeshes = new();   // "terrain", "water", "grass": the build's meshes of each
     public bool ShowCellOutline = true;                    // the target cell's white dashed outline, read per frame by the overlay draw
     public bool CellOutlineThrough = true;                 // that outline drawn through what stands in front of it (false: depth-tested), read per frame
-    public bool PlaneOutlineThrough = true;                // the planes' outlines drawn (dashed) through what stands in front of them (false: hidden behind it), read per frame
-    public System.Numerics.Vector3? PlaneSolidColour;      // the solid style's colour a caller chose (the workbench's palette, item 64); null: PlanePalette.SolidStyle
-    public bool PlaneOutlineSolid;                         // the planes' outlines as one solid line in PlanePalette.SolidStyle (false: provenance colours, dashed where hidden), read per frame
+    public bool PlaneOutlineThrough = true;                // the planes' edges' hidden parts drawn (thin short dashes) where something stands in front (false: not drawn), read per frame
+    public System.Numerics.Vector3? PlaneFaceColour;       // the faces' colour a caller chose (the workbench's palette, item 64); null: PlanePalette.Face
+    public bool PlaneFilled;                               // item 60: the planes' faces drawn faint white (false: the edges alone), read per frame
+    public Dictionary<ViewProbe.PlaneOrigin, int> PlaneOrigins = new();   // item 60: how many planes of each origin the scene holds (the host's key)
 
     // ---- the live scene (LiveScene.cs): cells a host adds to and drops from the scene it shows, without a rebuild ----------
     public LiveSession? Live;                              // set by the build just before the host's loop; dead after it
@@ -523,7 +524,7 @@ static class InteractiveViewer
             // clause per plane, nearest first — identity and distance, nothing more.
             string beyond = hv.PlanesBeyond is { Count: > 0 } pb
                 ? "  |  " + (s.Kind == PickKind.Plane ? "then " : "planes behind this: ")
-                  + string.Join("; ", pb.Select(q => $"PLANE {q.Shape.Plane!.Key} {q.Shape.Plane.KindLabel} {q.Shape.Plane.ProvenanceLabel}"
+                  + string.Join("; ", pb.Select(q => $"PLANE {q.Shape.Plane!.Key} {q.Shape.Plane.KindLabel} {PlaneOrigins.Words(q.Shape.Plane)}"
                                                    + (fromEye ? $" at {q.T:0} u" : "")))
                 : "";
             switch (s.Kind)
@@ -539,7 +540,7 @@ static class InteractiveViewer
                 case PickKind.Plane:
                     var p = s.Plane!;
                     string behind = hv.Behind is { } bh ? $"  |  behind it: {HoverLine(bh with { PlanesBeyond = null }, fromEye)}" : "  |  nothing drawn behind it";
-                    return $"PLANE {p.Key} = FormID {p.RuntimeId} — {p.KindLabel} {p.ExtentLabel} — {p.ProvenanceDetail}{tail}{behind}{beyond}";
+                    return $"PLANE {p.Key} = FormID {p.RuntimeId} — {p.KindLabel} {p.ExtentLabel} — {PlaneOrigins.Words(p)}{tail}{behind}{beyond}";
                 default:
                     string desc = opt.TerrainDescribe?.Invoke(ws.X, ws.Y)
                                ?? (s.TerrainTex.Length > 0 ? s.TerrainTex : "(untextured fallback)");
@@ -634,7 +635,7 @@ static class InteractiveViewer
             PickKind.Ref => "REFR",
             PickKind.Navmesh => $"NAVM tri {l.Shape.NavTriIds![l.LocalTri]}"
                               + (opt.RedNav.Contains(l.Shape.NavKey) ? " [RED]" : ""),
-            PickKind.Plane => $"PLANE {l.Shape.Plane!.KindLabel} {l.Shape.Plane!.ProvenanceLabel}",
+            PickKind.Plane => $"PLANE {l.Shape.Plane!.KindLabel} {PlaneOrigins.Words(l.Shape.Plane!)}",
             _ => "terrain — no record identity to copy",
         };
 
@@ -873,7 +874,7 @@ static class InteractiveViewer
                     ? $" ({opt.RouteCount} waypoint(s), now {(opt.ShowRoute ? "shown" : "hidden")})."
                     : " — this run carries none.")),
                 ("planes", "L shows/hides the occlusion planes" + (opt.PlaneCount > 0
-                    ? $" ({opt.PlaneCount} in this cell, now {(opt.ShowPlanes ? "shown" : "hidden")}) — grey vanilla, gold inherited, magenta added, teal moved; hover one for its identity and what stands behind it."
+                    ? $" ({opt.PlaneCount} in this cell, now {(opt.ShowPlanes ? "shown" : "hidden")}) — edges by what the checked mod did: thin grey left alone, thin white from a master, thick white added, thick dashed white moved; hover one for its identity and what stands behind it."
                     : " — this cell carries none.")),
                 ("occlusion", "O cycles the occlusion preview off -> on -> diff" + (hasOccl
                     ? $" (now {occlMode}): on leaves out every ref the planes would cull from the camera, diff draws everything and tints those refs red. Re-evaluated as you fly."

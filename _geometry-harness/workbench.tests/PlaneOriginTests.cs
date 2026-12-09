@@ -1,0 +1,140 @@
+using System.Numerics;
+using Mutagen.Bethesda.Plugins;
+using SkyWright.Engine;
+using ViewProbe;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>Item 60: an occlusion plane's edge tells what the checked mod did to it, from the scene's records alone, and
+/// the planes leave their four hues: faint white faces, white or grey edges. Literal figures throughout.</summary>
+public class PlaneOriginTests
+{
+    static readonly FormKey A = FormKey.Factory("000A01:Lands.esp"), B = FormKey.Factory("000B01:Lands.esp"),
+                            C = FormKey.Factory("000C01:Lands.esp"), D = FormKey.Factory("000D01:Lands.esp"),
+                            E = FormKey.Factory("000E01:Other.esp");
+
+    static PlacedRef Plane(FormKey k, float x) => new(k, "REFR", null, new Vec3(x, 0, 0), new Vec3(0, 0, 0), 1f,
+        new FormKey(ModKey.FromNameAndExtension("Skyrim.esm"), 0x17), false, false, false,
+        Primitive: new PlacedPrimitiveInfo("PortalBox", new Vec3(200, 2, 100)));
+
+    /// <summary>The load order: Lands.esp (a master of the checked plugin), Other.esp, the checked plugin and Later.esp.
+    /// The checked plugin carries a name a rule by names would call Bethesda's, and the master one it would call a mod's.</summary>
+    static Dictionary<FormKey, PlaneHistory> Walk()
+    {
+        var h = new Dictionary<FormKey, PlaneHistory>();
+        foreach (var (k, x) in new[] { (B, 10f), (C, 20f), (D, 30f) }) PlaneHistory.Record(h, Plane(k, x), "Lands.esp");
+        PlaneHistory.Record(h, Plane(E, 40f), "Other.esp");
+        PlaneHistory.Record(h, Plane(A, 50f), "Dawnguard.esm");           // defined by the checked plugin
+        PlaneHistory.Record(h, Plane(B, 15f), "Dawnguard.esm");           // moved by it, and its version wins
+        PlaneHistory.Record(h, Plane(C, 20f), "Dawnguard.esm");           // carried unchanged
+        PlaneHistory.Record(h, Plane(D, 35f), "Dawnguard.esm");           // moved by it...
+        PlaneHistory.Record(h, Plane(D, 36f), "Later.esp");               // ...and moved again after it: Later.esp's wins
+        return h;
+    }
+
+    static readonly HashSet<string> Checked = new(StringComparer.OrdinalIgnoreCase) { "Dawnguard.esm" };
+    static readonly HashSet<string> Masters = new(StringComparer.OrdinalIgnoreCase) { "Skyrim.esm", "Lands.esp" };
+
+    static PlaneOrigin O(Dictionary<FormKey, PlaneHistory> h, FormKey k, bool cellEdited, IReadOnlySet<string>? chk = null)
+        => PlaneOrigins.Classify(h[k].DefinedBy, h[k].ChangedBy, chk ?? Checked, Masters, cellEdited);
+
+    [Fact]
+    public void A_planes_origin_comes_from_who_defines_it_who_wins_it_and_the_checked_plugins_masters_never_from_a_name()
+    {
+        var h = Walk();
+        Assert.Equal(PlaneOrigin.Added, O(h, A, cellEdited: true));
+        Assert.Equal(PlaneOrigin.Moved, O(h, B, cellEdited: true));
+        Assert.Equal(PlaneOrigin.Inherited, O(h, C, cellEdited: true));
+        Assert.Equal(PlaneOrigin.Standing, O(h, C, cellEdited: false));   // a master's plane in a cell the checked mod does not edit
+        Assert.Equal(PlaneOrigin.Inherited, O(h, D, cellEdited: true));    // the checked mod's move does not win
+        Assert.Equal("Later.esp", h[D].ChangedBy);
+        Assert.Equal(PlaneOrigin.Standing, O(h, E, cellEdited: true));     // defined by a plugin that is no master of the checked one
+        var none = new HashSet<string>();
+        Assert.All(new[] { A, B, C, D, E }, k => Assert.Equal(PlaneOrigin.Standing, O(h, k, true, none)));   // no mod checked
+    }
+
+    /// <summary>A PortalBox 4000 by 2000 seen from 20 000 units: every half width is at the 20-unit clamp, so a thin edge is
+    /// a ribbon 40 wide, a thick one 100, a hidden part's dashes 24; the moved edge is dashed, the others are whole.</summary>
+    [Fact]
+    public void Each_origin_draws_its_own_edge_and_the_faces_are_the_callers_colour_at_the_records_alpha()
+    {
+        var eye = new Vector3(0, -20000, 0);
+        (List<float> Faces, List<float> Edges, List<float> Hidden) Build(PlaneOrigin o, Vector3? face = null) =>
+            PlaneOverlay.Build(new[] { new PlaneRender(FormKey.Factory("000801:Test.esp"), PlaneKind.PortalBox, new Vector3(4000, 2, 2000),
+                Vector3.Zero, new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = o } }, eye, face);
+
+        var thin = Build(PlaneOrigin.Standing);
+        Assert.Equal(40f, Width(thin.Edges), 2);
+        Assert.Equal(1f, Coverage(thin.Edges, 12000f), 3);                 // whole: 2 x (4000 + 2000) of edge
+        Assert.Equal(new Vector3(0.55f, 0.55f, 0.55f) / 1.5f, Colour(thin.Edges));
+        Assert.Equal(new Vector3(0.55f, 0.55f, 0.55f) / 1.5f, Colour(thin.Hidden));
+
+        var inherited = Build(PlaneOrigin.Inherited);
+        Assert.Equal(40f, Width(inherited.Edges), 2);
+        Assert.Equal(Vector3.One / 1.5f, Colour(inherited.Edges));
+
+        var added = Build(PlaneOrigin.Added);
+        Assert.Equal(100f, Width(added.Edges), 2);
+        Assert.Equal(1f, Coverage(added.Edges, 12000f), 3);
+        Assert.Equal(Vector3.One / 1.5f, Colour(added.Edges));
+
+        var moved = Build(PlaneOrigin.Moved);
+        Assert.Equal(100f, Width(moved.Edges), 2);
+        Assert.InRange(Coverage(moved.Edges, 12000f), 0.45f, 0.6f);        // dashes of 400 every 760
+        Assert.Equal(Vector3.One / 1.5f, Colour(moved.Edges));
+
+        // the hidden part: thin, short dashes, whatever the origin, so a moved plane's long thick dashes read apart from it
+        Assert.Equal(24f, Width(moved.Hidden), 2);
+        Assert.InRange(Coverage(moved.Hidden, 12000f), 0.45f, 0.6f);       // dashes of 100 every 190
+        Assert.True(Dashes(moved.Hidden) > 3 * Dashes(moved.Edges), $"hidden dashes {Dashes(moved.Hidden)}, moved dashes {Dashes(moved.Edges)}");
+
+        var faces = Build(PlaneOrigin.Standing, new Vector3(1f, 0.5f, 0f)).Faces;
+        Assert.Equal(6 * 9, faces.Count);                                  // one quad, two triangles
+        Assert.Equal(new Vector3(1f, 0.5f, 0f) / 1.5f, Colour(faces));
+        Assert.Equal(Vector3.One / 1.5f, Colour(Build(PlaneOrigin.Standing).Faces));   // viewprobe's own white without one
+        Assert.Equal(0.15f, PlanePalette.FaceAlpha);
+    }
+
+    [Fact]
+    public void The_key_names_each_edge_style_on_screen_and_the_hidden_part_and_faces_when_they_are_drawn()
+    {
+        var two = new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Standing] = 3, [PlaneOrigin.Moved] = 1 };
+        var e = PlaneKey.Entries(two, through: true, filled: false, anyChecked: true);
+        Assert.Equal(new[] { PlaneKey.Swatch.ThickDashedWhite, PlaneKey.Swatch.ThinGrey, PlaneKey.Swatch.HiddenDashes }, e.Select(x => x.Swatch));
+        Assert.Equal("thick dashed white edge: occlusion plane the checked mod moves", e[0].Words);
+        Assert.StartsWith("1 occlusion plane that a plugin of the checked mod changes", e[0].Tip);
+        Assert.Equal("thin grey edge: occlusion plane the checked mod leaves alone", e[1].Words);
+        Assert.Equal("3 occlusion planes the checked mod has nothing to do with", e[1].Tip);
+        Assert.Equal("thin short dashes: part of a plane's edge hidden behind something", e[2].Words);
+
+        var all = new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Added] = 2, [PlaneOrigin.Inherited] = 5 };
+        var f = PlaneKey.Entries(all, through: false, filled: true, anyChecked: true);
+        Assert.Equal(new[] { PlaneKey.Swatch.ThickWhite, PlaneKey.Swatch.ThinWhite, PlaneKey.Swatch.Faces }, f.Select(x => x.Swatch));
+        Assert.Equal("thin white edge: occlusion plane from a master, in a cell the checked mod edits", f[1].Words);
+        Assert.Equal("faint white: an occlusion plane's faces", f[2].Words);
+
+        Assert.Equal("thin grey edge: occlusion plane (no mod is being checked)",
+            PlaneKey.Entries(new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Standing] = 1 }, false, false, anyChecked: false).Single().Words);
+        Assert.Empty(PlaneKey.Entries(new Dictionary<PlaneOrigin, int>(), through: true, filled: true, anyChecked: true));
+    }
+
+    [Fact]
+    public void The_scene_is_told_the_checked_plugins_and_not_the_mod_folders()
+        => Assert.Equal(new[] { "SkyrimSewers.esp", "Extra.esm" },
+            SceneDirector.CheckedPlugins(new[] { "SkyrimSewers.esp", "Skyrim Sewers 4", "Extra.esm", "skyrimsewers.ESP", "odd,name.esp" }));
+
+    // ---- reading the overlay's triangles: 9 floats a vertex (position, colour, normal), 6 vertices a ribbon quad --------
+    static Vector3 V(List<float> d, int vertex) => new(d[vertex * 9], d[vertex * 9 + 1], d[vertex * 9 + 2]);
+    static int Dashes(List<float> d) => d.Count / 54;
+    static float Width(List<float> d) => Vector3.Distance(V(d, 0), V(d, 1));
+    static float Coverage(List<float> d, float length)
+    {
+        float sum = 0;
+        for (int q = 0; q < Dashes(d); q++)
+            sum += Vector3.Distance((V(d, q * 6) + V(d, q * 6 + 1)) / 2, (V(d, q * 6 + 2) + V(d, q * 6 + 5)) / 2);
+        return sum / length;
+    }
+    static Vector3 Colour(List<float> d) => new(d[3], d[4], d[5]);
+}

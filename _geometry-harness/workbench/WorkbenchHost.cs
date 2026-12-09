@@ -355,6 +355,43 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var (colour, shape) = ResultMarks.Styles[style];
             _key.Children.Add(Item(C(colour), true, $"{shape}: a listed row, {words[style]}", "the Results tab marks each listed row of the open pair that this scene draws; the shape says which kind of row"));
         }
+        // item 60: one entry per edge style the scene's occlusion planes show, while the planes are shown
+        if (_layers?.Has(Layer.Planes) == true && ViewLayers.IsOn(Layer.Planes))
+            foreach (var e in PlaneKey.Entries(_opt.PlaneOrigins, ViewLayers.IsOn(LayerOption.PlaneThrough), ViewLayers.IsOn(LayerOption.PlaneSolid),
+                                               SceneDirector.CheckedPlugins(Shell.Bundle?.Targets).Count > 0))
+                _key.Children.Add(PlaneItem(e));
+    }
+
+    /// <summary>Item 60: a plane entry of the key, its swatch a short stretch of the edge style it names.</summary>
+    static UIElement PlaneItem(PlaneKey.Entry e)
+    {
+        static System.Windows.Media.Color M(System.Numerics.Vector3 v) => System.Windows.Media.Color.FromRgb((byte)(v.X * 255), (byte)(v.Y * 255), (byte)(v.Z * 255));
+        var white = M(PlaneOverlay.EdgeColour(PlaneOrigin.Added));
+        var grey = M(PlaneOverlay.EdgeColour(PlaneOrigin.Standing));
+        var swatch = new Canvas { Width = 22, Height = 14, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+        if (e.Swatch == PlaneKey.Swatch.Faces)
+        {
+            var f = Palette.Num(Palette.Role.OcclusionPlane);
+            swatch.Children.Add(new Border { Width = 22, Height = 14, Background = new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromArgb((byte)(PlanePalette.FaceAlpha * 255), (byte)(f.X * 255), (byte)(f.Y * 255), (byte)(f.Z * 255))) });
+        }
+        else
+        {
+            var (stroke, thick, dash) = e.Swatch switch
+            {
+                PlaneKey.Swatch.ThinGrey => (grey, 1.5, (System.Windows.Media.DoubleCollection?)null),
+                PlaneKey.Swatch.ThinWhite => (white, 1.5, null),
+                PlaneKey.Swatch.ThickWhite => (white, 4.0, null),
+                PlaneKey.Swatch.ThickDashedWhite => (white, 4.0, new System.Windows.Media.DoubleCollection { 1.5, 1 }),
+                _ => (white, 1.0, new System.Windows.Media.DoubleCollection { 2, 2 }),
+            };
+            swatch.Children.Add(new System.Windows.Shapes.Line { X1 = 1, Y1 = 7, X2 = 21, Y2 = 7, Stroke = new System.Windows.Media.SolidColorBrush(stroke),
+                                                                  StrokeThickness = thick, StrokeDashArray = dash });
+        }
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 2), ToolTip = e.Tip };
+        sp.Children.Add(swatch);
+        sp.Children.Add(new TextBlock { Text = e.Words, VerticalAlignment = VerticalAlignment.Center });
+        return sp;
     }
 
     /// <summary>Item 44: an eye before a clash object's entry in the key. Off hides the object until another row is opened
@@ -2335,8 +2372,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     void ApplyPlanes()
     {
         _opt.PlaneOutlineThrough = ViewLayers.IsOn(LayerOption.PlaneThrough);
-        _opt.PlaneOutlineSolid = ViewLayers.IsOn(LayerOption.PlaneSolid);
-        _opt.PlaneSolidColour = Palette.Num(Palette.Role.OcclusionPlane);   // item 64: the palette's; ApplyPlanes runs again when a colour changes
+        _opt.PlaneFilled = ViewLayers.IsOn(LayerOption.PlaneSolid);          // item 60: "solid" is the filled style
+        _opt.PlaneFaceColour = Palette.Num(Palette.Role.OcclusionPlane);    // item 64: the palette's; ApplyPlanes runs again when a colour changes
+        if (_key is not null) UpdateKey();                                   // the key names the planes' styles on screen
     }
 
     internal string SetBorderOption(LayerOption o, bool on)

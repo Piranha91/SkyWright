@@ -188,9 +188,16 @@ internal static class SceneDirector
         // them live (LiveCells.cs); an interior ignores both
         // item 64: the navmesh layer in the palette's one colour (the scene's, not the load order's: it is not in Args)
         var nav = req.Order.Navmesh ? new[] { "--nav-color", Palette.Hex(Palette.Role.Navmesh) } : Array.Empty<string>();
-        return new[] { "--worklist", path }.Concat(req.Order.Args()).Concat(nav)
+        // item 60: the occlusion planes' edges tell what the checked mod did to each, so the scene is told the checked plugins
+        var chk = CheckedPlugins(Shell.Bundle?.Targets) is { Count: > 0 } cp ? new[] { "--checked", string.Join(",", cp) } : Array.Empty<string>();
+        return new[] { "--worklist", path }.Concat(req.Order.Args()).Concat(nav).Concat(chk)
             .Concat(new[] { "--ring", LiveReach.ToString(System.Globalization.CultureInfo.InvariantCulture), "--live", "--out", work }).ToArray();
     }
+
+    /// <summary>The checked mod's plugins among a scan's targets (its mod folders are targets too, and are left out).</summary>
+    internal static IReadOnlyList<string> CheckedPlugins(IReadOnlyList<string>? targets) =>
+        (targets ?? Array.Empty<string>()).Where(t => SkyWright.Core.PluginFile.Extensions.Contains(Path.GetExtension(t), StringComparer.OrdinalIgnoreCase) && !t.Contains(','))
+                                          .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>How many cells out from the scene's cell the walk prepares: the widest loaded square is 2*LiveReach+1.</summary>
     internal const int LiveReach = 5;

@@ -32,6 +32,38 @@ namespace ViewProbe;
 enum PlaneKind { PortalBox, Box }
 enum PlaneProvenance { Vanilla, Inherited, Added, Moved }
 
+// ORIGIN (item 60) — what the CHECKED MOD did to the plane, which is what the view's edges tell. It comes from the
+// scene's own records alone, never from a plugin's name: which plugin first defines the plane, who changed it last in
+// load order (the version that wins), the checked plugins' own headers (their masters) and whether a checked plugin
+// places references in the plane's cell. PROVENANCE above is the planes report's older reading and is left as it was.
+//   added      a checked plugin defines it;
+//   moved      the last change in load order is a checked plugin's version (it wins as the checked mod placed it);
+//   inherited  defined by a master of a checked plugin, unchanged by the checked mod, in a cell the checked mod edits;
+//   standing   anything else, and every plane when no mod is checked.
+enum PlaneOrigin { Standing, Inherited, Added, Moved }
+
+static class PlaneOrigins
+{
+    /// <summary>The plane's origin against the checked mod (see the header above). <paramref name="checkedPlugins"/> and
+    /// <paramref name="masters"/> by file name, any case.</summary>
+    public static PlaneOrigin Classify(string definedBy, string? lastChangedBy, IReadOnlySet<string> checkedPlugins,
+                                       IReadOnlySet<string> masters, bool cellEditedByChecked)
+        => checkedPlugins.Count == 0 ? PlaneOrigin.Standing
+         : checkedPlugins.Contains(definedBy) ? PlaneOrigin.Added
+         : lastChangedBy is not null && checkedPlugins.Contains(lastChangedBy) ? PlaneOrigin.Moved
+         : masters.Contains(definedBy) && cellEditedByChecked ? PlaneOrigin.Inherited
+         : PlaneOrigin.Standing;
+
+    /// <summary>The origin in the hover's words.</summary>
+    public static string Words(PlaneRender p) => p.Origin switch
+    {
+        PlaneOrigin.Added => $"added by the checked mod ({p.DefinedBy})",
+        PlaneOrigin.Moved => $"moved by the checked mod ({p.ChangedBy}; defined by {p.DefinedBy})",
+        PlaneOrigin.Inherited => $"from {p.DefinedBy}, a master of the checked mod, standing in a cell the checked mod edits",
+        _ => $"left alone by the checked mod (defined by {p.DefinedBy})",
+    };
+}
+
 /// <summary>One occlusion plane as the winning state places it, with the provenance the load walk
 /// established. <paramref name="Bounds"/> are the primitive's FULL extents (see the file header).</summary>
 sealed record PlaneRender(
@@ -47,6 +79,8 @@ sealed record PlaneRender(
     IReadOnlyList<string> Chain,
     string RuntimeId)
 {
+    /// <summary>What the checked mod did to it (item 60): what the view's edge tells.</summary>
+    public PlaneOrigin Origin { get; init; } = PlaneOrigin.Standing;
     Vector3[]? _corners;
     Vector3[]? _quad;
 
@@ -90,10 +124,15 @@ static class PlanePalette
     public static readonly Vector3 Inherited = new(1.00f, 0.78f, 0.15f);
     public static readonly Vector3 Added = new(0.90f, 0.25f, 0.95f);
     public static readonly Vector3 Moved = new(0.10f, 0.80f, 0.75f);
-    /// <summary>The planes' outline in the solid style (item 60): one colour for every plane, the white 120 of the 123
-    /// planes Capital Whiterun Expansion places carry in their own record (XPRM colour; three carry red). Not established
-    /// as the colour the game shows a plane in: a named value, to be replaced from a picture of the planes in game.</summary>
-    public static readonly Vector3 SolidStyle = new(1f, 1f, 1f);
+    // The VIEW (item 60) no longer uses the four hues above (the planes report still does): a plane's faces are faint
+    // white, and its origin is told by its edge, white or grey only.
+    /// <summary>The faces in the filled style: white at the alpha the records store (XPRM colour; 120 of the 123 planes
+    /// Capital Whiterun Expansion places carry white). The workbench passes its palette's "occlusion plane" instead.</summary>
+    public static readonly Vector3 Face = new(1f, 1f, 1f);
+    public const float FaceAlpha = 0.15f;
+    /// <summary>The edges: white for a plane the checked mod is part of, grey for one it leaves alone.</summary>
+    public static readonly Vector3 EdgeWhite = new(1f, 1f, 1f);
+    public static readonly Vector3 EdgeGrey = new(0.55f, 0.55f, 0.55f);
     /// <summary>The tint a culled ref wears in the `diff` occlusion preview: a red wash, distinct from the
     /// finding's red outline by being a surface tint rather than a line.</summary>
     public static readonly Vector3 CulledTint = new(1.00f, 0.15f, 0.10f);
@@ -280,46 +319,49 @@ static class PlaneGeometry
     }
 }
 
-/// <summary>The planes layer as overlay geometry: a translucent fill (the mid-quad of a PortalBox, the six
-/// faces of a Box, fainter), a solid depth-tested outline, and the always-visible dashed copy of that
-/// outline — the depth buffer is the arbiter, so a plane standing behind a wall is drawn dashed where the
-/// wall hides it and never lost.</summary>
+/// <summary>The planes layer as overlay geometry (item 60): the faces, faint white (drawn in the filled style only);
+/// the edge in its origin's style where it is seen (thin grey: the checked mod leaves it alone; thin white: inherited
+/// from a master; thick white: added; thick white long dashes: moved); and the part of the edge hidden behind
+/// something, as thin short dashes in the edge's colour (drawn where hidden only, when the host draws planes through).
+/// The hidden part's dashes are thinner than a thin edge and short, so beside a moved plane's long thick dashes they
+/// read apart by both width and length.</summary>
 static class PlaneOverlay
 {
-    public const float QuadAlpha = 0.30f, BoxAlpha = 0.12f;
+    public const float ThickFactor = 2.5f;     // an added or a moved plane's edge, against a thin one
+    public const float HiddenFactor = 0.6f;    // the hidden part's dashes, against a thin edge
+    public const float MovedDash = 0.03f;      // the moved edge's dash length, per unit of distance from the eye
+    public const float HiddenDash = 0.005f;    // the hidden part's dash length, per unit of distance from the eye
 
     public static float HalfWidthAt(float d) => Math.Clamp(d * 0.0015f, 0.5f, 20f);
 
-    public static (List<float> QuadFill, List<float> BoxFill, List<float> Solid, List<float> Dash, List<float> SolidStyle)
-        Build(IReadOnlyList<PlaneRender> planes, Vector3 eye, Vector3? solidStyle = null)
+    public static (List<float> Faces, List<float> Edges, List<float> Hidden)
+        Build(IReadOnlyList<PlaneRender> planes, Vector3 eye, Vector3? faceColour = null)
     {
-        var quadFill = new List<float>(); var boxFill = new List<float>();
-        var solid = new List<float>(); var dash = new List<float>(); var style = new List<float>();
-        var white = (solidStyle ?? PlanePalette.SolidStyle) / 1.5f;   // a caller's own colour (the workbench's palette), else viewprobe's
+        var faces = new List<float>(); var edges = new List<float>(); var hidden = new List<float>();
+        var face = (faceColour ?? PlanePalette.Face) / 1.5f;   // a caller's own colour (the workbench's palette), else viewprobe's
         foreach (var p in planes)
         {
-            var col = p.Colour / 1.5f;                       // pre-divided for the overlay shader's x1.5 lift
+            var lines = new List<Vector3[]>();
             if (p.Kind == PlaneKind.PortalBox)
             {
                 var q = p.Quad;
-                Fill(quadFill, q, col);
-                Outline(solid, dash, new[] { q[0], q[1], q[2], q[3], q[0] }, col, eye);
-                TexturedScene.Overlay.SolidPolyline(style, new[] { q[0], q[1], q[2], q[3], q[0] }, white, HalfWidthAt, eye);
+                Fill(faces, q, face);
+                lines.Add(new[] { q[0], q[1], q[2], q[3], q[0] });
             }
             else
             {
                 var c = p.Corners;
                 foreach (var (ring, _) in PlaneGeometry.BoxFaces)
-                    Fill(boxFill, new[] { c[ring[0]], c[ring[1]], c[ring[2]], c[ring[3]] }, col);
-                foreach (var (a, b) in PlaneGeometry.BoxEdges)
-                {
-                    Outline(solid, dash, new[] { c[a], c[b] }, col, eye);
-                    TexturedScene.Overlay.SolidPolyline(style, new[] { c[a], c[b] }, white, HalfWidthAt, eye);
-                }
+                    Fill(faces, new[] { c[ring[0]], c[ring[1]], c[ring[2]], c[ring[3]] }, face);
+                foreach (var (a, b) in PlaneGeometry.BoxEdges) lines.Add(new[] { c[a], c[b] });
             }
+            foreach (var pts in lines) Edge(edges, hidden, pts, p.Origin, eye);
         }
-        return (quadFill, boxFill, solid, dash, style);
+        return (faces, edges, hidden);
     }
+
+    /// <summary>The edge colour of an origin, before the overlay shader's x1.5 lift.</summary>
+    public static Vector3 EdgeColour(PlaneOrigin o) => o == PlaneOrigin.Standing ? PlanePalette.EdgeGrey : PlanePalette.EdgeWhite;
 
     static void Fill(List<float> dst, Vector3[] ring, Vector3 col)
     {
@@ -328,11 +370,16 @@ static class PlaneOverlay
         V(ring[0]); V(ring[2]); V(ring[3]);
     }
 
-    static void Outline(List<float> solid, List<float> dash, Vector3[] pts, Vector3 col, Vector3 eye)
+    static void Edge(List<float> edges, List<float> hidden, Vector3[] pts, PlaneOrigin origin, Vector3 eye)
     {
-        TexturedScene.Overlay.SolidPolyline(solid, pts, col, HalfWidthAt, eye);
+        var col = EdgeColour(origin) / 1.5f;                // pre-divided for the overlay shader's x1.5 lift
         float d = MathF.Max(1f, Vector3.Distance((pts[0] + pts[^1]) * 0.5f, eye));
-        TexturedScene.Overlay.DashedPolyline(dash, pts, col, HalfWidthAt(d), eye);
+        bool thick = origin is PlaneOrigin.Added or PlaneOrigin.Moved;
+        if (origin == PlaneOrigin.Moved)
+            TexturedScene.Overlay.DashedPolyline(edges, pts, col, HalfWidthAt(d) * ThickFactor, eye, MovedDash);
+        else
+            TexturedScene.Overlay.SolidPolyline(edges, pts, col, x => HalfWidthAt(x) * (thick ? ThickFactor : 1f), eye);
+        TexturedScene.Overlay.DashedPolyline(hidden, pts, col, HalfWidthAt(d) * HiddenFactor, eye, HiddenDash);
     }
 }
 
