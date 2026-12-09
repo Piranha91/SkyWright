@@ -76,16 +76,21 @@ public sealed class DropRealGeometryTests
         return CaptureViews.Contacts(WorkbenchHost.DropScene(all, own, terrainShown: true), Scaffold).Crossing;
     }
 
-    /// <summary>R56, an oracle that is not the casts: at each landing the contact read's own crossing test says the scaffold
-    /// crosses nothing a twentieth of a unit short of the answer, and crosses the object it landed on a quarter unit past it.</summary>
+    /// <summary>R56, an oracle that is not the casts: Drop's own answer at each landing is put to the contact read's crossing
+    /// test, which says the scaffold crosses nothing a twentieth of a unit short of that answer, and crosses the object it
+    /// landed on a quarter unit past it.</summary>
     [Theory]
-    [InlineData(191f, 12f, 237f, 175.73f, "0013D2:Update.esm")]
-    [InlineData(161.86f, -113.25f, 489.23f, 449.66f, "00AB48:SurWR.esp")]
-    public void TheLandingIsWhereTheContactReadsOwnCrossingBegins(float e, float n, float up, float distance, string onto)
+    [InlineData(191f, 12f, 237f, 175.73, "0013D2:Update.esm")]
+    [InlineData(161.86f, -113.25f, 489.23f, 449.66, "00AB48:SurWR.esp")]
+    public void TheLandingIsWhereTheContactReadsOwnCrossingBegins(float e, float n, float up, double distance, string onto)
     {
         var d = new Vector3(e, n, up);
-        Assert.Empty(CrossingAt(d, distance - 0.05f));
-        Assert.Contains(onto, CrossingAt(d, distance + 0.25f));
+        var answer = DropAt(d);
+        Assert.Null(answer.Refusal);
+        Assert.Equal(onto, answer.Onto);
+        Assert.Equal(distance, answer.Distance!.Value, 2);
+        Assert.Empty(CrossingAt(d, answer.Distance.Value - 0.05f));
+        Assert.Contains(onto, CrossingAt(d, answer.Distance.Value + 0.25f));
     }
 
     /// <summary>R52 (c), on the real pieces: 259CA7 set where its own drop lands it, resting on 00AB48's planks, and flat ground
