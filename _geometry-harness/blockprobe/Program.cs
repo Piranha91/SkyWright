@@ -1055,15 +1055,20 @@ if (rowsPath is not null)
 {
     var cutRows = new List<RouteCutRows.Row>();
     foreach (var h in cutHits.Where(h => RouteCutRows.Listed(h.V)))
+    {
+        // the ground's party is the navmesh's winner in this load order; the other plugins that edited it go in the tooltip (B30)
+        var (groundBy, groundEditors) = RouteCutRows.Ground(h.GroundNavs, k => walk.WinNav.TryGetValue(k, out var wn) ? wn.Plugin : null,
+                                                            k => walk.NavVersions.TryGetValue(k, out var vs) ? vs : null);
         cutRows.Add(RouteCutRows.Of(h.V, h.Old.ToString(), h.Cell, h.Mesh, h.Fk,
                                     judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false, h.CellKey, h.Z, h.Ground) with
                                     {
                                         BaseEditorId = h.BaseEdid,
                                         NotTested = h.NotTested,
                                         GroundNavmeshes = h.GroundNavs.Select(k => k.ToString()).ToList(),
-                                        GroundBy = h.GroundNavs.SelectMany(k => walk.NavVersions.TryGetValue(k, out var vs) ? vs : new List<string>())
-                                                               .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                                        GroundBy = groundBy,
+                                        GroundEditors = groundEditors,
                                     });
+    }
     foreach (var (nk2, _) in nears)
         if (!judgedList.ContainsKey(nk2))
             Judge(nk2, "?", "NotJudged", "not held in the targets' cell under this order (deleted, or moved to another cell)");

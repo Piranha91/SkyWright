@@ -64,6 +64,19 @@ static class BlockSelfTest
         string Versions(FormKey k) => walk.NavVersions.TryGetValue(k, out var vs) ? string.Join(" ", vs) : "absent";
         t.Check("B1-nav NVR's versions are MrMaster.esm, MrA.esp (its deletion) and MrB.esp", Versions(F.NVR) == "MrMaster.esm MrA.esp MrB.esp", Versions(F.NVR));
         t.Check("B1-nav NVC's versions are MrMaster.esm and MrA.esp", Versions(F.NVC) == "MrMaster.esm MrA.esp", Versions(F.NVC));
+        // B30: a blocked path's ground party is the plugin that wins the navmesh in this load order; the others that edited it
+        // are named, never parties. Read off the walk as Program.cs reads it: NVR is won by MrB.esp (another mod over the
+        // master's and A's versions), NVC by MrA.esp (the mod's own override); a navmesh only its master holds is the master's.
+        string Ground(params FormKey[] navs)
+        {
+            var (w, e) = RouteCutRows.Ground(navs, k => walk.WinNav.TryGetValue(k, out var wn) ? wn.Plugin : null, k => walk.NavVersions.TryGetValue(k, out var vs) ? vs : null);
+            return $"{string.Join(" ", w)} | {string.Join(" ", e)}";
+        }
+        var masterOnly = RouteCutRows.Ground(new[] { F.NVC }, _ => "MrMaster.esm", _ => new[] { "MrMaster.esm" });
+        t.Check("B30 the ground's party is the navmesh's winner: NVR's is MrB.esp (MrMaster.esm and MrA.esp edited it), NVC's MrA.esp (MrMaster.esm edited it), a navmesh only the master holds is MrMaster.esm's with no other editor",
+                Ground(F.NVR) == "MrB.esp | MrMaster.esm MrA.esp" && Ground(F.NVC) == "MrA.esp | MrMaster.esm"
+                && string.Join(" ", masterOnly.Winners) == "MrMaster.esm" && masterOnly.Editors.Count == 0,
+                $"NVR {Ground(F.NVR)}; NVC {Ground(F.NVC)}; master only {string.Join(" ", masterOnly.Winners)} | {string.Join(" ", masterOnly.Editors)}");
 
         // The floor under the target cells (their 3x3 neighbourhoods), and the LAND of the grids inside them.
         t.CheckFloor("B2", walk.FloorRefsByWorld.GetValueOrDefault(F.W), walk.FloorLandByWorld.GetValueOrDefault(F.W),

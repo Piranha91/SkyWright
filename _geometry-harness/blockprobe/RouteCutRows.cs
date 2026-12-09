@@ -41,14 +41,30 @@ static class RouteCutRows
         /// <summary>The navmesh record(s) the tested path is on (item 61 (a), B1): those whose triangles the drawn path grounded
         /// on, else the cell's own navmeshes, which the rule measured on.</summary>
         public IReadOnlyList<string>? GroundNavmeshes { get; init; }
-        /// <summary>Every plugin of the order with a version of those navmeshes, the winner's included: a blocked path's
-        /// second party, the plugins whose ground the object stands across (B1).</summary>
+        /// <summary>The plugin that wins each of those navmeshes in the checked load order: a blocked path's second party, whose
+        /// ground the object stands across (B1, B30).</summary>
         public IReadOnlyList<string>? GroundBy { get; init; }
+        /// <summary>The other plugins of the order with a version of those navmeshes, which do not win them: named in the
+        /// row's tooltip, never a party (B30).</summary>
+        public IReadOnlyList<string>? GroundEditors { get; init; }
         public bool? OnStairs { get; init; }
         /// <summary>Why the object was not tested, in a modder's words, when the reason is not the verdict's own (B13: it
         /// stands beside a navcut box on a triangle the cut took out whole); null otherwise.</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? NotTested { get; init; }
+    }
+
+    /// <summary>A blocked path's ground parties (B30): the plugin that wins each navmesh the path is on in the checked load order
+    /// (<paramref name="winnerOf"/>), and the other plugins with a version of them (<paramref name="versionsOf"/>, in load
+    /// order), which edited the ground but do not decide it. A navmesh with no winner read gives no party.</summary>
+    public static (List<string> Winners, List<string> Editors) Ground(IEnumerable<Mutagen.Bethesda.Plugins.FormKey> navmeshes,
+        Func<Mutagen.Bethesda.Plugins.FormKey, string?> winnerOf, Func<Mutagen.Bethesda.Plugins.FormKey, IReadOnlyList<string>?> versionsOf)
+    {
+        var navs = navmeshes.ToList();
+        var winners = navs.Select(winnerOf).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var editors = navs.SelectMany(k => versionsOf(k) ?? Array.Empty<string>())
+                          .Where(p => !winners.Contains(p, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return (winners, editors);
     }
 
     public sealed record Judged(string FormKey, string Cell, string Verdict, bool Navcut, string? Why)

@@ -55,6 +55,30 @@ public sealed class BlockedPathPartiesTests
         Assert.Equal("3 row(s) could not be sorted; scan again", ScanScope.UnsortedLine(3));
     }
 
+    /// <summary>B30: the ground's party is the plugin that wins the navmesh in the checked load order (GroundBy), never every
+    /// plugin with a version of it; the others (GroundEditors) are named in the row's tooltip. Three cases for the checked
+    /// Mod.esp: it wins the navmesh (its own issue, though Other.esp also edited it), its master wins it (its own issue), another
+    /// mod wins it (a conflict).</summary>
+    [Fact]
+    public void A_blocked_paths_ground_party_is_the_navmeshs_winner()
+    {
+        var scope = new ScanScope(new[] { "Mod.esp" }, Heads);
+        object R(string fk, string winner, string[] editors) => new
+        {
+            Verdict = "Blocked", FormKey = fk, Cell = "ModCell", Mesh = "meshes\\x.nif", By = new[] { "Mod.esp" }, Touched = 3, Navcut = false, Why = "w",
+            GroundNavmeshes = new[] { "000900:Skyrim.esm" }, GroundBy = new[] { winner }, GroundEditors = editors,
+        };
+        var r = ReadRows(R("000811:Mod.esp", "Mod.esp", new[] { "Skyrim.esm", "Other.esp" }),
+                         R("000812:Mod.esp", "Skyrim.esm", new[] { "Other.esp" }),
+                         R("000813:Mod.esp", "Other.esp", new[] { "Skyrim.esm", "Mod.esp" }));
+        Assert.Equal(RowScope.Own, scope.Of(r["000811:Mod.esp"]));
+        Assert.Equal(RowScope.Own, scope.Of(r["000812:Mod.esp"]));
+        Assert.Equal(RowScope.Conflict, scope.Of(r["000813:Mod.esp"]));
+        Assert.Equal(new[] { "Skyrim.esm", "Other.esp" }, r["000811:Mod.esp"].GroundEditors);
+        var tip = FindingWords.Line(new RankedFinding(0, r["000811:Mod.esp"], true, "", 0), manual: false);
+        Assert.Contains("the navmesh is also edited by Skyrim.esm, Other.esp, but Mod.esp wins it", tip);
+    }
+
     /// <summary>B13: an object beside a navcut box, on a triangle the cut took out whole, is a row of its own the check could not
     /// judge, with its reason in a modder's words; the app lists it as not tested and says that reason, never the verdict's
     /// generic one.</summary>

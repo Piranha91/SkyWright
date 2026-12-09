@@ -98,7 +98,7 @@ internal sealed class ScanScope
 
     /// <summary>An Other issues row's parties: its two sides (a conflict file's A and B), its objects' plugins, and any party
     /// its check's reader names besides (<see cref="FindingRow.Parties"/>: a blocked path's "placed by" plugins; and
-    /// <see cref="FindingRow.GroundParties"/>: every plugin with a version of the navmesh the path is on, B1).</summary>
+    /// <see cref="FindingRow.GroundParties"/>: the plugin that wins the navmesh the path is on, B1, B30).</summary>
     internal static IEnumerable<string?> Parties(FindingRow r) =>
         new[] { r.A, r.B, r.RefKey, r.OtherKey }.Concat(r.Parties ?? Array.Empty<string>()).Concat(r.GroundParties ?? Array.Empty<string>());
 

@@ -41,9 +41,11 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     /// <summary>Parties the row's check names besides its sides and objects (a blocked path's "placed by" plugins), for
     /// <see cref="ScanScope"/>; null when it names none.</summary>
     internal IReadOnlyList<string>? Parties { get; init; }
-    /// <summary>A blocked path's second party (B1): every plugin with a version of the navmesh the tested path is on; null
-    /// when the row does not record it.</summary>
+    /// <summary>A blocked path's second party (B1, B30): the plugin that wins the navmesh the tested path is on in the checked
+    /// load order; null when the row does not record it.</summary>
     internal IReadOnlyList<string>? GroundParties { get; init; }
+    /// <summary>The other plugins that edited that navmesh but do not win it (B30): said in the row's tooltip, never a party.</summary>
+    internal IReadOnlyList<string>? GroundEditors { get; init; }
     /// <summary>The row's kind of issue has a second party the row does not record (B1: a blocked-path row from a scan made
     /// before the check wrote whose navmesh the path is on); <see cref="ScanScope"/> never takes such a row for the mod's own.</summary>
     internal bool SecondPartyUnknown { get; init; }
@@ -181,6 +183,7 @@ internal static class FindingReaders
                                      // the plugins of the navmesh the path is on: the path's second party (B1); a row that does not
                                      // record it (a scan made before the check wrote it) has a second party it does not name
                                      GroundParties = Plugins(e, "GroundBy"),
+                                     GroundEditors = Plugins(e, "GroundEditors"),
                                      SecondPartyUnknown = !(e.TryGetProperty("GroundBy", out var gb) && gb.ValueKind == JsonValueKind.Array && gb.GetArrayLength() > 0),
                                  };
                     rows.Add(RoutePoints(e) is { } route ? placed with { Route = route } : placed);
@@ -258,6 +261,9 @@ internal static class FindingWords
         var parts = new List<string> { isNew };
         if (f.Row.Role is { Length: > 0 } role && role != "finding") parts.Add(role);
         parts.Add(f.Row.Opens ? "opens in the 3D view" : "does not open in the 3D view");
+        // B30: the navmesh's other editors, which do not decide the ground (its winner is the row's party)
+        if (f.Row.GroundEditors is { Count: > 0 } ge)
+            parts.Add($"the navmesh is also edited by {string.Join(", ", ge)}" + (f.Row.GroundParties is { Count: > 0 } gw ? $", but {string.Join(", ", gw)} wins it" : ""));
         // the row's number is on the row itself; its detail does not repeat it (correction 14)
         return $"{f.Row.Summary}   ({string.Join("; ", parts)})";
     }
