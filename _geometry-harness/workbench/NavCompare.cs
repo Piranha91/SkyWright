@@ -95,7 +95,8 @@ internal sealed class NavCompare : IRenderOverlay
             var (sa, sb) = StandIns(a);
             var (fo, so, sh) = Compare(sa, sb);
             return (new Version(first, sa, StandIn: true), new Version(first, sb, StandIn: true), null,
-                    $"Navmesh {navmesh}: two stand-ins made from {first}'s version, for a picture; {fo} triangle(s) only in the first, {so} only in the second, {sh} in both.");
+                    // P8: the total, so "156 only in the first" is not read as the whole navmesh
+                    $"Navmesh {navmesh}: two stand-ins made from {first}'s version ({a.Triangles.Count(t => Valid(a, t))} triangles), each leaving out a different third, for a picture; {fo} triangle(s) only in the first, {so} only in the second, {sh} in both.");
         }
         if (string.IsNullOrWhiteSpace(second) || string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
         {

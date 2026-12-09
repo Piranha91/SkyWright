@@ -148,7 +148,18 @@ public sealed class NavCompareTests
         Assert.Equal(2, fo.Count / 18);
         Assert.Equal(2, so.Count / 18);
         Assert.All(c.KeyEntries(), k => Assert.Contains("stand-in", k.Words));
-        Assert.StartsWith("Navmesh 105319:Skyrim.esm: two stand-ins made from SurWR.esp's version, for a picture", said);
+        Assert.StartsWith("Navmesh 105319:Skyrim.esm: two stand-ins made from SurWR.esp's version (6 triangles), each leaving out a different third, for a picture", said);   // P8: the total
+    }
+
+    /// <summary>P8: "156 only in the first, 156 only in the second, 155 in both" read as wrong for a 156-triangle navmesh; the
+    /// navmesh had 467 triangles, whose thirds are 156, 156 and 155. The sentence now gives the total.</summary>
+    [Fact]
+    public void StandInCountsAreThirdsOfTheNavmeshAndTheSentenceGivesItsTotal()
+    {
+        var a = Strip(234); a = a with { Triangles = a.Triangles.Take(467).ToList() };
+        var (f, s, _, said) = NavCompare.Arrange(Nav.ToString(), "SurWR.esp", a, null, null, null, standIn: true);
+        Assert.Equal((156, 156, 155), NavCompare.Compare(f.Mesh, s!.Mesh));
+        Assert.Equal("Navmesh 105319:Skyrim.esm: two stand-ins made from SurWR.esp's version (467 triangles), each leaving out a different third, for a picture; 156 triangle(s) only in the first, 156 only in the second, 155 in both.", said);
     }
 
     [Fact]
