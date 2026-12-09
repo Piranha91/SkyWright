@@ -1001,7 +1001,7 @@ internal sealed class StateTools
         var sc = s.Scene;
         var d = new Dictionary<string, object?>
         {
-            ["window"] = new { cell = sc?.Cell, loading = s.Loading, banner = s.Banner, status = sc?.Status, dropSaid = sc?.DropSaid, camera = sc?.Camera, openConflict = s.OpenRow?.Rank },
+            ["window"] = new { cell = sc?.Cell, loading = s.Loading, banner = s.Banner, status = sc?.Status, dropSaid = sc?.DropSaid, camera = sc?.Camera, navCompare = sc?.NavCompare, openConflict = s.OpenRow?.Rank },
         };
         if (parts.Contains("bundle")) d["bundle"] = s.Bundle;
         if (parts.Contains("conflicts"))

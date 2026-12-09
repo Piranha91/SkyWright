@@ -388,6 +388,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>Another row was opened: the key's eyes are all on again.</summary>
+    /// <summary>The navmesh versions drawn, and where they differ (a driver frames a picture on it), or null.</summary>
+    internal object? NavCompareState() => _navCompare.Shown
+        ? new { navmesh = _navCompare.Navmesh, first = _navCompare.First?.Plugin, second = _navCompare.Second?.Plugin, alone = _navCompare.Alone,
+                differing = _navCompare.Differing() is { } df ? new { centre = new[] { df.Centre.X, df.Centre.Y, df.Centre.Z }, radius = df.Radius, triangles = df.Triangles } : null }
+        : null;
+    object? IWorkbenchScene.NavCompare => NavCompareState();
+
     internal void RowOpened() { _viewState?.ClearEyes(); _navCompare.Clear(); ApplyNavLayer(); Invalidate("row"); }
 
     /// <summary>C9: a navmesh row opened. The last row's selection, its marks (the clash's tints, a test path) and their key
@@ -1469,6 +1476,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             walkedRefs = _opt.RefOutcomes?.Count,
             walkOutcomes = _opt.RefOutcomes?.GroupBy(x => x.Value.Outcome).ToDictionary(g => g.Key, g => g.Count()),
             layers = _layers.State(),
+            navCompare = NavCompareState(),
             markers = MarkerState(),
             live = LiveState(),
             marks = new { enabled = _marks.Enabled, selected = _marks.Selected?.Ref.RefKey.ToString(), partner = _marks.Partner?.Ref.RefKey.ToString(), partnerNote = PartnerNote, legend = ConflictMarks.Legend,

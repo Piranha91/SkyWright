@@ -39,6 +39,21 @@ public sealed class NavCompareTests
         Assert.Equal((6, 6, 0), NavCompare.Compare(a, lifted));
     }
 
+    /// <summary>Where two versions differ is the centre of the triangles only one has: a strip of 3 squares against one of
+    /// 4 differs in the fourth square (300..400 by 0..100), centre (350, 50).</summary>
+    [Fact]
+    public void WhereTwoVersionsDifferIsTheCentreOfTheTrianglesOnlyOneHas()
+    {
+        var nav = new NavCompare();
+        nav.Show(Nav.ToString(), new NavCompare.Version("A.esp", Strip(3)), new NavCompare.Version("B.esp", Strip(4)));
+        var d = nav.Differing()!.Value;
+        Assert.Equal(2, d.Triangles);
+        Assert.Equal(350f, d.Centre.X, 1); Assert.Equal(50f, d.Centre.Y, 1);
+        Assert.True(d.Radius is > 60f and < 80f, $"radius {d.Radius}");
+        nav.Show(Nav.ToString(), new NavCompare.Version("A.esp", Strip(3)), new NavCompare.Version("B.esp", Strip(3)));
+        Assert.Null(nav.Differing());                                      // the same: nothing to frame
+    }
+
     static NavmeshGeometry Moved(NavmeshGeometry m, float dx) => m with { Vertices = m.Vertices.Select(v => new Vec3(v.X + dx, v.Y, v.Z)).ToList() };
 
     /// <summary>C10: corners are matched by distance, within <see cref="NavCompare.MatchTolerance"/>. A tenth of a unit apart

@@ -161,6 +161,26 @@ internal sealed class NavCompare : IRenderOverlay
         return (Count(a, ma, false), Count(b, mb, false), Count(a, ma, true));
     }
 
+    /// <summary>Where the two versions differ: the centre and radius (Skyrim units) of the triangles only one of them has, or
+    /// null when they agree or only one version is drawn. A driver frames a picture on it.</summary>
+    internal (System.Numerics.Vector3 Centre, float Radius, int Triangles)? Differing()
+    {
+        if (First is null || Second is null) return null;
+        var (ma, mb) = Matched(First.Mesh, Second.Mesh);
+        var pts = new List<System.Numerics.Vector3>();
+        void Add(NavmeshGeometry m, bool[] matched)
+        {
+            for (int i = 0; i < m.Triangles.Count; i++)
+                if (!matched[i] && Valid(m, m.Triangles[i]))
+                    foreach (var v in new[] { m.Triangles[i].A, m.Triangles[i].B, m.Triangles[i].C })
+                        pts.Add(new System.Numerics.Vector3(m.Vertices[v].X, m.Vertices[v].Y, m.Vertices[v].Z));
+        }
+        Add(First.Mesh, ma); Add(Second.Mesh, mb);
+        if (pts.Count == 0) return null;
+        var c = pts.Aggregate(System.Numerics.Vector3.Zero, (s, p) => s + p) / pts.Count;
+        return (c, pts.Max(p => System.Numerics.Vector3.Distance(p, c)), pts.Count / 3);
+    }
+
     /// <summary>One version's fill (split into the triangles the other lacks and the shared ones) and its edges, lifted.</summary>
     static (List<float> Own, List<float> Shared, List<OverlayLineSegment> Edges) Build(NavmeshGeometry m, bool[] matched, float lift, GlVec3 colour, bool dashed)
     {

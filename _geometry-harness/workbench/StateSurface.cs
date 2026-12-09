@@ -140,6 +140,8 @@ internal interface IWorkbenchScene
     bool ReadOnly => false;
     /// <summary>The camera as [x, y, z, yaw, pitch]; null where there is none.</summary>
     float[]? Camera { get => null; set { } }
+    /// <summary>The navmesh versions drawn and where they differ, or null.</summary>
+    object? NavCompare => null;
 }
 
 /// <summary>The running app: <see cref="Shell"/> and its current scene.</summary>
