@@ -76,18 +76,40 @@ public static class InPlaceResolve
         var leftOutMod = leftOut.ToDictionary(p => p, p => choice.UntickedIn(p) ?? cProviders.Get(p) as string, StringComparer.OrdinalIgnoreCase);
         cPlugins = cPlugins.Where(p => !leftOut.Contains(p)).ToList();
         foreach (string p in leftOut) { cProviders.Pop(p); cHeaders.Pop(p); }
-        // R12: a plugin that stays can load only with its masters; one left unticked would make the probes' reader refuse
-        // the whole arm later, so the choice is refused here with what to change.
+        // R12, R75: a plugin that stays can load only with its masters. One the candidate order does not hold (left unticked,
+        // unchecked in MO2's Plugins tab, or in a mod MO2 has off) would make the probes' reader refuse the whole arm later, so
+        // it is refused here with what to change. A master no folder here has is the reader's to name, as before.
+        var held = new HashSet<string>(cPlugins, StringComparer.OrdinalIgnoreCase);
+        var allMods = comp.ModsByPriority.ToList();
+        // each folder walk is made once, and only when some master is not held
+        var copiesInView = new Lazy<IReadOnlyDictionary<string, string>>(() => HarnessOrderCli.PluginLayerMap(pdir, candidateMods, modsDir, dataDir, overwriteDir));
+        var copiesAnywhere = new Lazy<IReadOnlyDictionary<string, string>>(() => HarnessOrderCli.PluginLayerMap(pdir, allMods, modsDir, dataDir, overwriteDir));
+        string? ModOf(string plugin, List<string> mods) =>
+            (ReferenceEquals(mods, allMods) ? copiesAnywhere : copiesInView).Value.TryGetValue(PyPath.Name(plugin), out var path)
+            && LayerInView(path, mods, modsDir, dataDir, overwriteDir) is { } layer and not ("Data" or "overwrite") ? layer : null;
         foreach (string p in cPlugins)
             foreach (string m in Py.Strs(Py.DictOrEmpty(cHeaders.Get(p)).Get("masters")))
-                if (leftOutMod.TryGetValue(m, out string? mMod))
+            {
+                if (held.Contains(m)) continue;
+                bool modOff = false;
+                if (!leftOutMod.TryGetValue(m, out string? mMod))
                 {
-                    string? pMod = cProviders.Get(p) as string;
-                    bool sameMod = mMod is null || string.Equals(mMod, pMod, StringComparison.OrdinalIgnoreCase);
-                    bool hasBox = pMod is not null && selLow.Contains(PyText.Lower(pMod));
-                    throw new Refusal($"{(pMod is null ? p : $"{p} of {pMod}")} needs {(sameMod ? m : $"{m} of {mMod}")}, which is unticked; "
-                                      + $"tick {m} too, or {(hasBox ? $"untick {p}" : $"uncheck {p} in MO2's Plugins tab")}.");
+                    mMod = ModOf(m, candidateMods);
+                    if (!unchecked_.Contains(m))
+                    {
+                        if (mMod is not null || (mMod = ModOf(m, allMods)) is null) continue;
+                        modOff = true;   // only a mod MO2 has off, and not ticked here, has it
+                    }
                 }
+                string? pMod = cProviders.Get(p) as string;
+                bool sameMod = mMod is null || string.Equals(mMod, pMod, StringComparison.OrdinalIgnoreCase);
+                bool hasBox = pMod is not null && selLow.Contains(PyText.Lower(pMod));
+                bool masterHasBox = !modOff && (leftOutMod.ContainsKey(m) || (mMod is not null && selLow.Contains(PyText.Lower(mMod))));
+                throw new Refusal($"{(pMod is null ? p : $"{p} of {pMod}")} needs {(sameMod ? m : $"{m} of {mMod}")}, "
+                                  + (masterHasBox ? $"which is unticked; tick {m} too"
+                                     : "which is off in MO2; " + (modOff ? $"enable {mMod} in MO2" : $"check {m} in MO2's Plugins tab"))
+                                  + $", or {(hasBox ? $"untick {p}" : $"uncheck {p} in MO2's Plugins tab")}.");
+            }
         if (added.Count > 0) cPlugins = NewPluginPlacement.Place(cPlugins, added, p => PluginFiles.IsMaster(p, cHeaders));
         // R13: what the ticks say is what loads; a plugin shown ticked that this view does not load is refused, never dropped
         foreach (var (mod, p) in choice.ShownTicked)

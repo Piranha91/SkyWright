@@ -169,6 +169,30 @@ public static partial class SelfTest
             return Refuses(() => Chosen(t2, inst2, game2, Ticks("Main.esp")).Resolve(),
                            "A.esp of A needs Lib.esm of Multi, which is unticked; tick Lib.esm too, or uncheck A.esp in MO2's Plugins tab.");
         });
+        Case("case p59i R75: a kept plugin whose master MO2 has unchecked is refused at the resolve, as unticked where it has a box and as off in MO2 where it has none", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            string ptxt = PyPath.Join(inst, "profiles", "P", "plugins.txt");
+            File.WriteAllText(ptxt, File.ReadAllText(ptxt).Replace("*Extra.esp", "Extra.esp").Replace("*Lib.esm", "Lib.esm"));
+            WritePlugin(PyPath.Join(inst, "mods", "Multi", "Extra.esp"), ["Base.esm", "Lib.esm"]);
+            string? why = Refuses(() => Chosen(t, inst, game, Ticks("Main.esp", "Extra.esp")).Resolve(),
+                                  "Extra.esp of Multi needs Lib.esm, which is unticked; tick Lib.esm too, or untick Extra.esp.");
+            if (why != null) return why;
+            var ctx = Chosen(t, inst, game, Ticks("Main.esp", "Extra.esp", "Lib.esm"), run: "all");
+            var res = Resolved(ctx, out why);
+            if (res is null) return "with the master ticked too: " + why;
+            if ((why = Same("with the master ticked too", Plugins(ArmsById(res)["combined"]), "Base.esm Lib.esm A.esp Main.esp Extra.esp")) != null) return why;
+            var cfg = ReadByProbes(t, inst, game, ctx, res, "master-on");
+            if (cfg.Refused) return "the probes' reader refused the candidate with its master ticked: " + cfg.RefusedReason;
+            using var t2 = new Temp();
+            var (inst2, game2) = ChoiceWorld(t2);
+            string ptxt2 = PyPath.Join(inst2, "profiles", "P", "plugins.txt");
+            File.WriteAllText(ptxt2, File.ReadAllText(ptxt2).Replace("*A.esp", "A.esp"));
+            WritePlugin(PyPath.Join(inst2, "mods", "Multi", "Main.esp"), ["Base.esm", "A.esp"]);
+            return Refuses(() => Chosen(t2, inst2, game2, null).Resolve(),
+                           "Main.esp of Multi needs A.esp of A, which is off in MO2; check A.esp in MO2's Plugins tab, or untick Main.esp.");
+        });
         Case("case p59g R13: a plugin MO2 has unchecked starts unticked; ticked, it loads at its own place; one not listed is refused when ticked", () =>
         {
             using var t = new Temp();
