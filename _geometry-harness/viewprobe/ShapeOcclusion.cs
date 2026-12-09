@@ -15,6 +15,8 @@ sealed class ShapeOcclusion
     public NifShapeBound? Stored;
     public SphereBound? World;
     public string? Issue;
+    /// <summary>The shape is named EditorMarker: the editor's stand-in, which the game hides and the scene leaves out.</summary>
+    public bool EditorMarker;
     public readonly List<GlMesh> Meshes = new();
     public readonly List<PickShape> Picks = new();
     public readonly List<PlaneRender> CulledBy = new();

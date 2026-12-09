@@ -23,7 +23,8 @@ internal static class RecordsTree
     /// from viewprobe, and the references whose meshes the scene holds. A reference the build placed but whose mesh
     /// never opened (a model path the scene could not resolve or load) reads "unresolved-mesh", distinct from "no-model" (a base with no model). Without the walk's outcomes (an older viewprobe) only the drawn ones are known.</summary>
     internal static IReadOnlyList<SceneRefEntry> Entries(IEnumerable<(FormKey Ref, string? BaseEditorId)> drawn,
-        IReadOnlyDictionary<FormKey, (string Outcome, string? BaseEditorId)>? outcomes, IReadOnlyDictionary<FormKey, FormKey> cells)
+        IReadOnlyDictionary<FormKey, (string Outcome, string? BaseEditorId)>? outcomes, IReadOnlyDictionary<FormKey, FormKey> cells,
+        Func<FormKey, string, string>? undrawn = null)
     {
         FormKey? Cell(FormKey k) => cells.TryGetValue(k, out var c) ? c : null;
         var d = drawn.GroupBy(x => x.Ref).ToDictionary(g => g.Key, g => g.First().BaseEditorId);
@@ -31,7 +32,7 @@ internal static class RecordsTree
         if (outcomes is not null)
             foreach (var (k, o) in outcomes)
                 if (!d.ContainsKey(k) && !k.IsNull)
-                    list.Add(new SceneRefEntry(k, Cell(k), o.BaseEditorId, o.Outcome == "drawn" ? "unresolved-mesh" : o.Outcome));
+                    list.Add(new SceneRefEntry(k, Cell(k), o.BaseEditorId, undrawn?.Invoke(k, o.Outcome) ?? (o.Outcome == "drawn" ? "unresolved-mesh" : o.Outcome)));
         return list;
     }
 
@@ -64,6 +65,7 @@ internal static class RecordsTree
     {
         "no-model" => "not drawn: it has no model",
         "unresolved-mesh" => "not drawn: its model could not be read",
+        "marker-model" => "not drawn: its model is an editor marker, which the game hides",
         "deleted" => "not drawn: deleted",
         "disabled" => "not drawn: off at the start of a game",
         "no-base" => "not drawn: its base record is missing",

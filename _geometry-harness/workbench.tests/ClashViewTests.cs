@@ -36,6 +36,49 @@ public sealed class ClashViewTests
         Assert.False(v.EyeOff(scaffold.Ref.RefKey));
     }
 
+    /// <summary>C16: the eye's words name the object by its base's editor ID, not its reference ID; the reference ID is the
+    /// banner's tip. A reference with no editor ID is named by its ID.</summary>
+    [Fact]
+    public void AnEyeNamesTheObjectAndKeepsItsIdForTheTip()
+    {
+        var (_, v, scaffold, _) = Clash();
+        var key = scaffold.Ref.RefKey;
+        var hid = v.SetEye(key, shown: false);
+        Assert.Equal("hid TestBox until another row is opened; the view only, nothing is staged", hid);
+        Assert.Equal("showing TestBox again", v.SetEye(key, shown: true));
+        Assert.Equal($"reference {key}", ViewState.EyeTip(key));
+        var bare = Boxes.Box(0x902, new Vec3(500, 0, 0), new Vector3(10, 10, 10), name: "");
+        var v2 = new ViewState(new EditSession(new[] { bare }), () => new[] { bare });
+        Assert.Contains(bare.Ref.RefKey.ToString(), v2.SetEye(bare.Ref.RefKey, shown: false));
+    }
+
+    /// <summary>C16: a reference read but not drawn because every shape of its model is an editor marker is said to be
+    /// one, which the game hides, not "could not be read"; one with any other shape, or none read, is not.</summary>
+    [Fact]
+    public void AModelOfEditorMarkersOnlyIsSaidToBeOneNotUnreadable()
+    {
+        static RefOcclusion Undrawn(uint id, params bool[] markerParts)
+        {
+            var ro = new RefOcclusion { Ref = new SceneRef("meshes/perch.nif", new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, false, RefKey: Boxes.Key(id), BaseEditorId: "Perch") };
+            foreach (var m in markerParts) ro.Parts.Add(new ShapeOcclusion { Name = m ? "EditorMarker" : "Plank", EditorMarker = m });
+            return ro;
+        }
+        var perch = Undrawn(0x910, true, true); var mixed = Undrawn(0x911, true, false); var unread = Undrawn(0x912);
+        var s = new EditSession(new[] { perch, mixed, unread });
+        Assert.True(s.HiddenAsEditorMarker(perch.Ref.RefKey));
+        Assert.False(s.HiddenAsEditorMarker(mixed.Ref.RefKey));
+        Assert.False(s.HiddenAsEditorMarker(unread.Ref.RefKey));
+        Assert.Equal("marker-model", s.UndrawnOutcome(perch.Ref.RefKey, "drawn"));
+        Assert.Equal("unresolved-mesh", s.UndrawnOutcome(mixed.Ref.RefKey, "drawn"));
+        Assert.Equal("disabled", s.UndrawnOutcome(perch.Ref.RefKey, "disabled"));
+        Assert.Equal("its model is an editor marker, which the game hides", WorkbenchHost.NotDrawnWords(s.UndrawnOutcome(perch.Ref.RefKey, "drawn")));
+        var outcomes = new Dictionary<Mutagen.Bethesda.Plugins.FormKey, (string, string?)> { [perch.Ref.RefKey] = ("drawn", "Perch") };
+        var e = Assert.Single(RecordsTree.Entries([], outcomes, new Dictionary<Mutagen.Bethesda.Plugins.FormKey, Mutagen.Bethesda.Plugins.FormKey>(), s.UndrawnOutcome));
+        Assert.Equal("not drawn: its model is an editor marker, which the game hides", RecordsTree.NotDrawnWords(e.NotDrawn!));
+        s.Remove(new[] { perch });
+        Assert.False(s.HiddenAsEditorMarker(perch.Ref.RefKey));
+    }
+
     /// <summary>The object's cyan or magenta mark goes with it: a scaffold switched off in the key leaves no tint over the
     /// manhole it covered, and its mark comes back with it.</summary>
     [Fact]

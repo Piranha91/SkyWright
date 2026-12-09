@@ -46,7 +46,23 @@ internal sealed class EditSession
         Changed += _ => InvalidateChangedProofs();
         foreach (var ro in refs)
             if (!ro.Ref.RefKey.IsNull && ro.Meshes.Count > 0) _refs[ro.Ref.RefKey] = ro;   // drawn refs only; first wins
+            else if (MarkerModel(ro)) _markerModels.Add(ro.Ref.RefKey);
     }
+
+    readonly HashSet<FormKey> _markerModels = new();
+
+    /// <summary>C16: a reference the scene read but drew nothing of because every shape of its model is an editor marker
+    /// (named EditorMarker), which the game hides: its model was read, so "could not be read" would be untrue.</summary>
+    internal static bool MarkerModel(RefOcclusion ro) =>
+        !ro.Ref.RefKey.IsNull && ro.Meshes.Count == 0 && ro.Parts.Count > 0 && ro.Parts.All(p => p.EditorMarker);
+
+    /// <summary>The reference is not drawn because its model is all editor marker (<see cref="MarkerModel"/>).</summary>
+    internal bool HiddenAsEditorMarker(FormKey key) => _markerModels.Contains(key);
+
+    /// <summary>Why a reference the walk called drawn is not drawn after all: its model is an editor marker, or it could not
+    /// be read. Any other walk outcome is its own reason.</summary>
+    internal string UndrawnOutcome(FormKey key, string walk) =>
+        walk != "drawn" ? walk : HiddenAsEditorMarker(key) ? "marker-model" : "unresolved-mesh";
 
     internal FormKey? Selected { get; private set; }
     internal IReadOnlyList<PendingEdit> Pending => _pending;
@@ -67,6 +83,7 @@ internal sealed class EditSession
     {
         foreach (var ro in refs)
             if (!ro.Ref.RefKey.IsNull && ro.Meshes.Count > 0) _refs.TryAdd(ro.Ref.RefKey, ro);
+            else if (MarkerModel(ro)) _markerModels.Add(ro.Ref.RefKey);
     }
 
     /// <summary>A cell dropped from the live scene: its references are no longer drawn. The caller keeps a cell that holds
@@ -74,7 +91,10 @@ internal sealed class EditSession
     internal void Remove(IEnumerable<RefOcclusion> refs)
     {
         foreach (var ro in refs)
+        {
             if (_refs.TryGetValue(ro.Ref.RefKey, out var held) && ReferenceEquals(held, ro)) _refs.Remove(ro.Ref.RefKey);
+            else if (MarkerModel(ro)) _markerModels.Remove(ro.Ref.RefKey);
+        }
     }
 
     /// <summary>The reference is selected, or has a staged or written edit.</summary>

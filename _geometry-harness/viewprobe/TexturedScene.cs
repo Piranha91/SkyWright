@@ -1496,7 +1496,7 @@ static class TexturedScene
                 // fishing-spot markers (an untextured orange effect cone) painted orange wisps over
                 // Riverwood's river bank (2026-10-29).
                 if (b.ShapeName.StartsWith("EditorMarker", StringComparison.OrdinalIgnoreCase) && !r.Marker)
-                { part.Issue ??= "editor-marker shape is not gameplay render geometry"; editorMarkerShapes++; continue; }
+                { part.Issue ??= "editor-marker shape is not gameplay render geometry"; part.EditorMarker = true; editorMarkerShapes++; continue; }
 
                 // UNSHADEABLE SHAPES — two kinds, both meaning "this renderer provably cannot
                 // draw this shape's material, so drawing it is worse than omitting it". Per

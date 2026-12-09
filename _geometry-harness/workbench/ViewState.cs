@@ -136,20 +136,31 @@ internal sealed class ViewState
         string said;
         if (shown)
         {
-            if (!_eyesOff.Remove(key, out var was)) return $"{key} is already shown";
+            if (!_eyesOff.Remove(key, out var was)) return $"{EyeName(key)} is already shown";
             foreach (var m in was) if (_eyeHidden.Remove(m)) Unhide(m);
-            said = $"showing {key} again";
+            said = $"showing {EyeName(key)} again";
         }
         else
         {
             var meshes = Drawn(key).Meshes.ToArray();
             _eyesOff[key] = meshes;
             foreach (var m in meshes) { _eyeHidden.Add(m); m.IsHiddenByHost = true; }
-            said = $"hid {key} until another row is opened; the view only, nothing is staged";
+            said = $"hid {EyeName(key)} until another row is opened; the view only, nothing is staged";
         }
         Say(said);
         return said;
     }
+
+    /// <summary>C16: the eye's words name the object (its base's editor ID; its reference ID only when it has none); the
+    /// reference ID goes in the banner's tip (<see cref="EyeTip"/>).</summary>
+    internal string EyeName(FormKey key)
+    {
+        var ro = _session.IsDrawn(key) ? _session.RefOf(key) : _drawn().FirstOrDefault(r => r.Ref.RefKey == key);
+        return ro?.Ref.BaseEditorId is { Length: > 0 } ed ? ed : key.ToString();
+    }
+
+    /// <summary>The eye's banner tip: which reference it is.</summary>
+    internal static string EyeTip(FormKey key) => $"reference {key}";
 
     /// <summary>Another row was opened: every eye switched off in the key is on again.</summary>
     internal void ClearEyes()

@@ -249,7 +249,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             else
             {
                 // Said, never silently unmarked: the probe measured the row with this reference, the viewer did not draw it.
-                string why = _opt.RefOutcomes is { } ro && ro.TryGetValue(ok, out var w) ? (w.Outcome == "drawn" ? "unresolved-mesh" : w.Outcome)
+                string why = _opt.RefOutcomes is { } ro && ro.TryGetValue(ok, out var w) ? NotDrawnWords(_session.UndrawnOutcome(ok, w.Outcome))
                            : "not walked in this scene";
                 PartnerNote = $"the conflict's other reference {o} is not drawn in this scene ({why}), so it cannot be marked";
             }
@@ -364,7 +364,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             ToolTip = off ? $"Show {NameOf(ro)} again" : $"Hide {NameOf(ro)} until another row is opened (nothing is staged)",
         };
         System.Windows.Automation.AutomationProperties.SetName(eye, (off ? "Show " : "Hide ") + key);
-        eye.Click += (_, _) => { Do(() => _viewState!.SetEye(key, off)); UpdateKey(); };
+        eye.Click += (_, _) => { Do(() => _viewState!.SetEye(key, off), ViewState.EyeTip(key)); UpdateKey(); };
         if (off) entry.Opacity = 0.5;
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
         sp.Children.Add(eye); sp.Children.Add(entry);
@@ -1066,7 +1066,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal IReadOnlyList<TreeNode> BuildTree()
     {
         var cells = _opt.RefCells ?? new Dictionary<FormKey, FormKey>();
-        var drawn = RecordsTree.Entries(DrawnAll().Select(r => (r.Ref.RefKey, r.Ref.BaseEditorId)), _opt.RefOutcomes, cells);
+        var drawn = RecordsTree.Entries(DrawnAll().Select(r => (r.Ref.RefKey, r.Ref.BaseEditorId)), _opt.RefOutcomes, cells, _session.UndrawnOutcome);
         var conflictRefs = Shell.Ranked.SelectMany(r => new[] { r.Row.RefKey, r.Row.OtherKey }).Where(k => k is not null)
                                  .Select(k => k!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (ReadOnly) conflictRefs.UnionWith(ResultsView.ConflictRefs());   // a scene opened from Earlier results: its pair's predicted clashes
@@ -1127,7 +1127,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (!_session.IsDrawn(key))
         {
             // why, in the walk's own word when it read the reference: no model (a light, a marker), disabled, deleted; else it is not in this cell's scene
-            string why = _opt.RefOutcomes is { } ro && ro.TryGetValue(key, out var w) ? (w.Outcome == "drawn" ? "its model could not be read" : NotDrawnWords(w.Outcome))
+            string why = _opt.RefOutcomes is { } ro && ro.TryGetValue(key, out var w) ? NotDrawnWords(_session.UndrawnOutcome(key, w.Outcome))
                        : "it is not among the objects this scene read in this cell and the cells around it";
             if (LandOnRecordPlace(key, why)) return true;
             Select(null);                                   // the last object landed on is not this one: nothing stays selected in its place
@@ -1361,6 +1361,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         "disabled" => "it is disabled in this load order",
         "deleted" => "it is deleted in this load order",
         "unresolved-mesh" => "its model could not be read",
+        "marker-model" => "its model is an editor marker, which the game hides",
         _ => outcome,
     };
 
@@ -3246,7 +3247,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     static Button B(string text, string tip, Action click) { var b = new Button { Content = text, Margin = new Thickness(4), ToolTip = tip }; b.Click += (_, _) => click(); return b; }
 
-    void Do(Func<string> act) { try { var s = act(); Say(s); Shell.SetBanner(s); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); } UpdateStatus(); Invalidate(); }
+    void Do(Func<string> act, string? tip = null) { try { var s = act(); Say(s); Shell.SetBanner(s, tip); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); } UpdateStatus(); Invalidate(); }
 
     UIElement ToolsRow()
     {
