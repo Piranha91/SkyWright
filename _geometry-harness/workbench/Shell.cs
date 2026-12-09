@@ -621,7 +621,9 @@ internal static class Shell
     static TextBlock ChoiceLine() => new() { Margin = new Thickness(6, 4, 6, 2), TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim) };
     static void ShowChoice(TextBlock line)
     {
-        line.Text = Bundle is { Mode: { } m } b ? ReportChoice.Heading(m, b.ModeRecorded) : "";
+        // item 59: and, for a scan that checked only some plugins of a mod, which ones
+        line.Text = Bundle is { Mode: { } m } b
+            ? ReportChoice.Heading(m, b.ModeRecorded) + (ReportChoice.PluginsChecked(b.Dir) is { } plugins ? " " + plugins : "") : "";
         line.Visibility = line.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

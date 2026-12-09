@@ -236,12 +236,17 @@ internal static class Theme
         <ControlTemplate TargetType="CheckBox">
           <StackPanel Orientation="Horizontal" Background="Transparent">
             <Border x:Name="Box" Width="14" Height="14" Background="#2D2D30" BorderBrush="#6A6A72" BorderThickness="1" CornerRadius="2" VerticalAlignment="Center">
-              <Path x:Name="Mark" Data="M 2 6 L 5 9 L 10 3" Stroke="#FFFFFF" StrokeThickness="2" Visibility="Collapsed"/>
+              <Grid>
+                <Path x:Name="Mark" Data="M 2 6 L 5 9 L 10 3" Stroke="#FFFFFF" StrokeThickness="2" Visibility="Collapsed"/>
+                <Rectangle x:Name="Dash" Width="8" Height="2" Fill="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+              </Grid>
             </Border>
             <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True"><Setter TargetName="Mark" Property="Visibility" Value="Visible"/><Setter TargetName="Box" Property="Background" Value="#3D8BFD"/><Setter TargetName="Box" Property="BorderBrush" Value="#3D8BFD"/></Trigger>
+            <!-- item 59: the mixed state (some of a mod's plugins ticked): a bar in a blue box -->
+            <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="Dash" Property="Visibility" Value="Visible"/><Setter TargetName="Box" Property="Background" Value="#3D8BFD"/><Setter TargetName="Box" Property="BorderBrush" Value="#3D8BFD"/></Trigger>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#3D8BFD"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="#7A7A7A"/><Setter TargetName="Box" Property="Opacity" Value="0.4"/></Trigger>
           </ControlTemplate.Triggers>

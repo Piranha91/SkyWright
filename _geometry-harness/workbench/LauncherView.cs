@@ -21,6 +21,9 @@ internal static class LauncherView
     static readonly TextBlock ModCount = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) };
     static readonly ScrollViewer ModScroll = new() { Content = ModList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 320, Margin = new Thickness(2) };
     static readonly Dictionary<string, CheckBox> ModBoxes = new(StringComparer.OrdinalIgnoreCase);
+    // item 59: each plugin's own box under a mod with more than one, and each such mod's plugin list with its arrow
+    static readonly Dictionary<(string Mod, string Plugin), CheckBox> PluginBoxes = new();
+    static readonly Dictionary<string, (TextBlock Arrow, FrameworkElement List)> Expanders = new(StringComparer.OrdinalIgnoreCase);
     static string? _modsShown;
     static readonly TextBlock Status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
     static readonly TextBlock Settings = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4), Foreground = Brushes.Salmon };
@@ -423,7 +426,8 @@ internal static class LauncherView
     static string? _seen;
 
     /// <summary>What the text fields and the mods list show; a change made through the state tools refills them.</summary>
-    static string Signature() => string.Join("|", L.Instance, L.Profile, L.Output, L.WorkFolder, string.Join(",", L.Mods.Where(m => m.Selected).Select(m => m.Name)), L.Mods.Count);
+    static string Signature() => string.Join("|", L.Instance, L.Profile, L.Output, L.WorkFolder,
+        string.Join(",", L.Mods.Where(m => m.Selected).Select(m => m.Name + (m.Unticked.Count > 0 ? "-" + string.Join("-", m.Unticked.Order(StringComparer.OrdinalIgnoreCase)) : ""))), L.Mods.Count);
 
     /// <summary>The mods as MO2 lists them: lowest priority at the top, the winning mod at the bottom, each separator above its mods.</summary>
     internal static IEnumerable<LauncherMod> InMo2Order(IEnumerable<LauncherMod> mods) => mods.OrderBy(m => m.Priority);
@@ -450,8 +454,9 @@ internal static class LauncherView
             if (shown != _modsShown)
             {
                 _modsShown = shown;
-                ModList.Children.Clear(); ModBoxes.Clear();
+                ModList.Children.Clear(); ModBoxes.Clear(); PluginBoxes.Clear(); Expanders.Clear();
                 // shown as MO2 shows it, lowest priority first and the winning mod last; each box selects by name, not position
+                bool anyList = L.Mods.Any(x => x.Plugins.Count > 1);   // item 59: then every box sits after the arrows' column
                 foreach (var m in InMo2Order(L.Mods))
                 {
                     if (m.Separator) { ModList.Children.Add(new TextBlock { Text = "— " + m.Name[..^"_separator".Length] + " —", Tag = "separator", Margin = new Thickness(4, 4, 4, 0), Foreground = Theme.Brush(Theme.Dim) }); continue; }
@@ -459,13 +464,24 @@ internal static class LauncherView
                     // unmanaged DLC or Creation Club file), then the box that picks it to be checked
                     var row = ModRow(m, out var cb);
                     var name = m.Name;
-                    cb.Click += (_, _) => { if (_filling) return; Try(() => L.SelectMods(new[] { name }, cb.IsChecked == true ? "add" : "remove")); };
+                    // item 59: the box ticks every plugin of the mod, or clears them all when all are ticked; a mixed box
+                    // ticks them all (what is ticked is the model's, not the box's own three-state cycle)
+                    cb.Click += (_, _) => { if (_filling) return; Try(() => L.SelectMods(new[] { name }, L.Mods.First(x => x.Name == name).Tick == true ? "remove" : "add")); };
+                    if (m.Plugins.Count > 1) row = WithPlugins(m, row);
+                    else if (anyList && row is DockPanel plain)
+                    {
+                        var gap = new FrameworkElement { Width = ArrowColumn };
+                        DockPanel.SetDock(gap, Dock.Left);
+                        plain.Children.Insert(1, gap);
+                    }
                     ModList.Children.Add(row);
                     ModBoxes[m.Name] = cb;
                 }
                 FilterMods();
             }
-            foreach (var m in L.Mods) if (ModBoxes.TryGetValue(m.Name, out var box)) box.IsChecked = m.Selected;
+            foreach (var m in L.Mods) if (ModBoxes.TryGetValue(m.Name, out var box)) box.IsChecked = m.Tick;
+            foreach (var ((mod, plugin), pb) in PluginBoxes)
+                pb.IsChecked = L.Mods.FirstOrDefault(x => x.Name == mod) is { } pm && pm.TickedPlugins.Contains(plugin, StringComparer.OrdinalIgnoreCase);
             ModsSection.Visibility = L.Instance is not null && L.Mods.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             ModsHeading.Text = L.Profile is { } pn ? $"Mods in {pn}" : "Mods";
             ProfileLine.Text = L.Profile is { } lp ? StartPage.ProfileLine(lp, L.Mods) : "";
@@ -531,6 +547,60 @@ internal static class LauncherView
         if (!m.Unmanaged) label.MouseLeftButtonUp += (_, _) => { box.IsChecked = box.IsChecked != true; box.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); };
         return row;
     }
+
+    /// <summary>Item 59: a mod with more than one plugin: its row gets an arrow before the name, and under it a list (collapsed
+    /// until the arrow is clicked) of its plugins, each with its own box. Nothing more shows for a mixed choice than the mod's
+    /// three-state box.</summary>
+    const double ArrowColumn = 14;
+    static FrameworkElement WithPlugins(LauncherMod m, FrameworkElement row)
+    {
+        var arrow = new TextBlock
+        {
+            Text = "▸", Width = ArrowColumn, VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand,
+            Foreground = Theme.Brush(Theme.Dim), ToolTip = $"show the {m.Plugins.Count} plugins of {m.Name}, each with its own tick",
+        };
+        if (row is DockPanel dp)
+        {
+            // the arrow sits just before the box, after the load-order mark
+            DockPanel.SetDock(arrow, Dock.Left);
+            dp.Children.Insert(1, arrow);
+        }
+        var list = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(LoadedColumn + 8 + ArrowColumn + 18, 0, 4, 2) };
+        foreach (var p in m.Plugins)
+        {
+            var pb = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 1), ToolTip = $"check {p} with the mod; unticked, it is left out of the scan's load order with its archives" };
+            var name = m.Name; var plugin = p;
+            pb.Click += (_, _) => { if (_filling) return; Try(() => L.SelectPlugins(name, new[] { plugin }, pb.IsChecked == true ? "add" : "remove")); };
+            var label = new TextBlock { Text = p, VerticalAlignment = VerticalAlignment.Center };
+            label.MouseLeftButtonUp += (_, _) => { pb.IsChecked = pb.IsChecked != true; pb.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); };
+            var prow = new DockPanel { Margin = new Thickness(0, 0, 4, 0), Background = Brushes.Transparent };
+            DockPanel.SetDock(pb, Dock.Left);
+            prow.Children.Add(pb); prow.Children.Add(label);
+            list.Children.Add(prow);
+            PluginBoxes[(m.Name, p)] = pb;
+        }
+        Expanders[m.Name] = (arrow, list);
+        var mod = m.Name;
+        arrow.MouseLeftButtonUp += (_, _) => Expand(mod, list.Visibility != Visibility.Visible);
+        var whole = new StackPanel { Tag = m.Name };
+        whole.Children.Add(row); whole.Children.Add(list);
+        return whole;
+    }
+
+    /// <summary>Open or close a mod's plugin list (the arrow's click, and the state tools' expand_mod); one sentence back.</summary>
+    internal static string Expand(string mod, bool open)
+    {
+        if (!Expanders.TryGetValue(mod.Trim(), out var e))
+            throw new InvalidOperationException(L.Mods.Any(m => string.Equals(m.Name, mod.Trim(), StringComparison.OrdinalIgnoreCase))
+                ? $"'{mod}' has fewer than two plugins, so it has no plugin list to open."
+                : $"'{mod}' is not a mod in the Start tab's list.");
+        e.List.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        e.Arrow.Text = open ? "▾" : "▸";
+        return $"{mod}: plugin list {(open ? "shown" : "hidden")}";
+    }
+
+    /// <summary>Whether a mod's plugin list is open (the launcher's state).</summary>
+    internal static bool IsExpanded(string mod) => Expanders.TryGetValue(mod, out var e) && e.List.Visibility == Visibility.Visible;
 
     /// <summary>The main button: Stop while a scan runs (Advanced's Abort), "Review N clashes" once one has finished with
     /// clashes (the Conflicts tab), else start a scan of the checks switched on below.</summary>

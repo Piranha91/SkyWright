@@ -363,6 +363,28 @@ public sealed class ReportChoiceTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>Item 59: results opened later (Earlier results, a folder) say which plugins their scan checked where only some
+    /// of a mod's were ticked, from the scan's own entry; a scan of whole mods says nothing more.</summary>
+    [Fact]
+    public void OpenResultsSayWhichPluginsTheirScanChecked()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"p59-{Guid.NewGuid():N}");
+        var bundle = Path.Combine(dir, "run", "bundle");
+        Directory.CreateDirectory(bundle);
+        try
+        {
+            Assert.Null(ReportChoice.PluginsChecked(bundle));   // no entry
+            File.WriteAllText(Path.Combine(dir, "entry.json"), """{ "schema": 1, "selection": { "mods": ["Multi", "A"] } }""");
+            Assert.Null(ReportChoice.PluginsChecked(bundle));   // whole mods
+            File.WriteAllText(Path.Combine(dir, "entry.json"),
+                """{ "schema": 1, "selection": { "mods": ["Multi", "Two"], "plugins": { "Multi": ["Main.esp"], "Two": ["B.esp", "C.esm"] } } }""");
+            Assert.Equal("Checked only Main.esp of Multi; B.esp and C.esm of Two.", ReportChoice.PluginsChecked(bundle));
+            File.WriteAllText(Path.Combine(dir, "entry.json"), "{ not json");
+            Assert.StartsWith("Which plugins this scan checked cannot be read from ", ReportChoice.PluginsChecked(bundle));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     /// <summary>B4 on the run copy, a scan made before the choice existed: opened as the app opens it, it is listed in today's
     /// choice and its results say the scan did not record one.</summary>
     [WhenSetFact("WB_RUNCOPY_BUNDLE")]

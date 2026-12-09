@@ -11,6 +11,16 @@ internal sealed record LauncherMod(string Name, int Priority, bool Enabled, bool
     internal bool Unmanaged { get; init; }
     /// <summary>When the mod was ticked, counting up per launcher: the page names the first-ticked mod first.</summary>
     internal long TickOrder { get; set; }
+    /// <summary>Item 59: the plugin files in the mod's folder, by name; a mod with more than one gets a tick per plugin.</summary>
+    internal IReadOnlyList<string> Plugins { get; init; } = Array.Empty<string>();
+    /// <summary>The plugins of a ticked mod left unticked; empty when the whole mod is ticked (or the mod is not).</summary>
+    internal HashSet<string> Unticked { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The mod's box: ticked, unticked, or mixed (null) when some of its plugins are ticked.</summary>
+    internal bool? Tick => !Selected ? false : Unticked.Count == 0 ? true : null;
+    /// <summary>The plugins this mod's tick loads in a scan, in name order.</summary>
+    internal IEnumerable<string> TickedPlugins => Selected ? Plugins.Where(p => !Unticked.Contains(p)) : Enumerable.Empty<string>();
+    /// <summary>The mod named for the page, with its ticked plugins when only some are: "Sewers (Sewers.esp)".</summary>
+    internal string Words => Tick is null ? $"{Name} ({string.Join(", ", TickedPlugins)})" : Name;
 }
 
 /// <summary>The launcher's state: the mode, the chosen instance, profile and game, the profile's
@@ -275,7 +285,12 @@ internal sealed class Launcher : IAsyncDisposable
     internal double? Usual(string? exe) => exe is not null && _first.TryGetValue(exe, out var e) && e.HasNumber ? e.Seconds : null;
 
     /// <summary>The scan's selected mod, for the page's lines.</summary>
-    internal string? ScanMod => Phrase(ScanMods);
+    internal string? ScanMod => Phrase(RunFolder is not null && RunWords.Count > 0 ? RunWords
+        : Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Words).ToList());
+
+    /// <summary>The mods the current (or last) scan was started with as the page names them, a partial plugin choice
+    /// included (item 59: "Sewers (Sewers.esp)").</summary>
+    internal List<string> RunWords { get; } = new();
 
     /// <summary>The checks a scan does not run here, each with its reason, for the page's Details: those the registry holds
     /// back (their plain reason beside their title, <see cref="ProbeNames.HeldWhy"/>; the registry's own sentence is not
@@ -375,12 +390,30 @@ internal sealed class Launcher : IAsyncDisposable
             for (int i = 0; i < lines.Count; i++)
             {
                 var name = lines[i][1..].Trim();
-                Mods.Add(new LauncherMod(name, lines.Count - 1 - i, lines[i][0] != '-', name.EndsWith("_separator", StringComparison.OrdinalIgnoreCase)) { Unmanaged = lines[i][0] == '*' });
+                bool sep = name.EndsWith("_separator", StringComparison.OrdinalIgnoreCase), unmanaged = lines[i][0] == '*';
+                Mods.Add(new LauncherMod(name, lines.Count - 1 - i, lines[i][0] != '-', sep)
+                {
+                    Unmanaged = unmanaged, Plugins = sep || unmanaged ? Array.Empty<string>() : PluginsIn(Path.Combine(folders.ModsDir, name)),
+                });
             }
             Output = null; WorkFolder = null; WorkFolderChosen = false; RunState = _stopRefusal is null ? "idle" : "refused"; RunRefusal = _stopRefusal;
         }
         Remember();
         return $"opened profile '{prof}' of '{inst}' (game '{g}'): {Mods.Count(x => !x.Separator)} mod folder(s), {Mods.Count(x => x.Enabled && !x.Separator)} enabled";
+    }
+
+    /// <summary>The plugin files directly in a mod folder, by name (none when the folder cannot be read).</summary>
+    static IReadOnlyList<string> PluginsIn(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder)
+                ? Directory.EnumerateFiles(folder).Select(Path.GetFileName).OfType<string>()
+                           .Where(f => PluginFile.Extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
+                           .Order(StringComparer.OrdinalIgnoreCase).ToList()
+                : Array.Empty<string>();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
     }
 
     /// <summary>Free mode writes what it opened to the settings file; a folder it cannot write is said, not ignored.</summary>
@@ -493,11 +526,49 @@ internal sealed class Launcher : IAsyncDisposable
                 {
                     if (h != "remove" && !m.Selected) m.TickOrder = ++_ticks;
                     m.Selected = h != "remove";
+                    m.Unticked.Clear();                     // item 59: ticking a mod ticks all its plugins; unticking clears them
                 }
+            if (h == "set") foreach (var m in Mods.Where(x => !x.Selected)) m.Unticked.Clear();
         }
         int off = Mods.Count(x => x.Selected && !x.Enabled);
         return $"{Mods.Count(x => x.Selected)} mod(s) selected" + (off > 0 ? $"; {off} of them disabled in MO2, tested as if enabled" : "");
     }
+
+    /// <summary>Item 59: tick the plugins of one mod that has more than one. set ticks exactly these, add and remove change
+    /// the ticked ones. A plugin ticked on an unticked mod ticks the mod with only it; no plugin left ticked unticks the mod.</summary>
+    internal string SelectPlugins(string? mod, IReadOnlyList<string>? plugins, string? how)
+    {
+        NeedProfile();
+        var h = (how ?? "set").Trim().ToLowerInvariant();
+        if (h is not ("set" or "add" or "remove")) throw new InvalidOperationException($"'{how}' is not a way to select; use set, add or remove.");
+        lock (_gate)
+        {
+            var m = Mods.FirstOrDefault(x => string.Equals(x.Name, (mod ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException($"'{mod}' is not a mod folder of profile '{Profile}'.");
+            if (m.Unmanaged || m.Separator) throw new InvalidOperationException($"'{m.Name}' is not a mod folder, so it has no plugins to tick.");
+            if (m.Plugins.Count < 2)
+                throw new InvalidOperationException($"'{m.Name}' has {(m.Plugins.Count == 0 ? "no plugin" : "one plugin")}; tick the mod itself.");
+            var want = (plugins ?? Array.Empty<string>()).Select(p => p.Trim()).ToList();
+            foreach (var p in want)
+                if (!m.Plugins.Contains(p, StringComparer.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"'{p}' is not a plugin of '{m.Name}'; its plugins are {string.Join(", ", m.Plugins)}.");
+            var ticked = h == "set" ? want.ToHashSet(StringComparer.OrdinalIgnoreCase) : m.TickedPlugins.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (h == "add") ticked.UnionWith(want);
+            if (h == "remove") ticked.ExceptWith(want);
+            if (ticked.Count == 0) { m.Selected = false; m.Unticked.Clear(); }
+            else
+            {
+                if (!m.Selected) { m.Selected = true; m.TickOrder = ++_ticks; }
+                m.Unticked.Clear();
+                m.Unticked.UnionWith(m.Plugins.Where(p => !ticked.Contains(p)));
+            }
+            return m.Selected ? $"{m.Name}: {m.TickedPlugins.Count()} of its {m.Plugins.Count} plugins ticked" : $"{m.Name}: no plugin ticked, so the mod is not ticked";
+        }
+    }
+
+    /// <summary>The ticked mods' plugin choices for the scan's entry: only the mods with some plugins left unticked.</summary>
+    internal Dictionary<string, List<string>> PluginChoice() =>
+        Mods.Where(m => m.Tick is null).ToDictionary(m => m.Name, m => m.TickedPlugins.ToList());
 
     /// <summary>The registry's checks whose adapter runs a probe; every other kind is not a probe.</summary>
     internal static readonly string[] ProbeKinds = { "scopeprobe", "ordersweep-probe", "probe-emit", "probe-json", "probe-target" };
@@ -970,7 +1041,8 @@ internal sealed class Launcher : IAsyncDisposable
         File.WriteAllText(entry, JsonSerializer.Serialize(new
         {
             schema = 1, id = "wb-" + stamp, inPlace = new { instance = Instance, profile = Profile, game = Game },
-            selection = new { mods = sel }, evaluation = EvaluationSelection(checks, depth),
+            selection = PluginChoice() is { Count: > 0 } choice ? (object)new { mods = sel, plugins = choice } : new { mods = sel },
+            evaluation = EvaluationSelection(checks, depth),
         }, new JsonSerializerOptions { WriteIndented = true }));
         // the machine file: WB_MACHINE's (heavy-stage prefix and the rest); with no readerCmd in it, the run reads the names
         // with houseCARL's code compiled into runcontrol, starting no reader program
@@ -986,6 +1058,7 @@ internal sealed class Launcher : IAsyncDisposable
             RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunUnjudged = new(); RunFolder = dir;
             RunChecks.Clear(); RunChecks.AddRange(checks); AbortedChecks.Clear(); _groupAborted = false;
             RunMods.Clear(); RunMods.AddRange(Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Name));
+            RunWords.Clear(); RunWords.AddRange(Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Words));
             RunStartedUtc = DateTimeOffset.UtcNow; RunEndedUtc = null;
             // the first guess per probe: the run-log estimator over earlier runs' histories (this Work Folder's runs and the default store)
             _first.Clear();
@@ -1214,7 +1287,9 @@ internal sealed class Launcher : IAsyncDisposable
             {
                 mode = Mode, instance = Instance, game = Game, profile = Profile,
                 profiles = _folders is { } f ? ProfilesIn(f.ProfilesDir) : Array.Empty<string>(),
-                mods = Mods.Select(m => new { name = m.Name, priority = m.Priority, enabled = m.Enabled, separator = m.Separator, unmanaged = m.Unmanaged, selected = m.Selected }).ToList(),
+                mods = Mods.Select(m => new { name = m.Name, priority = m.Priority, enabled = m.Enabled, separator = m.Separator, unmanaged = m.Unmanaged, selected = m.Selected,
+                                                  plugins = m.Plugins.Count > 1 ? m.Plugins : null, ticked = m.Tick is null ? m.TickedPlugins.ToList() : null,
+                                                  expanded = m.Plugins.Count > 1 ? LauncherView.IsExpanded(m.Name) : (bool?)null }).ToList(),
                 probes = Registry().Where(c => ProbeKinds.Contains(c.Kind)).Select(c => new
                 {
                     checkId = c.Id, name = ProbeNames.Of(c.Id), group = ProbeNames.Family(c.Id), title = c.Title, selectable = WhyNotHere(c) is null, selected = Probes.Contains(c.Id),

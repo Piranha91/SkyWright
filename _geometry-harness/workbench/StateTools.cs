@@ -31,7 +31,7 @@ internal sealed class StateTools
     static readonly string[] EditVerbs = { "stage", "disable", "nudge", "undo", "commit", "recheck", "revert", "drop", "move_with", "find_clear", "choose" };
     /// <summary>Every verb workbench_act takes, as its description and its unknown-verb refusal name them (one list:
     /// <c>StateToolsTests</c> holds each to the dispatch).</summary>
-    internal const string VerbList = "parents, select, stage, disable, nudge, undo, revert, drop, dump_shapes, view, decide, commit, recheck, move_with, find_clear, choose, repair_preview, repair_write, repair_take_back, layer, frame_log, load_order, map, results, world, open_profile, select_mods, select_probes, set_output, set_work_folder, run, continue, abort, capture_window, show_tab, search_mods, search_records, press or open";
+    internal const string VerbList = "parents, select, stage, disable, nudge, undo, revert, drop, dump_shapes, view, decide, commit, recheck, move_with, find_clear, choose, repair_preview, repair_write, repair_take_back, layer, frame_log, load_order, map, results, world, open_profile, select_mods, select_plugins, expand_mod, select_probes, set_output, set_work_folder, run, continue, abort, capture_window, show_tab, search_mods, search_records, press or open";
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     internal static CallToolResult Refuse(string sentence) => new() { IsError = true, Content = [new TextContentBlock { Text = sentence }] };
@@ -141,7 +141,7 @@ internal sealed class StateTools
                  "capture with `ref` and `path`, the record window's picture; window_menu with `search` (words of a main-window button's tip or of its menu's entries) and `path`, that button's menu opened and the screen over the window written; " +
                  "it never writes a patch: a write goes through commit and its gate). " +
                  "Manual mode (the launcher): open_profile (`mode` free with `instance`, `profile`, optional `game`), select_mods (`mods`, `how` " +
-                 "set/add/remove), select_probes (`checks`: check ids, probe names or [\"all\"]), set_output (`path`, the Output Folder every " +
+                 "set/add/remove), select_plugins (`mods`: one mod with more than one plugin, `plugins`, `how` set/add/remove: its plugins' own ticks, item 59), expand_mod (`mods`: one such mod, `how` expand or collapse: its plugin list in the Start tab), select_probes (`checks`: check ids, probe names or [\"all\"]), set_output (`path`, the Output Folder every " +
                  "write goes under), set_work_folder (`path`, where a run keeps its files), run (the ticked probes, only `checks`, or [\"all\"]: every available probe except those requiring a separate selection), " +
                  "abort (one probe of the running run by `checks`, leaving the rest running; with no checks, the whole run), capture_window (`path`, a .png of the window), show_tab (`tab`, by its header), search_mods (`search`, filters the Start tab's mod list by name), search_records (`search`, the Explore > Records tab's Find; with how pick, its first matching reference picked as a click picks it, the camera going to it), press (`search`: scan or check again, a Start page button pressed as a click presses it, a refusal opening its popup at the button; or output or work folder with `path`, typed into that Settings box and Enter pressed). " +
                  "results (the Results tab of an opened evaluation: `pair`, `groups`, `categories`, `setup` and `search` choose what is listed; `row` opens a row: its values, and its cell in the setup before or after the patch with the camera on its object). " +
@@ -170,6 +170,7 @@ internal sealed class StateTools
         [Description("open_profile: the game's folder (the one holding Data), when the instance's ModOrganizer.ini names none.")] string? game = null,
         [Description("select_mods: mod folder names, as the launcher lists them.")] string[]? mods = null,
         [Description("select_mods: set (default), add or remove.")] string? how = null,
+        [Description("select_plugins: the plugins to tick of the one mod named in `mods` (a mod with more than one plugin); `how` set (default), add or remove.")] string[]? plugins = null,
         [Description("select_probes: check ids or probe names, or [\"all\"] for every available probe check (greyed checks and those requiring a separate selection are left out).")] string[]? checks = null,
         [Description("set_output or set_work_folder: the folder, by its full path. open: the folder or file to open. capture_window: the .png to write. frame_log: the .csv to write (absent: stop the log). parents menu, capture or window_menu: the .png to write.")] string? path = null,
         [Description("show_tab: the view to bring to the front (Start, Conflicts, Findings, Results, Records or World; or a tab's header, as Explore or In the world).")] string? tab = null,
@@ -225,7 +226,7 @@ internal sealed class StateTools
             if (v == "frame_log")
                 return Answer(new { said = path is { Length: > 0 } ? WorkbenchHost.Frames.StartLog(path, WorkbenchHost.Now) : WorkbenchHost.Frames.StopLog(),
                                     readout = Shell.Current?.FpsReadout ?? "no scene is open" });
-            if (LauncherVerb(verb)) return await LauncherOnUi(hub, verb, mode, instance, profile, game, mods, how, checks, path, tab, search);
+            if (LauncherVerb(verb)) return await LauncherOnUi(hub, verb, mode, instance, profile, game, mods, how, checks, path, tab, search, plugins);
             if (v == "decide") return await Decide(hub, conflict, finding, verdict, reason);
             if (v == "select" && scene is { } sn) return SelectScene(hub, sn);
             if (v == "move_with") { var mw = MoveWith(hub.Surface, refs); if (mw.IsError != true) SaveSession(hub.Surface); return mw; }
@@ -746,7 +747,7 @@ internal sealed class StateTools
         return Answer(new { said = $"{view.Header}; {said}", state = Project(s, DefaultParts, 20, 0, null) });
     }
 
-    static readonly string[] LauncherVerbs = { "open_profile", "select_mods", "select_probes", "set_output", "set_work_folder", "run", "continue", "abort", "capture_window", "show_tab", "search_mods", "open", "press", "search_records" };
+    static readonly string[] LauncherVerbs = { "open_profile", "select_mods", "select_plugins", "expand_mod", "select_probes", "set_output", "set_work_folder", "run", "continue", "abort", "capture_window", "show_tab", "search_mods", "open", "press", "search_records" };
     static bool LauncherVerb(string? verb) => LauncherVerbs.Contains((verb ?? "").Trim().ToLowerInvariant());
 
     /// <summary>Save the whole window as a PNG at <paramref name="path"/> (an absolute .png path), as the script's capturewindow does.</summary>
@@ -763,7 +764,7 @@ internal sealed class StateTools
     }
 
     static async Task<CallToolResult> LauncherOnUi(StateHub hub, string verb, string? mode, string? instance, string? profile, string? game,
-                                                   string[]? mods, string? how, string[]? checks, string? path, string? tab, string? search)
+                                                   string[]? mods, string? how, string[]? checks, string? path, string? tab, string? search, string[]? plugins = null)
     {
         var l = hub.Launcher;
         string said;
@@ -773,6 +774,8 @@ internal sealed class StateTools
             {
                 "open_profile" => await l.OpenProfileAsync(mode, instance, profile, game),
                 "select_mods" => l.SelectMods(mods, how),
+                "select_plugins" => l.SelectPlugins(mods is [var one] ? one : throw new InvalidOperationException("select_plugins names one mod in mods."), plugins, how),
+                "expand_mod" => LauncherView.Expand(mods is [var m1] ? m1 : throw new InvalidOperationException("expand_mod names one mod in mods."), how?.Trim().ToLowerInvariant() != "collapse"),
                 // how "on"/"off": the Start page's switches on the channel, one check each, as the main button runs them
                 "select_probes" when how?.Trim().ToLowerInvariant() is "on" or "off" => string.Join(" ", (checks ?? []).Select(c => l.SetSwitch(c, how!.Trim().ToLowerInvariant() == "on"))),
                 "select_probes" => l.SelectProbes(checks),

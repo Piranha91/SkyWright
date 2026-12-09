@@ -170,18 +170,46 @@ internal static class ReportChoice
     /// or a folder without it.</summary>
     internal static ReportMode? Of(string resultsDir)
     {
+        if (Up(resultsDir, FileName) is not { } f) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(f));
+            return doc.RootElement.TryGetProperty("report", out var r) && r.ValueKind == System.Text.Json.JsonValueKind.String ? Parse(r.GetString()) : null;
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>A file of the scan whose results are at <paramref name="resultsDir"/>: in the results' folder or up to three above.</summary>
+    static string? Up(string resultsDir, string name)
+    {
         var d = new DirectoryInfo(Path.GetFullPath(resultsDir));
         for (int up = 0; up < 4 && d is not null; up++, d = d.Parent)
-        {
-            var f = Path.Combine(d.FullName, FileName);
-            if (!File.Exists(f)) continue;
-            try
-            {
-                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(f));
-                return doc.RootElement.TryGetProperty("report", out var r) && r.ValueKind == System.Text.Json.JsonValueKind.String ? Parse(r.GetString()) : null;
-            }
-            catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { return null; }
-        }
+            if (Path.Combine(d.FullName, name) is var f && File.Exists(f)) return f;
         return null;
     }
+
+    /// <summary>Item 59: which plugins the scan checked where only some of a mod's were ticked, from the scan's own entry
+    /// ("Checked only Main.esp of Multi."); null for a scan of whole mods. An entry that cannot be read says so.</summary>
+    internal static string? PluginsChecked(string resultsDir)
+    {
+        if (Up(resultsDir, "entry.json") is not { } f) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(f));
+            if (!doc.RootElement.TryGetProperty("selection", out var s) || s.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !s.TryGetProperty("plugins", out var p) || p.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+            var parts = p.EnumerateObject()
+                         .Select(m => (m.Name, Plugins: m.Value.ValueKind == System.Text.Json.JsonValueKind.Array
+                             ? m.Value.EnumerateArray().Select(e => e.GetString()).OfType<string>().ToList() : new List<string>()))
+                         .Where(m => m.Plugins.Count > 0)
+                         .Select(m => $"{Names(m.Plugins)} of {m.Name}").ToList();
+            return parts.Count == 0 ? null : $"Checked only {string.Join("; ", parts)}.";
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            return $"Which plugins this scan checked cannot be read from {f} ({ex.Message.TrimEnd('.')}).";
+        }
+    }
+
+    static string Names(IReadOnlyList<string> n) => n.Count == 1 ? n[0] : string.Join(", ", n.Take(n.Count - 1)) + " and " + n[^1];
 }
