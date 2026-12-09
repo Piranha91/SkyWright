@@ -654,7 +654,9 @@ internal static class LauncherView
     }
 
     /// <summary>Press one of the page's buttons as a click does (the state tools' "press"): "scan" (the main button) or
-    /// "check again"; or type <paramref name="text"/> into the Settings tab's "output" or "work folder" box and press Enter.
+    /// "check again"; or type <paramref name="text"/> into the Settings tab's "output" or "work folder" box and press Enter;
+    /// or "report" with <paramref name="text"/> "everything" or "load order": the "What a scan reports" box's item picked,
+    /// as the modder picks it (its own SelectionChanged does the rest).
     /// What it shows: the popup's sentence when it refused, the line under the box, or the main button's words.</summary>
     internal static string Press(string? name, string? text = null)
     {
@@ -669,7 +671,17 @@ internal static class LauncherView
                 var box = name!.Trim().ToLowerInvariant() == "output" ? Output : Work;
                 box.Text = text ?? "";
                 return box == Output ? ApplyOutput() : ApplyWork();
-            default: throw new InvalidOperationException($"'{name}' is not a button of the Start page or a folder box of the Settings tab; press takes scan, check again, output or work folder.");
+            case "report":
+                var want = (text ?? "").Trim().ToLowerInvariant() switch
+                {
+                    "everything" => 1, "load order" => 0,
+                    _ => throw new InvalidOperationException($"'{text}' is not a choice of \"What a scan reports\"; give everything or load order."),
+                };
+                if (!ReportBox.IsEnabled) throw new InvalidOperationException("\"What a scan reports\" cannot be changed while a scan runs.");
+                ReportBox.SelectedIndex = -1;      // cleared first (the handler passes it by), so picking the shown item still applies it to an open scan
+                ReportBox.SelectedIndex = want;
+                return Status.Text;
+            default: throw new InvalidOperationException($"'{name}' is not a button of the Start page or a folder box of the Settings tab; press takes scan, check again, output, work folder or report.");
         }
         return Callout.Shown is { } c ? "refused, in a popup at the button: " + c : (FullCheck.Content as TextBlock)?.Text is { } t ? $"pressed; the main button now reads \"{t}\"" : "pressed";
     }
