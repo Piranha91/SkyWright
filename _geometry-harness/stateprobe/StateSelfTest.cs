@@ -245,6 +245,24 @@ static class StateSelfTest
                 sA1.Outcome == RouteObstacle.StepOutcome.NotTested && sA1.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
                 && sAgree.Outcome == RouteObstacle.StepOutcome.Measured && sAgree.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
                 $"with the sphere {sA1}; without {sAgree}");
+        // ST-A5: a post in a 2000 u plaza (open ground, no line both ways for the same reason) with an over-cut ledge 50 u past
+        // its edge inside the window: one answer, NoLine with the note, through the oracle's step
+        var a5Plaza = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x806),
+            new[] { new Vec3(0, 0, 0), new Vec3(2000, 0, 0), new Vec3(2000, 2000, 0), new Vec3(0, 2000, 0) },
+            new[] { new NavTri(0, 1, 2, 0, -1, -1, 1), new NavTri(0, 2, 3, 0, 0, -1, -1) },
+            new Vec3(0, 0, 0), new Vec3(2000, 2000, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+        var a5Ledge = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x807),
+            new[] { new Vec3(1000, 2050, 0), new Vec3(1080, 2050, 0), new Vec3(1000, 2110, 0) },
+            new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+            new Vec3(1000, 2050, 0), new Vec3(1080, 2110, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+        var a5Box = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x933), "PlacedObject", null, new Vec3(1000, 2050, 0), new Vec3(0, 0, 0), 1f, null,
+                                  false, false, false, Primitive: new PlacedPrimitiveInfo("Box", new Vec3(80, 80, 160)));
+        var a5Post = PostSoup(10, 10, 0, 100);
+        var sA5 = RouteObstacle.Step(new[] { a5Plaza, a5Ledge }, new[] { a5Box }, top, 138f, null, new Vec3(1000, 1900, 0), new Vec3(0, 0, 0), 1f,
+                                     a5Post.Model, a5Post.Soup, "", "Static", new[] { 0f, 32f, 64f, 96f, 128f });
+        t.Check("ST-A5 a post in open ground near over-cut ground gives NoLine both ways for the same reason: one answer, NoLine with the note, through the oracle's step",
+                sA5.Outcome == RouteObstacle.StepOutcome.Measured && sA5.Verdict == RouteCutVerdict.NoLine && sA5.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
+                $"{sA5}");
         var door = Gate(cell, fence, "Door");
         t.Check("ST-R42 a door beside the navcut box (on the triangle the cut took out whole) is set aside as passable by design, not listed as not tested",
                 door == ((RouteCutVerdict?)null, RouteGate.DoorWhy), $"{door}");

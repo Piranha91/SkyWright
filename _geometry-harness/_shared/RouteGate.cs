@@ -171,11 +171,15 @@ static class RouteGate
     /// object only widens as ground is added, so a class (Blocked, LikelyBlocked: by the passage; Clipped: the line not cut;
     /// None: no cell touched, which more ground can only add to) reached at both ends is reached in between. The path line
     /// is the graph's shortest path, which is not monotone in ground, so the two lines must be the same (point for point
-    /// within 1 u, or neither measured one): that is a condition, not a proof. NoLine and Unjudgeable are not bounded this
-    /// way and count as two answers.</summary>
+    /// within 1 u, or neither measured one): that is a condition, not a proof. A-5: NoLine and Unjudgeable are not bounded
+    /// this way, but neither is "clear", so letting one stand costs no safety: NoLine both ways for the same reason (its
+    /// <see cref="LineStatus"/>) is one answer, and so is Unjudgeable both ways (the row keeps the as-cut reason); NoLine
+    /// for two reasons is two.</summary>
     public static bool Agree(RouteCutVerdict asCut, RouteLine? asCutLine, RouteCutVerdict kept, RouteLine? keptLine)
     {
-        if (asCut != kept || asCut is RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable) return false;
+        if (asCut != kept) return false;
+        if (asCut == RouteCutVerdict.Unjudgeable) return true;
+        if (asCut == RouteCutVerdict.NoLine) return asCutLine?.Status == keptLine?.Status;
         var a = asCutLine?.Points ?? Array.Empty<Vector2>(); var b = keptLine?.Points ?? Array.Empty<Vector2>();
         if (a.Length != b.Length) return false;
         for (int i = 0; i < a.Length; i++) if (Vector2.Distance(a[i], b[i]) > 1f) return false;

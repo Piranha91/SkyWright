@@ -451,6 +451,28 @@ static class BlockNavcutRuleSelfTest
                     sA1.Gate == RouteGate.Outcome.NotTested && sA1.Cut is null && sA1.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
                     && sAgree.Gate == RouteGate.Outcome.Measure && sAgree.Cut is { } a1c && a1c.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
                     $"with the sphere ({sA1.Gate}, {sA1.Why}, {sA1.Cut}); without ({sAgree.Gate}, {sAgree.Cut})");
+            // BN-A5: a post in a 2000 u plaza (open ground: no line, both ways, for the same reason) with a ledge triangle 50 u
+            // past the plaza's edge, inside its window, over-cut by a box at its corner: one answer, NoLine with the note (before,
+            // Not tested with "the answer depends on it")
+            var a5Plaza = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x806),
+                new[] { new Vec3(0, 0, 0), new Vec3(2000, 0, 0), new Vec3(2000, 2000, 0), new Vec3(0, 2000, 0) },
+                new[] { new NavTri(0, 1, 2, 0, -1, -1, 1), new NavTri(0, 2, 3, 0, 0, -1, -1) },
+                new Vec3(0, 0, 0), new Vec3(2000, 2000, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+            var a5Ledge = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x807),
+                new[] { new Vec3(1000, 2050, 0), new Vec3(1080, 2050, 0), new Vec3(1000, 2110, 0) },
+                new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+                new Vec3(1000, 2050, 0), new Vec3(1080, 2110, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+            var a5Box = new PlacedRef(new FormKey(BoxMod, 0x924), "PlacedObject", null, new Vec3(1000, 2050, 0), new Vec3(0, 0, 0), 1f, null, false, false, false,
+                                      Primitive: new PlacedPrimitiveInfo("Box", new Vec3(80, 80, 160)), CollisionLayerIndex: 49);
+            var (a5Cut, _) = BlockRoute.CutOf(new[] { a5Plaza, a5Ledge }, new[] { a5Box }, null, Top, Top);
+            var a5Post = BoxSoup(10, 10, 0, 100); var a5At = new Vec3(1000, 1900, 0);
+            var a5Cols = BlockRoute.Columns(a5Post.Soup, a5At, new Vec3(0, 0, 0), 1f)!; var a5World = SpatialOverlap.ToWorld(a5Post.Model, a5At, new Vec3(0, 0, 0), 1f);
+            var gA5 = Gate(a5Cut, a5Cols, a5World);
+            var sA5 = BlockRoute.Step(a5Cut, "Static", a5Cols, a5World, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            t.Check("BN-A5 a post in open ground near over-cut ground gives NoLine both ways for the same reason: one answer, NoLine with the note, through the loop's step",
+                    gA5.G == RouteGate.Outcome.OverCut && sA5.Gate == RouteGate.Outcome.Measure && sA5.Cut is { } a5c && a5c.Verdict == RouteCutVerdict.NoLine
+                    && a5c.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
+                    $"gate {gA5.G}; step ({sA5.Gate}, {sA5.Why}, {sA5.Cut}); both ways: {Both(a5Cut, a5Cols, a5World)}");
             // BN-R41c: "agree" is the same verdict and the same path. R41's post on T1 at (400, 400), with T0 over-cut in its
             // window: whether T0 is walkable moves the path line the post is judged against
             var pathPost = BoxSoup(10, 10, 0, 100); var pathAt = new Vec3(400, 400, 0);
@@ -480,9 +502,12 @@ static class BlockNavcutRuleSelfTest
             // answers; one verdict on one line is one; NoLine is never one answer
             var lineA = RouteLine.None(LineStatus.NotAsked, "", 2, 22f) with { Points = new[] { new Vector2(0, 0), new Vector2(300, 0) } };
             var lineB = lineA with { Points = new[] { new Vector2(0, 2), new Vector2(300, 2) } };
-            t.Check("BN-R41d agreement is the same verdict on the same path line: Blocked on lines 2 u apart disagree, Blocked on one line agree, NoLine never agrees",
+            var openA = RouteLine.None(LineStatus.OpenGround, "", 0, 22f); var deadA = RouteLine.None(LineStatus.DeadEnd, "", 1, 22f);
+            t.Check("BN-R41d agreement is the same verdict on the same path line: Blocked on lines 2 u apart disagree, Blocked on one line agree; A-5: NoLine for one reason agrees, for two does not; Unjudgeable both ways agrees",
                     !RouteGate.Agree(RouteCutVerdict.Blocked, lineA, RouteCutVerdict.Blocked, lineB) && RouteGate.Agree(RouteCutVerdict.Blocked, lineA, RouteCutVerdict.Blocked, lineA)
-                    && !RouteGate.Agree(RouteCutVerdict.NoLine, lineA, RouteCutVerdict.NoLine, lineA), "");
+                    && RouteGate.Agree(RouteCutVerdict.NoLine, openA, RouteCutVerdict.NoLine, openA) && !RouteGate.Agree(RouteCutVerdict.NoLine, openA, RouteCutVerdict.NoLine, deadA)
+                    && RouteGate.Agree(RouteCutVerdict.Unjudgeable, null, RouteCutVerdict.Unjudgeable, null)
+                    && !RouteGate.Agree(RouteCutVerdict.NoLine, openA, RouteCutVerdict.Unjudgeable, null), "");
             // BN-R40: a wall of vertical faces only (no cap, so no surface span) is placed by its faces in the actor band: in the
             // fence's place on T0 it stands Beside, under the box it stands Under (the old rule read no column and said None for
             // both). With its shape unread (no columns) over the ground the cut removed it is Unreadable, never None; over
