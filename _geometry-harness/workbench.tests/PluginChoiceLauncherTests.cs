@@ -180,6 +180,85 @@ public sealed class PluginChoiceLauncherTests : IDisposable
         if (failed is not null) throw new Xunit.Sdk.XunitException(failed.ToString());
     }
 
+    // R13: the profile's own lists: Extra.esp of Multi and One.esp (One's only plugin) unchecked in plugins.txt
+    void Mo2Lists()
+    {
+        File.WriteAllLines(Path.Combine(Inst, "profiles", "P", "loadorder.txt"), new[] { "Lib.esm", "Main.esp", "Extra.esp", "One.esp" });
+        File.WriteAllLines(Path.Combine(Inst, "profiles", "P", "plugins.txt"), new[] { "*Lib.esm", "*Main.esp", "Extra.esp", "One.esp" });
+    }
+
+    [Fact]
+    public void R13_a_plugin_MO2_has_unchecked_starts_unticked_and_ticked_it_is_a_choice_the_scan_carries()
+    {
+        Mo2Lists();
+        var l = Open();
+        Assert.Equal(new[] { "Extra.esp" }, Mod(l, "Multi").NotLoaded.Order());
+        Assert.Equal(new[] { "One.esp" }, Mod(l, "One").NotLoaded);
+
+        // ticked, the mod starts as MO2 has it: mixed, Extra.esp unticked, and that is no choice (the default scan)
+        l.SelectMods(new[] { "Multi" }, "add");
+        Assert.Null(Mod(l, "Multi").Tick);
+        Assert.Equal(new[] { "Lib.esm", "Main.esp" }, Mod(l, "Multi").TickedPlugins);
+        Assert.Empty(l.PluginChoice());
+
+        // the mixed box clicked ticks them all: Extra.esp is now ticked, so the scan carries the choice that loads it
+        l.SelectMods(new[] { "Multi" }, "add");
+        Assert.True(Mod(l, "Multi").Tick);
+        var all = Assert.Single(l.PluginChoice());
+        Assert.Equal("Multi", all.Key);
+        Assert.Equal(new[] { "Extra.esp", "Lib.esm", "Main.esp" }, all.Value);
+
+        // MO2's own checked plugins ticked by hand is again no choice
+        l.SelectPlugins("Multi", new[] { "Main.esp", "Lib.esm" }, "set");
+        Assert.Empty(l.PluginChoice());
+
+        // a mod whose only plugin MO2 has unchecked: ticking the mod ticks it, and the scan loads it
+        l.SelectMods(new[] { "One" }, "add");
+        Assert.True(Mod(l, "One").Tick);
+        Assert.Equal(new[] { "One.esp" }, Assert.Single(l.PluginChoice()).Value);
+    }
+
+    /// <summary>R13 on the Start tab: a plugin MO2 has unchecked is flagged beside its box, which starts unticked; one PNG
+    /// when WB_RENDER_DIR names a folder.</summary>
+    [Fact, Trait("tier", "render")]
+    public void R13_the_start_tab_flags_a_plugin_MO2_has_unchecked()
+    {
+        Mo2Lists();
+        Exception? failed = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            try
+            {
+                var l = Open(Shell.Launcher);
+                var ui = (FrameworkElement)LauncherView.Build();
+                LauncherView.Fill();
+                LauncherView.Expand("Multi", true);
+                l.SelectMods(new[] { "Multi" }, "add");
+                LauncherView.Fill();
+                var labels = FindAll<TextBlock>(ui).Select(t => t.Text).ToList();
+                Assert.Contains("Extra.esp  (off in MO2)", labels);
+                Assert.Contains("Main.esp", labels);
+                var extra = FindAll<CheckBox>(ui).Single(c => c.ToolTip is string s && s.StartsWith("MO2 has Extra.esp unchecked"));
+                Assert.False(extra.IsChecked);
+                var host = new Border { Width = 520, Height = 760, Background = Theme.Brush(Theme.Back), Child = ui };
+                host.Resources.MergedDictionaries.Add(Theme.Copy());
+                System.Windows.Documents.TextElement.SetForeground(host, Theme.Brush(Theme.Text));
+                host.Measure(new Size(520, 760)); host.Arrange(new Rect(0, 0, 520, 760)); host.UpdateLayout();
+                if (Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } dir)
+                {
+                    var bmp = new RenderTargetBitmap(520, 760, 96, 96, PixelFormats.Pbgra32);
+                    bmp.Render(host);
+                    var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+                    Directory.CreateDirectory(dir);
+                    using var fs = File.Create(Path.Combine(dir, "R13-off-in-MO2.png")); enc.Save(fs);
+                }
+                host.Child = null;
+            }
+            catch (Exception ex) { failed = ex; }
+        });
+        if (failed is not null) throw new Xunit.Sdk.XunitException(failed.ToString());
+    }
+
     /// <summary>The bright blue or white pixels a check box draws: none when unticked (a dark box with a grey edge).</summary>
     static int Lit(CheckBox box)
     {

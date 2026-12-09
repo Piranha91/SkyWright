@@ -571,10 +571,16 @@ internal static class LauncherView
         var list = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(LoadedColumn + 8 + ArrowColumn + 18, 0, 4, 2) };
         foreach (var p in m.Plugins)
         {
-            var pb = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 1), ToolTip = $"check {p} with the mod; unticked, it is left out of the scan's load order with its archives" };
+            bool off = m.NotLoaded.Contains(p);    // R13: flagged, and it starts unticked
+            var pb = new CheckBox
+            {
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 1),
+                ToolTip = off ? $"MO2 has {p} unchecked in its Plugins tab (or the profile's load order does not list it), so it starts unticked; ticked, this scan loads it as if checked there"
+                              : $"check {p} with the mod; unticked, it is left out of the scan's load order with its archives",
+            };
             var name = m.Name; var plugin = p;
             pb.Click += (_, _) => { if (_filling) return; Try(() => L.SelectPlugins(name, new[] { plugin }, pb.IsChecked == true ? "add" : "remove")); };
-            var label = new TextBlock { Text = p, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = off ? $"{p}  (off in MO2)" : p, VerticalAlignment = VerticalAlignment.Center, ToolTip = pb.ToolTip };
             label.MouseLeftButtonUp += (_, _) => { pb.IsChecked = pb.IsChecked != true; pb.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); };
             var prow = new DockPanel { Margin = new Thickness(0, 0, 4, 0), Background = Brushes.Transparent };
             DockPanel.SetDock(pb, Dock.Left);

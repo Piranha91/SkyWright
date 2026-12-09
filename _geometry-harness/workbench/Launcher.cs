@@ -19,6 +19,16 @@ internal sealed record LauncherMod(string Name, int Priority, bool Enabled, bool
     internal bool? Tick => !Selected ? false : Unticked.Count == 0 ? true : null;
     /// <summary>The plugins this mod's tick loads in a scan, in name order.</summary>
     internal IEnumerable<string> TickedPlugins => Selected ? Plugins.Where(p => !Unticked.Contains(p)) : Enumerable.Empty<string>();
+    /// <summary>R13: the mod's plugins the profile does not load (loadorder.txt does not list it, or plugins.txt leaves it
+    /// unchecked); none for a mod MO2 has disabled, as switching it on loads them all, or when the profile cannot be read.</summary>
+    internal IReadOnlySet<string> NotLoaded { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>R13: the plugins a freshly ticked mod starts unticked: those the profile does not load, so the boxes start
+    /// as MO2's Plugins tab has them; when it loads none of them, ticking the mod ticks them all.</summary>
+    internal IEnumerable<string> StartsUnticked => Plugins.All(NotLoaded.Contains) ? Enumerable.Empty<string>() : Plugins.Where(NotLoaded.Contains);
+    /// <summary>R13: the ticks are what the profile loads of the mod, so a scan needs no plugin choice for it; any other
+    /// ticks are a choice, and a ticked plugin the profile does not load is loaded as if checked in MO2.</summary>
+    internal bool AsProfileLoads =>
+        TickedPlugins.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(Plugins.Where(p => !NotLoaded.Contains(p)));
     /// <summary>The mod named for the page, with its ticked plugins when only some are: "Sewers (Sewers.esp)".</summary>
     internal string Words => Tick is null ? $"{Name} ({string.Join(", ", TickedPlugins)})" : Name;
 }
@@ -379,6 +389,16 @@ internal sealed class Launcher : IAsyncDisposable
         else if (Mo2Instance.TryResolve(inst, out var paths) && paths is not null) g = OutputFolderPolicy.Full(paths.GamePath);
         else g = GamePathFromIni(inst) ?? throw new InvalidOperationException($"'{inst}' names no game folder in its ModOrganizer.ini (gamePath); give game, the game's folder.");
         var lines = File.ReadAllLines(modlist).Where(l => l.Length > 1 && (l[0] == '+' || l[0] == '-' || l[0] == '*')).ToList();
+        // R13: what the profile loads (loadorder.txt less what plugins.txt leaves unchecked); unknown when either file is
+        // missing, and then a scan refuses for the file itself
+        HashSet<string>? loads = null;
+        if (File.Exists(Path.Combine(profDir, "loadorder.txt")) && File.Exists(Path.Combine(profDir, "plugins.txt")))
+        {
+            Mo2Composition comp;
+            try { comp = Mo2LoadOrder.ReadComposition(profDir); }
+            catch (IOException ex) { throw new InvalidOperationException($"the profile '{prof}' plugin lists could not be read ({ex.Message}); close what holds them and open the profile again."); }
+            loads = comp.OrderedPluginNames.Except(comp.InactivePluginNames, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
         // a new profile: every houseCARL writer of the old one is closed (on the pool), and the next use opens the new one
         await HousecarlWriters.RetireAll();
         lock (_gate)
@@ -391,9 +411,11 @@ internal sealed class Launcher : IAsyncDisposable
             {
                 var name = lines[i][1..].Trim();
                 bool sep = name.EndsWith("_separator", StringComparison.OrdinalIgnoreCase), unmanaged = lines[i][0] == '*';
+                var plugins = sep || unmanaged ? Array.Empty<string>() : PluginsIn(Path.Combine(folders.ModsDir, name));
                 Mods.Add(new LauncherMod(name, lines.Count - 1 - i, lines[i][0] != '-', sep)
                 {
-                    Unmanaged = unmanaged, Plugins = sep || unmanaged ? Array.Empty<string>() : PluginsIn(Path.Combine(folders.ModsDir, name)),
+                    Unmanaged = unmanaged, Plugins = plugins,
+                    NotLoaded = (loads is null || lines[i][0] == '-' ? plugins.Take(0) : plugins.Where(p => !loads.Contains(p))).ToHashSet(StringComparer.OrdinalIgnoreCase),
                 });
             }
             Output = null; WorkFolder = null; WorkFolderChosen = false; RunState = _stopRefusal is null ? "idle" : "refused"; RunRefusal = _stopRefusal;
@@ -556,8 +578,10 @@ internal sealed class Launcher : IAsyncDisposable
                 foreach (var m in Mods.Where(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase)))
                 {
                     if (h != "remove" && !m.Selected) m.TickOrder = ++_ticks;
+                    bool was = m.Selected;
                     m.Selected = h != "remove";
-                    m.Unticked.Clear();                     // item 59: ticking a mod ticks all its plugins; unticking clears them
+                    m.Unticked.Clear();                     // item 59: ticking a ticked (mixed) mod ticks all its plugins; unticking clears them
+                    if (m.Selected && !was) m.Unticked.UnionWith(m.StartsUnticked);   // R13: a mod freshly ticked starts as MO2 has it
                 }
             if (h == "set") foreach (var m in Mods.Where(x => !x.Selected)) m.Unticked.Clear();
         }
@@ -597,9 +621,10 @@ internal sealed class Launcher : IAsyncDisposable
         }
     }
 
-    /// <summary>The ticked mods' plugin choices for the scan's entry: only the mods with some plugins left unticked.</summary>
+    /// <summary>The ticked mods' plugin choices for the scan's entry: only the mods whose ticks are not what the profile
+    /// loads of them (R13: runcontrol's PluginChoice reads the same default, so the two agree on every mod).</summary>
     internal Dictionary<string, List<string>> PluginChoice() =>
-        Mods.Where(m => m.Tick is null).ToDictionary(m => m.Name, m => m.TickedPlugins.ToList());
+        Mods.Where(m => m.Selected && !m.AsProfileLoads).ToDictionary(m => m.Name, m => m.TickedPlugins.ToList());
 
     /// <summary>The registry's checks whose adapter runs a probe; every other kind is not a probe.</summary>
     internal static readonly string[] ProbeKinds = { "scopeprobe", "ordersweep-probe", "probe-emit", "probe-json", "probe-target" };
