@@ -341,9 +341,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // C13: one entry for each colour the Markers layer draws, its swatch the colour drawn (a box's solid edges)
         if (_markerGizmos is { Enabled: true } mg)
         {
-            foreach (var g in mg.ColourGroups)
+            foreach (var ke in MarkerGizmos.KeyEntries(mg.ColourGroups, mg.EditorIdKinds))   // P18: one entry per kind and way
             {
-                var name = g.Kind.ToLowerInvariant();
+                var g = ke.First;
                 string rgb = FormattableString.Invariant($"{g.Colour.X:0.##} {g.Colour.Y:0.##} {g.Colour.Z:0.##}");
                 string tip = g.Kind == MarkerShapeTable.NavcutBoxKind
                     ? "a navcut box at its real size: the game takes the navmesh under it away, so NPCs do not walk there; edges solid, faces faint"
@@ -353,9 +353,22 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                     : g.Colour == MarkerGizmos.MarkerColour ? "an editor marker whose model is not drawn: a stem, a cross at its foot and an arrow the way it faces"
                     : g.Colour == MarkerGizmos.NoModelColour ? "an object with nothing of its own to draw: a diamond where it stands"
                     : $"drawn from the marker model the Creation Kit shows, in that model's own colours, mostly this one ({rgb})";
-                _key.Children.Add(Item(C(g.Colour), false, $"{name} ({g.Places.Count})", tip));
+                _key.Children.Add(Item(C(g.Colour), false, ke.Words, tip));
             }
         }
+        // P22: the cell borders' outline, its dashes where hidden and the fence, while they are shown
+        if (_bordersOn && (_borders is not null || _opt.ShowCellOutline))
+            foreach (var be in CellBorders.KeyEntries(true, ViewLayers.IsOn(LayerOption.Through), _borders is { Enabled: true }))
+            {
+                var bc = C(Palette.Gl(be.Colour));
+                if (be.Fill) { _key.Children.Add(Item(System.Windows.Media.Color.FromArgb(80, bc.R, bc.G, bc.B), false, be.Words, be.Tip)); continue; }
+                var bsp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 2), ToolTip = be.Tip };
+                var bsw = new Canvas { Width = 22, Height = 14, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+                bsw.Children.Add(new System.Windows.Shapes.Line { X1 = 1, Y1 = 7, X2 = 21, Y2 = 7, Stroke = new System.Windows.Media.SolidColorBrush(bc),
+                                                                  StrokeThickness = 2, StrokeDashArray = be.Dashed ? new System.Windows.Media.DoubleCollection { 2, 2 } : null });
+                bsp.Children.Add(bsw); bsp.Children.Add(new TextBlock { Text = be.Words, VerticalAlignment = VerticalAlignment.Center });
+                _key.Children.Add(bsp);
+            }
         if (_viewState?.NavHighlighted == true && ViewLayers.IsOn(Layer.Navmesh))
             _key.Children.Add(Item(C(ViewTints.NavUnderColour), false, "navmesh under the selected object", "the navmesh triangles under where the selected object is now; the Navmesh button shows or hides them"));
         var words = ResultRules.Groups.ToDictionary(g => g.Value.Mark, g => g.Value.Words);
@@ -2210,7 +2223,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _layers = SceneLayers.From(facts, new LayerSwitches(
             Navmesh: on => { _navEntry = navEntry; _navLayerOn = on; ApplyNavLayer(); },
             Planes: on => { _opt.ShowPlanes = on; ApplyPlanes(); },
-            Borders: on => { _bordersOn = on; ApplyBorders(); },
+            Borders: on => { _bordersOn = on; ApplyBorders(); UpdateKey(); },   // P22: the key names the borders while shown
             Markers: on => { _markerGizmos.Enabled = on; if (on) ReadMarkerShapes(_markerGizmos); UpdateKey(); },   // read once shown, not before
             Marks: on => { _marks.Enabled = on; UpdateKey(); },
             Boxes: on => { _resultMarks.Enabled = on; UpdateKey(); },
@@ -2444,7 +2457,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             return told;
         }
         ViewLayers.Choose(o, on);
-        ApplyBorders();
+        ApplyBorders(); UpdateKey();
         var said = $"Cell borders: {ViewLayers.Of(o).Label} {(on ? "on" : "off")}"
                  + (_layers.Has(Layer.Borders) ? (_bordersOn ? "" : "; the cell borders are hidden, so it shows when they are shown") : $"; {_layers.Why(Layer.Borders)}");
         Say(said); UpdateStatus(); _layerBar?.Refresh(); Invalidate("layer");

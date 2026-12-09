@@ -139,6 +139,27 @@ internal sealed class CellBorders : IRenderOverlay
         Tri(a, b, c); Tri(a, c, d); Tri(a, c, b); Tri(a, d, c);
     }
 
+    /// <summary>P22: one key entry for each thing the borders draw, in the modder's words: the outline, its dashes where
+    /// something stands in front (Draw through), and the fence. <c>Dashed</c> asks for a dashed line swatch, <c>Fill</c> a
+    /// filled one.</summary>
+    internal sealed record KeyEntry(string Words, string Tip, Palette.Role Colour, bool Dashed, bool Fill);
+    internal static IReadOnlyList<KeyEntry> KeyEntries(bool outline, bool through, bool fence)
+    {
+        var list = new List<KeyEntry>();
+        if (outline)
+        {
+            list.Add(new("white line: a cell's border", "where one cell of the world grid meets the next; Cell borders shows or hides it",
+                         Palette.Role.CellBorder, false, false));
+            if (through)
+                list.Add(new("white dashes: a cell's border where something stands in front", "Draw through is on for the cell borders, so the part of a border hidden behind something is drawn in dashes",
+                             Palette.Role.CellBorder, true, false));
+        }
+        if (fence)
+            list.Add(new("faint wall: the cell fence", "a see-through wall standing on each cell's border, stronger around the scene's own cell than around the cells beside it",
+                         Palette.Role.CellFence, false, true));
+        return list;
+    }
+
     /// <summary>Item 64: the outline in the palette's cell border colour again, after a colour changed in Settings.</summary>
     internal void Recolour()
     {
@@ -219,6 +240,33 @@ internal sealed class MarkerGizmos : IRenderOverlay
     /// has one entry per group, its swatch the colour drawn; markers drawn in their models' own colours are one more entry.</summary>
     internal sealed record ColourGroup(string Kind, GlVec3 Colour, bool Volume, IReadOnlyList<FormKey> Places);
     internal IReadOnlyList<ColourGroup> ColourGroups { get; private set; } = Array.Empty<ColourGroup>();
+    /// <summary>P18: the kinds that are a static editor marker's editor ID (COCMarkerHeading), named as the editor names them.</summary>
+    internal IReadOnlySet<string> EditorIdKinds { get; private set; } = new HashSet<string>();
+
+    /// <summary>P18: the key's entry for one kind drawn one way. <c>First</c> is its largest colour group (the swatch and
+    /// the tip); <c>Count</c> counts every place the entry stands for.</summary>
+    internal sealed record KeyEntry(string Words, ColourGroup First, int Count);
+
+    /// <summary>P18: how a group is drawn: its volume, its model's colours, the stem of a marker whose model is not drawn, or
+    /// a diamond for something with nothing of its own to draw.</summary>
+    static string WayOf(ColourGroup g) => g.Volume ? "its volume" : g.Colour == MarkerColour ? "model not drawn"
+                                        : g.Colour == NoModelColour ? "nothing of its own to draw" : "drawn from its model";
+
+    /// <summary>P18: one key entry per kind and way of drawing. A kind drawn from models of several colours is one entry (the
+    /// swatch is its most-used colour); a kind drawn in more than one way says which way in each entry; an editor ID keeps
+    /// its own casing and is called an editor marker, every other kind is in lower case.</summary>
+    internal static IReadOnlyList<KeyEntry> KeyEntries(IReadOnlyList<ColourGroup> groups, IReadOnlySet<string> editorIdKinds)
+    {
+        var byWay = groups.GroupBy(g => (g.Kind, Way: WayOf(g))).ToList();
+        var ways = byWay.GroupBy(w => w.Key.Kind).ToDictionary(k => k.Key, k => k.Count());
+        return byWay.Select(w =>
+        {
+            var first = w.OrderByDescending(g => g.Places.Count).First();
+            string name = editorIdKinds.Contains(w.Key.Kind) ? $"{w.Key.Kind} (editor marker)" : w.Key.Kind.ToLowerInvariant();
+            int count = w.Sum(g => g.Places.Count);
+            return new KeyEntry(ways[w.Key.Kind] > 1 ? $"{name}, {w.Key.Way} ({count})" : $"{name} ({count})", first, count);
+        }).ToList();
+    }
     /// <summary>How many shown places are drawn in their models' own colours (C13).</summary>
     internal int OwnColoured { get; private set; }
     readonly List<float> _diamonds = new();
@@ -329,8 +377,10 @@ internal sealed class MarkerGizmos : IRenderOverlay
         _lines.Clear(); _diamonds.Clear(); _shells.Clear(); _edges.Clear(); EdgeRibbons.Changed();
         var byAlpha = new SortedDictionary<int, Dictionary<(int, int, int), List<float>>>();
         var groups = new Dictionary<(string Kind, GlVec3 Colour, bool Volume), List<FormKey>>();
+        var editorIds = new HashSet<string>();
         void Group(MarkerPlace pl, Vector3 c, bool volume)
         {
+            if (pl.Marker && (pl.BaseType is null or "Static") && !string.IsNullOrWhiteSpace(pl.BaseEditorId)) editorIds.Add(pl.Kind);
             var k = (pl.Kind, new GlVec3(c.X, c.Y, c.Z), volume);
             if (!groups.TryGetValue(k, out var l)) groups[k] = l = new();
             l.Add(pl.Key);
@@ -396,6 +446,7 @@ internal sealed class MarkerGizmos : IRenderOverlay
         }
         ShapeTriangles = tris;
         OwnColoured = own;
+        EditorIdKinds = editorIds;
         ColourGroups = groups.OrderBy(g => g.Key.Kind, StringComparer.OrdinalIgnoreCase).ThenByDescending(g => g.Value.Count)
                              .Select(g => new ColourGroup(g.Key.Kind, g.Key.Colour, g.Key.Volume, g.Value)).ToList();
     }
