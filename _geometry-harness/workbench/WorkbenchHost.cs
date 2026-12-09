@@ -109,7 +109,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _session.Replacing += () => { if (_versionKey is not null) LoadOrderPanel.ForgetObjectSwitches(); };
         _session.Changed += s => { Say(s); UpdateMarks(); UpdateStatus(); if (_window is not null) Invalidate("edit"); if (!ReadOnly) SaveSession(); };
         _session.Undone += s => Shell.SetBanner(s);
-        _viewState = new ViewState(_session, () => DrawnRefs(), _gizmo);
+        _viewState = new ViewState(_session, () => DrawnRefs(), _gizmo) { ClashNow = ClashObjects };
         _viewState.Changed += s => { Say(s); UpdateStatus(); if (_window is not null) Invalidate("view"); };
         _tints.State = _viewState;
         _outDir = Environment.GetEnvironmentVariable("WB_OUT") is { Length: > 0 } o ? o : opt.OutDir;
@@ -3309,6 +3309,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
         }));
         row.Children.Add(mod);
+        _throughButton.IsChecked = _viewState.DrawThrough;   // item 63 (a): the session's choice, on until switched off
         _throughButton.Checked += (_, _) => { if (!_viewState.DrawThrough) Do(() => _viewState.SetDrawThrough(true, ClashObjects())); };
         _throughButton.Unchecked += (_, _) => { if (_viewState.DrawThrough) Do(() => _viewState.SetDrawThrough(false, ClashObjects())); };
         row.Children.Add(_throughButton);
@@ -3318,7 +3319,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             return _viewState.Isolate(a, Shell.PartnerOf(a));
         })));
         _restore.Click += (_, _) => Do(() => _viewState.Restore());
-        _viewState.Changed += _ => { _restore.Content = _viewState.Label.Length > 0 ? _viewState.Label : "Restore visibility"; _restore.Visibility = _viewState.Active ? Visibility.Visible : Visibility.Hidden; };
+        void ShowRestore()
+        {
+            _restore.Content = _viewState.Label.Length > 0 ? _viewState.Label : "Restore visibility"; _restore.Visibility = _viewState.Active ? Visibility.Visible : Visibility.Hidden;
+            _throughButton.IsChecked = _viewState.DrawThrough;   // Restore turns it back on
+        }
+        _viewState.Changed += _ => ShowRestore();
+        ShowRestore();   // a scene opened with Draw through switched off earlier offers Restore at once
         row.Children.Add(_restore);
 
         if (ReadOnly)

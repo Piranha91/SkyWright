@@ -111,6 +111,33 @@ public sealed class ClashViewTests
         Assert.False(scaffold.Meshes[0].IsHiddenByHost, "Restore left an eye off");
     }
 
+    /// <summary>Item 63 (a): Draw through starts on; switched off, it stays off for the next scene in the session; Restore
+    /// puts it back on, drawing the open clash through again, and says so.</summary>
+    [Fact]
+    public void DrawThroughStartsOnStaysAsLastSetAndRestorePutsItBackOn()
+    {
+        ViewState.ThroughChoice = true;
+        try
+        {
+            var (_, v, scaffold, manhole) = Clash();
+            var cyan = new GlVec3(0f, 1f, 1f);
+            Assert.True(v.DrawThrough, "a clash row opened without Draw through");
+            Assert.False(v.Active);
+            v.SetDrawThrough(false, new[] { (manhole, cyan) });
+            var (_, next, _, nextManhole) = Clash();                                     // the next scene in the session
+            Assert.False(next.DrawThrough, "the modder's choice to switch it off was not kept");
+            Assert.True(next.Active, "Restore is not offered while Draw through is off");
+            Assert.Equal("Restore visibility (Draw through off)", next.Label);
+            next.ClashNow = () => new[] { (nextManhole, cyan) };
+            Assert.Equal("Draw through is on again", next.Restore());
+            Assert.True(next.DrawThrough);
+            Assert.True(ViewState.ThroughChoice, "Restore did not put the session's choice back on");
+            Assert.Equal(new Vector3(0f, 1f, 1f), nextManhole.Meshes[0].HiddenSurfaceTint);
+            Assert.False(next.Active);
+        }
+        finally { ViewState.ThroughChoice = true; }
+    }
+
     [Fact]
     public void DrawThroughTintsTheOpenClashObjectsInTheirKeyColoursAndMovesWithTheClash()
     {
@@ -126,6 +153,7 @@ public sealed class ClashViewTests
         Assert.Equal(new Vector3(0f, 1f, 1f), scaffold.Meshes[0].HiddenSurfaceTint);
         v.SetDrawThrough(false, new[] { (scaffold, cyan) });
         Assert.Null(scaffold.Meshes[0].HiddenSurfaceTint);
+        ViewState.ThroughChoice = true;   // the session's choice back to its start (item 63 (a))
     }
 
     [Fact]

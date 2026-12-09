@@ -179,11 +179,19 @@ internal sealed class ViewState
 
     /// <summary>Draw through: the open clash's objects are seen through whatever covers them, each in its key colour, where
     /// it is covered (SkyRender's hidden-surface tint); where nothing covers them they are drawn as usual.</summary>
-    internal bool DrawThrough { get; private set; }
+    internal bool DrawThrough { get; private set; } = ThroughChoice;
+
+    /// <summary>Item 63 (a): the modder's last Draw through choice in this session, on until they switch it off; every scene
+    /// opens with it, so a clash row opens drawn through unless they chose otherwise.</summary>
+    internal static bool ThroughChoice { get; set; } = true;
+
+    /// <summary>The open clash's objects and their key colours now (the host's), for Restore to draw them through again.</summary>
+    internal Func<IReadOnlyList<(RefOcclusion Ref, OpenTK.Mathematics.Vector3 Colour)>>? ClashNow { get; set; }
 
     internal string SetDrawThrough(bool on, IReadOnlyList<(RefOcclusion Ref, OpenTK.Mathematics.Vector3 Colour)> clash)
     {
         DrawThrough = on;
+        ThroughChoice = on;
         ApplyThrough(clash);
         var said = !on ? "the clash's objects are hidden again by what stands in front of them"
                  : clash.Count == 0 ? "Draw through shows the open clash's objects; open a row first"
@@ -351,7 +359,12 @@ internal sealed class ViewState
         var eyes = _eyeHidden.ToList(); _eyesOff.Clear(); _eyeHidden.Clear();
         foreach (var m in eyes) Unhide(m);
         _meshesHidden.Clear(); _hidden.Clear(); _hiddenParts.Clear(); _seeThrough.Clear(); _tint = null; _candidates.Clear();
-        var said = n == 0 ? "nothing was hidden or see-through" : "visibility restored: everything is drawn as the scene built it";
+        // item 63 (a): Restore puts Draw through back on
+        bool throughBack = !DrawThrough;
+        if (throughBack) { DrawThrough = ThroughChoice = true; ApplyThrough(ClashNow?.Invoke() ?? Array.Empty<(RefOcclusion, OpenTK.Mathematics.Vector3)>()); }
+        var said = n == 0 && !throughBack ? "nothing was hidden or see-through"
+                 : n == 0 ? "Draw through is on again"
+                 : "visibility restored: everything is drawn as the scene built it" + (throughBack ? ", and Draw through is on again" : "");
         Say(said);
         return said;
     }
@@ -416,7 +429,7 @@ internal sealed class ViewState
     internal int HiddenParts => _hiddenParts.Count;
 
     /// <summary>Anything view-only is in effect.</summary>
-    internal bool Active => _hidden.Count > 0 || _hiddenParts.Count > 0 || _seeThrough.Count > 0 || _eyesOff.Count > 0;
+    internal bool Active => _hidden.Count > 0 || _hiddenParts.Count > 0 || _seeThrough.Count > 0 || _eyesOff.Count > 0 || !DrawThrough;
 
     /// <summary>The Restore button's text, e.g. "Restore visibility (3 hidden, 12 see-through)"; empty when nothing is changed.</summary>
     internal string Label
@@ -429,6 +442,7 @@ internal sealed class ViewState
             if (_hiddenParts.Count > 0) bits.Add($"{_hiddenParts.Count} part{(_hiddenParts.Count == 1 ? "" : "s")} hidden");
             if (_seeThrough.Count > 0) bits.Add($"{_seeThrough.Count} see-through");
             if (_eyesOff.Count > 0) bits.Add($"{_eyesOff.Count} off in the key");
+            if (!DrawThrough) bits.Add("Draw through off");
             return $"Restore visibility ({string.Join(", ", bits)})";
         }
     }
