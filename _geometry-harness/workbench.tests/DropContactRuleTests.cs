@@ -204,7 +204,7 @@ public sealed class DropContactRuleTests
     static readonly int[] OtherDiagonals = Quads(new[] { (0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7) });
     static int[] Quads((int A, int B, int C, int D)[] q) => q.SelectMany(f => new[] { f.A, f.B, f.D, f.B, f.C, f.D }).ToArray();
 
-    /// <summary>A known limit, pinned as what Drop answers (R92): the same two tables as models that are not closed solids
+    /// <summary>Limit (e), pinned as what Drop answers (R92): the same two tables as models that are not closed solids
     /// (each box's underside wound the same way as its top) have no inside, so nothing reads them as through one another;
     /// on the line through each contact they are the same picture as a pillar touching a ceiling (R98), and Drop says the
     /// lowered one already rests on the other. Nothing is staged.</summary>

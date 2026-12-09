@@ -40,18 +40,20 @@ namespace SkyWright.Engine;
 /// triangle seen edge-on gives a corner above it only its top there, and a corner below it only its bottom. So a box sliding
 /// down flush beside a panel does not read as touching the panel's side edge all the way along it (case 13: it lands on the
 /// floor, 10 down).</para>
-/// <para>Four limits, known and accepted. (a) Two objects already through one another whose faces lie at one height (two
+/// <para>Five limits, known and accepted. (a) Two objects already through one another whose faces lie at one height (two
 /// tables overlapping seen from above, tops level): on the line through such a contact they are the same picture as a
-/// pillar whose top touches a ceiling, so the rule reads them as resting (R98). Drop answers for them before this rule is asked, when both are closed solids, by the volume
-/// inside both (R92, viewprobe's CaptureViews.Drop): "X already passes through Y". For a model that is not a closed solid
-/// nothing answers for them, and Drop says the lowered one already rests on the other. (b) The
-/// line is the whole vertical line, so an object shaped like a C whose lower jaw carries a sheet with no thickness reads as
-/// already resting where it would in truth move away from the sheet: the cautious answer. (c) A panel with no thickness
-/// standing on a one-sided floor exactly in the plane of the same model's wall: the wall rises beside the panel from every
-/// contact with the floor, so each reads as the wall's foot beside the panel and the panel is lowered through that floor to
-/// what lies under it. (d) A hollow object lowered over a sheet with no thickness of another object that has nothing else
-/// on any contact line (a hall piece over a sheet floating inside it): the hall's ceiling and the sheet read as apart, each
-/// with nothing on the far side, so the hall passes through the sheet.</para></summary>
+/// pillar whose top touches a ceiling, so the rule reads them as resting (R98). When both are closed solids, Drop answers
+/// for them before this rule is asked, by the volume inside both (R92, viewprobe's CaptureViews.Drop): "X already passes
+/// through Y"; for other models see (e). (b) The line is the whole vertical line, so an object shaped like a C whose lower
+/// jaw carries a sheet with no thickness reads as already resting where it would in truth move away from the sheet: the
+/// cautious answer. (c) A panel with no thickness standing on a one-sided floor exactly in the plane of the same model's
+/// wall: the wall rises beside the panel from every contact with the floor, so each reads as the wall's foot beside the
+/// panel and the panel is lowered through that floor to what lies under it. (d) A hollow object lowered over a sheet with
+/// no thickness of another object that has nothing else on any contact line (a hall piece over a sheet floating inside it):
+/// the hall's ceiling and the sheet read as apart, each with nothing on the far side, so the hall passes through the sheet.
+/// (e) Two models that are not closed solids, already through one another with faces lying in one another (the tables of
+/// (a) as open models): nothing has an inside to read, so Drop says the lowered one already rests on the other; nothing is
+/// staged.</para></summary>
 public static class VerticalContact
 {
     /// <summary>The one slack, in height and in plan: 0.005 units plus 1e-7 of the coordinate's size (about two float steps, so
