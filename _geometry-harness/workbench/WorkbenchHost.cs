@@ -1603,6 +1603,34 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         return Replan($"Loaded cells {grids}x{grids}");
     }
 
+    System.Windows.Controls.ComboBox? _snapBox;
+    System.Windows.Controls.Primitives.ToggleButton? _farToggle, _followToggle, _preloadToggle;
+
+    /// <summary>The state tools' snap: the toolbar's list set to the item, so its own handler takes it (the step the
+    /// hand's choice takes).</summary>
+    internal string ChooseSnapItem(string item)
+    {
+        if (_snapBox is null) throw new InvalidOperationException("this view has no snap list.");
+        if (!ViewChoices.SnapItems.Contains(item)) throw new InvalidOperationException($"'{item}' is not in the snap list; choose one of {string.Join(", ", ViewChoices.SnapItems)}.");
+        _snapBox.SelectedItem = item;
+        return FormattableString.Invariant($"snap: grid {ViewChoices.SnapGrid} units, turn {ViewChoices.SnapTurn}°");
+    }
+
+    /// <summary>The state tools' cell switches (far_grid, follow_camera, preload_cells): the toolbar's button and the view together.</summary>
+    internal string SwitchCells(string which, bool on)
+    {
+        var (button, set) = which switch
+        {
+            "far_grid" => (_farToggle, (Func<bool, string>)SetFar),
+            "follow_camera" => (_followToggle, SetFollow),
+            "preload_cells" => (_preloadToggle, SetPreload),
+            _ => throw new InvalidOperationException($"'{which}' is not a cell switch; use far_grid, follow_camera or preload_cells."),
+        };
+        var said = set(on);
+        if (button is not null) button.IsChecked = on;
+        return said;
+    }
+
     /// <summary>Show or hide the far grid: the large references beyond the loaded cells, out to uLargeRefLODGridSize.</summary>
     internal string SetFar(bool on)
     {
@@ -1985,19 +2013,19 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             try { Shell.SetBanner(SetFar(far.IsChecked == true)); }
             catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); far.IsChecked = _live.FarOn; }
         };
-        row.Children.Add(far);
+        row.Children.Add(far); _farToggle = far;
         var follow = new System.Windows.Controls.Primitives.ToggleButton { Content = "Follow camera", IsChecked = _follow, Margin = new Thickness(4, 2, 2, 2),
             Padding = new Thickness(6, 1, 6, 1), Focusable = false,
             ToolTip = "The loaded cells and the far grid move with the camera, as the game's move with the player: crossing into a neighbouring "
                     + "cell builds the cells that come in and frees the ones that go out. Off holds them where they are." };
         follow.Click += (_, _) => Shell.SetBanner(SetFollow(follow.IsChecked == true));
-        row.Children.Add(follow);
+        row.Children.Add(follow); _followToggle = follow;
         var preload = new System.Windows.Controls.Primitives.ToggleButton { Content = "Preload cells", IsChecked = _preloadOn, Margin = new Thickness(4, 2, 2, 2),
             Padding = new Thickness(6, 1, 6, 1), Focusable = false,
             ToolTip = "When the camera nears the edge of the area this scene prepared, prepare the area around it in the background (another viewprobe "
                     + "process, about 10 to 15 s of CPU), so the loaded cells keep following. Each prepared area holds a few hundred MB; switch it off to keep memory down." };
         preload.Click += (_, _) => Shell.SetBanner(SetPreload(preload.IsChecked == true));
-        row.Children.Add(preload);
+        row.Children.Add(preload); _preloadToggle = preload;
         row.Children.Add(LodControl());
         return row;
     }
@@ -3504,6 +3532,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _input.SnapStep = ViewChoices.SnapGrid; _input.AngleStep = ViewChoices.SnapTurn;
         var snap = new ComboBox { Margin = new Thickness(4), ToolTip = ViewGestures.SnapTip, ItemsSource = ViewChoices.SnapItems, SelectedIndex = ViewChoices.SnapIndex() };
         snap.ToolTipOpening += (_, _) => snap.ToolTip = ViewGestures.SnapTip;
+        System.Windows.Automation.AutomationProperties.SetName(snap, "Snap");
+        _snapBox = snap;
         snap.SelectionChanged += (_, _) =>
         {
             ViewChoices.ChooseSnap((string)snap.SelectedItem);

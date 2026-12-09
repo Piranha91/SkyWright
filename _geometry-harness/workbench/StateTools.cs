@@ -180,7 +180,7 @@ internal sealed class StateTools
         [Description("stage: lock the move to x, y, z or xy.")] string? axis = null,
         [Description("stage: round the axes the edit moved to this grid, in units (0 or absent: off).")] float? snap = null,
         [Description("stage: round a turn about the vertical to this step, in degrees.")] float? angle_snap = null,
-        [Description("view: show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through), nav_compare (ref: a navmesh; plugin: \"first.esp,second.esp\", one name for two stand-in versions made from its own, for a picture), nav_clear, nav_colours (plugin: orange-skyblue, yellow-blue, magenta-green or cyan-magenta), camera (position: the eye [x, y, z]; rotation_degrees: [yaw, pitch], as the state's camera gives them). parents: open, take, undo_all, menu, capture or window_menu.")] string? op = null,
+        [Description("view: show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through), nav_compare (ref: a navmesh; plugin: \"first.esp,second.esp\", one name for two stand-in versions made from its own, for a picture), nav_clear, nav_colours (plugin: orange-skyblue, yellow-blue, magenta-green or cyan-magenta), snap (plugin: an item of the toolbar's snap list, as no snap, grid 8 or turn 15°), far_grid_on, far_grid_off, follow_camera_on, follow_camera_off, preload_cells_on, preload_cells_off, camera (position: the eye [x, y, z]; rotation_degrees: [yaw, pitch], as the state's camera gives them). parents: open, take, undo_all, menu, capture or window_menu.")] string? op = null,
         [Description("view hide_part: which part of the reference, counting its drawn shapes from 0.")] int? part = null,
         [Description("view see_through: a mod folder, as the launcher lists it; the references its plugins win are drawn see-through.")] string? mod = null,
         [Description("view see_through: a plugin file name; the references it wins are drawn see-through. load_order: the plugin to switch off (show false) or on (show true), or all with show true; with `ref`, for that drawn object only. parents take or menu: the plugin whose value is taken or whose menu opens.")] string? plugin = null,
@@ -337,6 +337,15 @@ internal sealed class StateTools
                     sc.Camera = new[] { ep[0], ep[1], ep[2], yp[0], yp[1] };
                     said = FormattableString.Invariant($"the eye is at ({ep[0]:0}, {ep[1]:0}, {ep[2]:0}), facing yaw {yp[0]:0.#}°, pitch {yp[1]:0.#}°"); break;
                 case "nav_colours": said = LauncherView.ChooseNavColours(NavColours.Parse(plugin)); break;
+                case "snap":                                                      // item 65: the toolbar's snap list, by its words
+                    if (Shell.Current is not { } snapHost) return Refuse("no 3D view is open.");
+                    said = snapHost.ChooseSnapItem((plugin ?? "").Trim()); break;
+                case "far_grid_on" or "far_grid_off" or "follow_camera_on" or "follow_camera_off" or "preload_cells_on" or "preload_cells_off":
+                {
+                    if (Shell.Current is not { } cellHost) return Refuse("no 3D view is open.");
+                    var o = (op ?? "").Trim().ToLowerInvariant();
+                    said = cellHost.SwitchCells(o[..o.LastIndexOf('_')], o.EndsWith("_on", StringComparison.Ordinal)); break;
+                }
                 case "see_through":
                     if (mod is not null || plugin is not null)
                     {
