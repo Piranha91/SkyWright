@@ -35,7 +35,8 @@ public static class InPlaceResolve
         var order = Py.Strs(ctx.Names.Many(comp.OrderedPluginNames));
         // a name plugins.txt lists without `*` is unchecked and does not load; every other name in loadorder.txt loads
         var unchecked_ = new HashSet<string>(comp.InactivePluginNames, StringComparer.OrdinalIgnoreCase);
-        var asIs = order.Where(p => !unchecked_.Contains(p)).ToList();
+        var loads = SkyWright.Core.ProfilePlugins.Loads(comp);   // B-11 (R84): what the profile loads, by its one rule
+        var asIs = order.Where(loads.Contains).ToList();
         // R13: a plugin ticked that MO2 has unchecked loads as if checked there, at its own place in loadorder.txt
         var active = order.Where(p => !unchecked_.Contains(p) || choice.ChecksOn(p)).ToList();
         var withoutMods = comp.EnabledMods.Where(m => !selLow.Contains(PyText.Lower(m))).ToList();

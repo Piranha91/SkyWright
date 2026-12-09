@@ -79,4 +79,15 @@ public sealed class PatchMastersTests
                      Workbench.PatchMasters.Note(new[] { tower, sewers, sewers }, off, "Test Drive"));
         Assert.Null(Workbench.PatchMasters.Note(new[] { tower }, off, "Test Drive"));
     }
+
+    [Fact]
+    public void B11_a_plugin_checked_in_plugins_txt_that_loadorder_txt_does_not_list_is_off_before_and_after_the_write()
+    {
+        // plugins.txt checks Ghost.esp, loadorder.txt does not list it: the profile does not load it (R84's rule), and the
+        // check before the write says so as the one after it does
+        var ghost = new SkyWright.Core.Mo2Composition(new[] { "Ghost" }, Array.Empty<string>(), new[] { "Skyrim.esm", "SurWR.esp" },
+                                                      new HashSet<string> { "SurWR.esp", "Ghost.esp" }, Array.Empty<string>(), new[] { "Skyrim.esm" });
+        Assert.Equal(new[] { "Ghost.esp" }, Workbench.PatchMasters.OffInProfile(new[] { "Skyrim.esm", "SurWR.esp", "Ghost.esp" }, ghost));
+        Assert.DoesNotContain("Ghost.esp", SkyWright.Core.ProfilePlugins.Loads(ghost));
+    }
 }

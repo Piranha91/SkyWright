@@ -793,8 +793,7 @@ internal static class PatchMasters
     /// <summary>The plugins of the scene's load order that <paramref name="profile"/> neither enables nor loads by itself.</summary>
     internal static IReadOnlyList<string> OffInProfile(IReadOnlyList<string> scenePlugins, SkyWright.Core.Mo2Composition profile)
     {
-        var on = new HashSet<string>(profile.ActivePluginNames, StringComparer.OrdinalIgnoreCase);
-        on.UnionWith(profile.ImplicitPluginNames);
+        var on = SkyWright.Core.ProfilePlugins.Loads(profile);   // B-11 (R84): the one rule, as the after-write check reads it
         return scenePlugins.Where(p => !on.Contains(p)).ToList();
     }
 
