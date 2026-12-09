@@ -317,6 +317,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                                      : Item(C(ViewTints.InTheWayColour), false, $"{nm}: in the way of the drop", "the selected object already passes through this, so Drop to surface refused"));
         }
         foreach (var ne in _navCompare.KeyEntries()) _key.Children.Add(Item(C(ne.Colour), false, ne.Words, ne.Tip));
+        if (NavLayerPaused)
+            _key.Children.Add(Item(System.Windows.Media.Colors.Gray, true, "Navmesh layer paused while the versions are shown",
+                "the ordinary navmesh sheet and its edges are not drawn while a navmesh's versions are compared, so only the versions' colours show; it comes back when they are cleared or another row opens"));
         // item 47: the Markers layer's collision and navcut boxes, told apart by colour
         if (_markerGizmos is { Enabled: true } mg)
         {
@@ -368,7 +371,33 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>Another row was opened: the key's eyes are all on again.</summary>
-    internal void RowOpened() { _viewState?.ClearEyes(); _navCompare.Clear(); UpdateKey(); Invalidate("row"); }
+    internal void RowOpened() { _viewState?.ClearEyes(); _navCompare.Clear(); ApplyNavLayer(); Invalidate("row"); }
+
+    /// <summary>C9: a navmesh row opened. The last row's selection, its marks (the clash's tints, a test path) and their key
+    /// entries go: the navmesh row is about the navmesh, not about the object the last row selected.</summary>
+    internal void NavRowOpened()
+    {
+        _routePoints = null; _routeBlocker = null; _routeClosed = null; _marks.Route = new();
+        _marks.StandIn = new(); _marks.StandInTris = new(); _marks.StandInFor = null;
+        Select(null);
+        UpdateMarks(); Invalidate("navmesh row");
+    }
+
+    // ---- C9: the ordinary Navmesh layer and a comparison ---------------------------------------------------------------
+    string _navEntry = "off";
+    bool _navLayerOn;
+
+    /// <summary>The Navmesh layer as chosen, paused while two versions are compared (C9): its sheet and wire are baked for
+    /// the whole scene, so they cannot leave one navmesh out, and drawn under the comparison they read as a third colour.
+    /// The key says it is paused; the layer comes back when the comparison is cleared or another row opens.</summary>
+    void ApplyNavLayer()
+    {
+        InteractiveViewer.ApplyNavMode(_opt, _navLayerOn && !_navCompare.Shown ? _navEntry : "off");
+        UpdateKey();
+    }
+
+    /// <summary>Whether the Navmesh layer is on but paused for a comparison (C9).</summary>
+    internal bool NavLayerPaused => _navLayerOn && _navCompare.Shown;
 
     // ---- item 48: a navmesh row's two versions -----------------------------------------------------------------------
     readonly NavCompare _navCompare = new();
@@ -403,7 +432,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (sv is null) _navCompare.ShowAlone(navmesh.ToString(), fv, alone!);
         else _navCompare.Show(navmesh.ToString(), fv, sv);
         FrameBox(new Vector3(a.Min.X, a.Min.Y, a.Min.Z), new Vector3(a.Max.X, a.Max.Y, a.Max.Z));
-        UpdateKey(); Invalidate("navmesh versions");
+        ApplyNavLayer(); Invalidate("navmesh versions");
         return said;
     }
 
@@ -2018,7 +2047,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             CanAskAgain: SceneDirector.Showing is not null && SceneDirector.Order is not null, _opt.PlaneCount, _borders is null ? 0 : _opt.LandCells.Count,
             places.Count, _opt.LayerMeshes, DrawnAll().ToList(), _opt.BaseTypes);
         _layers = SceneLayers.From(facts, new LayerSwitches(
-            Navmesh: on => { InteractiveViewer.ApplyNavMode(_opt, on ? navEntry : "off"); UpdateKey(); },
+            Navmesh: on => { _navEntry = navEntry; _navLayerOn = on; ApplyNavLayer(); },
             Planes: on => { _opt.ShowPlanes = on; ApplyPlanes(); },
             Borders: on => { _bordersOn = on; ApplyBorders(); },
             Markers: on => { _markerGizmos.Enabled = on; if (on) ReadMarkerShapes(_markerGizmos); UpdateKey(); },   // read once shown, not before
@@ -3078,7 +3107,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     PickHit? IWorkbenchScene.PickCentre() => PickAt(new Vector2(W / 2f, H / 2f));
     PickHit? IWorkbenchScene.PickToward(FormKey key) => PickToward(key);
     string IWorkbenchScene.SetEye(FormKey key, bool shown) { var s = _viewState.SetEye(key, shown); UpdateKey(); Invalidate("eye"); return s; }
-    string IWorkbenchScene.SetNavCleared() { _navCompare.Clear(); UpdateKey(); Invalidate("navmesh versions"); return "The navmesh versions are no longer drawn."; }
+    string IWorkbenchScene.SetNavCleared() { _navCompare.Clear(); ApplyNavLayer(); Invalidate("navmesh versions"); return "The navmesh versions are no longer drawn."; }
     Task<string> IWorkbenchScene.ShowNavVersions(FormKey navmesh, string first, string? second, bool standIn) => ShowNavVersionsAsync(navmesh, first, second, standIn);
     string IWorkbenchScene.SetDrawThrough(bool on) { var s = _viewState.SetDrawThrough(on, ClashObjects()); _throughButton.IsChecked = on; Invalidate("through"); return s; }
 

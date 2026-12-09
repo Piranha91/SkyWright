@@ -98,6 +98,8 @@ internal static class Shell
         // item 48: a navmesh row shows its cell with each plugin's version of the navmesh drawn over it
         if (f.Row.IsNavmeshRow && FormKey.TryFactory(f.Row.RefKey!, out var nav))
         {
+            PartnerFor = null;
+            Current?.NavRowOpened();   // C9: the last row's selection, marks and key entries go
             _ = OpenNavRow(nav, f.Row.A, f.Row.B, f.Row.Cell);   // a row naming one plugin draws its version alone (C7)
             return;
         }
