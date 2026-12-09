@@ -334,7 +334,8 @@ public static partial class SelfTest
                            + "(persistent references placed into those cells are not read). No placed object uses any of its meshes.")
                    ?? Same("not seen", Unseen(rec), "Main.esp in Lower, not replaced");
         });
-        // RB0-1: two whole mods ticked, one of which has every plugin unseen; the results' headline says so
+        // RB0-1: two whole mods ticked, one of which has every plugin unseen; the results' headline says so, and the scope
+        // sentence names only the mod it evaluates
         string? TwoMods(bool shadow)
         {
             using var t = new Temp();
@@ -347,17 +348,19 @@ public static partial class SelfTest
                                shadow ? "mods/Lower/X.esp mods/X/X.esp" : "mods/X/X.esp overwrite/X.esp")
                           ?? Same("meshes", Directory.EnumerateFiles(inst, "*.nif", SearchOption.AllDirectories).Count().ToString(), "0");
             if (why != null) return why;
-            var (bad, written, _, headline) = ThroughScopeOf(t, inst, game, ["X", "Y"], null);
+            var (bad, written, line, headline) = ThroughScopeOf(t, inst, game, ["X", "Y"], null);
             if (bad != null) return bad;
             string unseen = shadow ? "X.esp of X replaces the X.esp in Lower, which still loads without X, so this check does not compare it."
                                    : "X.esp of X is replaced by the copy in MO2's overwrite folder, so this check cannot see it.";
             // the headline as the app reads it from the combined candidate: whole mods are ticked, so the record is written only
-            // because X has a plugin the scan does not see
+            // because X has a plugin the scan does not see; the scope sentence credits only Y with the cells
             return Same("headline", headline, "Checked none of X's plugins. " + unseen)
-                   ?? Same("checked of each mod", string.Join("; ", written!.Select(m => $"{m.Mod}: {string.Join(" ", m.Checked)}")), "X: ; Y: Y.esp");
+                   ?? Same("checked of each mod", string.Join("; ", written!.Select(m => $"{m.Mod}: {string.Join(" ", m.Checked)}")), "X: ; Y: Y.esp")
+                   ?? Same("scope sentence", line, unseen + " Y edits 1 interior (Room); no other enabled plugin besides the base game touches those cells or the "
+                                                    + "2 cells around them (persistent references placed into those cells are not read).");
         }
-        Case("case p59v RB0-1: two whole mods ticked, X's only plugin replaced by a copy in MO2's overwrite: the headline says X is not checked", () => TwoMods(shadow: false));
-        Case("case p59w RB0-1: two whole mods ticked, X's only plugin replacing a lower mod's: the headline says X is not compared", () => TwoMods(shadow: true));
+        Case("case p59v RB0-1: two whole mods ticked, X's only plugin replaced by a copy in MO2's overwrite: the headline says X is not checked, the scope sentence that only Y edits the cells", () => TwoMods(shadow: false));
+        Case("case p59w RB0-1: two whole mods ticked, X's only plugin replacing a lower mod's: the headline says X is not compared, the scope sentence that only Y edits the cells", () => TwoMods(shadow: true));
         Case("case p59m R108: a master whose only copy is in a mod MO2 has off names the mod to enable, checked in plugins.txt or not", () =>
         {
             string? Run(bool listedUnchecked, string want)

@@ -283,13 +283,16 @@ public static class ScopeRules
     static bool BaseGame(string name) => BaseGamePlugins.IsBaseGame(name) || BaseGamePlugins.IsCreationClub(name);
 
     /// <summary>Who the tab's sentence is about: each ticked mod in the words of the one record of the choice (R16, R93:
-    /// "Main.esp of Multi", "Multi with Extra.esp, which MO2 has off").</summary>
-    static string Who(PyDict res)
+    /// "Main.esp of Multi", "Multi with Extra.esp, which MO2 has off"). RB0-1: with <paramref name="evaluatedOnly"/>, only the
+    /// mods with a plugin the scan evaluates as theirs (<see cref="ScanPluginsMod.Checked"/>), so a mod whose plugins are all
+    /// unseen is not said to edit the cells; every ticked mod when none has one (a record from no plugin choice).</summary>
+    static string Who(PyDict res, bool evaluatedOnly = false)
     {
         var ticked = Py.Strs(res.Get("selection"));
         if (ticked.Count == 0) return "the selection";
         var record = InPlaceResolve.RecordOf(res).ToDictionary(r => r.Mod, StringComparer.OrdinalIgnoreCase);
-        return NamesOf(ticked.Select(m => record.TryGetValue(m, out var r) ? ScanPlugins.Words(r) : m), 3);
+        var named = evaluatedOnly ? ticked.Where(m => record.TryGetValue(m, out var r) && r.Checked.Count > 0).ToList() : ticked;
+        return NamesOf((named.Count > 0 ? named : ticked).Select(m => record.TryGetValue(m, out var r) ? ScanPlugins.Words(r) : m), 3);
     }
 
     /// <summary>V1-2: what opens the tab's scope sentence: why each kept plugin of a ticked mod is not evaluated as the mod's
@@ -328,7 +331,7 @@ public static class ScopeRules
                 ext[at].names.Add(c.Get("name") as string);
             }
         }
-        string who = Who(res);
+        string who = Who(res, evaluatedOnly: true);
         var parts = new List<string>();
         foreach (var (ws, names) in ext)
         {
