@@ -91,6 +91,49 @@ public sealed class CheckWordsTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>R72: the product wiring of R1 (Launcher.Pipeline: OpenChecks, RestCounts, WithRest), on the committed
+    /// finished-scan fixture, with the results of that scan open; ungated.</summary>
+    [Fact]
+    public void R72_a_finished_scans_channel_says_each_checks_rows_through_Launcher_Pipeline()
+    {
+        var run = Path.Combine(Path.GetTempPath(), "r72-" + Guid.NewGuid().ToString("N"));
+        var eval = Path.Combine(run, "run", "evaluation");
+        Directory.CreateDirectory(eval);
+        Directory.CreateDirectory(Path.Combine(run, "run", "runlog"));
+        string fixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "finished-scan");
+        File.Copy(Path.Combine(fixture, "ledger.json"), Path.Combine(eval, "ledger.json"));
+        Directory.CreateDirectory(Path.Combine(eval, "receipts"));
+        foreach (var id in new[] { Check, "records.contested-fields", "records.cell-attributes" })
+            foreach (var arm in new[] { "baseline", "candidate-01" })
+                File.Copy(Path.Combine(fixture, "receipt.json"), Path.Combine(eval, "receipts", $"{id}__{arm}.json"));   // each row's receipt: counts read
+        var bundle = Path.Combine(run, "bundle");
+        Directory.CreateDirectory(bundle);
+        var before = Shell.Bundle;
+        try
+        {
+            Shell.Bundle = new BundleConflicts { Dir = bundle, PlanId = "p", Arm = "candidate-01", Targets = ["Mod.esp"], VerifyPath = "", VerifySummary = "",
+                Rows = [], Notes = [], EmitsRead = [],
+                Checks = [
+                    new CheckStatus(Check, "ran", 0, null) { Own = 2, OwnShown = 0 },
+                    new CheckStatus("records.contested-fields", "ran", 0, null) { Unsorted = 226 },
+                    new CheckStatus("records.cell-attributes", "ran", 0, null)] };
+            var l = new Launcher();
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);
+            Set(nameof(Launcher.RunFolder), run); Set(nameof(Launcher.RunBundle), bundle); Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "done");
+            l.RunChecks.AddRange(new[] { Check, "records.contested-fields", "records.cell-attributes" });
+            var (per, total) = Launcher.ClashCounts(Shell.Bundle.Checks, null);
+            var m = l.Pipeline(per);
+            string Word(string id) => ScanPipeline.DoneWord(m.Checks.Single(c => c.Id == id)).Word;
+            Assert.Equal("2 in the mod itself", Word(Check));
+            Assert.Equal("226 could not be sorted", Word("records.contested-fields"));
+            Assert.Equal("nothing found", Word("records.cell-attributes"));
+            int? with = StartPage.WithClashes(m, (per, total));
+            Assert.Equal("No check found a clash between Mod and your load order, and 226 rows that could not be sorted.", StartPage.FinishedLine("Mod", m, with, total));
+            Assert.Equal("Of the 3 checks, 2 found no clash, only rows in the mod itself or that could not be sorted and 1 found nothing.", StartPage.TallyLine(m, with));
+        }
+        finally { Shell.Bundle = before; try { Directory.Delete(run, true); } catch { } }
+    }
+
     static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
         foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
