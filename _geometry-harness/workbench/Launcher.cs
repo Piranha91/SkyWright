@@ -419,12 +419,25 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Free mode writes what it opened to the settings file; a folder it cannot write is said, not ignored.</summary>
     void Remember()
     {
-        if (Mode != "free" || Instance is null) return;
-        SettingsNote = LauncherSettings.Save(SettingsPath, new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null,
-            Weather: WeatherChoice.Current, Clouds: WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
-            DragonLanding: DragonLandingChoice.Word(DragonLandingChoice.Current),
-            Report: Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
-            NavColours: Workbench.NavColours.Word(Workbench.NavColours.Current), Colours: Palette.ToSettings(), Controls: ViewGestures.ToSettings(), View: ViewChoices.ToSettings()));
+        if (Mode != "free") return;
+        // item 65: the choices that depend on no profile are kept with no profile open too; then the instance, profile and
+        // folders the file already names are kept as they are (a restore that could not open them must not forget them)
+        LauncherSettings where;
+        if (Instance is not null) where = new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null);
+        else
+        {
+            var (before, why) = LauncherSettings.Load(SettingsPath);
+            if (why is not null) { SettingsNote = why; return; }   // never written over a file that could not be read
+            where = before is null ? new LauncherSettings(null, null, null, null, null)
+                  : new LauncherSettings(before.Instance, before.Profile, before.Game, before.Output, before.WorkFolder);
+        }
+        SettingsNote = LauncherSettings.Save(SettingsPath, where with
+        {
+            Weather = WeatherChoice.Current, Clouds = WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
+            DragonLanding = DragonLandingChoice.Word(DragonLandingChoice.Current),
+            Report = Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
+            NavColours = Workbench.NavColours.Word(Workbench.NavColours.Current), Colours = Palette.ToSettings(), Controls = ViewGestures.ToSettings(), View = ViewChoices.ToSettings(),
+        });
     }
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
@@ -455,7 +468,7 @@ internal sealed class Launcher : IAsyncDisposable
         var (s, why) = LauncherSettings.Load(SettingsPath);
         if (why is not null) { SettingsNote = why; return why; }
         var gone = GoneEngineNote(s);                                 // read before anything is written back
-        if (s?.Instance is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }
+        if (s is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }
         var said = new List<string>();
         var refused = new List<string>();   // every refusal is on the short line too, never only in its tooltip
         // the view's Weather choice, before any scene opens (a weather this order lacks is said when the scene opens)
@@ -487,6 +500,15 @@ internal sealed class Launcher : IAsyncDisposable
         // what a scan reports, before opening the profile writes the settings back (no saved choice is the default)
         Report = ReportChoice.Parse(s.Report) ?? ReportMode.LoadOrder;
         if (Report == ReportMode.Everything) said.Add("scans report everything, the mod's own issues too");
+        // item 65: a file kept with no profile open holds the choices alone; they are back, and no profile opens
+        if (s.Instance is null)
+        {
+            SettingsNote ??= gone;
+            if (said.Count == 0) return gone ?? NothingToRestore;           // a file with no choices of its own: as before
+            if (gone is not null) refused.Add(gone.TrimEnd('.'));
+            RestoreDetail = "Restored from the last session: " + string.Join("; ", said) + ".";
+            return "restored the last session's choices (no profile was open)" + string.Concat(refused.Select(r => "; " + r));
+        }
         try { said.Add(await OpenProfileAsync("free", s.Instance, s.Profile, s.Game)); }
         catch (InvalidOperationException ex) { SettingsNote ??= gone; return "the saved instance could not be opened: " + ex.Message + (gone is null ? "" : " " + gone); }
         if (s.Output is not null) { try { said.Add(SetOutput(s.Output)); } catch (InvalidOperationException ex) { refused.Add("the saved Output Folder was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); } }
