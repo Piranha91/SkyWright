@@ -11,9 +11,11 @@ using SkyWright.Engine;
 // holds a triangle the cut removed (the gate's own trigger), where the object stands against the boxes (NavcutRule.Stand):
 // under, beside or across one, it is not tested, with the rule's reason; and (R41's fallback) when a removed triangle in
 // that window is over-cut, the path left around it is not the game's, so it is not tested either. Then whether a navcut
-// primitive the cut leaves out (not a box, B14) lies near it (R43). Then (R76) an object whose shape could not be read is
-// not tested, wherever it stands. Then whether its solid enters an actor column over walkable ground at all. Only then is
-// the route measured.
+// primitive the cut leaves out (not a box, B14) lies near it (R43). (R110, R114) After the stand and before over-cut ground
+// or a sphere is asked: an object whose shape could not be read is not tested, wherever it stands; and one whose solid
+// reaches the actor band over no ground at all, kept or cut away, cannot block a path and never enters (a lamp high on a
+// wall near over-cut ground is not "not tested"). Last, whether its solid enters an actor column over walkable ground. Only
+// then is the route measured.
 static class RouteGate
 {
     public enum Outcome { Measure, Door, Movable, NotTested, NeverEnters }
@@ -72,10 +74,13 @@ static class RouteGate
         {
             standing = NavcutRule.Stand(cut.Index, cut.RemovedByCut, columns, world, cut.Boxes, NavcutRule.CutClearance, cut.Top, NavcutRule.CutInset);
             if (NavcutRule.NotTested(standing) is { } notTested) { why = notTested; return Outcome.NotTested; }
-            if (removed.Any(r => NavcutRule.OverCut(cut.Index, r.Nav, r.Tri, cut.Boxes, cut.Top))) { why = NavcutRule.OverCutWhy; return Outcome.NotTested; }
         }
-        if (NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled) is { } unmodelled) { why = unmodelled; return Outcome.NotTested; }
         if (columns is null) { why = ShapeUnreadWhy; return Outcome.NotTested; }
+        // R110: in the actor band over no ground, kept or cut away: it cannot block a path, whatever ground is near it
+        var query = SpatialOverlap.GrowDown(world, cut.FilterTop);
+        if (!EntersActorColumn(cut.Index, columns, query, cut.FilterTop, cut.RemovedByCut)) { why = NeverEntersWhy; return Outcome.NeverEnters; }
+        if (removed.Any(r => NavcutRule.OverCut(cut.Index, r.Nav, r.Tri, cut.Boxes, cut.Top))) { why = NavcutRule.OverCutWhy; return Outcome.NotTested; }
+        if (NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled) is { } unmodelled) { why = unmodelled; return Outcome.NotTested; }
         if (!EntersActorColumn(cut.Index, columns, SpatialOverlap.GrowDown(world, cut.FilterTop), cut.FilterTop)) { why = NeverEntersWhy; return Outcome.NeverEnters; }
         why = "";
         return Outcome.Measure;
@@ -96,12 +101,13 @@ static class RouteGate
 
     /// <summary>The cheap test before the route measurement: does the solid (<paramref name="columns"/>) cross the actor band
     /// (step height to <paramref name="top"/>) over any walkable navmesh triangle under <paramref name="query"/>? A
-    /// Deleted-flagged triangle (0x08, by the record or the cut) is no walkable ground.</summary>
-    public static bool EntersActorColumn(NavmeshIndex index, MeshColumnIndex columns, Aabb query, float top)
+    /// Deleted-flagged triangle (0x08, by the record or the cut) is no walkable ground, except, given
+    /// <paramref name="cutAway"/>, one the cut removed (R110: the band at all, over kept and cut-away ground).</summary>
+    public static bool EntersActorColumn(NavmeshIndex index, MeshColumnIndex columns, Aabb query, float top, Func<int, int, bool>? cutAway = null)
     {
         foreach (var t in index.Query(query))
         {
-            if ((t.Flags & NavcutRule.Removed) != 0) continue;
+            if ((t.Flags & NavcutRule.Removed) != 0 && !(cutAway?.Invoke(t.NavIndex, t.TriangleIndex) ?? false)) continue;
             var nav = index.NavAt(t.NavIndex); var tri = nav.Triangles[t.TriangleIndex];
             var pa = nav.Vertices[tri.A]; var pb = nav.Vertices[tri.B]; var pc = nav.Vertices[tri.C];
             if (columns.CountSurfaceCrossings(new Vector3(pa.X, pa.Y, pa.Z), new Vector3(pb.X, pb.Y, pb.Z), new Vector3(pc.X, pc.Y, pc.Z),

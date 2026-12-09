@@ -299,6 +299,14 @@ static class BlockNavcutRuleSelfTest
                     && gT1 == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
                     && gNearUncut.G == RouteGate.Outcome.Measure && gCorr.G == RouteGate.Outcome.Measure,
                     $"near the edge {gNear} ({NavcutRule.CoverageKey(gNear.Why)}); at (400, 400) {gT1}; box not present {gNearUncut}; corridor x 500 {gCorr}");
+            // BN-R110: a rug in BN-R41's place, 4 u high, under the step: its route window holds the over-cut triangle, but it
+            // reaches the actor band over no ground, kept or cut away, so it cannot block a path and never enters, where the
+            // over-cut test, asked first, called it not tested. (Over flat ground the window and the band agree in height, so
+            // what the band test adds there is what lies under the step or off the ground in plan.)
+            var rug = Solid(265, 265, 10, 10, 4);
+            var gRug = Gate(bigCell, rug.Columns, rug.World);
+            t.Check("BN-R110 a rug under the step, with an over-cut triangle in its route window, never enters (the band test comes before the over-cut test)",
+                    gRug == (RouteGate.Outcome.NeverEnters, RouteGate.NeverEntersWhy, NavcutRule.CutStand.None), $"{gRug}");
             // BN-R81b: the gate's cheap test runs at the band's nominal top (CellCut.FilterTop), not the cut's (the controller's,
             // lower): it reads from the navmesh while the measurement stands the band on the physical floor. A wall across the
             // corridor at x 500 whose solid spans z 120..200 is inside the band only between the cut's top (112) and the

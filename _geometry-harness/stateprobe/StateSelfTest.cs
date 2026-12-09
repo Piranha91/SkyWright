@@ -122,6 +122,12 @@ static class StateSelfTest
                 ne == (RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy) && k == (RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy)
                 && NavcutRule.CoverageKey(ne.Why) == "NavcutOverCutNear" && neUncut.V is null,
                 $"near the edge {ne}, at 390 {k}, uncut {neUncut}");
+        // R110: a rug in the near post's place, 4 u high, under the step: the over-cut triangle is in its route window, but it
+        // reaches the actor band over no ground, kept or cut away: it never enters, where the over-cut test, asked first,
+        // called it not tested
+        var rug = Gate(cell, Block(new(255, 255, 0), new(275, 275, 4)));
+        t.Check("ST-R110 a rug under the step, with the over-cut triangle in its route window, never enters (the band test comes before the over-cut test)",
+                rug == (RouteCutVerdict.None, RouteGate.NeverEntersWhy), $"{rug}");
         // R76: an obstacle whose shape could not be read (no columns) is said as such wherever it stands, never "never enters"
         var unread = GateOf(uncut, null, nearEdge.World);
         t.Check("ST-R76 an obstacle whose shape could not be read, on uncut ground, is not tested with that reason",
