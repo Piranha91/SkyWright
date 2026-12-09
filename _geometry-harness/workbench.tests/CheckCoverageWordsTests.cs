@@ -21,6 +21,7 @@ public sealed class CheckCoverageWordsTests
         // R115: the route gate's keys for a navcut sphere near it and an unread shape
         Assert.Equal("it compared no field: 2 could not be judged (most: its shape could not be read)", Why("{\"ShapeUnread\":2}"));
         Assert.Equal("it compared no field: 2 could not be judged (most: near a navcut shape that is not a box)", Why("{\"NavcutNotModelled\":2}"));
+        Assert.Equal("it compared no field: 2 could not be judged (most: its model was too large to read)", Why("{\"ShapeTooLarge\":2}"));   // R114
         Assert.Equal("it compared no field: 2 could not be judged (most: a field the plugins hold differently)", Why("{\"a field the plugins hold differently\":2}"));
     }
 }

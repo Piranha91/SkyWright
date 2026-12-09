@@ -168,14 +168,31 @@ static class StateSelfTest
         var sRaised = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), PostSoup(30, 30, 120, 200));   // in the band only between 112 and the nominal 138
         var sRaisedAtCut = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), PostSoup(30, 30, 120, 200), bandTop: top);
         var sEmpty = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), (new TriangleSoup(Array.Empty<System.Numerics.Vector3>(), Array.Empty<int>()), new Aabb(new Vec3(-10, -10, 0), new Vec3(10, 10, 100), false)));
-        var sNone = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), (null, new Aabb(new Vec3(-10, -10, 0), new Vec3(10, 10, 100), false)), source: "unreadable");
+        var sNone = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), (null, new Aabb(new Vec3(-10, -10, 0), new Vec3(10, 10, 100), false)), source: "none");
         t.Check("ST-R116 the oracle's own step: a post under the state's navcut box (passed as its placed primitive) is not tested, Under; a Door there is set aside; a wall in the band only up to the nominal top is measured (never enters at the cut's top); a soup with no triangles is not tested as unread; no soup is no actor-solid geometry",
                 sUnder == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.NotTested(NavcutRule.CutStand.Under)!)
                 && sDoor.Outcome == RouteObstacle.StepOutcome.SetAside && sDoor.Why == RouteGate.DoorWhy
                 && sRaised.Outcome == RouteObstacle.StepOutcome.Measured && sRaisedAtCut.Outcome == RouteObstacle.StepOutcome.NeverEnters
                 && sEmpty == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, RouteGate.ShapeUnreadWhy)
-                && sNone == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NoGeometry, null, "no actor-solid geometry (unreadable)"),
+                && sNone == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NoGeometry, null, "no actor-solid geometry (none)"),
                 $"under {sUnder}; door {sDoor}; raised {sRaised}, at the cut's top {sRaisedAtCut}; empty {sEmpty}; none {sNone}");
+        // R114: what the model read could not give a shape for goes through the oracle's step to the gate, never "no
+        // actor-solid geometry": an unparsed model (no box) in a state with a navcut box present; a model whose collision
+        // was not read whole and whose model is too large (its box known, away from the box), with a reason and key of its
+        // own; the same as a Door, set aside first (the gate's order); one with no triangles in its model
+        var postBox = new Aabb(new Vec3(-10, -10, 0), new Vec3(10, 10, 100), false);
+        var uParse = StepOf(new[] { navcutRef }, new Vec3(15, 15, 0), (null, Aabb.Empty), source: RouteObstacle.Unreadable);
+        var uLarge = StepOf(new[] { navcutRef }, new Vec3(400, 400, 0), (null, postBox), source: RouteObstacle.Oversized);
+        var uLargeDoor = StepOf(new[] { navcutRef }, new Vec3(400, 400, 0), (null, postBox), "Door", source: RouteObstacle.Oversized);
+        var uEmpty = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), (null, postBox), source: RouteObstacle.CollisionUnread);
+        t.Check("ST-R114 the oracle's step sends a model it could not read to the gate: unparsed, Not tested as unread (key ShapeUnread); too large, Not tested with its own reason (key ShapeTooLarge); too large and a Door, set aside; collision not read whole and no model triangles, Not tested as unread",
+                uParse == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.ShapeUnreadWhy)
+                && NavcutRule.CoverageKey(uParse.Why) == "ShapeUnread"
+                && uLarge == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.ShapeTooLargeWhy)
+                && NavcutRule.CoverageKey(uLarge.Why) == "ShapeTooLarge"
+                && uLargeDoor.Outcome == RouteObstacle.StepOutcome.SetAside && uLargeDoor.Why == RouteGate.DoorWhy
+                && uEmpty == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.ShapeUnreadWhy),
+                $"parse {uParse}; large {uLarge}; large door {uLargeDoor}; empty {uEmpty}");
         // R76: an obstacle whose shape could not be read (no columns) is said as such wherever it stands, never "never enters"
         var unread = GateOf(uncut, null, nearEdge.World);
         t.Check("ST-R76 an obstacle whose shape could not be read, on uncut ground, is not tested with that reason",

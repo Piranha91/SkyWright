@@ -146,6 +146,10 @@ static class NavcutRule
     /// RouteGate.ShapeUnreadWhy.</summary>
     public const string ShapeUnreadWhy = "SkyWright could not read its shape, so it was not tested";
 
+    /// <summary>R114: an object whose collision could not be read whole and whose model, read in its place, is larger than a
+    /// probe reads (over 200,000 triangles): its shape is unknown, like an unread one, but for its size. A key of its own.</summary>
+    public const string ShapeTooLargeWhy = "its model has too many triangles for SkyWright to read, so it was not tested";
+
     public const string OverCutWhy = "a navcut box removes more walking ground here than the game does, so a blocked path cannot be told";
 
     /// <summary>Whether a triangle the cut removed is over-cut (R41): some part of it lies outside every present box. Asked at
@@ -175,7 +179,8 @@ static class NavcutRule
         StraddlesWhy => "NavcutStraddles",
         UnreadableWhy => "NavcutUnreadable",
         OverCutWhy => "NavcutOverCutNear",
-        ShapeUnreadWhy => "ShapeUnread",   // R115: the gate's unread-shape reason has a key of its own, not "Unjudged"
+        ShapeUnreadWhy => "ShapeUnread",
+        ShapeTooLargeWhy => "ShapeTooLarge",   // R114   // R115: the gate's unread-shape reason has a key of its own, not "Unjudged"
         string w when w.EndsWith(NavcutGeometry.NotModelledNearTail, StringComparison.Ordinal) => "NavcutNotModelled",
         _ => null,
     };

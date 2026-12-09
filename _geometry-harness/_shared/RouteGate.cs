@@ -65,7 +65,10 @@ static class RouteGate
     /// <summary>The gate, in its one order, on the cell's cut. <paramref name="columns"/> is the object's solid, null when its
     /// shape could not be read; <paramref name="world"/> its world box. <paramref name="standing"/> is where it stands (None
     /// when not asked).</summary>
-    public static Outcome Decide(string baseType, CellCut cut, MeshColumnIndex? columns, Aabb world, out string why, out NavcutRule.CutStand standing)
+    /// <paramref name="unreadWhy"/> (R114) says why the shape is unknown when <paramref name="columns"/> is null; the default
+    /// is <see cref="ShapeUnreadWhy"/>.
+    public static Outcome Decide(string baseType, CellCut cut, MeshColumnIndex? columns, Aabb world, out string why, out NavcutRule.CutStand standing,
+                                 string? unreadWhy = null)
     {
         standing = NavcutRule.CutStand.None;
         var aside = SetAside(baseType, out why);
@@ -76,7 +79,7 @@ static class RouteGate
             standing = NavcutRule.Stand(cut.Index, cut.RemovedByCut, columns, world, cut.Boxes, NavcutRule.CutClearance, cut.Top, NavcutRule.CutInset);
             if (NavcutRule.NotTested(standing) is { } notTested) { why = notTested; return Outcome.NotTested; }
         }
-        if (columns is null) { why = ShapeUnreadWhy; return Outcome.NotTested; }
+        if (columns is null) { why = unreadWhy ?? ShapeUnreadWhy; return Outcome.NotTested; }
         // R110: in the actor band over no ground, kept or cut away: it cannot block a path, whatever ground is near it
         var query = SpatialOverlap.GrowDown(world, cut.FilterTop);
         if (!EntersActorColumn(cut.Index, columns, query, cut.FilterTop, cut.RemovedByCut)) { why = NeverEntersWhy; return Outcome.NeverEnters; }

@@ -71,6 +71,7 @@ internal static class CheckCoverage
         "NavcutOverCutNear" => "near ground a navcut box takes away more of than the game does",
         "NavcutNotModelled" => "near a navcut shape that is not a box",
         "ShapeUnread" => "its shape could not be read",
+        "ShapeTooLarge" => "its model was too large to read",
         "CannotTell" => "could not tell",
         "NoAuthoredGround" => "no ground placed under it",
         "NoLand" => "no landscape under it",

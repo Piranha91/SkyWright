@@ -368,7 +368,7 @@ if (routeOn)
         var (bytes, _) = AssetResolver.ReadPlacementSource(res.Sources[0]);
         if (bytes is null) return (Aabb.Empty, null, "unresolved");
         var o = NifGeometry.Measure(bytes, includeTriangles: true);
-        if (o.Model is null) return (Aabb.Empty, null, "unreadable");
+        if (o.Model is null) return (Aabb.Empty, null, RouteObstacle.Unreadable);
         var m = o.Model;
         bool anySolid = m.CollisionBodies is not null && m.CollisionBodies.Any(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer));
         if (!m.HasCollision || !anySolid) return (Aabb.Empty, null, "none");
@@ -379,7 +379,11 @@ if (routeOn)
             foreach (var v in solid.Vertices) bx = bx.Add(v);
             return (bx, solid, "collision");
         }
-        return (m.Bounds, m.Soup is { TriangleCount: > 0 and <= 200_000 } ? m.Soup : null, "fallback");
+        // R114: when the collision was not read whole the model stands in; one with no triangles or more than a probe reads
+        // leaves the shape unknown, which the route gate says (RouteObstacle.UnreadWhy), never "no actor-solid geometry"
+        if (m.Soup is not { TriangleCount: > 0 }) return (m.Bounds, null, RouteObstacle.CollisionUnread);
+        if (m.Soup.TriangleCount > 200_000) return (m.Bounds, null, RouteObstacle.Oversized);
+        return (m.Bounds, m.Soup, "fallback");
     }
     var Ladder = new[] { 0f, 32f, 64f, 96f, 128f };
     // The floor the band stands on and the band's top belong to the STATE being judged (Q27): a flip can bring in a floor

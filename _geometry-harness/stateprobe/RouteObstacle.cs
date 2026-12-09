@@ -9,8 +9,22 @@ static class RouteObstacle
     /// <summary>The oracle's gate before the route measurement (B24, R42, R81): <see cref="RouteGate.Decide"/> on the state's
     /// cut (<paramref name="cell"/>), at the top the cell was cut with, with the obstacle's columns (null when its shape could
     /// not be read: R76) and world box. <see cref="RouteGate.Outcome.Measure"/>: measure the route.</summary>
-    public static RouteGate.Outcome Gate(NavCell cell, MeshColumnIndex? columns, Aabb world, string baseType, out string why)
-        => RouteGate.Decide(baseType, cell.Ground, columns, world, out why, out _);
+    public static RouteGate.Outcome Gate(NavCell cell, MeshColumnIndex? columns, Aabb world, string baseType, out string why, string? unreadWhy = null)
+        => RouteGate.Decide(baseType, cell.Ground, columns, world, out why, out _, unreadWhy);
+
+    /// <summary>R114: the labels Program.cs's model read gives a model whose shape it could not read: the NIF did not parse
+    /// (<see cref="Unreadable"/>); its actor-solid collision was not read whole and its model has no triangles
+    /// (<see cref="CollisionUnread"/>) or more than a probe reads (<see cref="Oversized"/>). Each goes to the gate with no
+    /// columns, so the gate's order and reason apply; any other label without a soup has no actor-solid geometry.</summary>
+    public const string Unreadable = "unreadable", CollisionUnread = "collision unread", Oversized = "oversized";
+
+    /// <summary>The gate's reason for a shape the model read could not give, by its label; null for any other label.</summary>
+    public static string? UnreadWhy(string source) => source switch
+    {
+        Unreadable or CollisionUnread => NavcutRule.ShapeUnreadWhy,
+        Oversized => NavcutRule.ShapeTooLargeWhy,
+        _ => null,
+    };
 
     /// <summary>The state's cut of the cell (NavCell.Cut): the present navcut primitives' boxes and the ones not modelled, at
     /// the cut's top and the band's nominal top. <see cref="Step"/> calls it, and so does the oracle for its empty-navmesh
@@ -41,13 +55,15 @@ static class RouteObstacle
                                   Func<string, Func<NavCell>, NavCell>? memo = null)
     {
         var ni = CutOf(navs, cuts, cutTop, bandTop, memo);
-        if (soup is null || model.IsEmpty) return new(StepOutcome.NoGeometry, null, $"no actor-solid geometry ({soupSource})");
+        // R114: a shape the model read could not give goes to the gate (its set-aside and stand first, then its reason)
+        var unread = UnreadWhy(soupSource);
+        if (unread is null && (soup is null || model.IsEmpty)) return new(StepOutcome.NoGeometry, null, $"no actor-solid geometry ({soupSource})");
         var world = SpatialOverlap.ToWorld(model, pos, rot, scale);
-        var verts = NavcutGeometry.WorldVertices(soup, pos, rot, scale);
         // no triangles: its shape could not be read, which the gate says wherever it stands (R76)
-        MeshColumnIndex? columns = soup.TriangleCount == 0 ? null : MeshColumnIndex.Build(verts, soup.Indices, triangleMaterials: soup.TriangleMaterials);
+        MeshColumnIndex? columns = soup is null || soup.TriangleCount == 0 ? null
+            : MeshColumnIndex.Build(NavcutGeometry.WorldVertices(soup, pos, rot, scale), soup.Indices, triangleMaterials: soup.TriangleMaterials);
         // the route gate blockprobe calls too (R42, R81, _shared/RouteGate.cs), on this state's cut at the top it was cut with
-        var gated = Gate(ni, columns, world, type, out var gateWhy);
+        var gated = Gate(ni, columns, world, type, out var gateWhy, unread);
         if (gated is RouteGate.Outcome.Door or RouteGate.Outcome.Movable) return new(StepOutcome.SetAside, null, gateWhy);
         if (gated == RouteGate.Outcome.NeverEnters) return new(StepOutcome.NeverEnters, RouteCutVerdict.None, gateWhy);
         if (gated == RouteGate.Outcome.NotTested) return new(StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, gateWhy);
