@@ -25,7 +25,7 @@ internal static class Palette
         new(Role.Candidate1, "Candidate place 1", "#80FFFF", "candidate 1"),
         new(Role.Candidate2, "Candidate place 2", "#B3F0FF", "candidate 2"),
         new(Role.Candidate3, "Candidate place 3", "#D9FFFF", "candidate 3"),
-        new(Role.OtherObject, "The other object of the clash (and where a gone fixture stood)", "#FF00FF", "the other object"),
+        new(Role.OtherObject, "The other object of the clash (and where a removed light stood)", "#FF00FF", "the other object"),
         new(Role.Overlap, "Where the two objects overlap: the crossing band and the buried part", "#FFE60D", "overlap"),
         new(Role.InTheWay, "What is in the way: of the test path, or of a drop", "#F22626", "in the way"),
         new(Role.Walkable, "Walkable: the test path, and the navmesh under the selected object", "#33FF4C", "walkable"),
