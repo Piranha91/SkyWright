@@ -366,13 +366,14 @@ public sealed class ReportChoiceTests
             var older = ReportChoice.ListIn(whole, bundle, ReportMode.LoadOrder);
             Assert.Equal(ReportMode.LoadOrder, older.Mode);
             Assert.False(older.ModeRecorded);
-            Assert.Equal("This scan did not record what it reports. Showing only conflicts with your load order.", ReportChoice.Heading(older.Mode!.Value, older.ModeRecorded));
+            Assert.Equal("This scan did not record what it reports. Listing only the mod's clashes with your load order.", ReportChoice.Heading(older.Mode!.Value, older.ModeRecorded));
             Assert.True((older.Whole ?? older).In(ReportMode.Everything).ModeRecorded);   // the modder's own choice, as ApplyReport lists it
             ReportChoice.Write(dir, ReportMode.Everything);
             var recorded = ReportChoice.ListIn(whole, bundle, ReportMode.LoadOrder);
             Assert.Equal(ReportMode.Everything, recorded.Mode);
             Assert.True(recorded.ModeRecorded);
-            Assert.Equal("Showing everything, the mod's own issues too.", ReportChoice.Heading(recorded.Mode!.Value, recorded.ModeRecorded));
+            Assert.Equal("Listing the mod's own issues too, beside its clashes with your load order.", ReportChoice.Heading(recorded.Mode!.Value, recorded.ModeRecorded));   // P13
+            Assert.Equal("also list clashes between other mods", Shell.AllRowsWords);   // P13: the box names its own axis, not "every clash"
         }
         finally { Directory.Delete(dir, true); }
     }

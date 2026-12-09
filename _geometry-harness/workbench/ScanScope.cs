@@ -145,7 +145,8 @@ internal static class ReportChoice
         : "Lists only where the mod clashes with the rest of your load order. You trust the mod's author with the mod itself and its masters, so issues inside them are left out.";
 
     /// <summary>A few words near the results' headline saying which choice they were made with.</summary>
-    internal static string Shown(ReportMode m) => m == ReportMode.Everything ? "Showing everything, the mod's own issues too" : "Showing only conflicts with your load order";
+    /// P13: it names its own axis (the mod's own issues), apart from the list's box for other mods' clashes (Shell.AllRowsWords).
+    internal static string Shown(ReportMode m) => m == ReportMode.Everything ? "Listing the mod's own issues too, beside its clashes with your load order" : "Listing only the mod's clashes with your load order";
 
     /// <summary>B4: the line above open results, whichever scan made them: the choice they are listed in, and, for a scan that
     /// did not record its choice, that it did not and that today's is shown.</summary>

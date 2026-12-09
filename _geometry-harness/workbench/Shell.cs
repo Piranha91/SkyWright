@@ -133,8 +133,11 @@ internal static class Shell
     static readonly ListBox ConflictList = new();
     static readonly ListBox FindingList = new();
     static readonly TreeView Records = new();
-    static readonly CheckBox AllRows = new() { Content = "show every clash, not only the checked mod's", Margin = new Thickness(6, 2, 6, 2),
-        ToolTip = "off: only the clashes that involve the mod you checked; on: every clash this check found in the load order" };
+    /// <summary>P13: the list's box for clashes that do not involve the checked mod, said apart from the report choice's
+    /// headline (<see cref="ScanScope.Shown"/>), which is about the mod's own issues.</summary>
+    internal const string AllRowsWords = "also list clashes between other mods";
+    static readonly CheckBox AllRows = new() { Content = AllRowsWords, Margin = new Thickness(6, 2, 6, 2),
+        ToolTip = "off: only the clashes that involve the mod you checked; on: also those this check found between other mods in your load order" };
     internal static IReadOnlyList<TreeNode> Tree = Array.Empty<TreeNode>();
     internal static WorkbenchHost? Current;
 
