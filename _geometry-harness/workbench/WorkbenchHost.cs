@@ -2141,10 +2141,12 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             if (!t.IsCompletedSuccessfully)
             {
                 gizmos.ReadFailed(wanted);
+                UpdateKey();
                 Say($"The Markers layer draws its markers as stems and diamonds: the game's meshes could not be read ({t.Exception?.GetBaseException().Message}).");
                 return;
             }
             foreach (var line in gizmos.UseMeshes(t.Result)) Say(line);
+            UpdateKey();                                                      // C13: the key's swatches follow the models now drawn
             if (_window is not null) Invalidate("markers");
         }));
     }
