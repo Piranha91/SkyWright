@@ -147,6 +147,10 @@ public static class StageBodies
                 if (!string.IsNullOrEmpty(why) && ctx.InPlace != null && arm["id"] as string == "without-selection")
                     throw new Refusal($"the profile without the selected mods would not load: {why} Tick the mods that need the "
                                       + "selection too, or pick another mod.");
+                // R101: the reader's own sentence for the arm the scan checks, too
+                if (!string.IsNullOrEmpty(why) && combined)
+                    throw new Refusal($"the load order this scan checks would not load: {why} Install or check the master it names, "
+                                      + "or untick the plugin that needs it.");
                 throw new Refusal($"scope of arm {PyText.Str(arm["id"])} did not complete (exit {ChildLaunch.ExitText(r)}); read {PyOrder.Fwd(adir)}.");
             }
             var headers = Py.D(prep["headers"]);

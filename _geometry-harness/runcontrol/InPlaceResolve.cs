@@ -75,9 +75,10 @@ public static class InPlaceResolve
         var leftOutMod = leftOut.ToDictionary(p => p, p => choice.UntickedIn(p) ?? cProviders.Get(p) as string, StringComparer.OrdinalIgnoreCase);
         cPlugins = cPlugins.Where(p => !leftOut.Contains(p)).ToList();
         foreach (string p in leftOut) { cProviders.Pop(p); cHeaders.Pop(p); }
-        // R12, R75: a plugin that stays can load only with its masters. One the candidate order does not hold (left unticked,
-        // unchecked in MO2's Plugins tab, or in a mod MO2 has off) would make the probes' reader refuse the whole arm later, so
-        // it is refused here with what to change. A master no folder here has is the reader's to name, as before.
+        // R12, R75, R101: a plugin that stays can load only with its masters. One the candidate order does not hold (left
+        // unticked, unchecked in MO2's Plugins tab, in a mod MO2 has off, not installed at all, or in the game's Data or MO2's
+        // overwrite folder but not listed in loadorder.txt) would make the probes' reader refuse the whole arm later, so it is
+        // refused here with what to change.
         var held = new HashSet<string>(cPlugins, StringComparer.OrdinalIgnoreCase);
         var allMods = comp.ModsByPriority.ToList();
         // each folder walk is made once, and only when some master is not held
@@ -86,28 +87,42 @@ public static class InPlaceResolve
         string? ModOf(string plugin, List<string> mods) =>
             (ReferenceEquals(mods, allMods) ? copiesAnywhere : copiesInView).Value.TryGetValue(PyPath.Name(plugin), out var path)
             && LayerInView(path, mods, modsDir, dataDir, overwriteDir) is { } layer and not ("Data" or "overwrite") ? layer : null;
+        // R85: the remedy for the plugin that needs the master: its own box, the mod's box for a one-plugin mod (no plugin
+        // box), or MO2's Plugins tab for a plugin of a mod that is not ticked
+        string Untick(string p, string? pMod) => pMod is not null && selLow.Contains(PyText.Lower(pMod))
+            ? (PluginChoice.PluginFilesOf(modsDir, pMod).Count == 1 ? $"untick {pMod}" : $"untick {p}")
+            : $"uncheck {p} in MO2's Plugins tab";
         foreach (string p in cPlugins)
             foreach (string m in Py.Strs(Py.DictOrEmpty(cHeaders.Get(p)).Get("masters")))
             {
                 if (held.Contains(m)) continue;
+                string? pMod = cProviders.Get(p) as string;
+                string who = pMod is null ? p : $"{p} of {pMod}";
                 bool modOff = false;
                 if (!leftOutMod.TryGetValue(m, out string? mMod))
                 {
                     mMod = ModOf(m, candidateMods);
-                    if (!unchecked_.Contains(m))
+                    // R108: only a mod MO2 has off, and not ticked here, has it (checked in plugins.txt or not)
+                    if (mMod is null && ModOf(m, allMods) is { } offMod) { mMod = offMod; modOff = true; }
+                    if (!unchecked_.Contains(m) && !modOff)
                     {
-                        if (mMod is not null || (mMod = ModOf(m, allMods)) is null) continue;
-                        modOff = true;   // only a mod MO2 has off, and not ticked here, has it
+                        if (mMod is not null) continue;
+                        // R101: no mod folder has it; the game's Data or MO2's overwrite may, without loadorder.txt listing it
+                        if (!copiesAnywhere.Value.TryGetValue(PyPath.Name(m), out var copy))
+                            throw new Refusal($"{who} needs {m}, which is not installed; install it, or {Untick(p, pMod)}.");
+                        string where = LayerInView(copy, allMods, modsDir, dataDir, overwriteDir) == "overwrite" ? "MO2's overwrite folder" : "the game's Data folder";
+                        throw new Refusal($"{who} needs {m}, which is in {where} but the profile's loadorder.txt does not list it; "
+                                          + $"open the profile in MO2 once so it lists {m}, or {Untick(p, pMod)}.");
                     }
                 }
-                string? pMod = cProviders.Get(p) as string;
                 bool sameMod = mMod is null || string.Equals(mMod, pMod, StringComparison.OrdinalIgnoreCase);
-                bool hasBox = pMod is not null && selLow.Contains(PyText.Lower(pMod));
                 bool masterHasBox = !modOff && (leftOutMod.ContainsKey(m) || (mMod is not null && selLow.Contains(PyText.Lower(mMod))));
-                throw new Refusal($"{(pMod is null ? p : $"{p} of {pMod}")} needs {(sameMod ? m : $"{m} of {mMod}")}, "
+                throw new Refusal($"{who} needs {(sameMod ? m : $"{m} of {mMod}")}, "
                                   + (masterHasBox ? $"which is unticked; tick {m} too"
-                                     : "which is off in MO2; " + (modOff ? $"enable {mMod} in MO2" : $"check {m} in MO2's Plugins tab"))
-                                  + $", or {(hasBox ? $"untick {p}" : $"uncheck {p} in MO2's Plugins tab")}.");
+                                     : "which is off in MO2; " + (modOff
+                                         ? (unchecked_.Contains(m) ? $"enable {mMod} in MO2 and check {m} in its Plugins tab" : $"enable {mMod} in MO2")
+                                         : $"check {m} in MO2's Plugins tab"))
+                                  + $", or {Untick(p, pMod)}.");
             }
         if (added.Count > 0) cPlugins = NewPluginPlacement.Place(cPlugins, added, p => PluginFiles.IsMaster(p, cHeaders));
         // R13: what the ticks say is what loads; a plugin shown ticked that this view does not load is refused, never dropped

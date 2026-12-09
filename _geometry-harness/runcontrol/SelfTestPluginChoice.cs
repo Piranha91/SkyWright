@@ -30,6 +30,14 @@ public static partial class SelfTest
         return new RunContext(entry, new PyDict(), t.At(run));
     }
 
+    // The whole refusal sentence, not a part of it: "untick A." is inside "untick A.esp." (R85).
+    static string? RefusesExactly(Action act, string sentence)
+    {
+        try { act(); }
+        catch (Refusal r) { return Same("refusal", r.Message, sentence); }
+        return $"expected the refusal '{sentence}'; it was accepted";
+    }
+
     static PyDict Ticks(params string[] plugins) => new() { ["Multi"] = Py.Objs(plugins) };
 
     // The combined arm's candidate, written as the stages write it and read by the probes' reader.
@@ -230,6 +238,47 @@ public static partial class SelfTest
             return Refuses(() => Chosen(t, inst, game, Ticks("Main.esp", "Lib.esm", "Late.esp"), run: "late").Resolve(),
                            "Late.esp of Multi is ticked, but the profile's loadorder.txt does not list it, so it cannot be placed as MO2 would; "
                            + "open the profile in MO2 once so it lists Late.esp, or untick it.");
+        });
+        Case("case p59l R101, R85: a master no folder has, or one in Data or overwrite that loadorder.txt does not list, is refused at resolve in one sentence", () =>
+        {
+            string? Run(string master, Action<string, string>? place, string mod, string plugin, string want)
+            {
+                using var t = new Temp();
+                var (inst, game) = ChoiceWorld(t);
+                place?.Invoke(inst, game);
+                WritePlugin(PyPath.Join(inst, "mods", mod, plugin), ["Base.esm", master]);
+                return RefusesExactly(() => Chosen(t, inst, game, null, mod: mod).Resolve(), want);
+            }
+            return Run("Framework.esm", null, "Multi", "Main.esp",
+                       "Main.esp of Multi needs Framework.esm, which is not installed; install it, or untick Main.esp.")
+                   // R85: a one-plugin mod has no plugin box, so the remedy is the mod's
+                   ?? Run("Framework.esm", null, "A", "A.esp", "A.esp of A needs Framework.esm, which is not installed; install it, or untick A.")
+                   ?? Run("Frame.esm", (_, game) => WritePlugin(PyPath.Join(game, "Data", "Frame.esm"), esm: true), "Multi", "Main.esp",
+                          "Main.esp of Multi needs Frame.esm, which is in the game's Data folder but the profile's loadorder.txt does not list it; "
+                          + "open the profile in MO2 once so it lists Frame.esm, or untick Main.esp.")
+                   ?? Run("Over.esm", (inst, _) => WritePlugin(PyPath.Join(inst, "overwrite", "Over.esm"), esm: true), "Multi", "Main.esp",
+                          "Main.esp of Multi needs Over.esm, which is in MO2's overwrite folder but the profile's loadorder.txt does not list it; "
+                          + "open the profile in MO2 once so it lists Over.esm, or untick Main.esp.");
+        });
+        Case("case p59m R108: a master whose only copy is in a mod MO2 has off names the mod to enable, checked in plugins.txt or not", () =>
+        {
+            string? Run(bool listedUnchecked, string want)
+            {
+                using var t = new Temp();
+                var (inst, game) = ChoiceWorld(t);
+                WritePlugin(PyPath.Join(inst, "mods", "LibMod", "Lib2.esm"), ["Base.esm"], esm: true);
+                string prof = PyPath.Join(inst, "profiles", "P");
+                File.AppendAllText(PyPath.Join(prof, "modlist.txt"), "-LibMod\r\n");
+                if (listedUnchecked)
+                {
+                    File.AppendAllText(PyPath.Join(prof, "loadorder.txt"), "Lib2.esm\r\n");
+                    File.AppendAllText(PyPath.Join(prof, "plugins.txt"), "Lib2.esm\r\n");
+                }
+                WritePlugin(PyPath.Join(inst, "mods", "Multi", "Main.esp"), ["Base.esm", "Lib2.esm"]);
+                return RefusesExactly(() => Chosen(t, inst, game, null).Resolve(), want);
+            }
+            return Run(true, "Main.esp of Multi needs Lib2.esm of LibMod, which is off in MO2; enable LibMod in MO2 and check Lib2.esm in its Plugins tab, or untick Main.esp.")
+                   ?? Run(false, "Main.esp of Multi needs Lib2.esm of LibMod, which is off in MO2; enable LibMod in MO2, or untick Main.esp.");
         });
         Case("case p59k R93, R79: a ticked plugin MO2 has off is in the one record of the choice, and the role, the scope sentence and the candidate read it", () =>
         {

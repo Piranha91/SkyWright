@@ -739,6 +739,32 @@ public static partial class SelfTest
             }
             finally { ChildLaunch.RunJob = saved; }
         });
+        Case("stages: R101 a scope that stops on the order reader's refusal names it for the load order the scan checks", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [new ModFolder("Lib", ("Lib.esm", ["Base.esm"])), new ModFolder("Uses", ("Uses.esp", ["Base.esm", "Lib.esm"]))],
+                                     ["Uses", "Lib"], ["Lib.esm", "Uses.esp"]);
+            var entry = InPlaceEntry(inst, game, ["Uses"], ["geometry.object-overlap"]);
+            var res = new RunContext(entry, new PyDict(), t.At("run")).Resolve();
+            var launched = new List<string>();
+            ChildLaunch.RunJob = (_, outDir, _, job) =>
+            {
+                if (job.Id != "scope-candidate-01") return StandInScopeprobe(res, job, launched);
+                Directory.CreateDirectory(outDir);
+                File.WriteAllText(PyPath.Join(outDir, job.Id + ".txt"),
+                    "$ scopeprobe\n(exit 2, 0.1s)\n\n   ! REFUSED:   MISSING MASTER: 1 plugin names a master the order does not load.\n     - 'Uses.esp' needs 'Lib.esm'\n     next line\n");
+                return new ChildResult(job.Id, 2, 0.1, null, 1);
+            };
+            try
+            {
+                var (exit, _, stderr) = Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false, MakeContext = a => new RunContext(entry, new PyDict(), a.Out!) },
+                                              new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
+                const string want = "scope: REFUSED: the load order this scan checks would not load: ! REFUSED: MISSING MASTER: 1 plugin names a master the order "
+                                    + "does not load. - 'Uses.esp' needs 'Lib.esm'. Install or check the master it names, or untick the plugin that needs it.";
+                return exit == Exit.Refused ? Same("refusal", stderr.Trim(), want) : $"exit {exit}: {stderr}";
+            }
+            finally { ChildLaunch.RunJob = saved; }
+        });
     }
 
     // ---- black box: this program as a child process, with the real scopeprobe when it is built
