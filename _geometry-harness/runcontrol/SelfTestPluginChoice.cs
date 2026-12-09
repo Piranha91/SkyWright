@@ -260,6 +260,16 @@ public static partial class SelfTest
                           "Main.esp of Multi needs Over.esm, which is in MO2's overwrite folder but the profile's loadorder.txt does not list it; "
                           + "open the profile in MO2 once so it lists Over.esm, or untick Main.esp.");
         });
+        Case("case p59q B-4: a master in an enabled mod that loadorder.txt does not list is refused at resolve in one sentence", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [Mod("Multi", "Main.esp", "Extra.esp", "Lib.esm"), Mod("FrameMod", "Frame.esm")], ["Multi", "FrameMod"],
+                                     ["Lib.esm", "Main.esp", "Extra.esp"]);
+            WritePlugin(PyPath.Join(inst, "mods", "Multi", "Main.esp"), ["Base.esm", "Frame.esm"]);
+            return RefusesExactly(() => Chosen(t, inst, game, null).Resolve(),
+                                  "Main.esp of Multi needs Frame.esm of FrameMod, which the profile's loadorder.txt does not list; "
+                                  + "open the profile in MO2 once so it lists Frame.esm, or untick Main.esp.");
+        });
         Case("case p59m R108: a master whose only copy is in a mod MO2 has off names the mod to enable, checked in plugins.txt or not", () =>
         {
             string? Run(bool listedUnchecked, string want)

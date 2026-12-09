@@ -106,7 +106,11 @@ public static class InPlaceResolve
                     if (mMod is null && ModOf(m, allMods) is { } offMod) { mMod = offMod; modOff = true; }
                     if (!unchecked_.Contains(m) && !modOff)
                     {
-                        if (mMod is not null) continue;
+                        // B-4: a mod this view has holds it, yet it is not loaded: loadorder.txt does not list it (the mod was
+                        // added while MO2 was closed), so it cannot be placed as MO2 would
+                        if (mMod is not null)
+                            throw new ChoiceRefusal($"{who} needs {(string.Equals(mMod, pMod, StringComparison.OrdinalIgnoreCase) ? m : $"{m} of {mMod}")}, which the "
+                                                    + $"profile's loadorder.txt does not list; open the profile in MO2 once so it lists {m}, or {Untick(p, pMod)}.");
                         // R101: no mod folder has it; the game's Data or MO2's overwrite may, without loadorder.txt listing it
                         if (!copiesAnywhere.Value.TryGetValue(PyPath.Name(m), out var copy))
                             throw new ChoiceRefusal($"{who} needs {m}, which is not installed; install it, or {Untick(p, pMod)}.");
