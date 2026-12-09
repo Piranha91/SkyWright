@@ -164,7 +164,11 @@ public static partial class SelfTest
             if (why != null) return why;
             var cfg = ReadByProbes(t, inst, game, ctx, res, "overwrite");
             if (cfg.Refused) return "the probes' reader refused the candidate: " + cfg.RefusedReason;
-            return Same("loaded by the probes", string.Join(" ", cfg.Plugins.Select(p => p.Name)), "Base.esm A.esp Main.esp");
+            // B-7: the record runcontrol wrote to disk, read back through the reader the write uses (ScanPlugins.Read)
+            var written = CandidateFile.Read(t.At("cand-overwrite.json")).Provenance?.GetValueOrDefault(ScanPlugins.Key) is { } pr ? ScanPlugins.Read(pr) : new();
+            return Same("loaded by the probes", string.Join(" ", cfg.Plugins.Select(p => p.Name)), "Base.esm A.esp Main.esp")
+                   ?? Same("the written record's left-out plugins, as the write reads them (B-7)",
+                           string.Join(" ", written.SelectMany(m => m.LeftOut).Order(StringComparer.OrdinalIgnoreCase)), "Extra.esp Lib.esm");
         });
         Case("case p59f R12: a kept plugin whose master is unticked is refused with what to change, in its own mod or another", () =>
         {
