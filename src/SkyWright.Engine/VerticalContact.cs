@@ -53,7 +53,12 @@ namespace SkyWright.Engine;
 /// the hall's ceiling and the sheet read as apart, each with nothing on the far side, so the hall passes through the sheet.
 /// (e) Two models that are not closed solids, already through one another with faces lying in one another (the tables of
 /// (a) as open models): nothing has an inside to read, so Drop says the lowered one already rests on the other; nothing is
-/// staged.</para></summary>
+/// staged. Likewise open, unvalidated or over-budget models are read by their edges only (R106): the volume read is skipped,
+/// with nothing said on screen, for a model that is not a closed solid or that the validator refuses or cannot finish within
+/// its work, and a measure that reaches its cell budget before it settles answers by its certified lower bound alone. A
+/// closed shell is a solid whatever its material: the validator sees triangles, not glass or alpha, so a closed object
+/// inside a case drawn as one closed shell reads as already through the case and Drop refuses it (the cautious answer:
+/// nothing is staged).</para></summary>
 public static class VerticalContact
 {
     /// <summary>The one slack, in height and in plan: 0.005 units plus 1e-7 of the coordinate's size (about two float steps, so

@@ -141,6 +141,21 @@ public sealed class DropContactRuleTests
         Assert.Equal("TestCrate already rests on TestChest; there is nothing to lower.", Drop(0, 39.996f, turned).Said);
     }
 
+    /// <summary>R106, limit (e): the volume read sees triangles, not materials. A closed crate floating inside a case drawn as
+    /// one closed shell (a glass case, say) shares its whole volume with the case, so Drop refuses it as already through the
+    /// case: the cautious answer, with nothing staged, where the game would let it fall to the case's floor.</summary>
+    [Fact]
+    public void A_closed_crate_inside_a_closed_case_reads_as_through_it_whatever_the_cases_material()
+    {
+        var box = Boxes.Box(0xB90, new Vec3(0, 0, 0), new Vector3(20, 20, 20), name: "TestCase", solid: true);     // z 0..40
+        var crate = Boxes.Box(0xB91, new Vec3(0, 0, 10), new Vector3(5, 5, 5), name: "TestCrate", solid: true);    // z 10..20
+        var (s, v, shapes) = Scene(box, crate);
+        var (a, said, _) = WorkbenchHost.DropOn(s, shapes, crate.Ref.RefKey, v, terrainOn: true);
+        Assert.Equal("TestCrate already passes through TestCase. Move it clear, then drop.", said);
+        Assert.Equal("000B91:HcWbTest.esp shares a volume with 000B90:HcWbTest.esp", a.Detail);
+        Assert.Empty(s.Pending);
+    }
+
     static RefOcclusion Panel(uint id, string name, float z0, float z1)
     {
         var r = new SceneRef("meshes\\test.nif", new Vec3(0, 0, z0), new Vec3(0, 0, 0), 1f, false, RefKey: Boxes.Key(id), BaseEditorId: name);
