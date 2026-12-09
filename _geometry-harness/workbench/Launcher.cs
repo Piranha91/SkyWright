@@ -424,7 +424,7 @@ internal sealed class Launcher : IAsyncDisposable
             Weather: WeatherChoice.Current, Clouds: WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
             DragonLanding: DragonLandingChoice.Word(DragonLandingChoice.Current),
             Report: Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
-            NavColours: Workbench.NavColours.Word(Workbench.NavColours.Current)));
+            NavColours: Workbench.NavColours.Word(Workbench.NavColours.Current), Colours: Palette.ToSettings()));
     }
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
@@ -475,6 +475,9 @@ internal sealed class Launcher : IAsyncDisposable
             try { NavColours.Set(NavColours.Parse(s.NavColours)); if (s.NavColours is not null) said.Add($"navmesh colours {NavColours.Current.Label.ToLowerInvariant()}"); }
             catch (InvalidOperationException ex) { refused.Add("the saved navmesh colours were not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); }
         }
+        // item 64: the view's colours the modder changed; an entry that names no colour keeps its default and is said once
+        if (Palette.FromSettings(s.Colours) is { } badColours) { refused.Add(badColours.TrimEnd('.')); said.Add(refused[^1]); }
+        else if (s.Colours is { Count: > 0 } cs) said.Add($"{cs.Count} view colour{(cs.Count == 1 ? "" : "s")} of your own");
         // what a scan reports, before opening the profile writes the settings back (no saved choice is the default)
         Report = ReportChoice.Parse(s.Report) ?? ReportMode.LoadOrder;
         if (Report == ReportMode.Everything) said.Add("scans report everything, the mod's own issues too");

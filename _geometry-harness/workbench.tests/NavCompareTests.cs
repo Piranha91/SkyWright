@@ -154,11 +154,11 @@ public sealed class NavCompareTests
     [Fact]
     public void ThePresetsAreSavedByNameAndTheDefaultWritesNothing()
     {
-        Assert.Equal(4, NavColours.Presets.Count);
-        Assert.Equal("Orange and sky blue", NavColours.Presets[0].Label);
+        Assert.Equal(5, NavColours.Presets.Count);
+        Assert.Equal("Orange and violet", NavColours.Presets[0].Label);
         Assert.Null(NavColours.Word(NavColours.Presets[0]));
-        Assert.Same(NavColours.Presets[0], NavColours.Parse(null));
-        foreach (var p in NavColours.Presets.Skip(1)) Assert.Same(p, NavColours.Parse(NavColours.Word(p)));
+        Assert.Equal(NavColours.Presets[0], NavColours.Parse(null));
+        foreach (var p in NavColours.Presets.Skip(1)) Assert.Equal(p, NavColours.Parse(NavColours.Word(p)));
         Assert.Throws<InvalidOperationException>(() => NavColours.Parse("plaid"));
 
         var dir = Path.Combine(Path.GetTempPath(), "sw-navcol-" + Guid.NewGuid().ToString("N"));
@@ -167,9 +167,9 @@ public sealed class NavCompareTests
         {
             var path = Path.Combine(dir, LauncherSettings.FileName);
             var s = new LauncherSettings("X:/Lab", "Default", "C:/Game", "X:/Out", null);
-            Assert.Null(LauncherSettings.Save(path, s with { NavColours = NavColours.Word(NavColours.Presets[2]) }));
+            Assert.Null(LauncherSettings.Save(path, s with { NavColours = NavColours.Word(NavColours.Presets[3]) }));
             Assert.Contains("\"magenta-green\"", File.ReadAllText(path), StringComparison.Ordinal);
-            Assert.Same(NavColours.Presets[2], NavColours.Parse(LauncherSettings.Load(path).Settings!.NavColours));
+            Assert.Equal(NavColours.Presets[3], NavColours.Parse(LauncherSettings.Load(path).Settings!.NavColours));
             Assert.Null(LauncherSettings.Save(path, s with { NavColours = NavColours.Word(NavColours.Presets[0]) }));
             Assert.DoesNotContain("navColours", File.ReadAllText(path), StringComparison.Ordinal);
         }

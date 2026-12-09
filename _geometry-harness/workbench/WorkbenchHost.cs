@@ -340,8 +340,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 string tip = g.Kind == MarkerShapeTable.NavcutBoxKind
                     ? "a navcut box at its real size: the game takes the navmesh under it away, so NPCs do not walk there; edges solid, faces faint"
                     : g.Kind == MarkerShapeTable.CollisionBoxKind
-                    ? $"a collision box at its real size, in its own primitive's colour ({rgb}): NPCs and the player collide with it; edges solid, faces faint"
-                    : g.Volume ? $"a volume at its real size, in its primitive's own colour ({rgb}); edges solid, faces faint"
+                    ? "a collision box at its real size: NPCs and the player collide with it; edges solid, faces faint"
+                    : g.Volume ? "a trigger volume at its real size: something happens when the player or an NPC enters it; edges solid, faces faint"
                     : g.Colour == MarkerGizmos.MarkerColour ? "an editor marker whose model is not drawn: a stem, a cross at its foot and an arrow the way it faces"
                     : g.Colour == MarkerGizmos.NoModelColour ? "an object with nothing of its own to draw: a diamond where it stands"
                     : $"drawn from the marker model the Creation Kit shows, in that model's own colours, mostly this one ({rgb})";
@@ -353,8 +353,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var words = ResultRules.Groups.ToDictionary(g => g.Value.Mark, g => g.Value.Words);
         foreach (var style in _resultMarks.Enabled ? _resultMarks.StylesShown.OrderBy(x => x) : Enumerable.Empty<MarkStyle>())
         {
-            var (colour, shape, colourName) = ResultMarks.Styles[style];
-            _key.Children.Add(Item(C(colour), true, $"{shape}: a listed row, {words[style]}", $"the Results tab marks each listed row of the open pair that this scene draws, {colourName}"));
+            var (colour, shape) = ResultMarks.Styles[style];
+            _key.Children.Add(Item(C(colour), true, $"{shape}: a listed row, {words[style]}", "the Results tab marks each listed row of the open pair that this scene draws; the shape says which kind of row"));
         }
     }
 
@@ -2193,6 +2193,20 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         return _navCompare.Shown ? $"The navmesh versions are now drawn in {p.FirstName} and {p.SecondName}." : $"Navmesh versions will be drawn in {p.FirstName} and {p.SecondName}.";
     }
 
+    /// <summary>Item 64: a colour changed in Settings > Colours. Everything the view draws takes it now, but the navmesh
+    /// layer, which is drawn with the scene and takes it when the next scene opens.</summary>
+    internal string ColoursChanged(string said)
+    {
+        _borders?.Recolour();
+        if (_markerGizmos is { } g && g.Enabled) { ReadMarkerShapes(g); HoverMarker(null); }
+        ApplyPlanes();
+        _resultMarks.Recolour();
+        UpdateKey();
+        if (_window is not null) Invalidate("colours");
+        return ViewLayers.IsOn(Layer.Navmesh) && said.StartsWith(Palette.Info(Palette.Role.Navmesh).Words, StringComparison.Ordinal)
+            ? said + "; the navmesh layer takes it when the next scene opens." : said + ".";
+    }
+
     internal string SetDragonLanding(DragonLanding choice)
     {
         var what = choice == DragonLanding.Dragon ? "the dragon model" : "the Creation Kit's landing pad";
@@ -2298,6 +2312,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         _opt.PlaneOutlineThrough = ViewLayers.IsOn(LayerOption.PlaneThrough);
         _opt.PlaneOutlineSolid = ViewLayers.IsOn(LayerOption.PlaneSolid);
+        _opt.PlaneSolidColour = Palette.Num(Palette.Role.OcclusionPlane);   // item 64: the palette's; ApplyPlanes runs again when a colour changes
     }
 
     internal string SetBorderOption(LayerOption o, bool on)

@@ -368,6 +368,7 @@ internal static class LauncherView
         settings.Children.Add(navRow);
         NavSays.Margin = new Thickness(174, 0, 4, 6);
         settings.Children.Add(NavSays);
+        settings.Children.Add(ColoursSettings.Section());   // item 64
         _settings = new ScrollViewer { Content = settings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = Theme.Brush(Theme.Panel) };
         Mode.ToolTip = "free: open any MO2 instance; housecarl: the instance your houseCARL server manages";
         Output.ToolTip = "where SkyWright writes patch plugins; press Enter or leave the box to use what you typed";

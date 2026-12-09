@@ -186,7 +186,9 @@ internal static class SceneDirector
         HarnessShared.WorklistIo.Write(path, wl);
         // --ring/--live: the walk prepares the cells for a loaded square up to 2*LiveReach+1 wide, and the view adds and drops
         // them live (LiveCells.cs); an interior ignores both
-        return new[] { "--worklist", path }.Concat(req.Order.Args())
+        // item 64: the navmesh layer in the palette's one colour (the scene's, not the load order's: it is not in Args)
+        var nav = req.Order.Navmesh ? new[] { "--nav-color", Palette.Hex(Palette.Role.Navmesh) } : Array.Empty<string>();
+        return new[] { "--worklist", path }.Concat(req.Order.Args()).Concat(nav)
             .Concat(new[] { "--ring", LiveReach.ToString(System.Globalization.CultureInfo.InvariantCulture), "--live", "--out", work }).ToArray();
     }
 

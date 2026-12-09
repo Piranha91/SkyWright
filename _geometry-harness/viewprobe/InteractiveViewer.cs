@@ -207,6 +207,7 @@ sealed class InteractiveOptions
     public bool ShowCellOutline = true;                    // the target cell's white dashed outline, read per frame by the overlay draw
     public bool CellOutlineThrough = true;                 // that outline drawn through what stands in front of it (false: depth-tested), read per frame
     public bool PlaneOutlineThrough = true;                // the planes' outlines drawn (dashed) through what stands in front of them (false: hidden behind it), read per frame
+    public System.Numerics.Vector3? PlaneSolidColour;      // the solid style's colour a caller chose (the workbench's palette, item 64); null: PlanePalette.SolidStyle
     public bool PlaneOutlineSolid;                         // the planes' outlines as one solid line in PlanePalette.SolidStyle (false: provenance colours, dashed where hidden), read per frame
 
     // ---- the live scene (LiveScene.cs): cells a host adds to and drops from the scene it shows, without a rebuild ----------

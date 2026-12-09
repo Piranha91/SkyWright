@@ -13,13 +13,14 @@ internal enum MarkStyle { Solid, Dashed, Corners, Crossed }
 /// drawn by SkyRender's overlay line pass (through anything in front, as the conflict marks are).</summary>
 internal sealed class ResultMarks : IRenderOverlay
 {
-    internal static readonly IReadOnlyDictionary<MarkStyle, (GlVec3 Colour, string Shape, string ColourName)> Styles =
-        new Dictionary<MarkStyle, (GlVec3, string, string)>
+    // item 64: every row box in the palette's row-box colour; the shape alone tells the styles apart
+    internal static IReadOnlyDictionary<MarkStyle, (GlVec3 Colour, string Shape)> Styles =>
+        new Dictionary<MarkStyle, (GlVec3, string)>
         {
-            [MarkStyle.Solid] = (new GlVec3(0.30f, 0.90f, 0.40f), "a full box", "green"),
-            [MarkStyle.Dashed] = (new GlVec3(1.00f, 0.60f, 0.10f), "a dashed box", "orange"),
-            [MarkStyle.Corners] = (new GlVec3(0.40f, 0.70f, 1.00f), "corner brackets", "blue"),
-            [MarkStyle.Crossed] = (new GlVec3(0.80f, 0.80f, 0.80f), "a box with a cross on top", "grey"),
+            [MarkStyle.Solid] = (Palette.Gl(Palette.Role.RowBox), "a full box"),
+            [MarkStyle.Dashed] = (Palette.Gl(Palette.Role.RowBox), "a dashed box"),
+            [MarkStyle.Corners] = (Palette.Gl(Palette.Role.RowBox), "corner brackets"),
+            [MarkStyle.Crossed] = (Palette.Gl(Palette.Role.RowBox), "a box with a cross on top"),
         };
 
     internal bool Enabled = true;
@@ -28,6 +29,13 @@ internal sealed class ResultMarks : IRenderOverlay
     readonly HashSet<MarkStyle> _shown = new();
     /// <summary>The box styles drawn now, for the view's key.</summary>
     internal IReadOnlyCollection<MarkStyle> StylesShown => _shown;
+
+    /// <summary>Item 64: every box in the palette's row-box colour again, after a colour changed in Settings.</summary>
+    internal void Recolour()
+    {
+        var c = Palette.Gl(Palette.Role.RowBox);
+        for (int i = 0; i < _lines.Count; i++) { var s = _lines[i]; s.Color = c; _lines[i] = s; }
+    }
 
     /// <summary>Replace the marks: each object's box (Skyrim space) and its style.</summary>
     internal void Set(IEnumerable<(Vector3 Min, Vector3 Max, MarkStyle Style)> boxes)
@@ -96,7 +104,7 @@ internal sealed class ResultMarks : IRenderOverlay
         }
     }
 
-    /// <summary>The legend: each style's shape and colour, with what it stands for.</summary>
+    /// <summary>The legend: each style's shape, with what it stands for.</summary>
     internal static string Legend(IEnumerable<(MarkStyle Style, string Means)> items) =>
-        string.Join("; ", items.Select(i => $"{Styles[i.Style].Shape} ({Styles[i.Style].ColourName}): {i.Means}"));
+        string.Join("; ", items.Select(i => $"{Styles[i.Style].Shape}: {i.Means}"));
 }

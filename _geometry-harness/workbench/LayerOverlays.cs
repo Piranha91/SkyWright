@@ -14,7 +14,8 @@ namespace Workbench;
 internal sealed class CellBorders : IRenderOverlay
 {
     internal const float Cell = 4096f, Step = 128f, Height = 192f, Below = 8f;
-    internal static readonly GlVec3 OwnColour = new(1f, 0.78f, 0.2f), RingColour = new(0.55f, 0.75f, 1f);
+    internal static GlVec3 OwnColour => Palette.Gl(Palette.Role.CellFence);    // item 64: the own cell's fence and its
+    internal static GlVec3 RingColour => Palette.Gl(Palette.Role.CellFence);   // neighbours' share a colour, apart by how solid
     internal bool Enabled;
     /// <summary>The white dashed outline of the scene's own cell, riding the ground; <see cref="Through"/> draws it through
     /// whatever stands in front of it, otherwise it is hidden behind it like the scene.</summary>
@@ -46,7 +47,7 @@ internal sealed class CellBorders : IRenderOverlay
                 float xa = ax + (bx - ax) * fa, ya = ay + (by - ay) * fa, xb = ax + (bx - ax) * fb, yb = ay + (by - ay) * fb;
                 if (Ground(xa, ya) is not { } za || Ground(xb, yb) is not { } zb) continue;
                 var pa = TexturedScene.YUp(new Vector3(xa, ya, za + 6f)); var pb = TexturedScene.YUp(new Vector3(xb, yb, zb + 6f));
-                _outline.Add(new OverlayLineSegment { A = new GlVec3(pa.X, pa.Y, pa.Z), B = new GlVec3(pb.X, pb.Y, pb.Z), Color = new GlVec3(1f, 1f, 1f) });
+                _outline.Add(new OverlayLineSegment { A = new GlVec3(pa.X, pa.Y, pa.Z), B = new GlVec3(pb.X, pb.Y, pb.Z), Color = Palette.Gl(Palette.Role.CellBorder) });
             }
         }
         Edge(x0, y0, x1, y0); Edge(x1, y0, x1, y1); Edge(x1, y1, x0, y1); Edge(x0, y1, x0, y0);
@@ -138,6 +139,14 @@ internal sealed class CellBorders : IRenderOverlay
         Tri(a, b, c); Tri(a, c, d); Tri(a, c, b); Tri(a, d, c);
     }
 
+    /// <summary>Item 64: the outline in the palette's cell border colour again, after a colour changed in Settings.</summary>
+    internal void Recolour()
+    {
+        var c = Palette.Gl(Palette.Role.CellBorder);
+        for (int i = 0; i < _outline.Count; i++) { var s = _outline[i]; s.Color = c; _outline[i] = s; }
+        _outlineRibbons.Changed();
+    }
+
     /// <summary>How many curtain triangles the borders draw (built on first ask).</summary>
     internal int Triangles { get { if (_ownTris is null) Build(); return (_ownTris!.Count + _ringTris!.Count) / 18; } }
 
@@ -193,7 +202,8 @@ internal sealed record MarkerPlace(FormKey Key, Vector3 At, Vec3 Rotation, bool 
 /// else a solid yellow diamond.</summary>
 internal sealed class MarkerGizmos : IRenderOverlay
 {
-    internal static readonly GlVec3 MarkerColour = new(0.65f, 0.45f, 1f), NoModelColour = new(1f, 0.9f, 0.3f);
+    internal static GlVec3 MarkerColour => Palette.Gl(Palette.Role.MarkerNoModelRead);
+    internal static GlVec3 NoModelColour => Palette.Gl(Palette.Role.SetAside);
     /// <summary>The shapes' own alphas run from 0.2 (a light's outer shell) to 1; the faintest are lifted to this so they read
     /// over the scene, and alphas are drawn in steps of <see cref="AlphaStep"/> (one draw each). A trigger's volume, often
     /// hundreds of units across, is fainter so what stands inside it still reads.</summary>

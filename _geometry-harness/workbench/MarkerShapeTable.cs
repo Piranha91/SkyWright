@@ -43,7 +43,7 @@ internal static class MarkerShapeTable
     internal const string DragonMesh = @"meshes\actors\dragon\dragonmarker.nif";
     /// <summary>The landing pad's own vertex colour (Marker_DragonLanding.nif: 0.77, 0.23, 0.17), drawn a little more solid
     /// than the pad so the dragon's form reads.</summary>
-    internal static readonly Vector4 DragonTint = new(0.77f, 0.23f, 0.17f, 0.4f);
+    internal static Vector4 DragonTint => new(Palette.Num(Palette.Role.DragonLanding), 0.4f);   // item 64: the palette's role
 
     internal static MarkerShape For(MarkerPlace p) => For(p, DragonLanding.Pad);
 
@@ -53,12 +53,12 @@ internal static class MarkerShapeTable
     /// <summary>A navcut box's colour: teal, apart from the collision box's own yellow (both carry yellow in their
     /// primitive, so the record's colour cannot tell them apart), the trigger's orange and the markers' violet. A named
     /// choice; the Creation Kit's own colour for navcut boxes was not established.</summary>
-    internal static readonly Vector3 NavcutBoxColour = new(0.1f, 0.8f, 0.7f);
+    internal static Vector3 NavcutBoxColour => Palette.Num(Palette.Role.Navcut);
     /// <summary>The key's swatch for a collision box: the yellow its primitive carries in the game's files (each box is drawn
     /// in its own primitive's colour).</summary>
-    internal static readonly Vector3 CollisionBoxColour = new(1f, 1f, 0f);
+    internal static Vector3 CollisionBoxColour => Palette.Num(Palette.Role.CollisionBox);
     /// <summary>A volume whose primitive names no colour.</summary>
-    internal static readonly Vector3 VolumeColour = new(1f, 0.55f, 0.1f);
+    internal static Vector3 VolumeColour => Palette.Num(Palette.Role.TriggerVolume);
 
     /// <summary>A box of its own: a box primitive with a size.</summary>
     static bool HasBox(SkyWright.Engine.PlacedPrimitiveInfo? prim) => prim is { Type: "Box" } b && b.Bounds.X > 0 && b.Bounds.Y > 0 && b.Bounds.Z > 0;
@@ -75,10 +75,10 @@ internal static class MarkerShapeTable
     internal static string? BoxKind(string? baseEditorId, SkyWright.Engine.PlacedPrimitiveInfo? prim, bool navcut) =>
         IsNavcutBox(prim, navcut) ? NavcutBoxKind : IsCollisionBox(baseEditorId, prim) ? CollisionBoxKind : null;
 
-    /// <summary>The colour a volume is drawn in: a navcut box's own, else its primitive's colour, else <see cref="VolumeColour"/>.</summary>
+    /// <summary>The colour a volume is drawn in, by its kind (item 64): a navcut box's, a collision box's, else a trigger
+    /// volume's; the record's own primitive colour is not used, so one kind is always one colour.</summary>
     internal static Vector3 VolumeColourOf(MarkerPlace p) =>
-        IsNavcutBox(p.Primitive, p.Navcut) ? NavcutBoxColour
-        : p.Primitive?.Colour is { } pc && (pc.X > 0 || pc.Y > 0 || pc.Z > 0) ? new Vector3(pc.X, pc.Y, pc.Z) : VolumeColour;
+        IsNavcutBox(p.Primitive, p.Navcut) ? NavcutBoxColour : IsCollisionBox(p.BaseEditorId, p.Primitive) ? CollisionBoxColour : VolumeColour;
 
     internal static MarkerShape For(MarkerPlace p, DragonLanding dragon)
     {

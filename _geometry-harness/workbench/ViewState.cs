@@ -457,13 +457,17 @@ internal sealed class ViewTints : IRenderOverlay
     List<float> _ghost = new(), _tint = new(), _nav = new(), _drop = new();
     (FormKey Key, bool Landed)? _dropMark;
     /// <summary>Item 51: what a drop landed on, and what is in the way of a refused one.</summary>
-    internal static readonly OpenTK.Mathematics.Vector3 LandedColour = new(1f, 0.6f, 0.1f), InTheWayColour = new(0.95f, 0.15f, 0.15f);
+    internal static OpenTK.Mathematics.Vector3 LandedColour => Palette.Gl(Palette.Role.DropLanded);
+    internal static OpenTK.Mathematics.Vector3 InTheWayColour => Palette.Gl(Palette.Role.InTheWay);
     /// <summary>The green navmesh under the selected object (item 51: it follows the Navmesh button).</summary>
     internal static OpenTK.Mathematics.Vector3 NavUnderColour => NavColour;
     IReadOnlyList<(int N, List<float> Triangles)> _candidates = Array.Empty<(int, List<float>)>();
-    static readonly OpenTK.Mathematics.Vector3 GhostColour = new(1f, 0.85f, 0.2f), TintColour = new(0.35f, 0.7f, 1f), NavColour = new(0.2f, 0.9f, 0.3f);
+    // item 64: the ghost and the see-through tint are "set aside"; the navmesh under the selection is walkable
+    static OpenTK.Mathematics.Vector3 GhostColour => Palette.Gl(Palette.Role.SetAside);
+    static OpenTK.Mathematics.Vector3 TintColour => Palette.Gl(Palette.Role.SetAside);
+    static OpenTK.Mathematics.Vector3 NavColour => Palette.Gl(Palette.Role.Walkable);
     // item 8's numbered candidates, one colour each (1 magenta, 2 orange, 3 cyan, then repeating)
-    static readonly OpenTK.Mathematics.Vector3[] CandidateColours = { new(0.95f, 0.2f, 0.85f), new(1f, 0.5f, 0.1f), new(0.1f, 0.9f, 0.95f) };
+    static OpenTK.Mathematics.Vector3[] CandidateColours => new[] { Palette.Gl(Palette.Role.Candidate1), Palette.Gl(Palette.Role.Candidate2), Palette.Gl(Palette.Role.Candidate3) };
 
     public void Draw(GlRenderer renderer, in OverlayContext context)
     {

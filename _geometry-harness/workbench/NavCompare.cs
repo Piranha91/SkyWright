@@ -18,19 +18,29 @@ internal static class NavColours
 
     static GlVec3 Hex(int rgb) => new(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f);
 
-    internal static readonly IReadOnlyList<Preset> Presets =
+    /// <summary>Item 64: the default pair is the palette's two navmesh comparison roles (orange #E69F00 and violet #8A4DFF
+    /// unless changed in Settings > Colours); the other pairs stay choices of their own.</summary>
+    static Preset Default => new("default",
+        Palette.IsChanged(Palette.Role.NavCompareMine) || Palette.IsChanged(Palette.Role.NavCompareOther) ? "As set in Colours" : "Orange and violet",
+        Palette.Gl(Palette.Role.NavCompareMine), Palette.Gl(Palette.Role.NavCompareOther),
+        Palette.IsChanged(Palette.Role.NavCompareMine) ? Palette.Hex(Palette.Role.NavCompareMine) : "orange",
+        Palette.IsChanged(Palette.Role.NavCompareOther) ? Palette.Hex(Palette.Role.NavCompareOther) : "violet");
+
+    internal static IReadOnlyList<Preset> Presets =>
     [
+        Default,
         new("orange-skyblue", "Orange and sky blue", Hex(0xE69F00), Hex(0x56B4E9), "orange", "sky blue"),
         new("yellow-blue", "Yellow and blue", Hex(0xF0E442), Hex(0x0072B2), "yellow", "blue"),
         new("magenta-green", "Magenta and green", Hex(0xCC79A7), Hex(0x009E73), "magenta", "green"),
         new("cyan-magenta", "Cyan and magenta", Hex(0x00D7FF), Hex(0xFF33CC), "cyan", "magenta"),
     ];
 
-    internal static Preset Current { get; private set; } = Presets[0];
-    internal static void Set(Preset p) => Current = p;
+    static string _current = "default";
+    internal static Preset Current => Presets.First(p => p.Word == _current);
+    internal static void Set(Preset p) => _current = p.Word;
 
     /// <summary>The settings file's value: null for the default (the first preset), else the preset's word.</summary>
-    internal static string? Word(Preset p) => p == Presets[0] ? null : p.Word;
+    internal static string? Word(Preset p) => p.Word == "default" ? null : p.Word;
 
     internal static Preset Parse(string? word) =>
         string.IsNullOrWhiteSpace(word) ? Presets[0]

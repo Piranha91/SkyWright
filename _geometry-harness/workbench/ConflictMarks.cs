@@ -15,14 +15,15 @@ namespace Workbench;
 /// its crossing segments and the triangles they lie on. <see cref="Enabled"/> is the bar's "Marks" toggle.</summary>
 internal sealed class ConflictMarks : IRenderOverlay
 {
-    internal static readonly GlVec3 SelectedColour = new(0f, 1f, 1f);     // cyan
-    internal static readonly GlVec3 PartnerColour = new(1f, 0f, 1f);      // magenta
-    internal static readonly GlVec3 OverlapColour = new(1f, 0.9f, 0.05f); // yellow
-    internal static readonly GlVec3 BuriedColour = new(1f, 0.45f, 0.05f); // orange
-    internal static readonly GlVec3 RouteColour = new(0.2f, 1f, 0.3f);    // green: the path line a blocked-path row's object cuts
-    internal const string Legend = "cyan tint: the selected object; magenta tint: the other object of the open clash; yellow: where the two meet; "
-                                 + "orange: the part of each buried inside the other, drawn through it (Outlines draws their outlines and the line where "
-                                 + "they cross through anything in front)";
+    // item 64: every colour from the palette's one table, by what it marks
+    internal static GlVec3 SelectedColour => Palette.Gl(Palette.Role.Selected);
+    internal static GlVec3 PartnerColour => Palette.Gl(Palette.Role.OtherObject);
+    internal static GlVec3 OverlapColour => Palette.Gl(Palette.Role.Overlap);
+    internal static GlVec3 BuriedColour => Palette.Gl(Palette.Role.Overlap);    // the buried part is the overlap too (the approved palette)
+    internal static GlVec3 RouteColour => Palette.Gl(Palette.Role.Walkable);    // the path line a blocked-path row's object cuts
+    internal const string Legend = "a tint on the selected object and on the other object of the open clash; where the two meet, and the part of each "
+                                 + "buried inside the other drawn through it, in the overlap colour (Outlines draws their outlines and the line where "
+                                 + "they cross through anything in front; Settings > Colours names each colour)";
     internal const int MaxEdges = 40000;                                  // per reference; a whole building stays readable
     const float TintAlpha = 0.45f, OverlapAlpha = 0.9f, OutlineDim = 0.55f, BuriedAlpha = 0.55f;
     const double CreaseCos = 0.77;                                        // an edge between faces more than about 40° apart is drawn
@@ -37,7 +38,7 @@ internal sealed class ConflictMarks : IRenderOverlay
     /// found in the way (the row's own), tinted red on its own surfaces in place of the selection's cyan.</summary>
     internal List<float> RouteBandTris = new(), ClosedTris = new(), InTheWayTris = new();
     internal List<Mutagen.Bethesda.Plugins.FormKey> InTheWayOf = new();
-    internal static readonly GlVec3 InTheWayColour = new(0.95f, 0.15f, 0.15f);   // red
+    internal static GlVec3 InTheWayColour => Palette.Gl(Palette.Role.InTheWay);
     const float RouteBandAlpha = 0.35f, InTheWayAlpha = 0.7f, ClosedAlpha = 0.8f;
     /// <summary>The stand-in's own triangles, filled half-transparent cyan: an occlusion plane's (flat, both sides) or a
     /// diamond's (shaded, so its faces read as a solid).</summary>

@@ -30,7 +30,8 @@ public sealed class CollisionBoxMarkerTests
         Assert.Equal(MarkerDraw.Volume, MarkerShapeTable.For(cut).Draw);
         Assert.Equal("Collision box", box.Kind);
         Assert.Equal("Navcut box", cut.Kind);
-        Assert.Equal(new Vector3(1, 1, 0), MarkerShapeTable.VolumeColourOf(box));         // its own primitive's colour
+        Assert.Equal(MarkerShapeTable.CollisionBoxColour, MarkerShapeTable.VolumeColourOf(box));   // its kind's colour (item 64), not its primitive's yellow
+        Assert.NotEqual(new Vector3(1, 1, 0), MarkerShapeTable.VolumeColourOf(box));
         Assert.Equal(MarkerShapeTable.NavcutBoxColour, MarkerShapeTable.VolumeColourOf(cut));
         Assert.NotEqual(MarkerShapeTable.VolumeColourOf(box), MarkerShapeTable.VolumeColourOf(cut));
         // another static with a box keeps its diamond: only the collision marker is a collision box
@@ -87,11 +88,12 @@ public sealed class CollisionBoxMarkerTests
         var red = Place(false) with { Key = new(Key.ModKey, 0x1), Primitive = Box062918 with { Colour = new Vec3(1f, 0f, 0f) } };
         var g = new MarkerGizmos([Place(false), Place(true) with { Key = new(Key.ModKey, 0x76FB8) }, red, Place(false) with { Key = new(Key.ModKey, 0x2) }]);
         var groups = g.ColourGroups;
-        Assert.Equal(3, groups.Count);
-        var yellow = Assert.Single(groups, x => x.Kind == "Collision box" && x.Colour == new OpenTK.Mathematics.Vector3(1, 1, 0));
-        Assert.Equal(2, yellow.Places.Count);
-        var redBox = Assert.Single(groups, x => x.Kind == "Collision box" && x.Colour == new OpenTK.Mathematics.Vector3(1, 0, 0));
-        Assert.Equal(new[] { red.Key }, redBox.Places);
+        // item 64: one kind is one colour, whatever its record's primitive says, so the red-primitive box joins the others
+        Assert.Equal(2, groups.Count);
+        var boxes = Assert.Single(groups, x => x.Kind == "Collision box");
+        Assert.Equal(new OpenTK.Mathematics.Vector3(MarkerShapeTable.CollisionBoxColour.X, MarkerShapeTable.CollisionBoxColour.Y, MarkerShapeTable.CollisionBoxColour.Z), boxes.Colour);
+        Assert.Equal(3, boxes.Places.Count);
+        Assert.Contains(red.Key, boxes.Places);
         var cut = Assert.Single(groups, x => x.Kind == "Navcut box");
         Assert.Equal(new OpenTK.Mathematics.Vector3(MarkerShapeTable.NavcutBoxColour.X, MarkerShapeTable.NavcutBoxColour.Y, MarkerShapeTable.NavcutBoxColour.Z), cut.Colour);
         Assert.All(groups, x => Assert.True(x.Volume));

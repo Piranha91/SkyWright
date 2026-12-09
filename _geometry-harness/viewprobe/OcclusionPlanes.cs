@@ -291,11 +291,11 @@ static class PlaneOverlay
     public static float HalfWidthAt(float d) => Math.Clamp(d * 0.0015f, 0.5f, 20f);
 
     public static (List<float> QuadFill, List<float> BoxFill, List<float> Solid, List<float> Dash, List<float> SolidStyle)
-        Build(IReadOnlyList<PlaneRender> planes, Vector3 eye)
+        Build(IReadOnlyList<PlaneRender> planes, Vector3 eye, Vector3? solidStyle = null)
     {
         var quadFill = new List<float>(); var boxFill = new List<float>();
         var solid = new List<float>(); var dash = new List<float>(); var style = new List<float>();
-        var white = PlanePalette.SolidStyle / 1.5f;
+        var white = (solidStyle ?? PlanePalette.SolidStyle) / 1.5f;   // a caller's own colour (the workbench's palette), else viewprobe's
         foreach (var p in planes)
         {
             var col = p.Colour / 1.5f;                       // pre-divided for the overlay shader's x1.5 lift

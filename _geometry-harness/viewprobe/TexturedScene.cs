@@ -3055,7 +3055,7 @@ static class TexturedScene
         if (!autoColour)
         {
             var pick = palette.FirstOrDefault(p => p.Name == navColor);
-            healthy = pick.Name is null ? palette[0].Color : pick.Color;
+            healthy = NavHex(navColor) ?? (pick.Name is null ? palette[0].Color : pick.Color);
         }
 
         // Pass 1 — the world with NO overlay on it. Its pixels choose the healthy colour; its
@@ -3128,7 +3128,10 @@ static class TexturedScene
 
         var healthyGroups = navColourGroups ?? new[] { new NavColourGroup("default", navTris) };
         Vector4 GroupColour(NavColourGroup group) => group.Colour == "default" ? healthy
-            : palette.Single(p => p.Name == group.Colour).Color;
+            : NavHex(group.Colour) ?? palette.Single(p => p.Name == group.Colour).Color;
+        // a caller's own colour, "#rrggbb" (the workbench's palette, item 64), in place of a named pick
+        static Vector4? NavHex(string c) => c is ['#', _, _, _, _, _, _] && int.TryParse(c.AsSpan(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var v)
+            ? new Vector4(((v >> 16) & 255) / 255f, ((v >> 8) & 255) / 255f, (v & 255) / 255f, 1f) : null;
 
         // The translucent sheet still goes through the library renderer — it is surface, not
         // annotation, and it is supposed to be hidden by whatever covers it.
@@ -3696,7 +3699,7 @@ static class TexturedScene
             // when asked, so a default render carries no plane geometry at all.
             if (showPlanes || interactive is not null)
             {
-                var (quadFill, boxFill, pSolid, pDash, pStyle) = PlaneOverlay.Build(planes, cam.Eye);
+                var (quadFill, boxFill, pSolid, pDash, pStyle) = PlaneOverlay.Build(planes, cam.Eye, interactive?.PlaneSolidColour);
                 if (quadFill.Count > 0) AddLayer("plane-quad", (quadFill.ToArray(), true, false, 4, PlaneOverlay.QuadAlpha));
                 if (boxFill.Count > 0) AddLayer("plane-box", (boxFill.ToArray(), true, false, 4, PlaneOverlay.BoxAlpha));
                 // tags 6-8 (item 60): the outline's own, so a host chooses its style and whether it shows through what is in front

@@ -26,7 +26,9 @@ internal sealed class Gizmo : IRenderOverlay
     internal const float LockReach = 30f;
 
     /// <summary>The colour an axis is drawn in: X red, Y green, Z blue, as the arrows are.</summary>
-    internal static GlVec3 AxisColour(Vector3 axis) => axis.X != 0 ? new GlVec3(1f, .2f, .2f) : axis.Y != 0 ? new GlVec3(.2f, 1f, .2f) : new GlVec3(.3f, .5f, 1f);
+    internal static GlVec3 AxisColour(Vector3 axis) => Palette.Gl(axis.X != 0 ? Palette.Role.HandleX : axis.Y != 0 ? Palette.Role.HandleY : Palette.Role.HandleZ);
+    /// <summary>A turn ring: its axis's colour, lighter, so a ring and an arrow of one axis read as one axis but two parts.</summary>
+    static GlVec3 Ring(Vector3 axis) => (AxisColour(axis) + Palette.Gl(Palette.Role.HandleHot)) * 0.5f;
 
     /// <summary>The locked axis's line, or nothing.</summary>
     internal IEnumerable<(Vector3 A, Vector3 B)> LockSegment()
@@ -201,10 +203,10 @@ internal sealed class Gizmo : IRenderOverlay
         _lines.Clear();
         foreach (var (h, a, b) in Segments())
         {
-            var col = h switch { Handle.MoveX => new GlVec3(1f, .2f, .2f), Handle.MoveY => new GlVec3(.2f, 1f, .2f),
-                                 Handle.MoveZ => new GlVec3(.3f, .5f, 1f), Handle.TurnX => new GlVec3(1f, .5f, .5f),
-                                 Handle.TurnY => new GlVec3(.5f, 1f, .5f), _ => new GlVec3(1f, .85f, .2f) };
-            if (h == Hot) col = new GlVec3(1f, 1f, 1f);
+            var col = h switch { Handle.MoveX => AxisColour(Vector3.UnitX), Handle.MoveY => AxisColour(Vector3.UnitY),
+                                 Handle.MoveZ => AxisColour(Vector3.UnitZ), Handle.TurnX => Ring(Vector3.UnitX),
+                                 Handle.TurnY => Ring(Vector3.UnitY), _ => AxisColour(Vector3.UnitZ) };   // the yaw ring is Z's own colour
+            if (h == Hot) col = Palette.Gl(Palette.Role.HandleHot);
             var ya = YUp(a); var yb = YUp(b);
             _lines.Add(new OverlayLineSegment { A = new GlVec3(ya.X, ya.Y, ya.Z), B = new GlVec3(yb.X, yb.Y, yb.Z), Color = col });
         }
@@ -213,7 +215,7 @@ internal sealed class Gizmo : IRenderOverlay
             var ya = YUp(a); var yb = YUp(b);
             _lines.Add(new OverlayLineSegment { A = new GlVec3(ya.X, ya.Y, ya.Z), B = new GlVec3(yb.X, yb.Y, yb.Z), Color = AxisColour(LockAxis!.Value) });
         }
-        var eyeCol = Hot == Handle.Eye ? new GlVec3(1f, 1f, 1f) : new GlVec3(.9f, .9f, .9f);
+        var eyeCol = Hot == Handle.Eye ? Palette.Gl(Palette.Role.HandleHot) : Palette.Gl(Palette.Role.HandleHot) * 0.9f;
         foreach (var (a, b) in EyeSegments())
         {
             var ya = YUp(a); var yb = YUp(b);

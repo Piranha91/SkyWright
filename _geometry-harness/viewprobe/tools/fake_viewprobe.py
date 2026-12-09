@@ -597,6 +597,13 @@ def one_shot(scene, a, argv, png):
     return 0
 
 
+def nav_rgb(colour):
+    """A named colour of the real renderer, or a caller's own "#rrggbb" (the workbench's palette, item 64), as viewprobe takes it."""
+    if len(colour) == 7 and colour.startswith("#"):
+        return tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+    return NAV_RGB[colour]
+
+
 # The report-mode navmesh colours of the real renderer, measured on a lab frame (capture_acquire.NAV_RGB says where).
 NAV_RGB = {"cyan": (0, 255, 255), "magenta": (255, 0, 255), "red": (255, 0, 0), "green": (0, 255, 0),
            "yellow": (255, 255, 0), "blue": (0, 0, 255)}
@@ -659,7 +666,7 @@ def write_nav_frame(scene, a, eye, f, r, u, t, size, yaw, pitch, argv, path):
                 if inside(ver["rect"], x, y):
                     colour = col
             if colour:
-                px[ix, iy] = NAV_RGB[colour]
+                px[ix, iy] = nav_rgb(colour)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     meta = PngImagePlugin.PngInfo()
     meta.add_text("viewprobe", f"args: {' '.join(argv)} | pose: eye {eye[0]:.1f},{eye[1]:.1f},{eye[2]:.1f} yaw {yaw:.1f} "
