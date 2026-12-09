@@ -111,6 +111,11 @@ internal sealed class ViewState
         return list;
     }
 
+    /// <summary>Whether a view tool hides this mesh: Hide or Isolate, a layer switched off, or an eye switched off in the key
+    /// (item 51, C2). An object hidden because it is disabled, or not there in the load order shown, is not hidden by a view
+    /// tool: it is not there.</summary>
+    internal bool HiddenByViewTool(GlMesh m) => _meshesHidden.Contains(m) || _layerHidden.Contains(m) || _eyeHidden.Contains(m);
+
     void HideMeshes(IEnumerable<GlMesh> meshes) { foreach (var m in meshes) if (_meshesHidden.Add(m)) m.IsHiddenByHost = true; }
 
     /// <summary>Show a mesh again unless the other owner of the host switch (a hide here, or a layer switched off) still holds it.</summary>

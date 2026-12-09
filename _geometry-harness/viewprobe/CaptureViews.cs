@@ -151,6 +151,9 @@ public static class CaptureViews
     {
         public string? Blocker { get; init; }
         public string? Detail { get; init; }
+        /// <summary>For a drop that lands: the sentence naming what the view hides that it passes through (C2), or null.</summary>
+        public string? Hidden { get; init; }
+        public IReadOnlyList<string> HiddenKeys { get; init; } = Array.Empty<string>();
     }
 
     /// <summary>A live scene's drawn refs and terrain, from its pick shapes at their current placements.</summary>
@@ -168,28 +171,93 @@ public static class CaptureViews
     /// <summary>The key the terrain carries in a live geometry.</summary>
     public const string TerrainKey = "terrain";
 
-    /// <summary>The support rays' answer as a distance: the nearest drawn surface below the ref's lowest band, which the
-    /// ref can be lowered onto. It lowers only: a ref whose surface already crosses another drawn surface (the contact
-    /// read's own crossing, <see cref="ContactAnswer.Crossing"/>) is refused, naming what it passes through, as is one with
-    /// nothing within reach below. The distance is measured from the lowest <see cref="SupportBand"/> units of the ref
-    /// only, so a wider part higher up that would touch first is not seen.</summary>
-    public static DropAnswer Drop(Geometry g, string key)
+    /// <summary>How far the ref can be lowered straight down onto a drawn surface, and onto what; or why it cannot. The
+    /// distance is to the first touch of any part of the ref, from its whole underside (<see cref="DropGap.Below"/>, C1). It
+    /// lowers only. Refused, in one sentence naming what is in the way:
+    /// <list type="bullet">
+    /// <item>a ref whose surface already crosses another drawn surface (the contact read's own crossing,
+    /// <see cref="ContactAnswer.Crossing"/>);</item>
+    /// <item>a ref under the ground: terrain (drawn or not) straight above its highest point (C3);</item>
+    /// <item>nothing drawn within <see cref="SupportReach"/> below; the sentence names a hidden surface that does lie below;</item>
+    /// <item>a landed place whose contact read crosses a drawn surface.</item>
+    /// </list>
+    /// <paramref name="hidden"/> holds the shapes the view hides with a view tool (an eye, Isolate, a layer, the terrain
+    /// switched off): Drop never lands on them, but one it would pass through on the way down, or already crosses, is named
+    /// (<see cref="DropAnswer.Hidden"/>, C2).</summary>
+    public static DropAnswer Drop(Geometry g, string key, Geometry? hidden = null)
     {
         if (!g.Refs.TryGetValue(key, out var p) || p.I.Count == 0)
             return new(key, null, null, null, $"{key} is not drawn in this scene, so it has nothing to drop.");
-        // already inside something: a real crossing of the two surfaces (item 51), not a surface somewhere above its lowest band
+        // already inside something: a real crossing of the two surfaces (item 51)
         var contact = Contacts(g, key);
         if (contact.Crossing.Count > 0)
         {
             var b = contact.Crossing.OrderBy(k => k == TerrainKey ? 1 : 0).ThenBy(k => k, StringComparer.Ordinal).First();
             return new(key, null, null, null, PassesThrough(g, key, b)) { Blocker = b, Detail = $"{key} crosses {(b == TerrainKey ? "the terrain" : b)}" };
         }
-        var hits = SupportHits(g, key, p).Where(h => h.Hit is not null).ToList();
-        if (hits.Count == 0)
-            return new(key, null, null, null, $"Nothing drawn lies within {SupportReach:0} units below {p.Name}. Drop lowers only, onto a drawn surface.") { Detail = key };
-        var nearest = hits.MinBy(h => h.Distance);
-        return new(key, MathF.Max(nearest.Distance - 0.5f, 0f), nearest.Hit, g.Refs[nearest.Hit!].Name, null);
+        // under the ground (C3): the terrain, drawn or not, lies straight above its highest point
+        var terrain = new[] { g, hidden }.Where(x => x is not null && x.Refs.ContainsKey(TerrainKey)).Select(x => x!.Refs[TerrainKey]).ToList();
+        var top = p.V.MaxBy(v => v.Z);
+        if (DropGap.Above(top, terrain))
+            return new(key, null, null, null, $"{p.Name} is under the ground here. Move it up, then drop.") { Blocker = TerrainKey, Detail = $"{key} is below the terrain" };
+        var hiddenGaps = hidden is null ? new Dictionary<string, float>() : DropGap.Below(p, hidden.Refs.Values, SupportReach);
+        var gaps = DropGap.Below(p, g.Refs.Values, SupportReach);
+        if (gaps.Count == 0)
+        {
+            var under = hiddenGaps.OrderBy(kv => kv.Value).Select(kv => HiddenName(hidden!, kv.Key)).FirstOrDefault();
+            return new(key, null, null, null, $"Nothing drawn lies within {SupportReach:0} units below {p.Name}"
+                + (under is null ? "" : $"; {under} lies below it, hidden in this view") + ". Drop lowers only, onto a drawn surface.") { Detail = key };
+        }
+        var (onto, gap) = gaps.OrderBy(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => (kv.Key, kv.Value)).First();
+        float dist = gap;   // to the touch: the gap is exact, so the ref lands on the surface, neither above nor in it
+        // the landed place, read as any other: it must cross nothing drawn
+        var landed = Lowered(g, p, dist);
+        var after = Contacts(landed, key);
+        if (after.Crossing.Count > 0)
+        {
+            var b = after.Crossing.OrderBy(k => k == TerrainKey ? 1 : 0).ThenBy(k => k, StringComparer.Ordinal).First();
+            string them = b == TerrainKey ? "the terrain" : g.Refs[b].Name == p.Name ? $"another {p.Name}" : g.Refs[b].Name;
+            return new(key, null, null, null, $"{p.Name} would pass through {them} where it lands. Move it clear, then drop.") { Blocker = b, Detail = $"{key} would cross {b} {dist:0.##} units down" };
+        }
+        // what the view hides that it passes through: one it already crosses, or one it meets before it lands (C2)
+        var through = new List<string>();
+        if (hidden is not null && hidden.Refs.Count > 0)
+        {
+            var both = new Geometry();
+            both.Refs[key] = p;
+            foreach (var r in hidden.Refs.Values) if (r.Key != key) both.Refs[r.Key] = r;
+            through.AddRange(Contacts(both, key).Crossing);
+            through.AddRange(hiddenGaps.Where(kv => kv.Value < dist).OrderBy(kv => kv.Value).Select(kv => kv.Key));
+        }
+        var names = through.Distinct(StringComparer.Ordinal).Select(k => HiddenName(hidden!, k)).Distinct(StringComparer.Ordinal).ToList();
+        return new(key, dist, onto, g.Refs[onto].Name, null)
+        {
+            Hidden = names.Count == 0 ? null : $"It passes through {Names(names)}, hidden in this view.",
+            HiddenKeys = through.Distinct(StringComparer.Ordinal).ToList(),
+        };
     }
+
+    /// <summary>A copy of the scene with <paramref name="p"/> lowered by <paramref name="dz"/>.</summary>
+    static Geometry Lowered(Geometry g, Geometry.Ref p, float dz)
+    {
+        var q = new Geometry.Ref { Key = p.Key, Name = p.Name, Unassessed = p.Unassessed, At = p.At };
+        foreach (var v in p.V) { var w = v - new Vector3(0, 0, dz); q.V.Add(w); q.Box = q.Box.Add(w); }
+        q.I.AddRange(p.I);
+        var l = new Geometry();
+        foreach (var r in g.Refs.Values) l.Refs[r.Key] = r.Key == p.Key ? q : r;
+        return l;
+    }
+
+    static string HiddenName(Geometry hidden, string key) => key == TerrainKey ? "the terrain" : hidden.Refs.TryGetValue(key, out var r) ? r.Name : key;
+
+    /// <summary>"A", "A and B", "A, B and C", "A, B, C and 2 more".</summary>
+    static string Names(IReadOnlyList<string> n) => n.Count switch
+    {
+        1 => n[0],
+        2 => $"{n[0]} and {n[1]}",
+        3 => $"{n[0]}, {n[1]} and {n[2]}",
+        _ => $"{n[0]}, {n[1]}, {n[2]} and {n.Count - 3} more",
+    };
 
     /// <summary>"Planks passes through another Planks here. Move it clear, then drop.": each object once, by its name; one
     /// that shares the moved object's name is "another".</summary>

@@ -21,6 +21,8 @@
     <!-- trimmed copies of a real disable's re-check emits (Gate B step 1), for DisableTests -->
     <None Include="fixtures\disable-recheck\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\disable-recheck" />
     <None Include="fixtures\clash-merge\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\clash-merge" />
+    <!-- the shapes around the scaffold 259CA7:SurWR.esp that the app dumped in a real scene (item 51, C4), for DropRealGeometryTests -->
+    <None Include="fixtures\drop\*.json.gz" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\drop" />
     <!-- the binder's method inventory and its recorded replies (decoupling stage 0c), for BinderInventoryTests and BinderContractTests -->
     <None Include="fixtures\binder\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\binder" />
   </ItemGroup>

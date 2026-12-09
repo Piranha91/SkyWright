@@ -3069,14 +3069,21 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>Item 51: what Drop may land on: the shapes the view draws now (not switched off, hidden by a layer, by
     /// Isolate or by an eye in the key; <see cref="Pickable(PickShape)"/>), with the object's own shapes.</summary>
     internal static CaptureViews.Geometry DropScene(IEnumerable<PickShape> shapes, IReadOnlyCollection<PickShape> own) =>
-        CaptureViews.FromPickShapes(shapes.Where(s => !own.Contains(s) && Pickable(s)).Concat(own));
+        DropScene(shapes, own, ViewLayers.IsOn(Layer.Terrain));
+    internal static CaptureViews.Geometry DropScene(IEnumerable<PickShape> shapes, IReadOnlyCollection<PickShape> own, bool terrainShown) =>
+        CaptureViews.FromPickShapes(shapes.Where(s => !own.Contains(s) && Pickable(s, terrainShown)).Concat(own));
+
+    /// <summary>Item 51 (C2): what a view tool hides (<see cref="ViewState.HiddenByViewTool"/>, and the terrain when its layer
+    /// is off). Drop never lands on these, but names one it would pass through.</summary>
+    internal static CaptureViews.Geometry DropHiddenScene(IEnumerable<PickShape> shapes, IReadOnlyCollection<PickShape> own, ViewState view, bool terrainShown) =>
+        CaptureViews.FromPickShapes(shapes.Where(s => !own.Contains(s) && !Pickable(s, terrainShown)
+            && (s.Kind == PickKind.Terrain ? !terrainShown : s.Kind == PickKind.Ref && s.Mesh is { } m && view.HiddenByViewTool(m))));
 
     /// <summary>Item 51: Drop to surface on <paramref name="k"/>. It lands only on what is drawn, says what it landed on and
     /// tints it; a refused drop tints what is in the way. The sentence is short; the IDs are the tooltip.</summary>
     internal (string Said, string? Tip, bool Landed) DropNow(FormKey k)
     {
-        if (_viewState.ShowingOriginal) _viewState.ShowOriginal(false);     // measure where the edits put things
-        var (ans, said, tip) = DropOn(_session, _opt.PickShapes, k);
+        var (ans, said, tip) = DropOn(_session, _opt.PickShapes, k, _viewState, ViewLayers.IsOn(Layer.Terrain));
         if (ans.Refusal is null) AfterStage();
         string? marked = ans.Refusal is null ? (ans.Onto == CaptureViews.TerrainKey ? null : ans.Onto) : ans.Blocker;
         _viewState.MarkDrop(marked is not null && FormKey.TryFactory(marked, out var mk) ? mk : null, landed: ans.Refusal is null);
@@ -3085,17 +3092,24 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>Item 51, the one drop: measured on what the view draws (<see cref="DropScene"/>), staged as one lowering,
-    /// and said in a short sentence with the IDs apart for a tooltip.</summary>
-    internal static (CaptureViews.DropAnswer Answer, string Said, string? Tip) DropOn(EditSession session, IEnumerable<PickShape> shapes, FormKey k)
+    /// and said in a short sentence with the IDs apart for a tooltip. With <paramref name="view"/>, Show original is switched
+    /// off first, and a shape a view tool hides that the drop passes through is named in the same sentence (C2).</summary>
+    internal static (CaptureViews.DropAnswer Answer, string Said, string? Tip) DropOn(EditSession session, IEnumerable<PickShape> shapes, FormKey k,
+                                                                                    ViewState? view = null, bool? terrainOn = null)
     {
-        var ans = CaptureViews.Drop(DropScene(shapes, session.RefOf(k).Shapes), k.ToString());
+        if (view is { ShowingOriginal: true }) view.ShowOriginal(false);   // measure where the edits put things
+        bool terrainShown = terrainOn ?? ViewLayers.IsOn(Layer.Terrain);
+        var all = shapes as IReadOnlyCollection<PickShape> ?? shapes.ToList();
+        var own = session.RefOf(k).Shapes;
+        var ans = CaptureViews.Drop(DropScene(all, own, terrainShown), k.ToString(), view is null ? null : DropHiddenScene(all, own, view, terrainShown));
         if (ans.Refusal is { } why) return (ans, why, ans.Detail);
         var dist = ans.Distance!.Value;
         session.StageDelta(k, new Vector3(0, 0, -dist), Vector3.UnitZ, 0f);
         bool terrain = ans.Onto == CaptureViews.TerrainKey;
         var name = session.RefOf(k).Ref.BaseEditorId ?? k.ToString();
         var onto = terrain ? "the terrain" : ans.OntoName == name ? $"another {name}" : ans.OntoName;
-        return (ans, FormattableString.Invariant($"Lowered {name} {dist:0.##} units onto {onto}."), terrain ? k.ToString() : $"{k} onto {ans.Onto}");
+        var tip = (terrain ? k.ToString() : $"{k} onto {ans.Onto}") + (ans.HiddenKeys.Count > 0 ? $"; through {string.Join(", ", ans.HiddenKeys)}" : "");
+        return (ans, FormattableString.Invariant($"Lowered {name} {dist:0.##} units onto {onto}.") + (ans.Hidden is { } h ? " " + h : ""), tip);
     }
     (string Said, string? Tip, bool Landed) IWorkbenchScene.Drop(FormKey k) => DropNow(k);
 

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Numerics;
 using System.Text.Json;
 using Mutagen.Bethesda.Plugins;
@@ -9,25 +10,34 @@ using Xunit;
 
 namespace WorkbenchTests;
 
-/// <summary>Item 51, strict, on real geometry: the shapes the run copy's scene draws around the tilted scaffold 259CA7
-/// (written by the state tools' <c>dump_shapes</c> in the app, path in WB_DROP_SCENE). The scaffold moved as Piranha moved
-/// it drops onto a drawn surface under it or says there is none; a start that truly crosses another piece is refused.
-/// WB_DROP_OUT, when set, receives what each case found (and the reconstruction of his 00AB48 landing).</summary>
+/// <summary>Item 51, strict, on real geometry (C4): the shapes the run copy's scene drew around the tilted scaffold 259CA7,
+/// as the app's state tools dumped them (<c>dump_shapes</c>), trimmed to what the three placements below can reach and kept as
+/// a fixture (fixtures/drop/scene-259CA7.json.gz). Each answer is asserted exactly: the sentence, and the landing to the
+/// hundredth.</summary>
+[Trait("tier", "unit")]
 public sealed class DropRealGeometryTests
 {
     const string Scaffold = "259CA7:SurWR.esp";
 
     sealed record Scene(string Subject, List<PickShape> Shapes);
 
+    static readonly Lazy<Scene> Fixture = new(Load);
+
     static Scene Load()
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(Environment.GetEnvironmentVariable("WB_DROP_SCENE")!));
+        using var gz = new GZipStream(File.OpenRead(Path.Combine(AppContext.BaseDirectory, "fixtures", "drop", "scene-259CA7.json.gz")), CompressionMode.Decompress);
+        return Load(gz);
+    }
+
+    static Scene Load(Stream json)
+    {
+        using var doc = JsonDocument.Parse(json);
         var refs = new Dictionary<string, SceneRef>();
         var shapes = new List<PickShape>();
         foreach (var e in doc.RootElement.GetProperty("shapes").EnumerateArray())
         {
             var f = e.GetProperty("verts").EnumerateArray().Select(x => x.GetSingle()).ToArray();
-            var verts = Enumerable.Range(0, f.Length / 3).Select(i => TexturedScene.YUp(new Vector3(f[3 * i], f[3 * i + 1], f[3 * i + 2]))).ToArray();
+            var verts = Enumerable.Range(0, f.Length / 3).Select(i => TexturedScene.YUp(new Vector3(f[3 * i], f[3 * i + 1], f[3 * i + 2]))).ToArray();   // stored in Skyrim space
             var tris = e.GetProperty("tris").EnumerateArray().Select(x => x.GetInt32()).ToArray();
             var mesh = new GlMesh { IsHiddenByHost = !e.GetProperty("drawn").GetBoolean() };
             PickShape s;
@@ -56,57 +66,80 @@ public sealed class DropRealGeometryTests
         return (sc.Shapes.Where(s => !(s.Kind == PickKind.Ref && s.Ref.RefKey.ToString() == Scaffold)).Concat(own).ToList(), own);
     }
 
-    static readonly Dictionary<string, object?> Found = new();
-    static void Note(string what, object? o)
-    {
-        lock (Found)
-        {
-            Found[what] = o;
-            if (Environment.GetEnvironmentVariable("WB_DROP_OUT") is { } p) File.WriteAllText(p, JsonSerializer.Serialize(Found, new JsonSerializerOptions { WriteIndented = true }));
-        }
-    }
-    static object Said(CaptureViews.DropAnswer a) => new { a.Distance, a.Onto, a.OntoName, a.Refusal, a.Blocker, a.Detail };
+    static CaptureViews.DropAnswer DropAt(Vector3 d) => DropAt(Fixture.Value, d);
 
-    [WhenSetFact("WB_DROP_SCENE")]
-    public void TheScaffoldMovedAsHeMovedItDropsOntoADrawnSurfaceOrSaysThereIsNone()
+    static CaptureViews.DropAnswer DropAt(Scene sc, Vector3 d)
     {
-        var sc = Load();
-        Assert.Equal(Scaffold, sc.Subject);
-        var (all, own) = Moved(sc, new Vector3(191, 12, 237));
-        var a = CaptureViews.Drop(WorkbenchHost.DropScene(all, own), Scaffold);
-        Note("moved 191 east, 12 north, 237 up", Said(a));
-        Assert.Null(a.Blocker);                                            // not "already inside": it floats free
-        if (a.Refusal is { } why) Assert.StartsWith("Nothing drawn lies within", why);
-        else
-        {
-            Assert.NotNull(a.Onto);
-            Assert.True(a.Onto == CaptureViews.TerrainKey || all.Any(s => s.Kind == PickKind.Ref && s.Ref.RefKey.ToString() == a.Onto && WorkbenchHost.Pickable(s)),
-                        $"it landed on {a.Onto}, which the view does not draw");
-        }
-        // his landing (staged total 161.86 east, 113.25 south, 489.23 up after a drop of 265.72): which shapes it reaches,
-        // with every shape and with the drawn ones only
-        var (hisAll, hisOwn) = Moved(sc, new Vector3(161.86f, -113.25f, 489.23f + 265.72f));
-        Note("his 00AB48 landing, every shape", Said(CaptureViews.Drop(CaptureViews.FromPickShapes(hisAll), Scaffold)));
-        Note("his 00AB48 landing, drawn shapes only", Said(CaptureViews.Drop(WorkbenchHost.DropScene(hisAll, hisOwn), Scaffold)));
-        Note("00AB48 drawn in the dumped view", sc.Shapes.Where(s => s.Kind == PickKind.Ref && s.Ref.RefKey.ToString() == "00AB48:SurWR.esp").Select(s => WorkbenchHost.Pickable(s)).ToList());
+        var (all, own) = Moved(sc, d);
+        return CaptureViews.Drop(WorkbenchHost.DropScene(all, own, terrainShown: true), Scaffold);
     }
 
+    /// <summary>The trim kept what the drops reach: on the whole dump (WB_DROP_SCENE, the s8 run's i51/scene-259CA7.json) each
+    /// placement gets the answer it gets on the fixture, to the hundredth.</summary>
     [WhenSetFact("WB_DROP_SCENE")]
+    public void TheTrimmedFixtureAnswersAsTheWholeDumpDoes()
+    {
+        using var f = File.OpenRead(Environment.GetEnvironmentVariable("WB_DROP_SCENE")!);
+        var whole = Load(f);
+        foreach (var d in new[] { new Vector3(191, 12, 237), new Vector3(161.86f, -113.25f, 489.23f + 265.72f), new Vector3(161.86f, -113.25f, 489.23f), new Vector3(0, 0, 0) })
+        {
+            var (a, b) = (DropAt(whole, d), DropAt(d));
+            Assert.Equal((a.Refusal, a.Onto, a.Distance is { } x ? MathF.Round(x, 2) : (float?)null), (b.Refusal, b.Onto, b.Distance is { } y ? MathF.Round(y, 2) : (float?)null));
+        }
+    }
+
+    [Fact]
+    public void TheFixtureIsTheScaffoldsScene() => Assert.Equal(Scaffold, Fixture.Value.Subject);
+
+    /// <summary>Moved 191 east, 12 north and 237 up: its planks first touch a mountain flower 175.73 down (a triangle of the
+    /// scaffold over a vertex of the flower). The old rule cast only from its lowest 16 units, which were vertices no triangle
+    /// uses (80 of each piece's 236, down to 495 units below the planks), and said nothing lay below.</summary>
+    [Fact]
+    public void TheScaffoldMovedUpAndEastStopsOnTheFirstThingItsPlanksTouch()
+    {
+        var a = DropAt(new Vector3(191, 12, 237));
+        Assert.True(a.Refusal is null, "refused: " + a.Refusal);
+        Assert.Equal("0013D2:Update.esm", a.Onto);
+        Assert.Equal("TreeFloraMountainFlower02Blue", a.OntoName);
+        Assert.Equal(175.73f, a.Distance!.Value, 2);
+    }
+
+    /// <summary>His own drop, where he had staged the scaffold before it (161.86 east, 113.25 south, 489.23 + 265.72 up): nothing
+    /// drawn lies within reach below its planks. The 265.72 he saw was measured from the vertices no triangle uses, which met
+    /// 00AB48's plank while the planks themselves stayed in the air.</summary>
+    [Fact]
+    public void WhereHeStagedItNothingDrawnLiesWithinReachBelowItsPlanks()
+    {
+        var a = DropAt(new Vector3(161.86f, -113.25f, 489.23f + 265.72f));
+        Assert.Null(a.Distance);
+        Assert.Equal("Nothing drawn lies within 512 units below WRScafGuardTowerBase01Test. Drop lowers only, onto a drawn surface.", a.Refusal);
+    }
+
+    /// <summary>Where his drop left the scaffold (489.23 up, after the 265.72): its planks were still 449.66 above 00AB48's.
+    /// Dropped from there it lands on 00AB48 (a vertex of a plank over a triangle of 00AB48's).</summary>
+    [Fact]
+    public void WhereHisDropLeftItThePlanksStoodAboveTheNextPiece()
+    {
+        var a = DropAt(new Vector3(161.86f, -113.25f, 489.23f));
+        Assert.True(a.Refusal is null, "refused: " + a.Refusal);
+        Assert.Equal("00AB48:SurWR.esp", a.Onto);
+        Assert.Equal("WRScafGuardTowerBase01Test", a.OntoName);
+        Assert.Equal(449.66f, a.Distance!.Value, 2);
+    }
+
+    /// <summary>The scaffold's centre put on the centre of the next piece of the same scaffold, 00593D: their planks cross.</summary>
+    [Fact]
     public void AStartThatTrulyCrossesAnotherPieceIsRefused()
     {
-        var sc = Load();
-        // the scaffold's centre put on the centre of the next piece of the same scaffold, 00593D: their planks cross
+        var sc = Fixture.Value;
         Vector3 Centre(string key)
         {
             var v = sc.Shapes.Where(s => s.Kind == PickKind.Ref && s.Ref.RefKey.ToString() == key).SelectMany(s => s.Verts).Select(y => new Vector3(y.X, -y.Z, y.Y)).ToList();
             return (v.Aggregate(Vector3.Min) + v.Aggregate(Vector3.Max)) * 0.5f;
         }
-        var d = Centre("00593D:SurWR.esp") - Centre(Scaffold);
-        var (all, own) = Moved(sc, d);
-        var a = CaptureViews.Drop(WorkbenchHost.DropScene(all, own), Scaffold);
-        Note("moved onto 00593D's centre", Said(a));
+        var a = DropAt(Centre("00593D:SurWR.esp") - Centre(Scaffold));
         Assert.Null(a.Distance);
-        Assert.NotNull(a.Blocker);
-        Assert.Matches("^WRScafGuardTowerBase01Test passes through .+ here\\. Move it clear, then drop\\.$", a.Refusal);
+        Assert.Equal("00593D:SurWR.esp", a.Blocker);
+        Assert.Equal("WRScafGuardTowerBase01Test passes through another WRScafGuardTowerBase01Test here. Move it clear, then drop.", a.Refusal);
     }
 }
