@@ -71,7 +71,10 @@ const string ActorLine = "changed placed actors";
 // state-contact-route-v5 (2026-11-10): a collision marker's box the table measures solid is a route obstacle; placed actors a state
 // changes are read from their placement on their own coverage line; and the policy names the table (primitive-table=<sha12>|none),
 // so emits measured with and without it never compare.
-const string StatePolicyBase = "state-contact-route-v5|state-overlap-unmeasured-v1";
+// state-contact-route-v6 (2026-12-09): the route gate (_shared/RouteGate.cs, R42 to R112) decides before the route is
+// measured: over-cut ground or a navcut sphere near an object is Not tested, the band test is asked first, the stand
+// wherever a box meets the object, and the gate's window in height is the measurement's; an unread shape has its own key.
+const string StatePolicyBase = "state-contact-route-v6|state-overlap-unmeasured-v1";
 
 string Instance = HarnessTarget.Instance;
 string GamePath = HarnessTarget.Game;
