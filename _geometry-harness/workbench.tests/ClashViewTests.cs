@@ -150,6 +150,30 @@ public sealed class ClashViewTests
         Assert.Null(marks.OverlapKey());
     }
 
+    /// <summary>R24: when one object's model is not a closed solid, what is inside it cannot be measured; only the other way
+    /// is, so the view has an open shell, never "the space inside both": the key names the part shown and says why.</summary>
+    [Fact]
+    public void One_open_model_shows_the_part_buried_and_never_the_space_inside_both()
+    {
+        // the same two boxes as above, the crate's top left off: the crate's surface inside the scaffold is measured, the
+        // scaffold's inside the crate is refused
+        var a = Boxes.Box(0x912, new Vec3(0, 0, 0), new Vector3(100, 100, 60), name: "Scaffold", solid: true);
+        var b = Boxes.Box(0x913, new Vec3(100, 0, 0), new Vector3(50, 50, 50), name: "Crate", open: true);
+        var marks = new ConflictMarks();
+        marks.Through = () => true;
+        using var done = new ManualResetEventSlim();
+        marks.Changed += () => { if (marks.Buried is not null) done.Set(); };
+        marks.Set(a, b);
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "the overlap was not measured in 60 s");
+        Assert.True(marks.BuriedTriangles > 0, $"nothing of the crate was found inside the scaffold: {marks.Buried}");
+        var key = marks.OverlapKey()!.Value;
+        Assert.Equal("part of Crate buried in Scaffold", key.Words);
+        Assert.StartsWith("a yellow surface: part of Crate buried in Scaffold, drawn through anything in front (Draw through is on); not the space inside both, "
+                        + "because the other way could not be measured: Crate's model is not one closed solid, so what is inside it cannot be told (", key.Tip);
+        Assert.DoesNotContain("space inside both objects", key.Tip);
+        marks.Set(null, null);
+    }
+
     /// <summary>Item 63 (a): Draw through starts on; switched off, it stays off for the next scene in the session; Restore
     /// puts it back on, drawing the open clash through again, and says so.</summary>
     [Fact]

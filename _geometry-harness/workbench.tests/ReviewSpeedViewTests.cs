@@ -21,7 +21,7 @@ internal static class Boxes
 
     /// <summary>A box of half-size <paramref name="half"/> standing on <paramref name="at"/> (its base centre), in
     /// <paramref name="parts"/> stacked parts, each its own mesh and pick shape.</summary>
-    internal static RefOcclusion Box(uint id, Vec3 at, Vector3 half, int parts = 1, string name = "TestBox", bool solid = false)
+    internal static RefOcclusion Box(uint id, Vec3 at, Vector3 half, int parts = 1, string name = "TestBox", bool solid = false, bool open = false)
     {
         var key = Key(id);
         var r = new SceneRef("meshes\\test.nif", at, new Vec3(0, 0, 0), 1f, false, RefKey: key, BaseEditorId: name);
@@ -37,7 +37,8 @@ internal static class Boxes
             };
             var verts = local.Select(v => TexturedScene.YUp(new Vector3(v.X + at.X, v.Y + at.Y, v.Z + at.Z))).ToArray();
             var mesh = new GlMesh();
-            var ps = new PickShape { Kind = PickKind.Ref, Verts = verts, Tris = solid ? SolidTris : Tris, Ref = r, Mesh = mesh };
+            // open: the solid box with its top left off, a model that is not one closed solid (R24)
+            var ps = new PickShape { Kind = PickKind.Ref, Verts = verts, Tris = open ? SolidTris.Where((_, i) => i / 3 is not (2 or 3)).ToArray() : solid ? SolidTris : Tris, Ref = r, Mesh = mesh };
             ps.ComputeBounds();
             ro.Meshes.Add(mesh); ro.Shapes.Add(ps);
         }

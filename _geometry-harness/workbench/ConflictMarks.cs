@@ -58,6 +58,7 @@ internal sealed class ConflictMarks : IRenderOverlay
     RefOcclusion? _builtSel, _builtPartner;
     (int Sel, int Partner) _builtHidden;
     List<float> _selTris = new(), _partnerTris = new(), _overlapTris = new(), _buriedTris = new();
+    bool _bothMeasured;   // R24: each object's surface inside the other measured, so the buried parts close around the space inside both
     readonly List<OverlayLineSegment> _lines = new();
     List<(Vector3 A, Vector3 B)> _crossing = new();
     int _generation;
@@ -83,9 +84,12 @@ internal sealed class ConflictMarks : IRenderOverlay
     {
         if (Selected is null || Partner is null) return null;
         string through = Through() ? "drawn through anything in front (Draw through is on)" : "Draw through is off, so it shows only where nothing covers it";
-        if (_buriedTris.Count >= 18)
+        if (_buriedTris.Count >= 18 && _bothMeasured)
             return ("where they overlap: the space inside both",
                     $"a yellow solid: the space inside both objects, {through}; its edge, a band, is where their surfaces cross. {Buried?.Tip}".TrimEnd());
+        // R24: one way measured is an open shell, not the space inside both: the key says which part it is, and why
+        if (_buriedTris.Count >= 18 && Buried is { } part)
+            return (part.Words, $"a yellow surface: {part.Words}, {through}; not the space inside both, because the other way could not be measured: {part.Tip}");
         string band = CrossingSegments > 0 ? "where they pass into each other" : Overlap ?? "measuring where they cross";
         string why = Buried is { } b ? $"{b.Words}: {b.Tip}" : "measuring the space inside both";
         return (band, $"a band along where the two objects' surfaces meet, {through}; {why}");
@@ -205,7 +209,7 @@ internal sealed class ConflictMarks : IRenderOverlay
         _builtSel = Selected; _builtPartner = Partner;
         _selTris = Triangles(Selected); _partnerTris = Triangles(Partner);
         _builtHidden = (HiddenShapes(Selected), HiddenShapes(Partner));
-        _overlapTris = new(); _buriedTris = new(); _crossing = new(); Overlap = null; Buried = null;
+        _overlapTris = new(); _buriedTris = new(); _bothMeasured = false; _crossing = new(); Overlap = null; Buried = null;
         _measuring?.Cancel(); _burying?.Cancel();
         if (Selected is not { } a || Partner is not { } b) return;
         int gen = ++_generation;
@@ -250,12 +254,12 @@ internal sealed class ConflictMarks : IRenderOverlay
             var bInA = MeshVolume.SurfaceInside(mb, ma, resolution, BuriedWork, cts.Token);
             var buried = new List<float>();
             AddSoup(buried, aInB.Inside); AddSoup(buried, bInA.Inside);
-            return (buried, BuriedWords(nameA, aInB, nameB, bInA, buried.Count / 18));
+            return (buried, BuriedWords(nameA, aInB, nameB, bInA, buried.Count / 18), aInB.Status == "measured" && bInA.Status == "measured");
         }, cts.Token).ContinueWith(t =>
         {
             if (gen != _generation) return;
             BuriedSeconds = watch.Elapsed.TotalSeconds;
-            if (t.IsCompletedSuccessfully) (_buriedTris, Buried) = t.Result;
+            if (t.IsCompletedSuccessfully) (_buriedTris, Buried, _bothMeasured) = t.Result;
             else Buried = ("what each buries in the other was not measured",
                            t.IsCanceled ? "it took longer than 20 s" : $"it failed: {t.Exception?.GetBaseException().Message}");
             Changed?.Invoke();
@@ -305,7 +309,12 @@ internal sealed class ConflictMarks : IRenderOverlay
         string tip = string.Join("; ", new[] { Side(nameA, nameB, aInB), Side(nameB, nameA, bInA) }.Distinct()) + ".";
         bool refusedBoth = aInB.Status == "refused" && bInA.Status == "refused";
         bool cardsOnly = new[] { aInB.Reason, bInA.Reason }.Any(x => x is "solid: empty_mesh" or "surface: empty_mesh");
-        string words = triangles > 0 ? "buried inside the other"
+        // R24: with one way not measured, the part shown is only what of one is inside the other, said by name
+        var parts = new[] { (nameA, nameB, aInB), (nameB, nameA, bInA) }.Where(s => s.Item3.Inside is { TriangleCount: > 0 }).ToList();
+        bool both = aInB.Status == "measured" && bInA.Status == "measured";
+        string words = triangles > 0 && !both && parts.Count == 1 ? $"part of {parts[0].Item1} buried in {parts[0].Item2}"
+                     : triangles > 0 && !both ? $"parts of {nameA} and {nameB} buried in each other"
+                     : triangles > 0 ? "buried inside the other"
                      : refusedBoth && cardsOnly ? "nothing buried: leaf or grass cards have no inside"
                      : refusedBoth ? "what is buried cannot be shown" : "nothing buried in the other";
         return (words, tip);
