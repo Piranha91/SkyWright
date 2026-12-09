@@ -111,6 +111,45 @@ public sealed class ClashViewTests
         Assert.False(scaffold.Meshes[0].IsHiddenByHost, "Restore left an eye off");
     }
 
+    /// <summary>Item 63 (b): two objects that overlap show the space inside both as one solid: its surface closes around
+    /// exactly the shared box, inside both objects, and the key names it in one entry; it follows Draw through.</summary>
+    [Fact]
+    public void Two_overlapping_objects_show_the_space_inside_both_as_one_solid()
+    {
+        // a 200 x 200 x 120 box at the origin and a 100-unit cube pushed half out of its +X side: the shared space is
+        // x 50..100, y -50..50, z 0..100 (Skyrim space; the view is Y-up, so z is the view's Y)
+        var a = Boxes.Box(0x910, new Vec3(0, 0, 0), new Vector3(100, 100, 60), name: "Scaffold", solid: true);
+        var b = Boxes.Box(0x911, new Vec3(100, 0, 0), new Vector3(50, 50, 50), name: "Crate", solid: true);
+        var marks = new ConflictMarks();
+        bool through = true; marks.Through = () => through;
+        using var done = new ManualResetEventSlim();
+        marks.Changed += () => { if (marks.Buried is not null) done.Set(); };
+        marks.Set(a, b);
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "the overlap was not measured in 60 s");
+
+        var solid = marks.OverlapSolid;
+        Assert.True(solid.Count >= 18 * 12, $"the overlap solid has {solid.Count / 18} triangles, fewer than a box's 12: {marks.Buried} / {marks.Overlap}");
+        var corners = Enumerable.Range(0, solid.Count / 6).Select(i => new Vector3(solid[6 * i], solid[6 * i + 1], solid[6 * i + 2])).ToList();
+        Vector3 lo = new(corners.Min(c => c.X), corners.Min(c => c.Y), corners.Min(c => c.Z));
+        Vector3 hi = new(corners.Max(c => c.X), corners.Max(c => c.Y), corners.Max(c => c.Z));
+        var want = (lo: TexturedScene.YUp(new Vector3(50, -50, 0)), hi: TexturedScene.YUp(new Vector3(100, 50, 100)));
+        Vector3 wlo = Vector3.Min(want.lo, want.hi), whi = Vector3.Max(want.lo, want.hi);
+        float tol = 6f;                                                       // the measure's resolution is a few units
+        Assert.True(Vector3.Distance(lo, wlo) < tol && Vector3.Distance(hi, whi) < tol,
+            $"the overlap solid spans {lo} to {hi}, not the shared box {wlo} to {whi}");
+        // it is closed: every corner lies on the shared box's own faces, none out in either object alone
+        Assert.All(corners, c => Assert.True(c.X > wlo.X - tol && c.X < whi.X + tol && c.Y > wlo.Y - tol && c.Y < whi.Y + tol && c.Z > wlo.Z - tol && c.Z < whi.Z + tol,
+            $"a corner of the overlap solid at {c} is outside the space inside both"));
+
+        var key = marks.OverlapKey();
+        Assert.Equal("where they overlap: the space inside both", key?.Words);
+        Assert.Contains("drawn through anything in front (Draw through is on)", key?.Tip);
+        through = false;
+        Assert.Contains("Draw through is off, so it shows only where nothing covers it", marks.OverlapKey()?.Tip);
+        marks.Set(null, null);
+        Assert.Null(marks.OverlapKey());
+    }
+
     /// <summary>Item 63 (a): Draw through starts on; switched off, it stays off for the next scene in the session; Restore
     /// puts it back on, drawing the open clash through again, and says so.</summary>
     [Fact]

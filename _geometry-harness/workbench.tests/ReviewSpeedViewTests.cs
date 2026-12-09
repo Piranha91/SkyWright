@@ -13,12 +13,15 @@ namespace WorkbenchTests;
 internal static class Boxes
 {
     static readonly int[] Tris = { 0,1,2, 0,2,3, 4,5,6, 4,6,7, 0,1,5, 0,5,4, 1,2,6, 1,6,5, 2,3,7, 2,7,6, 3,0,4, 3,4,7 };
+    /// <summary>The same box with every face wound outward (the bottom faces down): a closed solid, for a test that asks
+    /// what is inside it.</summary>
+    static readonly int[] SolidTris = { 0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,1,5, 0,5,4, 1,2,6, 1,6,5, 2,3,7, 2,7,6, 3,0,4, 3,4,7 };
 
     internal static FormKey Key(uint id) => new(new ModKey("HcWbTest", ModType.Plugin), id);
 
     /// <summary>A box of half-size <paramref name="half"/> standing on <paramref name="at"/> (its base centre), in
     /// <paramref name="parts"/> stacked parts, each its own mesh and pick shape.</summary>
-    internal static RefOcclusion Box(uint id, Vec3 at, Vector3 half, int parts = 1, string name = "TestBox")
+    internal static RefOcclusion Box(uint id, Vec3 at, Vector3 half, int parts = 1, string name = "TestBox", bool solid = false)
     {
         var key = Key(id);
         var r = new SceneRef("meshes\\test.nif", at, new Vec3(0, 0, 0), 1f, false, RefKey: key, BaseEditorId: name);
@@ -34,7 +37,7 @@ internal static class Boxes
             };
             var verts = local.Select(v => TexturedScene.YUp(new Vector3(v.X + at.X, v.Y + at.Y, v.Z + at.Z))).ToArray();
             var mesh = new GlMesh();
-            var ps = new PickShape { Kind = PickKind.Ref, Verts = verts, Tris = Tris, Ref = r, Mesh = mesh };
+            var ps = new PickShape { Kind = PickKind.Ref, Verts = verts, Tris = solid ? SolidTris : Tris, Ref = r, Mesh = mesh };
             ps.ComputeBounds();
             ro.Meshes.Add(mesh); ro.Shapes.Add(ps);
         }

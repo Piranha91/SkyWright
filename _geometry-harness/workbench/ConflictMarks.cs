@@ -21,9 +21,9 @@ internal sealed class ConflictMarks : IRenderOverlay
     internal static GlVec3 OverlapColour => Palette.Gl(Palette.Role.Overlap);
     internal static GlVec3 BuriedColour => Palette.Gl(Palette.Role.Overlap);    // the buried part is the overlap too (the approved palette)
     internal static GlVec3 RouteColour => Palette.Gl(Palette.Role.Walkable);    // the path line a blocked-path row's object cuts
-    internal const string Legend = "a tint on the selected object and on the other object of the open clash; where the two meet, and the part of each "
-                                 + "buried inside the other drawn through it, in the overlap colour (Outlines draws their outlines and the line where "
-                                 + "they cross through anything in front; Settings > Colours names each colour)";
+    internal const string Legend = "a tint on the selected object and on the other object of the open clash; where they overlap, the space inside both "
+                                 + "as one solid in the overlap colour, its edge where their surfaces cross, drawn through while Draw through is on "
+                                 + "(Outlines draws their outlines and the line where they cross through anything in front; Settings > Colours names each colour)";
     internal const int MaxEdges = 40000;                                  // per reference; a whole building stays readable
     const float TintAlpha = 0.45f, OverlapAlpha = 0.9f, OutlineDim = 0.55f, BuriedAlpha = 0.55f;
     const double CreaseCos = 0.77;                                        // an edge between faces more than about 40° apart is drawn
@@ -69,6 +69,27 @@ internal sealed class ConflictMarks : IRenderOverlay
     /// <summary>What was found buried, for the key: words, and the detail for its tooltip. Null while measuring or with no pair.</summary>
     internal (string Words, string Tip)? Buried { get; private set; }
     internal int BuriedTriangles => _buriedTris.Count / 18;
+    /// <summary>Item 63 (b): the overlap as one solid, the space inside both objects. Its surface is each object's surface
+    /// buried in the other (both measured above), which together close around that space; its edge is the band where their
+    /// surfaces cross. Triangles of 18 floats (Y-up position and normal per corner).</summary>
+    internal IReadOnlyList<float> OverlapSolid => _buriedTris;
+    /// <summary>Whether Draw through is on (the host's switch): the overlap solid and its edge are drawn through anything in
+    /// front while it is, like the rest of the open clash, and hidden behind what covers them while it is not.</summary>
+    internal Func<bool> Through = () => true;
+
+    /// <summary>The key's one entry for the overlap, in the overlap colour: the solid when one was measured, else the band
+    /// where the surfaces cross, else what is being measured or why nothing shows. Null with no pair open.</summary>
+    internal (string Words, string Tip)? OverlapKey()
+    {
+        if (Selected is null || Partner is null) return null;
+        string through = Through() ? "drawn through anything in front (Draw through is on)" : "Draw through is off, so it shows only where nothing covers it";
+        if (_buriedTris.Count >= 18)
+            return ("where they overlap: the space inside both",
+                    $"a yellow solid: the space inside both objects, {through}; its edge, a band, is where their surfaces cross. {Buried?.Tip}".TrimEnd());
+        string band = CrossingSegments > 0 ? "where they pass into each other" : Overlap ?? "measuring where they cross";
+        string why = Buried is { } b ? $"{b.Words}: {b.Tip}" : "measuring the space inside both";
+        return (band, $"a band along where the two objects' surfaces meet, {through}; {why}");
+    }
 
     /// <summary>Every triangle edge of a reference, once each (the pick shapes, Y-up).</summary>
     internal static IEnumerable<(Vector3 A, Vector3 B)> Edges(RefOcclusion ro)
@@ -378,12 +399,14 @@ internal sealed class ConflictMarks : IRenderOverlay
             // leaf, grass and moss cards: tinted through their own texture's cut-out, so only the leaves take the colour
             CutOutTint(renderer, Partner, PartnerColour, context);
             CutOutTint(renderer, Selected, SelectedColour, context);
-            var overlap = _overlapTris;
-            if (overlap.Count >= 18) renderer.DrawOverlayTranslucentTint(overlap, OverlapColour, OverlapAlpha, none);
             if (InTheWayTris.Count >= 18) renderer.DrawOverlayTranslucentTint(InTheWayTris, InTheWayColour, InTheWayAlpha, none);
+            // item 63 (b): the overlap, one yellow solid (each object's surface buried in the other, shaded so its faces read
+            // as one body) with its edge, the band where the surfaces cross; through anything in front while Draw through is on
+            bool through = Through();
             var buried = _buriedTris;
-            // through the object it is buried in: it is inside, so behind that object's own surface
-            if (buried.Count >= 18) renderer.DrawOverlayTranslucentTint(buried, BuriedColour, BuriedAlpha, none, depthTested: false);
+            if (buried.Count >= 18) renderer.DrawOverlayTranslucentTint(buried, BuriedColour, BuriedAlpha, none, depthTested: !through);
+            var overlap = _overlapTris;
+            if (overlap.Count >= 18) renderer.DrawOverlayTranslucentTint(overlap, OverlapColour, OverlapAlpha, none, depthTested: !through);
             renderer.EndOverlaySurfacePass(st);
         }
         // the outlines, dimmed, and where they cross, bright: both through anything in front

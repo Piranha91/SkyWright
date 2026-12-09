@@ -36,7 +36,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     readonly OrbitCamera _camera = new() { NearPlane = ScenePick.NearPlane, FarPlane = 131072f, MaxDistance = 1_000_000f };
     readonly EditSession _session;
     readonly Gizmo _gizmo = new();
-    readonly ConflictMarks _marks = new();
+    readonly ConflictMarks _marks = new() { Through = () => ViewState.ThroughChoice };
     readonly ResultMarks _resultMarks = new();
     readonly RecheckPairReuse _proofPairs = new();
 
@@ -314,11 +314,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 ? Item(C(ConflictMarks.InTheWayColour), false, $"{NameOf(sel)}, selected: in the path's way", "tinted red: the object this row's check found closing the test path; Outlines shows its outline through anything in front")
                 : Item(C(ConflictMarks.SelectedColour), false, $"{NameOf(sel)}, selected", "tinted cyan; Outlines shows its outline through anything in front")));
         if (_marks.Enabled && _marks.Partner is { } par) _key.Children.Add(WithEye(par, Item(C(ConflictMarks.PartnerColour), false, $"{NameOf(par)}, the other object of the clash", "tinted magenta; Outlines shows its outline through anything in front")));
-        if (_marks.Enabled && _marks.Selected is not null && _marks.Partner is not null)
-            _key.Children.Add(Item(C(ConflictMarks.OverlapColour), false, _marks.CrossingSegments > 0 ? "where they pass into each other" : _marks.Overlap ?? "measuring where they cross",
-                                   "a band along where the two objects' own surfaces meet; Outlines shows the line where they cross through anything in front"));
-        if (_marks.Enabled && _marks.Selected is not null && _marks.Partner is not null && _marks.Buried is { } buried)
-            _key.Children.Add(Item(C(ConflictMarks.BuriedColour), false, buried.Words, buried.Tip));
+        // item 63 (b): one entry for the overlap, the solid inside both and its edge
+        if (_marks.Enabled && _marks.OverlapKey() is { } ov) _key.Children.Add(Item(C(ConflictMarks.OverlapColour), false, ov.Words, ov.Tip));
         if (_viewState?.DropMark is { } dm && DrawnRefs().FirstOrDefault(r => r.Ref.RefKey == dm.Key) is { } dro)
         {
             var (nm, landed) = (NameOf(dro), dm.Landed);
