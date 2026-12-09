@@ -73,24 +73,19 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         { throw new InvalidOperationException($"the file {Path.GetFileName(ex.ProfilePath)} of profile '{Profile}' could not be read, {off}; check that Windows lets you read the files in MO2's profile folder, then open the results again.", ex); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { throw new InvalidOperationException($"the check's load order could not be copied into the Work Folder '{workDir}', {off}; choose a Work Folder you can write to, then open the results again.", ex); }
+        var record = cand.Provenance?.GetValueOrDefault(SkyWright.Core.ScanPlugins.Key) is { } rec ? SkyWright.Core.ScanPlugins.Read(rec) : null;
         return this with
         {
             OrderProfileDir = staged,
             CheckPlugins = cand.Plugins.ToList(),
             AddedByCheck = added,
-            LeftOutByCheck = LeftOut(cand),
-            SwitchedOnByCheck = cand.Provenance?.GetValueOrDefault(SkyWright.Core.ScanPlugins.Key) is { } rec
-                ? SkyWright.Core.ScanPlugins.Read(rec)
-                    .SelectMany(m => m.SwitchedOn).ToHashSet(StringComparer.OrdinalIgnoreCase)
-                : null,
+            // B-10 (R93): both from the one record the check wrote (ScanPlugins), never the arm's own leftOut list
+            LeftOutByCheck = record?.SelectMany(m => m.LeftOut).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                             ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            SwitchedOnByCheck = record?.SelectMany(m => m.SwitchedOn).ToHashSet(StringComparer.OrdinalIgnoreCase),
             CheckWinners = winners,
         };
     }
-
-    static HashSet<string> LeftOut(HarnessShared.CandidateFile cand) =>
-        cand.Provenance?.GetValueOrDefault("leftOut") is { ValueKind: JsonValueKind.Array } list
-            ? list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A profile file another program holds, in one sentence: which file of which profile, what that stopped
     /// (<paramref name="so"/>) and to let MO2 finish, then <paramref name="then"/>.</summary>

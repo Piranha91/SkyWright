@@ -291,10 +291,15 @@ public sealed class CandidateProfileWriteTests : IDisposable
         b.Dispose();
         PutCell(extra, vcell);
         Save(extra, "SewersMod", Base);
-        // the check: SewersMod with Sewers.esp ticked, SewersExtra.esp left out (as runcontrol writes it)
+        // the check: SewersMod with Sewers.esp ticked, SewersExtra.esp left out, in the per-mod record runcontrol writes
+        // (B-10: the write reads that record, not the arm's own leftOut list, which this candidate does not carry)
         new CandidateFile(ConfigurationIdentity.CurrentSchema, "combined", "Test Drive", new[] { "OffMaster.esm", "Sewers.esp" },
             new[] { "SewersMod", "BaseMod" }, Array.Empty<string>(),
-            new Dictionary<string, System.Text.Json.JsonElement> { ["leftOut"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { "SewersExtra.esp" }) }).Write(OrderFile);
+            new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                [SkyWright.Core.ScanPlugins.Key] = System.Text.Json.JsonSerializer.SerializeToElement(new[]
+                    { new { mod = "SewersMod", kept = new[] { "Sewers.esp" }, leftOut = new[] { "SewersExtra.esp" }, switchedOn = Array.Empty<string>() } }),
+            }).Write(OrderFile);
         // (1) the modder enables SewersMod in MO2 and both its plugins are ticked in the Plugins tab
         File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), new[] { "OffMaster.esm", "Sewers.esp", "SewersExtra.esp" });
         File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*Sewers.esp", "*SewersExtra.esp" });
