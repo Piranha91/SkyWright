@@ -223,7 +223,7 @@ public static class ScopeRules
             if (sel.Contains(PyText.Lower(m))) continue;
             string folder = PyPath.Join(ctx.Folders.ModsDir, m);
             if (!Directory.Exists(folder)) continue;
-            foreach (string name in PyOrder.SortedByLowerKey(Directory.GetFiles(folder).Where(PluginFiles.IsPlugin).Select(PyPath.Name)))
+            foreach (string name in PyOrder.SortedByLowerKey(SkyWright.Core.PluginFile.NamesIn(folder)))
                 if (!found.ContainsKey(PyText.Lower(name))) found[PyText.Lower(name)] = m;
         }
         return found;

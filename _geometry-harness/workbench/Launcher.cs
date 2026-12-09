@@ -427,17 +427,11 @@ internal sealed class Launcher : IAsyncDisposable
         return $"opened profile '{prof}' of '{inst}' (game '{g}'): {Mods.Count(x => !x.Separator)} mod folder(s), {Mods.Count(x => x.Enabled && !x.Separator)} enabled";
     }
 
-    /// <summary>The plugin files directly in a mod folder, by name (none when the folder cannot be read).</summary>
+    /// <summary>The plugin files directly in a mod folder, by name (SkyWright.Core says which; none when the folder cannot
+    /// be read).</summary>
     static IReadOnlyList<string> PluginsIn(string folder)
     {
-        try
-        {
-            return Directory.Exists(folder)
-                ? Directory.EnumerateFiles(folder).Select(Path.GetFileName).OfType<string>()
-                           .Where(f => PluginFile.Extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
-                           .Order(StringComparer.OrdinalIgnoreCase).ToList()
-                : Array.Empty<string>();
-        }
+        try { return PluginFile.NamesIn(folder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
     }
 

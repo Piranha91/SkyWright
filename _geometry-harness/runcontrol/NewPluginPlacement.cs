@@ -15,9 +15,7 @@ public static class NewPluginPlacement
         foreach (string mod in switchedOnStrongestFirst.Reverse())
         {
             string folder = PyPath.Join(modsDir, mod);
-            var files = Directory.Exists(folder)
-                ? PyOrder.SortedByLowerKey(Directory.GetFiles(folder).Where(PluginFiles.IsPlugin).Select(PyPath.Name))
-                : [];
+            var files = PyOrder.SortedByLowerKey(SkyWright.Core.PluginFile.NamesIn(folder));
             foreach (string f in Py.Strs(names.Many(files)))
                 if (have.Add(PyText.Lower(f))) added.Add(f);
         }

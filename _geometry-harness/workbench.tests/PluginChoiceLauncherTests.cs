@@ -40,6 +40,18 @@ public sealed class PluginChoiceLauncherTests : IDisposable
 
     static LauncherMod Mod(Launcher l, string name) => l.Mods.Single(m => m.Name == name);
 
+    /// <summary>R17: which files of a mod folder are its plugins is one rule in SkyWright.Core (PluginFile.NamesIn), which the
+    /// Start tab and the scan both call: the files directly in the folder that end in .esp, .esm or .esl, whatever the case;
+    /// not a backup, not a text file, not a folder named like a plugin.</summary>
+    [Fact]
+    public void A_mods_plugins_are_the_files_in_its_folder_that_end_in_a_plugin_extension()
+    {
+        Directory.CreateDirectory(Path.Combine(Inst, "mods", "Odd", "Sub.esp"));
+        foreach (var f in new[] { "A.esp", "B.ESM", "c.esl", "notes.esp.bak", "x.txt" }) File.WriteAllText(Path.Combine(Inst, "mods", "Odd", f), "");
+        File.WriteAllLines(Path.Combine(Inst, "profiles", "P", "modlist.txt"), new[] { "+Odd", "+Multi", "+One" });
+        Assert.Equal(new[] { "A.esp", "B.ESM", "c.esl" }, Mod(Open(), "Odd").Plugins);
+    }
+
     [Fact]
     public void Ticking_a_mod_ticks_all_its_plugins_and_some_ticked_is_the_mixed_state()
     {

@@ -5,10 +5,11 @@ namespace RunControl;
 /// <summary>What the controller reads from a plugin file, through the probes' own header reader (PluginHeader).</summary>
 public static class PluginFiles
 {
-    public static readonly string[] Suffixes = [".esp", ".esm", ".esl"];
+    /// <summary>The plugin extensions: SkyWright.Core's list, not one of runcontrol's own.</summary>
+    public static readonly string[] Suffixes = SkyWright.Core.PluginFile.Extensions;
 
-    /// <summary>A file whose name ends in a plugin extension.</summary>
-    public static bool IsPlugin(string path) => Suffixes.Contains(PyText.Lower(PyPath.Suffix(path)));
+    /// <summary>A file whose name ends in a plugin extension (SkyWright.Core's rule).</summary>
+    public static bool IsPlugin(string path) => SkyWright.Core.PluginFile.IsPlugin(path);
 
     static PluginHeader Read(string path) =>
         PluginHeader.TryRead(path)

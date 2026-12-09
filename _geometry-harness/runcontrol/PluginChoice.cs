@@ -73,14 +73,9 @@ public sealed class PluginChoice
     /// <summary>R13: every plugin each ticked mod shows ticked (its choice, or MO2's checked plugins of it), mod by mod.</summary>
     public IReadOnlyList<(string Mod, string Plugin)> ShownTicked => _shownTicked;
 
-    /// <summary>The plugin files in one mod folder, by name.</summary>
-    public static HashSet<string> PluginFilesOf(string modsDir, string mod)
-    {
-        string folder = PyPath.Join(modsDir, mod);
-        return Directory.Exists(folder)
-            ? new HashSet<string>(Directory.GetFiles(folder).Where(PluginFiles.IsPlugin).Select(PyPath.Name), StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    }
+    /// <summary>The plugin files in one mod folder, by name (SkyWright.Core says which files those are).</summary>
+    public static HashSet<string> PluginFilesOf(string modsDir, string mod) =>
+        new(SkyWright.Core.PluginFile.NamesIn(PyPath.Join(modsDir, mod)), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether a plugin loads, given the mod folder whose copy the view reads (null for the game's Data, the
     /// overwrite folder, or a folder not known). A plugin of a mod with a choice loads only when ticked; and a plugin is
