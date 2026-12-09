@@ -96,7 +96,8 @@ public sealed class PluginChoiceLauncherTests : IDisposable
     public void A_mod_with_one_plugin_has_no_plugin_ticks_and_a_wrong_plugin_is_refused()
     {
         var l = Open();
-        Assert.Equal("'One' has one plugin; tick the mod itself.",
+        // V4-6: the arrow's sentence; this fixture has no loadorder.txt or plugins.txt, so what MO2 checks is not known
+        Assert.Equal("'One' has one plugin, so the mod's own box is its tick.",
             Assert.Throws<InvalidOperationException>(() => l.SelectPlugins("One", new[] { "One.esp" }, "set")).Message);
         Assert.Equal("'Nope.esp' is not a plugin of 'Multi'; its plugins are Extra.esp, Lib.esm, Main.esp.",
             Assert.Throws<InvalidOperationException>(() => l.SelectPlugins("Multi", new[] { "Nope.esp" }, "set")).Message);
@@ -170,7 +171,8 @@ public sealed class PluginChoiceLauncherTests : IDisposable
                 }
 
                 Assert.False(LauncherView.IsExpanded("Multi"));                                    // collapsed by default
-                Assert.Equal("'One' has one plugin and MO2 has it checked, so the mod's own box is its tick.",
+                // V4-6: no loadorder.txt or plugins.txt here, so what MO2 checks is not known and the sentence does not say it
+                Assert.Equal("'One' has one plugin, so the mod's own box is its tick.",
                     Assert.Throws<InvalidOperationException>(() => LauncherView.Expand("One", true)).Message);
                 Shot("collapsed");
                 LauncherView.Expand("Multi", true);
@@ -197,6 +199,62 @@ public sealed class PluginChoiceLauncherTests : IDisposable
             }
             catch (Exception ex) { failed = ex; }
         });
+        if (failed is not null) throw new Xunit.Sdk.XunitException(failed.ToString());
+    }
+
+    /// <summary>V4-6: why a mod shows no plugin list is one sentence per case, said the same by the arrow (expand_mod) and by
+    /// SelectPlugins: one plugin MO2 has checked, one in a mod MO2 has disabled, no plugin, and a folder that cannot be read
+    /// (Core's R94 sentence, not "no plugins").</summary>
+    [Fact]
+    public void V4_6_a_mod_without_a_plugin_list_says_why_the_same_on_the_arrow_and_its_ticks()
+    {
+        foreach (var d in new[] { "Off", "Empty", "Locked" }) Directory.CreateDirectory(Path.Combine(Inst, "mods", d));
+        File.WriteAllText(Path.Combine(Inst, "mods", "Off", "Off.esp"), "");
+        File.WriteAllText(Path.Combine(Inst, "mods", "Locked", "Locked.esp"), "");
+        // Locked is disabled: an enabled folder that cannot be read stops the Start tab's check list before this (WhyNotHere
+        // lists every enabled folder; reported to the coordinator, B-13's area)
+        File.WriteAllLines(Path.Combine(Inst, "profiles", "P", "modlist.txt"), new[] { "+Multi", "+One", "-Off", "+Empty", "-Locked" });
+        File.WriteAllLines(Path.Combine(Inst, "profiles", "P", "loadorder.txt"), new[] { "Lib.esm", "Main.esp", "Extra.esp", "One.esp", "Off.esp", "Locked.esp" });
+        File.WriteAllLines(Path.Combine(Inst, "profiles", "P", "plugins.txt"), new[] { "*Lib.esm", "*Main.esp", "*Extra.esp", "*One.esp", "Off.esp", "*Locked.esp" });
+        string locked = Path.Combine(Inst, "mods", "Locked");
+        var info = new DirectoryInfo(locked);
+        var sec = info.GetAccessControl();
+        var deny = new System.Security.AccessControl.FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+            System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny);
+        sec.AddAccessRule(deny);
+        info.SetAccessControl(sec);
+        Exception? failed = null;
+        try
+        {
+            ShellCollection.Ui.Value.Invoke(() =>
+            {
+                try
+                {
+                    var l = Open(Shell.Launcher);
+                    LauncherView.Build();
+                    LauncherView.Fill();                                                           // the arrows of this profile's mods only
+                    // the fixture: what each mod holds as the Start tab read it
+                    Assert.Empty(Mod(l, "Locked").Plugins);
+                    Assert.NotNull(Mod(l, "Locked").Unreadable);
+                    Assert.False(Mod(l, "Off").Enabled);
+                    Assert.Empty(Mod(l, "Off").NotLoaded);                                         // R13: none for a mod MO2 has off
+                    void Says(string mod, string sentence)
+                    {
+                        Assert.Equal(sentence, Assert.Throws<InvalidOperationException>(() => LauncherView.Expand(mod, true)).Message);
+                        Assert.Equal(sentence, Assert.Throws<InvalidOperationException>(() => l.SelectPlugins(mod, new[] { mod + ".esp" }, "set")).Message);
+                    }
+                    Says("One", "'One' has one plugin and MO2 has it checked, so the mod's own box is its tick.");
+                    Says("Off", "'Off' has one plugin and MO2 has the mod disabled, so the mod's own box is its tick; ticked, it is scanned as if enabled.");
+                    Says("Empty", "'Empty' has no plugins, so it has no plugin list to open.");
+                    var unreadable = Mod(l, "Locked").Unreadable!;
+                    Assert.StartsWith($"the folder {locked} cannot be read (", unreadable);
+                    Assert.EndsWith("); check that Windows lets you open it, then try again.", unreadable);
+                    Says("Locked", unreadable);
+                }
+                catch (Exception ex) { failed = ex; }
+            });
+        }
+        finally { sec.RemoveAccessRule(deny); info.SetAccessControl(sec); }
         if (failed is not null) throw new Xunit.Sdk.XunitException(failed.ToString());
     }
 

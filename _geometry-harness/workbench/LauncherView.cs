@@ -604,9 +604,8 @@ internal static class LauncherView
         if (!Expanders.TryGetValue(mod.Trim(), out var e))
             throw new InvalidOperationException(L.Mods.FirstOrDefault(m => string.Equals(m.Name, mod.Trim(), StringComparison.OrdinalIgnoreCase)) is not { } found
                 ? $"'{mod}' is not a mod in the Start tab's list."
-                // B-14: a mod gets a list when it has two plugins or MO2 has one of them unchecked (R77); say which rule applies
-                : found.Plugins.Count == 0 ? $"'{mod}' has no plugins, so it has no plugin list to open."
-                : $"'{mod}' has one plugin and MO2 has it checked, so the mod's own box is its tick.");
+                // B-14, V4-6: why it has no list, from the mod's one sentence (a folder that cannot be read says R94's)
+                : found.NoListWhy ?? $"'{found.Name}' has no plugin list to open.");
         e.List.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         e.Arrow.Text = open ? "▾" : "▸";
         return $"{mod}: plugin list {(open ? "shown" : "hidden")}";

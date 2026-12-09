@@ -41,6 +41,17 @@ internal sealed record LauncherMod(string Name, int Priority, bool Enabled, bool
     /// <summary>R94: the one sentence for a mod folder that cannot be read (SkyWright.Core); such a mod shows no plugins and
     /// cannot be ticked.</summary>
     internal string? Unreadable { get; init; }
+    /// <summary>V4-6: whether what the profile loads was read (loadorder.txt and plugins.txt both there), so that
+    /// <see cref="NotLoaded"/> says what MO2 checks.</summary>
+    internal bool LoadsKnown { get; init; }
+    /// <summary>V4-6, B-14: the one sentence for why the mod shows no plugin list (the arrow, expand_mod and
+    /// <see cref="Launcher.SelectPlugins"/> all say it); null when it shows one. A list shows for a mod with two plugins or
+    /// with one MO2 has unchecked (R77).</summary>
+    internal string? NoListWhy => HasPluginList ? null
+        : Unreadable ?? (Plugins.Count == 0 ? $"'{Name}' has no plugins, so it has no plugin list to open."
+        : !Enabled ? $"'{Name}' has one plugin and MO2 has the mod disabled, so the mod's own box is its tick; ticked, it is scanned as if enabled."
+        : LoadsKnown ? $"'{Name}' has one plugin and MO2 has it checked, so the mod's own box is its tick."
+        : $"'{Name}' has one plugin, so the mod's own box is its tick.");
     /// <summary>R79, R93: the mod named for the page by the one rule of the scan's record (SkyWright.Core.ScanPlugins):
     /// "Multi" as the profile has it, "Main.esp of Multi" with plugins left out, "Multi with Extra.esp, which MO2 has off".</summary>
     internal string Words => ScanPlugins.Words(new ScanPluginsMod(Name, TickedPlugins.OrderBy(p => p.ToLowerInvariant(), StringComparer.Ordinal).ToList(),
@@ -436,7 +447,7 @@ internal sealed class Launcher : IAsyncDisposable
                 var (plugins, unreadable) = sep || unmanaged ? ((IReadOnlyList<string>)Array.Empty<string>(), (string?)null) : PluginsIn(Path.Combine(folders.ModsDir, name));
                 Mods.Add(new LauncherMod(name, lines.Count - 1 - i, lines[i][0] != '-', sep)
                 {
-                    Unmanaged = unmanaged, Plugins = plugins, Unreadable = unreadable,
+                    Unmanaged = unmanaged, Plugins = plugins, Unreadable = unreadable, LoadsKnown = loads is not null,
                     // R84: the profile's default for the mod, from the rule's one owner
                     NotLoaded = plugins.Except(ProfilePlugins.ShownTicked(plugins, lines[i][0] != '-', loads), StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase),
                     AlwaysLoaded = plugins.Where(p => always?.Contains(p) == true).ToHashSet(StringComparer.OrdinalIgnoreCase),
@@ -674,8 +685,7 @@ internal sealed class Launcher : IAsyncDisposable
             var m = Mods.FirstOrDefault(x => string.Equals(x.Name, (mod ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"'{mod}' is not a mod folder of profile '{Profile}'.");
             if (m.Unmanaged || m.Separator) throw new InvalidOperationException($"'{m.Name}' is not a mod folder, so it has no plugins to tick.");
-            if (!m.HasPluginList)
-                throw new InvalidOperationException($"'{m.Name}' has {(m.Plugins.Count == 0 ? "no plugin" : "one plugin")}; tick the mod itself.");
+            if (m.NoListWhy is { } noList) throw new InvalidOperationException(noList);   // V4-6: the one sentence, as the arrow says it
             var want = (plugins ?? Array.Empty<string>()).Select(p => p.Trim()).ToList();
             foreach (var p in want)
                 if (!m.Plugins.Contains(p, StringComparer.OrdinalIgnoreCase))
