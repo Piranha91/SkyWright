@@ -106,18 +106,26 @@ public static class CaptureViews
             return r;
         }
 
-        /// <summary>A shape's world vertices in viewer Y-up space (the upload's own) and its triangle indices.</summary>
+        /// <summary>A shape's world vertices in viewer Y-up space (the upload's own) and its triangle indices. Only the vertices
+        /// a triangle uses are kept: a shape can carry others (the scaffold pieces of item 51 carry 80 of 236, down to 495 units
+        /// below their planks), and they are no surface, so they must not reach the box, the support band or a drop.</summary>
         public void Add(string key, string name, Vector3[] wpYUp, int[] indices)
         {
             var r = Get(key, name);
-            int b = r.V.Count;
-            foreach (var y in wpYUp)
+            var at = new int[wpYUp.Length];
+            Array.Fill(at, -1);
+            foreach (var i in indices)
             {
-                var s = new Vector3(y.X, -y.Z, y.Y);
-                r.V.Add(s);
-                r.Box = r.Box.Add(s);
+                if (at[i] < 0)
+                {
+                    var y = wpYUp[i];
+                    var s = new Vector3(y.X, -y.Z, y.Y);
+                    at[i] = r.V.Count;
+                    r.V.Add(s);
+                    r.Box = r.Box.Add(s);
+                }
+                r.I.Add(at[i]);
             }
-            foreach (var i in indices) r.I.Add(b + i);
         }
 
         public void MarkUnassessed(string key, string name, string why, Vector3 at)
