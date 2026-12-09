@@ -47,38 +47,61 @@ enum PlaneOrigin { Standing, Inherited, Added, Moved }
 /// draws a ring of cells, and a recentre moves among them without building the planes again.</summary>
 sealed class PlanePlacers
 {
-    readonly Dictionary<FormKey, HashSet<string>> _by = new();
-    readonly Dictionary<(int X, int Y), FormKey> _at = new();
+    // R95: who places references is kept by PLACE: an interior cell, or an exterior grid square of a worldspace. An
+    // ordinary reference counts at its holding cell's square; a worldspace's persistent reference, which the one persistent
+    // cell holds wherever it stands (that cell "lies" at grid 0,0), counts at the square of its own position.
+    readonly record struct Place(FormKey Cell, FormKey Worldspace, int X, int Y);
+    readonly Dictionary<Place, HashSet<string>> _by = new();
+    readonly Dictionary<FormKey, Place> _placeOf = new();
+
+    static Place Square(FormKey ws, float x, float y) => new(FormKey.Null, ws, (int)MathF.Floor(x / 4096f), (int)MathF.Floor(y / 4096f));
+
+    /// <summary>The cells the walk hands over that count: every cell of the target's worldspace (an edge or large-list
+    /// reference admitted from beyond the ring is judged in its own square, and a persistent reference anywhere counts where
+    /// it stands), and the target and ring cells (an interior target). Program.cs's walk calls exactly this, after
+    /// <see cref="WinningRefWalk.Classify"/>.</summary>
+    public void ObserveWalked(CellPlacements cp, string plugin, bool isTarget, bool inRing, FormKey targetWorldspace)
+    {
+        if (isTarget || inRing || (!cp.Interior && !targetWorldspace.IsNull && cp.Worldspace == targetWorldspace)) Observe(cp, plugin);
+    }
 
     /// <summary>One drawn cell of one plugin that places references in it.</summary>
     public void Observe(CellPlacements cp, string plugin)
     {
-        if (!_by.TryGetValue(cp.Cell, out var set)) _by[cp.Cell] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        set.Add(plugin);
-        // where the cell lies, for the persistent planes; a worldspace's persistent cell holds only persistent references
-        // and lies nowhere
-        if (!cp.Interior && cp.Grid is { } g && cp.Refs.Any(r => !r.Persistent)) _at[g] = cp.Cell;
+        bool exterior = !cp.Interior && !cp.Worldspace.IsNull;
+        // the persistent cell holds only persistent references and lies nowhere; any other exterior cell lies at its grid
+        bool persistentCell = exterior && cp.Refs.Count > 0 && cp.Refs.All(r => r.Persistent);
+        Place own = exterior && cp.Grid is { } g && !persistentCell ? new(FormKey.Null, cp.Worldspace, g.X, g.Y) : new(cp.Cell, FormKey.Null, 0, 0);
+        if (!persistentCell) _placeOf[cp.Cell] = own;
+        foreach (var r in cp.Refs)
+            Add(exterior && r.Persistent ? Square(cp.Worldspace, r.Position.X, r.Position.Y) : own, plugin);
     }
 
-    public void Clear() { _by.Clear(); _at.Clear(); }
+    void Add(Place p, string plugin)
+    {
+        if (!_by.TryGetValue(p, out var set)) _by[p] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        set.Add(plugin);
+    }
+
+    public void Clear() { _by.Clear(); _placeOf.Clear(); }
 
     /// <summary>Owned copy for a prepared cell.</summary>
     public PlanePlacers Copy()
     {
         var c = new PlanePlacers();
         foreach (var (k, v) in _by) c._by[k] = new HashSet<string>(v, StringComparer.OrdinalIgnoreCase);
-        foreach (var (k, v) in _at) c._at[k] = v;
+        foreach (var (k, v) in _placeOf) c._placeOf[k] = v;
         return c;
     }
 
-    /// <summary>The cell a plane stands in: the cell that holds its record; for a persistent plane of a worldspace, which the
-    /// worldspace's one persistent cell holds wherever the plane stands, the drawn cell at its position.</summary>
-    public FormKey CellOf(PlacedRef plane, FormKey recordCell, bool interior)
-        => !interior && plane.Persistent
-           && _at.TryGetValue(((int)MathF.Floor(plane.Position.X / 4096f), (int)MathF.Floor(plane.Position.Y / 4096f)), out var c) ? c : recordCell;
-
-    /// <summary>Whether a checked plugin places references in the cell.</summary>
-    public bool EditedBy(FormKey cell, IReadOnlySet<string> checkedPlugins) => _by.TryGetValue(cell, out var s) && s.Overlaps(checkedPlugins);
+    /// <summary>Whether a checked plugin places references where the plane stands: a persistent plane of a worldspace at
+    /// the square of its position; any other plane at its holding cell's place.</summary>
+    public bool EditedBy(PlacedRef plane, FormKey recordCell, FormKey worldspace, bool interior, IReadOnlySet<string> checkedPlugins)
+    {
+        Place at = !interior && plane.Persistent && !worldspace.IsNull ? Square(worldspace, plane.Position.X, plane.Position.Y)
+                 : _placeOf.TryGetValue(recordCell, out var p) ? p : new(recordCell, FormKey.Null, 0, 0);
+        return _by.TryGetValue(at, out var s) && s.Overlaps(checkedPlugins);
+    }
 }
 
 static class PlaneOrigins
@@ -95,10 +118,10 @@ static class PlaneOrigins
 
     /// <summary>One plane of the scene, judged against the cell it stands in (R63): what the scene asks for every plane it
     /// draws, the target cell's and the ring's alike.</summary>
-    public static PlaneOrigin Of(PlacedRef plane, PlaneHistory? history, FormKey recordCell, bool interior, PlanePlacers placers,
-                                 IReadOnlySet<string> checkedPlugins, IReadOnlySet<string> masters)
+    public static PlaneOrigin Of(PlacedRef plane, PlaneHistory? history, FormKey recordCell, FormKey worldspace, bool interior,
+                                 PlanePlacers placers, IReadOnlySet<string> checkedPlugins, IReadOnlySet<string> masters)
         => Classify(history?.DefinedBy ?? plane.FormKey.ModKey.FileName.String, history?.ChangedBy, checkedPlugins, masters,
-                    placers.EditedBy(placers.CellOf(plane, recordCell, interior), checkedPlugins));
+                    placers.EditedBy(plane, recordCell, worldspace, interior, checkedPlugins));
 
     /// <summary>The origin in the hover's words.</summary>
     public static string Words(PlaneRender p) => p.Origin switch

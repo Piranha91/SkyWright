@@ -2345,7 +2345,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     if (!ViewProbe.PlaneHistory.IsBethesda(plgName) && !cellContestedBy.Contains(plgName)) cellContestedBy.Add(plgName);
                 }
                 // R63: who places references is kept for every drawn cell, the ring's too: each plane is judged in its own
-                if (isTarget || inRing) planePlacers.Observe(cp, plgName);
+                planePlacers.ObserveWalked(cp, plgName, isTarget, inRing, targetWorldspace);   // R95: one entry, the test's too
             }
             walkCellsSw.Stop();
         }
@@ -4497,7 +4497,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 string definedBy = h?.DefinedBy ?? r.FormKey.ModKey.FileName.String;
                 var prov = h?.Classify(cellContestedBy.Count > 0) ?? ViewProbe.PlaneProvenance.Added;
                 var origin = ViewProbe.PlaneOrigins.Of(r, h, refCellOf.TryGetValue(r.FormKey, out var ownCell) ? ownCell : FormKey.Null,
-                                                       interior, planePlacers, checkedPlugins, checkedMasters.Value);
+                                                       targetWorldspace, interior, planePlacers, checkedPlugins, checkedMasters.Value);
                 planes.Add(new ViewProbe.PlaneRender(r.FormKey, kind.Value,
                     new System.Numerics.Vector3(prim.Bounds.X, prim.Bounds.Y, prim.Bounds.Z),
                     new System.Numerics.Vector3(r.Position.X, r.Position.Y, r.Position.Z),

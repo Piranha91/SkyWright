@@ -92,14 +92,70 @@ public class PlaneOriginTests
             foreach (var (plugin, cp) in walk)
             {
                 foreach (var r in cp.Refs) { cellOf[r.FormKey] = cp.Cell; if (r.Primitive is not null) PlaneHistory.Record(hist, r, plugin); }
-                placers.Observe(cp, plugin);
+                // R95: as Program.cs's walk hands each cell over: the winning walk's own classification, then the one entry
+                var (isTarget, inRing) = WinningRefWalk.Classify(cp, target, interior: false, ringRefs: true, ws, (0, 0));
+                placers.ObserveWalked(cp, plugin, isTarget, inRing, ws);
             }
-            PlaneOrigin Of(FormKey k, bool persists, float x) => PlaneOrigins.Of(At(k, x, 100, persists), hist[k], cellOf[k], interior: false, placers, chk, masters);
+            PlaneOrigin Of(FormKey k, bool persists, float x) => PlaneOrigins.Of(At(k, x, 100, persists), hist[k], cellOf[k], ws, interior: false, placers, chk, masters);
             return (Of(inTarget, false, 100), Of(inNeighbour, false, 4200), Of(held, true, 5000), Of(heldNear, true, 300));
         }
 
         Assert.Equal((PlaneOrigin.Inherited, PlaneOrigin.Standing, PlaneOrigin.Standing, PlaneOrigin.Inherited), Scene(checkedPlacesInNeighbour: false));
         Assert.Equal((PlaneOrigin.Inherited, PlaneOrigin.Inherited, PlaneOrigin.Inherited, PlaneOrigin.Inherited), Scene(checkedPlacesInNeighbour: true));
+    }
+
+    /// <summary>R95: the checked mod's persistent references count where they stand, and the cells beyond the ring count
+    /// for the planes admitted from them. Skyrim.esm places a plane in the target (grid 0,0), one in a cell beyond the ring
+    /// (grid 3,0, admitted as an edge or large-list reference), and a persistent plane standing at grid (0,1), where no
+    /// drawn cell with ordinary references lies. Through the walk's own entry (WinningRefWalk.Classify, then
+    /// PlanePlacers.ObserveWalked) and the one function the scene asks per plane.</summary>
+    [Fact]
+    public void R95_persistent_references_count_where_they_stand_and_cells_beyond_the_ring_count_for_their_planes()
+    {
+        var ws = FormKey.Factory("00003C:Skyrim.esm");
+        FormKey target = FormKey.Factory("009001:Skyrim.esm"), far = FormKey.Factory("009003:Skyrim.esm"), persistent = FormKey.Factory("009000:Skyrim.esm");
+        FormKey inTarget = FormKey.Factory("0A0001:Skyrim.esm"), inFar = FormKey.Factory("0A0005:Skyrim.esm"), away = FormKey.Factory("0A0006:Skyrim.esm");
+        PlacedRef At(FormKey k, float x, float y, bool persists = false) => Plane(k, x) with { Position = new Vec3(x, y, 0), Persistent = persists };
+        PlacedRef Thing(string k, float x, float y, bool persists = false) =>
+            new(FormKey.Factory(k), "REFR", null, new Vec3(x, y, 0), new Vec3(0, 0, 0), 1f, FormKey.Factory("0B0001:Skyrim.esm"), false, false, false) { Persistent = persists };
+        CellPlacements Cell(FormKey cell, (int, int)? grid, params PlacedRef[] refs) => new(cell, null, false, ws, grid, refs, Array.Empty<NavmeshGeometry>());
+        var chk = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Checked.esp" };
+        var masters = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Skyrim.esm" };
+
+        (PlaneOrigin Target, PlaneOrigin Far, PlaneOrigin Away) Scene(params (string Plugin, CellPlacements Cell)[] checkedCells)
+        {
+            var walk = new List<(string Plugin, CellPlacements Cell)>
+            {
+                ("Skyrim.esm", Cell(target, (0, 0), At(inTarget, 100, 100))),
+                ("Skyrim.esm", Cell(far, (3, 0), At(inFar, 12500, 100))),
+                ("Skyrim.esm", Cell(persistent, (0, 0), At(away, 100, 4200, persists: true))),   // the persistent cell says grid 0,0
+            };
+            walk.AddRange(checkedCells);
+            var hist = new Dictionary<FormKey, PlaneHistory>();
+            var placers = new PlanePlacers();
+            var cellOf = new Dictionary<FormKey, FormKey>();
+            foreach (var (plugin, cp) in walk)
+            {
+                foreach (var r in cp.Refs) { cellOf[r.FormKey] = cp.Cell; if (r.Primitive is not null) PlaneHistory.Record(hist, r, plugin); }
+                var (isTarget, inRing) = WinningRefWalk.Classify(cp, target, interior: false, ringRefs: true, ws, (0, 0));
+                placers.ObserveWalked(cp, plugin, isTarget, inRing, ws);
+            }
+            PlaneOrigin Of(FormKey k, bool persists, float x, float y) => PlaneOrigins.Of(At(k, x, y, persists), hist[k], cellOf[k], ws, interior: false, placers, chk, masters);
+            return (Of(inTarget, false, 100, 100), Of(inFar, false, 12500, 100), Of(away, true, 100, 4200));
+        }
+
+        // (a) only a persistent door, standing in the target: the target's plane is inherited
+        Assert.Equal((PlaneOrigin.Inherited, PlaneOrigin.Standing, PlaneOrigin.Standing),
+                     Scene(("Checked.esp", Cell(persistent, (0, 0), Thing("000801:Checked.esp", 300, 200, persists: true)))));
+        // (b) only a persistent reference far away (grid 9,0): nothing near the target is edited
+        Assert.Equal((PlaneOrigin.Standing, PlaneOrigin.Standing, PlaneOrigin.Standing),
+                     Scene(("Checked.esp", Cell(persistent, (0, 0), Thing("000802:Checked.esp", 37000, 100, persists: true)))));
+        // (c) a rock in the cell beyond the ring: that cell's plane is inherited
+        Assert.Equal((PlaneOrigin.Standing, PlaneOrigin.Inherited, PlaneOrigin.Standing),
+                     Scene(("Checked.esp", Cell(far, (3, 0), Thing("000803:Checked.esp", 12600, 100)))));
+        // and a persistent reference standing at (0,1) counts for the persistent plane there
+        Assert.Equal((PlaneOrigin.Standing, PlaneOrigin.Standing, PlaneOrigin.Inherited),
+                     Scene(("Checked.esp", Cell(persistent, (0, 0), Thing("000804:Checked.esp", 300, 4300, persists: true)))));
     }
 
     /// <summary>A PortalBox 4000 by 2000 seen from 20 000 units: every half width is at the 20-unit clamp, so a thin edge is
