@@ -546,7 +546,7 @@ internal sealed class BundleConflicts
             if (t.TryGetProperty("footprint", out var fp) && fp.ValueKind == JsonValueKind.Object && fp.TryGetProperty("masters", out var ms) && ms.ValueKind == JsonValueKind.Array)
                 heads[t.GetProperty("name").GetString()!] = ms.EnumerateArray().Select(m => m.GetString()!).ToList();
         foreach (var p in config?.Plugins ?? Array.Empty<ConfigPlugin>()) heads[p.Name] = p.Masters;
-        static bool Plugin(string n) => Path.GetExtension(n) is var e && (e.Equals(".esp", StringComparison.OrdinalIgnoreCase) || e.Equals(".esm", StringComparison.OrdinalIgnoreCase) || e.Equals(".esl", StringComparison.OrdinalIgnoreCase));
+        static bool Plugin(string n) => SkyWright.Core.PluginFile.IsPlugin(n);   // R94: the one owner
         // the folder each plugin was read from, so a mesh from a trusted master's own folder is trusted too (B6); the
         // overwrite layer holds anything, so it is never trusted
         var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

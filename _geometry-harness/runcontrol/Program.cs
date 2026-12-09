@@ -125,6 +125,11 @@ catch (CommandLineTooLongException tooLong)   // a child started outside the sta
     Console.Error.WriteLine(ScanRefusal.Line($"{tooLong.Message}"));
     return Exit.Refused;
 }
+catch (PluginFolderUnreadableException unreadable)   // R94: its one sentence
+{
+    Console.Error.WriteLine(ScanRefusal.Line(unreadable.Message));
+    return Exit.Refused;
+}
 catch (ProfileUnreadableException locked)
 {
     Console.Error.WriteLine(ScanRefusal.Line($"{locked.Message}"));

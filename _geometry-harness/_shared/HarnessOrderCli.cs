@@ -458,20 +458,10 @@ public static class HarnessOrderCli
     }
 
     // The plugin files at a folder's top level; a blank, absent or unreadable folder has none.
-    static IEnumerable<string> LayerPlugins(string dir)
-    {
-        if (string.IsNullOrWhiteSpace(dir)) yield break;
-        string[] files;
-        try { files = Directory.GetFiles(dir); }
-        catch { yield break; }
-        foreach (var f in files)
-        {
-            var e = Path.GetExtension(f);
-            if (e.Equals(".esp", StringComparison.OrdinalIgnoreCase)
-             || e.Equals(".esm", StringComparison.OrdinalIgnoreCase)
-             || e.Equals(".esl", StringComparison.OrdinalIgnoreCase)) yield return f;
-        }
-    }
+    // R94: which files of a folder are plugins is SkyWright.Core's rule; a folder that cannot be read says so in its
+    // sentence (PluginFolderUnreadableException), never taken for a folder with no plugins
+    static IEnumerable<string> LayerPlugins(string dir) =>
+        string.IsNullOrWhiteSpace(dir) ? [] : PluginFile.NamesIn(dir).Select(n => Path.Combine(dir, n));
 
     /// <summary>Plugin file name to every layer's copy of it, in <see cref="BuildLayerMap"/>'s precedence, so the first of
     /// each is the copy the probes load. A folder named twice gives its copy once. A null <paramref name="profileDir"/>

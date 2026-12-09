@@ -38,6 +38,9 @@ internal sealed record LauncherMod(string Name, int Priority, bool Enabled, bool
     /// <summary>R96: whether the mod's folder holds loose files (they load whatever is ticked); read for a mod that shows
     /// its plugins.</summary>
     internal bool LooseFiles { get; init; }
+    /// <summary>R94: the one sentence for a mod folder that cannot be read (SkyWright.Core); such a mod shows no plugins and
+    /// cannot be ticked.</summary>
+    internal string? Unreadable { get; init; }
     /// <summary>R79, R93: the mod named for the page by the one rule of the scan's record (SkyWright.Core.ScanPlugins):
     /// "Multi" as the profile has it, "Main.esp of Multi" with plugins left out, "Multi with Extra.esp, which MO2 has off".</summary>
     internal string Words => ScanPlugins.Words(new ScanPluginsMod(Name, TickedPlugins.OrderBy(p => p.ToLowerInvariant(), StringComparer.Ordinal).ToList(),
@@ -430,10 +433,10 @@ internal sealed class Launcher : IAsyncDisposable
             {
                 var name = lines[i][1..].Trim();
                 bool sep = name.EndsWith("_separator", StringComparison.OrdinalIgnoreCase), unmanaged = lines[i][0] == '*';
-                var plugins = sep || unmanaged ? Array.Empty<string>() : PluginsIn(Path.Combine(folders.ModsDir, name));
+                var (plugins, unreadable) = sep || unmanaged ? ((IReadOnlyList<string>)Array.Empty<string>(), (string?)null) : PluginsIn(Path.Combine(folders.ModsDir, name));
                 Mods.Add(new LauncherMod(name, lines.Count - 1 - i, lines[i][0] != '-', sep)
                 {
-                    Unmanaged = unmanaged, Plugins = plugins,
+                    Unmanaged = unmanaged, Plugins = plugins, Unreadable = unreadable,
                     // R84: the profile's default for the mod, from the rule's one owner
                     NotLoaded = plugins.Except(ProfilePlugins.ShownTicked(plugins, lines[i][0] != '-', loads), StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase),
                     AlwaysLoaded = plugins.Where(p => always?.Contains(p) == true).ToHashSet(StringComparer.OrdinalIgnoreCase),
@@ -446,12 +449,12 @@ internal sealed class Launcher : IAsyncDisposable
         return $"opened profile '{prof}' of '{inst}' (game '{g}'): {Mods.Count(x => !x.Separator)} mod folder(s), {Mods.Count(x => x.Enabled && !x.Separator)} enabled";
     }
 
-    /// <summary>The plugin files directly in a mod folder, by name (SkyWright.Core says which; none when the folder cannot
-    /// be read).</summary>
-    static IReadOnlyList<string> PluginsIn(string folder)
+    /// <summary>The plugin files directly in a mod folder, by name (SkyWright.Core says which), or, for a folder that cannot
+    /// be read, none and Core's one sentence for it (R94).</summary>
+    static (IReadOnlyList<string> Plugins, string? Unreadable) PluginsIn(string folder)
     {
-        try { return PluginFile.NamesIn(folder); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
+        try { return (PluginFile.NamesIn(folder), null); }
+        catch (PluginFolderUnreadableException ex) { return (Array.Empty<string>(), ex.Message); }
     }
 
     /// <summary>Free mode writes what it opened to the settings file; a folder it cannot write is said, not ignored.</summary>
@@ -617,6 +620,7 @@ internal sealed class Launcher : IAsyncDisposable
                         ?? throw new InvalidOperationException($"'{n}' is not a mod folder of profile '{Profile}'.");
                 if (m.Unmanaged) throw new InvalidOperationException($"'{n}' is an unmanaged entry (a DLC or a file MO2 does not manage), not a mod folder, so it cannot be selected.");
                 if (m.Separator) throw new InvalidOperationException($"'{n}' is a separator, not a mod folder; tick the mods under it.");
+                if (h != "remove" && m.Unreadable is { } unreadable) throw new InvalidOperationException(unreadable);   // R94
                 // R77: a mod the profile loads none of starts as the profile has it, so its box switches nothing on
                 if (h != "remove" && !m.Selected && m.Plugins.Count > 0 && m.Plugins.All(m.NotLoaded.Contains))
                     throw new InvalidOperationException(m.Plugins.Count == 1

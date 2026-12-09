@@ -280,6 +280,39 @@ public static partial class SelfTest
             return Run(true, "Main.esp of Multi needs Lib2.esm of LibMod, which is off in MO2; enable LibMod in MO2 and check Lib2.esm in its Plugins tab, or untick Main.esp.")
                    ?? Run(false, "Main.esp of Multi needs Lib2.esm of LibMod, which is off in MO2; enable LibMod in MO2, or untick Main.esp.");
         });
+        Case("case p59n R94: a mixed folder's plugins are Core's rule through Resolve, and a folder that cannot be read says so", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [new ModFolder("Mixed", ("A2.esp", ["Base.esm"]), ("B.ESM", ["Base.esm"]), ("c.esl", ["Base.esm"]))],
+                                     ["Mixed"], ["B.ESM", "c.esl", "A2.esp"]);
+            string dir = PyPath.Join(inst, "mods", "Mixed");
+            File.WriteAllText(PyPath.Join(dir, "x.esp.bak"), "x");
+            File.WriteAllText(PyPath.Join(dir, "notes.txt"), "x");
+            Directory.CreateDirectory(PyPath.Join(dir, "Sub.esp"));
+            PyDict res;
+            try { res = Chosen(t, inst, game, null, mod: "Mixed").Resolve(); }
+            catch (Refusal r) { return "the mixed folder was refused: " + r.Message; }
+            string? why = Same("combined plugins", Plugins(ArmsById(res)["combined"]), "Base.esm B.ESM c.esl A2.esp");
+            if (why != null) return why;
+            // the folder cannot be read: Core's one sentence, not a folder with no plugins
+            var info = new DirectoryInfo(dir);
+            var sec = info.GetAccessControl();
+            var deny = new System.Security.AccessControl.FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+                System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny);
+            sec.AddAccessRule(deny);
+            info.SetAccessControl(sec);
+            try
+            {
+                Chosen(t, inst, game, null, mod: "Mixed", run: "locked").Resolve();
+                return "a folder that cannot be read was resolved";
+            }
+            catch (PluginFolderUnreadableException u)
+            {
+                return u.Message.StartsWith($"the folder {dir} cannot be read (") && u.Message.EndsWith("); check that Windows lets you open it, then try again.")
+                    ? null : "the sentence: " + u.Message;
+            }
+            finally { sec.RemoveAccessRule(deny); info.SetAccessControl(sec); }
+        });
         Case("case p59k R93, R79: a ticked plugin MO2 has off is in the one record of the choice, and the role, the scope sentence and the candidate read it", () =>
         {
             using var t = new Temp();
