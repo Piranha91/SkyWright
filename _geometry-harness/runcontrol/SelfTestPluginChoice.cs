@@ -72,7 +72,8 @@ public static partial class SelfTest
             string LeftOutOf(string arm) => string.Join(" ", Py.ListOrEmpty(D(files.First(c => c.arm["id"] as string == arm).doc["Provenance"]).Get("leftOut")).Select(S)
                                                                 .Order(StringComparer.OrdinalIgnoreCase));
             why = Same("the combined candidate's left-out plugins", LeftOutOf("combined"), "Extra.esp Lib.esm")
-                  ?? Same("the without-selection candidate's left-out plugins", LeftOutOf("without-selection"), "");
+                  ?? Same("the without-selection candidate's left-out plugins", LeftOutOf("without-selection"), "")
+                  ?? Same("the without-selection arm's role (B-12)", S(ArmsById(res)["without-selection"]["role"]), "the profile without the selected mods");
             if (why != null) return why;
             var cfg = ReadByProbes(t, inst, game, ctx, res, "main");
             if (cfg.Refused) return "the probes' reader refused the candidate: " + cfg.RefusedReason;
@@ -158,7 +159,8 @@ public static partial class SelfTest
             if (why != null) return why;
             var files = Candidates.Files(ctx, res);
             string LeftOutOf(string arm) => string.Join(" ", Py.ListOrEmpty(D(files.First(c => c.arm["id"] as string == arm).doc["Provenance"]).Get("leftOut")).Select(S));
-            why = Same("the without-selection candidate's left-out plugins", LeftOutOf("without-selection"), "Extra.esp");
+            why = Same("the without-selection candidate's left-out plugins", LeftOutOf("without-selection"), "Extra.esp")
+                  ?? Same("the without-selection arm's role (B-12)", S(ArmsById(res)["without-selection"]["role"]), "the profile without the selected mods and without Extra.esp");
             if (why != null) return why;
             var cfg = ReadByProbes(t, inst, game, ctx, res, "overwrite");
             if (cfg.Refused) return "the probes' reader refused the candidate: " + cfg.RefusedReason;

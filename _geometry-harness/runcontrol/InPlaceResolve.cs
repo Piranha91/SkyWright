@@ -176,7 +176,8 @@ public static class InPlaceResolve
             },
             new PyDict
             {
-                ["id"] = "without-selection", ["role"] = "the profile without the selected mods", ["keys"] = new List<object?>(),
+                // B-12 (R78): the arm leaves out the unticked plugins it would load too, and its role says so
+                ["id"] = "without-selection", ["role"] = "the profile without the selected mods" + (wLeftOut.Count > 0 ? " and without " + string.Join(", ", wLeftOut) : ""), ["keys"] = new List<object?>(),
                 ["evaluated"] = new List<object?>(), ["plugins"] = Py.Objs(wPlugins), ["mods"] = Py.Objs(withoutMods),
                 ["leftOut"] = Py.Objs(wLeftOut),
             },
