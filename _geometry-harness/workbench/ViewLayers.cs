@@ -214,7 +214,11 @@ internal sealed class SceneLayers
 
     internal string? Why(Layer l) => _why.TryGetValue(l, out var w) ? w : "this layer is not in this scene.";
     internal bool Has(Layer l) => _why.TryGetValue(l, out var w) && w is null;
-    internal bool Shown(Layer l) => Has(l) && ViewLayers.IsOn(l);
+    internal bool Shown(Layer l) => Has(l) && ViewLayers.IsOn(l) && !_paused.ContainsKey(l);
+    readonly Dictionary<Layer, string> _paused = new();
+    /// <summary>P4: a layer that is on but not drawn for now, and why (the navmesh while a comparison is drawn); null resumes it.</summary>
+    internal void Pause(Layer l, string? why) { if (why is null) _paused.Remove(l); else _paused[l] = why; }
+    internal string? PausedWhy(Layer l) => _paused.GetValueOrDefault(l);
     internal int Count(Layer l) => _count.GetValueOrDefault(l);
 
     void Offer(Layer l, Action<bool> sw, int count = 0) { _why[l] = null; _switch[l] = sw; _count[l] = count; }
@@ -404,10 +408,11 @@ internal sealed class LayerBar
         {
             var info = ViewLayers.Of(l);
             bool has = s.Has(l), load = l == Layer.Navmesh && s.NavLoadable;
-            b.IsEnabled = has || load;
+            var paused = s.PausedWhy(l);
+            b.IsEnabled = (has || load) && paused is null;   // P4: paused reads as greyed, as a layer the scene lacks does
             b.IsChecked = s.Shown(l);
-            b.Content = l == Layer.Navmesh && loading is not null ? "Navmesh (loading)" : info.Label;
-            b.ToolTip = has ? $"{Capital(info.Tip)} ({(ViewLayers.IsOn(l) ? "shown; press to hide" : "hidden; press to show")})."
+            b.Content = l == Layer.Navmesh && loading is not null ? "Navmesh (loading)" : paused is not null ? $"{info.Label} (paused)" : info.Label;
+            b.ToolTip = paused is not null ? $"{info.Label} is paused: {paused}." : has ? $"{Capital(info.Tip)} ({(ViewLayers.IsOn(l) ? "shown; press to hide" : "hidden; press to show")})."
                       : load ? Capital(s.Why(l)!) : $"{info.Label}: {s.Why(l)}" + (ViewLayers.IsOn(l) && l != Layer.Navmesh ? " It is on, and shows in a scene that has it." : "");
         }
         if (_markerArrow is not null)

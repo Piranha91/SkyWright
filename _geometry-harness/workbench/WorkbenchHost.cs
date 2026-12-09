@@ -325,9 +325,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                                      : Item(C(ViewTints.InTheWayColour), false, $"{nm}: in the way of the drop", "the selected object already passes through this, so Drop to surface refused"));
         }
         foreach (var ne in _navCompare.KeyEntries()) _key.Children.Add(Item(C(ne.Colour), false, ne.Words, ne.Tip));
-        if (NavLayerPaused)
-            _key.Children.Add(Item(System.Windows.Media.Colors.Gray, true, "Navmesh layer paused while the versions are shown",
-                "the ordinary navmesh sheet and its edges are not drawn while a navmesh's versions are compared, so only the versions' colours show; it comes back when they are cleared or another row opens"));
+        if (NavLayerPaused)   // P4: a note, not a mark: no swatch (an empty square read as an unticked box)
+            _key.Children.Add(new TextBlock { Text = "Navmesh layer paused while the versions are shown", ToolTip = NavPausedWhy, FontStyle = FontStyles.Italic,
+                                              Margin = new Thickness(0, 0, 14, 2), VerticalAlignment = VerticalAlignment.Center });
         // item 47: the Markers layer's collision and navcut boxes, told apart by colour
         // C13: one entry for each colour the Markers layer draws, its swatch the colour drawn (a box's solid edges)
         if (_markerGizmos is { Enabled: true } mg)
@@ -455,11 +455,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     void ApplyNavLayer()
     {
         InteractiveViewer.ApplyNavMode(_opt, _navLayerOn && !_navCompare.Shown ? _navEntry : "off");
+        // P4: the Show row's Navmesh button says it is paused (greyed, its tip why) and comes back when the versions go
+        _layers?.Pause(Layer.Navmesh, NavLayerPaused ? NavPausedWhy : null);
+        _layerBar?.Refresh();
         UpdateKey();
     }
 
     /// <summary>Whether the Navmesh layer is on but paused for a comparison (C9).</summary>
     internal bool NavLayerPaused => _navLayerOn && _navCompare.Shown;
+    internal const string NavPausedWhy = "the ordinary navmesh sheet and its edges are not drawn while a navmesh's versions are compared, so only the versions' "
+                                       + "colours show; it comes back when they are cleared or another row opens";
 
     // ---- item 48: a navmesh row's two versions -----------------------------------------------------------------------
     readonly NavCompare _navCompare = new();
