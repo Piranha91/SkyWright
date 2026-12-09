@@ -235,6 +235,12 @@ public static class RouteConnectivity
     /// navmesh is the floor. The storeys and the graph lookups stay on the navmesh either way.</param>
     /// <param name="isStairsMaterial">Optional caller-owned material classification. A cut gets the stairs fact only
     /// when every triangle contacting its selected line passes this predicate; unknown or mixed contact stays conservative.</param>
+    /// <summary>The heights of ground <see cref="Measure"/> reads for an object: the floors it can affect at all,
+    /// [box.Min.Z − height, box.Max.Z − clearance], grown by a storey either side. One owner: the probes' route gate reads its
+    /// window in height from here (R111).</summary>
+    public static (float Lo, float Hi) ProbeRange(Aabb objectBox, float clearance, float height, float storeyTolerance = 128f)
+        => (objectBox.Min.Z - height - storeyTolerance, objectBox.Max.Z - clearance + storeyTolerance);
+
     public static RouteFacts Measure(NavmeshIndex navs, MeshColumnIndex obj, Aabb objectBox,
                                      float margin, float step, float clearance, float height, float[] ladder,
                                      float storeyTolerance = 128f, int maxCells = 16384, int deletedFlag = 0x08,
@@ -263,7 +269,7 @@ public static class RouteConnectivity
         // the floors it can affect at all lie in [box.Min.Z − height, box.Max.Z − clearance]. The probe is that range
         // grown by a storey either side, so ground the object cannot reach (the street under a bridge deck) is still
         // measured and comes back JUDGED with nothing touched — "None", not "no ground".
-        float probeLo = objectBox.Min.Z - height - storeyTolerance, probeHi = objectBox.Max.Z - clearance + storeyTolerance;
+        var (probeLo, probeHi) = ProbeRange(objectBox, clearance, height, storeyTolerance);
         var candidates = new List<float>[nx * ny];
         var allZ = new List<float>();
         for (int j = 0; j < ny; j++)

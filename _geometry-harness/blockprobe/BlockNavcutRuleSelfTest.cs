@@ -320,6 +320,22 @@ static class BlockNavcutRuleSelfTest
                     stripCell.CutPerBox[0] == 0 && gStrip.G == RouteGate.Outcome.NotTested && gStrip.S == NavcutRule.CutStand.Under
                     && gStripUncut.G == RouteGate.Outcome.NeverEnters,
                     $"box cut {stripCell.CutPerBox[0]}; under it {gStrip}; no box {gStripUncut}");
+            // BN-R111: the gate's window in height is the measurement's (RouteConnectivity.ProbeRange). A post standing on a
+            // second navmesh at z 200 (z 200..300), 7 u in plan from T0, which the corner box over-cuts at z 0: the measurement
+            // reads ground from 200 - 112 - 128 = -40, so T0 is in its range and the post is not tested; the old window (from
+            // 200 - 112 = 88) did not see T0, and the post was measured over a hole it reads
+            var hill = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x803),
+                new[] { new Vec3(200, 200, 200), new Vec3(400, 200, 200), new Vec3(200, 400, 200) },
+                new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+                new Vec3(200, 200, 200), new Vec3(400, 400, 200), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+            var hillCell = RouteGate.CellCut.Of(new[] { big, hill }, new[] { cornerBox }, none, Top, Top);
+            var hillCols = MeshColumnIndex.Build(new[] {
+                    new Vector3(255, 255, 200), new Vector3(275, 255, 200), new Vector3(275, 275, 200), new Vector3(255, 275, 200),
+                    new Vector3(255, 255, 300), new Vector3(275, 255, 300), new Vector3(275, 275, 300), new Vector3(255, 275, 300) },
+                new[] { 0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7 });
+            var gHill = Gate(hillCell, hillCols, new Aabb(new Vec3(255, 255, 200), new Vec3(275, 275, 300), false));
+            t.Check("BN-R111 a post on ground 200 above an over-cut triangle 7 u away in plan is not tested: the gate's window in height is the measurement's probe range",
+                    gHill == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None), $"{gHill}");
             // BN-R81b: the gate's cheap test runs at the band's nominal top (CellCut.FilterTop), not the cut's (the controller's,
             // lower): it reads from the navmesh while the measurement stands the band on the physical floor. A wall across the
             // corridor at x 500 whose solid spans z 120..200 is inside the band only between the cut's top (112) and the

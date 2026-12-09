@@ -137,6 +137,16 @@ static class StateSelfTest
         t.Check("ST-R112 a post under a navcut box that cuts no triangle (a strip inside the inset) stands Under and is not tested; with no box the cheap test says never enters (R120)",
                 stripCell.Ground.CutPerBox[0] == 0 && underStrip == (RouteCutVerdict.Unjudgeable, NavcutRule.NotTested(NavcutRule.CutStand.Under)) && underStripUncut == (RouteCutVerdict.None, RouteGate.NeverEntersWhy),
                 $"box cut {stripCell.Ground.CutPerBox[0]}; under it {underStrip}; no box {underStripUncut}");
+        // R111: the gate's window in height is the measurement's (RouteConnectivity.ProbeRange): a post on a second navmesh at
+        // z 200, 7 u in plan from T0, over-cut at z 0, is not tested; the old window (from 200 - 112) did not reach T0
+        var hill = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x803),
+            new[] { new Vec3(200, 200, 200), new Vec3(400, 200, 200), new Vec3(200, 400, 200) },
+            new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+            new Vec3(200, 200, 200), new Vec3(400, 400, 200), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+        var hillCell = NavCell.Cut(new[] { big, hill }, new[] { box }, none, top, top);
+        var onHill = Gate(hillCell, Block(new(255, 255, 200), new(275, 275, 300)));
+        t.Check("ST-R111 a post on ground 200 above an over-cut triangle 7 u away in plan is not tested: the gate's window in height is the measurement's probe range",
+                onHill == (RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy), $"{onHill}");
         // R76: an obstacle whose shape could not be read (no columns) is said as such wherever it stands, never "never enters"
         var unread = GateOf(uncut, null, nearEdge.World);
         t.Check("ST-R76 an obstacle whose shape could not be read, on uncut ground, is not tested with that reason",

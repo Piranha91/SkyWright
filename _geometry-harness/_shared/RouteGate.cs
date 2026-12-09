@@ -97,14 +97,16 @@ static class RouteGate
                                   && b.World.Max.Y >= q.Min.Y && b.World.Min.Z <= q.Max.Z && b.World.Max.Z >= q.Min.Z);
     }
 
-    /// <summary>The triangles the cut removed within the object's route window: its world box grown down by the cut's top and
-    /// by <see cref="RouteMargin"/> in plan.</summary>
+    /// <summary>The triangles the cut removed within the object's route window: in plan its world box grown by
+    /// <see cref="RouteMargin"/>, in height the ground the route measurement itself reads (R111:
+    /// <see cref="RouteConnectivity.ProbeRange"/>, with the measurement's clearance and the top the cell was cut with, which
+    /// both probes measure at), so a hole the measurement reads on a slope below the object is one the gate sees.</summary>
     static List<(int Nav, int Tri)> RemovedInWindow(CellCut cut, Aabb world)
     {
         var res = new List<(int, int)>();
         if (world.IsEmpty) return res;
-        var q = SpatialOverlap.GrowDown(world, cut.Top);
-        var window = new Aabb(new Vec3(q.Min.X - RouteMargin, q.Min.Y - RouteMargin, q.Min.Z), new Vec3(q.Max.X + RouteMargin, q.Max.Y + RouteMargin, q.Max.Z), false);
+        var (lo, hi) = RouteConnectivity.ProbeRange(world, ActorBand.PhysicalStep, cut.Top);
+        var window = new Aabb(new Vec3(world.Min.X - RouteMargin, world.Min.Y - RouteMargin, lo), new Vec3(world.Max.X + RouteMargin, world.Max.Y + RouteMargin, hi), false);
         foreach (var t in cut.Index.Query(window))
             if (cut.RemovedByCut(t.NavIndex, t.TriangleIndex)) res.Add((t.NavIndex, t.TriangleIndex));
         return res;
