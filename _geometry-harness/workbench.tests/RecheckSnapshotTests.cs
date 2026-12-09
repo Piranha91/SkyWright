@@ -106,9 +106,21 @@ public sealed class RecheckSnapshotTests : IDisposable
             Arm("overlapprobe", "unpatched", ("candidate refs: NoGeometry", 3)), Arm("overlapprobe", "patched", ("candidate refs: NoGeometry", 4)),
             Arm("contactprobe", "unpatched", ("hosts: partial", 2)), Arm("contactprobe", "patched", ("hosts: partial", 1)),
         });
-        Assert.Equal(new[] { "overlapprobe could not judge under the patch 1 more candidate refs: NoGeometry" }, lost);
+        Assert.Equal(new[] { "overlapprobe could not judge under the patch 1 more candidate refs (no shape to test)" }, lost);   // R126: never the key
         Assert.Empty(RecheckSnapshot.Lost(new[] { Arm("overlapprobe", "unpatched", ("a", 2)), Arm("overlapprobe", "patched", ("a", 2)) }));
         Assert.Single(RecheckSnapshot.Lost(new[] { Arm("overlapprobe", "unpatched"), Arm("overlapprobe", "patched", ("new kind", 1)) }));
+    }
+
+    /// <summary>R126: raw coverage keys reached the screen on the recheck path ("2 more contact pairs: Unmeasured").</summary>
+    [Fact]
+    public void Lost_judgeability_is_said_in_the_modders_words()
+    {
+        var lost = RecheckSnapshot.Lost(new[]
+        {
+            Arm("contactprobe", "unpatched", ("contact pairs: Unmeasured", 1)), Arm("contactprobe", "patched", ("contact pairs: Unmeasured", 3), ("contact pairs: SomeNewKey", 1)),
+        });
+        Assert.Equal(new[] { "contactprobe could not judge under the patch 2 more contact pairs (a contact not measured), 1 more contact pairs (a reason the app has no words for)" }, lost);
+        Assert.DoesNotContain("Unmeasured", string.Join(" ", lost));
     }
 
     /// <summary>R3: a lost arm refuses a proof a nudge words, and withholds "resolved" from the re-check after a commit.</summary>

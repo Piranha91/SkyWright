@@ -95,6 +95,14 @@ internal static class RecheckSnapshot
 
     /// <summary>R3: what a patched run could not judge that its unpatched run judged, per probe, in a few words; empty when no arm
     /// lost judgeability. A count that grows under the patch means part of what the patch changed was not measured.</summary>
+    /// <summary>R126: an <see cref="UnjudgedBy"/> key ("population: CoverageKey") in the modder's words: the population, then
+    /// the key's own words (<see cref="CheckCoverage.KeyWords"/>), never the probe's counter name.</summary>
+    internal static string Said(string key)
+    {
+        int at = key.LastIndexOf(": ", StringComparison.Ordinal);
+        return at < 0 ? CheckCoverage.KeyWords(key) : $"{key[..at]} ({CheckCoverage.KeyWords(key[(at + 2)..])})";
+    }
+
     internal static IReadOnlyList<string> Lost(IReadOnlyList<ArmReceipt> arms)
     {
         var lost = new List<string>();
@@ -102,7 +110,7 @@ internal static class RecheckSnapshot
         {
             if (g.FirstOrDefault(a => a.Label.EndsWith("unpatched", StringComparison.Ordinal)) is not { } u
                 || g.FirstOrDefault(a => a.Label.EndsWith("patched", StringComparison.Ordinal) && !a.Label.EndsWith("unpatched", StringComparison.Ordinal)) is not { } p) continue;
-            var grew = p.UnjudgedBy.Where(kv => kv.Value > u.UnjudgedBy.GetValueOrDefault(kv.Key)).Select(kv => $"{kv.Value - u.UnjudgedBy.GetValueOrDefault(kv.Key)} more {kv.Key}").ToList();
+            var grew = p.UnjudgedBy.Where(kv => kv.Value > u.UnjudgedBy.GetValueOrDefault(kv.Key)).Select(kv => $"{kv.Value - u.UnjudgedBy.GetValueOrDefault(kv.Key)} more {Said(kv.Key)}").ToList();
             if (grew.Count > 0) lost.Add($"{g.Key} could not judge under the patch {string.Join(", ", grew)}");
         }
         return lost;
