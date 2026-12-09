@@ -498,6 +498,27 @@ static class BlockNavcutRuleSelfTest
                     a4Cut.CutPerBox[0] > 0 && a4Whole.Judged && a4Whole.Storeys == 1 && a4Whole.Touched == 0 && a4AsCut.Touched > 0
                     && gA4.G == RouteGate.Outcome.OverCut,
                     $"cut {a4Cut.CutPerBox[0]}; whole judged {a4Whole.Judged} storeys {a4Whole.Storeys} touched {a4Whole.Touched}; as cut judged {a4AsCut.Judged} storeys {a4AsCut.Storeys} touched {a4AsCut.Touched}; gate {gA4}");
+            // BN-A3 (the reviewer's triangle): (0,0), (900,0), (0,900), one box over y -10..130 and one over y 190..900, both
+            // across its width. Each of the seven pulled samples is held by one box or the other, so it was "not over-cut",
+            // removed in both measurements, though the y 130..190 strip between the boxes is walkable in game. A 60 u corridor
+            // of kept ground (x -300..0, y 130..190) leads into the strip, and a post across it has its way on through the
+            // strip only in the upper bound: no single box holds the whole triangle, so it is over-cut, kept whole in the upper
+            // bound, and the post gets two answers
+            var a3Tri = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x80D),
+                new[] { new Vec3(0, 0, 0), new Vec3(900, 0, 0), new Vec3(0, 900, 0) },
+                new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+                new Vec3(0, 0, 0), new Vec3(900, 900, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+            var a3Cell = RouteGate.CellCut.Of(new[] { Quad(0x80E, -300, 130, 0, 190, 0), a3Tri },
+                                              new[] { Solid(450, 60, 460, 70, 200), Solid(450, 545, 460, 355, 200) }, none, Top, Top);
+            var a3Post = BoxSoup(10, 30, 0, 100); var a3At = new Vec3(-100, 160, 0);
+            var a3Cols = BlockRoute.Columns(a3Post.Soup, a3At, new Vec3(0, 0, 0), 1f)!; var a3World = SpatialOverlap.ToWorld(a3Post.Model, a3At, new Vec3(0, 0, 0), 1f);
+            var gA3 = Gate(a3Cell, a3Cols, a3World);
+            var sA3 = BlockRoute.Step(a3Cell, "Static", a3Cols, a3World, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            bool a3Removed = a3Cell.RemovedByCut(1, 0), a3KeptWhole = (a3Cell.Kept!.Value.NavAt(1).Triangles[0].Flags & NavcutRule.Removed) == 0;
+            t.Check("BN-A3 a triangle two boxes hold between them, with a walkable strip in the gap, is over-cut and kept whole in the upper bound; a post whose way on runs through the strip gets two answers",
+                    a3Removed && NavcutRule.OverCut(a3Cell.Index, 1, 0, a3Cell.Boxes, Top) && a3KeptWhole
+                    && gA3.G == RouteGate.Outcome.OverCut && sA3.Gate == RouteGate.Outcome.NotTested && sA3.Why == NavcutRule.OverCutWhy,
+                    $"removed {a3Removed}, kept whole {a3KeptWhole}; gate {gA3}; step ({sA3.Gate}, {sA3.Why}, {sA3.Cut}); both ways: {Both(a3Cell, a3Cols, a3World)}");
             // BN-R41c: "agree" is the same verdict and the same path. R41's post on T1 at (400, 400), with T0 over-cut in its
             // window: whether T0 is walkable moves the path line the post is judged against
             var pathPost = BoxSoup(10, 10, 0, 100); var pathAt = new Vec3(400, 400, 0);

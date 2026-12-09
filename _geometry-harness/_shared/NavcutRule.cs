@@ -154,22 +154,25 @@ static class NavcutRule
     /// kept whole gives two answers (RouteGate.Agree).</summary>
     public const string OverCutWhy = "a navcut box removes more walking ground here than the game does, and the answer depends on it";
 
-    /// <summary>Whether a triangle the cut removed is over-cut (R41): some part of it lies outside every present box. Asked at
-    /// seven places on it (its corners, edge middles and centre, each pulled a twentieth toward the centre) with
-    /// <see cref="Stand"/>'s own inside test: a box holds the point just above the step or at mid-band over the triangle.</summary>
+    /// <summary>Whether a triangle the cut removed is over-cut (R41): the game may keep some of it. A-3: it is not over-cut
+    /// only when one present box holds the whole triangle, its three true corners inside that box (<see cref="Stand"/>'s own
+    /// inside test) at one of the cut's two lifts, just above the step or at mid-band; a box is convex, so it then holds
+    /// the whole lifted triangle. This is the upper bound's rule too (<see cref="RouteGate.CellCut.Kept"/> restores every
+    /// triangle called over-cut), so its limits all err toward keeping ground: the union of two boxes is not modelled (a
+    /// triangle they hold between them is over-cut and kept whole), a corner exactly on a face reads as outside, and only
+    /// the boxes the cut models count (a sphere or an unread shape is <see cref="NearNotModelled"/>'s).</summary>
     public static bool OverCut(NavmeshIndex cut, int navIndex, int triIndex, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes, float top)
     {
         var nav = cut.NavAt(navIndex); var tri = nav.Triangles[triIndex];
         var pa = nav.Vertices[tri.A]; var pb = nav.Vertices[tri.B]; var pc = nav.Vertices[tri.C];
-        Vector3 a = new(pa.X, pa.Y, pa.Z), b = new(pb.X, pb.Y, pb.Z), c = new(pc.X, pc.Y, pc.Z), m = (a + b + c) / 3f;
-        foreach (var p0 in new[] { a, b, c, (a + b) / 2f, (b + c) / 2f, (c + a) / 2f, m })
+        Vector3 a = new(pa.X, pa.Y, pa.Z), b = new(pb.X, pb.Y, pb.Z), c = new(pc.X, pc.Y, pc.Z);
+        foreach (var lift in new[] { CutClearance + 1f, (CutClearance + top) * 0.5f })
         {
-            var p = p0 + (m - p0) / 20f;
-            bool inside = boxes.Any(x => x.Columns.Classify(p + new Vector3(0, 0, CutClearance + 1f)) == ColumnPosition.Inside
-                                      || x.Columns.Classify(p + new Vector3(0, 0, (CutClearance + top) * 0.5f)) == ColumnPosition.Inside);
-            if (!inside) return true;
+            var up = new Vector3(0, 0, lift);
+            if (boxes.Any(x => x.Columns.Classify(a + up) == ColumnPosition.Inside && x.Columns.Classify(b + up) == ColumnPosition.Inside
+                               && x.Columns.Classify(c + up) == ColumnPosition.Inside)) return false;
         }
-        return false;
+        return true;
     }
 
     /// <summary>The coverage key a check counts one of the route gate's Not tested reasons under (under, beside, partly in and
