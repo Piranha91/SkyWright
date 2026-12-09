@@ -764,8 +764,8 @@ public static partial class SelfTest
                 ?? Same("cannot enable, not listed", Said(HarnessShared.HarnessOrderCli.EnableRefusal([new HarnessShared.EnableGap("Lib.esm", false, true)]), true),
                         "Lib.esm of Lib is in the load order this scan checks, but the profile's loadorder.txt does not list it; open the profile in MO2 once so it "
                         + "lists Lib.esm, or uncheck Lib.esm in MO2's Plugins tab.")
-                ?? Same("profile mismatch", Said("PROFILE MISMATCH - candidate BaseProfile 'Q' does not match --profile 'P' ('c.json').", true),
-                        "the load order this scan checks was written for another MO2 profile than the one open; open the profile again on the Start page and check again.")
+                // V1-3: SkyWright's own fault, never worded as the modder's choice (ProbeRuns.LoadOrder words it in the app)
+                ?? (Said("PROFILE MISMATCH - candidate BaseProfile 'Q' does not match --profile 'P' ('c.json').", true) is { } pm ? $"a profile mismatch was worded: {pm}" : null)
                 ?? (Said("MISSING MASTER: something without names", true) is { } odd ? $"an unreadable refusal was worded: {odd}" : null);
         });
         Case("stages: R101 a scope that stops on the order reader's refusal names it for the load order the scan checks", () =>
@@ -794,6 +794,43 @@ public static partial class SelfTest
             }
             finally { ChildLaunch.RunJob = saved; }
         });
+        Case("stages: V1-3 a scope that stops on PROFILE MISMATCH is SkyWright's fault: exit 2 with the log, never the modder's choice", () =>
+        {
+            // the order reader's own two sentences: another profile named, and none named
+            foreach (string line in new[] { HarnessShared.HarnessOrderCli.ProfileMismatch("Q", "c.json", "P")!, HarnessShared.HarnessOrderCli.ProfileMismatch(null, "c.json", "P")! })
+                if (CombinedScopeFails(line) is var (exit, stderr, run) && (exit != Exit.Refused
+                    || stderr.Trim() != $"scope: REFUSED: scope of arm combined did not complete (exit 2); read {PyOrder.Fwd(PyPath.Join(run, "scope", "candidate-01"))}."))
+                    return $"'{line}': exit {exit}: {stderr.Trim()}";
+            return null;
+        });
+    }
+
+    // The modder's scan of Uses (master Lib.esm, both enabled) through the scope stage, the combined arm's scopeprobe stood in
+    // by one that exits 2 with this line in its log, as the order reader prints its refusal. Returns the driver's exit, its
+    // stderr and the run folder.
+    static (int exit, string stderr, string run) CombinedScopeFails(string line)
+    {
+        using var t = new Temp();
+        var (inst, game) = World(t, [new ModFolder("Lib", ("Lib.esm", ["Base.esm"])), new ModFolder("Uses", ("Uses.esp", ["Base.esm", "Lib.esm"]))],
+                                 ["Uses", "Lib"], ["Lib.esm", "Uses.esp"]);
+        var entry = InPlaceEntry(inst, game, ["Uses"], ["geometry.object-overlap"]);
+        var res = new RunContext(entry, new PyDict(), t.At("run")).Resolve();
+        var launched = new List<string>();
+        var saved = ChildLaunch.RunJob;
+        ChildLaunch.RunJob = (_, outDir, _, job) =>
+        {
+            if (job.Id != "scope-candidate-01") return StandInScopeprobe(res, job, launched);
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(PyPath.Join(outDir, job.Id + ".txt"), $"$ scopeprobe\n(exit 2, 0.1s)\n\n   ! REFUSED:   {line}\n");
+            return new ChildResult(job.Id, 2, 0.1, null, 1);
+        };
+        try
+        {
+            var (exit, _, stderr) = Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false, MakeContext = a => new RunContext(entry, new PyDict(), a.Out!) },
+                                          new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
+            return (exit, stderr, t.At("run"));
+        }
+        finally { ChildLaunch.RunJob = saved; }
     }
 
     // ---- black box: this program as a child process, with the real scopeprobe when it is built

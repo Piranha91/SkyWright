@@ -246,8 +246,9 @@ public static class ScopeRules
                 ? $"{Who(p)} is in {where}, but no mod folder, MO2's overwrite folder or the game's Data folder has it; install the mod that provides {p}, or {Untick(p)}."
                 : $"{Who(p)} is in {where}, but the profile's loadorder.txt does not list it; open the profile in MO2 once so it lists {p}, or {Untick(p)}.";
         }
-        if (raw.Contains("PROFILE MISMATCH"))
-            return $"{where} was written for another MO2 profile than the one open; open the profile again on the Start page and check again.";
+        // V1-3: PROFILE MISMATCH is not worded here. runcontrol itself writes the candidate that names the profile, so the
+        // marker is SkyWright's fault, never the modder's choice: it stays a fault, shown with its log, and its words for the
+        // modder have one owner, the app's ProbeRuns.LoadOrder
         return null;
     }
 
