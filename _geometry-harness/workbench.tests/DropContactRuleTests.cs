@@ -78,7 +78,28 @@ public sealed class DropContactRuleTests
         }
     }
 
-    /// <summary>A wall with no thickness in the plane x = 0, from y -50 to 50.</summary>
+    /// <summary>R107: the pillar of R98 on closed shapes, so the volume read before a drop runs on it (the sheets above have no
+    /// inside). The hall is one object of two closed slabs, a floor 90..100 and a ceiling 400..410. The pillar from the floor
+    /// to the ceiling, 0.004 short of it, and 0.004 into it (within the slack) already rests on the hall: their shared volume
+    /// is at most 20 x 20 x 0.004, under the sliver. 0.2 into the ceiling its edges pierce it, and it passes through.</summary>
+    [Fact]
+    public void A_closed_pillar_from_a_closed_halls_floor_to_its_ceiling_already_rests_on_it()
+    {
+        string Said(float top)
+        {
+            var hall = Join(Boxes.Box(0xB70, new Vec3(0, 0, 90), new Vector3(200, 200, 5), name: "TestHall", solid: true),
+                            Boxes.Box(0xB70, new Vec3(0, 0, 400), new Vector3(200, 200, 5), name: "TestHall", solid: true));
+            var pillar = Boxes.Box(0xB72, new Vec3(20, 60, 100), new Vector3(10, 10, (top - 100) / 2), name: "TestPillar", solid: true);
+            var (s, v, shapes) = Scene(hall, pillar);
+            var said = WorkbenchHost.DropOn(s, shapes, pillar.Ref.RefKey, v, terrainOn: true).Said;
+            Assert.Empty(s.Pending);
+            return said;
+        }
+        foreach (var top in new[] { 400f, 399.996f, 400.004f })
+            Assert.Equal("TestPillar already rests on TestHall; there is nothing to lower.", Said(top));
+        Assert.Equal("TestPillar already passes through TestHall. Move it clear, then drop.", Said(400.2f));
+    }
+
     /// <summary>R102: one tolerance for "touches". The read made before a drop takes an edge through a face for passing through
     /// when it reaches deeper than the rule's slack (0.005 here); before, its margin was a thousandth of the edge, so a pillar
     /// 0.2 into a hall's ceiling (floor 500, ceiling 800, the terrain 500 below) read as touching it, the rule set the floor
@@ -156,6 +177,7 @@ public sealed class DropContactRuleTests
         Assert.Empty(s.Pending);
     }
 
+    /// <summary>A wall with no thickness in the plane x = 0, from y -50 to 50.</summary>
     static RefOcclusion Panel(uint id, string name, float z0, float z1)
     {
         var r = new SceneRef("meshes\\test.nif", new Vec3(0, 0, z0), new Vec3(0, 0, 0), 1f, false, RefKey: Boxes.Key(id), BaseEditorId: name);
@@ -295,6 +317,24 @@ public sealed class DropContactRuleTests
         Assert.Equal("TestTable already rests on TestOtherTable; there is nothing to lower.", said);
         Assert.True(a.Rests);
         Assert.Empty(s.Pending);
+    }
+
+    /// <summary>Limit (e), the part that stages a move (R107): a model the validator refuses has no inside to read, so a
+    /// closed crate sunk 0.03 into it with their sides in one another is read by its edges alone, and no edge pierces a face.
+    /// The chest is two closed boxes stacked in one object (refused: their shared face is an edge of four triangles); the crate
+    /// is lowered 19.97 through the chest's top onto its middle face, and the move is staged. The same crate in a closed chest
+    /// is refused as already through it (R104).</summary>
+    [Fact]
+    public void Limit_a_crate_sunk_into_a_chest_the_validator_refuses_is_lowered_through_it()
+    {
+        var chest = Boxes.Box(0xB84, new Vec3(0, 0, 0), new Vector3(20, 20, 20), parts: 2, name: "TestChest", solid: true);   // z 0..20, 20..40
+        var crate = Boxes.Box(0xB85, new Vec3(0, 0, 39.97f), new Vector3(20, 20, 20), name: "TestCrate", solid: true);         // z 39.97..79.97
+        var model = CaptureViews.FromPickShapes(chest.Shapes).Refs[chest.Ref.RefKey.ToString()].Soup;
+        Assert.Equal("refused", MeshVolume.Solid(model).Status);
+        var (s, v, shapes) = Scene(chest, crate);
+        var said = WorkbenchHost.DropOn(s, shapes, crate.Ref.RefKey, v, terrainOn: true).Said;
+        Assert.Equal("Lowered TestCrate 19.97 units onto TestChest.", said);
+        Assert.Single(s.Pending);
     }
 
     // ---- R56: the paths no arm pinned
