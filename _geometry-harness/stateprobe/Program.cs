@@ -464,7 +464,7 @@ if (routeOn)
         var unmodelled = NavcutRule.NotModelled(cuts);
         foreach (var (um, _) in unmodelled) cutNotModelled.TryAdd((arm.Name, um.FormKey.ToString()), um.Primitive!.Value.Type);
         var ni = navIndex.GetOrAdd((w.Cell, $"{cutTop:0.###}|{string.Join(",", cuts.Select(r => r.FormKey.ToString()))}"), _ => new Lazy<NavCell>(() =>
-            NavCell.Cut(navs.Values.ToList(), cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), cutTop))).Value;
+            NavCell.Cut(navs.Values.ToList(), cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), unmodelled, cutTop))).Value;
         if (ni.Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
         TriangleSoup soup; Aabb model; string type = "";
         if (navcut)
@@ -486,16 +486,17 @@ if (routeOn)
         }
         var world = SpatialOverlap.ToWorld(model, w.Pos, w.Rot, w.Scale);
         var verts = NavcutGeometry.WorldVertices(soup, w.Pos, w.Rot, w.Scale);
-        var columns = MeshColumnIndex.Build(verts, soup.Indices, triangleMaterials: soup.TriangleMaterials);
-        // The route gate blockprobe calls too (R42, _shared/RouteGate.cs): set aside by type, then where it stands against the
-        // state's navcut boxes, then the cheap test
-        var gated = RouteObstacle.Gate(ni, columns, world, field.Top, type, unmodelled, out var gateWhy);
+        // no triangles: its shape could not be read, which the gate says wherever it stands (R76)
+        MeshColumnIndex? columns = soup.TriangleCount == 0 ? null : MeshColumnIndex.Build(verts, soup.Indices, triangleMaterials: soup.TriangleMaterials);
+        // The route gate blockprobe calls too (R42, R81, _shared/RouteGate.cs), on this state's cut at the top it was cut with:
+        // set aside by type, then where it stands against the state's navcut boxes and over-cut ground near it, then the cheap test
+        var gated = RouteObstacle.Gate(ni, columns, world, type, out var gateWhy);
         if (gated != RouteGate.Outcome.Measure) why = gateWhy;
         if (gated is RouteGate.Outcome.Door or RouteGate.Outcome.Movable) { Interlocked.Increment(ref routeSetAside); return null; }
         if (gated == RouteGate.Outcome.NeverEnters) { Interlocked.Increment(ref routeNoCross); return RouteCutVerdict.None; }
         if (gated == RouteGate.Outcome.NotTested) { routeNotTested.Add((arm.Name, key.ToString(), gateWhy)); return RouteCutVerdict.Unjudgeable; }
         var graph = ni.Graph.Value;
-        var facts = RouteConnectivity.Measure(ni.Index, columns, world, RouteObstacle.RouteMargin, 16f, ActorBand.PhysicalStep, field.Top, Ladder, graph: graph, floorAt: field.Floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
+        var facts = RouteConnectivity.Measure(ni.Index, columns!, world, RouteGate.RouteMargin, 16f, ActorBand.PhysicalStep, field.Top, Ladder, graph: graph, floorAt: field.Floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
         var line = facts.Line;
         var vc = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN, cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
         Interlocked.Increment(ref routeMeasured);

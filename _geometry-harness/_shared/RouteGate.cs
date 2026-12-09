@@ -1,13 +1,19 @@
-// THE ROUTE RULE'S GATE (R42, 2026-12-08), the one owner of its order: what happens to an object before its route is
-// measured. blockprobe's route test and stateprobe's oracle both call it, so the same object near the same navcut box gets
-// the same answer in both. First the base record's type: a Door is passable by design (the navmesh runs through the
-// doorway), a MoveableStatic is pushed aside (Part C's urn); both are set aside, whatever stands near them. Then where the
-// object stands against the navcut boxes (NavcutRule.Stand): under, beside or across one, it is not tested, with the
-// rule's reason. Then whether a navcut primitive the cut leaves out (not a box, B14) lies near it (R43): the ground its
-// route would be found on may not be the game's, so it is not tested either. Then whether its solid enters an actor
-// column over walkable ground at all. Only then is the route
-// measured. The geometry each test reads stays the caller's (each probe builds its own columns and cut); the order is
-// here.
+using System.Numerics;
+using HarnessShared;
+using SkyWright.Engine;
+
+// THE ROUTE RULE'S GATE (R42, 2026-12-08), the one owner of its order AND of its inputs (R81, R82, 2026-12-09): what
+// happens to an object before its route is measured. blockprobe's route test and stateprobe's oracle both call it with the
+// cell's cut itself (CellCut, built by CellCut.Of, the one builder both probes use), so the same object near the same navcut
+// box gets the same answer in both, at one top: the top the cell's ground was cut with. First the base record's type: a
+// Door is passable by design (the navmesh runs through the doorway), a MoveableStatic is pushed aside (Part C's urn); both
+// are set aside, whatever stands near them. Then, when the cell has a present navcut box and the object's route window
+// holds a triangle the cut removed (the gate's own trigger), where the object stands against the boxes (NavcutRule.Stand):
+// under, beside or across one, it is not tested, with the rule's reason; and (R41's fallback) when a removed triangle in
+// that window is over-cut, the path left around it is not the game's, so it is not tested either. Then whether a navcut
+// primitive the cut leaves out (not a box, B14) lies near it (R43). Then (R76) an object whose shape could not be read is
+// not tested, wherever it stands. Then whether its solid enters an actor column over walkable ground at all. Only then is
+// the route measured.
 static class RouteGate
 {
     public enum Outcome { Measure, Door, Movable, NotTested, NeverEnters }
@@ -15,6 +21,29 @@ static class RouteGate
     public const string DoorWhy = "a Door: passable by design, set aside";
     public const string MovableWhy = "a MoveableStatic: pushed aside, set aside";
     public const string NeverEntersWhy = "never enters an actor column over walkable ground";
+    /// <summary>R76: an object whose shape could not be read (no triangles to build its columns from), wherever it stands.</summary>
+    public const string ShapeUnreadWhy = "SkyWright could not read its shape, so it was not tested";
+
+    /// <summary>How far round an object its route is measured, in plan: the window both probes' route rule and this gate read.</summary>
+    public const float RouteMargin = 256f;
+
+    /// <summary>A cell's walkable ground as one state's present navcut boxes leave it: the cut navmeshes' index, which
+    /// triangles the cut (not the record) removed, the boxes, the navcut primitives the cut leaves out, and the top it was
+    /// cut with, with how many triangles each box cut and which navmeshes (by index) it cut.</summary>
+    public sealed record CellCut(NavmeshIndex Index, Func<int, int, bool> RemovedByCut, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> Boxes,
+                                 IReadOnlyList<(PlacedRef Ref, Aabb Reach)> NotModelled, float Top, IReadOnlyList<int> CutPerBox, IReadOnlyList<HashSet<int>> NavsPerBox)
+    {
+        /// <summary>The one builder (R47): <see cref="NavcutRule.Cut"/> at <paramref name="top"/>, and a triangle removed by the
+        /// cut when its copy here is removed and the record's is not.</summary>
+        public static CellCut Of(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes,
+                                 IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, float top)
+        {
+            var (cutNavs, per, navsPer) = NavcutRule.Cut(navs, boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset);
+            var index = NavmeshIndex.Build(cutNavs.ToList(), out _);
+            bool Removed(int n, int ti) => (index.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (navs[n].Triangles[ti].Flags & NavcutRule.Removed) == 0;
+            return new CellCut(index, Removed, boxes, notModelled, top, per, navsPer);
+        }
+    }
 
     /// <summary>The set-aside by the base record's type alone: <see cref="Outcome.Door"/>, <see cref="Outcome.Movable"/>,
     /// or <see cref="Outcome.Measure"/> (with an empty reason) for everything else.</summary>
@@ -26,20 +55,54 @@ static class RouteGate
         return Outcome.Measure;
     }
 
-    /// <summary>The gate, in its one order. <paramref name="stand"/> is null when no cut ground lies near the object (the
-    /// caller's broad test), else asked only once the set-aside has passed; <paramref name="nearNotModelled"/> (the reason, or
-    /// null) after the stand; <paramref name="entersActorColumn"/> last. <paramref name="standing"/> is where it stands (None
+    /// <summary>The gate, in its one order, on the cell's cut. <paramref name="columns"/> is the object's solid, null when its
+    /// shape could not be read; <paramref name="world"/> its world box. <paramref name="standing"/> is where it stands (None
     /// when not asked).</summary>
-    public static Outcome Decide(string baseType, Func<NavcutRule.CutStand>? stand, Func<string?>? nearNotModelled, Func<bool> entersActorColumn,
-                                 out string why, out NavcutRule.CutStand standing)
+    public static Outcome Decide(string baseType, CellCut cut, MeshColumnIndex? columns, Aabb world, out string why, out NavcutRule.CutStand standing)
     {
         standing = NavcutRule.CutStand.None;
         var aside = SetAside(baseType, out why);
         if (aside != Outcome.Measure) return aside;
-        if (stand is not null && NavcutRule.NotTested(standing = stand()) is { } notTested) { why = notTested; return Outcome.NotTested; }
-        if (nearNotModelled?.Invoke() is { } unmodelled) { why = unmodelled; return Outcome.NotTested; }
-        if (!entersActorColumn()) { why = NeverEntersWhy; return Outcome.NeverEnters; }
+        var removed = cut.Boxes.Count > 0 ? RemovedInWindow(cut, world) : new List<(int Nav, int Tri)>();
+        if (removed.Count > 0)
+        {
+            standing = NavcutRule.Stand(cut.Index, cut.RemovedByCut, columns, world, cut.Boxes, NavcutRule.CutClearance, cut.Top, NavcutRule.CutInset);
+            if (NavcutRule.NotTested(standing) is { } notTested) { why = notTested; return Outcome.NotTested; }
+            if (removed.Any(r => NavcutRule.OverCut(cut.Index, r.Nav, r.Tri, cut.Boxes, cut.Top))) { why = NavcutRule.OverCutWhy; return Outcome.NotTested; }
+        }
+        if (NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled) is { } unmodelled) { why = unmodelled; return Outcome.NotTested; }
+        if (columns is null) { why = ShapeUnreadWhy; return Outcome.NotTested; }
+        if (!EntersActorColumn(cut.Index, columns, SpatialOverlap.GrowDown(world, cut.Top), cut.Top)) { why = NeverEntersWhy; return Outcome.NeverEnters; }
         why = "";
         return Outcome.Measure;
+    }
+
+    /// <summary>The triangles the cut removed within the object's route window: its world box grown down by the cut's top and
+    /// by <see cref="RouteMargin"/> in plan.</summary>
+    static List<(int Nav, int Tri)> RemovedInWindow(CellCut cut, Aabb world)
+    {
+        var res = new List<(int, int)>();
+        if (world.IsEmpty) return res;
+        var q = SpatialOverlap.GrowDown(world, cut.Top);
+        var window = new Aabb(new Vec3(q.Min.X - RouteMargin, q.Min.Y - RouteMargin, q.Min.Z), new Vec3(q.Max.X + RouteMargin, q.Max.Y + RouteMargin, q.Max.Z), false);
+        foreach (var t in cut.Index.Query(window))
+            if (cut.RemovedByCut(t.NavIndex, t.TriangleIndex)) res.Add((t.NavIndex, t.TriangleIndex));
+        return res;
+    }
+
+    /// <summary>The cheap test before the route measurement: does the solid (<paramref name="columns"/>) cross the actor band
+    /// (step height to <paramref name="top"/>) over any walkable navmesh triangle under <paramref name="query"/>? A
+    /// Deleted-flagged triangle (0x08, by the record or the cut) is no walkable ground.</summary>
+    public static bool EntersActorColumn(NavmeshIndex index, MeshColumnIndex columns, Aabb query, float top)
+    {
+        foreach (var t in index.Query(query))
+        {
+            if ((t.Flags & NavcutRule.Removed) != 0) continue;
+            var nav = index.NavAt(t.NavIndex); var tri = nav.Triangles[t.TriangleIndex];
+            var pa = nav.Vertices[tri.A]; var pb = nav.Vertices[tri.B]; var pc = nav.Vertices[tri.C];
+            if (columns.CountSurfaceCrossings(new Vector3(pa.X, pa.Y, pa.Z), new Vector3(pb.X, pb.Y, pb.Z), new Vector3(pc.X, pc.Y, pc.Z),
+                                              NavcutRule.CutClearance, top, NavcutRule.CutInset, 1f, 0.5f, stopAfter: 1) > 0) return true;
+        }
+        return false;
     }
 }

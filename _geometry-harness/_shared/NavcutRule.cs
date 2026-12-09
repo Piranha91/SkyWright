@@ -137,6 +137,29 @@ static class NavcutRule
     /// <summary>Why an object over ground a navcut box takes away was not tested when its shape could not be read (R40).</summary>
     public const string UnreadableWhy = "a navcut box takes away ground under it, and SkyWright could not read its shape to tell where it stands, so it was not tested";
 
+    /// <summary>R41's fallback: why an object was not tested when a triangle the cut removed within its route window is
+    /// over-cut (<see cref="OverCut"/>): the game cuts only the box's footprint, so the ground left around the object is not
+    /// the game's.</summary>
+    public const string OverCutWhy = "a navcut box removes more walking ground here than the game does, so a blocked path cannot be told; look at it in the 3D view";
+
+    /// <summary>Whether a triangle the cut removed is over-cut (R41): some part of it lies outside every present box. Asked at
+    /// seven places on it (its corners, edge middles and centre, each pulled a twentieth toward the centre) with
+    /// <see cref="Stand"/>'s own inside test: a box holds the point just above the step or at mid-band over the triangle.</summary>
+    public static bool OverCut(NavmeshIndex cut, int navIndex, int triIndex, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes, float top)
+    {
+        var nav = cut.NavAt(navIndex); var tri = nav.Triangles[triIndex];
+        var pa = nav.Vertices[tri.A]; var pb = nav.Vertices[tri.B]; var pc = nav.Vertices[tri.C];
+        Vector3 a = new(pa.X, pa.Y, pa.Z), b = new(pb.X, pb.Y, pb.Z), c = new(pc.X, pc.Y, pc.Z), m = (a + b + c) / 3f;
+        foreach (var p0 in new[] { a, b, c, (a + b) / 2f, (b + c) / 2f, (c + a) / 2f, m })
+        {
+            var p = p0 + (m - p0) / 20f;
+            bool inside = boxes.Any(x => x.Columns.Classify(p + new Vector3(0, 0, CutClearance + 1f)) == ColumnPosition.Inside
+                                      || x.Columns.Classify(p + new Vector3(0, 0, (CutClearance + top) * 0.5f)) == ColumnPosition.Inside);
+            if (!inside) return true;
+        }
+        return false;
+    }
+
     /// <summary>The coverage key a check counts one of <see cref="Stand"/>'s reasons under (under, beside, partly in and
     /// partly beside a box); null for any other reason.</summary>
     public static string? CoverageKey(string? why) => why switch
@@ -145,6 +168,7 @@ static class NavcutRule
         BesideWhy => "NavcutBeside",
         StraddlesWhy => "NavcutStraddles",
         UnreadableWhy => "NavcutUnreadable",
+        OverCutWhy => "NavcutOverCutNear",
         string w when w.EndsWith(NavcutGeometry.NotModelledNearTail, StringComparison.Ordinal) => "NavcutNotModelled",
         _ => null,
     };

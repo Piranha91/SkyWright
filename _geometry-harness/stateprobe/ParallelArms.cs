@@ -96,27 +96,25 @@ static class ParallelArms
 }
 
 /// <summary>One cell's navmesh index and its walkable graph, each built once, the graph only when a route first needs it; with
-/// the navcut boxes present in the state that cut it, and which triangles the cut (not the record) took out (B24).</summary>
+/// the cut a state's present navcut boxes make (B24), as the route gate takes it (RouteGate.CellCut, R81).</summary>
 sealed class NavCell
 {
-    public NavmeshIndex Index { get; }
+    /// <summary>The cell's ground as the state's cut leaves it, as the route gate reads it.</summary>
+    public RouteGate.CellCut Ground { get; }
+    public NavmeshIndex Index => Ground.Index;
     public Lazy<Dictionary<NavGraph.TriRef, NavGraph.Node>> Graph { get; }
-    public IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> Boxes { get; }
-    public Func<int, int, bool> RemovedByCut { get; }
-    public NavCell(NavmeshIndex index, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)>? boxes = null, Func<int, int, bool>? removedByCut = null)
-    {
-        Index = index; Graph = new(() => NavGraph.Build(index).Nodes);
-        Boxes = boxes ?? Array.Empty<(MeshColumnIndex, Aabb)>(); RemovedByCut = removedByCut ?? ((_, _) => false);
-    }
+    public IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> Boxes => Ground.Boxes;
+    public Func<int, int, bool> RemovedByCut => Ground.RemovedByCut;
+    public NavCell(RouteGate.CellCut cut) { Ground = cut; Graph = new(() => NavGraph.Build(cut.Index).Nodes); }
 
-    /// <summary>A cell's navmeshes as a state's navcut boxes leave them (NavcutRule.Cut at the state's band top), as the
-    /// route oracle builds them: a triangle is removed by the cut when its copy here is and the record's is not.</summary>
-    public static NavCell Cut(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes, float top)
-    {
-        var (cutNavs, _, _) = NavcutRule.Cut(navs, boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset);
-        var index = NavmeshIndex.Build(cutNavs.ToList(), out _);
-        var record = navs.GroupBy(n => n.FormKey).ToDictionary(g => g.Key, g => g.First());
-        return new NavCell(index, boxes, (n, ti) => index.NavAt(n) is var nav && (nav.Triangles[ti].Flags & NavcutRule.Removed) != 0
-                                                    && record.TryGetValue(nav.FormKey, out var rec) && (rec.Triangles[ti].Flags & NavcutRule.Removed) == 0);
-    }
+    /// <summary>A cell's navmeshes with no cut, for a reader that asks no route gate (where an actor stands).</summary>
+    public NavCell(NavmeshIndex index)
+        : this(new RouteGate.CellCut(index, (_, _) => false, Array.Empty<(MeshColumnIndex, Aabb)>(), Array.Empty<(PlacedRef, Aabb)>(), float.NaN,
+                                     Array.Empty<int>(), Array.Empty<HashSet<int>>())) { }
+
+    /// <summary>A cell's navmeshes as a state's navcut boxes leave them, cut at the state's band top: the gate's one builder
+    /// (<see cref="RouteGate.CellCut.Of"/>), which blockprobe's cell cut uses too.</summary>
+    public static NavCell Cut(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes,
+                              IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, float top)
+        => new(RouteGate.CellCut.Of(navs, boxes, notModelled, top));
 }

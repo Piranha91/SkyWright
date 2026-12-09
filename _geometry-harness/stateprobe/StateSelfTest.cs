@@ -67,7 +67,7 @@ static class StateSelfTest
             var w = pl.Contact.Index.History.Winning(key)!.Value;
             var world = SpatialOverlap.ToWorld(box, w.Pos, w.Rot, w.Scale);
             var columns = MeshColumnIndex.Build(NavcutGeometry.WorldVertices(solid, w.Pos, w.Rot, w.Scale), solid.Indices, triangleMaterials: solid.TriangleMaterials);
-            return RouteObstacle.EntersActorColumn(nav, columns, SpatialOverlap.GrowDown(world, top), top);
+            return RouteGate.EntersActorColumn(nav, columns, SpatialOverlap.GrowDown(world, top), top);
         }
         t.Check("PD4-S-X1 W1, across the corridor, enters an actor column", Enters(navB, F.W1), "");
         t.Check("PD4-S-X2 Hv, 330 u above the navmesh, never enters", !Enters(navB, F.Hv), "");
@@ -95,22 +95,37 @@ static class StateSelfTest
             new Vec3(0, 0, 0), new Vec3(500, 500, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
         const float top = 112f;
         var box = Block(new(-120, -120, -80), new(40, 40, 80));
-        var cell = NavCell.Cut(new[] { big }, new[] { box }, top);
-        var uncut = new NavCell(NavmeshIndex.Build(new[] { big }, out _));
-        (RouteCutVerdict? V, string Why) Gate(NavCell c, (MeshColumnIndex Columns, Aabb World) o, string type = "Static", IReadOnlyList<(PlacedRef Ref, Aabb Reach)>? left = null)
+        var none = Array.Empty<(PlacedRef, Aabb)>();
+        var cell = NavCell.Cut(new[] { big }, new[] { box }, none, top);
+        var uncut = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, top);
+        (RouteCutVerdict? V, string Why) GateOf(NavCell c, MeshColumnIndex? columns, Aabb world, string type = "Static")
         {
-            var v = RouteObstacle.Gate(c, o.Columns, o.World, top, type, left ?? Array.Empty<(PlacedRef, Aabb)>(), out var w);
+            var v = RouteObstacle.Gate(c, columns, world, type, out var w);
             return (v switch { RouteGate.Outcome.NotTested => RouteCutVerdict.Unjudgeable, RouteGate.Outcome.NeverEnters => RouteCutVerdict.None, _ => null }, w);
         }
+        (RouteCutVerdict? V, string Why) Gate(NavCell c, (MeshColumnIndex Columns, Aabb World) o, string type = "Static") => GateOf(c, o.Columns, o.World, type);
         var fence = Block(new(375, 20, 0), new(385, 100, 100));     // on T0's far end, beside the box
         var under = Block(new(5, 5, 0), new(25, 25, 100));          // under the box
         var plank = Block(new(-60, 10, 0), new(100, 20, 100));      // across the box's edge
         var onT1 = Block(new(390, 390, 0), new(410, 410, 100));     // on the kept triangle
         var f = Gate(cell, fence); var u = Gate(cell, under); var p = Gate(cell, plank); var k = Gate(cell, onT1);
-        t.Check("ST-B24 the oracle's gate asks where an object stands against the state's navcut boxes: beside on the triangle the cut took out whole, under the box and across its edge are each Unjudgeable with the rule's reason; one on the kept triangle goes on to the route measurement",
+        t.Check("ST-B24 the oracle's gate asks where an object stands against the state's navcut boxes: beside on the triangle the cut took out whole, under the box and across its edge are each Unjudgeable with the rule's reason",
                 f == (RouteCutVerdict.Unjudgeable, NavcutRule.BesideWhy) && u == (RouteCutVerdict.Unjudgeable, NavcutRule.UnderWhy)
-                && p == (RouteCutVerdict.Unjudgeable, NavcutRule.StraddlesWhy) && k.V is null,
-                $"fence {f}, under {u}, plank {p}, on T1 {k}");
+                && p == (RouteCutVerdict.Unjudgeable, NavcutRule.StraddlesWhy),
+                $"fence {f}, under {u}, plank {p}");
+        // R41's fallback through the oracle's own gate: a post on the kept T1, 7 u from the T0/T1 edge, and one at (390..410):
+        // the cut took T0 out whole though the box covers only its corner, and T0 lies in each post's route window, so the
+        // path left round them is not the game's: not tested, with the reason; on the uncut navmesh the near post goes on
+        var nearEdge = Block(new(255, 255, 0), new(275, 275, 100));
+        var ne = Gate(cell, nearEdge); var neUncut = Gate(uncut, nearEdge);
+        t.Check("ST-R41 a post on the kept triangle with the over-cut triangle in its route window is not tested, with the over-cut reason (7 u from the edge and at 390..410); on the uncut navmesh it goes on to the route measurement",
+                ne == (RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy) && k == (RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy)
+                && NavcutRule.CoverageKey(ne.Why) == "NavcutOverCutNear" && neUncut.V is null,
+                $"near the edge {ne}, at 390 {k}, uncut {neUncut}");
+        // R76: an obstacle whose shape could not be read (no columns) is said as such wherever it stands, never "never enters"
+        var unread = GateOf(uncut, null, nearEdge.World);
+        t.Check("ST-R76 an obstacle whose shape could not be read, on uncut ground, is not tested with that reason",
+                unread == (RouteCutVerdict.Unjudgeable, RouteGate.ShapeUnreadWhy), $"{unread}");
         // R42: a door in the fence's place is set aside as passable by design before any stand is asked, as blockprobe does
         var door = Gate(cell, fence, "Door");
         t.Check("ST-R42 a door beside the navcut box (on the triangle the cut took out whole) is set aside as passable by design, not listed as not tested",
@@ -119,7 +134,8 @@ static class StateSelfTest
         // tested, the sphere named, where before it went on to be judged on ground the sphere may take away
         var sphere = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x921), "PlacedObject", null, new Vec3(380, 200, 0), new Vec3(0, 0, 0), 1f, null, false, false, false,
                                    Primitive: new PlacedPrimitiveInfo("Sphere", new Vec3(40, 40, 40)));
-        var nearSphere = Gate(uncut, fence, "Static", NavcutRule.NotModelled(new[] { sphere }));
+        var sphereCell = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), NavcutRule.NotModelled(new[] { sphere }), top);
+        var nearSphere = Gate(sphereCell, fence);
         t.Check("ST-R43 a fence on uncut ground 140 u from a navcut sphere the cut leaves out is not tested, the sphere named",
                 nearSphere == (RouteCutVerdict.Unjudgeable, "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"),
                 $"{nearSphere}");

@@ -130,7 +130,7 @@ internal static class ProbeNames
         "changed placed actors" => "switched characters whose standing place it could not judge (off the navmesh, inside, above or below an object, or not measured)",
         // ActualSurfacePredicateUnavailable
         "state-overlap changed obstructing references" => "switched objects that may be in the way, whose actual surface it could not test",
-        // NoNavmesh, NoGeometry, Unjudged; NavcutUnder, NavcutBeside, NavcutStraddles, NavcutUnreadable (under, beside or across a navcut box, or its shape unread)
+        // NoNavmesh, NoGeometry, Unjudged; NavcutUnder, NavcutBeside, NavcutStraddles, NavcutUnreadable, NavcutOverCutNear (under, beside or across a navcut box, over-cut ground near it, or its shape unread)
         "route obstacles" => "objects near NPC paths it could not test for blocking them",
         // Unmeasured
         "contact pairs" => "pairs of touching objects whose contact it could not measure",

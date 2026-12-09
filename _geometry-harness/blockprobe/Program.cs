@@ -555,7 +555,7 @@ int cellsWithActors = 0, cellsTemplatedOnly = 0; float bandMin = float.MaxValue,
 // walkable ground around it, with vs without, on a clearance ladder; the verdict at two provisional thresholds
 // (Part C decides the real one) is tallied and the Blocked / Narrowed refs are listed.
 var Ladder = new[] { 0f, 32f, 64f, 96f, 128f };
-const float RouteMargin = 256f, RouteStep = 16f;
+const float RouteMargin = RouteGate.RouteMargin, RouteStep = 16f;
 var routeTally64 = new Dictionary<RouteVerdict, int>();
 var routeTally128 = new Dictionary<RouteVerdict, int>();
 var routeHits = new List<(RouteVerdict V64, RouteVerdict V128, string Cell, string Mesh, FormKey Fk, string Why, int Touched, int Intact, int IntactWithout)>();
@@ -688,25 +688,25 @@ Func<float, float, float, float> FloorRead(FloorField field, FormKey judged)
 // Item 46 (2026-12-08): a navcut box is a navmesh edit, never an obstacle (NavcutRule). Per cell, the boxes present in the
 // run's population take away the walkable ground under them before any path is found; what each box cut is kept for the
 // console and for the proposal of a "cuts another mod's path" row.
-var cellCuts = new Dictionary<FormKey, IReadOnlyList<NavmeshGeometry>>();
-var cellCutBoxes = new Dictionary<FormKey, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)>>();
-var cellNotModelled = new Dictionary<FormKey, List<(PlacedRef Ref, Aabb Reach)>>();   // R43: present navcut primitives the cut leaves out
-long cutNearNotModelled = 0;
+var cellCuts = new Dictionary<FormKey, RouteGate.CellCut>();   // each cell's cut, as the route gate reads it (R81)
+long cutNearNotModelled = 0, cutOverCut = 0, shapeUnread = 0;   // R43; R41's fallback; R76
 long cutUnder = 0, cutBeside = 0, cutStraddles = 0, cutUnreadable = 0;   // B13, B25, B26: objects near the cut, by where their columns stand (NavcutRule.Stand)
 var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, List<string> NavOf)>();   // every cell each box cut
 var navcutTally = new NavcutTally();   // B29: each box counted once, by what it did anywhere (NavcutTally.cs)
 var navcutNotModelledList = new List<(string Cell, FormKey Fk, string Type)>();   // B14: navcut primitives that are not boxes
 // The cell's navmeshes as the path search reads them: the triangles each present navcut box cuts are removed.
-IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float top)
+RouteGate.CellCut CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float top)
 {
     if (cellCuts.TryGetValue(cellKey, out var had)) return had;
     // the cell's navcut boxes there when it loads, each with its box (B17: the rule's own selection, which its self-test runs)
     var cutting = NavcutRule.CuttingBoxes((navcutsByCell.TryGetValue(cellKey, out var l) ? l : new List<FormKey>()).Select(k => navcutRef[k]), enabledOf);
     var keys = cutting.Select(c => c.Key).ToList();
-    cellNotModelled[cellKey] = NavcutRule.NotModelled((navcutsByCell.TryGetValue(cellKey, out var l2) ? l2 : new List<FormKey>()).Select(k => navcutRef[k])
-                                                          .Where(r => NavcutRule.PresentAtLoad(r, enabledOf)));
+    var notModelled = NavcutRule.NotModelled((navcutsByCell.TryGetValue(cellKey, out var l2) ? l2 : new List<FormKey>()).Select(k => navcutRef[k])
+                                                 .Where(r => NavcutRule.PresentAtLoad(r, enabledOf)));
     var boxes = cutting.Select(c => c.Box).ToList();
-    var (cut, per, navsPer) = NavcutRule.Cut(navs, boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset);
+    // the gate's one builder (R47, R81): the cut, which triangles it removed, the boxes and the top, as stateprobe's oracle builds it
+    var cut = RouteGate.CellCut.Of(navs, boxes, notModelled, top);
+    var (per, navsPer) = (cut.CutPerBox, cut.NavsPerBox);
     string cname = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
     for (int i = 0; i < keys.Count; i++)
     {
@@ -716,7 +716,6 @@ IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeo
         navcutCuts.Add((cname, keys[i], definedBy.TryGetValue(keys[i], out var dp) ? dp : "?", per[i],
                         navsPer[i].Select(n => navPlugins[n]).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()));
     }
-    cellCutBoxes[cellKey] = boxes;
     return cellCuts[cellKey] = cut;
 }
 
@@ -743,7 +742,8 @@ foreach (var (cellKey, tcell) in targetCells)
     ActorHeight = band.Top;
     float physicalTop = controllerBand ? ActorBand.PhysicalControllerTop(band.Top) : band.Top;
     // the navcut rule (item 46): the ground the present navcut boxes cut is not walkable for any object judged here
-    index = NavmeshIndex.Build(CellCut(cellKey, navs.Select(n => n.Nav).ToList(), navs.Select(n => n.Plugin).ToList(), physicalTop).ToList(), out _);
+    var cellCut = CellCut(cellKey, navs.Select(n => n.Nav).ToList(), navs.Select(n => n.Plugin).ToList(), physicalTop);
+    index = cellCut.Index;
     var floor = FloorFor(cellKey, cellRefs);
     if (band.Actors > 0) cellsWithActors++;
     if (band.Actors > 0 && band.Templated == band.Actors) cellsTemplatedOnly++;
@@ -780,11 +780,10 @@ foreach (var (cellKey, tcell) in targetCells)
         if (targetGaveNav) testedWithNav++; else testedNoNav++;
 
         MeshColumnIndex? columns = null; bool built = false;
-        int nTris = 0, broadTris = 0, partial = 0, nTrisAny = 0, nCross = 0, nSever = 0, nSeverTight = 0, cutBroad = 0;
+        int nTris = 0, broadTris = 0, partial = 0, nTrisAny = 0, nCross = 0, nSever = 0, nSeverTight = 0;
         foreach (var t in index.Query(q))
         {
-            if ((t.Flags & 0x08) != 0)                         // Deleted triangle: by the record, or by a navcut box (B13: counted)
-            { if ((navs[t.NavIndex].Nav.Triangles[t.TriangleIndex].Flags & NavcutRule.Removed) == 0) cutBroad++; continue; }
+            if ((t.Flags & 0x08) != 0) continue;               // Deleted triangle: by the record, or by a navcut box (the gate reads the cut)
             broadTris++;
             if (!built) { columns = BuildColumns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
             if (columns is null) continue;
@@ -839,18 +838,15 @@ foreach (var (cellKey, tcell) in targetCells)
         // it is gone; some inside and some beside, or beside on a triangle the cut took out whole (no game source says the cut
         // is that coarse), the path left around it is not the game's. Each is a Not tested row with its reason, whether or not
         // it also met walkable ground. Then whether its solid entered an actor column at all.
-        NavcutRule.CutStand StandOfRef()
-        {
-            if (!built) { columns = BuildColumns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
-            return NavcutRule.Stand(index, (n, ti) => (index.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (navs[n].Nav.Triangles[ti].Flags & NavcutRule.Removed) == 0,
-                                   columns, world, cellCutBoxes.TryGetValue(cellKey, out var cb) ? cb : Array.Empty<(MeshColumnIndex, Aabb)>(), Clearance, ActorHeight, TriInset);
-        }
-        var gate = RouteGate.Decide(bm.Type, cutBroad > 0 ? StandOfRef : null,
-                                    () => NavcutRule.NearNotModelled(world, RouteMargin, ActorHeight, cellNotModelled.TryGetValue(cellKey, out var nm) ? nm : new()),
-                                    () => nCross > 0 && columns is not null, out var gateWhy, out var stand);
+        // The gate reads the cell's cut itself (R81, R82): its trigger, its band (the top the cell was cut with) and its tests
+        // are its own; this passes the object's type, columns (null when its shape could not be read, R76) and world box.
+        if (!built) { columns = BuildColumns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
+        var gate = RouteGate.Decide(bm.Type, cellCut, columns, world, out var gateWhy, out var stand);
         if (gate == RouteGate.Outcome.NotTested)
         {
-            if (stand == NavcutRule.CutStand.None) cutNearNotModelled++;
+            if (gateWhy == NavcutRule.OverCutWhy) cutOverCut++;
+            else if (gateWhy == RouteGate.ShapeUnreadWhy) shapeUnread++;
+            else if (stand == NavcutRule.CutStand.None) cutNearNotModelled++;
             else if (stand == NavcutRule.CutStand.Under) cutUnder++; else if (stand == NavcutRule.CutStand.Beside) cutBeside++;
             else if (stand == NavcutRule.CutStand.Unreadable) cutUnreadable++; else cutStraddles++;
             Judge(r.FormKey, cname, nameof(RouteCutVerdict.Unjudgeable), gateWhy);
@@ -1029,7 +1025,8 @@ if (targets.Count > 1)
         Console.WriteLine($"      {c.Cell,-26} {c.Fk} a navcut {c.Type.ToLowerInvariant()}");
     Console.WriteLine($"   objects near the ground the boxes cut (B13, B25, B26; each a Not tested row): {cutUnder:N0} under a box (the ground is gone), "
                     + $"{cutBeside:N0} beside one on a triangle the cut took out whole, {cutStraddles:N0} partly inside a box and partly beside it, "
-                    + $"{cutUnreadable:N0} whose shape could not be read to tell, {cutNearNotModelled:N0} near a navcut primitive that is not a box (R43)");
+                    + $"{cutUnreadable:N0} whose shape could not be read to tell, {cutNearNotModelled:N0} near a navcut primitive that is not a box (R43), "
+                    + $"{cutOverCut:N0} near ground a box over-cuts (R41: whole triangles taken out), {shapeUnread:N0} elsewhere whose shape could not be read (R76)");
     foreach (var c in navcutCuts.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
         Console.WriteLine($"      {c.Cell,-26} {c.Fk} {{NAVCUT by {c.Plugin}}} cuts {c.Tris,4} triangles of the navmesh of {string.Join(" + ", c.NavOf)}"
                         + (c.NavOf.Any(n => !n.Equals(c.Plugin, StringComparison.OrdinalIgnoreCase)) ? "   (another mod's navmesh)" : ""));

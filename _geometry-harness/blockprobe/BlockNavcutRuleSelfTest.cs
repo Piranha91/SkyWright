@@ -263,16 +263,50 @@ static class BlockNavcutRuleSelfTest
                     && fenceWhole > 0 && fenceHoled == 0 && Stand(fence) == NavcutRule.CutStand.Beside
                     && Stand(under) == NavcutRule.CutStand.Under && Stand(onT1) == NavcutRule.CutStand.None,
                     $"cut {bigPer[0]} (T0 {(bigCut[0].Triangles[0].Flags & NavcutRule.Removed) != 0}, T1 {(bigCut[0].Triangles[1].Flags & NavcutRule.Removed) != 0}); fence crossings {fenceWhole} -> {fenceHoled}, stands {Stand(fence)}; post under the box {Stand(under)}; post on T1 {Stand(onT1)}");
-            // BN-R42: the route gate (_shared/RouteGate.cs, what Program.cs and stateprobe's oracle both call) sets a door in the
-            // fence's place aside as passable by design before asking where it stands; a static there is not tested (Beside)
-            var gDoor = RouteGate.Decide("Door", () => Stand(fence), null, () => true, out var whyDoor, out var standDoor);
-            var gWall = RouteGate.Decide("Static", () => Stand(fence), null, () => true, out var whyWall, out var standWall);
-            var gFar = RouteGate.Decide("Static", () => Stand(onT1), null, () => false, out var whyFar, out _);
-            t.Check("BN-R42 the route gate sets a door beside the navcut box aside as passable by design (its stand never asked); a static in its place is not tested as Beside; a static on kept ground whose solid enters no actor column never enters",
-                    gDoor == RouteGate.Outcome.Door && whyDoor == "a Door: passable by design, set aside" && standDoor == NavcutRule.CutStand.None
-                    && gWall == RouteGate.Outcome.NotTested && standWall == NavcutRule.CutStand.Beside && whyWall == NavcutRule.BesideWhy
-                    && gFar == RouteGate.Outcome.NeverEnters && whyFar == "never enters an actor column over walkable ground",
-                    $"door {gDoor} '{whyDoor}' ({standDoor}); static {gWall} ({standWall}); far {gFar} '{whyFar}'");
+            // BN-R42, R41, R76, R81: the route gate (_shared/RouteGate.cs), called as both probes call it: with the cell's cut,
+            // built by the one builder (RouteGate.CellCut.Of) that blockprobe's cell cut and stateprobe's NavCell.Cut use, and the
+            // object's columns and world box; no lambdas, no top of the caller's own
+            var none = Array.Empty<(PlacedRef, Aabb)>();
+            var bigCell = RouteGate.CellCut.Of(new[] { big }, new[] { cornerBox }, none, Top);
+            var bigUncut = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, Top);
+            var corridorCell = RouteGate.CellCut.Of(new[] { corridor }, new[] { box }, none, Top);
+            (RouteGate.Outcome G, string Why, NavcutRule.CutStand S) Gate(RouteGate.CellCut c, MeshColumnIndex? columns, Aabb world, string type = "Static")
+                => (RouteGate.Decide(type, c, columns, world, out var w, out var s), w, s);
+            var offWalk = Post(500, 300);   // beside the corridor (y 3..131), on no navmesh, far from its cut
+            var gDoor = Gate(bigCell, fence.Columns, fence.World, "Door");
+            var gWall = Gate(bigCell, fence.Columns, fence.World);
+            var gOff = Gate(corridorCell, offWalk.Columns, offWalk.World);
+            t.Check("BN-R42 the route gate sets a door beside the navcut box aside as passable by design (its stand never asked); a static in its place is not tested as Beside; a static on no walkable ground, far from the cut, never enters",
+                    gDoor == (RouteGate.Outcome.Door, "a Door: passable by design, set aside", NavcutRule.CutStand.None)
+                    && gWall == (RouteGate.Outcome.NotTested, NavcutRule.BesideWhy, NavcutRule.CutStand.Beside)
+                    && gOff == (RouteGate.Outcome.NeverEnters, "never enters an actor column over walkable ground", NavcutRule.CutStand.None),
+                    $"door {gDoor}; static {gWall}; off the walkable ground {gOff}");
+            // BN-R41 (acceptance, R41's fallback): a post on the kept T1, its nearest corner 7 u from the T0/T1 edge, stands None
+            // (no part of it over removed ground), but T0, which the cut took out whole though the box covers only its corner,
+            // lies in its route window: the path left round it is not the game's, so it is not tested, with the over-cut reason
+            // and its own coverage key; so is the post at (400, 400). Controls: with the box not present the near post is
+            // measured; on the corridor a wall across it at x 470..530, whose window (214..786) holds no removed triangle, is measured
+            var nearEdge = Post(265, 265);
+            var gNear = Gate(bigCell, nearEdge.Columns, nearEdge.World);
+            var gT1 = Gate(bigCell, onT1.Columns, onT1.World);
+            var gNearUncut = Gate(bigUncut, nearEdge.Columns, nearEdge.World);
+            var onCorridor = Solid(500, 67, 30, 80, 100);   // a wall across the corridor at x 470..530 (a 20 u post fits inside one inset triangle and crosses none)
+            var gCorr = Gate(corridorCell, onCorridor.Columns, onCorridor.World);
+            t.Check("BN-R41 a post on kept ground with an over-cut triangle in its route window is not tested, with the over-cut reason (7 u from the edge and at (400, 400)); with the box not present it is measured; a wall across the corridor whose window holds no removed triangle is measured",
+                    gNear == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
+                    && NavcutRule.OverCutWhy == "a navcut box removes more walking ground here than the game does, so a blocked path cannot be told; look at it in the 3D view"
+                    && NavcutRule.CoverageKey(gNear.Why) == "NavcutOverCutNear"
+                    && gT1 == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
+                    && gNearUncut.G == RouteGate.Outcome.Measure && gCorr.G == RouteGate.Outcome.Measure,
+                    $"near the edge {gNear} ({NavcutRule.CoverageKey(gNear.Why)}); at (400, 400) {gT1}; box not present {gNearUncut}; corridor x 500 {gCorr}");
+            // BN-R76: an object whose shape could not be read (no columns) on the corridor far from the cut is not tested with
+            // that reason, where the old call site read "never enters"; over the ground the cut removed it stays Unreadable
+            var gUnread = Gate(corridorCell, null, onCorridor.World);
+            var gUnreadCut = Gate(bigCell, null, fence.World);
+            t.Check("BN-R76 an object whose shape could not be read is not tested, saying so, far from any cut; over the removed ground it is Unreadable with the navcut reason",
+                    gUnread == (RouteGate.Outcome.NotTested, "SkyWright could not read its shape, so it was not tested", NavcutRule.CutStand.None)
+                    && gUnreadCut == (RouteGate.Outcome.NotTested, NavcutRule.UnreadableWhy, NavcutRule.CutStand.Unreadable),
+                    $"far {gUnread}; over the cut {gUnreadCut}");
             // BN-R40: a wall of vertical faces only (no cap, so no surface span) is placed by its faces in the actor band: in the
             // fence's place on T0 it stands Beside, under the box it stands Under (the old rule read no column and said None for
             // both). With its shape unread (no columns) over the ground the cut removed it is Unreadable, never None; over
@@ -305,17 +339,19 @@ static class BlockNavcutRuleSelfTest
                     && tallStand == NavcutRule.CutStand.Beside,
                     $"storeyUp cut {(twoCut[0].Triangles[0].Flags & NavcutRule.Removed) != 0}, lower T0 cut {(twoCut[1].Triangles[0].Flags & NavcutRule.Removed) != 0}; the query lists navmesh {firstAt} first; stands {tallStand}");
             // BN-R43: a navcut sphere (not a box, so the cut leaves it out) 140 u from the fence; the fence's route window (256 u)
-            // meets its reach, so the gate says it is not tested, with the sphere named; a post 1,000 u away goes on
+            // meets its reach, so the gate says it is not tested, with the sphere named; a wall across the corridor at x -500 goes on
             var navSphere = Primitive(0x921, "Sphere", 380, 200, 40, 49);
             var left = NavcutRule.NotModelled(new[] { Box(0x920, -40, -40, 80, 49), navSphere });
-            var far = Post(1400, 1400);
-            var gNear = RouteGate.Decide("Static", null, () => NavcutRule.NearNotModelled(fence.World, 256f, Top, left), () => true, out var whyNear, out _);
-            var gAway = RouteGate.Decide("Static", null, () => NavcutRule.NearNotModelled(far.World, 256f, Top, left), () => true, out var whyAway, out _);
-            t.Check("BN-R43 a navcut sphere the cut leaves out lies within the fence's route window: the gate says it is not tested, naming the sphere, counted as NavcutNotModelled; a post 1,000 u away is measured",
+            var sphereCell = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), left, Top);
+            var corridorSphere = RouteGate.CellCut.Of(new[] { corridor }, Array.Empty<(MeshColumnIndex, Aabb)>(), left, Top);
+            var far = Solid(-500, 67, 30, 80, 100);   // a wall across the corridor at x -530..-470
+            var gNearSphere = Gate(sphereCell, fence.Columns, fence.World);
+            var gAway = Gate(corridorSphere, far.Columns, far.World);
+            t.Check("BN-R43 a navcut sphere the cut leaves out lies within the fence's route window: the gate says it is not tested, naming the sphere, counted as NavcutNotModelled; a wall across the corridor 850 u away is measured",
                     left.Count == 1 && left[0].Ref.FormKey == navSphere.FormKey
-                    && gNear == RouteGate.Outcome.NotTested && whyNear == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
-                    && NavcutRule.CoverageKey(whyNear) == "NavcutNotModelled" && gAway == RouteGate.Outcome.Measure,
-                    $"left out {left.Count}; near {gNear} '{whyNear}' ({NavcutRule.CoverageKey(whyNear)}); away {gAway} '{whyAway}'");
+                    && gNearSphere.G == RouteGate.Outcome.NotTested && gNearSphere.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
+                    && NavcutRule.CoverageKey(gNearSphere.Why) == "NavcutNotModelled" && gAway.G == RouteGate.Outcome.Measure,
+                    $"left out {left.Count}; near {gNearSphere} ({NavcutRule.CoverageKey(gNearSphere.Why)}); away {gAway}");
             // BN-B25: a wall across T0's long edge (x + y = 500) stands partly on T0, which the cut took out whole beside the box,
             // and partly on the kept T1: it meets walkable ground, so the old gate (only an object meeting none) sent it to the
             // route rule on a path missing the over-cut part; it now stands Beside, not tested
