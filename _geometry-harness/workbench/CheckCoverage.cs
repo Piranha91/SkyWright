@@ -54,7 +54,10 @@ internal static class CheckCoverage
         }
         if (unjudged == 0) return NothingComparedWhy;
         static string N(long v) => v.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-        return $"it compared no field: {N(unjudged)} could not be judged (most: {KeyWords(top!)})" + (aside > 0 ? $", and {N(aside)} were set aside" : "");
+        // R71: only the lost-edit checks count Compared (ConflictReport.Coverage), so what they leave unjudged are fields; the
+        // reason is said only when the app has words for it
+        string most = KeyWords(top!) is var w && w != NoWords ? $" (most: {w})" : "";
+        return $"it compared no field: {N(unjudged)} {(unjudged == 1 ? "field" : "fields")} could not be judged{most}" + (aside > 0 ? $", and {N(aside)} {(aside == 1 ? "was" : "were")} set aside" : "");
     }
 
     /// <summary>R113: a coverage key is the probe's counter name; the app says it in the modder's words, never the key. A key
@@ -89,8 +92,11 @@ internal static class CheckCoverage
         "ActualSurfacePredicateUnavailable" => "its surface could not be tested",
         "Unmeasured" => "a contact not measured",
         _ when key.Contains(' ') => key,
-        _ => "a reason the app has no words for",
+        _ => NoWords,
     };
+
+    /// <summary>What <see cref="KeyWords"/> says of a key it has no words for.</summary>
+    internal const string NoWords = "a reason the app has no words for";
 
     /// <summary>R35: what a check's receipt says of its counts: why it compared nothing (null when it compared something,
     /// or compares no field), or, when the receipt cannot be read, the sentence saying so (<see cref="ReceiptCoverage.Unread"/>), so the

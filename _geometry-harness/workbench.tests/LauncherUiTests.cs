@@ -125,7 +125,7 @@ public sealed class LauncherUiTests : IDisposable
               "SetAside": {"one of the two is the game's own file": 197}, "Note": "rows 0; fields compared 0"}]}}
             """);
         var r32 = ProbeRuns.Verdict(ev, "c.x")!.Line;
-        Assert.Contains("with the ticked mods: nothing compared (it compared no field: 75 could not be judged (most: a field the plugins a version was built on hold differently, which is not judged for that version), and 197 were set aside)", r32);
+        Assert.Contains("with the ticked mods: nothing compared (it compared no field: 75 fields could not be judged (most: a field the plugins a version was built on hold differently, which is not judged for that version), and 197 were set aside)", r32);
         Assert.DoesNotContain(CheckCoverage.NothingComparedWhy, r32);
         // R35: a receipt that cannot be read is said, never "nothing found"
         File.WriteAllText(Path.Combine(ev, "receipts", "c.json"), """{"result": {"coverage": [""");
