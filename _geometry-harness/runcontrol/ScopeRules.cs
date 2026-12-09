@@ -121,8 +121,7 @@ public static class ScopeRules
     /// placed objects use a mesh it provides that wins and differs, why none does, and what is not measured.</summary>
     public static string AssetOnlyLine(PyDict reach, PyDict res)
     {
-        var ticked = Py.Strs(res.Get("selection"));
-        string who = ticked.Count > 0 ? NamesOf(ticked, 3) : "the selection";
+        string who = Who(res);
         var r = Read(reach);
         string notMeasured = $"Worn and actor meshes, its textures ({Count(r.Textures, "file")}) and other files are not measured.";
         if (r.Credited > 0)
@@ -241,6 +240,16 @@ public static class ScopeRules
     // The base game's own plugins and Creation Club content, by the probes' two tests.
     static bool BaseGame(string name) => BaseGamePlugins.IsBaseGame(name) || BaseGamePlugins.IsCreationClub(name);
 
+    /// <summary>Who the tab's sentence is about: each ticked mod by name, or by its ticked plugins where only some of them
+    /// were ticked ("Main.esp of Multi", R16), from the resolution's own record of the choice.</summary>
+    static string Who(PyDict res)
+    {
+        var ticked = Py.Strs(res.Get("selection"));
+        if (ticked.Count == 0) return "the selection";
+        var choice = Py.DictOrEmpty(res.Get("pluginChoice"));
+        return NamesOf(ticked.Select(m => Py.Strs(choice.Get(m)) is { Count: > 0 } some ? $"{NamesOf(some, 3)} of {m}" : m), 3);
+    }
+
     static string NamesOf(IEnumerable<string> items, int most = 6)
     {
         var all = items.ToList();
@@ -273,7 +282,7 @@ public static class ScopeRules
                 ext[at].names.Add(c.Get("name") as string);
             }
         }
-        string who = ticked.Count > 0 ? NamesOf(ticked, 3) : "the selection";
+        string who = Who(res);
         var parts = new List<string>();
         foreach (var (ws, names) in ext)
         {

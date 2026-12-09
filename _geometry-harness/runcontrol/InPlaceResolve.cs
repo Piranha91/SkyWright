@@ -98,11 +98,18 @@ public static class InPlaceResolve
                       + $"open the profile in MO2 once so it lists {p}, or untick it.");
         var (wPlugins, wProviders, wHeaders) = View(withoutMods, asIs);
         var subject = cPlugins.Where(p => selLow.Contains(PyText.Lower(cProviders.Get(p) as string ?? "")) && !wPlugins.Contains(p)).ToList();
+        // R16: an arm the ticks left plugins out of is not the profile as it is, and says so
+        string role = (switchedOn.Count > 0 ? "the profile with the selected mods enabled" : "the profile as it is", leftOut.Count > 0) switch
+        {
+            (var r, false) => r,
+            (_, true) when switchedOn.Count > 0 => "the profile with the selected mods enabled, without the unticked plugins",
+            _ => "the profile without the unticked plugins",
+        };
         var arms = new List<object?>
         {
             new PyDict
             {
-                ["id"] = "combined", ["role"] = switchedOn.Count > 0 ? "the profile with the selected mods enabled" : "the profile as it is",
+                ["id"] = "combined", ["role"] = role,
                 ["keys"] = new List<object?>(), ["evaluated"] = Py.Objs(subject), ["plugins"] = Py.Objs(cPlugins),
                 ["mods"] = Py.Objs(candidateMods), ["switchedOn"] = Py.Objs(switchedOn),
                 ["appendedPlugins"] = Py.Objs(added.Where(cPlugins.Contains)), ["leftOut"] = Py.Objs(leftOut),

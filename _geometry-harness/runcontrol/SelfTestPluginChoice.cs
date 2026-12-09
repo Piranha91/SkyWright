@@ -76,6 +76,23 @@ public static partial class SelfTest
             return roots.Any(r => r.Name == "Multi" && File.Exists(Path.Combine(r.Dir, "meshes", "multi", "rock.nif")))
                 ? null : $"the folder's loose mesh is not in the view ({string.Join(", ", roots.Select(r => r.Name))})";
         });
+        Case("case p59h R16: an arm the ticks left plugins out of does not call itself the profile as it is, and the scope sentence names the ticked plugins", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            var some = Chosen(t, inst, game, Ticks("Main.esp")).Resolve();
+            var whole = Chosen(t, inst, game, null, run: "whole").Resolve();
+            using var t2 = new Temp();
+            var (inst2, game2) = ChoiceWorld(t2, multiEnabled: false);
+            var switched = Chosen(t2, inst2, game2, Ticks("Main.esp")).Resolve();
+            string Sentence(PyDict res) => ScopeRules.Line(new PyDict { ["targets"] = new List<object?>() }, res, new PyDict());
+            return Same("role, a plugin left out", S(ArmsById(some)["combined"]["role"]), "the profile without the unticked plugins")
+                   ?? Same("role, the whole mod", S(ArmsById(whole)["combined"]["role"]), "the profile as it is")
+                   ?? Same("role, the mod switched on and a plugin left out", S(ArmsById(switched)["combined"]["role"]),
+                           "the profile with the selected mods enabled, without the unticked plugins")
+                   ?? Same("scope sentence, one plugin of the mod", Sentence(some), "Main.esp of Multi places nothing in any cell, so no other plugin shares its cells.")
+                   ?? Same("scope sentence, the whole mod", Sentence(whole), "Multi places nothing in any cell, so no other plugin shares its cells.");
+        });
         Case("case p59b the ticked plugins are placed by the same rule as a whole mod", () =>
         {
             using var t = new Temp();
