@@ -12,12 +12,14 @@ namespace SkyWright.Engine;
 /// <para>The rule (decided 2026-12-08 on the owner's behalf, as amended the same night): a contact stops the drop when the
 /// lowered set comes down onto the other there and going further would put part of it into or through the other.</para>
 /// <list type="number">
-/// <item>Read on the vertical line through the contact, never from winding or normals (models are not reliably wound). The
-/// contact is no contact when the lowered set has surface below it and none above, or the other has surface above it and none
-/// below: the lowered set does not come down onto the other there (a table lowered from under a plate; a box's top passing
-/// a neighbour's underside). It is also none when both have a vertical surface running on from the contact the same way: they
-/// slide along a shared wall (a box flush against a wall, at the wall's own inner edges). This is asked of a contact already
-/// touching and of every boundary contact.</item>
+/// <item>Read on the vertical line through the contact, never from winding or normals (models are not reliably wound). A
+/// contact can stop the drop only where the lowered set comes down ONTO the other: it is discarded when, on that line, the
+/// lowered set has surface below the contact and none above, or the other has surface above it and none below (a table
+/// lowered from under a plate; a box's top passing a neighbour's underside; a shelf leaving the box that stands on it, case
+/// 12, and a chest leaving a lid whose skirt hangs beside it). Surface at the contact's own height, within the slack, counts
+/// as neither above nor below. It is also discarded when both have a vertical surface running on from the contact the same
+/// way: they slide along a shared wall (a box flush against a wall, at the wall's own inner edges). This is asked of a contact
+/// already touching and of every boundary contact.</item>
 /// <item>An ordinary contact (a corner over the inside of a triangle, two edges crossing inside both, seen from above) that is
 /// left stops.</item>
 /// <item>A boundary contact (at a triangle's edge, at an edge's end, edges along one another, anything in one vertical plane;
@@ -25,7 +27,17 @@ namespace SkyWright.Engine;
 /// there lie on opposite sides of a line through the contact: kit pieces snapped side by side pass one another. A part lying on
 /// that line itself (a panel with no thickness) is on no side, so it stops. That is the cautious answer on purpose: a panel
 /// lowered flush against a box's side lands on the box's top edge rather than pass through a drawn object.</item>
-/// </list></summary>
+/// </list>
+/// <para>What gives a candidate at a vertical feature: an edge that is one point seen from above (a vertical edge) has no
+/// height of its own to meet at, so it gives no edge candidate; only its two end vertices are candidates, as corners. A
+/// triangle seen edge-on gives a corner above it only its top there, and a corner below it only its bottom. So a box sliding
+/// down flush beside a panel does not read as touching the panel's side edge all the way along it (case 13: it lands on the
+/// floor, 10 down).</para>
+/// <para>Two limits, known and accepted. (a) Two objects already through one another whose faces lie at one height (two
+/// tables overlapping seen from above, tops level) are not read as resting on one another: neither comes down onto the other
+/// on the line through such a contact. The crossing read made before a drop is what answers for them, not this rule. (b) The
+/// line is the whole vertical line, so an object shaped like a C whose lower jaw carries a sheet with no thickness reads as
+/// already resting where it would in truth move away from the sheet: the cautious answer.</para></summary>
 public static class VerticalContact
 {
     /// <summary>The one slack, in height and in plan: 0.005 units plus 1e-7 of the coordinate's size (about two float steps, so

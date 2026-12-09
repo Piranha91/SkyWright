@@ -144,7 +144,7 @@ public sealed class VerticalContactTests
 
     // ---- the cases the amendment was made for
 
-    /// <summary>W1: an L-shaped shelf (a plank 5..10 with a back wall up to 30) under a box that stands on the plank flush
+    /// <summary>Case 12 (W1): an L-shaped shelf (a plank 5..10 with a back wall up to 30) under a box that stands on the plank flush
     /// against the back wall. The shelf's wall rises beside the contact, yet the shelf leaves the box: 5 onto the floor.</summary>
     [Fact]
     public void W1_a_shelf_whose_back_wall_rises_beside_the_box_standing_on_it_still_lowers_5_onto_the_floor()
@@ -153,7 +153,19 @@ public sealed class VerticalContactTests
         Assert.Equal(new[] { "floor 5" }, All(shelf, ("box", Box(40, 20, 10, 90, 80, 30)), Floor()));
     }
 
-    /// <summary>W2: a box slides down flush beside a wall with no thickness whose bottom edge (5) is under the box (10) and
+    /// <summary>Case 12's mirror: a chest under a lid (50..55, wider than the chest) whose skirt hangs down to 30 flush beside
+    /// the chest's side. The lid's skirt runs down beside the contact, yet the chest leaves the lid: 10 onto the floor. And the
+    /// lid, lowered, already rests on the chest (its skirt would meet the floor 30 down).</summary>
+    [Fact]
+    public void W1_mirrored_a_chest_under_a_lid_with_a_hanging_skirt_still_lowers_10_onto_the_floor()
+    {
+        var chest = Box(0, 0, 10, 100, 100, 50);
+        var lid = Box(-5, -5, 50, 105, 105, 55).Concat(Box(100, -5, 30, 105, 105, 50)).ToArray();
+        Assert.Equal(new[] { "floor 10" }, All(chest, ("lid", lid), Floor()));
+        Assert.Equal(new[] { "chest 0", "floor 30" }, All(lid, ("chest", chest), Floor()));
+    }
+
+    /// <summary>Case 13 (W2): a box slides down flush beside a wall with no thickness whose bottom edge (5) is under the box (10) and
     /// over the floor. Coming level with the wall's bottom edge is not landing on it.</summary>
     [Fact]
     public void W2_a_box_sliding_down_beside_a_thin_wall_does_not_land_on_the_walls_bottom_edge() =>

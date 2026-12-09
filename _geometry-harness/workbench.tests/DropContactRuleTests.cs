@@ -120,6 +120,26 @@ public sealed class DropContactRuleTests
         Assert.Equal("Lowered TestBox 45 units onto the terrain.", WorkbenchHost.DropOn(s2, shapes2, box.Ref.RefKey, v2, terrainOn: true).Said);
     }
 
+    /// <summary>A known limit of the rule, pinned as what Drop answers: two tables overlapping seen from above with their tops
+    /// and undersides level are already through one another. The crossing read made before the drop does not see them (their
+    /// faces lie in one another, and it needs an edge to pierce a face), and the rule does not read either as resting on the
+    /// other (neither comes down onto the other). The rule then finds a stop 4 down, where a diagonal of the lowered table's
+    /// side face meets a diagonal of the other's underside, and the landed place's own crossing read refuses the drop: nothing
+    /// is staged, and the sentence names the other table.</summary>
+    [Fact]
+    public void Two_tables_through_one_another_at_one_height_are_refused_by_the_landed_places_crossing_read()
+    {
+        var table = Boxes.Box(0xB60, new Vec3(0, 0, 40), new Vector3(50, 50, 5), name: "TestTable");               // x -50..50, z 40..50
+        var other = Boxes.Box(0xB61, new Vec3(60, 0, 40), new Vector3(50, 50, 5), name: "TestOtherTable");         // x 10..110, z 40..50
+        var (s, v, shapes) = Scene(table, other);
+        var (a, said, _) = WorkbenchHost.DropOn(s, shapes, table.Ref.RefKey, v, terrainOn: true);
+        Assert.Equal("TestTable would pass through TestOtherTable where it lands. Move it clear, then drop.", said);
+        Assert.Null(a.Distance);
+        Assert.False(a.Rests);
+        Assert.Equal(other.Ref.RefKey.ToString(), a.Blocker);
+        Assert.Empty(s.Pending);
+    }
+
     // ---- R56: the paths no arm pinned
 
     /// <summary>A hidden object the box already crosses is named, though the box lands (5 down) before it would meet any
