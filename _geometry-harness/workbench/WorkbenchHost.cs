@@ -133,8 +133,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             HandleToggled = s => { Say(s); Shell.SetBanner(s); Invalidate("handle"); },
             Told = s => { Say(s); Shell.SetBanner(s); },
             // C17: an axis key held during a middle drag locks it; the lock is said in the banner and drawn on the handle
-            AxisHeld = () => Down(ViewGestures.VkOf(ViewGestures.Act.LockX)) ? 'X' : Down(ViewGestures.VkOf(ViewGestures.Act.LockY)) ? 'Y'
-                           : Down(ViewGestures.VkOf(ViewGestures.Act.LockZ)) ? 'Z' : null,   // item 62: the keys from the table
+            AxisHeld = () => KeyHeld(ViewGestures.VkOf(ViewGestures.Act.LockX)) ? 'X' : KeyHeld(ViewGestures.VkOf(ViewGestures.Act.LockY)) ? 'Y'
+                           : KeyHeld(ViewGestures.VkOf(ViewGestures.Act.LockZ)) ? 'Z' : null,   // item 62: the keys from the table
             AxisLockChanged = s => { if (s is not null) { Say(s); Shell.SetBanner(s); } Invalidate("axis lock"); },
         };
     }
@@ -858,16 +858,17 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 break;
             }
             case 0x0008:                                                     // WM_KILLFOCUS: a held key's release will not come
-                _viewState.OnFocusLost(); _held.Clear(); _pressed.Clear(); _look = null; StopDrag(); break;
+                _viewState.OnFocusLost(); _held.Clear(); _keysDown.Clear(); _pressed.Clear(); _look = null; StopDrag(); break;
             case 0x0215: StopDrag(); break;                                  // WM_CAPTURECHANGED: another window took the mouse
             case 0x101 or 0x105:                                             // WM_KEYUP, WM_SYSKEYUP (with Alt)
-                _held.Remove((int)wParam.ToInt64());
+                _held.Remove((int)wParam.ToInt64()); _keysDown.Remove((int)wParam.ToInt64());
                 if (_input.FreeDragging && ViewGestures.LockFor((int)wParam.ToInt64()) is not null) _input.AxisKeyChanged();
                 _viewState.OnKey((int)wParam.ToInt64(), down: false, repeat: false);
                 break;
             case 0x100 or 0x104:                                             // WM_KEYDOWN, WM_SYSKEYDOWN (with Alt)
             {
                 int vk = (int)wParam.ToInt64();
+                _keysDown.Add(vk);
                 // C17: during a free drag the lock keys only lock it (Ctrl+Z does not undo, Ctrl+Y nothing else)
                 if (_input.FreeDragging && ViewGestures.LockFor(vk) is not null) { _input.AxisKeyChanged(); break; }
                 if (_viewState.OnKey(vk, down: true, repeat: (y & 0x4000) != 0)) break;
@@ -882,6 +883,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
     [DllImport("user32.dll")] static extern short GetKeyState(int vk);
     static bool Down(int vk) => vk != 0 && (GetKeyState(vk) & 0x8000) != 0;
+    /// <summary>The keys whose key-down reached the view and whose key-up has not: a key is held when the keyboard says so
+    /// or when its messages say so (the X/Y/Z lock taken from posted messages too, as the fly keys are).</summary>
+    readonly HashSet<int> _keysDown = new();
+    bool KeyHeld(int vk) => Down(vk) || _keysDown.Contains(vk);
     static ViewGestures.Button ButtonOf(int msg) => msg switch
     {
         0x201 or 0x202 => ViewGestures.Button.Left, 0x207 or 0x208 => ViewGestures.Button.Middle, _ => ViewGestures.Button.Right,

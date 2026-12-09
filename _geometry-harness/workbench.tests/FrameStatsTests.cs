@@ -116,6 +116,37 @@ public class FrameStatsTests
     }
 
     [Fact]
+    public void A_drag_step_holds_its_button_with_shift_in_the_flags_and_the_lock_key_in_its_place_in_time()
+    {
+        // item 62's check through the real window: a Shift+middle drag with the X lock, 1 s at 100 moves a second
+        var m = MotionStep.Parse(new[] { "drag", "1", "middle", "shift", "lock", "x" }).Messages(500, 300, 250, 30);
+        Assert.Equal((0.0, 0x207, 0x14), (m[0].AtMs, m[0].Msg, (int)m[0].WParam));          // middle down, MK_MBUTTON|MK_SHIFT
+        var moves = m.Where(x => x.Msg == 0x200).ToList();
+        Assert.Equal(99, moves.Count);                                                        // 10 ms .. 990 ms
+        Assert.All(moves, x => Assert.Equal(0x14, (int)x.WParam));
+        Assert.Equal(619, (short)((long)moves[^1].LParam & 0xFFFF));                          // 120 px a second from x 500
+        var keys = m.Where(x => x.Msg is 0x100 or 0x101).Select(x => (x.AtMs, x.Msg, (int)x.WParam)).ToList();
+        Assert.Equal(new[] { (200.0, 0x100, 0x58), (1050.0, 0x101, 0x58) }, keys);           // X down at a fifth, up after the release
+        var up = m.Single(x => x.Msg == 0x208);
+        Assert.Equal((1000.0, 0x4, 620), (up.AtMs, (int)up.WParam, (int)((long)up.LParam & 0xFFFF)));
+        Assert.Equal(m.Select(x => x.AtMs).OrderBy(t => t), m.Select(x => x.AtMs));          // posted in time order
+        Assert.Equal(20, m.ToList().FindIndex(x => x.Msg == 0x100));                          // after the press and the 19 moves at 10..190 ms
+        Assert.Equal(0x1, (int)MotionStep.Parse(new[] { "drag", "1", "left" }).Messages(0, 0, 250, 30)[0].WParam);
+        Assert.Equal("'thumb' is not a mouse button; use left, middle or right.", Assert.Throws<InvalidOperationException>(() => MotionStep.Parse(new[] { "drag", "1", "thumb" })).Message);
+        Assert.Equal("'lock' is not part of a drag step; add shift, or lock x, y or z.", Assert.Throws<InvalidOperationException>(() => MotionStep.Parse(new[] { "drag", "1", "middle", "lock", "w" })).Message);
+    }
+
+    [Fact]
+    public void A_key_step_presses_and_releases_one_key()
+    {
+        var m = MotionStep.Parse(new[] { "key", "j" }).Messages(0, 0, 250, 30);
+        Assert.Equal(new[] { (0.0, 0x100, 0x4A), (100.0, 0x101, 0x4A) }, m.Select(x => (x.AtMs, x.Msg, (int)x.WParam)));
+        Assert.Equal(0x71, (int)MotionStep.Parse(new[] { "key", "f2" }).Messages(0, 0, 250, 30)[0].WParam);
+        Assert.Equal(0x20, (int)MotionStep.Parse(new[] { "key", "space" }).Messages(0, 0, 250, 30)[0].WParam);
+        Assert.Equal("'Tab' is not a key (A to Z, 0 to 9, F1 to F12, Space).", Assert.Throws<InvalidOperationException>(() => MotionStep.Parse(new[] { "key", "Tab" })).Message);
+    }
+
+    [Fact]
     public void A_fly_step_repeats_the_key_at_the_keyboard_rate_after_its_delay()
     {
         var m = MotionStep.Parse(new[] { "fly", "1" }).Messages(0, 0, 250, 30);

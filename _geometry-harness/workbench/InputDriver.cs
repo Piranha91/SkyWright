@@ -8,10 +8,20 @@ namespace Workbench;
 internal readonly record struct TimedMessage(double AtMs, int Msg, IntPtr WParam, IntPtr LParam);
 
 /// <summary>A script motion step: <c>yawsweep SECONDS [DEG_PER_S] [HZ]</c> holds the right button and moves the mouse
-/// steadily sideways; <c>fly SECONDS [KEY]</c> holds a key down with the system's own key-repeat delay and rate. Both
-/// post real window messages to the 3D view, so they take the path the hand's input takes.</summary>
+/// steadily sideways; <c>fly SECONDS [KEY]</c> holds a key down with the system's own key-repeat delay and rate;
+/// <c>drag SECONDS left|middle|right [shift] [lock x|y|z]</c> holds a mouse button (with Shift in the mouse messages' flags)
+/// and moves sideways, the lock key held from a fifth of the way until after the release; <c>key NAME</c> presses one key
+/// (A to Z, 0 to 9, F1 to F12, Space). All post real window messages to the 3D view, so they take the path the hand's input
+/// takes.</summary>
 internal sealed record MotionStep(string Kind, double Seconds, double DegPerSecond, double Hz, char Key)
 {
+    /// <summary>drag: the button's MK_ flag (MK_LBUTTON 0x1, MK_RBUTTON 0x2, MK_MBUTTON 0x10), Shift's (MK_SHIFT 0x4), the lock key.</summary>
+    internal int ButtonFlag { get; init; }
+    internal bool Shift { get; init; }
+    internal int LockVk { get; init; }
+    /// <summary>key: the virtual key pressed.</summary>
+    internal int Vk { get; init; }
+    internal const double DragPxPerSecond = 120;
     internal const float DegPerPixel = 0.15f;                 // the view's right-drag look, degrees a pixel
 
     /// <summary>The step from its words, or why it cannot run.</summary>
@@ -19,6 +29,14 @@ internal sealed record MotionStep(string Kind, double Seconds, double DegPerSeco
     {
         static double D(string s, string what) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v
             : throw new InvalidOperationException($"{what} '{s}' is not a positive number.");
+        if (a.Length >= 1 && a[0] == "key")
+        {
+            if (a.Length != 2) throw new InvalidOperationException("the key step is 'key NAME', for example 'key J' or 'key F2'.");
+            var name = a[1].Trim();
+            int vk = ViewGestures.Vk(name.Length <= 1 ? name.ToUpperInvariant() : char.ToUpperInvariant(name[0]) + name[1..].ToLowerInvariant());
+            if (vk == 0) throw new InvalidOperationException($"'{a[1]}' is not a key (A to Z, 0 to 9, F1 to F12, Space).");
+            return new MotionStep("key", 0.1, 0, 0, '\0') { Vk = vk };
+        }
         if (a.Length < 2) throw new InvalidOperationException($"{a[0]} needs a number of seconds, for example '{a[0]} 5'.");
         double secs = D(a[1], "seconds");
         switch (a[0])
@@ -32,7 +50,20 @@ internal sealed record MotionStep(string Kind, double Seconds, double DegPerSeco
                     throw new InvalidOperationException($"fly key '{a[2]}' is not a fly key; the fly keys are {string.Join(", ", new[] { ViewGestures.Act.FlyForward, ViewGestures.Act.FlyBack, ViewGestures.Act.FlyLeft, ViewGestures.Act.FlyRight, ViewGestures.Act.FlyUp, ViewGestures.Act.FlyDown }.Select(ViewGestures.Keys))}.");
                 return new MotionStep("fly", secs, 0, 0, k);
             }
-            default: throw new InvalidOperationException($"'{a[0]}' is not a motion step; use yawsweep or fly.");
+            case "drag":
+            {
+                if (a.Length < 3) throw new InvalidOperationException("the drag step is 'drag SECONDS left|middle|right [shift] [lock x|y|z]'.");
+                int flag = a[2].ToLowerInvariant() switch { "left" => 0x1, "right" => 0x2, "middle" => 0x10,
+                    _ => throw new InvalidOperationException($"'{a[2]}' is not a mouse button; use left, middle or right.") };
+                bool shift = false; int lockVk = 0;
+                for (int i = 3; i < a.Length; i++)
+                    if (a[i].Equals("shift", StringComparison.OrdinalIgnoreCase)) shift = true;
+                    else if (a[i].Equals("lock", StringComparison.OrdinalIgnoreCase) && i + 1 < a.Length && a[i + 1].ToUpperInvariant() is "X" or "Y" or "Z")
+                        lockVk = ViewGestures.Vk(a[++i].ToUpperInvariant());
+                    else throw new InvalidOperationException($"'{a[i]}' is not part of a drag step; add shift, or lock x, y or z.");
+                return new MotionStep("drag", secs, 0, 100, '\0') { ButtonFlag = flag, Shift = shift, LockVk = lockVk };
+            }
+            default: throw new InvalidOperationException($"'{a[0]}' is not a motion step; use yawsweep, fly, drag or key.");
         }
     }
 
@@ -55,6 +86,25 @@ internal sealed record MotionStep(string Kind, double Seconds, double DegPerSeco
                 o.Add(new(t, 0x200, (IntPtr)MK_RBUTTON, Point(x, y0)));
             }
             o.Add(new(total, 0x205, IntPtr.Zero, Point(x0 + (int)Math.Round(total * pxPerMs), y0)));
+        }
+        else if (Kind == "drag")
+        {
+            long flags = ButtonFlag | (Shift ? 0x4 : 0);
+            var (down, up) = ButtonFlag switch { 0x1 => (0x201, 0x202), 0x2 => (0x204, 0x205), _ => (0x207, 0x208) };
+            o.Add(new(0, down, (IntPtr)flags, Point(x0, y0)));
+            if (LockVk != 0) o.Add(new(total * 0.2, 0x100, (IntPtr)LockVk, KeyParam(false, false)));
+            double step = 1000.0 / Hz;
+            for (double t = step; t < total; t += step)
+                o.Add(new(t, 0x200, (IntPtr)flags, Point(x0 + (int)Math.Round(t / 1000.0 * DragPxPerSecond), y0)));
+            int xEnd = x0 + (int)Math.Round(Seconds * DragPxPerSecond);
+            o.Add(new(total, up, (IntPtr)(Shift ? 0x4 : 0), Point(xEnd, y0)));
+            if (LockVk != 0) o.Add(new(total + 50, 0x101, (IntPtr)LockVk, KeyParam(true, true)));
+            return o.OrderBy(m => m.AtMs).ToList();                // posted in list order: the lock key in its place in time
+        }
+        else if (Kind == "key")
+        {
+            o.Add(new(0, 0x100, (IntPtr)Vk, KeyParam(false, false)));
+            o.Add(new(total, 0x101, (IntPtr)Vk, KeyParam(true, true)));
         }
         else
         {
