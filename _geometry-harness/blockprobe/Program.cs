@@ -555,7 +555,7 @@ int cellsWithActors = 0, cellsTemplatedOnly = 0; float bandMin = float.MaxValue,
 // walkable ground around it, with vs without, on a clearance ladder; the verdict at two provisional thresholds
 // (Part C decides the real one) is tallied and the Blocked / Narrowed refs are listed.
 var Ladder = new[] { 0f, 32f, 64f, 96f, 128f };
-const float RouteMargin = RouteGate.RouteMargin, RouteStep = 16f;
+const float RouteMargin = RouteGate.RouteMargin, RouteStep = BlockRoute.RouteStep;
 var routeTally64 = new Dictionary<RouteVerdict, int>();
 var routeTally128 = new Dictionary<RouteVerdict, int>();
 var routeHits = new List<(RouteVerdict V64, RouteVerdict V128, string Cell, string Mesh, FormKey Fk, string Why, int Touched, int Intact, int IntactWithout)>();
@@ -699,13 +699,10 @@ RouteGate.CellCut CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, 
 {
     if (cellCuts.TryGetValue(cellKey, out var had)) return had;
     // the cell's navcut boxes there when it loads, each with its box (B17: the rule's own selection, which its self-test runs)
-    var cutting = NavcutRule.CuttingBoxes((navcutsByCell.TryGetValue(cellKey, out var l) ? l : new List<FormKey>()).Select(k => navcutRef[k]), enabledOf);
-    var keys = cutting.Select(c => c.Key).ToList();
-    var notModelled = NavcutRule.NotModelled((navcutsByCell.TryGetValue(cellKey, out var l2) ? l2 : new List<FormKey>()).Select(k => navcutRef[k])
-                                                 .Where(r => NavcutRule.PresentAtLoad(r, enabledOf)));
-    var boxes = cutting.Select(c => c.Box).ToList();
-    // the gate's one builder (R47, R81): the cut, which triangles it removed, the boxes and the top, as stateprobe's oracle builds it
-    var cut = RouteGate.CellCut.Of(navs, boxes, notModelled, top, nominalTop);
+    // the cut itself is BlockRoute.CutOf (R116), which BN-R116 calls too: the gate's one builder (R47, R81) over the boxes
+    // there when the cell loads and the present primitives it does not model, as stateprobe's oracle builds it
+    var (cut, keys) = BlockRoute.CutOf(navs, (navcutsByCell.TryGetValue(cellKey, out var l) ? l : new List<FormKey>()).Select(k => navcutRef[k]).ToList(),
+                                       enabledOf, top, nominalTop);
     var (per, navsPer) = (cut.CutPerBox, cut.NavsPerBox);
     string cname = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
     for (int i = 0; i < keys.Count; i++)
@@ -785,7 +782,7 @@ foreach (var (cellKey, tcell) in targetCells)
         {
             if ((t.Flags & 0x08) != 0) continue;               // Deleted triangle: by the record, or by a navcut box (the gate reads the cut)
             broadTris++;
-            if (!built) { columns = BuildColumns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
+            if (!built) { columns = BlockRoute.Columns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
             if (columns is null) continue;
 
             var nav = index.NavAt(t.NavIndex);
@@ -840,8 +837,10 @@ foreach (var (cellKey, tcell) in targetCells)
         // it also met walkable ground. Then whether its solid entered an actor column at all.
         // The gate reads the cell's cut itself (R81, R82): its trigger, its band (the top the cell was cut with) and its tests
         // are its own; this passes the object's type, columns (null when its shape could not be read, R76) and world box.
-        if (!built) { columns = BuildColumns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
-        var gate = RouteGate.Decide(bm.Type, cellCut, columns, world, out var gateWhy, out var stand);
+        if (!built) { columns = BlockRoute.Columns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
+        // R116: the gate and the route measurement are BlockRoute.Step, which BN-R116 calls too; this loop counts and lists
+        var step = BlockRoute.Step(cellCut, bm.Type, columns, world, physicalTop, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, () => FloorRead(floor, r.FormKey));
+        var (gate, gateWhy, stand) = (step.Gate, step.Why, step.Stand);
         if (gate == RouteGate.Outcome.NotTested)
         {
             if (gateWhy == NavcutRule.OverCutWhy) cutOverCut++;
@@ -861,13 +860,10 @@ foreach (var (cellKey, tcell) in targetCells)
         {
             if (gate == RouteGate.Outcome.Door) { routeDoors++; Judge(r.FormKey, cname, "NotMeasured", gateWhy); }
             else if (gate == RouteGate.Outcome.Movable) { routeMovable++; Judge(r.FormKey, cname, "NotMeasured", gateWhy); }
-            else if (columns is not null)
+            else if (step.Facts is { } facts)
             {
                 routeMeasured++;
-                gnodes ??= NavGraph.Build(index).Nodes;
-                var facts = RouteConnectivity.Measure(index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, physicalTop, Ladder, graph: gnodes, floorAt: FloorRead(floor, r.FormKey), isStairsMaterial: DetectorModel.IsStairsMaterial);
-                var v64 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, Ladder, 64f);
-                var v128 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, Ladder, 128f);
+                var (v64, v128) = (step.At64!.Value, step.At128!.Value);
                 Tally(routeTally64, v64.Verdict); Tally(routeTally128, v128.Verdict);
                 if (v64.Verdict is RouteVerdict.Blocked or RouteVerdict.Narrowed || v128.Verdict is RouteVerdict.Narrowed || v64.Verdict == RouteVerdict.Unjudgeable)
                     routeHits.Add((v64.Verdict, v128.Verdict, tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, r.FormKey,
@@ -875,7 +871,7 @@ foreach (var (cellKey, tcell) in targetCells)
                                    facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout));
 
                 var line = facts.Line;
-                var vc = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN, cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
+                var vc = step.Cut!.Value;
                 TallyCut(vc.Verdict);
                 Judge(r.FormKey, cname, vc.Verdict.ToString(), null);
                 if (judgedBy.TryGetValue(r.FormKey, out var byTargets))
@@ -1128,14 +1124,5 @@ return 0;
 
 static string Short(string s, int n) => s.Length <= n ? s : "..." + s[^(n - 3)..];
 
-static MeshColumnIndex? BuildColumns(TriangleSoup soup, Vec3 pos, Vec3 rot, float scale)
-{
-    if (soup.TriangleCount == 0) return null;
-    var m = SpatialOverlap.RefrRotation(rot);
-    var t = new Vector3(pos.X, pos.Y, pos.Z);
-    var w = new Vector3[soup.Vertices.Length];
-    for (int i = 0; i < w.Length; i++) w[i] = Vector3.Transform(soup.Vertices[i] * scale, m) + t;
-    return MeshColumnIndex.Build(w, soup.Indices, triangleMaterials: soup.TriangleMaterials);
-}
 
 record Geo(Aabb Box, bool HasCollision, bool Ok, TriangleSoup? Soup, string Source);

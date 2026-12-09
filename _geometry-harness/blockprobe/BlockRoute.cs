@@ -1,0 +1,64 @@
+using System.Numerics;
+using HarnessShared;
+using SkyWright.Engine;
+using Mutagen.Bethesda.Plugins;
+
+// THE ROUTE RULE'S PER-REFERENCE STEP (R116): blockprobe's loop and its self-test (BN-R116) both call these, so the test runs
+// the step a real run takes: the cell's cut from its navcut references (CutOf), the reference's columns (Columns), and the
+// gate then the route measurement (Step). The loop keeps its lookups, counters and rows; Program.cs's CellCut keeps its cache
+// and the navcut tallies.
+static class BlockRoute
+{
+    /// <summary>The route walk's step along the path line, in units (the measurement's).</summary>
+    public const float RouteStep = 16f;
+
+    /// <summary>The cell's cut as the route gate reads it (R81): of the cell's navcut references, the boxes there when the
+    /// cell loads (<see cref="NavcutRule.CuttingBoxes"/>, B17) and the present primitives the rule does not model, cut by the
+    /// gate's one builder (<see cref="RouteGate.CellCut.Of"/>) at <paramref name="top"/> with the band's nominal top. Keys: the
+    /// cutting boxes, in the order of the cut's per-box counts.</summary>
+    public static (RouteGate.CellCut Cut, List<FormKey> Keys) CutOf(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<PlacedRef> navcuts,
+                                                                   Func<FormKey, bool>? enabledOf, float top, float nominalTop)
+    {
+        var cutting = NavcutRule.CuttingBoxes(navcuts, enabledOf);
+        var notModelled = NavcutRule.NotModelled(navcuts.Where(r => NavcutRule.PresentAtLoad(r, enabledOf)));
+        return (RouteGate.CellCut.Of(navs, cutting.Select(c => c.Box).ToList(), notModelled, top, nominalTop), cutting.Select(c => c.Key).ToList());
+    }
+
+    /// <summary>A reference's solid in world space as columns: null when its soup has no triangles (its shape could not be
+    /// read, which the gate says, R76).</summary>
+    public static MeshColumnIndex? Columns(TriangleSoup soup, Vec3 pos, Vec3 rot, float scale)
+    {
+        if (soup.TriangleCount == 0) return null;
+        var m = SpatialOverlap.RefrRotation(rot);
+        var t = new Vector3(pos.X, pos.Y, pos.Z);
+        var w = new Vector3[soup.Vertices.Length];
+        for (int i = 0; i < w.Length; i++) w[i] = Vector3.Transform(soup.Vertices[i] * scale, m) + t;
+        return MeshColumnIndex.Build(w, soup.Indices, triangleMaterials: soup.TriangleMaterials);
+    }
+
+    /// <summary>What <see cref="Step"/> decided: the gate's outcome, reason and stand; when the gate said Measure, the route
+    /// facts and the verdicts at 64 and 128 and of the cut rule.</summary>
+    public sealed record StepResult(RouteGate.Outcome Gate, string Why, NavcutRule.CutStand Stand, RouteFacts? Facts,
+                                    (RouteVerdict Verdict, string Why)? At64, (RouteVerdict Verdict, string Why)? At128,
+                                    (RouteCutVerdict Verdict, string Why)? Cut);
+
+    /// <summary>The gate (<see cref="RouteGate.Decide"/>, R42, R81) on the cell's cut, then, when it says Measure, the route
+    /// measurement on the cut's own index at <paramref name="physicalTop"/>. <paramref name="graphOf"/> gives the cut's
+    /// walkable graph (the loop builds it once per cell); <paramref name="floorOf"/> gives the floor read, asked only when
+    /// the route is measured.</summary>
+    public static StepResult Step(RouteGate.CellCut cut, string baseType, MeshColumnIndex? columns, Aabb world, float physicalTop, float[] ladder,
+                                  Func<NavmeshIndex, IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>> graphOf,
+                                  Func<Func<float, float, float, float>?>? floorOf = null)
+    {
+        var gate = RouteGate.Decide(baseType, cut, columns, world, out var why, out var stand);
+        if (gate != RouteGate.Outcome.Measure || columns is null) return new(gate, why, stand, null, null, null, null);
+        var facts = RouteConnectivity.Measure(cut.Index, columns, world, RouteGate.RouteMargin, RouteStep, ActorBand.PhysicalStep, physicalTop, ladder,
+                                              graph: graphOf(cut.Index), floorAt: floorOf?.Invoke(), isStairsMaterial: DetectorModel.IsStairsMaterial);
+        var at64 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, ladder, 64f);
+        var at128 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, ladder, 128f);
+        var line = facts.Line;
+        var cutVerdict = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN,
+                                                cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
+        return new(gate, why, stand, facts, at64, at128, cutVerdict);
+    }
+}

@@ -360,6 +360,41 @@ static class BlockNavcutRuleSelfTest
                     && NavcutRule.CoverageKey(gUnread.Why) == "ShapeUnread"
                     && gUnreadCut == (RouteGate.Outcome.NotTested, NavcutRule.UnreadableWhy, NavcutRule.CutStand.Unreadable),
                     $"far {gUnread}; over the cut {gUnreadCut}");
+            // BN-R116: the loop's own step (BlockRoute), not the gate alone: the cell's cut built by BlockRoute.CutOf from its
+            // placed navcut references on the corridor (the box at x 0, and one at x 500 that is not there when the cell loads; the
+            // corner box on `big` takes T0 whole, so everything near it is over-cut, R41), the reference's
+            // columns by BlockRoute.Columns from its soup, then BlockRoute.Step with its type, at the cut's top and the band's
+            // nominal top as the loop passes them
+            static (TriangleSoup Soup, Aabb Model) BoxSoup(float hx, float hy, float z0, float z1)
+            {
+                var v = new Vector3[8];
+                for (int i = 0; i < 8; i++) v[i] = new((i & 1) == 0 ? -hx : hx, (i & 2) == 0 ? -hy : hy, (i & 4) == 0 ? z0 : z1);
+                return (new TriangleSoup(v, new[] { 0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5 }),
+                        new Aabb(new Vec3(-hx, -hy, z0), new Vec3(hx, hy, z1), false));
+            }
+            var placedCuts = new[] { navcut, Box(0x921, 500, 67, 80, 49) };
+            Func<FormKey, bool> loaded = k => k.ID != 0x921;
+            var (stepCut, stepKeys) = BlockRoute.CutOf(new[] { corridor }, placedCuts, loaded, Top, 138f);
+            BlockRoute.StepResult StepAt(float x, float y, (TriangleSoup Soup, Aabb Model) o, string type = "Static")
+            {
+                var at = new Vec3(x, y, 0);
+                return BlockRoute.Step(stepCut, type, BlockRoute.Columns(o.Soup, at, new Vec3(0, 0, 0), 1f), SpatialOverlap.ToWorld(o.Model, at, new Vec3(0, 0, 0), 1f),
+                                       Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            }
+            var post = BoxSoup(10, 10, 0, 100);
+            var sUnderBox = StepAt(0, 67, post);
+            var sDoorStep = StepAt(0, 67, post, "Door");
+            var sOnT1 = StepAt(500, 67, BoxSoup(30, 80, 0, 100));   // a wall across the corridor where the absent box would stand
+            var sRaisedStep = StepAt(500, 67, BoxSoup(30, 80, 120, 200));
+            var sEmptySoup = StepAt(500, 67, (new TriangleSoup(Array.Empty<Vector3>(), Array.Empty<int>()), post.Model));
+            t.Check("BN-R116 the loop's own step: the cut from the placed navcut boxes keeps only the one there at load; a post under it is not tested, Under; a Door there is set aside; a wall where the absent box would stand is measured; a block in the band only up to the nominal top is measured; a soup with no triangles is not tested as unread",
+                    stepKeys.Count == 1 && stepKeys[0].ID == 0x900 && stepCut.FilterTop == 138f
+                    && sUnderBox.Gate == RouteGate.Outcome.NotTested && sUnderBox.Stand == NavcutRule.CutStand.Under && sUnderBox.Facts is null
+                    && sDoorStep.Gate == RouteGate.Outcome.Door && sDoorStep.Why == RouteGate.DoorWhy
+                    && sOnT1.Gate == RouteGate.Outcome.Measure && sOnT1.Stand == NavcutRule.CutStand.None && sOnT1.Facts is not null && sOnT1.Cut is not null
+                    && sRaisedStep.Gate == RouteGate.Outcome.Measure && sRaisedStep.Facts is not null
+                    && sEmptySoup.Gate == RouteGate.Outcome.NotTested && sEmptySoup.Why == RouteGate.ShapeUnreadWhy,
+                    $"keys {string.Join(",", stepKeys)}, filter top {stepCut.FilterTop}; under ({sUnderBox.Gate}, {sUnderBox.Stand}); door ({sDoorStep.Gate}); wall where the absent box would be ({sOnT1.Gate}, {sOnT1.Stand}, {sOnT1.Cut}); raised ({sRaisedStep.Gate}, {sRaisedStep.Why}); empty ({sEmptySoup.Gate}, {sEmptySoup.Why})");
             // BN-R40: a wall of vertical faces only (no cap, so no surface span) is placed by its faces in the actor band: in the
             // fence's place on T0 it stands Beside, under the box it stands Under (the old rule read no column and said None for
             // both). With its shape unread (no columns) over the ground the cut removed it is Unreadable, never None; over
