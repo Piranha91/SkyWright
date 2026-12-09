@@ -96,8 +96,8 @@ static class StateSelfTest
         const float top = 112f;
         var box = Block(new(-120, -120, -80), new(40, 40, 80));
         var none = Array.Empty<(PlacedRef, Aabb)>();
-        var cell = NavCell.Cut(new[] { big }, new[] { box }, none, top, top);
-        var uncut = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, top, top);
+        var cell = NavCell.Cut(new[] { big }, new[] { box }, none, top, false);
+        var uncut = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, top, false);
         (RouteCutVerdict? V, string Why) GateOf(NavCell c, MeshColumnIndex? columns, Aabb world, string type = "Static")
         {
             var v = RouteObstacle.Gate(c, columns, world, type, out var w, ladder: new[] { 0f, 32f, 64f, 96f, 128f });   // R124: as the oracle's step passes it
@@ -131,7 +131,7 @@ static class StateSelfTest
         // R112: a box over a strip inside T1's 12 u inset along x = 500 cuts nothing; a post under it stands Under and is not
         // tested (the stand is asked whenever a box meets the object's query, as before the gate had its trigger); with no box
         // the cheap test calls it "never enters", for it lies within the 12 u inset by the edge (R120, step 5)
-        var stripCell = NavCell.Cut(new[] { big }, new[] { Block(new(492, 300, 0), new(510, 340, 120)) }, none, top, top);
+        var stripCell = NavCell.Cut(new[] { big }, new[] { Block(new(492, 300, 0), new(510, 340, 120)) }, none, top, false);
         var underStrip = Gate(stripCell, Block(new(494, 310, 0), new(498, 330, 100)));
         var underStripUncut = Gate(uncut, Block(new(494, 310, 0), new(498, 330, 100)));
         t.Check("ST-R112 a post under a navcut box that cuts no triangle (a strip inside the inset) stands Under and is not tested; with no box the cheap test says never enters (R120)",
@@ -143,7 +143,7 @@ static class StateSelfTest
             new[] { new Vec3(200, 200, 200), new Vec3(400, 200, 200), new Vec3(200, 400, 200) },
             new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
             new Vec3(200, 200, 200), new Vec3(400, 400, 200), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
-        var hillCell = NavCell.Cut(new[] { big, hill }, new[] { box }, none, top, top);
+        var hillCell = NavCell.Cut(new[] { big, hill }, new[] { box }, none, top, false);
         var onHill = Gate(hillCell, Block(new(255, 255, 200), new(275, 275, 300)));
         t.Check("ST-R111 a post on ground 200 above an over-cut triangle 7 u away in plan is not tested: the gate's window in height is the measurement's probe range",
                 onHill == (RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy), $"{onHill}");
@@ -161,7 +161,7 @@ static class StateSelfTest
         RouteObstacle.StepResult StepOf(IReadOnlyList<PlacedRef> cuts, Vec3 at, (TriangleSoup? Soup, Aabb Model) o, string type = "Static", string source = "", float bandTop = 138f)
         {
             var (soup, model) = o;
-            return RouteObstacle.Step(new[] { big }, cuts, top, bandTop, null, at, new Vec3(0, 0, 0), 1f, model, soup, source, type, new[] { 0f, 32f, 64f, 96f, 128f });
+            return RouteObstacle.Step(new[] { big }, cuts, bandTop, null, at, new Vec3(0, 0, 0), 1f, model, soup, source, type, new[] { 0f, 32f, 64f, 96f, 128f });
         }
         var sUnder = StepOf(new[] { navcutRef }, new Vec3(15, 15, 0), PostSoup(10, 10, 0, 100));
         var sDoor = StepOf(new[] { navcutRef }, new Vec3(15, 15, 0), PostSoup(10, 10, 0, 100), "Door");
@@ -206,7 +206,13 @@ static class StateSelfTest
         var islandBox = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x931), "PlacedObject", null, new Vec3(100, 200, 0), new Vec3(0, 0, 0), 1f, null,
                                       false, false, false, Primitive: new PlacedPrimitiveInfo("Box", new Vec3(80, 80, 160)));
         var agreeWall = PostSoup(30, 80, 0, 100);
-        var sAgree = RouteObstacle.Step(new[] { corridorNav, island }, new[] { islandBox }, top, 138f, null, new Vec3(0, 67, 0), new Vec3(0, 0, 0), 1f,
+        // ST-R119: stateprobe's cut is the gate's one builder at the band's nominal top: the cut's top is the controller's,
+        // derived by the owner (RouteGate.CellCut.TopOf), and the cheap test's is the nominal, with the two apart
+        var r119 = RouteObstacle.CutOf(new[] { corridorNav, island }, new[] { islandBox }, 138f).Ground;
+        t.Check("ST-R119 stateprobe's cut takes the band's nominal top (138) and derives the cut's (the controller's, 127.7) from it",
+              r119.FilterTop == 138f && r119.Top == RouteGate.CellCut.TopOf(138f, true) && r119.Top < r119.FilterTop,
+              $"cut top {r119.Top}, filter top {r119.FilterTop}");
+        var sAgree = RouteObstacle.Step(new[] { corridorNav, island }, new[] { islandBox }, 138f, null, new Vec3(0, 67, 0), new Vec3(0, 0, 0), 1f,
                                         agreeWall.Model, agreeWall.Soup, "", "Static", new[] { 0f, 32f, 64f, 96f, 128f });
         t.Check("ST-R41b the oracle's step measures an object near over-cut ground twice: where the two agree the verdict stands, noted as measured both ways",
                 sAgree.Outcome == RouteObstacle.StepOutcome.Measured && sAgree.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal)
@@ -239,7 +245,7 @@ static class StateSelfTest
         // tested with the sphere's own sentence, through the oracle's step (the over-cut path's two measurements do not model it)
         var a1Sphere = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x932), "PlacedObject", null, new Vec3(120, 67, 0), new Vec3(0, 0, 0), 1f, null,
                                      false, false, false, Primitive: new PlacedPrimitiveInfo("Sphere", new Vec3(40, 40, 40)));
-        var sA1 = RouteObstacle.Step(new[] { corridorNav, island }, new[] { islandBox, a1Sphere }, top, 138f, null, new Vec3(0, 67, 0), new Vec3(0, 0, 0), 1f,
+        var sA1 = RouteObstacle.Step(new[] { corridorNav, island }, new[] { islandBox, a1Sphere }, 138f, null, new Vec3(0, 67, 0), new Vec3(0, 0, 0), 1f,
                                      agreeWall.Model, agreeWall.Soup, "", "Static", new[] { 0f, 32f, 64f, 96f, 128f });
         t.Check("ST-A1 an object near both over-cut ground and a navcut sphere is not tested, the sphere named, through the oracle's step (without the sphere, measured both ways)",
                 sA1.Outcome == RouteObstacle.StepOutcome.NotTested && sA1.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
@@ -258,7 +264,7 @@ static class StateSelfTest
         var a5Box = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x933), "PlacedObject", null, new Vec3(1000, 2050, 0), new Vec3(0, 0, 0), 1f, null,
                                   false, false, false, Primitive: new PlacedPrimitiveInfo("Box", new Vec3(80, 80, 160)));
         var a5Post = PostSoup(10, 10, 0, 100);
-        var sA5 = RouteObstacle.Step(new[] { a5Plaza, a5Ledge }, new[] { a5Box }, top, 138f, null, new Vec3(1000, 1900, 0), new Vec3(0, 0, 0), 1f,
+        var sA5 = RouteObstacle.Step(new[] { a5Plaza, a5Ledge }, new[] { a5Box }, 138f, null, new Vec3(1000, 1900, 0), new Vec3(0, 0, 0), 1f,
                                      a5Post.Model, a5Post.Soup, "", "Static", new[] { 0f, 32f, 64f, 96f, 128f });
         t.Check("ST-A5 a post in open ground near over-cut ground gives NoLine both ways for the same reason: one answer, NoLine with the note, through the oracle's step",
                 sA5.Outcome == RouteObstacle.StepOutcome.Measured && sA5.Verdict == RouteCutVerdict.NoLine && sA5.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
@@ -270,7 +276,7 @@ static class StateSelfTest
         // tested, the sphere named, where before it went on to be judged on ground the sphere may take away
         var sphere = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x921), "PlacedObject", null, new Vec3(380, 200, 0), new Vec3(0, 0, 0), 1f, null, false, false, false,
                                    Primitive: new PlacedPrimitiveInfo("Sphere", new Vec3(40, 40, 40)));
-        var sphereCell = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), NavcutRule.NotModelled(new[] { sphere }), top, top);
+        var sphereCell = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), NavcutRule.NotModelled(new[] { sphere }), top, false);
         var nearSphere = Gate(sphereCell, fence);
         t.Check("ST-R43 a fence on uncut ground 140 u from a navcut sphere the cut leaves out is not tested, the sphere named",
                 nearSphere == (RouteCutVerdict.Unjudgeable, "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"),
@@ -283,7 +289,7 @@ static class StateSelfTest
                                                              Primitive: new PlacedPrimitiveInfo("Sphere", new Vec3(40, 40, 40)));
         var west = SphereAt(0x922, -30, 200); var short_ = SphereAt(0x923, -80, 400);
         var picked = NavcutRule.Present(new[] { west, short_ }, _ => true, _ => true, (0, 0));
-        var westCell = NavCell.Cut(new[] { big }, picked.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), NavcutRule.NotModelled(picked), top, top);
+        var westCell = NavCell.Cut(new[] { big }, picked.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), NavcutRule.NotModelled(picked), top, false);
         var nearWest = Gate(westCell, Block(new(100, 190, 0), new(120, 210, 100)));
         t.Check("ST-R74 a navcut sphere held in the west neighbour whose reach crosses into the exterior cell is picked by the oracle's selection and a post 130 u from it is not tested, naming it; one whose reach stops short is not picked",
                 picked.Count == 1 && picked[0].FormKey == west.FormKey

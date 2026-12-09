@@ -17,12 +17,14 @@ static class RouteObstacle
     /// <summary>The state's cut of the cell (NavCell.Cut): the present navcut primitives' boxes and the ones not modelled, at
     /// the cut's top and the band's nominal top. <see cref="Step"/> calls it, and so does the oracle for its empty-navmesh
     /// test before it reads the obstacle; through the same <paramref name="memo"/> the second call is the first's cut.</summary>
-    public static NavCell CutOf(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<PlacedRef> cuts, float cutTop, float bandTop,
+    /// R119: stateprobe's band is always the controller's: the cut's top is derived from <paramref name="bandTop"/> by the
+    /// gate's owner (<see cref="RouteGate.CellCut.TopOf"/>), never passed in.
+    public static NavCell CutOf(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<PlacedRef> cuts, float bandTop,
                                 Func<string, Func<NavCell>, NavCell>? memo = null)
     {
         NavCell Make() => NavCell.Cut(navs.ToList(), cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(),
-                                      NavcutRule.NotModelled(cuts), cutTop, bandTop);
-        return memo is null ? Make() : memo($"{cutTop:0.###}/{bandTop:0.###}|{string.Join(",", cuts.Select(r => r.FormKey.ToString()))}", Make);
+                                      NavcutRule.NotModelled(cuts), bandTop, controller: true);
+        return memo is null ? Make() : memo($"{bandTop:0.###}|{string.Join(",", cuts.Select(r => r.FormKey.ToString()))}", Make);
     }
 
     public enum StepOutcome { NoGeometry, SetAside, NeverEnters, NotTested, Measured }
@@ -37,12 +39,13 @@ static class RouteObstacle
     /// measurement at the cut's top. <paramref name="memo"/> keeps one cut per cell, state and boxes (the oracle's cache);
     /// null builds it here. The oracle's lookups (the winning placement, the field, which primitives are present, reading
     /// the model) stay in Program.cs.</summary>
-    public static StepResult Step(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<PlacedRef> cuts, float cutTop, float bandTop,
+    public static StepResult Step(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<PlacedRef> cuts, float bandTop,
                                   Func<float, float, float, float>? floorAt, Vec3 pos, Vec3 rot, float scale, Aabb model,
                                   TriangleSoup? soup, string soupSource, string type, float[] ladder,
                                   Func<string, Func<NavCell>, NavCell>? memo = null)
     {
-        var ni = CutOf(navs, cuts, cutTop, bandTop, memo);
+        float cutTop = RouteGate.CellCut.TopOf(bandTop, controller: true);   // R119: derived, as the cut derives it
+        var ni = CutOf(navs, cuts, bandTop, memo);
         // R114: a shape the model read could not give goes to the gate (its set-aside and stand first, then its reason)
         var unread = RouteGate.UnreadWhy(soupSource);
         if (unread is null && (soup is null || model.IsEmpty)) return new(StepOutcome.NoGeometry, null, $"no actor-solid geometry ({soupSource})");

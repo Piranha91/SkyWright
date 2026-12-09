@@ -698,14 +698,14 @@ var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, Lis
 var navcutTally = new NavcutTally();   // B29: each box counted once, by what it did anywhere (NavcutTally.cs)
 var navcutNotModelledList = new List<(string Cell, FormKey Fk, string Type)>();   // B14: navcut primitives that are not boxes
 // The cell's navmeshes as the path search reads them: the triangles each present navcut box cuts are removed.
-RouteGate.CellCut CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float top, float nominalTop)
+RouteGate.CellCut CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float bandTop, bool controller)
 {
     if (cellCuts.TryGetValue(cellKey, out var had)) return had;
     // the cell's navcut boxes there when it loads, each with its box (B17: the rule's own selection, which its self-test runs)
     // the cut itself is BlockRoute.CutOf (R116), which BN-R116 calls too: the gate's one builder (R47, R81) over the boxes
     // there when the cell loads and the present primitives it does not model, as stateprobe's oracle builds it
     var (cut, keys) = BlockRoute.CutOf(navs, (navcutsByCell.TryGetValue(cellKey, out var l) ? l : new List<FormKey>()).Select(k => navcutRef[k]).ToList(),
-                                       enabledOf, top, nominalTop);
+                                       enabledOf, bandTop, controller);
     var (per, navsPer) = (cut.CutPerBox, cut.NavsPerBox);
     string cname = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
     for (int i = 0; i < keys.Count; i++)
@@ -740,9 +740,9 @@ foreach (var (cellKey, tcell) in targetCells)
     if (!float.IsFinite(band.Top)) { Console.WriteLine($"UNJUDGEABLE actor band in {cellKey}: {band.Source}"); All("NotJudged", "the cell's actor band could not be derived"); continue; }
     if (FloorLandProblem(cellKey) is { } landWhy) { Console.WriteLine($"UNJUDGEABLE floor in {cellKey}: LAND gives no heights at {landWhy}"); floorLandUnjudged++; All("NotJudged", "the floor under the cell gives no heights"); continue; }
     ActorHeight = band.Top;
-    float physicalTop = controllerBand ? ActorBand.PhysicalControllerTop(band.Top) : band.Top;
+    float physicalTop = RouteGate.CellCut.TopOf(band.Top, controllerBand);   // R119: the cut's own derivation
     // the navcut rule (item 46): the ground the present navcut boxes cut is not walkable for any object judged here
-    var cellCut = CellCut(cellKey, navs.Select(n => n.Nav).ToList(), navs.Select(n => n.Plugin).ToList(), physicalTop, band.Top);
+    var cellCut = CellCut(cellKey, navs.Select(n => n.Nav).ToList(), navs.Select(n => n.Plugin).ToList(), band.Top, controllerBand);
     index = cellCut.Index;
     var floor = FloorFor(cellKey, cellRefs);
     if (band.Actors > 0) cellsWithActors++;
@@ -936,7 +936,7 @@ foreach (var (cellKey, navcuts) in navcutsByCell)
     {
         var band = ActorBand.ForCell(winRefsByCell.TryGetValue(cellKey, out var cellRefs2) ? cellRefs2 : Array.Empty<PlacedRef>(), npcFacts, raceFacts, fallbackTop, fallbackSrc, enabledOf);
         if (float.IsFinite(band.Top))
-            CellCut(cellKey, navs!.Select(n => n.Nav).ToList(), navs!.Select(n => n.Plugin).ToList(), controllerBand ? ActorBand.PhysicalControllerTop(band.Top) : band.Top, band.Top);
+            CellCut(cellKey, navs!.Select(n => n.Nav).ToList(), navs!.Select(n => n.Plugin).ToList(), band.Top, controllerBand);
     }
     foreach (var nk in navcuts)
     {

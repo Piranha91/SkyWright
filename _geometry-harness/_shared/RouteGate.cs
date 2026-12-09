@@ -61,11 +61,18 @@ static class RouteGate
         /// whole, the triangles the boxes cover whole still taken away; built when first asked.</summary>
         public Lazy<NavmeshIndex>? Kept { get; init; }
 
-        /// <summary>The one builder (R47): <see cref="NavcutRule.Cut"/> at <paramref name="top"/>, and a triangle removed by the
-        /// cut when its copy here is removed and the record's is not.</summary>
+        /// <summary>R119: the top the cell's ground is cut with, from the band's nominal top and its mode: the controller's
+        /// physical top (<see cref="ActorBand.PhysicalControllerTop"/>) under the controller band, else the nominal top. The
+        /// one derivation; a probe asks it here instead of working it out itself.</summary>
+        public static float TopOf(float bandTop, bool controller) => controller ? ActorBand.PhysicalControllerTop(bandTop) : bandTop;
+
+        /// <summary>The one builder (R47): <see cref="NavcutRule.Cut"/> at the cut's top, and a triangle removed by the cut when
+        /// its copy here is removed and the record's is not. R119: it takes the band's nominal top and its mode and derives
+        /// both tops itself, the cut's (<see cref="TopOf"/>) and the cheap test's (<see cref="FilterTop"/>).</summary>
         public static CellCut Of(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes,
-                                 IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, float top, float nominalTop)
+                                 IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, float bandTop, bool controller)
         {
+            float top = TopOf(bandTop, controller), nominalTop = bandTop;
             var (cutNavs, per, navsPer) = NavcutRule.Cut(navs, boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset);
             var index = NavmeshIndex.Build(cutNavs.ToList(), out _);
             bool Removed(int n, int ti) => (index.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (navs[n].Triangles[ti].Flags & NavcutRule.Removed) == 0;

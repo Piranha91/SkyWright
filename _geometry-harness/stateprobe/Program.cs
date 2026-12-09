@@ -447,7 +447,7 @@ if (routeOn)
             FloorField floor;
             if (nbHere is { } n) floor = FloorFeed.Build(n.Refs, FloorGeometry, n.Land, enabled: usePop.Predicate);
             else floor = FloorFeed.Build(crefs, FloorGeometry, null, enabled: usePop.Predicate);
-            return ((ActorBand.PhysicalControllerTop(band.Top), band.Top, floor), "");   // the band's nominal top is the route gate's cheap test's (RouteGate.CellCut.FilterTop)
+            return ((RouteGate.CellCut.TopOf(band.Top, controller: true), band.Top, floor), "");   // the band's nominal top is the route gate's cheap test's (RouteGate.CellCut.FilterTop)
         })).Value;
         why = made.Why;
         return made.Field;
@@ -471,7 +471,7 @@ if (routeOn)
         var unmodelled = NavcutRule.NotModelled(cuts);
         foreach (var (um, _) in unmodelled) cutNotModelled.TryAdd((arm.Name, um.FormKey.ToString()), um.Primitive!.Value.Type);
         Func<string, Func<NavCell>, NavCell> cutMemo = (k, make) => navIndex.GetOrAdd((w.Cell, k), _ => new Lazy<NavCell>(make)).Value;
-        if (RouteObstacle.CutOf(navs.Values.ToList(), cuts, cutTop, field.BandTop, cutMemo).Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
+        if (RouteObstacle.CutOf(navs.Values.ToList(), cuts, field.BandTop, cutMemo).Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
         TriangleSoup? soup; Aabb model; string type = "", source = "";
         if (navcut)
         {
@@ -491,7 +491,7 @@ if (routeOn)
         }
         // R116: the per-obstacle step is RouteObstacle.Step, which the self-test calls too; this oracle only looks things up
         // and counts what it decided
-        var st = RouteObstacle.Step(navs.Values.ToList(), cuts, cutTop, field.BandTop, field.Floor.FloorAt, w.Pos, w.Rot, w.Scale, model, soup, source, type, Ladder, cutMemo);
+        var st = RouteObstacle.Step(navs.Values.ToList(), cuts, field.BandTop, field.Floor.FloorAt, w.Pos, w.Rot, w.Scale, model, soup, source, type, Ladder, cutMemo);
         why = st.Why;
         switch (st.Outcome)
         {

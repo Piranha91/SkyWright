@@ -116,6 +116,6 @@ sealed class NavCell
     /// the band's nominal top for the gate's cheap test: the gate's one builder
     /// (<see cref="RouteGate.CellCut.Of"/>), which blockprobe's cell cut uses too.</summary>
     public static NavCell Cut(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes,
-                              IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, float top, float nominalTop)
-        => new(RouteGate.CellCut.Of(navs, boxes, notModelled, top, nominalTop));
+                              IReadOnlyList<(PlacedRef Ref, Aabb Reach)> notModelled, float bandTop, bool controller)
+        => new(RouteGate.CellCut.Of(navs, boxes, notModelled, bandTop, controller));
 }

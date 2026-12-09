@@ -267,9 +267,9 @@ static class BlockNavcutRuleSelfTest
             // built by the one builder (RouteGate.CellCut.Of) that blockprobe's cell cut and stateprobe's NavCell.Cut use, and the
             // object's columns and world box; no lambdas, no top of the caller's own
             var none = Array.Empty<(PlacedRef, Aabb)>();
-            var bigCell = RouteGate.CellCut.Of(new[] { big }, new[] { cornerBox }, none, Top, Top);
-            var bigUncut = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, Top, Top);
-            var corridorCell = RouteGate.CellCut.Of(new[] { corridor }, new[] { box }, none, Top, Top);
+            var bigCell = RouteGate.CellCut.Of(new[] { big }, new[] { cornerBox }, none, Top, false);
+            var bigUncut = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, Top, false);
+            var corridorCell = RouteGate.CellCut.Of(new[] { corridor }, new[] { box }, none, Top, false);
             (RouteGate.Outcome G, string Why, NavcutRule.CutStand S) Gate(RouteGate.CellCut c, MeshColumnIndex? columns, Aabb world, string type = "Static")
                 => (RouteGate.Decide(type, c, columns, world, out var w, out var s, ladder: Ladder), w, s);   // R124: as BlockRoute.Step passes it
             var offWalk = Post(500, 300);   // beside the corridor (y 3..131), on no navmesh, far from its cut
@@ -312,7 +312,7 @@ static class BlockNavcutRuleSelfTest
             // asked before the gate had its trigger. With the box not present the cheap test calls it "never enters": it lies
             // within the 12 u inset by the edge (R120, step 5: the cheap test's inset, not this gate's trigger).
             var strip = Solid(501, 320, 9, 20, 120);
-            var stripCell = RouteGate.CellCut.Of(new[] { big }, new[] { strip }, none, Top, Top);
+            var stripCell = RouteGate.CellCut.Of(new[] { big }, new[] { strip }, none, Top, false);
             var underStrip = Solid(496, 320, 2, 10, 100);
             var gStrip = Gate(stripCell, underStrip.Columns, underStrip.World);
             var gStripUncut = Gate(bigUncut, underStrip.Columns, underStrip.World);
@@ -328,7 +328,7 @@ static class BlockNavcutRuleSelfTest
                 new[] { new Vec3(200, 200, 200), new Vec3(400, 200, 200), new Vec3(200, 400, 200) },
                 new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
                 new Vec3(200, 200, 200), new Vec3(400, 400, 200), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
-            var hillCell = RouteGate.CellCut.Of(new[] { big, hill }, new[] { cornerBox }, none, Top, Top);
+            var hillCell = RouteGate.CellCut.Of(new[] { big, hill }, new[] { cornerBox }, none, Top, false);
             var hillCols = MeshColumnIndex.Build(new[] {
                     new Vector3(255, 255, 200), new Vector3(275, 255, 200), new Vector3(275, 275, 200), new Vector3(255, 275, 200),
                     new Vector3(255, 255, 300), new Vector3(275, 255, 300), new Vector3(275, 275, 300), new Vector3(255, 275, 300) },
@@ -338,18 +338,18 @@ static class BlockNavcutRuleSelfTest
                     gHill == (RouteGate.Outcome.OverCut, NavcutRule.OverCutWhy, NavcutRule.CutStand.None), $"{gHill}");
             // BN-R81b: the gate's cheap test runs at the band's nominal top (CellCut.FilterTop), not the cut's (the controller's,
             // lower): it reads from the navmesh while the measurement stands the band on the physical floor. A wall across the
-            // corridor at x 500 whose solid spans z 120..200 is inside the band only between the cut's top (112) and the
-            // nominal (138): it goes on to the measurement; with the filter at the cut's top it would never enter.
-            var corridorNominal = RouteGate.CellCut.Of(new[] { corridor }, new[] { box }, none, Top, 138f);
+            // corridor at x 500 whose solid spans z 130..200 is inside the band only between the cut's top (the controller's, 127.7 for a band of 138; R119) and
+            // the nominal (138): it goes on to the measurement; with the filter at the cut's top it would never enter.
+            var corridorNominal = RouteGate.CellCut.Of(new[] { corridor }, new[] { box }, none, 138f, true);
             var raisedCols = MeshColumnIndex.Build(new[] {
-                    new Vector3(470, -13, 120), new Vector3(530, -13, 120), new Vector3(530, 147, 120), new Vector3(470, 147, 120),
+                    new Vector3(470, -13, 130), new Vector3(530, -13, 130), new Vector3(530, 147, 130), new Vector3(470, 147, 130),
                     new Vector3(470, -13, 200), new Vector3(530, -13, 200), new Vector3(530, 147, 200), new Vector3(470, 147, 200) },
                 new[] { 0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7 });
-            var raisedWorld = new Aabb(new Vec3(470, -13, 120), new Vec3(530, 147, 200), false);
+            var raisedWorld = new Aabb(new Vec3(470, -13, 130), new Vec3(530, 147, 200), false);
             var gRaised = Gate(corridorNominal, raisedCols, raisedWorld);
             var gRaisedAtCut = Gate(corridorCell, raisedCols, raisedWorld);
-            t.Check("BN-R81b the gate's cheap test runs at the band's nominal top: a wall across the corridor spanning z 120..200 (inside the band only above the cut's top of 112, below the nominal 138) goes on to the measurement; with the filter at the cut's top it never enters",
-                    corridorNominal.FilterTop == 138f && corridorNominal.Top == Top && gRaised.G == RouteGate.Outcome.Measure && gRaisedAtCut.G == RouteGate.Outcome.NeverEnters,
+            t.Check("BN-R81b the gate's cheap test runs at the band's nominal top: a wall across the corridor spanning z 130..200 (inside the band only above the cut's top of 127.7, below the nominal 138) goes on to the measurement; with the filter at the cut's top it never enters",
+                    corridorNominal.FilterTop == 138f && corridorNominal.Top == RouteGate.CellCut.TopOf(138f, true) && gRaised.G == RouteGate.Outcome.Measure && gRaisedAtCut.G == RouteGate.Outcome.NeverEnters,
                     $"filter top {corridorNominal.FilterTop}, cut top {corridorNominal.Top}; with the nominal {gRaised}; at the cut's top {gRaisedAtCut}");
             // BN-R76: an object whose shape could not be read (no columns) on the corridor far from the cut is not tested with
             // that reason, where the old call site read "never enters"; over the ground the cut removed it stays Unreadable
@@ -374,7 +374,7 @@ static class BlockNavcutRuleSelfTest
             }
             var placedCuts = new[] { navcut, Box(0x921, 500, 67, 80, 49) };
             Func<FormKey, bool> loaded = k => k.ID != 0x921;
-            var (stepCut, stepKeys) = BlockRoute.CutOf(new[] { corridor }, placedCuts, loaded, Top, 138f);
+            var (stepCut, stepKeys) = BlockRoute.CutOf(new[] { corridor }, placedCuts, loaded, 138f, true);
             BlockRoute.StepResult StepAt(float x, float y, (TriangleSoup Soup, Aabb Model) o, string type = "Static")
             {
                 var at = new Vec3(x, y, 0);
@@ -401,7 +401,7 @@ static class BlockNavcutRuleSelfTest
             // enters". R110's rug (4 u, under the step) still never enters. Through the gate and through the loop's own step.
             var g124 = Gate(bigCell, underStrip.Columns, underStrip.World);
             bool cheapSees = RouteGate.EntersActorColumn(bigCell.Index, underStrip.Columns, SpatialOverlap.GrowDown(underStrip.World, bigCell.FilterTop), bigCell.FilterTop, bigCell.RemovedByCut);
-            var (cornerCut, _) = BlockRoute.CutOf(new[] { big }, new[] { Box(0x920, -40, -40, 80, 49) }, null, Top, Top);
+            var (cornerCut, _) = BlockRoute.CutOf(new[] { big }, new[] { Box(0x920, -40, -40, 80, 49) }, null, Top, false);
             BlockRoute.StepResult StepOn(float x, float y, (TriangleSoup Soup, Aabb Model) o)
             {
                 var at = new Vec3(x, y, 0);
@@ -426,7 +426,7 @@ static class BlockNavcutRuleSelfTest
                 new Vec3(100, 200, 0), new Vec3(180, 260, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
             var islandBox = new PlacedRef(new FormKey(BoxMod, 0x922), "PlacedObject", null, new Vec3(100, 200, 0), new Vec3(0, 0, 0), 1f, null, false, false, false,
                                           Primitive: new PlacedPrimitiveInfo("Box", new Vec3(80, 80, 160)), CollisionLayerIndex: 49);
-            var (islandCut, _) = BlockRoute.CutOf(new[] { corridor, island }, new[] { islandBox }, null, Top, Top);
+            var (islandCut, _) = BlockRoute.CutOf(new[] { corridor, island }, new[] { islandBox }, null, Top, false);
             var wallAt = new Vec3(0, 67, 0); var agreeWall = BoxSoup(30, 80, 0, 100);
             var agreeCols = BlockRoute.Columns(agreeWall.Soup, wallAt, new Vec3(0, 0, 0), 1f)!; var agreeWorld = SpatialOverlap.ToWorld(agreeWall.Model, wallAt, new Vec3(0, 0, 0), 1f);
             var sAgree = BlockRoute.Step(islandCut, "Static", agreeCols, agreeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
@@ -445,7 +445,7 @@ static class BlockNavcutRuleSelfTest
             // the over-cut path's measurements models the sphere's cut, so the shape not modelled is asked first: Not tested with
             // the sphere's own sentence, no verdict (before, the two measurements agreed and the row stood, noted)
             var a1Sphere = Primitive(0x923, "Sphere", 120, 67, 40, 49);
-            var (a1Cut, _) = BlockRoute.CutOf(new[] { corridor, island }, new[] { islandBox, a1Sphere }, null, Top, Top);
+            var (a1Cut, _) = BlockRoute.CutOf(new[] { corridor, island }, new[] { islandBox, a1Sphere }, null, Top, false);
             var sA1 = BlockRoute.Step(a1Cut, "Static", agreeCols, agreeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
             t.Check("BN-A1 an object near both over-cut ground and a navcut sphere is not tested, the sphere named, through the loop's step (without the sphere, measured both ways)",
                     sA1.Gate == RouteGate.Outcome.NotTested && sA1.Cut is null && sA1.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
@@ -464,7 +464,7 @@ static class BlockNavcutRuleSelfTest
                 new Vec3(1000, 2050, 0), new Vec3(1080, 2110, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
             var a5Box = new PlacedRef(new FormKey(BoxMod, 0x924), "PlacedObject", null, new Vec3(1000, 2050, 0), new Vec3(0, 0, 0), 1f, null, false, false, false,
                                       Primitive: new PlacedPrimitiveInfo("Box", new Vec3(80, 80, 160)), CollisionLayerIndex: 49);
-            var (a5Cut, _) = BlockRoute.CutOf(new[] { a5Plaza, a5Ledge }, new[] { a5Box }, null, Top, Top);
+            var (a5Cut, _) = BlockRoute.CutOf(new[] { a5Plaza, a5Ledge }, new[] { a5Box }, null, Top, false);
             var a5Post = BoxSoup(10, 10, 0, 100); var a5At = new Vec3(1000, 1900, 0);
             var a5Cols = BlockRoute.Columns(a5Post.Soup, a5At, new Vec3(0, 0, 0), 1f)!; var a5World = SpatialOverlap.ToWorld(a5Post.Model, a5At, new Vec3(0, 0, 0), 1f);
             var gA5 = Gate(a5Cut, a5Cols, a5World);
@@ -488,7 +488,7 @@ static class BlockNavcutRuleSelfTest
             var a4Box = new PlacedRef(new FormKey(BoxMod, 0x925), "PlacedObject", null, new Vec3(100, 100, 150), new Vec3(0, 0, 0), 1f, null, false, false, false,
                                       Primitive: new PlacedPrimitiveInfo("Box", new Vec3(40, 40, 200)), CollisionLayerIndex: 49);
             var (a4Cut, _) = BlockRoute.CutOf(new[] { Quad(0x809, 0, 260, 600, 600, 0), Quad(0x80A, 280, 280, 360, 360, 100), Quad(0x80B, 400, 400, 500, 500, -30), a4Raised },
-                                              new[] { a4Box }, null, Top, Top);
+                                              new[] { a4Box }, null, Top, false);
             var a4Crate = BoxSoup(10, 10, 0, 95); var a4At = new Vec3(320, 320, 0);
             var a4Cols = BlockRoute.Columns(a4Crate.Soup, a4At, new Vec3(0, 0, 0), 1f)!; var a4World = SpatialOverlap.ToWorld(a4Crate.Model, a4At, new Vec3(0, 0, 0), 1f);
             var gA4 = Gate(a4Cut, a4Cols, a4World);
@@ -509,7 +509,7 @@ static class BlockNavcutRuleSelfTest
                 new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
                 new Vec3(0, 0, 0), new Vec3(900, 900, 0), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
             var a3Cell = RouteGate.CellCut.Of(new[] { Quad(0x80E, -300, 130, 0, 190, 0), a3Tri },
-                                              new[] { Solid(450, 60, 460, 70, 200), Solid(450, 545, 460, 355, 200) }, none, Top, Top);
+                                              new[] { Solid(450, 60, 460, 70, 200), Solid(450, 545, 460, 355, 200) }, none, Top, false);
             var a3Post = BoxSoup(10, 30, 0, 100); var a3At = new Vec3(-100, 160, 0);
             var a3Cols = BlockRoute.Columns(a3Post.Soup, a3At, new Vec3(0, 0, 0), 1f)!; var a3World = SpatialOverlap.ToWorld(a3Post.Model, a3At, new Vec3(0, 0, 0), 1f);
             var gA3 = Gate(a3Cell, a3Cols, a3World);
@@ -531,7 +531,7 @@ static class BlockNavcutRuleSelfTest
             // no box cuts, a model too large to read is not tested with its own reason, and as a Door it is set aside; in the
             // fence's place on T0, which the corner box removed, the stand comes first (Unreadable, as BN-R76). The labels: unparsed and collision
             // unread are the unread reason, too large its own, a file not found none (its old row stays)
-            var (plainCut, _) = BlockRoute.CutOf(new[] { corridor }, Array.Empty<PlacedRef>(), null, Top, Top);
+            var (plainCut, _) = BlockRoute.CutOf(new[] { corridor }, Array.Empty<PlacedRef>(), null, Top, false);
             var largeWorld = new Aabb(new Vec3(-30, -13, 0), new Vec3(30, 147, 100), false);
             var uLarge = BlockRoute.Step(plainCut, "Static", null, largeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes, unreadWhy: RouteGate.UnreadWhy(RouteGate.Oversized));
             var uDoor = BlockRoute.Step(plainCut, "Door", null, largeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes, unreadWhy: RouteGate.UnreadWhy(RouteGate.Oversized));
@@ -589,8 +589,8 @@ static class BlockNavcutRuleSelfTest
             // meets its reach, so the gate says it is not tested, with the sphere named; a wall across the corridor at x -500 goes on
             var navSphere = Primitive(0x921, "Sphere", 380, 200, 40, 49);
             var left = NavcutRule.NotModelled(new[] { Box(0x920, -40, -40, 80, 49), navSphere });
-            var sphereCell = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), left, Top, Top);
-            var corridorSphere = RouteGate.CellCut.Of(new[] { corridor }, Array.Empty<(MeshColumnIndex, Aabb)>(), left, Top, Top);
+            var sphereCell = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), left, Top, false);
+            var corridorSphere = RouteGate.CellCut.Of(new[] { corridor }, Array.Empty<(MeshColumnIndex, Aabb)>(), left, Top, false);
             var far = Solid(-500, 67, 30, 80, 100);   // a wall across the corridor at x -530..-470
             var gNearSphere = Gate(sphereCell, fence.Columns, fence.World);
             var gAway = Gate(corridorSphere, far.Columns, far.World);

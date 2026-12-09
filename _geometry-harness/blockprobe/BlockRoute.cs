@@ -17,11 +17,11 @@ static class BlockRoute
     /// gate's one builder (<see cref="RouteGate.CellCut.Of"/>) at <paramref name="top"/> with the band's nominal top. Keys: the
     /// cutting boxes, in the order of the cut's per-box counts.</summary>
     public static (RouteGate.CellCut Cut, List<FormKey> Keys) CutOf(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<PlacedRef> navcuts,
-                                                                   Func<FormKey, bool>? enabledOf, float top, float nominalTop)
+                                                                   Func<FormKey, bool>? enabledOf, float bandTop, bool controller)
     {
         var cutting = NavcutRule.CuttingBoxes(navcuts, enabledOf);
         var notModelled = NavcutRule.NotModelled(navcuts.Where(r => NavcutRule.PresentAtLoad(r, enabledOf)));
-        return (RouteGate.CellCut.Of(navs, cutting.Select(c => c.Box).ToList(), notModelled, top, nominalTop), cutting.Select(c => c.Key).ToList());
+        return (RouteGate.CellCut.Of(navs, cutting.Select(c => c.Box).ToList(), notModelled, bandTop, controller), cutting.Select(c => c.Key).ToList());
     }
 
     /// <summary>A reference's solid in world space as columns: null when its soup has no triangles (its shape could not be
