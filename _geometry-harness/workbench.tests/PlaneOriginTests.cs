@@ -55,6 +55,53 @@ public class PlaneOriginTests
         Assert.All(new[] { A, B, C, D, E }, k => Assert.Equal(PlaneOrigin.Standing, O(h, k, true, none)));   // no mod checked
     }
 
+    /// <summary>R63: the scene draws the target cell and a ring of cells round it, and each plane is judged against the cell
+    /// it stands in. Skyrim.esm places a plane in the target cell (grid 0,0) and one in the neighbour (grid 1,0), and holds a
+    /// persistent plane in the worldspace's persistent cell that stands at (5000, 100), in the neighbour, and another at
+    /// (300, 100), in the target. Checked.esp, whose master is Skyrim.esm, places a rock in the target cell only: the two
+    /// planes standing in the target are inherited, the two in the neighbour are standing. With a rock of Checked.esp in the neighbour as well, all four are inherited. Through what the walk hands
+    /// over for each plugin's cells (PlaneHistory.Record, PlanePlacers.Observe) and the one function the scene asks per plane.</summary>
+    [Fact]
+    public void R63_a_plane_is_judged_against_the_cell_it_stands_in_not_the_cell_the_scene_was_opened_on()
+    {
+        var ws = FormKey.Factory("00003C:Skyrim.esm");
+        FormKey target = FormKey.Factory("009001:Skyrim.esm"), neighbour = FormKey.Factory("009002:Skyrim.esm"), persistent = FormKey.Factory("009000:Skyrim.esm");
+        FormKey inTarget = FormKey.Factory("0A0001:Skyrim.esm"), inNeighbour = FormKey.Factory("0A0002:Skyrim.esm"), held = FormKey.Factory("0A0003:Skyrim.esm"), heldNear = FormKey.Factory("0A0004:Skyrim.esm");
+        PlacedRef At(FormKey k, float x, float y, bool persists = false) => Plane(k, x) with { Position = new Vec3(x, y, 0), Persistent = persists };
+        PlacedRef Rock(string k, float x) => new(FormKey.Factory(k), "REFR", null, new Vec3(x, 100, 0), new Vec3(0, 0, 0), 1f, FormKey.Factory("0B0001:Skyrim.esm"), false, false, false);
+        CellPlacements Cell(FormKey cell, (int, int)? grid, params PlacedRef[] refs) => new(cell, null, false, ws, grid, refs, Array.Empty<NavmeshGeometry>());
+        var chk = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Checked.esp" };
+        var masters = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Skyrim.esm" };
+
+        (PlaneOrigin Target, PlaneOrigin Neighbour, PlaneOrigin Held, PlaneOrigin HeldInTarget) Scene(bool checkedPlacesInNeighbour)
+        {
+            // the load order, plugin by plugin, each with its cells as the walk hands them over
+            var walk = new List<(string Plugin, CellPlacements Cell)>
+            {
+                ("Skyrim.esm", Cell(target, (0, 0), At(inTarget, 100, 100))),
+                ("Skyrim.esm", Cell(neighbour, (1, 0), At(inNeighbour, 4200, 100))),
+                ("Skyrim.esm", Cell(persistent, (0, 0), At(held, 5000, 100, persists: true), At(heldNear, 300, 100, persists: true))),   // the persistent cell says grid 0,0
+                ("Checked.esp", Cell(target, (0, 0), Rock("000801:Checked.esp", 200))),
+            };
+            if (checkedPlacesInNeighbour) walk.Add(("Checked.esp", Cell(neighbour, (1, 0), Rock("000802:Checked.esp", 4300))));
+            // a later plugin with a persistent reference of its own: the persistent cell is sighted last, and still lies nowhere
+            walk.Add(("Later.esp", Cell(persistent, (0, 0), Rock("000803:Later.esp", 9000) with { Persistent = true })));
+            var hist = new Dictionary<FormKey, PlaneHistory>();
+            var placers = new PlanePlacers();
+            var cellOf = new Dictionary<FormKey, FormKey>();
+            foreach (var (plugin, cp) in walk)
+            {
+                foreach (var r in cp.Refs) { cellOf[r.FormKey] = cp.Cell; if (r.Primitive is not null) PlaneHistory.Record(hist, r, plugin); }
+                placers.Observe(cp, plugin);
+            }
+            PlaneOrigin Of(FormKey k, bool persists, float x) => PlaneOrigins.Of(At(k, x, 100, persists), hist[k], cellOf[k], interior: false, placers, chk, masters);
+            return (Of(inTarget, false, 100), Of(inNeighbour, false, 4200), Of(held, true, 5000), Of(heldNear, true, 300));
+        }
+
+        Assert.Equal((PlaneOrigin.Inherited, PlaneOrigin.Standing, PlaneOrigin.Standing, PlaneOrigin.Inherited), Scene(checkedPlacesInNeighbour: false));
+        Assert.Equal((PlaneOrigin.Inherited, PlaneOrigin.Inherited, PlaneOrigin.Inherited, PlaneOrigin.Inherited), Scene(checkedPlacesInNeighbour: true));
+    }
+
     /// <summary>A PortalBox 4000 by 2000 seen from 20 000 units: every half width is at the 20-unit clamp, so a thin edge is
     /// a ribbon 40 wide, a thick one 100, a hidden part's dashes 24; the moved edge is dashed, the others are whole.</summary>
     [Fact]

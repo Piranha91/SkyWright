@@ -1488,7 +1488,7 @@ var checkedMasters = new Lazy<HashSet<string>>(() =>
 });
 var planeHist = new Dictionary<FormKey, ViewProbe.PlaneHistory>();
 var cellContestedBy = new List<string>();
-var cellPlacedBy = new List<string>();   // item 60: every plugin placing references in the target cell, by the records alone
+var planePlacers = new ViewProbe.PlanePlacers();   // item 60, R63: every plugin placing references in each drawn cell, by the records alone
 // --npc placement watch, same shape as the door watch: every PlacedNpc whose own FormKey OR
 // whose Base is a requested NPC, wherever it lives (per-ref "later plugin wins").
 var npcRefWhere = new Dictionary<FormKey, (FormKey Cell, string? CellEd, PlacedRef Ref)>();
@@ -1890,7 +1890,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     // block describe THIS picture. The process-wide total, which the exit code is spent on, is
     // kept separately and is not cleared here.
     ViewProbe.UnreadableAssets.BeginShot();
-    planeHist.Clear(); cellContestedBy.Clear(); cellPlacedBy.Clear();
+    planeHist.Clear(); cellContestedBy.Clear(); planePlacers.Clear();
     npcRefWhere.Clear(); npcBaseWhere.Clear(); doorWhere.Clear(); refDeletedBy.Clear();
     winNav.Clear(); navByPlugin.Clear();
     navVersionPlugins.Clear(); foreach (var plugin in cliNavVersionPlugins) navVersionPlugins.Add(plugin);
@@ -2343,8 +2343,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 {
                     cellLabel = cp.CellEditorId ?? cp.Cell.ToString();
                     if (!ViewProbe.PlaneHistory.IsBethesda(plgName) && !cellContestedBy.Contains(plgName)) cellContestedBy.Add(plgName);
-                    if (!cellPlacedBy.Contains(plgName)) cellPlacedBy.Add(plgName);
                 }
+                // R63: who places references is kept for every drawn cell, the ring's too: each plane is judged in its own
+                if (isTarget || inRing) planePlacers.Observe(cp, plgName);
             }
             walkCellsSw.Stop();
         }
@@ -2398,7 +2399,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         foreach (var x in f.RefCells) refCellOf[x.Key] = x.Value;
         foreach (var x in f.PlaneHistories) planeHist[x.Key] = x.Value;
         cellContestedBy.AddRange(f.CellContestedBy);
-        cellPlacedBy.AddRange(f.CellPlacedBy);
+        planePlacers = f.PlanePlacers.Copy();
         foreach (var x in f.NpcRefs) npcRefWhere[x.Key] = x.Value;
         foreach (var x in f.NpcBases) npcBaseWhere[x.Key] = x.Value;
         foreach (var x in f.Doors) doorWhere[x.Key] = x.Value;
@@ -2456,7 +2457,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             RefEditorIds = new(refEditorIdAll), RefCells = new(refCellOf),
             PlaneHistories = planeHist.ToDictionary(x => x.Key, x => x.Value.Copy()),
             CellContestedBy = cellContestedBy.ToArray(),
-            CellPlacedBy = cellPlacedBy.ToArray(),
+            PlanePlacers = planePlacers.Copy(),
             NpcRefs = npcRefWhere.ToDictionary(x => x.Key,
                 x => (x.Value.Cell, x.Value.CellEd, ViewProbe.CellWalkFacts.Copy(x.Value.Ref))),
             NpcBases = npcBaseWhere.ToDictionary(x => x.Key, x => x.Value.ToDictionary(y => y.Key,
@@ -4495,8 +4496,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 var h = planeHist.TryGetValue(r.FormKey, out var ph) ? ph : null;
                 string definedBy = h?.DefinedBy ?? r.FormKey.ModKey.FileName.String;
                 var prov = h?.Classify(cellContestedBy.Count > 0) ?? ViewProbe.PlaneProvenance.Added;
-                var origin = ViewProbe.PlaneOrigins.Classify(definedBy, h?.ChangedBy, checkedPlugins, checkedMasters.Value,
-                                                             cellPlacedBy.Any(checkedPlugins.Contains));
+                var origin = ViewProbe.PlaneOrigins.Of(r, h, refCellOf.TryGetValue(r.FormKey, out var ownCell) ? ownCell : FormKey.Null,
+                                                       interior, planePlacers, checkedPlugins, checkedMasters.Value);
                 planes.Add(new ViewProbe.PlaneRender(r.FormKey, kind.Value,
                     new System.Numerics.Vector3(prim.Bounds.X, prim.Bounds.Y, prim.Bounds.Z),
                     new System.Numerics.Vector3(r.Position.X, r.Position.Y, r.Position.Z),

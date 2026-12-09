@@ -47,8 +47,8 @@ internal sealed class CellWalkFacts
     internal required Dictionary<FormKey, FormKey> RefCells { get; init; }
     internal required Dictionary<FormKey, PlaneHistory> PlaneHistories { get; init; }
     internal required string[] CellContestedBy { get; init; }
-    /// <summary>Every plugin placing references in the target cell, by the records alone (item 60's plane origin).</summary>
-    internal required string[] CellPlacedBy { get; init; }
+    /// <summary>Every plugin placing references in each drawn cell, by the records alone (item 60's plane origin, R63).</summary>
+    internal required PlanePlacers PlanePlacers { get; init; }
     internal required Dictionary<FormKey, (FormKey Cell, string? CellEd, PlacedRef Ref)> NpcRefs { get; init; }
     internal required Dictionary<FormKey, Dictionary<FormKey, (FormKey Cell, string? CellEd, PlacedRef Ref)>> NpcBases { get; init; }
     internal required Dictionary<FormKey, (FormKey Cell, string? CellEd, PlacedRef Ref)> Doors { get; init; }
@@ -115,7 +115,7 @@ internal sealed class CellWalkFacts
             RefEditorIds = new(RefEditorIds), RefCells = new(RefCells),
             PlaneHistories = PlaneHistories.ToDictionary(x => x.Key, x => x.Value.Copy()),
             CellContestedBy = CellContestedBy.ToArray(),
-            CellPlacedBy = CellPlacedBy.ToArray(),
+            PlanePlacers = PlanePlacers.Copy(),
             NpcRefs = NpcRefs.ToDictionary(x => x.Key, x => (x.Value.Cell, x.Value.CellEd, Copy(x.Value.Ref))),
             NpcBases = NpcBases.ToDictionary(x => x.Key, x => x.Value.ToDictionary(y => y.Key,
                 y => (y.Value.Cell, y.Value.CellEd, Copy(y.Value.Ref)))),
@@ -160,7 +160,7 @@ internal sealed class CellWalkFacts
             TargetWorldspace = FormKey.Null, TargetGrid = null,
             LoadedCells = loadedCells?.ToHashSet(),
             WinningRefs = new(), PersistentRefs = new(), DisabledFlags = new(), EnableParents = new(),
-            RefEditorIds = new(), RefCells = new(), PlaneHistories = new(), CellContestedBy = Array.Empty<string>(), CellPlacedBy = Array.Empty<string>(),
+            RefEditorIds = new(), RefCells = new(), PlaneHistories = new(), CellContestedBy = Array.Empty<string>(), PlanePlacers = new PlanePlacers(),
             NpcRefs = new(), NpcBases = new(), Doors = new(), Navigation = graph,
             BaseMeshes = new(), MarkerBases = new(), BaseEditorIds = new(), BaseTypes = new(), BaseBounds = new(),
             LtexToTxst = new(), LtexEditorIds = new(), TxstDiffuse = new(), BaseMato = new(), Mato = new(),

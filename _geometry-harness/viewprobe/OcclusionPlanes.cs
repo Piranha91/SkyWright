@@ -42,6 +42,45 @@ enum PlaneProvenance { Vanilla, Inherited, Added, Moved }
 //   standing   anything else, and every plane when no mod is checked.
 enum PlaneOrigin { Standing, Inherited, Added, Moved }
 
+/// <summary>Item 60, R63: which plugins place references in each cell the scene draws (the target and its ring), by the
+/// records alone. A plane is judged against the cell it stands in, never against the cell the scene was opened on: the scene
+/// draws a ring of cells, and a recentre moves among them without building the planes again.</summary>
+sealed class PlanePlacers
+{
+    readonly Dictionary<FormKey, HashSet<string>> _by = new();
+    readonly Dictionary<(int X, int Y), FormKey> _at = new();
+
+    /// <summary>One drawn cell of one plugin that places references in it.</summary>
+    public void Observe(CellPlacements cp, string plugin)
+    {
+        if (!_by.TryGetValue(cp.Cell, out var set)) _by[cp.Cell] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        set.Add(plugin);
+        // where the cell lies, for the persistent planes; a worldspace's persistent cell holds only persistent references
+        // and lies nowhere
+        if (!cp.Interior && cp.Grid is { } g && cp.Refs.Any(r => !r.Persistent)) _at[g] = cp.Cell;
+    }
+
+    public void Clear() { _by.Clear(); _at.Clear(); }
+
+    /// <summary>Owned copy for a prepared cell.</summary>
+    public PlanePlacers Copy()
+    {
+        var c = new PlanePlacers();
+        foreach (var (k, v) in _by) c._by[k] = new HashSet<string>(v, StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, v) in _at) c._at[k] = v;
+        return c;
+    }
+
+    /// <summary>The cell a plane stands in: the cell that holds its record; for a persistent plane of a worldspace, which the
+    /// worldspace's one persistent cell holds wherever the plane stands, the drawn cell at its position.</summary>
+    public FormKey CellOf(PlacedRef plane, FormKey recordCell, bool interior)
+        => !interior && plane.Persistent
+           && _at.TryGetValue(((int)MathF.Floor(plane.Position.X / 4096f), (int)MathF.Floor(plane.Position.Y / 4096f)), out var c) ? c : recordCell;
+
+    /// <summary>Whether a checked plugin places references in the cell.</summary>
+    public bool EditedBy(FormKey cell, IReadOnlySet<string> checkedPlugins) => _by.TryGetValue(cell, out var s) && s.Overlaps(checkedPlugins);
+}
+
 static class PlaneOrigins
 {
     /// <summary>The plane's origin against the checked mod (see the header above). <paramref name="checkedPlugins"/> and
@@ -53,6 +92,13 @@ static class PlaneOrigins
          : lastChangedBy is not null && checkedPlugins.Contains(lastChangedBy) ? PlaneOrigin.Moved
          : masters.Contains(definedBy) && cellEditedByChecked ? PlaneOrigin.Inherited
          : PlaneOrigin.Standing;
+
+    /// <summary>One plane of the scene, judged against the cell it stands in (R63): what the scene asks for every plane it
+    /// draws, the target cell's and the ring's alike.</summary>
+    public static PlaneOrigin Of(PlacedRef plane, PlaneHistory? history, FormKey recordCell, bool interior, PlanePlacers placers,
+                                 IReadOnlySet<string> checkedPlugins, IReadOnlySet<string> masters)
+        => Classify(history?.DefinedBy ?? plane.FormKey.ModKey.FileName.String, history?.ChangedBy, checkedPlugins, masters,
+                    placers.EditedBy(placers.CellOf(plane, recordCell, interior), checkedPlugins));
 
     /// <summary>The origin in the hover's words.</summary>
     public static string Words(PlaneRender p) => p.Origin switch
