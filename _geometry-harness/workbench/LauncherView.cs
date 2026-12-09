@@ -602,9 +602,11 @@ internal static class LauncherView
     internal static string Expand(string mod, bool open)
     {
         if (!Expanders.TryGetValue(mod.Trim(), out var e))
-            throw new InvalidOperationException(L.Mods.Any(m => string.Equals(m.Name, mod.Trim(), StringComparison.OrdinalIgnoreCase))
-                ? $"'{mod}' has fewer than two plugins, so it has no plugin list to open."
-                : $"'{mod}' is not a mod in the Start tab's list.");
+            throw new InvalidOperationException(L.Mods.FirstOrDefault(m => string.Equals(m.Name, mod.Trim(), StringComparison.OrdinalIgnoreCase)) is not { } found
+                ? $"'{mod}' is not a mod in the Start tab's list."
+                // B-14: a mod gets a list when it has two plugins or MO2 has one of them unchecked (R77); say which rule applies
+                : found.Plugins.Count == 0 ? $"'{mod}' has no plugins, so it has no plugin list to open."
+                : $"'{mod}' has one plugin and MO2 has it checked, so the mod's own box is its tick.");
         e.List.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         e.Arrow.Text = open ? "▾" : "▸";
         return $"{mod}: plugin list {(open ? "shown" : "hidden")}";

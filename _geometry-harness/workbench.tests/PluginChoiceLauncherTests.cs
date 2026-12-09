@@ -170,7 +170,7 @@ public sealed class PluginChoiceLauncherTests : IDisposable
                 }
 
                 Assert.False(LauncherView.IsExpanded("Multi"));                                    // collapsed by default
-                Assert.Equal("'One' has fewer than two plugins, so it has no plugin list to open.",
+                Assert.Equal("'One' has one plugin and MO2 has it checked, so the mod's own box is its tick.",
                     Assert.Throws<InvalidOperationException>(() => LauncherView.Expand("One", true)).Message);
                 Shot("collapsed");
                 LauncherView.Expand("Multi", true);
