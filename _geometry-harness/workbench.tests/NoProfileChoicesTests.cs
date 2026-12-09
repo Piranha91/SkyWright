@@ -59,6 +59,29 @@ public class NoProfileChoicesTests : IDisposable
     // CORRECTED (R21): a file that cannot be read was never written over only with no profile open; opening one wrote a fresh
     // file over it and every saved setting was gone, said nowhere. Now it is never lost: it is kept as
     // workbench-settings.bad.json, said, and then written over; it is never written over when it could not be kept aside.
+    // R66: a second bad hand edit replaced the first kept copy, the only copy of the first defaulted section. A kept copy is
+    // never replaced: the next goes under the next free name, which is said; the same bad file kept twice is one copy.
+    [Fact]
+    public void A_second_unreadable_settings_file_never_replaces_the_first_kept_copy()
+    {
+        foreach (var n in new[] { 1, 2, 3 }) if (File.Exists(LauncherSettings.BadCopy(SettingsFile, n))) File.Delete(LauncherSettings.BadCopy(SettingsFile, n));
+        var l = new Launcher { SettingsPath = SettingsFile };
+        ViewChoices.PreloadCells = false;
+        File.WriteAllText(SettingsFile, "{ not json");
+        l.RememberView();
+        Assert.EndsWith("the file as it was is kept as 'workbench-settings.bad.json'.", l.SettingsNote);
+        File.WriteAllText(SettingsFile, "{ still not json");
+        l.RememberView();
+        Assert.Equal("{ not json", File.ReadAllText(LauncherSettings.BadCopy(SettingsFile)));
+        Assert.Equal("{ still not json", File.ReadAllText(LauncherSettings.BadCopy(SettingsFile, 2)));
+        Assert.EndsWith("the file as it was is kept as 'workbench-settings.bad-2.json'.", l.SettingsNote);
+        // the same bad file read again is the copy already kept, not a third
+        Assert.EndsWith("kept as 'workbench-settings.bad.json'.", LauncherSettings.Load(WriteBack(SettingsFile, "{ not json")).Refusal);
+        Assert.False(File.Exists(LauncherSettings.BadCopy(SettingsFile, 3)));
+    }
+
+    static string WriteBack(string path, string text) { File.WriteAllText(path, text); return path; }
+
     [Fact]
     public void A_settings_file_that_cannot_be_read_is_kept_aside_and_said_before_it_is_written_over()
     {

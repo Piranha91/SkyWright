@@ -26,7 +26,21 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
     internal static string DefaultPath => Environment.GetEnvironmentVariable("WB_SETTINGS") is { Length: > 0 } p ? p : Path.Combine(AppContext.BaseDirectory, FileName);
 
     /// <summary>The name an unreadable settings file is kept under beside it (R21).</summary>
-    internal static string BadCopy(string path) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileNameWithoutExtension(path) + ".bad.json");
+    internal static string BadCopy(string path, int n = 1) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,
+        Path.GetFileNameWithoutExtension(path) + (n == 1 ? ".bad.json" : $".bad-{n}.json"));
+
+    /// <summary>R66: where to keep <paramref name="path"/> aside, never over an earlier kept copy: the copy already holding
+    /// these very bytes (nothing new to keep), else the first free name (<c>.bad.json</c>, <c>.bad-2.json</c>, ...).</summary>
+    internal static (string Aside, bool Kept) AsideFor(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        for (int n = 1; ; n++)
+        {
+            var name = BadCopy(path, n);
+            if (!File.Exists(name)) return (name, false);
+            if (File.ReadAllBytes(name).AsSpan().SequenceEqual(bytes)) return (name, true);
+        }
+    }
 
     /// <summary>The remembered settings, or null when none are saved; a file that cannot be read is said, never ignored.
     /// R21: a value that cannot be read costs only its own section (view, colours, controls, ...), which keeps its defaults,
@@ -57,10 +71,11 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
                 }
                 read = JsonSerializer.Deserialize<LauncherSettings>(good.ToJsonString(), Json);
             }
-            string aside = BadCopy(path), what = root is null
+            string what = root is null
                 ? $"could not be read ({whole.Message.Split(" Path:")[0].TrimEnd('.')}), so nothing was restored"
                 : $"hold {(bad.Count == 1 ? "a value" : "values")} that could not be read ({string.Join(", ", bad)}), so {(bad.Count == 1 ? "its section keeps its" : "their sections keep their")} defaults";
-            try { File.Copy(path, aside, overwrite: true); }
+            string aside = BadCopy(path);
+            try { (aside, bool kept) = AsideFor(path); if (!kept) File.Copy(path, aside, overwrite: false); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { return (read, $"the saved settings at '{path}' {what}; the file could not be kept aside as '{Path.GetFileName(aside)}' ({ex.Message.TrimEnd('.')}), so it will not be written over: fix or remove it.", false); }
             return (read, $"the saved settings at '{path}' {what}; the file as it was is kept as '{Path.GetFileName(aside)}'.", true);
