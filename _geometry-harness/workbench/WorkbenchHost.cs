@@ -2069,7 +2069,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         string navEntry = _opt.NavMode;                  // the mode the scene was built to show its navmesh in
         if (!_opt.Interior && _opt.TerrainHeightAt is { } height && _opt.LandCells.Count > 0)
         {
-            _borders = new CellBorders(_opt.LandCells, _opt.Grid, height);
+            // C14: the outline rides the drawn ground (town floors laid over the landscape), not the landscape under it
+            _borders = new CellBorders(_opt.LandCells, _opt.Grid,
+                _opt.Grid is { } own ? CellBorders.DrawnGround(height, _opt.PickShapes, own) : height);
             renderer.Overlays.Insert(1, _borders);
         }
         // a plane is a marker too, and the planes layer draws it as what it is

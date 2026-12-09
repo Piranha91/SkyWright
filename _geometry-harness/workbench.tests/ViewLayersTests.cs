@@ -217,6 +217,32 @@ public class ViewLayersTests : IDisposable
         Assert.Equal(0, new CellBorders(ring, (4, -3), (_, _) => null).Triangles);
     }
 
+    /// <summary>C14: a flat quad from (x0,y0) to (x1,y1) at height z, as a drawn object's pick shape (Y-up, as uploaded).</summary>
+    static PickShape Floor(float x0, float y0, float x1, float y1, float z)
+    {
+        var v = new[] { new Vector3(x0, y0, z), new Vector3(x1, y0, z), new Vector3(x1, y1, z), new Vector3(x0, y1, z) }.Select(TexturedScene.YUp).ToArray();
+        return new PickShape { Kind = PickKind.Ref, Verts = v, Tris = new[] { 0, 1, 2, 0, 2, 3 },
+                               Min = Vector3.Min(v[0], v[2]), Max = Vector3.Max(v[0], v[2]) };
+    }
+
+    [Fact]
+    public void The_cell_outline_rides_a_floor_laid_over_the_landscape_but_not_a_roof()
+    {
+        // cell (1, 0): x 4096..8192, y 0..4096; flat landscape at 100
+        var cobbles = Floor(4000, 1000, 4300, 1400, 130);   // over the west edge, 30 above the land
+        var roof = Floor(4000, 2000, 4300, 2400, 400);      // over the west edge, far above the land
+        var inside = Floor(5000, 1000, 5300, 1400, 130);    // inside the cell, off its edges
+        var g = CellBorders.DrawnGround((_, _) => 100f, new[] { cobbles, roof, inside }, (1, 0));
+        Assert.Equal(130f, g(4096f, 1200f)!.Value, 2);     // on the edge, over the cobbles: their top
+        Assert.Equal(100f, g(4096f, 2200f)!.Value, 2);     // on the edge, under a roof: the land
+        Assert.Equal(100f, g(4096f, 3000f)!.Value, 2);     // on the edge, open ground: the land
+        Assert.Equal(100f, g(5100f, 1200f)!.Value, 2);     // off the edges: the land, even over a floor
+        Assert.Null(CellBorders.DrawnGround((_, _) => null, new[] { cobbles }, (1, 0))(4096f, 1200f));   // off the land: none
+        // the outline built on it lifts its dashes over the cobbles
+        var b = new CellBorders(new[] { (1, 0) }, (1, 0), g);
+        Assert.Contains(b.OutlineSegments, s => MathF.Abs(s.A.Y - 136f) < 0.01f);
+    }
+
     [Fact]
     public void A_markers_arrow_points_the_way_it_faces()
     {

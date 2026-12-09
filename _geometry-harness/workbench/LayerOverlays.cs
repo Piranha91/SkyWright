@@ -32,7 +32,7 @@ internal sealed class CellBorders : IRenderOverlay
         if (own is { } o) OutlineOf(o);
     }
 
-    /// <summary>The own cell's edges as dashes 64 units long with 64-unit gaps, 6 units above the ground (viewprobe's
+    /// <summary>The own cell's edges as dashes 64 units long with 64-unit gaps, 6 units above the drawn ground (viewprobe's
     /// outline, which a live scene cannot recentre).</summary>
     void OutlineOf((int X, int Y) o)
     {
@@ -53,6 +53,42 @@ internal sealed class CellBorders : IRenderOverlay
     }
 
     internal int OutlineDashes => _outline.Count;
+    internal IReadOnlyList<OverlayLineSegment> OutlineSegments => _outline;
+
+    /// <summary>How far above the landscape the drawn ground is looked for (C14): a town's ground is often objects laid over
+    /// the landscape (cobbles, roads, boards) a few to some tens of units up; a roof or a table is higher and is not ground.</summary>
+    internal const float GroundReach = 64f;
+
+    /// <summary>C14: the drawn ground along the own cell's edges, where the outline rides: the top of a drawn object within
+    /// <see cref="GroundReach"/> above the landscape, found by a ray straight down onto <paramref name="shapes"/> (those whose
+    /// box reaches the edge strip), or the landscape where none is. Before, the outline rode the landscape alone, so where
+    /// ground objects lie over it a depth-tested outline was hidden under them everywhere. Away from the own cell's edges
+    /// the landscape is returned as it is.</summary>
+    internal static Func<float, float, float?> DrawnGround(Func<float, float, float?> land, IEnumerable<PickShape> shapes, (int X, int Y) own)
+    {
+        float x0 = own.X * Cell, y0 = own.Y * Cell, x1 = x0 + Cell, y1 = y0 + Cell;
+        const float strip = 2f;
+        // a shape's box in Y-up space: X is Skyrim X, Z is -Skyrim Y
+        bool NearEdge(PickShape s)
+        {
+            float sx0 = s.Min.X, sx1 = s.Max.X, sy0 = -s.Max.Z, sy1 = -s.Min.Z;
+            bool overlaps = sx1 >= x0 - strip && sx0 <= x1 + strip && sy1 >= y0 - strip && sy0 <= y1 + strip;
+            bool inside = sx0 > x0 + strip && sx1 < x1 - strip && sy0 > y0 + strip && sy1 < y1 - strip;
+            return overlaps && !inside;
+        }
+        var near = shapes.Where(s => s.Kind == PickKind.Ref && !s.Culled && !s.StateHidden && s.Tris.Length >= 3 && NearEdge(s)).ToList();
+        bool OnEdge(float x, float y) =>
+            ((MathF.Abs(x - x0) <= strip || MathF.Abs(x - x1) <= strip) && y >= y0 - strip && y <= y1 + strip)
+            || ((MathF.Abs(y - y0) <= strip || MathF.Abs(y - y1) <= strip) && x >= x0 - strip && x <= x1 + strip);
+        return (x, y) =>
+        {
+            if (land(x, y) is not { } z) return null;
+            if (near.Count == 0 || !OnEdge(x, y)) return z;
+            var from = TexturedScene.YUp(new Vector3(x, y, z + GroundReach));
+            var hit = ScenePick.Pick(near, from, -Vector3.UnitY, _ => true);
+            return hit is { } h ? MathF.Max(z, h.HitY.Y) : z;   // the ray starts at the reach, so nothing higher is met
+        };
+    }
 
     /// <summary>Each cell edge once, as (start, end) on the grid, with whether it borders the scene's own cell.</summary>
     internal static List<((int X, int Y) A, (int X, int Y) B, bool Own)> Edges(IReadOnlyCollection<(int X, int Y)> cells, (int X, int Y)? own)
