@@ -25,7 +25,8 @@ public static class InPlaceResolve
             if (!known.Contains(PyText.Lower(m)))
                 throw new Refusal($"{m} is not a mod folder of profile {prof}; pick one of the mods its modlist.txt lists.");
         var selLow = sel.Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
-        var choice = PluginChoice.Read(ctx.Entry, sel, ctx.Folders.ModsDir, prof);
+        var choice = PluginChoice.Read(ctx.Entry, sel, ctx.Folders.ModsDir, prof,
+                                       comp.OrderedPluginNames.Except(comp.InactivePluginNames, StringComparer.OrdinalIgnoreCase), comp.EnabledMods);
         var enabledLow = comp.EnabledMods.Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
         var switchedOn = comp.DisabledMods.Where(m => selLow.Contains(PyText.Lower(m))).ToList();   // selected mods MO2 has disabled
         foreach (string need in new[] { "loadorder.txt", "plugins.txt" })
@@ -35,7 +36,9 @@ public static class InPlaceResolve
         var order = Py.Strs(ctx.Names.Many(comp.OrderedPluginNames));
         // a name plugins.txt lists without `*` is unchecked and does not load; every other name in loadorder.txt loads
         var unchecked_ = new HashSet<string>(comp.InactivePluginNames, StringComparer.OrdinalIgnoreCase);
-        var active = order.Where(p => !unchecked_.Contains(p)).ToList();
+        var asIs = order.Where(p => !unchecked_.Contains(p)).ToList();
+        // R13: a plugin ticked that MO2 has unchecked loads as if checked there, at its own place in loadorder.txt
+        var active = order.Where(p => !unchecked_.Contains(p) || choice.ChecksOn(p)).ToList();
         var withoutMods = comp.EnabledMods.Where(m => !selLow.Contains(PyText.Lower(m))).ToList();
         var candidateMods = comp.ModsByPriority.Where(m => enabledLow.Contains(PyText.Lower(m)) || selLow.Contains(PyText.Lower(m))).ToList();
 
@@ -86,7 +89,14 @@ public static class InPlaceResolve
                                       + $"tick {m} too, or {(hasBox ? $"untick {p}" : $"uncheck {p} in MO2's Plugins tab")}.");
                 }
         if (added.Count > 0) cPlugins = NewPluginPlacement.Place(cPlugins, added, p => PluginFiles.IsMaster(p, cHeaders));
-        var (wPlugins, wProviders, wHeaders) = View(withoutMods, active);
+        // R13: what the ticks say is what loads; a plugin shown ticked that this view does not load is refused, never dropped
+        foreach (var (mod, p) in choice.ShownTicked)
+            if (!cPlugins.Contains(p, StringComparer.OrdinalIgnoreCase))
+                throw new Refusal(choice.UntickedIn(p) is { } other
+                    ? $"{p} is ticked in {mod} but unticked in {other}; it is one plugin in the load order, so tick or untick it in both."
+                    : $"{p} of {mod} is ticked, but the profile's loadorder.txt does not list it, so it cannot be placed as MO2 would; "
+                      + $"open the profile in MO2 once so it lists {p}, or untick it.");
+        var (wPlugins, wProviders, wHeaders) = View(withoutMods, asIs);
         var subject = cPlugins.Where(p => selLow.Contains(PyText.Lower(cProviders.Get(p) as string ?? "")) && !wPlugins.Contains(p)).ToList();
         var arms = new List<object?>
         {

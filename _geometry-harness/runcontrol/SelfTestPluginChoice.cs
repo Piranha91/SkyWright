@@ -152,10 +152,47 @@ public static partial class SelfTest
             return Refuses(() => Chosen(t2, inst2, game2, Ticks("Main.esp")).Resolve(),
                            "A.esp of A needs Lib.esm of Multi, which is unticked; tick Lib.esm too, or uncheck A.esp in MO2's Plugins tab.");
         });
+        Case("case p59g R13: a plugin MO2 has unchecked starts unticked; ticked, it loads at its own place; one not listed is refused when ticked", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            string ptxt = PyPath.Join(inst, "profiles", "P", "plugins.txt");
+            File.WriteAllText(ptxt, File.ReadAllText(ptxt).Replace("*Extra.esp", "Extra.esp"));
+            const string asMo2 = "Base.esm Lib.esm A.esp Main.esp";
+            var none = Resolved(Chosen(t, inst, game, null, run: "none"), out string? why);
+            if (none is null) return "the mod as MO2 has it: " + why;
+            if ((why = Same("the mod as MO2 has it", Plugins(ArmsById(none)["combined"]), asMo2)) != null) return why;
+            var same = Resolved(Chosen(t, inst, game, Ticks("Main.esp", "Lib.esm"), run: "same"), out why);
+            if (same is null) return "MO2's checked plugins ticked: " + why;
+            if ((why = Same("MO2's checked plugins ticked", Plugins(ArmsById(same)["combined"]), asMo2)) != null) return why;
+            if (D(same["pluginChoice"]).Count != 0) return "ticking just MO2's checked plugins was recorded as a choice, so it is another configuration";
+            var ctx = Chosen(t, inst, game, Ticks("Main.esp", "Extra.esp", "Lib.esm"), run: "on");
+            var on = Resolved(ctx, out why);
+            if (on is null) return "a ticked plugin MO2 has unchecked was not loaded: " + why;
+            if ((why = Same("ticked though MO2 has it unchecked", Plugins(ArmsById(on)["combined"]), asMo2 + " Extra.esp")) != null) return why;
+            var cfg = ReadByProbes(t, inst, game, ctx, on, "checked-on");
+            if (cfg.Refused) return "the probes' reader refused the candidate: " + cfg.RefusedReason;
+            if ((why = Same("loaded by the probes", string.Join(" ", cfg.Plugins.Select(p => p.Name)), asMo2 + " Extra.esp")) != null) return why;
+            // a plugin of the mod that loadorder.txt does not list starts unticked (the scan as before); ticked, it cannot be
+            // placed as MO2 would, so it is refused, never dropped
+            WritePlugin(PyPath.Join(inst, "mods", "Multi", "Late.esp"), ["Base.esm"]);
+            var late = Resolved(Chosen(t, inst, game, null, run: "late-off"), out why);
+            if (late is null) return "a plugin loadorder.txt does not list, left as it is: " + why;
+            if ((why = Same("a plugin loadorder.txt does not list, left as it is", Plugins(ArmsById(late)["combined"]), asMo2)) != null) return why;
+            return Refuses(() => Chosen(t, inst, game, Ticks("Main.esp", "Lib.esm", "Late.esp"), run: "late").Resolve(),
+                           "Late.esp of Multi is ticked, but the profile's loadorder.txt does not list it, so it cannot be placed as MO2 would; "
+                           + "open the profile in MO2 once so it lists Late.esp, or untick it.");
+        });
         Case("case p59d a plugin choice that cannot be loaded is refused with what to change", () =>
             PluginChoiceRefusal(new PyDict { ["Multi"] = new List<object?>() }, "tick at least one")
             ?? PluginChoiceRefusal(Ticks("Nope.esp"), "is not a plugin in the folder of Multi")
             ?? PluginChoiceRefusal(new PyDict { ["A"] = Py.Objs(["A.esp"]) }, "not a ticked mod"));
+    }
+
+    static PyDict? Resolved(RunContext ctx, out string? why)
+    {
+        try { why = null; return ctx.Resolve(); }
+        catch (Refusal r) { why = "refused: " + r.Message; return null; }
     }
 
     static string? PluginChoiceRefusal(PyDict choice, string needle)

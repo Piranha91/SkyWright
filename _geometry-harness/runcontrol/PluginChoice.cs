@@ -7,12 +7,18 @@ namespace RunControl;
 /// ticked mod, the plugins of its folder that load; a mod not named there loads all of its plugins, as before. A ticked
 /// plugin loads with its archives and the whole folder's loose files; an unticked one is not in the load order, so its
 /// archives (which load only beside a loaded plugin of their name) do not load. A choice that ticks every plugin of the
-/// folder is the whole mod and is kept as no choice, so the two are one configuration. This is the rule's one owner.</summary>
+/// folder is the whole mod and is kept as no choice, so the two are one configuration. This is the rule's one owner.
+/// R13: what the ticks say is what loads. A mod's boxes start as MO2's Plugins tab has them, so the choice that matches
+/// what the profile loads of the mod is no choice; a ticked plugin it does not load (of a mod MO2 has enabled) is loaded as
+/// if checked, at its own place in loadorder.txt, as MO2 places it when the box is checked there.</summary>
 public sealed class PluginChoice
 {
     readonly Dictionary<string, (string Mod, HashSet<string> Ticked)> _byMod = new(StringComparer.OrdinalIgnoreCase);
     // R14: the plugins of the mods with a choice left unticked, by name, with the mod each is a plugin of
     readonly Dictionary<string, string> _untickedOf = new(StringComparer.OrdinalIgnoreCase);
+    // R13: the ticked plugins MO2 has unchecked, loaded as if checked; and every plugin each ticked mod shows ticked
+    readonly HashSet<string> _checksOn = new(StringComparer.OrdinalIgnoreCase);
+    readonly List<(string Mod, string Plugin)> _shownTicked = new();
 
     /// <summary>The mods with a choice, as the entry spells them, each with its ticked plugins in name order.</summary>
     public IEnumerable<(string Mod, List<string> Ticked)> Choices =>
@@ -20,10 +26,17 @@ public sealed class PluginChoice
                      .Select(v => (v.Mod, v.Ticked.OrderBy(PyText.Lower, StringComparer.Ordinal).ToList()));
 
     /// <summary>Reads and checks the entry's choice: each mod named is a ticked mod, each plugin named is a plugin file
-    /// in that mod's folder, and at least one is ticked. A refusal names what to change.</summary>
-    public static PluginChoice Read(Entry entry, IReadOnlyList<string> selectedMods, string modsDir, string profile)
+    /// in that mod's folder, and at least one is ticked. A refusal names what to change. <paramref name="profileLoads"/>
+    /// is what the profile loads (loadorder.txt less what plugins.txt leaves unchecked; null: every plugin) and
+    /// <paramref name="enabledMods"/> what modlist.txt enables: a mod MO2 has enabled shows ticked only the plugins the
+    /// profile loads; one it has disabled shows every plugin ticked, as switching it on loads them all.</summary>
+    public static PluginChoice Read(Entry entry, IReadOnlyList<string> selectedMods, string modsDir, string profile,
+                                    IEnumerable<string>? profileLoads = null, IEnumerable<string>? enabledMods = null)
     {
         var c = new PluginChoice();
+        var loads = profileLoads is null ? null : new HashSet<string>(profileLoads, StringComparer.OrdinalIgnoreCase);
+        var enabled = new HashSet<string>(enabledMods ?? [], StringComparer.OrdinalIgnoreCase);
+        var chosen = new Dictionary<string, (string Mod, HashSet<string> Set)>(StringComparer.OrdinalIgnoreCase);
         var raw = Py.DictOrEmpty(Py.DictOrEmpty(entry.Get("selection")).Get("plugins"));
         foreach (var (mod, value) in raw)
         {
@@ -36,13 +49,29 @@ public sealed class PluginChoice
             foreach (string p in ticked)
                 if (!files.Contains(p))
                     throw new Refusal($"{p} is not a plugin in the folder of {mod}; tick one of its plugins ({string.Join(", ", files.Order(StringComparer.OrdinalIgnoreCase))}).");
-            var set = new HashSet<string>(ticked, StringComparer.OrdinalIgnoreCase);
-            if (files.All(set.Contains)) continue;                 // every plugin ticked: the whole mod
+            chosen[mod] = (mod, new HashSet<string>(ticked, StringComparer.OrdinalIgnoreCase));
+        }
+        foreach (string sm in selectedMods)
+        {
+            var files = PluginFilesOf(modsDir, sm);
+            bool isEnabled = enabled.Contains(sm);
+            var asMo2 = files.Where(f => !isEnabled || loads is null || loads.Contains(f)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var (mod, set) = chosen.TryGetValue(sm, out var ch) ? ch : (sm, asMo2);
+            foreach (string p in set.OrderBy(PyText.Lower, StringComparer.Ordinal)) c._shownTicked.Add((mod, p));
+            if (set.SetEquals(asMo2)) continue;                    // the mod as MO2 has it (every plugin, when none is unchecked)
             c._byMod[mod] = (mod, set);
             foreach (string p in files.Where(f => !set.Contains(f))) c._untickedOf.TryAdd(p, mod);
+            if (isEnabled && loads is not null) c._checksOn.UnionWith(set.Where(p => !loads.Contains(p)));
         }
         return c;
     }
+
+    /// <summary>R13: whether <paramref name="plugin"/> is ticked although the profile does not load it, so it loads as if
+    /// checked (at its loadorder.txt place; one loadorder.txt does not list cannot be placed and is refused).</summary>
+    public bool ChecksOn(string plugin) => _checksOn.Contains(plugin);
+
+    /// <summary>R13: every plugin each ticked mod shows ticked (its choice, or MO2's checked plugins of it), mod by mod.</summary>
+    public IReadOnlyList<(string Mod, string Plugin)> ShownTicked => _shownTicked;
 
     /// <summary>The plugin files in one mod folder, by name.</summary>
     public static HashSet<string> PluginFilesOf(string modsDir, string mod)
