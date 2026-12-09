@@ -158,11 +158,20 @@ public static class InPlaceResolve
             var kept = cPlugins.Where(shown.Contains).OrderBy(PyText.Lower, StringComparer.Ordinal).ToList();
             var gone = leftOut.Where(p => string.Equals(leftOutMod[p], m, StringComparison.OrdinalIgnoreCase)).OrderBy(PyText.Lower, StringComparer.Ordinal).ToList();
             var on = kept.Where(choice.ChecksOn).ToList();
+            // V1-2: a kept plugin the scan does not evaluate as this mod's (`subject` drops it): the copy that loads is not the
+            // mod's (MO2's overwrite or a higher mod has it)
+            var unseen = new List<object?>();
+            foreach (string p in kept)
+            {
+                string? layer = copiesInView.Value.TryGetValue(PyPath.Name(p), out var copy) ? LayerInView(copy, candidateMods, modsDir, dataDir, overwriteDir) : null;
+                if (layer is not null && !string.Equals(layer, m, StringComparison.OrdinalIgnoreCase))
+                    unseen.Add(new PyDict { ["plugin"] = p, ["where"] = layer, ["replaced"] = true });
+            }
             record.Add(new PyDict
             {
                 ["mod"] = m, ["kept"] = Py.Objs(kept), ["leftOut"] = Py.Objs(gone), ["switchedOn"] = Py.Objs(on),
                 ["modOff"] = switchedOn.Any(s => string.Equals(s, m, StringComparison.OrdinalIgnoreCase)),
-                ["looseFiles"] = ScanPlugins.HasLooseFiles(PyPath.Join(modsDir, m)),
+                ["looseFiles"] = ScanPlugins.HasLooseFiles(PyPath.Join(modsDir, m)), [ScanPlugins.UnseenKey] = unseen,
             });
         }
         string role = Role(record);
@@ -213,7 +222,9 @@ public static class InPlaceResolve
     {
         return Py.ListOrEmpty(res.Get(RecordKey)).Select(Py.D)
                  .Select(r => new ScanPluginsMod(Py.S(r["mod"]), Py.Strs(r["kept"]), Py.Strs(r["leftOut"]), Py.Strs(r["switchedOn"]),
-                                                 r["modOff"] is true, r["looseFiles"] is true)).ToList();
+                                                 r["modOff"] is true, r["looseFiles"] is true,
+                                                 Py.ListOrEmpty(r.Get(ScanPlugins.UnseenKey)).Select(Py.D)
+                                                   .Select(u => new ScanPluginsUnseen(Py.S(u["plugin"]), Py.S(u["where"]), u["replaced"] is true)).ToList())).ToList();
     }
 
     // Which of a view's own layers holds a copy: "overwrite", the view's mod folder as the view spells it, "Data";

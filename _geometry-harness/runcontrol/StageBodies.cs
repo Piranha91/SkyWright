@@ -186,8 +186,8 @@ public static class StageBodies
             // the line speaks of the selection's own plugins: an asset-only selection has none, and the plugin its
             // arms scope only to prove the order loads is not the selection's
             scope["targets"] = Py.ListOrEmpty(scope.Get("targets")).Where(t => subject.Contains(PyText.Str(Py.D(t).Get("name")))).ToList();
-            string line = subject.Count == 0 ? ScopeRules.AssetOnlyLine(reach!, res)
-                : ScopeRules.Line(scope, res, ScopeRules.DisabledModOf(ctx, res)) + (ScopeRules.MeshClause(reach!) ?? "");
+            string line = ScopeRules.Unseen(res) + (subject.Count == 0 ? ScopeRules.AssetOnlyLine(reach!, res)
+                : ScopeRules.Line(scope, res, ScopeRules.DisabledModOf(ctx, res)) + (ScopeRules.MeshClause(reach!) ?? ""));
             PyJson.WritePipelineFile(lineFile, new PyDict { ["line"] = line });
             outs.Add(lineFile);
         }

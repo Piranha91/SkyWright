@@ -7,7 +7,21 @@ namespace SkyWright.Core;
 /// as if checked although MO2 has them off (<paramref name="SwitchedOn"/>), whether MO2 has the mod itself disabled
 /// (<paramref name="ModOff"/>), and whether its folder holds loose files, which load whatever is ticked.</summary>
 public sealed record ScanPluginsMod(string Mod, IReadOnlyList<string> Kept, IReadOnlyList<string> LeftOut, IReadOnlyList<string> SwitchedOn,
-                                    bool ModOff, bool LooseFiles);
+                                    bool ModOff, bool LooseFiles, IReadOnlyList<ScanPluginsUnseen>? Unseen = null)
+{
+    /// <summary>V1-2: the kept plugins the scan does not evaluate as this mod's (<see cref="ScanPluginsUnseen"/>); empty when none.</summary>
+    public IReadOnlyList<ScanPluginsUnseen> NotSeen => Unseen ?? [];
+
+    /// <summary>V1-2: the kept plugins the scan evaluates as this mod's: <see cref="Kept"/> less <see cref="NotSeen"/>.</summary>
+    public IReadOnlyList<string> Checked => Kept.Where(p => !NotSeen.Any(u => string.Equals(u.Plugin, p, StringComparison.OrdinalIgnoreCase))).ToList();
+}
+
+/// <summary>V1-2: a plugin a ticked mod has and the scan loads by its name, which the scan still does not evaluate as the mod's.
+/// <paramref name="Replaced"/>: the copy that loads is not the mod's but the one in <paramref name="Where"/> (MO2's overwrite
+/// folder, "overwrite", or a mod of higher priority). Otherwise the mod's copy loads, but it replaces the copy in
+/// <paramref name="Where"/> (a mod of lower priority, or "Data", the game's Data folder), which loads without the ticked
+/// mods too, so the two load orders the scan compares both have the plugin.</summary>
+public sealed record ScanPluginsUnseen(string Plugin, string Where, bool Replaced);
 
 /// <summary>R93, R79, R96: the record of a scan's plugin choice and its words. runcontrol writes it once, in the combined
 /// arm's candidate (provenance <see cref="Key"/>); the role, the scope sentence, the headline, the Start tab's words for a
@@ -17,29 +31,52 @@ public static class ScanPlugins
     /// <summary>The candidate provenance key that holds the record.</summary>
     public const string Key = "plugins";
 
+    /// <summary>V1-2: the key of a mod's <see cref="ScanPluginsMod.NotSeen"/> in the record, each {plugin, where, replaced}.</summary>
+    public const string UnseenKey = "unseen";
+
     /// <summary>A ticked mod named for the modder: "Multi" as the profile has it; "Main.esp of Multi" with plugins left out;
     /// "Multi with Extra.esp, which MO2 has off" with plugins switched on; both, "Extra.esp and Main.esp of Multi, with
-    /// Extra.esp, which MO2 has off".</summary>
-    public static string Words(ScanPluginsMod m) => (m.LeftOut.Count > 0, m.SwitchedOn.Count > 0) switch
+    /// Extra.esp, which MO2 has off". V1-2: only the plugins the scan evaluates as the mod's are named (<see
+    /// cref="ScanPluginsMod.Checked"/>); the mod's name alone when it has none (<see cref="UnseenLines"/> says why).</summary>
+    public static string Words(ScanPluginsMod m)
     {
-        (false, false) => m.Mod,
-        (true, false) => $"{Names(m.Kept)} of {m.Mod}",
-        (false, true) => $"{m.Mod} with {Names(m.SwitchedOn)}, which MO2 has off",
-        (true, true) => $"{Names(m.Kept)} of {m.Mod}, with {Names(m.SwitchedOn)}, which MO2 has off",
-    };
+        var seen = m.Checked;
+        if (seen.Count == 0) return m.Mod;
+        var on = m.SwitchedOn.Where(p => seen.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
+        return (m.LeftOut.Count > 0 || m.NotSeen.Count > 0, on.Count > 0) switch
+        {
+            (false, false) => m.Mod,
+            (true, false) => $"{Names(seen)} of {m.Mod}",
+            (false, true) => $"{m.Mod} with {Names(on)}, which MO2 has off",
+            (true, true) => $"{Names(seen)} of {m.Mod}, with {Names(on)}, which MO2 has off",
+        };
+    }
 
     /// <summary>The results' line on the plugins checked, or null when every ticked mod was checked as the profile has it:
     /// "Checked only Main.esp of Multi." when a plugin was left out, "Checked Multi with Extra.esp, which MO2 has off."
-    /// when one was switched on; and, only where a plugin was left out of a folder that holds loose files, that those
-    /// still load (R96).</summary>
+    /// when one was switched on, "Checked none of Multi's plugins." when the scan evaluates none of the mod's; then why a
+    /// kept plugin is not evaluated (<see cref="UnseenLines"/>, V1-2); and, only where a plugin was left out of a folder that
+    /// holds loose files, that those still load (R96).</summary>
     public static string? Headline(IReadOnlyList<ScanPluginsMod> mods)
     {
-        var said = mods.Where(m => m.LeftOut.Count > 0 || m.SwitchedOn.Count > 0).ToList();
+        var said = mods.Where(m => m.LeftOut.Count > 0 || m.SwitchedOn.Count > 0 || m.NotSeen.Count > 0).ToList();
         if (said.Count == 0) return null;
         int loose = said.Count(m => m.LeftOut.Count > 0 && m.LooseFiles);
-        return $"Checked {(said.Any(m => m.LeftOut.Count > 0) ? "only " : "")}{string.Join("; ", said.Select(Words))}."
+        bool only = said.Any(m => (m.LeftOut.Count > 0 || m.NotSeen.Count > 0) && m.Checked.Count > 0);
+        return $"Checked {(only ? "only " : "")}{string.Join("; ", said.Select(m => m.Checked.Count == 0 ? $"none of {m.Mod}'s plugins" : Words(m)))}."
+               + (UnseenLines(said) is { Length: > 0 } why ? " " + why : "")
                + (loose == 0 ? "" : $" The loose files in {(loose == 1 ? "the mod's folder" : "those mods' folders")} still load.");
     }
+
+    /// <summary>V1-2: the one sentence for each plugin a ticked mod has that the scan loads by its name but does not evaluate
+    /// as the mod's (<see cref="ScanPluginsMod.NotSeen"/>), joined by spaces; empty when there is none. The scope sentence
+    /// and the headline both say it by this rule.</summary>
+    public static string UnseenLines(IReadOnlyList<ScanPluginsMod> mods) => string.Join(" ", mods.SelectMany(m => m.NotSeen.Select(u =>
+    {
+        string where = u.Where == "overwrite" ? "MO2's overwrite folder" : u.Where;
+        return $"{u.Plugin} of {m.Mod} is replaced by the copy in {where}, so this check cannot see it"
+               + (m.SwitchedOn.Contains(u.Plugin, StringComparer.OrdinalIgnoreCase) ? "; this check loads that copy as if checked, which MO2 has off" : "") + ".";
+    })));
 
     /// <summary>R96: a plugin box's tip, the same words for a plugin MO2 has on and one it has off: what ticking does, and
     /// that unticked it leaves with its archives (archives load only beside a loaded plugin of their name), with the loose
@@ -68,9 +105,15 @@ public static class ScanPlugins
         static List<string> Strs(JsonElement e, string k) => e.TryGetProperty(k, out var a) && a.ValueKind == JsonValueKind.Array
             ? a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : new List<string>();
         static bool Flag(JsonElement e, string k) => e.TryGetProperty(k, out var b) && b.ValueKind == JsonValueKind.True;
+        static string? Str(JsonElement e, string k) => e.TryGetProperty(k, out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
+        static List<ScanPluginsUnseen> Unseen(JsonElement e) => e.TryGetProperty(UnseenKey, out var a) && a.ValueKind == JsonValueKind.Array
+            ? a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object && Str(x, "plugin") is not null && Str(x, "where") is not null)
+               .Select(x => new ScanPluginsUnseen(Str(x, "plugin")!, Str(x, "where")!, Flag(x, "replaced"))).ToList()
+            : new List<ScanPluginsUnseen>();
         foreach (var e in list.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object))
             if (e.TryGetProperty("mod", out var mod) && mod.ValueKind == JsonValueKind.String)
-                got.Add(new ScanPluginsMod(mod.GetString()!, Strs(e, "kept"), Strs(e, "leftOut"), Strs(e, "switchedOn"), Flag(e, "modOff"), Flag(e, "looseFiles")));
+                got.Add(new ScanPluginsMod(mod.GetString()!, Strs(e, "kept"), Strs(e, "leftOut"), Strs(e, "switchedOn"), Flag(e, "modOff"), Flag(e, "looseFiles"),
+                                           Unseen(e)));
         return got;
     }
 

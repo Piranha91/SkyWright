@@ -121,26 +121,27 @@ public static class ScopeRules
     /// placed objects use a mesh it provides that wins and differs, why none does, and what is not measured.</summary>
     public static string AssetOnlyLine(PyDict reach, PyDict res)
     {
-        string who = Who(res);
+        // V1-2: a ticked mod whose plugins the scan loads but does not evaluate has plugins, just none this check can see
+        string none = $"{Who(res)} has no plugin" + (InPlaceResolve.RecordOf(res).Any(m => m.NotSeen.Count > 0) ? " this check can see" : "");
         var r = Read(reach);
         string notMeasured = $"Worn and actor meshes, its textures ({Count(r.Textures, "file")}) and other files are not measured.";
         if (r.Credited > 0)
         {
             string eg = r.Example is { } e ? $" (for example {PyPath.Name(PyText.Str(e.Get("model")))} in {PyText.Str(e.Get("cell"))})" : "";
-            return $"{who} has no plugin, so it places nothing; {Count(r.Credited, "placed object")} {Use(r.Credited)} a mesh it provides that wins and "
+            return $"{none}, so it places nothing; {Count(r.Credited, "placed object")} {Use(r.Credited)} a mesh it provides that wins and "
                    + $"differs from the one it replaces{eg}. Object overlap and placement contact compare those with and without it. "
                    + notMeasured + Unloaded(r);
         }
         if (!r.Complete)
-            return $"{who} has no plugin; whether a placed object uses a mesh it changes is not known: {r.Why}." + Unloaded(r);
+            return $"{none}; whether a placed object uses a mesh it changes is not known: {r.Why}." + Unloaded(r);
         if (r.Meshes == 0 && r.Loaded == 0)
-            return $"{who} has no plugin and no mesh{(r.Held > 0 ? " the game loads" : "")} ({Count(r.Textures, "texture file")}{(r.Held > 0 ? $", {Count(r.Held, "archive")}" : "")}), "
+            return $"{none} and no mesh{(r.Held > 0 ? " the game loads" : "")} ({Count(r.Textures, "texture file")}{(r.Held > 0 ? $", {Count(r.Held, "archive")}" : "")}), "
                    + "so no check here can measure it: textures, sounds and scripts change nothing these checks read." + WhyUnknown + Unloaded(r);
         if (r.Refs == 0)
-            return $"{who} has no plugin, and no placed object uses any of its {Count(r.Meshes, "mesh file")}, so object overlap and placement "
+            return $"{none}, and no placed object uses any of its {Count(r.Meshes, "mesh file")}, so object overlap and placement "
                    + $"contact have nothing of it to compare. Worn and actor meshes (body and armour replacers) are not measured, nor are its "
                    + $"textures ({Count(r.Textures, "file")})." + WhyUnknown + Unloaded(r);
-        return $"{who} has no plugin, and no placed object uses a mesh it changes: of the {Count(r.Refs, "placed object")} that {Use(r.Refs)} one of "
+        return $"{none}, and no placed object uses a mesh it changes: of the {Count(r.Refs, "placed object")} that {Use(r.Refs)} one of "
                + $"its meshes, {Split(r)}. " + notMeasured + WhyUnknown + Unloaded(r);
     }
 
@@ -288,6 +289,10 @@ public static class ScopeRules
         var record = InPlaceResolve.RecordOf(res).ToDictionary(r => r.Mod, StringComparer.OrdinalIgnoreCase);
         return NamesOf(ticked.Select(m => record.TryGetValue(m, out var r) ? ScanPlugins.Words(r) : m), 3);
     }
+
+    /// <summary>V1-2: what opens the tab's scope sentence: why each kept plugin of a ticked mod is not evaluated as the mod's
+    /// (<see cref="ScanPlugins.UnseenLines"/>, the rule's one owner), then a space; empty when every kept plugin is.</summary>
+    public static string Unseen(PyDict res) => ScanPlugins.UnseenLines(InPlaceResolve.RecordOf(res)) is { Length: > 0 } s ? s + " " : "";
 
     static string NamesOf(IEnumerable<string> items, int most = 6)
     {

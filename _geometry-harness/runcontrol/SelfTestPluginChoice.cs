@@ -276,32 +276,44 @@ public static partial class SelfTest
                                   "Main.esp of Multi needs Frame.esm of FrameMod, which the profile's loadorder.txt does not list; "
                                   + "open the profile in MO2 once so it lists Frame.esm, or untick Main.esp.");
         });
-        Case("case p59r B-3: a ticked plugin whose loading copy sits in MO2's overwrite is in the record by its name", () =>
+        Case("case p59r B-3, V1-2: a ticked plugin whose loading copy sits in MO2's overwrite is in the record by its name, and the scan says it cannot see it", () =>
         {
             using var t = new Temp();
             var (inst, game) = ChoiceWorld(t);
             WritePlugin(PyPath.Join(inst, "overwrite", "Main.esp"), ["Base.esm"]);
-            var res = Resolved(Chosen(t, inst, game, Ticks("Main.esp")), out string? why);
-            if (res is null) return "Main.esp alone: " + why;
-            var rec = InPlaceResolve.RecordOf(res).SingleOrDefault(r => r.Mod == "Multi");
-            if (rec is null) return "the record has no entry for Multi";
-            return Same("kept", string.Join(" ", rec.Kept), "Main.esp") ?? Same("left out", string.Join(" ", rec.LeftOut), "Extra.esp Lib.esm")
-                   ?? Same("scope words", ScanPlugins.Words(rec), "Main.esp of Multi");
+            var (why, rec, line, headline) = ThroughScope(t, inst, game, Ticks("Main.esp"));
+            if (why != null) return why;
+            return Same("kept", string.Join(" ", rec!.Kept), "Main.esp") ?? Same("left out", string.Join(" ", rec.LeftOut), "Extra.esp Lib.esm")
+                   ?? Same("switched on", string.Join(" ", rec.SwitchedOn), "")
+                   ?? Same("headline", headline,
+                           "Checked none of Multi's plugins. Main.esp of Multi is replaced by the copy in MO2's overwrite folder, so this check cannot see it. "
+                           + "The loose files in the mod's folder still load.")
+                   ?? Same("scope sentence", line,
+                           "Main.esp of Multi is replaced by the copy in MO2's overwrite folder, so this check cannot see it. Multi has no plugin this check "
+                           + "can see, and no placed object uses any of its 1 mesh file, so object overlap and placement contact have nothing of it to compare. "
+                           + "Worn and actor meshes (body and armour replacers) are not measured, nor are its textures (0 files). With no plugin to read, the "
+                           + "two checks cannot be ruled out, so they show as not complete; that is not a fault in the mod.")
+                   ?? Same("not seen", Unseen(rec), "Main.esp in overwrite, replaced");
         });
-        Case("case p59s B-3: a plugin ticked though MO2 has it off, whose loading copy sits in MO2's overwrite, is switched on by its name", () =>
+        Case("case p59s B-3, V1-2: a plugin ticked though MO2 has it off, whose loading copy sits in MO2's overwrite, is switched on by its name and said apart", () =>
         {
             using var t = new Temp();
             var (inst, game) = ChoiceWorld(t);
             string ptxt = PyPath.Join(inst, "profiles", "P", "plugins.txt");
             File.WriteAllText(ptxt, File.ReadAllText(ptxt).Replace("*Extra.esp", "Extra.esp"));
             WritePlugin(PyPath.Join(inst, "overwrite", "Extra.esp"), ["Base.esm"]);
-            var res = Resolved(Chosen(t, inst, game, Ticks("Main.esp", "Extra.esp", "Lib.esm")), out string? why);
-            if (res is null) return "all three ticked: " + why;
-            var rec = InPlaceResolve.RecordOf(res).SingleOrDefault(r => r.Mod == "Multi");
-            if (rec is null) return "the record has no entry for Multi";
-            return Same("switched on", string.Join(" ", rec.SwitchedOn), "Extra.esp")
-                   ?? Same("role", S(ArmsById(res)["combined"]["role"]), "the profile with Extra.esp loaded as if checked, which MO2 has off")
-                   ?? Same("scope words", ScanPlugins.Words(rec), "Multi with Extra.esp, which MO2 has off");
+            var (why, rec, line, headline) = ThroughScope(t, inst, game, Ticks("Main.esp", "Extra.esp", "Lib.esm"));
+            if (why != null) return why;
+            return Same("kept", string.Join(" ", rec!.Kept), "Extra.esp Lib.esm Main.esp") ?? Same("switched on", string.Join(" ", rec.SwitchedOn), "Extra.esp")
+                   ?? Same("headline", headline,
+                           "Checked only Lib.esm and Main.esp of Multi. Extra.esp of Multi is replaced by the copy in MO2's overwrite folder, so this check cannot "
+                           + "see it; this check loads that copy as if checked, which MO2 has off.")
+                   ?? Same("scope sentence", line,
+                           "Extra.esp of Multi is replaced by the copy in MO2's overwrite folder, so this check cannot see it; this check loads that copy as if "
+                           + "checked, which MO2 has off. Lib.esm and Main.esp of Multi edits 1 interior (Room); no other enabled plugin besides the base game "
+                           + "touches those cells or the 2 cells around them (persistent references placed into those cells are not read). No placed object "
+                           + "uses any of its meshes.")
+                   ?? Same("not seen", Unseen(rec), "Extra.esp in overwrite, replaced");
         });
         Case("case p59m R108: a master whose only copy is in a mod MO2 has off names the mod to enable, checked in plugins.txt or not", () =>
         {
@@ -443,6 +455,43 @@ public static partial class SelfTest
             ?? PluginChoiceRefusal(Ticks("Nope.esp"), "is not a plugin in the folder of Multi")
             ?? PluginChoiceRefusal(new PyDict { ["A"] = Py.Objs(["A.esp"]) }, "not a ticked mod"));
     }
+
+    // V1-2: the modder's scan of Multi with these ticks, run through the scope stage by the driver (scopeprobe and the mesh
+    // reach stood in; Multi has 1 mesh file no placed object uses). Returns Multi's record as written in the combined
+    // candidate and read back by the reader the app's headline uses (ScanPlugins.Read), the tab's scope sentence, and the
+    // headline (ScanPlugins.Headline, the call ScanScope.PluginsChecked makes).
+    static (string? why, ScanPluginsMod? rec, string? line, string? headline) ThroughScope(Temp t, string inst, string game, PyDict ticks)
+    {
+        var entry = InPlaceEntry(inst, game, ["Multi"], ["geometry.object-overlap"]);
+        D(entry["selection"])["plugins"] = ticks;
+        PyDict res;
+        try { res = new RunContext(entry, new PyDict(), t.At("run")).Resolve(); }
+        catch (Refusal r) { return ("refused: " + r.Message, null, null, null); }
+        var saved = ChildLaunch.RunJob;
+        var launched = new List<string>();
+        ChildLaunch.RunJob = (_, _, _, job) => StandInScopeprobe(res, job, launched);
+        StandInReachNumbers = name => new PyDict
+        {
+            ["name"] = name, ["meshFiles"] = name == "Multi" ? 1L : 0L, ["textureFiles"] = 0L,
+            ["archives"] = new PyDict { ["held"] = new List<object?>(), ["loaded"] = new List<object?>() },
+            ["references"] = 0L, ["credited"] = 0L, ["equalBytes"] = 0L, ["overriddenBy"] = new PyDict(), ["noFallback"] = 0L, ["unreadable"] = 0L,
+            ["notLoaded"] = 0L, ["examples"] = new List<object?>(),
+        };
+        try
+        {
+            var (exit, _, stderr) = Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false, MakeContext = a => new RunContext(entry, new PyDict(), a.Out!) },
+                                          new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "scope"));
+            if (exit != Exit.Ok) return ($"exit {exit}: {stderr}", null, null, null);
+        }
+        finally { ChildLaunch.RunJob = saved; StandInReachNumbers = null; }
+        string cand = t.At("run/prepare/candidates/candidate-01.json");
+        var written = CandidateFile.Read(cand).Provenance?.GetValueOrDefault(ScanPlugins.Key) is { } pr ? ScanPlugins.Read(pr) : new();
+        var rec = written.SingleOrDefault(r => r.Mod == "Multi");
+        if (rec is null) return ($"the written record has no entry for Multi ({cand})", null, null, null);
+        return (null, rec, S(D(PyJson.ReadPipelineFile(t.At("run/scope/scope-line.json")))["line"]), ScanPlugins.Headline(written));
+    }
+
+    static string Unseen(ScanPluginsMod rec) => string.Join("; ", rec.NotSeen.Select(u => $"{u.Plugin} in {u.Where}, {(u.Replaced ? "" : "not ")}replaced"));
 
     static PyDict? Resolved(RunContext ctx, out string? why)
     {
