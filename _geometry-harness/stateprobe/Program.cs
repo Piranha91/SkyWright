@@ -364,9 +364,9 @@ if (routeOn)
     {
         var full = rel.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? rel : Path.Combine("meshes", rel);
         var res = assets.ResolveForPlacement(full);
-        if (res.Sources.Count == 0) return (Aabb.Empty, null, "unresolved");
+        if (res.Sources.Count == 0) return (Aabb.Empty, null, RouteGate.Unresolved);
         var (bytes, _) = AssetResolver.ReadPlacementSource(res.Sources[0]);
-        if (bytes is null) return (Aabb.Empty, null, "unresolved");
+        if (bytes is null) return (Aabb.Empty, null, RouteGate.Unresolved);
         var o = NifGeometry.Measure(bytes, includeTriangles: true);
         if (o.Model is null) return (Aabb.Empty, null, RouteGate.Unreadable);
         var m = o.Model;

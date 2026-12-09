@@ -75,6 +75,7 @@ internal static class CheckCoverage
         "NavcutNotModelled" => "near a navcut shape that is not a box",
         "ShapeUnread" => "its shape could not be read",
         "ShapeTooLarge" => "its model was too large to read",
+        "ModelNotFound" => "its model file was not found",   // A-8
         "CannotTell" => "could not tell",
         "NoAuthoredGround" => "no ground placed under it",
         "NoLand" => "no landscape under it",

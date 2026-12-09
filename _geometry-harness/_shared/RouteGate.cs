@@ -170,11 +170,15 @@ static class RouteGate
     /// columns, so the gate's order and reason apply; any other label without a soup has no actor-solid geometry.</summary>
     public const string Unreadable = "unreadable", CollisionUnread = "collision unread", Oversized = "oversized";
 
+    /// <summary>A-8: the label both probes' model reads give a model file they could not find.</summary>
+    public const string Unresolved = "unresolved";
+
     /// <summary>The gate's reason for a shape the model read could not give, by its label; null for any other label.</summary>
     public static string? UnreadWhy(string source) => source switch
     {
         Unreadable or CollisionUnread => NavcutRule.ShapeUnreadWhy,
         Oversized => NavcutRule.ShapeTooLargeWhy,
+        Unresolved => NavcutRule.ModelNotFoundWhy,   // A-8: its geometry is unknown, not absent
         _ => null,
     };
 

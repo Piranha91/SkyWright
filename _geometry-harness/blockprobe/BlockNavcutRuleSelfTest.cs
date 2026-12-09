@@ -538,12 +538,12 @@ static class BlockNavcutRuleSelfTest
             var uDoor = BlockRoute.Step(plainCut, "Door", null, largeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes, unreadWhy: RouteGate.UnreadWhy(RouteGate.Oversized));
             var uNear = BlockRoute.Step(cornerCut, "Static", null, fence.World, Top, Ladder, ix => NavGraph.Build(ix).Nodes,
                                         unreadWhy: RouteGate.UnreadWhy(RouteGate.Unreadable));
-            t.Check("BN-R114 the loop's step takes an unread model to the gate: too large, not tested with its own reason (key ShapeTooLarge); as a Door, set aside; near the cut, its stand first; the labels map to their reasons, a missing file to none",
+            t.Check("BN-R114 the loop's step takes an unread model to the gate: too large, not tested with its own reason (key ShapeTooLarge); as a Door, set aside; near the cut, its stand first; the labels map to their reasons, a missing file to its own (A-8, key ModelNotFound)",
                     uLarge.Gate == RouteGate.Outcome.NotTested && uLarge.Why == NavcutRule.ShapeTooLargeWhy && NavcutRule.CoverageKey(uLarge.Why) == "ShapeTooLarge"
                     && uDoor.Gate == RouteGate.Outcome.Door
                     && uNear.Gate == RouteGate.Outcome.NotTested && uNear.Stand == NavcutRule.CutStand.Unreadable && uNear.Why == NavcutRule.UnreadableWhy
                     && RouteGate.UnreadWhy(RouteGate.Unreadable) == NavcutRule.ShapeUnreadWhy && RouteGate.UnreadWhy(RouteGate.CollisionUnread) == NavcutRule.ShapeUnreadWhy
-                    && RouteGate.UnreadWhy(RouteGate.Oversized) == NavcutRule.ShapeTooLargeWhy && RouteGate.UnreadWhy("unresolved") is null,
+                    && RouteGate.UnreadWhy(RouteGate.Oversized) == NavcutRule.ShapeTooLargeWhy && RouteGate.UnreadWhy(RouteGate.Unresolved) == NavcutRule.ModelNotFoundWhy && NavcutRule.CoverageKey(NavcutRule.ModelNotFoundWhy) == "ModelNotFound",
                     $"large ({uLarge.Gate}, {uLarge.Why}); door ({uDoor.Gate}); near ({uNear.Gate}, {uNear.Stand}, {uNear.Why})");
             // BN-R41d: the agreement rule both steps call (RouteGate.Agree): one verdict on two path lines 2 u apart is two
             // answers; one verdict on one line is one; NoLine is never one answer

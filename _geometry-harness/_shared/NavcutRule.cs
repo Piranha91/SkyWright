@@ -147,6 +147,10 @@ static class NavcutRule
     /// probe reads (over 200,000 triangles): its shape is unknown, like an unread one, but for its size. A key of its own.</summary>
     public const string ShapeTooLargeWhy = "its model has too many triangles for SkyWright to read, so it was not tested";
 
+    /// <summary>A-8: an object whose model file was not found (neither loose nor in an archive the load order holds): its
+    /// shape is unknown, not absent, so it is not tested, with a key of its own.</summary>
+    public const string ModelNotFoundWhy = "its model file was not found, so it was not tested";
+
     /// <summary>R41's fallback: why an object was not tested when a triangle the cut removed within its route window is
     /// over-cut (<see cref="OverCut"/>): the game cuts only the box's footprint, so the ground left around the object is not
     /// the game's. Amended: said only when the route measured with the over-cut ground taken away and with it kept whole
@@ -185,6 +189,7 @@ static class NavcutRule
         OverCutWhy => "NavcutOverCutNear",
         ShapeUnreadWhy => "ShapeUnread",   // R115: the gate's unread-shape reason has a key of its own, not "Unjudged"
         ShapeTooLargeWhy => "ShapeTooLarge",   // R114: a model too large to read, likewise
+        ModelNotFoundWhy => "ModelNotFound",   // A-8: a model file not found, likewise
         string w when w.EndsWith(NavcutGeometry.NotModelledNearTail, StringComparison.Ordinal) => "NavcutNotModelled",
         _ => null,
     };

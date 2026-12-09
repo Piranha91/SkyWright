@@ -228,13 +228,16 @@ static class StateSelfTest
         var uLarge = StepOf(new[] { navcutRef }, new Vec3(400, 400, 0), (null, postBox), source: RouteGate.Oversized);
         var uLargeDoor = StepOf(new[] { navcutRef }, new Vec3(400, 400, 0), (null, postBox), "Door", source: RouteGate.Oversized);
         var uEmpty = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), (null, postBox), source: RouteGate.CollisionUnread);
-        t.Check("ST-R114 the oracle's step sends a model it could not read to the gate: unparsed, Not tested as unread (key ShapeUnread); too large, Not tested with its own reason (key ShapeTooLarge); too large and a Door, set aside; collision not read whole and no model triangles, Not tested as unread",
+        var uMissing = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), (null, Aabb.Empty), source: RouteGate.Unresolved);   // A-8
+        t.Check("ST-R114 the oracle's step sends a model it could not read to the gate: unparsed, Not tested as unread (key ShapeUnread); too large, Not tested with its own reason (key ShapeTooLarge); too large and a Door, set aside; collision not read whole and no model triangles, Not tested as unread; a model file not found, Not tested with its own reason (A-8, key ModelNotFound)",
                 uParse == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.ShapeUnreadWhy)
                 && NavcutRule.CoverageKey(uParse.Why) == "ShapeUnread"
                 && uLarge == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.ShapeTooLargeWhy)
                 && NavcutRule.CoverageKey(uLarge.Why) == "ShapeTooLarge"
                 && uLargeDoor.Outcome == RouteObstacle.StepOutcome.SetAside && uLargeDoor.Why == RouteGate.DoorWhy
-                && uEmpty == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.ShapeUnreadWhy),
+                && uEmpty == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.ShapeUnreadWhy)
+                && uMissing == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.ModelNotFoundWhy)
+                && NavcutRule.CoverageKey(uMissing.Why) == "ModelNotFound",
                 $"parse {uParse}; large {uLarge}; large door {uLargeDoor}; empty {uEmpty}");
         // R76: an obstacle whose shape could not be read (no columns) is said as such wherever it stands, never "never enters"
         var unread = GateOf(uncut, null, nearEdge.World);
