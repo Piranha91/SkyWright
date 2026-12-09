@@ -118,6 +118,20 @@ public static partial class SelfTest
             if (all.fp != whole.fp) return "every plugin ticked is not the same configuration as the whole mod";
             return Py.Eq(all.key["identity"], whole.key["identity"]) ? null : "every plugin ticked has another preparation key than the whole mod";
         });
+        Case("case p59e R14: an unticked plugin with a copy in overwrite is left out by its name, not loaded from there", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            WritePlugin(PyPath.Join(inst, "overwrite", "Extra.esp"), ["Base.esm"]);
+            var ctx = Chosen(t, inst, game, Ticks("Main.esp"));
+            var res = ctx.Resolve();
+            string? why = Same("combined plugins", Plugins(ArmsById(res)["combined"]), "Base.esm A.esp Main.esp")
+                          ?? Same("left out", string.Join(" ", Strings(res["leftOut"]).Order(StringComparer.OrdinalIgnoreCase)), "Extra.esp Lib.esm");
+            if (why != null) return why;
+            var cfg = ReadByProbes(t, inst, game, ctx, res, "overwrite");
+            if (cfg.Refused) return "the probes' reader refused the candidate: " + cfg.RefusedReason;
+            return Same("loaded by the probes", string.Join(" ", cfg.Plugins.Select(p => p.Name)), "Base.esm A.esp Main.esp");
+        });
         Case("case p59d a plugin choice that cannot be loaded is refused with what to change", () =>
             PluginChoiceRefusal(new PyDict { ["Multi"] = new List<object?>() }, "tick at least one")
             ?? PluginChoiceRefusal(Ticks("Nope.esp"), "is not a plugin in the folder of Multi")

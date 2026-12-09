@@ -11,6 +11,8 @@ namespace RunControl;
 public sealed class PluginChoice
 {
     readonly Dictionary<string, (string Mod, HashSet<string> Ticked)> _byMod = new(StringComparer.OrdinalIgnoreCase);
+    // R14: the plugins of the mods with a choice left unticked, by name, with the mod each is a plugin of
+    readonly Dictionary<string, string> _untickedOf = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The mods with a choice, as the entry spells them, each with its ticked plugins in name order.</summary>
     public IEnumerable<(string Mod, List<string> Ticked)> Choices =>
@@ -37,6 +39,7 @@ public sealed class PluginChoice
             var set = new HashSet<string>(ticked, StringComparer.OrdinalIgnoreCase);
             if (files.All(set.Contains)) continue;                 // every plugin ticked: the whole mod
             c._byMod[mod] = (mod, set);
+            foreach (string p in files.Where(f => !set.Contains(f))) c._untickedOf.TryAdd(p, mod);
         }
         return c;
     }
@@ -51,9 +54,14 @@ public sealed class PluginChoice
     }
 
     /// <summary>Whether a plugin loads, given the mod folder whose copy the view reads (null for the game's Data, the
-    /// overwrite folder, or a folder not known): only a plugin of a mod with a choice can be left out.</summary>
+    /// overwrite folder, or a folder not known). A plugin of a mod with a choice loads only when ticked; and a plugin is
+    /// one name in the load order, so one the modder left unticked is left out by its name wherever the copy that would
+    /// load sits (R14: a copy in overwrite, the game's Data or another mod does not bring it back in).</summary>
     public bool Keeps(string plugin, string? providerMod) =>
-        providerMod is null || !_byMod.TryGetValue(providerMod, out var c) || c.Ticked.Contains(plugin);
+        (providerMod is null || !_byMod.TryGetValue(providerMod, out var c) || c.Ticked.Contains(plugin)) && !_untickedOf.ContainsKey(plugin);
+
+    /// <summary>The mod with a choice that <paramref name="plugin"/> is a plugin of and was left unticked in; null when none.</summary>
+    public string? UntickedIn(string plugin) => _untickedOf.TryGetValue(plugin, out var m) ? m : null;
 
     /// <summary>The choice as the resolve result and the preparation key record it: {mod: [ticked plugins]}, in name order;
     /// empty when every ticked mod loads all of its plugins.</summary>
