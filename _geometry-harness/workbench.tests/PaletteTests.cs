@@ -62,6 +62,25 @@ public class PaletteTests
     }
 
     [Fact]
+    public void The_markers_colours_are_weighed_against_a_comparison_and_each_other_as_they_share_a_screen()
+    {
+        try
+        {
+            // P7: the editor marker's #A673FF is 47.2 from the comparison's violet #8A4DFF (the Markers layer stays on while
+            // versions are compared); the dragon landing's #C43B2B is 46.7 from the collision box's #B5651D (both Markers)
+            Assert.Equal(47.2f, Palette.Distance("#A673FF", "#8A4DFF"), 1);
+            Assert.Equal(46.7f, Palette.Distance("#C43B2B", "#B5651D"), 1);
+            Palette.ResetAll();
+            Palette.Set(Palette.Role.NavCompareOther, "#8A4DFE");
+            Assert.Equal(new[] { Palette.Role.NavCompareOther, Palette.Role.MarkerNoModelRead }, Palette.Warnings().Keys.OrderBy(k => k));
+            Palette.ResetAll();
+            Palette.Set(Palette.Role.CollisionBox, "#B5651E");
+            Assert.Equal(new[] { Palette.Role.CollisionBox, Palette.Role.DragonLanding }, Palette.Warnings().Keys.OrderBy(k => k));
+        }
+        finally { Palette.ResetAll(); }
+    }
+
+    [Fact]
     public void Two_roles_shown_together_and_near_the_same_colour_are_warned_of()
     {
         try
@@ -75,8 +94,9 @@ public class PaletteTests
             Assert.True(w.ContainsKey(Palette.Role.DropLanded));
             Palette.Reset(Palette.Role.Candidate3);                                                   // back to apart
             Assert.Empty(Palette.Warnings());
-            Palette.Set(Palette.Role.TriggerVolume, "#A673FF");                                       // the unread marker's violet, shown with it
-            Assert.Equal(new[] { Palette.Role.TriggerVolume, Palette.Role.MarkerNoModelRead }, Palette.Warnings().Keys.OrderBy(k => k));
+            Palette.Set(Palette.Role.TriggerVolume, "#A673FF");                                       // the editor marker's violet, shown with it
+            // P7: and 47 from the comparison's violet, which the Markers layer can share a screen with
+            Assert.Equal(new[] { Palette.Role.NavCompareOther, Palette.Role.TriggerVolume, Palette.Role.MarkerNoModelRead }, Palette.Warnings().Keys.OrderBy(k => k));
         }
         finally { Palette.ResetAll(); }
     }

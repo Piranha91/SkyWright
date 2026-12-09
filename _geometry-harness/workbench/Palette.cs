@@ -100,7 +100,10 @@ internal static class Palette
         new[] { Role.Selected, Role.OtherObject, Role.Overlap, Role.InTheWay, Role.Walkable, Role.Navmesh, Role.DropLanded, Role.SetAside,
                 Role.Candidate1, Role.Candidate2, Role.Candidate3 },
         new[] { Role.NavCompareMine, Role.NavCompareOther, Role.Selected, Role.Walkable },
-        new[] { Role.Navcut, Role.CollisionBox, Role.TriggerVolume, Role.MarkerNoModelRead, Role.Selected },
+        new[] { Role.Navcut, Role.CollisionBox, Role.TriggerVolume, Role.MarkerNoModelRead, Role.DragonLanding, Role.Selected },
+        // P7: the Markers layer stays on while a navmesh's versions are compared and over a blocked path's marks
+        new[] { Role.Navcut, Role.CollisionBox, Role.TriggerVolume, Role.MarkerNoModelRead, Role.DragonLanding,
+                Role.NavCompareMine, Role.NavCompareOther, Role.InTheWay, Role.Walkable },
         new[] { Role.HandleX, Role.HandleY, Role.HandleZ, Role.HandleHot },
     };
 
