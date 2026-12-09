@@ -19,6 +19,8 @@ internal sealed class NativeGlHost : HwndHost
 
     internal NativeGlHost(IntPtr contextWindow, IntPtr hglrc) { _contextWindow = contextWindow; _hglrc = hglrc; }
 
+    readonly ViewCapture _capture = new();
+
     internal IntPtr Handle => _hwnd;
 
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
@@ -84,9 +86,10 @@ internal sealed class NativeGlHost : HwndHost
             if (msg is 0x201 or 0x204 or 0x207) { SetFocus(_hwnd); SetCapture(_hwnd); _hoverFocus = IntPtr.Zero; }
             if (msg == 0x200) HoverFocus();
             Message?.Invoke(msg, x, y, wParam);
-            if (msg is 0x202 or 0x205 or 0x208) ReleaseCapture();          // after the release is handled: losing capture stops a drag
+            // after the release is handled, and only once no other button is down (R20): losing capture stops a drag
+            if (msg is 0x202 or 0x205 or 0x208 && _capture.Up(wParam)) { ReleaseCapture(); _capture.Released(); }
         }
-        if (msg == 0x0215 && lParam != _hwnd) Message?.Invoke(msg, 0, 0, IntPtr.Zero);   // WM_CAPTURECHANGED to another window
+        if (msg == 0x0215 && _capture.Lost(lParam, _hwnd)) Message?.Invoke(msg, 0, 0, IntPtr.Zero);   // WM_CAPTURECHANGED: the view lost the mouse
         if (msg == 0x02A3) { HoverLeave(); Message?.Invoke(msg, 0, 0, IntPtr.Zero); }   // WM_MOUSELEAVE
         if (msg is 0x000F or 0x0005) Message?.Invoke(msg, 0, 0, IntPtr.Zero);   // WM_PAINT, WM_SIZE: the view needs a frame
         if (msg == 0x0087) { handled = true; return (IntPtr)0x0004; }   // WM_GETDLGCODE: DLGC_WANTALLKEYS
@@ -157,4 +160,28 @@ internal sealed class NativeGlHost : HwndHost
     [DllImport("gdi32.dll")] static extern bool SwapBuffers(IntPtr hdc);
     [DllImport("opengl32.dll", SetLastError = true)] static extern bool wglMakeCurrent(IntPtr hdc, IntPtr hglrc);
     [DllImport("opengl32.dll", CharSet = CharSet.Ansi)] static extern IntPtr wglGetProcAddress(string name);
+}
+
+/// <summary>R20: when the 3D view gives the mouse back, and when losing it stops a drag. A button up releases the mouse only
+/// when no other button is still down (the up message's MK_ flags), so tapping one button during another's drag keeps the
+/// drag; the WM_CAPTURECHANGED that the view's own release sends is not a loss. Any other change of the mouse's owner (another
+/// window took it, Alt+Tab) is, and the drag stops as before.</summary>
+internal sealed class ViewCapture
+{
+    const long MkLeft = 0x0001, MkRight = 0x0002, MkMiddle = 0x0010;
+    bool _releasing;
+
+    /// <summary>A button up (its wParam: the buttons still down); true when the view should give the mouse back now.</summary>
+    internal bool Up(IntPtr wParam)
+    {
+        if ((wParam.ToInt64() & (MkLeft | MkRight | MkMiddle)) != 0) return false;
+        _releasing = true;
+        return true;
+    }
+
+    /// <summary>The view's own release is done.</summary>
+    internal void Released() => _releasing = false;
+
+    /// <summary>WM_CAPTURECHANGED (lParam: the window that now has the mouse): whether the view lost it in a way that stops a drag.</summary>
+    internal bool Lost(IntPtr newOwner, IntPtr self) => !_releasing && newOwner != self;
 }
