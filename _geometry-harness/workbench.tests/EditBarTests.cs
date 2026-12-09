@@ -96,4 +96,14 @@ public sealed class EditBarTests
             Assert.Equal(206, tools.TranslatePoint(new Point(0, 0), bar).Y, 3);
         });
     }
+
+    /// <summary>P9: the key showed 66 px of about 18 px lines, 3.67 lines, the fourth cut in half. Its viewport is whole lines.</summary>
+    [Fact]
+    public void The_key_shows_whole_lines_only()
+    {
+        Assert.Equal(4, WorkbenchHost.KeyLines);
+        Assert.Equal(72, WorkbenchHost.KeyViewport(18));
+        Assert.Equal(76, WorkbenchHost.KeyViewport(18.4));   // a part line rounds up: never a cut line
+        Assert.Equal(0, WorkbenchHost.KeyViewport(19) % 19);
+    }
 }

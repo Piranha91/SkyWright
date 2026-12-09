@@ -275,8 +275,12 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     // ---- the view's key: what each colour and box in the view is (walkthrough problem 5) ----------------------------------
     readonly WrapPanel _key = new() { Margin = new Thickness(6, 2, 6, 0) };
-    /// <summary>The key shows about three lines and scrolls past them, so the bar's tools keep their place.</summary>
-    const double KeyMaxHeight = 66;
+    /// <summary>The key shows up to <see cref="KeyLines"/> whole lines and scrolls past them, so the bar's tools keep their
+    /// place. P9: a fixed 66 px showed 3.67 lines of about 18 px and cut the fourth in half, which reads as a fault.</summary>
+    internal const int KeyLines = 4;
+    const double KeyMaxHeight = 4 * 18;
+    /// <summary>P9: the key's viewport for items <paramref name="itemHeight"/> tall (margins included): whole lines only.</summary>
+    internal static double KeyViewport(double itemHeight) => KeyLines * Math.Ceiling(itemHeight);
 
     static string NameOf(RefOcclusion ro) => (ro.Ref.BaseEditorId is { Length: > 0 } b ? b + " " : "") + ro.Ref.RefKey;
 
@@ -657,6 +661,12 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                                            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         DockPanel.SetDock(keyScroll, Dock.Top);
         bar.Children.Add(keyScroll);
+        // P9: whole lines only, from the items' own height once laid out
+        _key.SizeChanged += (_, _) =>
+        {
+            double h = _key.Children.OfType<FrameworkElement>().Select(f => f.ActualHeight + f.Margin.Top + f.Margin.Bottom).DefaultIfEmpty(0).Max();
+            if (h > 0 && KeyViewport(h) is var v && Math.Abs(keyScroll.MaxHeight - v) > 0.5) keyScroll.MaxHeight = v;
+        };
         // the status line with the write buttons beside it has its own row under the layer toggles: the edits list fills what is
         // left, so a fixed-height bar whose tools wrap onto more rows never squeezes Write patch and its count out of sight
         var writeRow = new DockPanel();
