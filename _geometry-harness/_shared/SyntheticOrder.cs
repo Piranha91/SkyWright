@@ -201,15 +201,10 @@ public static class SyntheticOrder
         void Layer(string dir)
         {
             if (string.IsNullOrWhiteSpace(dir)) return;
-            string[] files;
-            try { files = Directory.GetFiles(dir); }
-            catch { return; }                       // an unreadable folder contributes nothing, never throws
-            foreach (var f in files)
-            {
-                if (!IsPlugin(f)) continue;
-                var fn = Path.GetFileName(f);
-                if (!map.ContainsKey(fn)) map[fn] = f;      // first seen wins == highest precedence
-            }
+            // B-5: Core reads a folder's plugins (its one owner); a folder that is there but cannot be read is refused in
+            // Core's sentence, never read as holding none
+            foreach (var fn in PluginFile.NamesIn(dir))
+                if (!map.ContainsKey(fn)) map[fn] = Path.Combine(dir, fn);      // first seen wins == highest precedence
         }
 
         Layer(overwriteDir);
@@ -219,13 +214,6 @@ public static class SyntheticOrder
         return map;
     }
 
-    static bool IsPlugin(string p)
-    {
-        var e = Path.GetExtension(p);
-        return e.Equals(".esp", StringComparison.OrdinalIgnoreCase)
-            || e.Equals(".esm", StringComparison.OrdinalIgnoreCase)
-            || e.Equals(".esl", StringComparison.OrdinalIgnoreCase);
-    }
 
     /// <summary>The plugin's declared masters, read straight off the TES4 header (MAST subrecords).
     /// Deliberately dependency-free — _shared must not pull Mutagen in — and header-only, so 490

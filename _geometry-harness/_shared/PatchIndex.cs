@@ -222,13 +222,7 @@ public sealed class PatchIndex
         };
     }
 
-    public static bool IsPlugin(string p)
-    {
-        var e = Path.GetExtension(p);
-        return e.Equals(".esp", StringComparison.OrdinalIgnoreCase)
-            || e.Equals(".esm", StringComparison.OrdinalIgnoreCase)
-            || e.Equals(".esl", StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool IsPlugin(string p) => SkyWright.Core.PluginFile.IsPlugin(p);   // B-5: Core owns the rule
     public static (string, string) Key(string a, string b)
         => string.Compare(a, b, StringComparison.OrdinalIgnoreCase) <= 0 ? (a.ToLowerInvariant(), b.ToLowerInvariant())
                                                                          : (b.ToLowerInvariant(), a.ToLowerInvariant());

@@ -262,9 +262,7 @@ bool fileCapHit = false;
         {
             if (++filesWalked > FileCap) { fileCapHit = true; break; }
             var rel = Path.GetRelativePath(root, f);
-            var ext = Path.GetExtension(f);
-            if (ext.Equals(".esp", StringComparison.OrdinalIgnoreCase) || ext.Equals(".esm", StringComparison.OrdinalIgnoreCase)
-             || ext.Equals(".esl", StringComparison.OrdinalIgnoreCase))
+            if (SkyWright.Core.PluginFile.IsPlugin(f))   // B-5: Core owns the rule
             {
                 var pn = Path.GetFileName(f);
                 if (baselineSet.Contains(pn)) folderPlugins[mod].Add(pn);

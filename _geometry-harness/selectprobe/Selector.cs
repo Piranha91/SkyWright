@@ -53,12 +53,7 @@ sealed class Selector
                 if (IsPlugin(f)) _base.Add(Path.GetFileName(f));
     }
 
-    public static bool IsPlugin(string f)
-    {
-        var e = Path.GetExtension(f);
-        return e.Equals(".esp", StringComparison.OrdinalIgnoreCase) || e.Equals(".esm", StringComparison.OrdinalIgnoreCase)
-            || e.Equals(".esl", StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool IsPlugin(string f) => SkyWright.Core.PluginFile.IsPlugin(f);   // B-5: Core owns the rule
 
     static List<string> Masters(string path)
     {

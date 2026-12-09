@@ -350,6 +350,34 @@ public static partial class SelfTest
             }
             finally { sec.RemoveAccessRule(deny); info.SetAccessControl(sec); }
         });
+        Case("case p59t B-5: the reader for --enable/--disable orders reads a folder's plugins through Core, and a folder that cannot be read says so", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [new ModFolder("Mixed", ("A2.esp", ["Base.esm"]), ("B.ESM", ["Base.esm"]))], ["Mixed"], ["B.ESM", "A2.esp"]);
+            string dir = PyPath.Join(inst, "mods", "Mixed");
+            File.WriteAllText(PyPath.Join(dir, "x.esp.bak"), "x");
+            var comp = Mo2LoadOrder.ReadComposition(PyPath.Join(inst, "profiles", "P"));
+            Dictionary<string, string> Map() => HarnessShared.SyntheticOrder.BuildFilenameMap(comp, PyPath.Join(inst, "mods"), PyPath.Join(game, "Data"), PyPath.Join(inst, "overwrite"));
+            string? why = Same("the folder's plugins", string.Join(" ", Map().Keys.Where(k => !k.Equals("Base.esm", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase)),
+                               "A2.esp B.ESM");
+            if (why != null) return why;
+            var info = new DirectoryInfo(dir);
+            var sec = info.GetAccessControl();
+            var deny = new System.Security.AccessControl.FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+                System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny);
+            sec.AddAccessRule(deny);
+            info.SetAccessControl(sec);
+            try
+            {
+                var got = Map();
+                return $"a folder that cannot be read was read as holding {got.Count} plugin(s)";
+            }
+            catch (PluginFolderUnreadableException u)
+            {
+                return u.Message.StartsWith($"the folder {dir} cannot be read (") ? null : "the sentence: " + u.Message;
+            }
+            finally { sec.RemoveAccessRule(deny); info.SetAccessControl(sec); }
+        });
         Case("case p59o R85: a plugin name ticked in one ticked mod and unticked in another is refused: it is one plugin in the load order", () =>
         {
             using var t = new Temp();
