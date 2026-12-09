@@ -66,6 +66,15 @@ static class BlockNavcutRuleSelfTest
                 new Aabb(new Vec3(x - hx, y - hy, 0), new Vec3(x + hx, y + hy, h), false));
     }
 
+    /// <summary>A wall of vertical faces only, with no top or bottom (R40: a fence or invisible wall with no cap), from (x0, y0)
+    /// to (x1, y1) and h tall: its columns and world box.</summary>
+    static (MeshColumnIndex Columns, Aabb World) Plane(float x0, float y0, float x1, float y1, float h)
+    {
+        var v = new[] { new Vector3(x0, y0, 0), new Vector3(x1, y1, 0), new Vector3(x1, y1, h), new Vector3(x0, y0, h) };
+        return (MeshColumnIndex.Build(v, new[] { 0, 1, 2, 0, 2, 3 }),
+                new Aabb(new Vec3(MathF.Min(x0, x1), MathF.Min(y0, y1), 0), new Vec3(MathF.Max(x0, x1), MathF.Max(y0, y1), h), false));
+    }
+
     const float Top = 112f;
     static readonly float[] Ladder = { 0f, 32f, 64f, 96f, 128f };
 
@@ -259,6 +268,37 @@ static class BlockNavcutRuleSelfTest
                     && gWall == RouteGate.Outcome.NotTested && standWall == NavcutRule.CutStand.Beside && whyWall == NavcutRule.BesideWhy
                     && gFar == RouteGate.Outcome.NeverEnters && whyFar == "never enters an actor column over walkable ground",
                     $"door {gDoor} '{whyDoor}' ({standDoor}); static {gWall} ({standWall}); far {gFar} '{whyFar}'");
+            // BN-R40: a wall of vertical faces only (no cap, so no surface span) is placed by its faces in the actor band: in the
+            // fence's place on T0 it stands Beside, under the box it stands Under (the old rule read no column and said None for
+            // both). With its shape unread (no columns) over the ground the cut removed it is Unreadable, never None; over
+            // kept ground only, None.
+            var sheet = Plane(380, 20, 380, 100, 100);
+            var sheetUnder = Plane(5, 15, 25, 15, 100);
+            var unreadT0 = NavcutRule.Stand(bigHoled, RemovedByCut, null, fence.World, new[] { cornerBox }, ActorBand.StepHeight, Top, 12f);
+            var unreadT1 = NavcutRule.Stand(bigHoled, RemovedByCut, null, onT1.World, new[] { cornerBox }, ActorBand.StepHeight, Top, 12f);
+            t.Check("BN-R40 a wall of vertical faces only stands Beside in the fence's place and Under beneath the box; with its shape unread it is Unreadable over the cut ground and None over kept ground",
+                    Stand(sheet) == NavcutRule.CutStand.Beside && Stand(sheetUnder) == NavcutRule.CutStand.Under
+                    && unreadT0 == NavcutRule.CutStand.Unreadable && unreadT1 == NavcutRule.CutStand.None
+                    && NavcutRule.NotTested(unreadT0) == NavcutRule.UnreadableWhy && NavcutRule.CoverageKey(NavcutRule.UnreadableWhy) == "NavcutUnreadable",
+                    $"sheet {Stand(sheet)}, sheet under the box {Stand(sheetUnder)}; unread over T0 {unreadT0}, over T1 {unreadT1}");
+            // BN-R40b: a second storey over T0 at 150 u (kept: the box reaches 129 u) listed first; a 300 u fence in the fence's
+            // place reaches into the band over both storeys. Every ground under a column is asked, so the removed lower storey
+            // makes it Beside (the old rule took the first triangle in query order, the kept upper one, and said None).
+            var storeyUp = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x802),
+                new[] { new Vec3(0, 0, 150), new Vec3(500, 0, 150), new Vec3(0, 500, 150) },
+                new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+                new Vec3(0, 0, 150), new Vec3(500, 500, 150), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+            var storeys = new[] { storeyUp, big };
+            var (twoCut, _, _) = NavcutRule.Cut(storeys, new[] { cornerBox }, ActorBand.StepHeight, Top, 12f);
+            var two = NavmeshIndex.Build(twoCut.ToList(), out _);
+            bool TwoRemoved(int n, int ti) => (two.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (storeys[n].Triangles[ti].Flags & NavcutRule.Removed) == 0;
+            var tallFence = Solid(380, 60, 5, 40, 300);
+            var tallStand = NavcutRule.Stand(two, TwoRemoved, tallFence.Columns, tallFence.World, new[] { cornerBox }, ActorBand.StepHeight, Top, 12f);
+            var firstAt = two.Query(SpatialOverlap.GrowDown(tallFence.World, Top)).Select(q => q.NavIndex).FirstOrDefault(-1);
+            t.Check("BN-R40b a 300 u fence over two storeys (the upper kept and listed first, the lower taken out whole by the cut) stands Beside",
+                    (twoCut[0].Triangles[0].Flags & NavcutRule.Removed) == 0 && (twoCut[1].Triangles[0].Flags & NavcutRule.Removed) != 0
+                    && tallStand == NavcutRule.CutStand.Beside,
+                    $"storeyUp cut {(twoCut[0].Triangles[0].Flags & NavcutRule.Removed) != 0}, lower T0 cut {(twoCut[1].Triangles[0].Flags & NavcutRule.Removed) != 0}; the query lists navmesh {firstAt} first; stands {tallStand}");
             // BN-B25: a wall across T0's long edge (x + y = 500) stands partly on T0, which the cut took out whole beside the box,
             // and partly on the kept T1: it meets walkable ground, so the old gate (only an object meeting none) sent it to the
             // route rule on a path missing the over-cut part; it now stands Beside, not tested

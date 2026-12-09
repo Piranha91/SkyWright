@@ -104,6 +104,9 @@ static class NavcutRule
     /// is not the game's.</summary>
     public const string StraddlesWhy = "it stands partly on ground a navcut box takes away and partly beside the box, where SkyWright takes whole navmesh triangles out, so it was not tested";
 
+    /// <summary>Why an object over ground a navcut box takes away was not tested when its shape could not be read (R40).</summary>
+    public const string UnreadableWhy = "a navcut box takes away ground under it, and SkyWright could not read its shape to tell where it stands, so it was not tested";
+
     /// <summary>The coverage key a check counts one of <see cref="Stand"/>'s reasons under (under, beside, partly in and
     /// partly beside a box); null for any other reason.</summary>
     public static string? CoverageKey(string? why) => why switch
@@ -111,6 +114,7 @@ static class NavcutRule
         UnderWhy => "NavcutUnder",
         BesideWhy => "NavcutBeside",
         StraddlesWhy => "NavcutStraddles",
+        UnreadableWhy => "NavcutUnreadable",
         _ => null,
     };
 
@@ -121,6 +125,7 @@ static class NavcutRule
         CutStand.Under => UnderWhy,
         CutStand.Beside => BesideWhy,
         CutStand.Straddles => StraddlesWhy,
+        CutStand.Unreadable => UnreadableWhy,
         _ => null,
     };
 
@@ -135,45 +140,53 @@ static class NavcutRule
         Beside,
         /// <summary>Some of its columns stand inside a box and some outside every box.</summary>
         Straddles,
+        /// <summary>Ground the cut removed lies under it, but its shape could not be read, so where it stands is not known (R40).</summary>
+        Unreadable,
     }
 
     /// <summary>Where an object stands against the cut, by its own columns (B26: never by the centre of its world box). Its
     /// plan footprint (<paramref name="world"/>) is sampled on a grid (16 u, coarser on a large object so a side has at most
-    /// 64 samples); a sample is one of its columns where a navmesh triangle of <paramref name="cut"/> lies under it (one the
-    /// record deletes is no ground) and its solid (<paramref name="columns"/>) reaches into the actor band above that triangle,
-    /// at the gate's own settings. Each column is inside a box when one of the cell's present navcut boxes holds the point
-    /// just above the step or at mid-band over that ground. All columns inside: <see cref="CutStand.Under"/>; some:
-    /// <see cref="CutStand.Straddles"/>; none, with one on a triangle the cut removed (<paramref name="removedByCut"/>):
-    /// <see cref="CutStand.Beside"/>. Whole-triangle removal has no game source, so the caller lists every case but None as
-    /// not tested, never leaving one out silently. <paramref name="inset"/> is kept for the callers' settings.</summary>
-    public static CutStand Stand(NavmeshIndex cut, Func<int, int, bool> removedByCut, MeshColumnIndex columns, Aabb world,
+    /// 64 samples); a sample is one of its columns over a navmesh triangle of <paramref name="cut"/> under it (one the record
+    /// deletes is no ground) when its solid (<paramref name="columns"/>) reaches into the actor band above that triangle, at
+    /// the gate's own settings: its surfaces span the band there, or one of its faces lies in the band within the sample's
+    /// half diagonal (R40: a fence or invisible wall of vertical faces only has no span). Every ground under a column is
+    /// asked (R40: never only the first in query order, so a column over two storeys counts on each it reaches into). Each
+    /// column is inside a box when one of the cell's present navcut boxes holds the point just above the step or at
+    /// mid-band over that ground. All columns inside: <see cref="CutStand.Under"/>; some: <see cref="CutStand.Straddles"/>;
+    /// none, with one on a triangle the cut removed (<paramref name="removedByCut"/>): <see cref="CutStand.Beside"/>. The
+    /// face test is the route rule's own capsule test (IntersectsDiscInSlab), so a wall is placed by the boxes as any solid
+    /// is. No columns to read (<paramref name="columns"/> null) with ground the cut removed under its footprint:
+    /// <see cref="CutStand.Unreadable"/>. Whole-triangle removal has no game source, so the caller lists every case but None
+    /// as not tested, never leaving one out silently. <paramref name="inset"/> is kept for the callers' settings.</summary>
+    public static CutStand Stand(NavmeshIndex cut, Func<int, int, bool> removedByCut, MeshColumnIndex? columns, Aabb world,
                                  IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes, float clearance, float top, float inset)
     {
         if (world.IsEmpty) return CutStand.None;
         var tris = cut.Query(SpatialOverlap.GrowDown(world, top)).ToList();
         if (tris.Count == 0) return CutStand.None;
+        if (columns is null) return tris.Any(t => removedByCut(t.NavIndex, t.TriangleIndex)) ? CutStand.Unreadable : CutStand.None;
         float sx = world.Max.X - world.Min.X, sy = world.Max.Y - world.Min.Y;
         float step = MathF.Max(16f, MathF.Max(sx, sy) / 64f);
         int nx = Math.Max(1, (int)MathF.Ceiling(sx / step)), ny = Math.Max(1, (int)MathF.Ceiling(sy / step));
+        float reach = 0.5f * MathF.Sqrt((sx / nx) * (sx / nx) + (sy / ny) * (sy / ny));   // a sample's half diagonal
         int inBox = 0, outBox = 0, overCut = 0;
         for (int i = 0; i < nx; i++)
             for (int j = 0; j < ny; j++)
             {
                 float x = world.Min.X + (i + 0.5f) * sx / nx, y = world.Min.Y + (j + 0.5f) * sy / ny;
                 var span = columns.SurfaceSpan(x, y);
-                if (!span.Any) continue;
                 foreach (var t in tris)
                 {
                     bool removed = removedByCut(t.NavIndex, t.TriangleIndex);
                     if ((t.Flags & Removed) != 0 && !removed) continue;   // deleted by the record: no ground in game either
                     var nav = cut.NavAt(t.NavIndex); var tri = nav.Triangles[t.TriangleIndex];
                     if (RouteConnectivity.HeightAt(nav.Vertices[tri.A], nav.Vertices[tri.B], nav.Vertices[tri.C], x, y) is not { } g) continue;
-                    if (span.Lo >= g + top || span.Hi <= g + clearance) continue;   // its solid is not in the actor band over this ground
+                    bool spans = span.Any && span.Lo < g + top && span.Hi > g + clearance;
+                    if (!spans && !columns.IntersectsDiscInSlab(x, y, reach, g + clearance, g + top)) continue;   // its solid is not in the actor band over this ground
                     bool inside = boxes.Any(b => b.Columns.Classify(new Vector3(x, y, g + clearance + 1f)) == ColumnPosition.Inside
                                               || b.Columns.Classify(new Vector3(x, y, g + (clearance + top) * 0.5f)) == ColumnPosition.Inside);
                     if (inside) inBox++;
                     else { outBox++; if (removed) overCut++; }
-                    break;   // one ground per column
                 }
             }
         if (inBox > 0) return outBox == 0 ? CutStand.Under : CutStand.Straddles;

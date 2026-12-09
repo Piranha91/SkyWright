@@ -690,7 +690,7 @@ Func<float, float, float, float> FloorRead(FloorField field, FormKey judged)
 // console and for the proposal of a "cuts another mod's path" row.
 var cellCuts = new Dictionary<FormKey, IReadOnlyList<NavmeshGeometry>>();
 var cellCutBoxes = new Dictionary<FormKey, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)>>();
-long cutUnder = 0, cutBeside = 0, cutStraddles = 0;   // B13, B25, B26: objects near the cut, by where their columns stand (NavcutRule.Stand)
+long cutUnder = 0, cutBeside = 0, cutStraddles = 0, cutUnreadable = 0;   // B13, B25, B26: objects near the cut, by where their columns stand (NavcutRule.Stand)
 var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, List<string> NavOf)>();   // every cell each box cut
 var navcutTally = new NavcutTally();   // B29: each box counted once, by what it did anywhere (NavcutTally.cs)
 var navcutNotModelledList = new List<(string Cell, FormKey Fk, string Type)>();   // B14: navcut primitives that are not boxes
@@ -838,14 +838,14 @@ foreach (var (cellKey, tcell) in targetCells)
         NavcutRule.CutStand StandOfRef()
         {
             if (!built) { columns = BuildColumns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
-            return columns is null ? NavcutRule.CutStand.None
-                : NavcutRule.Stand(index, (n, ti) => (index.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (navs[n].Nav.Triangles[ti].Flags & NavcutRule.Removed) == 0,
+            return NavcutRule.Stand(index, (n, ti) => (index.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (navs[n].Nav.Triangles[ti].Flags & NavcutRule.Removed) == 0,
                                    columns, world, cellCutBoxes.TryGetValue(cellKey, out var cb) ? cb : Array.Empty<(MeshColumnIndex, Aabb)>(), Clearance, ActorHeight, TriInset);
         }
         var gate = RouteGate.Decide(bm.Type, cutBroad > 0 ? StandOfRef : null, () => nCross > 0 && columns is not null, out var gateWhy, out var stand);
         if (gate == RouteGate.Outcome.NotTested)
         {
-            if (stand == NavcutRule.CutStand.Under) cutUnder++; else if (stand == NavcutRule.CutStand.Beside) cutBeside++; else cutStraddles++;
+            if (stand == NavcutRule.CutStand.Under) cutUnder++; else if (stand == NavcutRule.CutStand.Beside) cutBeside++;
+            else if (stand == NavcutRule.CutStand.Unreadable) cutUnreadable++; else cutStraddles++;
             Judge(r.FormKey, cname, nameof(RouteCutVerdict.Unjudgeable), gateWhy);
             cutHits.Add((RouteCutVerdict.Unjudgeable, RouteVerdict.Unjudgeable, tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, r.FormKey,
                          gateWhy, 0, null, cellKey.ToString(), float.NaN, null, baseEdid.TryGetValue(eff.Base, out var bed0) ? bed0 : null,
@@ -1021,7 +1021,8 @@ if (targets.Count > 1)
     foreach (var c in navcutNotModelledList.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
         Console.WriteLine($"      {c.Cell,-26} {c.Fk} a navcut {c.Type.ToLowerInvariant()}");
     Console.WriteLine($"   objects near the ground the boxes cut (B13, B25, B26; each a Not tested row): {cutUnder:N0} under a box (the ground is gone), "
-                    + $"{cutBeside:N0} beside one on a triangle the cut took out whole, {cutStraddles:N0} partly inside a box and partly beside it");
+                    + $"{cutBeside:N0} beside one on a triangle the cut took out whole, {cutStraddles:N0} partly inside a box and partly beside it, "
+                    + $"{cutUnreadable:N0} whose shape could not be read to tell");
     foreach (var c in navcutCuts.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
         Console.WriteLine($"      {c.Cell,-26} {c.Fk} {{NAVCUT by {c.Plugin}}} cuts {c.Tris,4} triangles of the navmesh of {string.Join(" + ", c.NavOf)}"
                         + (c.NavOf.Any(n => !n.Equals(c.Plugin, StringComparison.OrdinalIgnoreCase)) ? "   (another mod's navmesh)" : ""));
