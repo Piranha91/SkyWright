@@ -95,11 +95,11 @@ internal static class SceneDirector
                 throw new InvalidOperationException(EditSession.WhileWriting(writing));
             if (h.Session.Pending.Count > 0)
                 throw new InvalidOperationException($"opening cell {req.Cell} would drop {h.Session.Pending.Count} staged edit(s); write or undo them first.");
-            bool same = Order is not null && Order.Key == req.Order.Key;
+            bool same = SameScene(req);   // R65: the load order and the checked mod
             bool shown = string.Equals(h.SceneCell, req.Cell, StringComparison.OrdinalIgnoreCase) || string.Equals(h.SceneLabel, req.Cell, StringComparison.OrdinalIgnoreCase);
             // a cell this scene already draws beside its own, on the same load order: land there, no rebuild
             string? partner = req.LandOn is { } lo ? Shell.PartnerFor?.Invoke(lo) : null;
-            LastRebuildWhy = shown ? null : !same ? "another load order" : req.Reload ? "a layer it was built without was asked for"
+            LastRebuildWhy = shown && same ? null : !same ? (Order?.Key == req.Order.Key ? "the checked mod differs" : "another load order") : req.Reload ? "a layer it was built without was asked for"
                            : h.ReadOnly != req.ReadOnly ? "the scene's read-only state differs" : h.WhyNotShown(req.Cell, req.LandOn, partner);
             bool beside = !shown && LastRebuildWhy is null;
             // a cell of the live scene's prepared square: the scene recentres on it, building only the cells that come in
@@ -142,7 +142,7 @@ internal static class SceneDirector
         if (Running)
         {
             // a build is running: it is abandoned at its next tick, for this request
-            bool same = Order is not null && Order.Key == req.Order.Key;
+            bool same = SameScene(req);   // R65: the load order and the checked mod
             if (same) { InteractiveViewer.CellRequest = req.Cell; InteractiveViewer.CellRequestNav = ViewLayers.NavFor(req.Order); _next = req; _pending = null; }
             else { InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null; _next = null; _pending = req; }
             _abandon = true; Shell.ReadOnlyScene = req.ReadOnly;
@@ -188,24 +188,55 @@ internal static class SceneDirector
         // them live (LiveCells.cs); an interior ignores both
         // item 64: the navmesh layer in the palette's one colour (the scene's, not the load order's: it is not in Args)
         var nav = req.Order.Navmesh ? new[] { "--nav-color", Palette.Hex(Palette.Role.Navmesh) } : Array.Empty<string>();
-        // item 60: the occlusion planes' edges tell what the checked mod did to each, so the scene is told the checked plugins
-        var chk = CheckedPlugins(Shell.Bundle?.Targets) is { Count: > 0 } cp ? new[] { "--checked", string.Join(",", cp) } : Array.Empty<string>();
+        // item 60, R67: the occlusion planes' edges tell what the checked mod did to each, so the scene is told the checked
+        // plugins and their masters, from the open results' own scope
+        var chk = CheckedArgs(Shell.Bundle?.Scope);
         return new[] { "--worklist", path }.Concat(req.Order.Args()).Concat(nav).Concat(chk)
             .Concat(new[] { "--ring", LiveReach.ToString(System.Globalization.CultureInfo.InvariantCulture), "--live", "--out", work }).ToArray();
     }
 
-    /// <summary>The checked mod's plugins among a scan's targets (its mod folders are targets too, and are left out).</summary>
-    internal static IReadOnlyList<string> CheckedPlugins(IReadOnlyList<string>? targets) =>
-        (targets ?? Array.Empty<string>()).Where(t => SkyWright.Core.PluginFile.Extensions.Contains(Path.GetExtension(t), StringComparer.OrdinalIgnoreCase) && !t.Contains(','))
-                                          .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    /// <summary>R67: the checked mod's plugins and their masters, from the scan's own scope (<see cref="ScanScope"/>: the
+    /// plan's targets, and the masters down the whole chain); its folder names are left out, and so is a name with a comma,
+    /// which the comma list cannot carry. Empty with no results open (or results made by hand, which have no scope).</summary>
+    internal static (IReadOnlyList<string> Checked, IReadOnlyList<string> Masters) CheckedOf(ScanScope? scope)
+    {
+        static bool Plugin(string n) => SkyWright.Core.PluginFile.IsPlugin(n) && !n.Contains(',');
+        if (scope is null) return (Array.Empty<string>(), Array.Empty<string>());
+        var chk = scope.Checked.Where(Plugin).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var masters = scope.Trusted.Where(p => Plugin(p) && !scope.Checked.Contains(p)).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        return (chk, masters);
+    }
+
+    /// <summary>viewprobe's arguments for <see cref="CheckedOf"/>: none when no plugin is checked.</summary>
+    internal static string[] CheckedArgs(ScanScope? scope) => CheckedOf(scope) is { Checked.Count: > 0 } c
+        ? new[] { "--checked", string.Join(",", c.Checked), "--checked-masters", string.Join(",", c.Masters) } : Array.Empty<string>();
+
+    /// <summary>R65: the checked set a scene was started with, as its arguments carry it ("" for none): part of what a scene
+    /// is, with its load order.</summary>
+    internal static string CheckedKeyOf(IReadOnlyList<string> args)
+    {
+        string Value(string flag) { int i = args.ToList().IndexOf(flag); return i >= 0 && i + 1 < args.Count ? args[i + 1].ToLowerInvariant() : ""; }
+        return Value("--checked") is { Length: > 0 } c ? c + "|" + Value("--checked-masters") : "";
+    }
+
+    /// <summary>R65: the checked set of the viewprobe run in progress ("" for none); the key's "a mod is checked" reads this.</summary>
+    internal static string BuiltChecked { get; private set; } = "";
+
+    /// <summary>R65: whether a scene built on <paramref name="built"/> with <paramref name="builtChecked"/> can answer a
+    /// request on <paramref name="wanted"/> with the checked set of the results open now: the same load order AND the same
+    /// checked mod, else the planes would keep another scan's origins.</summary>
+    internal static bool SameScene(LoadOrderSpec? built, string builtChecked, LoadOrderSpec wanted, string wantedChecked) =>
+        built is not null && built.Key == wanted.Key && builtChecked == wantedChecked;
+
+    static bool SameScene(SceneRequest req) => SameScene(Order, BuiltChecked, req.Order, CheckedKeyOf(CheckedArgs(Shell.Bundle?.Scope)));
 
     /// <summary>How many cells out from the scene's cell the walk prepares: the widest loaded square is 2*LiveReach+1.</summary>
     internal const int LiveReach = 5;
 
     /// <summary>A viewprobe run starts on this load order (null: one the command line or the launcher named in full).</summary>
-    internal static void Began(LoadOrderSpec? order, SceneRequest? first)
+    internal static void Began(LoadOrderSpec? order, SceneRequest? first, IReadOnlyList<string> args)
     {
-        Running = true; Order = order; Showing = first; _next = null; _abandon = false;
+        Running = true; Order = order; Showing = first; _next = null; _abandon = false; BuiltChecked = CheckedKeyOf(args);
         BuildingCell = first?.Cell; Shell.ReadOnlyScene = first?.ReadOnly ?? false;
         BuildStarted();
     }
@@ -272,7 +303,7 @@ internal static class SceneDirector
     /// <summary>"1 staged edit is" or "3 staged edits are".</summary>
     internal static string StagedWords(int n) => n == 1 ? "1 staged edit is" : $"{n} staged edits are";
 
-    internal static void Ended() { Running = false; Order = null; Showing = null; BuildingCell = null; _abandon = false; Loading.Clear("scene"); }
+    internal static void Ended() { Running = false; Order = null; Showing = null; BuildingCell = null; _abandon = false; BuiltChecked = ""; Loading.Clear("scene"); }
 
     static void BuildStarted() { BuildClock.Restart(); LongestGapMs = 0; Pumps = 0; _lastPump = Stopwatch.GetTimestamp(); ShowProgress(); }
 

@@ -370,6 +370,7 @@ bool drawTerrainLayers = true;
 // conflict red; or force one of: green, cyan, magenta, yellow, blue.
 string navColor = "auto";
 var checkedPlugins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+HashSet<string>? checkedMastersArg = null;   // R67: the checked plugins' masters, as the scan's scope reads them (SkyWright passes both)
 // Background. The frame clears to a pale sky blue: what is behind the geometry IS sky, and
 // a sky-coloured gap reads as sky instead of as a hole in the render. --sky R,G,B overrides,
 // in either 0-255 or 0-1.
@@ -782,6 +783,8 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == "--nav-color" && i + 1 < args.Length) navColor = args[++i].ToLowerInvariant();
     else if (args[i] == "--checked" && i + 1 < args.Length)   // item 60: the checked mod's plugins, the planes' origin is against
         foreach (var c in args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) checkedPlugins.Add(c);
+    else if (args[i] == "--checked-masters" && i + 1 < args.Length)   // R67: their masters, down the whole chain, from the scan's scope
+        foreach (var c in args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) (checkedMastersArg ??= new(StringComparer.OrdinalIgnoreCase)).Add(c);
     else if (args[i] == "--npc" && i + 1 < args.Length) { npcSpecs.Add(args[++i]); textured = true; }
     else if (args[i] == "--npc-no-outfit") npcNoOutfit = true;
     else if (args[i] == "--npc-puck" && i + 1 < args.Length) npcPuck = args[++i].ToLowerInvariant();
@@ -1472,20 +1475,14 @@ var refEditorIdAll = new Dictionary<FormKey, string>();
 // plugins that contribute refs to the TARGET cell and are not a base master make it "contested".
 var planeMarkerKey = new FormKey(ModKey.FromNameAndExtension("Skyrim.esm"), 0x17);
 // item 60: the checked plugins' masters, from their own headers (read once, when the first plane needs them); a checked
-// plugin the order does not hold has none
-var checkedMasters = new Lazy<HashSet<string>>(() =>
+// plugin the order does not hold has none. R67: they are the scan's own scope (SkyWright.Workbench ScanScope: the masters
+// down the whole chain), passed with --checked-masters; viewprobe reads no header for them.
+if (checkedPlugins.Count > 0 && checkedMastersArg is null)
 {
-    var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    for (int pi = 0; pi < order.OrderedPaths.Count; pi++)
-    {
-        var path = order.OrderedPaths[pi];
-        if (!checkedPlugins.Contains(Path.GetFileName(path))) continue;
-        var cm = ViewProbe.PluginRead.Open(path, pi, order.OrderedPaths.Count, "the checked plugins' masters");
-        try { foreach (var mr in cm.ModHeader.MasterReferences) set.Add(mr.Master.FileName.String); }
-        finally { (cm as IDisposable)?.Dispose(); }
-    }
-    return set;
-});
+    Console.Error.WriteLine("--checked needs --checked-masters, the checked plugins' masters as the scan's scope reads them (SkyWright passes both); add it, or leave out --checked.");
+    return 1;
+}
+var checkedMasters = new Lazy<HashSet<string>>(() => checkedMastersArg ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 var planeHist = new Dictionary<FormKey, ViewProbe.PlaneHistory>();
 var cellContestedBy = new List<string>();
 var planePlacers = new ViewProbe.PlanePlacers();   // item 60, R63: every plugin placing references in each drawn cell, by the records alone

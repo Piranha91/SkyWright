@@ -607,7 +607,7 @@ public sealed class StartPageWordsTests
         // round 2, point 7: a scene closed for results says they are opening, not that a scan is running
         var (forResults, forScan) = ShellCollection.Ui.Value.Invoke(() =>
         {
-            SceneDirector.Began(null, null);
+            SceneDirector.Began(null, null, Array.Empty<string>());
             try { SceneDirector.CloseForResults(); var r = SceneDirector.TakeClosedFor(); SceneDirector.CloseForScan(null); return (r, SceneDirector.TakeClosedFor()); }
             finally { SceneDirector.Ended(); }
         });

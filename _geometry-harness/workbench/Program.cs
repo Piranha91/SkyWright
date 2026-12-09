@@ -109,7 +109,8 @@ internal static class Program
                           + $"; {cells.Count} cell(s) in {wlPath}; opening on "
                           + (first is not null ? $"conflict {first.Rank}'s cell {first.Row.Cell}" : $"finding {firstFinding!.Rank}'s cell {firstFinding.Row.Cell}"));
         if (Shell.Window is not null) { Shell.FillConflicts(); Shell.FillFindings(); }   // a window the launcher opened first
-        return new[] { "--worklist", wlPath }.Concat(rest).ToArray();
+        // R65, R67: the results' own scene is told the checked plugins and their masters, as every later scene is
+        return new[] { "--worklist", wlPath }.Concat(rest).Concat(SceneDirector.CheckedArgs(Shell.Bundle.Scope)).ToArray();
     }
 
     /// <summary>The session's write target for opened results (<see cref="OpenBundle"/>): on the check's load order
@@ -298,7 +299,7 @@ internal static class Program
             var a = run.Contains("--interactive") ? run : run.Append("--interactive").ToArray();
             var entry = typeof(InteractiveViewer).Assembly.EntryPoint
                 ?? throw new InvalidOperationException("viewprobe has no entry point");
-            SceneDirector.Began(order, request);
+            SceneDirector.Began(order, request, a);
             WorldReadFolder.Apply(Shell.Launcher.WorkFolder);   // the world read's prepared files under the Work Folder (WorldReadFolder.cs)
             object? r;
             try { r = entry.Invoke(null, new object[] { a }); }

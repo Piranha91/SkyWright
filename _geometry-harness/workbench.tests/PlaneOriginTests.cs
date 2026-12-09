@@ -223,10 +223,39 @@ public class PlaneOriginTests
         Assert.Empty(PlaneKey.Entries(new Dictionary<PlaneOrigin, int>(), through: true, filled: true, anyChecked: true));
     }
 
+    /// <summary>R67: the scene is told the checked plugins and their masters from the scan's own scope (ScanScope: the
+    /// masters down the whole chain), never its mod folders; a master's master is a master, which a header reader of the
+    /// checked plugins alone missed.</summary>
     [Fact]
-    public void The_scene_is_told_the_checked_plugins_and_not_the_mod_folders()
-        => Assert.Equal(new[] { "SkyrimSewers.esp", "Extra.esm" },
-            SceneDirector.CheckedPlugins(new[] { "SkyrimSewers.esp", "Skyrim Sewers 4", "Extra.esm", "skyrimsewers.ESP", "odd,name.esp" }));
+    public void The_scene_is_told_the_checked_plugins_and_their_masters_from_the_scans_scope()
+    {
+        var heads = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["SkyrimSewers.esp"] = new[] { "Lands.esp" }, ["Extra.esm"] = new[] { "Skyrim.esm" },
+            ["Lands.esp"] = new[] { "Skyrim.esm" }, ["Skyrim.esm"] = Array.Empty<string>(),
+        };
+        var scope = new ScanScope(new[] { "SkyrimSewers.esp", "Extra.esm", "odd,name.esp" }, p => heads.TryGetValue(p, out var m) ? m : null,
+                                  p => p == "Lands.esp" ? "Lands Mod" : p.EndsWith(".esm") ? "Data" : "Skyrim Sewers 4");
+        Assert.Equal(new[] { "--checked", "Extra.esm,SkyrimSewers.esp", "--checked-masters", "Lands.esp,Skyrim.esm" }, SceneDirector.CheckedArgs(scope));
+        Assert.Empty(SceneDirector.CheckedArgs(null));   // no results open, or results made by hand
+    }
+
+    /// <summary>R65: a scene is its load order AND the checked set it was started with: a request with the same load order
+    /// and another scan's checked mod (or none) rebuilds, so the planes never keep another scan's origins; the key's flag is
+    /// the scene's own.</summary>
+    [Fact]
+    public void A_scene_is_reused_only_for_the_same_load_order_and_the_same_checked_mod()
+    {
+        var order = new LoadOrderSpec(@"C:\inst", "P", @"C:\game", null, "profile 'P'");
+        var built = SceneDirector.CheckedKeyOf(new[] { "--worklist", "w.json", "--checked", "Sewers.esp", "--checked-masters", "Skyrim.esm", "--ring", "5" });
+        Assert.Equal("sewers.esp|skyrim.esm", built);
+        Assert.Equal("", SceneDirector.CheckedKeyOf(new[] { "--worklist", "w.json", "--ring", "5" }));
+        Assert.True(SceneDirector.SameScene(order, built, order, "sewers.esp|skyrim.esm"));
+        Assert.False(SceneDirector.SameScene(order, "", order, "sewers.esp|skyrim.esm"));     // browsed with no results, then results opened
+        Assert.False(SceneDirector.SameScene(order, built, order, ""));                       // results closed
+        Assert.False(SceneDirector.SameScene(order, built, order, "other.esp|skyrim.esm"));   // another scan's results
+        Assert.False(SceneDirector.SameScene(null, built, order, built));                     // no scene running
+    }
 
     // ---- reading the overlay's triangles: 9 floats a vertex (position, colour, normal), 6 vertices a ribbon quad --------
     static Vector3 V(List<float> d, int vertex) => new(d[vertex * 9], d[vertex * 9 + 1], d[vertex * 9 + 2]);
