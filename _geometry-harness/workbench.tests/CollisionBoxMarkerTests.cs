@@ -35,6 +35,11 @@ public sealed class CollisionBoxMarkerTests
         Assert.NotEqual(MarkerShapeTable.VolumeColourOf(box), MarkerShapeTable.VolumeColourOf(cut));
         // another static with a box keeps its diamond: only the collision marker is a collision box
         Assert.Equal(MarkerDraw.Diamond, MarkerShapeTable.For(Place(false, edid: "SomeStatic")).Draw);
+        // C12: a navcut box is one by its layer, whatever its base: another static with a box on a navmesh-obstacle layer
+        var other = Place(true, edid: "SomeStatic");
+        Assert.Equal(MarkerDraw.Volume, MarkerShapeTable.For(other).Draw);
+        Assert.Equal("Navcut box", other.Kind);
+        Assert.Equal(MarkerShapeTable.NavcutBoxColour, MarkerShapeTable.VolumeColourOf(other));
         var gizmos = new MarkerGizmos([box, cut with { Key = new(Key.ModKey, 0x76FB8) }]);
         Assert.Equal(1, gizmos.Showing("Collision box"));
         Assert.Equal(1, gizmos.Showing("Navcut box"));
@@ -69,18 +74,25 @@ public sealed class CollisionBoxMarkerTests
         Assert.False(NavcutLayers.IsNavcut(7, i => layers.GetValueOrDefault(i)));             // a layer the table does not hold
     }
 
-    /// <summary>B12: the one owner reads a COLL layer's flags as a record read writes them (the enum's own text, or a number
-    /// for bits with no name), so the workbench's server read and the probes' record read agree.</summary>
+    /// <summary>B28: the one COLL table (CollisionLayerTable) takes each index from the latest plugin in load order, as the
+    /// game does: a later plugin's own COLL record at an index replaces the earlier one, whatever its form ID.</summary>
     [Fact]
-    public void ALayersFlagsTextSaysWhetherItCutsTheNavmesh()
+    public void TheCollisionLayerTableTakesEachIndexFromTheLaterPlugin()
     {
-        Assert.True(NavcutLayers.CutsNavmesh("NavmeshObstacle"));
-        Assert.True(NavcutLayers.CutsNavmesh((CollisionLayer.Flag.TriggerVolume | CollisionLayer.Flag.NavmeshObstacle).ToString()));
-        Assert.True(NavcutLayers.CutsNavmesh(((int)CollisionLayer.Flag.NavmeshObstacle).ToString()));
-        Assert.False(NavcutLayers.CutsNavmesh(CollisionLayer.Flag.Sensor.ToString()));
-        Assert.False(NavcutLayers.CutsNavmesh("0"));
-        Assert.False(NavcutLayers.CutsNavmesh(""));
-        Assert.False(NavcutLayers.CutsNavmesh(null));
-        Assert.True(NavcutLayers.CutsNavmesh(CollisionLayer.Flag.NavmeshObstacle | CollisionLayer.Flag.Sensor));
+        var rel = SkyrimRelease.SkyrimSE;
+        var a = new SkyrimMod(ModKey.FromNameAndExtension("A.esm"), rel);
+        a.CollisionLayers.Add(new CollisionLayer(new FormKey(a.ModKey, 0x801), rel) { EditorID = "L_NAVCUT", Index = 49, Flags = CollisionLayer.Flag.NavmeshObstacle });
+        a.CollisionLayers.Add(new CollisionLayer(new FormKey(a.ModKey, 0x802), rel) { EditorID = "L_STATIC", Index = 1 });
+        var b = new SkyrimMod(ModKey.FromNameAndExtension("B.esp"), rel);
+        b.CollisionLayers.Add(new CollisionLayer(new FormKey(b.ModKey, 0x801), rel) { EditorID = "L_MINE", Index = 49 });
+        var ab = CollisionLayerTable.Of(new ISkyrimModGetter[] { a, b });
+        var ba = CollisionLayerTable.Of(new ISkyrimModGetter[] { b, a });
+        Assert.False(ab.IsNavcut(49));
+        Assert.Equal("L_MINE", ab.Layers[49].EditorId);
+        Assert.True(ba.IsNavcut(49));
+        Assert.False(ab.IsNavcut(1));
+        Assert.False(ab.IsNavcut(null));
+        Assert.False(ab.IsNavcut(7));                                                       // an index no record holds
+        Assert.True(ba.Copy().IsNavcut(49));
     }
 }

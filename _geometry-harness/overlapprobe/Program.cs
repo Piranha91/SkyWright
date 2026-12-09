@@ -1049,7 +1049,7 @@ object ReachOf(FormKey key, FormKey baseKey, Snap p)
     if (idx.RefPrimitive.TryGetValue(key, out var prim))
     {
         string layer = idx.RefCollisionLayer.TryGetValue(key, out var li)
-            ? (idx.CollisionLayersByIndex.TryGetValue(li, out var cl) ? cl.Edid ?? $"index {li}" : $"index {li} (no COLL record)")
+            ? (idx.CollisionLayers.TryGet(li, out var cl) ? cl.EditorId ?? $"index {li}" : $"index {li} (no COLL record)")
             : "none stated";
         string primRefusal = $"primitive {prim.Type} (bounds {prim.Bounds.X} {prim.Bounds.Y} {prim.Bounds.Z}), collision layer {layer}: the layer's solidity is not settled";
         if (reachRules?.Contains("primitive") == true)
@@ -1061,7 +1061,7 @@ object ReachOf(FormKey key, FormKey baseKey, Snap p)
             // Part 3b: the measured (base, layer) table decides; XPRM bounds are full extents (station T and Q: the top sits at
             // centre + bounds_z / 2); a scaled reference is not in the measurement
             if (Math.Abs(p.Scale - 1f) > 1e-4f) return Out(new ReachRegion("refused", primRefusal + $"; reference scale {p.Scale} (primitives were measured at scale 1)", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>()));
-            string? lname = li2 is null ? null : (idx.CollisionLayersByIndex.TryGetValue(li2.Value, out var cl2) ? cl2.Edid : null);
+            string? lname = li2 is null ? null : (idx.CollisionLayers.TryGet(li2.Value, out var cl2) ? cl2.EditorId : null);
             if (li2 is not null && lname is null) return Out(earlier);
             var facts = new PrimitiveFacts(baseKey.ToString(), btype, lname, prim.Type, new System.Numerics.Vector3(prim.Bounds.X / 2, prim.Bounds.Y / 2, prim.Bounds.Z / 2), p.Pos, p.Rot);
             return Out(PrimitiveSolidity.Decide(facts, table, primRefusal));

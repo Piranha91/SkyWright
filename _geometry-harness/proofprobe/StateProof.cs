@@ -228,7 +228,7 @@ static class StateProof
         Check("census: baseline is EnableState — M1 enabled, its on-set enabled, its off-set B1 disabled, D1 enabled through the chain, D2 disabled through the opposite chain; M2 disabled, W2 with it",
               sx.Baseline(S(1)).Enabled && sx.Baseline(R(1)).Enabled && !sx.Baseline(R(2)).Enabled && sx.Baseline(R(4)).Enabled && !sx.Baseline(R(32)).Enabled && !sx.Baseline(S(2)).Enabled && !sx.Baseline(R(6)).Enabled, "");
         Check("census/navcut: the COLL table is by INDEX — 49 is flagged NavmeshObstacle, 12 is not; N1, N8, N9 are navcuts (all under a switch), T9 on layer 12 is not",
-              idx.CollisionLayersByIndex.TryGetValue(49, out var l49) && l49.NavmeshObstacle && idx.CollisionLayersByIndex.TryGetValue(12, out var l12) && !l12.NavmeshObstacle
+              idx.CollisionLayers.TryGet(49, out var l49) && l49.NavmeshObstacle && idx.CollisionLayers.TryGet(12, out var l12) && !l12.NavmeshObstacle
            && sx.Navcuts.SetEquals(new[] { R(9), R(25), R(27) }) && sx.NavcutUnderSwitch.Count == 3 && !sx.IsNavcut(R(31)) && Sw("M2").NavcutCount == 1 && sx.NavcutsWithoutPrimitive == 0
            && sx.LayerName(R(9)) == "L_NAVCUT" && sx.LayerName(R(31)) == "L_TRIGGER",
               $"navcuts {sx.Navcuts.Count} under {sx.NavcutUnderSwitch.Count}; {sx.LayerName(R(9))} / {sx.LayerName(R(31))}");

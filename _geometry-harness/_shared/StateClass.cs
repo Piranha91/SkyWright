@@ -261,8 +261,8 @@ public sealed class StateEvaluator
         string? lname = null;
         if (Index.RefCollisionLayer.TryGetValue(k, out var li))
         {
-            if (!Index.CollisionLayersByIndex.TryGetValue(li, out var cl) || cl.Edid is null) return "";
-            lname = cl.Edid;
+            if (!Index.CollisionLayers.TryGet(li, out var cl) || cl.EditorId is null) return "";
+            lname = cl.EditorId;
         }
         string? btype = Index.BaseInfo.TryGetValue(m.Base, out var bi) ? bi.Type : null;
         var facts = new PrimitiveFacts(m.Base.ToString(), btype, lname, prim.Type, new Vector3(prim.Bounds.X / 2, prim.Bounds.Y / 2, prim.Bounds.Z / 2), m.Pose.Pos, m.Pose.Rot);

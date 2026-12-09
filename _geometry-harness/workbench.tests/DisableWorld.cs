@@ -19,7 +19,7 @@ public sealed class DisableWorld : IDisposable
     static FormKey K(uint id) => new(Master, id);
 
     // bases and other records
-    internal static readonly FormKey Stat = K(0x801), DoorBase = K(0x804), NpcBase = K(0x805), NavcutLayer = K(0x806), RaceKey = K(0x807);
+    internal static readonly FormKey Stat = K(0x801), DoorBase = K(0x804), NpcBase = K(0x805), NavcutLayer = K(0x806), RaceKey = K(0x807), TakenLayer = K(0x808);
     internal static readonly FormKey Cell = K(0x802), FarCell = K(0x803);
     internal static readonly FormKey Quest = K(0x830), PackLocation = K(0x831), PackTarget = K(0x832);
     internal static readonly FormKey World = K(0x850), ExtCell = K(0x851);
@@ -42,6 +42,7 @@ public sealed class DisableWorld : IDisposable
     internal static readonly FormKey PackTargetRef = K(0x81E);    // a package's target
     internal static readonly FormKey Actor = K(0x81F);            // a placed actor, not a placed object
     internal static readonly FormKey Navcut = K(0x820);           // cuts the navmesh (XTRI on a NavmeshObstacle layer): allowed, said
+    internal static readonly FormKey NavcutTaken = K(0x82A);      // on index 51: the master's layer there cuts the navmesh, the later plugin's COLL record takes the index and does not (B28)
     internal static readonly FormKey MoveTarget = K(0x821);       // a plain reference for the move-and-disable commit
     internal static readonly FormKey LargeRef = K(0x822);         // on the master copy of the worldspace's large-reference list only (the winning copy lists nothing)
     internal static readonly FormKey PlainExt = K(0x823);         // an exterior reference nothing names
@@ -98,6 +99,7 @@ public sealed class DisableWorld : IDisposable
         m.Races.Add(new Race(RaceKey, Rel) { EditorID = "HcWbDisRace" });
         m.Npcs.Add(new Npc(NpcBase, Rel) { EditorID = "HcWbDisNpc", Height = 1f, Race = new FormLinkNullable<IRaceGetter>(RaceKey) });
         m.CollisionLayers.Add(new CollisionLayer(NavcutLayer, Rel) { EditorID = "L_NAVCUT", Name = "L_NAVCUT", Index = 49, Flags = CollisionLayer.Flag.NavmeshObstacle, Description = "cuts navmesh" });
+        m.CollisionLayers.Add(new CollisionLayer(TakenLayer, Rel) { EditorID = "L_NAVCUT_OLD", Name = "L_NAVCUT_OLD", Index = 51, Flags = CollisionLayer.Flag.NavmeshObstacle, Description = "cuts navmesh" });
 
         var cell = new SkCell(Cell, Rel) { EditorID = "HcWbDisCell", Flags = SkCell.Flag.IsInteriorCell };
         cell.Temporary.Add(Ref(Plain, Stat, 0));
@@ -121,6 +123,8 @@ public sealed class DisableWorld : IDisposable
         npc.Base.SetTo(NpcBase); cell.Temporary.Add(npc);
         var navcut = Ref(Navcut, Stat, 1100); navcut.CollisionLayer = 49; navcut.Primitive = new PlacedPrimitive { Type = PlacedPrimitive.TypeEnum.Box, Bounds = new P3Float(50, 50, 50) };
         cell.Temporary.Add(navcut);
+        var taken = Ref(NavcutTaken, Stat, 1150); taken.CollisionLayer = 51; taken.Primitive = new PlacedPrimitive { Type = PlacedPrimitive.TypeEnum.Box, Bounds = new P3Float(50, 50, 50) };
+        cell.Temporary.Add(taken);
         cell.Temporary.Add(Ref(MoveTarget, Stat, 1200));
         cell.Temporary.Add(Ref(ScriptTarget, Stat, 1300));
         var holder = Ref(ScriptHolder, Stat, 1310);
@@ -190,6 +194,8 @@ public sealed class DisableWorld : IDisposable
         // and its copy of the worldspace wins without the large-reference list (as an eFPS-style override does): the
         // game still treats LargeRef as large (the union of every copy's list), the winning record names it nowhere
         later.Worldspaces.Add(new Worldspace(World, Rel) { EditorID = "HcWbDisWorld" });
+        // a COLL record of its own that takes index 51, where the master's layer cut the navmesh: the game's table holds this one
+        later.CollisionLayers.Add(new CollisionLayer(new FormKey(Later, 0x900), Rel) { EditorID = "L_TAKEN", Name = "L_TAKEN", Index = 51, Description = "takes index 51" });
         later.BeginWrite.ToPath(LaterPath).WithLoadOrder(new ISkyrimModGetter[] { m }).Write();
 
         File.WriteAllText(Path.Combine(profile, "loadorder.txt"), "# header\r\n" + Master.FileName + "\r\n" + Later.FileName + "\r\n");

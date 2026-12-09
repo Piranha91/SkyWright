@@ -54,7 +54,7 @@ static class StrandScan
         for (int i = 0; i < names.Count; i++) index[names[i]] = i;
         var direct = new List<IReadOnlySet<int>>();
         var bases = new Dictionary<FormKey, BaseInfo>();
-        var layers = new Dictionary<uint, string>();
+        var layers = new CollisionLayerTable();   // the load order's COLL table (B28: SkyWright.Engine's one builder)
         var enable = new EnableFactsIndex();
         var refs = new LastSightingSet();
         var winner = new Dictionary<FormKey, int>();
@@ -80,7 +80,7 @@ static class StrandScan
                         { lo = new Vec3(b.First.X, b.First.Y, b.First.Z); hi = new Vec3(b.Second.X, b.Second.Y, b.Second.Z); }
                         bases[rec.FormKey] = new BaseInfo(rec.GetType().Name.Replace("BinaryOverlay", ""), rec.EditorID, model, lo, hi,
                                                           (rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0);
-                        if (rec is ICollisionLayerGetter cl) layers[cl.Index] = cl.EditorID ?? cl.FormKey.ToString();
+                        if (rec is ICollisionLayerGetter cl) layers.Note(cl);
                     }
                     foreach (var cp in LastSighting.Cells(mod))
                     {
@@ -153,7 +153,7 @@ static class StrandScan
                     var rule = MeshReach.OfPrimitiveRule(bi.Type, false, r.CollisionLayerIndex, "not settled by the reach rules");
                     var decided = rule.Status == "no_geometry" ? rule
                         : input.Table is { } table
-                            ? PrimitiveSolidity.Decide(new PrimitiveFacts(bk.ToString(), bi.Type, r.CollisionLayerIndex is { } li && layers.TryGetValue(li, out var ln) ? ln : null,
+                            ? PrimitiveSolidity.Decide(new PrimitiveFacts(bk.ToString(), bi.Type, r.CollisionLayerIndex is { } li && layers.TryGet(li, out var ln) ? ln.EditorId ?? ln.FormKey.ToString() : null,
                                                                           prim.Type, half, r.Position, r.Rotation), table, "no measurement")
                             : new ReachRegion("refused", "no primitive table was given", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
                     var blocks = StrandedRule.PrimitiveBlocks(decided.Status);

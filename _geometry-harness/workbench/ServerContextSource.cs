@@ -152,14 +152,10 @@ internal sealed class ServerContextSource : IContextSource
         if (type is null) throw new InvalidOperationException($"SkyWright's answer had no record for {key}; reopen the scene to read it again.");
         long raw = d.TryGetValue("MajorRecordFlagsRaw", out var rf) && long.TryParse(rf, out var n) ? n : 0;
         bool navcut = false;
+        // XTRI is the collision layer's Index, not a link: the load order's COLL table says whether that layer cuts the navmesh
+        // (B28: the winner by index, never any COLL record that once held it)
         if (d.TryGetValue("CollisionLayer", out var cl) && uint.TryParse(cl, out var index))
-        {
-            // XTRI is the collision layer's Index, not a link: the COLL record with that index says whether it cuts the navmesh
-            var coll = await Records(new() { ["types"] = new[] { "COLL" }, ["where"] = new[] { $"Index = {index}" },
-                ["project"] = new Dictionary<string, object?> { ["form"] = "fields", ["fields"] = new[] { "Flags" } } }).ConfigureAwait(false);
-            var flagged = Rows(coll, "matches").SelectMany(r => Rows(r, "fields")).Any(f => S(f, "path") == "Flags" && NavcutLayers.CutsNavmesh(S(f, "value")));
-            navcut = NavcutLayers.IsNavcut(index, _ => flagged);
-        }
+            navcut = (await CollisionLayersAsync().ConfigureAwait(false)).IsNavcut(index);
         // the base record: its type, EditorID and flags (the Is-Marker flag), by the same reader
         string? baseType = null, baseEdid = null; long baseRaw = 0;
         if (d.TryGetValue("Base", out var bv) && System.Text.RegularExpressions.Regex.Match(bv, @"[0-9A-Fa-f]{6}:[^\s\)\]]+\.es[mpl]") is { Success: true } bm)
@@ -190,6 +186,28 @@ internal sealed class ServerContextSource : IContextSource
     }
 
     (IReadOnlyList<(string Path, DateTime Stamp)> Plugins, Dictionary<FormKey, LargeReferenceLists> Lists)? _large;
+    (IReadOnlyList<(string Path, DateTime Stamp)> Plugins, CollisionLayerTable Table)? _coll;
+
+    /// <summary>The load order's COLL table (SkyWright.Engine.CollisionLayerTable, the one builder: the later plugin wins an
+    /// index), read from the write target's plugins in load order and kept until a plugin or the order changes.</summary>
+    internal async Task<CollisionLayerTable> CollisionLayersAsync()
+    {
+        var t = (await _writer.ConfigureAwait(false)).Target;
+        return await Task.Run(() =>
+        {
+            var paths = t.LoadOrder().OrderedPaths;
+            var stamps = paths.Select(p => (p, File.GetLastWriteTimeUtc(p))).ToList();
+            lock (this) if (_coll is { } c && c.Plugins.SequenceEqual(stamps)) return c.Table;
+            var table = new CollisionLayerTable();
+            foreach (var p in paths)
+            {
+                using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(p, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
+                table.Note(mod);
+            }
+            lock (this) _coll = (stamps, table);
+            return table;
+        }).ConfigureAwait(false);
+    }
 
     /// <summary>The worldspace whose large-reference lists list the reference, by the owner's selection rule (a root
     /// worldspace: the union of every plugin's copy; a child: its own copies' union), read from the write target's plugins

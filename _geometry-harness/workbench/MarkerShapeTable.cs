@@ -60,21 +60,29 @@ internal static class MarkerShapeTable
     /// <summary>A volume whose primitive names no colour.</summary>
     internal static readonly Vector3 VolumeColour = new(1f, 0.55f, 0.1f);
 
-    /// <summary>Whether a place is a collision box or a navcut box: the collision marker base with a box of its own.</summary>
+    /// <summary>A box of its own: a box primitive with a size.</summary>
+    static bool HasBox(SkyWright.Engine.PlacedPrimitiveInfo? prim) => prim is { Type: "Box" } b && b.Bounds.X > 0 && b.Bounds.Y > 0 && b.Bounds.Z > 0;
+
+    /// <summary>Whether a place is a collision box: the collision marker base with a box of its own.</summary>
     internal static bool IsCollisionBox(string? baseEditorId, SkyWright.Engine.PlacedPrimitiveInfo? prim) =>
-        string.Equals(baseEditorId, CollisionMarker, StringComparison.OrdinalIgnoreCase) && prim is { Type: "Box" } b && b.Bounds.X > 0 && b.Bounds.Y > 0 && b.Bounds.Z > 0;
+        string.Equals(baseEditorId, CollisionMarker, StringComparison.OrdinalIgnoreCase) && HasBox(prim);
+
+    /// <summary>Whether a place is a navcut box: one on a navmesh-obstacle layer (<paramref name="navcut"/>, the record's
+    /// collision layer) with a box of its own, whatever its base (C12: the probes take any such reference as one).</summary>
+    internal static bool IsNavcutBox(SkyWright.Engine.PlacedPrimitiveInfo? prim, bool navcut) => navcut && HasBox(prim);
 
     /// <summary>The kind a box place is listed as (the Markers menu, the tip, the key), or null for any other place.</summary>
     internal static string? BoxKind(string? baseEditorId, SkyWright.Engine.PlacedPrimitiveInfo? prim, bool navcut) =>
-        IsCollisionBox(baseEditorId, prim) ? (navcut ? NavcutBoxKind : CollisionBoxKind) : null;
+        IsNavcutBox(prim, navcut) ? NavcutBoxKind : IsCollisionBox(baseEditorId, prim) ? CollisionBoxKind : null;
 
     /// <summary>The colour a volume is drawn in: a navcut box's own, else its primitive's colour, else <see cref="VolumeColour"/>.</summary>
     internal static Vector3 VolumeColourOf(MarkerPlace p) =>
-        p.Navcut && IsCollisionBox(p.BaseEditorId, p.Primitive) ? NavcutBoxColour
+        IsNavcutBox(p.Primitive, p.Navcut) ? NavcutBoxColour
         : p.Primitive?.Colour is { } pc && (pc.X > 0 || pc.Y > 0 || pc.Z > 0) ? new Vector3(pc.X, pc.Y, pc.Z) : VolumeColour;
 
     internal static MarkerShape For(MarkerPlace p, DragonLanding dragon)
     {
+        if (IsNavcutBox(p.Primitive, p.Navcut)) return new(MarkerDraw.Volume);   // by its layer, whatever its base (C12)
         if (p.Marker)
         {
             if (p.Model is not { Length: > 0 } m) return new(MarkerDraw.Stem);

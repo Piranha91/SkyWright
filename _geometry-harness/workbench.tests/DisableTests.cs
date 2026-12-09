@@ -302,6 +302,17 @@ public sealed class DisableTests : IClassFixture<DisableWorld>
             $"the sentence does not say the navmesh cut opens: {note ?? "no sentence"}");
     }
 
+    /// <summary>B28: whether a reference cuts the navmesh is read from the load order's COLL table, the later plugin winning an
+    /// index. The master's layer at index 51 cuts the navmesh; the later plugin's own COLL record takes index 51 and does not.
+    /// A reference on index 51 is a plain object (the server's old query counted any COLL record that held the index).</summary>
+    [Fact]
+    public async Task A_layer_index_another_plugins_COLL_record_takes_later_is_read_from_the_winner()
+    {
+        var (refusal, note) = await Judge(DisableWorld.NavcutTaken);
+        Assert.True(refusal is null, $"a plain object was refused: {refusal}");
+        Assert.True(note is null, $"the object on the taken index was said to cut the navmesh: {note}");
+    }
+
     // ---- what a re-check may say after a disable ---------------------------------------------------------------------
 
     static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "fixtures", "disable-recheck", name);

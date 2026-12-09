@@ -310,7 +310,7 @@ var bos = new BosFeed(bosOn);
 var enableFacts = new EnableFactsIndex();
 // The COLL table by INDEX, and which layers are flagged NavmeshObstacle — what a navcut box is read by (XTRI carries the
 // layer's Index, not a FormID).
-var collByIndex = new Dictionary<uint, (string? Edid, bool NavmeshObstacle)>();
+var collByIndex = new CollisionLayerTable();   // the load order's COLL table (B28: SkyWright.Engine's one builder)
 var definedBy = walk.DefinedBy;     // ref -> the first plugin that placed it, for the {NAVCUT by …} line
 __run.Feature("plugins", paths.Count, "plugins").Stage("scan", "reading plugins", paths.Count, "plugins");
 
@@ -332,8 +332,7 @@ for (int plugin = 0; plugin < paths.Count; plugin++)
             {
                 bos.Record(rec);
                 if (rec is IPlacedGetter pg) { if (pg.IsDeleted) enableFacts.NoteDeleted(pg.FormKey); continue; }
-                if (rec is ICollisionLayerGetter coll)
-                { collByIndex[coll.Index] = (coll.EditorID, NavcutLayers.CutsNavmesh(coll.Flags)); continue; }
+                if (rec is ICollisionLayerGetter coll) { collByIndex.Note(coll); continue; }
                 if (rec is IModeledGetter mo && mo.Model?.File is { } f && !string.IsNullOrWhiteSpace(f.GivenPath))
                 {
                     baseMesh[rec.FormKey] = (f.GivenPath, rec.GetType().Name.Replace("BinaryOverlay", ""));

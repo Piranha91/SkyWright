@@ -200,13 +200,11 @@ public sealed class OverlapIndex
     public Dictionary<FormKey, BaseObjectSwaps.BosResolution> BosSwaps { get; } = new();
     /// <summary>The pseudo-plugin index BosHook recorded its steps under; -1 when BOS was not applied.</summary>
     public int BosPlugin { get; set; } = -1;
-    /// <summary>Collision layers (COLL) by their INDEX — the number a placed reference's XTRI carries — under the winner:
-    /// the record, its editor id, and whether it is flagged NavmeshObstacle. L_NAVCUT is index 49 in the base game
-    /// (measured 2026-09-04). What the world-state census reads a navcut box by (WorldState.cs).</summary>
-    public Dictionary<uint, (FormKey Key, string? Edid, bool NavmeshObstacle)> CollisionLayersByIndex { get; } = new();
-    /// <summary>COLL records as the reach rules' drop reads them, by INDEX under the winner: the TriggerVolume and Sensor
-    /// flags and the records listed in CollidesWith (resolved to indices by <see cref="CollisionLayerRules"/>).</summary>
-    public Dictionary<uint, (FormKey Key, string? Edid, bool TriggerVolume, bool Sensor, List<FormKey> CollidesWith)> CollisionLayerRecords { get; } = new();
+    /// <summary>Collision layers (COLL) by their INDEX — the number a placed reference's XTRI carries — under the winner
+    /// (SkyWright.Engine.CollisionLayerTable, the one builder, B28). L_NAVCUT is index 49 in the base game (measured
+    /// 2026-09-04). What the world-state census reads a navcut box by (WorldState.cs), and the reach rules' drop reads
+    /// (<see cref="CollisionLayerRules"/>).</summary>
+    public CollisionLayerTable CollisionLayers { get; } = new();
     /// <summary>Set before ingesting to keep each exterior grid's terrain under the winner (the reach rules' drop): the
     /// decoded heights, or why a LAND that says it has heights gives none. A LAND that declares no heights removes the grid.
     /// Off by default: nothing else reads it.</summary>
@@ -221,8 +219,8 @@ public sealed class OverlapIndex
     /// <summary>The COLL records as drop-rule layers: CollidesWith resolved from record keys to layer indices.</summary>
     public Dictionary<uint, CollisionLayerRule> CollisionLayerRules()
     {
-        var byKey = CollisionLayerRecords.ToDictionary(kv => kv.Value.Key, kv => kv.Key);
-        return CollisionLayerRecords.ToDictionary(kv => kv.Key, kv => new CollisionLayerRule(kv.Key, kv.Value.Edid, kv.Value.TriggerVolume, kv.Value.Sensor,
+        var byKey = CollisionLayers.Layers.ToDictionary(kv => kv.Value.FormKey, kv => kv.Key);
+        return CollisionLayers.Layers.ToDictionary(kv => kv.Key, kv => new CollisionLayerRule(kv.Key, kv.Value.EditorId, kv.Value.TriggerVolume, kv.Value.Sensor,
             kv.Value.CollidesWith.Where(byKey.ContainsKey).Select(k => byKey[k]).ToHashSet()));
     }
     /// <summary>ref -> its XTRI collision-layer index under the winner; absent when none.</summary>
@@ -304,13 +302,7 @@ public sealed class OverlapIndex
             // Every placed record states whether it is deleted, whether or not it kept its placement — that is what
             // makes a later restoration expressible at all (Q34).
             if (rec is IPlacedGetter pg) { Deletions.Note(plugin, pg.FormKey, pg.IsDeleted, pg.Placement is not null); continue; }
-            if (rec is ICollisionLayerGetter coll)
-            {
-                CollisionLayersByIndex[coll.Index] = (coll.FormKey, coll.EditorID, NavcutLayers.CutsNavmesh(coll.Flags));
-                CollisionLayerRecords[coll.Index] = (coll.FormKey, coll.EditorID, coll.Flags.HasFlag(CollisionLayer.Flag.TriggerVolume),
-                                                     coll.Flags.HasFlag(CollisionLayer.Flag.Sensor), (coll.CollidesWith ?? []).Select(l => l.FormKey).ToList());
-                continue;
-            }
+            if (rec is ICollisionLayerGetter coll) { CollisionLayers.Note(coll); continue; }
             // rest rule part 2: item keywords (weapons, armour) and the weapon rack script's properties on activator bases
             if ((rec is IWeaponGetter || rec is IArmorGetter) && rec is IKeywordedGetter<IKeywordGetter> kwr && rec is ISkyrimMajorRecordGetter kmr)
                 BaseKeywords[kmr.FormKey] = kwr.Keywords is { } kws ? kws.Select(k => k.FormKey).Where(k => !k.IsNull).ToArray() : Array.Empty<FormKey>();

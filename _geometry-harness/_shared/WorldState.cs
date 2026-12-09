@@ -126,12 +126,11 @@ public sealed class SwitchIndex
     /// <summary>The plugin that last set a reference's XESP (the edge's author), -1 when it never had one.</summary>
     public int AttacherOf(FormKey k) => Index.EnableChanges.TryGetValue(k, out var ch) && ch.Count > 0 ? ch[^1].Plugin : -1;
 
-    public bool IsNavcut(FormKey k) => NavcutLayers.IsNavcut(Index.RefCollisionLayer.TryGetValue(k, out var cl) ? cl : null,
-        i => Index.CollisionLayersByIndex.TryGetValue(i, out var l) && l.NavmeshObstacle);
+    public bool IsNavcut(FormKey k) => Index.CollisionLayers.IsNavcut(Index.RefCollisionLayer.TryGetValue(k, out var cl) ? cl : null);
 
     /// <summary>The name of a reference's collision layer, or the bare index when no COLL record carries it.</summary>
     public string LayerName(FormKey k) => Index.RefCollisionLayer.TryGetValue(k, out var cl)
-        ? (Index.CollisionLayersByIndex.TryGetValue(cl, out var l) ? l.Edid ?? l.Key.ToString() : $"layer {cl}") : "-";
+        ? (Index.CollisionLayers.TryGet(cl, out var l) ? l.EditorId ?? l.FormKey.ToString() : $"layer {cl}") : "-";
 
     /// <summary>Build the census over an ingested index. Every reference with a winning placement is visited once.</summary>
     public static SwitchIndex Build(OverlapIndex idx)

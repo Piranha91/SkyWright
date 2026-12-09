@@ -215,7 +215,7 @@ static class PopulationProof
         var npcs = new Dictionary<FormKey, ActorBand.NpcFacts>();
         var races = new Dictionary<FormKey, ActorBand.RaceFacts>();
         var cellRefs = new Dictionary<FormKey, List<PlacedRef>>();
-        var collByIndex = new Dictionary<uint, bool>();
+        var collByIndex = new CollisionLayerTable();
         for (int p = 0; p < paths.Length; p++)
         {
             using var mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], release);
@@ -223,7 +223,7 @@ static class PopulationProof
             foreach (var rec in mod.EnumerateMajorRecords())
             {
                 if (rec is IPlacedGetter pg) { if (pg.IsDeleted) facts.NoteDeleted(pg.FormKey); continue; }
-                if (rec is ICollisionLayerGetter coll) { collByIndex[coll.Index] = NavcutLayers.CutsNavmesh(coll.Flags); continue; }
+                if (rec is ICollisionLayerGetter coll) { collByIndex.Note(coll); continue; }
                 ActorBand.CollectRecord(rec, npcs, races);
             }
             foreach (var cp in PlacementExtract.FromMod(mod))
@@ -408,7 +408,7 @@ static class PopulationProof
         {
             var setField = FloorFeed.Build(cell1, Geo, null, 0f, enabled: pop.Predicate);
             var setRead = setField.Read(2000f, 0f, 0f);
-            bool navcutIsNavcut = NavcutLayers.IsNavcut(idx.RefCollisionLayer.TryGetValue(R(17), out var cl) ? cl : null, i => collByIndex.GetValueOrDefault(i));
+            bool navcutIsNavcut = collByIndex.IsNavcut(idx.RefCollisionLayer.TryGetValue(R(17), out var cl) ? cl : null);
             var band = ActorBand.ForCell(cell1, npcs, races, 138f, "fallback", pop.Predicate);
             var flagBand = ActorBand.ForCell(cell1, npcs, races, 138f, "fallback");
             Check("one population/at load: the switch is OFF, so its platform is not the floor (the ground slab is, δ +58), its obstacle and its navcut box are not there, and the actor it brings is not counted",

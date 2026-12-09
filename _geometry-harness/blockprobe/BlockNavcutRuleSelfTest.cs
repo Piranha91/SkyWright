@@ -92,7 +92,9 @@ static class BlockNavcutRuleSelfTest
 
     public static void Checks(ProbeSelfTest t)
     {
-        var coll = new Dictionary<uint, (string? Edid, bool NavmeshObstacle)> { [49] = ("L_NAVCUT", true), [7] = ("L_STATIC", false) };
+        var coll = new CollisionLayerTable();
+        coll.Note(new CollisionLayerTable.Layer(49, FormKey.Null, "L_NAVCUT", (uint)Mutagen.Bethesda.Skyrim.CollisionLayer.Flag.NavmeshObstacle, Array.Empty<FormKey>()));
+        coll.Note(new CollisionLayerTable.Layer(7, FormKey.Null, "L_STATIC", 0, Array.Empty<FormKey>()));
         bool IsNavcut(PlacedRef r) => NavcutRule.IsNavcut(r, coll);
         var corridor = Corridor();
         var navcut = Box(0x900, 0, 67, 80, 49);

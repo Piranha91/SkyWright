@@ -180,9 +180,9 @@ Console.WriteLine($"   set member scale                 : " + string.Join(", ", 
     .Select(b => $"{b.Item1} {switches.SelectMany(s => s.Descendants).Count(m => ScaleOf(m.Key) >= b.Item2 && ScaleOf(m.Key) < b.Item3):N0}")));
 
 Console.WriteLine($"\n   ---- navcut boxes (XTRI on a COLL flagged NavmeshObstacle) ----");
-Console.WriteLine($"   navcut layers in the order       : {idx.CollisionLayersByIndex.Count(kv => kv.Value.NavmeshObstacle):N0} flagged NavmeshObstacle — "
-                + string.Join(", ", idx.CollisionLayersByIndex.Where(kv => kv.Value.NavmeshObstacle).OrderBy(kv => kv.Key).Select(kv => $"{kv.Value.Edid ?? "?"} (index {kv.Key}) {kv.Value.Key}"))
-                + $"   (of {idx.CollisionLayersByIndex.Count:N0} COLL records)");
+Console.WriteLine($"   navcut layers in the order       : {idx.CollisionLayers.Layers.Count(kv => kv.Value.NavmeshObstacle):N0} flagged NavmeshObstacle — "
+                + string.Join(", ", idx.CollisionLayers.Layers.Where(kv => kv.Value.NavmeshObstacle).OrderBy(kv => kv.Key).Select(kv => $"{kv.Value.EditorId ?? "?"} (index {kv.Key}) {kv.Value.FormKey}"))
+                + $"   (of {idx.CollisionLayers.Layers.Count:N0} COLL records)");
 Console.WriteLine($"   navcut refs (winner, undeleted)  : {sx.Navcuts.Count:N0}   under a switch {sx.NavcutUnderSwitch.Count:N0} ({switches.Count(s => s.NavcutCount > 0):N0} switches carry one; on-set {switches.Sum(s => s.OnSet.Count(m => m.Navcut)):N0}, off-set {switches.Sum(s => s.OffSet.Count(m => m.Navcut)):N0}); without a primitive {sx.NavcutsWithoutPrimitive:N0} (counted, not measurable)");
 Console.WriteLine($"   navcut base types                : " + string.Join(", ", sx.Navcuts.GroupBy(k => BaseLabel(k)).OrderByDescending(g => g.Count()).Take(6).Select(g => $"{g.Key} {g.Count():N0}")));
 Console.WriteLine($"   navcut primitive types           : " + string.Join(", ", sx.Navcuts.GroupBy(k => idx.RefPrimitive.TryGetValue(k, out var pr) ? pr.Type : "(none)").OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count():N0}")));
@@ -382,7 +382,7 @@ if (jsonPath is not null)
             switches = switches.Count, children, descendants, onSet = switches.Sum(s => s.OnCount), offSet = switches.Sum(s => s.OffCount),
             chained = switches.Count(s => s.Parent is not null), cycles = sx.ChainCycles, playerParentRefs = sx.PlayerParentRefs, unplacedParentRefs = sx.UnplacedParentRefs,
             disabledSingletons = sx.DisabledSingletons, baselineDisabled = switches.Count(s => !s.Baseline.Enabled),
-            navcutLayers = idx.CollisionLayersByIndex.Where(kv => kv.Value.NavmeshObstacle).Select(kv => $"{kv.Value.Edid} index {kv.Key} {kv.Value.Key}"), navcuts = sx.Navcuts.Count, navcutsUnderSwitch = sx.NavcutUnderSwitch.Count, navcutsWithoutPrimitive = sx.NavcutsWithoutPrimitive,
+            navcutLayers = idx.CollisionLayers.Layers.Where(kv => kv.Value.NavmeshObstacle).Select(kv => $"{kv.Value.EditorId} index {kv.Key} {kv.Value.FormKey}"), navcuts = sx.Navcuts.Count, navcutsUnderSwitch = sx.NavcutUnderSwitch.Count, navcutsWithoutPrimitive = sx.NavcutsWithoutPrimitive,
             triggers = triggers ? new { triggered = triggerStatus.Count(kv => kv.Value.Status == "Triggered"), boundUnread = triggerStatus.Count(kv => kv.Value.Status == "BoundUnread"), unknown = triggerStatus.Count(kv => kv.Value.Status == "Unknown"),
                                         scriptsDecompiled, pexUnreadable, pexDecompileFailed, recordsWithBindings, jointFlips = jointFlips.Count } : null,
         },

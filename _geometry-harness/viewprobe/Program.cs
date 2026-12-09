@@ -1517,7 +1517,7 @@ var baseEditorId = new Dictionary<FormKey, string>();
 var baseType = new Dictionary<FormKey, string>();
 // A light base's kind (RenderBaseFacts.LightKind), which picks its marker's shape in a host's Markers layer.
 var baseLight = new Dictionary<FormKey, string>();
-var navcutLayers = new Dictionary<uint, bool>();   // COLL index -> NavmeshObstacle (item 47: a Markers place's navcut box)
+var navcutLayers = new CollisionLayerTable();   // the COLL table (item 47: a Markers place's navcut box; B28: the one builder)
 var baseObnd = new Dictionary<FormKey, (Vec3 Min, Vec3 Max)>();
 // Model-space render soups for the --inside-at ray test, by mesh path (the flat build keeps its
 // own cache further down; this one is filled only for the few refs whose box encloses a query).
@@ -2198,7 +2198,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         {
             // The target worldspace's large-reference list in this plugin, before its cells (WinningRefs.cs).
             winWalk.ObserveLarge(m);
-            NavcutLayers.Note(m, navcutLayers);   // the COLL table, for which undrawn places are navcut boxes (item 47)
+            navcutLayers.Note(m);   // the COLL table, for which undrawn places are navcut boxes (item 47)
             stationFloor?.ObserveLists(m);   // and the station floor's (FloorFeed reach), from the same records
             if (bosFill) bosLight.Add((m.ModKey, m.IsSmallMaster || m.ModKey.Type == ModType.Light));
             // A fed walk reads every record but the cells' contents, then its fed cells' own records (WorldReadFeed.Records).
@@ -2391,7 +2391,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         foreach (var x in f.BaseEditorIds) baseEditorId[x.Key] = x.Value;
         foreach (var x in f.BaseTypes) baseType[x.Key] = x.Value;
         foreach (var x in f.BaseLights) baseLight[x.Key] = x.Value;
-        foreach (var x in f.NavcutLayers) navcutLayers[x.Key] = x.Value;
+        foreach (var x in f.NavcutLayers.Layers.Values) navcutLayers.Note(x);
         foreach (var x in f.BaseBounds) baseObnd[x.Key] = x.Value;
         foreach (var x in f.LtexToTxst) ltexToTxst[x.Key] = x.Value;
         foreach (var x in f.LtexEditorIds) ltexEditorId[x.Key] = x.Value;
@@ -2443,7 +2443,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 x => (x.Value.Cell, x.Value.CellEd, ViewProbe.CellWalkFacts.Copy(x.Value.Ref))),
             Navigation = navGraph,
             BaseMeshes = new(baseMesh), MarkerBases = baseIsMarker.ToHashSet(),
-            BaseEditorIds = new(baseEditorId), BaseTypes = new(baseType), BaseLights = new(baseLight), NavcutLayers = new(navcutLayers), BaseBounds = new(baseObnd),
+            BaseEditorIds = new(baseEditorId), BaseTypes = new(baseType), BaseLights = new(baseLight), NavcutLayers = navcutLayers.Copy(), BaseBounds = new(baseObnd),
             LtexToTxst = new(ltexToTxst), LtexEditorIds = new(ltexEditorId), TxstDiffuse = new(txstDiffuse), TxstNormal = new(txstNormal),
             BaseMato = new(baseMato), Mato = new(matoRec), WaterRecords = new(watrRec),
             CellWater = new(), WorldWater = null, WorldDefaultWaterHeight = float.MaxValue,
@@ -2886,7 +2886,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 if (!baseType.ContainsKey(bk)) unreadBase++;
                 refOutcome[r.FormKey] = ("no-model", BaseEd(r));
                 refUndrawnAt[r.FormKey] = new ViewProbe.UndrawnPlace(rPos, rRot, bk, rScale, null, baseLight.GetValueOrDefault(bk), r.Primitive,
-                    NavcutLayers.IsNavcut(r.CollisionLayerIndex, i => navcutLayers.GetValueOrDefault(i)));
+                    navcutLayers.IsNavcut(r.CollisionLayerIndex));
                 continue;
             }
             // Effect meshes (beams, mists, glows) are translucent volumes that drown a first-person
@@ -2910,7 +2910,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             {
                 markerSkipped++; refOutcome[r.FormKey] = ("marker", BaseEd(r));
                 refUndrawnAt[r.FormKey] = new ViewProbe.UndrawnPlace(rPos, rRot, bk, rScale, rel, baseLight.GetValueOrDefault(bk), r.Primitive,
-                    NavcutLayers.IsNavcut(r.CollisionLayerIndex, i => navcutLayers.GetValueOrDefault(i)));
+                    navcutLayers.IsNavcut(r.CollisionLayerIndex));
                 continue;
             }
             var explicitlyHighlighted = highlightColors.TryGetValue(r.FormKey, out var highlightColor);
