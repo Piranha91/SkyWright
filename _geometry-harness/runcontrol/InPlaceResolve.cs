@@ -158,18 +158,18 @@ public static class InPlaceResolve
             var kept = cPlugins.Where(shown.Contains).OrderBy(PyText.Lower, StringComparer.Ordinal).ToList();
             var gone = leftOut.Where(p => string.Equals(leftOutMod[p], m, StringComparison.OrdinalIgnoreCase)).OrderBy(PyText.Lower, StringComparer.Ordinal).ToList();
             var on = kept.Where(choice.ChecksOn).ToList();
-            // V1-2: a kept plugin the scan does not evaluate as this mod's (`subject` drops it): the copy that loads is not the
-            // mod's (MO2's overwrite or a higher mod has it), or the mod's copy replaces one the arm without the mods loads too
+            // V1-2, RB0-4: a kept plugin the scan does not evaluate as this mod's, read from `subject`, the rule's one owner (a
+            // plugin is evaluated as this mod's when `subject` holds it and the copy that loads is the mod's). Not the mod's copy:
+            // MO2's overwrite (no provider) or a higher mod has the copy that loads. The mod's copy but not in `subject`: the arm
+            // without the mods loads the same name too, from a lower mod or the game's Data (V1-2b; overwrite would win in both arms)
             var unseen = new List<object?>();
             foreach (string p in kept)
             {
-                string? layer = copiesInView.Value.TryGetValue(PyPath.Name(p), out var copy) ? LayerInView(copy, candidateMods, modsDir, dataDir, overwriteDir) : null;
-                if (layer is not null && !string.Equals(layer, m, StringComparison.OrdinalIgnoreCase))
-                    unseen.Add(new PyDict { ["plugin"] = p, ["where"] = layer, ["replaced"] = true });
-                // V1-2b: the mod's copy loads, but the arm without the mods loads the same name from a lower mod or the game's
-                // Data (none named); overwrite would win in both arms
-                else if (wPlugins.Contains(p, StringComparer.OrdinalIgnoreCase))
-                    unseen.Add(new PyDict { ["plugin"] = p, ["where"] = wProviders.Get(p) as string ?? "Data", ["replaced"] = false });
+                string? provider = cProviders.Get(p) as string;
+                bool mine = string.Equals(provider, m, StringComparison.OrdinalIgnoreCase);
+                if (mine && subject.Contains(p)) continue;
+                unseen.Add(mine ? new PyDict { ["plugin"] = p, ["where"] = wProviders.Get(p) as string ?? "Data", ["replaced"] = false }
+                                : new PyDict { ["plugin"] = p, ["where"] = provider ?? "overwrite", ["replaced"] = true });
             }
             record.Add(new PyDict
             {
