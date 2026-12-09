@@ -51,6 +51,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
     internal int ResultsMarked => _resultMarks.Marked;
     readonly TextBlock _status = new() { Margin = new Thickness(6, 2, 6, 2), TextWrapping = TextWrapping.Wrap };
+    /// <summary>C15: the last Drop to surface's answer for the selected object, beside the Drop button.</summary>
+    readonly TextBlock _dropSaid = new() { Margin = new Thickness(4, 0, 8, 0), MaxWidth = 460, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    FormKey? _dropSaidFor;
+    internal string DropSaid => _dropSaid.Text;
     readonly string _outDir;
     Window _window = null!;
     Vector3 _eye; float _yaw, _pitch, _fov;
@@ -482,6 +486,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     void UpdateStatus()
     {
+        if (_dropSaidFor is not null && _session.Selected != _dropSaidFor) { _dropSaid.Text = ""; _dropSaid.ToolTip = null; _dropSaidFor = null; }
         string sel = _session.Selected is { } k ? $"selected {k} {EditSession.Describe(_session.Current(k))}" : "nothing selected (click a reference)";
         string target = _writer?.Target.ToString() ?? (TargetFromEnv()?.ToString() ?? "no write target set");
         string marks = !_marks.Enabled ? "marks off" : _marks.Selected is null ? "" :
@@ -3150,6 +3155,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal (string Said, string? Tip, bool Landed) DropNow(FormKey k)
     {
         var (ans, said, tip) = DropOn(_session, _opt.PickShapes, k, _viewState, ViewLayers.IsOn(Layer.Terrain));
+        // C15: the answer also stands by the Drop button, where the eye is, until another object is selected
+        _dropSaid.Text = said; _dropSaid.ToolTip = tip; _dropSaidFor = k;
+        _dropSaid.Foreground = Theme.Brush(ans.Refusal is null ? Theme.Text : Theme.HeldBack);
         if (ans.Refusal is null) AfterStage();
         string? marked = ans.Refusal is null ? (ans.Onto == CaptureViews.TerrainKey ? null : ans.Onto) : ans.Blocker;
         _viewState.MarkDrop(marked is not null && FormKey.TryFactory(marked, out var mk) ? mk : null, landed: ans.Refusal is null);
@@ -3195,6 +3203,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     Task<(RowState Row, IReadOnlyList<ObjectState> Objects, string ServerBuild)> IWorkbenchScene.DecisionInputsAsync(RankedRow row) => DecisionInputsAsync(row);
     string? IWorkbenchScene.Cell => SceneCell;
     string IWorkbenchScene.Status => _status.Text;
+    string IWorkbenchScene.DropSaid => _dropSaid.Text;
     string? IWorkbenchScene.CellOf(FormKey key) => CellOf(key);
     void IWorkbenchScene.Select(FormKey? key) => SelectKey(key);
     void IWorkbenchScene.AfterStage() => AfterStage();
@@ -3395,6 +3404,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
             UpdateStatus(); Invalidate();
         }));
+        row.Children.Add(_dropSaid);
 
         row.Children.Add(new TextBlock { Text = "  Decide:", VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(_reason);

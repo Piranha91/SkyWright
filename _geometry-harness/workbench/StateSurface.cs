@@ -62,6 +62,8 @@ internal interface IWorkbenchScene
     EditSession Session { get; }
     string? Cell { get; }
     string Status { get; }
+    /// <summary>C15: the last Drop to surface's answer shown beside the Drop button ("" when none stands).</summary>
+    string DropSaid => "";
     string? CellOf(FormKey key);
     void Select(FormKey? key);
     void AfterStage();
