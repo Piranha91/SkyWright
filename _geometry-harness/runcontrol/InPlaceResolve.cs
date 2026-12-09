@@ -25,8 +25,7 @@ public static class InPlaceResolve
             if (!known.Contains(PyText.Lower(m)))
                 throw new Refusal($"{m} is not a mod folder of profile {prof}; pick one of the mods its modlist.txt lists.");
         var selLow = sel.Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
-        var choice = PluginChoice.Read(ctx.Entry, sel, ctx.Folders.ModsDir, prof,
-                                       comp.OrderedPluginNames.Except(comp.InactivePluginNames, StringComparer.OrdinalIgnoreCase), comp.EnabledMods);
+        var choice = PluginChoice.Read(ctx.Entry, sel, ctx.Folders.ModsDir, prof, ProfilePlugins.Loads(comp), comp.EnabledMods, ProfilePlugins.AlwaysLoaded(comp));
         var enabledLow = comp.EnabledMods.Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
         var switchedOn = comp.DisabledMods.Where(m => selLow.Contains(PyText.Lower(m))).ToList();   // selected mods MO2 has disabled
         foreach (string need in new[] { "loadorder.txt", "plugins.txt" })

@@ -31,8 +31,10 @@ public sealed class PluginChoice
     /// <paramref name="enabledMods"/> what modlist.txt enables: a mod MO2 has enabled shows ticked only the plugins the
     /// profile loads; one it has disabled shows every plugin ticked, as switching it on loads them all.</summary>
     public static PluginChoice Read(Entry entry, IReadOnlyList<string> selectedMods, string modsDir, string profile,
-                                    IEnumerable<string>? profileLoads = null, IEnumerable<string>? enabledMods = null)
+                                    IEnumerable<string>? profileLoads = null, IEnumerable<string>? enabledMods = null,
+                                    IEnumerable<string>? alwaysLoaded = null)
     {
+        var always = new HashSet<string>(alwaysLoaded ?? [], StringComparer.OrdinalIgnoreCase);
         var c = new PluginChoice();
         var loads = profileLoads is null ? null : new HashSet<string>(profileLoads, StringComparer.OrdinalIgnoreCase);
         var enabled = new HashSet<string>(enabledMods ?? [], StringComparer.OrdinalIgnoreCase);
@@ -49,13 +51,16 @@ public sealed class PluginChoice
             foreach (string p in ticked)
                 if (!files.Contains(p))
                     throw new Refusal($"{p} is not a plugin in the folder of {mod}; tick one of its plugins ({string.Join(", ", files.Order(StringComparer.OrdinalIgnoreCase))}).");
+            // R80: a plugin the game always loads cannot be left out of a mod that is ticked
+            if (files.Where(always.Contains).FirstOrDefault(p => !ticked.Contains(p, StringComparer.OrdinalIgnoreCase)) is { } kept)
+                throw new Refusal(ProfilePlugins.AlwaysLoadedWhy(kept, mod) + "; tick it.");
             chosen[mod] = (mod, new HashSet<string>(ticked, StringComparer.OrdinalIgnoreCase));
         }
         foreach (string sm in selectedMods)
         {
             var files = PluginFilesOf(modsDir, sm);
             bool isEnabled = enabled.Contains(sm);
-            var asMo2 = files.Where(f => !isEnabled || loads is null || loads.Contains(f)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var asMo2 = ProfilePlugins.ShownTicked(files, isEnabled, loads);   // R84: the rule's one owner, as the Start tab calls it
             var (mod, set) = chosen.TryGetValue(sm, out var ch) ? ch : (sm, asMo2);
             foreach (string p in set.OrderBy(PyText.Lower, StringComparer.Ordinal)) c._shownTicked.Add((mod, p));
             if (set.SetEquals(asMo2)) continue;                    // the mod as MO2 has it (every plugin, when none is unchecked)

@@ -22,9 +22,15 @@ internal sealed record LauncherMod(string Name, int Priority, bool Enabled, bool
     /// <summary>R13: the mod's plugins the profile does not load (loadorder.txt does not list it, or plugins.txt leaves it
     /// unchecked); none for a mod MO2 has disabled, as switching it on loads them all, or when the profile cannot be read.</summary>
     internal IReadOnlySet<string> NotLoaded { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    /// <summary>R13: the plugins a freshly ticked mod starts unticked: those the profile does not load, so the boxes start
-    /// as MO2's Plugins tab has them; when it loads none of them, ticking the mod ticks them all.</summary>
-    internal IEnumerable<string> StartsUnticked => Plugins.All(NotLoaded.Contains) ? Enumerable.Empty<string>() : Plugins.Where(NotLoaded.Contains);
+    /// <summary>R80: the mod's plugins the game loads whatever MO2's Plugins tab says (a cleaned Update.esm): ticked, and
+    /// their boxes cannot be unticked (<see cref="ProfilePlugins"/>).</summary>
+    internal IReadOnlySet<string> AlwaysLoaded { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>R13, R77: the plugins a freshly ticked mod starts unticked: those the profile does not load, so the boxes
+    /// start as MO2's Plugins tab has them (a mod the profile loads none of is not ticked by its box, <see cref="Launcher.SelectMods"/>).</summary>
+    internal IEnumerable<string> StartsUnticked => Plugins.Where(NotLoaded.Contains);
+    /// <summary>Item 59, R77: whether the mod shows its plugins, each with a box: one with more than one, and one whose
+    /// only plugin MO2 has off (its box is the visible tick that loads it).</summary>
+    internal bool HasPluginList => Plugins.Count > 1 || NotLoaded.Count > 0;
     /// <summary>R13: the ticks are what the profile loads of the mod, so a scan needs no plugin choice for it; any other
     /// ticks are a choice, and a ticked plugin the profile does not load is loaded as if checked in MO2.</summary>
     internal bool AsProfileLoads =>
@@ -397,13 +403,14 @@ internal sealed class Launcher : IAsyncDisposable
         var lines = File.ReadAllLines(modlist).Where(l => l.Length > 1 && (l[0] == '+' || l[0] == '-' || l[0] == '*')).ToList();
         // R13: what the profile loads (loadorder.txt less what plugins.txt leaves unchecked); unknown when either file is
         // missing, and then a scan refuses for the file itself
-        HashSet<string>? loads = null;
+        HashSet<string>? loads = null, always = null;
         if (File.Exists(Path.Combine(profDir, "loadorder.txt")) && File.Exists(Path.Combine(profDir, "plugins.txt")))
         {
             Mo2Composition comp;
             try { comp = Mo2LoadOrder.ReadComposition(profDir); }
             catch (IOException ex) { throw new InvalidOperationException($"the profile '{prof}' plugin lists could not be read ({ex.Message}); close what holds them and open the profile again."); }
-            loads = comp.OrderedPluginNames.Except(comp.InactivePluginNames, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            loads = ProfilePlugins.Loads(comp);
+            always = ProfilePlugins.AlwaysLoaded(comp);
         }
         // a new profile: every houseCARL writer of the old one is closed (on the pool), and the next use opens the new one
         await HousecarlWriters.RetireAll();
@@ -421,7 +428,9 @@ internal sealed class Launcher : IAsyncDisposable
                 Mods.Add(new LauncherMod(name, lines.Count - 1 - i, lines[i][0] != '-', sep)
                 {
                     Unmanaged = unmanaged, Plugins = plugins,
-                    NotLoaded = (loads is null || lines[i][0] == '-' ? plugins.Take(0) : plugins.Where(p => !loads.Contains(p))).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                    // R84: the profile's default for the mod, from the rule's one owner
+                    NotLoaded = plugins.Except(ProfilePlugins.ShownTicked(plugins, lines[i][0] != '-', loads), StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                    AlwaysLoaded = plugins.Where(p => always?.Contains(p) == true).ToHashSet(StringComparer.OrdinalIgnoreCase),
                 });
             }
             Output = null; WorkFolder = null; WorkFolderChosen = false; RunState = _stopRefusal is null ? "idle" : "refused"; RunRefusal = _stopRefusal;
@@ -601,6 +610,11 @@ internal sealed class Launcher : IAsyncDisposable
                         ?? throw new InvalidOperationException($"'{n}' is not a mod folder of profile '{Profile}'.");
                 if (m.Unmanaged) throw new InvalidOperationException($"'{n}' is an unmanaged entry (a DLC or a file MO2 does not manage), not a mod folder, so it cannot be selected.");
                 if (m.Separator) throw new InvalidOperationException($"'{n}' is a separator, not a mod folder; tick the mods under it.");
+                // R77: a mod the profile loads none of starts as the profile has it, so its box switches nothing on
+                if (h != "remove" && !m.Selected && m.Plugins.Count > 0 && m.Plugins.All(m.NotLoaded.Contains))
+                    throw new InvalidOperationException(m.Plugins.Count == 1
+                        ? $"MO2 has {m.Plugins[0]} of {m.Name} unchecked, so the profile loads none of {m.Name}; tick {m.Plugins[0]} under {m.Name} to scan it as if checked, or check it in MO2's Plugins tab."
+                        : $"MO2 has every plugin of {m.Name} unchecked, so the profile loads none of it; tick the plugins under {m.Name} to scan them as if checked, or check them in MO2's Plugins tab.");
             }
             if (h == "set") foreach (var m in Mods) m.Selected = false;
             // the order mods were ticked in: the first ticked is the mod the scan is about, the rest are added to it
@@ -631,7 +645,7 @@ internal sealed class Launcher : IAsyncDisposable
             var m = Mods.FirstOrDefault(x => string.Equals(x.Name, (mod ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"'{mod}' is not a mod folder of profile '{Profile}'.");
             if (m.Unmanaged || m.Separator) throw new InvalidOperationException($"'{m.Name}' is not a mod folder, so it has no plugins to tick.");
-            if (m.Plugins.Count < 2)
+            if (!m.HasPluginList)
                 throw new InvalidOperationException($"'{m.Name}' has {(m.Plugins.Count == 0 ? "no plugin" : "one plugin")}; tick the mod itself.");
             var want = (plugins ?? Array.Empty<string>()).Select(p => p.Trim()).ToList();
             foreach (var p in want)
@@ -640,6 +654,9 @@ internal sealed class Launcher : IAsyncDisposable
             var ticked = h == "set" ? want.ToHashSet(StringComparer.OrdinalIgnoreCase) : m.TickedPlugins.ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (h == "add") ticked.UnionWith(want);
             if (h == "remove") ticked.ExceptWith(want);
+            // R80: a plugin the game always loads stays ticked while the mod is
+            if (ticked.Count > 0 && m.AlwaysLoaded.FirstOrDefault(p => !ticked.Contains(p)) is { } always)
+                throw new InvalidOperationException(ProfilePlugins.AlwaysLoadedWhy(always) + $"; untick {m.Name} to leave the whole mod out.");
             if (ticked.Count == 0) { m.Selected = false; m.Unticked.Clear(); }
             else
             {

@@ -224,10 +224,39 @@ public sealed class PluginChoiceLauncherTests : IDisposable
         l.SelectPlugins("Multi", new[] { "Main.esp", "Lib.esm" }, "set");
         Assert.Empty(l.PluginChoice());
 
-        // a mod whose only plugin MO2 has unchecked: ticking the mod ticks it, and the scan loads it
-        l.SelectMods(new[] { "One" }, "add");
+        // R77 (decision i): a mod whose only plugin MO2 has unchecked starts as the profile has it, so its box switches
+        // nothing on; it shows its plugin, flagged, with a box of its own, and that tick loads it
+        var refused = Assert.Throws<InvalidOperationException>(() => l.SelectMods(new[] { "One" }, "add"));
+        Assert.Equal("MO2 has One.esp of One unchecked, so the profile loads none of One; tick One.esp under One to scan it as if checked, "
+                     + "or check it in MO2's Plugins tab.", refused.Message);
+        Assert.False(Mod(l, "One").Selected);
+        Assert.True(Mod(l, "One").HasPluginList);
+        l.SelectPlugins("One", new[] { "One.esp" }, "add");
         Assert.True(Mod(l, "One").Tick);
         Assert.Equal(new[] { "One.esp" }, Assert.Single(l.PluginChoice()).Value);
+    }
+
+    /// <summary>R80 (decision iii): a plugin the game loads whatever MO2's Plugins tab says (a mod's cleaned Update.esm: in
+    /// loadorder.txt, never in plugins.txt) is ticked while its mod is, and cannot be unticked.</summary>
+    [Fact]
+    public void R80_a_plugin_the_game_always_loads_is_ticked_and_cannot_be_unticked()
+    {
+        Directory.CreateDirectory(Path.Combine(Inst, "mods", "Patched"));
+        foreach (var f in new[] { "Update.esm", "Fix.esp" }) File.WriteAllText(Path.Combine(Inst, "mods", "Patched", f), "");
+        File.WriteAllLines(Path.Combine(Inst, "profiles", "P", "modlist.txt"), new[] { "+Patched", "+Multi", "+One" });
+        File.WriteAllLines(Path.Combine(Inst, "profiles", "P", "loadorder.txt"), new[] { "Update.esm", "Lib.esm", "Main.esp", "Extra.esp", "One.esp", "Fix.esp" });
+        File.WriteAllLines(Path.Combine(Inst, "profiles", "P", "plugins.txt"), new[] { "*Lib.esm", "*Main.esp", "Extra.esp", "One.esp", "*Fix.esp" });
+        var l = Open();
+        var m = Mod(l, "Patched");
+        Assert.Equal(new[] { "Update.esm" }, m.AlwaysLoaded);
+        l.SelectMods(new[] { "Patched" }, "add");
+        Assert.True(m.Tick);
+        const string said = "Update.esm is loaded by the game whatever MO2's Plugins tab says, so it cannot be left out; untick Patched to leave the whole mod out.";
+        Assert.Equal(said, Assert.Throws<InvalidOperationException>(() => l.SelectPlugins("Patched", new[] { "Update.esm" }, "remove")).Message);
+        Assert.Equal(said, Assert.Throws<InvalidOperationException>(() => l.SelectPlugins("Patched", new[] { "Fix.esp" }, "set")).Message);
+        Assert.True(m.Tick);
+        l.SelectPlugins("Patched", new[] { "Update.esm", "Fix.esp" }, "remove");   // no plugin left: the whole mod is unticked
+        Assert.False(m.Selected);
     }
 
     /// <summary>R13 on the Start tab: a plugin MO2 has unchecked is flagged beside its box, which starts unticked; one PNG
@@ -250,6 +279,10 @@ public sealed class PluginChoiceLauncherTests : IDisposable
                 var labels = FindAll<TextBlock>(ui).Select(t => t.Text).ToList();
                 Assert.Contains("Extra.esp  (off in MO2)", labels);
                 Assert.Contains("Main.esp", labels);
+                // R77: One, whose only plugin MO2 has off, shows that plugin flagged with its own box
+                LauncherView.Expand("One", true);
+                LauncherView.Fill();
+                Assert.Contains("One.esp  (off in MO2)", FindAll<TextBlock>(ui).Select(t => t.Text));
                 var extra = FindAll<CheckBox>(ui).Single(c => c.ToolTip is string s && s.StartsWith("MO2 has Extra.esp unchecked"));
                 Assert.False(extra.IsChecked);
                 // R15: a plugin's own tip says what leaving it out keeps in

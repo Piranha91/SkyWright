@@ -459,7 +459,7 @@ internal static class LauncherView
                 _modsShown = shown;
                 ModList.Children.Clear(); ModBoxes.Clear(); PluginBoxes.Clear(); Expanders.Clear();
                 // shown as MO2 shows it, lowest priority first and the winning mod last; each box selects by name, not position
-                bool anyList = L.Mods.Any(x => x.Plugins.Count > 1);   // item 59: then every box sits after the arrows' column
+                bool anyList = L.Mods.Any(x => x.HasPluginList);   // item 59: then every box sits after the arrows' column
                 foreach (var m in InMo2Order(L.Mods))
                 {
                     if (m.Separator) { ModList.Children.Add(new TextBlock { Text = "— " + m.Name[..^"_separator".Length] + " —", Tag = "separator", Margin = new Thickness(4, 4, 4, 0), Foreground = Theme.Brush(Theme.Dim) }); continue; }
@@ -470,7 +470,7 @@ internal static class LauncherView
                     // item 59: the box ticks every plugin of the mod, or clears them all when all are ticked; a mixed box
                     // ticks them all (what is ticked is the model's, not the box's own three-state cycle)
                     cb.Click += (_, _) => { if (_filling) return; Try(() => L.SelectMods(new[] { name }, L.Mods.First(x => x.Name == name).Tick == true ? "remove" : "add")); };
-                    if (m.Plugins.Count > 1) row = WithPlugins(m, row);
+                    if (m.HasPluginList) row = WithPlugins(m, row);
                     else if (anyList && row is DockPanel plain)
                     {
                         var gap = new FrameworkElement { Width = ArrowColumn };
@@ -572,15 +572,18 @@ internal static class LauncherView
         foreach (var p in m.Plugins)
         {
             bool off = m.NotLoaded.Contains(p);    // R13: flagged, and it starts unticked
+            bool always = m.AlwaysLoaded.Contains(p);   // R80: ticked, and cannot be unticked
             var pb = new CheckBox
             {
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 1),
-                ToolTip = off ? $"MO2 has {p} unchecked in its Plugins tab (or the profile's load order does not list it), so it starts unticked; ticked, this scan loads it as if checked there"
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 1), IsEnabled = !always,
+                ToolTip = always ? SkyWright.Core.ProfilePlugins.AlwaysLoadedWhy(p) + "; it is ticked while the mod is"
+                        : off ? $"MO2 has {p} unchecked in its Plugins tab (or the profile's load order does not list it), so it starts unticked; ticked, this scan loads it as if checked there"
                               : $"check {p} with the mod; unticked, it is left out of the scan's load order with its archives, but the loose files in the mod's folder still load",
             };
             var name = m.Name; var plugin = p;
             pb.Click += (_, _) => { if (_filling) return; Try(() => L.SelectPlugins(name, new[] { plugin }, pb.IsChecked == true ? "add" : "remove")); };
-            var label = new TextBlock { Text = off ? $"{p}  (off in MO2)" : p, VerticalAlignment = VerticalAlignment.Center, ToolTip = pb.ToolTip };
+            var label = new TextBlock { Text = off ? $"{p}  (off in MO2)" : always ? $"{p}  (always loaded)" : p, VerticalAlignment = VerticalAlignment.Center, ToolTip = pb.ToolTip };
+            if (always) ToolTipService.SetShowOnDisabled(pb, true);
             label.MouseLeftButtonUp += (_, _) => { pb.IsChecked = pb.IsChecked != true; pb.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); };
             var prow = new DockPanel { Margin = new Thickness(0, 0, 4, 0), Background = Brushes.Transparent };
             DockPanel.SetDock(pb, Dock.Left);

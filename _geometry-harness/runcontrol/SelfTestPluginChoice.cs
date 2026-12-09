@@ -224,6 +224,19 @@ public static partial class SelfTest
                            "Late.esp of Multi is ticked, but the profile's loadorder.txt does not list it, so it cannot be placed as MO2 would; "
                            + "open the profile in MO2 once so it lists Late.esp, or untick it.");
         });
+        Case("case p59j R80: a mod's plugin the game always loads (loadorder.txt lists it, plugins.txt never does) cannot be left out", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            WritePlugin(PyPath.Join(inst, "mods", "Multi", "Update.esm"), ["Base.esm"]);
+            string lo = PyPath.Join(inst, "profiles", "P", "loadorder.txt");
+            File.WriteAllText(lo, File.ReadAllText(lo).Replace("Base.esm", "Base.esm\r\nUpdate.esm"));
+            var all = Resolved(Chosen(t, inst, game, Ticks("Main.esp", "Lib.esm", "Update.esm"), run: "kept"), out string? why);
+            if (all is null) return "Update.esm ticked with the rest: " + why;
+            if (!Plugins(ArmsById(all)["combined"]).Split(' ').Contains("Update.esm")) return "Update.esm ticked was not loaded: " + Plugins(ArmsById(all)["combined"]);
+            return Refuses(() => Chosen(t, inst, game, Ticks("Main.esp", "Lib.esm"), run: "out").Resolve(),
+                           "Update.esm of Multi is loaded by the game whatever MO2's Plugins tab says, so it cannot be left out; tick it.");
+        });
         Case("case p59d a plugin choice that cannot be loaded is refused with what to change", () =>
             PluginChoiceRefusal(new PyDict { ["Multi"] = new List<object?>() }, "tick at least one")
             ?? PluginChoiceRefusal(Ticks("Nope.esp"), "is not a plugin in the folder of Multi")
