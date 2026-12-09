@@ -109,6 +109,20 @@ static class BlockSelfTest
         t.Check("BN-4 control: a box on another collision layer is never measured", nPicked.All(r => r.FormKey != nOther.FormKey), NShow());
         t.Check("BN-5 control: a navcut box wholly inside the neighbour's square is not measured for E10",
                 nPicked.All(r => r.FormKey != nInside.FormKey), NShow());
+        // R74: a navcut sphere (not a box: the cut leaves it out, R43) is picked by its reach (NavcutRule.Reach, the length
+        // of its full extents, 40 x sqrt 3 = 69.3 u about its position): one held in grid (0,0) at x 4070 reaches x 4139,
+        // into E10's square; one at x 4000 reaches 4069 and does not. Before, its box was empty and no sphere was ever picked.
+        static PlacedRef Sphere(uint id, float x, float y) =>
+            new(new FormKey(F.MasterKey, id), "PlacedObject", null, new Vec3(x, y, 0), new Vec3(0, 0, 0), 1f, F.S, false, false, false,
+                Primitive: new PlacedPrimitiveInfo("Sphere", new Vec3(40, 40, 40)), CollisionLayerIndex: 49);
+        var sAcross = Sphere(0xA06, 4070, 200); var sShort = Sphere(0xA07, 4000, 600);
+        var sGrids = new Dictionary<(int, int), Dictionary<FormKey, PlacedRef>>(nGrids) { [(0, 0)] = new[] { nAcross, nInside, sAcross, sShort }.ToDictionary(r => r.FormKey) };
+        var sPicked = NavcutReach.ForCell(e10, new[] { nHeld }, sGrids, r => r.CollisionLayerIndex == 49);
+        var sLeft = NavcutRule.NotModelled(sPicked);
+        t.Check("BN-R74 a navcut sphere held in a neighbour whose reach crosses into E10 is measured for E10 and listed as left out by the cut; one whose reach stops short is not",
+                sPicked.Any(r => r.FormKey == sAcross.FormKey) && sPicked.All(r => r.FormKey != sShort.FormKey)
+                && sLeft.Count == 1 && sLeft[0].Ref.FormKey == sAcross.FormKey,
+                string.Join(", ", sPicked.Select(r => $"{r.FormKey.ID:X3}")) + $"; left out {string.Join(", ", sLeft.Select(l => $"{l.Ref.FormKey.ID:X3}"))}");
 
         // The floor reach (FloorFeed.FloorReach) on its own fixture, through BlockWalk with the centre cells as targets.
         t.CheckReach("B-R", paths =>

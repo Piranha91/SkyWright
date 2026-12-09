@@ -32,13 +32,14 @@ static class NavcutRule
     /// <summary>The same, for a reference already known to be a navcut box or not.</summary>
     public static bool Obstacle(bool isNavcut) => !isNavcut;
 
-    /// <summary>Whether a navcut box placed anywhere in a cell's 3x3 reaches into the cell's square (<paramref name="grid"/>,
-    /// an exterior's grid; an interior's own boxes always do): its placed box overlaps the square in plan.</summary>
+    /// <summary>Whether a navcut primitive placed anywhere in a cell's 3x3 reaches into the cell's square (<paramref name="grid"/>,
+    /// an exterior's grid; an interior's own primitives always do): a box by its placed box, any other kind (a sphere, which
+    /// the cut leaves out, R43, R74) by its <see cref="Reach"/>, overlapping the square in plan.</summary>
     public static bool ReachesCell(PlacedRef r, (int X, int Y)? grid)
     {
         if (grid is not { } g) return true;
         if (r.Primitive is not { } prim) return false;
-        var box = SpatialOverlap.ToWorld(NavcutGeometry.ModelBox(prim), r.Position, r.Rotation, r.Scale);
+        var box = NavcutGeometry.Modelled(prim) ? SpatialOverlap.ToWorld(NavcutGeometry.ModelBox(prim), r.Position, r.Rotation, r.Scale) : Reach(r);
         float x0 = g.X * 4096f, y0 = g.Y * 4096f, x1 = x0 + 4096f, y1 = y0 + 4096f;
         return !box.IsEmpty && box.Max.X >= x0 && box.Min.X <= x1 && box.Max.Y >= y0 && box.Min.Y <= y1;
     }
