@@ -478,7 +478,7 @@ Geo Geometry(string rel)
     }
     if (bytes is null) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, "unresolved");
     var o = NifGeometry.Measure(bytes, includeTriangles: true);
-    if (o.Model is null) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, "unreadable");
+    if (o.Model is null) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, RouteGate.Unreadable);
     measured++;
     var m = o.Model;
     var render = m.Soup is { TriangleCount: > 0 and <= 200_000 } s ? s : null;
@@ -494,6 +494,9 @@ Geo Geometry(string rel)
         foreach (var v in solid.Vertices) box = box.Add(v);
         return geoCache[rel] = new Geo(box, true, true, solid, "collision");
     }
+    // R114: when the collision was not read whole the model stands in; one with no triangles or more than a probe reads
+    // leaves the shape unknown, which the route gate says (RouteGate.UnreadWhy)
+    if (render is null) return geoCache[rel] = new Geo(m.Bounds, m.HasCollision, true, null, m.Soup is { TriangleCount: > 0 } ? RouteGate.Oversized : RouteGate.CollisionUnread);
     return geoCache[rel] = new Geo(m.Bounds, m.HasCollision, true, render, "fallback");
 }
 
@@ -767,6 +770,16 @@ foreach (var (cellKey, tcell) in targetCells)
 
         var g = Geometry(bm.Mesh);
         if (g.Ok && g.Source == "none") { Judge(r.FormKey, cname, "NotMeasured", "no actor-solid collision"); noSolid++; continue; }
+        if (RouteGate.UnreadWhy(g.Source) is { } unreadWhy)
+        {
+            // R114: a shape the model read could not give goes to the gate with no columns (the set-aside and the stand first,
+            // then its reason), as stateprobe's oracle sends it; the row stays a not-judged row
+            var uWorld = SpatialOverlap.ToWorld(g.Box, eff.Position, eff.Rotation, eff.Scale);
+            var uStep = BlockRoute.Step(cellCut, bm.Type, null, uWorld, physicalTop, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, unreadWhy: unreadWhy);
+            if (uStep.Gate == RouteGate.Outcome.Door) { routeDoors++; Judge(r.FormKey, cname, "NotMeasured", uStep.Why); continue; }
+            if (uStep.Gate == RouteGate.Outcome.Movable) { routeMovable++; Judge(r.FormKey, cname, "NotMeasured", uStep.Why); continue; }
+            Judge(r.FormKey, cname, "NotJudged", uStep.Why); noGeo++; continue;
+        }
         if (!g.Ok || g.Box.IsEmpty || g.Soup is null || !g.HasCollision) { Judge(r.FormKey, cname, "NotJudged", $"its mesh gives no usable shape ({g.Source})"); noGeo++; continue; }
         if (g.Source == "collision") onCollision++; else onFallback++;
 

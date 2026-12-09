@@ -148,6 +148,20 @@ static class RouteGate
         return res;
     }
 
+    /// <summary>R114: the labels a probe (stateprobe's ReadObstacle, blockprobe's Geometry)'s model read gives a model whose shape it could not read: the NIF did not parse
+    /// (<see cref="Unreadable"/>); its actor-solid collision was not read whole and its model has no triangles
+    /// (<see cref="CollisionUnread"/>) or more than a probe reads (<see cref="Oversized"/>). Each goes to the gate with no
+    /// columns, so the gate's order and reason apply; any other label without a soup has no actor-solid geometry.</summary>
+    public const string Unreadable = "unreadable", CollisionUnread = "collision unread", Oversized = "oversized";
+
+    /// <summary>The gate's reason for a shape the model read could not give, by its label; null for any other label.</summary>
+    public static string? UnreadWhy(string source) => source switch
+    {
+        Unreadable or CollisionUnread => NavcutRule.ShapeUnreadWhy,
+        Oversized => NavcutRule.ShapeTooLargeWhy,
+        _ => null,
+    };
+
     /// <summary>R41's fallback, amended: do the route measured as cut and measured with the over-cut triangles kept whole give
     /// one answer? The game takes away at least the triangles a box covers whole and at most every triangle a box touches,
     /// so the ground as cut lies inside the game's and the game's inside the kept: along one path line the passage beside the

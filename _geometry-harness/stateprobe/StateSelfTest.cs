@@ -218,10 +218,10 @@ static class StateSelfTest
         // was not read whole and whose model is too large (its box known, away from the box), with a reason and key of its
         // own; the same as a Door, set aside first (the gate's order); one with no triangles in its model
         var postBox = new Aabb(new Vec3(-10, -10, 0), new Vec3(10, 10, 100), false);
-        var uParse = StepOf(new[] { navcutRef }, new Vec3(15, 15, 0), (null, Aabb.Empty), source: RouteObstacle.Unreadable);
-        var uLarge = StepOf(new[] { navcutRef }, new Vec3(400, 400, 0), (null, postBox), source: RouteObstacle.Oversized);
-        var uLargeDoor = StepOf(new[] { navcutRef }, new Vec3(400, 400, 0), (null, postBox), "Door", source: RouteObstacle.Oversized);
-        var uEmpty = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), (null, postBox), source: RouteObstacle.CollisionUnread);
+        var uParse = StepOf(new[] { navcutRef }, new Vec3(15, 15, 0), (null, Aabb.Empty), source: RouteGate.Unreadable);
+        var uLarge = StepOf(new[] { navcutRef }, new Vec3(400, 400, 0), (null, postBox), source: RouteGate.Oversized);
+        var uLargeDoor = StepOf(new[] { navcutRef }, new Vec3(400, 400, 0), (null, postBox), "Door", source: RouteGate.Oversized);
+        var uEmpty = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), (null, postBox), source: RouteGate.CollisionUnread);
         t.Check("ST-R114 the oracle's step sends a model it could not read to the gate: unparsed, Not tested as unread (key ShapeUnread); too large, Not tested with its own reason (key ShapeTooLarge); too large and a Door, set aside; collision not read whole and no model triangles, Not tested as unread",
                 uParse == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.ShapeUnreadWhy)
                 && NavcutRule.CoverageKey(uParse.Why) == "ShapeUnread"

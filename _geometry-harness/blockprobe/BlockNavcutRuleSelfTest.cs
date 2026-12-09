@@ -449,6 +449,23 @@ static class BlockNavcutRuleSelfTest
             t.Check("BN-R41c an object whose two measurements give one verdict on two different path lines is not tested, over-cut",
                     sPath.Gate == RouteGate.Outcome.NotTested && sPath.Why == NavcutRule.OverCutWhy,
                     $"step ({sPath.Gate}, {sPath.Why}); both ways: {Both(cornerCut, pathCols, pathWorld)}");
+            // BN-R114: blockprobe's own unread shapes take the gate's route through the loop's step, with no columns: on a cell
+            // no box cuts, a model too large to read is not tested with its own reason, and as a Door it is set aside; in the
+            // fence's place on T0, which the corner box removed, the stand comes first (Unreadable, as BN-R76). The labels: unparsed and collision
+            // unread are the unread reason, too large its own, a file not found none (its old row stays)
+            var (plainCut, _) = BlockRoute.CutOf(new[] { corridor }, Array.Empty<PlacedRef>(), null, Top, Top);
+            var largeWorld = new Aabb(new Vec3(-30, -13, 0), new Vec3(30, 147, 100), false);
+            var uLarge = BlockRoute.Step(plainCut, "Static", null, largeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes, unreadWhy: RouteGate.UnreadWhy(RouteGate.Oversized));
+            var uDoor = BlockRoute.Step(plainCut, "Door", null, largeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes, unreadWhy: RouteGate.UnreadWhy(RouteGate.Oversized));
+            var uNear = BlockRoute.Step(cornerCut, "Static", null, fence.World, Top, Ladder, ix => NavGraph.Build(ix).Nodes,
+                                        unreadWhy: RouteGate.UnreadWhy(RouteGate.Unreadable));
+            t.Check("BN-R114 the loop's step takes an unread model to the gate: too large, not tested with its own reason (key ShapeTooLarge); as a Door, set aside; near the cut, its stand first; the labels map to their reasons, a missing file to none",
+                    uLarge.Gate == RouteGate.Outcome.NotTested && uLarge.Why == NavcutRule.ShapeTooLargeWhy && NavcutRule.CoverageKey(uLarge.Why) == "ShapeTooLarge"
+                    && uDoor.Gate == RouteGate.Outcome.Door
+                    && uNear.Gate == RouteGate.Outcome.NotTested && uNear.Stand == NavcutRule.CutStand.Unreadable && uNear.Why == NavcutRule.UnreadableWhy
+                    && RouteGate.UnreadWhy(RouteGate.Unreadable) == NavcutRule.ShapeUnreadWhy && RouteGate.UnreadWhy(RouteGate.CollisionUnread) == NavcutRule.ShapeUnreadWhy
+                    && RouteGate.UnreadWhy(RouteGate.Oversized) == NavcutRule.ShapeTooLargeWhy && RouteGate.UnreadWhy("unresolved") is null,
+                    $"large ({uLarge.Gate}, {uLarge.Why}); door ({uDoor.Gate}); near ({uNear.Gate}, {uNear.Stand}, {uNear.Why})");
             // BN-R41d: the agreement rule both steps call (RouteGate.Agree): one verdict on two path lines 2 u apart is two
             // answers; one verdict on one line is one; NoLine is never one answer
             var lineA = RouteLine.None(LineStatus.NotAsked, "", 2, 22f) with { Points = new[] { new Vector2(0, 0), new Vector2(300, 0) } };

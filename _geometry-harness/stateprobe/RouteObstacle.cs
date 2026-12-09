@@ -13,19 +13,6 @@ static class RouteObstacle
                                          float[]? ladder = null, Func<float, float, float, float>? floorAt = null)
         => RouteGate.Decide(baseType, cell.Ground, columns, world, out why, out _, unreadWhy, ladder, () => floorAt);
 
-    /// <summary>R114: the labels Program.cs's model read gives a model whose shape it could not read: the NIF did not parse
-    /// (<see cref="Unreadable"/>); its actor-solid collision was not read whole and its model has no triangles
-    /// (<see cref="CollisionUnread"/>) or more than a probe reads (<see cref="Oversized"/>). Each goes to the gate with no
-    /// columns, so the gate's order and reason apply; any other label without a soup has no actor-solid geometry.</summary>
-    public const string Unreadable = "unreadable", CollisionUnread = "collision unread", Oversized = "oversized";
-
-    /// <summary>The gate's reason for a shape the model read could not give, by its label; null for any other label.</summary>
-    public static string? UnreadWhy(string source) => source switch
-    {
-        Unreadable or CollisionUnread => NavcutRule.ShapeUnreadWhy,
-        Oversized => NavcutRule.ShapeTooLargeWhy,
-        _ => null,
-    };
 
     /// <summary>The state's cut of the cell (NavCell.Cut): the present navcut primitives' boxes and the ones not modelled, at
     /// the cut's top and the band's nominal top. <see cref="Step"/> calls it, and so does the oracle for its empty-navmesh
@@ -57,7 +44,7 @@ static class RouteObstacle
     {
         var ni = CutOf(navs, cuts, cutTop, bandTop, memo);
         // R114: a shape the model read could not give goes to the gate (its set-aside and stand first, then its reason)
-        var unread = UnreadWhy(soupSource);
+        var unread = RouteGate.UnreadWhy(soupSource);
         if (unread is null && (soup is null || model.IsEmpty)) return new(StepOutcome.NoGeometry, null, $"no actor-solid geometry ({soupSource})");
         var world = SpatialOverlap.ToWorld(model, pos, rot, scale);
         // no triangles: its shape could not be read, which the gate says wherever it stands (R76)
