@@ -496,6 +496,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         var (a, whyA) = await NavmeshOf(navmesh, first);
         if (a is null) return whyA!;
+        NavRowOpened();   // P10: whoever asks (a row or the state tools), the last clash row's selection, marks and key entries go
         NavmeshGeometry? b = null; string? whyB = null;
         if (!standIn && !string.IsNullOrWhiteSpace(second) && !string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
             (b, whyB) = await NavmeshOf(navmesh, second);
