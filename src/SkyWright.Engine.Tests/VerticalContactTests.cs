@@ -187,10 +187,75 @@ public sealed class VerticalContactTests
         Assert.Equal(new[] { "floor 50" }, All(Box(0, 0, 50, 50, 50, 150),
             ("walls", Box(-10, -10, 0, 0, 100, 40).Concat(Box(-10, -10, 0, 100, 0, 40)).ToArray()), Floor()));
 
+    // ---- R86: a floor under a ceiling, shelf top or lid of the same model is a floor
+
+    static (string Name, T[] Tris) Hall() => ("hall", Sheet(-200, -200, 200, 200, 0).Concat(Sheet(-200, -200, 200, 200, 300)).ToArray());
+    static (string Name, T[] Tris) Ground(double z) => ("ground", Sheet(-1000, -1000, 1000, 1000, z));
+
+    /// <summary>A1: a box standing on a hall piece's floor (a sheet at 0; the same object has a ceiling sheet at 300), the
+    /// ground 100 below. The ceiling is not beside the box, so the floor is a floor: the box already rests on the hall.</summary>
+    [Fact]
+    public void A1_a_box_on_a_hall_pieces_floor_rests_on_it_though_the_piece_has_a_ceiling() =>
+        Assert.Equal("hall 0", Lower(Box(10, 50, 0, 30, 70, 20), Hall(), Ground(-100)));
+
+    /// <summary>A2 and A4: the same box 50 above the floor lands on it 50 down; 0.004 above (under the slack) it rests, and
+    /// 0.006 above it lowers 0.006: both end on the hall's floor, not on the ground under it.</summary>
+    [Fact]
+    public void A2_A4_the_box_above_the_halls_floor_lands_on_it_from_50_from_under_the_slack_and_from_just_over_it()
+    {
+        Assert.Equal("hall 50", Lower(Box(10, 50, 50, 30, 70, 70), Hall(), Ground(-100)));
+        Assert.Equal("hall 0", Lower(Box(10, 50, 0.004, 30, 70, 20.004), Hall(), Ground(-100)));
+        Assert.Equal("hall 0.006", Lower(Box(10, 50, 0.006, 30, 70, 20.006), Hall(), Ground(-100)));
+    }
+
+    /// <summary>A3: a cupboard (a shelf sheet at 0 and a top sheet at 40, one object) with a box 20 high on the shelf, the
+    /// ground 30 below: the box rests on the shelf.</summary>
+    [Fact]
+    public void A3_a_box_on_a_cupboards_shelf_rests_on_it_under_the_cupboards_top() =>
+        Assert.Equal("cupboard 0", Lower(Box(10, 10, 0, 30, 30, 20),
+            ("cupboard", Sheet(0, 0, 50, 50, 0).Concat(Sheet(0, 0, 50, 50, 40)).ToArray()), Ground(-30)));
+
+    /// <summary>A1's mirror: the hall piece is lowered, with a box 0..20 standing inside it on its floor and the ground 400
+    /// below. Its floor leaves the box; its ceiling comes down onto the box 280 down. R87: with the box's underside 0.004 or
+    /// 0.006 under the hall's floor (under and over the slack) the floor still passes it, and the ceiling meets the box.</summary>
+    [Fact]
+    public void A1_mirrored_a_hall_piece_lowered_over_a_box_standing_in_it_stops_when_its_ceiling_meets_the_box()
+    {
+        Assert.Equal("box 280", Lower(Hall().Tris, ("box", Box(10, 50, 0, 30, 70, 20)), Ground(-400)));
+        Assert.Equal("box 280.004", Lower(Hall().Tris, ("box", Box(10, 50, -0.004, 30, 70, 19.996)), Ground(-400)));
+        Assert.Equal("box 280.006", Lower(Hall().Tris, ("box", Box(10, 50, -0.006, 30, 70, 19.994)), Ground(-400)));
+    }
+
+    /// <summary>The third clause alone: a box 0..20 touching a hall piece's ceiling from below (the piece's ceiling sheet at
+    /// 20, its floor sheet at -280), the ground under that. The box's top is beside the piece, not under it: the box leaves
+    /// the ceiling and lands on the piece's floor 280 down.</summary>
+    [Fact]
+    public void A_box_touching_a_hall_pieces_ceiling_from_below_lowers_280_onto_its_floor() =>
+        Assert.Equal("hall 280", Lower(Box(10, 50, 0, 30, 70, 20),
+            ("hall", Sheet(-200, -200, 200, 200, -280).Concat(Sheet(-200, -200, 200, 200, 20)).ToArray()), Ground(-400)));
+
+    /// <summary>Case 12 with a box taller than the shelf's back wall (the box 10..50, the wall up to 30): the shelf still leaves
+    /// the box and lands 5 down on the floor.</summary>
+    [Fact]
+    public void W1_tall_a_shelf_under_a_box_taller_than_its_back_wall_still_lowers_5_onto_the_floor()
+    {
+        var shelf = Box(0, 0, 5, 100, 100, 10).Concat(Box(90, 0, 10, 100, 100, 30)).ToArray();
+        Assert.Equal(new[] { "floor 5" }, All(shelf, ("box", Box(40, 20, 10, 90, 80, 50)), Floor()));
+    }
+
+    /// <summary>A known limit, pinned as what the owner answers: a panel with no thickness standing on a one-sided floor
+    /// exactly in the plane of the same model's wall. The wall rises beside the panel from every contact, so each reads as the
+    /// wall's foot beside the panel and is discarded: the panel goes through the floor to the ground 100 below.</summary>
+    [Fact]
+    public void Limit_a_panel_standing_in_the_plane_of_a_models_wall_goes_through_that_models_one_sided_floor() =>
+        Assert.Equal("ground 100", Lower(Panel(0, 20, 60, 0, 50),
+            ("room", Sheet(-200, -200, 200, 200, 0).Concat(Panel(0, -200, 200, 0, 300)).ToArray()), Ground(-100)));
+
     // ---- the slack, stated once
 
     /// <summary>A sheet 0.004 under a table top's height is a touch (it rests on the top); one 0.008 under is past the slack
-    /// (0.005 here), so the top is a surface above it and what stops it is the slab's underside, 4.992 down.</summary>
+    /// (0.005 here), so the top is a surface above it. The sheet then leaves the slab through its underside (it does not come
+    /// down onto an underside) and what stops it is the pedestal's top under the slab, 4.992 down.</summary>
     [Fact]
     public void A_surface_within_the_slack_is_a_touch_and_one_past_it_is_not()
     {

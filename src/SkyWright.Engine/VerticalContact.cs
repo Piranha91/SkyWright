@@ -13,13 +13,20 @@ namespace SkyWright.Engine;
 /// lowered set comes down onto the other there and going further would put part of it into or through the other.</para>
 /// <list type="number">
 /// <item>Read on the vertical line through the contact, never from winding or normals (models are not reliably wound). A
-/// contact can stop the drop only where the lowered set comes down ONTO the other: it is discarded when, on that line, the
-/// lowered set has surface below the contact and none above, or the other has surface above it and none below (a table
-/// lowered from under a plate; a box's top passing a neighbour's underside; a shelf leaving the box that stands on it, case
-/// 12, and a chest leaving a lid whose skirt hangs beside it). Surface at the contact's own height, within the slack, counts
-/// as neither above nor below. It is also discarded when both have a vertical surface running on from the contact the same
-/// way: they slide along a shared wall (a box flush against a wall, at the wall's own inner edges). This is asked of a contact
-/// already touching and of every boundary contact.</item>
+/// contact can stop the drop only where the lowered set comes down ONTO the other. Asked of every contact, it is discarded
+/// when, on that line, any of these holds (<see cref="ComesDownOnto"/>; corrected 2026-12-09 after review, R86 and R87):
+/// the two are apart there (the lowered set has no surface above the contact and the other none below it, and one of them
+/// has more surface on the line: a table lowered from under a plate, the lower of two stacked boxes, a shelf leaving the
+/// box that stands on it, case 12); the other's underside is beside the lowered set (the other has no surface below, and
+/// has surface above within the lowered set's own height above the contact on that line: a hall piece lowered over a box
+/// standing in it passes the box with its floor and stops with its ceiling); or the mirror, the lowered set's top is beside
+/// the other (the lowered set has no surface above, and has surface below within the other's own depth below the contact: a
+/// box touching a room's ceiling from below). What is NOT discarded is a floor with the same model's ceiling, shelf top or
+/// lid somewhere above what stands on it: that surface is beyond the lowered set's own top, so the floor is a floor.
+/// Surface at the contact's own height, within the slack, counts as neither above nor below; a vertical face along the
+/// line counts over its whole span. A contact already touching, and every boundary contact, is also discarded when both
+/// have a vertical surface running on from it the same way: they slide along a shared wall (a box flush against a wall, at
+/// the wall's own inner edges; a chest leaving a lid whose skirt hangs beside it).</item>
 /// <item>An ordinary contact (a corner over the inside of a triangle, two edges crossing inside both, seen from above) that is
 /// left stops.</item>
 /// <item>A boundary contact (at a triangle's edge, at an edge's end, edges along one another, anything in one vertical plane;
@@ -37,7 +44,10 @@ namespace SkyWright.Engine;
 /// tables overlapping seen from above, tops level) are not read as resting on one another: neither comes down onto the other
 /// on the line through such a contact. The crossing read made before a drop is what answers for them, not this rule. (b) The
 /// line is the whole vertical line, so an object shaped like a C whose lower jaw carries a sheet with no thickness reads as
-/// already resting where it would in truth move away from the sheet: the cautious answer.</para></summary>
+/// already resting where it would in truth move away from the sheet: the cautious answer. (c) A panel with no thickness
+/// standing on a one-sided floor exactly in the plane of the same model's wall: the wall rises beside the panel from every
+/// contact with the floor, so each reads as the wall's foot beside the panel and the panel is lowered through that floor to
+/// what lies under it.</para></summary>
 public static class VerticalContact
 {
     /// <summary>The one slack, in height and in plan: 0.005 units plus 1e-7 of the coordinate's size (about two float steps, so
@@ -192,14 +202,20 @@ public static class VerticalContact
     /// a vertical surface (a triangle seen edge-on) running on from the contact upward or downward.</summary>
     record struct OnLine(bool Above, bool Below, bool RunsUp, bool RunsDown);
 
-    static OnLine Line(IReadOnlyList<Tri> tris, IReadOnlyList<int>? groupOf, int g, List<int> ids, double x, double y, double z, double zt)
+    /// <summary>What a set has on the vertical line through a contact; <paramref name="spans"/> receives every stretch of it
+    /// there (one height for a triangle with area seen from above, bottom to top for one seen edge-on, which counts over its
+    /// whole span).</summary>
+    static OnLine Line(IReadOnlyList<Tri> tris, IReadOnlyList<int>? groupOf, int g, List<int> ids, double x, double y, double z, double zt,
+                       List<(double Lo, double Hi)> spans)
     {
         var r = new OnLine();
+        spans.Clear();
         foreach (var id in ids)
         {
             if (groupOf is not null && groupOf[id] != g) continue;
             int kind = Column(tris[id], x, y, out double lo, out double hi, out _);
             if (kind == 0) continue;
+            spans.Add((lo, hi));
             r.Above |= hi > z + zt;
             r.Below |= lo < z - zt;
             if (kind == 2)
@@ -216,17 +232,16 @@ public static class VerticalContact
     {
         double tol = Slack(Math.Max(Math.Abs(h.X), Math.Abs(h.Y))), zt = Slack(h.Z);
         double zs = h.Z - h.Gap;   // the contact's height on the other set
-        if (h.Boundary || h.Gap == 0)
-        {
-            mGrid.Near(h.X, h.Y, h.X, h.Y, pad, ids);
-            var m = Line(mt, null, 0, ids, h.X, h.Y, h.Z, zt);
-            sGrid.Near(h.X, h.Y, h.X, h.Y, pad, ids);
-            var s = Line(st, sg, h.Group, ids, h.X, h.Y, zs, zt);
-            // 1. the lowered set does not come down onto the other here
-            if (ComesDownOnto(m, s) is false) return false;
-            // ... or the two slide along a shared vertical surface
-            if ((m.RunsUp && s.RunsUp) || (m.RunsDown && s.RunsDown)) return false;
-        }
+        // 1. the lowered set does not come down onto the other here: asked of every contact (R87), so the answer does not
+        // turn on whether a gap is under the slack
+        var ms = new List<(double Lo, double Hi)>(); var ss = new List<(double Lo, double Hi)>();
+        mGrid.Near(h.X, h.Y, h.X, h.Y, pad, ids);
+        var m = Line(mt, null, 0, ids, h.X, h.Y, h.Z, zt, ms);
+        sGrid.Near(h.X, h.Y, h.X, h.Y, pad, ids);
+        var s = Line(st, sg, h.Group, ids, h.X, h.Y, zs, zt, ss);
+        if (!ComesDownOnto(m, ms, h.Z, s, ss, zs, zt)) return false;
+        // ... or the two slide along a shared vertical surface (a contact already touching, and every boundary contact)
+        if ((h.Boundary || h.Gap == 0) && ((m.RunsUp && s.RunsUp) || (m.RunsDown && s.RunsDown))) return false;
         // 2. an ordinary contact stops
         if (!h.Boundary) return true;
         // 3. a boundary contact stops unless, seen from above, the parts of the two that meet there lie on opposite sides of a
@@ -247,9 +262,37 @@ public static class VerticalContact
         return false;
     }
 
-    /// <summary>Test 1's first half, in one place: false when the lowered set has surface below the contact and none above, or
-    /// the other has surface above it and none below.</summary>
-    static bool ComesDownOnto(OnLine moving, OnLine other) => !(moving.Below && !moving.Above) && !(other.Above && !other.Below);
+    /// <summary>Test 1's first half, in one place (R86): false when, on the vertical line through the contact (the lowered set's
+    /// point at <paramref name="zm"/>, the other's at <paramref name="zo"/>; above and below are strict, past the slack),
+    /// <list type="bullet">
+    /// <item>the two are apart: the lowered set has no surface above and the other none below, and one of them has more
+    /// surface there (the lowered set below, or the other above); two bare sheets still meet;</item>
+    /// <item>the other's underside is beside the lowered set: the other has no surface below, and has surface above within
+    /// the lowered set's own height above the contact (up to its highest surface on the line). A ceiling far above a box
+    /// standing on the same model's floor is not beside the box, so the floor stops it;</item>
+    /// <item>the mirror, the lowered set's top beside the other: the lowered set has no surface above, and has surface below
+    /// within the other's own depth below the contact.</item>
+    /// </list></summary>
+    static bool ComesDownOnto(OnLine moving, List<(double Lo, double Hi)> movingSpans, double zm,
+                              OnLine other, List<(double Lo, double Hi)> otherSpans, double zo, double zt)
+    {
+        if (!moving.Above && !other.Below && (moving.Below || other.Above)) return false;
+        if (!other.Below && other.Above)
+        {
+            double height = 0;   // the lowered set's own height above the contact on this line
+            foreach (var (_, hi) in movingSpans) height = Math.Max(height, hi - zm);
+            foreach (var (lo, hi) in otherSpans)
+                if (hi > zo + zt && lo <= zo + height + zt && height > zt) return false;
+        }
+        if (!moving.Above && moving.Below)
+        {
+            double depth = 0;   // the other's own depth below the contact on this line
+            foreach (var (lo, _) in otherSpans) depth = Math.Max(depth, zo - lo);
+            foreach (var (lo, hi) in movingSpans)
+                if (lo < zm - zt && hi >= zm - depth - zt && depth > zt) return false;
+        }
+        return true;
+    }
 
     /// <summary>Whether some line through the contact has one wedge on one side of it and the other wedge on the other (corners
     /// on the line itself count for neither side).</summary>

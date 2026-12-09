@@ -26,6 +26,39 @@ public sealed class DropContactRuleTests
         return first;
     }
 
+    /// <summary>A flat sheet with no thickness at height <paramref name="z"/>, 400 by 400 about the origin.</summary>
+    static RefOcclusion Sheet(uint id, string name, float z)
+    {
+        var r = new SceneRef("meshes\\test.nif", new Vec3(0, 0, z),new Vec3(0, 0, 0), 1f, false, RefKey: Boxes.Key(id), BaseEditorId: name);
+        var ro = new RefOcclusion { Ref = r };
+        var corners = new[] { new Vector3(-200, -200, z), new Vector3(200, -200, z), new Vector3(200, 200, z), new Vector3(-200, 200, z) };
+        var mesh = new GlMesh();
+        var ps = new PickShape { Kind = PickKind.Ref, Verts = corners.Select(TexturedScene.YUp).ToArray(), Tris = new[] { 0, 1, 2, 0, 2, 3 }, Ref = r, Mesh = mesh };
+        ps.ComputeBounds();
+        ro.Meshes.Add(mesh); ro.Shapes.Add(ps);
+        ro.Min = corners.Aggregate(Vector3.Min); ro.Max = corners.Aggregate(Vector3.Max);
+        return ro;
+    }
+
+    /// <summary>R86 (A1): a box standing on a hall piece's floor (a sheet at 100; the same object has a ceiling sheet at 400),
+    /// the terrain 100 below the floor. The piece's ceiling does not make its floor an underside: the box already rests on the
+    /// hall, and nothing is staged. Before the correction Drop lowered it 100 through the floor onto the terrain.</summary>
+    [Fact]
+    public void A_box_on_a_hall_pieces_floor_already_rests_on_it_though_the_piece_has_a_ceiling()
+    {
+        var hall = Join(Sheet(0xB70, "TestHall", 100), Sheet(0xB70, "TestHall", 400));
+        var box = Boxes.Box(0xB71, new Vec3(20, 60, 100), new Vector3(10, 10, 10));                                 // z 100..120, on the floor
+        var (s, v, shapes) = Scene(hall, box);
+        var (a, said, _) = WorkbenchHost.DropOn(s, shapes, box.Ref.RefKey, v, terrainOn: true);
+        Assert.Equal("TestBox already rests on TestHall; there is nothing to lower.", said);
+        Assert.True(a.Rests);
+        Assert.Empty(s.Pending);
+        // the same box 50 above the floor lands on the floor, not on the terrain under it
+        var high = Boxes.Box(0xB71, new Vec3(20, 60, 150), new Vector3(10, 10, 10));
+        var (s2, v2, shapes2) = Scene(Join(Sheet(0xB70, "TestHall", 100), Sheet(0xB70, "TestHall", 400)), high);
+        Assert.Equal("Lowered TestBox 50 units onto TestHall.", WorkbenchHost.DropOn(s2, shapes2, high.Ref.RefKey, v2, terrainOn: true).Said);
+    }
+
     /// <summary>A wall with no thickness in the plane x = 0, from y -50 to 50.</summary>
     static RefOcclusion Panel(uint id, string name, float z0, float z1)
     {
