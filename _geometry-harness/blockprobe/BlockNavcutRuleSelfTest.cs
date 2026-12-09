@@ -473,6 +473,31 @@ static class BlockNavcutRuleSelfTest
                     gA5.G == RouteGate.Outcome.OverCut && sA5.Gate == RouteGate.Outcome.Measure && sA5.Cut is { } a5c && a5c.Verdict == RouteCutVerdict.NoLine
                     && a5c.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
                     $"gate {gA5.G}; step ({sA5.Gate}, {sA5.Why}, {sA5.Cut}); both ways: {Both(a5Cut, a5Cols, a5World)}");
+            // BN-A4 (the reviewer's cell, its heights inside the probe range: up to 95 - 58.4 + 128): floor z 0, a balcony
+            // z 100 over a crate z 0..95, low ground z -30 and a raised triangle z 150 over-cut by a box at its corner. On the
+            // cut (150 removed) the storey is -30..100, middle 35, and the crate's cells take the floor at 0, so it touches
+            // cells; on the whole navmesh the storey is -30..150, middle 60, they take the balcony, and nothing is touched. Asked on the whole navmesh alone, the gate said "never enters"
+            NavmeshGeometry Quad(uint id, float x0, float y0, float x1, float y1, float z) => new(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), id),
+                new[] { new Vec3(x0, y0, z), new Vec3(x1, y0, z), new Vec3(x1, y1, z), new Vec3(x0, y1, z) },
+                new[] { new NavTri(0, 1, 2, 0, -1, -1, 1), new NavTri(0, 2, 3, 0, 0, -1, -1) },
+                new Vec3(x0, y0, z), new Vec3(x1, y1, z), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+            var a4Raised = new NavmeshGeometry(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x80C),
+                new[] { new Vec3(100, 100, 150), new Vec3(250, 100, 150), new Vec3(100, 250, 150) },
+                new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+                new Vec3(100, 100, 150), new Vec3(250, 250, 150), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+            var a4Box = new PlacedRef(new FormKey(BoxMod, 0x925), "PlacedObject", null, new Vec3(100, 100, 150), new Vec3(0, 0, 0), 1f, null, false, false, false,
+                                      Primitive: new PlacedPrimitiveInfo("Box", new Vec3(40, 40, 200)), CollisionLayerIndex: 49);
+            var (a4Cut, _) = BlockRoute.CutOf(new[] { Quad(0x809, 0, 260, 600, 600, 0), Quad(0x80A, 280, 280, 360, 360, 100), Quad(0x80B, 400, 400, 500, 500, -30), a4Raised },
+                                              new[] { a4Box }, null, Top, Top);
+            var a4Crate = BoxSoup(10, 10, 0, 95); var a4At = new Vec3(320, 320, 0);
+            var a4Cols = BlockRoute.Columns(a4Crate.Soup, a4At, new Vec3(0, 0, 0), 1f)!; var a4World = SpatialOverlap.ToWorld(a4Crate.Model, a4At, new Vec3(0, 0, 0), 1f);
+            var gA4 = Gate(a4Cut, a4Cols, a4World);
+            var a4Whole = RouteConnectivity.Measure(a4Cut.Whole!.Value, a4Cols, a4World, RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep, Top, Ladder);
+            var a4AsCut = RouteConnectivity.Measure(a4Cut.Index, a4Cols, a4World, RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep, Top, Ladder);
+            t.Check("BN-A4 a crate the measurement on the cut touches is not 'never enters' though the whole navmesh's one storey puts it under a balcony",
+                    a4Cut.CutPerBox[0] > 0 && a4Whole.Judged && a4Whole.Storeys == 1 && a4Whole.Touched == 0 && a4AsCut.Touched > 0
+                    && gA4.G == RouteGate.Outcome.OverCut,
+                    $"cut {a4Cut.CutPerBox[0]}; whole judged {a4Whole.Judged} storeys {a4Whole.Storeys} touched {a4Whole.Touched}; as cut judged {a4AsCut.Judged} storeys {a4AsCut.Storeys} touched {a4AsCut.Touched}; gate {gA4}");
             // BN-R41c: "agree" is the same verdict and the same path. R41's post on T1 at (400, 400), with T0 over-cut in its
             // window: whether T0 is walkable moves the path line the post is judged against
             var pathPost = BoxSoup(10, 10, 0, 100); var pathAt = new Vec3(400, 400, 0);

@@ -117,6 +117,8 @@ static class RouteGate
         string? fallback = notModelled ?? (overCut ? NavcutRule.OverCutWhy : null);
         if (fallback is not null)
         {
+            // A-4: "never enters" only when neither the measurement on the cut nor the one on the whole navmesh touches a cell
+            // (on the over-cut path too; R110's rug under the step still never enters)
             if (ladder is not null && TouchesGround(cut, columns, world, ladder, floorOf?.Invoke()) == false) { why = NeverEntersWhy; return Outcome.NeverEnters; }
             why = fallback;
             return overCut ? Outcome.OverCut : Outcome.NotTested;   // over-cut: the caller measures both ways (Agree)
@@ -189,8 +191,11 @@ static class RouteGate
     /// <summary>R124: does the route measurement find the object on any walkable ground, kept or cut away? The measurement
     /// itself (<see cref="RouteConnectivity.Measure"/>, with the probes' margin, step, clearance and the cut's top, on the
     /// caller's floor) on the cell's whole navmesh (<see cref="CellCut.Whole"/>): it stands the band on the floor read and
-    /// reads every raster cell whole, so no inset and no navmesh-relative band narrows it, and its ground holds the cut's.
-    /// True when it touched a cell; false when it judged a window of one storey and touched none; null otherwise. The
+    /// reads every raster cell whole, so no inset and no navmesh-relative band narrows it. A-4: more ground does not mean
+    /// more cells touched (extra triangles can join floors into one storey and move the floor a cell takes), so it is asked
+    /// on the cut too (BN-A4). True when either touched a cell; false when the whole navmesh judged a window of one storey
+    /// and neither touched any (a cut not judged gives no verdict, so "never enters" drops none: R110's rug); null
+    /// otherwise. The
     /// measurement reports its worst storey and an unjudged storey never masks a judged one, so with two storeys "touched
     /// none" can hide one it stands on that could not be judged (a post on a small upper navmesh): that is not an answer.</summary>
     public static bool? TouchesGround(CellCut cut, MeshColumnIndex columns, Aabb world, float[] ladder, Func<float, float, float, float>? floorAt)
@@ -198,6 +203,8 @@ static class RouteGate
         if (cut.Whole is not { } whole) return null;
         var f = RouteConnectivity.Measure(whole.Value, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder, floorAt: floorAt);
         if (f.Touched > 0) return true;
+        var c = RouteConnectivity.Measure(cut.Index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder, floorAt: floorAt);
+        if (c.Touched > 0) return true;
         return f.Judged && f.Storeys == 1 ? false : null;
     }
 
