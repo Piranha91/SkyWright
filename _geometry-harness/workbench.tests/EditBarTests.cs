@@ -116,4 +116,9 @@ public sealed class EditBarTests
         Assert.Equal("2 staged edits on 1 object", WorkbenchHost.StagedWords(2, 1));
         Assert.Equal("3 staged edits on 2 objects", WorkbenchHost.StagedWords(3, 2));
     }
+
+    /// <summary>P15: the Context panel's placeholder said "reference"; the app's word is "object".</summary>
+    [Fact]
+    public void The_context_placeholder_says_object()
+        => Assert.Equal("Select an object to see its doors, what names it, what rests on it and the navmesh under it.", WorkbenchHost.ContextPlaceholder);
 }

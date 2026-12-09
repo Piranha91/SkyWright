@@ -3605,16 +3605,19 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>The context panel's refusal while no Output Folder is chosen: its reads go through the patch writer (C6).</summary>
+    /// <summary>P15: the Context panel's words with nothing selected, in the app's word ("object").</summary>
+    internal const string ContextPlaceholder = "Select an object to see its doors, what names it, what rests on it and the navmesh under it.";
+
     internal const string ContextNeedsOutputFolder = "Its context is read through the patch writer, which opens once an Output Folder is chosen on the Start page.";
 
     void Line(string text, System.Windows.Media.Brush? colour = null) =>
-        _contextRows.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0), Foreground = colour ?? System.Windows.Media.Brushes.Black });
+        _contextRows.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0), Foreground = colour ?? Theme.Brush(Theme.Text) });   // P15: readable on the dark panel
 
     void FillContext()
     {
         var scene = (IWorkbenchScene)this;
         _contextRows.Children.Clear();
-        if (_session.Selected is not { } k) { Line("Select a reference to see its doors, what names it, what rests on it and the navmesh under it."); _viewState.HighlightNav(Array.Empty<(Vector3, Vector3, Vector3)>()); return; }
+        if (_session.Selected is not { } k) { Line(ContextPlaceholder, Theme.Brush(Theme.Dim)); _viewState.HighlightNav(Array.Empty<(Vector3, Vector3, Vector3)>()); return; }
         var key = k.ToString();
         if (ContextCache.Read(scene, key) is not { } read) { Line("This scene has no write target to read the context from; open it from the launcher's profile."); return; }
         if (!read.IsCompleted)
@@ -3627,8 +3630,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // Output Folder: that case in the panel's own words, short enough to fit (C6); any other refusal as it is
         if (read.IsFaulted)
         {
-            Line(TargetFromEnv() is { Output: null } ? ContextNeedsOutputFolder : "Its context cannot be read: " + read.Exception!.GetBaseException().Message,
-                 System.Windows.Media.Brushes.Firebrick);
+            // P15: no Output Folder yet is information, said in the dim colour; a read that failed stays red
+            bool noFolder = TargetFromEnv() is { Output: null };
+            Line(noFolder ? ContextNeedsOutputFolder : "Its context cannot be read: " + read.Exception!.GetBaseException().Message,
+                 noFolder ? Theme.Brush(Theme.Dim) : System.Windows.Media.Brushes.Firebrick);
             return;
         }
         var a = read.Result;
