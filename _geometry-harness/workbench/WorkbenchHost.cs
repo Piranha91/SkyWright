@@ -273,6 +273,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     // ---- the view's key: what each colour and box in the view is (walkthrough problem 5) ----------------------------------
     readonly WrapPanel _key = new() { Margin = new Thickness(6, 2, 6, 0) };
+    /// <summary>The key shows about three lines and scrolls past them, so the bar's tools keep their place.</summary>
+    const double KeyMaxHeight = 66;
 
     static string NameOf(RefOcclusion ro) => (ro.Ref.BaseEditorId is { Length: > 0 } b ? b + " " : "") + ro.Ref.RefKey;
 
@@ -603,18 +605,22 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         topRow.Children.Add(fps); topRow.Children.Add(weather); topRow.Children.Add(grids); topRow.Children.Add(_layerBar.Element);
         DockPanel.SetDock(topRow, Dock.Top);
         bar.Children.Add(topRow);
+        // the view tools and the edit row (Drop to surface among them) take their place next, so a long key or status never
+        // pushes them out of a fixed-height bar (C13 made the key longer); the key scrolls past three lines
+        bar.Children.Add(tools);
         _fpsText.Width = double.NaN; _fpsText.Margin = new Thickness(8, 0, 8, 2);
         DockPanel.SetDock(_fpsText, Dock.Top);
         bar.Children.Add(_fpsText);
-        DockPanel.SetDock(_key, Dock.Top);
-        bar.Children.Add(_key);
+        var keyScroll = new ScrollViewer { Content = _key, MaxHeight = KeyMaxHeight, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                                           HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        DockPanel.SetDock(keyScroll, Dock.Top);
+        bar.Children.Add(keyScroll);
         // the status line with the write buttons beside it has its own row under the layer toggles: the edits list fills what is
         // left, so a fixed-height bar whose tools wrap onto more rows never squeezes Write patch and its count out of sight
         var writeRow = new DockPanel();
         writeRow.Children.Add(buttons); writeRow.Children.Add(_status);
         DockPanel.SetDock(writeRow, Dock.Top);
         bar.Children.Add(writeRow);
-        bar.Children.Add(tools);
         if (!ReadOnly) bar.Children.Add(pendingPanel);
 
         // The view: a Win32 child window drawn with the scene's own context (NativeGlHost says why not GLWpfControl).
