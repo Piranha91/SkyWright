@@ -252,6 +252,9 @@ public sealed class PluginChoiceLauncherTests : IDisposable
                 Assert.Contains("Main.esp", labels);
                 var extra = FindAll<CheckBox>(ui).Single(c => c.ToolTip is string s && s.StartsWith("MO2 has Extra.esp unchecked"));
                 Assert.False(extra.IsChecked);
+                // R15: a plugin's own tip says what leaving it out keeps in
+                Assert.Contains(FindAll<CheckBox>(ui), c => c.ToolTip as string
+                    == "check Main.esp with the mod; unticked, it is left out of the scan's load order with its archives, but the loose files in the mod's folder still load");
                 var host = new Border { Width = 520, Height = 760, Background = Theme.Brush(Theme.Back), Child = ui };
                 host.Resources.MergedDictionaries.Add(Theme.Copy());
                 System.Windows.Documents.TextElement.SetForeground(host, Theme.Brush(Theme.Text));

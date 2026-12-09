@@ -189,7 +189,8 @@ internal static class ReportChoice
     }
 
     /// <summary>Item 59: which plugins the scan checked where only some of a mod's were ticked, from the scan's own entry
-    /// ("Checked only Main.esp of Multi."); null for a scan of whole mods. An entry that cannot be read says so.</summary>
+    /// ("Checked only Main.esp of Multi."), and that the mod's loose files stayed in (R15: an unticked plugin leaves with its
+    /// archives, the folder's loose files still load); null for a scan of whole mods. An entry that cannot be read says so.</summary>
     internal static string? PluginsChecked(string resultsDir)
     {
         if (Up(resultsDir, "entry.json") is not { } f) return null;
@@ -203,7 +204,8 @@ internal static class ReportChoice
                              ? m.Value.EnumerateArray().Select(e => e.GetString()).OfType<string>().ToList() : new List<string>()))
                          .Where(m => m.Plugins.Count > 0)
                          .Select(m => $"{Names(m.Plugins)} of {m.Name}").ToList();
-            return parts.Count == 0 ? null : $"Checked only {string.Join("; ", parts)}.";
+            return parts.Count == 0 ? null
+                 : $"Checked only {string.Join("; ", parts)}. The loose files in {(parts.Count == 1 ? "the mod's folder" : "those mods' folders")} still load.";
         }
         catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
         {

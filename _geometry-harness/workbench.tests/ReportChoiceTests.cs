@@ -392,7 +392,10 @@ public sealed class ReportChoiceTests
             Assert.Null(ReportChoice.PluginsChecked(bundle));   // whole mods
             File.WriteAllText(Path.Combine(dir, "entry.json"),
                 """{ "schema": 1, "selection": { "mods": ["Multi", "Two"], "plugins": { "Multi": ["Main.esp"], "Two": ["B.esp", "C.esm"] } } }""");
-            Assert.Equal("Checked only Main.esp of Multi; B.esp and C.esm of Two.", ReportChoice.PluginsChecked(bundle));
+            Assert.Equal("Checked only Main.esp of Multi; B.esp and C.esm of Two. The loose files in those mods' folders still load.", ReportChoice.PluginsChecked(bundle));
+            File.WriteAllText(Path.Combine(dir, "entry.json"),
+                """{ "schema": 1, "selection": { "mods": ["Multi", "A"], "plugins": { "Multi": ["Main.esp"] } } }""");
+            Assert.Equal("Checked only Main.esp of Multi. The loose files in the mod's folder still load.", ReportChoice.PluginsChecked(bundle));
             File.WriteAllText(Path.Combine(dir, "entry.json"), "{ not json");
             Assert.StartsWith("Which plugins this scan checked cannot be read from ", ReportChoice.PluginsChecked(bundle));
         }
