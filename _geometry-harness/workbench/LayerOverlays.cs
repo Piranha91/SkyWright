@@ -161,9 +161,20 @@ internal sealed class MarkerGizmos : IRenderOverlay
     /// <summary>The shapes' own alphas run from 0.2 (a light's outer shell) to 1; the faintest are lifted to this so they read
     /// over the scene, and alphas are drawn in steps of <see cref="AlphaStep"/> (one draw each). A trigger's volume, often
     /// hundreds of units across, is fainter so what stands inside it still reads.</summary>
-    internal const float MinAlpha = 0.3f, MaxAlpha = 0.85f, AlphaStep = 0.1f, VolumeAlpha = 0.2f;
+    internal const float MinAlpha = 0.3f, MaxAlpha = 0.85f, AlphaStep = 0.1f, VolumeAlpha = 0.1f;
     internal bool Enabled;
     readonly List<OverlayLineSegment> _lines = new();
+    /// <summary>C13: a box volume's 12 edges, solid in its colour and hidden behind what stands in front (its faces are faint).</summary>
+    readonly List<OverlayLineSegment> _edges = new();
+    internal readonly DepthRibbons EdgeRibbons = new();
+
+    /// <summary>C13: what the layer draws in a colour of its own, grouped by kind and colour, with the places in each: every
+    /// volume (in its primitive's colour, or a navcut box's teal) and every model drawn in one tint (the dragon). The key
+    /// has one entry per group, its swatch the colour drawn; markers drawn in their models' own colours are one more entry.</summary>
+    internal sealed record ColourGroup(string Kind, GlVec3 Colour, bool Volume, IReadOnlyList<FormKey> Places);
+    internal IReadOnlyList<ColourGroup> ColourGroups { get; private set; } = Array.Empty<ColourGroup>();
+    /// <summary>How many shown places are drawn in their models' own colours (C13).</summary>
+    internal int OwnColoured { get; private set; }
     readonly List<float> _diamonds = new();
     readonly List<MarkerPlace> _places;
     MarkerShape[] _shapes;
@@ -269,9 +280,16 @@ internal sealed class MarkerGizmos : IRenderOverlay
     /// <summary>Draw again from the places whose kind the menu has on.</summary>
     internal void Rebuild()
     {
-        _lines.Clear(); _diamonds.Clear(); _shells.Clear();
+        _lines.Clear(); _diamonds.Clear(); _shells.Clear(); _edges.Clear(); EdgeRibbons.Changed();
         var byAlpha = new SortedDictionary<int, Dictionary<(int, int, int), List<float>>>();
-        int tris = 0;
+        var groups = new Dictionary<(string Kind, GlVec3 Colour, bool Volume), List<FormKey>>();
+        void Group(MarkerPlace pl, Vector3 c, bool volume)
+        {
+            var k = (pl.Kind, new GlVec3(c.X, c.Y, c.Z), volume);
+            if (!groups.TryGetValue(k, out var l)) groups[k] = l = new();
+            l.Add(pl.Key);
+        }
+        int tris = 0, own = 0;
         for (int i = 0; i < _places.Count; i++)
         {
             var p = _places[i];
@@ -285,6 +303,8 @@ internal sealed class MarkerGizmos : IRenderOverlay
                     var mesh = MeshOf(i)!;
                     // a tint stands for the colours of a model that has none of its own (the dragon), never for its fallback's
                     var tint = mesh == _shapes[i].Mesh ? _shapes[i].Tint : null;
+                    if (tint is { } tc) Group(p, new Vector3(tc.X, tc.Y, tc.Z), false);
+                    else { own++; Group(p, MainColour(mesh), false); }
                     foreach (var t in _meshes[mesh].Triangles)
                     {
                         Vector3 a = p.World(t.A, turn), b = p.World(t.B, turn), c = p.World(t.C, turn);
@@ -305,12 +325,16 @@ internal sealed class MarkerGizmos : IRenderOverlay
                         tris++;
                     }
                     _boxes[i] = (vmin, vmax);
+                    Group(p, colour, true);
+                    foreach (var (ea, eb) in VolumeEdges(p)) Edge(ea, eb, new GlVec3(colour.X, colour.Y, colour.Z));
                     break;
                 case MarkerDraw.Stem:
                     foreach (var (a, b) in MarkerLines(p.At, p.Rotation)) Add(a, b, MarkerColour);
+                    Group(p, new Vector3(MarkerColour.X, MarkerColour.Y, MarkerColour.Z), false);
                     break;
                 default:
                     DiamondTriangles(_diamonds, p.At, 20f);
+                    Group(p, new Vector3(NoModelColour.X, NoModelColour.Y, NoModelColour.Z), false);
                     break;
             }
         }
@@ -325,6 +349,43 @@ internal sealed class MarkerGizmos : IRenderOverlay
             _shells.Add((step * AlphaStep, list, ranges));
         }
         ShapeTriangles = tris;
+        OwnColoured = own;
+        ColourGroups = groups.OrderBy(g => g.Key.Kind, StringComparer.OrdinalIgnoreCase).ThenByDescending(g => g.Value.Count)
+                             .Select(g => new ColourGroup(g.Key.Kind, g.Key.Colour, g.Key.Volume, g.Value)).ToList();
+    }
+
+    /// <summary>A marker model's main colour: the colour (to 1/31) most of its triangles carry, as <see cref="Shell"/> draws
+    /// them; the key's swatch for a kind drawn in its model's own colours (C13).</summary>
+    Vector3 MainColour(string mesh)
+    {
+        if (_mainColour.TryGetValue(mesh, out var c)) return c;
+        var best = _meshes[mesh].Triangles.GroupBy(t => ((int)MathF.Round(t.Colour.X * 31), (int)MathF.Round(t.Colour.Y * 31), (int)MathF.Round(t.Colour.Z * 31)))
+                                          .OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
+        return _mainColour[mesh] = new Vector3(best.Item1 / 31f, best.Item2 / 31f, best.Item3 / 31f);
+    }
+    readonly Dictionary<string, Vector3> _mainColour = new(StringComparer.OrdinalIgnoreCase);
+
+    void Edge(Vector3 a, Vector3 b, GlVec3 colour)
+    {
+        var ya = TexturedScene.YUp(a); var yb = TexturedScene.YUp(b);
+        _edges.Add(new OverlayLineSegment { A = new GlVec3(ya.X, ya.Y, ya.Z), B = new GlVec3(yb.X, yb.Y, yb.Z), Color = colour });
+    }
+
+    /// <summary>A box volume's 12 edges in the world (Skyrim space), as <see cref="VolumeTriangles"/> places its faces; none for
+    /// a sphere (its faint faces show its shape).</summary>
+    internal static IEnumerable<(Vector3 A, Vector3 B)> VolumeEdges(MarkerPlace p)
+    {
+        if (p.Primitive is not { Type: not "Sphere" } prim) yield break;
+        var turn = SpatialOverlap.RefrRotation(p.Rotation);
+        var h = new Vector3(prim.Bounds.X, prim.Bounds.Y, prim.Bounds.Z) * 0.5f;
+        Vector3 V(int x, int y, int z) => p.World(new Vector3(x * h.X, y * h.Y, z * h.Z), turn);
+        foreach (int s in new[] { -1, 1 })
+            foreach (int t in new[] { -1, 1 })
+            {
+                yield return (V(-1, s, t), V(1, s, t));
+                yield return (V(s, -1, t), V(s, 1, t));
+                yield return (V(s, t, -1), V(s, t, 1));
+            }
     }
 
     /// <summary>A world triangle into its alpha step's list for its colour (colours to 1/31, alphas to <see cref="AlphaStep"/>).
@@ -502,7 +563,7 @@ internal sealed class MarkerGizmos : IRenderOverlay
 
     public void Draw(GlRenderer renderer, in OverlayContext context)
     {
-        if (!Enabled || (_lines.Count == 0 && _diamonds.Count == 0 && _shells.Count == 0)) return;
+        if (!Enabled || (_lines.Count == 0 && _diamonds.Count == 0 && _shells.Count == 0 && _edges.Count == 0)) return;
         if ((_diamonds.Count >= 18 || _shells.Count > 0) && renderer.BeginOverlaySurfacePass(context, out var st))
         {
             if (_diamonds.Count >= 18) renderer.DrawOverlaySolidTriangles(_diamonds, NoModelColour);
@@ -511,6 +572,8 @@ internal sealed class MarkerGizmos : IRenderOverlay
                 renderer.DrawOverlayTranslucentTint(tris, NoModelColour, alpha, ranges, depthTested: true);
             renderer.EndOverlaySurfacePass(st);
         }
+        // a box's edges solid in its colour, hidden behind what stands in front as its faces are (C13)
+        DepthLines.Draw(renderer, context, _edges, 2f, through: false, EdgeRibbons);
         if (_lines.Count == 0 || !renderer.BeginOverlayLinePass(context, out var state)) return;
         renderer.DrawOverlayLines(_lines, 2f, context);
         renderer.EndOverlayLinePass(state);

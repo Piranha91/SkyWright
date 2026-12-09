@@ -64,6 +64,39 @@ public sealed class CollisionBoxMarkerTests
         Assert.Equal(208.52f, tmax.Y - tmin.Y, 2);
     }
 
+    /// <summary>C13: a box is drawn with its 12 edges solid (its faces faint), the edges on the faces' corners; and every
+    /// colour the layer draws is one group the key names, its swatch the colour drawn, with the places drawn in it.</summary>
+    [Fact]
+    public void ABoxHasTwelveEdgesOnItsCornersAndEachColourDrawnIsOneKeyGroup()
+    {
+        var p = Place(false, turn: new Vec3(0, 0, 0.3f));
+        var edges = MarkerGizmos.VolumeEdges(p).ToList();
+        Assert.Equal(12, edges.Count);
+        var corners = MarkerGizmos.VolumeTriangles(p).SelectMany(t => new[] { t.Item1, t.Item2, t.Item3 }).ToList();
+        foreach (var (a, b) in edges)
+        {
+            Assert.Contains(corners, c => Vector3.Distance(c, a) < 0.01f);
+            Assert.Contains(corners, c => Vector3.Distance(c, b) < 0.01f);
+        }
+        // each edge one of the box's three sizes long
+        var sizes = new[] { 208.52f, 481.43f, 160.09f };
+        Assert.All(edges, e => Assert.Contains(sizes, s => MathF.Abs(Vector3.Distance(e.A, e.B) - s) < 0.01f));
+        Assert.Equal(4, edges.Count(e => MathF.Abs(Vector3.Distance(e.A, e.B) - 481.43f) < 0.01f));
+        Assert.Empty(MarkerGizmos.VolumeEdges(p with { Primitive = new("Sphere", new Vec3(100, 100, 100)) }));
+
+        var red = Place(false) with { Key = new(Key.ModKey, 0x1), Primitive = Box062918 with { Colour = new Vec3(1f, 0f, 0f) } };
+        var g = new MarkerGizmos([Place(false), Place(true) with { Key = new(Key.ModKey, 0x76FB8) }, red, Place(false) with { Key = new(Key.ModKey, 0x2) }]);
+        var groups = g.ColourGroups;
+        Assert.Equal(3, groups.Count);
+        var yellow = Assert.Single(groups, x => x.Kind == "Collision box" && x.Colour == new OpenTK.Mathematics.Vector3(1, 1, 0));
+        Assert.Equal(2, yellow.Places.Count);
+        var redBox = Assert.Single(groups, x => x.Kind == "Collision box" && x.Colour == new OpenTK.Mathematics.Vector3(1, 0, 0));
+        Assert.Equal(new[] { red.Key }, redBox.Places);
+        var cut = Assert.Single(groups, x => x.Kind == "Navcut box");
+        Assert.Equal(new OpenTK.Mathematics.Vector3(MarkerShapeTable.NavcutBoxColour.X, MarkerShapeTable.NavcutBoxColour.Y, MarkerShapeTable.NavcutBoxColour.Z), cut.Colour);
+        Assert.All(groups, x => Assert.True(x.Volume));
+    }
+
     [Fact]
     public void ANavcutBoxIsOneOnANavmeshObstacleLayer()
     {

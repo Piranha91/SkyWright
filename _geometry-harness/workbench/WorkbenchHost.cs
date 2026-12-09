@@ -321,13 +321,23 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _key.Children.Add(Item(System.Windows.Media.Colors.Gray, true, "Navmesh layer paused while the versions are shown",
                 "the ordinary navmesh sheet and its edges are not drawn while a navmesh's versions are compared, so only the versions' colours show; it comes back when they are cleared or another row opens"));
         // item 47: the Markers layer's collision and navcut boxes, told apart by colour
+        // C13: one entry for each colour the Markers layer draws, its swatch the colour drawn (a box's solid edges)
         if (_markerGizmos is { Enabled: true } mg)
         {
-            static OpenTK.Mathematics.Vector3 G(Vector3 v) => new(v.X, v.Y, v.Z);
-            if (mg.Showing(MarkerShapeTable.CollisionBoxKind) is var cbn and > 0)
-                _key.Children.Add(Item(C(G(MarkerShapeTable.CollisionBoxColour)), false, $"collision box ({cbn})", "a collision box at its real size, in its own colour: NPCs and the player collide with it"));
-            if (mg.Showing(MarkerShapeTable.NavcutBoxKind) is var ncn and > 0)
-                _key.Children.Add(Item(C(G(MarkerShapeTable.NavcutBoxColour)), false, $"navcut box ({ncn})", "a navcut box at its real size: the game takes the navmesh under it away, so NPCs do not walk there"));
+            foreach (var g in mg.ColourGroups)
+            {
+                var name = g.Kind.ToLowerInvariant();
+                string rgb = FormattableString.Invariant($"{g.Colour.X:0.##} {g.Colour.Y:0.##} {g.Colour.Z:0.##}");
+                string tip = g.Kind == MarkerShapeTable.NavcutBoxKind
+                    ? "a navcut box at its real size: the game takes the navmesh under it away, so NPCs do not walk there; edges solid, faces faint"
+                    : g.Kind == MarkerShapeTable.CollisionBoxKind
+                    ? $"a collision box at its real size, in its own primitive's colour ({rgb}): NPCs and the player collide with it; edges solid, faces faint"
+                    : g.Volume ? $"a volume at its real size, in its primitive's own colour ({rgb}); edges solid, faces faint"
+                    : g.Colour == MarkerGizmos.MarkerColour ? "an editor marker whose model is not drawn: a stem, a cross at its foot and an arrow the way it faces"
+                    : g.Colour == MarkerGizmos.NoModelColour ? "an object with nothing of its own to draw: a diamond where it stands"
+                    : $"drawn from the marker model the Creation Kit shows, in that model's own colours, mostly this one ({rgb})";
+                _key.Children.Add(Item(C(g.Colour), false, $"{name} ({g.Places.Count})", tip));
+            }
         }
         if (_viewState?.NavHighlighted == true && ViewLayers.IsOn(Layer.Navmesh))
             _key.Children.Add(Item(C(ViewTints.NavUnderColour), false, "navmesh under the selected object", "the navmesh triangles under where the selected object is now; the Navmesh button shows or hides them"));
@@ -2205,6 +2215,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         onScreen = _markerGizmos?.OnScreen(Project, W, H).Take(8).Select(x => new { kind = x.Place.Kind, key = x.Place.Key.ToString(), px = new[] { x.Px.X, x.Px.Y } }),
         viewInWindow = ViewInWindow(),
         shapeTriangles = _markerGizmos?.ShapeTriangles,
+        // C13: each colour drawn, by kind, with its places: what a picture's colours are, from the data
+        colours = _markerGizmos?.ColourGroups.Select(g => new { kind = g.Kind, rgb = new[] { g.Colour.X, g.Colour.Y, g.Colour.Z }, volume = g.Volume,
+                                                                count = g.Places.Count, places = g.Places.Take(12).Select(k => k.ToString()) }),
+        ownColoured = _markerGizmos?.OwnColoured,
         samples = _markerGizmos?.KindSamples().Select(x => new { kind = x.Kind, drawnAs = x.DrawnAs, key = x.Key.ToString(),
             at = new[] { x.At.X, x.At.Y, x.At.Z }, middle = new[] { x.Middle.X, x.Middle.Y, x.Middle.Z }, size = x.Size }),
     };
