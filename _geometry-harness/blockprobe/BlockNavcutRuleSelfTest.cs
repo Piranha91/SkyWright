@@ -441,6 +441,16 @@ static class BlockNavcutRuleSelfTest
                     && ca.Verdict is not (RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable)
                     && s124Post.Gate == RouteGate.Outcome.NotTested && s124Post.Why == NavcutRule.OverCutWhy,
                     $"gate {gAgree.G}; both ways: {Both(islandCut, agreeCols, agreeWorld)}; agree: ({sAgree.Gate}, {sAgree.Cut}); differ: ({s124Post.Gate}, {s124Post.Why})");
+            // BN-A1: a navcut sphere the cut leaves out, inside the same wall's window as well as the over-cut island: neither of
+            // the over-cut path's measurements models the sphere's cut, so the shape not modelled is asked first: Not tested with
+            // the sphere's own sentence, no verdict (before, the two measurements agreed and the row stood, noted)
+            var a1Sphere = Primitive(0x923, "Sphere", 120, 67, 40, 49);
+            var (a1Cut, _) = BlockRoute.CutOf(new[] { corridor, island }, new[] { islandBox, a1Sphere }, null, Top, Top);
+            var sA1 = BlockRoute.Step(a1Cut, "Static", agreeCols, agreeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            t.Check("BN-A1 an object near both over-cut ground and a navcut sphere is not tested, the sphere named, through the loop's step (without the sphere, measured both ways)",
+                    sA1.Gate == RouteGate.Outcome.NotTested && sA1.Cut is null && sA1.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
+                    && sAgree.Gate == RouteGate.Outcome.Measure && sAgree.Cut is { } a1c && a1c.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
+                    $"with the sphere ({sA1.Gate}, {sA1.Why}, {sA1.Cut}); without ({sAgree.Gate}, {sAgree.Cut})");
             // BN-R41c: "agree" is the same verdict and the same path. R41's post on T1 at (400, 400), with T0 over-cut in its
             // window: whether T0 is walkable moves the path line the post is judged against
             var pathPost = BoxSoup(10, 10, 0, 100); var pathAt = new Vec3(400, 400, 0);

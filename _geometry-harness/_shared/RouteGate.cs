@@ -108,10 +108,13 @@ static class RouteGate
             if (NavcutRule.NotTested(standing) is { } notTested) { why = notTested; return Outcome.NotTested; }
         }
         if (columns is null) { why = unreadWhy ?? ShapeUnreadWhy; return Outcome.NotTested; }
-        // the fallbacks: over-cut ground (R41) or a navcut sphere (R43) near it. R110, R124: one the route measurement finds on
-        // no ground, kept or cut away, on its own floor, cannot block a path, so it never enters; every other is Not tested
-        bool overCut = removed.Any(r => NavcutRule.OverCut(cut.Index, r.Nav, r.Tri, cut.Boxes, cut.Top));
-        string? fallback = overCut ? NavcutRule.OverCutWhy : NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled);
+        // the fallbacks: a navcut shape SkyWright does not model (R43) or over-cut ground (R41) near it. A-1: the shape not
+        // modelled is asked first: neither of the over-cut path's two measurements models its cut, so their agreeing says
+        // nothing about it. R110, R124: one the route measurement finds on no ground, kept or cut away, on its own floor,
+        // cannot block a path, so it never enters; every other is Not tested
+        string? notModelled = NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled);
+        bool overCut = notModelled is null && removed.Any(r => NavcutRule.OverCut(cut.Index, r.Nav, r.Tri, cut.Boxes, cut.Top));
+        string? fallback = notModelled ?? (overCut ? NavcutRule.OverCutWhy : null);
         if (fallback is not null)
         {
             if (ladder is not null && TouchesGround(cut, columns, world, ladder, floorOf?.Invoke()) == false) { why = NeverEntersWhy; return Outcome.NeverEnters; }

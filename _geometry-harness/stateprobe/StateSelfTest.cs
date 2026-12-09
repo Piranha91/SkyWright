@@ -235,6 +235,16 @@ static class StateSelfTest
         t.Check("ST-R76 an obstacle whose shape could not be read, on uncut ground, is not tested with that reason",
                 unread == (RouteCutVerdict.Unjudgeable, RouteGate.ShapeUnreadWhy) && NavcutRule.CoverageKey(unread.Why) == "ShapeUnread", $"{unread}");
         // R42: a door in the fence's place is set aside as passable by design before any stand is asked, as blockprobe does
+        // ST-A1: a navcut sphere the cut leaves out at (120, 67), inside the same wall's window as the over-cut island: Not
+        // tested with the sphere's own sentence, through the oracle's step (the over-cut path's two measurements do not model it)
+        var a1Sphere = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x932), "PlacedObject", null, new Vec3(120, 67, 0), new Vec3(0, 0, 0), 1f, null,
+                                     false, false, false, Primitive: new PlacedPrimitiveInfo("Sphere", new Vec3(40, 40, 40)));
+        var sA1 = RouteObstacle.Step(new[] { corridorNav, island }, new[] { islandBox, a1Sphere }, top, 138f, null, new Vec3(0, 67, 0), new Vec3(0, 0, 0), 1f,
+                                     agreeWall.Model, agreeWall.Soup, "", "Static", new[] { 0f, 32f, 64f, 96f, 128f });
+        t.Check("ST-A1 an object near both over-cut ground and a navcut sphere is not tested, the sphere named, through the oracle's step (without the sphere, measured both ways)",
+                sA1.Outcome == RouteObstacle.StepOutcome.NotTested && sA1.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
+                && sAgree.Outcome == RouteObstacle.StepOutcome.Measured && sAgree.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
+                $"with the sphere {sA1}; without {sAgree}");
         var door = Gate(cell, fence, "Door");
         t.Check("ST-R42 a door beside the navcut box (on the triangle the cut took out whole) is set aside as passable by design, not listed as not tested",
                 door == ((RouteCutVerdict?)null, RouteGate.DoorWhy), $"{door}");
