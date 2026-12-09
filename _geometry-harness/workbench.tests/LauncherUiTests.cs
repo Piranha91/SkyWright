@@ -127,6 +127,13 @@ public sealed class LauncherUiTests : IDisposable
         var r32 = ProbeRuns.Verdict(ev, "c.x")!.Line;
         Assert.Contains("with the ticked mods: nothing compared (it compared no field: 75 could not be judged (most: a field the plugins a version was built on hold differently, which is not judged for that version), and 197 were set aside)", r32);
         Assert.DoesNotContain(CheckCoverage.NothingComparedWhy, r32);
+        // R35: a receipt that cannot be read is said, never "nothing found"
+        File.WriteAllText(Path.Combine(ev, "receipts", "c.json"), """{"result": {"coverage": [""");
+        var r35 = ProbeRuns.Verdict(ev, "c.x")!.Line;
+        Assert.Contains("with the ticked mods: counts not read (Its counts could not be read: its receipt c.json could not be read (", r35);
+        File.Delete(Path.Combine(ev, "receipts", "c.json"));
+        Assert.Contains("with the ticked mods: counts not read (Its counts could not be read: its receipt c.json is missing, so whether it found anything is not known. Try \"Run only this check\")", ProbeRuns.Verdict(ev, "c.x")!.Line);
+        Assert.DoesNotContain("nothing found", ProbeRuns.Verdict(ev, "c.x")!.Line);
     }
 
     [Fact]
@@ -139,9 +146,11 @@ public sealed class LauncherUiTests : IDisposable
             {"entries": {
               "c.n__baseline__arm": {"checkId": "c.n", "armId": "baseline", "part": "arm", "status": "completed", "detector": "finding"},
               "c.n__candidate-01__diff": {"checkId": "c.n", "armId": "candidate-01", "part": "diff", "status": "completed", "detector": "inconclusive"},
-              "c.n__candidate-01__arm": {"checkId": "c.n", "armId": "candidate-01", "part": "arm", "status": "completed", "detector": "no-finding"},
+              "c.n__candidate-01__arm": {"checkId": "c.n", "armId": "candidate-01", "part": "arm", "status": "completed", "detector": "no-finding", "receiptPath": "receipts/n.json"},
               "c.n__candidate-01__reverse": {"checkId": "c.n", "armId": "candidate-01", "part": "reverse", "status": "completed", "detector": "finding"}}}
             """);
+        Directory.CreateDirectory(Path.Combine(ev, "receipts"));
+        File.WriteAllText(Path.Combine(ev, "receipts", "n.json"), """{"result": {"execution": "completed"}}""");   // its counts read (R35)
         var v = ProbeRuns.Verdict(ev, "c.n")!;
         Assert.Equal("done. without the ticked mods: found something; with the ticked mods: nothing found.", v.Line);
         // a check with nothing to measure on one setup is not a failure (the lab's route-cut tile read "failed")

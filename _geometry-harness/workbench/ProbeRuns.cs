@@ -734,7 +734,9 @@ internal static class ProbeRuns
                 failed ??= $"failed {arm}: {status}" + (S(row, "cause") is { } c ? $" ({c})" : "") + (S(row, "detail") is { } d ? $": {d}" : "");
                 continue;
             }
-            bool notLoaded = false; string? nothingWhy = null;
+            bool notLoaded = false;
+            // R35: "nothing found" only on counts that were read
+            var counted = S(row, "receiptPath") is { } rcp ? CheckCoverage.FromReceipt(Path.Combine(evaluationDir, rcp)) : CheckCoverage.NoReceipt;
             if (S(row, "receiptPath") is { } rp && File.Exists(Path.Combine(evaluationDir, rp)))
             {
                 try
@@ -742,7 +744,6 @@ internal static class ProbeRuns
                     var res = JsonDocument.Parse(File.ReadAllText(Path.Combine(evaluationDir, rp))).RootElement;
                     notLoaded = res.TryGetProperty("result", out var r) && r.TryGetProperty("coverage", out var cov) && cov.ValueKind == JsonValueKind.Array
                                 && cov.EnumerateArray().Any(l => l.TryGetProperty("Unjudgeable", out var u) && u.ValueKind == JsonValueKind.Object && u.TryGetProperty("not-loaded-by-this-arm", out _));
-                    nothingWhy = CheckCoverage.NothingComparedReason(Path.Combine(evaluationDir, rp));
                 }
                 catch (Exception ex) when (ex is IOException or JsonException) { }
             }
@@ -750,7 +751,8 @@ internal static class ProbeRuns
             {
                 "finding" => "found something",
                 "no-finding" => notLoaded ? "loads; the ticked mods' plugins are not in it, so they were not checked there"
-                    : nothingWhy is { } nw ? $"{CheckCoverage.NothingCompared} ({nw})" : "nothing found",
+                    : counted.Unread is { } unread ? $"{CheckCoverage.CountsUnread} ({unread.TrimEnd('.')})"
+                    : counted.NothingWhy is { } nw ? $"{CheckCoverage.NothingCompared} ({nw})" : "nothing found",
                 "inconclusive" => "not settled",
                 "catalogue" => "listed",
                 _ => "done",

@@ -56,8 +56,19 @@ public sealed class ScanPipelineTests : IDisposable
         Rec(exe, start + 0.5, end, outcome, stage: stage);
     }
 
-    void Row(string id, string arm, string status, string? detector = null, string? part = null, string? detail = null, string? receiptPath = null) =>
-        _ledger[$"{id}__{arm}" + (part is null ? "" : "__" + part)] = new { checkId = id, armId = arm, part, status, detector, detail, receiptPath };
+    // a completed row carries its receipt, as every completed row of a real ledger does (the run copy's 37 of 37); R35 reads
+    // it, so a row given none here gets a plain one (a result, no coverage lines), and a test of a missing receipt says so
+    void Row(string id, string arm, string status, string? detector = null, string? part = null, string? detail = null, string? receiptPath = null, bool noReceipt = false)
+    {
+        string key = $"{id}__{arm}" + (part is null ? "" : "__" + part);
+        if (receiptPath is null && !noReceipt && status is "completed" or "reused")
+        {
+            receiptPath = $"receipts/{key}.json";
+            Directory.CreateDirectory(Path.Combine(_run, "evaluation", "receipts"));
+            File.WriteAllText(Path.Combine(_run, "evaluation", receiptPath), """{"result": {"execution": "completed"}}""");
+        }
+        _ledger[key] = new { checkId = id, armId = arm, part, status, detector, detail, receiptPath };
+    }
 
     void Pipe(string stage, bool ended = false, double stageAt = 0)
     {
@@ -708,6 +719,51 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("nothing found", C("geometry.route-cut").Result);
         Assert.Equal(CheckCoverage.NothingCompared, C("records.contested-fields").Result);
         Assert.Contains("compared nothing", StartPage.TallyLine(m, StartPage.WithClashes(m, null)));
+    }
+
+    /// <summary>R35: "nothing found" only on counts that were read. A receipt that is missing, is not JSON, holds no result,
+    /// or a row with no receipt at all, gives "counts not read" on the tube, its sentence in the tooltip, and its own count in
+    /// Details' tally; a plain receipt with a result keeps "nothing found".</summary>
+    [Fact]
+    public void ACheckWhoseReceiptCannotBeReadSaysSoNotNothingFound()
+    {
+        Pipe("evaluate", ended: true);
+        string rc = Path.Combine(_run, "evaluation", "receipts");
+        Directory.CreateDirectory(rc);
+        double t = 100;
+        foreach (var id in new[] { "records.cell-attributes", "geometry.route-cut", "records.contested-fields", "geometry.object-overlap", "geometry.navmesh-ownership" })
+            foreach (var arm in new[] { "baseline", "candidate-01" })
+            {
+                Check(id, arm, "recordprobe", t, t + 5); t += 6;
+                if (id == "records.cell-attributes" && arm == "candidate-01") Row(id, arm, "completed", "no-finding", receiptPath: "receipts/gone.json");
+                else if (id == "geometry.route-cut" && arm == "candidate-01")
+                { File.WriteAllText(Path.Combine(rc, "bad.json"), "{\"result\": {\"coverage\": [ "); Row(id, arm, "completed", "no-finding", receiptPath: "receipts/bad.json"); }
+                else if (id == "records.contested-fields" && arm == "candidate-01")
+                { File.WriteAllText(Path.Combine(rc, "empty.json"), "{\"validation\": {}}"); Row(id, arm, "completed", "no-finding", receiptPath: "receipts/empty.json"); }
+                else if (id == "geometry.object-overlap" && arm == "candidate-01") Row(id, arm, "completed", "no-finding", noReceipt: true);
+                else Row(id, arm, "completed", "no-finding");
+            }
+        var m = Read(915, ended: true);
+        PipeCheck C(string id) => m.Checks.Single(c => c.Id == id);
+        foreach (var (id, why) in new[]
+                 {
+                     ("records.cell-attributes", "Its counts could not be read: its receipt gone.json is missing, so whether it found anything is not known. Try \"Run only this check\"."),
+                     ("records.contested-fields", "Its counts could not be read: its receipt empty.json holds no result, so whether it found anything is not known. Try \"Run only this check\"."),
+                     ("geometry.object-overlap", "Its counts could not be read: the scan recorded no receipt for it, so whether it found anything is not known. Try \"Run only this check\"."),
+                 })
+        {
+            Assert.Equal("done", C(id).State);
+            Assert.Equal("counts not read", C(id).Result);
+            Assert.Equal(("counts not read", false), ScanPipeline.DoneWord(C(id)));
+            Assert.Equal(("counts not read", false), ScanPipeline.DoneWord(C(id) with { Found = 0 }));
+            Assert.Equal(why, C(id).Why);
+        }
+        Assert.Equal("counts not read", C("geometry.route-cut").Result);
+        Assert.StartsWith("Its counts could not be read: its receipt bad.json could not be read (", C("geometry.route-cut").Why);
+        Assert.Equal("nothing found", C("geometry.navmesh-ownership").Result);   // its receipt read: a result, no coverage lines
+        Assert.Null(StartPage.WithClashes(m, null));                             // not "no check found anything"
+        // of the plan's 15, the 5 this ledger ran: 1 read and 4 not (the other 10 are said apart, as checks with no result)
+        Assert.StartsWith("Of the 15 checks, 1 finished, 4 whose counts could not be read", StartPage.TallyLine(m, StartPage.WithClashes(m, null)));
     }
 
     /// <summary>Review of round 3, should-fix 1: a check runcontrol refused to start (ledger blocked(...), as lighting was in

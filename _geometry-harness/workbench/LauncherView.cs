@@ -1131,14 +1131,17 @@ internal static class StartPage
     {
         int done = m.Checks.Count(c => c.State == "done");
         var parts = new List<string>();
-        if (withClashes is null) { if (done > 0) parts.Add($"{done} finished"); }
+        // R35: a check whose receipt could not be read is counted apart, never as finished with nothing found
+        int unread = m.Checks.Count(c => c.State == "done" && c.Result == CheckCoverage.CountsUnread && c.Found is null or 0 && c.Own == 0 && c.Unsorted == 0);
+        if (withClashes is null) { if (done - unread > 0) parts.Add($"{done - unread} finished"); }
         else if (withClashes > 0) parts.Add($"{withClashes} found clashes");
         int comparedNothing = m.Checks.Count(c => c.State == "done" && c.Result == CheckCoverage.NothingCompared);   // B21: never counted as found nothing
         // R3: a check whose rows are all the mod's own or could not be sorted found something, just no clash
         int noClash = withClashes is null ? 0 : m.Checks.Count(c => c.State == "done" && c.Found == 0 && (c.Own > 0 || c.Unsorted > 0));
         if (noClash > 0) parts.Add($"{noClash} found no clash, only rows in the mod itself or that could not be sorted");
-        if (done - withClashes - comparedNothing - noClash > 0) parts.Add($"{done - withClashes - comparedNothing - noClash} found nothing");
+        if (done - withClashes - comparedNothing - noClash - unread > 0) parts.Add($"{done - withClashes - comparedNothing - noClash - unread} found nothing");
         if (comparedNothing > 0) parts.Add($"{comparedNothing} compared nothing");
+        if (unread > 0) parts.Add($"{unread} whose counts could not be read");
         parts.AddRange(Others(m));
         return parts.Count == 0 ? $"None of the {m.Planned} checks has a result." : $"Of the {m.Planned} check{(m.Planned == 1 ? "" : "s")}, {And(parts)}.";
     }

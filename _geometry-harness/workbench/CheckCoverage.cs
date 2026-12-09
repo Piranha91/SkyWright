@@ -11,6 +11,8 @@ namespace Workbench;
 internal static class CheckCoverage
 {
     internal const string NothingCompared = "nothing compared";
+    /// <summary>R35: the word for a check whose receipt could not be read: what it found is not known, never "nothing found".</summary>
+    internal const string CountsUnread = "counts not read";
     internal const string NothingComparedWhy = "the records it read differ only in what it leaves out (file bookkeeping, or what another check judges), so it compared no field";
 
     // an emit written before the count had its own key says it only in its note, which the same probe writes from the same counter
@@ -55,20 +57,30 @@ internal static class CheckCoverage
         return $"it compared no field: {N(unjudged)} could not be judged (most: {top})" + (aside > 0 ? $", and {N(aside)} were set aside" : "");
     }
 
-    /// <summary>The same, read from a receipt's <c>result.coverage</c>; null when the receipt cannot be read.</summary>
-    internal static string? NothingComparedReason(string receiptPath)
+    /// <summary>R35: what a check's receipt says of its counts: why it compared nothing (null when it compared something,
+    /// or compares no field), or, when the receipt cannot be read, the sentence saying so (<see cref="ReceiptCoverage.Unread"/>), so the
+    /// check never falls back to "nothing found" on counts nobody read.</summary>
+    internal sealed record ReceiptCoverage(string? NothingWhy, string? Unread);
+
+    internal static readonly ReceiptCoverage NoReceipt = new(null, Again("the scan recorded no receipt for it"));
+
+    static string Again(string what) => $"Its counts could not be read: {what}, so whether it found anything is not known. Try \"Run only this check\".";
+
+    /// <summary>A receipt's counts (<see cref="ReceiptCoverage"/>): missing, unreadable, not JSON, or with no result is unread;
+    /// a result without coverage lines is a check that compares no field, read, and its "nothing found" stands.</summary>
+    internal static ReceiptCoverage FromReceipt(string receiptPath)
     {
-        if (!File.Exists(receiptPath)) return null;
+        string name = Path.GetFileName(receiptPath);
+        if (!File.Exists(receiptPath)) return new(null, Again($"its receipt {name} is missing"));
         try
         {
             using var fs = new FileStream(receiptPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var d = JsonDocument.Parse(fs);
-            return d.RootElement.TryGetProperty("result", out var r) && r.ValueKind == JsonValueKind.Object
-                   && r.TryGetProperty("coverage", out var cov) ? NothingComparedReason(cov) : null;
+            if (d.RootElement.ValueKind != JsonValueKind.Object || !d.RootElement.TryGetProperty("result", out var r) || r.ValueKind != JsonValueKind.Object)
+                return new(null, Again($"its receipt {name} holds no result"));
+            return new(r.TryGetProperty("coverage", out var cov) ? NothingComparedReason(cov) : null, null);
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        { return new(null, Again($"its receipt {name} could not be read ({ex.Message.TrimEnd('.')})")); }
     }
-
-    /// <summary>The same as a yes or no, read from a receipt; false when the receipt cannot be read.</summary>
-    internal static bool ComparedNothing(string receiptPath) => NothingComparedReason(receiptPath) is not null;
 }

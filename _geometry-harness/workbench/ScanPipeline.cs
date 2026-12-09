@@ -315,7 +315,9 @@ internal static class ScanPipeline
                 end = CheckEnds.For(endReason, p.Name, unreadable, endDetail, side: side);
             }
             // the result says what the tube says: a refusal reads "could not run here" also beside a setup that completed
-            string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here", "done" => Result(rows, r => Cached(Path.Combine(runDir, "evaluation", r.ReceiptPath!), p => CheckCoverage.ComparedNothing(p) ? "yes" : "") == "yes"), _ => null };
+            var counted = state == "done" ? Result(rows, r => r.ReceiptPath is null ? CheckCoverage.NoReceipt : Cached(Path.Combine(runDir, "evaluation", r.ReceiptPath), CheckCoverage.FromReceipt)) : default;
+            string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here", "done" => counted.Word, _ => null };
+            if (counted.Unread is { } unreadWhy) why = unreadWhy;   // R35: said in the tube's tooltip
             // ready, and waiting for memory beside the checks of its group that run (item 35): said, never a silent wait
             bool memoryWait = state == "waiting" && memoryWaits.ContainsKey(p.Id);
             if (memoryWait) why = memoryWaits[p.Id];
@@ -352,10 +354,16 @@ internal static class ScanPipeline
     /// row found something; "nothing compared" when every row with them that found nothing read records but compared no field
     /// (<see cref="CheckCoverage"/>, B21); else "nothing found". Read only for a check whose state is done (a refused or failed
     /// check's result follows its state).</summary>
-    static string? Result(IReadOnlyList<Row> rows, Func<Row, bool> comparedNothing) =>
-        rows.Count == 0 ? null : rows.Any(r => r.Arm != "baseline" && r.Detector == "finding") ? "found something"
-        : rows.Where(r => r.Arm != "baseline" && r.Detector == "no-finding").ToList() is { Count: > 0 } on && on.All(r => r.ReceiptPath is not null && comparedNothing(r))
-            ? CheckCoverage.NothingCompared : "nothing found";
+    /// R35: "nothing found" only on counts that were read; a receipt that could not be read gives
+    /// <see cref="CheckCoverage.CountsUnread"/> and its sentence.
+    static (string? Word, string? Unread) Result(IReadOnlyList<Row> rows, Func<Row, CheckCoverage.ReceiptCoverage> coverage)
+    {
+        if (rows.Count == 0) return (null, null);
+        if (rows.Any(r => r.Arm != "baseline" && r.Detector == "finding")) return ("found something", null);
+        var on = rows.Where(r => r.Arm != "baseline" && r.Detector == "no-finding").Select(coverage).ToList();
+        if (on.FirstOrDefault(c => c.Unread is not null) is { } unread) return (CheckCoverage.CountsUnread, unread.Unread);
+        return (on.Count > 0 && on.All(c => c.NothingWhy is not null) ? CheckCoverage.NothingCompared : "nothing found", null);
+    }
 
     /// <summary>A ledger status runcontrol gives a check it refused to start (<c>blocked(…)</c>).</summary>
     static bool Blocked(string status) => status.StartsWith("blocked(", StringComparison.Ordinal);
@@ -560,8 +568,8 @@ internal static class ScanPipeline
     /// review from the open results (Found, sorted by the report's choice); without them, "nothing found" only when the run
     /// has no row at all, else plain "done", since a row may be the mod's own or one that cannot be sorted (B2).</summary>
     internal static (string Word, bool Pill) DoneWord(PipeCheck c) => c.Found is { } n
-        ? (n > 0 ? ($"{n} to review", true) : (NoClash(c) ?? (c.Result == CheckCoverage.NothingCompared ? CheckCoverage.NothingCompared : "nothing found"), false))
-        : (c.Result is "nothing found" or CheckCoverage.NothingCompared ? c.Result! : "done", false);
+        ? (n > 0 ? ($"{n} to review", true) : (NoClash(c) ?? (c.Result is CheckCoverage.NothingCompared or CheckCoverage.CountsUnread ? c.Result : "nothing found"), false))
+        : (c.Result is "nothing found" or CheckCoverage.NothingCompared or CheckCoverage.CountsUnread ? c.Result! : "done", false);
 
     // R1: a check with nothing to review that still has rows says what they are, never "nothing found"
     static string? NoClash(PipeCheck c)
