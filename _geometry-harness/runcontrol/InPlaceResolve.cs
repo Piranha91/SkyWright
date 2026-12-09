@@ -150,8 +150,11 @@ public static class InPlaceResolve
         var record = new List<object?>();
         foreach (string m in sel)
         {
-            bool Of(string p) => string.Equals(cProviders.Get(p) as string, m, StringComparison.OrdinalIgnoreCase);
-            var kept = cPlugins.Where(Of).OrderBy(PyText.Lower, StringComparer.Ordinal).ToList();
+            // B-3: by name, as the ticks say: the plugins this mod shows ticked that the arm loads, wherever the copy that loads
+            // sits (MO2's overwrite or a higher mod), never by the folder of the winning copy
+            var shown = choice.ShownTicked.Where(x => string.Equals(x.Mod, m, StringComparison.OrdinalIgnoreCase)).Select(x => x.Plugin)
+                              .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var kept = cPlugins.Where(shown.Contains).OrderBy(PyText.Lower, StringComparer.Ordinal).ToList();
             var gone = leftOut.Where(p => string.Equals(leftOutMod[p], m, StringComparison.OrdinalIgnoreCase)).OrderBy(PyText.Lower, StringComparer.Ordinal).ToList();
             var on = kept.Where(choice.ChecksOn).ToList();
             record.Add(new PyDict

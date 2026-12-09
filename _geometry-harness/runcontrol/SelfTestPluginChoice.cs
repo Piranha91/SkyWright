@@ -270,6 +270,33 @@ public static partial class SelfTest
                                   "Main.esp of Multi needs Frame.esm of FrameMod, which the profile's loadorder.txt does not list; "
                                   + "open the profile in MO2 once so it lists Frame.esm, or untick Main.esp.");
         });
+        Case("case p59r B-3: a ticked plugin whose loading copy sits in MO2's overwrite is in the record by its name", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            WritePlugin(PyPath.Join(inst, "overwrite", "Main.esp"), ["Base.esm"]);
+            var res = Resolved(Chosen(t, inst, game, Ticks("Main.esp")), out string? why);
+            if (res is null) return "Main.esp alone: " + why;
+            var rec = InPlaceResolve.RecordOf(res).SingleOrDefault(r => r.Mod == "Multi");
+            if (rec is null) return "the record has no entry for Multi";
+            return Same("kept", string.Join(" ", rec.Kept), "Main.esp") ?? Same("left out", string.Join(" ", rec.LeftOut), "Extra.esp Lib.esm")
+                   ?? Same("scope words", ScanPlugins.Words(rec), "Main.esp of Multi");
+        });
+        Case("case p59s B-3: a plugin ticked though MO2 has it off, whose loading copy sits in MO2's overwrite, is switched on by its name", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            string ptxt = PyPath.Join(inst, "profiles", "P", "plugins.txt");
+            File.WriteAllText(ptxt, File.ReadAllText(ptxt).Replace("*Extra.esp", "Extra.esp"));
+            WritePlugin(PyPath.Join(inst, "overwrite", "Extra.esp"), ["Base.esm"]);
+            var res = Resolved(Chosen(t, inst, game, Ticks("Main.esp", "Extra.esp", "Lib.esm")), out string? why);
+            if (res is null) return "all three ticked: " + why;
+            var rec = InPlaceResolve.RecordOf(res).SingleOrDefault(r => r.Mod == "Multi");
+            if (rec is null) return "the record has no entry for Multi";
+            return Same("switched on", string.Join(" ", rec.SwitchedOn), "Extra.esp")
+                   ?? Same("role", S(ArmsById(res)["combined"]["role"]), "the profile with Extra.esp loaded as if checked, which MO2 has off")
+                   ?? Same("scope words", ScanPlugins.Words(rec), "Multi with Extra.esp, which MO2 has off");
+        });
         Case("case p59m R108: a master whose only copy is in a mod MO2 has off names the mod to enable, checked in plugins.txt or not", () =>
         {
             string? Run(bool listedUnchecked, string want)
