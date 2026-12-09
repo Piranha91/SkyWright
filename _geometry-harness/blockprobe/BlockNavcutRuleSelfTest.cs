@@ -519,12 +519,13 @@ static class BlockNavcutRuleSelfTest
                     a3Removed && NavcutRule.OverCut(a3Cell.Index, 1, 0, a3Cell.Boxes, Top) && a3KeptWhole
                     && gA3.G == RouteGate.Outcome.OverCut && sA3.Gate == RouteGate.Outcome.NotTested && sA3.Why == NavcutRule.OverCutWhy,
                     $"removed {a3Removed}, kept whole {a3KeptWhole}; gate {gA3}; step ({sA3.Gate}, {sA3.Why}, {sA3.Cut}); both ways: {Both(a3Cell, a3Cols, a3World)}");
-            // BN-R41c: "agree" is the same verdict and the same path. R41's post on T1 at (400, 400), with T0 over-cut in its
-            // window: whether T0 is walkable moves the path line the post is judged against
+            // BN-R41c: R41's post on T1 at (400, 400), with T0 over-cut in its window: whether T0 is walkable moves the path line
+            // and with it the class (Clipped on the as-cut line, NoLine kept whole; A-6: not the same class on two lines, which
+            // BN-R41d asks of Agree directly)
             var pathPost = BoxSoup(10, 10, 0, 100); var pathAt = new Vec3(400, 400, 0);
             var pathCols = BlockRoute.Columns(pathPost.Soup, pathAt, new Vec3(0, 0, 0), 1f)!; var pathWorld = SpatialOverlap.ToWorld(pathPost.Model, pathAt, new Vec3(0, 0, 0), 1f);
             var sPath = StepOn(400, 400, pathPost);
-            t.Check("BN-R41c an object whose two measurements give one verdict on two different path lines is not tested, over-cut",
+            t.Check("BN-R41c an object whose two measurements give two different classes (the over-cut triangle moves its path line) is not tested, over-cut",
                     sPath.Gate == RouteGate.Outcome.NotTested && sPath.Why == NavcutRule.OverCutWhy,
                     $"step ({sPath.Gate}, {sPath.Why}); both ways: {Both(cornerCut, pathCols, pathWorld)}");
             // BN-R114: blockprobe's own unread shapes take the gate's route through the loop's step, with no columns: on a cell
