@@ -100,35 +100,76 @@ internal sealed class NavCompare : IRenderOverlay
                 $"Navmesh {navmesh}: {first}'s version and {second}'s; {f} triangle(s) only in the first, {s} only in the second, {both} in both.");
     }
 
-    /// <summary>A triangle by its corners, rounded to the unit and in a fixed order, so the same triangle in both versions
-    /// (whatever its index) has one key.</summary>
-    static string TriKey(NavmeshGeometry m, NavTri t)
-    {
-        var c = new[] { m.Vertices[t.A], m.Vertices[t.B], m.Vertices[t.C] }
-            .Select(v => ((int)MathF.Round(v.X), (int)MathF.Round(v.Y), (int)MathF.Round(v.Z))).OrderBy(v => v).ToArray();
-        return string.Join(";", c);
-    }
+    /// <summary>How far apart two corners may be, in units, and be the same corner (C10): a triangle is in both versions when
+    /// each of its corners has its own corner of the other's triangle within this distance, whatever the index or winding.
+    /// A quarter unit: a corner moved a tenth of a unit across a half-unit mark is the same corner, one moved 0.9 within a
+    /// unit is not (rounding to the unit said the opposite of both).</summary>
+    internal const float MatchTolerance = 0.25f;
 
     static bool Valid(NavmeshGeometry m, NavTri t) => t.A >= 0 && t.B >= 0 && t.C >= 0 && t.A < m.Vertices.Count && t.B < m.Vertices.Count && t.C < m.Vertices.Count;
 
-    /// <summary>The counts the key and the tests read: each version's triangles found only in it, and those both have.</summary>
+    static Vector3[] Corners(NavmeshGeometry m, NavTri t) =>
+        [new(m.Vertices[t.A].X, m.Vertices[t.A].Y, m.Vertices[t.A].Z), new(m.Vertices[t.B].X, m.Vertices[t.B].Y, m.Vertices[t.B].Z), new(m.Vertices[t.C].X, m.Vertices[t.C].Y, m.Vertices[t.C].Z)];
+
+    /// <summary>Whether two triangles have the same corners, each within <see cref="MatchTolerance"/> of its own partner.</summary>
+    static bool Same(Vector3[] p, Vector3[] q)
+    {
+        float tol2 = MatchTolerance * MatchTolerance;
+        foreach (var (i, j, k) in new[] { (0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0) })
+            if (Vector3.DistanceSquared(p[0], q[i]) <= tol2 && Vector3.DistanceSquared(p[1], q[j]) <= tol2 && Vector3.DistanceSquared(p[2], q[k]) <= tol2) return true;
+        return false;
+    }
+
+    /// <summary>For each triangle of <paramref name="a"/> and of <paramref name="b"/> (by index), whether the other version has
+    /// the same triangle (<see cref="Same"/>). Candidates are found by their centroid on a grid of cells larger than the
+    /// tolerance, so a triangle is compared only with those whose centroid lies in its own or a neighbouring cell.</summary>
+    internal static (bool[] A, bool[] B) Matched(NavmeshGeometry a, NavmeshGeometry b)
+    {
+        const float cell = 8f;
+        static (int, int, int) Cell(Vector3 c) => ((int)MathF.Floor(c.X / cell), (int)MathF.Floor(c.Y / cell), (int)MathF.Floor(c.Z / cell));
+        var inA = new bool[a.Triangles.Count]; var inB = new bool[b.Triangles.Count];
+        var grid = new Dictionary<(int, int, int), List<(int Index, Vector3[] Corners)>>();
+        for (int j = 0; j < b.Triangles.Count; j++)
+        {
+            if (!Valid(b, b.Triangles[j])) continue;
+            var q = Corners(b, b.Triangles[j]);
+            var key = Cell((q[0] + q[1] + q[2]) / 3f);
+            if (!grid.TryGetValue(key, out var list)) grid[key] = list = new();
+            list.Add((j, q));
+        }
+        for (int i = 0; i < a.Triangles.Count; i++)
+        {
+            if (!Valid(a, a.Triangles[i])) continue;
+            var p = Corners(a, a.Triangles[i]);
+            var (cx, cy, cz) = Cell((p[0] + p[1] + p[2]) / 3f);
+            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++)
+                if (grid.TryGetValue((cx + dx, cy + dy, cz + dz), out var list))
+                    foreach (var (j, q) in list)
+                        if (Same(p, q)) { inA[i] = true; inB[j] = true; }
+        }
+        return (inA, inB);
+    }
+
+    /// <summary>The counts the key and the tests read: each version's triangles found only in it, and those both have
+    /// (counted in the first version).</summary>
     internal static (int FirstOnly, int SecondOnly, int Shared) Compare(NavmeshGeometry a, NavmeshGeometry b)
     {
-        var ka = a.Triangles.Where(t => Valid(a, t)).Select(t => TriKey(a, t)).ToHashSet();
-        var kb = b.Triangles.Where(t => Valid(b, t)).Select(t => TriKey(b, t)).ToHashSet();
-        return (ka.Count(k => !kb.Contains(k)), kb.Count(k => !ka.Contains(k)), ka.Count(kb.Contains));
+        var (ma, mb) = Matched(a, b);
+        int Count(NavmeshGeometry m, bool[] matched, bool want) => Enumerable.Range(0, m.Triangles.Count).Count(i => Valid(m, m.Triangles[i]) && matched[i] == want);
+        return (Count(a, ma, false), Count(b, mb, false), Count(a, ma, true));
     }
 
     /// <summary>One version's fill (split into the triangles the other lacks and the shared ones) and its edges, lifted.</summary>
-    static (List<float> Own, List<float> Shared, List<OverlayLineSegment> Edges) Build(NavmeshGeometry m, HashSet<string> other, float lift, GlVec3 colour, bool dashed)
+    static (List<float> Own, List<float> Shared, List<OverlayLineSegment> Edges) Build(NavmeshGeometry m, bool[] matched, float lift, GlVec3 colour, bool dashed)
     {
         var own = new List<float>(); var shared = new List<float>(); var edges = new List<OverlayLineSegment>();
         var seen = new HashSet<(short, short)>();
         Vector3 P(short i) => TexturedScene.YUp(new Vector3(m.Vertices[i].X, m.Vertices[i].Y, m.Vertices[i].Z + lift));
-        foreach (var t in m.Triangles)
+        for (int ti = 0; ti < m.Triangles.Count; ti++)
         {
+            var t = m.Triangles[ti];
             if (!Valid(m, t)) continue;
-            var into = other.Contains(TriKey(m, t)) ? shared : own;
+            var into = matched[ti] ? shared : own;
             Vector3 a = P(t.A), b = P(t.B), c = P(t.C);
             var n = Vector3.Cross(b - a, c - a); n = n.LengthSquared() > 0 ? Vector3.Normalize(n) : Vector3.UnitY;
             if (n.Y < 0) { (b, c) = (c, b); n = -n; }       // face up, so the surface pass's back-face cull keeps it
@@ -159,16 +200,15 @@ internal sealed class NavCompare : IRenderOverlay
         {
             // drawn alone: every triangle its own (no other version has it), in the first colour, solid edges
             List<OverlayLineSegment> alone;
-            (_firstOwn, _firstShared, alone) = Build(First.Mesh, new HashSet<string>(), LiftFirst, p.First, dashed: false);
+            (_firstOwn, _firstShared, alone) = Build(First.Mesh, new bool[First.Mesh.Triangles.Count], LiftFirst, p.First, dashed: false);
             _secondOwn = new(); _secondShared = new();
             _firstEdges.Clear(); _firstEdges.AddRange(alone); _secondEdges.Clear();
             return;
         }
-        var ka = First.Mesh.Triangles.Where(t => Valid(First.Mesh, t)).Select(t => TriKey(First.Mesh, t)).ToHashSet();
-        var kb = Second.Mesh.Triangles.Where(t => Valid(Second.Mesh, t)).Select(t => TriKey(Second.Mesh, t)).ToHashSet();
+        var (ma, mb) = Matched(First.Mesh, Second.Mesh);
         List<OverlayLineSegment> fe, se;
-        (_firstOwn, _firstShared, fe) = Build(First.Mesh, kb, LiftFirst, p.First, dashed: false);
-        (_secondOwn, _secondShared, se) = Build(Second.Mesh, ka, LiftSecond, p.Second, dashed: true);
+        (_firstOwn, _firstShared, fe) = Build(First.Mesh, ma, LiftFirst, p.First, dashed: false);
+        (_secondOwn, _secondShared, se) = Build(Second.Mesh, mb, LiftSecond, p.Second, dashed: true);
         _firstEdges.Clear(); _firstEdges.AddRange(fe); _secondEdges.Clear(); _secondEdges.AddRange(se);
     }
 

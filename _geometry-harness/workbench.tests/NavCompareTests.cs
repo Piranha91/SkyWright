@@ -39,6 +39,26 @@ public sealed class NavCompareTests
         Assert.Equal((6, 6, 0), NavCompare.Compare(a, lifted));
     }
 
+    static NavmeshGeometry Moved(NavmeshGeometry m, float dx) => m with { Vertices = m.Vertices.Select(v => new Vec3(v.X + dx, v.Y, v.Z)).ToList() };
+
+    /// <summary>C10: corners are matched by distance, within <see cref="NavCompare.MatchTolerance"/>. A tenth of a unit apart
+    /// across a half-unit mark (100.45 and 100.55, which round to 100 and 101) is the same triangle; 0.9 apart within one
+    /// unit's rounding (99.55 and 100.45, which both round to 100) is not.</summary>
+    [Fact]
+    public void CornersAreMatchedByDistanceNotByRounding()
+    {
+        Assert.Equal(0.25f, NavCompare.MatchTolerance);
+        var a = Strip(3);
+        Assert.Equal((0, 0, 6), NavCompare.Compare(Moved(a, 0.45f), Moved(a, 0.55f)));
+        Assert.Equal((6, 6, 0), NavCompare.Compare(Moved(a, -0.45f), Moved(a, 0.45f)));
+        Assert.Equal((0, 0, 6), NavCompare.Compare(Moved(a, 0f), Moved(a, 0.24f)));     // just inside the tolerance
+        Assert.Equal((6, 6, 0), NavCompare.Compare(Moved(a, 0f), Moved(a, 0.26f)));     // just outside it
+        var c = new NavCompare();
+        c.Show(Nav.ToString(), new NavCompare.Version("SurWR.esp", Moved(a, 0.45f)), new NavCompare.Version("SkyrimSewers.esp", Moved(a, 0.55f)));
+        var (fo, fs, so, ss, _, _) = c.Built();
+        Assert.Equal((0, 6, 0, 6), (fo.Count / 18, fs.Count / 18, so.Count / 18, ss.Count / 18));
+    }
+
     [Fact]
     public void OnlyTheTrianglesOneVersionLacksAreStrongAndEachVersionHasItsOwnLift()
     {
