@@ -67,9 +67,10 @@ public sealed class PluginEntryScanTests : IDisposable
             Assert.True(p.WaitForExit(120_000), "runcontrol arms did not end");
             Assert.True(p.ExitCode == 0, $"runcontrol arms exit {p.ExitCode}: {stdout}\n{stderr}");
             var combined = stdout.Split('\n').First(s => s.StartsWith("combined"));
-            Assert.Contains("Lib.esm", combined);
-            Assert.Contains("Main.esp", combined);                  // shown ticked: loaded as if checked
-            Assert.DoesNotContain("Extra.esp", combined);           // shown unticked: left out, whatever MO2 says now
+            // B-9: the line is "id role evaluated" and the role names Main.esp itself, so assert the evaluated list, which ends
+            // the line, exactly: Main.esp shown ticked (loaded as if checked), Extra.esp shown unticked (left out)
+            Assert.EndsWith(" Lib.esm; Main.esp", combined.TrimEnd());
+            Assert.DoesNotContain("Extra.esp", combined);
         }
         finally { Environment.SetEnvironmentVariable("WB_RUNCONTROL", was); }
     }
