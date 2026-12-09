@@ -133,6 +133,50 @@ static class RouteDrape
         return res.Count >= 2 ? res : new Draped();   // one grounded point is no line
     }
 
+    /// <summary>The stretch of the drawn path <paramref name="ground"/> (<see cref="OnGround"/> of <paramref name="pts"/>) between
+    /// plan distances <paramref name="from"/> and <paramref name="to"/> along <paramref name="pts"/>: where the check's sweep met
+    /// the object (RouteLine.CutFrom, CutTo), so the app marks the place the check found the path closed, from the check (C5).
+    /// The drawn path's points lie on <paramref name="pts"/> in plan, in order, so plan distance along one is plan distance along
+    /// the other once its first point is placed (an end may have been left out, <see cref="Draped.Partly"/>). Clipped to the
+    /// drawn path; null when the stretch lies wholly outside it or was not measured.</summary>
+    public static List<Vector3>? Stretch(IReadOnlyList<Vector3> ground, IReadOnlyList<Vector2> pts, float from, float to)
+    {
+        if (ground.Count < 2 || pts.Count < 2 || !float.IsFinite(from) || !float.IsFinite(to) || to < from) return null;
+        static Vector2 Xy(Vector3 p) => new(p.X, p.Y);
+        var along = new float[ground.Count];
+        along[0] = AlongLine(pts, Xy(ground[0]));
+        for (int i = 1; i < ground.Count; i++) along[i] = along[i - 1] + Vector2.Distance(Xy(ground[i - 1]), Xy(ground[i]));
+        if (to < along[0] || from > along[^1]) return null;
+        from = MathF.Max(from, along[0]); to = MathF.Min(to, along[^1]);
+        var res = new List<Vector3> { At(from) };
+        for (int i = 0; i < ground.Count; i++) if (along[i] > from && along[i] < to) res.Add(ground[i]);
+        res.Add(At(to));
+        return res;
+
+        Vector3 At(float a)
+        {
+            int i = 0;
+            while (i + 2 < ground.Count && along[i + 1] < a) i++;
+            float span = along[i + 1] - along[i];
+            return Vector3.Lerp(ground[i], ground[i + 1], span > 1e-4f ? Math.Clamp((a - along[i]) / span, 0f, 1f) : 0f);
+        }
+    }
+
+    /// <summary>The plan distance along the line <paramref name="pts"/> of its point nearest <paramref name="x"/>.</summary>
+    static float AlongLine(IReadOnlyList<Vector2> pts, Vector2 x)
+    {
+        float best = float.MaxValue, at = 0f, run = 0f;
+        for (int s = 0; s + 1 < pts.Count; s++)
+        {
+            var d = pts[s + 1] - pts[s]; float len = d.Length();
+            float t = len > 1e-4f ? Math.Clamp(Vector2.Dot(x - pts[s], d) / (len * len), 0f, 1f) : 0f;
+            float dist = Vector2.Distance(x, pts[s] + d * t);
+            if (dist < best) { best = dist; at = run + t * len; }
+            run += len;
+        }
+        return at;
+    }
+
     /// <summary>One point's ground, walking from the last ground point (height <paramref name="lz"/> at <paramref name="lxy"/>):
     /// within a slope's rise of it, and never more than <see cref="GapReach"/> from it (B16: never another floor) unless the
     /// line walked there along one ramp with no gap between (<paramref name="gap"/> false). <c>Other</c>: no ground taken, but

@@ -48,6 +48,11 @@ static class RouteCutRows
         /// row's tooltip, never a party (B30).</summary>
         public IReadOnlyList<string>? GroundEditors { get; init; }
         public bool? OnStairs { get; init; }
+        /// <summary>On a cut row: the stretch of <see cref="Route"/> where the check's sweep met the object, from the first
+        /// sample that met it to the last, as Skyrim-space points on the drawn path, whole units: the place the check found
+        /// the path closed, which the app marks on the band (C5). Null when the line was not cut or that stretch is not drawn.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<int[]>? Closed { get; init; }
         /// <summary>Why the object was not tested, in a modder's words, when the reason is not the verdict's own (B13: it
         /// stands beside a navcut box on a triangle the cut took out whole); null otherwise.</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -115,6 +120,9 @@ static class RouteCutRows
             CutFloat = l is { Cut: true } && float.IsFinite(l.CutFloat) ? Round(l.CutFloat) : null,
             CutRise = l is { Cut: true } && float.IsFinite(l.CutRise) ? Round(l.CutRise) : null,
             OnStairs = l is { Cut: true } ? l.CutOnStairs : null,
+            Closed = l is { Cut: true } && ground is { Count: >= 2 } && RouteDrape.Stretch(ground, l.Points, l.CutFrom, l.CutTo) is { } closed
+                ? closed.Select(p => new[] { (int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(p.Z) }).ToList()
+                : null,
         };
     }
 

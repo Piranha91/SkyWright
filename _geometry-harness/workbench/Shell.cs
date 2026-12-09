@@ -102,7 +102,7 @@ internal static class Shell
             return;
         }
         PartnerFor = PairOf(f.Row.RefKey, f.Row.OtherKey);
-        OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route);
+        OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route, f.Row.RouteClosed);
     }
     /// <summary>A few words the status line leads with while a read-only scene is shown (which setup it is), or null.</summary>
     internal static string? SceneCaption;
@@ -1157,13 +1157,13 @@ internal static class Shell
     }
     /// <summary>The route the next landing draws (a blocked-path row's path line, item 29) and the object it was opened
     /// for: every open replaces it, a refused open clears it, and a landing on any other object draws none of it.</summary>
-    internal static (string Ref, IReadOnlyList<System.Numerics.Vector3> Points)? PendingRoute;
+    internal static (string Ref, IReadOnlyList<System.Numerics.Vector3> Points, IReadOnlyList<System.Numerics.Vector3>? Closed)? PendingRoute;
 
     /// <summary>Land on a reference: here if this scene draws it, else rebuild the scene for its cell. A blocked-path
     /// row passes its <paramref name="route"/>, which the landing on <paramref name="refKey"/> draws.</summary>
-    internal static void OpenRef(string refKey, string? cell, IReadOnlyList<System.Numerics.Vector3>? route = null)
+    internal static void OpenRef(string refKey, string? cell, IReadOnlyList<System.Numerics.Vector3>? route = null, IReadOnlyList<System.Numerics.Vector3>? closed = null)
     {
-        PendingRoute = route is null ? null : (refKey, route);
+        PendingRoute = route is null ? null : (refKey, route, closed);
         var h = Current;
         // the bundle's load order is known: any of its cells can be asked for, whatever the window shows now
         if (BundleOrder is { } bo)

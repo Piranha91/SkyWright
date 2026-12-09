@@ -38,6 +38,9 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     /// <summary>The route a blocked-path row's object cuts, Skyrim-space points (route-cut's path line): drawn in the 3D
     /// view when the row opens (item 29). Null when the check recorded none.</summary>
     internal IReadOnlyList<System.Numerics.Vector3>? Route { get; init; }
+    /// <summary>The stretch of <see cref="Route"/> where the check found the path closed (route-cut's <c>Closed</c>, C5): marked
+    /// on the drawn path. Null when the row records none.</summary>
+    internal IReadOnlyList<System.Numerics.Vector3>? RouteClosed { get; init; }
     /// <summary>Parties the row's check names besides its sides and objects (a blocked path's "placed by" plugins), for
     /// <see cref="ScanScope"/>; null when it names none.</summary>
     internal IReadOnlyList<string>? Parties { get; init; }
@@ -68,9 +71,9 @@ internal static class FindingReaders
     static bool IsKey(string? s) => s is not null && FormKey.TryFactory(s, out _);
 
     /// <summary>A route-cut row's path line: its "Route" points [x, y, z], or null when it has fewer than two.</summary>
-    internal static IReadOnlyList<System.Numerics.Vector3>? RoutePoints(JsonElement e)
+    internal static IReadOnlyList<System.Numerics.Vector3>? RoutePoints(JsonElement e, string field = "Route")
     {
-        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("Route", out var r) || r.ValueKind != JsonValueKind.Array) return null;
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(field, out var r) || r.ValueKind != JsonValueKind.Array) return null;
         var pts = new List<System.Numerics.Vector3>();
         foreach (var p in r.EnumerateArray())
             if (p.ValueKind == JsonValueKind.Array && p.GetArrayLength() == 3)
@@ -186,7 +189,7 @@ internal static class FindingReaders
                                      GroundEditors = Plugins(e, "GroundEditors"),
                                      SecondPartyUnknown = !(e.TryGetProperty("GroundBy", out var gb) && gb.ValueKind == JsonValueKind.Array && gb.GetArrayLength() > 0),
                                  };
-                    rows.Add(RoutePoints(e) is { } route ? placed with { Route = route } : placed);
+                    rows.Add(RoutePoints(e) is { } route ? placed with { Route = route, RouteClosed = RoutePoints(e, "Closed") } : placed);
                 }
                 break;
             case "state.switch-census":

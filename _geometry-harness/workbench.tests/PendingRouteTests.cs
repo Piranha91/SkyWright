@@ -34,7 +34,7 @@ public sealed class PendingRouteTests
         {
             try
             {
-                Shell.PendingRoute = ("000802:Syn.esp", Route);               // an earlier blocked-path open still waiting
+                Shell.PendingRoute = ("000802:Syn.esp", Route, null);               // an earlier blocked-path open still waiting
                 Shell.OpenRef("000777:Syn.esp", null);                        // a clash row: it carries no route
                 Assert.Null(Shell.PendingRoute);
             }

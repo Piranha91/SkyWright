@@ -33,11 +33,12 @@ internal sealed class ConflictMarks : IRenderOverlay
     /// <summary>The route a blocked-path row's object cuts (item 29), Y-up segments, drawn through anything in front.</summary>
     internal List<(Vector3 A, Vector3 B)> Route = new();
     /// <summary>Item 45: the test path as wide as the check's walker (<see cref="RouteBand"/>), translucent green through
-    /// anything in front, and the parts of drawn objects standing in that walker's way, tinted red on their own surfaces.</summary>
-    internal List<float> RouteBandTris = new(), InTheWayTris = new();
+    /// anything in front; C5: the stretch where the check found the path closed, red on the band, and the object the check
+    /// found in the way (the row's own), tinted red on its own surfaces in place of the selection's cyan.</summary>
+    internal List<float> RouteBandTris = new(), ClosedTris = new(), InTheWayTris = new();
     internal List<Mutagen.Bethesda.Plugins.FormKey> InTheWayOf = new();
     internal static readonly GlVec3 InTheWayColour = new(0.95f, 0.15f, 0.15f);   // red
-    const float RouteBandAlpha = 0.35f, InTheWayAlpha = 0.7f;
+    const float RouteBandAlpha = 0.35f, InTheWayAlpha = 0.7f, ClosedAlpha = 0.8f;
     /// <summary>The stand-in's own triangles, filled half-transparent cyan: an occlusion plane's (flat, both sides) or a
     /// diamond's (shaded, so its faces read as a solid).</summary>
     internal List<float> StandInTris = new();
@@ -358,10 +359,12 @@ internal sealed class ConflictMarks : IRenderOverlay
                 // a flat band on the ground: unlit, so it reads as one green at any angle, and through anything in front
                 renderer.SetOverlayShaded(false);
                 renderer.DrawOverlayTranslucentTint(RouteBandTris, RouteColour, RouteBandAlpha, none, depthTested: false);
+                if (ClosedTris.Count >= 18) renderer.DrawOverlayTranslucentTint(ClosedTris, InTheWayColour, ClosedAlpha, none, depthTested: false);
                 renderer.SetOverlayShaded(true);
             }
             if (_partnerTris.Count >= 18) renderer.DrawOverlayTranslucentTint(_partnerTris, PartnerColour, TintAlpha, none);
-            if (_selTris.Count >= 18) renderer.DrawOverlayTranslucentTint(_selTris, SelectedColour, TintAlpha, none);
+            // the object the check found in the path's way is red, not also cyan (C5)
+            if (_selTris.Count >= 18 && !(Selected is { } se && InTheWayOf.Contains(se.Ref.RefKey))) renderer.DrawOverlayTranslucentTint(_selTris, SelectedColour, TintAlpha, none);
             if (PointTris.Count >= 18) renderer.DrawOverlayTranslucentTint(PointTris, PartnerColour, StandInAlpha, none);
             if (StandInTris.Count >= 18)
             {

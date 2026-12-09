@@ -386,6 +386,26 @@ static class BlockNavcutRuleSelfTest
                 && partRow.Route is { Count: >= 2 } && partRow.RouteNote == RouteDrape.PartlyDrawn,
                 $"{nowhere.Count} points; row line {(noGroundRow.Route is null ? "none" : noGroundRow.Route.Count + " points")}, note '{noGroundRow.RouteNote}'; grounded row line {groundRow.Route?.Count}, note '{groundRow.RouteNote}'");
 
+        // BN-D8 (C5): the place the check found the path closed, on the drawn path. The sloped line from (-100, 30) to (100, 100)
+        // cut from 50 to 120 u along it: the row's Closed runs from the point 50 u along to the point 120 u along, each on the
+        // ground (the slope's own height), with every drawn point between; on the line left out past x 0 (hop200, from x -200),
+        // a cut from 150 to 300 u is clipped at the drawn end (x 0), and one wholly past it (250 to 300) gives none.
+        var slopePts = new[] { new Vector2(-100, 30), new Vector2(100, 100) };
+        var dir = Vector2.Normalize(slopePts[1] - slopePts[0]);
+        var cutLine = RouteLine.None(LineStatus.Line, "", 2, 20f) with { Points = slopePts, Cut = true, CutFrom = 50f, CutTo = 120f };
+        var cutRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Blocked", "Cell", null, new FormKey(BoxMod, 0x953), new List<string>(), 1, cutLine, "why", false, null, 0f, draped);
+        Vector2 Along(float a) => slopePts[0] + dir * a;
+        bool OnPoint(int[] p, Vector2 xy) => MathF.Abs(p[0] - xy.X) <= 0.5f && MathF.Abs(p[1] - xy.Y) <= 0.5f && MathF.Abs(p[2] - Truth(xy)) <= 1f;
+        int between = draped.Count(p => Vector2.Dot(new Vector2(p.X, p.Y) - slopePts[0], dir) is > 50f and < 120f);
+        var hopLine = new[] { new Vector2(-200, 67), new Vector2(400, 67) };
+        var clipped = RouteDrape.Stretch(hop200, hopLine, 150f, 300f);
+        var past = RouteDrape.Stretch(hop200, hopLine, 250f, 300f);
+        t.Check("BN-D8 a cut row says where on its drawn path the check found the path closed: from the sweep's first meeting to its last, on the ground, clipped to what is drawn",
+                cutRow.Closed is { Count: >= 2 } c && OnPoint(c[0], Along(50f)) && OnPoint(c[^1], Along(120f)) && c.Count == between + 2
+                && groundRow.Closed is null
+                && clipped is { Count: >= 2 } && MathF.Abs(clipped[0].X + 50f) < 0.5f && MathF.Abs(clipped[^1].X - hop200[^1].X) < 0.5f && past is null,
+                $"closed {(cutRow.Closed is { } cc ? string.Join(" ", cc.Select(p => $"({p[0]},{p[1]},{p[2]})")) : "none")}, {between} drawn point(s) between; uncut row {(groundRow.Closed is null ? "none" : "has one")}; clipped x {clipped?[0].X:0.0}..{clipped?[^1].X:0.0}, past the end {(past is null ? "none" : past.Count + " points")}");
+
         t.Check("BN-D1 the drawn test path lies on the navmesh: every point at the triangle's height, a point at each triangle edge it crosses",
                 draped.Count == 11 /* 2 ends, 5 square edges (x -80..80), the diagonals of the 4 whole squares between them */ && worst < 0.05f, $"{draped.Count} points, worst height error {worst:0.000} u");
     }

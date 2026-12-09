@@ -220,13 +220,20 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// reference is the one selected.</summary>
     /// <summary>The open blocked-path row's test path (Skyrim space), or null: what <see cref="MarkRoute"/> draws.</summary>
     IReadOnlyList<Vector3>? _routePoints;
+    /// <summary>The open blocked-path row's object and the stretch of its path where the check found the path closed (C5).</summary>
+    FormKey? _routeBlocker;
+    IReadOnlyList<Vector3>? _routeClosed;
 
-    /// <summary>Item 45: the test path as wide as the check's walker, and what the view draws in that walker's way.</summary>
+    /// <summary>Item 45: the test path as wide as the check's walker; C5: what the check found in that walker's way, the row's
+    /// own object, tinted, and the place the check found the path closed, marked on the path. No rule of the view's own.</summary>
     void MarkRoute()
     {
-        if (_routePoints is not { Count: >= 2 } rp) { _marks.RouteBandTris = new(); _marks.InTheWayTris = new(); _marks.InTheWayOf = new(); return; }
+        if (_routePoints is not { Count: >= 2 } rp || _routeBlocker is not { } blocker)
+        { _marks.RouteBandTris = new(); _marks.ClosedTris = new(); _marks.InTheWayTris = new(); _marks.InTheWayOf = new(); return; }
         _marks.RouteBandTris = RouteBand.Band(rp);
-        (_marks.InTheWayTris, _marks.InTheWayOf) = RouteBand.InTheWay(rp, _opt.PickShapes.Where(s => Pickable(s)));
+        _marks.ClosedTris = RouteBand.Closed(_routeClosed);
+        _marks.InTheWayTris = RouteBand.Blocker(blocker, _opt.PickShapes.Where(s => Pickable(s)));
+        _marks.InTheWayOf = [blocker];
     }
 
     void UpdateMarks()
@@ -280,15 +287,23 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             _key.Children.Add(Item(C(ConflictMarks.RouteColour), false, "test path, as wide as an NPC",
                 $"the walking path SkyWright tested across this object, laid on the navmesh, {RouteBand.Width:0} units wide (the NPC the check measures with); drawn through anything in front"));
-            if (_marks.InTheWayOf.Count > 0)
+            if (_marks.ClosedTris.Count >= 18)
+                _key.Children.Add(Item(C(ConflictMarks.InTheWayColour), false, "where the check found the path closed",
+                    "the stretch of the test path where the NPC the check walks along it first met the object and last met it; drawn through anything in front"));
+            // the row's object, when it is not the one selected (then the selected entry says it)
+            if (_marks.InTheWayOf is [var bk] && _marks.Selected?.Ref.RefKey != bk)
             {
-                var names = _marks.InTheWayOf.Select(k => DrawnRefs().FirstOrDefault(r => r.Ref.RefKey == k) is { } ro ? NameOf(ro) : k.ToString()).ToList();
-                _key.Children.Add(Item(C(ConflictMarks.InTheWayColour), false, names.Count == 1 ? $"{names[0]}: in the path's way" : $"{names.Count} objects in the path's way",
-                    $"the parts in an NPC's way along the test path, {RouteBand.BodyBottom:0} to {RouteBand.BodyTop:0} units above the floor: {string.Join(", ", names)}"));
+                var name = DrawnRefs().FirstOrDefault(r => r.Ref.RefKey == bk) is { } ro ? NameOf(ro) : bk.ToString();
+                _key.Children.Add(Item(C(ConflictMarks.InTheWayColour), false, $"{name}: in the path's way",
+                    _marks.InTheWayTris.Count >= 18 ? "tinted red: the object this row's check found closing the test path"
+                                                    : "the object this row's check found closing the test path; this view does not draw it"));
             }
         }
         if (_marks.Enabled && _marks.StandInFor is { } standIn) _key.Children.Add(Item(C(ConflictMarks.SelectedColour), true, "stand-in for " + standIn, "an object with no model has nothing of its own to draw; this cyan shape stands in for it"));
-        if (_marks.Enabled && _marks.Selected is { } sel) _key.Children.Add(WithEye(sel, Item(C(ConflictMarks.SelectedColour), false, $"{NameOf(sel)}, selected", "tinted cyan; Outlines shows its outline through anything in front")));
+        if (_marks.Enabled && _marks.Selected is { } sel)
+            _key.Children.Add(WithEye(sel, _marks.InTheWayOf.Contains(sel.Ref.RefKey)
+                ? Item(C(ConflictMarks.InTheWayColour), false, $"{NameOf(sel)}, selected: in the path's way", "tinted red: the object this row's check found closing the test path; Outlines shows its outline through anything in front")
+                : Item(C(ConflictMarks.SelectedColour), false, $"{NameOf(sel)}, selected", "tinted cyan; Outlines shows its outline through anything in front")));
         if (_marks.Enabled && _marks.Partner is { } par) _key.Children.Add(WithEye(par, Item(C(ConflictMarks.PartnerColour), false, $"{NameOf(par)}, the other object of the clash", "tinted magenta; Outlines shows its outline through anything in front")));
         if (_marks.Enabled && _marks.Selected is not null && _marks.Partner is not null)
             _key.Children.Add(Item(C(ConflictMarks.OverlapColour), false, _marks.CrossingSegments > 0 ? "where they pass into each other" : _marks.Overlap ?? "measuring where they cross",
@@ -1050,7 +1065,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // a blocked-path row's route: drawn green through anything in front, the camera already on the blocker (item 29)
         var pending = Shell.PendingRoute; Shell.PendingRoute = null;
         var route = pending is { } pr && pr.Ref == key.ToString() ? pr.Points : null;     // a route opened for another object is not this one's
-        _routePoints = route; MarkRoute();
+        _routePoints = route; _routeBlocker = route is null ? null : key; _routeClosed = route is null ? null : pending!.Value.Closed; MarkRoute();
         _marks.Route = route is null ? new() : route.Zip(route.Skip(1), (a, b) => (TexturedScene.YUp(a + new Vector3(0, 0, 4f)), TexturedScene.YUp(b + new Vector3(0, 0, 4f)))).ToList();
         if (route is not null) { Shell.LastLanding = (Shell.LastLanding ?? "") + $"; the green line is the test path it cuts ({route.Count} points)"; Invalidate("route"); UpdateKey(); }
         // a lighting row's gone fixture: the scene shows the combination, where it is not, so its own setup's spot is marked
@@ -1406,7 +1421,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             live = LiveState(),
             marks = new { enabled = _marks.Enabled, selected = _marks.Selected?.Ref.RefKey.ToString(), partner = _marks.Partner?.Ref.RefKey.ToString(), partnerNote = PartnerNote, legend = ConflictMarks.Legend,
                              buried = _marks.Buried is { } bu ? new { words = bu.Words, detail = bu.Tip, triangles = _marks.BuriedTriangles, seconds = _marks.BuriedSeconds } : null,
-                             route = _marks.Route.Count == 0 ? null : new { segments = _marks.Route.Count, width = RouteBand.Width, bandTriangles = _marks.RouteBandTris.Count / 18, inTheWayTriangles = _marks.InTheWayTris.Count / 18, inTheWayOf = _marks.InTheWayOf.Select(k => k.ToString()).ToList() } },
+                             route = _marks.Route.Count == 0 ? null : new { segments = _marks.Route.Count, width = RouteBand.Width, bandTriangles = _marks.RouteBandTris.Count / 18, closedTriangles = _marks.ClosedTris.Count / 18, inTheWayTriangles = _marks.InTheWayTris.Count / 18, inTheWayOf = _marks.InTheWayOf.Select(k => k.ToString()).ToList() } },
             drawnRefKeys = DrawnAll().Select(r => r.Ref.RefKey.ToString()).OrderBy(k => k, StringComparer.Ordinal),
             selected = _session.Selected?.ToString(), staged = _session.Pending.Count,
             camera = new { eye = new[] { _eye.X, _eye.Y, _eye.Z }, yaw = _yaw, pitch = _pitch, fov = _fov, framebuffer = new[] { W, H } },
