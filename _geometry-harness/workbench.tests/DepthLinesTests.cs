@@ -44,4 +44,37 @@ public sealed class DepthLinesTests
         // and it stays in the scene: each corner within a few pixels' worth of the line, not pinned to the screen
         Assert.True((V(0) - a).Length < 0.01f * distance, "the ribbon left the line");
     }
+
+    /// <summary>C11: the ribbons are built once and kept while nothing they depend on changes: the same camera, screen, width
+    /// and lines give the same ribbons with no new build; moving the camera, another screen height, another width or lines
+    /// said changed build them again. A navmesh comparison's edges are said changed when the comparison is built again.</summary>
+    [Fact]
+    public void RibbonsAreBuiltAgainOnlyWhenWhatTheyDependOnChanges()
+    {
+        var lines = new List<OverlayLineSegment> { new() { A = new Vector3(0, 0, -500), B = new Vector3(64, 0, -500), Color = Vector3.One } };
+        var cache = new DepthRibbons();
+        var cam = new Vector3(0, 50, 0);
+        var first = cache.For(lines, cam, 1.7f, 840, 2f);
+        for (int frame = 0; frame < 5; frame++) Assert.Same(first.Triangles, cache.For(lines, cam, 1.7f, 840, 2f).Triangles);
+        Assert.Equal(1, cache.Builds);
+        Assert.Equal(DepthLines.Ribbons(lines, cam, 1.7f, 840, 2f).Triangles, first.Triangles);    // the same ribbons as built fresh
+        cache.For(lines, cam + new Vector3(1, 0, 0), 1.7f, 840, 2f); Assert.Equal(2, cache.Builds);
+        cache.For(lines, cam + new Vector3(1, 0, 0), 1.7f, 900, 2f); Assert.Equal(3, cache.Builds);
+        cache.For(lines, cam + new Vector3(1, 0, 0), 1.7f, 900, 3f); Assert.Equal(4, cache.Builds);
+        cache.For(lines, cam + new Vector3(1, 0, 0), 1.7f, 900, 3f); Assert.Equal(4, cache.Builds);
+        cache.Changed();
+        cache.For(lines, cam + new Vector3(1, 0, 0), 1.7f, 900, 3f); Assert.Equal(5, cache.Builds);
+
+        var nav = new NavCompare();
+        var mesh = new SkyWright.Engine.NavmeshGeometry(Mutagen.Bethesda.Plugins.FormKey.Factory("105319:Skyrim.esm"),
+            [new(0, 0, 0), new(100, 0, 0), new(0, 100, 0)], [new SkyWright.Engine.NavTri(0, 1, 2, 0)], new(0, 0, 0), new(100, 100, 0));
+        nav.Show("105319:Skyrim.esm", new NavCompare.Version("A.esp", mesh), new NavCompare.Version("B.esp", mesh));
+        var edges = nav.Built().FirstEdges;
+        nav.FirstRibbons.For(edges, cam, 1.7f, 840, 2f); nav.FirstRibbons.For(edges, cam, 1.7f, 840, 2f);
+        Assert.Equal(1, nav.FirstRibbons.Builds);
+        nav.Show("105319:Skyrim.esm", new NavCompare.Version("A.esp", mesh), new NavCompare.Version("C.esp", mesh));
+        nav.Built();                                                                                  // built again: its edges said changed
+        nav.FirstRibbons.For(edges, cam, 1.7f, 840, 2f);
+        Assert.Equal(2, nav.FirstRibbons.Builds);
+    }
 }

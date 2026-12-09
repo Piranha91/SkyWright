@@ -55,6 +55,8 @@ internal sealed class NavCompare : IRenderOverlay
     internal string? Navmesh;
     List<float> _firstOwn = new(), _firstShared = new(), _secondOwn = new(), _secondShared = new();
     readonly List<OverlayLineSegment> _firstEdges = new(), _secondEdges = new();
+    /// <summary>The edges' ribbons, kept between frames (C11).</summary>
+    internal readonly DepthRibbons FirstRibbons = new(), SecondRibbons = new();
     string? _builtFor;
 
     internal bool Shown => First is not null && (Second is not null || Alone is not null);
@@ -195,6 +197,7 @@ internal sealed class NavCompare : IRenderOverlay
         string key = $"{Navmesh}|{First?.Plugin}|{Second?.Plugin}|{p.Word}";
         if (_builtFor == key) return;
         _builtFor = key;
+        FirstRibbons.Changed(); SecondRibbons.Changed();   // the edges are filled again below
         if (First is null) return;
         if (Second is null)
         {
@@ -226,8 +229,8 @@ internal sealed class NavCompare : IRenderOverlay
             if (_secondOwn.Count >= 18) renderer.DrawOverlayTranslucentTint(_secondOwn, p.Second, StrongAlpha, none);
             renderer.EndOverlaySurfacePass(st);
         }
-        DepthLines.Draw(renderer, context, _firstEdges, 2f, through: false);
-        DepthLines.Draw(renderer, context, _secondEdges, 2f, through: false);
+        DepthLines.Draw(renderer, context, _firstEdges, 2f, through: false, FirstRibbons);
+        DepthLines.Draw(renderer, context, _secondEdges, 2f, through: false, SecondRibbons);
     }
 
     /// <summary>The key's two entries: each colour's plugin, which version it is, and how many triangles only it has.</summary>

@@ -20,6 +20,7 @@ internal sealed class CellBorders : IRenderOverlay
     /// whatever stands in front of it, otherwise it is hidden behind it like the scene.</summary>
     internal bool Outline, Through;
     readonly List<OverlayLineSegment> _outline = new();
+    readonly DepthRibbons _outlineRibbons = new();   // C11: built once per camera; the outline is made once, in the constructor
     readonly IReadOnlyCollection<(int X, int Y)> _cells;
     readonly (int X, int Y)? _own;
     readonly Func<float, float, float?> _height;
@@ -107,7 +108,7 @@ internal sealed class CellBorders : IRenderOverlay
     public void Draw(GlRenderer renderer, in OverlayContext context)
     {
         // turning the line pass's depth test back on hid nothing (item 52): DepthLines draws hidden lines in the scene
-        if (Outline) DepthLines.Draw(renderer, context, _outline, 3f, Through);
+        if (Outline) DepthLines.Draw(renderer, context, _outline, 3f, Through, _outlineRibbons);
         if (!Enabled) return;
         if (_ownTris is null) Build();
         if (_ownTris!.Count < 18 && _ringTris!.Count < 18) return;
