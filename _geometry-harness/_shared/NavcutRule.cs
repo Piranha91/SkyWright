@@ -141,7 +141,7 @@ static class NavcutRule
     /// <summary>R41's fallback: why an object was not tested when a triangle the cut removed within its route window is
     /// over-cut (<see cref="OverCut"/>): the game cuts only the box's footprint, so the ground left around the object is not
     /// the game's.</summary>
-    public const string OverCutWhy = "a navcut box removes more walking ground here than the game does, so a blocked path cannot be told; look at it in the 3D view";
+    public const string OverCutWhy = "a navcut box removes more walking ground here than the game does, so a blocked path cannot be told";
 
     /// <summary>Whether a triangle the cut removed is over-cut (R41): some part of it lies outside every present box. Asked at
     /// seven places on it (its corners, edge middles and centre, each pulled a twentieth toward the centre) with

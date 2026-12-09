@@ -54,8 +54,41 @@ internal static class CheckCoverage
         }
         if (unjudged == 0) return NothingComparedWhy;
         static string N(long v) => v.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-        return $"it compared no field: {N(unjudged)} could not be judged (most: {top})" + (aside > 0 ? $", and {N(aside)} were set aside" : "");
+        return $"it compared no field: {N(unjudged)} could not be judged (most: {KeyWords(top!)})" + (aside > 0 ? $", and {N(aside)} were set aside" : "");
     }
+
+    /// <summary>R113: a coverage key is the probe's counter name; the app says it in the modder's words, never the key. A key
+    /// written as words (it holds a space) is said as it is; one the app has no words for is said as such.</summary>
+    internal static string KeyWords(string key) => key switch
+    {
+        "NoNavmesh" => "no navmesh under it",
+        "NoGeometry" => "no shape to test",
+        "Unjudged" => "not judged",
+        "NavcutUnder" => "under a navcut box",
+        "NavcutBeside" => "beside a navcut box, on ground it takes away",
+        "NavcutStraddles" => "partly under a navcut box",
+        "NavcutUnreadable" => "its shape unread, over ground a navcut box takes away",
+        "NavcutOverCutNear" => "near ground a navcut box takes away more of than the game does",
+        "NavcutNotModelled" => "near a navcut shape that is not a box",
+        "CannotTell" => "could not tell",
+        "NoAuthoredGround" => "no ground placed under it",
+        "NoLand" => "no landscape under it",
+        "NoBox" => "no size",
+        "MarkerPrimitive" => "a marker",
+        "PlacedTrap" => "a trap",
+        "EffectVolume" => "an effect volume",
+        "TypeOutsideRoles" => "a kind of object it does not measure",
+        "OverSizeCap" => "too large to measure",
+        "ActorOffNavmesh" => "a character off the navmesh",
+        "ActorInSolid" => "a character inside an object",
+        "ActorFloating" => "a character above the floor",
+        "ActorBuried" => "a character below the floor",
+        "ActorUnmeasured" => "a character not measured",
+        "ActualSurfacePredicateUnavailable" => "its surface could not be tested",
+        "Unmeasured" => "a contact not measured",
+        _ when key.Contains(' ') => key,
+        _ => "a reason the app has no words for",
+    };
 
     /// <summary>R35: what a check's receipt says of its counts: why it compared nothing (null when it compared something,
     /// or compares no field), or, when the receipt cannot be read, the sentence saying so (<see cref="ReceiptCoverage.Unread"/>), so the

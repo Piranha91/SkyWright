@@ -1,0 +1,23 @@
+using System.Text.Json;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>R113: why a check compared nothing names its most common reason in the modder's words, never the probe's
+/// counter name ("most: NavcutOverCutNear" was possible for any probe's key).</summary>
+[Trait("tier", "unit")]
+public sealed class CheckCoverageWordsTests
+{
+    static string? Why(string unjudgeable) =>
+        CheckCoverage.NothingComparedReason(JsonDocument.Parse($"[{{\"Population\":\"route obstacles\",\"Judged\":5,\"Compared\":0,\"Unjudgeable\":{unjudgeable}}}]").RootElement);
+
+    [Fact]
+    public void The_most_common_reason_is_said_in_words_never_as_its_key()
+    {
+        Assert.Equal("it compared no field: 4 could not be judged (most: near ground a navcut box takes away more of than the game does)",
+                     Why("{\"NavcutOverCutNear\":3,\"NoNavmesh\":1}"));
+        Assert.Equal("it compared no field: 2 could not be judged (most: a reason the app has no words for)", Why("{\"SomeNewKey\":2}"));
+        Assert.Equal("it compared no field: 2 could not be judged (most: a field the plugins hold differently)", Why("{\"a field the plugins hold differently\":2}"));
+    }
+}

@@ -294,7 +294,7 @@ static class BlockNavcutRuleSelfTest
             var gCorr = Gate(corridorCell, onCorridor.Columns, onCorridor.World);
             t.Check("BN-R41 a post on kept ground with an over-cut triangle in its route window is not tested, with the over-cut reason (7 u from the edge and at (400, 400)); with the box not present it is measured; a wall across the corridor whose window holds no removed triangle is measured",
                     gNear == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
-                    && NavcutRule.OverCutWhy == "a navcut box removes more walking ground here than the game does, so a blocked path cannot be told; look at it in the 3D view"
+                    && NavcutRule.OverCutWhy == "a navcut box removes more walking ground here than the game does, so a blocked path cannot be told"
                     && NavcutRule.CoverageKey(gNear.Why) == "NavcutOverCutNear"
                     && gT1 == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
                     && gNearUncut.G == RouteGate.Outcome.Measure && gCorr.G == RouteGate.Outcome.Measure,
