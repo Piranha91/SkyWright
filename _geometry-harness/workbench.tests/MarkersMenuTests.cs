@@ -58,4 +58,36 @@ public sealed class MarkersMenuTests
         Assert.True(afterHide, "Hide all left a kind ticked in the open menu");
         Assert.True(afterShow, "Show all left a kind unticked in the open menu");
     }
+
+    /// <summary>P11: the Navmesh button's arrow wrapped alone to the start of the next line. Laid out at widths that wrap
+    /// the row, every arrow stays on its button's line, beside it.</summary>
+    [Fact]
+    public void A_layer_buttons_arrow_never_wraps_apart_from_it()
+    {
+        var parted = new List<string>(); int arrows = 0; Exception? failed = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            try
+            {
+                var bar = new LayerBar(() => new SceneLayers(), (_, _) => { }, (_, _) => { }, () => new List<(string, int)> { ("map marker", 2) }, (_, _) => { }, _ => { });
+                var row = (System.Windows.Controls.Panel)bar.Element;
+                foreach (double width in new[] { 260.0, 340, 420, 520, 640, 760 })
+                {
+                    row.Measure(new Size(width, double.PositiveInfinity)); row.Arrange(new Rect(0, 0, width, row.DesiredSize.Height)); row.UpdateLayout();
+                    foreach (var holder in row.Children.OfType<StackPanel>())
+                    {
+                        var toggle = holder.Children.OfType<System.Windows.Controls.Primitives.ToggleButton>().Single();
+                        var arrow = holder.Children.OfType<Button>().Single(); arrows++;
+                        var t = toggle.TranslatePoint(new Point(0, 0), row); var a = arrow.TranslatePoint(new Point(0, 0), row);
+                        if (Math.Abs(t.Y - a.Y) > 0.5 || a.X < t.X) parted.Add($"{toggle.Content} at {width}");
+                    }
+                    if (row.Children.OfType<Button>().Any()) parted.Add($"an arrow alone in the row at {width}");
+                }
+            }
+            catch (Exception ex) { failed = ex; }
+        });
+        Assert.True(failed is null, "the bar did not build: " + failed);
+        Assert.True(arrows >= 6 * 2, $"expected at least two arrows per width, saw {arrows}");
+        Assert.Empty(parted);
+    }
 }

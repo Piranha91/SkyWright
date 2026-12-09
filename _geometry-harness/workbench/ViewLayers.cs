@@ -339,9 +339,12 @@ internal sealed class LayerBar
             var layer = i.Layer;
             b.Click += (_, _) => press(layer, b.IsChecked == true);
             _buttons[layer] = b;
-            row.Children.Add(b);
-            if (arrow && i.Layer != Layer.Markers) row.Children.Add(_optionArrows[i.Layer] = OptionsArrow(option, i.Layer));
-            else if (arrow) row.Children.Add(_markerArrow = KindsArrow(markerKind!, markerAll ?? (on => { foreach (var (k, _) in _markerKinds()) markerKind!(k, on); })));
+            // P11: a button and its arrow wrap together, never the arrow alone at the start of the next line
+            Panel holder = arrow ? new StackPanel { Orientation = Orientation.Horizontal } : row;
+            holder.Children.Add(b);
+            if (arrow && i.Layer != Layer.Markers) holder.Children.Add(_optionArrows[i.Layer] = OptionsArrow(option, i.Layer));
+            else if (arrow) holder.Children.Add(_markerArrow = KindsArrow(markerKind!, markerAll ?? (on => { foreach (var (k, _) in _markerKinds()) markerKind!(k, on); })));
+            if (holder != row) row.Children.Add(holder);
         }
         Element = row;
         Refresh();
