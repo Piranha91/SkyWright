@@ -27,8 +27,8 @@ public sealed class MarkersMenuTests
             {
                 var kinds = new List<(string, int)> { ("dragon landing", 3), ("map marker", 2), ("editor marker", 12) };
                 var bar = new LayerBar(() => new SceneLayers(), (_, _) => { }, (_, _) => { }, () => kinds, (_, _) => { }, on => calls.Add(on));
-                // the Markers arrow is the last arrow on the bar (Cell borders' comes first)
-                var arrow = ((Panel)bar.Element).Children.OfType<Button>().Last();
+                // the Markers arrow by name: Cell borders' and Occlusion's (item 60) are arrows on the bar too
+                var arrow = bar.MarkerArrow!;
                 arrow.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 menu = arrow.ContextMenu!;
                 headers = menu.Items.OfType<MenuItem>().Select(m => (string)m.Header).ToList();

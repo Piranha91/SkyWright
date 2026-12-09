@@ -304,6 +304,8 @@ internal sealed class LayerBar
     readonly Dictionary<LayerOption, MenuItem> _options = new();
     readonly Dictionary<Layer, Button> _optionArrows = new();
     Button? _markerArrow;
+    /// <summary>The Markers button's arrow (its kinds menu), for a test; the bar has other arrows since item 60.</summary>
+    internal Button? MarkerArrow => _markerArrow;
     readonly Func<SceneLayers> _scene;
     readonly Func<IReadOnlyList<(string Kind, int Count)>> _markerKinds;
     internal UIElement Element { get; }
