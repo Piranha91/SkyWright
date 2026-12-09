@@ -193,8 +193,9 @@ public static class CaptureViews
     {
         if (!g.Refs.TryGetValue(key, out var p) || p.I.Count == 0)
             return new(key, null, null, null, $"{key} is not drawn in this scene, so it has nothing to drop.");
-        // already inside something: a real crossing of the two surfaces (item 51)
-        var contact = Contacts(g, key);
+        // already inside something: a real crossing of the two surfaces (item 51), at the rule's own slack (R102: one
+        // tolerance for "touches"; a pierce deeper than the slack passes through, within it is a touch the rule reads)
+        var contact = Contacts(g, key, null, DropCrossDepth(p));
         if (contact.Crossing.Count > 0)
         {
             var b = contact.Crossing.OrderBy(k => k == TerrainKey ? 1 : 0).ThenBy(k => k, StringComparer.Ordinal).First();
@@ -328,7 +329,19 @@ public static class CaptureViews
     /// <summary>What <paramref name="key"/> touches and rests on in this shot, or a refusal when that cannot be decided.</summary>
     public static ContactAnswer Contacts(Geometry g, string key) => Contacts(g, key, null);
 
-    internal static ContactAnswer Contacts(Geometry g, string key, WorkCounter? counter)
+    /// <summary>The depth the read made before a drop takes a pierce for passing through (R102): the rule's slack
+    /// (<see cref="VerticalContact.Slack"/>) at the size of the moving ref's coordinates, as the rule reads them.</summary>
+    static float DropCrossDepth(Geometry.Ref p)
+    {
+        var b = p.Box;
+        float size = MathF.Max(MathF.Max(MathF.Max(MathF.Abs(b.Min.X), MathF.Abs(b.Max.X)), MathF.Max(MathF.Abs(b.Min.Y), MathF.Abs(b.Max.Y))),
+                               MathF.Max(MathF.Abs(b.Min.Z), MathF.Abs(b.Max.Z)));
+        return (float)VerticalContact.Slack(size);
+    }
+
+    /// <summary>As <see cref="Contacts(Geometry, string)"/>; <paramref name="crossDepth"/> above 0 reads a crossing at that
+    /// absolute depth (Drop's read before a drop, R102), 0 at the contact read's own relative margin.</summary>
+    internal static ContactAnswer Contacts(Geometry g, string key, WorkCounter? counter, float crossDepth = 0f)
     {
         var empty = new HashSet<string>(StringComparer.Ordinal);
         if (!g.Refs.TryGetValue(key, out var p) || p.I.Count == 0)
@@ -353,7 +366,7 @@ public static class CaptureViews
             }
             if (BoxGap(p.Box, r.Box) > TouchTolerance) continue;
             if (r.Unassessed is not null) { unassessed.Add(r.Key); continue; }
-            var c = SpatialOverlap.Contact(r.Soup, grid, TouchTolerance + 1f, 4f);
+            var c = crossDepth > 0f ? SpatialOverlap.Contact(r.Soup, grid, TouchTolerance + 1f, 4f, crossDepth) : SpatialOverlap.Contact(r.Soup, grid, TouchTolerance + 1f, 4f);
             if (c.Distance <= TouchTolerance || c.Crosses) touches.Add(r.Key);
             if (c.Crosses) crossing.Add(r.Key);
         }

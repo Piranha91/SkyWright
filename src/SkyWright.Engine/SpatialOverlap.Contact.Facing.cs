@@ -55,14 +55,14 @@ public sealed partial class TriangleGrid
     /// <summary>Gathers the host faces dependent triangle <paramref name="tri"/> (a,b,c; unit normal <paramref name="nd"/>) faces within
     /// <paramref name="band"/>, in the order of <see cref="ForEachWithin"/>. With <paramref name="facingOnly"/>, leaves out what cannot lower the
     /// facing gap and returns true once a counted face at distance 0 settles it. <paramref name="facingBound"/> is the least counted distance so far.</summary>
-    internal bool CollectFacing(Vector3 a, Vector3 b, Vector3 c, float band, Vector3 nd, float area, int tri, List<FacingCandidate> candidates, bool facingOnly, ref float facingBound, CancellationToken cancellationToken)
+    internal bool CollectFacing(Vector3 a, Vector3 b, Vector3 c, float band, Vector3 nd, float area, int tri, List<FacingCandidate> candidates, bool facingOnly, ref float facingBound, CancellationToken cancellationToken, float crossDepth = 0f)
     {
         var qb = Aabb.Empty.Add(a).Add(b).Add(c);
         if (_completeOrder is not null)
         {
             using var order = _completeOrder.Box(qb, band);
             for (int k = 0; k < order.Count; k++)
-                if (ConsiderFacing(order[k], a, b, c, qb, band, nd, area, tri, candidates, facingOnly, ref facingBound, cancellationToken)) return true;
+                if (ConsiderFacing(order[k], a, b, c, qb, band, nd, area, tri, candidates, facingOnly, ref facingBound, cancellationToken, crossDepth)) return true;
             return false;
         }
         var lo = new Vector3(qb.Min.X - band, qb.Min.Y - band, qb.Min.Z - band);
@@ -77,12 +77,13 @@ public sealed partial class TriangleGrid
                     foreach (var t in _cells.At(x, y, z))
                     {
                         if (!FirstInBox(_ranges[t], x, y, z, x0, y0, z0)) continue;
-                        if (ConsiderFacing(t, a, b, c, qb, band, nd, area, tri, candidates, facingOnly, ref facingBound, cancellationToken)) return true;
+                        if (ConsiderFacing(t, a, b, c, qb, band, nd, area, tri, candidates, facingOnly, ref facingBound, cancellationToken, crossDepth)) return true;
                     }
         return false;
     }
 
-    bool ConsiderFacing(int t, Vector3 a, Vector3 b, Vector3 c, in Aabb qb, float band, Vector3 nd, float area, int tri, List<FacingCandidate> candidates, bool facingOnly, ref float facingBound, CancellationToken cancellationToken)
+    bool ConsiderFacing(int t, Vector3 a, Vector3 b, Vector3 c, in Aabb qb, float band, Vector3 nd, float area, int tri, List<FacingCandidate> candidates, bool facingOnly, ref float facingBound, CancellationToken cancellationToken,
+                        float crossDepth)
     {
         if (_n[t] == Vector3.Zero) return false;
         if (SpatialOverlap.BoxDistance(qb, _tb[t]) > band) return false;
@@ -91,7 +92,7 @@ public sealed partial class TriangleGrid
         float par = Vector3.Dot(nd, nh);
         if (par > 0.9f) return false;
         float under = facingOnly && facingBound < band ? facingBound : band;
-        float d = SpatialOverlap.TriangleClosestPointsUnder(a, b, c, _v[_i[t * 3]], _v[_i[t * 3 + 1]], _v[_i[t * 3 + 2]], SpatialOverlap.LimitSquared(under), out var p, out var q, out var crosses);
+        float d = SpatialOverlap.TriangleClosestPointsUnder(a, b, c, _v[_i[t * 3]], _v[_i[t * 3 + 1]], _v[_i[t * 3 + 2]], SpatialOverlap.LimitSquared(under), out var p, out var q, out var crosses, crossDepth);
         if (!(d <= band)) return false;
         cancellationToken.ThrowIfCancellationRequested();
         var off = p - q;

@@ -79,6 +79,39 @@ public sealed class DropContactRuleTests
     }
 
     /// <summary>A wall with no thickness in the plane x = 0, from y -50 to 50.</summary>
+    /// <summary>R102: one tolerance for "touches". The read made before a drop takes an edge through a face for passing through
+    /// when it reaches deeper than the rule's slack (0.005 here); before, its margin was a thousandth of the edge, so a pillar
+    /// 0.2 into a hall's ceiling (floor 500, ceiling 800, the terrain 500 below) read as touching it, the rule set the floor
+    /// aside under C2 (the ceiling within the pillar's height), and Drop lowered it 500 through the floor onto the terrain,
+    /// where the landed pillar clears the hall. The crate 0.01 into its cupboard's top the same,
+    /// and the pillar 0.004 into the ceiling, within the slack, still rests. A box sunk 0.05 into a one-sided floor passes
+    /// through it (it did before too: 0.05 of a 20 u edge is over the old margin as well).</summary>
+    [Fact]
+    public void A_pierce_deeper_than_the_slack_already_passes_through_and_one_within_it_rests()
+    {
+        string Said(RefOcclusion host, RefOcclusion moved, out EditSession session)
+        {
+            var (s, v, shapes) = Scene(host, moved);
+            session = s;
+            return WorkbenchHost.DropOn(s, shapes, moved.Ref.RefKey, v, terrainOn: true).Said;
+        }
+        var deep = Boxes.Box(0xB72, new Vec3(20, 60, 500), new Vector3(10, 10, 150.1f), name: "TestPillar");                // z 500..800.2
+        Assert.Equal("TestPillar already passes through TestHall. Move it clear, then drop.",
+                     Said(Join(Sheet(0xB70, "TestHall", 500), Sheet(0xB70, "TestHall", 800)), deep, out var s1));
+        Assert.Empty(s1.Pending);
+        var crate = Boxes.Box(0xB73, new Vec3(20, 60, 500), new Vector3(10, 10, 10.005f), name: "TestCrate");                // z 500..520.01
+        Assert.Equal("TestCrate already passes through TestCupboard. Move it clear, then drop.",
+                     Said(Join(Sheet(0xB74, "TestCupboard", 500), Sheet(0xB74, "TestCupboard", 520)), crate, out var s2));
+        Assert.Empty(s2.Pending);
+        var within = Boxes.Box(0xB72, new Vec3(20, 60, 500), new Vector3(10, 10, 150.002f), name: "TestPillar");             // z 500..800.004
+        Assert.Equal("TestPillar already rests on TestHall; there is nothing to lower.",
+                     Said(Join(Sheet(0xB70, "TestHall", 500), Sheet(0xB70, "TestHall", 800)), within, out var s3));
+        Assert.Empty(s3.Pending);
+        var sunk = Boxes.Box(0xB71, new Vec3(20, 60, 499.95f), new Vector3(10, 10, 10));                                     // z 499.95..519.95
+        Assert.Equal("TestBox already passes through TestHall. Move it clear, then drop.", Said(Sheet(0xB70, "TestHall", 500), sunk, out var s4));
+        Assert.Empty(s4.Pending);
+    }
+
     static RefOcclusion Panel(uint id, string name, float z0, float z1)
     {
         var r = new SceneRef("meshes\\test.nif", new Vec3(0, 0, z0), new Vec3(0, 0, 0), 1f, false, RefKey: Boxes.Key(id), BaseEditorId: name);
