@@ -527,6 +527,27 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.Equal("the load order of profile 'Test Drive' changed since the check (plugins moved), so nothing was written; run the check again, then write.", target.WriteGate());
     }
 
+    /// <summary>R79 (decision iv): a check that loaded a plugin as if checked although MO2 has it off (its mod enabled, its
+    /// plugin unchecked) still writes; the write names the plugin, says to check it in MO2, and, as the patch needs it as a
+    /// master, that the game will not start without it. The plugin comes from the one record of the check's choice.</summary>
+    [Fact]
+    public async Task R79_a_write_on_a_check_that_switched_a_plugin_on_says_to_check_it_in_MO2()
+    {
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SewersMod", "+BaseMod" });
+        using var rec = System.Text.Json.JsonDocument.Parse("""
+            [{"mod": "SewersMod", "kept": ["Sewers.esp"], "leftOut": [], "switchedOn": ["Sewers.esp"], "modOff": false, "looseFiles": false}]
+            """);
+        new CandidateFile(ConfigurationIdentity.CurrentSchema, "combined", "Test Drive", new[] { "OffMaster.esm", "Sewers.esp" },
+            new[] { "SewersMod", "BaseMod" }, Array.Empty<string>(),
+            new Dictionary<string, System.Text.Json.JsonElement> { [SkyWright.Core.ScanPlugins.Key] = rec.RootElement.Clone() }).Write(OrderFile);
+        var target = Opened();
+        Assert.Equal(new[] { "Sewers.esp" }, target.SwitchedOnByCheck!);
+        var answer = await Commit(target);
+        Assert.True(File.Exists(PatchPath), answer);
+        Assert.EndsWith("\nCheck Sewers.esp in MO2 before you use this patch: the check loaded it as if checked, and MO2 has it off; "
+                        + "the patch needs it as a master, so the game will not start without it.", answer);
+    }
+
     /// <summary>Round 3, point 5: a written plugin that is not where the write put it is said, not skipped.</summary>
     [Fact]
     public void A_written_plugin_that_cannot_be_found_is_said_instead_of_checking_nothing()

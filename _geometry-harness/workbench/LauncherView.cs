@@ -577,8 +577,7 @@ internal static class LauncherView
             {
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 1), IsEnabled = !always,
                 ToolTip = always ? SkyWright.Core.ProfilePlugins.AlwaysLoadedWhy(p) + "; it is ticked while the mod is"
-                        : off ? $"MO2 has {p} unchecked in its Plugins tab (or the profile's load order does not list it), so it starts unticked; ticked, this scan loads it as if checked there"
-                              : $"check {p} with the mod; unticked, it is left out of the scan's load order with its archives, but the loose files in the mod's folder still load",
+                        : SkyWright.Core.ScanPlugins.TickTip(p, off, m.LooseFiles),   // R96: one rule for both tips
             };
             var name = m.Name; var plugin = p;
             pb.Click += (_, _) => { if (_filling) return; Try(() => L.SelectPlugins(name, new[] { plugin }, pb.IsChecked == true ? "add" : "remove")); };

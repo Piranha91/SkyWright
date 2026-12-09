@@ -188,30 +188,25 @@ internal static class ReportChoice
         return null;
     }
 
-    /// <summary>Item 59: which plugins the scan checked where only some of a mod's were ticked, from the scan's own entry
-    /// ("Checked only Main.esp of Multi."), and that the mod's loose files stayed in (R15: an unticked plugin leaves with its
-    /// archives, the folder's loose files still load); null for a scan of whole mods. An entry that cannot be read says so.</summary>
+    /// <summary>Item 59, R93: which plugins the scan checked where they differ from what the profile loads, from the one
+    /// record of the choice in the bundle's combined candidate (SkyWright.Core.ScanPlugins): "Checked only Main.esp of
+    /// Multi.", "Checked Multi with Extra.esp, which MO2 has off."; null for a scan of mods as the profile has them, or a
+    /// bundle with no combined arm. A candidate that cannot be read says so.</summary>
     internal static string? PluginsChecked(string resultsDir)
     {
-        if (Up(resultsDir, "entry.json") is not { } f) return null;
+        if (Up(resultsDir, "plan.json") is not { } plan) return null;
+        string bundle = Path.GetDirectoryName(plan)!, cand;
+        try { cand = BundleConflicts.CandidateFile(bundle, "combined"); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException or KeyNotFoundException) { return null; }
         try
         {
-            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(f));
-            if (!doc.RootElement.TryGetProperty("selection", out var s) || s.ValueKind != System.Text.Json.JsonValueKind.Object
-                || !s.TryGetProperty("plugins", out var p) || p.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
-            var parts = p.EnumerateObject()
-                         .Select(m => (m.Name, Plugins: m.Value.ValueKind == System.Text.Json.JsonValueKind.Array
-                             ? m.Value.EnumerateArray().Select(e => e.GetString()).OfType<string>().ToList() : new List<string>()))
-                         .Where(m => m.Plugins.Count > 0)
-                         .Select(m => $"{Names(m.Plugins)} of {m.Name}").ToList();
-            return parts.Count == 0 ? null
-                 : $"Checked only {string.Join("; ", parts)}. The loose files in {(parts.Count == 1 ? "the mod's folder" : "those mods' folders")} still load.";
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(cand));
+            var prov = doc.RootElement.TryGetProperty("Provenance", out var p) ? p : default;
+            return SkyWright.Core.ScanPlugins.Headline(SkyWright.Core.ScanPlugins.Read(prov));
         }
         catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
         {
-            return $"Which plugins this scan checked cannot be read from {f} ({ex.Message.TrimEnd('.')}).";
+            return $"Which plugins this scan checked cannot be read from {cand} ({ex.Message.TrimEnd('.')}).";
         }
     }
-
-    static string Names(IReadOnlyList<string> n) => n.Count == 1 ? n[0] : string.Join(", ", n.Take(n.Count - 1)) + " and " + n[^1];
 }

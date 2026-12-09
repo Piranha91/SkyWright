@@ -23,6 +23,10 @@ public static class Candidates
             // item 59: the plugins of a ticked mod that were not ticked, for the write gate's words (data, not load-bearing);
             // left out when none, so a whole mod's candidate is the same file as before
             if (Py.ListOrEmpty(a.Get("leftOut")).Count > 0) provenance["leftOut"] = a["leftOut"];
+            // R93: the one record of the plugin choice, for the headline and the write; only where some mod differs from the
+            // profile, so a whole mod's candidate stays the same file as before
+            if (id == "combined" && Py.ListOrEmpty(res.Get(InPlaceResolve.RecordKey)).Select(Py.D).Any(r => Py.Strs(r["leftOut"]).Count > 0 || Py.Strs(r["switchedOn"]).Count > 0))
+                provenance[SkyWright.Core.ScanPlugins.Key] = res[InPlaceResolve.RecordKey];
             files.Add((i == 0 ? "candidate-00-baseline.json" : $"candidate-{i:00}.json", a, new PyDict
             {
                 ["SchemaVersion"] = 1L, ["Name"] = $"{ctx.Id}: {id}", ["BaseProfile"] = ctx.Profile,

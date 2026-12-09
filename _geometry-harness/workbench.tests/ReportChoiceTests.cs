@@ -377,26 +377,34 @@ public sealed class ReportChoiceTests
         finally { Directory.Delete(dir, true); }
     }
 
-    /// <summary>Item 59: results opened later (Earlier results, a folder) say which plugins their scan checked where only some
-    /// of a mod's were ticked, from the scan's own entry; a scan of whole mods says nothing more.</summary>
+    /// <summary>Item 59, R93, R79, R96: results opened later (Earlier results, a folder) say which plugins their scan checked
+    /// where they differ from what the profile loads, from the one record of the choice in the bundle's combined candidate
+    /// (no entry.json is read): left out, switched on, or both; the loose files only where a plugin was left out of a folder
+    /// that holds them; a scan of mods as the profile has them says nothing more.</summary>
     [Fact]
     public void OpenResultsSayWhichPluginsTheirScanChecked()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"p59-{Guid.NewGuid():N}");
         var bundle = Path.Combine(dir, "run", "bundle");
-        Directory.CreateDirectory(bundle);
+        Directory.CreateDirectory(Path.Combine(bundle, "candidates"));
+        string cand = Path.Combine(bundle, "candidates", "candidate-01.json");
+        void Record(string? plugins) => File.WriteAllText(cand,
+            "{ \"SchemaVersion\": 1, \"Plugins\": [], \"Provenance\": { \"arm\": \"combined\"" + (plugins is null ? "" : ", \"plugins\": " + plugins) + " } }");
         try
         {
-            Assert.Null(ReportChoice.PluginsChecked(bundle));   // no entry
-            File.WriteAllText(Path.Combine(dir, "entry.json"), """{ "schema": 1, "selection": { "mods": ["Multi", "A"] } }""");
-            Assert.Null(ReportChoice.PluginsChecked(bundle));   // whole mods
-            File.WriteAllText(Path.Combine(dir, "entry.json"),
-                """{ "schema": 1, "selection": { "mods": ["Multi", "Two"], "plugins": { "Multi": ["Main.esp"], "Two": ["B.esp", "C.esm"] } } }""");
+            Assert.Null(ReportChoice.PluginsChecked(bundle));   // no plan
+            File.WriteAllText(Path.Combine(bundle, "plan.json"), """{ "arms": [ { "armId": "combined", "candidateFile": "candidate-01.json" } ] }""");
+            Record(null);
+            Assert.Null(ReportChoice.PluginsChecked(bundle));   // mods as the profile has them
+            Record("""[ { "mod": "Multi", "kept": ["Main.esp"], "leftOut": ["Lib.esm"], "switchedOn": [], "modOff": false, "looseFiles": true }, { "mod": "Two", "kept": ["B.esp", "C.esm"], "leftOut": ["D.esp"], "switchedOn": [], "modOff": false, "looseFiles": true } ]""");
             Assert.Equal("Checked only Main.esp of Multi; B.esp and C.esm of Two. The loose files in those mods' folders still load.", ReportChoice.PluginsChecked(bundle));
-            File.WriteAllText(Path.Combine(dir, "entry.json"),
-                """{ "schema": 1, "selection": { "mods": ["Multi", "A"], "plugins": { "Multi": ["Main.esp"] } } }""");
-            Assert.Equal("Checked only Main.esp of Multi. The loose files in the mod's folder still load.", ReportChoice.PluginsChecked(bundle));
-            File.WriteAllText(Path.Combine(dir, "entry.json"), "{ not json");
+            Record("""[ { "mod": "Multi", "kept": ["Main.esp"], "leftOut": ["Lib.esm"], "switchedOn": [], "modOff": false, "looseFiles": false } ]""");
+            Assert.Equal("Checked only Main.esp of Multi.", ReportChoice.PluginsChecked(bundle));   // R96: no loose files, no clause
+            Record("""[ { "mod": "Multi", "kept": ["Extra.esp", "Lib.esm", "Main.esp"], "leftOut": [], "switchedOn": ["Extra.esp"], "modOff": false, "looseFiles": true } ]""");
+            Assert.Equal("Checked Multi with Extra.esp, which MO2 has off.", ReportChoice.PluginsChecked(bundle));   // R79
+            Record("""[ { "mod": "Multi", "kept": ["Extra.esp", "Main.esp"], "leftOut": ["Lib.esm"], "switchedOn": ["Extra.esp"], "modOff": false, "looseFiles": true } ]""");
+            Assert.Equal("Checked only Extra.esp and Main.esp of Multi, with Extra.esp, which MO2 has off. The loose files in the mod's folder still load.", ReportChoice.PluginsChecked(bundle));
+            File.WriteAllText(cand, "{ not json");
             Assert.StartsWith("Which plugins this scan checked cannot be read from ", ReportChoice.PluginsChecked(bundle));
         }
         finally { Directory.Delete(dir, true); }

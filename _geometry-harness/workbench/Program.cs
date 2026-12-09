@@ -118,7 +118,7 @@ internal static class Program
     /// reason, which the log and the banner say (round 2, point 5).</summary>
     internal static WriteTarget ResultsTarget(WriteTarget target, string? orderFile, string work)
     {
-        var own = target with { OrderProfileDir = null, CheckPlugins = null, AddedByCheck = null, WriteRefusal = null };
+        var own = target with { OrderProfileDir = null, CheckPlugins = null, AddedByCheck = null, SwitchedOnByCheck = null, WriteRefusal = null };
         if (orderFile is null) return own;
         try
         {

@@ -119,13 +119,24 @@ public static class InPlaceResolve
                       + $"open the profile in MO2 once so it lists {p}, or untick it.");
         var (wPlugins, wProviders, wHeaders) = View(withoutMods, asIs);
         var subject = cPlugins.Where(p => selLow.Contains(PyText.Lower(cProviders.Get(p) as string ?? "")) && !wPlugins.Contains(p)).ToList();
-        // R16: an arm the ticks left plugins out of is not the profile as it is, and says so
-        string role = (switchedOn.Count > 0 ? "the profile with the selected mods enabled" : "the profile as it is", leftOut.Count > 0) switch
+        // R93: ONE record of the choice, per ticked mod (SkyWright.Core.ScanPlugins): what this arm loads of it, what was
+        // left unticked, what is loaded as if checked although MO2 has it off, and whether MO2 has the mod disabled. The role,
+        // the scope sentence, the headline and the patch write read this record, never the entry or leftOut again.
+        var record = new List<object?>();
+        foreach (string m in sel)
         {
-            (var r, false) => r,
-            (_, true) when switchedOn.Count > 0 => "the profile with the selected mods enabled, without the unticked plugins",
-            _ => "the profile without the unticked plugins",
-        };
+            bool Of(string p) => string.Equals(cProviders.Get(p) as string, m, StringComparison.OrdinalIgnoreCase);
+            var kept = cPlugins.Where(Of).OrderBy(PyText.Lower, StringComparer.Ordinal).ToList();
+            var gone = leftOut.Where(p => string.Equals(leftOutMod[p], m, StringComparison.OrdinalIgnoreCase)).OrderBy(PyText.Lower, StringComparer.Ordinal).ToList();
+            var on = kept.Where(choice.ChecksOn).ToList();
+            record.Add(new PyDict
+            {
+                ["mod"] = m, ["kept"] = Py.Objs(kept), ["leftOut"] = Py.Objs(gone), ["switchedOn"] = Py.Objs(on),
+                ["modOff"] = switchedOn.Any(s => string.Equals(s, m, StringComparison.OrdinalIgnoreCase)),
+                ["looseFiles"] = ScanPlugins.HasLooseFiles(PyPath.Join(modsDir, m)),
+            });
+        }
+        string role = Role(record);
         var arms = new List<object?>
         {
             new PyDict
@@ -146,8 +157,32 @@ public static class InPlaceResolve
             ["headers"] = new PyDict(wHeaders).Update(cHeaders), ["providers"] = new PyDict(wProviders).Update(cProviders),
             ["baseline"] = Py.Objs(wPlugins), ["arms"] = arms, ["subject"] = Py.Objs(subject), ["partners"] = new List<object?>(),
             ["keys"] = new List<object?>(), ["selection"] = Py.Objs(sel), ["withoutProviders"] = wProviders,
-            ["pluginChoice"] = choice.ToDict(), ["leftOut"] = Py.Objs(leftOut),
+            ["pluginChoice"] = choice.ToDict(), ["leftOut"] = Py.Objs(leftOut), [RecordKey] = record,
         };
+    }
+
+    /// <summary>R16, R93: the combined arm's role, from the record of the choice: "the profile as it is" only when no ticked
+    /// mod was switched on, no plugin loaded as if checked and none left out; otherwise what differs.</summary>
+    static string Role(IReadOnlyList<object?> record)
+    {
+        var mods = record.Select(r => Py.D(r)).ToList();
+        var on = mods.SelectMany(r => Py.Strs(r["switchedOn"])).ToList();
+        var parts = new List<string>();
+        if (mods.Any(r => r["modOff"] is true)) parts.Add("with the selected mods enabled");
+        if (on.Count > 0) parts.Add($"with {ScanPlugins.Names(on)} loaded as if checked, which MO2 has off");
+        if (mods.Any(r => Py.Strs(r["leftOut"]).Count > 0)) parts.Add("without the unticked plugins");
+        return parts.Count == 0 ? "the profile as it is" : "the profile " + string.Join(", ", parts);
+    }
+
+    /// <summary>R93: where the resolution keeps the one record of the choice (for its combined arm).</summary>
+    public const string RecordKey = "pluginRecord";
+
+    /// <summary>R93: the record of the choice the resolution carries for its combined arm, as SkyWright.Core reads it.</summary>
+    public static List<ScanPluginsMod> RecordOf(PyDict res)
+    {
+        return Py.ListOrEmpty(res.Get(RecordKey)).Select(Py.D)
+                 .Select(r => new ScanPluginsMod(Py.S(r["mod"]), Py.Strs(r["kept"]), Py.Strs(r["leftOut"]), Py.Strs(r["switchedOn"]),
+                                                 r["modOff"] is true, r["looseFiles"] is true)).ToList();
     }
 
     // Which of a view's own layers holds a copy: "overwrite", the view's mod folder as the view spells it, "Data";

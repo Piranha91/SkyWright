@@ -35,8 +35,14 @@ internal sealed record LauncherMod(string Name, int Priority, bool Enabled, bool
     /// ticks are a choice, and a ticked plugin the profile does not load is loaded as if checked in MO2.</summary>
     internal bool AsProfileLoads =>
         TickedPlugins.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(Plugins.Where(p => !NotLoaded.Contains(p)));
-    /// <summary>The mod named for the page, with its ticked plugins when only some are: "Sewers (Sewers.esp)".</summary>
-    internal string Words => Tick is null ? $"{Name} ({string.Join(", ", TickedPlugins)})" : Name;
+    /// <summary>R96: whether the mod's folder holds loose files (they load whatever is ticked); read for a mod that shows
+    /// its plugins.</summary>
+    internal bool LooseFiles { get; init; }
+    /// <summary>R79, R93: the mod named for the page by the one rule of the scan's record (SkyWright.Core.ScanPlugins):
+    /// "Multi" as the profile has it, "Main.esp of Multi" with plugins left out, "Multi with Extra.esp, which MO2 has off".</summary>
+    internal string Words => ScanPlugins.Words(new ScanPluginsMod(Name, TickedPlugins.OrderBy(p => p.ToLowerInvariant(), StringComparer.Ordinal).ToList(),
+        Unticked.Where(p => !NotLoaded.Contains(p)).OrderBy(p => p.ToLowerInvariant(), StringComparer.Ordinal).ToList(),
+        TickedPlugins.Where(NotLoaded.Contains).OrderBy(p => p.ToLowerInvariant(), StringComparer.Ordinal).ToList(), !Enabled, LooseFiles));
 }
 
 /// <summary>The launcher's state: the mode, the chosen instance, profile and game, the profile's
@@ -431,6 +437,7 @@ internal sealed class Launcher : IAsyncDisposable
                     // R84: the profile's default for the mod, from the rule's one owner
                     NotLoaded = plugins.Except(ProfilePlugins.ShownTicked(plugins, lines[i][0] != '-', loads), StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase),
                     AlwaysLoaded = plugins.Where(p => always?.Contains(p) == true).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                    LooseFiles = plugins.Count > 0 && ScanPlugins.HasLooseFiles(Path.Combine(folders.ModsDir, name)),
                 });
             }
             Output = null; WorkFolder = null; WorkFolderChosen = false; RunState = _stopRefusal is null ? "idle" : "refused"; RunRefusal = _stopRefusal;

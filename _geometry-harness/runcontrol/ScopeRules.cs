@@ -240,14 +240,14 @@ public static class ScopeRules
     // The base game's own plugins and Creation Club content, by the probes' two tests.
     static bool BaseGame(string name) => BaseGamePlugins.IsBaseGame(name) || BaseGamePlugins.IsCreationClub(name);
 
-    /// <summary>Who the tab's sentence is about: each ticked mod by name, or by its ticked plugins where only some of them
-    /// were ticked ("Main.esp of Multi", R16), from the resolution's own record of the choice.</summary>
+    /// <summary>Who the tab's sentence is about: each ticked mod in the words of the one record of the choice (R16, R93:
+    /// "Main.esp of Multi", "Multi with Extra.esp, which MO2 has off").</summary>
     static string Who(PyDict res)
     {
         var ticked = Py.Strs(res.Get("selection"));
         if (ticked.Count == 0) return "the selection";
-        var choice = Py.DictOrEmpty(res.Get("pluginChoice"));
-        return NamesOf(ticked.Select(m => Py.Strs(choice.Get(m)) is { Count: > 0 } some ? $"{NamesOf(some, 3)} of {m}" : m), 3);
+        var record = InPlaceResolve.RecordOf(res).ToDictionary(r => r.Mod, StringComparer.OrdinalIgnoreCase);
+        return NamesOf(ticked.Select(m => record.TryGetValue(m, out var r) ? ScanPlugins.Words(r) : m), 3);
     }
 
     static string NamesOf(IEnumerable<string> items, int most = 6)

@@ -68,7 +68,7 @@ public sealed class PluginChoiceLauncherTests : IDisposable
         l.SelectPlugins("Multi", new[] { "Extra.esp", "Lib.esm" }, "remove");
         Assert.Null(Mod(l, "Multi").Tick);                                                          // mixed, nothing more
         Assert.Equal(new[] { "Main.esp" }, Mod(l, "Multi").TickedPlugins);
-        Assert.Equal("Multi (Main.esp)", l.ScanMod);
+        Assert.Equal("Main.esp of Multi", l.ScanMod);
 
         // the mixed box clicked ticks them all (the box asks the model: not all ticked, so add); clicked again clears them
         l.SelectMods(new[] { "Multi" }, "add");
@@ -123,10 +123,10 @@ public sealed class PluginChoiceLauncherTests : IDisposable
             var some = Selection();
             Assert.Equal(new[] { "Multi" }, some.GetProperty("mods").EnumerateArray().Select(m => m.GetString()));
             Assert.Equal(new[] { "Main.esp" }, some.GetProperty("plugins").GetProperty("Multi").EnumerateArray().Select(m => m.GetString()));
-            Assert.Equal("Multi (Main.esp)", l.ScanMod);
+            Assert.Equal("Main.esp of Multi", l.ScanMod);
             // the scan's words stay with what it checked when the ticks change after the start
             l.SelectMods(new[] { "Multi" }, "add");
-            Assert.Equal("Multi (Main.esp)", l.ScanMod);
+            Assert.Equal("Main.esp of Multi", l.ScanMod);
 
             var whole = Selection();
             Assert.False(whole.TryGetProperty("plugins", out _), "a whole mod's scan carries no plugin choice");
@@ -212,6 +212,7 @@ public sealed class PluginChoiceLauncherTests : IDisposable
         Assert.Null(Mod(l, "Multi").Tick);
         Assert.Equal(new[] { "Lib.esm", "Main.esp" }, Mod(l, "Multi").TickedPlugins);
         Assert.Empty(l.PluginChoice());
+        Assert.Equal("Multi", Mod(l, "Multi").Words);   // R79: as the profile has it, the mod's own name
 
         // the mixed box clicked ticks them all: Extra.esp is now ticked, so the scan carries the choice that loads it
         l.SelectMods(new[] { "Multi" }, "add");
@@ -219,6 +220,9 @@ public sealed class PluginChoiceLauncherTests : IDisposable
         var all = Assert.Single(l.PluginChoice());
         Assert.Equal("Multi", all.Key);
         Assert.Equal(new[] { "Extra.esp", "Lib.esm", "Main.esp" }, all.Value);
+        Assert.Equal("Multi with Extra.esp, which MO2 has off", Mod(l, "Multi").Words);   // R79: by the record's rule
+        l.SelectPlugins("Multi", new[] { "Extra.esp", "Main.esp" }, "set");
+        Assert.Equal("Extra.esp and Main.esp of Multi, with Extra.esp, which MO2 has off", Mod(l, "Multi").Words);
 
         // MO2's own checked plugins ticked by hand is again no choice
         l.SelectPlugins("Multi", new[] { "Main.esp", "Lib.esm" }, "set");

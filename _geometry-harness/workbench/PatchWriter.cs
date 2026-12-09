@@ -20,6 +20,9 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// <summary>Item 59: the plugins of a ticked mod the check left out (their boxes unticked), from the check's order file;
     /// the gate names them as such when the profile loads one.</summary>
     internal IReadOnlySet<string>? LeftOutByCheck { get; init; }
+    /// <summary>R79: the plugins the check loaded as if checked although MO2 has them off, from the one record of its
+    /// plugin choice (SkyWright.Core.ScanPlugins); a write on its results says to check them in MO2.</summary>
+    internal IReadOnlySet<string>? SwitchedOnByCheck { get; init; }
     /// <summary>Which file of each of <see cref="CheckPlugins"/> the check's order loads (its mod folder and name), as the
     /// staged order resolves it: two mods can ship the same plugin, and the gate compares the winning file, not the name.</summary>
     internal IReadOnlyDictionary<string, string>? CheckWinners { get; init; }
@@ -76,6 +79,10 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
             CheckPlugins = cand.Plugins.ToList(),
             AddedByCheck = added,
             LeftOutByCheck = LeftOut(cand),
+            SwitchedOnByCheck = cand.Provenance?.GetValueOrDefault(SkyWright.Core.ScanPlugins.Key) is { } rec
+                ? SkyWright.Core.ScanPlugins.Read(rec)
+                    .SelectMany(m => m.SwitchedOn).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : null,
             CheckWinners = winners,
         };
     }
@@ -800,10 +807,18 @@ internal static class PatchMasters
         try { comp = SkyWright.Core.Mo2LoadOrder.ReadComposition(t.OwnProfileDir); }
         catch (IOException ex)
         { return $"profile '{t.Profile}' could not be read to check the patch's masters ({ex.Message.TrimEnd('.')}); check in MO2 that {string.Join(", ", masters)} are enabled before playing."; }
-        var off = OffInProfile(masters, comp);
-        if (off.Count == 0) return null;
-        bool one = off.Count == 1;
-        return $"the patch needs {string.Join(", ", off)}, which profile '{t.Profile}' has switched off: enable {(one ? "it" : "them")} in MO2 before playing.";
+        // R79 (decision iv): a plugin the check loaded as if checked that MO2 still has off is named, with whether the patch
+        // needs it as a master
+        var loads = SkyWright.Core.ProfilePlugins.Loads(comp);
+        var said = new List<string>();
+        var masterSet = masters.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in (t.SwitchedOnByCheck ?? new HashSet<string>()).Where(p => !loads.Contains(p)).Order(StringComparer.OrdinalIgnoreCase))
+            said.Add($"Check {p} in MO2 before you use this patch: the check loaded it as if checked, and MO2 has it off"
+                     + (masterSet.Contains(p) ? "; the patch needs it as a master, so the game will not start without it." : "."));
+        var off = OffInProfile(masters, comp).Where(p => !(t.SwitchedOnByCheck?.Contains(p) ?? false)).ToList();
+        if (off.Count > 0)
+            said.Add($"the patch needs {string.Join(", ", off)}, which profile '{t.Profile}' has switched off: enable {(off.Count == 1 ? "it" : "them")} in MO2 before playing.");
+        return said.Count == 0 ? null : string.Join(" ", said);
     }
 
     /// <summary>After any write (a patch, a write into a plugin, a navmesh repair): the written <paramref name="file"/>'s

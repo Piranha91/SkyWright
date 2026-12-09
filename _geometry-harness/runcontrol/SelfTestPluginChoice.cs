@@ -224,6 +224,26 @@ public static partial class SelfTest
                            "Late.esp of Multi is ticked, but the profile's loadorder.txt does not list it, so it cannot be placed as MO2 would; "
                            + "open the profile in MO2 once so it lists Late.esp, or untick it.");
         });
+        Case("case p59k R93, R79: a ticked plugin MO2 has off is in the one record of the choice, and the role, the scope sentence and the candidate read it", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            string ptxt = PyPath.Join(inst, "profiles", "P", "plugins.txt");
+            File.WriteAllText(ptxt, File.ReadAllText(ptxt).Replace("*Extra.esp", "Extra.esp"));
+            var ctx = Chosen(t, inst, game, Ticks("Main.esp", "Extra.esp", "Lib.esm"));
+            var res = Resolved(ctx, out string? why);
+            if (res is null) return "all three ticked: " + why;
+            var rec = InPlaceResolve.RecordOf(res).SingleOrDefault(r => r.Mod == "Multi");
+            if (rec is null) return "the record has no entry for Multi";
+            string? bad = Same("switched on", string.Join(" ", rec.SwitchedOn), "Extra.esp") ?? Same("left out", string.Join(" ", rec.LeftOut), "")
+                       ?? Same("role", S(ArmsById(res)["combined"]["role"]), "the profile with Extra.esp loaded as if checked, which MO2 has off")
+                       ?? Same("scope sentence", ScopeRules.Line(new PyDict { ["targets"] = new List<object?>() }, res, new PyDict()),
+                               "Multi with Extra.esp, which MO2 has off places nothing in any cell, so no other plugin shares its cells.");
+            if (bad is not null) return bad;
+            var combined = Candidates.Files(ctx, res).First(c => c.arm["id"] as string == "combined");
+            var prov = Py.D(combined.doc["Provenance"]);
+            return prov.ContainsKey(ScanPlugins.Key) ? null : "the combined candidate does not carry the record";
+        });
         Case("case p59j R80: a mod's plugin the game always loads (loadorder.txt lists it, plugins.txt never does) cannot be left out", () =>
         {
             using var t = new Temp();
