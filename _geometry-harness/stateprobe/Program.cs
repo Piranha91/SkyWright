@@ -466,10 +466,9 @@ if (routeOn)
         float cutTop = field.Top;
         var unmodelled = NavcutRule.NotModelled(cuts);
         foreach (var (um, _) in unmodelled) cutNotModelled.TryAdd((arm.Name, um.FormKey.ToString()), um.Primitive!.Value.Type);
-        var ni = navIndex.GetOrAdd((w.Cell, $"{cutTop:0.###}/{field.BandTop:0.###}|{string.Join(",", cuts.Select(r => r.FormKey.ToString()))}"), _ => new Lazy<NavCell>(() =>
-            NavCell.Cut(navs.Values.ToList(), cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), unmodelled, cutTop, field.BandTop))).Value;
-        if (ni.Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
-        TriangleSoup soup; Aabb model; string type = "";
+        Func<string, Func<NavCell>, NavCell> cutMemo = (k, make) => navIndex.GetOrAdd((w.Cell, k), _ => new Lazy<NavCell>(make)).Value;
+        if (RouteObstacle.CutOf(navs.Values.ToList(), cuts, cutTop, field.BandTop, cutMemo).Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
+        TriangleSoup? soup; Aabb model; string type = "", source = "";
         if (navcut)
         {
             // a collision marker measured solid by its primitive box (station Q); a navcut box never reaches here
@@ -484,27 +483,20 @@ if (routeOn)
             if (b.IsNull || !idx.BaseMesh.TryGetValue(b, out var rel)) { why = "no mesh"; Interlocked.Increment(ref routeNoGeo); return null; }
             type = idx.BaseInfo.TryGetValue(b, out var bi) ? bi.Type : "?";
             var g = Obstacle(rel);
-            if (g.Soup is null || g.Box.IsEmpty) { why = $"no actor-solid geometry ({g.Source})"; Interlocked.Increment(ref routeNoGeo); return null; }
-            model = g.Box; soup = g.Soup;
+            model = g.Box; soup = g.Soup; source = g.Source;
         }
-        var world = SpatialOverlap.ToWorld(model, w.Pos, w.Rot, w.Scale);
-        var verts = NavcutGeometry.WorldVertices(soup, w.Pos, w.Rot, w.Scale);
-        // no triangles: its shape could not be read, which the gate says wherever it stands (R76)
-        MeshColumnIndex? columns = soup.TriangleCount == 0 ? null : MeshColumnIndex.Build(verts, soup.Indices, triangleMaterials: soup.TriangleMaterials);
-        // The route gate blockprobe calls too (R42, R81, _shared/RouteGate.cs), on this state's cut at the top it was cut with:
-        // set aside by type, then where it stands against the state's navcut boxes and over-cut ground near it, then the cheap test
-        var gated = RouteObstacle.Gate(ni, columns, world, type, out var gateWhy);
-        if (gated != RouteGate.Outcome.Measure) why = gateWhy;
-        if (gated is RouteGate.Outcome.Door or RouteGate.Outcome.Movable) { Interlocked.Increment(ref routeSetAside); return null; }
-        if (gated == RouteGate.Outcome.NeverEnters) { Interlocked.Increment(ref routeNoCross); return RouteCutVerdict.None; }
-        if (gated == RouteGate.Outcome.NotTested) { routeNotTested.Add((arm.Name, key.ToString(), gateWhy)); return RouteCutVerdict.Unjudgeable; }
-        var graph = ni.Graph.Value;
-        var facts = RouteConnectivity.Measure(ni.Index, columns!, world, RouteGate.RouteMargin, 16f, ActorBand.PhysicalStep, field.Top, Ladder, graph: graph, floorAt: field.Floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
-        var line = facts.Line;
-        var vc = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN, cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
-        Interlocked.Increment(ref routeMeasured);
-        why = vc.Why;
-        return vc.Verdict;
+        // R116: the per-obstacle step is RouteObstacle.Step, which the self-test calls too; this oracle only looks things up
+        // and counts what it decided
+        var st = RouteObstacle.Step(navs.Values.ToList(), cuts, cutTop, field.BandTop, field.Floor.FloorAt, w.Pos, w.Rot, w.Scale, model, soup, source, type, Ladder, cutMemo);
+        why = st.Why;
+        switch (st.Outcome)
+        {
+            case RouteObstacle.StepOutcome.NoGeometry: Interlocked.Increment(ref routeNoGeo); return null;
+            case RouteObstacle.StepOutcome.SetAside: Interlocked.Increment(ref routeSetAside); return null;
+            case RouteObstacle.StepOutcome.NeverEnters: Interlocked.Increment(ref routeNoCross); return st.Verdict;
+            case RouteObstacle.StepOutcome.NotTested: routeNotTested.Add((arm.Name, key.ToString(), st.Why)); return st.Verdict;
+            default: Interlocked.Increment(ref routeMeasured); return st.Verdict;
+        }
     };
     // ---- Task 3: where an actor a state brings in stands, from its placement (never a row). The humanoid body is the route's:
     // from the feet + ActorBand.PhysicalStep up to ActorBand.PhysicalControllerTop(race height), radius 22 (memory

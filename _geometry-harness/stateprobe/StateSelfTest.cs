@@ -147,6 +147,35 @@ static class StateSelfTest
         var onHill = Gate(hillCell, Block(new(255, 255, 200), new(275, 275, 300)));
         t.Check("ST-R111 a post on ground 200 above an over-cut triangle 7 u away in plan is not tested: the gate's window in height is the measurement's probe range",
                 onHill == (RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy), $"{onHill}");
+        // R116: the oracle's per-obstacle step itself (RouteObstacle.Step, which Program.cs's oracle calls), not the gate
+        // alone: the navcut box passed as the placed primitive the state holds, the base type, the band's nominal top and
+        // the model's soup all go through it as the oracle passes them
+        static (TriangleSoup Soup, Aabb Model) PostSoup(float hx, float hy, float z0, float z1)
+        {
+            var v = new System.Numerics.Vector3[8];
+            for (int i = 0; i < 8; i++) v[i] = new((i & 1) == 0 ? -hx : hx, (i & 2) == 0 ? -hy : hy, (i & 4) == 0 ? z0 : z1);
+            return (new TriangleSoup(v, new[] { 0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5 }), new Aabb(new Vec3(-hx, -hy, z0), new Vec3(hx, hy, z1), false));
+        }
+        var navcutRef = new PlacedRef(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), 0x930), "PlacedObject", null, new Vec3(-40, -40, 0), new Vec3(0, 0, 0), 1f, null,
+                                      false, false, false, Primitive: new PlacedPrimitiveInfo("Box", new Vec3(160, 160, 160)));   // x, y -120..40, as `box`
+        RouteObstacle.StepResult StepOf(IReadOnlyList<PlacedRef> cuts, Vec3 at, (TriangleSoup? Soup, Aabb Model) o, string type = "Static", string source = "", float bandTop = 138f)
+        {
+            var (soup, model) = o;
+            return RouteObstacle.Step(new[] { big }, cuts, top, bandTop, null, at, new Vec3(0, 0, 0), 1f, model, soup, source, type, new[] { 0f, 32f, 64f, 96f, 128f });
+        }
+        var sUnder = StepOf(new[] { navcutRef }, new Vec3(15, 15, 0), PostSoup(10, 10, 0, 100));
+        var sDoor = StepOf(new[] { navcutRef }, new Vec3(15, 15, 0), PostSoup(10, 10, 0, 100), "Door");
+        var sRaised = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), PostSoup(30, 30, 120, 200));   // in the band only between 112 and the nominal 138
+        var sRaisedAtCut = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), PostSoup(30, 30, 120, 200), bandTop: top);
+        var sEmpty = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), (new TriangleSoup(Array.Empty<System.Numerics.Vector3>(), Array.Empty<int>()), new Aabb(new Vec3(-10, -10, 0), new Vec3(10, 10, 100), false)));
+        var sNone = StepOf(Array.Empty<PlacedRef>(), new Vec3(400, 400, 0), (null, new Aabb(new Vec3(-10, -10, 0), new Vec3(10, 10, 100), false)), source: "unreadable");
+        t.Check("ST-R116 the oracle's own step: a post under the state's navcut box (passed as its placed primitive) is not tested, Under; a Door there is set aside; a wall in the band only up to the nominal top is measured (never enters at the cut's top); a soup with no triangles is not tested as unread; no soup is no actor-solid geometry",
+                sUnder == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.NotTested(NavcutRule.CutStand.Under)!)
+                && sDoor.Outcome == RouteObstacle.StepOutcome.SetAside && sDoor.Why == RouteGate.DoorWhy
+                && sRaised.Outcome == RouteObstacle.StepOutcome.Measured && sRaisedAtCut.Outcome == RouteObstacle.StepOutcome.NeverEnters
+                && sEmpty == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, RouteGate.ShapeUnreadWhy)
+                && sNone == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NoGeometry, null, "no actor-solid geometry (unreadable)"),
+                $"under {sUnder}; door {sDoor}; raised {sRaised}, at the cut's top {sRaisedAtCut}; empty {sEmpty}; none {sNone}");
         // R76: an obstacle whose shape could not be read (no columns) is said as such wherever it stands, never "never enters"
         var unread = GateOf(uncut, null, nearEdge.World);
         t.Check("ST-R76 an obstacle whose shape could not be read, on uncut ground, is not tested with that reason",
