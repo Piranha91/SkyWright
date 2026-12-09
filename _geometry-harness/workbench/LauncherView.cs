@@ -1101,7 +1101,7 @@ internal static class StartPage
     internal static string FinishedLine(string mod, PipeModel m, int? withClashes, int? clashes, int? own = null)
     {
         int refused = m.Checks.Count(c => c.State == "blocked"), unfinished = m.Checks.Count(c => c.State == "failed"), stopped = m.Checks.Count(c => c.State == "stopped");
-        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes ?? 0, cl, own, m.Checks.Sum(c => c.Unsorted))
+        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes ?? 0, cl, own, m.Checks.Sum(c => c.Unsorted), Unread(m))
             : withClashes == 0 ? $"No check found anything between {mod} and your load order." : UncountedLine(mod);
         int not = refused + unfinished + stopped;
         if (not == 0) return found;
@@ -1125,6 +1125,11 @@ internal static class StartPage
             .Where(p => p.Item1 > 0).Select(p => $"{p.Item1} {p.Item2}").ToList();
     }
 
+    /// <summary>R35, R69: the finished checks whose receipt could not be read and that hold no row, counted one way for the
+    /// finished line and the tally.</summary>
+    internal static int Unread(PipeModel m) =>
+        m.Checks.Count(c => c.State == "done" && c.Result == CheckCoverage.CountsUnread && c.Found is null or 0 && c.Own == 0 && c.Unsorted == 0);
+
     static string And(IReadOnlyList<string> parts) => parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
 
     /// <summary>Details' count of what every check of a finished scan did, from the same model and the same count of checks
@@ -1134,7 +1139,7 @@ internal static class StartPage
         int done = m.Checks.Count(c => c.State == "done");
         var parts = new List<string>();
         // R35: a check whose receipt could not be read is counted apart, never as finished with nothing found
-        int unread = m.Checks.Count(c => c.State == "done" && c.Result == CheckCoverage.CountsUnread && c.Found is null or 0 && c.Own == 0 && c.Unsorted == 0);
+        int unread = Unread(m);
         if (withClashes is null) { if (done - unread > 0) parts.Add($"{done - unread} finished"); }
         else if (withClashes > 0) parts.Add($"{withClashes} found clashes");
         int comparedNothing = m.Checks.Count(c => c.State == "done" && c.Result == CheckCoverage.NothingCompared);   // B21: never counted as found nothing

@@ -156,6 +156,18 @@ internal sealed class BundleConflicts
         return by;
     }
 
+    /// <summary>R69: a check's receipt as JSON, or one plain sentence (the openers show <see cref="InvalidOperationException"/>s)
+    /// when it is not JSON or cannot be read, never an exception the opener does not catch.</summary>
+    internal static JsonDocument ReceiptJson(string path)
+    {
+        try { return JsonDocument.Parse(File.ReadAllText(path)); }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            var file = Path.GetFileName(path);
+            throw new InvalidOperationException($"the scan's record of {file.Split("__")[0]} ({file}) is not readable ({ex.Message.TrimEnd('.')}); scan again to rewrite it.", ex);
+        }
+    }
+
     /// <summary>A receipt the AI-side evaluation imported (its adapter kind is mcp-import), or false when it cannot be read.</summary>
     static bool ImportedReceipt(string path)
     {
@@ -384,7 +396,7 @@ internal sealed class BundleConflicts
             var keys = new[] { $"{check}__{arm}__arm", $"{check}__{arm}" }.Where(k => File.Exists(Path.Combine(dir, "receipts", k + ".json"))).ToList();
             if (keys.Count == 0) { notes.Add($"no {check} receipt on arm '{arm}'"); continue; }
             var key = keys[0];
-            using var rdoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "receipts", key + ".json")));
+            using var rdoc = ReceiptJson(Path.Combine(dir, "receipts", key + ".json"));
             var rec = rdoc.RootElement;
             if (!(rec.TryGetProperty("validation", out var val) && val.TryGetProperty("accepted", out var acc) && acc.GetBoolean()))
             { notes.Add($"{key} was not accepted, so its rows are not shown"); continue; }
@@ -460,7 +472,7 @@ internal sealed class BundleConflicts
             var key = ReceiptKey(check, arm);
             if (key is null) continue;
             bool conflictFile;
-            using (var rd = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "receipts", key + ".json"))))
+            using (var rd = ReceiptJson(Path.Combine(dir, "receipts", key + ".json")))
                 conflictFile = rd.RootElement.TryGetProperty("adapter", out var ad) && ad.TryGetProperty("output", out var ot) && ot.GetString() == "conflict-file";
             var outs = Outputs(key);
             if (outs.Count == 0) { notes.Add($"{key} is not accepted or has no json output, so it gives no Findings rows"); continue; }
@@ -498,7 +510,7 @@ internal sealed class BundleConflicts
         {
             var name = Path.GetFileNameWithoutExtension(f);
             if (name != name.Split("__")[0] + "__" + arm && name != name.Split("__")[0] + "__" + arm + "__arm") continue;   // not a diff or reverse receipt
-            using var rd = JsonDocument.Parse(File.ReadAllText(f));
+            using var rd = ReceiptJson(f);
             var r = rd.RootElement;
             var check = name.Split("__")[0];
             if (!listed.Contains(check)) continue;   // said once in the notes

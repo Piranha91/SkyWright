@@ -61,6 +61,36 @@ public sealed class CheckWordsTests
         Assert.Equal("4 to review, 2 in the mod itself", Said(LineOf(new CheckStatus(Check, "ran", 6, null) { Own = 2, OwnShown = 2 })));
     }
 
+    [Fact]
+    public void R69_the_finished_line_says_a_check_whose_counts_could_not_be_read()
+    {
+        var done = new PipeRun("done");
+        var checks = new List<PipeCheck>
+        {
+            new(Check, "Overlapping objects", false, "done", done, done, null, "nothing found", 0),
+            new("geometry.placement-contact", "Floating or sunken objects", false, "done", done, done, null, CheckCoverage.CountsUnread, 0),
+        };
+        var m = new PipeModel("done", 4, "done", checks, checks.Count, checks.Count, null, 900);
+        Assert.Equal("No check found a clash between Mod and your load order. 1 check's counts could not be read.", StartPage.FinishedLine("Mod", m, 0, 0));
+        Assert.Equal("Of the 2 checks, 1 found nothing and 1 whose counts could not be read.", StartPage.TallyLine(m, 0));
+    }
+
+    [Fact]
+    public void R69_a_receipt_that_is_not_JSON_is_one_sentence_the_opener_shows()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "r69-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "geometry.object-overlap__combined.json");
+            File.WriteAllText(path, "not json");
+            var ex = Assert.Throws<InvalidOperationException>(() => BundleConflicts.ReceiptJson(path).Dispose());
+            Assert.StartsWith("the scan's record of geometry.object-overlap (geometry.object-overlap__combined.json) is not readable (", ex.Message);
+            Assert.EndsWith("); scan again to rewrite it.", ex.Message);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
         foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
