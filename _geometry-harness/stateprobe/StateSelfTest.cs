@@ -100,7 +100,7 @@ static class StateSelfTest
         var uncut = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, top, top);
         (RouteCutVerdict? V, string Why) GateOf(NavCell c, MeshColumnIndex? columns, Aabb world, string type = "Static")
         {
-            var v = RouteObstacle.Gate(c, columns, world, type, out var w);
+            var v = RouteObstacle.Gate(c, columns, world, type, out var w, ladder: new[] { 0f, 32f, 64f, 96f, 128f });   // R124: as the oracle's step passes it
             return (v switch { RouteGate.Outcome.NotTested => RouteCutVerdict.Unjudgeable, RouteGate.Outcome.NeverEnters => RouteCutVerdict.None, _ => null }, w);
         }
         (RouteCutVerdict? V, string Why) Gate(NavCell c, (MeshColumnIndex Columns, Aabb World) o, string type = "Static") => GateOf(c, o.Columns, o.World, type);
@@ -176,6 +176,14 @@ static class StateSelfTest
                 && sEmpty == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, RouteGate.ShapeUnreadWhy)
                 && sNone == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NoGeometry, null, "no actor-solid geometry (none)"),
                 $"under {sUnder}; door {sDoor}; raised {sRaised}, at the cut's top {sRaisedAtCut}; empty {sEmpty}; none {sNone}");
+        // R124: R112's post inside T1's 12 u inset (x 494..498) with the box's over-cut T0 in its window is not tested,
+        // over-cut, where R110's cheap band test said "never enters"; R110's rug under the step still never enters
+        var s124Post = StepOf(new[] { navcutRef }, new Vec3(496, 320, 0), PostSoup(2, 10, 0, 100));
+        var s124Rug = StepOf(new[] { navcutRef }, new Vec3(265, 265, 0), PostSoup(10, 10, 0, 4));
+        t.Check("ST-R124 the oracle's step: a post inside a triangle's 12 u inset with an over-cut triangle in its window is not tested, over-cut; a rug under the step never enters",
+                s124Post == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.OverCutWhy)
+                && s124Rug.Outcome == RouteObstacle.StepOutcome.NeverEnters,
+                $"post {s124Post}; rug {s124Rug}");
         // R114: what the model read could not give a shape for goes through the oracle's step to the gate, never "no
         // actor-solid geometry": an unparsed model (no box) in a state with a navcut box present; a model whose collision
         // was not read whole and whose model is too large (its box known, away from the box), with a reason and key of its

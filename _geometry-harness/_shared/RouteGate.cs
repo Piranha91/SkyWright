@@ -30,6 +30,10 @@ static class RouteGate
     /// <summary>How far round an object its route is measured, in plan: the window both probes' route rule and this gate read.</summary>
     public const float RouteMargin = 256f;
 
+    /// <summary>The route measurement's raster step in plan, in units: both probes' (blockprobe's BlockRoute.RouteStep) and
+    /// this gate's (R124).</summary>
+    public const float RouteStep = 16f;
+
     /// <summary>A cell's walkable ground as one state's present navcut boxes leave it: the cut navmeshes' index, which
     /// triangles the cut (not the record) removed, the boxes, the navcut primitives the cut leaves out, and the top it was
     /// cut with, with how many triangles each box cut and which navmeshes (by index) it cut. <see cref="FilterTop"/> is the
@@ -40,6 +44,10 @@ static class RouteGate
     public sealed record CellCut(NavmeshIndex Index, Func<int, int, bool> RemovedByCut, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> Boxes,
                                  IReadOnlyList<(PlacedRef Ref, Aabb Reach)> NotModelled, float Top, float FilterTop, IReadOnlyList<int> CutPerBox, IReadOnlyList<HashSet<int>> NavsPerBox)
     {
+        /// <summary>R124: the cell's navmeshes as the records have them, before any navcut box (the ground kept and the ground
+        /// the cut took away), built when first asked.</summary>
+        public Lazy<NavmeshIndex>? Whole { get; init; }
+
         /// <summary>The one builder (R47): <see cref="NavcutRule.Cut"/> at <paramref name="top"/>, and a triangle removed by the
         /// cut when its copy here is removed and the record's is not.</summary>
         public static CellCut Of(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)> boxes,
@@ -48,7 +56,8 @@ static class RouteGate
             var (cutNavs, per, navsPer) = NavcutRule.Cut(navs, boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset);
             var index = NavmeshIndex.Build(cutNavs.ToList(), out _);
             bool Removed(int n, int ti) => (index.NavAt(n).Triangles[ti].Flags & NavcutRule.Removed) != 0 && (navs[n].Triangles[ti].Flags & NavcutRule.Removed) == 0;
-            return new CellCut(index, Removed, boxes, notModelled, top, MathF.Max(top, nominalTop), per, navsPer);
+            return new CellCut(index, Removed, boxes, notModelled, top, MathF.Max(top, nominalTop), per, navsPer)
+            { Whole = new Lazy<NavmeshIndex>(() => NavmeshIndex.Build(navs.ToList(), out _)) };
         }
     }
 
@@ -67,8 +76,11 @@ static class RouteGate
     /// when not asked).</summary>
     /// <paramref name="unreadWhy"/> (R114) says why the shape is unknown when <paramref name="columns"/> is null; the default
     /// is <see cref="ShapeUnreadWhy"/>.
+    /// <paramref name="ladder"/> and <paramref name="floorOf"/> (R124) are the route measurement's: given them, an object the
+    /// over-cut or sphere fallback would leave Not tested is asked first whether the measurement finds it on any ground
+    /// (<see cref="TouchesGround"/>); without them it is left Not tested.
     public static Outcome Decide(string baseType, CellCut cut, MeshColumnIndex? columns, Aabb world, out string why, out NavcutRule.CutStand standing,
-                                 string? unreadWhy = null)
+                                 string? unreadWhy = null, float[]? ladder = null, Func<Func<float, float, float, float>?>? floorOf = null)
     {
         standing = NavcutRule.CutStand.None;
         var aside = SetAside(baseType, out why);
@@ -80,11 +92,16 @@ static class RouteGate
             if (NavcutRule.NotTested(standing) is { } notTested) { why = notTested; return Outcome.NotTested; }
         }
         if (columns is null) { why = unreadWhy ?? ShapeUnreadWhy; return Outcome.NotTested; }
-        // R110: in the actor band over no ground, kept or cut away: it cannot block a path, whatever ground is near it
-        var query = SpatialOverlap.GrowDown(world, cut.FilterTop);
-        if (!EntersActorColumn(cut.Index, columns, query, cut.FilterTop, cut.RemovedByCut)) { why = NeverEntersWhy; return Outcome.NeverEnters; }
-        if (removed.Any(r => NavcutRule.OverCut(cut.Index, r.Nav, r.Tri, cut.Boxes, cut.Top))) { why = NavcutRule.OverCutWhy; return Outcome.NotTested; }
-        if (NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled) is { } unmodelled) { why = unmodelled; return Outcome.NotTested; }
+        // the fallbacks: over-cut ground (R41) or a navcut sphere (R43) near it. R110, R124: one the route measurement finds on
+        // no ground, kept or cut away, on its own floor, cannot block a path, so it never enters; every other is Not tested
+        string? fallback = removed.Any(r => NavcutRule.OverCut(cut.Index, r.Nav, r.Tri, cut.Boxes, cut.Top)) ? NavcutRule.OverCutWhy
+                         : NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled);
+        if (fallback is not null)
+        {
+            if (ladder is not null && TouchesGround(cut, columns, world, ladder, floorOf?.Invoke()) == false) { why = NeverEntersWhy; return Outcome.NeverEnters; }
+            why = fallback;
+            return Outcome.NotTested;
+        }
         if (!EntersActorColumn(cut.Index, columns, SpatialOverlap.GrowDown(world, cut.FilterTop), cut.FilterTop)) { why = NeverEntersWhy; return Outcome.NeverEnters; }
         why = "";
         return Outcome.Measure;
@@ -113,6 +130,21 @@ static class RouteGate
         foreach (var t in cut.Index.Query(window))
             if (cut.RemovedByCut(t.NavIndex, t.TriangleIndex)) res.Add((t.NavIndex, t.TriangleIndex));
         return res;
+    }
+
+    /// <summary>R124: does the route measurement find the object on any walkable ground, kept or cut away? The measurement
+    /// itself (<see cref="RouteConnectivity.Measure"/>, with the probes' margin, step, clearance and the cut's top, on the
+    /// caller's floor) on the cell's whole navmesh (<see cref="CellCut.Whole"/>): it stands the band on the floor read and
+    /// reads every raster cell whole, so no inset and no navmesh-relative band narrows it, and its ground holds the cut's.
+    /// True when it touched a cell; false when it judged a window of one storey and touched none; null otherwise. The
+    /// measurement reports its worst storey and an unjudged storey never masks a judged one, so with two storeys "touched
+    /// none" can hide one it stands on that could not be judged (a post on a small upper navmesh): that is not an answer.</summary>
+    public static bool? TouchesGround(CellCut cut, MeshColumnIndex columns, Aabb world, float[] ladder, Func<float, float, float, float>? floorAt)
+    {
+        if (cut.Whole is not { } whole) return null;
+        var f = RouteConnectivity.Measure(whole.Value, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder, floorAt: floorAt);
+        if (f.Touched > 0) return true;
+        return f.Judged && f.Storeys == 1 ? false : null;
     }
 
     /// <summary>The cheap test before the route measurement: does the solid (<paramref name="columns"/>) cross the actor band

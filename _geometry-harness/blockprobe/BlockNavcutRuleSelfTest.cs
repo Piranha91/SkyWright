@@ -271,7 +271,7 @@ static class BlockNavcutRuleSelfTest
             var bigUncut = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, Top, Top);
             var corridorCell = RouteGate.CellCut.Of(new[] { corridor }, new[] { box }, none, Top, Top);
             (RouteGate.Outcome G, string Why, NavcutRule.CutStand S) Gate(RouteGate.CellCut c, MeshColumnIndex? columns, Aabb world, string type = "Static")
-                => (RouteGate.Decide(type, c, columns, world, out var w, out var s), w, s);
+                => (RouteGate.Decide(type, c, columns, world, out var w, out var s, ladder: Ladder), w, s);   // R124: as BlockRoute.Step passes it
             var offWalk = Post(500, 300);   // beside the corridor (y 3..131), on no navmesh, far from its cut
             var gDoor = Gate(bigCell, fence.Columns, fence.World, "Door");
             var gWall = Gate(bigCell, fence.Columns, fence.World);
@@ -395,6 +395,26 @@ static class BlockNavcutRuleSelfTest
                     && sRaisedStep.Gate == RouteGate.Outcome.Measure && sRaisedStep.Facts is not null
                     && sEmptySoup.Gate == RouteGate.Outcome.NotTested && sEmptySoup.Why == RouteGate.ShapeUnreadWhy,
                     $"keys {string.Join(",", stepKeys)}, filter top {stepCut.FilterTop}; under ({sUnderBox.Gate}, {sUnderBox.Stand}); door ({sDoorStep.Gate}); wall where the absent box would be ({sOnT1.Gate}, {sOnT1.Stand}, {sOnT1.Cut}); raised ({sRaisedStep.Gate}, {sRaisedStep.Why}); empty ({sEmptySoup.Gate}, {sEmptySoup.Why})");
+            // BN-R124: R110's band test was the cheap test (12 u inset, a navmesh-relative band) in front of the fallback. R112's
+            // post (x 494..498, inside T1's inset by its edge x = 500) with the corner box's over-cut T0 in its window: the
+            // cheap test reads it on no ground, the measurement reads it; it is Not tested, over-cut, never a silent "never
+            // enters". R110's rug (4 u, under the step) still never enters. Through the gate and through the loop's own step.
+            var g124 = Gate(bigCell, underStrip.Columns, underStrip.World);
+            bool cheapSees = RouteGate.EntersActorColumn(bigCell.Index, underStrip.Columns, SpatialOverlap.GrowDown(underStrip.World, bigCell.FilterTop), bigCell.FilterTop, bigCell.RemovedByCut);
+            var (cornerCut, _) = BlockRoute.CutOf(new[] { big }, new[] { Box(0x920, -40, -40, 80, 49) }, null, Top, Top);
+            BlockRoute.StepResult StepOn(float x, float y, (TriangleSoup Soup, Aabb Model) o)
+            {
+                var at = new Vec3(x, y, 0);
+                return BlockRoute.Step(cornerCut, "Static", BlockRoute.Columns(o.Soup, at, new Vec3(0, 0, 0), 1f), SpatialOverlap.ToWorld(o.Model, at, new Vec3(0, 0, 0), 1f),
+                                       Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            }
+            var s124Post = StepOn(496, 320, BoxSoup(2, 10, 0, 100));
+            var s124Rug = StepOn(265, 265, BoxSoup(10, 10, 0, 4));
+            t.Check("BN-R124 a post inside a triangle's 12 u inset with an over-cut triangle in its window is not tested, over-cut (the cheap test reads it on no ground); a rug under the step never enters; both through the gate and through the loop's step",
+                    !cheapSees && g124 == (RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
+                    && s124Post.Gate == RouteGate.Outcome.NotTested && s124Post.Why == NavcutRule.OverCutWhy
+                    && s124Rug.Gate == RouteGate.Outcome.NeverEnters,
+                    $"cheap test sees it {cheapSees}; gate {g124}; step: post ({s124Post.Gate}, {s124Post.Why}), rug ({s124Rug.Gate}, {s124Rug.Why})");
             // BN-R40: a wall of vertical faces only (no cap, so no surface span) is placed by its faces in the actor band: in the
             // fence's place on T0 it stands Beside, under the box it stands Under (the old rule read no column and said None for
             // both). With its shape unread (no columns) over the ground the cut removed it is Unreadable, never None; over

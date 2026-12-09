@@ -10,7 +10,7 @@ using Mutagen.Bethesda.Plugins;
 static class BlockRoute
 {
     /// <summary>The route walk's step along the path line, in units (the measurement's).</summary>
-    public const float RouteStep = 16f;
+    public const float RouteStep = RouteGate.RouteStep;
 
     /// <summary>The cell's cut as the route gate reads it (R81): of the cell's navcut references, the boxes there when the
     /// cell loads (<see cref="NavcutRule.CuttingBoxes"/>, B17) and the present primitives the rule does not model, cut by the
@@ -50,10 +50,12 @@ static class BlockRoute
                                   Func<NavmeshIndex, IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>> graphOf,
                                   Func<Func<float, float, float, float>?>? floorOf = null)
     {
-        var gate = RouteGate.Decide(baseType, cut, columns, world, out var why, out var stand);
+        // the floor read once, whether the gate (R124) or the measurement asks for it first
+        var floor = new Lazy<Func<float, float, float, float>?>(() => floorOf?.Invoke());
+        var gate = RouteGate.Decide(baseType, cut, columns, world, out var why, out var stand, ladder: ladder, floorOf: () => floor.Value);
         if (gate != RouteGate.Outcome.Measure || columns is null) return new(gate, why, stand, null, null, null, null);
         var facts = RouteConnectivity.Measure(cut.Index, columns, world, RouteGate.RouteMargin, RouteStep, ActorBand.PhysicalStep, physicalTop, ladder,
-                                              graph: graphOf(cut.Index), floorAt: floorOf?.Invoke(), isStairsMaterial: DetectorModel.IsStairsMaterial);
+                                              graph: graphOf(cut.Index), floorAt: floor.Value, isStairsMaterial: DetectorModel.IsStairsMaterial);
         var at64 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, ladder, 64f);
         var at128 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, ladder, 128f);
         var line = facts.Line;

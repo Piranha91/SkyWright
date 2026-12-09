@@ -9,8 +9,9 @@ static class RouteObstacle
     /// <summary>The oracle's gate before the route measurement (B24, R42, R81): <see cref="RouteGate.Decide"/> on the state's
     /// cut (<paramref name="cell"/>), at the top the cell was cut with, with the obstacle's columns (null when its shape could
     /// not be read: R76) and world box. <see cref="RouteGate.Outcome.Measure"/>: measure the route.</summary>
-    public static RouteGate.Outcome Gate(NavCell cell, MeshColumnIndex? columns, Aabb world, string baseType, out string why, string? unreadWhy = null)
-        => RouteGate.Decide(baseType, cell.Ground, columns, world, out why, out _, unreadWhy);
+    public static RouteGate.Outcome Gate(NavCell cell, MeshColumnIndex? columns, Aabb world, string baseType, out string why, string? unreadWhy = null,
+                                         float[]? ladder = null, Func<float, float, float, float>? floorAt = null)
+        => RouteGate.Decide(baseType, cell.Ground, columns, world, out why, out _, unreadWhy, ladder, () => floorAt);
 
     /// <summary>R114: the labels Program.cs's model read gives a model whose shape it could not read: the NIF did not parse
     /// (<see cref="Unreadable"/>); its actor-solid collision was not read whole and its model has no triangles
@@ -63,11 +64,11 @@ static class RouteObstacle
         MeshColumnIndex? columns = soup is null || soup.TriangleCount == 0 ? null
             : MeshColumnIndex.Build(NavcutGeometry.WorldVertices(soup, pos, rot, scale), soup.Indices, triangleMaterials: soup.TriangleMaterials);
         // the route gate blockprobe calls too (R42, R81, _shared/RouteGate.cs), on this state's cut at the top it was cut with
-        var gated = Gate(ni, columns, world, type, out var gateWhy, unread);
+        var gated = Gate(ni, columns, world, type, out var gateWhy, unread, ladder, floorAt);   // R124: the measurement's ladder and floor
         if (gated is RouteGate.Outcome.Door or RouteGate.Outcome.Movable) return new(StepOutcome.SetAside, null, gateWhy);
         if (gated == RouteGate.Outcome.NeverEnters) return new(StepOutcome.NeverEnters, RouteCutVerdict.None, gateWhy);
         if (gated == RouteGate.Outcome.NotTested) return new(StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, gateWhy);
-        var facts = RouteConnectivity.Measure(ni.Index, columns!, world, RouteGate.RouteMargin, 16f, ActorBand.PhysicalStep, cutTop, ladder,
+        var facts = RouteConnectivity.Measure(ni.Index, columns!, world, RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep, cutTop, ladder,
                                               graph: ni.Graph.Value, floorAt: floorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
         var line = facts.Line;
         var vc = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN,
