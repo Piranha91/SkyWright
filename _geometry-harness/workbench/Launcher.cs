@@ -74,6 +74,9 @@ internal sealed class Launcher : IAsyncDisposable
     internal Func<string?>? BeforeRun { get; set; }
     internal string RunState { get; private set; } = "idle";
     internal string? RunRefusal { get; private set; }
+    /// <summary>R103: the scan's own program refused (runcontrol's refusal line and its exit, <see cref="ScanRefusal"/>):
+    /// <see cref="RunRefusal"/> is its sentence alone, the scan's answer, not a crash.</summary>
+    internal bool RunRefusedByScan { get; private set; }
 
     // ---- the settings file (free mode), the probes of the current run, and what was aborted
     /// <summary>Where free mode remembers the instance, profile and Output Folder; beside the exe unless a test says otherwise.</summary>
@@ -1138,7 +1141,7 @@ internal sealed class Launcher : IAsyncDisposable
         var psi = engine.Pipeline(entry, machine, run, WorkFolder, Path.Combine(dir, "runlog"));
         lock (_gate)
         {
-            RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunUnjudged = new(); RunFolder = dir;
+            RunState = "running"; RunRefusal = null; RunRefusedByScan = false; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunUnjudged = new(); RunFolder = dir;
             RunChecks.Clear(); RunChecks.AddRange(checks); AbortedChecks.Clear(); _groupAborted = false;
             RunMods.Clear(); RunMods.AddRange(Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Name));
             RunWords.Clear(); RunWords.AddRange(Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Words));
@@ -1187,20 +1190,28 @@ internal sealed class Launcher : IAsyncDisposable
                         _activeRun = run; Untied = run.Untied;
                         if (_groupAborted) _stopTask ??= StopAndRecord(run);
                     }
+                    string? refusedSaid = null;   // R103: the program's own refusal sentence, when it said one
                     void Out(string line)
                     {
                         lock (w) w.WriteLine(line);
                         RunLine = line;
+                        if (ScanRefusal.SentenceOf(line) is { } said) refusedSaid = said;
                         if (line.StartsWith("preparation: ", StringComparison.Ordinal)) PrepNote = PrepWords(line["preparation: ".Length..]);
                         if (line.StartsWith("scope: ", StringComparison.Ordinal)) ScopeNote = line["scope: ".Length..];
                     }
-                    void Err(string line) { lock (w) w.WriteLine(line); if (line.Trim().Length > 0) RunLine = line; }
+                    void Err(string line) { lock (w) w.WriteLine(line); if (line.Trim().Length > 0) RunLine = line; if (ScanRefusal.SentenceOf(line) is { } said) refusedSaid = said; }
                     var reading = new[] { Task.Run(() => Pump(run.Out, Out)), Task.Run(() => Pump(run.Err, Err)) };
                     var (_, code) = WaitAndSettle(run, reading);
                     Task? stopping;
                     lock (_gate) { stopping = _stopTask; _activeRun = null; }
                     stopping?.GetAwaiter().GetResult();
                     if (_groupAborted) return;
+                    // R103: a refusal is the scan's answer: its sentence alone, where the modder is looking
+                    if (code == ScanRefusal.Exit && refusedSaid is { } refusal)
+                    {
+                        lock (_gate) { RunState = "refused"; RunRefusedByScan = true; RunRefusal = char.ToUpperInvariant(refusal[0]) + refusal[1..]; }
+                        return;
+                    }
                     if (code is not { } exit || !step.Accepted.Contains(exit))
                         throw new InvalidOperationException($"the scan's program ended with exit code {code?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}, and the last thing it said was \"{RunLine?.Trim()}\"");
                 }

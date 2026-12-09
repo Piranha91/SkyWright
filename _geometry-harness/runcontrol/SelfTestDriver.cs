@@ -1,3 +1,4 @@
+using SkyWright.Core;
 using System.Diagnostics;
 using System.Text;
 using SkyWright.RunLog;
@@ -33,7 +34,7 @@ public static partial class SelfTest
             try { exit = driver.Run(args); }
             catch (Refusal r)
             {
-                stderr.WriteLine($"REFUSED: {r.Message}");
+                stderr.WriteLine(ScanRefusal.Line($"{r.Message}"));
                 exit = Exit.Refused;
             }
             return (exit, stdout.ToString(), stderr.ToString());

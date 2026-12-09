@@ -783,7 +783,7 @@ internal static class LauncherView
             if (clashes is not null && Shell.Bundle?.Mode is { } shown) first += " " + ReportChoice.Shown(shown) + ".";
         }
         else if (L.RunState == "aborted") first = StartPage.StoppedLine(m.Done, m.Planned);
-        else if (L.RunState == "refused") first = StartPage.FailedLine;
+        else if (L.RunState == "refused") first = L.RunRefusedByScan ? L.RunRefusal : StartPage.FailedLine;   // R103: a refusal is said alone
         else if (one) first = StartPage.ReadyLine(L.Mods.Count(x => x.Selected));
         // Include some, once the last scan has said how many disabled mods also edit its cells: only when the modder can
         // follow it (no scan running, no results holding the window), so the main button can check them together
@@ -817,7 +817,7 @@ internal static class LauncherView
         if (running) said.Add("Now: " + ScanPipeline.TopLine(m) + ".");
         // the start sentence only for the scan the main button started (not one started from Advanced)
         if (_started is { } st && _startedFolder == L.RunFolder) said.Add(st);
-        if (!running && L.RunState == "refused" && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
+        if (!running && L.RunState == "refused" && !L.RunRefusedByScan && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
         else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
         // a program the scan left running when it ended: whether SkyWright could make sure it was stopped (Launcher.WaitAndSettle)
         if (!running && L.AfterScanNote is { } after && !(L.RunState == "refused" && L.RunRefusal == after)) said.Add(after);
@@ -853,7 +853,7 @@ internal static class LauncherView
         else if (done && m.Phase == "done" && L.RunFolder != _lineDismissedFor) Loading.Set("run", ScanPipeline.TopLine(m), 1);
         // a stopped or failed scan keeps its line (where it stopped, and its time, which no longer moves) until something
         // else is opened (correction A8)
-        else if (L.RunFolder is not null && L.RunFolder != _lineDismissedFor && m.Phase is "stopped" or "failed" && L.RunState is "aborted" or "refused") Loading.Set("run", ScanPipeline.TopLine(m), ScanPipeline.Bar(m));
+        else if (L.RunFolder is not null && L.RunFolder != _lineDismissedFor && m.Phase is "stopped" or "failed" && L.RunState is "aborted" or "refused") Loading.Set("run", L.RunRefusedByScan ? L.RunRefusal! : ScanPipeline.TopLine(m), ScanPipeline.Bar(m));
         else Loading.Clear("run");
     }
 

@@ -1,3 +1,4 @@
+using SkyWright.Core;
 using SkyWright.RunLog;
 
 namespace RunControl;
@@ -39,7 +40,7 @@ public static class Bundle
 
     static int Refuse(string message)
     {
-        Console.Error.WriteLine($"REFUSED: {message}");
+        Console.Error.WriteLine(ScanRefusal.Line($"{message}"));
         return Exit.Refused;
     }
 
@@ -184,13 +185,13 @@ public static class Bundle
         var decisions = Decisions.Load(run, plan, a.NeverCompletingKinds);
         if (Refusal(run, plan, ledger, receipts, decisions) is string bad)
         {
-            Console.Error.WriteLine($"REFUSED: {bad}");
+            Console.Error.WriteLine(ScanRefusal.Line($"{bad}"));
             return Exit.Judgement;
         }
         var (premises, premiseBad, code) = PremiseSources(plan, new Dictionary<string, string?> { ["registry"] = a.Registry, ["scope"] = a.Scope, ["search"] = a.Search });
         if (premiseBad != null)
         {
-            Console.Error.WriteLine($"REFUSED: {premiseBad}");
+            Console.Error.WriteLine(ScanRefusal.Line($"{premiseBad}"));
             return code;
         }
 
@@ -232,7 +233,7 @@ public static class Bundle
                     if (st["status"] is "enriched" or "partial" && VerifyBundle.Run(outDir, quiet: true) != Exit.Ok)
                     {
                         const string msg = "the names enrichment was written but the bundle no longer verifies; see its verify.json";
-                        Console.Error.WriteLine($"REFUSED: {msg}");
+                        Console.Error.WriteLine(ScanRefusal.Line($"{msg}"));
                         record.Refuse(msg, Exit.Judgement);
                         return Exit.Judgement;
                     }

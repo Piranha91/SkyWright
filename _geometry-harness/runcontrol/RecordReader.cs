@@ -33,7 +33,7 @@ public static class RecordReader
         try { wire = new InProcessWire(env, "SkyWright record reader", Identity.Value, externalCaller: true); }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"REFUSED: the record reader could not open its inputs ({OneLine(ex.Message)}); check the reader folders and SkyWright build, then retry.");
+            Console.Error.WriteLine(ScanRefusal.Line($"the record reader could not open its inputs ({OneLine(ex.Message)}); check the reader folders and SkyWright build, then retry."));
             return Exit.Refused;
         }
         using var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));

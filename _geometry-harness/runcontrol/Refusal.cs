@@ -6,7 +6,7 @@ public class Refusal(string sentence) : Exception(sentence);
 /// <summary>The process exit codes, as the Python controller returns them.</summary>
 public static class Exit
 {
-    public const int Ok = 0, Refused = 2, Judgement = 3;
+    public const int Ok = 0, Refused = SkyWright.Core.ScanRefusal.Exit, Judgement = 3;
 }
 
 /// <summary>A refusal recorded with its sentence that does not stop the stages after it.</summary>

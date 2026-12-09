@@ -1,3 +1,4 @@
+using SkyWright.Core;
 namespace RunControl;
 
 /// <summary>The rule answer the Python that stays asks for, so it holds no copy of a rule this program owns: `runcontrol
@@ -17,7 +18,7 @@ public static class RuleQueries
     {
         if (args[0] == "switchflip-outcome")
         {
-            Console.Error.WriteLine($"REFUSED: {SwitchFlipGone}");
+            Console.Error.WriteLine(ScanRefusal.Line($"{SwitchFlipGone}"));
             return Exit.Refused;
         }
         return Answer(args[0], Fingerprints.Of);
@@ -50,7 +51,7 @@ public static class RuleQueries
         }
         catch (Refusal r)
         {
-            Console.Error.WriteLine($"REFUSED: {r.Message}");
+            Console.Error.WriteLine(ScanRefusal.Line($"{r.Message}"));
             return Exit.Refused;
         }
     }

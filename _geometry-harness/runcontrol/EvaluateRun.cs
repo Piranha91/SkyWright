@@ -1,3 +1,4 @@
+using SkyWright.Core;
 using SkyWright.RunLog;
 
 namespace RunControl;
@@ -64,7 +65,7 @@ public static class EvaluateRun
                 {
                     // launches stop here: what this invocation accepted earlier stands
                     string msg = $"{tc.Message} Results accepted before this point stand; nothing further was launched.";
-                    Console.Error.WriteLine($"REFUSED: {msg}");
+                    Console.Error.WriteLine(ScanRefusal.Line($"{msg}"));
                     parent.Refuse(msg, Exit.Refused);
                     return Exit.Refused;
                 }

@@ -1,3 +1,4 @@
+using SkyWright.Core;
 using SkyWright.RunLog;
 
 namespace RunControl;
@@ -9,7 +10,7 @@ public static class Finalizer
     // One refusal: the sentence on standard error, the refusal disposition written, exit 3.
     static int Refused(string run, string cause, string sentence)
     {
-        Console.Error.WriteLine($"REFUSED: {sentence}");
+        Console.Error.WriteLine(ScanRefusal.Line($"{sentence}"));
         Disposition.WriteRefusal(run, cause, sentence);
         return Exit.Judgement;
     }

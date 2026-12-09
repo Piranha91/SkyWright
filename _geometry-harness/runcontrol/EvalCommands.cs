@@ -1,3 +1,4 @@
+using SkyWright.Core;
 using SkyWright.Engine;
 
 namespace RunControl;
@@ -142,22 +143,22 @@ public static class EvalCommands
         }
         catch (Refusal r)
         {
-            Console.Error.WriteLine($"REFUSED: {r.Message}");
+            Console.Error.WriteLine(ScanRefusal.Line($"{r.Message}"));
             return Exit.Refused;
         }
         catch (Unreadable u)
         {
-            Console.Error.WriteLine($"REFUSED: {u.Message}; make the file readable and run again.");
+            Console.Error.WriteLine(ScanRefusal.Line($"{u.Message}; make the file readable and run again."));
             return Exit.Refused;
         }
         catch (CommandLineTooLongException tooLong)   // a check's probe whose command line Windows would not take
         {
-            Console.Error.WriteLine($"REFUSED: {tooLong.Message}");
+            Console.Error.WriteLine(ScanRefusal.Line($"{tooLong.Message}"));
             return Exit.Refused;
         }
         catch (Exception ex) when (IsShapeError(ex))
         {
-            Console.Error.WriteLine($"REFUSED: {ShapeSentence(command, ex)}");
+            Console.Error.WriteLine(ScanRefusal.Line($"{ShapeSentence(command, ex)}"));
             return Exit.Refused;
         }
     }

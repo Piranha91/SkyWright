@@ -1,3 +1,4 @@
+using SkyWright.Core;
 using SkyWright.RunLog;
 using SkyWright.Engine;
 
@@ -75,7 +76,7 @@ public sealed class Driver
                          + "belong to the AI-driven evaluation, which runs this controller for census to bundle itself on the same run folder, "
                          + "so give --through bundle or an earlier stage here.";
             WriteStatus(outDir, new PyDict { ["status"] = "incomplete", ["stoppedAt"] = Stages[0], ["sentence"] = why, ["at"] = PyText.UtcNowPlus() });
-            Report.Error($"REFUSED: {why}");
+            Report.Error(ScanRefusal.Line(why));
             return Exit.Refused;
         }
         var seeded = new PyDict();
@@ -164,7 +165,7 @@ public sealed class Driver
                 if (shortBy != null)
                 {
                     WriteStatus(outDir, new PyDict { ["status"] = "incomplete", ["stoppedAt"] = name, ["sentence"] = shortBy, ["at"] = PyText.UtcNowPlus() });
-                    Report.Error($"{name}: REFUSED: {shortBy}");
+                    Report.Error(ScanRefusal.Line(shortBy, name));
                     return Exit.Refused;
                 }
             }
@@ -193,7 +194,7 @@ public sealed class Driver
                 WriteStatus(outDir, new PyDict { ["status"] = "incomplete", ["stoppedAt"] = name, ["sentence"] = r.Message, ["at"] = PyText.UtcNowPlus() });
                 if (blocks)
                 {
-                    Report.Error($"{name}: REFUSED: {r.Message}");
+                    Report.Error(ScanRefusal.Line(r.Message, name));
                     return Exit.Refused;
                 }
                 Report.Line($"{name}: refused, not blocking: {r.Message}");

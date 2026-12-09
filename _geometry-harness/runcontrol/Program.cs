@@ -117,37 +117,37 @@ try
 }
 catch (Refusal r)
 {
-    Console.Error.WriteLine($"REFUSED: {r.Message}");
+    Console.Error.WriteLine(ScanRefusal.Line($"{r.Message}"));
     return Exit.Refused;
 }
 catch (CommandLineTooLongException tooLong)   // a child started outside the stage launcher (the plan's preflight)
 {
-    Console.Error.WriteLine($"REFUSED: {tooLong.Message}");
+    Console.Error.WriteLine(ScanRefusal.Line($"{tooLong.Message}"));
     return Exit.Refused;
 }
 catch (ProfileUnreadableException locked)
 {
-    Console.Error.WriteLine($"REFUSED: {locked.Message}");
+    Console.Error.WriteLine(ScanRefusal.Line($"{locked.Message}"));
     return Exit.Refused;
 }
 catch (KeyNotFoundException missing)
 {
-    Console.Error.WriteLine($"REFUSED: the entry, the machine file or a run file lacks a key the run needs ({missing.Message}); add it and run again.");
+    Console.Error.WriteLine(ScanRefusal.Line($"the entry, the machine file or a run file lacks a key the run needs ({missing.Message}); add it and run again."));
     return Exit.Refused;
 }
 catch (PyError wrong)
 {
-    Console.Error.WriteLine($"REFUSED: an input file holds a value of the wrong kind ({wrong.Message}); fix the file and run again.");
+    Console.Error.WriteLine(ScanRefusal.Line($"an input file holds a value of the wrong kind ({wrong.Message}); fix the file and run again."));
     return Exit.Refused;
 }
 catch (Unreadable u)
 {
-    Console.Error.WriteLine($"REFUSED: {u.Message}; make the file readable and run again.");
+    Console.Error.WriteLine(ScanRefusal.Line($"{u.Message}; make the file readable and run again."));
     return Exit.Refused;
 }
 catch (FormatException f)
 {
-    Console.Error.WriteLine($"REFUSED: {f.Message}; give valid JSON.");
+    Console.Error.WriteLine(ScanRefusal.Line($"{f.Message}; give valid JSON."));
     return Exit.Refused;
 }
 
@@ -227,7 +227,7 @@ static int PrintHousecarlLaunch(string[] args)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
         {
             string message = string.Join(" ", ex.Message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
-            Console.Error.WriteLine($"REFUSED: {message.TrimEnd('.')}; check the client launch JSON or WB_HOUSECARL_LAUNCH, then retry.");
+            Console.Error.WriteLine(ScanRefusal.Line($"{message.TrimEnd('.')}; check the client launch JSON or WB_HOUSECARL_LAUNCH, then retry."));
             return Exit.Refused;
         }
     }
