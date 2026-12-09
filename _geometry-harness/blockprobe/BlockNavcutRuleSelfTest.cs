@@ -21,7 +21,7 @@ using Mutagen.Bethesda.Plugins;
 //   BN-B13 a box touching one corner of a 500 u triangle takes the whole triangle out; a fence at its far end then meets no
 //          walkable ground and is told apart (Beside: listed as not tested) from a post under the box (Under: the ground is gone).
 //   BN-B25 a wall partly on the triangle the cut took out whole beside the box and partly on kept ground is Beside (not
-//          tested), though it meets walkable ground; BN-B26 a plank with its centre inside the box and most of it beside is Straddles, not Under.
+//          tested), though it meets walkable ground; BN-B29 a box in several cells is counted once, its triangles summed; BN-B26 a plank with its centre inside the box and most of it beside is Straddles, not Under.
 static class BlockNavcutRuleSelfTest
 {
     const float Width = 40f;
@@ -285,6 +285,21 @@ static class BlockNavcutRuleSelfTest
             t.Check("BN-B25b a wall partly on a square the cut took out whole beside a box that ends mid-square, and partly on kept ground: the old gate's route verdict on the cut corridor was NoLine or Blocked; it now stands Beside, not tested",
                     midX > 0 && midOld is RouteCutVerdict.NoLine or RouteCutVerdict.Blocked && midStand == NavcutRule.CutStand.Beside,
                     $"crossings {midX}; the old gate's route verdict {midOld}; stands {midStand}");
+        }
+
+        // BN-B29: a box reaching into several target cells is counted once, by what it did anywhere, and the triangles it
+        // removed are summed over every cell. B1 is over no walkable ground in cell B and cuts 3 in A and 2 in C (noted in that
+        // order); B2 stands in a cell with no navmesh and over no walkable ground in another; B3 only in cells with no navmesh.
+        {
+            var tally = new NavcutTally();
+            FormKey b1 = new(BoxMod, 0x940), b2 = new(BoxMod, 0x941), b3 = new(BoxMod, 0x942);
+            tally.Note("B", b1, NavcutTally.Outcome.NoCross); tally.Note("A", b1, NavcutTally.Outcome.Cut, 3); tally.Note("C", b1, NavcutTally.Outcome.Cut, 2);
+            tally.Note("A", b2, NavcutTally.Outcome.NoNavmesh); tally.Note("B", b2, NavcutTally.Outcome.NoCross);
+            tally.Note("A", b3, NavcutTally.Outcome.NoNavmesh); tally.Note("B", b3, NavcutTally.Outcome.NoNavmesh);
+            int nCut = tally.Count(NavcutTally.Outcome.Cut), noCross = tally.Count(NavcutTally.Outcome.NoCross), noNav = tally.Count(NavcutTally.Outcome.NoNavmesh);
+            t.Check("BN-B29 each navcut box is counted once, by what it did in any cell (1 cut, 1 over no walkable ground, 1 only where there is no navmesh), and its triangles are summed over every cell it cut (5)",
+                    tally.Boxes == 3 && nCut == 1 && noCross == 1 && noNav == 1 && nCut + noCross + noNav == tally.Boxes && tally.TrianglesRemoved == 5 && tally.Cuts().Count == 2,
+                    $"boxes {tally.Boxes}: cut {nCut}, no cross {noCross}, no navmesh {noNav}; triangles {tally.TrianglesRemoved} in {tally.Cuts().Count} cell(s)");
         }
 
         // BN-D1: the drawn test path lies on the navmesh (RouteDrape). The corridor tilted to z = x / 4 (the bottom edge) and

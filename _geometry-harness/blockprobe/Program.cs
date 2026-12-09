@@ -456,8 +456,8 @@ foreach (var (cellKey, picked, _) in pickedByCell.OrderBy(x => x.First))
     foreach (var r in picked) navcutRef[r.FormKey] = r;
 }
 bool NavcutPresent(FormKey k) => NavcutRule.PresentAtLoad(navcutRef[k], enabledOf);
-Console.WriteLine($"   {navcutsByCell.Values.Sum(l => l.Count):N0} navcut boxes stand in the target's cells "
-                + $"({navcutsByCell.Values.Sum(l => l.Count(NavcutPresent)):N0} present in this population; listed with {{NAVCUT}}"
+Console.WriteLine($"   {navcutRef.Count:N0} navcut boxes stand in the target's cells "   // B29: each box once, however many cells it reaches into
+                + $"({navcutRef.Keys.Count(NavcutPresent):N0} present in this population; listed with {{NAVCUT}}"
                 + ")");
 
 
@@ -691,9 +691,8 @@ Func<float, float, float, float> FloorRead(FloorField field, FormKey judged)
 var cellCuts = new Dictionary<FormKey, IReadOnlyList<NavmeshGeometry>>();
 var cellCutBoxes = new Dictionary<FormKey, IReadOnlyList<(MeshColumnIndex Columns, Aabb World)>>();
 long cutUnder = 0, cutBeside = 0, cutStraddles = 0;   // B13, B25, B26: objects near the cut, by where their columns stand (NavcutRule.Stand)
-var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, List<string> NavOf)>();
-var navcutCutCounted = new HashSet<FormKey>();
-long navcutSkippedDisabled = 0, navcutNoCross = 0, navcutCutting = 0, navcutNoNavmesh = 0, navcutNotModelled = 0;
+var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, List<string> NavOf)>();   // every cell each box cut
+var navcutTally = new NavcutTally();   // B29: each box counted once, by what it did anywhere (NavcutTally.cs)
 var navcutNotModelledList = new List<(string Cell, FormKey Fk, string Type)>();   // B14: navcut primitives that are not boxes
 // The cell's navmeshes as the path search reads them: the triangles each present navcut box cuts are removed.
 IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<string> navPlugins, float top)
@@ -707,10 +706,9 @@ IReadOnlyList<NavmeshGeometry> CellCut(FormKey cellKey, IReadOnlyList<NavmeshGeo
     string cname = targetCells[cellKey].CellEditorId ?? cellKey.ToString();
     for (int i = 0; i < keys.Count; i++)
     {
-        // a box is counted once, by the first cell it cuts (B15: marking it before testing the cut lost a box that cuts only
-        // in a later cell of the 3x3)
-        if (per[i] == 0 || !navcutCutCounted.Add(keys[i])) continue;
-        navcutCutting++;
+        // every cell a box cuts is listed and its triangles summed; the box is counted once (B15, B29: NavcutTally)
+        if (per[i] == 0) continue;
+        navcutTally.Note(cname, keys[i], NavcutTally.Outcome.Cut, per[i]);
         navcutCuts.Add((cname, keys[i], definedBy.TryGetValue(keys[i], out var dp) ? dp : "?", per[i],
                         navsPer[i].Select(n => navPlugins[n]).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()));
     }
@@ -933,16 +931,18 @@ foreach (var (cellKey, navcuts) in navcutsByCell)
     foreach (var nk in navcuts)
     {
         if (nearSet is not null && !nearSet.Contains(nk)) continue;
-        if (!NavcutPresent(nk)) { navcutSkippedDisabled++; Judge(nk, ncell, "NotMeasured", "not present when the cell loads", navcut: true); continue; }
+        if (!NavcutPresent(nk)) { navcutTally.Note(ncell, nk, NavcutTally.Outcome.NotPresent); Judge(nk, ncell, "NotMeasured", "not present when the cell loads", navcut: true); continue; }
         // B14: a navcut primitive that is not a box cuts nothing here: counted and named, never drawn as a box
         if (navcutRef[nk].Primitive is { } np && !NavcutGeometry.Modelled(np))
         {
-            navcutNotModelled++; navcutNotModelledList.Add((ncell, nk, np.Type));
+            navcutTally.Note(ncell, nk, NavcutTally.Outcome.NotModelled);
+            if (!navcutNotModelledList.Any(x => x.Fk == nk)) navcutNotModelledList.Add((ncell, nk, np.Type));   // B29: each box once
             Judge(nk, ncell, "NotMeasured", NavcutGeometry.NotModelledWhy(np), navcut: true);
             continue;
         }
-        if (!hasNav) navcutNoNavmesh++;                      // B15: a cell with no navmesh has no walkable ground to be over
-        else if (!navcutCuts.Any(c => c.Fk == nk)) navcutNoCross++;
+        // B15: a cell with no navmesh has no walkable ground to be over; B29: what it did here, the tally keeps the most it did
+        if (!hasNav) navcutTally.Note(ncell, nk, NavcutTally.Outcome.NoNavmesh);
+        else if (!navcutCuts.Any(c => c.Fk == nk && c.Cell == ncell)) navcutTally.Note(ncell, nk, NavcutTally.Outcome.NoCross);
         Judge(nk, ncell, "NotMeasured", NavcutRule.NeverObstacle, navcut: true);
     }
 }
@@ -1017,9 +1017,9 @@ if (targets.Count > 1)
                                                   .Select(v => $"{v} {(cutByTarget.TryGetValue((t, v), out var c) ? c : 0):N0}")));
 }
 {
-    Console.WriteLine($"   navcut boxes in the target's cells (population '{pop.StateName}') — never obstacles (item 46): {navcutCutting:N0} cut walkable ground "
-                    + $"({navcutCuts.Sum(c => c.Tris):N0} navmesh triangles removed before any path was found), {navcutNoCross:N0} over no walkable ground, {navcutNoNavmesh:N0} in a cell with no navmesh, {navcutSkippedDisabled:N0} not present in it");
-    Console.WriteLine($"   navcut primitives that are not boxes (B14): {navcutNotModelled:N0}, not modelled, so the ground they cut was not taken out");
+    Console.WriteLine($"   navcut boxes in the target's cells (population '{pop.StateName}') — never obstacles (item 46): {navcutTally.Count(NavcutTally.Outcome.Cut):N0} cut walkable ground "
+                    + $"({navcutTally.TrianglesRemoved:N0} navmesh triangles removed, summed over every cell, before any path was found), {navcutTally.Count(NavcutTally.Outcome.NoCross):N0} over no walkable ground, {navcutTally.Count(NavcutTally.Outcome.NoNavmesh):N0} only in cells with no navmesh, {navcutTally.Count(NavcutTally.Outcome.NotPresent):N0} not present in it (each box counted once, by what it did in any cell)");
+    Console.WriteLine($"   navcut primitives that are not boxes (B14): {navcutTally.Count(NavcutTally.Outcome.NotModelled):N0}, not modelled, so the ground they cut was not taken out");
     foreach (var c in navcutNotModelledList.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
         Console.WriteLine($"      {c.Cell,-26} {c.Fk} a navcut {c.Type.ToLowerInvariant()}");
     Console.WriteLine($"   objects near the ground the boxes cut (B13, B25, B26; each a Not tested row): {cutUnder:N0} under a box (the ground is gone), "
