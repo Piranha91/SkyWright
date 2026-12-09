@@ -1386,7 +1386,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         var away = held ?? new Dictionary<string, int>();
         var per = checks.Where(c => c.State == "ran" && c.Rows is not null)
-                        .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - c.Own - (c.UnsortedListed ? c.Unsorted : 0) - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
+                        .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - c.OwnShown - (c.UnsortedListed ? c.Unsorted : 0) - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
         return (per, per.Values.Sum());
     }
 

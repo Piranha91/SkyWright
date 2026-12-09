@@ -568,17 +568,8 @@ internal static class ScanPipeline
     /// review from the open results (Found, sorted by the report's choice); without them, "nothing found" only when the run
     /// has no row at all, else plain "done", since a row may be the mod's own or one that cannot be sorted (B2).</summary>
     internal static (string Word, bool Pill) DoneWord(PipeCheck c) => c.Found is { } n
-        ? (n > 0 ? ($"{n} to review", true) : (NoClash(c) ?? (c.Result is CheckCoverage.NothingCompared or CheckCoverage.CountsUnread ? c.Result : "nothing found"), false))
+        ? (CheckStatusWords.Word(n, c.Own, c.Unsorted, 0, false, c.Result == CheckCoverage.NothingCompared, c.Result == CheckCoverage.CountsUnread), n > 0)   // R64: one word source
         : (c.Result is "nothing found" or CheckCoverage.NothingCompared or CheckCoverage.CountsUnread ? c.Result! : "done", false);
-
-    // R1: a check with nothing to review that still has rows says what they are, never "nothing found"
-    static string? NoClash(PipeCheck c)
-    {
-        var parts = new List<string>();
-        if (c.Own > 0) parts.Add($"{c.Own.ToString("N0", CultureInfo.InvariantCulture)} in the mod itself");
-        if (c.Unsorted > 0) parts.Add($"{c.Unsorted.ToString("N0", CultureInfo.InvariantCulture)} could not be sorted");
-        return parts.Count > 0 ? string.Join(", ", parts) : null;
-    }
 
     /// <summary>R1: the finished channel with each check's own and unsorted rows of the open results
     /// (<see cref="Launcher.RestCounts"/>), so its word says what it found when nothing is a clash to review.</summary>

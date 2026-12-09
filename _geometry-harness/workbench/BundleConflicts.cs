@@ -66,6 +66,8 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     /// <summary>Of <see cref="Rows"/>, the rows that are the checked mod's own issues (listed only under "Everything"; 0 in
     /// the default choice). <see cref="Rows"/> less these are its conflicts with the load order.</summary>
     internal int Own { get; init; }
+    /// <summary>R64: how many of <see cref="Own"/>'s rows are among <see cref="Rows"/> (the rest are counted, not listed).</summary>
+    internal int OwnShown { get; init; }
     /// <summary>Places the check could not judge (never rows, items 61 (a) and 49), and why, for the one "Not tested" line.</summary>
     internal int NotTested { get; init; }
     internal string? NotTestedWhy { get; init; }
@@ -84,21 +86,30 @@ internal static class CheckStatusWords
 {
     internal static string Rows(CheckStatus c) => (c.Before is { } b
         ? $"{c.Rows} new with the selected mods; {b} already there without them (not listed)"
-        : $"{c.Rows} row(s)") + (c.Own > 0 ? $", {c.Own} of them in the mod itself" : "") + (c.UnsortedListed && c.Unsorted > 0 ? $", {c.Unsorted} of them not sorted" : "")
+        : $"{c.Rows} row(s)") + (c.OwnShown > 0 ? $", {c.OwnShown} of them in the mod itself" : "") + (c.Own > c.OwnShown ? $"; {c.Own - c.OwnShown} {(c.OwnShown > 0 ? "more " : "")}in the mod itself (not listed)" : "") + (c.UnsortedListed && c.Unsorted > 0 ? $", {c.Unsorted} of them not sorted" : "")
         + string.Concat(c.Lines.Select(l => "; " + l)) + (c.ComparedNothing ? "; " + (c.ComparedNothingWhy ?? CheckCoverage.NothingComparedWhy) : "");
 
     /// <summary>A check that ran, as its line on the Other issues list says it: how many are new, or found; the counts
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
-    internal static string Short(CheckStatus c) => (c.Rows is int all && (c.Own > 0 || c.UnsortedListed && c.Unsorted > 0)
-        ? string.Join(", ", new[]
-          {
-              all - c.Own - (c.UnsortedListed ? c.Unsorted : 0) is var conflicts and > 0 ? $"{conflicts} {(c.Before is not null ? "new" : "found")}" : null,
-              c.Own > 0 ? $"{c.Own} in the mod itself" : null,
-              c.UnsortedListed && c.Unsorted > 0 ? $"{c.Unsorted} not sorted" : null,
-          }.Where(x => x is not null))
-        : c.Before is not null
-        ? (c.Rows is int n && n > 0 ? $"{n} new" : c.ComparedNothing ? CheckCoverage.NothingCompared : "nothing new")
-        : (c.Rows is int m && m > 0 ? $"{m} found" : c.ComparedNothing ? CheckCoverage.NothingCompared : "nothing found")) + string.Concat(c.Lines.Select(l => "; " + l));
+    internal static string Short(CheckStatus c, int held = 0) =>
+        Word(Math.Max(0, (c.Rows ?? 0) - c.OwnShown - (c.UnsortedListed ? c.Unsorted : 0)), c.Own, c.Unsorted, held,
+             c.Before is not null, c.ComparedNothing) + string.Concat(c.Lines.Select(l => "; " + l));
+
+    /// <summary>R64: the one word for a finished check, on its tube (<see cref="ScanPipeline.DoneWord"/>), its Other issues
+    /// line (<see cref="Short"/>) and in the tally: every row it holds, of any standing, said by what it is: clashes to
+    /// review (new, in a manual run), rows in the mod itself, rows that could not be sorted, rows held in a row on In the
+    /// world. Only a check with no row at all says it found nothing, compared nothing, or could not read its counts.</summary>
+    internal static string Word(int found, int own, int unsorted, int held, bool before, bool comparedNothing, bool countsUnread = false)
+    {
+        static string N(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        var parts = new List<string>();
+        if (found > 0) parts.Add($"{N(found)} {(before ? "new" : "to review")}");
+        if (own > 0) parts.Add($"{N(own)} in the mod itself");
+        if (unsorted > 0) parts.Add($"{N(unsorted)} could not be sorted");
+        if (held > 0) parts.Add($"{N(held)} held in a row on In the world");
+        if (parts.Count > 0) return string.Join(", ", parts);
+        return countsUnread ? CheckCoverage.CountsUnread : comparedNothing ? CheckCoverage.NothingCompared : before ? "nothing new" : "nothing found";
+    }
 }
 
 internal sealed class BundleConflicts
@@ -198,10 +209,12 @@ internal sealed class BundleConflicts
             var why = untested.Count == 0 ? null : string.Join("; ", untested.GroupBy(w => w).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()}: {g.Key}"));
             if (c.State != "ran" || c.Rows is null) return c with { NotTested = untested.Count, NotTestedWhy = why };
             int listed = rows.Count(r => r.CheckId == c.CheckId) + findings.Count(f => f.CheckId == c.CheckId && Counted(f));
-            int own = rows.Count(r => r.CheckId == c.CheckId && r.Standing == RowScope.Own) + findings.Count(f => f.CheckId == c.CheckId && Counted(f) && f.Standing == RowScope.Own);
+            // R64: the mod's own rows counted in every choice; OwnShown of them are among the rows the choice lists
+            int ownShown = rows.Count(r => r.CheckId == c.CheckId && r.Standing == RowScope.Own) + findings.Count(f => f.CheckId == c.CheckId && Counted(f) && f.Standing == RowScope.Own);
+            int own = whole.Rows.Count(r => r.CheckId == c.CheckId && r.Standing == RowScope.Own) + whole.Findings.Count(f => f.CheckId == c.CheckId && Counted(f) && f.Standing == RowScope.Own);
             int unsorted = whole.Rows.Count(r => r.CheckId == c.CheckId && r.Standing == RowScope.Unsorted)
                          + whole.Findings.Count(f => f.CheckId == c.CheckId && Counted(f) && f.Standing == RowScope.Unsorted);
-            return c with { Rows = listed, Own = own, NotTested = untested.Count, NotTestedWhy = why, Unsorted = unsorted, UnsortedListed = mode == ReportMode.Everything };
+            return c with { Rows = listed, Own = own, NotTested = untested.Count, NotTestedWhy = why, Unsorted = unsorted, UnsortedListed = mode == ReportMode.Everything, OwnShown = ownShown };
         }).ToList();
         return new BundleConflicts
         {

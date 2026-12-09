@@ -259,11 +259,11 @@ public sealed class ClashMergeTests
         Assert.Equal(12, ClashMerge.FoldedAway(marked)[State]);
         Assert.Equal(1, ClashMerge.FoldedOwn(marked));
         // 14 switch rows: 1 the mod's own (the held one), 12 held as clashes in Overlap rows, 1 left on its own
-        var checks = new[] { new CheckStatus(Overlap, "ran", 14, null), new CheckStatus(State, "ran", 14, null) { Own = 1 } };
+        var checks = new[] { new CheckStatus(Overlap, "ran", 14, null), new CheckStatus(State, "ran", 14, null) { Own = 1, OwnShown = 1 } };
         Assert.Equal(1, Launcher.ClashCounts(checks, ClashMerge.FoldedAway(marked)).Per[State]);
         Assert.Equal(15, Launcher.ClashCounts(checks, ClashMerge.FoldedAway(marked)).Total);
         // the mod's own: the held switch row is shown inside its Overlap row; when that row is the mod's own too, the pair is one
-        var ownChecks = new[] { new CheckStatus(Overlap, "ran", 14, null) { Own = 1 }, new CheckStatus(State, "ran", 14, null) { Own = 1 } };
+        var ownChecks = new[] { new CheckStatus(Overlap, "ran", 14, null) { Own = 1, OwnShown = 1 }, new CheckStatus(State, "ran", 14, null) { Own = 1, OwnShown = 1 } };
         Assert.Equal(1, Launcher.OwnIssues(ownChecks, ClashMerge.FoldedOwn(marked)));
     }
 

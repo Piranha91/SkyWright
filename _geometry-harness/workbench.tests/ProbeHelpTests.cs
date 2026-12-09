@@ -171,7 +171,7 @@ public sealed class ProbeHelpTests
         Assert.True(failed is null, "a check line did not build: " + failed);
         // CORRECTED (r12, defect 4): the check is named in words (ProbeNames), its state in plain words, and the line wraps
         // CORRECTED (item 27): a check that ran says how many it found in a word or two; the counts are its tooltip
-        Assert.Contains("Overlapping objects: 3 found", probeText);
+        Assert.Contains("Overlapping objects: 3 to review", probeText);   // R64: the tube's word
         Assert.Equal("geometry.object-overlap", probeTag);
         // the owner's rule (2026-12-01): what happened and what to try, in the page's own sentence for the scan's reason
         Assert.Equal("Records: No Such Check: found no program to run: " + CheckEnds.For("blocked(tool-missing)", "Records: No Such Check").Sentence, otherContent);

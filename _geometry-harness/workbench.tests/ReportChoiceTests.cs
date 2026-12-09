@@ -281,14 +281,14 @@ public sealed class ReportChoiceTests
         // are (R1); "nothing found" only for one with no row at all
         var statuses = new[]
         {
-            new CheckStatus("a", "ran", 5, null) { Own = 1 }, new CheckStatus("b", "ran", 3, null) { Own = 2, Unsorted = 1, UnsortedListed = true },
+            new CheckStatus("a", "ran", 5, null) { Own = 1, OwnShown = 1 }, new CheckStatus("b", "ran", 3, null) { Own = 2, OwnShown = 2, Unsorted = 1, UnsortedListed = true },
             new CheckStatus("c", "ran", 0, null), new CheckStatus("d", "ran", 0, null) { Unsorted = 226 },
-        };
+        };   // R64: Own counts the mod's own rows in every choice, OwnShown those the choice lists
         var per = Launcher.ClashCounts(statuses, null).Per;
         Assert.Equal(new Dictionary<string, int> { ["a"] = 4, ["b"] = 0, ["c"] = 0, ["d"] = 0 }, per);
         var open = ScanPipeline.WithRest(Finished(new[] { ("a", 5), ("b", 3), ("c", 0), ("d", 0) }, per), Launcher.RestCounts(statuses));
         Assert.Equal(1, StartPage.WithClashes(open, (per, 4)));
-        Assert.Equal(("4 to review", true), ScanPipeline.DoneWord(open.Checks[0]));
+        Assert.Equal(("4 to review, 1 in the mod itself", true), ScanPipeline.DoneWord(open.Checks[0]));   // R64: every row said
         Assert.Equal(("2 in the mod itself, 1 could not be sorted", false), ScanPipeline.DoneWord(open.Checks[1]));
         Assert.Equal(("nothing found", false), ScanPipeline.DoneWord(open.Checks[2]));
         Assert.Equal(("226 could not be sorted", false), ScanPipeline.DoneWord(open.Checks[3]));

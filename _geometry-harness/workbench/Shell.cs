@@ -877,14 +877,14 @@ internal static class Shell
     {
         // rows held by a clash on In the world (item 34) are counted there, not here
         int folded = (heldNow ?? HeldNow()).GetValueOrDefault(c.CheckId);
-        if (folded > 0 && c.Rows is int all) c = c with { Rows = Math.Max(0, all - folded) };
+        if (folded > 0 && c.Rows is int all) { folded = Math.Min(folded, all); c = c with { Rows = all - folded }; }
         var (words, actOn) = CheckStateWords(c);
         // a line that needs nothing done says its state in a word or two, the rest in its tooltip (item 27); a line to act on
         // keeps its whole sentence: what went wrong and what to try
         string? more = null;
         if (!actOn)
         {
-            if (c.State == "ran") { more = CheckStatusWords.Rows(c); words = CheckStatusWords.Short(c); }
+            if (c.State == "ran") { more = CheckStatusWords.Rows(c); words = CheckStatusWords.Short(c, folded); }
             else if (words.IndexOf(": ", StringComparison.Ordinal) is var cut and > 0) { more = words[(cut + 2)..]; words = words[..cut]; }
         }
         if (folded > 0) more = (more is { Length: > 0 } ? more.TrimEnd('.') + ". " : "") + $"{folded} more are the same clashes as rows on In the world, and are listed there.";
