@@ -179,8 +179,8 @@ static class NavcutRule
         StraddlesWhy => "NavcutStraddles",
         UnreadableWhy => "NavcutUnreadable",
         OverCutWhy => "NavcutOverCutNear",
-        ShapeUnreadWhy => "ShapeUnread",
-        ShapeTooLargeWhy => "ShapeTooLarge",   // R114   // R115: the gate's unread-shape reason has a key of its own, not "Unjudged"
+        ShapeUnreadWhy => "ShapeUnread",   // R115: the gate's unread-shape reason has a key of its own, not "Unjudged"
+        ShapeTooLargeWhy => "ShapeTooLarge",   // R114: a model too large to read, likewise
         string w when w.EndsWith(NavcutGeometry.NotModelledNearTail, StringComparison.Ordinal) => "NavcutNotModelled",
         _ => null,
     };
