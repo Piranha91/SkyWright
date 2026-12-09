@@ -462,7 +462,7 @@ if (routeOn)
         var ni = navIndex.GetOrAdd((w.Cell, $"{cutTop:0.###}|{string.Join(",", cuts.Select(r => r.FormKey.ToString()))}"), _ => new Lazy<NavCell>(() =>
             NavCell.Cut(navs.Values.ToList(), cuts.Select(NavcutRule.Box).Where(b => b is not null).Select(b => b!.Value).ToList(), cutTop))).Value;
         if (ni.Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
-        TriangleSoup soup; Aabb model;
+        TriangleSoup soup; Aabb model; string type = "";
         if (navcut)
         {
             // a collision marker measured solid by its primitive box (station Q); a navcut box never reaches here
@@ -475,8 +475,7 @@ if (routeOn)
         {
             var b = cidx!.WinnerBase(key);
             if (b.IsNull || !idx.BaseMesh.TryGetValue(b, out var rel)) { why = "no mesh"; Interlocked.Increment(ref routeNoGeo); return null; }
-            string type = idx.BaseInfo.TryGetValue(b, out var bi) ? bi.Type : "?";
-            if (RouteObstacle.SetAside(type, out var asideWhy)) { why = asideWhy; Interlocked.Increment(ref routeSetAside); return null; }   // stateprobe/RouteObstacle.cs
+            type = idx.BaseInfo.TryGetValue(b, out var bi) ? bi.Type : "?";
             var g = Obstacle(rel);
             if (g.Soup is null || g.Box.IsEmpty) { why = $"no actor-solid geometry ({g.Source})"; Interlocked.Increment(ref routeNoGeo); return null; }
             model = g.Box; soup = g.Soup;
@@ -484,14 +483,13 @@ if (routeOn)
         var world = SpatialOverlap.ToWorld(model, w.Pos, w.Rot, w.Scale);
         var verts = NavcutGeometry.WorldVertices(soup, w.Pos, w.Rot, w.Scale);
         var columns = MeshColumnIndex.Build(verts, soup.Indices, triangleMaterials: soup.TriangleMaterials);
-        // Where it stands against the state's navcut boxes, then the cheap test, as blockprobe does (RouteObstacle.Gate, B24)
-        if (RouteObstacle.Gate(ni, columns, world, field.Top, out var gateWhy) is { } gated)
-        {
-            why = gateWhy;
-            if (gated == RouteCutVerdict.None) Interlocked.Increment(ref routeNoCross);
-            else routeNotTested.Add((arm.Name, key.ToString(), gateWhy));
-            return gated;
-        }
+        // The route gate blockprobe calls too (R42, _shared/RouteGate.cs): set aside by type, then where it stands against the
+        // state's navcut boxes, then the cheap test
+        var gated = RouteObstacle.Gate(ni, columns, world, field.Top, type, out var gateWhy);
+        if (gated != RouteGate.Outcome.Measure) why = gateWhy;
+        if (gated is RouteGate.Outcome.Door or RouteGate.Outcome.Movable) { Interlocked.Increment(ref routeSetAside); return null; }
+        if (gated == RouteGate.Outcome.NeverEnters) { Interlocked.Increment(ref routeNoCross); return RouteCutVerdict.None; }
+        if (gated == RouteGate.Outcome.NotTested) { routeNotTested.Add((arm.Name, key.ToString(), gateWhy)); return RouteCutVerdict.Unjudgeable; }
         var graph = ni.Graph.Value;
         var facts = RouteConnectivity.Measure(ni.Index, columns, world, 256f, 16f, ActorBand.PhysicalStep, field.Top, Ladder, graph: graph, floorAt: field.Floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
         var line = facts.Line;

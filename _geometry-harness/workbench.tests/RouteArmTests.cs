@@ -34,7 +34,7 @@ public sealed class RouteArmTests : IDisposable
             Tally = new Dictionary<string, int>(), Rows = listed.ToList(),
             Near = new { Reference = Moved, Cells = new[] { "MarkarthOrigin" } },
             Judged = judged.Select(j => new { FormKey = j.Key, Cell = "MarkarthOrigin", Verdict = j.Verdict, Navcut = false,
-                                              Why = j.Verdict == "NotMeasured" ? "its solid enters no actor column" : (string?)null }).ToList(),
+                                              Why = j.Verdict == "NotMeasured" ? "never enters an actor column over walkable ground" : (string?)null }).ToList(),
         }));
         return path;
     }

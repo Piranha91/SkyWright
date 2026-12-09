@@ -8,16 +8,6 @@ using SkyWright.Engine;
 // and the route measurement stay in Program.cs.
 static class RouteObstacle
 {
-    /// <summary>A Door is passable by design (the navmesh runs through the doorway); a MoveableStatic is pushed aside. Both
-    /// are set aside, with the reason; everything else is measured.</summary>
-    public static bool SetAside(string baseType, out string why)
-    {
-        if (baseType == "Door") { why = "a Door: passable by design, set aside"; return true; }
-        if (baseType == "MoveableStatic") { why = "a MoveableStatic: pushed aside, set aside"; return true; }
-        why = "";
-        return false;
-    }
-
     /// <summary>The cheap test before the route measurement: does the obstacle's solid (<paramref name="columns"/>) cross
     /// the actor band (step height to <paramref name="top"/>) over any navmesh triangle under <paramref name="query"/>? A
     /// Deleted-flagged triangle (0x08) is no walkable ground.</summary>
@@ -35,21 +25,13 @@ static class RouteObstacle
         return crosses;
     }
 
-    /// <summary>The oracle's gate before the route measurement (B24): first where the obstacle stands against the state's
-    /// navcut boxes, by the rule blockprobe asks (NavcutRule.Stand): under a box, beside one on a triangle the cut took out
-    /// whole, or partly in and partly beside, it is Unjudgeable with that reason, never a silent None; then the cheap test
-    /// (<see cref="EntersActorColumn"/>): no actor column over walkable ground is None. Null: measure the route.</summary>
-    public static RouteCutVerdict? Gate(NavCell cell, MeshColumnIndex columns, Aabb world, float top, out string why)
-    {
-        why = "";
-        if (cell.Boxes.Count > 0)
-        {
-            if (NavcutRule.NotTested(NavcutRule.Stand(cell.Index, cell.RemovedByCut, columns, world, cell.Boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset)) is { } notTested)
-            { why = notTested; return RouteCutVerdict.Unjudgeable; }
-        }
-        if (!EntersActorColumn(cell.Index, columns, SpatialOverlap.GrowDown(world, top), top)) { why = NeverEnters; return RouteCutVerdict.None; }
-        return null;
-    }
-
-    public const string NeverEnters = "never enters an actor column over walkable ground";
+    /// <summary>The oracle's gate before the route measurement (B24, R42): the route gate blockprobe calls too
+    /// (_shared/RouteGate.cs), on this state's cut: a Door or a MoveableStatic is set aside; then where the obstacle stands
+    /// against the state's navcut boxes (NavcutRule.Stand): under a box, beside one on a triangle the cut took out whole, or
+    /// partly in and partly beside, it is not tested with that reason, never a silent None; then the cheap test
+    /// (<see cref="EntersActorColumn"/>). <see cref="RouteGate.Outcome.Measure"/>: measure the route.</summary>
+    public static RouteGate.Outcome Gate(NavCell cell, MeshColumnIndex columns, Aabb world, float top, string baseType, out string why)
+        => RouteGate.Decide(baseType,
+            cell.Boxes.Count > 0 ? () => NavcutRule.Stand(cell.Index, cell.RemovedByCut, columns, world, cell.Boxes, NavcutRule.CutClearance, top, NavcutRule.CutInset) : null,
+            () => EntersActorColumn(cell.Index, columns, SpatialOverlap.GrowDown(world, top), top), out why, out _);
 }

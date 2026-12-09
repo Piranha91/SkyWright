@@ -249,6 +249,16 @@ static class BlockNavcutRuleSelfTest
                     && fenceWhole > 0 && fenceHoled == 0 && Stand(fence) == NavcutRule.CutStand.Beside
                     && Stand(under) == NavcutRule.CutStand.Under && Stand(onT1) == NavcutRule.CutStand.None,
                     $"cut {bigPer[0]} (T0 {(bigCut[0].Triangles[0].Flags & NavcutRule.Removed) != 0}, T1 {(bigCut[0].Triangles[1].Flags & NavcutRule.Removed) != 0}); fence crossings {fenceWhole} -> {fenceHoled}, stands {Stand(fence)}; post under the box {Stand(under)}; post on T1 {Stand(onT1)}");
+            // BN-R42: the route gate (_shared/RouteGate.cs, what Program.cs and stateprobe's oracle both call) sets a door in the
+            // fence's place aside as passable by design before asking where it stands; a static there is not tested (Beside)
+            var gDoor = RouteGate.Decide("Door", () => Stand(fence), () => true, out var whyDoor, out var standDoor);
+            var gWall = RouteGate.Decide("Static", () => Stand(fence), () => true, out var whyWall, out var standWall);
+            var gFar = RouteGate.Decide("Static", () => Stand(onT1), () => false, out var whyFar, out _);
+            t.Check("BN-R42 the route gate sets a door beside the navcut box aside as passable by design (its stand never asked); a static in its place is not tested as Beside; a static on kept ground whose solid enters no actor column never enters",
+                    gDoor == RouteGate.Outcome.Door && whyDoor == "a Door: passable by design, set aside" && standDoor == NavcutRule.CutStand.None
+                    && gWall == RouteGate.Outcome.NotTested && standWall == NavcutRule.CutStand.Beside && whyWall == NavcutRule.BesideWhy
+                    && gFar == RouteGate.Outcome.NeverEnters && whyFar == "never enters an actor column over walkable ground",
+                    $"door {gDoor} '{whyDoor}' ({standDoor}); static {gWall} ({standWall}); far {gFar} '{whyFar}'");
             // BN-B25: a wall across T0's long edge (x + y = 500) stands partly on T0, which the cut took out whole beside the box,
             // and partly on the kept T1: it meets walkable ground, so the old gate (only an object meeting none) sent it to the
             // route rule on a path missing the over-cut part; it now stands Beside, not tested

@@ -46,10 +46,10 @@ static class StateSelfTest
     {
         foreach (var (id, type, want) in new[] { ("A1", "Door", "a Door: passable by design, set aside"), ("A2", "MoveableStatic", "a MoveableStatic: pushed aside, set aside") })
         {
-            bool aside = RouteObstacle.SetAside(type, out var why);
+            bool aside = RouteGate.SetAside(type, out var why) != RouteGate.Outcome.Measure;
             t.Check($"PD4-S-{id} {type} is set aside: {want}", aside && why == want, $"{aside}: {why}");
         }
-        bool staticAside = RouteObstacle.SetAside("Static", out var staticWhy);
+        bool staticAside = RouteGate.SetAside("Static", out var staticWhy) != RouteGate.Outcome.Measure;
         t.Check("PD4-S-A3 a Static is measured", !staticAside && staticWhy == "", $"{staticAside}: '{staticWhy}'");
 
         var walk = new RouteWalk(new HashSet<FormKey> { F.SB, F.SB2 });
@@ -97,7 +97,11 @@ static class StateSelfTest
         var box = Block(new(-120, -120, -80), new(40, 40, 80));
         var cell = NavCell.Cut(new[] { big }, new[] { box }, top);
         var uncut = new NavCell(NavmeshIndex.Build(new[] { big }, out _));
-        (RouteCutVerdict? V, string Why) Gate(NavCell c, (MeshColumnIndex Columns, Aabb World) o) { var v = RouteObstacle.Gate(c, o.Columns, o.World, top, out var w); return (v, w); }
+        (RouteCutVerdict? V, string Why) Gate(NavCell c, (MeshColumnIndex Columns, Aabb World) o, string type = "Static")
+        {
+            var v = RouteObstacle.Gate(c, o.Columns, o.World, top, type, out var w);
+            return (v switch { RouteGate.Outcome.NotTested => RouteCutVerdict.Unjudgeable, RouteGate.Outcome.NeverEnters => RouteCutVerdict.None, _ => null }, w);
+        }
         var fence = Block(new(375, 20, 0), new(385, 100, 100));     // on T0's far end, beside the box
         var under = Block(new(5, 5, 0), new(25, 25, 100));          // under the box
         var plank = Block(new(-60, 10, 0), new(100, 20, 100));      // across the box's edge
@@ -107,6 +111,10 @@ static class StateSelfTest
                 f == (RouteCutVerdict.Unjudgeable, NavcutRule.BesideWhy) && u == (RouteCutVerdict.Unjudgeable, NavcutRule.UnderWhy)
                 && p == (RouteCutVerdict.Unjudgeable, NavcutRule.StraddlesWhy) && k.V is null,
                 $"fence {f}, under {u}, plank {p}, on T1 {k}");
+        // R42: a door in the fence's place is set aside as passable by design before any stand is asked, as blockprobe does
+        var door = Gate(cell, fence, "Door");
+        t.Check("ST-R42 a door beside the navcut box (on the triangle the cut took out whole) is set aside as passable by design, not listed as not tested",
+                door == ((RouteCutVerdict?)null, RouteGate.DoorWhy), $"{door}");
         var fu = Gate(uncut, fence);
         t.Check("ST-B24 control: on the uncut navmesh the fence goes on to the route measurement (it is the cut, read by the gate, that makes it not tested)",
                 fu.V is null, $"{fu}");
