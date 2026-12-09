@@ -1156,7 +1156,7 @@ internal static class Shell
     /// <summary>Draw a navmesh's two versions in the shown scene and say what was drawn.</summary>
     internal static async Task ShowNav(WorkbenchHost h, FormKey nav, string first, string second)
     {
-        try { var said = await h.ShowNavVersionsAsync(nav, first, second); LastLanding = said; SetBanner(said); }
+        try { await h.ShowNavVersionsAsync(nav, first, second); }   // the banner and the landing line are set where they are drawn
         catch (Exception ex) when (ex is InvalidOperationException or IOException) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
     }
     /// <summary>The route the next landing draws (a blocked-path row's path line, item 29) and the object it was opened

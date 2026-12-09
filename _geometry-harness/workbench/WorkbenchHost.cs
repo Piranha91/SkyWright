@@ -495,6 +495,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         else _navCompare.Show(navmesh.ToString(), fv, sv);
         FrameBox(new Vector3(a.Min.X, a.Min.Y, a.Min.Z), new Vector3(a.Max.X, a.Max.Y, a.Max.Z));
         ApplyNavLayer(); Invalidate("navmesh versions");
+        Shell.LastLanding = said; Shell.SetBanner(said);   // P1: whoever asked (a row or the state tools), the banner says what is drawn
         return said;
     }
 
