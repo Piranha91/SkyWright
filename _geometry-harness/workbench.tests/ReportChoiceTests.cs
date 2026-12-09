@@ -277,12 +277,21 @@ public sealed class ReportChoiceTests
         var none = Finished(new[] { ("a", 0), ("b", 0) }, null);
         Assert.Equal(0, StartPage.WithClashes(none, null));
         Assert.Equal("No check found anything between Mod and your load order.", StartPage.FinishedLine("Mod", none, 0, null));
-        // open: a check whose rows are all the mod's own (or unsorted) has no clash and no pill
-        var per = new Dictionary<string, int> { ["a"] = 4, ["b"] = 0, ["c"] = 0 };
-        var open = Finished(new[] { ("a", 5), ("b", 3), ("c", 0) }, per);
+        // open: a check whose rows are all the mod's own (or unsorted) has no clash and no pill, and says what its rows
+        // are (R1); "nothing found" only for one with no row at all
+        var statuses = new[]
+        {
+            new CheckStatus("a", "ran", 5, null) { Own = 1 }, new CheckStatus("b", "ran", 3, null) { Own = 2, Unsorted = 1, UnsortedListed = true },
+            new CheckStatus("c", "ran", 0, null), new CheckStatus("d", "ran", 0, null) { Unsorted = 226 },
+        };
+        var per = Launcher.ClashCounts(statuses, null).Per;
+        Assert.Equal(new Dictionary<string, int> { ["a"] = 4, ["b"] = 0, ["c"] = 0, ["d"] = 0 }, per);
+        var open = ScanPipeline.WithRest(Finished(new[] { ("a", 5), ("b", 3), ("c", 0), ("d", 0) }, per), Launcher.RestCounts(statuses));
         Assert.Equal(1, StartPage.WithClashes(open, (per, 4)));
         Assert.Equal(("4 to review", true), ScanPipeline.DoneWord(open.Checks[0]));
-        Assert.Equal(("nothing found", false), ScanPipeline.DoneWord(open.Checks[1]));
+        Assert.Equal(("2 in the mod itself, 1 could not be sorted", false), ScanPipeline.DoneWord(open.Checks[1]));
+        Assert.Equal(("nothing found", false), ScanPipeline.DoneWord(open.Checks[2]));
+        Assert.Equal(("226 could not be sorted", false), ScanPipeline.DoneWord(open.Checks[3]));
     }
 
     /// <summary>B2 on the run copy: in the default choice its blocked paths (226 rows, none sortable as a conflict) give the
@@ -299,12 +308,12 @@ public sealed class ReportChoiceTests
         var closed = Finished(ledger, null);
         Assert.Null(StartPage.WithClashes(closed, null));
         Assert.DoesNotContain("found something", StartPage.FinishedLine(c.Mod, closed, null, null));
-        var open = Finished(ledger, dflt.Per);
+        var open = ScanPipeline.WithRest(Finished(ledger, dflt.Per), Launcher.RestCounts(ran));
         int with = StartPage.WithClashes(open, dflt)!.Value;
         Assert.Equal(dflt.Per.Count(kv => kv.Value > 0), with);
         Assert.True(with < ledgerFound, $"the ledger has {ledgerFound} checks with rows; the default lists clashes in {with}");
         var route = open.Checks.Single(x => x.Id == "geometry.route-cut");
-        Assert.Equal(("nothing found", false), ScanPipeline.DoneWord(route));
+        Assert.Equal(("226 could not be sorted", false), ScanPipeline.DoneWord(route));     // R1: its rows found, said, not "nothing found"
         Assert.Equal(ScanPipeline.DoneLine(c.Mod, with, dflt.Total, null), StartPage.FinishedLine(c.Mod, open, with, dflt.Total));
         if (Environment.GetEnvironmentVariable("WB_RUNCOPY_OUT") is { Length: > 0 } outDir)
             File.WriteAllText(Path.Combine(outDir, "b2-finished-line.txt"),
