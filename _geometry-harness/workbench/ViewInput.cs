@@ -276,7 +276,7 @@ internal sealed class ViewInput
     internal string ToggleHandle()
     {
         _gizmo.Collapsed = !_gizmo.Collapsed;
-        var said = _gizmo.Collapsed ? "Handle hidden: click its eye or press H to show it." : "Handle shown.";
+        var said = _gizmo.Collapsed ? $"Handle hidden: click its eye or press {ViewGestures.Keys(ViewGestures.Act.ToggleHandle)} to show it." : "Handle shown.";
         HandleToggled?.Invoke(said);
         return said;
     }

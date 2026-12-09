@@ -97,7 +97,7 @@ public class FrameStatsTests
         Assert.Equal('W', MotionStep.Parse(new[] { "fly", "1" }).Key);
         Assert.Contains("needs a number of seconds", Assert.Throws<InvalidOperationException>(() => MotionStep.Parse(new[] { "fly" })).Message);
         Assert.Contains("not a positive number", Assert.Throws<InvalidOperationException>(() => MotionStep.Parse(new[] { "yawsweep", "-1" })).Message);
-        Assert.Contains("not one of W, A, S, D", Assert.Throws<InvalidOperationException>(() => MotionStep.Parse(new[] { "fly", "2", "X" })).Message);
+        Assert.Equal("fly key 'X' is not a fly key; the fly keys are W, S, A, D, E, Q.", Assert.Throws<InvalidOperationException>(() => MotionStep.Parse(new[] { "fly", "2", "X" })).Message);
     }
 
     [Fact]

@@ -364,15 +364,17 @@ public class ClickTests
     public void The_middle_press_turns_with_Shift_moves_bare_and_refuses_Ctrl()
     {
         const long button = 0x10;                                          // MK_MBUTTON, always set on the press
-        Assert.Equal(ViewGestures.Middle.Move, ViewGestures.MiddleFor(button));
-        Assert.Equal(ViewGestures.Middle.Turn, ViewGestures.MiddleFor(button | ViewGestures.MkShift));
-        Assert.Equal(ViewGestures.Middle.Turn, ViewGestures.MiddleFor(button | ViewGestures.MkShift | ViewGestures.MkControl));
-        Assert.Equal(ViewGestures.Middle.Refused, ViewGestures.MiddleFor(button | ViewGestures.MkControl));
-        Assert.Equal("Ctrl+middle-drag does nothing now: Shift+middle-drag turns the selected object, middle-drag moves it.", ViewGestures.CtrlMiddleWords);
-        Assert.Contains("Shift+middle-drag turns it freely", ViewGestures.SnapTip);
-        Assert.StartsWith("Shift+middle-drag turns an object", ViewInput.TurnArcWords);
+        ViewGestures.Act? Press(long flags) => ViewGestures.ForPress(ViewGestures.Button.Middle, ViewGestures.FromFlags(flags, alt: false));
+        Assert.Equal(ViewGestures.Act.FreeMove, Press(button));
+        Assert.Equal(ViewGestures.Act.FreeTurn, Press(button | ViewGestures.MkShift));
+        Assert.Null(Press(button | ViewGestures.MkShift | ViewGestures.MkControl));   // an edit starts only on its own gesture
+        Assert.Null(Press(button | ViewGestures.MkControl));
+        Assert.Equal("Ctrl+Middle-drag does nothing: Middle-drag moves the selected object, Shift+Middle-drag turns the selected object.",
+            ViewGestures.NothingWords(ViewGestures.Button.Middle, ViewGestures.Mods.Ctrl));
+        Assert.Contains("Shift+Middle-drag turns it freely", ViewGestures.SnapTip);
+        Assert.StartsWith("Shift+Middle-drag turns an object", ViewInput.TurnArcWords);
         Assert.Equal(ViewGestures.All.Count, ViewGestures.All.Select(g => g.Act).Distinct().Count());   // one gesture per action
-        Assert.Equal(ViewGestures.All.Count, ViewGestures.All.Select(g => g.Keys).Distinct().Count());  // no gesture does two
+        Assert.Equal(ViewGestures.All.Count, ViewGestures.All.Select(g => g.Default).Distinct().Count());  // no gesture does two
     }
 
     /// <summary>C17: a move locked to the axis the eye looks along cannot follow the mouse: it stays and says why, once.</summary>

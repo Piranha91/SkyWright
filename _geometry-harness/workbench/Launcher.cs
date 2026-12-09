@@ -424,7 +424,7 @@ internal sealed class Launcher : IAsyncDisposable
             Weather: WeatherChoice.Current, Clouds: WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
             DragonLanding: DragonLandingChoice.Word(DragonLandingChoice.Current),
             Report: Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
-            NavColours: Workbench.NavColours.Word(Workbench.NavColours.Current), Colours: Palette.ToSettings()));
+            NavColours: Workbench.NavColours.Word(Workbench.NavColours.Current), Colours: Palette.ToSettings(), Controls: ViewGestures.ToSettings()));
     }
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
@@ -478,6 +478,9 @@ internal sealed class Launcher : IAsyncDisposable
         // item 64: the view's colours the modder changed; an entry that names no colour keeps its default and is said once
         if (Palette.FromSettings(s.Colours) is { } badColours) { refused.Add(badColours.TrimEnd('.')); said.Add(refused[^1]); }
         else if (s.Colours is { Count: > 0 } cs) said.Add($"{cs.Count} view colour{(cs.Count == 1 ? "" : "s")} of your own");
+        // item 62: the view's controls the modder changed; an entry that is no gesture or clashes keeps its default, said once
+        if (ViewGestures.FromSettings(s.Controls) is { } badControls) { refused.Add(badControls.TrimEnd('.')); said.Add(refused[^1]); }
+        else if (s.Controls is { Count: > 0 } ks) said.Add($"{ks.Count} control{(ks.Count == 1 ? "" : "s")} of your own");
         // what a scan reports, before opening the profile writes the settings back (no saved choice is the default)
         Report = ReportChoice.Parse(s.Report) ?? ReportMode.LoadOrder;
         if (Report == ReportMode.Everything) said.Add("scans report everything, the mod's own issues too");

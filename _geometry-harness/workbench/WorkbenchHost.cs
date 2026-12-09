@@ -132,7 +132,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             HandleToggled = s => { Say(s); Shell.SetBanner(s); Invalidate("handle"); },
             Told = s => { Say(s); Shell.SetBanner(s); },
             // C17: an axis key held during a middle drag locks it; the lock is said in the banner and drawn on the handle
-            AxisHeld = () => (GetKeyState('X') & 0x8000) != 0 ? 'X' : (GetKeyState('Y') & 0x8000) != 0 ? 'Y' : (GetKeyState('Z') & 0x8000) != 0 ? 'Z' : null,
+            AxisHeld = () => Down(ViewGestures.VkOf(ViewGestures.Act.LockX)) ? 'X' : Down(ViewGestures.VkOf(ViewGestures.Act.LockY)) ? 'Y'
+                           : Down(ViewGestures.VkOf(ViewGestures.Act.LockZ)) ? 'Z' : null,   // item 62: the keys from the table
             AxisLockChanged = s => { if (s is not null) { Say(s); Shell.SetBanner(s); } Invalidate("axis lock"); },
         };
     }
@@ -770,31 +771,42 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var p = new Vector2(x, y);
         switch (msg)
         {
-            case 0x201 when (GetKeyState(0x12) & 0x8000) != 0:              // Alt+click: hide (Alt+Shift: one part); view only
+            case 0x201 or 0x204 or 0x207:                                    // a button down: what its gesture starts (item 62's table)
             {
-                bool part = (GetKeyState(0x10) & 0x8000) != 0;
-                if (PickAt(p) is { Shape: { Kind: PickKind.Ref } sh })
-                    try { Shell.SetBanner(part ? _viewState.HidePart(sh) : _viewState.Hide(sh.Ref.RefKey)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
-                break;
-            }
-            case 0x201: OnPress(p); break;                                   // WM_LBUTTONDOWN
-            case 0x202: OnRelease(p); break;                                 // WM_LBUTTONUP
-            case 0x207:                                                      // WM_MBUTTONDOWN: item 50's gestures, from their one table
-                switch (ViewGestures.MiddleFor(wParam.ToInt64()))
+                var button = ButtonOf(msg);
+                var mods = ViewGestures.FromFlags(wParam.ToInt64(), Down(0x12));
+                var act = _pressed[button] = ViewGestures.ForPress(button, mods);
+                switch (act)
                 {
-                    case ViewGestures.Middle.Move: _input.OnMiddlePress(p, turn: false); break;
-                    case ViewGestures.Middle.Turn: _input.OnMiddlePress(p, turn: true); break;
-                    default: Shell.SetBanner(ViewGestures.CtrlMiddleWords); break;
+                    case ViewGestures.Act.Select: OnPress(p); break;
+                    case ViewGestures.Act.Look: _look = p; _lookFlag = button switch { ViewGestures.Button.Left => 0x1, ViewGestures.Button.Middle => 0x10, _ => 0x2 }; break;
+                    case ViewGestures.Act.FreeMove: _input.OnMiddlePress(p, turn: false); break;
+                    case ViewGestures.Act.FreeTurn: _input.OnMiddlePress(p, turn: true); break;
+                    case ViewGestures.Act.Hide or ViewGestures.Act.HidePart:     // view only
+                        if (PickAt(p) is { Shape: { Kind: PickKind.Ref } sh })
+                            try { Shell.SetBanner(act == ViewGestures.Act.HidePart ? _viewState.HidePart(sh) : _viewState.Hide(sh.Ref.RefKey)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
+                        break;
+                    default: if (ViewGestures.NothingWords(button, mods) is { } nothing) Shell.SetBanner(nothing); break;
                 }
                 break;
-            case 0x208:                                                      // WM_MBUTTONUP: one staged edit
-                try { _input.OnMiddleRelease(p); }
-                catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
+            }
+            case 0x202 or 0x205 or 0x208:                                    // a button up: ends what its press started
+            {
+                var button = ButtonOf(msg);
+                var act = _pressed.GetValueOrDefault(button); _pressed.Remove(button);
+                switch (act)
+                {
+                    case ViewGestures.Act.Select: OnRelease(p); break;
+                    case ViewGestures.Act.Look: _look = null; break;
+                    case ViewGestures.Act.FreeMove or ViewGestures.Act.FreeTurn:   // one staged edit
+                        try { _input.OnMiddleRelease(p); }
+                        catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
+                        break;
+                }
                 break;
-            case 0x204: _look = p; break;                                    // WM_RBUTTONDOWN
-            case 0x205: _look = null; break;                                 // WM_RBUTTONUP
+            }
             case 0x200:                                                      // WM_MOUSEMOVE
-                if (_look is { } l && (wParam.ToInt64() & 0x2) != 0)
+                if (_look is { } l && (wParam.ToInt64() & _lookFlag) != 0)
                 { _yaw = (_yaw + (p.X - l.X) * 0.15f + 360f) % 360f; _pitch = Math.Clamp(_pitch + (p.Y - l.Y) * 0.15f, -89f, 89f); _look = p; SyncCamera(); }
                 else { OnMove(p); _input.OnMiddleMove(p); HoverMarker((wParam.ToInt64() & 0x13) == 0 ? p : null); }
                 break;
@@ -803,33 +815,43 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             {
                 var pt = new POINT { X = x, Y = y };
                 ScreenToClient(_view.Handle, ref pt);
-                WheelZoom(new Vector2(pt.X, pt.Y), (short)((wParam.ToInt64() >> 16) & 0xFFFF) / 120f);
+                if (ViewGestures.Zooms(ViewGestures.FromFlags(wParam.ToInt64(), Down(0x12))))
+                    WheelZoom(new Vector2(pt.X, pt.Y), (short)((wParam.ToInt64() >> 16) & 0xFFFF) / 120f);
                 break;
             }
             case 0x0008:                                                     // WM_KILLFOCUS: a held key's release will not come
-                _viewState.OnFocusLost(); _held.Clear(); StopDrag(); break;
+                _viewState.OnFocusLost(); _held.Clear(); _pressed.Clear(); _look = null; StopDrag(); break;
             case 0x0215: StopDrag(); break;                                  // WM_CAPTURECHANGED: another window took the mouse
-            case 0x101:                                                      // WM_KEYUP
+            case 0x101 or 0x105:                                             // WM_KEYUP, WM_SYSKEYUP (with Alt)
                 _held.Remove((int)wParam.ToInt64());
-                if (_input.FreeDragging && (int)wParam.ToInt64() is 'X' or 'Y' or 'Z') _input.AxisKeyChanged();
+                if (_input.FreeDragging && ViewGestures.LockFor((int)wParam.ToInt64()) is not null) _input.AxisKeyChanged();
                 _viewState.OnKey((int)wParam.ToInt64(), down: false, repeat: false);
                 break;
-            case 0x100:                                                      // WM_KEYDOWN
+            case 0x100 or 0x104:                                             // WM_KEYDOWN, WM_SYSKEYDOWN (with Alt)
             {
                 int vk = (int)wParam.ToInt64();
-                // C17: during a middle drag X, Y and Z only lock it (Ctrl+Z does not undo, Ctrl+Y nothing else)
-                if (_input.FreeDragging && vk is 'X' or 'Y' or 'Z') { _input.AxisKeyChanged(); break; }
+                // C17: during a free drag the lock keys only lock it (Ctrl+Z does not undo, Ctrl+Y nothing else)
+                if (_input.FreeDragging && ViewGestures.LockFor(vk) is not null) { _input.AxisKeyChanged(); break; }
                 if (_viewState.OnKey(vk, down: true, repeat: (y & 0x4000) != 0)) break;
-                bool ctrl = (GetKeyState(0x11) & 0x8000) != 0, shift = (GetKeyState(0x10) & 0x8000) != 0;
-                if (ctrl && vk == 'Z') { if (!ReadOnly) { _session.Undo(); AfterStage(); } break; }
-                if (!ctrl && vk == 'H' && !ReadOnly) { _input.ToggleHandle(); Invalidate("handle"); break; }   // hide or show the move handle
+                var mods = (Down(0x11) ? ViewGestures.Mods.Ctrl : 0) | (Down(0x12) ? ViewGestures.Mods.Alt : 0) | (Down(0x10) ? ViewGestures.Mods.Shift : 0);
+                if (ViewGestures.Is(ViewGestures.Act.Undo, vk, mods)) { if (!ReadOnly) { _session.Undo(); AfterStage(); } break; }
+                if (ViewGestures.Is(ViewGestures.Act.ToggleHandle, vk, mods) && !ReadOnly) { _input.ToggleHandle(); Invalidate("handle"); break; }
                 // a fly key is held, not stepped: the eye moves by the clock in each frame while it is down (Fly)
-                if (FlyKeys.Contains((char)vk) && _held.Add(vk) && _held.Count == 1) _flyAt = Now;
+                if (ViewGestures.FlyFor(vk) is not null && _held.Add(vk) && _held.Count == 1) _flyAt = Now;
                 break;
             }
         }
     }
     [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+    static bool Down(int vk) => vk != 0 && (GetKeyState(vk) & 0x8000) != 0;
+    static ViewGestures.Button ButtonOf(int msg) => msg switch
+    {
+        0x201 or 0x202 => ViewGestures.Button.Left, 0x207 or 0x208 => ViewGestures.Button.Middle, _ => ViewGestures.Button.Right,
+    };
+    /// <summary>What each held mouse button's press started (item 62), so its release ends the same action.</summary>
+    readonly Dictionary<ViewGestures.Button, ViewGestures.Act?> _pressed = new();
+    /// <summary>The mouse message's flag for the button that looks around (MK_RBUTTON by default).</summary>
+    long _lookFlag = 0x2;
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hwnd, ref POINT p);
 
@@ -840,7 +862,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (notches == 0) return;
         var (_, dir) = RayAt(px);
         float toHit = PickAt(px) is { } hit ? hit.T : 0f;
-        bool shift = (GetKeyState(0x10) & 0x8000) != 0;
+        bool shift = Down(ViewGestures.FastVk);   // item 62: the Fast modifier from the table
         float step = WheelStep(toHit, notches * (shift ? 5f : 1f));
         _eye += Vector3.Normalize(dir) * step;
         SyncCamera();
@@ -866,7 +888,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     Vector2? _look;
 
     // ---- fly: W A S D along the view, E Q up and down, by the clock while held (Shift: five times as fast) ----------
-    const string FlyKeys = "WASDQE";
+    // the fly keys are the table's (item 62): ViewGestures.FlyFor
     internal const float FlySpeed = 1800f;                           // units a second; the old key-repeat steps made about this
     readonly HashSet<int> _held = new();
     double _flyAt;
@@ -881,7 +903,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (_held.Count == 0) return;
         double now = Now;
         float dt = (float)Math.Min(0.1, (now - _flyAt) / 1000.0); _flyAt = now;
-        bool shift = (GetKeyState(0x10) & 0x8000) != 0;
+        bool shift = Down(ViewGestures.FastVk);   // item 62: the Fast modifier from the table
         _eye += FlyMove(_held, Forward(), (shift ? 5f : 1f) * FlySpeed * dt);
         SyncCamera();
     }
@@ -895,12 +917,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitZ));
         var m = Vector3.Zero;
-        if (held.Contains('W')) m += forward;
-        if (held.Contains('S')) m -= forward;
-        if (held.Contains('D')) m += right;
-        if (held.Contains('A')) m -= right;
-        if (held.Contains('E')) m += Vector3.UnitZ;
-        if (held.Contains('Q')) m -= Vector3.UnitZ;
+        foreach (var vk in held)
+            switch (ViewGestures.FlyFor(vk))
+            {
+                case ViewGestures.Act.FlyForward: m += forward; break;
+                case ViewGestures.Act.FlyBack: m -= forward; break;
+                case ViewGestures.Act.FlyRight: m += right; break;
+                case ViewGestures.Act.FlyLeft: m -= right; break;
+                case ViewGestures.Act.FlyUp: m += Vector3.UnitZ; break;
+                case ViewGestures.Act.FlyDown: m -= Vector3.UnitZ; break;
+            }
         return m.LengthSquared() < 1e-6f ? Vector3.Zero : Vector3.Normalize(m) * distance;
     }
 
@@ -3304,7 +3330,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     UIElement ToolsRow()
     {
         var row = new WrapPanel { Orientation = Orientation.Horizontal };
-        var original = new System.Windows.Controls.Primitives.ToggleButton { Content = "Original (hold Space)", Margin = new Thickness(4), ToolTip = "draw every edited object where the load order puts it" };
+        var original = new System.Windows.Controls.Primitives.ToggleButton { Content = $"Original (hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)})", Margin = new Thickness(4), ToolTip = "draw every edited object where the load order puts it" };
+        _originalButton = original;
         original.Checked += (_, _) => Do(() => _viewState.ShowOriginal(true));
         original.Unchecked += (_, _) => Do(() => _viewState.ShowOriginal(false));
         _viewState.Changed += _ => { if (original.IsChecked != _viewState.ShowingOriginal) original.IsChecked = _viewState.ShowingOriginal; };
@@ -3312,8 +3339,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         ghost.Checked += (_, _) => Do(() => { _viewState.Ghost = true; return "ghost shown"; });
         ghost.Unchecked += (_, _) => Do(() => { _viewState.Ghost = false; return "ghost hidden"; });
         if (!ReadOnly) { row.Children.Add(original); row.Children.Add(ghost); }   // both are about edits, which a read-only scene has none of
-        row.Children.Add(B("Hide in front", "hide whatever stands between the camera and the selected object, wherever it is on screen (Alt+click hides one object, Alt+Shift+click one part)",
+        Button hideInFront;
+        row.Children.Add(hideInFront = B("Hide in front", $"hide whatever stands between the camera and the selected object, wherever it is on screen ({ViewGestures.Keys(ViewGestures.Act.Hide)} hides one object, {ViewGestures.Keys(ViewGestures.Act.HidePart)} one part)",
             () => Do(() => _session.Selected is { } k ? _viewState.HideInFront(k, () => PickToward(k)) : "select an object first")));
+        hideInFront.ToolTipOpening += (_, _) => hideInFront.ToolTip = $"hide whatever stands between the camera and the selected object, wherever it is on screen ({ViewGestures.Keys(ViewGestures.Act.Hide)} hides one object, {ViewGestures.Keys(ViewGestures.Act.HidePart)} one part)";
         // Item 44: one See-through for the selected object or, with a mod folder typed beside it, every object that mod wins (was two buttons)
         var mod = new TextBox { Width = 140, Margin = new Thickness(4), ToolTip = "a mod folder, as the launcher lists it: See-through then draws every object its plugins win" };
         row.Children.Add(B("See-through", "draw the selected object as a flat see-through tint; with a mod folder typed beside it, every object that mod's plugins win", async () =>
@@ -3428,6 +3457,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         NudgeChanged += () => yesOthers.Visibility = noOthers.Visibility = _question is null ? Visibility.Collapsed : Visibility.Visible;
         row.Children.Add(yesOthers); row.Children.Add(noOthers);
         var snap = new ComboBox { Margin = new Thickness(4), ToolTip = ViewGestures.SnapTip, ItemsSource = new[] { "no snap", "grid 1", "grid 8", "grid 32", "grid 128", "turn 5°", "turn 15°", "turn 45°" }, SelectedIndex = 0 };
+        snap.ToolTipOpening += (_, _) => snap.ToolTip = ViewGestures.SnapTip;
         snap.SelectionChanged += (_, _) =>
         {
             var t = (string)snap.SelectedItem;
@@ -3653,7 +3683,17 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>The Write to choice, kept for the objects staged when it was made.</summary>
     readonly WriteToChoice _writeChoice = new();
 
-    readonly Button _undoButton = new() { Content = "Undo (Ctrl+Z)", Margin = new Thickness(4) };
+    readonly Button _undoButton = new() { Content = $"Undo ({ViewGestures.Keys(ViewGestures.Act.Undo)})", Margin = new Thickness(4) };
+
+    /// <summary>Item 62: a control changed in Settings; the Undo button names its gesture again (the tips that name one are
+    /// written each time they open). One sentence back.</summary>
+    internal string ControlsChanged(string said)
+    {
+        _undoButton.Content = $"Undo ({ViewGestures.Keys(ViewGestures.Act.Undo)})";
+        if (_originalButton is { } o) o.Content = $"Original (hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)})";
+        return said + ".";
+    }
+    System.Windows.Controls.Primitives.ToggleButton? _originalButton;
     readonly Button _dryButton = new() { Content = "Dry run", Margin = new Thickness(4) };
 
     /// <summary>The bar's controls that change or write the staged edits, off while a write runs (the session refuses

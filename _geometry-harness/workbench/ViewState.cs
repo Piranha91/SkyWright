@@ -12,7 +12,7 @@ namespace Workbench;
 /// references only through <see cref="EditSession.Preview"/>.</summary>
 internal sealed class ViewState
 {
-    internal const int SpaceKey = 0x20;
+    internal static int SpaceKey => ViewGestures.VkOf(ViewGestures.Act.ShowOriginal);   // item 62: Space by default, from the table
 
     readonly EditSession _session;
     readonly Func<IEnumerable<RefOcclusion>> _drawn;

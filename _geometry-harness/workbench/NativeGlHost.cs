@@ -76,14 +76,15 @@ internal sealed class NativeGlHost : HwndHost
 
     protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg is >= 0x200 and <= 0x20A or 0x100 or 0x101 or 0x0008)
+        if (msg is >= 0x200 and <= 0x20A or 0x100 or 0x101 or 0x104 or 0x105 or 0x0008)   // keys with Alt come as WM_SYSKEY* (item 62)
         {
             long l = lParam.ToInt64();
             int x = (short)(l & 0xFFFF), y = (short)((l >> 16) & 0xFFFF);
-            if (msg is 0x201 or 0x207) { SetFocus(_hwnd); SetCapture(_hwnd); _hoverFocus = IntPtr.Zero; }
+            // any button can start a drag once the controls can be changed (item 62), so each one takes the mouse
+            if (msg is 0x201 or 0x204 or 0x207) { SetFocus(_hwnd); SetCapture(_hwnd); _hoverFocus = IntPtr.Zero; }
             if (msg == 0x200) HoverFocus();
             Message?.Invoke(msg, x, y, wParam);
-            if (msg is 0x202 or 0x208) ReleaseCapture();          // after the release is handled: losing capture stops a drag
+            if (msg is 0x202 or 0x205 or 0x208) ReleaseCapture();          // after the release is handled: losing capture stops a drag
         }
         if (msg == 0x0215 && lParam != _hwnd) Message?.Invoke(msg, 0, 0, IntPtr.Zero);   // WM_CAPTURECHANGED to another window
         if (msg == 0x02A3) { HoverLeave(); Message?.Invoke(msg, 0, 0, IntPtr.Zero); }   // WM_MOUSELEAVE

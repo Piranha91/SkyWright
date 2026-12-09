@@ -28,7 +28,8 @@ internal sealed record MotionStep(string Kind, double Seconds, double DegPerSeco
             case "fly":
             {
                 char k = a.Length > 2 ? char.ToUpperInvariant(a[2][0]) : 'W';
-                if (a.Length > 2 && (a[2].Length != 1 || "WASDQE".IndexOf(k) < 0)) throw new InvalidOperationException($"fly key '{a[2]}' is not one of W, A, S, D, Q or E.");
+                if (a.Length > 2 && (a[2].Length != 1 || ViewGestures.FlyFor(k) is null))   // item 62: the fly keys in use
+                    throw new InvalidOperationException($"fly key '{a[2]}' is not a fly key; the fly keys are {string.Join(", ", new[] { ViewGestures.Act.FlyForward, ViewGestures.Act.FlyBack, ViewGestures.Act.FlyLeft, ViewGestures.Act.FlyRight, ViewGestures.Act.FlyUp, ViewGestures.Act.FlyDown }.Select(ViewGestures.Keys))}.");
                 return new MotionStep("fly", secs, 0, 0, k);
             }
             default: throw new InvalidOperationException($"'{a[0]}' is not a motion step; use yawsweep or fly.");
