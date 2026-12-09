@@ -1156,22 +1156,35 @@ internal static class StartPage
     /// <summary>Details' line on what the checks of a finished scan could not judge, in the modder's words
     /// (<see cref="ProbeNames.Population"/>); what has no plain name here is left to the scan's log. Null when every check
     /// judged everything it read.</summary>
-    internal static string? UnjudgedLine(IReadOnlyList<(string Check, List<(string Population, long Count)> Populations)> unjudged, string? status = null)
+    internal static string? UnjudgedLine(IReadOnlyList<(string Check, List<Launcher.Unjudgeable> Populations)> unjudged, string? status = null)
     {
         if (unjudged.Count == 0) return null;
         static string N(long n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
         var each = unjudged.Select(u =>
         {
-            var named = u.Populations.Where(p => ProbeNames.Population(p.Population, u.Check) is not null).Select(p => $"{N(p.Count)} {ProbeNames.Population(p.Population, u.Check)}").ToList();
+            var named = u.Populations.Where(p => ProbeNames.Population(p.Population, u.Check) is not null).Select(p => $"{N(p.Count)} {ProbeNames.Population(p.Population, u.Check)}{ByReason(p)}").ToList();
             // a population with no plain name here: its count, without a name the page cannot vouch for
             long other = u.Populations.Where(p => ProbeNames.Population(p.Population, u.Check) is null).Sum(p => p.Count);
             if (other > 0) named.Add($"{N(other)} {(named.Count == 0 ? "" : "more ")}item{(other == 1 ? "" : "s")} it does not name");
             return $"{ProbeNames.Of(u.Check)}: {And(named)}";
         });
         // the scan's STATUS.md lists every population by the check's own reason (pipeline.log does not)
+        // R125: the objects whose route a navcut box decides, and what to try for them
+        long navcut = unjudged.SelectMany(u => u.Populations).Where(p => p.Population == RouteObstacles)
+                              .SelectMany(p => p.Reasons).Where(r => r.Key.StartsWith("Navcut", StringComparison.Ordinal)).Sum(r => r.Count);
         return "What some checks could not judge, so those were not checked for clashes: " + string.Join("; ", each) + "."
+               + (navcut > 0 ? $" SkyWright cannot tell whether a character gets past the {N(navcut)} object{(navcut == 1 ? "" : "s")} whose route a navcut box decides: it takes out whole navmesh triangles where the game cuts only the box's footprint. Walk those routes in the game to see." : "")
                + (status is null ? "" : $" {status} lists each by the check's own reason.");
     }
+
+    /// <summary>The route checks' population whose reasons are said one by one (R125).</summary>
+    const string RouteObstacles = "route obstacles";
+
+    /// <summary>R125: the route obstacles a check could not test, by reason in the modder's words, largest first; other
+    /// populations keep their one name, which already says what they could not judge.</summary>
+    static string ByReason(Launcher.Unjudgeable p) => p.Population != RouteObstacles || p.Reasons.Count == 0 ? ""
+        : " (" + string.Join(", ", p.Reasons.OrderByDescending(r => r.Count).ThenBy(r => r.Key, StringComparer.Ordinal)
+                                          .Select(r => $"{r.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} {CheckCoverage.KeyWords(r.Key)}")) + ")";
 
     internal const string BlockedTip = "A write or re-check is running in the 3D view; a scan can start when it has finished.";
 

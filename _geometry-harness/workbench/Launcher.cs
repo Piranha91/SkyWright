@@ -1350,9 +1350,9 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>What each of <paramref name="checks"/> could not judge, from a disposition: its unjudgeablePopulations on the
     /// review arm (the rows repeat per part, so the largest per population), populations with nothing unjudged left out; a
     /// check with none is not listed. Empty when the disposition cannot be read (Details then says nothing of it).</summary>
-    internal static List<(string Check, List<(string Population, long Count)> Populations)> Unjudged(string disposition, IReadOnlyCollection<string> checks)
+    internal static List<(string Check, List<Unjudgeable> Populations)> Unjudged(string disposition, IReadOnlyCollection<string> checks)
     {
-        var got = new List<(string, List<(string, long)>)>();
+        var got = new List<(string, List<Unjudgeable>)>();
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllBytes(disposition));
@@ -1362,12 +1362,17 @@ internal sealed class Launcher : IAsyncDisposable
             var unj = root.TryGetProperty("unassessed", out var ua) && ua.TryGetProperty("unjudgeablePopulations", out var a) && a.ValueKind == JsonValueKind.Array
                 ? a.EnumerateArray().ToList() : new List<JsonElement>();
             if (unj.Any(x => Str(x, "armId") == review)) unj = unj.Where(x => Str(x, "armId") == review).ToList();
+            // R125: each reason's count, so what a navcut box decides is said apart, not only inside the total
+            static IReadOnlyList<(string Key, long Count)> Reasons(JsonElement x) => x.TryGetProperty("unjudgeable", out var u) && u.ValueKind == JsonValueKind.Object
+                ? u.EnumerateObject().Select(p => (p.Name, p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var v) ? v : 0L)).Where(p => p.Item2 > 0).ToList()
+                : Array.Empty<(string, long)>();
             static long Total(JsonElement x) => x.TryGetProperty("unjudgeable", out var u) && u.ValueKind == JsonValueKind.Object
                 ? u.EnumerateObject().Sum(p => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var v) ? v : 0) : 0;
             foreach (var c in checks)
             {
                 var mine = unj.Where(x => string.Equals(Str(x, "checkId"), c, StringComparison.OrdinalIgnoreCase))
-                              .GroupBy(x => Str(x, "population")).Select(g => (g.Key, g.Max(Total))).Where(p => p.Item2 > 0).ToList();
+                              .GroupBy(x => Str(x, "population")).Select(g => g.MaxBy(Total)).Select(x => new Unjudgeable(Str(x, "population"), Total(x), Reasons(x)))
+                              .Where(p => p.Count > 0).ToList();
                 if (mine.Count > 0) got.Add((c, mine));
             }
         }
@@ -1375,8 +1380,11 @@ internal sealed class Launcher : IAsyncDisposable
         return got;
     }
 
+    /// <summary>R125: one population a check could not judge: its count and each reason's count (the disposition's keys).</summary>
+    internal sealed record Unjudgeable(string Population, long Count, IReadOnlyList<(string Key, long Count)> Reasons);
+
     /// <summary>What the checks of the last finished scan could not judge (<see cref="Unjudged"/>), read once when it ended.</summary>
-    internal List<(string Check, List<(string Population, long Count)> Populations)> RunUnjudged { get; private set; } = new();
+    internal List<(string Check, List<Unjudgeable> Populations)> RunUnjudged { get; private set; } = new();
 
     /// <summary>The clashes to review per check once this scan's results are open in the window, and their total; null while
     /// they are not (the page then counts from the channel's own words).</summary>

@@ -895,6 +895,17 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.True(vague.All(v => !line.Contains(v, StringComparison.OrdinalIgnoreCase) && !ScanPipeline.TopLine(m with { Phase = "failed" }).Contains(v, StringComparison.OrdinalIgnoreCase)));
     }
 
+    /// <summary>R125: the over-cut objects (and every route obstacle a navcut box decides) showed only inside Details' one
+    /// total for the population, with nothing to try. They are said by reason, in the modder's words, with what to try.</summary>
+    [Fact]
+    public void Details_says_the_route_obstacles_a_navcut_box_decides_by_reason_and_what_to_try()
+    {
+        var unj = Launcher.Unjudged(DispositionFixtures.Real("route-reasons"), new[] { "state.conditional-geometry" });
+        var line = StartPage.UnjudgedLine(unj, null)!;
+        Assert.Contains("2,286 objects near NPC paths it could not test for blocking them (1,197 not judged, 945 no navmesh under it, 117 partly under a navcut box, 27 near ground a navcut box takes away more of than the game does)", line);
+        Assert.EndsWith(" SkyWright cannot tell whether a character gets past the 144 objects whose route a navcut box decides: it takes out whole navmesh triangles where the game cuts only the box's footprint. Walk those routes in the game to see.", line);
+    }
+
     /// <summary>Review of round 5, should-fix 1: Details' tally said "6 checks found something … 6 checks did not complete"
     /// under a finished line of 7 checks with clashes, counted from the disposition, and named runcontrol's populations
     /// ("quest aliases", "candidate refs", "LAND"). It is now counted from the channel's model, as the finished line is, and

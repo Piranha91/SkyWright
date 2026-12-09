@@ -1,0 +1,29 @@
+{
+ "schemaVersion": 1,
+ "planId": "route-reasons",
+ "reviewArm": "candidate-01",
+ "unassessed": {
+  "unjudgeablePopulations": [
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "population": "route obstacles",
+    "unjudgeable": {
+     "NoNavmesh": 945,
+     "NoGeometry": 0,
+     "Unjudged": 1197,
+     "NavcutOverCutNear": 27,
+     "NavcutStraddles": 117
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "population": "contact pairs",
+    "unjudgeable": {
+     "Unmeasured": 68
+    }
+   }
+  ]
+ }
+}
