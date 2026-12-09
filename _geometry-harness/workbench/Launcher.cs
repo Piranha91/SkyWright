@@ -545,6 +545,7 @@ internal sealed class Launcher : IAsyncDisposable
     /// them wrote the defaults over them at the first change. Null, or the one sentence of what could not be restored.</summary>
     internal string? RestoreChoicesOnly()
     {
+        SettingsNote = LauncherSettings.CannotWrite(SettingsPath);   // R97: said before anything is restored, as RestoreAsync says it
         var (s, why, _) = LauncherSettings.Load(SettingsPath);
         if (s is null) { if (why is not null) SettingsNote = why; return why; }
         var said = new List<string>();
@@ -552,7 +553,11 @@ internal sealed class Launcher : IAsyncDisposable
         if (why is not null) refused.Add(why.TrimEnd('.'));
         _restoring = true;   // R70: said here once, not again in SettingsNote by a write the restore makes
         try { RestoreChoices(s, said, refused); } finally { _restoring = false; }
-        return refused.Count == 0 ? null : "the last session's choices were not all restored: " + string.Join("; ", refused) + ".";
+        if (refused.Count == 0) return null;
+        // R97: kept on the settings line, which nothing else writes over (a banner is the bundle opening's)
+        var notAll = "the last session's choices were not all restored: " + string.Join("; ", refused) + ".";
+        SettingsNote = SettingsNote is null ? notAll : SettingsNote + " " + char.ToUpperInvariant(notAll[0]) + notAll[1..];
+        return notAll;
     }
 
     /// <summary>R70: a restore is under way: its sentence says what could not be read, so <see cref="Remember"/> leaves

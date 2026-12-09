@@ -22,7 +22,8 @@ internal static class Program
     /// choices, weather and report choice; no profile is opened), then the results. What could not be restored is said.</summary>
     internal static string[]? StartOnBundle(string[] args)
     {
-        if (Shell.Launcher.RestoreChoicesOnly() is { } no) { WorkbenchHost.Say(no); Shell.SetBanner("The last session's choices were not all restored.", no); }
+        // R97: the sentence stays on the Start page's settings line (Launcher.SettingsNote); the bundle's own banners follow
+        if (Shell.Launcher.RestoreChoicesOnly() is { } no) WorkbenchHost.Say(no);
         return OpenBundle(args);
     }
 

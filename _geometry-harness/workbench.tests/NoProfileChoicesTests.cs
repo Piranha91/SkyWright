@@ -100,6 +100,40 @@ public class NoProfileChoicesTests : IDisposable
         Assert.False(File.Exists(LauncherSettings.BadCopy(SettingsFile, 2)));   // the profile's write kept no second copy (R66)
     }
 
+    // R97: a --bundle start (Program.StartOnBundle, through RestoreChoicesOnly) put what it could not restore on the banner,
+    // which the bundle's own banners then wrote over, and never checked the folder could be written. The sentence stays on
+    // the settings line, after the folder's.
+    [Fact]
+    public void A_bundle_start_keeps_what_it_could_not_restore_on_the_settings_line()
+    {
+        foreach (var n in new[] { 1, 2 }) if (File.Exists(LauncherSettings.BadCopy(SettingsFile, n))) File.Delete(LauncherSettings.BadCopy(SettingsFile, n));
+        File.WriteAllText(SettingsFile, System.Text.Json.JsonSerializer.Serialize(new { controls = new { Undo = "Ctrl+U" }, view = new { snapGrid = "8" } }));
+        var l = new Launcher { SettingsPath = SettingsFile };
+        var said = l.RestoreChoicesOnly();
+        Assert.Equal($"the last session's choices were not all restored: the saved settings at '{SettingsFile}' hold a value that could not be read (view.snapGrid), so its section keeps its defaults; the file as it was is kept as 'workbench-settings.bad.json'.", said);
+        Assert.Equal(said, l.SettingsNote);
+    }
+
+    [Fact]
+    public void A_bundle_start_says_a_settings_folder_it_cannot_write()
+    {
+        var dir = Path.Combine(_root, "locked"); Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, LauncherSettings.FileName);
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new { controls = new { Undo = "Ctrl+U" } }));
+        var info = new DirectoryInfo(dir);
+        var sec = info.GetAccessControl();
+        var deny = new System.Security.AccessControl.FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+            System.Security.AccessControl.FileSystemRights.CreateFiles, System.Security.AccessControl.AccessControlType.Deny);
+        sec.AddAccessRule(deny); info.SetAccessControl(sec);
+        try
+        {
+            var l = new Launcher { SettingsPath = path };
+            Assert.Null(l.RestoreChoicesOnly());
+            Assert.Equal($"the workbench's folder '{dir}' is not writable, so the instance, profile and Output Folder will not be remembered for the next session.", l.SettingsNote);
+        }
+        finally { sec.RemoveAccessRule(deny); info.SetAccessControl(sec); }
+    }
+
     static string WriteBack(string path, string text) { File.WriteAllText(path, text); return path; }
 
     [Fact]
