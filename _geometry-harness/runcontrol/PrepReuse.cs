@@ -50,7 +50,8 @@ public static class PrepReuse
 
     /// <summary>The preparation key: five parts compared separately, so a refusal can name the part that differs.</summary>
     public static PyDict Key(string instance, string profile, string game, IEnumerable<string> selection, IEnumerable<PyDict> arms,
-                             PyDict tools, IEnumerable<string>? alsoScanned = null, SkyWright.Core.Mo2FolderPaths? paths = null)
+                             PyDict tools, IEnumerable<string>? alsoScanned = null, SkyWright.Core.Mo2FolderPaths? paths = null,
+                             PyDict? pluginChoice = null)
     {
         paths ??= RunContext.ResolveFolders(instance);
         string pdir = PyPath.Join(paths.ProfilesDir, profile);
@@ -66,14 +67,24 @@ public static class PrepReuse
         var scanned = new PyDict();
         foreach (string p in PyOrder.SortedByLowerKey(alsoScanned ?? []))
             scanned[Slashed(p)] = File.Exists(p) ? Hashing.Sha256File(p) : null;
+        var identity = new PyDict
+        {
+            ["instance"] = Slashed(instance), ["profile"] = PyText.Lower(profile), ["game"] = Slashed(game),
+            ["selection"] = Py.Objs(PyOrder.SortedByCodePoint(selection.Select(PyText.Lower))),
+        };
+        // item 59: which plugins of a mod were ticked is part of what the run is about (absent for whole mods, so a key
+        // written before the choice existed still matches a run of whole mods)
+        if (pluginChoice is { Count: > 0 })
+        {
+            var plugins = new PyDict();
+            foreach (var (mod, ticked) in pluginChoice.OrderBy(kv => PyText.Lower(kv.Key), StringComparer.Ordinal))
+                plugins[PyText.Lower(mod)] = Py.Objs(PyOrder.SortedByCodePoint(Py.Strs(ticked).Select(PyText.Lower)));
+            identity["plugins"] = plugins;
+        }
         return new PyDict
         {
             ["schema"] = 1L,
-            ["identity"] = new PyDict
-            {
-                ["instance"] = Slashed(instance), ["profile"] = PyText.Lower(profile), ["game"] = Slashed(game),
-                ["selection"] = Py.Objs(PyOrder.SortedByCodePoint(selection.Select(PyText.Lower))),
-            },
+            ["identity"] = identity,
             ["profileFiles"] = profileFiles, ["folders"] = folders, ["alsoScanned"] = scanned, ["tools"] = tools,
         };
     }

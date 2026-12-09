@@ -1,0 +1,126 @@
+using HarnessShared;
+using SkyWright.Core;
+
+namespace RunControl;
+
+// Item 59: a mod with several plugins scanned with some of them ticked. Each case goes through the real entry-building
+// path: the in-place resolve, the candidate file the probes read, and the probes' own reader of it (HarnessOrderCli),
+// which finds the archives and the loose roots.
+public static partial class SelfTest
+{
+    // Multi has three plugins, an archive for two of them and a loose mesh; A is another enabled mod.
+    static (string inst, string game) ChoiceWorld(Temp t, bool multiEnabled = true)
+    {
+        ModFolder[] mods = [Mod("Multi", "Main.esp", "Extra.esp", "Lib.esm"), Mod("A", "A.esp")];
+        var (inst, game) = World(t, mods, multiEnabled ? ["Multi", "A"] : ["A"],
+                                 multiEnabled ? ["Lib.esm", "A.esp", "Main.esp", "Extra.esp"] : ["A.esp"]);
+        foreach (string f in new[] { "Main.bsa", "Extra.bsa", "Extra - Textures.bsa", "Lib.bsa", "meshes/multi/rock.nif" })
+        {
+            string p = PyPath.Join(inst, "mods", "Multi", f);
+            Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+            File.WriteAllText(p, "x");
+        }
+        return (inst, game);
+    }
+
+    static RunContext Chosen(Temp t, string inst, string game, PyDict? plugins, string mod = "Multi", string run = "out")
+    {
+        var entry = InPlaceEntry(inst, game, [mod], ["geometry.object-overlap"]);
+        if (plugins is not null) D(entry["selection"])["plugins"] = plugins;
+        return new RunContext(entry, new PyDict(), t.At(run));
+    }
+
+    static PyDict Ticks(params string[] plugins) => new() { ["Multi"] = Py.Objs(plugins) };
+
+    // The combined arm's candidate, written as the stages write it and read by the probes' reader.
+    static ResolvedConfiguration ReadByProbes(Temp t, string inst, string game, RunContext ctx, PyDict res, string name)
+    {
+        var combined = Candidates.Files(ctx, res).First(c => c.arm["id"] as string == "combined");
+        string file = t.At($"cand-{name}.json");
+        Candidates.Write(file, combined.doc);
+        return HarnessOrderCli.Resolve("P", PyPath.Join(inst, "profiles", "P"), PyPath.Join(inst, "mods"), PyPath.Join(game, "Data"),
+                                       PyPath.Join(inst, "overwrite"), game, file, null, null);
+    }
+
+    static string ArchiveNames(ResolvedConfiguration cfg) =>
+        string.Join(" ", cfg.Archives.Archives.Select(a => Path.GetFileName(a.Path)).Order(StringComparer.OrdinalIgnoreCase));
+
+    static void PluginChoiceCases()
+    {
+        Case("case p59a a mod with one plugin ticked loads that plugin, its archive and the whole folder's loose files", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            var ctx = Chosen(t, inst, game, Ticks("Main.esp"));
+            var res = ctx.Resolve();
+            var by = ArmsById(res);
+            string? why = Same("combined plugins", Plugins(by["combined"]), "Base.esm A.esp Main.esp")
+                          ?? Same("subject", string.Join(" ", Strings(res["subject"])), "Main.esp")
+                          ?? Same("left out", string.Join(" ", Strings(res["leftOut"]).Order(StringComparer.OrdinalIgnoreCase)), "Extra.esp Lib.esm")
+                          ?? Same("without-selection plugins", Plugins(by["without-selection"]), "Base.esm A.esp");
+            if (why != null) return why;
+            var cfg = ReadByProbes(t, inst, game, ctx, res, "main");
+            if (cfg.Refused) return "the probes' reader refused the candidate: " + cfg.RefusedReason;
+            why = Same("loaded by the probes", string.Join(" ", cfg.Plugins.Select(p => p.Name)), "Base.esm A.esp Main.esp")
+                  ?? Same("archives", ArchiveNames(cfg), "Main.bsa");
+            if (why != null) return why;
+            // the loose files: the whole Multi folder is a root of the view, so its mesh resolves
+            var roots = HarnessOrderCli.LooseRoots(PyPath.Join(inst, "overwrite"), PyPath.Join(inst, "mods"), PyPath.Join(game, "Data"), cfg.EnabledMods);
+            return roots.Any(r => r.Name == "Multi" && File.Exists(Path.Combine(r.Dir, "meshes", "multi", "rock.nif")))
+                ? null : $"the folder's loose mesh is not in the view ({string.Join(", ", roots.Select(r => r.Name))})";
+        });
+        Case("case p59b the ticked plugins are placed by the same rule as a whole mod", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            var whole = ArmsById(Chosen(t, inst, game, null).Resolve());
+            var part = ArmsById(Chosen(t, inst, game, Ticks("Lib.esm", "Extra.esp"), run: "out2").Resolve());
+            // the order of a whole mod with Main.esp taken out
+            var want = Strings(whole["combined"]["plugins"]).Where(p => p != "Main.esp");
+            string? why = Same("profile order", Plugins(part["combined"]), string.Join(" ", want));
+            if (why != null) return why;
+            // a mod MO2 has disabled: its ticked plugins are appended as a whole mod's are, the master after the masters
+            using var t2 = new Temp();
+            var (inst2, game2) = ChoiceWorld(t2, multiEnabled: false);
+            var off = ArmsById(Chosen(t2, inst2, game2, Ticks("Lib.esm", "Extra.esp")).Resolve());
+            var offWhole = ArmsById(Chosen(t2, inst2, game2, null, run: "out2").Resolve());
+            return Same("disabled mod, whole", Plugins(offWhole["combined"]), "Base.esm Lib.esm A.esp Extra.esp Main.esp")
+                   ?? Same("disabled mod, two ticked", Plugins(off["combined"]), "Base.esm Lib.esm A.esp Extra.esp")
+                   ?? Same("appended", string.Join(" ", Strings(off["combined"]["appendedPlugins"])), "Extra.esp Lib.esm");
+        });
+        Case("case p59c two plugin choices of one mod are two configurations; every plugin ticked is the whole mod", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = ChoiceWorld(t);
+            (string fp, PyDict key) Of(PyDict? choice, string run)
+            {
+                var ctx = Chosen(t, inst, game, choice, run: run);
+                var res = ctx.Resolve();
+                var cfg = ReadByProbes(t, inst, game, ctx, res, run);
+                var key = PrepReuse.Key(inst, "P", game, Strings(res["selection"]), L(res["arms"]).Select(D), new PyDict(), null, ctx.Folders,
+                                        Py.DictOrEmpty(res.Get("pluginChoice")));
+                return (cfg.Identity("load-time", "baseline").Fingerprint, key);
+            }
+            var main = Of(Ticks("Main.esp"), "r1");
+            var extra = Of(Ticks("Extra.esp", "Lib.esm"), "r2");
+            var whole = Of(null, "r3");
+            var all = Of(Ticks("Main.esp", "Extra.esp", "Lib.esm"), "r4");
+            if (main.fp == extra.fp || main.fp == whole.fp) return "two plugin choices share a configuration identity";
+            if (Py.Eq(main.key["identity"], extra.key["identity"])) return "two plugin choices share a preparation key's identity";
+            if (Py.Eq(main.key["identity"], whole.key["identity"])) return "a plugin choice shares the whole mod's preparation key";
+            if (all.fp != whole.fp) return "every plugin ticked is not the same configuration as the whole mod";
+            return Py.Eq(all.key["identity"], whole.key["identity"]) ? null : "every plugin ticked has another preparation key than the whole mod";
+        });
+        Case("case p59d a plugin choice that cannot be loaded is refused with what to change", () =>
+            PluginChoiceRefusal(new PyDict { ["Multi"] = new List<object?>() }, "tick at least one")
+            ?? PluginChoiceRefusal(Ticks("Nope.esp"), "is not a plugin in the folder of Multi")
+            ?? PluginChoiceRefusal(new PyDict { ["A"] = Py.Objs(["A.esp"]) }, "not a ticked mod"));
+    }
+
+    static string? PluginChoiceRefusal(PyDict choice, string needle)
+    {
+        using var t = new Temp();
+        var (inst, game) = ChoiceWorld(t);
+        return Refuses(() => Chosen(t, inst, game, choice).Resolve(), needle);
+    }
+}

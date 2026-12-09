@@ -25,6 +25,7 @@ public static class InPlaceResolve
             if (!known.Contains(PyText.Lower(m)))
                 throw new Refusal($"{m} is not a mod folder of profile {prof}; pick one of the mods its modlist.txt lists.");
         var selLow = sel.Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
+        var choice = PluginChoice.Read(ctx.Entry, sel, ctx.Folders.ModsDir, prof);
         var enabledLow = comp.EnabledMods.Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
         var switchedOn = comp.DisabledMods.Where(m => selLow.Contains(PyText.Lower(m))).ToList();   // selected mods MO2 has disabled
         foreach (string need in new[] { "loadorder.txt", "plugins.txt" })
@@ -65,6 +66,12 @@ public static class InPlaceResolve
         var strongestFirst = candidateMods.Where(m => switchedOn.Any(s => PyText.Lower(s) == PyText.Lower(m)));
         var added = NewPluginPlacement.Added(modsDir, strongestFirst, active, ctx.Names);
         var (cPlugins, cProviders, cHeaders) = View(candidateMods, active.Concat(added));
+        // item 59: a mod with some of its plugins ticked loads only those, whether plugins.txt lists the others or the mod is
+        // switched on here; so their archives do not load either (an archive loads beside a loaded plugin of its name).
+        // Taken out before placement, so the ticked ones are placed as a whole mod's are.
+        var leftOut = cPlugins.Where(p => !choice.Keeps(p, cProviders.Get(p) as string)).ToList();
+        cPlugins = cPlugins.Where(p => !leftOut.Contains(p)).ToList();
+        foreach (string p in leftOut) { cProviders.Pop(p); cHeaders.Pop(p); }
         if (added.Count > 0) cPlugins = NewPluginPlacement.Place(cPlugins, added, p => PluginFiles.IsMaster(p, cHeaders));
         var (wPlugins, wProviders, wHeaders) = View(withoutMods, active);
         var subject = cPlugins.Where(p => selLow.Contains(PyText.Lower(cProviders.Get(p) as string ?? "")) && !wPlugins.Contains(p)).ToList();
@@ -75,7 +82,7 @@ public static class InPlaceResolve
                 ["id"] = "combined", ["role"] = switchedOn.Count > 0 ? "the profile with the selected mods enabled" : "the profile as it is",
                 ["keys"] = new List<object?>(), ["evaluated"] = Py.Objs(subject), ["plugins"] = Py.Objs(cPlugins),
                 ["mods"] = Py.Objs(candidateMods), ["switchedOn"] = Py.Objs(switchedOn),
-                ["appendedPlugins"] = Py.Objs(added.Where(cPlugins.Contains)),
+                ["appendedPlugins"] = Py.Objs(added.Where(cPlugins.Contains)), ["leftOut"] = Py.Objs(leftOut),
             },
             new PyDict
             {
@@ -88,6 +95,7 @@ public static class InPlaceResolve
             ["headers"] = new PyDict(wHeaders).Update(cHeaders), ["providers"] = new PyDict(wProviders).Update(cProviders),
             ["baseline"] = Py.Objs(wPlugins), ["arms"] = arms, ["subject"] = Py.Objs(subject), ["partners"] = new List<object?>(),
             ["keys"] = new List<object?>(), ["selection"] = Py.Objs(sel), ["withoutProviders"] = wProviders,
+            ["pluginChoice"] = choice.ToDict(), ["leftOut"] = Py.Objs(leftOut),
         };
     }
 

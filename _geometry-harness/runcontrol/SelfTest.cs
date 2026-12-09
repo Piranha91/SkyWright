@@ -185,6 +185,7 @@ public static partial class SelfTest
         EntryCases(ka);
         PipelineCases();
         InPlaceCases();
+        PluginChoiceCases();
         Mo2FolderCases();
         LabCases();
         PrepReuseCases();
