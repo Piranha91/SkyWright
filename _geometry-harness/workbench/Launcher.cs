@@ -465,8 +465,9 @@ internal sealed class Launcher : IAsyncDisposable
         // folders the file already names are kept as they are (a restore that could not open them must not forget them)
         LauncherSettings where;
         // R21: never written over a file that could not be read unless it was kept aside (workbench-settings.bad.json)
-        var (before, why, safe) = LauncherSettings.Load(SettingsPath);
-        if (!safe) { SettingsNote = why; return; }
+        var (before, why, safe) = LauncherSettings.Load(SettingsPath, midSession: !_restoring);
+        // R70: during the restore what could not be read is said once, on the Start line (RestoreAsync's sentence)
+        if (!safe) { if (!_restoring) SettingsNote = why; return; }
         if (Instance is not null) where = new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null);
         else
         {
@@ -479,7 +480,7 @@ internal sealed class Launcher : IAsyncDisposable
             DragonLanding = DragonLandingChoice.Word(DragonLandingChoice.Current),
             Report = Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
             NavColours = Workbench.NavColours.Word(Workbench.NavColours.Current), Colours = Palette.ToSettings(), Controls = ViewGestures.ToSettings(), View = ViewChoices.ToSettings(),
-        }) ?? why;   // R21: what could not be read, and where the file was kept, is said when it is written over
+        }) ?? (_restoring ? SettingsNote : why);   // R21: what could not be read, and where the file was kept, is said when it is written over
     }
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
@@ -549,11 +550,23 @@ internal sealed class Launcher : IAsyncDisposable
         var said = new List<string>();
         var refused = new List<string>();
         if (why is not null) refused.Add(why.TrimEnd('.'));
-        RestoreChoices(s, said, refused);
+        _restoring = true;   // R70: said here once, not again in SettingsNote by a write the restore makes
+        try { RestoreChoices(s, said, refused); } finally { _restoring = false; }
         return refused.Count == 0 ? null : "the last session's choices were not all restored: " + string.Join("; ", refused) + ".";
     }
 
+    /// <summary>R70: a restore is under way: its sentence says what could not be read, so <see cref="Remember"/> leaves
+    /// <see cref="SettingsNote"/> alone.</summary>
+    bool _restoring;
+
     internal async Task<string> RestoreAsync()
+    {
+        _restoring = true;
+        try { return await RestoreCoreAsync(); }
+        finally { _restoring = false; }
+    }
+
+    async Task<string> RestoreCoreAsync()
     {
         RestoreDetail = null;
         SettingsNote = LauncherSettings.CannotWrite(SettingsPath);

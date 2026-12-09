@@ -80,6 +80,26 @@ public class NoProfileChoicesTests : IDisposable
         Assert.False(File.Exists(LauncherSettings.BadCopy(SettingsFile, 3)));
     }
 
+    // R70: a restore that opens a profile from a file with a bad section said it twice: on the Start line and, from the
+    // profile opening's write, in SettingsNote. It is said once, on the Start line.
+    [Fact]
+    public async Task A_restore_says_a_bad_section_once_on_the_start_line()
+    {
+        foreach (var n in new[] { 1, 2 }) if (File.Exists(LauncherSettings.BadCopy(SettingsFile, n))) File.Delete(LauncherSettings.BadCopy(SettingsFile, n));
+        var inst = Path.Combine(_root, "inst"); var game = Path.Combine(_root, "game"); var mods = Path.Combine(_root, "mods"); var profiles = Path.Combine(_root, "profiles");
+        Directory.CreateDirectory(Path.Combine(game, "Data")); Directory.CreateDirectory(Path.Combine(mods, "Example")); Directory.CreateDirectory(Path.Combine(profiles, "Test Drive"));
+        Directory.CreateDirectory(inst);
+        File.WriteAllText(Path.Combine(profiles, "Test Drive", "modlist.txt"), "+Example" + Environment.NewLine);
+        File.WriteAllLines(Path.Combine(inst, "ModOrganizer.ini"), new[] { "[General]", "selected_profile=Test Drive", "[Settings]", $"mod_directory={mods}", $"profiles_directory={profiles}" });
+        File.WriteAllText(SettingsFile, System.Text.Json.JsonSerializer.Serialize(new { instance = inst, profile = "Test Drive", game, view = new { snapGrid = "8" } }));
+        var l = new Launcher { SettingsPath = SettingsFile };
+        var said = await l.RestoreAsync();
+        Assert.StartsWith("restored the last session: profile 'Test Drive'", said);   // the profile opened, and wrote
+        Assert.Contains("hold a value that could not be read (view.snapGrid), so its section keeps its defaults; the file as it was is kept as 'workbench-settings.bad.json'", said);
+        Assert.Null(l.SettingsNote);
+        Assert.False(File.Exists(LauncherSettings.BadCopy(SettingsFile, 2)));   // the profile's write kept no second copy (R66)
+    }
+
     static string WriteBack(string path, string text) { File.WriteAllText(path, text); return path; }
 
     [Fact]
@@ -101,8 +121,9 @@ public class NoProfileChoicesTests : IDisposable
         using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             l.RememberView();
-            Assert.StartsWith($"the saved settings at '{SettingsFile}' could not be read (", l.SettingsNote);
-            Assert.EndsWith("so nothing was restored and they will not be written over; close what holds the file and start SkyWright again.", l.SettingsNote);
+            // R70: mid-session the change is what was lost, and the fix is now, not at the next start
+            Assert.StartsWith($"this change was not saved: the saved settings at '{SettingsFile}' could not be read (", l.SettingsNote);
+            Assert.EndsWith("), and they are not written over while they cannot be read; close what holds the file and make the change again.", l.SettingsNote);
         }
         Assert.Equal("{ not json", File.ReadAllText(SettingsFile));
         File.Delete(bad);

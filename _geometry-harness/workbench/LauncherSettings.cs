@@ -46,13 +46,19 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
     /// R21: a value that cannot be read costs only its own section (view, colours, controls, ...), which keeps its defaults,
     /// and the file as it was is kept as <see cref="BadCopy"/> and said once (Refusal beside the Settings read). Safe: the
     /// file may be written over (read whole, absent, or kept aside); false when it could not even be kept aside.</summary>
-    internal static (LauncherSettings? Settings, string? Refusal, bool Safe) Load(string path)
+    /// <remarks>R70: <paramref name="midSession"/> when it is read to write a change (not to restore one): a file that cannot be
+    /// read or kept aside then says the change was not saved, and what to do now, not at the next start.</remarks>
+    internal static (LauncherSettings? Settings, string? Refusal, bool Safe) Load(string path, bool midSession = false)
     {
         if (!File.Exists(path)) return (null, null, true);
         string text;
         try { text = File.ReadAllText(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { return (null, $"the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so nothing was restored and they will not be written over; close what holds the file and start SkyWright again.", false); }
+        {
+            return (null, midSession
+                ? $"this change was not saved: the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), and they are not written over while they cannot be read; close what holds the file and make the change again."
+                : $"the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so nothing was restored and they will not be written over; close what holds the file and start SkyWright again.", false);
+        }
         try { return (JsonSerializer.Deserialize<LauncherSettings>(text, Json), null, true); }
         catch (JsonException whole)
         {
@@ -77,7 +83,7 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
             string aside = BadCopy(path);
             try { (aside, bool kept) = AsideFor(path); if (!kept) File.Copy(path, aside, overwrite: false); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { return (read, $"the saved settings at '{path}' {what}; the file could not be kept aside as '{Path.GetFileName(aside)}' ({ex.Message.TrimEnd('.')}), so it will not be written over: fix or remove it.", false); }
+            { return (read, $"{(midSession ? "this change was not saved: " : "")}the saved settings at '{path}' {what}; the file could not be kept aside as '{Path.GetFileName(aside)}' ({ex.Message.TrimEnd('.')}), so it will not be written over: fix or remove it.", false); }
             return (read, $"the saved settings at '{path}' {what}; the file as it was is kept as '{Path.GetFileName(aside)}'.", true);
         }
     }
