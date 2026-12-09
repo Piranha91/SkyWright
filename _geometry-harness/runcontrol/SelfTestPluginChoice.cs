@@ -135,7 +135,7 @@ public static partial class SelfTest
             if (all.fp != whole.fp) return "every plugin ticked is not the same configuration as the whole mod";
             return Py.Eq(all.key["identity"], whole.key["identity"]) ? null : "every plugin ticked has another preparation key than the whole mod";
         });
-        Case("case p59e R14: an unticked plugin with a copy in overwrite is left out by its name, not loaded from there", () =>
+        Case("case p59e R14, R78: an unticked plugin with a copy in overwrite is left out by its name of both arms, not loaded from there", () =>
         {
             using var t = new Temp();
             var (inst, game) = ChoiceWorld(t);
@@ -143,7 +143,14 @@ public static partial class SelfTest
             var ctx = Chosen(t, inst, game, Ticks("Main.esp"));
             var res = ctx.Resolve();
             string? why = Same("combined plugins", Plugins(ArmsById(res)["combined"]), "Base.esm A.esp Main.esp")
-                          ?? Same("left out", string.Join(" ", Strings(res["leftOut"]).Order(StringComparer.OrdinalIgnoreCase)), "Extra.esp Lib.esm");
+                          ?? Same("left out", string.Join(" ", Strings(res["leftOut"]).Order(StringComparer.OrdinalIgnoreCase)), "Extra.esp Lib.esm")
+                          // R78 (decision ii): the arm without the mods leaves the unticked name out too, and says so once
+                          ?? Same("without-selection plugins", Plugins(ArmsById(res)["without-selection"]), "Base.esm A.esp")
+                          ?? Same("baseline", string.Join(" ", Strings(res["baseline"])), "Base.esm A.esp");
+            if (why != null) return why;
+            var files = Candidates.Files(ctx, res);
+            string LeftOutOf(string arm) => string.Join(" ", Py.ListOrEmpty(D(files.First(c => c.arm["id"] as string == arm).doc["Provenance"]).Get("leftOut")).Select(S));
+            why = Same("the without-selection candidate's left-out plugins", LeftOutOf("without-selection"), "Extra.esp");
             if (why != null) return why;
             var cfg = ReadByProbes(t, inst, game, ctx, res, "overwrite");
             if (cfg.Refused) return "the probes' reader refused the candidate: " + cfg.RefusedReason;

@@ -118,6 +118,12 @@ public static class InPlaceResolve
                     : $"{p} of {mod} is ticked, but the profile's loadorder.txt does not list it, so it cannot be placed as MO2 would; "
                       + $"open the profile in MO2 once so it lists {p}, or untick it.");
         var (wPlugins, wProviders, wHeaders) = View(withoutMods, asIs);
+        // R78 (decision ii): an unticked name is left out of BOTH arms. The arm without the mods would still load it from
+        // overwrite, the game's Data or another mod, and the removal of its records would be put down to the checked mod.
+        var leftOutSet = leftOut.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var wLeftOut = wPlugins.Where(leftOutSet.Contains).ToList();
+        wPlugins = wPlugins.Where(p => !leftOutSet.Contains(p)).ToList();
+        foreach (string p in wLeftOut) { wProviders.Pop(p); wHeaders.Pop(p); }
         var subject = cPlugins.Where(p => selLow.Contains(PyText.Lower(cProviders.Get(p) as string ?? "")) && !wPlugins.Contains(p)).ToList();
         // R93: ONE record of the choice, per ticked mod (SkyWright.Core.ScanPlugins): what this arm loads of it, what was
         // left unticked, what is loaded as if checked although MO2 has it off, and whether MO2 has the mod disabled. The role,
@@ -150,6 +156,7 @@ public static class InPlaceResolve
             {
                 ["id"] = "without-selection", ["role"] = "the profile without the selected mods", ["keys"] = new List<object?>(),
                 ["evaluated"] = new List<object?>(), ["plugins"] = Py.Objs(wPlugins), ["mods"] = Py.Objs(withoutMods),
+                ["leftOut"] = Py.Objs(wLeftOut),
             },
         };
         return new PyDict
