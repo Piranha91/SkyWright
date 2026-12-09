@@ -25,7 +25,7 @@ static class RouteGate
     public const string MovableWhy = "a MoveableStatic: pushed aside, set aside";
     public const string NeverEntersWhy = "never enters an actor column over walkable ground";
     /// <summary>R76: an object whose shape could not be read (no triangles to build its columns from), wherever it stands.</summary>
-    public const string ShapeUnreadWhy = "SkyWright could not read its shape, so it was not tested";
+    public const string ShapeUnreadWhy = NavcutRule.ShapeUnreadWhy;
 
     /// <summary>How far round an object its route is measured, in plan: the window both probes' route rule and this gate read.</summary>
     public const float RouteMargin = 256f;

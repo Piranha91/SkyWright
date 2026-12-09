@@ -357,6 +357,7 @@ static class BlockNavcutRuleSelfTest
             var gUnreadCut = Gate(bigCell, null, fence.World);
             t.Check("BN-R76 an object whose shape could not be read is not tested, saying so, far from any cut; over the removed ground it is Unreadable with the navcut reason",
                     gUnread == (RouteGate.Outcome.NotTested, "SkyWright could not read its shape, so it was not tested", NavcutRule.CutStand.None)
+                    && NavcutRule.CoverageKey(gUnread.Why) == "ShapeUnread"
                     && gUnreadCut == (RouteGate.Outcome.NotTested, NavcutRule.UnreadableWhy, NavcutRule.CutStand.Unreadable),
                     $"far {gUnread}; over the cut {gUnreadCut}");
             // BN-R40: a wall of vertical faces only (no cap, so no surface span) is placed by its faces in the actor band: in the

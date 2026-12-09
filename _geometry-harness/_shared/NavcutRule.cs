@@ -141,6 +141,11 @@ static class NavcutRule
     /// <summary>R41's fallback: why an object was not tested when a triangle the cut removed within its route window is
     /// over-cut (<see cref="OverCut"/>): the game cuts only the box's footprint, so the ground left around the object is not
     /// the game's.</summary>
+    /// <summary>R76: an object whose shape could not be read (no triangles to build its columns from), wherever it stands. Kept
+    /// here beside the other Not tested reasons, so their coverage keys have one owner (R115); the route gate says it as
+    /// RouteGate.ShapeUnreadWhy.</summary>
+    public const string ShapeUnreadWhy = "SkyWright could not read its shape, so it was not tested";
+
     public const string OverCutWhy = "a navcut box removes more walking ground here than the game does, so a blocked path cannot be told";
 
     /// <summary>Whether a triangle the cut removed is over-cut (R41): some part of it lies outside every present box. Asked at
@@ -161,8 +166,8 @@ static class NavcutRule
         return false;
     }
 
-    /// <summary>The coverage key a check counts one of <see cref="Stand"/>'s reasons under (under, beside, partly in and
-    /// partly beside a box); null for any other reason.</summary>
+    /// <summary>The coverage key a check counts one of the route gate's Not tested reasons under (under, beside, partly in and
+    /// partly beside a box, over-cut ground or a navcut sphere near it, its shape unread); null for any other reason.</summary>
     public static string? CoverageKey(string? why) => why switch
     {
         UnderWhy => "NavcutUnder",
@@ -170,6 +175,7 @@ static class NavcutRule
         StraddlesWhy => "NavcutStraddles",
         UnreadableWhy => "NavcutUnreadable",
         OverCutWhy => "NavcutOverCutNear",
+        ShapeUnreadWhy => "ShapeUnread",   // R115: the gate's unread-shape reason has a key of its own, not "Unjudged"
         string w when w.EndsWith(NavcutGeometry.NotModelledNearTail, StringComparison.Ordinal) => "NavcutNotModelled",
         _ => null,
     };

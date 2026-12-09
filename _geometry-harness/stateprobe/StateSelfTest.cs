@@ -150,7 +150,7 @@ static class StateSelfTest
         // R76: an obstacle whose shape could not be read (no columns) is said as such wherever it stands, never "never enters"
         var unread = GateOf(uncut, null, nearEdge.World);
         t.Check("ST-R76 an obstacle whose shape could not be read, on uncut ground, is not tested with that reason",
-                unread == (RouteCutVerdict.Unjudgeable, RouteGate.ShapeUnreadWhy), $"{unread}");
+                unread == (RouteCutVerdict.Unjudgeable, RouteGate.ShapeUnreadWhy) && NavcutRule.CoverageKey(unread.Why) == "ShapeUnread", $"{unread}");
         // R42: a door in the fence's place is set aside as passable by design before any stand is asked, as blockprobe does
         var door = Gate(cell, fence, "Door");
         t.Check("ST-R42 a door beside the navcut box (on the triangle the cut took out whole) is set aside as passable by design, not listed as not tested",
