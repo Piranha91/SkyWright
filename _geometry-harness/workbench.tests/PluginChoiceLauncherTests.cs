@@ -183,11 +183,17 @@ public sealed class PluginChoiceLauncherTests : IDisposable
                 // and it is drawn as one: the theme's box has a mark for it, not the unticked box (pixels, not the value)
                 Assert.True(Lit(Box("Multi")) > 10, "the mixed box is drawn like an unticked one");
                 Assert.Equal(0, Lit(Box("One")));
-                l.SelectMods(new[] { "Multi" }, "add");
+                // R85: the mixed box clicked, through its own handler, ticks every plugin of the mod
+                Box("Multi").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.True(Mod(l, "Multi").Tick);
+                Assert.Empty(Mod(l, "Multi").Unticked);
                 LauncherView.Fill();
                 Assert.True(Box("Multi").IsChecked);
                 Shot("all-ticked");
                 Assert.True(LauncherView.IsExpanded("Multi"), "a Fill with the same mods keeps the list open");
+                // and clicked when all are ticked, it unticks the mod
+                Box("Multi").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.False(Mod(l, "Multi").Selected);
             }
             catch (Exception ex) { failed = ex; }
         });

@@ -313,6 +313,27 @@ public static partial class SelfTest
             }
             finally { sec.RemoveAccessRule(deny); info.SetAccessControl(sec); }
         });
+        Case("case p59o R85: a plugin name ticked in one ticked mod and unticked in another is refused: it is one plugin in the load order", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [Mod("Multi", "Main.esp", "Extra.esp", "Lib.esm"), Mod("Two", "Two.esp", "Extra.esp")],
+                                     ["Multi", "Two"], ["Lib.esm", "Main.esp", "Extra.esp", "Two.esp"]);
+            var entry = InPlaceEntry(inst, game, ["Multi", "Two"], ["geometry.object-overlap"]);
+            D(entry["selection"])["plugins"] = new PyDict { ["Multi"] = Py.Objs(["Main.esp", "Extra.esp", "Lib.esm"]), ["Two"] = Py.Objs(["Two.esp"]) };
+            return RefusesExactly(() => new RunContext(entry, new PyDict(), t.At("out")).Resolve(),
+                                  "Extra.esp is ticked in Multi but unticked in Two; it is one plugin in the load order, so tick or untick it in both.");
+        });
+        Case("case p59p R85: a ticked plugin MO2 has unchecked loads at its own loadorder.txt place, not appended", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [Mod("Multi", "Main.esp", "Extra.esp", "Lib.esm"), Mod("A", "A.esp")],
+                                     ["Multi", "A"], ["Lib.esm", "Extra.esp", "A.esp", "Main.esp"]);
+            string ptxt = PyPath.Join(inst, "profiles", "P", "plugins.txt");
+            File.WriteAllText(ptxt, File.ReadAllText(ptxt).Replace("*Extra.esp", "Extra.esp"));
+            var res = Resolved(Chosen(t, inst, game, Ticks("Main.esp", "Extra.esp", "Lib.esm")), out string? why);
+            if (res is null) return "all three ticked: " + why;
+            return Same("combined plugins", Plugins(ArmsById(res)["combined"]), "Base.esm Lib.esm Extra.esp A.esp Main.esp");
+        });
         Case("case p59k R93, R79: a ticked plugin MO2 has off is in the one record of the choice, and the role, the scope sentence and the candidate read it", () =>
         {
             using var t = new Temp();
