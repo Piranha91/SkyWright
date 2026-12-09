@@ -28,8 +28,11 @@ namespace SkyWright.Engine;
 
 public enum VolumeGeometry { Render, Collision }
 
+/// <param name="DecideAt">For a caller that asks only whether the shared volume exceeds this (R104: Drop's sliver): the
+/// intersection stops refining as soon as its certified interval settles that (its lower bound above it, or its upper bound
+/// at or under it), as well as at the target. Null refines to the target alone.</param>
 public sealed record VolumeOptions(double RelativeTarget = 0.01, double AbsoluteTarget = 1.0, int MaxDepth = 14,
-                                   long MaxCells = 4_000_000, double Inflate = 1e-4, long MaxTrianglePairs = 50_000_000);
+                                   long MaxCells = 4_000_000, double Inflate = 1e-4, long MaxTrianglePairs = 50_000_000, double? DecideAt = null);
 
 /// <summary>A closed interval [Lower, Upper] guaranteed to contain the true value for the stated geometry.</summary>
 public sealed record VolumeInterval(double Lower, double Upper)
@@ -109,7 +112,7 @@ public static class MeshVolume
         double va = pa.Solid.Volume, vb = pb.Solid.Volume;
         double target = Math.Max(options.RelativeTarget * Math.Min(va, vb), options.AbsoluteTarget);
         MeshIntersection.OctreeInterval o;
-        try { o = MeshIntersection.IntersectionInterval(pa.Solid, pb.Solid, target, options.MaxDepth, options.MaxCells, options.Inflate, cancellationToken); }
+        try { o = MeshIntersection.IntersectionInterval(pa.Solid, pb.Solid, target, options.MaxDepth, options.MaxCells, options.Inflate, cancellationToken, options.DecideAt); }
         catch (OperationCanceledException) { return new("unknown", "cancelled", g, va, vb, null, null, null, false, 0, 0); }
         var inter = new VolumeInterval(o.Lower, o.Upper);
         static VolumeInterval Frac(VolumeInterval i, double v) => new(Math.Clamp(i.Lower / v, 0, 1), Math.Clamp(i.Upper / v, 0, 1));

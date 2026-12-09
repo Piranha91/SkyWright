@@ -288,6 +288,10 @@ public static class CaptureViews
     /// edge piercing a face, so the contact read's crossing misses them; whether they share a volume is the Engine's
     /// <see cref="MeshVolume.Measure"/>, exact and the same however their faces are cut into triangles. A volume that a sliver
     /// within the slack could hold (the slack times the largest face of the two boxes' overlap) is a touch, not a volume.
+    /// The measure decides by that sliver (R104): it refines its certified interval until the interval lies wholly above the
+    /// sliver or at or under it, or is a quarter of the sliver wide; so a shared volume over 1.25 times the sliver is always
+    /// refused, one at or under it never, and one between may be either. (The default target, 1 % of the smaller volume,
+    /// left the lower bound at 0 for a crate turned 30 degrees and sunk 0.03 into another.)
     /// A model that is not a closed, outward-wound solid has no inside, so it is never answered here.</summary>
     static string? SharesVolume(Geometry g, string key, Geometry.Ref p)
     {
@@ -301,7 +305,7 @@ public static class CaptureViews
             if (d.X <= 0 || d.Y <= 0 || d.Z <= 0) continue;
             double size = Math.Max(Math.Max(Math.Abs(lo.X), Math.Abs(lo.Y)), Math.Max(Math.Abs(hi.X), Math.Abs(hi.Y)));
             double sliver = VerticalContact.Slack(size) * Math.Max(d.X * d.Y, Math.Max(d.Y * d.Z, d.X * d.Z));
-            var m = MeshVolume.Measure(p.Soup, r.Soup, VolumeGeometry.Render);
+            var m = MeshVolume.Measure(p.Soup, r.Soup, VolumeGeometry.Render, new VolumeOptions(RelativeTarget: 0, AbsoluteTarget: sliver / 4, DecideAt: sliver));
             if (m.Status == "measured" && m.Intersection is { } inside && inside.Lower > sliver) return r.Key;
         }
         return null;

@@ -112,6 +112,35 @@ public sealed class DropContactRuleTests
         Assert.Empty(s4.Pending);
     }
 
+    /// <summary>R104: the volume read before a drop decides by the sliver (the slack times the largest face of the two boxes'
+    /// overlap, here 40 x 40 x 0.005 = 8), not by the octree's default target (1 % of the smaller volume, 640 here). Two
+    /// closed 40 u crates, the crate aligned over the chest in plan: sunk 0.03 they share 48, over the sliver, and the crate
+    /// already passes through; sunk 0.004 they share 6.4, under it, and it rests. Every edge of either lies on the other's rim
+    /// or in its face's plane, so the crossing read sees a touch and the volume read answers. Moved 5 along x and sunk 0.03,
+    /// the crate's edges pierce the chest's top 0.03 deep inside its rim, and the crossing read answers (R102). Both turned
+    /// 30 degrees about the vertical the same answers come; there the octree's default target left the shared volume's lower
+    /// bound at 0 (measured 2026-12-09: lower 0, upper 89.6 for a true 48), so the crate was not refused.</summary>
+    [Fact]
+    public void A_closed_crate_sunk_more_than_the_sliver_into_another_passes_through_and_one_within_it_rests()
+    {
+        (string Said, string? Read) Drop(float x, float z, float yaw = 0f)
+        {
+            var chest = Boxes.Box(0xB80, new Vec3(0, 0, 0), new Vector3(20, 20, 20), name: "TestChest", solid: true, yaw: yaw);    // z 0..40
+            var crate = Boxes.Box(0xB81, new Vec3(x, 0, z), new Vector3(20, 20, 20), name: "TestCrate", solid: true, yaw: yaw);
+            var (s, v, shapes) = Scene(chest, crate);
+            var (a, said, _) = WorkbenchHost.DropOn(s, shapes, crate.Ref.RefKey, v, terrainOn: true);
+            Assert.Empty(s.Pending);
+            // which read answered: the volume read's detail says "shares a volume with", the crossing read's "crosses"
+            return (said, a.Detail is { } d ? d.Contains(" shares a volume with ") ? "volume" : d.Contains(" crosses ") ? "crossing" : d : null);
+        }
+        Assert.Equal(("TestCrate already passes through TestChest. Move it clear, then drop.", "volume"), Drop(0, 39.97f));
+        Assert.Equal("TestCrate already rests on TestChest; there is nothing to lower.", Drop(0, 39.996f).Said);
+        Assert.Equal(("TestCrate already passes through TestChest. Move it clear, then drop.", "crossing"), Drop(5, 39.97f));
+        const float turned = MathF.PI / 6;
+        Assert.Equal(("TestCrate already passes through TestChest. Move it clear, then drop.", "volume"), Drop(0, 39.97f, turned));
+        Assert.Equal("TestCrate already rests on TestChest; there is nothing to lower.", Drop(0, 39.996f, turned).Said);
+    }
+
     static RefOcclusion Panel(uint id, string name, float z0, float z1)
     {
         var r = new SceneRef("meshes\\test.nif", new Vec3(0, 0, z0), new Vec3(0, 0, 0), 1f, false, RefKey: Boxes.Key(id), BaseEditorId: name);

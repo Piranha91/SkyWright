@@ -72,7 +72,7 @@ public static partial class MeshIntersection
     /// and the clipped convex pieces are summed with a stated rounding margin. Any other boundary cell subdivides until
     /// the target width, depth or cell budget; what is left adds only to the upper bound. Lower ≤ true ≤ upper.</summary>
     internal static OctreeInterval IntersectionInterval(VolumeSolid a, VolumeSolid b, double target, int maxDepth, long maxCells,
-                                                        double inflate, CancellationToken cancellationToken)
+                                                        double inflate, CancellationToken cancellationToken, double? decideAt = null)
     {
         Mesh ma = (Mesh)a.Handle, mb = (Mesh)b.Handle;
         var lo = DVec3.Max(ma.Root.Bounds.Min, mb.Root.Bounds.Min);
@@ -101,7 +101,9 @@ public static partial class MeshIntersection
         Classify(root, mb, null, inflate, budget, isA: false);
         Place(root);
 
-        while (queue.Count > 0 && (resolvedUpper + pending) - lower > target)
+        // decideAt (R104): settled once the certified interval lies wholly above it or at or under it
+        bool Decided() => decideAt is { } d && (lower > d || resolvedUpper + pending <= d);
+        while (queue.Count > 0 && (resolvedUpper + pending) - lower > target && !Decided())
         {
             var c = queue.Dequeue();
             pending -= c.Volume;
@@ -120,10 +122,11 @@ public static partial class MeshIntersection
                 Place(child);
             }
         }
-        bool budgetHit = queue.Count > 0 && (resolvedUpper + pending) - lower > target;
+        bool decided = Decided();
+        bool budgetHit = queue.Count > 0 && (resolvedUpper + pending) - lower > target && !decided;
         double upper = resolvedUpper + pending;
         if (upper < lower) upper = lower;
-        return new(lower, upper, cells, depthReached, upper - lower <= target, budgetHit);
+        return new(lower, upper, cells, depthReached, upper - lower <= target || decided, budgetHit);
     }
 
     static void Classify(OctCell c, Mesh mesh, int[]? candidates, double inflate, WorkBudget budget, bool isA)
