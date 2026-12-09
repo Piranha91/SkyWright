@@ -504,9 +504,19 @@ public sealed class StateToolsTests : IAsyncLifetime
         var seen = Path.Combine(root, "seen.json");
         var launch = FakeServerLaunch(Path.Combine(root, "server"), data, $"--HouseCarl:CorpusPath={TestCorpus.Path}", "--seen=" + seen);
         Environment.SetEnvironmentVariable("WB_HOUSECARL_LAUNCH", launch);
+        var settings = OwnSettings();
         try
         {
             var opened = await Ok("workbench_act", A(("verb", "open_profile"), ("mode", "housecarl")));
+            // R73 (a): houseCARL mode keeps no settings of its own: opening and a view change write nothing, and a file a
+            // free-mode session left keeps its bytes
+            ViewChoices.PreloadCells = false;
+            _hub.Launcher.RememberView(); _hub.Launcher.RememberWeather();
+            Assert.False(File.Exists(settings));
+            File.WriteAllText(settings, "{\"weather\":\"clear\"}");
+            var bytes = File.ReadAllBytes(settings);
+            _hub.Launcher.RememberView(); _hub.Launcher.RememberWeather();
+            Assert.Equal(bytes, File.ReadAllBytes(settings));
             Assert.Equal(Path.GetFullPath(a.Instance).TrimEnd('\\'), Path.GetFullPath(P(opened, "launcher", "instance").GetString()!).TrimEnd('\\'));
             Assert.Equal("housecarl", P(opened, "launcher", "mode").GetString());
             using var got = JsonDocument.Parse(File.ReadAllText(seen));
