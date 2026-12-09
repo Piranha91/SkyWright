@@ -100,7 +100,7 @@ internal sealed class ViewInput
         bool stopped = false;
         if (_free != Free.None)
         {
-            _free = Free.None;
+            _free = Free.None; SetLock(null);
             if (_session.Selected is { } k) { _session.Preview(k, _session.Current(k)); stopped = _freeMoved; }
         }
         if (_press is not null)
@@ -125,6 +125,45 @@ internal sealed class ViewInput
     /// <summary>Degrees a free turn makes per pixel the mouse travels.</summary>
     internal const float FreeTurnDegPerPx = 0.5f;
 
+    // ---- C17 (item 50): an axis key held during a middle drag locks it -------------------------------------------------
+    /// <summary>The axis key held now ('X', 'Y' or 'Z'), read at each move: holding X, Y or Z locks a middle-drag move to
+    /// that world axis, and X or Y a Ctrl+middle turn to a turn about it. Z during a turn does not lock it (the turn stays
+    /// free; what Z should do there is not decided).</summary>
+    internal Func<char?> AxisHeld = () => null;
+    /// <summary>The axis the drag is locked to now, or null; the handle draws it as a long line in the axis's colour.</summary>
+    internal char? LockedAxis { get; private set; }
+    /// <summary>Raised when the lock starts, changes or ends, with words for the banner (null when it ends).</summary>
+    internal Action<string?>? AxisLockChanged;
+    /// <summary>True while the middle button is moving or turning the selected object.</summary>
+    internal bool FreeDragging => _free != Free.None;
+    Vector2 _freeAt;
+    bool _toldAlongEye;
+
+    internal static string AlongEyeWords(char axis) =>
+        $"the view looks along the {axis} axis, so a move locked to it cannot follow the mouse; turn the view, or release {axis}.";
+
+    /// <summary>The world axis an axis key names.</summary>
+    internal static Vector3 AxisOf(char axis) => axis switch { 'X' => Vector3.UnitX, 'Y' => Vector3.UnitY, _ => Vector3.UnitZ };
+
+    /// <summary>An axis key went down or up during a middle drag: the object is placed again for where the mouse is.</summary>
+    internal void AxisKeyChanged()
+    {
+        if (_free == Free.None || _session.Selected is not { } key) return;
+        if (_freeMoved) _session.Preview(key, FreePose(_freeAt)); else SetLock(LockFor(AxisHeld()));
+    }
+
+    char? LockFor(char? held) => _free == Free.Turn ? (held is 'X' or 'Y' ? held : null) : held;
+
+    void SetLock(char? axis)
+    {
+        if (axis == LockedAxis) return;
+        LockedAxis = axis;
+        _gizmo.LockAxis = axis is { } a ? AxisOf(a) : null;
+        AxisLockChanged?.Invoke(axis is not { } x ? null
+            : _free == Free.Turn ? $"turn locked about the {x} axis while {x} is held"
+            : $"move locked to the {x} axis while {x} is held");
+    }
+
     /// <summary>A middle press on the selected object's view starts a free move (or, with Ctrl, a free turn); it needs
     /// no handle, and nothing is staged until the release.</summary>
     internal void OnMiddlePress(Vector2 px, bool turn)
@@ -142,13 +181,15 @@ internal sealed class ViewInput
         if (!turn && Vector3.Dot(_freeHandle - eye, _freeFacing) <= 0) { Refused?.Invoke(FreeBehindWords); return; }
         if (turn && !_toldTurnArc && Vector3.Distance(_freeHandle, ToV(_session.Current(key).Position)) > TurnArcUnits)
         { _toldTurnArc = true; Told?.Invoke(TurnArcWords); }
-        _free = turn ? Free.Turn : Free.Move; _freePress = px; _freeMoved = false; _freeLost = false;
+        _free = turn ? Free.Turn : Free.Move; _freePress = _freeAt = px; _freeMoved = false; _freeLost = false; _toldAlongEye = false;
         _freeStart = _freeLast = _session.Current(key);
+        SetLock(LockFor(AxisHeld()));
     }
 
     internal void OnMiddleMove(Vector2 px)
     {
         if (_free == Free.None) return;
+        _freeAt = px;
         if (Vector2.Distance(_freePress, px) > ClickSlopPx) _freeMoved = true;
         if (_freeMoved) _session.Preview(_session.Selected!.Value, FreePose(px));
     }
@@ -167,7 +208,7 @@ internal sealed class ViewInput
             _gizmo.Centre = HandleOf(key);
             _afterSelect();
         }
-        finally { _free = Free.None; }
+        finally { _free = Free.None; SetLock(null); }
     }
 
     /// <summary>A free move keeps the object's handle on the plane through it that faces the eye as the press saw it, so
@@ -176,6 +217,35 @@ internal sealed class ViewInput
     RefPlacementEdit.Pose FreePose(Vector2 to)
     {
         var s = _freeStart;
+        SetLock(LockFor(AxisHeld()));
+        if (_free == Free.Turn && LockedAxis is { } ta)
+        {
+            // C17: about the held world axis, by the mouse's travel square to the axis as drawn on screen (along it when the
+            // axis points at the eye and has no direction on screen)
+            var axis = AxisOf(ta);
+            var d = to - _freePress;
+            float travel = -d.X;
+            if (_project(_freeHandle) is { } c0 && _project(_freeHandle + axis * MathF.Max(_gizmo.Size, 1f)) is { } c1 && (c1 - c0).LengthSquared() > 4f)
+            {
+                var along = Vector2.Normalize(c1 - c0);
+                travel = Vector2.Dot(d, new Vector2(-along.Y, along.X));
+            }
+            float deg = MoveRules.SnapTurn(travel * FreeTurnDegPerPx, AngleStep);
+            return s with { Rotation = deg == 0 ? s.Rotation : RefPlacementEdit.Turned(s.Rotation, axis, float.DegreesToRadians(deg)) };
+        }
+        if (_free == Free.Move && LockedAxis is { } ma)
+        {
+            // C17: along the held world axis, by the handle's own rule for its arrows (the point of the axis nearest each ray)
+            var axis = AxisOf(ma);
+            if (MathF.Abs(Vector3.Dot(Vector3.Normalize(_ray(to).D), axis)) > 0.999f)
+            {
+                if (!_toldAlongEye) { _toldAlongEye = true; Refused?.Invoke(AlongEyeWords(ma)); }
+                return _freeLast;
+            }
+            var h = ma switch { 'X' => Handle.MoveX, 'Y' => Handle.MoveY, _ => Handle.MoveZ };
+            var onAxis = ToV(s.Position) + axis * _gizmo.MoveAmount(h, _freePress, to, _ray);
+            return _freeLast = MoveRules.Snap(s, s with { Position = new Vec3(onAxis.X, onAxis.Y, onAxis.Z) }, SnapStep, 0f);
+        }
         if (_free == Free.Turn)
         {
             var d = to - _freePress;

@@ -20,6 +20,19 @@ internal sealed class Gizmo : IRenderOverlay
     internal Handle Hot;               // the part under the cursor or being dragged, drawn brighter
     internal bool Hidden;              // while originals show: no handle where the object is not
     internal bool Collapsed;           // the modder hid the arrows and rings with the eye (or H): only the eye is drawn
+    /// <summary>C17: the world axis a middle drag is locked to, drawn as a long line through the centre in its colour.</summary>
+    internal Vector3? LockAxis;
+    /// <summary>How far the locked axis's line reaches each way, in arrow lengths.</summary>
+    internal const float LockReach = 30f;
+
+    /// <summary>The colour an axis is drawn in: X red, Y green, Z blue, as the arrows are.</summary>
+    internal static GlVec3 AxisColour(Vector3 axis) => axis.X != 0 ? new GlVec3(1f, .2f, .2f) : axis.Y != 0 ? new GlVec3(.2f, 1f, .2f) : new GlVec3(.3f, .5f, 1f);
+
+    /// <summary>The locked axis's line, or nothing.</summary>
+    internal IEnumerable<(Vector3 A, Vector3 B)> LockSegment()
+    {
+        if (Centre is { } c && LockAxis is { } a) yield return (c - a * Size * LockReach, c + a * Size * LockReach);
+    }
     const int RingSegments = 48;
     /// <summary>The arrows' length as a share of the view's height.</summary>
     internal const float HeightShare = 0.12f;
@@ -194,6 +207,11 @@ internal sealed class Gizmo : IRenderOverlay
             if (h == Hot) col = new GlVec3(1f, 1f, 1f);
             var ya = YUp(a); var yb = YUp(b);
             _lines.Add(new OverlayLineSegment { A = new GlVec3(ya.X, ya.Y, ya.Z), B = new GlVec3(yb.X, yb.Y, yb.Z), Color = col });
+        }
+        foreach (var (a, b) in LockSegment())
+        {
+            var ya = YUp(a); var yb = YUp(b);
+            _lines.Add(new OverlayLineSegment { A = new GlVec3(ya.X, ya.Y, ya.Z), B = new GlVec3(yb.X, yb.Y, yb.Z), Color = AxisColour(LockAxis!.Value) });
         }
         var eyeCol = Hot == Handle.Eye ? new GlVec3(1f, 1f, 1f) : new GlVec3(.9f, .9f, .9f);
         foreach (var (a, b) in EyeSegments())

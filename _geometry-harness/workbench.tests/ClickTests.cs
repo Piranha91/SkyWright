@@ -295,6 +295,87 @@ public class ClickTests
         }
     }
 
+    /// <summary>C17 (item 50): holding X, Y or Z during a middle drag keeps the move on that world axis, so a diagonal drag
+    /// stages travel on that axis only; the lock is drawn on the handle while the drag lasts and said once.</summary>
+    [Fact]
+    public void A_middle_drag_with_an_axis_key_held_moves_only_along_that_axis()
+    {
+        // the eye looks down -Z: a Z move needs a handle off to the side, where the Z axis runs across the screen
+        foreach (var (key, axis, hx) in new[] { ('X', 0, 0f), ('Y', 1, 0f), ('Z', 2, 500f) })
+        {
+            var (input, s, _) = Perspective(new Vec3(10, 20, -1000), new Vector3(hx, 0, -1000));
+            var g = GizmoOf(input);
+            string? said = null; input.AxisLockChanged = w => said ??= w;
+            input.AxisHeld = () => key;
+            input.OnMiddlePress(new Vector2(hx, 0), turn: false);
+            Assert.Equal(key, input.LockedAxis);
+            Assert.Equal(ViewInput.AxisOf(key), g.LockAxis);
+            Assert.Single(g.LockSegment());
+            input.OnMiddleMove(new Vector2(hx + 150, 120));
+            input.OnMiddleRelease(new Vector2(hx + 300, 240));
+            Assert.Equal($"move locked to the {key} axis while {key} is held", said);
+            Assert.Null(input.LockedAxis);
+            Assert.Null(g.LockAxis);                                       // the line goes with the drag
+            var e = Assert.Single(s.Pending);
+            float[] before = { 10, 20, -1000 }, after = { e.After.Position.X, e.After.Position.Y, e.After.Position.Z };
+            for (int i = 0; i < 3; i++)
+                if (i == axis) Assert.True(MathF.Abs(after[i] - before[i]) > 50f, $"{key}: the {"XYZ"[i]} axis did not move ({after[i]})");
+                else Assert.Equal(before[i], after[i], 2);
+        }
+        // with no key held the same drag moves it on both of the plane's axes
+        var (free, fs, _) = Perspective(new Vec3(10, 20, -1000), new Vector3(0, 0, -1000));
+        free.OnMiddlePress(new Vector2(0, 0), turn: false);
+        free.OnMiddleRelease(new Vector2(300, 240));
+        var fe = Assert.Single(fs.Pending);
+        Assert.Equal(10f + 300f, fe.After.Position.X, 1);
+        Assert.Equal(20f + 240f, fe.After.Position.Y, 1);
+    }
+
+    /// <summary>C17: X or Y held during a Ctrl+middle turn turns the object about that world axis only, by the mouse's travel
+    /// square to the axis on screen; Z held during a turn does not lock it (the turn stays free).</summary>
+    [Fact]
+    public void A_middle_turn_with_X_or_Y_held_turns_about_that_axis_and_Z_leaves_it_free()
+    {
+        foreach (var key in new[] { 'X', 'Y' })
+        {
+            var (input, s, _) = Perspective(new Vec3(0, 0, -1000), new Vector3(0, 0, -1000));
+            input.AxisHeld = () => key;
+            input.OnMiddlePress(new Vector2(0, 0), turn: true);
+            Assert.Equal(key, input.LockedAxis);
+            // square to the axis on screen: X is drawn along +x, so +y travel; Y along +y, so -x travel
+            input.OnMiddleRelease(key == 'X' ? new Vector2(0, 60) : new Vector2(-60, 0));
+            var e = Assert.Single(s.Pending);
+            var want = RefPlacementEdit.Turned(new Vec3(0, 0, 0), ViewInput.AxisOf(key), float.DegreesToRadians(30f));
+            Assert.Equal(want.X, e.After.Rotation.X, 3); Assert.Equal(want.Y, e.After.Rotation.Y, 3); Assert.Equal(want.Z, e.After.Rotation.Z, 3);
+        }
+        var (zin, zs, _) = Perspective(new Vec3(0, 0, -1000), new Vector3(0, 0, -1000));
+        zin.AxisHeld = () => 'Z';
+        zin.OnMiddlePress(new Vector2(0, 0), turn: true);
+        Assert.Null(zin.LockedAxis);
+        zin.OnMiddleRelease(new Vector2(60, 0));
+        var ze = Assert.Single(zs.Pending);
+        var spin = RefPlacementEdit.Turned(new Vec3(0, 0, 0), Vector3.UnitZ, float.DegreesToRadians(-30f));   // the free turn's spin
+        Assert.Equal(spin.Z, ze.After.Rotation.Z, 3);
+    }
+
+    /// <summary>C17: a move locked to the axis the eye looks along cannot follow the mouse: it stays and says why, once.</summary>
+    [Fact]
+    public void A_move_locked_to_the_axis_the_eye_looks_along_stays_and_says_why()
+    {
+        var (input, s, _) = Perspective(new Vec3(0, 0, -1000), new Vector3(0, 0, -1000));
+        var said = new List<string>(); input.Refused = said.Add;
+        input.AxisHeld = () => 'Z';
+        input.OnMiddlePress(new Vector2(0, 0), turn: false);
+        input.OnMiddleMove(new Vector2(20, 0));
+        input.OnMiddleMove(new Vector2(30, 0));
+        input.OnMiddleRelease(new Vector2(40, 0));
+        Assert.Equal(new[] { ViewInput.AlongEyeWords('Z') }, said);
+        Assert.All(s.Pending, e => Assert.Equal(-1000f, e.After.Position.Z, 2));
+    }
+
+    static Gizmo GizmoOf(ViewInput input) =>
+        (Gizmo)typeof(ViewInput).GetField("_gizmo", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(input)!;
+
     [Fact]
     public void A_middle_drag_whose_handle_is_behind_the_eye_is_refused_and_says_why()
     {

@@ -127,6 +127,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Refused = s => { Say(s); Shell.SetBanner(s); },
             HandleToggled = s => { Say(s); Shell.SetBanner(s); Invalidate("handle"); },
             Told = s => { Say(s); Shell.SetBanner(s); },
+            // C17: an axis key held during a middle drag locks it; the lock is said in the banner and drawn on the handle
+            AxisHeld = () => (GetKeyState('X') & 0x8000) != 0 ? 'X' : (GetKeyState('Y') & 0x8000) != 0 ? 'Y' : (GetKeyState('Z') & 0x8000) != 0 ? 'Z' : null,
+            AxisLockChanged = s => { if (s is not null) { Say(s); Shell.SetBanner(s); } Invalidate("axis lock"); },
         };
     }
 
@@ -786,11 +789,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             case 0x0215: StopDrag(); break;                                  // WM_CAPTURECHANGED: another window took the mouse
             case 0x101:                                                      // WM_KEYUP
                 _held.Remove((int)wParam.ToInt64());
+                if (_input.FreeDragging && (int)wParam.ToInt64() is 'X' or 'Y' or 'Z') _input.AxisKeyChanged();
                 _viewState.OnKey((int)wParam.ToInt64(), down: false, repeat: false);
                 break;
             case 0x100:                                                      // WM_KEYDOWN
             {
                 int vk = (int)wParam.ToInt64();
+                // C17: during a middle drag X, Y and Z only lock it (Ctrl+Z does not undo, Ctrl+Y nothing else)
+                if (_input.FreeDragging && vk is 'X' or 'Y' or 'Z') { _input.AxisKeyChanged(); break; }
                 if (_viewState.OnKey(vk, down: true, repeat: (y & 0x4000) != 0)) break;
                 bool ctrl = (GetKeyState(0x11) & 0x8000) != 0, shift = (GetKeyState(0x10) & 0x8000) != 0;
                 if (ctrl && vk == 'Z') { if (!ReadOnly) { _session.Undo(); AfterStage(); } break; }
@@ -3368,7 +3374,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         noOthers.Click += (_, _) => { var s = AnswerNudge(false); Say(s); };
         NudgeChanged += () => yesOthers.Visibility = noOthers.Visibility = _question is null ? Visibility.Collapsed : Visibility.Visible;
         row.Children.Add(yesOthers); row.Children.Add(noOthers);
-        var snap = new ComboBox { Margin = new Thickness(4), ToolTip = "snap moves to a grid and turns to a step. Drag the handle to move or turn along one axis; middle-drag moves the selected object freely, Ctrl+middle-drag turns it freely", ItemsSource = new[] { "no snap", "grid 1", "grid 8", "grid 32", "grid 128", "turn 5°", "turn 15°", "turn 45°" }, SelectedIndex = 0 };
+        var snap = new ComboBox { Margin = new Thickness(4), ToolTip = "snap moves to a grid and turns to a step. Drag the handle to move or turn along one axis; middle-drag moves the selected object freely (hold X, Y or Z to keep it on that axis), Ctrl+middle-drag turns it freely (hold X or Y to turn it about that axis)", ItemsSource = new[] { "no snap", "grid 1", "grid 8", "grid 32", "grid 128", "turn 5°", "turn 15°", "turn 45°" }, SelectedIndex = 0 };
         snap.SelectionChanged += (_, _) =>
         {
             var t = (string)snap.SelectedItem;
