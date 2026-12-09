@@ -604,10 +604,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         };
         dry.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: true, p); else await CommitAsync(dryRun: true, "Workbench"); };
         write.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: false, p, ask: AskMaster); else await CommitAsync(dryRun: false, "Workbench"); };
-        // an edit scene's bar has a fixed height, so the 3D view keeps its size whatever the edits list holds; a read-only
-        // scene's bar is as tall as its rows, so no empty band sits between the status line and the view tools
-        var bar = new DockPanel { LastChildFill = true };
-        if (!ReadOnly) bar.Height = 270;
+        // an edit scene's bar is 270 px, so the 3D view keeps its size whatever the edits list holds, and grows only when a long
+        // key or status would leave the Edits and Context lists less than three rows (P3, EditBar); a read-only scene's bar is
+        // as tall as its rows, so no empty band sits between the status line and the view tools
+        Panel bar = ReadOnly ? new DockPanel { LastChildFill = true } : new EditBar();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         if (!ReadOnly) { buttons.Children.Add(undo); buttons.Children.Add(dry); buttons.Children.Add(ParentRecordsButton()); buttons.Children.Add(_parentCount); buttons.Children.Add(_writeTo); buttons.Children.Add(write); }
         // a results row's parent cell opens in the record conflict view
@@ -658,7 +658,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         writeRow.Children.Add(buttons); writeRow.Children.Add(_status);
         DockPanel.SetDock(writeRow, Dock.Top);
         bar.Children.Add(writeRow);
-        if (!ReadOnly) bar.Children.Add(pendingPanel);
+        if (bar is EditBar editBar) editBar.Lists = pendingPanel;
 
         // The view: a Win32 child window drawn with the scene's own context (NativeGlHost says why not GLWpfControl).
         _view = NewView(_opt.Window);

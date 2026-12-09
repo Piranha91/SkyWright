@@ -1,0 +1,99 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>P3: the Edits and Context lists keep a header and three rows each under the 3D view, whatever the key and the
+/// status line take; measured on the drawn bar with the app's own styles.</summary>
+[Trait("tier", "unit")]
+[Collection("Shell")]
+public sealed class EditBarTests
+{
+    const double ViewWidth = 960;   // the 3D view's column at the default 1440 px window
+
+    /// <summary>The bar as RunWindow docks it: layer toggles on top, the key, the status line, the view tools at the bottom,
+    /// the lists last; each row a block of a known height.</summary>
+    static (EditBar Bar, Border Tools, ScrollViewer Edits, ScrollViewer Context) Bar(double key, double status)
+    {
+        var bar = new EditBar();
+        Border Block(double h) => new() { Height = h, Background = Brushes.DimGray };
+        var top = Block(30); DockPanel.SetDock(top, Dock.Top);
+        var tools = Block(64); DockPanel.SetDock(tools, Dock.Bottom);
+        var keyRow = Block(key); DockPanel.SetDock(keyRow, Dock.Top);
+        var statusRow = Block(status); DockPanel.SetDock(statusRow, Dock.Top);
+        bar.Children.Add(top); bar.Children.Add(tools); bar.Children.Add(keyRow); bar.Children.Add(statusRow);
+        // the lists as PendingPanel and ContextPanel make them: an expander over a scroller over rows; three edits rows,
+        // each a line with its Revert button, and three context lines
+        ScrollViewer List(Func<int, UIElement> row)
+        {
+            var rows = new StackPanel();
+            for (int i = 0; i < 3; i++) rows.Children.Add(row(i));
+            return new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        }
+        var edits = List(i =>
+        {
+            var line = new DockPanel { Margin = new Thickness(4, 1, 4, 1) };
+            var revert = new Button { Content = "Revert", Margin = new Thickness(2) }; DockPanel.SetDock(revert, Dock.Right);
+            line.Children.Add(revert); line.Children.Add(new TextBlock { Text = $"staged: 0{i}AB48:SurWR.esp moved 12 units east", VerticalAlignment = VerticalAlignment.Center });
+            return line;
+        });
+        var context = List(i => new TextBlock { Text = $"rests on it: object {i}", Margin = new Thickness(6, 0, 6, 0) });
+        var lists = new Grid();
+        lists.ColumnDefinitions.Add(new ColumnDefinition()); lists.ColumnDefinitions.Add(new ColumnDefinition());
+        var e = new Expander { Header = "Edits", IsExpanded = true, Content = edits };
+        var c = new Expander { Header = "Context: what follows a move and what stays", IsExpanded = true, Content = context };
+        Grid.SetColumn(c, 1);
+        lists.Children.Add(e); lists.Children.Add(c);
+        bar.Lists = lists;
+        return (bar, tools, edits, context);
+    }
+
+    static Border Draw(EditBar bar, string? png = null)
+    {
+        var host = new Border { Background = Theme.Brush("#1E1F22"), Width = ViewWidth, Child = bar };
+        host.Resources.MergedDictionaries.Add(Theme.Copy());   // the app's own styles, as the window draws it
+        host.Measure(new Size(ViewWidth, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize)); host.UpdateLayout();
+        if (png is not null && Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } dir)
+        {
+            var bmp = new RenderTargetBitmap((int)Math.Ceiling(host.ActualWidth), (int)Math.Ceiling(host.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(host);
+            var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+            using var f = File.Create(Path.Combine(dir, png)); enc.Save(f);
+        }
+        return host;
+    }
+
+    [Fact]
+    public void A_three_line_key_and_a_four_line_status_still_leave_both_lists_three_rows()
+    {
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            // the C15 pictures' bar: key 3 lines (60 px), status 4 lines (72 px); the rows take 30 + 64 + 60 + 72 = 226
+            var (bar, tools, edits, context) = Bar(key: 60, status: 72);
+            Draw(bar, "P3-long-key-and-status.png");
+            Assert.Equal(226 + 112, bar.ActualHeight, 3);                     // the bar grows past 270 by what the lists need
+            Assert.Equal(112, ((FrameworkElement)bar.Lists!).ActualHeight, 3);
+            foreach (var list in new[] { edits, context })
+                Assert.True(list.ViewportHeight >= list.ExtentHeight - 0.5, $"a list shows {list.ViewportHeight:0.#} px of its three rows' {list.ExtentHeight:0.#} px");
+            // the view tools stay at the bar's foot, under the lists
+            Assert.Equal(bar.ActualHeight - 64, tools.TranslatePoint(new Point(0, 0), bar).Y, 3);
+        });
+    }
+
+    [Fact]
+    public void A_short_key_and_status_keep_the_bar_at_270_and_give_the_lists_the_rest()
+    {
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var (bar, tools, _, _) = Bar(key: 20, status: 20);                // the rows take 30 + 64 + 20 + 20 = 134
+            Draw(bar, "P3-short-key-and-status.png");
+            Assert.Equal(270, bar.ActualHeight, 3);
+            Assert.Equal(136, ((FrameworkElement)bar.Lists!).ActualHeight, 3);
+            Assert.Equal(206, tools.TranslatePoint(new Point(0, 0), bar).Y, 3);
+        });
+    }
+}
