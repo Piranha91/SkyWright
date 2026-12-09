@@ -73,9 +73,12 @@ public static class ScanPlugins
     /// and the headline both say it by this rule.</summary>
     public static string UnseenLines(IReadOnlyList<ScanPluginsMod> mods) => string.Join(" ", mods.SelectMany(m => m.NotSeen.Select(u =>
     {
-        string where = u.Where == "overwrite" ? "MO2's overwrite folder" : u.Where;
-        return $"{u.Plugin} of {m.Mod} is replaced by the copy in {where}, so this check cannot see it"
-               + (m.SwitchedOn.Contains(u.Plugin, StringComparer.OrdinalIgnoreCase) ? "; this check loads that copy as if checked, which MO2 has off" : "") + ".";
+        string where = u.Where switch { "overwrite" => "MO2's overwrite folder", "Data" => "the game's Data folder", var w => w };
+        return u.Replaced
+            ? $"{u.Plugin} of {m.Mod} is replaced by the copy in {where}, so this check cannot see it"
+              + (m.SwitchedOn.Contains(u.Plugin, StringComparer.OrdinalIgnoreCase) ? "; this check loads that copy as if checked, which MO2 has off" : "") + "."
+            // V1-2b: both load orders the scan compares have the plugin, so it is not compared as the mod's
+            : $"{u.Plugin} of {m.Mod} replaces the {u.Plugin} in {where}, which still loads without {m.Mod}, so this check does not compare it.";
     })));
 
     /// <summary>R96: a plugin box's tip, the same words for a plugin MO2 has on and one it has off: what ticking does, and

@@ -504,7 +504,9 @@ public static partial class SelfTest
                     if (!stdout.Contains($"{s}: accepted in ")) return $"{s} was not accepted: {stdout}";
                 string? why = Same("children", string.Join(" ", launched), "census-scope scope-candidate-00-baseline scope-candidate-01 mesh-reach")
                               ?? Same("scope line", S(D(PyJson.ReadPipelineFile(t.At("run/scope/scope-line.json")))["line"]),
-                                      "Sel edits 1 interior (Room); no other enabled plugin besides the base game touches those cells or the 2 cells around them "
+                                      // V1-2b: Sel's Dup.esp replaces Other's, which loads without Sel too, so only Sel.esp is compared
+                                      "Dup.esp of Sel replaces the Dup.esp in Other, which still loads without Sel, so this check does not compare it. "
+                                      + "Sel.esp of Sel edits 1 interior (Room); no other enabled plugin besides the base game touches those cells or the 2 cells around them "
                                       + "(persistent references placed into those cells are not read).")
                               ?? Same("census cells", PyJson.Dumps(D(PyJson.ReadPipelineFile(t.At("run/census/census.json")))["cells"]), "{\"Sel.esp\": [\"000802:Base.esm\"]}")
                               ?? Same("status", S(D(PyJson.ReadPipelineFile(t.At("run/status.json")))["status"]), "through scope");

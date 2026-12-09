@@ -159,13 +159,17 @@ public static class InPlaceResolve
             var gone = leftOut.Where(p => string.Equals(leftOutMod[p], m, StringComparison.OrdinalIgnoreCase)).OrderBy(PyText.Lower, StringComparer.Ordinal).ToList();
             var on = kept.Where(choice.ChecksOn).ToList();
             // V1-2: a kept plugin the scan does not evaluate as this mod's (`subject` drops it): the copy that loads is not the
-            // mod's (MO2's overwrite or a higher mod has it)
+            // mod's (MO2's overwrite or a higher mod has it), or the mod's copy replaces one the arm without the mods loads too
             var unseen = new List<object?>();
             foreach (string p in kept)
             {
                 string? layer = copiesInView.Value.TryGetValue(PyPath.Name(p), out var copy) ? LayerInView(copy, candidateMods, modsDir, dataDir, overwriteDir) : null;
                 if (layer is not null && !string.Equals(layer, m, StringComparison.OrdinalIgnoreCase))
                     unseen.Add(new PyDict { ["plugin"] = p, ["where"] = layer, ["replaced"] = true });
+                // V1-2b: the mod's copy loads, but the arm without the mods loads the same name from a lower mod or the game's
+                // Data (none named); overwrite would win in both arms
+                else if (wPlugins.Contains(p, StringComparer.OrdinalIgnoreCase))
+                    unseen.Add(new PyDict { ["plugin"] = p, ["where"] = wProviders.Get(p) as string ?? "Data", ["replaced"] = false });
             }
             record.Add(new PyDict
             {

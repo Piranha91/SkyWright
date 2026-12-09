@@ -315,6 +315,25 @@ public static partial class SelfTest
                            + "uses any of its meshes.")
                    ?? Same("not seen", Unseen(rec), "Extra.esp in overwrite, replaced");
         });
+        Case("case p59u V1-2b: a ticked plugin whose copy replaces a lower mod's, which loads without the mod too, is not named checked, and the scan says why", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [Mod("Multi", "Main.esp", "Extra.esp", "Lib.esm"), Mod("Lower", "Main.esp"), Mod("A", "A.esp")],
+                                     ["Multi", "Lower", "A"], ["Lib.esm", "A.esp", "Main.esp", "Extra.esp"]);
+            Directory.CreateDirectory(PyPath.Join(inst, "mods", "Multi", "meshes"));
+            File.WriteAllText(PyPath.Join(inst, "mods", "Multi", "meshes", "rock.nif"), "x");
+            var (why, rec, line, headline) = ThroughScope(t, inst, game, Ticks("Main.esp", "Lib.esm"));
+            if (why != null) return why;
+            return Same("kept", string.Join(" ", rec!.Kept), "Lib.esm Main.esp") ?? Same("left out", string.Join(" ", rec.LeftOut), "Extra.esp")
+                   ?? Same("headline", headline,
+                           "Checked only Lib.esm of Multi. Main.esp of Multi replaces the Main.esp in Lower, which still loads without Multi, so this check "
+                           + "does not compare it. The loose files in the mod's folder still load.")
+                   ?? Same("scope sentence", line,
+                           "Main.esp of Multi replaces the Main.esp in Lower, which still loads without Multi, so this check does not compare it. Lib.esm of "
+                           + "Multi edits 1 interior (Room); no other enabled plugin besides the base game touches those cells or the 2 cells around them "
+                           + "(persistent references placed into those cells are not read). No placed object uses any of its meshes.")
+                   ?? Same("not seen", Unseen(rec), "Main.esp in Lower, not replaced");
+        });
         Case("case p59m R108: a master whose only copy is in a mod MO2 has off names the mod to enable, checked in plugins.txt or not", () =>
         {
             string? Run(bool listedUnchecked, string want)
