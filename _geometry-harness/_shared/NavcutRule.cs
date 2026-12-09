@@ -138,9 +138,6 @@ static class NavcutRule
     /// <summary>Why an object over ground a navcut box takes away was not tested when its shape could not be read (R40).</summary>
     public const string UnreadableWhy = "a navcut box takes away ground under it, and SkyWright could not read its shape to tell where it stands, so it was not tested";
 
-    /// <summary>R41's fallback: why an object was not tested when a triangle the cut removed within its route window is
-    /// over-cut (<see cref="OverCut"/>): the game cuts only the box's footprint, so the ground left around the object is not
-    /// the game's.</summary>
     /// <summary>R76: an object whose shape could not be read (no triangles to build its columns from), wherever it stands. Kept
     /// here beside the other Not tested reasons, so their coverage keys have one owner (R115); the route gate says it as
     /// RouteGate.ShapeUnreadWhy.</summary>
@@ -150,8 +147,10 @@ static class NavcutRule
     /// probe reads (over 200,000 triangles): its shape is unknown, like an unread one, but for its size. A key of its own.</summary>
     public const string ShapeTooLargeWhy = "its model has too many triangles for SkyWright to read, so it was not tested";
 
-    /// <summary>R41's fallback, amended: said only when the route measured with the over-cut ground taken away and with it
-    /// kept whole gives two answers (RouteGate.Agree).</summary>
+    /// <summary>R41's fallback: why an object was not tested when a triangle the cut removed within its route window is
+    /// over-cut (<see cref="OverCut"/>): the game cuts only the box's footprint, so the ground left around the object is not
+    /// the game's. Amended: said only when the route measured with the over-cut ground taken away and with it kept whole
+    /// gives two answers (RouteGate.Agree).</summary>
     public const string OverCutWhy = "a navcut box removes more walking ground here than the game does, and the answer depends on it";
 
     /// <summary>Whether a triangle the cut removed is over-cut (R41): the game may keep some of it. A-3: it is not over-cut

@@ -190,7 +190,9 @@ static class RouteGate
     /// corners at one of the cut's lifts), and its limits all keep ground (two boxes' union, a corner on a face). Along one
     /// path line the passage beside the
     /// object only widens as ground is added, so a class (Blocked, LikelyBlocked: by the passage; Clipped: the line not cut;
-    /// None: no cell touched, which more ground can only add to) reached at both ends is reached in between. The path line
+    /// None: no cell touched, which more ground can only add to; or the stairs None, a contact on stairs material below the
+    /// step band, which has a line and touched cells and is decided by the contact's rise, which more ground does not
+    /// change) reached at both ends is reached in between. The path line
     /// is the graph's shortest path, which is not monotone in ground, so the two lines must be the same (point for point
     /// within 1 u, or neither measured one): that is a condition, not a proof. A-5: NoLine and Unjudgeable are not bounded
     /// this way, but neither is "clear", so letting one stand costs no safety: NoLine both ways for the same reason (its
