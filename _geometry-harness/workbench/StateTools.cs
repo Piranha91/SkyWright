@@ -178,7 +178,7 @@ internal sealed class StateTools
         [Description("stage: lock the move to x, y, z or xy.")] string? axis = null,
         [Description("stage: round the axes the edit moved to this grid, in units (0 or absent: off).")] float? snap = null,
         [Description("stage: round a turn about the vertical to this step, in degrees.")] float? angle_snap = null,
-        [Description("view: show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through), nav_compare (ref: a navmesh; plugin: \"first.esp,second.esp\", one name for two stand-in versions made from its own, for a picture), nav_clear, nav_colours (plugin: orange-skyblue, yellow-blue, magenta-green or cyan-magenta). parents: open, take, undo_all, menu, capture or window_menu.")] string? op = null,
+        [Description("view: show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through), nav_compare (ref: a navmesh; plugin: \"first.esp,second.esp\", one name for two stand-in versions made from its own, for a picture), nav_clear, nav_colours (plugin: orange-skyblue, yellow-blue, magenta-green or cyan-magenta), camera (position: the eye [x, y, z]; rotation_degrees: [yaw, pitch], as the state's camera gives them). parents: open, take, undo_all, menu, capture or window_menu.")] string? op = null,
         [Description("view hide_part: which part of the reference, counting its drawn shapes from 0.")] int? part = null,
         [Description("view see_through: a mod folder, as the launcher lists it; the references its plugins win are drawn see-through.")] string? mod = null,
         [Description("view see_through: a plugin file name; the references it wins are drawn see-through. load_order: the plugin to switch off (show false) or on (show true), or all with show true; with `ref`, for that drawn object only. parents take or menu: the plugin whose value is taken or whose menu opens.")] string? plugin = null,
@@ -239,7 +239,7 @@ internal sealed class StateTools
             if (finding is { } fr) return await SelectFinding(hub.Surface, verb, fr);
             var r = v switch
             {
-                "view" => await ViewOnUi(hub.Surface, op, @ref, part, mod, plugin),
+                "view" => await ViewOnUi(hub.Surface, op, @ref, part, mod, plugin, position, rotation_degrees),
                 "revert" => await RevertOnUi(hub.Surface, @ref),
                 "drop" => DropOnUi(hub.Surface, @ref),
                 _ => await ActOnUi(hub.Surface, verb, conflict, @ref, delta, turn_degrees, position, rotation_degrees, dry_run, patch, offset, axis, snap, angle_snap),
@@ -282,7 +282,8 @@ internal sealed class StateTools
         eyesOff = v.EyesOff.Select(k => k.ToString()).ToList(), drawThrough = v.DrawThrough, throughMeshes = v.ThroughMeshes.Count,
     };
 
-    static async Task<CallToolResult> ViewOnUi(IWorkbenchSurface s, string? op, string? refKey, int? part, string? mod, string? plugin)
+    static async Task<CallToolResult> ViewOnUi(IWorkbenchSurface s, string? op, string? refKey, int? part, string? mod, string? plugin,
+                                               float[]? position = null, float[]? rotationDeg = null)
     {
         var sc = SceneOr(s, out var none); if (sc is null) return none!;
         if (sc.View is not { } v) return Refuse("this scene has no view controls.");
@@ -328,6 +329,10 @@ internal sealed class StateTools
                     said = await sc.ShowNavVersions(nk, names[0], names.Length == 2 ? names[1] : null, standIn: names.Length == 1); break;
                 }
                 case "nav_clear": said = sc.SetNavCleared(); break;
+                case "camera":
+                    if (position is not { Length: 3 } ep || rotationDeg is not { Length: >= 2 } yp) return Refuse("camera needs position, the eye [x, y, z], and rotation_degrees, [yaw, pitch] as the state's camera gives them.");
+                    sc.Camera = new[] { ep[0], ep[1], ep[2], yp[0], yp[1] };
+                    said = FormattableString.Invariant($"the eye is at ({ep[0]:0}, {ep[1]:0}, {ep[2]:0}), facing yaw {yp[0]:0.#}°, pitch {yp[1]:0.#}°"); break;
                 case "nav_colours": said = LauncherView.ChooseNavColours(NavColours.Parse(plugin)); break;
                 case "see_through":
                     if (mod is not null || plugin is not null)
@@ -346,7 +351,7 @@ internal sealed class StateTools
                     said = v.Isolate(a, s.PartnerOf(a)); break;
                 }
                 case "restore": said = v.Restore(); break;
-                default: return Refuse($"'{op}' is not a view operation; use show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through), nav_compare, nav_clear or nav_colours.");
+                default: return Refuse($"'{op}' is not a view operation; use show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate, restore, eye_off, eye_on (the key's eye on an object of the open clash), through_on or through_off (Draw through), nav_compare, nav_clear, nav_colours or camera (position and rotation_degrees: [yaw, pitch]).");
             }
         }
         catch (InvalidOperationException ex) { return Refuse(ex.Message); }
@@ -996,7 +1001,7 @@ internal sealed class StateTools
         var sc = s.Scene;
         var d = new Dictionary<string, object?>
         {
-            ["window"] = new { cell = sc?.Cell, loading = s.Loading, banner = s.Banner, status = sc?.Status, dropSaid = sc?.DropSaid, openConflict = s.OpenRow?.Rank },
+            ["window"] = new { cell = sc?.Cell, loading = s.Loading, banner = s.Banner, status = sc?.Status, dropSaid = sc?.DropSaid, camera = sc?.Camera, openConflict = s.OpenRow?.Rank },
         };
         if (parts.Contains("bundle")) d["bundle"] = s.Bundle;
         if (parts.Contains("conflicts"))
