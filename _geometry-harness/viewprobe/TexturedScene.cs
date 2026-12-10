@@ -3715,7 +3715,7 @@ static class TexturedScene
                                 + "edge by origin against the checked mod ("
                                 + string.Join("; ", new[] { PlaneOrigin.Standing, PlaneOrigin.Inherited, PlaneOrigin.Added, PlaneOrigin.Moved }
                                     .Select(o => $"{PlaneOrigins.EdgeWords(o)}: {PlaneOrigins.Meaning(o, anyChecked: true)}"))   // V2-5: their one owner
-                                + "), thin short dashes where hidden; faint white faces in the filled style"
+                                + $"), {PlaneOrigins.HiddenWords} where hidden; faint white faces in the filled style"
                                 // Codex Q29-B: a piece too short to cut into dashes where it stands is left out, and said
                                 + (pUndrawn > 0 ? $"; {pUndrawn} edge piece(s) left out: too short to draw as dashes at their position" : ""));
             }
@@ -3775,7 +3775,7 @@ static class TexturedScene
                     // item 60: the faces in the host's filled style only (never on the static path); the hidden part only when
                     // the host draws the planes through what is in front
                     if (nav == 4 && interactive is not { PlaneFilled: true }) continue;
-                    if (nav == 7 && interactive is { PlaneOutlineThrough: false }) continue;
+                    if (nav == PlaneOverlay.HiddenTag && interactive is { PlaneOutlineThrough: false }) continue;
                     if (nav == 5 && interactive is { ShowCellOutline: false }) continue;
                     // At alpha 1 this is what the loop always did; below it, ordinary source-alpha
                     // blending, which is the whole mechanism behind a translucent overlay layer.

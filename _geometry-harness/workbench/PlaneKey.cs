@@ -41,8 +41,8 @@ internal static class PlaneKey
                            : $"{Count(PlaneOrigin.Standing)}; open a scan's row to see what its checked mod did to each"));
         if (list.Count == 0) return list;
         if (through)
-            list.Add(new(Swatch.HiddenDashes, "thin short dashes: part of a plane's edge hidden behind something",
-                "Draw through objects is on for the occlusion planes, so the part of an edge something stands in front of is drawn in thin short dashes"));
+            list.Add(new(Swatch.HiddenDashes, $"{PlaneOrigins.HiddenWords}: part of a plane's edge hidden behind something",
+                $"Draw through objects is on for the occlusion planes, so the part of an edge something stands in front of is drawn in {PlaneOrigins.HiddenWords}"));
         if (filled)
             list.Add(new(Swatch.Faces, "faint white: an occlusion plane's faces",
                 "Filled faces is on: each plane's faces in faint white, as the records colour them (the game itself draws nothing for an occlusion plane)"));

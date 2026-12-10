@@ -28,7 +28,7 @@ internal static class ViewLayers
         new(Layer.Navmesh, "navmesh", "Navmesh", "the navmesh, as a translucent sheet with its triangle edges; red where a finding names it", true),
         new(Layer.Borders, "borders", "Cell borders", "the exterior cell grid: a white dashed outline around this scene's cell; the arrow beside the button draws it through objects or adds a fence (a gold curtain around this cell, pale blue around the cells loaded beside it)", true),
         new(Layer.Markers, "markers", "Markers", "objects the game does not draw, in the Creation Kit's marker shapes (a yellow diamond where none exists); the arrow chooses which kinds", false),
-        new(Layer.Planes, "planes", "Occlusion", "occlusion planes, which the game never draws: each edge tells what the checked mod did to the plane (thin grey left alone, thin white from a master in a cell it edits, thick white added, thick dashed white moved); the arrow beside the button draws the hidden part of the edges and fills the faces", false),
+        new(Layer.Planes, "planes", "Occlusion", "occlusion planes, which the game never draws: each edge tells what the checked mod did to the plane (" + PlaneOrigins.StylesLine(anyChecked: true) + "); the arrow beside the button draws the hidden part of the edges and fills the faces", false),
         new(Layer.Terrain, "terrain", "Terrain", "the landscape", true),
         new(Layer.Water, "water", "Water", "the water surfaces", true),
         new(Layer.Grass, "grass", "Grass", "the grass the landscape grows", true),
@@ -58,7 +58,7 @@ internal static class ViewLayers
     /// hidden, as it always was), in provenance colours.</summary>
     internal static readonly IReadOnlyList<OptionInfo> PlaneOptions = new OptionInfo[]
     {
-        new(LayerOption.PlaneThrough, "through", "Draw through objects", "the part of each plane's edge that something stands in front of, in thin short dashes, so a plane behind a wall or a hill still shows", Layer.Planes, Default: true),
+        new(LayerOption.PlaneThrough, "through", "Draw through objects", "the part of each plane's edge that something stands in front of, in " + PlaneOrigins.HiddenWords + ", so a plane behind a wall or a hill still shows", Layer.Planes, Default: true),
         new(LayerOption.PlaneSolid, "solid", "Filled faces", "each plane's faces in faint white, as the records colour them, instead of its edges alone", Layer.Planes),
     };
 

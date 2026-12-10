@@ -209,13 +209,23 @@ static class PlaneOrigins
         _ => anyChecked ? "the checked mod leaves alone" : "(no mod is being checked)",
     };
 
+    /// <summary>RI1-6: the hidden part's style, in the words the key, the caption, the log and the layer's tip all use (their
+    /// one owner).</summary>
+    public const string HiddenWords = "thin short dashes";
+
+    /// <summary>RI1-6: every edge style with what it means, in the key's order, on one line (the layer's tip and the viewer's
+    /// help read this).</summary>
+    public static string StylesLine(bool anyChecked) =>
+        string.Join("; ", new[] { PlaneOrigin.Added, PlaneOrigin.Moved, PlaneOrigin.Inherited, PlaneOrigin.Standing }
+            .Select(o => $"{EdgeWords(o)}: {Meaning(o, anyChecked)}"));
+
     public static string Caption(IReadOnlyDictionary<PlaneOrigin, int> counts, bool anyChecked, int maybeFromMaster = 0)
     {
         // V2-1, Codex Q8: when the checked mod's masters could not all be read, how many "left alone" may be from a master
         string Maybe(PlaneOrigin o) => o == PlaneOrigin.Standing && maybeFromMaster > 0 ? $" ({maybeFromMaster} may be from a master)" : "";
         var shown = new[] { PlaneOrigin.Added, PlaneOrigin.Moved, PlaneOrigin.Inherited, PlaneOrigin.Standing }
             .Where(o => counts.GetValueOrDefault(o) > 0).Select(o => $"{EdgeWords(o)}: {Meaning(o, anyChecked)} {counts[o]}{Maybe(o)}");
-        return $"PLANES {counts.Values.Sum()}: {string.Join(" · ", shown)} — thin short dashes where hidden";
+        return $"PLANES {counts.Values.Sum()}: {string.Join(" · ", shown)} — {HiddenWords} where hidden";
     }
 
     /// <summary>The origin in the hover's words.</summary>

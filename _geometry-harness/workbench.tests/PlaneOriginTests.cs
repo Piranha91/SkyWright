@@ -288,6 +288,21 @@ public class PlaneOriginTests
         }
     }
 
+    /// <summary>RI1-6 (V2-5's other copies): the Occlusion layer's tip and its Draw-through option's tip say each edge style's
+    /// meaning and the hidden part's style in the words of their one owner (<see cref="PlaneOrigins.StylesLine"/>,
+    /// <see cref="PlaneOrigins.HiddenWords"/>), the words the key uses.</summary>
+    [Fact]
+    public void RI1_6_the_occlusion_layers_tips_use_the_edge_words_owner()
+    {
+        var tip = ViewLayers.All.Single(i => i.Layer == Layer.Planes).Tip;
+        foreach (var o in new[] { PlaneOrigin.Added, PlaneOrigin.Moved, PlaneOrigin.Inherited, PlaneOrigin.Standing })
+            Assert.Contains($"{PlaneOrigins.EdgeWords(o)}: {PlaneOrigins.Meaning(o, anyChecked: true)}", tip);
+        var through = ViewLayers.PlaneOptions.Single(i => i.Option == LayerOption.PlaneThrough).Tip;
+        Assert.Contains(PlaneOrigins.HiddenWords, through);
+        var key = PlaneKey.Entries(new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Standing] = 1 }, through: true, filled: false, anyChecked: true);
+        Assert.StartsWith(PlaneOrigins.HiddenWords + ":", key.Single(e => e.Swatch == PlaneKey.Swatch.HiddenDashes).Words);
+    }
+
     static PlaneRender Box(float size, PlaneOrigin o) => new(FormKey.Factory("000801:Test.esp"), PlaneKind.Box, new Vector3(size, size, size), Vector3.Zero,
         new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = o };
 

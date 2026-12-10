@@ -875,7 +875,7 @@ static class InteractiveViewer
                     ? $" ({opt.RouteCount} waypoint(s), now {(opt.ShowRoute ? "shown" : "hidden")})."
                     : " — this run carries none.")),
                 ("planes", "L shows/hides the occlusion planes" + (opt.PlaneCount > 0
-                    ? $" ({opt.PlaneCount} in this cell, now {(opt.ShowPlanes ? "shown" : "hidden")}) — edges by what the checked mod did: thin grey left alone, thin white from a master, thick white added, thick dashed white moved; hover one for its identity and what stands behind it."
+                    ? $" ({opt.PlaneCount} in this cell, now {(opt.ShowPlanes ? "shown" : "hidden")}) — edges by what the checked mod did: {PlaneOrigins.StylesLine(anyChecked: true)}; hover one for its identity and what stands behind it."
                     : " — this cell carries none.")),
                 ("occlusion", "O cycles the occlusion preview off -> on -> diff" + (hasOccl
                     ? $" (now {occlMode}): on leaves out every ref the planes would cull from the camera, diff draws everything and tints those refs red. Re-evaluated as you fly."
