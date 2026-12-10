@@ -676,6 +676,24 @@ public sealed class CheckWordsTests
         Assert.Equal(off.Counted, on.Counted);
     }
 
+    /// <summary>W1d (Codex's case (ii), RW1c-5): the same real scan. S.esp changes the model of a small vanilla static, and the
+    /// refs of it that unticked V1's C.esp and unticked V2's D.esp place 30 units apart now cross: C.esp x D.esp is only in the
+    /// load order with S and names two plugins of two unticked mods. It is counted with S, drawn among S's rows, worded as
+    /// appearing with S in the load order, and never behind the box; S.esp's own rows carry no such words.</summary>
+    [Fact]
+    public void W1d_a_row_new_with_the_mod_naming_two_unticked_mods_plugins_is_the_selections()
+    {
+        var (off, on) = DrawnOn("other-mods/w1d-scan.zip");
+        Assert.True(off.Counted == 3, "the Start tab's count: " + Show(off));
+        var cd = off.Lines.Single(l => l.Contains("(C.esp)") && l.Contains("(D.esp)"));
+        Assert.EndsWith(" · appears with S in your load order", cd);
+        Assert.All(off.Lines.Where(l => l.Contains("(S.esp)")), l => Assert.DoesNotContain("appears with", l));
+        int heading = on.Lines.IndexOf("Clashes between other plugins, not counted (1)");
+        Assert.True(heading > on.Lines.IndexOf(cd), Show(on));
+        Assert.DoesNotContain(on.Lines.Skip(heading + 1), l => l.Contains("(C.esp)") && l.Contains("(D.esp)"));
+        Assert.Equal(off.Counted, on.Counted);
+    }
+
     /// <summary>A real scan bundle (zipped whole) opened as the app opens it, with the scan's own ledger and object overlap
     /// receipts where the run keeps them, the mods ticked whole in the order given; the Start tab's finished line, through
     /// <see cref="Launcher.ScanMod"/>, <see cref="Launcher.Clashes"/> and <see cref="StartPage.FinishedLine"/>, and the rows the
