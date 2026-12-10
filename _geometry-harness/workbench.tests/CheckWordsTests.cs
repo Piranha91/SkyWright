@@ -694,6 +694,57 @@ public sealed class CheckWordsTests
         Assert.Equal(off.Counted, on.Counted);
     }
 
+    /// <summary>W1d (rule 6, RW1c-3 and RW1c-4): the app's own CheckBox template (Theme) lays its text out within the panel's
+    /// width. The box's line with a count, as a string and as the wrapping text the Conflicts tab gives it, in a themed panel
+    /// 260 px wide: what is measured is the rendered text's right edge against the panel's, and that it took more than one
+    /// line, not the wrapping setting.</summary>
+    [Fact]
+    public void W1d_a_checkbox_line_wraps_at_the_panels_width()
+    {
+        const double W = 260;
+        string text = Shell.AllRowsLine(true, 12);
+        var said = new List<string>();
+        Exception? failed = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            try
+            {
+                foreach (object content in new object[] { text, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } })
+                {
+                    var cb = new CheckBox { Content = content };
+                    var host = new Border { Width = W, Child = cb };
+                    host.Resources.MergedDictionaries.Add(Theme.Copy());
+                    host.Measure(new Size(W, double.PositiveInfinity));
+                    host.Arrange(new Rect(0, 0, W, host.DesiredSize.Height));
+                    host.UpdateLayout();
+                    var tb = Visuals(cb).OfType<TextBlock>().Single(t => t.Text == text);
+                    double right = tb.TranslatePoint(new Point(tb.ActualWidth, 0), host).X;
+                    said.Add($"{content.GetType().Name}: right edge {right:0.#} of {W}, height {tb.ActualHeight:0.#}, font {tb.FontSize:0.#}");
+                }
+            }
+            catch (Exception ex) { failed = ex; }
+        });
+        Assert.True(failed is null, "the checkbox did not lay out: " + failed);
+        foreach (var l in said)
+        {
+            var right = double.Parse(l.Split("right edge ")[1].Split(' ')[0], System.Globalization.CultureInfo.CurrentCulture);
+            var height = double.Parse(l.Split("height ")[1].Split(',')[0], System.Globalization.CultureInfo.CurrentCulture);
+            var font = double.Parse(l.Split("font ")[1], System.Globalization.CultureInfo.CurrentCulture);
+            Assert.True(right <= W + 0.5, "the text runs past the panel's edge: " + l);
+            Assert.True(height > font * 1.8, "the text did not wrap onto a second line: " + l);
+        }
+    }
+
+    static IEnumerable<DependencyObject> Visuals(DependencyObject root)
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            yield return c;
+            foreach (var d in Visuals(c)) yield return d;
+        }
+    }
+
     /// <summary>A real scan bundle (zipped whole) opened as the app opens it, with the scan's own ledger and object overlap
     /// receipts where the run keeps them, the mods ticked whole in the order given; the Start tab's finished line, through
     /// <see cref="Launcher.ScanMod"/>, <see cref="Launcher.Clashes"/> and <see cref="StartPage.FinishedLine"/>, and the rows the

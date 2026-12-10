@@ -234,15 +234,18 @@ internal static class Theme
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="CheckBox">
-          <StackPanel Orientation="Horizontal" Background="Transparent">
-            <Border x:Name="Box" Width="14" Height="14" Background="#2D2D30" BorderBrush="#6A6A72" BorderThickness="1" CornerRadius="2" VerticalAlignment="Center">
+          <!-- W1d (RW1c-3): the text takes the width left beside the box and wraps there (a string's text too) -->
+          <DockPanel Background="Transparent" LastChildFill="True">
+            <Border x:Name="Box" DockPanel.Dock="Left" Width="14" Height="14" Background="#2D2D30" BorderBrush="#6A6A72" BorderThickness="1" CornerRadius="2" VerticalAlignment="Center">
               <Grid>
                 <Path x:Name="Mark" Data="M 2 6 L 5 9 L 10 3" Stroke="#FFFFFF" StrokeThickness="2" Visibility="Collapsed"/>
                 <Rectangle x:Name="Dash" Width="8" Height="2" Fill="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
               </Grid>
             </Border>
-            <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center"/>
-          </StackPanel>
+            <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center">
+              <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></ContentPresenter.Resources>
+            </ContentPresenter>
+          </DockPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True"><Setter TargetName="Mark" Property="Visibility" Value="Visible"/><Setter TargetName="Box" Property="Background" Value="#3D8BFD"/><Setter TargetName="Box" Property="BorderBrush" Value="#3D8BFD"/></Trigger>
             <!-- item 59: the mixed state (some of a mod's plugins ticked): a bar in a blue box -->
