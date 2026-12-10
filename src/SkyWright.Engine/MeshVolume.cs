@@ -28,20 +28,8 @@ namespace SkyWright.Engine;
 
 public enum VolumeGeometry { Render, Collision }
 
-/// <param name="DecideAt">For a caller that asks only whether the shared volume exceeds this (R104: Drop's sliver): the
-/// intersection stops refining as soon as its certified interval settles that (its lower bound above it, or its upper bound
-/// at or under it), as well as at the target. Null refines to the target alone.</param>
 public sealed record VolumeOptions(double RelativeTarget = 0.01, double AbsoluteTarget = 1.0, int MaxDepth = 14,
-                                   long MaxCells = 4_000_000, double Inflate = 1e-4, long MaxTrianglePairs = 50_000_000, double? DecideAt = null);
-
-/// <summary>A soup validated as a solid by <see cref="MeshVolume.Prepare"/>, to be measured against many without validating it
-/// again. Immutable, so it may be shared between threads.</summary>
-public sealed class PreparedSolid
-{
-    internal PreparedSolid(MeshIntersection.VolumeSolid solid) => Solid = solid;
-    internal MeshIntersection.VolumeSolid Solid { get; }
-    public double Volume => Solid.Volume;
-}
+                                   long MaxCells = 4_000_000, double Inflate = 1e-4, long MaxTrianglePairs = 50_000_000);
 
 /// <summary>A closed interval [Lower, Upper] guaranteed to contain the true value for the stated geometry.</summary>
 public sealed record VolumeInterval(double Lower, double Upper)
@@ -97,18 +85,11 @@ public static class MeshVolume
 
     /// <summary>Validate a world-space soup as a solid and measure its volume.</summary>
     public static SolidResult Solid(TriangleSoup world, VolumeOptions? options = null, CancellationToken cancellationToken = default)
-        => Prepare(world, out _, options, cancellationToken);
-
-    /// <summary><see cref="Solid"/>, keeping the validated solid in <paramref name="prepared"/> (null unless the status is
-    /// <c>solid</c>), so a caller that measures one solid against many validates it once (R105: Drop's volume read).</summary>
-    public static SolidResult Prepare(TriangleSoup world, out PreparedSolid? prepared, VolumeOptions? options = null, CancellationToken cancellationToken = default)
     {
         options ??= new VolumeOptions();
-        prepared = null;
         if (world is null || world.TriangleCount == 0) return new("refused", "empty_mesh", null, 0, null);
         var prep = MeshIntersection.PrepareVolumeSolid(world, options.MaxTrianglePairs, cancellationToken);
         if (prep.Solid is null) return new(prep.Unknown ? "unknown" : "refused", prep.Reason, null, 0, null);
-        prepared = new PreparedSolid(prep.Solid);
         return new("solid", null, prep.Solid.Volume, prep.Solid.Components, world);
     }
 
@@ -123,25 +104,12 @@ public static class MeshVolume
         if (b is null || b.TriangleCount == 0) return Refuse("refused", "B: empty_mesh");
         var pa = MeshIntersection.PrepareVolumeSolid(a, options.MaxTrianglePairs, cancellationToken);
         if (pa.Solid is null) return Refuse(pa.Unknown ? "unknown" : "refused", "A: " + pa.Reason);
-        return Measure(new PreparedSolid(pa.Solid), b, geometry, options, cancellationToken);
-    }
-
-    /// <summary><see cref="Measure(TriangleSoup, TriangleSoup, VolumeGeometry, VolumeOptions?, CancellationToken)"/> with A
-    /// already validated by <see cref="Prepare"/>.</summary>
-    public static OverlapVolumeResult Measure(PreparedSolid a, TriangleSoup b, VolumeGeometry geometry,
-                                              VolumeOptions? options = null, CancellationToken cancellationToken = default)
-    {
-        options ??= new VolumeOptions();
-        string g = geometry.ToString().ToLowerInvariant();
-        OverlapVolumeResult Refuse(string status, string reason) => new(status, reason, g, null, null, null, null, null, false, 0, 0);
-        if (b is null || b.TriangleCount == 0) return Refuse("refused", "B: empty_mesh");
-        var pa = a.Solid;
         var pb = MeshIntersection.PrepareVolumeSolid(b, options.MaxTrianglePairs, cancellationToken);
         if (pb.Solid is null) return Refuse(pb.Unknown ? "unknown" : "refused", "B: " + pb.Reason);
-        double va = pa.Volume, vb = pb.Solid.Volume;
+        double va = pa.Solid.Volume, vb = pb.Solid.Volume;
         double target = Math.Max(options.RelativeTarget * Math.Min(va, vb), options.AbsoluteTarget);
         MeshIntersection.OctreeInterval o;
-        try { o = MeshIntersection.IntersectionInterval(pa, pb.Solid, target, options.MaxDepth, options.MaxCells, options.Inflate, cancellationToken, options.DecideAt); }
+        try { o = MeshIntersection.IntersectionInterval(pa.Solid, pb.Solid, target, options.MaxDepth, options.MaxCells, options.Inflate, cancellationToken); }
         catch (OperationCanceledException) { return new("unknown", "cancelled", g, va, vb, null, null, null, false, 0, 0); }
         var inter = new VolumeInterval(o.Lower, o.Upper);
         static VolumeInterval Frac(VolumeInterval i, double v) => new(Math.Clamp(i.Lower / v, 0, 1), Math.Clamp(i.Upper / v, 0, 1));

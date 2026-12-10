@@ -106,26 +106,18 @@ public static class CaptureViews
             return r;
         }
 
-        /// <summary>A shape's world vertices in viewer Y-up space (the upload's own) and its triangle indices. Only the vertices
-        /// a triangle uses are kept: a shape can carry others (the scaffold pieces of item 51 carry 80 of 236, down to 495 units
-        /// below their planks), and they are no surface, so they must not reach the box, the support band or a drop.</summary>
+        /// <summary>A shape's world vertices in viewer Y-up space (the upload's own) and its triangle indices.</summary>
         public void Add(string key, string name, Vector3[] wpYUp, int[] indices)
         {
             var r = Get(key, name);
-            var at = new int[wpYUp.Length];
-            Array.Fill(at, -1);
-            foreach (var i in indices)
+            int b = r.V.Count;
+            foreach (var y in wpYUp)
             {
-                if (at[i] < 0)
-                {
-                    var y = wpYUp[i];
-                    var s = new Vector3(y.X, -y.Z, y.Y);
-                    at[i] = r.V.Count;
-                    r.V.Add(s);
-                    r.Box = r.Box.Add(s);
-                }
-                r.I.Add(at[i]);
+                var s = new Vector3(y.X, -y.Z, y.Y);
+                r.V.Add(s);
+                r.Box = r.Box.Add(s);
             }
+            foreach (var i in indices) r.I.Add(b + i);
         }
 
         public void MarkUnassessed(string key, string name, string why, Vector3 at)
@@ -144,20 +136,8 @@ public static class CaptureViews
         public HashSet<string> Crossing { get; init; } = new(StringComparer.Ordinal);
     }
 
-    /// <summary>How far a ref can be lowered straight down onto what is below it, and onto what; or why it cannot.
-    /// <see cref="Blocker"/> is the ref (or the terrain) a refused drop names as in the way, and <see cref="Detail"/> the
-    /// same in IDs, for a tooltip beside the short sentence.</summary>
-    public sealed record DropAnswer(string Key, float? Distance, string? Onto, string? OntoName, string? Refusal)
-    {
-        public string? Blocker { get; init; }
-        public string? Detail { get; init; }
-        /// <summary>For a drop that lands: the sentence naming what the view hides that it passes through (C2), or null.</summary>
-        public string? Hidden { get; init; }
-        public IReadOnlyList<string> HiddenKeys { get; init; } = Array.Empty<string>();
-        /// <summary>R52: it already rests on <see cref="Onto"/> (the first thing that stops it does so where it is): refused,
-        /// there is nothing to lower. The nudge's settle reads it as settled where it is.</summary>
-        public bool Rests { get; init; }
-    }
+    /// <summary>How far a ref can be lowered straight down onto what is below it, and onto what; or why it cannot.</summary>
+    public sealed record DropAnswer(string Key, float? Distance, string? Onto, string? OntoName, string? Refusal);
 
     /// <summary>A live scene's drawn refs and terrain, from its pick shapes at their current placements.</summary>
     internal static Geometry FromPickShapes(IEnumerable<PickShape> shapes)
@@ -174,151 +154,36 @@ public static class CaptureViews
     /// <summary>The key the terrain carries in a live geometry.</summary>
     public const string TerrainKey = "terrain";
 
-    /// <summary>How far the ref can be lowered straight down onto a drawn surface, and onto what; or why it cannot. The
-    /// distance is to the first contact of any part of the ref that stops it (<see cref="DropGap.Below"/>, C1; what stops it is
-    /// the Engine's <see cref="VerticalContact"/> rule: a neighbour only touched beside, or one resting on it, does not). It
-    /// lowers only. Refused, in one sentence naming what is in the way:
-    /// <list type="bullet">
-    /// <item>a ref whose surface already crosses another drawn surface (the contact read's own crossing,
-    /// <see cref="ContactAnswer.Crossing"/>), or a closed solid that already shares a volume with another (R92);</item>
-    /// <item>a ref under the ground: terrain (drawn or not) straight above its highest point (C3);</item>
-    /// <item>a ref that already rests on what would stop it (R52): nothing to lower, <see cref="DropAnswer.Rests"/>;</item>
-    /// <item>nothing drawn within <see cref="SupportReach"/> below; the sentence names a hidden surface that does lie below;</item>
-    /// <item>a landed place whose contact read crosses a drawn surface.</item>
-    /// </list>
-    /// <paramref name="hidden"/> holds the shapes the view hides with a view tool (an eye, Isolate, a layer, the terrain
-    /// switched off): Drop never lands on them, but one it would pass through on the way down, or already crosses, is named
-    /// (<see cref="DropAnswer.Hidden"/>, C2).</summary>
-    public static DropAnswer Drop(Geometry g, string key, Geometry? hidden = null)
+    /// <summary>The support rays' answer as a distance: the nearest drawn surface below the ref's lowest band, which the
+    /// ref can be lowered onto. It lowers only: a ref another drawn surface already crosses (between its lowest band and
+    /// its top, at up to <see cref="SupportRays"/> sampled points) is refused, as is one with nothing within reach below.
+    /// The distance is measured from the lowest <see cref="SupportBand"/> units of the ref only, so a wider part higher up
+    /// that would touch first is not seen.</summary>
+    public static DropAnswer Drop(Geometry g, string key)
     {
         if (!g.Refs.TryGetValue(key, out var p) || p.I.Count == 0)
             return new(key, null, null, null, $"{key} is not drawn in this scene, so it has nothing to drop.");
-        // already inside something: a real crossing of the two surfaces (item 51), at the rule's own slack (R102: one
-        // tolerance for "touches"; a pierce deeper than the slack passes through, within it is a touch the rule reads)
-        var contact = Contacts(g, key, null, DropCrossDepth(p));
-        if (contact.Crossing.Count > 0)
+        // sunk: cast from just under the top, over the lowest band's points; another surface above the band is one it is sunk into
+        // sampled like the support rays: up to SupportRays of the lowest band's points
+        float zmin = p.Box.Min.Z, zmax = p.Box.Max.Z;
+        var band = p.V.Where(v => v.Z <= zmin + SupportBand).ToList();
+        int stride = Math.Max(1, band.Count / SupportRays);
+        for (int i = 0; i < band.Count; i += stride)
         {
-            var b = contact.Crossing.OrderBy(k => k == TerrainKey ? 1 : 0).ThenBy(k => k, StringComparer.Ordinal).First();
-            return new(key, null, null, null, PassesThrough(g, key, b)) { Blocker = b, Detail = $"{key} crosses {(b == TerrainKey ? "the terrain" : b)}" };
+            var v = band[i];
+            var top = new Vector3(v.X, v.Y, zmax + 0.5f);
+            var (above, d) = FirstBelow(g, key, top, zmax - zmin);
+            if (above is not null && zmax + 0.5f - d > zmin + 0.5f)
+                return new(key, null, null, null, $"{Describe(g, above)} crosses {key} above its lowest {SupportBand:0} units, so it is already sunk into it; drop lowers only, so move it up first.");
         }
-        // R92: already through another closed solid with no edge piercing a face (their faces lie in one another). The
-        // lowered model is validated once per Drop (R105) and measured, as it is, against drawn and hidden neighbours (R107).
-        var solid = SolidOf(p);
-        if (solid is not null && SharedVolumes(g, key, p, solid).FirstOrDefault() is { } within)
-            return new(key, null, null, null, PassesThrough(g, key, within)) { Blocker = within, Detail = $"{key} shares a volume with {within}" };
-        // under the ground (C3): the terrain, drawn or not, lies straight above its highest point
-        var terrain = new[] { g, hidden }.Where(x => x is not null && x.Refs.ContainsKey(TerrainKey)).Select(x => x!.Refs[TerrainKey]).ToList();
-        var top = p.V.MaxBy(v => v.Z);
-        if (DropGap.Above(top, terrain))
-            return new(key, null, null, null, $"{p.Name} is under the ground here. Move it up, then drop.") { Blocker = TerrainKey, Detail = $"{key} is below the terrain" };
-        var hiddenGaps = hidden is null ? new Dictionary<string, float>() : DropGap.Below(p, hidden.Refs.Values, SupportReach);
-        var gaps = DropGap.Below(p, g.Refs.Values, SupportReach);
-        if (gaps.Count == 0)
-        {
-            var under = hiddenGaps.OrderBy(kv => kv.Value).Select(kv => HiddenName(hidden!, kv.Key)).FirstOrDefault();
-            return new(key, null, null, null, $"Nothing drawn lies within {SupportReach:0} units below {p.Name}"
-                + (under is null ? "" : $"; {under} lies below it, hidden in this view") + ". Drop lowers only, onto a drawn surface.") { Detail = key };
-        }
-        var (onto, gap) = gaps.OrderBy(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => (kv.Key, kv.Value)).First();
-        // R52: the first thing that stops it does so where it is: there is nothing to lower, and no move of 0 is staged
-        if (gap <= 0f)
-        {
-            string on = onto == TerrainKey ? "the terrain" : g.Refs[onto].Name == p.Name ? $"another {p.Name}" : g.Refs[onto].Name;
-            return new(key, null, onto, g.Refs[onto].Name, $"{p.Name} already rests on {on}; there is nothing to lower.") { Blocker = onto, Detail = $"{key} rests on {onto}", Rests = true };
-        }
-        float dist = gap;   // to the touch: the gap is exact, so the ref lands on the surface, neither above nor in it
-        // the landed place, read as any other: it must cross nothing drawn
-        var landed = Lowered(g, p, dist);
-        var after = Contacts(landed, key);
-        if (after.Crossing.Count > 0)
-        {
-            var b = after.Crossing.OrderBy(k => k == TerrainKey ? 1 : 0).ThenBy(k => k, StringComparer.Ordinal).First();
-            string them = b == TerrainKey ? "the terrain" : g.Refs[b].Name == p.Name ? $"another {p.Name}" : g.Refs[b].Name;
-            return new(key, null, null, null, $"{p.Name} would pass through {them} where it lands. Move it clear, then drop.") { Blocker = b, Detail = $"{key} would cross {b} {dist:0.##} units down" };
-        }
-        // what the view hides that it passes through: one it already crosses, or one it meets before it lands (C2)
-        var through = new List<string>();
-        if (hidden is not null && hidden.Refs.Count > 0)
-        {
-            var both = new Geometry();
-            both.Refs[key] = p;
-            foreach (var r in hidden.Refs.Values) if (r.Key != key) both.Refs[r.Key] = r;
-            through.AddRange(Contacts(both, key).Crossing);
-            if (solid is not null) through.AddRange(SharedVolumes(both, key, p, solid));   // R107: a hidden closed solid it is already in
-            through.AddRange(hiddenGaps.Where(kv => kv.Value < dist).OrderBy(kv => kv.Value).Select(kv => kv.Key));
-        }
-        var names = through.Distinct(StringComparer.Ordinal).Select(k => HiddenName(hidden!, k)).Distinct(StringComparer.Ordinal).ToList();
-        return new(key, dist, onto, g.Refs[onto].Name, null)
-        {
-            Hidden = names.Count == 0 ? null : $"It passes through {Names(names)}, hidden in this view.",
-            HiddenKeys = through.Distinct(StringComparer.Ordinal).ToList(),
-        };
+        var hits = SupportHits(g, key, p).Where(h => h.Hit is not null).ToList();
+        if (hits.Count == 0)
+            return new(key, null, null, null, $"nothing drawn lies within {SupportReach:0} units below {key}; drop lowers only, onto a drawn surface below it.");
+        var nearest = hits.MinBy(h => h.Distance);
+        return new(key, MathF.Max(nearest.Distance - 0.5f, 0f), nearest.Hit, g.Refs[nearest.Hit!].Name, null);
     }
 
-    /// <summary>A copy of the scene with <paramref name="p"/> lowered by <paramref name="dz"/>.</summary>
-    static Geometry Lowered(Geometry g, Geometry.Ref p, float dz)
-    {
-        var q = new Geometry.Ref { Key = p.Key, Name = p.Name, Unassessed = p.Unassessed, At = p.At };
-        foreach (var v in p.V) { var w = v - new Vector3(0, 0, dz); q.V.Add(w); q.Box = q.Box.Add(w); }
-        q.I.AddRange(p.I);
-        var l = new Geometry();
-        foreach (var r in g.Refs.Values) l.Refs[r.Key] = r.Key == p.Key ? q : r;
-        return l;
-    }
-
-    static string HiddenName(Geometry hidden, string key) => key == TerrainKey ? "the terrain" : hidden.Refs.TryGetValue(key, out var r) ? r.Name : key;
-
-    /// <summary>"A", "A and B", "A, B and C", "A, B, C and 2 more".</summary>
-    static string Names(IReadOnlyList<string> n) => n.Count switch
-    {
-        1 => n[0],
-        2 => $"{n[0]} and {n[1]}",
-        3 => $"{n[0]}, {n[1]} and {n[2]}",
-        _ => $"{n[0]}, {n[1]}, {n[2]} and {n.Count - 3} more",
-    };
-
-    /// <summary>"Planks already passes through another Planks. Move it clear, then drop.": each object once, by its name; one
-    /// that shares the moved object's name is "another". One sentence for both reads that find it (R92).</summary>
-    static string PassesThrough(Geometry g, string key, string other)
-    {
-        string me = g.Refs[key].Name;
-        string them = other == TerrainKey ? "the terrain" : g.Refs[other].Name == me ? $"another {me}" : g.Refs[other].Name;
-        return $"{me} already passes through {them}. Move it clear, then drop.";
-    }
-
-    /// <summary>The lowered model validated as a closed solid, once per Drop (R105); null for a model that is not one, or that
-    /// the validator refuses or cannot finish (read by its edges only: limit (e) in <see cref="VerticalContact"/>).</summary>
-    static PreparedSolid? SolidOf(Geometry.Ref p)
-    {
-        if (p.I.Count < 12) return null;
-        return MeshVolume.Prepare(p.Soup, out var solid).Status == "solid" ? solid : null;
-    }
-
-    /// <summary>R92: the other refs of <paramref name="g"/> (by key) that are closed solids holding a volume inside both them
-    /// and the ref. Two solids whose faces lie in one another (two tables level with one another, overlapping seen from above) have no
-    /// edge piercing a face, so the contact read's crossing misses them; whether they share a volume is the Engine's
-    /// <see cref="MeshVolume.Measure"/>, exact and the same however their faces are cut into triangles. A volume that a sliver
-    /// within the slack could hold (the slack times the largest face of the two boxes' overlap) is a touch, not a volume.
-    /// The measure decides by that sliver (R104): it refines its certified interval until the interval lies wholly above the
-    /// sliver or at or under it, or is a quarter of the sliver wide; so a shared volume over 1.25 times the sliver is always
-    /// refused, one at or under it never, and one between may be either. (The default target, 1 % of the smaller volume,
-    /// left the lower bound at 0 for a crate turned 30 degrees and sunk 0.03 into another.)
-    /// A model that is not a closed, outward-wound solid has no inside, so it is never answered here.</summary>
-    static IEnumerable<string> SharedVolumes(Geometry g, string key, Geometry.Ref p, PreparedSolid solid)
-    {
-        foreach (var r in g.Refs.Values.OrderBy(r => r.Key, StringComparer.Ordinal))
-        {
-            if (r.Key == key || r.Key == TerrainKey || r.I.Count < 12 || r.Unassessed is not null || r.Box.IsEmpty) continue;
-            var lo = new Vector3(MathF.Max(p.Box.Min.X, r.Box.Min.X), MathF.Max(p.Box.Min.Y, r.Box.Min.Y), MathF.Max(p.Box.Min.Z, r.Box.Min.Z));
-            var hi = new Vector3(MathF.Min(p.Box.Max.X, r.Box.Max.X), MathF.Min(p.Box.Max.Y, r.Box.Max.Y), MathF.Min(p.Box.Max.Z, r.Box.Max.Z));
-            var d = hi - lo;
-            if (d.X <= 0 || d.Y <= 0 || d.Z <= 0) continue;
-            double size = Math.Max(Math.Max(Math.Abs(lo.X), Math.Abs(lo.Y)), Math.Max(Math.Abs(hi.X), Math.Abs(hi.Y)));
-            double sliver = VerticalContact.Slack(size) * Math.Max(d.X * d.Y, Math.Max(d.Y * d.Z, d.X * d.Z));
-            var m = MeshVolume.Measure(solid, r.Soup, VolumeGeometry.Render, new VolumeOptions(RelativeTarget: 0, AbsoluteTarget: sliver / 4, DecideAt: sliver));
-            if (m.Status == "measured" && m.Intersection is { } inside && inside.Lower > sliver) yield return r.Key;
-        }
-    }
+    static string Describe(Geometry g, string k) => k == TerrainKey ? "the terrain" : $"{k} ({g.Refs[k].Name})";
 
     static float BoxGap(Aabb a, Aabb b) => SpatialOverlap.BoxDistance(a, b);
 
@@ -342,19 +207,7 @@ public static class CaptureViews
     /// <summary>What <paramref name="key"/> touches and rests on in this shot, or a refusal when that cannot be decided.</summary>
     public static ContactAnswer Contacts(Geometry g, string key) => Contacts(g, key, null);
 
-    /// <summary>The depth the read made before a drop takes a pierce for passing through (R102): the rule's slack
-    /// (<see cref="VerticalContact.Slack"/>) at the size of the moving ref's coordinates, as the rule reads them.</summary>
-    static float DropCrossDepth(Geometry.Ref p)
-    {
-        var b = p.Box;
-        float size = MathF.Max(MathF.Max(MathF.Max(MathF.Abs(b.Min.X), MathF.Abs(b.Max.X)), MathF.Max(MathF.Abs(b.Min.Y), MathF.Abs(b.Max.Y))),
-                               MathF.Max(MathF.Abs(b.Min.Z), MathF.Abs(b.Max.Z)));
-        return (float)VerticalContact.Slack(size);
-    }
-
-    /// <summary>As <see cref="Contacts(Geometry, string)"/>; <paramref name="crossDepth"/> above 0 reads a crossing at that
-    /// absolute depth (Drop's read before a drop, R102), 0 at the contact read's own relative margin.</summary>
-    internal static ContactAnswer Contacts(Geometry g, string key, WorkCounter? counter, float crossDepth = 0f)
+    internal static ContactAnswer Contacts(Geometry g, string key, WorkCounter? counter)
     {
         var empty = new HashSet<string>(StringComparer.Ordinal);
         if (!g.Refs.TryGetValue(key, out var p) || p.I.Count == 0)
@@ -379,7 +232,7 @@ public static class CaptureViews
             }
             if (BoxGap(p.Box, r.Box) > TouchTolerance) continue;
             if (r.Unassessed is not null) { unassessed.Add(r.Key); continue; }
-            var c = crossDepth > 0f ? SpatialOverlap.Contact(r.Soup, grid, TouchTolerance + 1f, 4f, crossDepth) : SpatialOverlap.Contact(r.Soup, grid, TouchTolerance + 1f, 4f);
+            var c = SpatialOverlap.Contact(r.Soup, grid, TouchTolerance + 1f, 4f);
             if (c.Distance <= TouchTolerance || c.Crosses) touches.Add(r.Key);
             if (c.Crosses) crossing.Add(r.Key);
         }

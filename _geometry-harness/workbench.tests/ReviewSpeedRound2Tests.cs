@@ -189,8 +189,8 @@ public sealed class ReviewSpeedRound2Tests : IDisposable
     {
         var sunk = Boxes.Box(0x904, new Vec3(0, 0, -30), new Vector3(20, 20, 40));
         var d = CaptureViews.Drop(CaptureViews.FromPickShapes(sunk.Shapes.Append(Boxes.Terrain(0)).ToArray()), sunk.Ref.RefKey.ToString());
-        // item 51 replaced the "crosses ... above its lowest 16 units" sentence with the real crossing, named
-        Assert.Equal("TestBox already passes through the terrain. Move it clear, then drop.", d.Refusal);
+        Assert.Contains("crosses", d.Refusal);
+        Assert.Contains("lowest", d.Refusal);
     }
 
     [Fact]

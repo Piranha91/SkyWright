@@ -137,19 +137,6 @@ public static partial class SpatialOverlap
     /// signature above stays as it was for binaries compiled against it.</summary>
     public static SoupContact Contact(TriangleSoup dependent, TriangleGrid host, float maxDistance, float contactBand, CancellationToken cancellationToken,
                                       ContactStepTimer? timer)
-        => ContactCore(dependent, host, maxDistance, contactBand, cancellationToken, timer, 0f);
-
-    /// <summary>The same contact with the crossing read at an absolute depth (R102): an edge that passes through a face is a
-    /// crossing when it reaches more than <paramref name="crossDepth"/> world units past the face on both sides and the point
-    /// it passes through lies more than that inside the face's rim; within it, a touch. For a caller whose rule has its own
-    /// slack for "touches" (Drop's read before a drop, with VerticalContact.Slack), so the two reads answer alike; the
-    /// overloads above keep the relative margin (a thousandth of the edge and of the face) the overlap check reads.</summary>
-    public static SoupContact Contact(TriangleSoup dependent, TriangleGrid host, float maxDistance, float contactBand, float crossDepth,
-                                      CancellationToken cancellationToken = default)
-        => ContactCore(dependent, host, maxDistance, contactBand, cancellationToken, null, crossDepth);
-
-    static SoupContact ContactCore(TriangleSoup dependent, TriangleGrid host, float maxDistance, float contactBand, CancellationToken cancellationToken,
-                                   ContactStepTimer? timer, float crossDepth)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var tm = timer;
@@ -163,7 +150,7 @@ public static partial class SpatialOverlap
 
         var dv = dependent.Vertices;
         var (best, facing, normal, nearestNormal, contactPairs, touchingVerts, crossedFaces) =
-            SurfaceSteps(dependent, host, maxDistance, contactBand, cancellationToken, tm, ref t0, crossDepth: crossDepth);
+            SurfaceSteps(dependent, host, maxDistance, contactBand, cancellationToken, tm, ref t0);
         // ---- 3. penetration: the vertices of touching triangles, along the contact normal, to the nearest surface ----
         // A vertex cannot be further inside than the dependent is large, so the search reach is the dependent's own
         // extent (capped by the query's). The nearest surface point needs no winding; the normal is the contact's.
@@ -215,7 +202,7 @@ public static partial class SpatialOverlap
     /// With <paramref name="facingOnly"/> only the facing gap of the result is meaningful.</summary>
     static (float Best, float Facing, Vector3 Normal, Vector3 NearestNormal, int ContactPairs, HashSet<int> TouchingVerts, HashSet<int> CrossedFaces)
         SurfaceSteps(TriangleSoup dependent, TriangleGrid host, float maxDistance, float contactBand, CancellationToken cancellationToken,
-                     ContactStepTimer? tm, ref long t0, bool facingOnly = false, float crossDepth = 0f)
+                     ContactStepTimer? tm, ref long t0, bool facingOnly = false)
     {
         var dv = dependent.Vertices; var di = dependent.Indices;
         float best = maxDistance;
@@ -259,7 +246,7 @@ public static partial class SpatialOverlap
                 var nd = area > 1e-9f ? cross / (2f * area) : Vector3.Zero;
                 int candBefore = candidates.Count;
                 if (tm is not null) t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                bool settled = host.CollectFacing(a, b, c, contactBand, nd, area, t, candidates, facingOnly, ref facingBound, cancellationToken, crossDepth);
+                bool settled = host.CollectFacing(a, b, c, contactBand, nd, area, t, candidates, facingOnly, ref facingBound, cancellationToken);
                 if (tm is not null) { tm.BandTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0; tm.BandQueries++; tm.BandCandidates += candidates.Count - candBefore; }
                 if (settled)
                 {
@@ -332,16 +319,15 @@ public static partial class SpatialOverlap
 
     /// <summary><see cref="TriangleClosestPoints"/> for a caller that reads a distance only when it is under a limit: the same value and
     /// points whenever the least squared distance is under <paramref name="limitSquared"/> (see <see cref="LimitSquared"/>), else above the limit.</summary>
-    internal static float TriangleClosestPointsUnder(Vector3 a0, Vector3 a1, Vector3 a2, Vector3 b0, Vector3 b1, Vector3 b2, float limitSquared, out Vector3 p, out Vector3 q, out bool crosses,
-                                                     float crossDepth = 0f)
+    internal static float TriangleClosestPointsUnder(Vector3 a0, Vector3 a1, Vector3 a2, Vector3 b0, Vector3 b1, Vector3 b2, float limitSquared, out Vector3 p, out Vector3 q, out bool crosses)
     {
         crosses = false;
-        if (SegmentTriangleHit(a0, a1, b0, b1, b2, out var x, out var xi, crossDepth)) { p = q = x; crosses = xi; return 0f; }
-        if (SegmentTriangleHit(b0, b1, a0, a1, a2, out x, out xi, crossDepth)) { p = q = x; crosses = xi; return 0f; }
-        if (SegmentTriangleHit(a1, a2, b0, b1, b2, out x, out xi, crossDepth)) { p = q = x; crosses = xi; return 0f; }
-        if (SegmentTriangleHit(b1, b2, a0, a1, a2, out x, out xi, crossDepth)) { p = q = x; crosses = xi; return 0f; }
-        if (SegmentTriangleHit(a2, a0, b0, b1, b2, out x, out xi, crossDepth)) { p = q = x; crosses = xi; return 0f; }
-        if (SegmentTriangleHit(b2, b0, a0, a1, a2, out x, out xi, crossDepth)) { p = q = x; crosses = xi; return 0f; }
+        if (SegmentTriangleHit(a0, a1, b0, b1, b2, out var x, out var xi)) { p = q = x; crosses = xi; return 0f; }
+        if (SegmentTriangleHit(b0, b1, a0, a1, a2, out x, out xi)) { p = q = x; crosses = xi; return 0f; }
+        if (SegmentTriangleHit(a1, a2, b0, b1, b2, out x, out xi)) { p = q = x; crosses = xi; return 0f; }
+        if (SegmentTriangleHit(b1, b2, a0, a1, a2, out x, out xi)) { p = q = x; crosses = xi; return 0f; }
+        if (SegmentTriangleHit(a2, a0, b0, b1, b2, out x, out xi)) { p = q = x; crosses = xi; return 0f; }
+        if (SegmentTriangleHit(b2, b0, a0, a1, a2, out x, out xi)) { p = q = x; crosses = xi; return 0f; }
         float best = limitSquared; p = a0; q = b0;
         Vector3 c = ClosestPointOnTriangle(a0, b0, b1, b2); float d = (a0 - c).LengthSquared(); if (d < best) { best = d; p = a0; q = c; }
         c = ClosestPointOnTriangle(a1, b0, b1, b2); d = (a1 - c).LengthSquared(); if (d < best) { best = d; p = a1; q = c; }
@@ -397,10 +383,8 @@ public static partial class SpatialOverlap
     }
 
     /// <summary><paramref name="interior"/>: the segment passes through the triangle's interior with both of its ends
-    /// clear of the plane — a crossing — rather than touching it at an end, at a vertex or along an edge. Clear by a
-    /// thousandth of the segment and of the face, or, with <paramref name="crossDepth"/> above 0 (R102), by that many world
-    /// units along the segment to each end and in the face's plane to each of its edges.</summary>
-    static bool SegmentTriangleHit(Vector3 p0, Vector3 p1, Vector3 a, Vector3 b, Vector3 c, out Vector3 hit, out bool interior, float crossDepth)
+    /// clear of the plane — a crossing — rather than touching it at an end, at a vertex or along an edge.</summary>
+    static bool SegmentTriangleHit(Vector3 p0, Vector3 p1, Vector3 a, Vector3 b, Vector3 c, out Vector3 hit, out bool interior)
     {
         hit = default; interior = false;
         var dir = p1 - p0;
@@ -420,16 +404,6 @@ public static partial class SpatialOverlap
         hit = p0 + dir * Math.Clamp(t, 0f, 1f);
         // Strictly inside on every parameter, by a margin that is a real fraction of the segment and the face — an end
         // resting on the face (t at 0 or 1) or an edge lying along the face's rim is a touch.
-        if (crossDepth > 0f)
-        {
-            // world units: along the segment to each end, and in the plane to each edge (a barycentric times the height
-            // over that edge: twice the area over the edge's length)
-            float len = dir.Length(), twoA = Vector3.Cross(e1, e2).Length();
-            float w = 1f - u - v;
-            interior = t * len > crossDepth && (1f - t) * len > crossDepth
-                    && u * twoA > crossDepth * e2.Length() && v * twoA > crossDepth * e1.Length() && w * twoA > crossDepth * (c - b).Length();
-            return true;
-        }
         const float m = 1e-3f;
         interior = t > m && t < 1f - m && u > m && v > m && u + v < 1f - m;
         return true;

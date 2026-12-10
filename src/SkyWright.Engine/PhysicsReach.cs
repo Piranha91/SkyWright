@@ -318,11 +318,10 @@ public static class PhysicsReach
     }
 
     // ------------------------------------------------------------------------------------------------ first contact
-    /// <summary>The smallest d ≥ 0 such that <paramref name="moving"/> translated by (0,0,−d) is stopped by
-    /// <paramref name="support"/>; null when no translation downward ever is. Exact for triangle soups: the first contact that
-    /// stops it among moving vertices cast down onto support triangles, support vertices cast up onto moving triangles, and
-    /// edge–edge vertical contacts, by <see cref="VerticalContact"/>'s rule (a support only touched beside, or left behind above,
-    /// stops nothing).
+    /// <summary>The smallest d ≥ 0 such that <paramref name="moving"/> translated by (0,0,−d) touches
+    /// <paramref name="support"/>; null when no translation downward ever meets it. Exact for triangle soups: the minimum
+    /// over moving vertices cast down onto support triangles, support vertices cast up onto moving triangles, and
+    /// edge–edge vertical contacts.
     /// <para>A body that already overlaps the support at d = 0 (drop-crossing redesign, 2026-10-03): both soups are split into
     /// convex components (<see cref="ConvexPush"/>) and every overlapping (body, support) component pair is resolved by its minimum
     /// translation. A push with n_z ≥ 0.5 lifts the body: it is held, and the contact is 0. Any other push moves it off that piece
@@ -383,7 +382,7 @@ public static class PhysicsReach
         {
             var mt = Tris(moving, null);
             if (mt.Count == 0 || st.Count == 0) return new(null);
-            double b = Casts(mt, st.Select(x => x.T).ToList());
+            double b = Casts(Verts(moving), mt, st.Select(x => x.T).ToList());
             return new(double.IsPositiveInfinity(b) ? null : b);
         }
         double best = double.PositiveInfinity;
@@ -392,7 +391,7 @@ public static class PhysicsReach
             var mt = ms.Comps[mi].Select(k => ToTri(ms.Tris[k])).ToList();
             var keep = st.Where(x => !leftOut.Contains((mi, ss.CompOf[x.K]))).Select(x => x.T).ToList();
             if (mt.Count == 0 || keep.Count == 0) continue;
-            best = Math.Min(best, Casts(mt, keep));
+            best = Math.Min(best, Casts(mt.SelectMany(t => new[] { t.A, t.B, t.C }).Distinct(), mt, keep));
         }
         return new(double.IsPositiveInfinity(best) ? null : best, true, down, causes, bounded, unreadDepth, unreadUp, BoundedIfUpCovered: boundedUp);
     }
@@ -418,24 +417,31 @@ public static class PhysicsReach
 
     static Tri ToTri(ConvexPush.T3 t) => new(new D3(t.A.X, t.A.Y, t.A.Z), new D3(t.B.X, t.B.Y, t.B.Z), new D3(t.C.X, t.C.Y, t.C.Z));
 
-    /// <summary>How far the moving triangles can be lowered before the support's stop them; +inf when they never do. The casts,
-    /// the rule for which contacts stop it and the slack are <see cref="VerticalContact"/>'s, the one owner the workbench's Drop
-    /// shares (R53).</summary>
-    static double Casts(List<Tri> mt, List<Tri> st)
+    /// <summary>The least non-negative vertical gap of the three cast families (a negative gap is a surface above); +∞ when none.</summary>
+    static double Casts(IEnumerable<D3> movingVerts, List<Tri> mt, List<Tri> st)
     {
-        static VerticalContact.Tri V(Tri t) => new(new(t.A.X, t.A.Y, t.A.Z), new(t.B.X, t.B.Y, t.B.Z), new(t.C.X, t.C.Y, t.C.Z));
-        var least = VerticalContact.Least(mt.Select(V).ToArray(), st.Select(V).ToArray(), new int[st.Count], double.PositiveInfinity);
-        return least.TryGetValue(0, out var d) ? d : double.PositiveInfinity;
+        double best = double.PositiveInfinity;
+        void Take(double t) { if (t >= -1e-9) best = Math.Min(best, Math.Max(0, t)); }
+        // moving vertices down onto support triangles
+        foreach (var p in movingVerts) foreach (var s in st) if (Above(s, p, out double z)) Take(p.Z - z);
+        // support vertices up onto moving triangles
+        foreach (var q in st.SelectMany(s => new[] { s.A, s.B, s.C }).Distinct()) foreach (var m in mt) if (Above(m, q, out double z)) Take(z - q.Z);
+        // edge-edge
+        var me = Edges(mt); var se = Edges(st);
+        foreach (var (a, b) in me)
+            foreach (var (c, d) in se)
+                if (EdgeEdge(a, b, c, d, out double za, out double zc)) Take(za - zc);
+        return best;
     }
 
     readonly record struct D3(double X, double Y, double Z);
     readonly record struct Tri(D3 A, D3 B, D3 C);
 
+    static IEnumerable<D3> Verts(TriangleSoup s) => s.Vertices.Select(v => new D3(v.X, v.Y, v.Z)).Distinct();
+
     static List<Tri> Tris(TriangleSoup s, Aabb? footprint) => TrisK(s, footprint).Select(x => x.T).ToList();
 
-    /// <summary>The soup's triangles (with their ordinal k / 3), those wholly outside the footprint seen from above left out.
-    /// One above the footprint stays: it stops nothing, but it is part of what the support has above a contact
-    /// (<see cref="VerticalContact"/>'s first test).</summary>
+    /// <summary>The soup's triangles (with their ordinal k / 3), those wholly outside the footprint or above it left out.</summary>
     static List<(Tri T, int K)> TrisK(TriangleSoup s, Aabb? footprint)
     {
         var r = new List<(Tri, int)>();
@@ -446,11 +452,52 @@ public static class PhysicsReach
             {
                 float x0 = MathF.Min(a.X, MathF.Min(b.X, c.X)), x1 = MathF.Max(a.X, MathF.Max(b.X, c.X));
                 float y0 = MathF.Min(a.Y, MathF.Min(b.Y, c.Y)), y1 = MathF.Max(a.Y, MathF.Max(b.Y, c.Y));
-                if (x1 < f.Min.X || x0 > f.Max.X || y1 < f.Min.Y || y0 > f.Max.Y) continue;
+                float z0 = MathF.Min(a.Z, MathF.Min(b.Z, c.Z));
+                if (x1 < f.Min.X || x0 > f.Max.X || y1 < f.Min.Y || y0 > f.Max.Y || z0 > f.Max.Z) continue;
             }
             r.Add((new Tri(new D3(a.X, a.Y, a.Z), new D3(b.X, b.Y, b.Z), new D3(c.X, c.Y, c.Z)), k / 3));
         }
         return r;
+    }
+
+    static List<(D3, D3)> Edges(List<Tri> tris)
+    {
+        var set = new HashSet<(D3, D3)>();
+        foreach (var t in tris)
+            foreach (var (u, v) in new[] { (t.A, t.B), (t.B, t.C), (t.C, t.A) })
+                set.Add(Compare(u, v) <= 0 ? (u, v) : (v, u));
+        return set.ToList();
+    }
+    static int Compare(D3 u, D3 v) => u.X != v.X ? u.X.CompareTo(v.X) : u.Y != v.Y ? u.Y.CompareTo(v.Y) : u.Z.CompareTo(v.Z);
+
+    /// <summary>Whether p's vertical line meets triangle t (closed, in the xy projection); z = the triangle's height there.
+    /// A triangle seen edge-on from above (zero projected area) is met only through its edges (edge–edge family).</summary>
+    static bool Above(Tri t, D3 p, out double z)
+    {
+        z = 0;
+        double d = (t.B.X - t.A.X) * (t.C.Y - t.A.Y) - (t.C.X - t.A.X) * (t.B.Y - t.A.Y);
+        if (Math.Abs(d) < 1e-12) return false;
+        double u = ((p.X - t.A.X) * (t.C.Y - t.A.Y) - (t.C.X - t.A.X) * (p.Y - t.A.Y)) / d;
+        double v = ((t.B.X - t.A.X) * (p.Y - t.A.Y) - (p.X - t.A.X) * (t.B.Y - t.A.Y)) / d;
+        const double e = 1e-9;
+        if (u < -e || v < -e || u + v > 1 + e) return false;
+        z = t.A.Z + u * (t.B.Z - t.A.Z) + v * (t.C.Z - t.A.Z);
+        return true;
+    }
+
+    /// <summary>Where the xy projections of segments ab and cd cross (non-parallel), the heights of each there.</summary>
+    static bool EdgeEdge(D3 a, D3 b, D3 c, D3 d, out double za, out double zc)
+    {
+        za = zc = 0;
+        double rx = b.X - a.X, ry = b.Y - a.Y, sx = d.X - c.X, sy = d.Y - c.Y;
+        double den = rx * sy - ry * sx;
+        if (Math.Abs(den) < 1e-12) return false;
+        double qx = c.X - a.X, qy = c.Y - a.Y;
+        double t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den;
+        const double e = 1e-9;
+        if (t < -e || t > 1 + e || u < -e || u > 1 + e) return false;
+        za = a.Z + t * (b.Z - a.Z); zc = c.Z + u * (d.Z - c.Z);
+        return true;
     }
 
     // ------------------------------------------------------------------------------------------------ supports and drop
