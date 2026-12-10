@@ -1467,23 +1467,7 @@ internal static class Shell
             emitsRead = Bundle.EmitsRead.Select(e => new { receipt = e.Receipt, path = e.Path }),
             severityTable = Severity?.Source, severityStatus = Severity?.Status,
         },
-        conflicts = new
-        {
-            showAll = ShowAll, total = Ranked.Count, subject = Ranked.Count(r => r.InvolvesTarget), listed = Visible.Count,
-            // RW1-4: the box's words and the other mods' clashes it lists last (none while it is off)
-            box = AllRowsLine(ShowAll && Bundle is not null, ShowAll ? Others().Count : 0),
-            others = (ShowAll ? Others() : Array.Empty<RankedRow>()).Select(r => new { rank = r.Rank, check = r.Row.CheckId, a = r.Row.A, b = r.Row.B, cell = r.Row.Cell }).ToList(),
-            notCompared = ShowAll ? NotCompared().Count : 0,
-            rows = Visible.Select(r => new
-            {
-                rank = r.Rank, identity = r.Row.Identity, check = r.Row.CheckId, kind = r.Row.Kind, a = r.Row.A, b = r.Row.B,
-                refKey = r.Row.RefKey, other = r.Row.OtherKey, cell = r.Row.Cell, refBase = r.Row.RefBaseEditorId, refType = r.Row.RefBaseType,
-                otherType = r.Row.OtherBaseType,
-                keys = new { involvesTarget = r.InvolvesTarget, physical = r.PhysicalGrade, physicalLabel = r.PhysicalLabel,
-                             evidenceGrade = r.EvidenceGrade, evidenceLabel = r.EvidenceLabel, newGrade = r.NewGrade, newLabel = r.NewLabel,
-                             severity = r.Severity, severityLabel = r.SeverityLabel },
-            }),
-        },
+        conflicts = ConflictsState(),
         worklistCells = WorklistCells,
         director = SceneDirector.State(),
         scene = h?.SceneState(),
@@ -1503,6 +1487,41 @@ internal static class Shell
             wallSeconds = h.LastRecheck?.WallSeconds,
         },
     };
+
+    /// <summary>The Conflicts list's part of <see cref="State"/>. W1f (WC-6, RW1e-3): from the same list model the window
+    /// draws: what the scan found and what the list draws of it (<see cref="AccountNow"/>), with the line and "?" words the
+    /// list shows; the mod's rows drawn, by identity; the box's words and the other plugins' rows it draws; the not-compared
+    /// count and its words, box ticked or not.</summary>
+    internal static object ConflictsState()
+    {
+        var account = AccountNow();
+        var (others, othersHidden) = OthersNow();
+        var unknown = NotCompared();
+        var view = ViewNow();
+        var drawn = view is { } v ? v.Scenes.SelectMany(s => s.Rows).Select(e => e.Row.Row.Identity).ToList()
+                                  : ReviewList.For(new LiveSurface(), Visible, Standings, ShowDecided).Select(e => e.Row.Row.Identity).ToList();
+        return new
+        {
+            showAll = ShowAll, showDecided = ShowDecided, showFindingsOnly = ShowFindingsOnly,
+            total = Ranked.Count, subject = Ranked.Count(r => r.InvolvesTarget), listed = Visible.Count,
+            found = account?.Found, listedHere = account?.Listed, account,
+            listedLine = account is null ? null : ListedLine(account), listedWhy = account is null || ListedLine(account) is null ? null : ListedWhy(account),
+            drawn,
+            // RW1-4: the box's words and the other plugins' clashes it lists last (none while it is off)
+            box = AllRowsLine(ShowAll && Bundle is not null, others.Count, othersHidden),
+            others = others.Select(e => new { rank = e.Row.Rank, identity = e.Row.Row.Identity, check = e.Row.Row.CheckId, a = e.Row.Row.A, b = e.Row.Row.B, cell = e.Row.Row.Cell }).ToList(),
+            notCompared = unknown.Count, notComparedWhy = unknown.Count == 0 ? null : NotComparedWhy(unknown),
+            rows = Visible.Select(r => new
+            {
+                rank = r.Rank, identity = r.Row.Identity, check = r.Row.CheckId, kind = r.Row.Kind, a = r.Row.A, b = r.Row.B,
+                refKey = r.Row.RefKey, other = r.Row.OtherKey, cell = r.Row.Cell, refBase = r.Row.RefBaseEditorId, refType = r.Row.RefBaseType,
+                otherType = r.Row.OtherBaseType,
+                keys = new { involvesTarget = r.InvolvesTarget, physical = r.PhysicalGrade, physicalLabel = r.PhysicalLabel,
+                             evidenceGrade = r.EvidenceGrade, evidenceLabel = r.EvidenceLabel, newGrade = r.NewGrade, newLabel = r.NewLabel,
+                             severity = r.Severity, severityLabel = r.SeverityLabel },
+            }),
+        };
+    }
 
     internal static string Dump(WorkbenchHost? h, string path)
     {

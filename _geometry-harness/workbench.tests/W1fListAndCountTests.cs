@@ -49,6 +49,8 @@ public sealed class W1fListAndCountTests
     {
         /// <summary>The words behind the "listed here" line's "?", or null with no such line.</summary>
         internal string? ListedWhy { get; init; }
+        /// <summary>The MCP <c>workbench_state</c> "conflicts" part's live account, as an AI client reads it.</summary>
+        internal JsonElement Mcp { get; init; }
     }
 
     static (string Text, bool Wraps) Words(object? content) => content switch
@@ -115,6 +117,8 @@ public sealed class W1fListAndCountTests
                 {
                     ListedWhy = items.Where(i => Equals(i.Tag, "listed here")).Select(i => ((TextBlock)i.Content).Inlines.OfType<System.Windows.Documents.InlineUIContainer>()
                         .Select(c => (c.Child as Button)?.ToolTip as string).FirstOrDefault()).FirstOrDefault(),
+                    Mcp = JsonDocument.Parse(JsonSerializer.Serialize(StateTools.Project(new LiveSurface(), new[] { "conflicts" }, 1000, 0, null,
+                        new Dictionary<string, DecisionMatch>(StringComparer.OrdinalIgnoreCase), Shell.ShowDecided)["conflicts"])).RootElement.GetProperty("live").Clone(),
                 };
             }
             catch (Exception ex) { failed = ex; }
@@ -341,11 +345,21 @@ public sealed class W1fListAndCountTests
                     }
                     foreach (var (section, said, under) in s.Sections)
                         Assert.True(said == under, $"'{section}' over {under} lines: {where}");
-                    // the state the script reads says what the screen says (WC-6, RW1e-3)
-                    Assert.True(s.State.GetProperty("notCompared").GetInt32() == s.NotComparedDrawn,
-                        $"the state says {s.State.GetProperty("notCompared").GetInt32()} not compared, the screen {s.NotComparedDrawn}: {where}");
-                    var stateOthers = s.State.GetProperty("others").EnumerateArray().Select(o => o.GetProperty("rank").GetInt32()).ToList();
-                    Assert.True(stateOthers.Count == s.Others.Count, $"the state lists {stateOthers.Count} other plugins' rows, the screen {s.Others.Count}: {where}");
+                    // the state the script reads, and the MCP state an AI client reads, say what the screen says (WC-6, RW1e-3)
+                    foreach (var (surface, st) in new[] { ("the script's state", s.State), ("workbench_state", s.Mcp) })
+                    {
+                        Assert.True(st.GetProperty("notCompared").GetInt32() == s.NotComparedDrawn,
+                            $"{surface} says {st.GetProperty("notCompared").GetInt32()} not compared, the screen {s.NotComparedDrawn}: {where}");
+                        var stOthers = st.GetProperty("others").EnumerateArray().Select(o => "row " + o.GetProperty("identity").GetString()).ToList();
+                        Assert.True(stOthers.SequenceEqual(s.Others), $"{surface} lists other plugins' rows {string.Join("; ", stOthers)}, the screen {string.Join("; ", s.Others)}: {where}");
+                        Assert.True(st.GetProperty("found").GetInt32() == s.N && st.GetProperty("listedHere").GetInt32() == drawn.Count,
+                            $"{surface} says found {st.GetProperty("found")}, listed here {st.GetProperty("listedHere")}: {where}");
+                        var stDrawn = st.GetProperty("drawn").EnumerateArray().Select(x => "row " + x.GetString()).ToList();
+                        var mineRows = s.Mine.Where(id => id.StartsWith("row ", StringComparison.Ordinal)).ToList();
+                        Assert.True(stDrawn.Count == mineRows.Count && stDrawn.ToHashSet().SetEquals(mineRows),
+                            $"{surface} says the mod's rows drawn are {string.Join("; ", stDrawn)}: {where}");
+                        Assert.Equal(s.Box, st.GetProperty("box").GetString());
+                    }
                 }
             }
         });

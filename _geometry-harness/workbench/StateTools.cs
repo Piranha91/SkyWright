@@ -1017,9 +1017,12 @@ internal sealed class StateTools
             var holding = ReviewList.ScenesViewFor(s, standings ?? new(StringComparer.OrdinalIgnoreCase), includeDecided, includeFindingsOnly: true)?.Holding;
             var rows = review.Where(e => filter is null || Has(e.Row.Row.Kind) || Has(e.Row.Row.A) || Has(e.Row.Row.B) || Has(e.Row.Row.RefKey) || Has(e.Row.Row.OtherKey)
                                            || Has(e.Row.Row.RefBaseEditorId) || Has(e.Row.Row.OtherBaseEditorId)).ToList();
+            // W1f (WC-6): in the running app, what the scan found and what the window's list draws of it, the box's rows and the
+            // not-compared count, from the list model the window draws (Shell.ConflictsState)
+            var live = s is LiveSurface ? Shell.ConflictsState() : null;
             d["conflicts"] = new
             {
-                total = s.Total, listed = review.Count, hiddenDecided = s.Listed.Count - review.Count, matched = rows.Count, offset, limit,
+                total = s.Total, listed = review.Count, hiddenDecided = s.Listed.Count - review.Count, matched = rows.Count, offset, limit, live,
                 rows = rows.Skip(offset).Take(limit).Select(e => ReviewJson(e, s.OpenRow, sceneOf, holding)),
             };
         }
