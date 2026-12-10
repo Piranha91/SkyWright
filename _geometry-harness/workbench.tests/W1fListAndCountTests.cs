@@ -67,8 +67,13 @@ public sealed class W1fListAndCountTests
     /// <summary>A row N counts: a clash with the load order (standing Conflict); an other issue only when its check counts it.</summary>
     static bool Counts(FindingRow f) => f.Standing == RowScope.Conflict && f.Role != "counted, not a clash";
 
-    /// <summary>Draw the list once under the switches given, on the window's thread, and read it.</summary>
-    internal static Seen Draw(bool box, bool decided, bool findingsOnly)
+    /// <summary>W1g (RW1f-1): the places whose "more other issues" fold the modder has opened (the list's own set, which a click
+    /// on a fold line adds to).</summary>
+    internal static HashSet<int> Opened => (HashSet<int>)typeof(Shell).GetField("ExpandedScenes", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+
+    /// <summary>Draw the list once under the switches given, on the window's thread, and read it; with
+    /// <paramref name="openFolds"/>, every place's "more other issues" fold opened first, as a click on each opens it.</summary>
+    internal static Seen Draw(bool box, bool decided, bool findingsOnly, bool openFolds = false)
     {
         var shell = typeof(Shell);
         var list = (ListBox)shell.GetField("ConflictList", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
@@ -79,6 +84,13 @@ public sealed class W1fListAndCountTests
             try
             {
                 Shell.ShowAll = box; Shell.ShowDecided = decided; Shell.ShowFindingsOnly = findingsOnly;
+                Opened.Clear();
+                if (openFolds)
+                {
+                    // the fold lines as drawn, each clicked once: its place's fold opens
+                    Shell.FillConflicts();
+                    foreach (var fold in list.Items.OfType<ListBoxItem>().Select(i => i.Tag).OfType<FoldTag>().ToList()) Opened.Add(fold.Scene);
+                }
                 Shell.FillConflicts();
                 var items = list.Items.OfType<ListBoxItem>().ToList();
                 var lines = items.Select(i => Words(i.Content).Text).ToList();
@@ -111,7 +123,7 @@ public sealed class W1fListAndCountTests
                 var conflicts = st.GetType().GetProperty("conflicts")!.GetValue(st);
                 var state = JsonDocument.Parse(JsonSerializer.Serialize(conflicts)).RootElement.Clone();
                 var tips = items.Where(i => i.Tag is Scene).Select(i => i.ToolTip as string ?? "").ToList();
-                seen = new Seen($"box {(box ? "on" : "off")}, intended {(decided ? "shown" : "hidden")}, other-issue places {(findingsOnly ? "shown" : "hidden")}",
+                seen = new Seen($"box {(box ? "on" : "off")}, intended {(decided ? "shown" : "hidden")}, other-issue places {(findingsOnly ? "shown" : "hidden")}{(openFolds ? ", every fold opened" : "")}",
                     Launcher.ClashCounts(Shell.Bundle!.Checks, Shell.HeldNow()).Total, mine, others, othersHeading, Words(boxControl.Content).Text, lines,
                     sections, ncDrawn, state, tips)
                 {
@@ -170,7 +182,11 @@ public sealed class W1fListAndCountTests
         var parts = scan.Split('|');
         bool rejected = parts.Length > 1 && parts[1] == "rejected", ownVerdict = parts[0].EndsWith("runcopy-lighting.zip", StringComparison.Ordinal);
         var dir = Path.Combine(Path.GetTempPath(), "w1f-" + Guid.NewGuid().ToString("N"));
-        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", parts[0].Replace('/', Path.DirectorySeparatorChar)), dir);
+        // W1g (RW1f-1): "standin:<name>" is a made-up bundle on w1d-scan (W1gStandIns), read on its brought-up-to-date verdict;
+        // "runcopy" is a copy of the owner's run copy's bundle (WB_RUNCOPY_BUNDLE, never read in place), on its own verdict
+        if (parts[0].StartsWith("standin:", StringComparison.Ordinal)) { W1gStandIns.Make(parts[0]["standin:".Length..], dir); ownVerdict = true; }
+        else if (parts[0] == "runcopy") { CopyTree(Environment.GetEnvironmentVariable("WB_RUNCOPY_BUNDLE")!, dir); ownVerdict = true; }
+        else System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", parts[0].Replace('/', Path.DirectorySeparatorChar)), dir);
         var before = (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity);
         var env = new[] { "WB_WORK", "WB_INSTANCE", "WB_PROFILE", "WB_GAME_DATA" }.ToDictionary(k => k, Environment.GetEnvironmentVariable);
         var work = Path.Combine(dir, "work");
@@ -194,9 +210,18 @@ public sealed class W1fListAndCountTests
         finally
         {
             (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity) = before;
+            ShellCollection.Ui.Value.Invoke(() => Opened.Clear());
             foreach (var (k, v) in env) Environment.SetEnvironmentVariable(k, v);
             try { Directory.Delete(dir, true); } catch { }
         }
+    }
+
+    /// <summary>A copy of a folder, so a run copy is read without anything written into it.</summary>
+    internal static void CopyTree(string from, string to)
+    {
+        foreach (var d in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, d)));
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories)) File.Copy(f, Path.Combine(to, Path.GetRelativePath(from, f)));
     }
 
     /// <summary>RW1e-2: the scan's own object overlap differential receipt on candidate-01 set to not accepted after the bundle
