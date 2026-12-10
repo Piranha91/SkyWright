@@ -200,6 +200,49 @@ public sealed class CheckWordsTests
         }
     }
 
+    /// <summary>RW1-5: V3-1 from a bundle on disk. The owner's run copy (WB_RUNCOPY_BUNDLE, its <c>run/bundle/evidence</c>) read
+    /// by <see cref="BundleConflicts.Read"/> and listed by <see cref="ReportChoice.ListIn"/>; the run's own ledger and receipts
+    /// (<c>run/evaluation</c>) and the checks its entry ran. The switch-on rows are stamped by the reader, folded by the list and
+    /// counted by the launcher, so the tube's held count is the app's, not the test's: switch-on keeps one row of its own
+    /// (the scaffold by the manhole) and holds 13 in overlap rows. Gated: the run copy is not committed; the ungated V3-1
+    /// test above keeps the all-held case.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void RW1_5_the_run_copys_switch_on_tube_counts_its_held_rows_from_the_bundle_on_disk()
+    {
+        const string State = "state.conditional-geometry";
+        var dir = Environment.GetEnvironmentVariable("WB_RUNCOPY_BUNDLE")!;
+        var runFolder = Path.GetFullPath(Path.Combine(dir, "..", "..", ".."));
+        var before = (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity);
+        string? workBefore = Environment.GetEnvironmentVariable("WB_WORK");
+        string work = Path.Combine(Path.GetTempPath(), "rw15-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        Environment.SetEnvironmentVariable("WB_WORK", work);
+        try
+        {
+            var whole = BundleConflicts.Read(dir, "candidate-01", Path.Combine(dir, "verify.json"), "verify: the run copy's own verdict");
+            Shell.Severity = ClashMergeTests.Severity();
+            Shell.Bundle = ReportChoice.ListIn(whole, dir, ReportMode.LoadOrder);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.ShowAll = false; Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
+            var l = new Launcher();
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);
+            Set(nameof(Launcher.RunFolder), runFolder); Set(nameof(Launcher.RunBundle), dir); Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "done");
+            using (var entry = JsonDocument.Parse(File.ReadAllText(Path.Combine(runFolder, "entry.json"))))
+                l.RunChecks.AddRange(entry.RootElement.GetProperty("evaluation").GetProperty("select").EnumerateArray().Select(e => e.GetString()!));
+            var cl = l.Clashes();
+            var m = l.Pipeline(cl!.Value.Per);
+            Assert.Equal("1 to review, 13 held in a row on In the world", ScanPipeline.DoneWord(m.Checks.Single(c => c.Id == State)).Word);
+            Assert.Contains("found clashes", l.TallyNow());
+        }
+        finally
+        {
+            (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity) = before;
+            Environment.SetEnvironmentVariable("WB_WORK", workBefore);
+            try { Directory.Delete(work, true); } catch { }
+        }
+    }
+
     /// <summary>RB0c-2: after a scan of X and Y ticked whole in which nothing of X was checked (X.esp is replaced by a copy in
     /// MO2's overwrite folder), the Start tab's finished line names only Y, from the record runcontrol wrote in the scan's
     /// bundle (<c>fixtures/two-mods-scan</c>: B0c's real app scan of round5/b0c/inst-two, its plan cut to the arms), through
