@@ -50,6 +50,7 @@ internal static class ViewChoices
     internal static void ChooseSnap(string item)
     {
         float grid = SnapGrid, turn = SnapTurn;
+        if (item == SnapShown) return;                     // the snap as it is (both steps' item included)
         if (item == "no snap") grid = turn = 0;
         else if (item.StartsWith("grid ", StringComparison.Ordinal)) grid = float.Parse(item[5..], CultureInfo.InvariantCulture);
         else if (item.StartsWith("turn ", StringComparison.Ordinal)) turn = float.Parse(item[5..].TrimEnd('°'), CultureInfo.InvariantCulture);
@@ -58,14 +59,22 @@ internal static class ViewChoices
         SnapGrid = grid; SnapTurn = turn; Touched();
     }
 
-    /// <summary>The list item a new scene's snap list shows: the grid step when there is one, else the turn step, else none.</summary>
-    internal static int SnapIndex()
+    /// <summary>R26: the snap now in the list's words: "no snap", one step ("grid 32", "turn 15°"), or both ("grid 32, turn 15°").</summary>
+    internal static string SnapShown
     {
-        var items = SnapItems;
-        string word = SnapGrid > 0 ? "grid " + SnapGrid.ToString(CultureInfo.InvariantCulture)
-                    : SnapTurn > 0 ? "turn " + SnapTurn.ToString(CultureInfo.InvariantCulture) + "°" : "no snap";
-        return Math.Max(0, items.ToList().IndexOf(word));
+        get
+        {
+            string grid = "grid " + SnapGrid.ToString(CultureInfo.InvariantCulture), turn = "turn " + SnapTurn.ToString(CultureInfo.InvariantCulture) + "°";
+            return SnapGrid > 0 && SnapTurn > 0 ? grid + ", " + turn : SnapGrid > 0 ? grid : SnapTurn > 0 ? turn : "no snap";
+        }
     }
+
+    /// <summary>R26: the snap list a scene shows: <see cref="SnapItems"/>, and last the two steps together when both are set,
+    /// so the closed list names both (choosing a step keeps the other).</summary>
+    internal static IReadOnlyList<string> SnapList => SnapGrid > 0 && SnapTurn > 0 ? SnapItems.Append(SnapShown).ToList() : SnapItems;
+
+    /// <summary>The item of <see cref="SnapList"/> the snap list shows now (<see cref="SnapShown"/>).</summary>
+    internal static int SnapIndex() => Math.Max(0, SnapList.ToList().IndexOf(SnapShown));
 
     // ---- the frame rate readout and the cell switches -------------------------------------------------------------------
     static bool? _frameRate;

@@ -1646,8 +1646,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal string ChooseSnapItem(string item)
     {
         if (_snapBox is null) throw new InvalidOperationException("this view has no snap list.");
-        if (!ViewChoices.SnapItems.Contains(item)) throw new InvalidOperationException($"'{item}' is not in the snap list; choose one of {string.Join(", ", ViewChoices.SnapItems)}.");
-        _snapBox.SelectedItem = item;
+        if (!ViewChoices.SnapList.Contains(item)) throw new InvalidOperationException($"'{item}' is not in the snap list; choose one of {string.Join(", ", ViewChoices.SnapItems)}.");
+        _snapBox.SelectedIndex = ((IEnumerable<string>)_snapBox.ItemsSource).ToList().IndexOf(item);
         return FormattableString.Invariant($"snap: grid {ViewChoices.SnapGrid} units, turn {ViewChoices.SnapTurn}°");
     }
 
@@ -3565,14 +3565,20 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         row.Children.Add(yesOthers); row.Children.Add(noOthers);
         // item 65: the snap is the modder's, kept between scenes and sessions (ViewChoices owns the list and the choice)
         _input.SnapStep = ViewChoices.SnapGrid; _input.AngleStep = ViewChoices.SnapTurn;
-        var snap = new ComboBox { Margin = new Thickness(4), ToolTip = ViewGestures.SnapTip, ItemsSource = ViewChoices.SnapItems, SelectedIndex = ViewChoices.SnapIndex() };
+        // R26: with a grid and a turn step both set, the list ends with both together, the item it shows
+        var snap = new ComboBox { Margin = new Thickness(4), ToolTip = ViewGestures.SnapTip, ItemsSource = ViewChoices.SnapList, SelectedIndex = ViewChoices.SnapIndex() };
         snap.ToolTipOpening += (_, _) => snap.ToolTip = ViewGestures.SnapTip;
         System.Windows.Automation.AutomationProperties.SetName(snap, "Snap");
         _snapBox = snap;
+        bool filling = false;
         snap.SelectionChanged += (_, _) =>
         {
-            ViewChoices.ChooseSnap((string)snap.SelectedItem);
+            if (filling || snap.SelectedItem is not string item) return;
+            ViewChoices.ChooseSnap(item);
             _input.SnapStep = ViewChoices.SnapGrid; _input.AngleStep = ViewChoices.SnapTurn;
+            filling = true;
+            try { snap.ItemsSource = ViewChoices.SnapList; snap.SelectedIndex = ViewChoices.SnapIndex(); }
+            finally { filling = false; }
             Shell.SetBanner($"snap: grid {_input.SnapStep} units, turn {_input.AngleStep}°");
         };
         row.Children.Add(snap);

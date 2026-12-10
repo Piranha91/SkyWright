@@ -83,7 +83,8 @@ public class ViewChoicesTests
             Assert.False(ViewState.ThroughChoice);
             Assert.Equal(32f, ViewChoices.SnapGrid);
             Assert.Equal(15f, ViewChoices.SnapTurn);
-            Assert.Equal("grid 32", ViewChoices.SnapItems[ViewChoices.SnapIndex()]);   // what a new scene's snap list shows
+            // R26: what a new scene's snap list shows is both steps, not the grid step alone (the turn step snapped unseen)
+            Assert.Equal("grid 32, turn 15°", ViewChoices.SnapList[ViewChoices.SnapIndex()]);
             Assert.Equal(fps, ViewChoices.FrameRate);
             Assert.False(ViewChoices.FarGrid);
             Assert.False(ViewChoices.FollowCamera);
