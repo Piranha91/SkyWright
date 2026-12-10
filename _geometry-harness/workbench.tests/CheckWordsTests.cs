@@ -548,7 +548,9 @@ public sealed class CheckWordsTests
                 Assert.Contains("your load order without the mods has no verified result for this check", on.NotComparedWhy);
                 break;
         }
-        Assert.DoesNotContain(off.Lines, l => l.Contains("could not be compared") || l.StartsWith("Clashes between other plugins"));
+        Assert.DoesNotContain(off.Lines, l => l.StartsWith("Clashes between other plugins"));
+        // RW1d-1: the not-compared line is said with the box off too, the same line; never otherwise
+        Assert.Equal(on.Lines.Where(l => l.Contains("could not be compared")), off.Lines.Where(l => l.Contains("could not be compared")));
         Assert.Equal(off.Counted, on.Counted);
     }
 
@@ -700,6 +702,9 @@ public sealed class CheckWordsTests
         // W1d, rule 2c: the lighting check never compares the two load orders, so its four rows are said in one line, not dropped
         Assert.Equal(new[] { "4 more row(s) could not be compared with your load order without the mods" }, on.Lines);
         Assert.Contains(BundleConflicts.NeverCompared, on.NotComparedWhy);
+        // RW1d-1 (Codex Q19, "one accounted-for row + reason"): with the box off the four rows are not dropped without a word
+        Assert.Equal(new[] { "4 more row(s) could not be compared with your load order without the mods" }, off.Lines);
+        Assert.Contains(BundleConflicts.NeverCompared, off.NotComparedWhy);
         Assert.Equal(off.Counted, on.Counted);
     }
 

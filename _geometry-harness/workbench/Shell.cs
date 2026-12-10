@@ -213,8 +213,8 @@ internal static class Shell
         var line = AllRowsLine(ShowAll && Bundle is not null, others.Count);
         AllRows.Content = Line(line);
         System.Windows.Automation.AutomationProperties.SetName(AllRows, line);
-        if (!ShowAll || Bundle is null) return;
-        if (others.Count > 0)
+        if (Bundle is null) return;
+        if (ShowAll && others.Count > 0)
         {
             // W1d, rule 2: every row listed here was found in both load orders (Shell.Others), so the words say so
             ConflictList.Items.Add(SectionItem($"Clashes between other plugins, not counted ({others.Count})",
@@ -224,7 +224,8 @@ internal static class Shell
             foreach (var e in ReviewList.For(live, others, Standings, true))
                 ConflictList.Items.Add(RowItem(e, $"{++n}. {RowObjects(e.Row)}{OthersWhose(e.Row.Row)}"));
         }
-        // rule 2c: rows the scan could not compare are not clashes of other plugins and not dropped silently: one line
+        // rule 2c: rows the scan could not compare are not clashes of other plugins and not dropped silently: one line, with
+        // the box ticked or not (RW1d-1; Codex Q19: "one accounted-for row + reason")
         var unknown = NotCompared();
         if (unknown.Count == 0) return;
         var said = new TextBlock { TextWrapping = TextWrapping.Wrap };
