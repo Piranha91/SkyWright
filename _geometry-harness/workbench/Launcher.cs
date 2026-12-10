@@ -327,7 +327,7 @@ internal sealed class Launcher : IAsyncDisposable
     internal double? Usual(string? exe) => exe is not null && _first.TryGetValue(exe, out var e) && e.HasNumber ? e.Seconds : null;
 
     /// <summary>The scan's selected mod, for the page's lines.</summary>
-    internal string? ScanMod => Phrase(RunFolder is not null && RunWords.Count > 0 ? RunRecord() is { Count: > 0 } rec ? SkyWright.Core.ScanPlugins.Named(RunMods, rec) : RunWords
+    internal string? ScanMod => Phrase(RunFolder is not null && RunWords.Count > 0 ? RunRecord() is { Count: > 0 } rec ? SkyWright.Core.ScanPlugins.ClashNamed(RunMods, rec) : RunWords
         : Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Words).ToList());
 
     /// <summary>RB0c-2: the record runcontrol wrote of what the finished scan checked (<see cref="ReportChoice.ScanRecord"/>),

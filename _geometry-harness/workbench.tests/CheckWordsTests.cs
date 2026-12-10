@@ -282,6 +282,55 @@ public sealed class CheckWordsTests
         }
     }
 
+    /// <summary>RW1-1: the Start tab's finished line names what its count is about. On B3's real scan of profile P (Sel ticked,
+    /// Sel.esp checked, Sel's own Dup.esp replacing Other's and so not checked as Sel's), the count holds both rows the list
+    /// shows, Sel.esp x Third.esp and Dup.esp x Third.esp (new with Sel), so the line names the mod, not "Sel.esp of Sel".
+    /// Through the app's own reader (verify-bundle, <see cref="BundleConflicts.Read"/>, <see cref="ReportChoice.ListIn"/>),
+    /// <see cref="Launcher.ScanMod"/> and <see cref="StartPage.FinishedLine"/>; fixture <c>fixtures/shadow-scan/bundle-P.zip</c>; ungated.</summary>
+    [Fact]
+    public void RW1_1_the_finished_line_names_the_mod_when_its_count_holds_a_clash_of_a_plugin_of_it_not_checked()
+    {
+        var run = Path.Combine(Path.GetTempPath(), "rw11-" + Guid.NewGuid().ToString("N"));
+        var bundle = Path.Combine(run, "run", "bundle", "evidence");
+        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", "shadow-scan", "bundle-P.zip"), bundle);
+        // the scan's own ledger and the one check's receipts, which the bundle carries, where the run keeps them
+        var eval = Path.Combine(run, "run", "evaluation");
+        Directory.CreateDirectory(Path.Combine(eval, "receipts"));
+        Directory.CreateDirectory(Path.Combine(run, "run", "runlog"));
+        File.Copy(Path.Combine(bundle, "ledger.json"), Path.Combine(eval, "ledger.json"));
+        foreach (var f in Directory.GetFiles(Path.Combine(bundle, "receipts"), Check + "__*.json"))
+            File.Copy(f, Path.Combine(eval, "receipts", Path.GetFileName(f)));
+        var before = (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity);
+        string? workBefore = Environment.GetEnvironmentVariable("WB_WORK");
+        Environment.SetEnvironmentVariable("WB_WORK", Path.Combine(run, "work"));
+        Directory.CreateDirectory(Path.Combine(run, "work"));
+        try
+        {
+            Shell.Severity = ClashMergeTests.Severity();
+            var whole = BundleConflicts.Open(bundle, "candidate-01", Path.Combine(run, "work", "bundle-verify.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol));
+            Shell.Bundle = ReportChoice.ListIn(whole, bundle, ReportMode.LoadOrder);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.ShowAll = false; Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
+            var l = new Launcher();
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);
+            Set(nameof(Launcher.RunFolder), run); Set(nameof(Launcher.RunTask), Task.CompletedTask);
+            l.RunMods.Add("Sel"); l.RunWords.Add("Sel"); l.RunChecks.Add(Check);   // as the main button starts it: Sel ticked whole, object overlap
+            Set(nameof(Launcher.RunBundle), bundle); Set(nameof(Launcher.RunState), "done");
+            // what the fixture builds: the two rows the list shows, one of them Dup.esp's, which the scan did not check as Sel's
+            Assert.Equal("Dup.esp x Third.esp; Sel.esp x Third.esp", string.Join("; ", Shell.Visible.Select(r => $"{r.Row.A} x {r.Row.B}").Order(StringComparer.Ordinal)));
+            var cl = l.Clashes();
+            var m = l.Pipeline(cl?.Per);
+            Assert.Equal("1 check found 2 clashes between Sel and your load order.", StartPage.FinishedLine(l.ScanMod!, m, StartPage.WithClashes(m, cl), cl?.Total, l.OwnIssues()));
+        }
+        finally
+        {
+            (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity) = before;
+            Environment.SetEnvironmentVariable("WB_WORK", workBefore);
+            try { Directory.Delete(run, true); } catch { }
+        }
+    }
+
     static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
         foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())

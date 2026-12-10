@@ -55,14 +55,28 @@ public static class ScanPlugins
     /// <summary>RB0-1, RB0c-2: the ticked mods a sentence about what a scan checked names, in <see cref="Words"/>, in the order
     /// ticked: each mod the record holds with a plugin the scan evaluates as its own (<see cref="ScanPluginsMod.Checked"/>),
     /// so a mod none of whose plugins was checked is never said to have been; every ticked mod when none qualifies (a scan
-    /// with no record of a plugin choice). The scope sentence and the Start tab's finished line both name mods by this rule.</summary>
-    public static List<string> Named(IReadOnlyList<string> ticked, IReadOnlyList<ScanPluginsMod> record)
+    /// with no record of a plugin choice). The scope sentence names mods by this rule; the Start tab's finished line by
+    /// <see cref="ClashNamed"/>.</summary>
+    public static List<string> Named(IReadOnlyList<string> ticked, IReadOnlyList<ScanPluginsMod> record) => Chosen(ticked, record, Words);
+
+    /// <summary>RW1-1: the ticked mods the Start tab's finished line names, chosen as <see cref="Named"/> chooses them, each in
+    /// <see cref="ClashWords"/>, the words for what its count is about.</summary>
+    public static List<string> ClashNamed(IReadOnlyList<string> ticked, IReadOnlyList<ScanPluginsMod> record) => Chosen(ticked, record, ClashWords);
+
+    static List<string> Chosen(IReadOnlyList<string> ticked, IReadOnlyList<ScanPluginsMod> record, Func<ScanPluginsMod, string> words)
     {
         var by = new Dictionary<string, ScanPluginsMod>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in record) by.TryAdd(r.Mod, r);
         var named = ticked.Where(m => by.TryGetValue(m, out var r) && r.Checked.Count > 0).ToList();
-        return (named.Count > 0 ? named : ticked).Select(m => by.TryGetValue(m, out var r) ? Words(r) : m).ToList();
+        return (named.Count > 0 ? named : ticked).Select(m => by.TryGetValue(m, out var r) ? words(r) : m).ToList();
     }
+
+    /// <summary>RW1-1: a ticked mod named in a sentence about the clashes a scan counts as the mod's (the Start tab's finished
+    /// line). A clash is the mod's when it names a checked plugin or is new with the mod; the mod's own copy of a plugin the
+    /// scan does not check (one that replaces a lower mod's or the game's) and its loose files load only with the mod, so
+    /// what they change is counted too, and the mod alone is named. <see cref="Words"/> otherwise: then nothing of the mod
+    /// but its checked plugins differs between the two load orders ("Main.esp of Multi" with Extra.esp left out).</summary>
+    public static string ClashWords(ScanPluginsMod m) => m.LooseFiles || m.NotSeen.Any(u => !u.Replaced) ? m.Mod : Words(m);
 
     /// <summary>The results' line on the plugins checked, or null when every ticked mod was checked as the profile has it:
     /// "Checked only Main.esp of Multi." when a plugin was left out, "Checked Multi with Extra.esp, which MO2 has off."
