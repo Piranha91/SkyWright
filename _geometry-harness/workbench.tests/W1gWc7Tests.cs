@@ -63,9 +63,8 @@ public sealed class W1gWc7Tests
     }
 
     /// <summary>WC-7 (c) / RW1f-4 (b): the switch-on row Dup.esp x Third.esp, found in both load orders, names only Dup.esp of
-    /// S's: it is the mod's (ranked with S's rows) and drawn bold on the Other issues tab. On In the world no other issue's
-    /// line is drawn bold, this one's included (Shell.FillConflicts' "finding" lines, unchanged by W1f), so the "both tabs"
-    /// of WC-7's words holds for the ranking on both and for bold on the Other issues tab.</summary>
+    /// S's: it is the mod's (ranked with S's rows) and drawn bold on both tabs, Other issues and In the world (W1i rule 1:
+    /// In the world draws an other issue in the weight the Other issues tab draws it; before W1i it was plain there).</summary>
     [Fact]
     public void W1g_WC7_c_an_other_issue_found_in_both_naming_the_mods_winning_plugin_is_bold_on_the_other_issues_tab()
     {
@@ -77,7 +76,7 @@ public sealed class W1gWc7Tests
             Assert.True(ranked.InvolvesTarget, "the switch-on row naming Dup.esp is not ranked as S's");
             Assert.Equal(FontWeights.SemiBold, Weights("FindingList", Shell.FillFindings)[R1]);
             var world = Weights("ConflictList", () => { Shell.ShowAll = false; Shell.ShowFindingsOnly = false; Shell.FillConflicts(); });
-            Assert.Equal(FontWeights.Normal, world[R1]);
+            Assert.Equal(FontWeights.SemiBold, world[R1]);
         });
     }
 }

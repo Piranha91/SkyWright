@@ -931,7 +931,7 @@ internal static class Shell
                     "header" => new ListBoxItem { Content = Line(it.Text), Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
                     "section" => SectionItem(it.Text, it.Tip),
                     "row" => RowItem((ReviewEntry)it.Tag!, it.Text + (it.Tag is ReviewEntry re ? AppearsWith(re.Row.Row) : ""), it.Tip),
-                    "finding" => new ListBoxItem { Content = Wrapped(it.Text.TrimStart() + (it.Tag is RankedFinding rf ? AppearsWith(rf) : "")), Tag = it.Tag, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
+                    "finding" => WorldFindingItem((RankedFinding)it.Tag!, it.Text.TrimStart() + AppearsWith((RankedFinding)it.Tag!), it.Tip),
                     "fold" => new ListBoxItem { Content = Line(it.Text), Tag = it.Tag, FontStyle = FontStyles.Italic, Foreground = Brushes.LightSkyBlue },
                     _ => new ListBoxItem { Content = Line(it.Text), FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                 });
@@ -974,6 +974,23 @@ internal static class Shell
         if (e.Standing.Standing == Standing.Reconsider) item.Foreground = Brushes.Salmon;
         else if (e.Decision is not null) item.Foreground = Brushes.DarkGray;
         return item;
+    }
+
+    /// <summary>W1i (rule 1): an other issue's line In the world, in the weight the Other issues tab draws the same row
+    /// (<see cref="Weigh"/>); one that is not the mod's stays grey.</summary>
+    static ListBoxItem WorldFindingItem(RankedFinding f, string text, string? tip)
+    {
+        var item = new ListBoxItem { Content = Wrapped(text), Tag = f, ToolTip = tip };
+        Weigh(item, f);
+        if (!f.InvolvesTarget) item.Foreground = Brushes.DarkGray;
+        return item;
+    }
+
+    /// <summary>W1i (rule 1): an other issue's weight, the same on both tabs: semi-bold when it is the mod's (its ranking's
+    /// <see cref="RankedFinding.InvolvesTarget"/>, the row's stamped standing the counts read), as a clash row is.</summary>
+    static void Weigh(ListBoxItem item, RankedFinding f)
+    {
+        if (f.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
     }
 
     /// <summary>The Findings tab: read-only, ranked; a clickable row opens the viewer, any other says why in the banner.</summary>
@@ -1078,7 +1095,7 @@ internal static class Shell
         var body = new StackPanel { Margin = new Thickness(14, 0, 0, 0) };
         body.Children.Add(head); body.Children.Add(detail);
         var item = new ListBoxItem { Content = body, Tag = f };
-        if (f.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
+        Weigh(item, f);
         if (f.Row.Role == "incomplete") item.Foreground = Brushes.DarkOrange;
         return item;
     }
