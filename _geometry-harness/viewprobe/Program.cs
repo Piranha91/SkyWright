@@ -1227,15 +1227,6 @@ if (winRefsDump is not null && (worklistPaths.Count > 0 || (dumpCellsFile is not
 { Console.Error.WriteLine("--winning-refs-dump takes its cells from ONE place: a positional cell, or --cells FILE; not a worklist."); return 1; }
 if (dumpTerrain && (!textured || !drawTerrain))
 { Console.Error.WriteLine("--dump-terrain needs the textured renderer's terrain walk: give --eye and --look, and not --no-terrain."); return 1; }
-// item 60, R67: the checked plugins' masters are the scan's own scope (SkyWright.Workbench ScanScope: the masters down the
-// whole chain), passed with --checked-masters; viewprobe reads no header for them. V2-1: an empty value is a known empty set;
-// only a --checked with no --checked-masters at all is refused. RI1-1: refused with the other argument checks, before the
-// load order is read.
-if (checkedScope.Refusal is { } noMasters)
-{
-    Console.Error.WriteLine(noMasters);
-    return 1;
-}
 if (!positionalTarget && worklistPaths.Count == 0 && !(winRefsDump is not null && dumpCellsFile is not null))
 { Console.Error.WriteLine("no cell given. Pass a CellEditorID/FormID as the first argument, or --worklist FILE to take the cells from a shot list."); return 1; }
 
@@ -1484,6 +1475,15 @@ var refEditorIdAll = new Dictionary<FormKey, string>();
 // a persistent plane merges into the scene by position, after the walk has decided its cell). The
 // plugins that contribute refs to the TARGET cell and are not a base master make it "contested".
 var planeMarkerKey = new FormKey(ModKey.FromNameAndExtension("Skyrim.esm"), 0x17);
+// item 60, R67: the checked plugins' masters are the scan's own scope (SkyWright.Workbench ScanScope: the masters down the
+// whole chain), passed with --checked-masters; viewprobe reads no header for them. V2-1: an empty value is a known empty set;
+// only a --checked with no --checked-masters at all is refused. Codex Q30: refused here, where a scene's planes are about to
+// be read, after every earlier refusal and after --emit-bats, which draws no plane (each keeps its outcome and exit code).
+if (checkedScope.Refusal is { } noMasters)
+{
+    Console.Error.WriteLine(noMasters);
+    return 1;
+}
 var planeHist = new Dictionary<FormKey, ViewProbe.PlaneHistory>();
 var cellContestedBy = new List<string>();
 var planePlacers = new ViewProbe.PlanePlacers();   // item 60, R63: every plugin placing references in each drawn cell, by the records alone
