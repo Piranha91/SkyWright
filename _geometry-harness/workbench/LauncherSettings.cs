@@ -88,6 +88,31 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
         }
     }
 
+    /// <summary>V3-2: the choices to keep after a start that restored none (the file could not be read then). What the session
+    /// changed since that start (<paramref name="now"/> against <paramref name="start"/>, entry by entry: one colour, one
+    /// control, one view switch) is taken from <paramref name="now"/>; everything else from the file as it is now
+    /// (<paramref name="saved"/>). The instance, profile and folders are <paramref name="now"/>'s.</summary>
+    internal static LauncherSettings Merge(LauncherSettings start, LauncherSettings now, LauncherSettings saved)
+    {
+        static System.Text.Json.Nodes.JsonNode? Node(LauncherSettings s) => JsonSerializer.SerializeToNode(s with { Controller = null }, Json);
+        static System.Text.Json.Nodes.JsonNode? Take(System.Text.Json.Nodes.JsonNode? b, System.Text.Json.Nodes.JsonNode? c, System.Text.Json.Nodes.JsonNode? f)
+        {
+            if (System.Text.Json.Nodes.JsonNode.DeepEquals(b, c)) return f?.DeepClone();              // not changed this session
+            if (c is not System.Text.Json.Nodes.JsonObject co || f is not System.Text.Json.Nodes.JsonObject fo
+                || b is not (null or System.Text.Json.Nodes.JsonObject)) return c?.DeepClone();       // changed: this session's
+            var bo = b as System.Text.Json.Nodes.JsonObject;
+            var o = new System.Text.Json.Nodes.JsonObject();
+            foreach (var key in co.Select(p => p.Key).Union(fo.Select(p => p.Key)).Union(bo?.Select(p => p.Key) ?? []).Distinct().ToList())
+                if (Take(bo?[key], co[key], fo[key]) is { } v) o[key] = v;
+            return o.Count == 0 ? null : o;
+        }
+        var merged = Take(Node(start), Node(now), Node(saved)) as System.Text.Json.Nodes.JsonObject ?? new();
+        return (merged.Deserialize<LauncherSettings>(Json) ?? now) with
+        {
+            Instance = now.Instance, Profile = now.Profile, Game = now.Game, Output = now.Output, WorkFolder = now.WorkFolder, Controller = null,
+        };
+    }
+
     /// <summary>Whether the settings file's folder can be written, said before anything is opened; null when it can.</summary>
     internal static string? CannotWrite(string path)
     {

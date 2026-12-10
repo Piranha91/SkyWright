@@ -497,14 +497,39 @@ internal sealed class Launcher : IAsyncDisposable
             where = before is null ? new LauncherSettings(null, null, null, null, null)
                   : new LauncherSettings(before.Instance, before.Profile, before.Game, before.Output, before.WorkFolder);
         }
-        SettingsNote = LauncherSettings.Save(SettingsPath, where with
+        string? back = null;
+        // V3-2: the start could not read the file, so no choice was restored: the file's are taken back first, with what this
+        // session changed since, so the defaults the session started with are never written over them
+        if (_unrestored is { } start)
         {
-            Weather = WeatherChoice.Current, Clouds = WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
-            DragonLanding = DragonLandingChoice.Word(DragonLandingChoice.Current),
-            Report = Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
-            NavColours = Workbench.NavColours.Word(Workbench.NavColours.Current), Colours = Palette.ToSettings(), Controls = ViewGestures.ToSettings(), View = ViewChoices.ToSettings(),
-        }) ?? (_restoring ? SettingsNote : why);   // R21: what could not be read, and where the file was kept, is said when it is written over
+            _unrestored = null;
+            if (before is not null)
+            {
+                var said = new List<string>();
+                var refused = new List<string>();
+                RestoreChoices(LauncherSettings.Merge(start, ChoicesNow(where), before), said, refused);
+                back = refused.Count == 0 ? ChoicesBackNote : ChoicesBackNote + " " + char.ToUpperInvariant(refused[0][0]) + string.Join("; ", refused)[1..] + ".";
+            }
+        }
+        SettingsNote = LauncherSettings.Save(SettingsPath, ChoicesNow(where))
+            ?? back ?? (_restoring ? SettingsNote : why);   // R21: what could not be read, and where the file was kept, is said when it is written over
     }
+
+    /// <summary>The settings to write: <paramref name="where"/> with every choice this session holds now.</summary>
+    LauncherSettings ChoicesNow(LauncherSettings where) => where with
+    {
+        Weather = WeatherChoice.Current, Clouds = WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
+        DragonLanding = DragonLandingChoice.Word(DragonLandingChoice.Current),
+        Report = Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
+        NavColours = Workbench.NavColours.Word(Workbench.NavColours.Current), Colours = Palette.ToSettings(), Controls = ViewGestures.ToSettings(), View = ViewChoices.ToSettings(),
+    };
+
+    /// <summary>V3-2: the choices this session held when its start could not read the settings file (none restored), until
+    /// the first change finds the file readable again; null once restored.</summary>
+    LauncherSettings? _unrestored;
+
+    /// <summary>V3-2: what a change says when it is the first saved after a start that could not read the settings file.</summary>
+    internal const string ChoicesBackNote = "the saved settings can be read now: the last session's choices are back with this change, and the 3D view takes them when the next scene opens.";
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
     internal void RememberWeather() => Remember();
@@ -570,6 +595,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         SettingsNote = LauncherSettings.CannotWrite(SettingsPath);   // R97: said before anything is restored, as RestoreAsync says it
         var (s, why, _) = LauncherSettings.Load(SettingsPath);
+        _unrestored = s is null && why is not null ? ChoicesNow(new LauncherSettings(null, null, null, null, null)) : null;   // V3-2
         if (s is null) { if (why is not null) SettingsNote = why; return why; }
         var said = new List<string>();
         var refused = new List<string>();
@@ -599,6 +625,7 @@ internal sealed class Launcher : IAsyncDisposable
         RestoreDetail = null;
         SettingsNote = LauncherSettings.CannotWrite(SettingsPath);
         var (s, why, _) = LauncherSettings.Load(SettingsPath);
+        _unrestored = s is null && why is not null ? ChoicesNow(new LauncherSettings(null, null, null, null, null)) : null;   // V3-2
         if (s is null && why is not null) { SettingsNote = why; return why; }
         var gone = GoneEngineNote(s);                                 // read before anything is written back
         if (s is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }
