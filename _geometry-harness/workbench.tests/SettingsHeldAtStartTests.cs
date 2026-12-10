@@ -69,7 +69,7 @@ public class SettingsHeldAtStartTests : IDisposable
         string said;
         using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None)) said = await l.RestoreAsync();
         Assert.StartsWith($"the saved settings at '{SettingsFile}' could not be read (", said);
-        Assert.EndsWith("so nothing was restored and they will not be written over; close what holds the file and start SkyWright again.", said);
+        Assert.EndsWith("so nothing was restored and they will not be written over; once what holds the file lets go of it, your first change brings them back.", said);
         ChangeAfterRelease(l);
     }
 

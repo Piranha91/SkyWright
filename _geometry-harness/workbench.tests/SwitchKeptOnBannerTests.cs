@@ -79,7 +79,7 @@ public class SwitchKeptOnBannerTests : IDisposable
             Assert.False(ViewChoices.FarGrid);                                   // restored
             using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None)) Click(Far, true);
             Assert.True(ViewChoices.FarGrid);
-            Assert.Equal("Far grid shown. Not saved yet: another program has the settings file open. Your change is kept and saved with your next one once it is closed.", Banner.Line);
+            Assert.Equal("Far grid shown. Not saved yet: another program has the settings file open.", Banner.Line);
             Assert.StartsWith($"The settings file '{SettingsFile}' could not be read (", Banner.More);
             Assert.Contains("\"farGrid\": false", File.ReadAllText(SettingsFile));   // not saved, as said
         });

@@ -23,7 +23,7 @@ public class NotKeptCarriedTests : IDisposable
     public void Dispose() { Reset(); Directory.Delete(_root, recursive: true); }
     static void Reset() { ViewChoices.FromSettings(null); Palette.FromSettings(null); ViewGestures.FromSettings(null); }
 
-    const string HeldLine = "Not saved yet: another program has the settings file open. Your change is kept and saved with your next one once it is closed.";
+    const string HeldLine = "Not saved yet: another program has the settings file open.";
     const string FarSaid = "Far grid 9x9 shown (uLargeRefLODGridSize 9): building 3 cell(s), nearest first, 0 freed, 25 held";
 
     // the cells the switch queued, built one a frame as BuildNextCell builds them

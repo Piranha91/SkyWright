@@ -379,8 +379,8 @@ public sealed class LauncherUiTests : IDisposable
         File.Delete(path + ".tmp");
         // the settings file itself held by another program
         using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
-            Assert.Equal(new KeptNote("Not saved yet: another program has the settings file open. It is saved with your next change.",
-                    $"The settings file '{path}' is in use by another program (another SkyWright?), so this change is not saved yet. It is in use now, and saved with your next change once that program lets go of the file."),
+            Assert.Equal(new KeptNote("Not saved yet: another program has the settings file open.",
+                    $"The settings file '{path}' is in use by another program (another SkyWright?), so this change is not saved yet. It is in use now. It is saved with the next change you make after that program lets go of the file; if you close SkyWright first, it is not kept."),
                 LauncherSettings.Save(path, s with { Output = "X:/Other" }));
         Assert.Empty(Directory.EnumerateFiles(_root, "r21-*.tmp"));                    // its own temp file is gone
         Assert.Equal(s, LauncherSettings.Load(path).Settings);                          // and the file is as it was

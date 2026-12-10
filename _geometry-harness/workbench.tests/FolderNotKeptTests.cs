@@ -87,7 +87,7 @@ public sealed class FolderNotKeptTests : IDisposable
     {
         var folder = _inst + "-out2";
         var (line, colour, tip) = TypeOutput(folder, held: true);
-        Assert.Equal("In use now. Not saved yet: another program has the settings file open. Your change is kept and saved with your next one once it is closed.  ?", line);
+        Assert.Equal("In use now. Not saved yet: another program has the settings file open.  ?", line);
         Assert.Equal((Color)ColorConverter.ConvertFromString(Theme.HeldBack), colour);   // not the green "in use" mark
         Assert.StartsWith($"The Output Folder is '{folder}'", tip);
         Assert.Contains($"The settings file '{SettingsFile}' could not be read (", tip);

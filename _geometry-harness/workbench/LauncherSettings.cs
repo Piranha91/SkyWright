@@ -73,12 +73,12 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             if (!midSession)
-                return (null, $"the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so nothing was restored and they will not be written over; close what holds the file and start SkyWright again.", false, null);
+                return (null, $"the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so nothing was restored and they will not be written over; once what holds the file lets go of it, your first change brings them back.", false, null);
             var detail = $"The settings file '{Path.GetFullPath(path)}' could not be read ({ex.Message.TrimEnd('.')}), and it is not written over while it cannot be read. "
-                       + "Your change is in use now, and saved with your next change once the file can be read.";
+                       + "Your change is in use now. ";
             return (null, null, false, InUse(ex)
-                ? new KeptNote("Not saved yet: another program has the settings file open. Your change is kept and saved with your next one once it is closed.", detail + " Close the program that holds it (another SkyWright?).")
-                : new KeptNote("Not saved yet: SkyWright can't read its settings file. Your change is kept and saved with your next one once it can.", detail + " Let SkyWright read the file, or remove it."));
+                ? new KeptNote(HeldLine, detail + AfterRelease("that program closes the file") + " Close the program that holds it (another SkyWright?).")
+                : new KeptNote(UnreadLine, detail + AfterRelease("the file can be read") + " Let SkyWright read the file, or remove it."));
         }
         try { return (JsonSerializer.Deserialize<LauncherSettings>(text, Json), null, true, null); }
         catch (JsonException whole)
@@ -106,7 +106,7 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 var why = $"the saved settings at '{path}' {what}; the file could not be kept aside as '{Path.GetFileName(aside)}' ({ex.Message.TrimEnd('.')}), so it will not be written over: fix or remove it.";
-                return (read, why, false, midSession ? new KeptNote("Not saved yet: SkyWright can't read its settings file. Your change is kept and saved with your next one once it can.", Callout.Sentence(why)) : null);
+                return (read, why, false, midSession ? new KeptNote(UnreadLine, Callout.Sentence(why) + " " + AfterRelease("the file can be read")) : null);
             }
             return (read, $"the saved settings at '{path}' {what}; the file as it was is kept as '{Path.GetFileName(aside)}'.", true, null);
         }
@@ -238,8 +238,8 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
         {
             TryDelete(tmp);
             if (InUse(path))
-                return new KeptNote("Not saved yet: another program has the settings file open. It is saved with your next change.",
-                    $"The settings file '{Path.GetFullPath(path)}' is in use by another program (another SkyWright?), so {what} is not saved yet. It is in use now, and saved with your next change once that program lets go of the file.");
+                return new KeptNote(HeldLine,
+                    $"The settings file '{Path.GetFullPath(path)}' is in use by another program (another SkyWright?), so {what} is not saved yet. It is in use now. " + AfterRelease("that program lets go of the file"));
             // the system's message names this write's own temp file; the modder knows only the settings file
             // (as the system writes it: the full path, which a path given with forward slashes is not)
             var full = Path.GetFullPath(path);
@@ -247,7 +247,25 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
             var dir = Path.GetDirectoryName(full)!;
             return new KeptNote(Callout.Sentence($"{what} is not kept for next time: SkyWright can't save its settings"),
                 $"The settings file '{full}' could not be written ({message.TrimEnd('.')}). "
-                + (Directory.Exists(dir) ? "Make its folder writable, or run SkyWright from a folder you can write." : $"Its folder '{dir}' does not exist: run SkyWright from a folder you can write."));
+                + (!Directory.Exists(dir) ? $"Its folder '{dir}' does not exist: run SkyWright from a folder you can write."
+                   : ReadOnlyFile(full) ? "The file is marked read-only: clear that mark in its properties, or remove the file."
+                   : "Make its folder writable, or run SkyWright from a folder you can write."));
         }
     }
+
+    /// <summary>RS1b-9: the settings file itself is marked read-only (its folder may be writable).</summary>
+    static bool ReadOnlyFile(string path)
+    {
+        try { return File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>RS1b-4, RS1b-10: the lines a change not saved yet says, each written once; what happens next is behind their
+    /// "?" (<see cref="AfterRelease"/>).</summary>
+    internal const string HeldLine = "Not saved yet: another program has the settings file open.",
+                          UnreadLine = "Not saved yet: SkyWright can't read its settings file.";
+
+    /// <summary>RS1b-4: when a change not saved yet is saved, and when it is lost: nothing retries on its own.</summary>
+    static string AfterRelease(string when) =>
+        $"It is saved with the next change you make after {when}; if you close SkyWright first, it is not kept.";
 }
