@@ -312,7 +312,7 @@ public static partial class SelfTest
                            "Extra.esp of Multi is replaced by the copy in MO2's overwrite folder, so this check cannot see it; this check loads that copy as if "
                            + "checked, which MO2 has off. Lib.esm and Main.esp of Multi edits 1 interior (Room); no other enabled plugin besides the base game "
                            + "touches those cells or the 2 cells around them (persistent references placed into those cells are not read). No placed object "
-                           + "uses any of its meshes.")
+                           + "uses any of Multi's meshes.")
                    ?? Same("not seen", Unseen(rec), "Extra.esp in overwrite, replaced");
         });
         Case("case p59u V1-2b: a ticked plugin whose copy replaces a lower mod's, which loads without the mod too, is not named checked, and the scan says why", () =>
@@ -332,7 +332,7 @@ public static partial class SelfTest
                            "Main.esp of Multi replaces the Main.esp in Lower, which still loads without Multi, so this check compares its objects only in the "
                            + "cells the checked plugins edit. Lib.esm of "
                            + "Multi edits 1 interior (Room); no other enabled plugin besides the base game touches those cells or the 2 cells around them "
-                           + "(persistent references placed into those cells are not read). No placed object uses any of its meshes.")
+                           + "(persistent references placed into those cells are not read). No placed object uses any of Multi's meshes.")
                    ?? Same("not seen", Unseen(rec), "Main.esp in Lower, not replaced");
         });
         // RB0-1: two whole mods ticked, one of which has every plugin unseen; the results' headline says so, and the scope

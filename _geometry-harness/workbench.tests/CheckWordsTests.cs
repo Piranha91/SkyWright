@@ -308,6 +308,20 @@ public sealed class CheckWordsTests
         Assert.Equal("No check found a clash between X (none of its plugins checked) and your load order.", line);
     }
 
+    /// <summary>RW1-2: a ticked mod with no plugin whose loose files the scan loads (a mesh mod) is part of what was scanned and
+    /// is named. Real runcontrol scans of round5/w1b/inst-mesh (M: one loose mesh, no plugin; X.esp replaced by MO2's overwrite
+    /// copy; Y an ordinary plugin mod): X and M ticked (fixtures/mesh-scan/xm.zip) names M alone; X, Y and M ticked
+    /// (xym.zip) names Y and M. Through the same path as RW1-1; ungated.</summary>
+    [Theory]
+    [InlineData("xm", "No check found a clash between M and your load order.", "X", "M")]
+    [InlineData("xym", "No check found a clash between Y and 1 more mod and your load order.", "X", "Y", "M")]
+    public void RW1_2_a_ticked_mesh_mod_is_named_in_the_finished_line(string scan, string want, params string[] mods)
+    {
+        var (line, rows) = FinishedOn(Path.Combine("mesh-scan", scan + ".zip"), mods);
+        Assert.Equal("", rows);
+        Assert.Equal(want, line);
+    }
+
     /// <summary>A real scan bundle (zipped whole) opened as the app opens it, with the scan's own ledger and object overlap
     /// receipts where the run keeps them, the mods ticked whole in the order given; the Start tab's finished line, through
     /// <see cref="Launcher.ScanMod"/>, <see cref="Launcher.Clashes"/> and <see cref="StartPage.FinishedLine"/>, and the rows the

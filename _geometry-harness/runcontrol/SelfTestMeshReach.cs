@@ -86,12 +86,16 @@ public static partial class SelfTest
             "Tex has no plugin; whether a placed object uses a mesh it changes is not known: 1 plugin(s) could not be read (X.esp)."));
         Case("mesh reach: a plugin selection's mesh clause, credited, changing nothing, none used, unknown, and no folder", () =>
             Same("credited", ScopeRules.MeshClause(ReachDoc(true, 2, ReachFolder("M", refs: 2, credited: 2))),
-                 " Its meshes: 2 placed objects use one that wins and differs from the one it replaces.")
+                 " M's meshes: 2 placed objects use one that wins and differs from the one it replaces.")
             ?? Same("nothing changed", ScopeRules.MeshClause(ReachDoc(true, 0, ReachFolder("M", refs: 1, equal: 1))),
-                 " No placed object uses a mesh it changes: of the 1 placed object that uses one of its meshes, 1 gets the same bytes it had without it.")
-            ?? Same("none used", ScopeRules.MeshClause(ReachDoc(true, 0, ReachFolder("M"))), " No placed object uses any of its meshes.")
+                 " No placed object uses a mesh M changes: of the 1 placed object that uses one of M's meshes, 1 gets the same bytes it had without it.")
+            ?? Same("none used", ScopeRules.MeshClause(ReachDoc(true, 0, ReachFolder("M"))), " No placed object uses any of M's meshes.")
+            // RW1-2: whose meshes, when a plugin mod with no mesh is ticked beside the mesh mod (round5/w1b/runs/xym), and two mesh mods
+            ?? Same("beside a plugin mod", ScopeRules.MeshClause(ReachDoc(true, 0, ReachFolder("M"), new PyDict(ReachFolder("Y")) { ["meshFiles"] = 0L })),
+                 " No placed object uses any of M's meshes.")
+            ?? Same("two mesh mods", ScopeRules.MeshClause(ReachDoc(true, 0, ReachFolder("M"), ReachFolder("N"))), " No placed object uses any of the meshes of M and N.")
             ?? Same("unknown", ScopeRules.MeshClause(ReachDoc(false, 0, ReachFolder("M"))),
-                 " Whether a placed object uses a mesh it changes is not known: 1 plugin(s) could not be read (X.esp).")
+                 " Whether a placed object uses a mesh M changes is not known: 1 plugin(s) could not be read (X.esp).")
             ?? (ScopeRules.MeshClause(ReachDoc(true, 0)) is null ? null : "a clause for arms that differ by no folder")
             ?? (ScopeRules.MeshClause(ReachDoc(true, 0, new PyDict(ReachFolder("M")) { ["meshFiles"] = 0L })) is null ? null : "a clause for a folder with no mesh"));
 

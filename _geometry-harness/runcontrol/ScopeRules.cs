@@ -173,13 +173,20 @@ public static class ScopeRules
     /// null otherwise.</summary>
     public static string? MeshClause(PyDict reach)
     {
-        if (Py.ListOrEmpty(reach.Get("folders")).Count == 0) return null;
+        var folders = Py.ListOrEmpty(reach.Get("folders")).Select(Py.D).ToList();
+        if (folders.Count == 0) return null;
         var r = Read(reach);
         if (r.Meshes == 0 && r.Loaded == 0 && r.Refs == 0) return null;   // a plugin mod that ships no mesh: nothing to say about meshes
-        if (r.Credited > 0) return $" Its meshes: {Count(r.Credited, "placed object")} {Use(r.Credited)} one that wins and differs from the one it replaces.";
-        if (!r.Complete) return $" Whether a placed object uses a mesh it changes is not known: {r.Why}.";
-        if (r.Refs == 0) return " No placed object uses any of its meshes.";
-        return $" No placed object uses a mesh it changes: of the {Count(r.Refs, "placed object")} that {Use(r.Refs)} one of its meshes, {Split(r)}.";
+        // RW1-2: whose meshes, by the reach's own folders (a mesh mod ticked beside a plugin mod is named, never "its" after
+        // the plugin mod's sentence): those holding a mesh file or a loaded archive
+        var named = folders.Where(f => N(f, "meshFiles") > 0 || Py.ListOrEmpty(Py.DictOrEmpty(f.Get("archives")).Get("loaded")).Count > 0)
+                           .Select(f => PyText.Str(f.Get("name"))).ToList();
+        if (named.Count == 0) named = folders.Select(f => PyText.Str(f.Get("name"))).ToList();
+        string who = ScanPlugins.Names(named), whose = named.Count == 1 ? $"{who}'s meshes" : $"the meshes of {who}", changes = named.Count == 1 ? "changes" : "change";
+        if (r.Credited > 0) return $" {char.ToUpperInvariant(whose[0])}{whose[1..]}: {Count(r.Credited, "placed object")} {Use(r.Credited)} one that wins and differs from the one it replaces.";
+        if (!r.Complete) return $" Whether a placed object uses a mesh {who} {changes} is not known: {r.Why}.";
+        if (r.Refs == 0) return $" No placed object uses any of {whose}.";
+        return $" No placed object uses a mesh {who} {changes}: of the {Count(r.Refs, "placed object")} that {Use(r.Refs)} one of {whose}, {Split(r)}.";
     }
 
     /// <summary>The list files the scope stage writes beside each arm's scope for scopeprobe's --target-file and
