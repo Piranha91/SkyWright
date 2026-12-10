@@ -2123,7 +2123,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             ? "An interior is lit by its own cell lighting; the weather lights exteriors."
             : "The weather that lights the scene: its sky, clouds, sun, ambient light and fog. Clear is a clear blue sky (SkyrimClear_A); "
               + "This area's weather is what the game most often shows here (its region's most likely weather); or pick any weather of the load order. "
-              + "A change re-lights the scene without loading any cell again, and is remembered for the next session.";
+              + "A change re-lights the scene without loading any cell again.";
         // a remembered weather this load order does not have: Clear instead, said once
         if (WeatherChoice.Missing(WeatherChoice.Current))
         {
@@ -2136,7 +2136,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Padding = new Thickness(6, 1, 6, 1), Focusable = false, IsEnabled = !_opt.Interior,
             ToolTip = _opt.Interior ? "An interior has no sky."
                 : "Draw the weather's clouds in the sky. Off (the default) keeps the sky, sun, moons and stars and leaves the clouds out, "
-                  + "so they do not draw the eye. A change re-draws the sky without loading any cell again, and is remembered for the next session." };
+                  + "so they do not draw the eye. A change re-draws the sky without loading any cell again." };
         ToolTipService.SetShowOnDisabled(_cloudsButton, true);
         _cloudsButton.Click += (_, _) => { var said = SetClouds(_cloudsButton.IsChecked == true); Shell.SetBanner(said.Line, said.More); };
         _weatherBox.SelectionChanged += (_, _) =>
