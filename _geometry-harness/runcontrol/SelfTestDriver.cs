@@ -577,6 +577,43 @@ public static partial class SelfTest
             }
             finally { ChildLaunch.RunJob = saved; }
         });
+        Case("stages: RB0c-7 a changed copy of a plugin that only the arm without the selection loads is not answered with a reused preparation", () =>
+        {
+            // Sel's Dup.esp replaces Other's; the without arm loads Other's. Other's copy changes in content, not in size or time.
+            using var t = new Temp();
+            var (inst, game) = World(t, ShadowMods, ShadowEnabled, ShadowPlugins);
+            var entry = InPlaceEntry(inst, game, ["Sel"], ["geometry.object-overlap"]);
+            var res = new RunContext(entry, new PyDict(), t.At("work/r1/run")).Resolve();
+            var launched = new List<string>();
+            ChildLaunch.RunJob = (_, _, _, job) => StandInScopeprobe(res, job, launched);
+            try
+            {
+                (int exit, string stdout, string stderr) Run(string name) =>
+                    Drive(new Driver { OpenRun = QuietRun, SetsRunLogFolder = false, MakeContext = a => new RunContext(entry, new PyDict(), a.Out!) },
+                          new PipelineArgs(Entry: "e.json", Out: t.At($"work/{name}/run"), Through: "scope", ReusePreparationFrom: t.At("work")));
+                var first = Run("r1");
+                if (first.exit != Exit.Ok) return $"the first run: exit {first.exit}: {first.stdout}{first.stderr}";
+                string lower = PyPath.Join(inst, "mods", "Other", "Dup.esp");
+                var before = (new FileInfo(lower).Length, File.GetLastWriteTimeUtc(lower), Hashing.Sha256File(lower));
+                byte[] bytes = File.ReadAllBytes(lower);
+                bytes[^1] ^= 0xFF;   // the last byte of a master's DATA: same size, other content
+                File.WriteAllBytes(lower, bytes);
+                File.SetLastWriteTimeUtc(lower, before.Item2);
+                // the fixture: the without arm loads this copy, and only its content changed
+                var withoutRow = L(D(PyJson.ReadPipelineFile(t.At("work/r1/run/prepare/preparation.json")))["arms"]).Select(D).First(r => S(r["arm"]) == "without-selection");
+                string loaded = S(D(D(withoutRow["headers"])["Dup.esp"])["path"]);
+                string? fx = (PyOrder.SamePath(loaded, lower) ? null : $"the fixture: the without arm loads {loaded}, not Other's copy")
+                             ?? (new FileInfo(lower).Length == before.Item1 && File.GetLastWriteTimeUtc(lower) == before.Item2 && Hashing.Sha256File(lower) != before.Item3
+                                 ? null : "the fixture: the lower copy did not change in content alone");
+                if (fx != null) return fx;
+                launched.Clear();
+                var second = Run("r2");
+                return second.exit == Exit.Ok && launched.Count == 4
+                       && second.stdout.Contains("preparation: not reused: r1 used this profile and selection, but a file in a mod folder the run loads, the overwrite folder or the game's Data folder changed")
+                    ? null : $"after the lower copy changed: exit {second.exit}, {launched.Count} children: {second.stdout}";
+            }
+            finally { ChildLaunch.RunJob = saved; }
+        });
         // a selection with no plugin: the census is skipped, the scope stage measures the combined arm's mesh reach over a
         // population naming the folder, and the scope line is built from that reach (fold-review-fix, finding 3)
         string? AssetOnlyLine(PyDict folder, string expected)
