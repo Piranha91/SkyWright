@@ -174,6 +174,144 @@ public sealed class PlaneScopeTests
         Assert.False(Reused(BundleConflicts.ScopeOf(plan.RootElement, new[] { "A.esp" }, null)), "a scene of another checked set was reused");
     }
 
+    const System.Reflection.BindingFlags Own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
+    /// <summary>A shown scene of cell 009001:Skyrim.esm (read-only off), with no staged edit, and the occlusion planes it
+    /// counted: as the host stands between frames.</summary>
+    static WorkbenchHost Shown(Dictionary<PlaneOrigin, int>? planes = null, int maybe = 0)
+    {
+        var opt = (InteractiveOptions)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(InteractiveOptions));
+        opt.CellKey = FormKey.Factory("009001:Skyrim.esm"); opt.CellLabel = "009001:Skyrim.esm";
+        opt.PlaneOrigins = planes ?? new(); opt.PlanesMaybeFromMaster = maybe;
+        var host = (WorkbenchHost)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(WorkbenchHost));
+        typeof(WorkbenchHost).GetField("_opt", Own)!.SetValue(host, opt);
+        typeof(WorkbenchHost).GetField("_session", Own)!.SetValue(host, new EditSession(Array.Empty<RefOcclusion>()));
+        return host;
+    }
+
+    /// <summary>The results open now: a plan whose target A.esp records M.esm, with the configuration's headers
+    /// (<paramref name="read"/>) or none (its masters' headers unread).</summary>
+    static ScanScope ScopeA(bool read)
+    {
+        using var plan = JsonDocument.Parse("""{ "targets": [ { "name": "A.esp", "footprint": { "masters": [ "M.esm" ] } } ] }""");
+        var config = new HarnessShared.ConfigurationIdentity(1, "fp", "test",
+            new[] { new HarnessShared.ConfigPlugin("A.esp", "A.esp", "", 0, "Data", false, false, new[] { "M.esm" }),
+                    new HarnessShared.ConfigPlugin("M.esm", "M.esm", "", 0, "Data", true, false, Array.Empty<string>()) },
+            Array.Empty<HarnessShared.ConfigProvider>(), Array.Empty<HarnessShared.ConfigOverlay>(), "load-time", "baseline",
+            Array.Empty<string>(), new Dictionary<string, string>());
+        return BundleConflicts.ScopeOf(plan.RootElement, new[] { "A.esp" }, read ? config : null);
+    }
+
+    static BundleConflicts Results(ScanScope scope) => new() { Dir = Path.GetTempPath(), PlanId = "p", Arm = "candidate-01", Targets = ["A.esp"], VerifyPath = "",
+                                                               VerifySummary = "", Rows = [], Notes = [], EmitsRead = [], Scope = scope };
+
+    /// <summary>V2-6: a request for the cell a shown scene already shows reuses it only when the open results' checked set
+    /// is the scene's own, through <see cref="SceneDirector.Request"/> itself (the call in its "a scene is shown" branch).
+    /// The scene was built for results that read every master; the same results reuse it, results whose masters could not
+    /// all be read (another checked set) rebuild it.</summary>
+    [Fact]
+    public void V2_6_a_request_for_the_shown_cell_reuses_the_scene_only_for_the_same_checked_set()
+    {
+        var whole = ArgsFor("\"M.esm\"", ("A.esp", new[] { "M.esm" }), ("M.esm", Array.Empty<string>()));
+        (string Said, string? Why) Ask(ScanScope scope) => ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var before = Shell.Bundle; var current = Shell.Current;
+            try
+            {
+                Shell.Bundle = Results(scope);
+                SceneDirector.Began(Order, null, whole);
+                Shell.Current = Shown();
+                var said = SceneDirector.Request(new SceneRequest(Order, "009001:Skyrim.esm", null, "the test's cell", ReadOnly: false));
+                return (said, SceneDirector.LastRebuildWhy);
+            }
+            finally
+            {
+                Shell.Current = current; SceneDirector.Ended(); SceneDirector.Take(); Shell.Bundle = before;
+                InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null; Shell.SetBanner("");
+            }
+        });
+        var same = Ask(ScopeA(read: true));
+        Assert.True(same.Why is null, $"the same results' scene was rebuilt: {same.Why}");
+        Assert.Equal("cell 009001:Skyrim.esm is the scene shown", same.Said);
+        // the same checked mod and masters, but not every master's header read: only the completeness differs
+        var unread = Ask(ScopeA(read: false));
+        Assert.True(unread.Why == "the checked mod differs", $"a shown scene whose masters were all read was reused for results that could not read them: {unread.Said}");
+        // results of another mod on the same load order
+        using var planB = JsonDocument.Parse("""{ "targets": [ { "name": "B.esp", "footprint": { "masters": [ ] } } ] }""");
+        var other = Ask(BundleConflicts.ScopeOf(planB.RootElement, new[] { "B.esp" }, null));
+        Assert.True(other.Why == "the checked mod differs", $"a shown scene of another checked mod was reused: {other.Said}");
+    }
+
+    /// <summary>V2-6: the first scene of opened results is told the results' checked mod and its masters, through the app's
+    /// own opening of a bundle (<c>Program.OpenBundle</c>, the Open control and <c>--bundle</c>), whose arguments viewprobe
+    /// reads: a checked plugin whose header records no master (a known empty set, given as an empty value), and one whose
+    /// header the scan did not record (the masters given as unread).</summary>
+    [Fact]
+    public void V2_6_opened_results_first_scene_is_told_the_checked_mod_and_whether_its_masters_were_read()
+    {
+        var known = OpenedArgs("[ ]");
+        Assert.Equal(new[] { FindingsBundle.Sel }, After(known, "--checked"));
+        Assert.Equal(new[] { "" }, After(known, "--checked-masters"));
+        Assert.DoesNotContain("--checked-masters-unread", known);
+        Assert.Null(CheckedScope.Read(known).Refusal);
+        var unread = OpenedArgs(null);
+        Assert.Equal(new[] { FindingsBundle.Sel }, After(unread, "--checked"));
+        Assert.Equal(new[] { "" }, After(unread, "--checked-masters"));
+        Assert.Contains("--checked-masters-unread", unread);
+    }
+
+    /// <summary>A bundle opened as the window opens it (<c>Program.OpenBundle</c> on the shell's thread), its plan's target
+    /// recording <paramref name="footprintMasters"/> (a JSON array; null: no record), with <paramref name="extra"/> on the
+    /// command line; viewprobe's arguments for its first scene.</summary>
+    internal static string[] OpenedArgs(string? footprintMasters, params string[] extra)
+    {
+        using var f = new FindingsBundle();
+        var planPath = Path.Combine(f.Dir, "plan.json");
+        var plan = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(planPath))!;
+        if (footprintMasters is not null)
+            plan["targets"]![0]!["footprint"] = new System.Text.Json.Nodes.JsonObject { ["masters"] = System.Text.Json.Nodes.JsonNode.Parse(footprintMasters) };
+        File.WriteAllText(planPath, plan.ToJsonString());
+        var open = typeof(PatchWriter).Assembly.GetType("Workbench.Program")!.GetMethod("OpenBundle", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        Environment.SetEnvironmentVariable("WB_RUNCONTROL", Path.Combine(f.Root, "fake_runcontrol.cmd"));
+        Environment.SetEnvironmentVariable("WB_SEVERITY", Path.Combine(f.Root, "severity.json"));
+        Environment.SetEnvironmentVariable("WB_OUT", Path.Combine(f.Root, "work"));
+        try
+        {
+            return ShellCollection.Ui.Value.Invoke(() =>
+            {
+                var before = Shell.Bundle;
+                try { return (string[])open.Invoke(null, new object[] { new[] { "--bundle", f.Dir, "--arm", "candidate-01" }.Concat(extra).ToArray() })!; }
+                finally { Shell.Bundle = before; }
+            });
+        }
+        finally { foreach (var v in new[] { "WB_RUNCONTROL", "WB_SEVERITY", "WB_OUT" }) Environment.SetEnvironmentVariable(v, null); }
+    }
+
+    /// <summary>V2-6: the key's "a mod is checked" is the scene's own checked set (<see cref="SceneDirector.BuiltChecked"/>),
+    /// read where the window's key reads it (<see cref="WorkbenchHost.PlaneKeyEntries"/>): a scene built before results were
+    /// open classified nothing, so its key says no mod is being checked even once results are open; and the scene's own
+    /// count of planes that may be from a master reaches the key.</summary>
+    [Fact]
+    public void V2_6_the_key_says_a_mod_is_checked_only_for_a_scene_built_with_one()
+    {
+        var whole = ArgsFor("\"M.esm\"", ("A.esp", new[] { "M.esm" }), ("M.esm", Array.Empty<string>()));
+        string Grey(string[] built, int maybe) => ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var before = Shell.Bundle;
+            try
+            {
+                Shell.Bundle = Results(ScopeA(read: true));                 // results with a checked mod are open
+                SceneDirector.Began(Order, null, built);
+                var key = Shown(new() { [PlaneOrigin.Standing] = 3 }, maybe).PlaneKeyEntries(through: false, filled: false);
+                return key.Single(e => e.Swatch == PlaneKey.Swatch.ThinGrey).Words;
+            }
+            finally { SceneDirector.Ended(); Shell.Bundle = before; }
+        });
+        Assert.Equal("thin grey edge: occlusion plane (no mod is being checked)", Grey(new[] { "--worklist", "w.json" }, 0));
+        Assert.Equal("thin grey edge: occlusion plane the checked mod leaves alone", Grey(whole, 0));
+        Assert.Equal("thin grey edge: occlusion plane the checked mod leaves alone (2 may be from a master)", Grey(whole, 2));
+    }
+
     static Dictionary<PlaneOrigin, int> Counts(Dictionary<string, (PlaneOrigin Origin, bool Maybe)> s) => s.Values.GroupBy(v => v.Origin).ToDictionary(g => g.Key, g => g.Count());
     static int Maybe(Dictionary<string, (PlaneOrigin Origin, bool Maybe)> s) => s.Values.Count(v => v.Maybe);
     static PlaneRender Render(string key, (PlaneOrigin Origin, bool Maybe) o) =>

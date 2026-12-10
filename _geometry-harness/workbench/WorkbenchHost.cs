@@ -368,11 +368,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         // item 60: one entry per edge style the scene's occlusion planes show, while the planes are shown
         if (_layers?.Has(Layer.Planes) == true && ViewLayers.IsOn(Layer.Planes))
-            foreach (var e in PlaneKey.Entries(_opt.PlaneOrigins, ViewLayers.IsOn(LayerOption.PlaneThrough), ViewLayers.IsOn(LayerOption.PlaneSolid),
-                                               SceneDirector.BuiltChecked.Length > 0,   // R65: the scene's own checked set
-                                               _opt.PlanesMaybeFromMaster))             // V2-1: masters not all read
+            foreach (var e in PlaneKeyEntries(ViewLayers.IsOn(LayerOption.PlaneThrough), ViewLayers.IsOn(LayerOption.PlaneSolid)))
                 _key.Children.Add(PlaneItem(e));
     }
+
+    /// <summary>Item 60: the key's entries for this scene's occlusion planes (<see cref="UpdateKey"/> draws them).</summary>
+    internal IReadOnlyList<PlaneKey.Entry> PlaneKeyEntries(bool through, bool filled) =>
+        PlaneKey.Entries(_opt.PlaneOrigins, through, filled,
+                         SceneDirector.BuiltChecked.Length > 0,   // R65: the scene's own checked set
+                         _opt.PlanesMaybeFromMaster);             // V2-1: masters not all read
 
     /// <summary>Item 60: a plane entry of the key, its swatch a short stretch of the edge style it names.</summary>
     static UIElement PlaneItem(PlaneKey.Entry e)
