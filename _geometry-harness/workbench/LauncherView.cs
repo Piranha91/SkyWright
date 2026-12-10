@@ -160,6 +160,9 @@ internal static class LauncherView
     static readonly TextBlock ProfileSays = PathBox.Note(), OutputSays = PathBox.Note(), WorkSays = PathBox.Note(), DragonSays = PathBox.Note();
     /// <summary>The line under the Output and the Work Folder box (what a test reads).</summary>
     internal static TextBlock OutputLine => OutputSays;
+    /// <summary>SC-7: the Open profile line (what a test reads), and what it says first of a profile open but not kept.</summary>
+    internal static TextBlock OpenProfileLine => ProfileSays;
+    internal const string ProfileOpen = "Profile open.";
     internal static TextBlock WorkLine => WorkSays;
     // the folders the boxes last showed from the launcher: a box is refilled only when that changes, so a refused or
     // unapplied edit stays in the box to be corrected
@@ -196,7 +199,14 @@ internal static class LauncherView
         var open = new Button { Content = "Open profile", Margin = new Thickness(4, 0, 0, 0) };
         open.Click += async (_, _) =>
         {
-            try { PathBox.Say(ProfileSays, "\u2714 " + Callout.Sentence(await L.OpenProfileAsync((string)Mode.SelectedItem, Instance.Text, Profile.Text.Length > 0 ? Profile.Text : null, null)), "#7BC47F"); }
+            try
+            {
+                var said = Callout.Sentence(await L.OpenProfileAsync((string)Mode.SelectedItem, Instance.Text, Profile.Text.Length > 0 ? Profile.Text : null, null));
+                // SC-7, RS1c-2: no tick for a profile choice not kept; the line follows the settings save's one fact
+                PathBox.Live(ProfileSays, () => L.KeptFor("profile") is { } k
+                    ? (ProfileOpen + " " + Callout.Sentence(k.Line), Theme.HeldBack, said + "\n\n" + k.More)
+                    : ("\u2714 " + said, "#7BC47F", null));
+            }
             catch (InvalidOperationException ex) { PathBox.Say(ProfileSays, Callout.Sentence(ex.Message), "#F28B82"); }
             Fill();
         };
