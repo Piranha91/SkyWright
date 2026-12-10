@@ -51,8 +51,19 @@ internal sealed class ScanScope
         if (folderOf is not null)
             foreach (var p in trusted.ToList())
                 if (folderOf(p) is { Length: > 0 } folder) trusted.Add(folder);
-        Checked = chk; Trusted = trusted; Blind = blind;
+        Checked = chk; Trusted = trusted; Blind = blind; _folderOf = folderOf;
     }
+
+    readonly Func<string, string?>? _folderOf;
+
+    /// <summary>W1c: the mod folder the scan's own record says provides <paramref name="plugin"/> in the load order the checks
+    /// read ("Data" for the game's own), or null when the record does not say (or it is MO2's overwrite folder).</summary>
+    internal string? ProviderOf(string plugin) => _folderOf?.Invoke(PluginOf(plugin)) is { Length: > 0 } f ? f : null;
+
+    /// <summary>W1c, rule 1c: a row counted as the checked mods' only because it appears with them in the load order (new
+    /// with them) while it names none of their checked plugins or folders.</summary>
+    internal bool OnlyAppearsWith(ConflictRow r) =>
+        r.NewOnArm == true && !Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)).Any(Checked.Contains);
 
     /// <summary>A party as a plugin name: a form key's plugin ("036228:SkyrimSewers.esp" is SkyrimSewers.esp), or the
     /// name as given.</summary>

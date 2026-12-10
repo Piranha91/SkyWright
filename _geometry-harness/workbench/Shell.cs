@@ -135,39 +135,73 @@ internal static class Shell
     static readonly TreeView Records = new();
     /// <summary>P13: the list's box for clashes that do not involve the checked mod, said apart from the report choice's
     /// headline (<see cref="ScanScope.Shown"/>), which is about the mod's own issues.</summary>
-    internal const string AllRowsWords = "also list clashes between other mods";
-    static readonly CheckBox AllRows = new() { Content = AllRowsWords, Margin = new Thickness(6, 2, 6, 2),
-        ToolTip = "off: only the clashes that involve the mod you checked; on: also the clashes this scan found between other mods in the cells it "
-                  + "checked, listed last and apart; they are not counted in the Start tab's number" };
+    /// W1c (Codex Q7, rule 1b): two plugin names do not show two mods, so the box speaks of plugins.
+    internal const string AllRowsWords = "also list clashes between other plugins";
+    static readonly CheckBox AllRows = new() { Content = Line(AllRowsWords), Margin = new Thickness(6, 2, 6, 2),
+        ToolTip = "off: only the clashes that involve the mods you checked; on: also the clashes this scan judged between other plugins in the "
+                  + "cells it checked, with your mods loaded, listed last and apart; they are not counted in the Start tab's number" };
+
+    /// <summary>A line of the Conflicts tab that wraps at the panel's edge instead of being cut there (W1c, rule 5).</summary>
+    static TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
 
     /// <summary>RW1-4: the box's words, which say what ticking it found: as written while off; on, how many clashes between other
-    /// mods it lists (last, not counted), or that the scan found none in the cells it checked.</summary>
+    /// plugins it lists (last, not counted), or that the scan found none in the cells it checked.</summary>
     internal static string AllRowsLine(bool on, int others) =>
         !on ? AllRowsWords : others == 0 ? $"{AllRowsWords}: none in the cells this scan checked" : $"{AllRowsWords}: {others}, listed last, not counted";
 
-    /// <summary>RW1-4: the bundle's clashes that are not the mod's (<see cref="RowScope.NotAboutMod"/>: neither new with the
-    /// mod nor naming a checked plugin), which <see cref="BundleConflicts.In"/> leaves out of the list and of every count;
-    /// ranked among themselves and numbered after the mod's rows, so none takes a mod's row's place. The Conflicts list shows
+    /// <summary>RW1-4, RW1b-1: the bundle's judged clashes that are not the mod's (<see cref="RowScope.NotAboutMod"/>: neither
+    /// new with the mod nor naming a checked plugin), which <see cref="BundleConflicts.In"/> leaves out of the list and of every
+    /// count; a row its check could not judge (<see cref="ScanScope.NotTested(ConflictRow)"/>) is no clash and is not listed.
+    /// Ranked among themselves and numbered after the mod's rows, so none takes a mod's row's place. The Conflicts list shows
     /// them last, apart, only with the box ticked.</summary>
     internal static IReadOnlyList<RankedRow> Others()
     {
         if (Bundle?.Whole is not { } whole) return Array.Empty<RankedRow>();
-        var rows = whole.Rows.Where(r => r.Standing == RowScope.NotAboutMod).ToList();
+        // with the rows the load order without the mods has too (a scan from the Start tab compares both and lists only the new)
+        var rows = whole.Rows.Concat(whole.PlacedBefore).Where(r => r.Standing == RowScope.NotAboutMod && !ScanScope.NotTested(r)).ToList();
         if (rows.Count == 0) return Array.Empty<RankedRow>();
         int after = Ranked.Count == 0 ? 0 : Ranked.Max(r => r.Rank);
         return ConflictRanking.Rank(rows, whole.Targets, Severity).Select(r => r with { Rank = after + r.Rank }).ToList();
     }
 
-    /// <summary>RW1-4: with the box ticked, the other mods' clashes after the mod's, under their own heading; the box's words
-    /// say how many, or none.</summary>
+    /// <summary>W1c (Codex Q7, rule 1b): whose plugins an other plugins' clash is between, by the mod folder the scan's own record
+    /// says provides each of its two plugins: " · within U" for one mod, " · between V1 and V2" for two; nothing when the
+    /// record does not name a provider for both (never a guess).</summary>
+    internal static string OthersWhose(ConflictRow r)
+    {
+        if (Bundle?.Scope is not { } scope || r.A.Length == 0 || r.B.Length == 0) return "";
+        static string Name(string f) => f.Equals("Data", StringComparison.OrdinalIgnoreCase) ? "the base game" : f;
+        if (scope.ProviderOf(r.A) is not { } a || scope.ProviderOf(r.B) is not { } b) return "";
+        return a.Equals(b, StringComparison.OrdinalIgnoreCase) ? $" · within {Name(a)}" : $" · between {Name(a)} and {Name(b)}";
+    }
+
+    /// <summary>W1c, rule 1c: a row counted as the mod's only because it is new with it, naming none of its checked plugins:
+    /// " · appears with Sel in your load order"; nothing for any other row.</summary>
+    internal static string AppearsWith(ConflictRow r)
+    {
+        if (Bundle?.Scope is not { } scope || !scope.OnlyAppearsWith(r)) return "";
+        var mods = Bundle.Targets.Where(t => !SkyWright.Core.PluginFile.IsPlugin(t)).ToList();
+        string who = mods.Count == 0 ? "the mods you checked" : mods.Count == 1 ? mods[0] : string.Join(", ", mods.Take(mods.Count - 1)) + " and " + mods[^1];
+        return $" · appears with {who} in your load order";
+    }
+
+    /// <summary>RW1-4: with the box ticked, the other plugins' clashes after the mod's, under their own heading, each line
+    /// wrapping; the box's words say how many, or none.</summary>
     static void AddOthers(LiveSurface live)
     {
         var others = Bundle is null || !ShowAll ? Array.Empty<RankedRow>() : Others();
-        AllRows.Content = AllRowsLine(ShowAll && Bundle is not null, others.Count);
+        var line = AllRowsLine(ShowAll && Bundle is not null, others.Count);
+        AllRows.Content = Line(line);
+        System.Windows.Automation.AutomationProperties.SetName(AllRows, line);
         if (others.Count == 0) return;
-        ConflictList.Items.Add(SectionItem($"Clashes between other mods, not counted ({others.Count})",
-            "These do not involve the mod you checked: they are there with or without it. The Start tab does not count them."));
-        foreach (var e in ReviewList.For(live, others, Standings, true)) ConflictList.Items.Add(RowItem(e));
+        // rule 2: "without them too" only when the scan compared every one of these rows with the load order without the mods
+        bool both = others.All(r => r.Row.NewOnArm == false);
+        ConflictList.Items.Add(SectionItem($"Clashes between other plugins, not counted ({others.Count})",
+            "These name no plugin of the mods you checked. This scan found them in the cells it checked with those mods in your load order"
+            + (both ? ", and without them too" : "") + ". The Start tab does not count them."));
+        int n = 0;
+        foreach (var e in ReviewList.For(live, others, Standings, true))
+            ConflictList.Items.Add(RowItem(e, $"{++n}. {RowObjects(e.Row)}{OthersWhose(e.Row.Row)}"));
     }
     internal static IReadOnlyList<TreeNode> Tree = Array.Empty<TreeNode>();
     internal static WorkbenchHost? Current;
@@ -693,12 +727,12 @@ internal static class Shell
             foreach (var it in ReviewList.Items(view, byRank, ReviewList.FindingsFoldAt, ExpandedScenes, Bundle?.Manual == true, ScenePolicy))
                 ConflictList.Items.Add(it.Kind switch
                 {
-                    "header" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
+                    "header" => new ListBoxItem { Content = Line(it.Text), Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
                     "section" => SectionItem(it.Text, it.Tip),
-                    "row" => RowItem((ReviewEntry)it.Tag!, it.Text, it.Tip),
+                    "row" => RowItem((ReviewEntry)it.Tag!, it.Text + (it.Tag is ReviewEntry re ? AppearsWith(re.Row.Row) : ""), it.Tip),
                     "finding" => new ListBoxItem { Content = Wrapped(it.Text.TrimStart()), Tag = it.Tag, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
-                    "fold" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontStyle = FontStyles.Italic, Foreground = Brushes.LightSkyBlue },
-                    _ => new ListBoxItem { Content = it.Text, FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
+                    "fold" => new ListBoxItem { Content = Line(it.Text), Tag = it.Tag, FontStyle = FontStyles.Italic, Foreground = Brushes.LightSkyBlue },
+                    _ => new ListBoxItem { Content = Line(it.Text), FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                 });
             AddOthers(live);
             ConflictsEmpty();
@@ -720,7 +754,7 @@ internal static class Shell
     /// <summary>A section's line; one with a tooltip (a held-back check's "not validated", item 33) is in orange and answers the
     /// mouse so its tooltip shows, still not selectable.</summary>
     internal static ListBoxItem SectionItem(string text, string? tip = null) =>
-        new() { Content = text, FontWeight = FontWeights.SemiBold, Foreground = Theme.Brush(tip is null ? Theme.Text : Theme.HeldBack), Focusable = false,
+        new() { Content = Line(text), FontWeight = FontWeights.SemiBold, Foreground = Theme.Brush(tip is null ? Theme.Text : Theme.HeldBack), Focusable = false,
                 IsHitTestVisible = tip is not null, ToolTip = tip, Margin = new Thickness(0, 4, 0, 0) };
 
     /// <summary>A row's words under its section: indented, and wrapped at the panel's edge, every line under the first
@@ -734,7 +768,7 @@ internal static class Shell
     {
         var r = e.Row;
         string decided = e.Decision is { } d ? $"\n   {d.Verdict}: {d.Reason} — {e.Standing.Sentence}" : "";
-        var item = new ListBoxItem { Content = inSection is not null ? Wrapped(inSection + decided) : RowLabel(r) + decided, Tag = r, ToolTip = tip ?? RowText(r) };
+        var item = new ListBoxItem { Content = inSection is not null ? Wrapped(inSection + decided) : Line(RowLabel(r) + AppearsWith(r.Row) + decided), Tag = r, ToolTip = tip ?? RowText(r) };
         if (r.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
         if (e.Standing.Standing == Standing.Reconsider) item.Foreground = Brushes.Salmon;
         else if (e.Decision is not null) item.Foreground = Brushes.DarkGray;

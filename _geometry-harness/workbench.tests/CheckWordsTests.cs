@@ -366,48 +366,55 @@ public sealed class CheckWordsTests
         Assert.Equal(want, line);
     }
 
-    /// <summary>RW1-4: the box "also list clashes between other mods" lists the bundle's clashes that are not the mod's, after the
-    /// mod's rows, never counted; or says there are none. (a) The owner's run's bundle cut to its lighting check
-    /// (fixtures/other-mods/runcopy-lighting.zip, every file as the scan wrote it): its 4 lighting rows name neither Sewers
-    /// plugin and are not new with it. (b) X+Y+M (mesh-scan/xym.zip): none. Read by <see cref="BundleConflicts.Read"/>, listed
-    /// by <see cref="ReportChoice.ListIn"/>, through the Shell's own state (<see cref="Shell.State"/>) and the launcher's
-    /// count (<see cref="Launcher.ClashCounts"/>); ungated.</summary>
-    [Theory]
-    [InlineData("other-mods/runcopy-lighting.zip", "also list clashes between other mods: 4, listed last, not counted", "SurWR.esp x ; SurWR.esp x ; Skyrim.esm x ; Skyrim.esm x ")]
-    [InlineData("mesh-scan/xym.zip", "also list clashes between other mods: none in the cells this scan checked", "")]
-    public void RW1_4_the_box_lists_other_mods_clashes_last_and_uncounted_or_says_there_are_none(string zip, string box, string others)
+    /// <summary>What the Conflicts tab draws for a real scan's bundle, with the box off and then on: the box's own words, each
+    /// list line's words in order, whether every line wraps, and the Start tab's count (<see cref="Launcher.ClashCounts"/>).
+    /// The bundle is opened as the app opens it (<see cref="BundleConflicts.Open"/>, verify-bundle through this build's
+    /// runcontrol), or read on the scan's own verdict when <paramref name="ownVerdict"/> (the lighting cut, a subset of the
+    /// owner's run's bundle that its whole verdict covers); listed by <see cref="ReportChoice.ListIn"/>, ranked by
+    /// <see cref="ConflictRanking.Rank"/>, drawn by <see cref="Shell.FillConflicts"/> on the window's own thread.</summary>
+    sealed record Drawn(string Box, bool BoxWraps, List<string> Lines, bool AllWrap, int Counted);
+
+    static (Drawn Off, Drawn On) DrawnOn(string zip, bool ownVerdict = false)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "rw14-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(Path.GetTempPath(), "w1c-" + Guid.NewGuid().ToString("N"));
         System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", zip), dir);
         var before = (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity);
         string? workBefore = Environment.GetEnvironmentVariable("WB_WORK");
         Environment.SetEnvironmentVariable("WB_WORK", Path.Combine(dir, "work"));
+        Directory.CreateDirectory(Path.Combine(dir, "work"));
+        var shell = typeof(Shell);
+        var list = (ListBox)shell.GetField("ConflictList", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        var box = (CheckBox)shell.GetField("AllRows", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        static (string Text, bool Wraps) Words(object? content) => content switch
+        {
+            TextBlock t => (t.Text, t.TextWrapping == TextWrapping.Wrap),
+            string s => (s, false),
+            _ => (content?.ToString() ?? "", false),
+        };
         try
         {
-            var whole = BundleConflicts.Read(dir, "candidate-01", Path.Combine(dir, "verify.json"), "verify: the scan's own verdict");
             Shell.Severity = ClashMergeTests.Severity();
+            var whole = ownVerdict
+                ? BundleConflicts.Read(dir, "candidate-01", Path.Combine(dir, "verify.json"), "verify: the scan's own verdict")
+                : BundleConflicts.Open(dir, "candidate-01", Path.Combine(dir, "work", "bundle-verify.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol));
             Shell.Bundle = ReportChoice.ListIn(whole, dir, ReportMode.LoadOrder);
             Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
             Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
             Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
-            JsonElement Conflicts() => JsonDocument.Parse(JsonSerializer.Serialize(Shell.State(null))).RootElement.GetProperty("conflicts").Clone();
-            int Counted() => Launcher.ClashCounts(Shell.Bundle!.Checks, Shell.HeldNow()).Total;
-
-            Shell.ShowAll = false;   // off: as before, the box's own words and none of the other mods' rows
-            var off = Conflicts();
-            int countedOff = Counted(), listedOff = off.GetProperty("listed").GetInt32();
-            Assert.Equal("also list clashes between other mods", off.GetProperty("box").GetString());
-            Assert.Equal(0, off.GetProperty("others").GetArrayLength());
-
-            Shell.ShowAll = true;    // on: the other mods' rows, numbered after the mod's, and not counted
-            var on = Conflicts();
-            Assert.Equal(box, on.GetProperty("box").GetString());
-            var listed = on.GetProperty("others").EnumerateArray().ToList();
-            Assert.Equal(others, string.Join("; ", listed.Select(o => $"{o.GetProperty("a").GetString()} x {o.GetProperty("b").GetString()}").OrderByDescending(s => s, StringComparer.Ordinal)));
-            int lastMod = Shell.Ranked.Count == 0 ? 0 : Shell.Ranked.Max(r => r.Rank);
-            Assert.All(listed, o => Assert.True(o.GetProperty("rank").GetInt32() > lastMod));
-            Assert.Equal(countedOff, Counted());
-            Assert.Equal(listedOff, on.GetProperty("listed").GetInt32());
+            Drawn Draw(bool on)
+            {
+                Drawn? d = null;
+                ShellCollection.Ui.Value.Invoke(() =>
+                {
+                    Shell.ShowAll = on;
+                    Shell.FillConflicts();
+                    var (b, bw) = Words(box.Content);
+                    var items = list.Items.OfType<ListBoxItem>().Select(i => Words(i.Content)).ToList();
+                    d = new Drawn(b, bw, items.Select(i => i.Text).ToList(), items.All(i => i.Wraps), Launcher.ClashCounts(Shell.Bundle!.Checks, Shell.HeldNow()).Total);
+                });
+                return d!;
+            }
+            return (Draw(false), Draw(true));
         }
         finally
         {
@@ -415,6 +422,69 @@ public sealed class CheckWordsTests
             Environment.SetEnvironmentVariable("WB_WORK", workBefore);
             try { Directory.Delete(dir, true); } catch { }
         }
+    }
+
+    static string Show(Drawn d) => $"box '{d.Box}', count {d.Counted}, lines:\n  " + string.Join("\n  ", d.Lines);
+
+    /// <summary>RW1b-1, Codex Q7 (i) and (iii): a real runcontrol scan of round5/w1c/inst-others (fixtures/other-mods/others-scan.zip),
+    /// S ticked. S.esp edits WhiterunBreezehome and RiverwoodSleepingGiantInn; unticked mod U ships A.esp and B.esp, whose copies
+    /// clash with each other there (one mod, two plugins); unticked V1's C.esp clashes with unticked V2's D.esp (two mods); both
+    /// rows are in both load orders. The box lists both, after the mod's rows, counts 2, and names by the scan's own record of
+    /// which mod folder provides each plugin: "within U", "between V1 and V2"; never "between other mods". The Start tab's
+    /// count is the same with the box on.</summary>
+    [Fact]
+    public void RW1b_1_the_box_lists_judged_clashes_of_other_plugins_by_the_mods_that_provide_them()
+    {
+        var (off, on) = DrawnOn("other-mods/others-scan.zip");
+        // what the fixture builds: the mod's three rows (S.esp against C.esp, A.esp and B.esp) are drawn with the box off
+        Assert.True(off.Counted == 3, "the Start tab's count with the box off: " + Show(off));
+        Assert.Equal("also list clashes between other plugins", off.Box);
+        Assert.DoesNotContain(off.Lines, l => l.Contains("other plugins"));
+        Assert.Equal("also list clashes between other plugins: 2, listed last, not counted", on.Box);
+        Assert.True(on.BoxWraps, "the box's words do not wrap");
+        int heading = on.Lines.IndexOf("Clashes between other plugins, not counted (2)");
+        Assert.True(heading > 0, "no heading for the other plugins' clashes: " + Show(on));
+        var mine = on.Lines.Take(heading).Where(l => l.Contains("(S.esp)")).ToList();
+        Assert.True(mine.Count == 3, "the mod's rows are not all drawn before the others: " + Show(on));
+        var rest = on.Lines.Skip(heading + 1).ToList();
+        Assert.Equal(2, rest.Count);
+        // (i) one mod, two plugins: listed, said to be within that mod
+        Assert.Single(rest, l => l.Contains("(A.esp)") && l.Contains("(B.esp)") && l.EndsWith(" · within U"));
+        // (iii) two mods: listed and counted by the box, with both mods named
+        Assert.Single(rest, l => l.Contains("(C.esp)") && l.Contains("(D.esp)") && l.EndsWith(" · between V1 and V2"));
+        Assert.DoesNotContain(on.Lines.Append(on.Box), l => l.Contains("other mods") || l.Contains("between mods"));
+        Assert.True(on.AllWrap, "a drawn line does not wrap: " + Show(on));
+        Assert.Equal(off.Counted, on.Counted);
+    }
+
+    /// <summary>RW1b-1: the owner's run's bundle cut to its lighting check (fixtures/other-mods/runcopy-lighting.zip): its four
+    /// rows are "not judged" lights of Skyrim.esm and SurWR.esp, none of them a clash. With the box on they are not listed and
+    /// the box says it found none. Read on the scan's own verdict (the cut is a subset of the bundle that verdict covers).</summary>
+    [Fact]
+    public void RW1b_1_unjudged_lights_of_other_plugins_are_not_listed_as_clashes()
+    {
+        var (off, on) = DrawnOn("other-mods/runcopy-lighting.zip", ownVerdict: true);
+        Assert.Equal("also list clashes between other plugins: none in the cells this scan checked", on.Box);
+        Assert.DoesNotContain(on.Lines, l => l.Contains("not counted") || l.Contains("Not judged"));
+        Assert.Equal(off.Lines, on.Lines);
+        Assert.Equal(off.Counted, on.Counted);
+    }
+
+    /// <summary>Codex Q7 (ii), rule 1c: B3's real scan of inst-shadow profile P (fixtures/shadow-scan/bundle-P.zip), Sel ticked;
+    /// Sel's Dup.esp replaces Other's, so the scan checks only Sel.esp. Dup.esp x Third.esp names no checked plugin and is
+    /// counted as Sel's only because it is new with Sel: it is drawn among the mod's rows, worded as appearing with Sel in the
+    /// load order, and never behind the box.</summary>
+    [Fact]
+    public void RW1b_1_a_row_new_with_the_mod_that_names_none_of_its_checked_plugins_is_the_mods_and_says_it_appears_with_it()
+    {
+        var (off, on) = DrawnOn(Path.Combine("shadow-scan", "bundle-P.zip"));
+        Assert.True(off.Counted == 2, "the Start tab's count: " + Show(off));
+        var dup = off.Lines.Single(l => l.Contains("(Dup.esp)"));
+        Assert.EndsWith(" · appears with Sel in your load order", dup);
+        Assert.DoesNotContain("appears with", off.Lines.Single(l => l.Contains("(Sel.esp)")));
+        Assert.Equal("also list clashes between other plugins: none in the cells this scan checked", on.Box);
+        Assert.Equal(off.Lines, on.Lines);
+        Assert.Equal(off.Counted, on.Counted);
     }
 
     /// <summary>A real scan bundle (zipped whole) opened as the app opens it, with the scan's own ledger and object overlap

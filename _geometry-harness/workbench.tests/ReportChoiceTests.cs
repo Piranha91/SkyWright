@@ -373,7 +373,7 @@ public sealed class ReportChoiceTests
             Assert.Equal(ReportMode.Everything, recorded.Mode);
             Assert.True(recorded.ModeRecorded);
             Assert.Equal("Listing the mod's own issues too, beside its clashes with your load order.", ReportChoice.Heading(recorded.Mode!.Value, recorded.ModeRecorded));   // P13
-            Assert.Equal("also list clashes between other mods", Shell.AllRowsWords);   // P13: the box names its own axis, not "every clash"
+            Assert.Equal("also list clashes between other plugins", Shell.AllRowsWords);   // P13: the box names its own axis, not "every clash"; W1c: plugins, not mods
         }
         finally { Directory.Delete(dir, true); }
     }

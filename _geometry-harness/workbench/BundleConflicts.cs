@@ -260,7 +260,7 @@ internal sealed class BundleConflicts
         {
             Dir = whole.Dir, PlanId = whole.PlanId, Arm = whole.Arm, Targets = whole.Targets, Scope = whole.Scope, VerifyPath = whole.VerifyPath,
             VerifySummary = whole.VerifySummary, Rows = rows, Findings = findings, Checks = checks, OcclusionPending = whole.OcclusionPending,
-            PairResults = whole.PairResults, Manual = whole.Manual, RowsBefore = whole.RowsBefore, FindingsBefore = whole.FindingsBefore,
+            PairResults = whole.PairResults, Manual = whole.Manual, RowsBefore = whole.RowsBefore, FindingsBefore = whole.FindingsBefore, PlacedBefore = whole.PlacedBefore,
             Notes = whole.Notes, EmitsRead = whole.EmitsRead, Mode = mode, Whole = whole, ModeRecorded = recorded,
         };
     }
@@ -270,6 +270,9 @@ internal sealed class BundleConflicts
     internal bool Manual { get; init; }
     /// <summary>Rows left out because the setup without the selected mods has them too (manual runs only).</summary>
     internal int RowsBefore { get; init; }
+    /// <summary>W1c: those placed-object rows themselves, stamped with their standing, never listed among the mod's rows nor
+    /// counted; the Conflicts tab's box lists the judged ones that name no checked plugin (<see cref="Shell.Others"/>).</summary>
+    internal IReadOnlyList<ConflictRow> PlacedBefore { get; init; } = Array.Empty<ConflictRow>();
     internal int FindingsBefore { get; init; }
 
     /// <summary>The arm's candidate order file the bundle carries (its plugins and mod folders), or one sentence why not.</summary>
@@ -566,9 +569,11 @@ internal sealed class BundleConflicts
         // a manual run compares the profile with the selected mods against the profile without them: a row both have is the
         // rest of the load order's own conflict (A vs B, the selection not involved), so it is counted and left out
         int rowsBefore = 0, findingsBefore = 0;
+        var placedBefore = new List<ConflictRow>();
         if (manual)
         {
-            rowsBefore = rows.Count(x => x.NewOnArm == false); findingsBefore = findings.Count(x => x.NewOnArm == false);
+            placedBefore = rows.Where(x => x.NewOnArm == false).ToList();
+            rowsBefore = placedBefore.Count; findingsBefore = findings.Count(x => x.NewOnArm == false);
             rows = rows.Where(x => x.NewOnArm != false).ToList(); findings = findings.Where(x => x.NewOnArm != false).ToList();
             if (rowsBefore + findingsBefore > 0)
                 notes.Add($"{rowsBefore + findingsBefore} row(s) the profile without the selected mods has too are the rest of the load order's own conflicts, so they are counted and not listed");
@@ -583,6 +588,7 @@ internal sealed class BundleConflicts
         {
             Scope = scope,
             Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
+            PlacedBefore = placedBefore.Select(x => x with { Standing = scope.Of(x) }).ToList(),
             Dir = dir, PlanId = planId, Arm = arm, Targets = targets, VerifyPath = verifyPath, VerifySummary = verifySummary,
             Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Checks = checks, OcclusionPending = occlusionPending, PairResults = pairResults,
         };
