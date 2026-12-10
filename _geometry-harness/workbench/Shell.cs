@@ -389,7 +389,9 @@ internal static class Shell
         FindingWords.Object(r.Row.RefKey, r.Row.RefBaseEditorId, withIds)
         + (r.Row.OtherKey is { } o ? $"  ·  {FindingWords.Object(o, r.Row.OtherBaseEditorId, withIds)}" : "");
 
-    internal const double MinWidth = 420 + 360, MinHeight = 480;   // the tabs' width plus a 360-wide view; device-independent units
+    // the tabs' width plus a 360-wide view; device-independent units. The window's frame takes about 13 of the 780, so the
+    // tabs give way to their 340 minimum there (RS1e-1): 340 + the splitter's 5 + 360 fits the 767 inside
+    internal const double MinWidth = 420 + 360, MinHeight = 480;
 
     internal static Window EnsureWindow(string title)
     {
@@ -540,16 +542,19 @@ internal static class Shell
         DockPanel.SetDock(openBar, Dock.Top);
         DockPanel.SetDock(Banner, Dock.Top);
         // the tabs and the 3D view side by side, with a splitter to drag: a long list can be given room, the view keeps its minimum
-        var top = new Grid();
+        // RS1e-1: at a narrow window the tabs give way down to their own minimum, so the view's column keeps its 360 (TabsAndView)
+        var top = new TabsAndView();
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(420), MinWidth = 340 });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 360 });
         var splitter = new GridSplitter { Width = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch,
                                           Background = Theme.Brush(Theme.Line), ToolTip = "drag to give the lists or the view more room" };
-        // the view with its own bar right under it, so a table below never sits between them
-        var viewColumn = new DockPanel();
-        DockPanel.SetDock(BarSlot, Dock.Bottom);
-        viewColumn.Children.Add(BarSlot); viewColumn.Children.Add(ViewSlot);
+        // the view with its own bar right under it, so a table below never sits between them. RS1e-1: the view keeps its
+        // floor (ViewColumn) and a bar taller than the rest scrolls inside its own area
+        var viewColumn = new ViewColumn();
+        var barScroll = new ScrollViewer { Content = new BarHost { Child = BarSlot }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                                           HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        viewColumn.Children.Add(ViewSlot); viewColumn.Children.Add(barScroll);
         Grid.SetColumn(tabs, 0); Grid.SetColumn(splitter, 1); Grid.SetColumn(viewColumn, 2);
         top.Children.Add(tabs); top.Children.Add(splitter); top.Children.Add(viewColumn);
         // Earlier results' table runs across the whole window under the tabs and the view, while that tab is in front

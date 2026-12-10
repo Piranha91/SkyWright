@@ -624,7 +624,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // key or status would leave the Edits and Context lists less than three rows (P3, EditBar); a read-only scene's bar is
         // as tall as its rows, so no empty band sits between the status line and the view tools
         Panel bar = ReadOnly ? new DockPanel { LastChildFill = true } : new EditBar();
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        var buttons = new WrapWhenNarrow();   // RS1e-1: wraps at a column narrower than the buttons
         if (!ReadOnly) { buttons.Children.Add(undo); buttons.Children.Add(dry); buttons.Children.Add(ParentRecordsButton()); buttons.Children.Add(_parentCount); buttons.Children.Add(_writeTo); buttons.Children.Add(write); }
         // a results row's parent cell opens in the record conflict view
         ResultDetail.OpenParentCell = cell =>
@@ -648,7 +648,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                                  () => _markerGizmos?.Kinds ?? Array.Empty<(string, int)>(), (k, on) => SaySwitch(SetMarkerKind(k, on)),
                                  on => SaySwitch(SetAllMarkerKinds(on)));
         // the layer toggles, with the frame-rate switch at the row's right end and its readout under the row when shown
-        var topRow = new DockPanel();
+        // RS1e-1: in a column too narrow for the Show row beside the rest, the Show row takes the width and the rest wraps under it
+        var topRow = new FoldRow { FillFirst = true, FillMin = 160 };
         var fps = FpsToggle();
         fps.Padding = new Thickness(6, 1, 6, 1); fps.Margin = new Thickness(2, 2, 6, 2); fps.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(fps, Dock.Right);
@@ -667,8 +668,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         bar.Children.Add(_fpsText);
         var keyScroll = new ScrollViewer { Content = _key, MaxHeight = KeyMaxHeight, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                                            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        DockPanel.SetDock(keyScroll, Dock.Top);
-        bar.Children.Add(keyScroll);
         // P9: whole lines only, from the items' own height once laid out
         _key.SizeChanged += (_, _) =>
         {
@@ -677,10 +676,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         };
         // the status line with the write buttons beside it has its own row under the layer toggles: the edits list fills what is
         // left, so a fixed-height bar whose tools wrap onto more rows never squeezes Write patch and its count out of sight
-        var writeRow = new DockPanel();
+        // RS1e-1: in a column too narrow for both, the buttons come first and the status line takes the width under them
+        var writeRow = new FoldRow { FillFirst = false, FillMin = 200 };
         writeRow.Children.Add(buttons); writeRow.Children.Add(_status);
-        DockPanel.SetDock(writeRow, Dock.Top);
-        bar.Children.Add(writeRow);
+        // the key, then the status line with the buttons; folded, the buttons go first, in sight without scrolling (RS1e-1)
+        var keyAndWrite = new LeadWhenFolded { Lead = writeRow };
+        keyAndWrite.Children.Add(keyScroll); keyAndWrite.Children.Add(writeRow);
+        DockPanel.SetDock(keyAndWrite, Dock.Top);
+        bar.Children.Add(keyAndWrite);
         if (bar is EditBar editBar) editBar.Lists = pendingPanel;
 
         // The view: a Win32 child window drawn with the scene's own context (NativeGlHost says why not GLWpfControl).
@@ -2071,7 +2074,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>The Loaded cells choice beside the layer toggles: the square's width, up to what the scene prepared.</summary>
     UIElement GridsControl()
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0) };
+        var row = new WrapWhenNarrow { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0) };   // RS1e-1
         if (!_live.Available) return row;
         row.Children.Add(new TextBlock { Text = "Loaded cells:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Foreground = Theme.Brush(Theme.Dim) });
         _gridsBox = new ComboBox { Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1), Focusable = false,
@@ -2129,7 +2132,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// load order's weathers by name. An interior keeps its own lighting, so the list is off there.</summary>
     UIElement WeatherControl()
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0) };
+        var row = new WrapWhenNarrow { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0) };   // RS1e-1
         row.Children.Add(new TextBlock { Text = "Weather:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Foreground = Theme.Brush(Theme.Dim) });
         _weatherBox = new ComboBox { Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1), Focusable = false, MaxDropDownHeight = 480,
             IsEnabled = !_opt.Interior };
