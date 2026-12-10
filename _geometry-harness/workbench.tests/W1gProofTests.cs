@@ -82,8 +82,9 @@ public sealed class W1gProofTests
     /// load order". Expected, by hand: N = 1, that row; K = 1 ("1 of the 1 is a clash between other plugins that appears
     /// only with S in your load order."); with places with only other issues hidden V = 0 and the line "0 of the 1 clashes
     /// found are listed here"; shown, V = 1, the row drawn once, its line ending " · appears with S in your load order" as a
-    /// placed row's does (W1c rule 1c), and no "listed here" line; both state surfaces say found 1 and the same listed.</summary>
-    [PinnedFact("waits on Codex Q23 case 1 (the Start tab's \"?\" omits a counted other issue that only appears with S: CountWhy reads placed rows only, LauncherView.cs:1038); receipt round5\\w1g\\q23-case1.out; the owner decides on a seventh try")]
+    /// placed row's does (W1c rule 1c), and no "listed here" line; both state surfaces say found 1 and the same listed. W1h
+    /// (Codex Q26): on the Other issues tab its line ends with the same words.</summary>
+    [Fact]
     public void W1g_Q23_case_1_a_counted_switch_on_row_that_only_appears_with_the_mod_is_explained()
     {
         OnScan("standin:q23-standalone", ReportMode.LoadOrder, (_, whole) =>
@@ -120,6 +121,10 @@ public sealed class W1gProofTests
                         wrong.Add($"[{s.Switches}] the row's line \"{drawn.Trim()}\" does not end \" · appears with S in your load order\"");
                 }
             }
+            // W1h (Codex Q26): the Other issues tab draws its own line for the row, with the same words
+            var other = W1hProofTests.OtherIssueLines();
+            if (!other.TryGetValue(cd, out var ol) || !ol.EndsWith(" · appears with S in your load order", StringComparison.Ordinal))
+                wrong.Add($"Other issues: the row's line \"{ol}\" does not end \" · appears with S in your load order\"");
             Assert.True(wrong.Count == 0, "Q23 case 1, stand-in q23-standalone, \"Only conflicts with my load order\":\n  " + string.Join("\n  ", wrong));
         });
     }

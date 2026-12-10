@@ -213,13 +213,25 @@ internal static class Shell
 
     /// <summary>W1c, rule 1c: a row counted as the mod's only because it is new with it, naming none of its checked plugins:
     /// " · appears with Sel in your load order"; nothing for any other row.</summary>
-    internal static string AppearsWith(ConflictRow r)
+    internal static string AppearsWith(ConflictRow r) =>
+        Bundle?.Scope is not { } scope || !scope.OnlyAppearsWith(r) ? "" : AppearsWithWords();
+
+    /// <summary>W1h (Codex Q23 case 1, Q26): the same words for an other issue counted as a clash of its own that only appears
+    /// with the mod, on both tabs that draw it (In the world and Other issues); nothing for any other row.</summary>
+    internal static string AppearsWith(RankedFinding f) =>
+        Bundle?.Scope is not { } scope || !CountedAlone(f, null) || !scope.OnlyAppearsWith(f.Row) ? "" : AppearsWithWords();
+
+    static string AppearsWithWords()
     {
-        if (Bundle?.Scope is not { } scope || !scope.OnlyAppearsWith(r)) return "";
-        var mods = Bundle.Targets.Where(t => !SkyWright.Core.PluginFile.IsPlugin(t)).ToList();
+        var mods = Bundle!.Targets.Where(t => !SkyWright.Core.PluginFile.IsPlugin(t)).ToList();
         string who = mods.Count == 0 ? "the mods you checked" : mods.Count == 1 ? mods[0] : string.Join(", ", mods.Take(mods.Count - 1)) + " and " + mods[^1];
         return $" · appears with {who} in your load order";
     }
+
+    /// <summary>W1h (Codex Q26): an other issue the Start tab's count holds on its own: a clash with the load order, counted as
+    /// a clash, and not held inside a row (<paramref name="held"/>: the ranks the list's fold holds).</summary>
+    internal static bool CountedAlone(RankedFinding f, IReadOnlySet<int>? held) =>
+        f.Row.Standing == RowScope.Conflict && f.Row.Role != "counted, not a clash" && held?.Contains(f.Rank) != true;
 
     /// <summary>RW1-4: with the box ticked, the other plugins' clashes after the mod's, under their own heading, each line
     /// wrapping; the box's words say how many, or none.</summary>
@@ -914,7 +926,7 @@ internal static class Shell
                     "header" => new ListBoxItem { Content = Line(it.Text), Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
                     "section" => SectionItem(it.Text, it.Tip),
                     "row" => RowItem((ReviewEntry)it.Tag!, it.Text + (it.Tag is ReviewEntry re ? AppearsWith(re.Row.Row) : ""), it.Tip),
-                    "finding" => new ListBoxItem { Content = Wrapped(it.Text.TrimStart()), Tag = it.Tag, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
+                    "finding" => new ListBoxItem { Content = Wrapped(it.Text.TrimStart() + (it.Tag is RankedFinding rf ? AppearsWith(rf) : "")), Tag = it.Tag, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                     "fold" => new ListBoxItem { Content = Line(it.Text), Tag = it.Tag, FontStyle = FontStyles.Italic, Foreground = Brushes.LightSkyBlue },
                     _ => new ListBoxItem { Content = Line(it.Text), FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                 });
@@ -1041,7 +1053,7 @@ internal static class Shell
     {
         // the row names only what takes part; its toggle shows the whole sentence under it (item 28). Both wrap at the list's
         // width (the list scrolls only up and down). The toggle is a button, so a click on it does not open the row.
-        var label = new TextBlock { Text = $"{number}. {shown ?? FindingWords.Participants(f.Row)}", TextWrapping = TextWrapping.Wrap };
+        var label = new TextBlock { Text = $"{number}. {shown ?? FindingWords.Participants(f.Row)}{AppearsWith(f)}", TextWrapping = TextWrapping.Wrap };
         var detail = new TextBlock { Text = FindingWords.Line(f, manual), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
                                      Margin = new Thickness(22, 2, 0, 4), Foreground = Theme.Brush(Theme.Dim), FontWeight = FontWeights.Normal };
         var toggle = new Button { Content = "\u25B8", Width = 20, Padding = new Thickness(0), Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Top,

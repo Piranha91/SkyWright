@@ -38,6 +38,8 @@ internal static class W1gStandIns
             case "wc7-lab": Wc7Lab(dir); break;
             case "q26-reversed": Q26Reversed(dir); break;
             case "q26-hosts": Q26Hosts(dir); break;
+            case "q26-unplaced": Q26Unplaced(dir); break;
+            case "q26-folded": Q26Folded(dir); break;
             default: throw new ArgumentException($"no stand-in '{name}'");
         }
     }
@@ -125,6 +127,24 @@ internal static class W1gStandIns
             new Row("OVERLAP~2", "Third.esp", "S.esp", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)"),
         });
         SwitchOn(dir, new[] { new Row(Kind, "S.esp", "Third.esp", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)") });
+    }
+
+    /// <summary>W1h (Codex Q26, case 1 unplaced): the only clash is a judged switch-on row new with S between C.esp's 000870 and
+    /// D.esp's 000871, neither in the names read, so it is tied to no place; the object overlap check found nothing.</summary>
+    static void Q26Unplaced(string dir)
+    {
+        OverlapRows(dir, Array.Empty<Row>());
+        SwitchOn(dir, new[] { new Row(Kind, "C.esp", "D.esp", "000870:C.esp", "000871:D.esp", "somewhere the names read did not reach") });
+    }
+
+    /// <summary>W1h (Codex Q26, case 1 folded): 21 judged switch-on rows new with S, each C.esp's 000880 to 000894 with D.esp's
+    /// 000800, in Breezehome, a place with only other issues (the object overlap check found nothing), past the fold at 20.</summary>
+    static void Q26Folded(string dir)
+    {
+        OverlapRows(dir, Array.Empty<Row>());
+        var keys = Enumerable.Range(0x80, 21).Select(i => $"0008{i:X2}:C.esp").ToList();
+        AddNames(dir, keys.Select(k => (k, "C.esp", Breezehome)));
+        SwitchOn(dir, keys.Select(k => new Row(Kind, "C.esp", "D.esp", k, "000800:D.esp", "WhiterunBreezehome (int)")).ToList());
     }
 
     /// <summary>WC-7 (RW1f-4 (a), (c)): w1d-scan read as a lab bundle, on its candidate arm with no review arm in its plan (so

@@ -24,6 +24,117 @@ public sealed class W1hProofTests
 
     static string Said(Seen s) => $"[{s.Switches}] N {s.N}; lines:\n    " + string.Join("\n    ", s.Lines);
 
+    /// <summary>The Other issues tab as the window draws it (<see cref="Shell.FillFindings"/>, on the window's thread): each
+    /// other issue's line (its number and words, without the details under its toggle), by identity.</summary>
+    internal static Dictionary<string, string> OtherIssueLines()
+    {
+        var got = new Dictionary<string, string>();
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            Shell.FillFindings();
+            var list = (System.Windows.Controls.ListBox)typeof(Shell).GetField("FindingList", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+            foreach (var i in list.Items.OfType<System.Windows.Controls.ListBoxItem>())
+                if (i.Tag is RankedFinding f && i.Content is System.Windows.Controls.StackPanel body && body.Children[0] is System.Windows.Controls.DockPanel head)
+                    got[FindingId(f.Row)] = head.Children.OfType<System.Windows.Controls.TextBlock>().Single().Text;
+        });
+        return got;
+    }
+
+    const string Suffix = " · appears with S in your load order";
+
+    /// <summary>W1h (rule 4): what case 1's rule adds on a copy of the owner's run copy (WB_RUNCOPY_BUNDLE), a real scan: the
+    /// other issues counted on their own that only appear with the mod (each adds one to K and the words to its lines), and
+    /// the placed rows K counted before. Gated: the run copy is not committed.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void W1h_what_case_1_adds_on_the_owners_run_copy()
+    {
+        foreach (var mode in new[] { ReportMode.LoadOrder, ReportMode.Everything })
+            OnScan("runcopy", mode, (_, _) =>
+            {
+                var scope = Shell.Bundle!.Scope!;
+                var held = Shell.ViewNow()!.Holding.Values.SelectMany(h => h.Also).Select(a => a.Rank).ToHashSet();
+                int placed = Shell.Ranked.Count(r => r.Row.Standing == RowScope.Conflict && scope.OnlyAppearsWith(r.Row));
+                var alone = Shell.Findings.Where(f => Shell.CountedAlone(f, held)).ToList();
+                var added = alone.Where(f => scope.OnlyAppearsWith(f.Row)).Select(f => FindingId(f.Row)).ToList();
+                var suffixed = OtherIssueLines().Values.Count(l => l.Contains(" · appears with ", StringComparison.Ordinal));
+                _out.WriteLine($"run copy, {mode}: K's placed rows {placed}; other issues counted on their own {alone.Count}, of which only appear with the mod {added.Count}: {string.Join("; ", added)}; Other issues lines with the words {suffixed}");
+                // read 2026-12-10 (W1h): every counted other issue of the run copy names a plugin of the ticked mod
+                Assert.True(added.Count == 0 && suffixed == 0, $"case 1's rule adds {added.Count} to K and the words to {suffixed} line(s) on the run copy");
+            });
+    }
+
+    /// <summary>Codex Q26, case 1 unplaced, on the stand-in <c>q26-unplaced</c>: the only clash is a judged switch-on row new
+    /// with S between C.esp's 000870 and D.esp's 000871, tied to no place. "Only conflicts with my load order". Expected, by
+    /// hand: N = 1; K = 1 ("1 of the 1 is a clash between other plugins that appears only with S in your load order."); on In
+    /// the world V = 0 whatever the switches ("0 of the 1 clashes found are listed here", the one not tied to one place),
+    /// nothing drawn; on the Other issues tab its line ends " · appears with S in your load order"; both state surfaces
+    /// found 1, listed here 0.</summary>
+    [Fact]
+    public void W1h_Q26_an_unplaced_clash_that_only_appears_with_the_mod_is_explained_on_both_tabs()
+    {
+        const string cd = F + "000870:c.esp|000871:d.esp";
+        OnScan("standin:q26-unplaced", ReportMode.LoadOrder, (_, whole) =>
+        {
+            var f = Assert.Single(whole.Findings);
+            Assert.True(FindingId(f) == cd && f.Standing == RowScope.Conflict && f.NewOnArm == true && f.Cell is null && f.Role != "counted, not a clash",
+                $"the fixture: {FindingId(f)} stands {f.Standing}, new {f.NewOnArm}, cell {f.Cell}, role {f.Role}");
+            var (line, why, n) = Start(Shell.Bundle!.Dir, "S", Overlap, Switch);
+            _out.WriteLine($"Start: N {n}; line \"{line}\"; ? \"{why}\"");
+            Assert.Equal(1, n);
+            Assert.Equal("1 check found 1 clash between S and your load order. Listing only the mod's clashes with your load order.", line);
+            Assert.Equal("1 of the 1 is a clash between other plugins that appears only with S in your load order.", why);
+            foreach (bool places in new[] { false, true })
+            {
+                var s = Draw(false, false, places);
+                _out.WriteLine(Said(s));
+                Assert.Equal(1, s.N);
+                Assert.Empty(s.Tagged);
+                Assert.Equal(new Shell.ListAccount(1, 0, 0, 0, 0, 1), Shell.AccountNow());
+                Assert.Equal("0 of the 1 clashes found are listed here", s.Lines.FirstOrDefault(l => l.EndsWith("clashes found are listed here", StringComparison.Ordinal)));
+                foreach (var st in new[] { s.State, s.Mcp })
+                    Assert.True(st.GetProperty("found").GetInt32() == 1 && st.GetProperty("listedHere").GetInt32() == 0, $"state: found {st.GetProperty("found")}, listed {st.GetProperty("listedHere")}");
+            }
+            var other = OtherIssueLines();
+            _out.WriteLine("Other issues: " + string.Join(" | ", other.Values));
+            Assert.True(other.TryGetValue(cd, out var ol) && ol.EndsWith(Suffix, StringComparison.Ordinal), $"Other issues: the row's line \"{ol}\" does not end \"{Suffix}\"");
+        });
+    }
+
+    /// <summary>Codex Q26, case 1 hidden and folded, on the stand-in <c>q26-folded</c>: 21 judged switch-on rows new with S, each
+    /// C.esp's 0008xx with D.esp's 000800, in Breezehome, which has only other issues. "Only conflicts with my load order".
+    /// Expected, by hand: N = 21 and K = 21 ("21 of the 21 are clashes between other plugins that appear only with S in your
+    /// load order.") whatever is drawn; V = 0 with places with only other issues hidden, 20 shown with the fold closed (1
+    /// folded), 21 opened; every drawn line, and every line on the Other issues tab, ends " · appears with S in your load
+    /// order".</summary>
+    [Fact]
+    public void W1h_Q26_hidden_and_folded_clashes_that_only_appear_with_the_mod_count_in_K()
+    {
+        var ids = Enumerable.Range(0x80, 21).Select(i => F + $"000800:d.esp|0008{i:x2}:c.esp").ToHashSet();
+        OnScan("standin:q26-folded", ReportMode.LoadOrder, (_, whole) =>
+        {
+            Assert.True(ids.SetEquals(whole.Findings.Select(FindingId)), $"the fixture: {string.Join("; ", whole.Findings.Select(FindingId))}");
+            Assert.All(whole.Findings, f => Assert.True(f.Standing == RowScope.Conflict && f.NewOnArm == true && f.Cell is not null, $"{FindingId(f)} stands {f.Standing}, new {f.NewOnArm}, cell {f.Cell}"));
+            var (line, why, n) = Start(Shell.Bundle!.Dir, "S", Overlap, Switch);
+            _out.WriteLine($"Start: N {n}; line \"{line}\"; ? \"{why}\"");
+            Assert.Equal(21, n);
+            Assert.Equal("21 of the 21 are clashes between other plugins that appear only with S in your load order.", why);
+            foreach (var (places, open) in new[] { (false, false), (true, false), (true, true) })
+            {
+                var s = Draw(false, false, places, open);
+                _out.WriteLine(Said(s));
+                int v = !places ? 0 : open ? 21 : 20;
+                Assert.Equal(21, s.N);
+                Assert.Equal(v, s.Tagged.Count);
+                Assert.True(s.Tagged.All(t => ids.Contains(t.Id) && t.Line.EndsWith(Suffix, StringComparison.Ordinal)), "drawn: " + string.Join(" | ", s.Tagged.Select(t => t.Line)));
+                Assert.Equal(new Shell.ListAccount(21, v, 0, places && !open ? 1 : 0, places ? 0 : 21, 0), Shell.AccountNow());
+                // K does not move with what is drawn
+                OnRun(Shell.Bundle!.Dir, "S", new[] { Overlap, Switch }, l => Assert.Equal(why, StartPage.Finished(l.ScanMod!, l.Pipeline(l.Clashes()?.Per), l.Clashes(), l.OwnIssues()).Why));
+            }
+            var other = OtherIssueLines();
+            Assert.True(ids.SetEquals(other.Keys) && other.Values.All(x => x.EndsWith(Suffix, StringComparison.Ordinal)), "Other issues: " + string.Join(" | ", other.Values));
+        });
+    }
+
     /// <summary>Codex Q26, the reverse direction, on the stand-in <c>q26-reversed</c>: a clash row (Third.esp against S.esp) holds
     /// S's own switch-on row on the same two objects, as before. Expected, by hand: under "Everything" the clash row holds the
     /// own row (one line, ending " · also after a switch"), N = 1, V = 1, and no own issue is left to count (the held own row

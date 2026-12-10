@@ -65,6 +65,10 @@ internal sealed class ScanScope
     internal bool OnlyAppearsWith(ConflictRow r) =>
         r.NewOnArm == true && !Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Any(p => Ticked(p!));
 
+    /// <summary>W1h (Codex Q23 case 1, Q26): the same for an Other issues row, over its parties (<see cref="Parties(FindingRow)"/>).</summary>
+    internal bool OnlyAppearsWith(FindingRow f) =>
+        f.NewOnArm == true && !Parties(f).Where(p => !string.IsNullOrWhiteSpace(p)).Any(p => Ticked(p!));
+
     /// <summary>W1d (rule 3, Codex Q19): whether a party is the ticked mods': a checked plugin or ticked folder, or a plugin
     /// whose winning copy in the measured load order (<see cref="ProviderOf"/>, the scan's own record) a ticked folder
     /// provides, checked or not. A ticked folder's copy that another mod overrides is not the ticked mod's.</summary>

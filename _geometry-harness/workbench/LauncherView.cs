@@ -1043,6 +1043,10 @@ internal static class StartPage
         if (clashes is not { } n || n == 0 || Shell.Bundle?.Scope is not { } scope) return null;
         // W1f (Codex Q21): "K of N" counts among the same rows N counts (the mod's clashes, never its own issues)
         int k = Shell.Ranked.Count(r => r.Row.Standing == RowScope.Conflict && scope.OnlyAppearsWith(r.Row));
+        // W1h (Codex Q23 case 1, Q26): and the other issues N counts on their own (a clash, counted as one, not held inside a
+        // row, by the list's fold before any switch hides a row), whether drawn, folded, hidden or tied to no place
+        var held = (Shell.ViewNow()?.Holding.Values ?? Enumerable.Empty<RankedRow>()).SelectMany(h => h.Also).Select(a => a.Rank).ToHashSet();
+        k += Shell.Findings.Count(f => Shell.CountedAlone(f, held) && scope.OnlyAppearsWith(f.Row));
         if (k == 0) return null;
         return k == 1 ? $"1 of the {n} is a clash between other plugins that appears only with {mod} in your load order."
                       : $"{k} of the {n} are clashes between other plugins that appear only with {mod} in your load order.";
