@@ -211,6 +211,28 @@ public class NotKeptOwnerTests : IDisposable
         });
     }
 
+    /// <summary>Q18: the frame-rate switch refused while the file is held (A, its note left for the dispatcher, as a change
+    /// where no switch speaks is), then Weather saved (B) through the settings' own save, then a switch that speaks (SaySwitch,
+    /// which would take a note A left), then A's callback: neither says the line again.</summary>
+    [Fact]
+    public void A_refused_frame_rate_change_does_not_come_back_after_Weather_is_saved()
+    {
+        LastSession();
+        OnUi(() =>
+        {
+            using (Hold()) ViewChoices.FrameRate = !ViewChoices.FrameRate;      // A: refused
+            Assert.NotNull(Shell.Launcher.NotKept);
+            WeatherChoice.Set("area"); Shell.Launcher.RememberWeather("this choice");   // B: saved, A with it
+            Assert.Null(Shell.Launcher.NotKept);
+            WorkbenchHost.SaySwitch("Markers hidden");                         // a switch that speaks before A's callback
+            Assert.Equal("Markers hidden", Line);
+            Pump();                                                            // A's callback, late
+            Assert.DoesNotContain("not saved", Line, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("settings file", More ?? "");
+            Assert.Contains("area", File.ReadAllText(SettingsFile));
+        });
+    }
+
     /// <summary>Q18: a change refused while the file is held (A: Draw through, said late, at Background priority, as a key's
     /// change is), then a change saved (B) before A's note is said: A's note said late does not bring the line back.</summary>
     [Fact]
