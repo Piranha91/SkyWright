@@ -182,11 +182,11 @@ public sealed class PlaneScopeTests
 
     /// <summary>A shown scene of cell 009001:Skyrim.esm (read-only off), with no staged edit, and the occlusion planes it
     /// counted: as the host stands between frames.</summary>
-    static WorkbenchHost Shown(Dictionary<PlaneOrigin, int>? planes = null, int maybe = 0)
+    static WorkbenchHost Shown(Dictionary<PlaneOrigin, int>? planes = null, int maybe = 0, int unbroken = 0)
     {
         var opt = (InteractiveOptions)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(InteractiveOptions));
         opt.CellKey = FormKey.Factory("009001:Skyrim.esm"); opt.CellLabel = "009001:Skyrim.esm";
-        opt.PlaneOrigins = planes ?? new(); opt.PlanesMaybeFromMaster = maybe;
+        opt.PlaneOrigins = planes ?? new(); opt.PlanesMaybeFromMaster = maybe; opt.PlaneEdgesUnbroken = unbroken;
         var host = (WorkbenchHost)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(WorkbenchHost));
         typeof(WorkbenchHost).GetField("_opt", Own)!.SetValue(host, opt);
         typeof(WorkbenchHost).GetField("_session", Own)!.SetValue(host, new EditSession(Array.Empty<RefOcclusion>()));
@@ -331,6 +331,20 @@ public sealed class PlaneScopeTests
         Assert.Equal("thin grey edge: occlusion plane (no mod is being checked)", Grey(new[] { "--worklist", "w.json" }, 0));
         Assert.Equal("thin grey edge: occlusion plane the checked mod leaves alone", Grey(whole, 0));
         Assert.Equal("thin grey edge: occlusion plane the checked mod leaves alone (2 may be from a master)", Grey(whole, 2));
+    }
+
+    /// <summary>Codex Q30: when the scene drew any plane edge unbroken because it is too short to cut into dashes where it
+    /// stands, the window's key (<see cref="WorkbenchHost.PlaneKeyEntries"/>) says how many in a line of its own, after the
+    /// edge styles; with none, it says nothing.</summary>
+    [Fact]
+    public void Q30_2_the_key_says_how_many_plane_edges_are_drawn_unbroken()
+    {
+        string?[] Notes(int n) => ShellCollection.Ui.Value.Invoke(() =>
+            Shown(new() { [PlaneOrigin.Moved] = 1, [PlaneOrigin.Standing] = 2 }, 0, n).PlaneKeyEntries(through: true, filled: false)
+                .Select(e => e.Swatch == PlaneKey.Swatch.Note ? e.Words : null).ToArray());
+        Assert.Equal(new string?[] { null, null, "12 plane edges drawn unbroken: too short to dash where they stand", null }, Notes(12));
+        Assert.Equal("1 plane edge drawn unbroken: too short to dash where it stands", Notes(1)[2]);
+        Assert.All(Notes(0), w => Assert.Null(w));
     }
 
     static Dictionary<PlaneOrigin, int> Counts(Dictionary<string, (PlaneOrigin Origin, bool Maybe)> s) => s.Values.GroupBy(v => v.Origin).ToDictionary(g => g.Key, g => g.Count());

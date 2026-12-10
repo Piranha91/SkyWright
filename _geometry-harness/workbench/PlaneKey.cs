@@ -7,7 +7,7 @@ namespace Workbench;
 /// are drawn through, and one for the faint faces in the filled style. In the modder's words.</summary>
 internal static class PlaneKey
 {
-    internal enum Swatch { ThinGrey, ThinWhite, ThickWhite, ThickDashedWhite, HiddenDashes, Faces }
+    internal enum Swatch { ThinGrey, ThinWhite, ThickWhite, ThickDashedWhite, HiddenDashes, Faces, Note }
 
     internal sealed record Entry(Swatch Swatch, string Words, string Tip);
 
@@ -15,8 +15,10 @@ internal static class PlaneKey
     /// <paramref name="anyChecked"/>: a mod is being checked (with none, every plane is left alone).</summary>
     /// <paramref name="maybeFromMaster"/> (V2-1, Codex Q8): of the planes left alone, how many may be from a master of the
     /// checked mod whose header could not be read.
+    /// <paramref name="unbroken"/> (Codex Q30): how many plane edges the scene draws as one unbroken line, too short to cut
+    /// into dashes where they stand; the key says so in a line of its own.
     internal static IReadOnlyList<Entry> Entries(IReadOnlyDictionary<PlaneOrigin, int> origins, bool through, bool filled, bool anyChecked,
-                                                 int maybeFromMaster = 0)
+                                                 int maybeFromMaster = 0, int unbroken = 0)
     {
         int N(PlaneOrigin o) => origins.GetValueOrDefault(o);
         string Count(PlaneOrigin o) => N(o) == 1 ? "1 occlusion plane" : $"{N(o)} occlusion planes";
@@ -40,6 +42,10 @@ internal static class PlaneKey
                                         + "may be from a master of it" : "")   // no plane hover in the 3D view: the tip names none
                            : $"{Count(PlaneOrigin.Standing)}; open a scan's row to see what its checked mod did to each"));
         if (list.Count == 0) return list;
+        if (unbroken > 0)
+            list.Add(new(Swatch.Note, PlaneOrigins.UnbrokenWords(unbroken),
+                "Each of these edges is so short, or so far out in the world, that its dashes would have no length, so it is drawn as one "
+                + "line of its style's width instead; a moved plane's edge among them looks like an added one's"));
         if (through)
             list.Add(new(Swatch.HiddenDashes, $"{PlaneOrigins.HiddenWords}: part of a plane's edge hidden behind something",
                 $"Draw through objects is on for the occlusion planes, so the part of an edge something stands in front of is drawn in {PlaneOrigins.HiddenWords}"));

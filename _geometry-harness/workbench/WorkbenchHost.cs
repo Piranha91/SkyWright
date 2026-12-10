@@ -376,7 +376,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal IReadOnlyList<PlaneKey.Entry> PlaneKeyEntries(bool through, bool filled) =>
         PlaneKey.Entries(_opt.PlaneOrigins, through, filled,
                          SceneDirector.BuiltChecked.Length > 0,   // R65: the scene's own checked set
-                         _opt.PlanesMaybeFromMaster);             // V2-1: masters not all read
+                         _opt.PlanesMaybeFromMaster,              // V2-1: masters not all read
+                         _opt.PlaneEdgesUnbroken);                // Codex Q30: edges too short to dash where they stand
 
     /// <summary>Item 60: a plane entry of the key, its swatch a short stretch of the edge style it names.</summary>
     static UIElement PlaneItem(PlaneKey.Entry e)
@@ -385,7 +386,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var white = M(PlaneOverlay.EdgeColour(PlaneOrigin.Added));
         var grey = M(PlaneOverlay.EdgeColour(PlaneOrigin.Standing));
         var swatch = new Canvas { Width = 22, Height = 14, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
-        if (e.Swatch == PlaneKey.Swatch.Faces)
+        if (e.Swatch == PlaneKey.Swatch.Note) { }   // Codex Q30: a note on the edges, no style of its own to show
+        else if (e.Swatch == PlaneKey.Swatch.Faces)
         {
             var f = Palette.Num(Palette.Role.OcclusionPlane);
             swatch.Children.Add(new Border { Width = 22, Height = 14, Background = new System.Windows.Media.SolidColorBrush(

@@ -213,6 +213,12 @@ static class PlaneOrigins
     /// one owner).</summary>
     public const string HiddenWords = "thin short dashes";
 
+    /// <summary>Codex Q30: the scene's edges drawn as one unbroken line because they cannot be cut into dashes where they
+    /// stand, in the words the key, the viewer's status line and the log all use (their one owner).</summary>
+    public static string UnbrokenWords(int edges) => edges == 1
+        ? "1 plane edge drawn unbroken: too short to dash where it stands"
+        : $"{edges} plane edges drawn unbroken: too short to dash where they stand";
+
     /// <summary>RI1-6: every edge style with what it means, in the key's order, on one line (the layer's tip and the viewer's
     /// help read this).</summary>
     public static string StylesLine(bool anyChecked) =>
@@ -522,13 +528,15 @@ static class PlaneOverlay
 
     public static float HalfWidthAt(float d) => Math.Clamp(d * 0.0015f, 0.5f, 20f);
 
-    /// <summary>The layer's geometry; <c>Undrawn</c> (Codex Q29-B) counts the edge pieces left out because they are too short
-    /// to cut into dashes at their position, or have a coordinate that is not a finite number.</summary>
-    public static (List<float> Faces, List<float> Edges, List<float> Hidden, int Undrawn)
+    /// <summary>The layer's geometry. Codex Q30: <c>Unbroken</c> counts the plane edges (each edge once, however many of its
+    /// passes) drawn as one unbroken line because they cannot be cut into dashes where they stand
+    /// (<see cref="PlaneOrigins.UnbrokenWords"/> says so on screen); <c>NotFinite</c> the edges with a corner that is not a
+    /// finite position, which cannot be drawn at all.</summary>
+    public static (List<float> Faces, List<float> Edges, List<float> Hidden, int Unbroken, int NotFinite)
         Build(IReadOnlyList<PlaneRender> planes, Vector3 eye, Vector3? faceColour = null)
     {
         var faces = new List<float>(); var edges = new List<float>(); var hidden = new List<float>();
-        int undrawn = 0;
+        int unbroken = 0, notFinite = 0;
         var face = (faceColour ?? PlanePalette.Face) / 1.5f;   // a caller's own colour (the workbench's palette), else viewprobe's
         foreach (var p in planes)
         {
@@ -546,9 +554,13 @@ static class PlaneOverlay
                     Fill(faces, new[] { c[ring[0]], c[ring[1]], c[ring[2]], c[ring[3]] }, face);
                 foreach (var (a, b) in PlaneGeometry.BoxEdges) lines.Add(new[] { c[a], c[b] });
             }
-            foreach (var pts in lines) undrawn += Edge(edges, hidden, pts, p.Origin, eye);
+            foreach (var pts in lines)
+            {
+                var (u, n) = Edge(edges, hidden, pts, p.Origin, eye);
+                unbroken += u; notFinite += n;
+            }
         }
-        return (faces, edges, hidden, undrawn);
+        return (faces, edges, hidden, unbroken, notFinite);
     }
 
     /// <summary>The edge colour of an origin, before the overlay shader's x1.5 lift.</summary>
@@ -561,20 +573,23 @@ static class PlaneOverlay
         V(ring[0]); V(ring[2]); V(ring[3]);
     }
 
-    /// <summary>One edge, seen and hidden; returns how many of its pieces were left out (Codex Q29-B).</summary>
-    static int Edge(List<float> edges, List<float> hidden, Vector3[] pts, PlaneOrigin origin, Vector3 eye)
+    /// <summary>One edge line (a Box edge, or a PortalBox's ring of four edges), seen and hidden; returns how many of its edges
+    /// (its pieces, each counted once over both passes) were drawn unbroken, and how many could not be drawn (Codex Q30).</summary>
+    static (int Unbroken, int NotFinite) Edge(List<float> edges, List<float> hidden, Vector3[] pts, PlaneOrigin origin, Vector3 eye)
     {
         var col = EdgeColour(origin) / 1.5f;                // pre-divided for the overlay shader's x1.5 lift
         float d = Vector3.Distance((pts[0] + pts[^1]) * 0.5f, eye) is var e && float.IsFinite(e) ? MathF.Max(1f, e) : 1f;
         bool thick = origin is PlaneOrigin.Added or PlaneOrigin.Moved;
-        int undrawn = 0;
+        var unbroken = new HashSet<int>(); var notFinite = new HashSet<int>();
         if (origin == PlaneOrigin.Moved)
-            undrawn += TexturedScene.Overlay.DashedPolyline(edges, pts, col, HalfWidthAt(d) * ThickFactor, eye, MovedDash, crossed: true, minDashes: MovedMinDashes);
+            TexturedScene.Overlay.DashedPolyline(edges, pts, col, HalfWidthAt(d) * ThickFactor, eye, MovedDash, crossed: true, minDashes: MovedMinDashes,
+                                                 unbroken: unbroken, notFinite: notFinite);
         else
             TexturedScene.Overlay.SolidPolyline(edges, pts, col, x => HalfWidthAt(x) * (thick ? ThickFactor : 1f), eye, crossed: true);
         // P16: crossed, so the layer built for the load-time eye keeps an edge's width from wherever the camera moves
-        undrawn += TexturedScene.Overlay.DashedPolyline(hidden, pts, col, HalfWidthAt(d) * HiddenFactor, eye, HiddenDash, crossed: true, minDashes: HiddenMinDashes);
-        return undrawn;
+        TexturedScene.Overlay.DashedPolyline(hidden, pts, col, HalfWidthAt(d) * HiddenFactor, eye, HiddenDash, crossed: true, minDashes: HiddenMinDashes,
+                                             unbroken: unbroken, notFinite: notFinite);
+        return (unbroken.Count, notFinite.Count);
     }
 }
 

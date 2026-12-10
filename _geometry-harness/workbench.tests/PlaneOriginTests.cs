@@ -164,7 +164,7 @@ public class PlaneOriginTests
     public void Each_origin_draws_its_own_edge_and_the_faces_are_the_callers_colour_at_the_records_alpha()
     {
         var eye = new Vector3(0, -20000, 0);
-        (List<float> Faces, List<float> Edges, List<float> Hidden, int Undrawn) Build(PlaneOrigin o, Vector3? face = null) =>
+        (List<float> Faces, List<float> Edges, List<float> Hidden, int Unbroken, int NotFinite) Build(PlaneOrigin o, Vector3? face = null) =>
             PlaneOverlay.Build(new[] { new PlaneRender(FormKey.Factory("000801:Test.esp"), PlaneKind.PortalBox, new Vector3(4000, 2, 2000),
                 Vector3.Zero, new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = o } }, eye, face);
 
@@ -208,7 +208,7 @@ public class PlaneOriginTests
     public void P16_a_plane_edge_keeps_its_width_from_any_direction_the_camera_moves_to()
     {
         var eye = new Vector3(0, -20000, 0);
-        (List<float> Faces, List<float> Edges, List<float> Hidden, int Undrawn) Build(PlaneOrigin o) =>
+        (List<float> Faces, List<float> Edges, List<float> Hidden, int Unbroken, int NotFinite) Build(PlaneOrigin o) =>
             PlaneOverlay.Build(new[] { new PlaneRender(FormKey.Factory("000801:Test.esp"), PlaneKind.PortalBox, new Vector3(4000, 2, 2000),
                 Vector3.Zero, new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = o } }, eye);
         var added = Build(PlaneOrigin.Added); var moved = Build(PlaneOrigin.Moved);
@@ -331,25 +331,36 @@ public class PlaneOriginTests
                                              PlaneOverlay.MovedDash, crossed: true, minDashes: PlaneOverlay.MovedMinDashes);
         Assert.True(Dashes(far) is >= 3 and <= 256, $"a 300000000-unit piece is {Dashes(far)} dashes");
         Assert.Equal(256, TexturedScene.Overlay.MaxDashes);                  // the bound the comments above name
-        Assert.Equal(0, built.Undrawn);
+        Assert.Equal(0, built.Unbroken);
     }
 
-    /// <summary>Codex Q29-B: a 1-unit edge at X = 10 000 000, where a float steps by 1, cannot be cut into three dashes: its
-    /// local cuts round to two zero-length dashes and one dash of the whole edge. No dash of zero length is drawn, and the
-    /// edge is never drawn as one unbroken line in the moved style.</summary>
+    /// <summary>Codex Q29-B, Q30: a 1-unit edge at X = 10 000 000, where a float steps by 1, cannot be cut into three dashes:
+    /// its local cuts round to two zero-length dashes and one dash of the whole edge. No dash of zero length is drawn; the
+    /// edge is drawn as one unbroken line and counted (Q30: never left out), and so is a piece shorter than 1e-4. A point (no
+    /// length) draws nothing and is not counted; a piece with a corner that is not a finite position cannot be drawn and is
+    /// counted apart.</summary>
     [Fact]
-    public void Q29B_an_edge_too_short_to_cut_at_its_position_is_not_drawn_as_zero_length_or_whole_dashes()
+    public void Q29B_an_edge_too_short_to_cut_at_its_position_is_drawn_unbroken_never_as_zero_length_dashes()
     {
         Vector3 a = new(1e7f, 0, 0), b = new(1e7f + 1, 0, 0);
         Assert.Equal(1f, b.X - a.X);                                         // the fixture: one float step long
-        var dst = new List<float>();
-        int undrawn = TexturedScene.Overlay.DashedPolyline(dst, new[] { a, b }, Vector3.One, 1f, new Vector3(1e7f, -500, 0),
-                                                           PlaneOverlay.MovedDash, crossed: true, minDashes: PlaneOverlay.MovedMinDashes);
+        var dst = new List<float>(); var whole = new HashSet<int>(); var lost = new HashSet<int>();
+        int unbroken = TexturedScene.Overlay.DashedPolyline(dst, new[] { a, b }, Vector3.One, 1f, new Vector3(1e7f, -500, 0),
+                                                            PlaneOverlay.MovedDash, crossed: true, minDashes: PlaneOverlay.MovedMinDashes, unbroken: whole, notFinite: lost);
         var pieces = PiecesOn(dst, TexturedScene.YUp(a), TexturedScene.YUp(b));
-        Assert.True(pieces.All(l => l > 0), $"a 1-unit edge at X 10000000 is drawn as dashes of {string.Join(", ", pieces)}");
-        Assert.True(pieces.Count is 0 or >= 3 && pieces.Sum() < 0.9f, $"a 1-unit edge at X 10000000 is drawn as {pieces.Count} dash(es) covering {pieces.Sum()}");
-        // left out, and counted so the scene's log says so; the same edge near the origin is cut as usual
-        Assert.Equal(1, undrawn);
+        Assert.True(pieces.Count == 1 && pieces[0] == 1f, $"a 1-unit edge at X 10000000 is drawn as {pieces.Count} piece(s): {string.Join(", ", pieces)}");
+        Assert.Equal(1, unbroken); Assert.Equal(new[] { 0 }, whole); Assert.Empty(lost);
+        // a piece shorter than 1e-4 at the origin: drawn unbroken and counted
+        var tiny = new List<float>(); Vector3 t1 = new(0.00005f, 0, 0);
+        Assert.Equal(1, TexturedScene.Overlay.DashedPolyline(tiny, new[] { Vector3.Zero, t1 }, Vector3.One, 1f, new Vector3(0, -500, 0),
+                                                             PlaneOverlay.MovedDash, crossed: true, minDashes: PlaneOverlay.MovedMinDashes));
+        Assert.Equal(1, Dashes(tiny));
+        // a point draws nothing; a corner that is not a finite position is counted apart, never drawn
+        var none = new List<float>(); lost.Clear();
+        Assert.Equal(0, TexturedScene.Overlay.DashedPolyline(none, new[] { Vector3.One, Vector3.One, new Vector3(float.NaN, 0, 0) }, Vector3.One, 1f,
+                                                             new Vector3(0, -500, 0), PlaneOverlay.MovedDash, crossed: true, minDashes: 3, notFinite: lost));
+        Assert.Empty(none); Assert.Equal(new[] { 1 }, lost);
+        // the same edge near the origin is cut as usual
         var near = new List<float>();
         Assert.Equal(0, TexturedScene.Overlay.DashedPolyline(near, new[] { Vector3.Zero, Vector3.UnitX }, Vector3.One, 1f, new Vector3(0, -500, 0),
                                                              PlaneOverlay.MovedDash, crossed: true, minDashes: PlaneOverlay.MovedMinDashes));
@@ -359,6 +370,48 @@ public class PlaneOriginTests
         Assert.Equal(0, TexturedScene.Overlay.DashedPolyline(edge, new[] { w, w + 5 * Vector3.UnitX }, Vector3.One, 1f, w - 500 * Vector3.UnitY,
                                                              PlaneOverlay.MovedDash, crossed: true, minDashes: PlaneOverlay.MovedMinDashes));
         Assert.Equal(3, PiecesOn(edge, TexturedScene.YUp(w), TexturedScene.YUp(w + 5 * Vector3.UnitX)).Count);
+    }
+
+    /// <summary>Codex Q30, its own example: a moved edge from X 262 144 to 262 166.8125 with the eye 100 units off its middle
+    /// is cut into dashes of 3 every 5.7; the fifth is clipped to the edge's end, local 22.8 to 22.8125, and both its ends
+    /// round to X 262 166.8125 in the world, a dash of no length. Through the one builder: every dash drawn, seen and hidden,
+    /// has two distinct ends, and the edge still holds at least three.</summary>
+    [Fact]
+    public void Q30_2_a_clipped_dash_never_rounds_to_zero_length_in_the_world()
+    {
+        Vector3 p = new(262144f, 0, 0), q = new(262166.8125f, 0, 0), eye = new(262155.40625f, 100, 0);
+        Assert.Equal(22.8125f, q.X - p.X);                                   // the fixture: exactly as Codex gave it
+        foreach (var (what, dash, min) in new[] { ("moved", PlaneOverlay.MovedDash, PlaneOverlay.MovedMinDashes), ("hidden", PlaneOverlay.HiddenDash, PlaneOverlay.HiddenMinDashes) })
+        {
+            var dst = new List<float>();
+            TexturedScene.Overlay.DashedPolyline(dst, new[] { p, q }, Vector3.One, 1f, eye, dash, crossed: true, minDashes: min);
+            var pieces = PiecesOn(dst, TexturedScene.YUp(p), TexturedScene.YUp(q));
+            Assert.Equal(Dashes(dst), pieces.Count);                         // every dash drawn lies on the edge
+            Assert.True(pieces.All(l => l > 0f), $"the {what} edge from 262144 to 262166.8125 is drawn as dashes of {string.Join(", ", pieces.Select(l => l.ToString("R")))}");
+            Assert.True(pieces.Count >= 3, $"the {what} edge holds {pieces.Count} dash(es)");
+        }
+    }
+
+    /// <summary>Codex Q30: an edge that cannot be cut into dashes where it stands is drawn, never left out: a moved Box of 4
+    /// units at X 10 000 000 (a float steps by 1 there) has each of its twelve edges drawn as one unbroken line of the
+    /// moved weight where seen and of the hidden weight where hidden, and the scene counts twelve edges, not 24 passes.</summary>
+    [Fact]
+    public void Q30_2_an_edge_too_short_to_dash_where_it_stands_is_drawn_unbroken_and_counted_once()
+    {
+        var box = new PlaneRender(FormKey.Factory("000801:Test.esp"), PlaneKind.Box, new Vector3(4, 4, 4), new Vector3(1e7f, 0, 0),
+            new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = PlaneOrigin.Moved };
+        var c = box.Corners;
+        Assert.Equal(4f, Vector3.Distance(c[0], c[1]));                     // the fixture: corners exact at 10 000 000 +- 2
+        var built = PlaneOverlay.Build(new[] { box }, new Vector3(1e7f, -500, 0));
+        foreach (var (layer, d) in new[] { ("seen", built.Edges), ("hidden", built.Hidden) })
+            foreach (var (a, b) in PlaneGeometry.BoxEdges)
+            {
+                var pieces = PiecesOn(d, TexturedScene.YUp(c[a]), TexturedScene.YUp(c[b]));
+                Assert.True(pieces.Count == 1 && MathF.Abs(pieces[0] - 4f) < 1e-3f,
+                            $"a moved 4-unit edge at X 10000000 is drawn {layer} as {pieces.Count} piece(s): {string.Join(", ", pieces)}");
+            }
+        Assert.Equal(12, built.Unbroken);
+        Assert.Equal(0, built.NotFinite);
     }
 
     /// <summary>Codex Q29-B: the eye exactly at an edge's middle (a zero view vector) and the eye on a vertical edge's own line

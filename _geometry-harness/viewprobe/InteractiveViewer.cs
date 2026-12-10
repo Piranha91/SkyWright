@@ -211,6 +211,7 @@ sealed class InteractiveOptions
     public bool PlaneFilled;                               // item 60: the planes' faces drawn faint white (false: the edges alone), read per frame
     public Dictionary<ViewProbe.PlaneOrigin, int> PlaneOrigins = new();   // item 60: how many planes of each origin the scene holds (the host's key)
     public int PlanesMaybeFromMaster;   // V2-1, Codex Q8: of the "left alone" ones, how many may be from a master that could not be read
+    public int PlaneEdgesUnbroken;      // Codex Q30: how many plane edges are drawn unbroken, too short to dash where they stand
 
     // ---- the live scene (LiveScene.cs): cells a host adds to and drops from the scene it shows, without a rebuild ----------
     public LiveSession? Live;                              // set by the build just before the host's loop; dead after it
@@ -739,6 +740,7 @@ static class InteractiveViewer
             if (opt.BuildCullAbove is { } bca) parts.Add($"SLICED at build: --cull-above {bca:0} (permanent)");
             if (opt.BuildNavZ is { } bnz) parts.Add($"NAVMESH z {bnz.Z:0} ±{bnz.Tol:0} only (permanent)");
             if (opt.ShowPlanes && opt.PlaneLegend.Length > 0) parts.Add(opt.PlaneLegend);
+            if (opt.ShowPlanes && opt.PlaneEdgesUnbroken > 0) parts.Add(PlaneOrigins.UnbrokenWords(opt.PlaneEdgesUnbroken));   // Codex Q30
             if (OcclusionLabel() is { Length: > 0 } ol) parts.Add(ol);
             if (opt.Bos is { BuiltMode: not "off", SwappedCount: > 0 } bv) parts.Add(bv.Summary());
             if (opt.State is { Count: > 0 } sv) parts.Add(sv.Summary());

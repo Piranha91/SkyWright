@@ -3701,7 +3701,7 @@ static class TexturedScene
             {
                 // item 60: tag 4 the faces (a host's filled style only), tag 6 the edge in its origin's style where seen,
                 // tag 7 the edge's hidden part, drawn only where something stands in front (and only when drawn through)
-                var (pFaces, pEdges, pHidden, pUndrawn) = PlaneOverlay.Build(planes, cam.Eye, interactive?.PlaneFaceColour);
+                var (pFaces, pEdges, pHidden, pUnbroken, pNotFinite) = PlaneOverlay.Build(planes, cam.Eye, interactive?.PlaneFaceColour);
                 if (pFaces.Count > 0) AddLayer("plane-faces", (pFaces.ToArray(), true, false, 4, PlanePalette.FaceAlpha));
                 if (pEdges.Count > 0) AddLayer("plane-edges", (pEdges.ToArray(), true, false, PlaneOverlay.EdgesTag, 1f));
                 if (pHidden.Count > 0) AddLayer("plane-hidden", (pHidden.ToArray(), false, false, PlaneOverlay.HiddenTag, 1f));
@@ -3709,6 +3709,7 @@ static class TexturedScene
                 {
                     interactive.PlaneOrigins = planes.GroupBy(p => p.Origin).ToDictionary(g => g.Key, g => g.Count());
                     interactive.PlanesMaybeFromMaster = planes.Count(p => p.MaybeFromMaster);
+                    interactive.PlaneEdgesUnbroken = pUnbroken;   // Codex Q30: the key and the status line say how many
                 }
                 int nPortal = planes.Count(p => p.Kind == PlaneKind.PortalBox);
                 Console.WriteLine($"   planes layer: {planes.Count} {(showPlanes ? "drawn" : "resident, hidden until L")} — {nPortal} PortalBox, {planes.Count - nPortal} Box; "
@@ -3716,8 +3717,9 @@ static class TexturedScene
                                 + string.Join("; ", new[] { PlaneOrigin.Standing, PlaneOrigin.Inherited, PlaneOrigin.Added, PlaneOrigin.Moved }
                                     .Select(o => $"{PlaneOrigins.EdgeWords(o)}: {PlaneOrigins.Meaning(o, anyChecked: true)}"))   // V2-5: their one owner
                                 + $"), {PlaneOrigins.HiddenWords} where hidden; faint white faces in the filled style"
-                                // Codex Q29-B: a piece too short to cut into dashes where it stands is left out, and said
-                                + (pUndrawn > 0 ? $"; {pUndrawn} edge piece(s) left out: too short to draw as dashes at their position" : ""));
+                                // Codex Q30: an edge too short to cut into dashes where it stands is drawn unbroken, and said
+                                + (pUnbroken > 0 ? $"; {PlaneOrigins.UnbrokenWords(pUnbroken)}" : "")
+                                + (pNotFinite > 0 ? $"; {pNotFinite} plane edge(s) not drawn: a corner is not a finite position" : ""));
             }
             if (interactive is not null)
                 foreach (var p in planes)
@@ -4492,7 +4494,7 @@ static class TexturedScene
                 var p = pts[i]; var q = pts[i + 1];
                 var seg = q - p;
                 float len = seg.Length();
-                if (!float.IsFinite(len) || len < 1e-4f) continue;
+                if (!float.IsFinite(len) || len == 0f) continue;   // Codex Q30: a piece however short is drawn; a point is not
                 var dir = seg / len;
                 var mid = (p + q) * 0.5f;
                 var s = Across(eye, mid, dir) * halfWidthAt(EyeDistance(mid, eye));
@@ -4553,22 +4555,29 @@ static class TexturedScene
         /// distance-sized dash is never drawn as one unbroken line.
         /// Codex Q29-B: a piece holds at most <see cref="MaxDashes"/> dashes (longer dashes when it would hold more), the dashes
         /// are counted with an integer, and a piece is cut only within the precision boundary (<see cref="MinFloatSteps"/>).
-        /// Returns how many pieces were not drawn: a piece with a coordinate that is not a finite number, or one too short to
-        /// cut into dashes at its position (it is left out rather than drawn as zero-length or whole dashes).</summary>
+        /// Codex Q30: a dash whose two ends round to one point in the world is not drawn (a clipped last dash included); a piece
+        /// that cannot be cut into dashes where it stands (shorter than 1e-4, outside the precision boundary, or left with fewer
+        /// than <paramref name="minDashes"/> dashes of any length) is drawn as one unbroken ribbon of the same width, never
+        /// left out. Returns how many pieces were drawn unbroken; their indexes go into <paramref name="unbroken"/>, and the
+        /// indexes of pieces with a corner that is not a finite position, which cannot be drawn at all, into
+        /// <paramref name="notFinite"/>. A piece of length 0 is a point and draws nothing.</summary>
         public static int DashedPolyline(List<float> dst, IReadOnlyList<Vector3> pts, Vector3 colour,
-                                         float halfWidth, Vector3 eye, float dashPerUnit = 0.012f, bool crossed = false, int minDashes = 0)
+                                         float halfWidth, Vector3 eye, float dashPerUnit = 0.012f, bool crossed = false, int minDashes = 0,
+                                         ISet<int>? unbroken = null, ISet<int>? notFinite = null)
         {
-            int undrawn = 0;
+            int whole = 0;
             float travelled = 0f;
             for (int i = 0; i + 1 < pts.Count; i++)
             {
                 var p = pts[i]; var q = pts[i + 1];
                 var seg = q - p;
                 float len = seg.Length();
-                if (!float.IsFinite(len)) { undrawn++; continue; }
-                if (len < 1e-4f) continue;
+                if (!float.IsFinite(len)) { notFinite?.Add(i); continue; }
+                if (len == 0f) continue;
                 var dir = seg / len;
                 var mid = (p + q) * 0.5f;
+                var s = Across(eye, mid, dir) * halfWidth;   // camera-facing: across the line of sight and the piece
+                if (len < 1e-4f) { Ribbon(dst, YUp(p), YUp(q), dir, s, colour, crossed); whole++; unbroken?.Add(i); continue; }
                 float on = Math.Clamp(EyeDistance(mid, eye) * dashPerUnit, 3f, 400f);
                 if (minDashes > 0) { on = MathF.Min(on, len / (1.9f * minDashes - 0.9f)); travelled = 0f; }
                 // Phase off the polyline start so consecutive segments keep one dash rhythm.
@@ -4582,17 +4591,27 @@ static class TexturedScene
                 travelled += len;
                 // the precision boundary: each dash and gap must span MinFloatSteps float steps at the piece's coordinates
                 float far = MathF.Max(MathF.Max(MathF.Abs(p.X), MathF.Abs(p.Y)), MathF.Max(MathF.Max(MathF.Abs(p.Z), MathF.Abs(q.X)), MathF.Max(MathF.Abs(q.Y), MathF.Abs(q.Z))));
-                if (0.9f * on < MinFloatSteps * (MathF.BitIncrement(far) - far)) { undrawn++; continue; }
-                var s = Across(eye, mid, dir) * halfWidth;   // camera-facing: across the line of sight and the piece
+                if (0.9f * on < MinFloatSteps * (MathF.BitIncrement(far) - far))
+                { Ribbon(dst, YUp(p), YUp(q), dir, s, colour, crossed); whole++; unbroken?.Add(i); continue; }
+                int start = dst.Count, drawn = 0;
                 for (int k = 0; k < (int)n; k++)
                 {
                     double t = t0 + k * period;
                     float a = (float)Math.Max(t, 0.0), b = (float)Math.Min(t + on, len);
                     if (b <= a) continue;
-                    Ribbon(dst, YUp(p + dir * a), YUp(p + dir * b), dir, s, colour, crossed);
+                    // Codex Q30: the ends as the world holds them; a dash whose ends round to one point is not drawn
+                    Vector3 wa = p + dir * a, wb = p + dir * b;
+                    if (!(Vector3.DistanceSquared(wa, wb) > 0f)) continue;
+                    Ribbon(dst, YUp(wa), YUp(wb), dir, s, colour, crossed);
+                    drawn++;
+                }
+                if (minDashes > 0 && drawn < minDashes)
+                {
+                    dst.RemoveRange(start, dst.Count - start);
+                    Ribbon(dst, YUp(p), YUp(q), dir, s, colour, crossed); whole++; unbroken?.Add(i);
                 }
             }
-            return undrawn;
+            return whole;
         }
 
         /// <summary>A small UV sphere at a Y-up centre. 10x6 is plenty: at these sizes the
