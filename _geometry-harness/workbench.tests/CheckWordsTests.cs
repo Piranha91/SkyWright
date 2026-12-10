@@ -634,6 +634,37 @@ public sealed class CheckWordsTests
         Assert.Equal(off.Counted, on.Counted);
     }
 
+    /// <summary>W1e (RW1d-4): a differential receipt rejected by the scan itself leaves where each row was found not
+    /// established, with the reason in the not-compared line's "?"; nothing is listed behind the box nor said to be found
+    /// "without them too". The real others-scan through <see cref="RejectedDiff"/>.</summary>
+    [Fact]
+    public void W1e_a_rejected_differential_leaves_every_row_not_compared()
+    {
+        var (_, on) = DrawnOn("other-mods/others-scan.zip", variant: (dir, whole) => Restated(dir, whole, PhysicalState.Holds, RejectedDiff(dir)));
+        Assert.Equal("also list clashes between other plugins: none in the cells this scan checked", on.Box);
+        Assert.DoesNotContain(on.Lines, l => l.StartsWith("Clashes between other plugins"));
+        Assert.Contains("2 more row(s) could not be compared with your load order without the mods", on.Lines);
+        Assert.Contains("the scan's comparison with your load order without the mods was not accepted", on.NotComparedWhy);
+        Assert.Equal(3, on.Counted);
+    }
+
+    /// <summary>W1e (RW1d-4, Codex Q19: "rejected/tampered evidence fails through the verifier"): the real others-scan with its
+    /// object overlap differential receipt changed to rejected before opening: the verifier refuses the bundle, so a rejection
+    /// can only be the scan's own.</summary>
+    [Fact]
+    public void W1e_a_receipt_changed_to_rejected_is_refused_by_the_verifier()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "w1e-r-" + Guid.NewGuid().ToString("N"));
+        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", "other-mods", "others-scan.zip"), dir);
+        try
+        {
+            RejectedDiff(dir)(null!);
+            var ex = Assert.Throws<InvalidOperationException>(() => BundleConflicts.Open(dir, "candidate-01", Path.Combine(dir, "work", "v.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol)));
+            Assert.Contains("does not verify", ex.Message);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
     /// <summary>W1d (Codex Q19): rejected or tampered evidence fails through the verifier. The real others-scan with one byte of
     /// its baseline object overlap emit changed: opening it as the app does is refused in one sentence, naming the cause.</summary>
     [Fact]
