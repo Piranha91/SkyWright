@@ -1,0 +1,289 @@
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using Workbench;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace WorkbenchTests;
+
+/// <summary>W1f (RW1e-1; Codex Q21 and Q19; review-W1f-contract WC-1 to WC-6): the Start tab's count and the In the world list
+/// ask one question. Every real-scan bundle the test project holds is opened as the app opens it (verify-bundle through this
+/// build's runcontrol, <see cref="BundleConflicts.Read"/>, <see cref="ReportChoice.ListIn"/>, the ranking), in both report
+/// choices, and drawn by <see cref="Shell.FillConflicts"/> on the window's own thread with the box, "show clashes marked as
+/// intended" and "show places with only other issues" each off and on, with no decision, the best-ranked clash of the mod
+/// and of the other plugins marked intended, and every clash marked intended. Drawn items are read by what they are (their
+/// tag), never by their words, and compared by row identity:
+/// <list type="bullet">
+/// <item>N, the Start tab's count (<see cref="Launcher.ClashCounts"/>), is the same under every switch and decision;</item>
+/// <item>the clashes N counts are, by identity and once each, the mod's lines drawn, the rows each place hides as marked
+/// intended, the other issues folded in their place and those the list counts in a line (places with only other issues,
+/// issues not tied to one place);</item>
+/// <item>the other plugins' heading "(n)" is the lines under it, those are <see cref="Shell.Others"/> less the ones hidden as
+/// intended, never among the mod's, and the box says the same n; no line is drawn twice;</item>
+/// <item>each clash section's "(n)" is the lines under it;</item>
+/// <item>the state the script and WB_DUMP read (<see cref="Shell.State"/>) says the same not-compared count and other plugins'
+/// rows as the screen.</item>
+/// </list>
+/// The rejected variants are the scan's own object overlap differential receipt set to not accepted after verification and the
+/// bundle read again by <see cref="BundleConflicts.Read"/> on that verdict, so the comparison has both verified emits at hand
+/// (RW1e-2) and only the rejection makes every row's membership unknown.</summary>
+[Collection("Shell"), Trait("tier", "unit")]
+public sealed class W1fListAndCountTests
+{
+    const string Check = "geometry.object-overlap";
+    readonly ITestOutputHelper _out;
+    public W1fListAndCountTests(ITestOutputHelper output) => _out = output;
+
+    public static IEnumerable<object[]> Scans() =>
+        new[]
+        {
+            "other-mods/others-scan.zip", "other-mods/w1d-scan.zip", "other-mods/runcopy-lighting.zip", "shadow-scan/bundle-P.zip",
+            "shadow-scan/bundle-Q.zip", "shadow-scan/switched-on-overwrite.zip", "mesh-scan/xbsa.zip", "mesh-scan/xm.zip", "mesh-scan/xym.zip",
+            "other-mods/w1d-scan.zip|rejected", "other-mods/others-scan.zip|rejected",
+        }.SelectMany(s => new[] { "load-order", "everything" }.Select(m => new object[] { s, m }));
+
+    /// <summary>One drawing of the list under one set of switches, by what each item is.</summary>
+    internal sealed record Seen(string Switches, int N, List<string> Mine, List<string> Others, int? OthersHeading, string Box, List<string> Lines,
+                                List<(string Section, int Said, int Under)> Sections, int NotComparedDrawn, JsonElement State, List<string> SceneTips);
+
+    static (string Text, bool Wraps) Words(object? content) => content switch
+    {
+        TextBlock { Inlines.Count: > 0 } t when t.Inlines.OfType<System.Windows.Documents.Run>().Any()
+            => (string.Concat(t.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text)), t.TextWrapping == TextWrapping.Wrap),
+        TextBlock t => (t.Text, t.TextWrapping == TextWrapping.Wrap),
+        string s => (s, false),
+        _ => (content?.ToString() ?? "", false),
+    };
+
+    internal static string RowId(ConflictRow r) => "row " + r.Identity;
+    internal static string FindingId(FindingRow f) => "finding " + f.CheckId + " " + f.Identity;
+    /// <summary>A row N counts: a clash with the load order (standing Conflict); an other issue only when its check counts it.</summary>
+    static bool Counts(FindingRow f) => f.Standing == RowScope.Conflict && f.Role != "counted, not a clash";
+
+    /// <summary>Draw the list once under the switches given, on the window's thread, and read it.</summary>
+    internal static Seen Draw(bool box, bool decided, bool findingsOnly)
+    {
+        var shell = typeof(Shell);
+        var list = (ListBox)shell.GetField("ConflictList", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        var boxControl = (CheckBox)shell.GetField("AllRows", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        Seen? seen = null; Exception? failed = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            try
+            {
+                Shell.ShowAll = box; Shell.ShowDecided = decided; Shell.ShowFindingsOnly = findingsOnly;
+                Shell.FillConflicts();
+                var items = list.Items.OfType<ListBoxItem>().ToList();
+                var lines = items.Select(i => Words(i.Content).Text).ToList();
+                int heading = lines.FindIndex(l => l.StartsWith("Clashes between other plugins", StringComparison.Ordinal));
+                var mine = new List<string>(); var others = new List<string>();
+                var sections = new List<(string, int, int)>();
+                for (int i = 0; i < items.Count; i++)
+                {
+                    bool after = heading >= 0 && i > heading;
+                    switch (items[i].Tag)
+                    {
+                        case RankedRow r: (after ? others : mine).Add(RowId(r.Row)); break;
+                        case RankedFinding f: mine.Add(FindingId(f.Row)); break;
+                    }
+                    // a section's line (a kind of clash, or the other plugins' heading): bold, not focusable, "… (n)"
+                    if (items[i].Tag is null && items[i].FontWeight == FontWeights.SemiBold && !items[i].Focusable
+                        && System.Text.RegularExpressions.Regex.Match(lines[i], @"\((\d+)\)") is { Success: true } m)
+                    {
+                        int under = 0;
+                        for (int j = i + 1; j < items.Count && items[j].Tag is RankedRow; j++) under++;
+                        // a section of other issues lists findings; only clash sections are compared line for line here
+                        if (i + 1 < items.Count && items[i + 1].Tag is RankedFinding) continue;
+                        sections.Add((lines[i], int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), under));
+                    }
+                }
+                var nc = lines.Select(l => System.Text.RegularExpressions.Regex.Match(l, @"^([\d,]+) more row\(s\) could not be compared")).FirstOrDefault(x => x.Success);
+                int ncDrawn = nc is null ? 0 : int.Parse(nc.Groups[1].Value.Replace(",", ""), System.Globalization.CultureInfo.InvariantCulture);
+                int? othersHeading = heading < 0 ? null : int.Parse(System.Text.RegularExpressions.Regex.Match(lines[heading], @"\((\d+)\)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                var st = Shell.State(null);
+                var conflicts = st.GetType().GetProperty("conflicts")!.GetValue(st);
+                var state = JsonDocument.Parse(JsonSerializer.Serialize(conflicts)).RootElement.Clone();
+                var tips = items.Where(i => i.Tag is Scene).Select(i => i.ToolTip as string ?? "").ToList();
+                seen = new Seen($"box {(box ? "on" : "off")}, intended {(decided ? "shown" : "hidden")}, other-issue places {(findingsOnly ? "shown" : "hidden")}",
+                    Launcher.ClashCounts(Shell.Bundle!.Checks, Shell.HeldNow()).Total, mine, others, othersHeading, Words(boxControl.Content).Text, lines,
+                    sections, ncDrawn, state, tips);
+            }
+            catch (Exception ex) { failed = ex; }
+        });
+        Assert.True(failed is null, "the list did not draw: " + failed);
+        return seen!;
+    }
+
+    /// <summary>The clashes N counts, by identity: the mod's clash rows and the other issues its checks count, less those held
+    /// inside a clash row (one clash, one row: item 34), whatever the switches.</summary>
+    static HashSet<string> CountedIds()
+    {
+        var held = ClashMerge.Fold(Shell.Ranked, Shell.Findings, Shell.ScenePolicy).Rows.SelectMany(r => r.Also).Select(a => FindingId(a.Row)).ToHashSet();
+        return Shell.Ranked.Where(r => r.Row.Standing == RowScope.Conflict).Select(r => RowId(r.Row))
+            .Concat(Shell.Findings.Where(f => Counts(f.Row)).Select(f => FindingId(f.Row)).Where(id => !held.Contains(id))).ToHashSet();
+    }
+
+    /// <summary>What the list as built now states without drawing, by identity: rows each place hides as marked intended, other
+    /// issues folded in their place, and other issues the list counts in a line (places with only other issues, issues not tied
+    /// to one place), each restricted to what N counts.</summary>
+    static (HashSet<string> Hidden, HashSet<string> Folded, HashSet<string> Lined) Stated(HashSet<string> counted)
+    {
+        var view = Shell.ViewNow()!;
+        var byRank = Shell.Ranked.ToDictionary(r => r.Rank);
+        var fByRank = Shell.Findings.GroupBy(f => f.Rank).ToDictionary(g => g.Key, g => g.First());
+        var hidden = new HashSet<string>(); var folded = new HashSet<string>(); var inScenes = new HashSet<int>();
+        foreach (var sv in view.Scenes)
+        {
+            var shown = sv.Rows.Select(e => e.Row.Rank).ToHashSet();
+            foreach (var rank in sv.Scene.Clusters.SelectMany(c => c.Ranks).Where(r => !shown.Contains(r)))
+                if (byRank.TryGetValue(rank, out var r)) hidden.Add(RowId(r.Row));
+            inScenes.UnionWith(sv.Scene.FindingRanks);
+            foreach (var fr in sv.Scene.FindingRanks.Skip(ReviewList.FindingsFoldAt))
+                if (fByRank.TryGetValue(fr, out var f)) folded.Add(FindingId(f.Row));
+        }
+        var heldRanks = view.Holding.Values.SelectMany(h => h.Also).Select(a => a.Rank).ToHashSet();
+        var lined = Shell.Findings.Where(f => !inScenes.Contains(f.Rank) && !heldRanks.Contains(f.Rank)).Select(f => FindingId(f.Row)).ToHashSet();
+        hidden.IntersectWith(counted); folded.IntersectWith(counted); lined.IntersectWith(counted);
+        return (hidden, folded, lined);
+    }
+
+    static string Show(Seen s) => $"[{s.Switches}] count {s.N}, {s.Mine.Count} lines of the mod's, {s.Others.Count} under the other plugins' heading; box '{s.Box}'; lines:\n  "
+                                  + string.Join("\n  ", s.Lines);
+
+    /// <summary>Open a real scan as the app opens it, list it in <paramref name="mode"/>, rank it, and run <paramref name="body"/>
+    /// with a work folder of its own bound to a made-up instance and profile (so decisions can be stored).</summary>
+    internal static void OnScan(string scan, ReportMode mode, Action<string, BundleConflicts> body)
+    {
+        var parts = scan.Split('|');
+        bool rejected = parts.Length > 1 && parts[1] == "rejected", ownVerdict = parts[0].EndsWith("runcopy-lighting.zip", StringComparison.Ordinal);
+        var dir = Path.Combine(Path.GetTempPath(), "w1f-" + Guid.NewGuid().ToString("N"));
+        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", parts[0].Replace('/', Path.DirectorySeparatorChar)), dir);
+        var before = (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity);
+        var env = new[] { "WB_WORK", "WB_INSTANCE", "WB_PROFILE", "WB_GAME_DATA" }.ToDictionary(k => k, Environment.GetEnvironmentVariable);
+        var work = Path.Combine(dir, "work");
+        Directory.CreateDirectory(work);
+        Environment.SetEnvironmentVariable("WB_WORK", work);
+        Environment.SetEnvironmentVariable("WB_INSTANCE", Path.Combine(dir, "instance"));
+        Environment.SetEnvironmentVariable("WB_PROFILE", "W1f");
+        Environment.SetEnvironmentVariable("WB_GAME_DATA", Path.Combine(dir, "data"));
+        try
+        {
+            Shell.Severity = ClashMergeTests.Severity();
+            var whole = ownVerdict
+                ? BundleConflicts.Read(dir, "candidate-01", Path.Combine(dir, "verify.json"), "verify: the scan's own verdict")
+                : BundleConflicts.Open(dir, "candidate-01", Path.Combine(work, "bundle-verify.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol));
+            if (rejected) whole = Rejected(dir, whole);
+            Shell.Bundle = ReportChoice.ListIn(whole, dir, mode);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            body(work, whole);
+        }
+        finally
+        {
+            (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity) = before;
+            foreach (var (k, v) in env) Environment.SetEnvironmentVariable(k, v);
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    /// <summary>RW1e-2: the scan's own object overlap differential receipt on candidate-01 set to not accepted after the bundle
+    /// was verified, and the bundle read again by the app's reader on that verdict: the comparison has both verified arm emits
+    /// at hand, so only the rejection leaves every row's membership unknown.</summary>
+    internal static BundleConflicts Rejected(string dir, BundleConflicts whole)
+    {
+        var p = Path.Combine(dir, "receipts", Check + "__candidate-01__diff.json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(p))!;
+        Assert.True(node["validation"]!["accepted"]!.GetValue<bool>(), "what the fixture holds: the scan's comparison was accepted");
+        Assert.Contains(whole.Rows.Concat(whole.PlacedBefore), r => r.CheckId == Check && r.NewOnArm is not null);
+        node["validation"]!["accepted"] = false;
+        File.WriteAllText(p, node.ToJsonString());
+        var again = BundleConflicts.Read(dir, "candidate-01", whole.VerifyPath, whole.VerifySummary);
+        Assert.All(again.Rows.Concat(again.PlacedBefore).Where(r => r.CheckId == Check), r => Assert.Null(r.NewOnArm));
+        return again;
+    }
+
+    /// <summary>Mark rows intended, through the app's own decisions file, as the row's detector state reads now (so the mark
+    /// applies); <paramref name="stale"/> marks it on a summary that no longer matches (the mark needs reconsideration).</summary>
+    internal static void MarkIntended(string work, IEnumerable<RankedRow> rows, bool stale = false)
+    {
+        var live = new LiveSurface();
+        var (inst, prof) = live.Binding!.Value;
+        var store = DecisionStore.For(work)!;
+        foreach (var r in rows)
+        {
+            var now = live.RowStateOf(r);
+            store.Put(new Decision(inst, prof, r.Row.CheckId, Decisions.RowKey(r.Row), "intentional", "W1f test", DateTimeOffset.Now,
+                stale ? now with { Summary = now.Summary + " (as it read before)" } : now, Array.Empty<ObjectState>(), "W1f"));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Scans))]
+    public void W1f_the_start_count_and_the_list_account_for_the_same_clashes_by_identity(string scan, string report)
+    {
+        var mode = ReportChoice.Parse(report)!.Value;
+        OnScan(scan, mode, (work, whole) =>
+        {
+            var counted = CountedIds();
+            _out.WriteLine($"{scan} ({report}): N counts {counted.Count}: {string.Join("; ", counted.Order(StringComparer.Ordinal))}");
+            var decisions = new (string Name, IReadOnlyList<RankedRow> Rows)[]
+            {
+                ("no mark", Array.Empty<RankedRow>()),
+                ("best-ranked of each marked intended", Shell.Ranked.Take(1).Concat(Shell.Others().Take(1)).ToList()),
+                ("every clash marked intended", Shell.Ranked.Concat(Shell.Others()).ToList()),
+            };
+            int? n = null;
+            foreach (var (name, marked) in decisions)
+            {
+                File.Delete(Path.Combine(work, DecisionStore.FileName));
+                MarkIntended(work, marked);
+                foreach (bool box in new[] { false, true })
+                foreach (bool decided in new[] { false, true })
+                foreach (bool places in new[] { false, true })
+                {
+                    var s = Draw(box, decided, places);
+                    string where = $"{scan} ({report}), {name}, " + Show(s);
+                    _out.WriteLine(where);
+                    // what the scan found does not move with a switch or a mark (WC-3, Q21)
+                    n ??= s.N;
+                    Assert.True(s.N == n, $"the Start tab's count moved from {n}: {where}");
+                    Assert.True(s.N == counted.Count, $"the Start tab counts {s.N} against {counted.Count} clashes by identity: {where}");
+                    // every line once (multiplicity), the mod's and the other plugins' apart
+                    Assert.True(s.Mine.Count == s.Mine.Distinct().Count(), "a line of the mod's is drawn twice: " + where);
+                    Assert.True(s.Others.Count == s.Others.Distinct().Count(), "a line of the other plugins' is drawn twice: " + where);
+                    Assert.Empty(s.Mine.Intersect(s.Others));
+                    // the identities N counts are the mod's lines drawn and what the list states it does not draw (WC-4, Q21)
+                    var (hidden, folded, lined) = Stated(counted);
+                    var drawn = s.Mine.Where(counted.Contains).ToHashSet();
+                    var accounted = drawn.Concat(hidden).Concat(folded).Concat(lined).ToList();
+                    var missing = counted.Except(accounted).ToList();
+                    Assert.True(missing.Count == 0, $"count {s.N}, {drawn.Count} lines: counted and neither drawn nor stated: {string.Join("; ", missing)}: {where}");
+                    Assert.True(accounted.Count == accounted.Distinct().Count(), "a clash is both drawn and stated hidden: " + where);
+                    Assert.Empty(s.Mine.Except(counted).Where(id => Shell.Ranked.Any(r => RowId(r.Row) == id && r.Row.Standing == RowScope.Conflict)));
+                    // the places' hidden counts, said in their headings' tooltips, add up to the hidden identities
+                    int saidHidden = s.SceneTips.Sum(t => System.Text.RegularExpressions.Regex.Match(t, @"(\d+) hidden \(decided intentional\)") is { Success: true } h
+                        ? int.Parse(h.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0);
+                    Assert.True(saidHidden == hidden.Count, $"the places say {saidHidden} hidden as intended against {hidden.Count}: {where}");
+                    // the other plugins' section: only with the box; its heading is its lines; they are the box's rows less those hidden as intended
+                    if (!box) Assert.True(s.OthersHeading is null && s.Others.Count == 0, "the other plugins' section is drawn with the box off: " + where);
+                    else
+                    {
+                        var hiddenOthers = decided ? new HashSet<string>() : marked.Select(r => RowId(r.Row)).ToHashSet();
+                        var want = Shell.Others().Select(r => RowId(r.Row)).Where(id => !hiddenOthers.Contains(id)).ToList();
+                        Assert.True(want.ToHashSet().SetEquals(s.Others), $"the other plugins' lines are not their rows: want {string.Join("; ", want)}: {where}");
+                        Assert.True((s.OthersHeading ?? 0) == s.Others.Count, $"the other plugins' heading says {s.OthersHeading} over {s.Others.Count} lines: {where}");
+                        if (s.Others.Count > 0) Assert.Contains($": {s.Others.Count}, listed last", s.Box);
+                    }
+                    foreach (var (section, said, under) in s.Sections)
+                        Assert.True(said == under, $"'{section}' over {under} lines: {where}");
+                    // the state the script reads says what the screen says (WC-6, RW1e-3)
+                    Assert.True(s.State.GetProperty("notCompared").GetInt32() == s.NotComparedDrawn,
+                        $"the state says {s.State.GetProperty("notCompared").GetInt32()} not compared, the screen {s.NotComparedDrawn}: {where}");
+                    var stateOthers = s.State.GetProperty("others").EnumerateArray().Select(o => o.GetProperty("rank").GetInt32()).ToList();
+                    Assert.True(stateOthers.Count == s.Others.Count, $"the state lists {stateOthers.Count} other plugins' rows, the screen {s.Others.Count}: {where}");
+                }
+            }
+        });
+    }
+}
