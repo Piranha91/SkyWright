@@ -63,7 +63,12 @@ internal sealed class ScanScope
     /// <summary>W1c, rule 1c: a row counted as the checked mods' only because it appears with them in the load order (new
     /// with them) while it names none of their checked plugins or folders.</summary>
     internal bool OnlyAppearsWith(ConflictRow r) =>
-        r.NewOnArm == true && !Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)).Any(Checked.Contains);
+        r.NewOnArm == true && !Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Any(p => Ticked(p!));
+
+    /// <summary>W1d (rule 3, Codex Q19): whether a party is the ticked mods': a checked plugin or ticked folder, or a plugin
+    /// whose winning copy in the measured load order (<see cref="ProviderOf"/>, the scan's own record) a ticked folder
+    /// provides, checked or not. A ticked folder's copy that another mod overrides is not the ticked mod's.</summary>
+    internal bool Ticked(string party) => Checked.Contains(PluginOf(party)) || ProviderOf(party) is { } f && Checked.Contains(f);
 
     /// <summary>A party as a plugin name: a form key's plugin ("036228:SkyrimSewers.esp" is SkyrimSewers.esp), or the
     /// name as given.</summary>
@@ -115,11 +120,11 @@ internal sealed class ScanScope
     /// <summary>W1d (Codex Q19, rules 2 and 3): a row the Conflicts tab's box lists as a clash between other plugins: found in
     /// both load orders (<see cref="ConflictRow.NewOnArm"/> false, from the baseline emit), judged
     /// (<see cref="NotTested(ConflictRow)"/> false), naming no checked plugin, and none of whose plugins is provided in the
-    /// measured load order by a ticked mod folder (<paramref name="ticked"/>; the winning source by <see cref="ProviderOf"/>,
+    /// measured load order by a ticked mod folder (<see cref="Ticked"/>: the winning source by <see cref="ProviderOf"/>,
     /// not a copy a ticked folder ships that another mod overrides).</summary>
-    internal bool OtherPlugins(ConflictRow r, IReadOnlySet<string> ticked) =>
+    internal bool OtherPlugins(ConflictRow r) =>
         r.NewOnArm == false && r.Standing == RowScope.NotAboutMod && !NotTested(r)
-        && !Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Any(p => ticked.Contains(p!) || ProviderOf(p!) is { } f && ticked.Contains(f));
+        && !Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Any(p => Ticked(p!));
 
     /// <summary>W1d (rule 2c): a row naming no checked plugin whose presence in the load order without the mods the scan
     /// cannot establish: never listed behind the box nor counted; the Conflicts tab says how many in one line.</summary>

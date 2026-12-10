@@ -159,16 +159,11 @@ internal static class Shell
         if (Bundle?.Whole is not { Scope: { } scope } whole) return Array.Empty<RankedRow>();
         // W1d (Codex Q19): only rows the scan found in both load orders (read from the load order without the mods, never
         // from the absence of a credit), judged, and none of whose plugins a ticked mod provides
-        var ticked = TickedFolders(whole);
-        var rows = whole.Rows.Concat(whole.PlacedBefore).Where(r => scope.OtherPlugins(r, ticked)).ToList();
+        var rows = whole.Rows.Concat(whole.PlacedBefore).Where(scope.OtherPlugins).ToList();
         if (rows.Count == 0) return Array.Empty<RankedRow>();
         int after = Ranked.Count == 0 ? 0 : Ranked.Max(r => r.Rank);
         return ConflictRanking.Rank(rows, whole.Targets, Severity).Select(r => r with { Rank = after + r.Rank }).ToList();
     }
-
-    /// <summary>The ticked mod folders of a bundle (its targets that are not plugins).</summary>
-    static IReadOnlySet<string> TickedFolders(BundleConflicts b) =>
-        b.Targets.Where(t => !SkyWright.Core.PluginFile.IsPlugin(t)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>W1d (rule 2c): the rows naming no checked plugin that the scan could not compare with the load order without the
     /// mods (<see cref="ScanScope.NotCompared"/>), on a scan that compares the two: never listed as clashes nor counted.</summary>

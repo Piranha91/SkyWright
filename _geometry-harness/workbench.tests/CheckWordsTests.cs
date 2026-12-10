@@ -637,20 +637,42 @@ public sealed class CheckWordsTests
         Assert.Equal(off.Counted, on.Counted);
     }
 
-    /// <summary>Codex Q7 (ii), rule 1c: B3's real scan of inst-shadow profile P (fixtures/shadow-scan/bundle-P.zip), Sel ticked;
-    /// Sel's Dup.esp replaces Other's, so the scan checks only Sel.esp. Dup.esp x Third.esp names no checked plugin and is
-    /// counted as Sel's only because it is new with Sel: it is drawn among the mod's rows, worded as appearing with Sel in the
-    /// load order, and never behind the box.</summary>
+    /// <summary>B3's real scan of inst-shadow profile P (fixtures/shadow-scan/bundle-P.zip), Sel ticked; Sel's Dup.esp replaces
+    /// Other's, so the scan checks only Sel.esp. W1d (rule 3, Codex Q19): in the load order the scan measured, Dup.esp's winning
+    /// copy is Sel's (the record's provider), so Dup.esp x Third.esp is a row of Sel's own plugin: drawn among the mod's rows,
+    /// counted, never behind the box, and not worded as a clash of other plugins that merely appears with Sel.</summary>
     [Fact]
-    public void RW1b_1_a_row_new_with_the_mod_that_names_none_of_its_checked_plugins_is_the_mods_and_says_it_appears_with_it()
+    public void RW1b_1_a_row_new_with_the_mod_that_names_its_own_unchecked_winning_plugin_is_the_mods()
     {
         var (off, on) = DrawnOn(Path.Combine("shadow-scan", "bundle-P.zip"));
         Assert.True(off.Counted == 2, "the Start tab's count: " + Show(off));
         var dup = off.Lines.Single(l => l.Contains("(Dup.esp)"));
-        Assert.EndsWith(" · appears with Sel in your load order", dup);
+        Assert.DoesNotContain("appears with", dup);
         Assert.DoesNotContain("appears with", off.Lines.Single(l => l.Contains("(Sel.esp)")));
         Assert.Equal("also list clashes between other plugins: none in the cells this scan checked", on.Box);
         Assert.Equal(off.Lines, on.Lines);
+        Assert.Equal(off.Counted, on.Counted);
+    }
+
+    /// <summary>W1d (rule 3, RW1c-2; Codex Q19): a real runcontrol scan of round5/w1d/inst-w1d (fixtures/other-mods/w1d-scan.zip),
+    /// S ticked. S ships Dup.esp, byte-equal to unticked Other's, and wins it: Dup.esp x Third.esp is in both load orders (Other's
+    /// copy without S, S's with it) and names no checked plugin. In the load order the scan measured, S provides Dup.esp, so the
+    /// row is S's own plugin's: never listed behind the box. A.esp x B.esp (unticked U's two plugins, in both) still is.</summary>
+    [Fact]
+    public void W1d_a_row_of_a_plugin_the_ticked_mod_provides_is_never_behind_the_box()
+    {
+        var (off, on) = DrawnOn("other-mods/w1d-scan.zip");
+        static bool DupThird(string l) => l.Contains("(Dup.esp)") && l.Contains("(Third.esp)") && !l.Contains("(S.esp)");
+        // what the fixture builds: the row is not among the mod's rows (it is in both load orders)
+        Assert.DoesNotContain(off.Lines, DupThird);
+        Assert.Equal("also list clashes between other plugins: 1, listed last, not counted", on.Box);
+        int heading = on.Lines.IndexOf("Clashes between other plugins, not counted (1)");
+        Assert.True(heading > 0, Show(on));
+        var rest = on.Lines.Skip(heading + 1).ToList();
+        Assert.Single(rest);
+        Assert.True(rest[0].Contains("(A.esp)") && rest[0].Contains("(B.esp)") && rest[0].EndsWith(" · within U"), Show(on));
+        Assert.DoesNotContain(on.Lines, DupThird);
+        Assert.DoesNotContain(on.Lines, l => l.Contains("between S and"));
         Assert.Equal(off.Counted, on.Counted);
     }
 
