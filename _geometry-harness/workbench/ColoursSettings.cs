@@ -25,7 +25,7 @@ internal static class ColoursSettings
         });
         foreach (var role in Palette.Roles) panel.Children.Add(RowFor(role));
         var all = new Button { Content = "Reset all colours", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 4), Padding = new Thickness(8, 2, 8, 2) };
-        all.Click += (_, _) => Changed(Palette.ResetAll());
+        all.Click += (_, _) => Changed(Palette.ResetAll(), LauncherSettings.ColoursEntry);   // RS1-2: every colour, even one at its default
         System.Windows.Automation.AutomationProperties.SetName(all, "Reset all colours");
         panel.Children.Add(all);
         if (Says.Parent is Panel was) was.Children.Remove(Says);   // one sentence line, moved to the section built last
@@ -79,9 +79,9 @@ internal static class ColoursSettings
         catch (InvalidOperationException ex) { PathBox.Say(Says, ex.Message, Theme.HeldBack); Fill(); }
     }
 
-    static void Changed(string said)
+    static void Changed(string said, string? whole = null)
     {
-        var kept = Shell.Launcher.RememberView("this colour change");   // R27: a change not kept is said here, where it was made
+        var kept = Shell.Launcher.RememberView("this colour change", whole);   // R27: a change not kept is said here, where it was made
         var sentence = Shell.Current is { } h ? h.ColoursChanged(said) : said + ".";
         PathBox.Say(Says, Callout.Sentence(Launcher.AndKept(sentence, kept)), kept is null ? Theme.Text : Theme.HeldBack);
         Fill();

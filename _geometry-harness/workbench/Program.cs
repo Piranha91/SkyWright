@@ -22,7 +22,7 @@ internal static class Program
     /// choices, weather and report choice; no profile is opened), then the results. What could not be restored is said.</summary>
     /// <summary>A 3D view choice changed (a layer, Draw through, the snap, a cell switch): kept with the rest, and a change
     /// not kept said on the banner, where the view's own changes are said (R27).</summary>
-    static void RememberViewChoice()
+    internal static void RememberViewChoice()
     {
         if (Shell.Launcher.RememberView() is { } kept) Shell.SetBanner(Callout.Sentence(kept));
     }

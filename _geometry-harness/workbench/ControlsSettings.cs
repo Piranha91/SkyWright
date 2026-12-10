@@ -24,7 +24,7 @@ internal static class ControlsSettings
         foreach (var b in ViewGestures.All) panel.Children.Add(RowFor(b));
         var all = new Button { Content = "Reset all controls", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 4), Padding = new Thickness(8, 2, 8, 2) };
         System.Windows.Automation.AutomationProperties.SetName(all, "Reset all controls");
-        all.Click += (_, _) => Changed(ViewGestures.ResetAll);
+        all.Click += (_, _) => Changed(ViewGestures.ResetAll, LauncherSettings.ControlsEntry);   // RS1-2: every control, even one at its default
         panel.Children.Add(all);
         if (Says.Parent is Panel was) was.Children.Remove(Says);   // one sentence line, moved to the section built last
         Says.Margin = new Thickness(0, 0, 4, 6);
@@ -63,12 +63,12 @@ internal static class ControlsSettings
     }
 
     /// <summary>Do a change and say it; a refusal is said in its own sentence and changes nothing.</summary>
-    static void Changed(Func<string> act)
+    static void Changed(Func<string> act, string? whole = null)
     {
         try
         {
             var said = act();
-            var kept = Shell.Launcher.RememberView("this control change");   // R27: a change not kept is said here, where it was made
+            var kept = Shell.Launcher.RememberView("this control change", whole);   // R27: a change not kept is said here, where it was made
             PathBox.Say(Says, Callout.Sentence(Launcher.AndKept(Shell.Current is { } h ? h.ControlsChanged(said) : said + ".", kept)), kept is null ? Theme.Text : Theme.HeldBack);
         }
         catch (InvalidOperationException ex) { PathBox.Say(Says, ex.Message, Theme.HeldBack); }

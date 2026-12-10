@@ -483,8 +483,16 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Free mode writes what it opened to the settings file; a folder it cannot write is said, not ignored. R27: the
     /// one sentence to say where the change was made when it was not kept as usual (<paramref name="what"/> names the
     /// change: "this colour change", "the profile you opened"), or null when it was kept.</summary>
-    string? Remember(string what = "this change")
+    string? Remember(string what = "this change", string? whole = null)
     {
+        // RS1-2: while the start's choices are not restored, what each change touched is recorded, a reset to the default too
+        if (_unrestored is not null && !_restoring)
+        {
+            var now = ChoicesNow(NoPlace);
+            LauncherSettings.Changes(_seen ?? _unrestored, now, _changed);
+            if (whole is not null) _changed.Add(whole);
+            _seen = now;
+        }
         if (Mode != "free") return NotKeptHere(what);
         // item 65: the choices that depend on no profile are kept with no profile open too; then the instance, profile and
         // folders the file already names are kept as they are (a restore that could not open them must not forget them)
@@ -509,9 +517,10 @@ internal sealed class Launcher : IAsyncDisposable
             {
                 var said = new List<string>();
                 var refused = new List<string>();
-                RestoreChoices(LauncherSettings.Merge(start, ChoicesNow(where), before), said, refused);
+                RestoreChoices(LauncherSettings.Merge(start, ChoicesNow(where), before, _changed), said, refused);
                 back = refused.Count == 0 ? ChoicesBackNote : ChoicesBackNote + " " + char.ToUpperInvariant(refused[0][0]) + string.Join("; ", refused)[1..] + ".";
             }
+            _seen = null; _changed.Clear();
         }
         var failed = LauncherSettings.Save(SettingsPath, ChoicesNow(where), what);
         SettingsNote = failed ?? back ?? (_restoring ? SettingsNote : why);   // R21: what could not be read, and where the file was kept, is said when it is written over
@@ -537,6 +546,22 @@ internal sealed class Launcher : IAsyncDisposable
     /// the first change finds the file readable again; null once restored.</summary>
     LauncherSettings? _unrestored;
 
+    /// <summary>RS1-2: while <see cref="_unrestored"/> is set, the choices as the last change left them, and every entry a
+    /// change touched since the start (<see cref="LauncherSettings.Changes"/>), which the merge keeps as this session's.</summary>
+    LauncherSettings? _seen;
+    readonly HashSet<string> _changed = new(StringComparer.Ordinal);
+
+    static readonly LauncherSettings NoPlace = new(null, null, null, null, null);
+
+    /// <summary>V3-2: what a start that could not read the settings file notes, so the first change that can read it takes
+    /// the file's choices back (<see cref="Remember"/>); null when the file was read or there is none.</summary>
+    void NoteUnrestored(LauncherSettings? s, string? why)
+    {
+        _unrestored = s is null && why is not null ? ChoicesNow(NoPlace) : null;
+        _seen = _unrestored;
+        _changed.Clear();
+    }
+
     /// <summary>V3-2: what a change says when it is the first saved after a start that could not read the settings file.</summary>
     internal const string ChoicesBackNote = "the saved settings can be read now: the last session's choices are back with this change, and the 3D view takes them when the next scene opens.";
 
@@ -545,8 +570,9 @@ internal sealed class Launcher : IAsyncDisposable
     internal string? RememberWeather(string what = "this change") => Remember(what);
 
     /// <summary>A view choice changed (colours, controls, dragon landing markers, navmesh colours, the 3D view's switches):
-    /// written with the rest (free mode only, as the rest is). The sentence to say beside the change, or null (R27).</summary>
-    internal string? RememberView(string what = "this change") => Remember(what);
+    /// written with the rest (free mode only, as the rest is). The sentence to say beside the change, or null (R27).
+    /// RS1-2: <paramref name="whole"/> names a section the change set as a whole ("Reset all colours": <see cref="LauncherSettings.ColoursEntry"/>).</summary>
+    internal string? RememberView(string what = "this change", string? whole = null) => Remember(what, whole);
 
     /// <summary>What the next scan reports (items 61 (a) and 49): only conflicts with the load order (the default) or
     /// everything; the scan records it in its folder as it starts.</summary>
@@ -606,7 +632,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         SettingsNote = LauncherSettings.CannotWrite(SettingsPath);   // R97: said before anything is restored, as RestoreAsync says it
         var (s, why, _) = LauncherSettings.Load(SettingsPath);
-        _unrestored = s is null && why is not null ? ChoicesNow(new LauncherSettings(null, null, null, null, null)) : null;   // V3-2
+        NoteUnrestored(s, why);   // V3-2
         if (s is null) { if (why is not null) SettingsNote = why; return why; }
         var said = new List<string>();
         var refused = new List<string>();
@@ -636,7 +662,7 @@ internal sealed class Launcher : IAsyncDisposable
         RestoreDetail = null;
         SettingsNote = LauncherSettings.CannotWrite(SettingsPath);
         var (s, why, _) = LauncherSettings.Load(SettingsPath);
-        _unrestored = s is null && why is not null ? ChoicesNow(new LauncherSettings(null, null, null, null, null)) : null;   // V3-2
+        NoteUnrestored(s, why);   // V3-2
         if (s is null && why is not null) { SettingsNote = why; return why; }
         var gone = GoneEngineNote(s);                                 // read before anything is written back
         if (s is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }

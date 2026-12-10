@@ -88,30 +88,59 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
         }
     }
 
-    /// <summary>V3-2: the choices to keep after a start that restored none (the file could not be read then). What the session
-    /// changed since that start (<paramref name="now"/> against <paramref name="start"/>, entry by entry: one colour, one
-    /// control, one view switch) is taken from <paramref name="now"/>; everything else from the file as it is now
-    /// (<paramref name="saved"/>). The instance, profile and folders are <paramref name="now"/>'s.</summary>
-    internal static LauncherSettings Merge(LauncherSettings start, LauncherSettings now, LauncherSettings saved)
+    static System.Text.Json.Nodes.JsonNode? Node(LauncherSettings s) => JsonSerializer.SerializeToNode(s with { Controller = null }, Json);
+
+    /// <summary>An entry that holds entries of its own (a section, a colour list), or none.</summary>
+    static bool Holds(System.Text.Json.Nodes.JsonNode? n) => n is null or System.Text.Json.Nodes.JsonObject;
+
+    static IEnumerable<string> Keys(params System.Text.Json.Nodes.JsonNode?[] nodes) =>
+        nodes.OfType<System.Text.Json.Nodes.JsonObject>().SelectMany(o => o.Select(p => p.Key)).Distinct().ToList();
+
+    static string Under(string path, string key) => path.Length == 0 ? key : path + "/" + key;
+
+    /// <summary>RS1-2: the entries that differ between <paramref name="was"/> and <paramref name="now"/>, one path each
+    /// ("colours/Navmesh", "view/farGrid", "report"), added to <paramref name="into"/>: what one change of the modder's
+    /// changed, so that <see cref="Merge"/> can keep it even when it is a change back to the default.</summary>
+    internal static void Changes(LauncherSettings was, LauncherSettings now, ISet<string> into)
     {
-        static System.Text.Json.Nodes.JsonNode? Node(LauncherSettings s) => JsonSerializer.SerializeToNode(s with { Controller = null }, Json);
-        static System.Text.Json.Nodes.JsonNode? Take(System.Text.Json.Nodes.JsonNode? b, System.Text.Json.Nodes.JsonNode? c, System.Text.Json.Nodes.JsonNode? f)
+        static void Diff(System.Text.Json.Nodes.JsonNode? a, System.Text.Json.Nodes.JsonNode? b, string path, ISet<string> into)
         {
-            if (System.Text.Json.Nodes.JsonNode.DeepEquals(b, c)) return f?.DeepClone();              // not changed this session
-            if (c is not System.Text.Json.Nodes.JsonObject co || f is not System.Text.Json.Nodes.JsonObject fo
-                || b is not (null or System.Text.Json.Nodes.JsonObject)) return c?.DeepClone();       // changed: this session's
-            var bo = b as System.Text.Json.Nodes.JsonObject;
+            if (System.Text.Json.Nodes.JsonNode.DeepEquals(a, b)) return;
+            if (path.Length > 0 && !(Holds(a) && Holds(b))) { into.Add(path); return; }
+            foreach (var key in Keys(a, b)) Diff((a as System.Text.Json.Nodes.JsonObject)?[key], (b as System.Text.Json.Nodes.JsonObject)?[key], Under(path, key), into);
+        }
+        Diff(Node(was with { Instance = null, Profile = null, Game = null, Output = null, WorkFolder = null }),
+             Node(now with { Instance = null, Profile = null, Game = null, Output = null, WorkFolder = null }), "", into);
+    }
+
+    /// <summary>V3-2: the choices to keep after a start that restored none (the file could not be read then). What the session
+    /// changed since that start is taken from <paramref name="now"/>, entry by entry (one colour, one control, one view
+    /// switch); everything else from the file as it is now (<paramref name="saved"/>). RS1-2: what was changed is
+    /// <paramref name="changed"/>, the entries the modder's changes touched (<see cref="Changes"/>; a whole section's path
+    /// for "Reset all"), not a comparison of values, so a change back to the default is kept as the default; an entry that
+    /// differs from <paramref name="start"/> counts as changed too. The instance, profile and folders are <paramref name="now"/>'s.</summary>
+    internal static LauncherSettings Merge(LauncherSettings start, LauncherSettings now, LauncherSettings saved, IReadOnlySet<string> changed)
+    {
+        System.Text.Json.Nodes.JsonNode? Take(System.Text.Json.Nodes.JsonNode? b, System.Text.Json.Nodes.JsonNode? c, System.Text.Json.Nodes.JsonNode? f, string path)
+        {
+            if (path.Length > 0 && changed.Contains(path)) return c?.DeepClone();                    // changed: this session's
+            bool inside = changed.Any(p => path.Length == 0 || p.StartsWith(path + "/", StringComparison.Ordinal));
+            if (!inside && System.Text.Json.Nodes.JsonNode.DeepEquals(b, c)) return f?.DeepClone();  // not changed this session
+            if (!(Holds(b) && Holds(c) && Holds(f))) return c?.DeepClone();
             var o = new System.Text.Json.Nodes.JsonObject();
-            foreach (var key in co.Select(p => p.Key).Union(fo.Select(p => p.Key)).Union(bo?.Select(p => p.Key) ?? []).Distinct().ToList())
-                if (Take(bo?[key], co[key], fo[key]) is { } v) o[key] = v;
+            foreach (var key in Keys(b, c, f))
+                if (Take((b as System.Text.Json.Nodes.JsonObject)?[key], (c as System.Text.Json.Nodes.JsonObject)?[key], (f as System.Text.Json.Nodes.JsonObject)?[key], Under(path, key)) is { } v) o[key] = v;
             return o.Count == 0 ? null : o;
         }
-        var merged = Take(Node(start), Node(now), Node(saved)) as System.Text.Json.Nodes.JsonObject ?? new();
+        var merged = Take(Node(start), Node(now), Node(saved), "") as System.Text.Json.Nodes.JsonObject ?? new();
         return (merged.Deserialize<LauncherSettings>(Json) ?? now) with
         {
             Instance = now.Instance, Profile = now.Profile, Game = now.Game, Output = now.Output, WorkFolder = now.WorkFolder, Controller = null,
         };
     }
+
+    /// <summary>RS1-2: the paths <see cref="Changes"/> gives a whole section ("Reset all colours", "Reset all controls").</summary>
+    internal const string ColoursEntry = "colours", ControlsEntry = "controls";
 
     /// <summary>Whether the settings file's folder can be written, said before anything is opened; null when it can.</summary>
     internal static string? CannotWrite(string path)
