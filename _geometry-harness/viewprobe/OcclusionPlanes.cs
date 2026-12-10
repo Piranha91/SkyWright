@@ -503,6 +503,9 @@ static class PlaneOverlay
     /// <summary>V2-3: every edge of a moved plane holds at least this many dashes, the dash shortened to fit, so a short edge
     /// built far from the load-time eye never reads as one solid (added) line.</summary>
     public const int MovedMinDashes = 3;
+    /// <summary>RI1-4: every edge's hidden part holds at least this many dashes too, so a short edge built far from the eye
+    /// is never drawn hidden as one thin unbroken line (the key calls it thin short dashes).</summary>
+    public const int HiddenMinDashes = 3;
     /// <summary>The overlay layer tags the scene gives the edges where seen and their hidden part (R73 (d): the draw loop
     /// draws the hidden part only where something stands in front, <see cref="TexturedScene.Overlay.DepthOf"/>).</summary>
     public const int EdgesTag = 6, HiddenTag = 7;
@@ -560,7 +563,7 @@ static class PlaneOverlay
         else
             TexturedScene.Overlay.SolidPolyline(edges, pts, col, x => HalfWidthAt(x) * (thick ? ThickFactor : 1f), eye, crossed: true);
         // P16: crossed, so the layer built for the load-time eye keeps an edge's width from wherever the camera moves
-        undrawn += TexturedScene.Overlay.DashedPolyline(hidden, pts, col, HalfWidthAt(d) * HiddenFactor, eye, HiddenDash, crossed: true);
+        undrawn += TexturedScene.Overlay.DashedPolyline(hidden, pts, col, HalfWidthAt(d) * HiddenFactor, eye, HiddenDash, crossed: true, minDashes: HiddenMinDashes);
         return undrawn;
     }
 }

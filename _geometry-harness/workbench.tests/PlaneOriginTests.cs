@@ -264,6 +264,30 @@ public class PlaneOriginTests
         }
     }
 
+    /// <summary>RI1-4: the part of an edge hidden behind something is drawn as thin short dashes (the key's words), but its
+    /// dash was sized by the load-time distance alone (0.005 per unit, 3 to 400), so a 60-unit edge built 12 000 units from
+    /// the eye was one thin unbroken line, the "left alone" or "from a master" style. Through the one builder the scene calls:
+    /// the hidden part of every edge of a 60- and a 300-unit Box, of every origin, at 500, 12 000 and 20 000 units, is at
+    /// least three dashes with gaps.</summary>
+    [Theory]
+    [InlineData(60f, 500f)] [InlineData(60f, 12000f)] [InlineData(60f, 20000f)]
+    [InlineData(300f, 500f)] [InlineData(300f, 12000f)] [InlineData(300f, 20000f)]
+    public void RI1_4_every_edges_hidden_part_is_broken_into_dashes_whatever_its_load_distance(float size, float distance)
+    {
+        var eye = new Vector3(0, -distance, 0);
+        foreach (var o in new[] { PlaneOrigin.Standing, PlaneOrigin.Inherited, PlaneOrigin.Added, PlaneOrigin.Moved })
+        {
+            var hidden = PlaneOverlay.Build(new[] { Box(size, o) }, eye).Hidden;
+            var c = Box(size, o).Corners.Select(TexturedScene.YUp).ToArray();
+            foreach (var (a, b) in PlaneGeometry.BoxEdges)
+            {
+                var dashes = PiecesOn(hidden, c[a], c[b]);
+                Assert.True(dashes.Count >= 3, $"the hidden part of a {o} {size}-unit edge built {distance} units away is {dashes.Count} dash(es): {string.Join(", ", dashes.Select(x => x.ToString("F1")))}");
+                Assert.True(dashes.Sum() <= 0.65f * size, $"the hidden part of a {o} {size}-unit edge built {distance} units away is {dashes.Sum():F1} units of dash");
+            }
+        }
+    }
+
     static PlaneRender Box(float size, PlaneOrigin o) => new(FormKey.Factory("000801:Test.esp"), PlaneKind.Box, new Vector3(size, size, size), Vector3.Zero,
         new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = o };
 
