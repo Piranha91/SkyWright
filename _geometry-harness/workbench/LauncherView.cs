@@ -774,7 +774,7 @@ internal static class LauncherView
         BlockedNote.Text = b.Note ?? "";
         BlockedNote.Visibility = b.Note is null ? Visibility.Collapsed : Visibility.Visible;
         // the lines: before, while scanning, finished, stopped, failed
-        string? first = null, second = null; bool details = true, include = false;
+        string? first = null, second = null, countWhy = null; bool details = true, include = false;
         var scope = ScanPipeline.Scope(L.ScopeNote);
         // the checks that found clashes, counted once for the finished line and Details' tally
         int? withClashes = StartPage.WithClashes(m, clashes);
@@ -788,6 +788,7 @@ internal static class LauncherView
         else if (done)
         {
             first = StartPage.FinishedLine(mod, m, withClashes, clashes?.Total, own);
+            countWhy = StartPage.CountWhy(mod, clashes?.Total);
             // which choice of what a scan reports the results list, in a few words beside the headline (items 61 (a) and 49)
             if (clashes is not null && Shell.Bundle?.Mode is { } shown) first += " " + ReportChoice.Shown(shown) + ".";
         }
@@ -801,7 +802,7 @@ internal static class LauncherView
             second = ScanPipeline.ScanLines(mod, scope, L.ScanMods.Count).Second;
             include = true;
         }
-        string key =$"{first}|{second}|{details}|{include}";
+        string key =$"{first}|{second}|{details}|{include}|{countWhy}";
         if (key != _lines)
         {
             _lines = key;
@@ -809,6 +810,8 @@ internal static class LauncherView
             if (first is not null)
             {
                 Line1.Inlines.Add(new Run(first));
+                // W1d, rule 4: the count keeps its short form; what part of it is other plugins' clashes is behind a "?"
+                if (countWhy is not null) Line1.Inlines.Add(new InlineUIContainer(ProbeHelpPopup.Why(countWhy)) { BaselineAlignment = BaselineAlignment.Center });
                 if (details) { Line1.Inlines.Add(new Run("  ")); Line1.Inlines.Add(Link("Details", () => { _details = !_details; Fill(); })); }
             }
             if (second is not null)
@@ -1000,6 +1003,18 @@ internal static class LauncherView
 /// counts. Kept apart from the view so tests can ask them without building controls.</summary>
 internal static class StartPage
 {
+    /// <summary>W1d (rule 4, RW1c-5): when the finished line's count of <paramref name="clashes"/> holds rows that only appear
+    /// with the ticked mods in the load order and name none of their plugins (<see cref="ScanScope.OnlyAppearsWith"/>), one
+    /// sentence saying how many, for the "?" beside the line; null when it holds none.</summary>
+    internal static string? CountWhy(string mod, int? clashes)
+    {
+        if (clashes is not { } n || n == 0 || Shell.Bundle?.Scope is not { } scope) return null;
+        int k = Shell.Ranked.Count(r => scope.OnlyAppearsWith(r.Row));
+        if (k == 0) return null;
+        return k == 1 ? $"1 of the {n} is a clash between other plugins that appears only with {mod} in your load order."
+                      : $"{k} of the {n} are clashes between other plugins that appear only with {mod} in your load order.";
+    }
+
     /// <summary>The buttons in one state: the main button's words, whether it can be pressed and why not (its tooltip; null
     /// keeps the usual one), whether "Check again" shows, and the one sentence under them when a new scan cannot start in
     /// this window (<c>blocked</c>: the launcher's reason, or null).</summary>

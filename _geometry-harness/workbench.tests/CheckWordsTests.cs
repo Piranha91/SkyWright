@@ -749,6 +749,23 @@ public sealed class CheckWordsTests
     /// receipts where the run keeps them, the mods ticked whole in the order given; the Start tab's finished line, through
     /// <see cref="Launcher.ScanMod"/>, <see cref="Launcher.Clashes"/> and <see cref="StartPage.FinishedLine"/>, and the rows the
     /// Conflicts list shows ("A x B", sorted, joined by "; ").</summary>
+    static string? LastCountWhy;
+
+    /// <summary>W1d (rule 4, RW1c-5): on the real w1d scan the Start tab's count of 3 holds C.esp x D.esp, a clash between two
+    /// unticked mods' plugins that appears only with S: the line keeps its short form, and the "?" beside it says how many of
+    /// the 3 are such clashes. On the others-scan, whose 3 rows all name S.esp, there is no "?". Through the app's reader, the
+    /// count (<see cref="Launcher.Clashes"/>) and <see cref="StartPage.CountWhy"/>, which the Start tab draws beside the line.</summary>
+    [Fact]
+    public void W1d_the_start_count_says_how_many_are_other_plugins_clashes_behind_a_question_mark()
+    {
+        var (line, rows) = FinishedOn(Path.Combine("other-mods", "w1d-scan.zip"), "S");
+        Assert.Equal("C.esp x D.esp; S.esp x Dup.esp; S.esp x Third.esp", rows);
+        Assert.Equal("1 check found 3 clashes between S and your load order.", line);
+        Assert.Equal("1 of the 3 is a clash between other plugins that appears only with S in your load order.", LastCountWhy);
+        FinishedOn(Path.Combine("other-mods", "others-scan.zip"), "S");
+        Assert.Null(LastCountWhy);
+    }
+
     static (string Line, string Rows) FinishedOn(string zip, params string[] mods)
     {
         var run = Path.Combine(Path.GetTempPath(), "w1b-" + Guid.NewGuid().ToString("N"));
@@ -781,6 +798,7 @@ public sealed class CheckWordsTests
             var rows = string.Join("; ", Shell.Visible.Select(r => $"{r.Row.A} x {r.Row.B}").Order(StringComparer.Ordinal));
             var cl = l.Clashes();
             var m = l.Pipeline(cl?.Per);
+            LastCountWhy = StartPage.CountWhy(l.ScanMod!, cl?.Total);   // what the "?" beside the line says, as the Start tab draws it
             return (StartPage.FinishedLine(l.ScanMod!, m, StartPage.WithClashes(m, cl), cl?.Total, l.OwnIssues()), rows);
         }
         finally
