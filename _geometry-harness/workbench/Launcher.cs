@@ -1702,6 +1702,24 @@ internal sealed class Launcher : IAsyncDisposable
         catch (InvalidOperationException) { return null; }
     }
 
+    /// <summary>W1g (RW1f-2, WC-6): the Start tab's finished line and the words behind its "?", as the page draws them
+    /// (<see cref="StartPage.Finished"/>), with N, the clashes it counts, in total and per check; null before a scan has
+    /// finished.</summary>
+    internal object? FinishedNow()
+    {
+        lock (_gate)
+        {
+            if (RunState != "done" || RunTask is { IsCompleted: false }) return null;
+            try
+            {
+                var cl = Clashes();
+                var (line, why) = StartPage.Finished(ScanMod ?? "the selected mod", Pipeline(cl?.Per), cl, OwnIssues());
+                return new { line, why, found = cl?.Total, perCheck = cl?.Per };
+            }
+            catch (InvalidOperationException) { return null; }
+        }
+    }
+
     /// <summary>Closes every houseCARL writer (the app closing).</summary>
     public async ValueTask DisposeAsync() => await HousecarlWriters.RetireAll();
 

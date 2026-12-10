@@ -28,26 +28,50 @@ public sealed class W1gProofTests
     /// mods ticked whole as the main button starts them.</summary>
     internal static (string Line, string? Why, int? N) Start(string bundleDir, string mod, params string[] checks)
     {
+        (string, string?, int?) said = default;
+        OnRun(bundleDir, mod, checks, l =>
+        {
+            var cl = l.Clashes();
+            var (line, why) = StartPage.Finished(l.ScanMod!, l.Pipeline(cl?.Per), cl, l.OwnIssues());
+            said = (line, why, cl?.Total);
+        });
+        return said;
+    }
+
+    /// <summary>Run <paramref name="body"/> with the app's own launcher (<see cref="Shell.Launcher"/>, which the Start tab and
+    /// both state surfaces read) holding this scan as finished: its run folder with the run's ledger and the named checks'
+    /// receipts where a run keeps them, its bundle the one open, the mods ticked whole as the main button starts them. The
+    /// launcher's run is put back as it was afterwards.</summary>
+    internal static void OnRun(string bundleDir, string mod, string[] checks, Action<Launcher> body)
+    {
         var run = Path.Combine(Path.GetTempPath(), "w1g-run-" + Guid.NewGuid().ToString("N"));
         var eval = Path.Combine(run, "run", "evaluation");
         Directory.CreateDirectory(Path.Combine(eval, "receipts"));
         Directory.CreateDirectory(Path.Combine(run, "run", "runlog"));
+        var l = Shell.Launcher;
+        var props = new[] { nameof(Launcher.RunFolder), nameof(Launcher.RunTask), nameof(Launcher.RunBundle), nameof(Launcher.RunState) }
+            .Select(n => typeof(Launcher).GetProperty(n, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!).ToList();
+        var before = props.Select(p => p.GetValue(l)).ToList();
+        var lists = (l.RunMods.ToList(), l.RunWords.ToList(), l.RunChecks.ToList());
+        void Set(string name, object? v) => props.Single(p => p.Name == name).SetValue(l, v);
         try
         {
             File.Copy(Path.Combine(bundleDir, "ledger.json"), Path.Combine(eval, "ledger.json"));
             foreach (var c in checks)
                 foreach (var f in Directory.GetFiles(Path.Combine(bundleDir, "receipts"), c + "__*.json"))
                     File.Copy(f, Path.Combine(eval, "receipts", Path.GetFileName(f)));
-            var l = new Launcher();
-            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);
+            l.RunMods.Clear(); l.RunWords.Clear(); l.RunChecks.Clear();
             Set(nameof(Launcher.RunFolder), run); Set(nameof(Launcher.RunTask), Task.CompletedTask);
             l.RunMods.Add(mod); l.RunWords.Add(mod); l.RunChecks.AddRange(checks);
             Set(nameof(Launcher.RunBundle), bundleDir); Set(nameof(Launcher.RunState), "done");
-            var cl = l.Clashes();
-            var m = l.Pipeline(cl?.Per);
-            return (StartPage.FinishedLine(l.ScanMod!, m, StartPage.WithClashes(m, cl), cl?.Total, l.OwnIssues()), StartPage.CountWhy(l.ScanMod!, cl?.Total), cl?.Total);
+            body(l);
         }
-        finally { try { Directory.Delete(run, true); } catch { } }
+        finally
+        {
+            for (int i = 0; i < props.Count; i++) props[i].SetValue(l, before[i]);
+            l.RunMods.Clear(); l.RunMods.AddRange(lists.Item1); l.RunWords.Clear(); l.RunWords.AddRange(lists.Item2); l.RunChecks.Clear(); l.RunChecks.AddRange(lists.Item3);
+            try { Directory.Delete(run, true); } catch { }
+        }
     }
 
     /// <summary>What one drawing shows, in a few lines, for a failure's message and the receipt.</summary>
@@ -74,7 +98,7 @@ public sealed class W1gProofTests
             var (line, why, n) = Start(Shell.Bundle!.Dir, "S", Overlap, Switch);
             _out.WriteLine($"Start: N {n}; line \"{line}\"; ? \"{why}\"");
             if (n != 1) wrong.Add($"Start N {n}, expected 1");
-            if (line != "1 check found 1 clash between S and your load order.") wrong.Add($"Start line \"{line}\"");
+            if (line != "1 check found 1 clash between S and your load order. Listing only the mod's clashes with your load order.") wrong.Add($"Start line \"{line}\"");
             if (why != "1 of the 1 is a clash between other plugins that appears only with S in your load order.")
                 wrong.Add($"Start \"?\": expected \"1 of the 1 is a clash between other plugins that appears only with S in your load order.\", observed {(why is null ? "no \"?\" drawn" : $"\"{why}\"")}");
             foreach (bool places in new[] { false, true })
@@ -122,7 +146,7 @@ public sealed class W1gProofTests
                 bool everything = mode == ReportMode.Everything;
                 var (line, why, n) = Start(Shell.Bundle!.Dir, "S", Overlap, Switch);
                 _out.WriteLine($"{mode}: Start N {n}; line \"{line}\"; ? \"{why}\"");
-                var wantLine = everything ? "1 check found 1 clash between S and your load order, and 1 issue in S itself." : "1 check found 1 clash between S and your load order.";
+                var wantLine = everything ? "1 check found 1 clash between S and your load order, and 1 issue in S itself. Listing the mod's own issues too, beside its clashes with your load order." : "1 check found 1 clash between S and your load order. Listing only the mod's clashes with your load order.";
                 if (n != 1) wrong.Add($"{mode}: Start N {n}, expected 1");
                 if (line != wantLine) wrong.Add($"{mode}: Start line \"{line}\", expected \"{wantLine}\"");
                 foreach (bool places in new[] { false, true })

@@ -49,10 +49,13 @@ public sealed class W1gHandOracleTests
             var (line, why, n) = Start(Shell.Bundle!.Dir, "S", Overlap, Switch);
             _out.WriteLine($"{report}: Start N {n}; line \"{line}\"; ? \"{why}\"");
             Assert.Equal(28, n);
-            Assert.Equal(mode == ReportMode.Everything ? "2 checks found 28 clashes between S and your load order, and 1 issue in S itself."
-                                                       : "2 checks found 28 clashes between S and your load order.", line);
-            Assert.Equal("1 of the 28 is a clash between other plugins that appears only with S in your load order.", why);
+            string wantLine = mode == ReportMode.Everything ? "2 checks found 28 clashes between S and your load order, and 1 issue in S itself. Listing the mod's own issues too, beside its clashes with your load order."
+                                                            : "2 checks found 28 clashes between S and your load order. Listing only the mod's clashes with your load order.";
+            const string wantWhy = "1 of the 28 is a clash between other plugins that appears only with S in your load order.";
+            Assert.Equal(wantLine, line);
+            Assert.Equal(wantWhy, why);
 
+            OnRun(Shell.Bundle!.Dir, "S", new[] { Overlap, Switch }, _ => {
             var cd = Shell.Ranked.Single(r => RowId(r.Row) == rows[0]);
             foreach (var (marked, decided) in new[] { (false, false), (true, false), (true, true) })
             {
@@ -103,9 +106,25 @@ public sealed class W1gHandOracleTests
                     {
                         Assert.True(st.GetProperty("found").GetInt32() == 28 && st.GetProperty("listedHere").GetInt32() == v, $"{surface}: found {st.GetProperty("found")}, listed {st.GetProperty("listedHere")}: {where}");
                         Assert.True(wantRows.SetEquals(st.GetProperty("drawn").EnumerateArray().Select(x => "row " + x.GetString())), $"{surface} drawn rows: {where}");
+                        // W1g (RW1f-2, Codex Q23): the Start tab's line, its "?", N per check; the other issues drawn, by check and identity
+                        var start = st.GetProperty("start");
+                        Assert.True(start.ValueKind == System.Text.Json.JsonValueKind.Object, $"{surface} says no Start line: {where}");
+                        Assert.Equal(wantLine, start.GetProperty("line").GetString());
+                        Assert.Equal(wantWhy, start.GetProperty("why").GetString());
+                        Assert.Equal(28, start.GetProperty("found").GetInt32());
+                        var per = start.GetProperty("perCheck").EnumerateObject().ToDictionary(x => x.Name, x => x.Value.GetInt32());
+                        // every check that ran: object overlap 3, switch-on 25, the scan's two others (load order, patch) none
+                        Assert.True(per.Count == 4 && per[Overlap] == 3 && per[Switch] == 25 && per["loadability.masters-and-order"] == 0 && per["patch.order-evaluation"] == 0, $"{surface} per check: {string.Join(", ", per)}: {where}");
+                        var stFindings = st.GetProperty("drawnFindings").EnumerateArray()
+                            .Select(x => "finding " + x.GetProperty("check").GetString() + " " + x.GetProperty("identity").GetString()).ToList();
+                        var mineFindings = s.Mine.Where(id => id.StartsWith("finding ", StringComparison.Ordinal)).ToList();
+                        Assert.True(stFindings.Count == mineFindings.Count && stFindings.ToHashSet().SetEquals(mineFindings),
+                            $"{surface} says the other issues drawn are {string.Join("; ", stFindings)}, the screen {string.Join("; ", mineFindings)}: {where}");
+                        Assert.Equal(g + (places ? 2 : 0) + (mode == ReportMode.Everything ? 1 : 0), stFindings.Count);
                     }
                 }
             }
+            });
         });
     }
 }

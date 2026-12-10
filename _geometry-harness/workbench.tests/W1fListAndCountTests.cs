@@ -415,6 +415,13 @@ public sealed class W1fListAndCountTests
                         Assert.True(stDrawn.Count == mineRows.Count && stDrawn.ToHashSet().SetEquals(mineRows),
                             $"{surface} says the mod's rows drawn are {string.Join("; ", stDrawn)}: {where}");
                         Assert.Equal(s.Box, st.GetProperty("box").GetString());
+                        // W1g (RW1f-2, Codex Q23): the line above the list, its "?", and the other issues drawn, by check and identity
+                        Assert.Equal(s.Lines.FirstOrDefault(l => l.EndsWith("clashes found are listed here", StringComparison.Ordinal)), st.GetProperty("listedLine").GetString());
+                        Assert.Equal(s.ListedWhy, st.GetProperty("listedWhy").GetString());
+                        var stFindings = st.GetProperty("drawnFindings").EnumerateArray().Select(x => "finding " + x.GetProperty("check").GetString() + " " + x.GetProperty("identity").GetString()).ToList();
+                        var mineFindings = s.Mine.Where(id => id.StartsWith("finding ", StringComparison.Ordinal)).ToList();
+                        Assert.True(stFindings.Count == mineFindings.Count && stFindings.ToHashSet().SetEquals(mineFindings),
+                            $"{surface} says the other issues drawn are {string.Join("; ", stFindings)}, the screen {string.Join("; ", mineFindings)}: {where}");
                     }
                 }
             }

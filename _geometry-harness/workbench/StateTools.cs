@@ -42,7 +42,9 @@ internal sealed class StateTools
                  "the status bar and the open conflict's rank), plus the parts named in `project`.")]
     public static async Task<CallToolResult> State(
         StateHub hub,
-        [Description("Which parts to add, any of: bundle (the evaluation bundle open), conflicts (the ranked conflicts the Conflicts tab lists), " +
+        [Description("Which parts to add, any of: bundle (the evaluation bundle open), conflicts (the ranked conflicts the Conflicts tab lists; " +
+                     "its live.found is the Start tab's count of clashes and live.start the Start tab's finished line, its \"?\" and that count per check, " +
+                     "while total counts every ranked row, the mod's own included), " +
                      "selection (the open conflict and the selected reference: its placement as drawn, as the load order has it, and as written to a patch), " +
                      "pending (the edits staged and not written, and the edits written), recheck (the last re-check's result), " +
                      "repair (the last previewed navmesh repair: its plan per navmesh, invariants and refusals, the links unproven in game, and the written patch with its read-back and re-check), " +

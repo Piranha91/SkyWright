@@ -799,10 +799,7 @@ internal static class LauncherView
         }
         else if (done)
         {
-            first = StartPage.FinishedLine(mod, m, withClashes, clashes?.Total, own);
-            countWhy = StartPage.CountWhy(mod, clashes?.Total);
-            // which choice of what a scan reports the results list, in a few words beside the headline (items 61 (a) and 49)
-            if (clashes is not null && Shell.Bundle?.Mode is { } shown) first += " " + ReportChoice.Shown(shown) + ".";
+            (first, countWhy) = StartPage.Finished(mod, m, clashes, own);
         }
         else if (L.RunState == "aborted") first = StartPage.StoppedLine(m.Done, m.Planned);
         else if (L.RunState == "refused") first = L.RunRefusedByScan ? L.RunRefusal : StartPage.FailedLine;   // R103: a refusal is said alone
@@ -1031,6 +1028,16 @@ internal static class StartPage
     /// <summary>W1d (rule 4, RW1c-5): when the finished line's count of <paramref name="clashes"/> holds rows that only appear
     /// with the ticked mods in the load order and name none of their plugins (<see cref="ScanScope.OnlyAppearsWith"/>), one
     /// sentence saying how many, for the "?" beside the line; null when it holds none.</summary>
+    /// <summary>W1g (RW1f-2, WC-6): the finished line as the page draws it (<see cref="FinishedLine"/>, then which choice of
+    /// what a scan reports the results list, in a few words beside the headline, items 61 (a) and 49) and the words behind its
+    /// "?" (<see cref="CountWhy"/>); the page and both state surfaces read this one answer.</summary>
+    internal static (string Line, string? Why) Finished(string mod, PipeModel m, (Dictionary<string, int> Per, int Total)? clashes, int? own)
+    {
+        var line = FinishedLine(mod, m, WithClashes(m, clashes), clashes?.Total, own);
+        if (clashes is not null && Shell.Bundle?.Mode is { } shown) line += " " + ReportChoice.Shown(shown) + ".";
+        return (line, CountWhy(mod, clashes?.Total));
+    }
+
     internal static string? CountWhy(string mod, int? clashes)
     {
         if (clashes is not { } n || n == 0 || Shell.Bundle?.Scope is not { } scope) return null;

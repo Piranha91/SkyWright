@@ -1503,13 +1503,21 @@ internal static class Shell
         var view = ViewNow();
         var drawn = view is { } v ? v.Scenes.SelectMany(s => s.Rows).Select(e => e.Row.Row.Identity).ToList()
                                   : ReviewList.For(new LiveSurface(), Visible, Standings, ShowDecided).Select(e => e.Row.Row.Identity).ToList();
+        // W1g (Codex Q23, RW1f-2): the other issues drawn on their own lines under their place (a fold opened or not), by check
+        // and identity, as the list draws them (ReviewList.Items)
+        var fByRank = Findings.GroupBy(f => f.Rank).ToDictionary(g => g.Key, g => g.First());
+        var drawnFindings = (view?.Scenes ?? Array.Empty<SceneView>())
+            .SelectMany(s => s.Scene.FindingRanks.Take(ExpandedScenes.Contains(s.Scene.Number) ? s.Scene.FindingRanks.Count : Math.Min(s.Scene.FindingRanks.Count, ReviewList.FindingsFoldAt)))
+            .Where(fByRank.ContainsKey).Select(r => new { check = fByRank[r].Row.CheckId, identity = fByRank[r].Row.Identity }).ToList();
         return new
         {
             showAll = ShowAll, showDecided = ShowDecided, showFindingsOnly = ShowFindingsOnly,
             total = Ranked.Count, subject = Ranked.Count(r => r.InvolvesTarget), listed = Visible.Count,
             found = account?.Found, listedHere = account?.Listed, account,
             listedLine = account is null ? null : ListedLine(account), listedWhy = account is null || ListedLine(account) is null ? null : ListedWhy(account),
-            drawn,
+            // W1g (RW1f-2, WC-6): the Start tab's finished line, its "?" and N in total and per check, as the page draws them
+            start = Launcher.FinishedNow(),
+            drawn, drawnFindings,
             // RW1-4: the box's words and the other plugins' clashes it lists last (none while it is off)
             box = AllRowsLine(ShowAll && Bundle is not null, others.Count, othersHidden),
             others = others.Select(e => new { rank = e.Row.Rank, identity = e.Row.Row.Identity, check = e.Row.Row.CheckId, a = e.Row.Row.A, b = e.Row.Row.B, cell = e.Row.Row.Cell }).ToList(),
