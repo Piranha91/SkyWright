@@ -217,25 +217,32 @@ internal static class ReportChoice
 
     /// <summary><see cref="PluginsChecked"/> with the part a narrow line shows: its first sentence, which plugins were checked
     /// (SkyWright.Core.ScanPlugins.HeadlineLead), the whole of it going behind the line's tooltip. Both null as there.</summary>
-    internal static (string? Shown, string? Full) PluginsCheckedParts(string resultsDir)
+    internal static (string? Shown, string? Full) PluginsCheckedParts(string resultsDir) => ScanRecord(resultsDir) switch
     {
-        if (Up(resultsDir, "plan.json") is not { } plan) return (null, null);
+        { Unreadable: { } said } => (said, said),
+        { Record: var record } => (SkyWright.Core.ScanPlugins.HeadlineLead(record), SkyWright.Core.ScanPlugins.Headline(record)),
+    };
+
+    /// <summary>RB0c-2: the record of the scan's plugin choice (SkyWright.Core.ScanPlugins) in the bundle's combined candidate,
+    /// empty for a scan of mods as the profile has them or a bundle with no combined arm; or the sentence saying it cannot
+    /// be read. The results' line and the Start tab's finished line both read it here.</summary>
+    internal static (List<SkyWright.Core.ScanPluginsMod> Record, string? Unreadable) ScanRecord(string resultsDir)
+    {
+        if (Up(resultsDir, "plan.json") is not { } plan) return (new(), null);
         string bundle = Path.GetDirectoryName(plan)!, cand;
         // B0c: a scan's plan names its arms baseline and candidate-01, never "combined"; the combined arm is the candidate
         // whose provenance says so (runcontrol's Candidates.Files writes "arm": "combined" there)
-        try { if (CombinedCandidate(bundle) is { } c) cand = c; else return (null, null); }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException or KeyNotFoundException) { return (null, null); }
+        try { if (CombinedCandidate(bundle) is { } c) cand = c; else return (new(), null); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException or KeyNotFoundException) { return (new(), null); }
         try
         {
             using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(cand));
             var prov = doc.RootElement.TryGetProperty("Provenance", out var p) ? p : default;
-            var record = SkyWright.Core.ScanPlugins.Read(prov);
-            return (SkyWright.Core.ScanPlugins.HeadlineLead(record), SkyWright.Core.ScanPlugins.Headline(record));
+            return (SkyWright.Core.ScanPlugins.Read(prov), null);
         }
         catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
         {
-            string said = $"Which plugins this scan checked cannot be read from {cand} ({ex.Message.TrimEnd('.')}).";
-            return (said, said);
+            return (new(), $"Which plugins this scan checked cannot be read from {cand} ({ex.Message.TrimEnd('.')}).");
         }
     }
 }

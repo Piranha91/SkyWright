@@ -52,6 +52,18 @@ public static class ScanPlugins
         };
     }
 
+    /// <summary>RB0-1, RB0c-2: the ticked mods a sentence about what a scan checked names, in <see cref="Words"/>, in the order
+    /// ticked: each mod the record holds with a plugin the scan evaluates as its own (<see cref="ScanPluginsMod.Checked"/>),
+    /// so a mod none of whose plugins was checked is never said to have been; every ticked mod when none qualifies (a scan
+    /// with no record of a plugin choice). The scope sentence and the Start tab's finished line both name mods by this rule.</summary>
+    public static List<string> Named(IReadOnlyList<string> ticked, IReadOnlyList<ScanPluginsMod> record)
+    {
+        var by = new Dictionary<string, ScanPluginsMod>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in record) by.TryAdd(r.Mod, r);
+        var named = ticked.Where(m => by.TryGetValue(m, out var r) && r.Checked.Count > 0).ToList();
+        return (named.Count > 0 ? named : ticked).Select(m => by.TryGetValue(m, out var r) ? Words(r) : m).ToList();
+    }
+
     /// <summary>The results' line on the plugins checked, or null when every ticked mod was checked as the profile has it:
     /// "Checked only Main.esp of Multi." when a plugin was left out, "Checked Multi with Extra.esp, which MO2 has off."
     /// when one was switched on, "Checked none of Multi's plugins." when the scan evaluates none of the mod's; then why a

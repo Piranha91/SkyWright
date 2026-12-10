@@ -199,6 +199,45 @@ public sealed class CheckWordsTests
         }
     }
 
+    /// <summary>RB0c-2: after a scan of X and Y ticked whole in which nothing of X was checked (X.esp is replaced by a copy in
+    /// MO2's overwrite folder), the Start tab's finished line names only Y, from the record runcontrol wrote in the scan's
+    /// bundle (<c>fixtures/two-mods-scan</c>: B0c's real app scan of round5/b0c/inst-two, its plan cut to the arms), through
+    /// the launcher's own <see cref="Launcher.ScanMod"/>; ungated.</summary>
+    [Fact]
+    public void RB0c_2_the_finished_line_names_only_the_mods_the_scans_record_says_were_checked()
+    {
+        var run = Path.Combine(Path.GetTempPath(), "rb0c2-" + Guid.NewGuid().ToString("N"));
+        var eval = Path.Combine(run, "run", "evaluation");
+        Directory.CreateDirectory(Path.Combine(eval, "receipts"));
+        Directory.CreateDirectory(Path.Combine(run, "run", "runlog"));
+        string fixture = Path.Combine(AppContext.BaseDirectory, "fixtures");
+        File.Copy(Path.Combine(fixture, "finished-scan", "ledger.json"), Path.Combine(eval, "ledger.json"));
+        foreach (var arm in new[] { "baseline", "candidate-01" })
+            File.Copy(Path.Combine(fixture, "finished-scan", "receipt.json"), Path.Combine(eval, "receipts", $"{Check}__{arm}.json"));
+        var bundle = Path.Combine(run, "run", "bundle", "evidence");
+        Directory.CreateDirectory(Path.Combine(bundle, "candidates"));
+        File.Copy(Path.Combine(fixture, "two-mods-scan", "plan.json"), Path.Combine(bundle, "plan.json"));
+        foreach (var f in new[] { "candidate-00-baseline.json", "candidate-01.json" })
+            File.Copy(Path.Combine(fixture, "two-mods-scan", "candidates", f), Path.Combine(bundle, "candidates", f));
+        var before = Shell.Bundle;
+        try
+        {
+            Shell.Bundle = new BundleConflicts { Dir = bundle, PlanId = "p", Arm = "candidate-01", Targets = ["Y.esp"], VerifyPath = "", VerifySummary = "",
+                Rows = [], Notes = [], EmitsRead = [], Checks = [new CheckStatus(Check, "ran", 0, null)] };
+            var l = new Launcher();
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);
+            Set(nameof(Launcher.RunFolder), run); Set(nameof(Launcher.RunTask), Task.CompletedTask);
+            // as the main button starts it: X and Y ticked whole, in that order
+            l.RunMods.AddRange(new[] { "X", "Y" }); l.RunWords.AddRange(new[] { "X", "Y" }); l.RunChecks.Add(Check);
+            Assert.Equal("X and 1 more mod", l.ScanMod);   // while it runs, nothing says yet what was checked
+            Set(nameof(Launcher.RunBundle), bundle); Set(nameof(Launcher.RunState), "done");
+            var cl = l.Clashes();
+            var m = l.Pipeline(cl?.Per);
+            Assert.Equal("No check found a clash between Y and your load order.", StartPage.FinishedLine(l.ScanMod!, m, StartPage.WithClashes(m, cl), cl?.Total, l.OwnIssues()));
+        }
+        finally { Shell.Bundle = before; try { Directory.Delete(run, true); } catch { } }
+    }
+
     static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
         foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())

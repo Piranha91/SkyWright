@@ -1,0 +1,59 @@
+{
+ "planId": "26e29e7b9411",
+ "arms": [
+  {
+   "armId": "baseline",
+   "kind": "baseline",
+   "candidateFile": "candidate-00-baseline.json",
+   "provenance": {
+    "arm": "without-selection",
+    "role": "the profile without the selected mods",
+    "keys": [],
+    "variant": null,
+    "entry": "wb-20261210T000945Z"
+   }
+  },
+  {
+   "armId": "candidate-01",
+   "kind": "candidate",
+   "candidateFile": "candidate-01.json",
+   "provenance": {
+    "arm": "combined",
+    "role": "the profile as it is",
+    "keys": [],
+    "variant": null,
+    "entry": "wb-20261210T000945Z",
+    "plugins": [
+     {
+      "mod": "X",
+      "kept": [
+       "X.esp"
+      ],
+      "leftOut": [],
+      "switchedOn": [],
+      "modOff": false,
+      "looseFiles": false,
+      "unseen": [
+       {
+        "plugin": "X.esp",
+        "where": "overwrite",
+        "replaced": true
+       }
+      ]
+     },
+     {
+      "mod": "Y",
+      "kept": [
+       "Y.esp"
+      ],
+      "leftOut": [],
+      "switchedOn": [],
+      "modOff": false,
+      "looseFiles": false,
+      "unseen": []
+     }
+    ]
+   }
+  }
+ ]
+}

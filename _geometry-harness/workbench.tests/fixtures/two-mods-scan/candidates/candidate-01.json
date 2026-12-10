@@ -1,0 +1,58 @@
+{
+  "SchemaVersion": 1,
+  "Name": "wb-20261210T000945Z: combined",
+  "BaseProfile": "P",
+  "Plugins": [
+    "Skyrim.esm",
+    "Update.esm",
+    "Dawnguard.esm",
+    "HearthFires.esm",
+    "Dragonborn.esm",
+    "X.esp",
+    "Y.esp"
+  ],
+  "Mods": [
+    "X",
+    "Y"
+  ],
+  "Changes": [
+    "runcontrol arm combined"
+  ],
+  "Provenance": {
+    "arm": "combined",
+    "role": "the profile as it is",
+    "keys": [],
+    "variant": null,
+    "entry": "wb-20261210T000945Z",
+    "plugins": [
+      {
+        "mod": "X",
+        "kept": [
+          "X.esp"
+        ],
+        "leftOut": [],
+        "switchedOn": [],
+        "modOff": false,
+        "looseFiles": false,
+        "unseen": [
+          {
+            "plugin": "X.esp",
+            "where": "overwrite",
+            "replaced": true
+          }
+        ]
+      },
+      {
+        "mod": "Y",
+        "kept": [
+          "Y.esp"
+        ],
+        "leftOut": [],
+        "switchedOn": [],
+        "modOff": false,
+        "looseFiles": false,
+        "unseen": []
+      }
+    ]
+  }
+}

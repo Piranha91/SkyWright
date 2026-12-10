@@ -327,8 +327,20 @@ internal sealed class Launcher : IAsyncDisposable
     internal double? Usual(string? exe) => exe is not null && _first.TryGetValue(exe, out var e) && e.HasNumber ? e.Seconds : null;
 
     /// <summary>The scan's selected mod, for the page's lines.</summary>
-    internal string? ScanMod => Phrase(RunFolder is not null && RunWords.Count > 0 ? RunWords
+    internal string? ScanMod => Phrase(RunFolder is not null && RunWords.Count > 0 ? RunRecord() is { Count: > 0 } rec ? SkyWright.Core.ScanPlugins.Named(RunMods, rec) : RunWords
         : Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Words).ToList());
+
+    /// <summary>RB0c-2: the record runcontrol wrote of what the finished scan checked (<see cref="ReportChoice.ScanRecord"/>),
+    /// read once per results folder; empty before the scan has results or when it records no plugin choice.</summary>
+    List<SkyWright.Core.ScanPluginsMod> RunRecord()
+    {
+        if (RunBundle is not { } rb) return new();
+        if (_runRecord is { } kept && kept.Bundle == rb) return kept.Record;
+        var rec = ReportChoice.ScanRecord(rb).Record;
+        _runRecord = (rb, rec);
+        return rec;
+    }
+    (string Bundle, List<SkyWright.Core.ScanPluginsMod> Record)? _runRecord;
 
     /// <summary>The mods the current (or last) scan was started with as the page names them, a partial plugin choice
     /// included (item 59: "Sewers (Sewers.esp)").</summary>

@@ -316,9 +316,10 @@ public static class ScopeRules
     {
         var ticked = Py.Strs(res.Get("selection"));
         if (ticked.Count == 0) return "the selection";
-        var record = InPlaceResolve.RecordOf(res).ToDictionary(r => r.Mod, StringComparer.OrdinalIgnoreCase);
-        var named = evaluatedOnly ? ticked.Where(m => record.TryGetValue(m, out var r) && r.Checked.Count > 0).ToList() : ticked;
-        return NamesOf((named.Count > 0 ? named : ticked).Select(m => record.TryGetValue(m, out var r) ? ScanPlugins.Words(r) : m), 3);
+        var record = InPlaceResolve.RecordOf(res);
+        if (evaluatedOnly) return NamesOf(ScanPlugins.Named(ticked, record), 3);   // RB0c-2: the rule's one owner
+        var by = record.ToDictionary(r => r.Mod, StringComparer.OrdinalIgnoreCase);
+        return NamesOf(ticked.Select(m => by.TryGetValue(m, out var r) ? ScanPlugins.Words(r) : m), 3);
     }
 
     /// <summary>V1-2: what opens the tab's scope sentence: why each kept plugin of a ticked mod is not evaluated as the mod's
