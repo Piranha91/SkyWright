@@ -112,10 +112,13 @@ internal sealed class ScanScope
     internal RowScope Of(ConflictRow r) => Of(Parties(r), r.NewOnArm, NotTested(r));
 
     /// <summary>A placed-object row the check could not judge: a lighting row whose verdict is "not judged", or (W1d, Codex
-    /// Q19) a row whose presence was compared with the load order without the mods while its own physical measure does not
-    /// hold (gone, unmeasured, or not recorded): where it was found is known, but it is no judged clash. Whether it was
-    /// compared and whether it was judged are two facts; neither is read from the other.</summary>
-    internal static bool NotTested(ConflictRow r) => r.Light?.Verdict == "not judged" || r.NewOnArm is not null && r.Physical != HarnessShared.PhysicalState.Holds;
+    /// Q19; RW1d-3) any other row whose own physical measure does not hold (gone, unmeasured, or not recorded, which the
+    /// record's contract reads as unmeasured: ConflictRecord.Physical), whether or not the scan compared it with the load
+    /// order without the mods. Whether it was compared and whether it was judged are two facts; neither is read from the
+    /// other. Lighting and occlusion rows carry no physical measure: their judgment is their own (the light's verdict, the
+    /// occlusion witness).</summary>
+    internal static bool NotTested(ConflictRow r) => r.Light is not null ? r.Light.Verdict == "not judged"
+        : r.Occlusion is null && r.Physical != HarnessShared.PhysicalState.Holds;
 
     /// <summary>W1d (Codex Q19, rules 2 and 3): a row the Conflicts tab's box lists as a clash between other plugins: found in
     /// both load orders (<see cref="ConflictRow.NewOnArm"/> false, from the baseline emit), judged

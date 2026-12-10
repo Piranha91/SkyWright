@@ -568,6 +568,46 @@ public sealed class CheckWordsTests
         Assert.DoesNotContain(on.Lines, l => l.Contains("(C.esp)") && l.Contains("(D.esp)"));
     }
 
+    /// <summary>W1e (RW1d-4): the real scan's own object overlap differential receipt on candidate-01, marked not accepted
+    /// (validation.accepted false, as runcontrol records a comparison whose gates failed), read by the app's own
+    /// <see cref="BundleConflicts.Compare"/>: no row of the check is then known to be in both load orders or only with the
+    /// mods. The receipt is changed in the copy after the bundle was verified: a receipt so changed before opening is refused
+    /// by the verifier.</summary>
+    static Func<BundleConflicts.Compared, BundleConflicts.Compared> RejectedDiff(string dir) => _ =>
+    {
+        var p = Path.Combine(dir, "receipts", Check + "__candidate-01__diff.json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(p))!;
+        Assert.True(node["validation"]!["accepted"]!.GetValue<bool>(), "what the fixture holds: the scan's comparison was accepted");
+        node["validation"]!["accepted"] = false;
+        File.WriteAllText(p, node.ToJsonString());
+        return BundleConflicts.Compare(dir, Check, "candidate-01", new List<string>(), () => null, () => null);
+    };
+
+    /// <summary>W1e (RW1d-3; Codex Q19: "membership and judgment are independent axes… count only judged eligible clashes"):
+    /// on the real others-scan whose comparison is not established (its differential receipt rejected, <see cref="RejectedDiff"/>),
+    /// the row S.esp x A.esp, which names the checked plugin S.esp, with its own measure Holds, Gone, Unmeasured or not recorded.
+    /// Judged (Holds) it is counted with S; otherwise it is the mod's place the check could not judge: not counted, under the
+    /// check's "not tested", never listed. Stand-in for the measure: overlapprobe's class rows hold by construction, so no real
+    /// scan gives one another measure; the comparison's branch is the app's own on the scan's own receipt.</summary>
+    [Theory]
+    [InlineData(PhysicalState.Holds)]
+    [InlineData(PhysicalState.Gone)]
+    [InlineData(PhysicalState.Unmeasured)]
+    [InlineData(null)]
+    public void W1e_a_row_not_compared_naming_a_checked_plugin_is_counted_only_when_judged(PhysicalState? physical)
+    {
+        static bool SA(Conflict c) => new[] { c.A, c.B }.Order(StringComparer.Ordinal).SequenceEqual(new[] { "A.esp", "S.esp" });
+        var (off, on) = DrawnOn("other-mods/others-scan.zip", variant: (dir, whole) => Restated(dir, whole, physical, RejectedDiff(dir), SA));
+        bool judged = physical == PhysicalState.Holds;
+        string sa = off.Lines.SingleOrDefault(l => l.Contains("(S.esp)") && l.Contains("(A.esp)")) ?? "";
+        Assert.Equal(judged ? 3 : 2, off.Counted);
+        Assert.Equal(judged ? 0 : 1, off.NotTested);
+        Assert.True(judged == (sa.Length > 0), "S.esp x A.esp drawn: '" + sa + "'\n" + Show(off));
+        // the other plugins' two rows are the ones not compared; the mod's row is never among them
+        Assert.Contains("2 more row(s) could not be compared with your load order without the mods", on.Lines);
+        Assert.Equal(off.Counted, on.Counted);
+    }
+
     /// <summary>W1d (Codex Q19): rejected or tampered evidence fails through the verifier. The real others-scan with one byte of
     /// its baseline object overlap emit changed: opening it as the app does is refused in one sentence, naming the cause.</summary>
     [Fact]
@@ -599,15 +639,17 @@ public sealed class CheckWordsTests
     /// with A.esp x B.esp's measure set to <paramref name="physical"/> and the scan's own comparison (<see cref="BundleConflicts.Compare"/>
     /// on the verified baseline and candidate emits) changed by <paramref name="compare"/>, then split and stamped by
     /// <see cref="BundleConflicts.Placed"/>.</summary>
-    static BundleConflicts Restated(string dir, BundleConflicts whole, PhysicalState physical, Func<BundleConflicts.Compared, BundleConflicts.Compared> compare)
+    static BundleConflicts Restated(string dir, BundleConflicts whole, PhysicalState? physical, Func<BundleConflicts.Compared, BundleConflicts.Compared> compare,
+        Func<Conflict, bool>? which = null)
     {
+        which ??= c => c.A == "A.esp" && c.B == "B.esp";
         using var v = JsonDocument.Parse(File.ReadAllText(whole.VerifyPath));
         string Resolved(string receipt) => Path.Combine(dir, v.RootElement.GetProperty("receiptOutputs").EnumerateArray()
             .First(e => e.GetProperty("receipt").GetString() == receipt && e.GetProperty("recordedPath").GetString()!.EndsWith(".json")).GetProperty("path").GetString()!);
         var real = BundleConflicts.Compare(dir, Check, "candidate-01", new List<string>(), () => Resolved(Check + "__baseline__arm"), () => Resolved(Check + "__candidate-01__arm"));
         Assert.NotNull(real.Before);   // what the fixture builds: the scan compared the two load orders
         var file = ConflictIo.Read(Resolved(Check + "__candidate-01__arm"));
-        file = file with { Conflicts = file.Conflicts.Select(c => c.A == "A.esp" && c.B == "B.esp"
+        file = file with { Conflicts = file.Conflicts.Select(c => which(c)
             ? c with { Necessary = c.Necessary.Select(n => n with { Physical = physical }).ToList() } : c).ToList() };
         var strength = whole.Rows.Concat(whole.PlacedBefore).First(r => r.CheckId == Check).EvidenceStrength;
         var rows = BundleConflicts.PlacedRowsOf(file, Check, BundleConflicts.Names.Load(Path.Combine(dir, "enrichment", "names", "names.json")), strength, compare(real))
