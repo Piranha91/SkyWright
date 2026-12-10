@@ -193,21 +193,27 @@ internal static class ReportChoice
     /// record of the choice in the bundle's combined candidate (SkyWright.Core.ScanPlugins): "Checked only Main.esp of
     /// Multi.", "Checked Multi with Extra.esp, which MO2 has off."; null for a scan of mods as the profile has them, or a
     /// bundle with no combined arm. A candidate that cannot be read says so.</summary>
-    internal static string? PluginsChecked(string resultsDir)
+    internal static string? PluginsChecked(string resultsDir) => PluginsCheckedParts(resultsDir).Full;
+
+    /// <summary><see cref="PluginsChecked"/> with the part a narrow line shows: its first sentence, which plugins were checked
+    /// (SkyWright.Core.ScanPlugins.HeadlineLead), the whole of it going behind the line's tooltip. Both null as there.</summary>
+    internal static (string? Shown, string? Full) PluginsCheckedParts(string resultsDir)
     {
-        if (Up(resultsDir, "plan.json") is not { } plan) return null;
+        if (Up(resultsDir, "plan.json") is not { } plan) return (null, null);
         string bundle = Path.GetDirectoryName(plan)!, cand;
         try { cand = BundleConflicts.CandidateFile(bundle, "combined"); }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException or KeyNotFoundException) { return null; }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException or KeyNotFoundException) { return (null, null); }
         try
         {
             using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(cand));
             var prov = doc.RootElement.TryGetProperty("Provenance", out var p) ? p : default;
-            return SkyWright.Core.ScanPlugins.Headline(SkyWright.Core.ScanPlugins.Read(prov));
+            var record = SkyWright.Core.ScanPlugins.Read(prov);
+            return (SkyWright.Core.ScanPlugins.HeadlineLead(record), SkyWright.Core.ScanPlugins.Headline(record));
         }
         catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
         {
-            return $"Which plugins this scan checked cannot be read from {cand} ({ex.Message.TrimEnd('.')}).";
+            string said = $"Which plugins this scan checked cannot be read from {cand} ({ex.Message.TrimEnd('.')}).";
+            return (said, said);
         }
     }
 }

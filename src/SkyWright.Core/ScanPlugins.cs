@@ -59,14 +59,24 @@ public static class ScanPlugins
     /// holds loose files, that those still load (R96).</summary>
     public static string? Headline(IReadOnlyList<ScanPluginsMod> mods)
     {
-        var said = mods.Where(m => m.LeftOut.Count > 0 || m.SwitchedOn.Count > 0 || m.NotSeen.Count > 0).ToList();
-        if (said.Count == 0) return null;
+        if (HeadlineLead(mods) is not { } lead) return null;
+        var said = Said(mods);
         int loose = said.Count(m => m.LeftOut.Count > 0 && m.LooseFiles);
-        bool only = said.Any(m => (m.LeftOut.Count > 0 || m.NotSeen.Count > 0) && m.Checked.Count > 0);
-        return $"Checked {(only ? "only " : "")}{string.Join("; ", said.Select(m => m.Checked.Count == 0 ? $"none of {m.Mod}'s plugins" : Words(m)))}."
-               + (UnseenLines(said) is { Length: > 0 } why ? " " + why : "")
+        return lead + (UnseenLines(said) is { Length: > 0 } why ? " " + why : "")
                + (loose == 0 ? "" : $" The loose files in {(loose == 1 ? "the mod's folder" : "those mods' folders")} still load.");
     }
+
+    /// <summary>The first sentence of <see cref="Headline"/>, which plugins were checked ("Checked only Main.esp of Multi."),
+    /// for a line too narrow for the whole headline; null when <see cref="Headline"/> is.</summary>
+    public static string? HeadlineLead(IReadOnlyList<ScanPluginsMod> mods)
+    {
+        var said = Said(mods);
+        if (said.Count == 0) return null;
+        bool only = said.Any(m => (m.LeftOut.Count > 0 || m.NotSeen.Count > 0) && m.Checked.Count > 0);
+        return $"Checked {(only ? "only " : "")}{string.Join("; ", said.Select(m => m.Checked.Count == 0 ? $"none of {m.Mod}'s plugins" : Words(m)))}.";
+    }
+
+    static List<ScanPluginsMod> Said(IReadOnlyList<ScanPluginsMod> mods) => mods.Where(m => m.LeftOut.Count > 0 || m.SwitchedOn.Count > 0 || m.NotSeen.Count > 0).ToList();
 
     /// <summary>V1-2: the one sentence for each plugin a ticked mod has that the scan loads by its name but does not evaluate
     /// as the mod's (<see cref="ScanPluginsMod.NotSeen"/>), joined by spaces; empty when there is none. The scope sentence

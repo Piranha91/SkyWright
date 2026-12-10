@@ -409,6 +409,8 @@ public sealed class ReportChoiceTests
             Record("""[ { "mod": "Multi", "kept": ["Main.esp"], "leftOut": ["Extra.esp", "Lib.esm"], "switchedOn": [], "modOff": false, "looseFiles": true, "unseen": [ { "plugin": "Main.esp", "where": "overwrite", "replaced": true } ] } ]""");
             Assert.Equal("Checked none of Multi's plugins. Main.esp of Multi is replaced by the copy in MO2's overwrite folder, so this check cannot see it. "
                          + "The loose files in the mod's folder still load.", ReportChoice.PluginsChecked(bundle));
+            // B0c: the results' line shows only which plugins were checked; the whole headline is its tooltip
+            Assert.Equal("Checked none of Multi's plugins.", ReportChoice.PluginsCheckedParts(bundle).Shown);
             File.WriteAllText(cand, "{ not json");
             Assert.StartsWith("Which plugins this scan checked cannot be read from ", ReportChoice.PluginsChecked(bundle));
         }

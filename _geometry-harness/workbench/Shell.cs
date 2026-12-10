@@ -624,9 +624,12 @@ internal static class Shell
     static TextBlock ChoiceLine() => new() { Margin = new Thickness(6, 4, 6, 2), TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim) };
     static void ShowChoice(TextBlock line)
     {
-        // item 59: and, for a scan that checked only some plugins of a mod, which ones
+        // item 59: and, for a scan that checked only some plugins of a mod, which ones. B0c: the line shows which plugins were
+        // checked; why a plugin was not (V1-2) is long, so the whole headline is the line's tooltip
+        var (shown, full) = Bundle is { } b0 ? ReportChoice.PluginsCheckedParts(b0.Dir) : (null, null);
         line.Text = Bundle is { Mode: { } m } b
-            ? ReportChoice.Heading(m, b.ModeRecorded) + (ReportChoice.PluginsChecked(b.Dir) is { } plugins ? " " + plugins : "") : "";
+            ? ReportChoice.Heading(m, b.ModeRecorded) + (shown is not null ? " " + shown + (full != shown ? " (hover for why)" : "") : "") : "";
+        line.ToolTip = full != shown ? full : null;
         line.Visibility = line.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
