@@ -158,6 +158,9 @@ internal static class LauncherView
     // the Settings tab: the Mod Organizer 2 fields, the folders and the editing switches; what each control did is said in
     // the line under it (item 41), not at the bottom of the tab
     static readonly TextBlock ProfileSays = PathBox.Note(), OutputSays = PathBox.Note(), WorkSays = PathBox.Note(), DragonSays = PathBox.Note();
+    /// <summary>The line under the Output and the Work Folder box (what a test reads).</summary>
+    internal static TextBlock OutputLine => OutputSays;
+    internal static TextBlock WorkLine => WorkSays;
     // the folders the boxes last showed from the launcher: a box is refilled only when that changes, so a refused or
     // unapplied edit stays in the box to be corrected
     static string? _outShown, _workShown;
@@ -166,8 +169,8 @@ internal static class LauncherView
     internal static readonly TextBlock WorkHint = new();
 
     /// <summary>Apply the Output or Work box as Enter does, saying the result under it (Browse, and the state tools' press).</summary>
-    static string ApplyOutput() { var said = PathBox.Apply(Output.Text, OutputSays, t => L.SetOutput(t)); Fill(); return said; }
-    static string ApplyWork() { var said = PathBox.Apply(Work.Text, WorkSays, t => L.SetWorkFolder(t)); Fill(); return said; }
+    static string ApplyOutput() { var said = PathBox.Apply(Output.Text, OutputSays, t => L.SetOutput(t), () => L.FolderKept); Fill(); return said; }
+    static string ApplyWork() { var said = PathBox.Apply(Work.Text, WorkSays, t => L.SetWorkFolder(t), () => L.FolderKept); Fill(); return said; }
     static ScrollViewer? _settings;
 
     /// <summary>The Settings tab's content (built with the Start page, whose fields it shares).</summary>
@@ -198,8 +201,8 @@ internal static class LauncherView
             Fill();
         };
         // item 41: the folder boxes apply on Enter and on leaving them; no Set button
-        PathBox.Wire(Output, OutputSays, () => L.Output, t => L.SetOutput(t), Fill);
-        PathBox.Wire(Work, WorkSays, () => L.WorkFolderChosen ? L.WorkFolder : "", t => L.SetWorkFolder(t), Fill);
+        PathBox.Wire(Output, OutputSays, () => L.Output, t => L.SetOutput(t), Fill, () => L.FolderKept);
+        PathBox.Wire(Work, WorkSays, () => L.WorkFolderChosen ? L.WorkFolder : "", t => L.SetWorkFolder(t), Fill, () => L.FolderKept);
         FullCheck.PreviewMouseLeftButtonDown += (_, e) => { _pressAt = DateTime.UtcNow; _pressCount = e.ClickCount; };
         FullCheck.Click += (_, _) => MainButton();
         CheckAgain.Click += (_, _) => Start(CheckAgain);

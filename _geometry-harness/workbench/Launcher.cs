@@ -539,7 +539,8 @@ internal sealed class Launcher : IAsyncDisposable
     }
 
     /// <summary>R27: houseCARL mode keeps no settings of its own (R73), so a change there is said as not kept.</summary>
-    internal static KeptNote NotKeptHere(string what) => new("Used now, not kept: houseCARL mode keeps no settings.",
+    internal const string NotKeptHereLine = "Used now, not kept: houseCARL mode keeps no settings.";
+    internal static KeptNote NotKeptHere(string what) => new(NotKeptHereLine,
         Callout.Sentence($"{what} is used in this session but not kept for the next: SkyWright keeps no settings of its own in houseCARL mode"));
 
     /// <summary>R27: a change's own sentence, then what <see cref="Remember"/> said of keeping it, if anything, in one line;
@@ -898,6 +899,10 @@ internal sealed class Launcher : IAsyncDisposable
         return $"{Probes.Count} check(s) selected" + extra;
     }
 
+    /// <summary>RS1b-3: what keeping the last Output or Work Folder change said (not kept, or the saved settings back), or
+    /// null when it was kept; the folder's box says it on its line.</summary>
+    internal KeptNote? FolderKept { get; private set; }
+
     /// <summary>The Output Folder, with the rule's verdict; the Work Folder defaults from it unless one was chosen.</summary>
     internal string SetOutput(string? path)
     {
@@ -915,7 +920,7 @@ internal sealed class Launcher : IAsyncDisposable
             }
             else said = $"the Output Folder is '{o}'; the Work Folder stays '{WorkFolder}'";
         }
-        var kept = Remember("the Output Folder");
+        var kept = FolderKept = Remember("the Output Folder");
         PrepareWorldRead();
         return AndKept(said, kept).Whole;
     }
@@ -926,7 +931,7 @@ internal sealed class Launcher : IAsyncDisposable
         if (WorkFolderRule.Check(path ?? "", Instance!, Profile!, Game!) is { } why) throw new InvalidOperationException(why);
         lock (_gate) { WorkFolder = OutputFolderPolicy.Full(path!); WorkFolderChosen = true; }
         WorldReadFolder.Apply(WorkFolder);   // the world read's prepared files follow the Work Folder (WorldReadFolder.cs)
-        var kept = Remember("the Work Folder");
+        var kept = FolderKept = Remember("the Work Folder");
         PrepareWorldRead();
         return AndKept($"the Work Folder is '{WorkFolder}'", kept).Whole;
     }
