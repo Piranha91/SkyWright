@@ -3,11 +3,7 @@
  "mods": {
   "SkyrimSewers.esp": {
    "name": "Skyrim Sewers 4",
-   "source": "nexus-catalogue",
-   "sourceFile": {
-    "path": "C:\\Users\\Piranha\\AppData\\Local\\houseCARL\\nexus-catalog\\pages\\9320\\snapshot.json",
-    "sha256": "05bee77cabdb282c0b25cedf4ae822b120fd12ec65839f80519ab7658f1a1816"
-   }
+   "source": "nexus-catalogue"
   }
  },
  "unread": {
