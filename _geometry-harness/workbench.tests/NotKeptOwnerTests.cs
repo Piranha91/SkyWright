@@ -181,6 +181,36 @@ public class NotKeptOwnerTests : IDisposable
         }, heldAtStart: true);
     }
 
+    /// <summary>Q20: the file read at the start holds Weather Clear (A); another program then writes This area's weather (C)
+    /// and the file is made read-only. A refused change to a load-order weather (B), then back to Clear (A): Clear is still not
+    /// saved, against the C the save just read, not the A the start read.</summary>
+    [Fact]
+    public void A_change_back_to_what_the_start_read_is_still_not_saved_when_the_file_changed_since()
+    {
+        LastSession();
+        OnUi(() =>
+        {
+            Assert.Null(WeatherChoice.Current);                                // A, as the start read it
+            var other = new Launcher { SettingsPath = SettingsFile };          // another program writes C, all else the same
+            other.SetReport(ReportMode.Everything);
+            WeatherChoice.Set("area"); other.RememberWeather("this choice");
+            WeatherChoice.Set(null);
+            Assert.Contains("area", File.ReadAllText(SettingsFile));
+            File.SetAttributes(SettingsFile, FileAttributes.ReadOnly);
+            try
+            {
+                WeatherChoice.Set("000ABC:Skyrim.esm"); Shell.Launcher.RememberWeather("this choice");   // B: refused
+                Pump();
+                Assert.StartsWith("Weather not saved yet: ", Line);
+                WeatherChoice.Set(null); Shell.Launcher.RememberWeather("this choice");                  // back to A
+                Pump();
+                Assert.StartsWith("Weather not saved yet: ", Line);
+                Assert.Contains("area", File.ReadAllText(SettingsFile));        // C stays on disk, so Clear is not kept
+            }
+            finally { File.SetAttributes(SettingsFile, FileAttributes.Normal); }
+        });
+    }
+
     /// <summary>Q18: a change refused while the file is held (A: Draw through, said late, at Background priority, as a key's
     /// change is), then a change saved (B) before A's note is said: A's note said late does not bring the line back.</summary>
     [Fact]

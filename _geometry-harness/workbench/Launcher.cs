@@ -537,7 +537,7 @@ internal sealed class Launcher : IAsyncDisposable
         // RS1-5: the saved settings came back but could not be written: the line says why it was not saved, the "?" that they are back
         var kept = failed is not null && back is not null ? failed with { More = failed.More + " " + back.Line + " " + back.More } : failed ?? back;
         // SC-1: a refused write is the one not-kept fact, recorded here whatever change asked for it
-        if (failed is not null && !_restoring) return Refused(kept!, attempt, what, written);
+        if (failed is not null && !_restoring) return Refused(kept!, attempt, what, written, read: before);
         // R21: what could not be read, and where the file was kept, is said when it is written over
         if (kept is not null) Note(kept);
         else if (!_restoring) Note(why is null ? null : new KeptNote(why));
@@ -607,10 +607,13 @@ internal sealed class Launcher : IAsyncDisposable
     /// the fact names every setting still different from what this session last read or wrote (or, not knowing that, every
     /// setting changed since the last write), the first refused first, with this refusal's cause. Q18, SC-3: an attempt older
     /// than the last write never sets it. Returns the note marked as the fact's, for the caller to say its own words only.</summary>
-    KeptNote Refused(KeptNote why, int attempt, string what, LauncherSettings now)
+    KeptNote Refused(KeptNote why, int attempt, string what, LauncherSettings now, LauncherSettings? read = null)
     {
         var held = why with { Held = true };
         if (attempt < _wroteAt) return held;   // Q18: older than the last write, which kept everything it asked for
+        // Q20: the file was read just now but could not be written: what it holds now is what a change is compared with, so a
+        // value changed on disk by another program does not count as kept (a held start still knows nothing until a write)
+        if (read is not null && _lastKnown is not null) _lastKnown = read;
         HashSet<string> differ;
         if (_lastKnown is { } known) differ = Differ(known, now);
         else
