@@ -121,4 +121,23 @@ public sealed class UnreadHeaderScopeTests : IDisposable
         Assert.True(Scope(older, "A.esp", null).Blind);                       // through M.esm, unread
         Assert.False(Scope(older, "Base.esm", null).Blind, "an older record of a read master-flagged header was taken as unread");
     }
+
+    const string HeaderFailed = "a master's header could not be read, so some rows of the mod's own may be listed as conflicts with the load order";
+    const string NotRecorded = "this scan did not record all of the mod's masters, so some rows of the mod's own may be listed as conflicts with the load order; scan again to settle it";
+
+    /// <summary>Codex Q30: the results' note (<see cref="ScanScope.BlindNote"/>, which BundleConflicts adds to the results'
+    /// notes) says a header could not be read only where the scan recorded that it could not; an older record that does not
+    /// say whether it was read says that this scan did not record the masters. A scope that is not blind has no note.</summary>
+    [Fact]
+    public void Q30_3_the_note_says_a_header_could_not_be_read_only_where_the_scan_recorded_it()
+    {
+        var now = Emitted();
+        Assert.Equal(HeaderFailed, Scope(now, "A.esp", """[ "M.esm" ]""").BlindNote);   // M.esm recorded as not read
+        Assert.Equal(HeaderFailed, Scope(now, "U.esp", null).BlindNote);
+        Assert.Null(Scope(now, "Lonely.esp", null).BlindNote);
+        var older = Emitted(older: true);
+        Assert.Equal(NotRecorded, Scope(older, "Lonely.esp", null).BlindNote);   // read, but the older record does not say so
+        Assert.Equal(NotRecorded, Scope(older, "A.esp", null).BlindNote);
+        Assert.Null(Scope(older, "Base.esm", null).BlindNote);
+    }
 }

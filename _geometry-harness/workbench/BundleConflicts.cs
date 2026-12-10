@@ -584,7 +584,7 @@ internal sealed class BundleConflicts
         if (rowsBefore + findingsBefore > 0)
             notes.Add($"{rowsBefore + findingsBefore} row(s) the profile without the selected mods has too are the rest of the load order's own conflicts, so they are counted and not listed");
         findings = findings.Select(x => x with { Standing = scope.Of(x) }).ToList();
-        if (scope.Blind) notes.Add("a master's header could not be read, so some rows of the mod's own may be listed as conflicts with the load order");
+        if (scope.BlindNote is { } blindNote) notes.Add(blindNote);   // Codex Q30: its one owner says why the masters are not known
         return new BundleConflicts
         {
             Scope = scope,
@@ -624,8 +624,11 @@ internal sealed class BundleConflicts
         var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in config?.Plugins ?? Array.Empty<ConfigPlugin>())
             if (p.Provider is { Length: > 0 } pr && !pr.Equals("overwrite", StringComparison.OrdinalIgnoreCase)) folders[p.Name] = pr;
+        // Codex Q30: the plugins the scan recorded as unread (MastersRead false), apart from an older record that does not say
+        var failed = new HashSet<string>((config?.Plugins ?? Array.Empty<ConfigPlugin>()).Where(p => p.MastersRead == false).Select(p => p.Name),
+                                         StringComparer.OrdinalIgnoreCase);
         return new ScanScope(targets, p => heads.TryGetValue(p, out var m) ? m : Plugin(p) ? null : Array.Empty<string>(),
-                             p => folders.TryGetValue(p, out var f) ? f : null);
+                             p => folders.TryGetValue(p, out var f) ? f : null, failed.Contains);
     }
 
     /// <summary>W1d (Codex Q19, rule 1): where a placed-object check's rows were found, read from the scan's own record and

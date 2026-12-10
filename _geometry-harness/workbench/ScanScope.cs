@@ -33,18 +33,33 @@ internal sealed class ScanScope
     /// own may read as a conflict (shown, never hidden wrongly).</summary>
     internal bool Blind { get; }
 
+    /// <summary>Codex Q30: a plugin whose masters are not known on the way down is one the scan recorded as unread (its header
+    /// could not be read), not only one an older scan did not say it read.</summary>
+    internal bool HeaderFailed { get; }
+
+    /// <summary>The results' note when the scope is blind, else null; the one owner of both its sentences (Codex Q30): a header
+    /// the scan recorded as unread says so, and a record that only does not say (an older scan) says the scan did not record
+    /// the masters.</summary>
+    internal string? BlindNote => !Blind ? null : HeaderFailed ? HeaderFailedNote : NotRecordedNote;
+    internal const string HeaderFailedNote = "a master's header could not be read, so some rows of the mod's own may be listed as conflicts with the load order";
+    internal const string NotRecordedNote = "this scan did not record all of the mod's masters, so some rows of the mod's own may be listed as conflicts with the load order; scan again to settle it";
+
     /// <param name="checkedPlugins">The checked mod's plugins in the scan.</param>
     /// <param name="direct">A plugin's masters as its header declares them, or null when its header cannot be read.</param>
     /// <param name="folderOf">The mod folder (or the game's Data) a plugin was read from, or null when not known or when it is
     /// the overwrite layer, which mixes everything.</param>
-    internal ScanScope(IEnumerable<string> checkedPlugins, Func<string, IReadOnlyList<string>?> direct, Func<string, string?>? folderOf = null)
+    /// <param name="headerFailed">Codex Q30: whether the scan recorded a plugin's header as not read (null: no plugin is).</param>
+    internal ScanScope(IEnumerable<string> checkedPlugins, Func<string, IReadOnlyList<string>?> direct, Func<string, string?>? folderOf = null,
+                       Func<string, bool>? headerFailed = null)
     {
         var chk = new HashSet<string>(checkedPlugins.Where(p => p.Length > 0), StringComparer.OrdinalIgnoreCase);
         var trusted = new HashSet<string>(chk, StringComparer.OrdinalIgnoreCase);
+        var unknown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // the plugins on the way down whose masters are not known
+        IReadOnlyList<string>? Direct(string p) { var m = direct(p); if (m is null) unknown.Add(p); return m; }
         bool blind = false;
         foreach (var p in chk)
         {
-            var (closure, b) = SkyWright.Core.MadeFrom.Masters(p, direct);
+            var (closure, b) = SkyWright.Core.MadeFrom.Masters(p, Direct);
             trusted.UnionWith(closure);
             blind |= b;
         }
@@ -52,6 +67,7 @@ internal sealed class ScanScope
             foreach (var p in trusted.ToList())
                 if (folderOf(p) is { Length: > 0 } folder) trusted.Add(folder);
         Checked = chk; Trusted = trusted; Blind = blind; _folderOf = folderOf;
+        HeaderFailed = headerFailed is not null && unknown.Any(headerFailed);
     }
 
     readonly Func<string, string?>? _folderOf;
