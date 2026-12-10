@@ -126,7 +126,11 @@ public sealed class PlaneScopeTests
         var grey = key.Single(e => e.Swatch == PlaneKey.Swatch.ThinGrey);
         Assert.Equal("thin grey edge: occlusion plane the checked mod leaves alone (1 may be from a master)", grey.Words);
         Assert.Equal("2 occlusion planes the checked mod has nothing to do with. Not all of the checked mod's masters could be read, so 1 of them, "
-                     + "standing in a cell the checked mod edits, may be from a master of it; hover one to see which plugin defines it", grey.Tip);
+                     + "standing in a cell the checked mod edits, may be from a master of it", grey.Tip);
+        // the 3D view has no hover over a plane (a click or a hover picks only drawn objects and the landscape): the tip
+        // sends the modder to none
+        Assert.DoesNotContain("hover", grey.Tip, StringComparison.OrdinalIgnoreCase);
+        Assert.False(WorkbenchHost.Pickable(new PickShape { Kind = PickKind.Plane }, terrainShown: true));
         var hover = PlaneOrigins.Words(Render("0A0001:M.esm", s["0A0001:M.esm"]));
         Assert.Equal("left alone by the checked mod (defined by M.esm), unless M.esm is one of its masters: not all of them could be read", hover);
         Assert.Equal("left alone by the checked mod (defined by M.esm)", PlaneOrigins.Words(Render("0A0002:M.esm", s["0A0002:M.esm"])));

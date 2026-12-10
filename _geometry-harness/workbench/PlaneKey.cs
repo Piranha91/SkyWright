@@ -37,7 +37,7 @@ internal static class PlaneKey
             list.Add(new(Swatch.ThinGrey, Words(PlaneOrigin.Standing) + (maybe ? $" ({maybeFromMaster} may be from a master)" : ""),
                 anyChecked ? $"{Count(PlaneOrigin.Standing)} the checked mod has nothing to do with"
                              + (maybe ? $". Not all of the checked mod's masters could be read, so {maybeFromMaster} of them, standing in a cell the checked mod edits, "
-                                        + "may be from a master of it; hover one to see which plugin defines it" : "")
+                                        + "may be from a master of it" : "")   // no plane hover in the 3D view: the tip names none
                            : $"{Count(PlaneOrigin.Standing)}; open a scan's row to see what its checked mod did to each"));
         if (list.Count == 0) return list;
         if (through)
