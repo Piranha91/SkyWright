@@ -142,6 +142,38 @@ public sealed class PlaneScopeTests
         Assert.DoesNotContain("SkyWright passes both", CheckedScope.MissingMasters);
     }
 
+    /// <summary>V2-6: the reuse decision for a request made while a scene builds is the scene's own load order AND its checked
+    /// set, through <see cref="SceneDirector.Request"/> itself (the call at its "a build is running" branch). A scene started
+    /// for results whose scope read every master is reused for the same results, and not once the open results' scope could
+    /// not read them all (another checked set).</summary>
+    [Fact]
+    public void V2_6_a_request_while_a_scene_builds_reuses_it_only_for_the_same_checked_set()
+    {
+        var whole = ArgsFor("\"M.esm\"", ("A.esp", new[] { "M.esm" }), ("M.esm", Array.Empty<string>()));
+        using var plan = JsonDocument.Parse("""{ "targets": [ { "name": "A.esp", "footprint": { "masters": [ "M.esm" ] } } ] }""");
+        var config = new HarnessShared.ConfigurationIdentity(1, "fp", "test",
+            new[] { new HarnessShared.ConfigPlugin("A.esp", "A.esp", "", 0, "Data", false, false, new[] { "M.esm" }),
+                    new HarnessShared.ConfigPlugin("M.esm", "M.esm", "", 0, "Data", true, false, Array.Empty<string>()) },
+            Array.Empty<HarnessShared.ConfigProvider>(), Array.Empty<HarnessShared.ConfigOverlay>(), "load-time", "baseline",
+            Array.Empty<string>(), new Dictionary<string, string>());
+        bool Reused(ScanScope scope) => ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var before = Shell.Bundle;
+            try
+            {
+                Shell.Bundle = new BundleConflicts { Dir = Path.GetTempPath(), PlanId = "p", Arm = "candidate-01", Targets = ["A.esp"], VerifyPath = "", VerifySummary = "",
+                                                     Rows = [], Notes = [], EmitsRead = [], Scope = scope };
+                SceneDirector.Began(Order, null, whole);   // a scene building, with no scene shown yet
+                Assert.Null(Shell.Current);
+                SceneDirector.Request(new SceneRequest(Order, "009002:Skyrim.esm", null, "the test's next cell"));
+                return !SceneDirector.HasPending && InteractiveViewer.CellRequest == "009002:Skyrim.esm";
+            }
+            finally { SceneDirector.Ended(); SceneDirector.Take(); InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null; Shell.Bundle = before; }
+        });
+        Assert.True(Reused(BundleConflicts.ScopeOf(plan.RootElement, new[] { "A.esp" }, config)), "the same results' scene was not reused");
+        Assert.False(Reused(BundleConflicts.ScopeOf(plan.RootElement, new[] { "A.esp" }, null)), "a scene of another checked set was reused");
+    }
+
     static Dictionary<PlaneOrigin, int> Counts(Dictionary<string, (PlaneOrigin Origin, bool Maybe)> s) => s.Values.GroupBy(v => v.Origin).ToDictionary(g => g.Key, g => g.Count());
     static int Maybe(Dictionary<string, (PlaneOrigin Origin, bool Maybe)> s) => s.Values.Count(v => v.Maybe);
     static PlaneRender Render(string key, (PlaneOrigin Origin, bool Maybe) o) =>
