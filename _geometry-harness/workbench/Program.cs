@@ -21,7 +21,7 @@ internal static class Program
     /// <summary>A 3D view choice changed (a layer, Draw through, the snap, a cell switch): kept with the rest, and a change
     /// not kept said on the banner, where the view's own changes are said (R27). RS1-1: the sentence is handed to the
     /// banner's one owner for a switch (<see cref="WorkbenchHost.ViewChoiceKept"/>), which says it with the switch's words.</summary>
-    internal static void RememberViewChoice() => WorkbenchHost.ViewChoiceKept(Shell.Launcher.RememberView());
+    internal static void RememberViewChoice() => WorkbenchHost.ViewChoiceKept(Shell.Launcher.RememberViewSwitch());
 
     /// <summary>The start with --bundle or --instance: the last session's choices first (R62: the colours, controls, view
     /// choices, weather and report choice; no profile is opened), then the results. What could not be restored is said.</summary>

@@ -42,7 +42,7 @@ public class SettingsHeldAtStartTests : IDisposable
         Assert.Equal(Palette.Info(Palette.Role.Navmesh).Default, Palette.Hex(Palette.Role.Navmesh));   // nothing was restored
         ViewChoices.PreloadCells = false;
         Assert.Equal(new KeptNote("Your saved settings are back, with this change.",
-            "They could not be read when SkyWright started. Colours and controls are used at once; the open scene's layers and switches change when the next scene opens."),
+            "They could not be read when SkyWright started. Colours and controls are used at once; the open scene's layers and switches change when the next scene opens.", Back: true),
             l.RememberView());                                                  // said where the change was made (R27; RS1-3's short line)
         var kept = LauncherSettings.Load(SettingsFile);
         Assert.Null(kept.Refusal);

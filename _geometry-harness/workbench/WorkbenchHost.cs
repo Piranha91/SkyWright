@@ -2022,24 +2022,28 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         if (kept is null) return;
         _viewKept = kept;
-        int turn = ++_viewKeptTurn;
+        int turn = ++_viewKeptTurn, banner = Shell.BannerTurn;
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
             if (turn != _viewKeptTurn || _viewKept is not { } k) return;
             _viewKept = null;
-            Shell.SetBanner(Callout.Sentence(k.Line), k.More);
+            // RS1b-6: what the change's own handler put on the banner after it (a key's, Draw through's) stays, with the line
+            var (own, more) = Shell.BannerTurn != banner ? Shell.BannerOwn : ("", null);
+            Shell.SayChange(own, more, k, SwitchWork);
         });
     }
 
-    /// <summary>RS1-1: the one owner of the banner after a 3D-view switch changes: the switch's words, then, when it was not
-    /// kept as usual, what keeping it said, in one line.</summary>
+    /// <summary>RS1-1: a 3D-view switch's words, said by the banner's one owner for a change (<see cref="Shell.SayChange"/>)
+    /// with what keeping it said, when it was not kept as usual.</summary>
     internal static void SaySwitch(string said, string? more = null)
     {
         var kept = _viewKept;
         _viewKept = null;
-        var line = Launcher.AndKept(said, kept);
-        Shell.SetBanner(line.Line, line.More ?? more);
+        Shell.SayChange(said, more, kept, SwitchWork);
     }
+
+    /// <summary>RS1b-1: the work a switch starts is under way: the open scene's cells are being built or prepared.</summary>
+    internal static Func<bool> SwitchWork = () => Shell.Current is { CellsBuilding: true };
 
     /// <summary>A toolbar switch's click: <paramref name="set"/> with the button's state, said by <see cref="SaySwitch"/>; a
     /// refusal is said instead and the button shows <paramref name="actual"/> again.</summary>

@@ -529,6 +529,7 @@ internal sealed class Launcher : IAsyncDisposable
             _seen = null; _changed.Clear();
         }
         var failed = LauncherSettings.Save(SettingsPath, ChoicesNow(where), what);
+        if (failed is null) Saves++;
         // RS1-5: the saved settings came back but could not be written: the line says why it was not saved, the "?" that they are back
         var kept = failed is not null && back is not null ? failed with { More = failed.More + " " + back.Line + " " + back.More } : failed ?? back;
         // R21: what could not be read, and where the file was kept, is said when it is written over
@@ -579,9 +580,9 @@ internal sealed class Launcher : IAsyncDisposable
     internal const string ChoicesBackLine = "Your saved settings are back, with this change.";
     internal const string ChoicesBackMore = "They could not be read when SkyWright started. Colours and controls are used at once; the open scene's layers and switches change when the next scene opens.";
 
-    static KeptNote ChoicesBack(List<string> refused) => refused.Count == 0 ? new KeptNote(ChoicesBackLine, ChoicesBackMore)
+    static KeptNote ChoicesBack(List<string> refused) => refused.Count == 0 ? new KeptNote(ChoicesBackLine, ChoicesBackMore, Back: true)
         : new KeptNote("Your saved settings are back, with this change; not all could be used.",
-                       ChoicesBackMore + " " + Callout.Sentence(string.Join("; ", refused)));
+                       ChoicesBackMore + " " + Callout.Sentence(string.Join("; ", refused)), Back: true);
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).
     /// The sentence to say beside the change, or null (R27).</summary>
@@ -591,6 +592,23 @@ internal sealed class Launcher : IAsyncDisposable
     /// written with the rest (free mode only, as the rest is). The sentence to say beside the change, or null (R27).
     /// RS1-2: <paramref name="whole"/> names a section the change set as a whole ("Reset all colours": <see cref="LauncherSettings.ColoursEntry"/>).</summary>
     internal KeptNote? RememberView(string what = "this change", string? whole = null) => Remember(what, whole);
+
+    /// <summary>RS1b-1: how many times this session's choices were written to the settings file; a not-kept line said
+    /// before the last write is no longer true (Shell's banner stops carrying it).</summary>
+    internal int Saves { get; private set; }
+
+    /// <summary>RS1b-1: a 3D-view switch changed (<see cref="ViewChoices.Changed"/>): kept as <see cref="RememberView"/>
+    /// keeps it; what to say on the banner. houseCARL mode keeps nothing, which the banner says for the first switch of the
+    /// session, not again at every switch.</summary>
+    internal KeptNote? RememberViewSwitch()
+    {
+        var kept = Remember();
+        if (Mode == "free") return kept;
+        if (_switchNotKeptSaid) return null;
+        _switchNotKeptSaid = true;
+        return kept;
+    }
+    bool _switchNotKeptSaid;
 
     /// <summary>What the next scan reports (items 61 (a) and 49): only conflicts with the load order (the default) or
     /// everything; the scan records it in its folder as it starts.</summary>

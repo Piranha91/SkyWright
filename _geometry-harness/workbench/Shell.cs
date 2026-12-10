@@ -597,6 +597,19 @@ internal static class Shell
     /// tooltip (Piranha's wording rule, feedback item 18).</summary>
     internal static void SetBanner(string text, string? more = null)
     {
+        _bannerTurn++;
+        _bannerOwn = (text, more is { Length: > 0 } ? more : null);
+        // RS1b-1: a change's not-kept line goes on with every later banner of the work it started, the last one too
+        if (_carried is { } c)
+        {
+            if (Launcher.Saves != c.Saves) _carried = null;           // saved since: the line is no longer true
+            else
+            {
+                text = Launcher.AndKept(text, c.Note).Line;
+                more = string.Join(" ", new[] { more is { Length: > 0 } own ? Callout.Sentence(own) : null, c.Said.Length > 0 ? Callout.Sentence(c.Said) : null, c.Note.More }.OfType<string>());
+                if (!c.Working()) _carried = null;
+            }
+        }
         _bannerSaid = text; _bannerMore = more is { Length: > 0 } ? more : null;
         Banner.Inlines.Clear();
         Banner.Inlines.Add(new System.Windows.Documents.Run(text.Length > 0 && char.IsLower(text[0]) ? char.ToUpperInvariant(text[0]) + text[1..] : text));
@@ -607,6 +620,27 @@ internal static class Shell
     }
     static string _bannerSaid = "";
     static string? _bannerMore;
+
+    /// <summary>RS1b-1: the one owner of what the banner says after a change of the modder's (a 3D-view switch, a key, a
+    /// button): the change's words (<paramref name="said"/>, may be empty), then, when it was not kept as usual, what keeping
+    /// it said (<paramref name="kept"/>), in one line, its detail behind the "?". A not-kept line is then carried by every
+    /// later banner while <paramref name="working"/> says the work the change started (cells built or prepared) is under
+    /// way, and by the first banner after it ends; the next change said, or a write of the settings, ends it.</summary>
+    internal static void SayChange(string said, string? more, KeptNote? kept, Func<bool> working)
+    {
+        _carried = null;
+        var line = said.Length == 0 && kept is not null ? new KeptNote(Callout.Sentence(kept.Line), kept.More) : Launcher.AndKept(said, kept);
+        SetBanner(line.Line, line.More ?? more);
+        if (kept is { Back: false } && working()) _carried = new Carried(said, kept, working, Launcher.Saves);
+    }
+    sealed record Carried(string Said, KeptNote Note, Func<bool> Working, int Saves);
+    static Carried? _carried;
+    static int _bannerTurn;
+    static (string Text, string? More) _bannerOwn = ("", null);
+    /// <summary>How many banners have been set: a change can tell whether its own handler said something after it.</summary>
+    internal static int BannerTurn => _bannerTurn;
+    /// <summary>The last banner's own words and detail, without a carried line.</summary>
+    internal static (string Text, string? More) BannerOwn => _bannerOwn;
     /// <summary>The banner's tooltip text (its reason or detail), or null.</summary>
     internal static string? BannerMore => _bannerMore;
 

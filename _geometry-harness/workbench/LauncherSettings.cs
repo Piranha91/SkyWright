@@ -3,8 +3,9 @@ using System.Text.Json;
 namespace Workbench;
 
 /// <summary>RS1-3: what a change says of keeping it, where the change was made: one short line in a modder's words, and the
-/// detail (the file, the system's message, what to do) behind the line's "?".</summary>
-internal sealed record KeptNote(string Line, string? More = null)
+/// detail (the file, the system's message, what to do) behind the line's "?". <paramref name="Back"/>: the note is the good
+/// news that the saved settings are back (V3-2), not that a change was not kept.</summary>
+internal sealed record KeptNote(string Line, string? More = null, bool Back = false)
 {
     /// <summary>The line and its detail together, for a place that shows all of it in a tooltip (a folder box's).</summary>
     internal string Whole => More is null ? Line : Callout.Sentence(Line) + " " + More;
