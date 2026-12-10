@@ -2024,13 +2024,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     /// <summary>RS1-1: what keeping the last 3D-view choice said (not kept, or the saved settings back), until the banner's
     /// one owner for a switch change (<see cref="SaySwitch"/>) says it with the switch's own words.</summary>
-    static string? _viewKept;
+    static KeptNote? _viewKept;
     static int _viewKeptTurn;
 
     /// <summary>RS1-1: <see cref="Program.RememberViewChoice"/>'s sentence, raised inside the switch's setter, before the
     /// switch's own words exist. It waits for <see cref="SaySwitch"/>; a change made where no switch speaks (a key, the frame
     /// rate button, the state tools) has it said alone once that change is done, so it is never lost.</summary>
-    internal static void ViewChoiceKept(string? kept)
+    internal static void ViewChoiceKept(KeptNote? kept)
     {
         if (kept is null) return;
         _viewKept = kept;
@@ -2039,7 +2039,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             if (turn != _viewKeptTurn || _viewKept is not { } k) return;
             _viewKept = null;
-            Shell.SetBanner(Callout.Sentence(k));
+            Shell.SetBanner(Callout.Sentence(k.Line), k.More);
         });
     }
 
@@ -2049,7 +2049,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         var kept = _viewKept;
         _viewKept = null;
-        Shell.SetBanner(kept is null ? said : Launcher.AndKept(said, kept), more);
+        var line = Launcher.AndKept(said, kept);
+        Shell.SetBanner(line.Line, line.More ?? more);
     }
 
     /// <summary>A toolbar switch's click: <paramref name="set"/> with the button's state, said by <see cref="SaySwitch"/>; a
@@ -2106,7 +2107,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     /// <summary>Show or hide the weather's clouds (the Clouds toggle; a script step): the sky is set again on the renderer,
     /// no cell is built. Remembered. One sentence back.</summary>
-    internal string SetClouds(bool on)
+    internal KeptNote SetClouds(bool on)
     {
         if (_opt.Interior) throw new InvalidOperationException("an interior has no sky, so there are no clouds to show.");
         WeatherChoice.SetClouds(on);
@@ -2145,13 +2146,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 : "Draw the weather's clouds in the sky. Off (the default) keeps the sky, sun, moons and stars and leaves the clouds out, "
                   + "so they do not draw the eye. A change re-draws the sky without loading any cell again, and is remembered for the next session." };
         ToolTipService.SetShowOnDisabled(_cloudsButton, true);
-        _cloudsButton.Click += (_, _) => Shell.SetBanner(SetClouds(_cloudsButton.IsChecked == true));
+        _cloudsButton.Click += (_, _) => { var said = SetClouds(_cloudsButton.IsChecked == true); Shell.SetBanner(said.Line, said.More); };
         _weatherBox.SelectionChanged += (_, _) =>
         {
             if (_fillingWeather || _weatherBox.SelectedItem is not ComboBoxItem item) return;
             var choice = (string?)item.Tag;
             if (choice == WeatherChoice.Current) return;
-            try { Shell.SetBanner(SetWeather(choice)); }
+            try { var said = SetWeather(choice); Shell.SetBanner(said.Line, said.More); }
             catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); FillWeather(); }
         };
         row.Children.Add(_weatherBox);
@@ -2185,7 +2186,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     /// <summary>Light the scene by another weather: null for Clear, "area", or a weather's FormKey. The scene's renderer gets
     /// the new sky, sun, ambient and fog; no cell is built again. The choice is remembered. One sentence back.</summary>
-    internal string SetWeather(string? choice)
+    internal KeptNote SetWeather(string? choice)
     {
         if (_opt.Interior) throw new InvalidOperationException("an interior is lit by its own cell lighting; the weather lights exteriors.");
         WeatherChoice.Set(choice);

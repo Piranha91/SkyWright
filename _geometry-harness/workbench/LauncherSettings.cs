@@ -2,6 +2,14 @@ using System.Text.Json;
 
 namespace Workbench;
 
+/// <summary>RS1-3: what a change says of keeping it, where the change was made: one short line in a modder's words, and the
+/// detail (the file, the system's message, what to do) behind the line's "?".</summary>
+internal sealed record KeptNote(string Line, string? More = null)
+{
+    /// <summary>The line and its detail together, for a place that shows all of it in a tooltip (a folder box's).</summary>
+    internal string Whole => More is null ? Line : Callout.Sentence(Line) + " " + More;
+}
+
 /// <summary>What free mode remembers between sessions: the MO2 instance, the profile, the game folder, the Output Folder
 /// and a chosen Work Folder, and the view's Weather choice and Clouds toggle (WeatherChoice.cs; absent for Clear and for the default clouds, on; false when the clouds were turned off)
 /// and its Dragon landing markers choice (DragonLandingChoice.cs; absent for the default dragon model, "pad" for the landing pad), and what a scan reports (ReportChoice in ScanScope.cs; absent for the default, only conflicts with the load order, "everything" for everything), and the navmesh comparison colours (NavColours in NavCompare.cs; absent for the default orange and sky blue), and the view's colours the modder changed (item 64, Palette.cs: role name to #RRGGBB; absent when none was), and the 3D view's controls the modder changed (item 62, ViewGestures.cs: action name to gesture; absent when none was), and the 3D view's other choices that do not depend on a scene (item 65, ViewChoices.cs: layers, their options, marker and LOD kinds, Draw through, snap, frame rate, the cell switches; absent when all are the defaults). Kept in <see cref="FileName"/> beside the workbench's exe. <c>Controller</c> is the run engine
@@ -50,16 +58,28 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
     /// read or kept aside then says the change was not saved, and what to do now, not at the next start.</remarks>
     internal static (LauncherSettings? Settings, string? Refusal, bool Safe) Load(string path, bool midSession = false)
     {
-        if (!File.Exists(path)) return (null, null, true);
+        var (s, refusal, safe, notSaved) = Read(path, midSession);
+        return (s, notSaved is { } n ? n.Line + " " + n.More : refusal, safe);
+    }
+
+    /// <summary><see cref="Load"/>, and, for a change that could not be saved because the file could not be read (or kept
+    /// aside) mid-session, what the change says of it (RS1-3, RS1-5): the change stays in use and is saved with the next.</summary>
+    internal static (LauncherSettings? Settings, string? Refusal, bool Safe, KeptNote? NotSaved) Read(string path, bool midSession)
+    {
+        if (!File.Exists(path)) return (null, null, true, null);
         string text;
         try { text = File.ReadAllText(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (null, midSession
-                ? $"this change was not saved: the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), and they are not written over while they cannot be read; close what holds the file and make the change again."
-                : $"the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so nothing was restored and they will not be written over; close what holds the file and start SkyWright again.", false);
+            if (!midSession)
+                return (null, $"the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so nothing was restored and they will not be written over; close what holds the file and start SkyWright again.", false, null);
+            var detail = $"The settings file '{path}' could not be read ({ex.Message.TrimEnd('.')}), and it is not written over while it cannot be read. "
+                       + "Your change is in use now, and saved with your next change once the file can be read.";
+            return (null, null, false, InUse(ex)
+                ? new KeptNote("Not saved yet: another program has the settings file open. Your change is kept and saved with your next one once it is closed.", detail + " Close the program that holds it (another SkyWright?).")
+                : new KeptNote("Not saved yet: SkyWright can't read its settings file. Your change is kept and saved with your next one once it can.", detail + " Let SkyWright read the file, or remove it."));
         }
-        try { return (JsonSerializer.Deserialize<LauncherSettings>(text, Json), null, true); }
+        try { return (JsonSerializer.Deserialize<LauncherSettings>(text, Json), null, true, null); }
         catch (JsonException whole)
         {
             // one section at a time: those that read are kept, each that does not keeps its defaults
@@ -83,8 +103,11 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
             string aside = BadCopy(path);
             try { (aside, bool kept) = AsideFor(path); if (!kept) File.Copy(path, aside, overwrite: false); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { return (read, $"{(midSession ? "this change was not saved: " : "")}the saved settings at '{path}' {what}; the file could not be kept aside as '{Path.GetFileName(aside)}' ({ex.Message.TrimEnd('.')}), so it will not be written over: fix or remove it.", false); }
-            return (read, $"the saved settings at '{path}' {what}; the file as it was is kept as '{Path.GetFileName(aside)}'.", true);
+            {
+                var why = $"the saved settings at '{path}' {what}; the file could not be kept aside as '{Path.GetFileName(aside)}' ({ex.Message.TrimEnd('.')}), so it will not be written over: fix or remove it.";
+                return (read, why, false, midSession ? new KeptNote("Not saved yet: SkyWright can't read its settings file. Your change is kept and saved with your next one once it can.", Callout.Sentence(why)) : null);
+            }
+            return (read, $"the saved settings at '{path}' {what}; the file as it was is kept as '{Path.GetFileName(aside)}'.", true, null);
         }
     }
 
@@ -143,27 +166,35 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
     internal const string ColoursEntry = "colours", ControlsEntry = "controls";
 
     /// <summary>Whether the settings file's folder can be written, said before anything is opened; null when it can.</summary>
-    internal static string? CannotWrite(string path)
+    internal static KeptNote? CannotWrite(string path)
     {
-        var probe = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ".write-check-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        var probe = Path.Combine(dir, ".write-check-" + Guid.NewGuid().ToString("N"));
         try { File.WriteAllText(probe, ""); File.Delete(probe); return null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { return $"the workbench's folder '{Path.GetDirectoryName(path)}' is not writable, so no setting or choice you change is kept for the next session; make the folder writable, or run SkyWright from a folder you can write."; }
+        {
+            return new KeptNote("Changes won't be kept: SkyWright can't write to its folder.",
+                $"SkyWright keeps its settings in '{dir}', which it could not write ({ex.Message.TrimEnd('.')}), so no setting or choice you change is kept for the next session. "
+                + (Directory.Exists(dir) ? "Make the folder writable, or run SkyWright from a folder you can write." : "The folder does not exist: run SkyWright from a folder you can write."));
+        }
     }
 
-    /// <summary>Write the settings; returns the one sentence saying why not, or null when they were written.</summary>
     /// <summary>Whether another program holds the file open so that it cannot be replaced: opening it alone fails with a
     /// sharing or lock violation (ERROR_SHARING_VIOLATION 32, ERROR_LOCK_VIOLATION 33).</summary>
     static bool InUse(string path)
     {
         if (!File.Exists(path)) return false;
         try { using var _ = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return false; }
-        catch (IOException ex) when ((ex.HResult & 0xFFFF) is 32 or 33) { return true; }
+        catch (IOException ex) when (InUse(ex)) { return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
+    static bool InUse(Exception ex) => ex is IOException && (ex.HResult & 0xFFFF) is 32 or 33;
+
+    /// <summary>Write the settings; returns what to say of it where the change was made (RS1-3: one short line, the file,
+    /// the system's message and what to do behind its "?"), or null when they were written.</summary>
     /// <remarks>R27: <paramref name="what"/> names the change the write was for, which the sentence says was not kept.</remarks>
-    internal static string? Save(string path, LauncherSettings s, string what = "this change")
+    internal static KeptNote? Save(string path, LauncherSettings s, string what = "this change")
     {
         string? tmp = null;
         static void TryDelete(string? f) { try { if (f is not null) File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
@@ -179,8 +210,14 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
         {
             TryDelete(tmp);
             if (InUse(path))
-                return $"the settings file '{path}' is in use by another program (another SkyWright?), so {what} was not saved; it is saved with the next change once that program lets go of it.";
-            return $"{what} was not kept for the next session: the settings file '{path}' could not be written ({ex.Message.TrimEnd('.')}); make its folder writable, or run SkyWright from a folder you can write.";
+                return new KeptNote("Not saved yet: another program has the settings file open. It is saved with your next change.",
+                    $"The settings file '{path}' is in use by another program (another SkyWright?), so {what} is not saved yet. It is in use now, and saved with your next change once that program lets go of the file.");
+            // the system's message names this write's own temp file; the modder knows only the settings file
+            var message = tmp is null ? ex.Message : ex.Message.Replace(tmp, path, StringComparison.OrdinalIgnoreCase);
+            var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            return new KeptNote(Callout.Sentence($"{what} is not kept for next time: SkyWright can't save its settings"),
+                $"The settings file '{path}' could not be written ({message.TrimEnd('.')}). "
+                + (Directory.Exists(dir) ? "Make its folder writable, or run SkyWright from a folder you can write." : $"Its folder '{dir}' does not exist: run SkyWright from a folder you can write."));
         }
     }
 }

@@ -84,8 +84,8 @@ public class SettingsResetAfterHeldStartTests : IDisposable
                 Assert.Equal((false, false), (s.View?.FarGrid, s.View?.PreloadCells));
                 Assert.Equal("everything", s.Report);
                 Assert.Equal("Ctrl+U", ViewGestures.Keys(ViewGestures.Act.Undo));
-                Assert.Equal("Every colour is back to its default. The saved settings can be read now: the last session's choices are back with this change, and the 3D view takes them when the next scene opens.",
-                             ColoursSettings.Says.Text);
+                Assert.Equal("Every colour is back to its default. Your saved settings are back, with this change.  ?", SettingsSaveSaidTests.Shown(ColoursSettings.Says));
+                Assert.StartsWith("They could not be read when SkyWright started.", (string)ColoursSettings.Says.ToolTip);
             }
             finally { Shell.Launcher.SettingsPath = was; }
         });

@@ -123,7 +123,7 @@ internal static class LauncherView
 
     /// <summary>Choose what dragon landing markers are drawn as (the Settings tab's list, the script's dragon step): the
     /// shown scene redraws its Markers layer only, and the choice is remembered with the view's weather. One sentence back.</summary>
-    internal static string ChooseDragonLanding(DragonLanding choice)
+    internal static KeptNote ChooseDragonLanding(DragonLanding choice)
     {
         DragonLandingChoice.Set(choice);
         var kept = Shell.Launcher.RememberView("this choice");
@@ -146,7 +146,7 @@ internal static class LauncherView
 
     /// <summary>Choose the colours a navmesh row's two versions are drawn in: remembered with the view's weather, and a shown
     /// comparison redrawn. One sentence back.</summary>
-    internal static string ChooseNavColours(NavColours.Preset p)
+    internal static KeptNote ChooseNavColours(NavColours.Preset p)
     {
         NavColours.Set(p);
         var kept = Shell.Launcher.RememberView("this choice");
@@ -299,8 +299,8 @@ internal static class LauncherView
             ReportBox.ToolTip = ReportChoice.Tip(m);
             if (m == L.Report && (Shell.Bundle is null || Shell.Bundle.Mode == m)) return;
             var kept = L.SetReport(m);   // R27: a choice not kept is said here, where it was made
-            if (Shell.Bundle is not null) Say(Launcher.AndKept(Shell.ApplyReport(m), kept));
-            else if (kept is not null) Say(Callout.Sentence(kept));
+            if (Shell.Bundle is not null) { var said = Launcher.AndKept(Shell.ApplyReport(m), kept); Say(said.Line, said.More); }
+            else if (kept is not null) Say(Callout.Sentence(kept.Line), kept.More);
             Refresh();
         };
         ModsSection.Children.Add(mainButtons);
@@ -345,7 +345,8 @@ internal static class LauncherView
         DragonBox.SelectionChanged += (_, _) =>
         {
             if (_fillingDragon || DragonBox.SelectedIndex < 0) return;
-            PathBox.Say(DragonSays, Callout.Sentence(ChooseDragonLanding(DragonLandingChoice.Items[DragonBox.SelectedIndex].Choice)));
+            var said = ChooseDragonLanding(DragonLandingChoice.Items[DragonBox.SelectedIndex].Choice);
+            PathBox.Say(DragonSays, Callout.Sentence(said.Line), more: said.More);
         };
         DragonBox.Loaded += (_, _) => ShowDragonChoice();
         var dragonRow = Row("Dragon landing markers", DragonBox);
@@ -360,7 +361,8 @@ internal static class LauncherView
         NavBox.SelectionChanged += (_, _) =>
         {
             if (_fillingNav || NavBox.SelectedIndex < 0) return;
-            PathBox.Say(NavSays, Callout.Sentence(ChooseNavColours(NavColours.Presets[NavBox.SelectedIndex])));
+            var said = ChooseNavColours(NavColours.Presets[NavBox.SelectedIndex]);
+            PathBox.Say(NavSays, Callout.Sentence(said.Line), more: said.More);
         };
         NavBox.Loaded += (_, _) => ShowNavChoice();
         var navRow = Row("Navmesh comparison colours", NavBox);
@@ -905,6 +907,9 @@ internal static class LauncherView
         try
         {
             Settings.Text = L.SettingsNote ?? "";
+            Settings.ToolTip = L.SettingsMore;   // RS1-3: the detail behind the short line's "?"
+            if (L.SettingsNote is not null && L.SettingsMore is not null)
+                Settings.Inlines.Add(new System.Windows.Documents.Run("  ?") { Foreground = Theme.Brush(Theme.Dim) });
             Settings.Visibility = L.SettingsNote is null ? Visibility.Collapsed : Visibility.Visible;
             bool running = L.RunTask is { IsCompleted: false };
             // "Stop this check"'s sentence ("…; the rest of the scan goes on") is about a scan going on: gone once it has ended

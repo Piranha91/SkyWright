@@ -42,11 +42,14 @@ public class SettingsSaveSaidTests
 
                 Assert.Equal("#123456", Palette.Hex(Palette.Role.Navmesh));                // used now
                 Assert.False(File.Exists(path));                                            // and not kept
-                var said = ColoursSettings.Says.Text;
-                Assert.StartsWith($"The navmesh layer: #123456. This colour change was not kept for the next session: the settings file '{path}' could not be written (", said);
-                Assert.EndsWith("); make its folder writable, or run SkyWright from a folder you can write.", said);
-                Assert.DoesNotContain("Output Folder", said);
-                Shot(host, "S1-save-failure-section");
+                // RS1-3: one short line where the change was made, the file, the system's message and what to do behind its "?"
+                Assert.Equal("The navmesh layer: #123456. This colour change is not kept for next time: SkyWright can't save its settings.  ?", Shown(ColoursSettings.Says));
+                var more = (string)ColoursSettings.Says.ToolTip;
+                Assert.StartsWith($"The settings file '{path}' could not be written (", more);
+                Assert.EndsWith("). Make its folder writable, or run SkyWright from a folder you can write.", more);
+                Assert.DoesNotContain(".tmp", more);                                        // not the write's own temp file
+                Assert.DoesNotContain("Output Folder", ColoursSettings.Says.Text);
+                Shot(host, "S1b-save-failure-section");
             }
             catch (Exception ex) { failed = ex; }
             finally
@@ -72,6 +75,9 @@ public class SettingsSaveSaidTests
         Directory.CreateDirectory(dir);
         using var fs = File.Create(Path.Combine(dir, name + ".png")); enc.Save(fs);
     }
+
+    /// <summary>What a line shows: its text and the "?" after it, as drawn.</summary>
+    internal static string Shown(TextBlock t) => new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text;
 
     static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
     {

@@ -130,7 +130,9 @@ public class NoProfileChoicesTests : IDisposable
             var l = new Launcher { SettingsPath = path };
             Assert.Null(l.RestoreChoicesOnly());
             // R27: the colours, controls and view are not kept either, not only the instance, profile and Output Folder
-            Assert.Equal($"the workbench's folder '{dir}' is not writable, so no setting or choice you change is kept for the next session; make the folder writable, or run SkyWright from a folder you can write.", l.SettingsNote);
+            Assert.Equal("Changes won't be kept: SkyWright can't write to its folder.", l.SettingsNote);   // RS1-3: one short line
+            Assert.StartsWith($"SkyWright keeps its settings in '{dir}', which it could not write (", l.SettingsMore);
+            Assert.EndsWith("so no setting or choice you change is kept for the next session. Make the folder writable, or run SkyWright from a folder you can write.", l.SettingsMore);
         }
         finally { sec.RemoveAccessRule(deny); info.SetAccessControl(sec); }
     }
@@ -156,9 +158,12 @@ public class NoProfileChoicesTests : IDisposable
         using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             l.RememberView();
-            // R70: mid-session the change is what was lost, and the fix is now, not at the next start
-            Assert.StartsWith($"this change was not saved: the saved settings at '{SettingsFile}' could not be read (", l.SettingsNote);
-            Assert.EndsWith("), and they are not written over while they cannot be read; close what holds the file and make the change again.", l.SettingsNote);
+            // R70: mid-session the change is what is not saved yet, and the fix is now, not at the next start; RS1-5: the change
+            // stays in use and is saved with the next one, so the modder is not told to make it again
+            Assert.Equal("Not saved yet: another program has the settings file open. Your change is kept and saved with your next one once it is closed.", l.SettingsNote);
+            Assert.StartsWith($"The settings file '{SettingsFile}' could not be read (", l.SettingsMore);
+            Assert.EndsWith("Your change is in use now, and saved with your next change once the file can be read. Close the program that holds it (another SkyWright?).", l.SettingsMore);
+            Assert.DoesNotContain("again", l.SettingsNote + l.SettingsMore);
         }
         Assert.Equal("{ not json", File.ReadAllText(SettingsFile));
         File.Delete(bad);

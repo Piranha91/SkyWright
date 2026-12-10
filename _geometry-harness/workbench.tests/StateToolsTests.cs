@@ -512,7 +512,8 @@ public sealed class StateToolsTests : IAsyncLifetime
             // free-mode session left keeps its bytes
             ViewChoices.PreloadCells = false;
             // R27: and a change there is said as not kept, not left to look kept
-            Assert.Equal("this colour change is used now but not kept for the next session: SkyWright keeps no settings in houseCARL mode.",
+            Assert.Equal(new KeptNote("Used now, not kept: houseCARL mode keeps no settings.",
+                    "This colour change is used in this session but not kept for the next: SkyWright keeps no settings of its own in houseCARL mode."),
                 _hub.Launcher.RememberView("this colour change"));
             _hub.Launcher.RememberWeather();
             Assert.False(File.Exists(settings));

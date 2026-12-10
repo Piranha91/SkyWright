@@ -68,10 +68,17 @@ internal static class PathBox
         }
     }
 
-    internal static void Say(TextBlock note, string? text, string colour = Theme.Text)
+    /// <remarks>RS1-3: <paramref name="more"/>, the detail of a short line, is behind a "?" after it, in the line's tooltip,
+    /// as the banner shows its own (Shell.SetBanner).</remarks>
+    internal static void Say(TextBlock note, string? text, string colour = Theme.Text, string? more = null)
     {
         if (text != InUse) note.ToolTip = null;
         note.Text = text ?? "";
+        if (text is not null && more is { Length: > 0 })
+        {
+            note.Inlines.Add(new System.Windows.Documents.Run("  ?") { Foreground = Theme.Brush(Theme.Dim) });
+            note.ToolTip = more;
+        }
         note.Foreground = Theme.Brush(colour);
         note.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
     }

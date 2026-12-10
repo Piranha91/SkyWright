@@ -345,7 +345,7 @@ internal sealed class Script
             case "clouds":
             {
                 if (a.Length != 2 || ViewLayers.OnOff(a[1]) is not { } on) { WorkbenchHost.Say("step refused: the clouds step is 'clouds on|off'."); _wait = 2; break; }
-                try { WorkbenchHost.Say(_h.SetClouds(on)); } catch (InvalidOperationException ex) { WorkbenchHost.Say(ex.Message); }
+                try { WorkbenchHost.Say(_h.SetClouds(on).Whole); } catch (InvalidOperationException ex) { WorkbenchHost.Say(ex.Message); }
                 _wait = 3; break;
             }
             case "dragon":

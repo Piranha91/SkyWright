@@ -336,7 +336,7 @@ internal sealed class StateTools
                     if (position is not { Length: 3 } ep || rotationDeg is not { Length: >= 2 } yp) return Refuse("camera needs position, the eye [x, y, z], and rotation_degrees, [yaw, pitch] as the state's camera gives them.");
                     sc.Camera = new[] { ep[0], ep[1], ep[2], yp[0], yp[1] };
                     said = FormattableString.Invariant($"the eye is at ({ep[0]:0}, {ep[1]:0}, {ep[2]:0}), facing yaw {yp[0]:0.#}°, pitch {yp[1]:0.#}°"); break;
-                case "nav_colours": said = LauncherView.ChooseNavColours(NavColours.Parse(plugin)); break;
+                case "nav_colours": said = LauncherView.ChooseNavColours(NavColours.Parse(plugin)).Whole; break;
                 case "snap":                                                      // item 65: the toolbar's snap list, by its words
                     if (Shell.Current is not { } snapHost) return Refuse("no 3D view is open.");
                     said = snapHost.ChooseSnapItem((plugin ?? "").Trim()); break;

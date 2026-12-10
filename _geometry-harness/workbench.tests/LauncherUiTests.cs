@@ -357,7 +357,10 @@ public sealed class LauncherUiTests : IDisposable
         var blocked = Path.Combine(_root, "no-such-folder", LauncherSettings.FileName);
         var why = LauncherSettings.Save(blocked, s);
         Assert.NotNull(why);
-        Assert.Contains("could not be written", why);   // R27: said as what failed, a missing folder included
+        Assert.Equal("This change is not kept for next time: SkyWright can't save its settings.", why.Line);   // RS1-3: one short line
+        Assert.Contains("could not be written", why.More);   // R27: said as what failed, a missing folder included
+        Assert.EndsWith($"Its folder '{Path.GetDirectoryName(blocked)}' does not exist: run SkyWright from a folder you can write.", why.More);   // RS1-3: not "make it writable"
+        Assert.DoesNotContain(".tmp", why.More);
         File.WriteAllText(path, "{ not json");
         Assert.Contains("could not be read", LauncherSettings.Load(path).Refusal);
     }
@@ -376,7 +379,8 @@ public sealed class LauncherUiTests : IDisposable
         File.Delete(path + ".tmp");
         // the settings file itself held by another program
         using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
-            Assert.Equal($"the settings file '{path}' is in use by another program (another SkyWright?), so this change was not saved; it is saved with the next change once that program lets go of it.",
+            Assert.Equal(new KeptNote("Not saved yet: another program has the settings file open. It is saved with your next change.",
+                    $"The settings file '{path}' is in use by another program (another SkyWright?), so this change is not saved yet. It is in use now, and saved with your next change once that program lets go of the file."),
                 LauncherSettings.Save(path, s with { Output = "X:/Other" }));
         Assert.Empty(Directory.EnumerateFiles(_root, "r21-*.tmp"));                    // its own temp file is gone
         Assert.Equal(s, LauncherSettings.Load(path).Settings);                          // and the file is as it was

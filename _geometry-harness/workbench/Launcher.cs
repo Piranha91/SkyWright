@@ -109,6 +109,11 @@ internal sealed class Launcher : IAsyncDisposable
     internal string SettingsPath { get; set; } = LauncherSettings.DefaultPath;
     /// <summary>Why the settings were not written or read, in one sentence; null when they were.</summary>
     internal string? SettingsNote { get; private set; }
+    /// <summary>RS1-3: the detail behind <see cref="SettingsNote"/>'s "?" (the file, the system's message, what to do), or null.</summary>
+    internal string? SettingsMore { get; private set; }
+
+    /// <summary>Put <paramref name="n"/> on the Start tab's settings line: its short line, and its detail behind the "?".</summary>
+    void Note(KeptNote? n) { SettingsNote = n?.Line; SettingsMore = n?.More; }
     /// <summary>The checks the current (or last) run was started with.</summary>
     internal List<string> RunChecks { get; } = new();
     /// <summary>The checks aborted in the current run; their probe is stopped whenever a pass of it starts.</summary>
@@ -482,8 +487,9 @@ internal sealed class Launcher : IAsyncDisposable
 
     /// <summary>Free mode writes what it opened to the settings file; a folder it cannot write is said, not ignored. R27: the
     /// one sentence to say where the change was made when it was not kept as usual (<paramref name="what"/> names the
-    /// change: "this colour change", "the profile you opened"), or null when it was kept.</summary>
-    string? Remember(string what = "this change", string? whole = null)
+    /// change: "this colour change", "the profile you opened"), or null when it was kept. RS1-3: a short line, the detail
+    /// behind its "?".</summary>
+    KeptNote? Remember(string what = "this change", string? whole = null)
     {
         // RS1-2: while the start's choices are not restored, what each change touched is recorded, a reset to the default too
         if (_unrestored is not null && !_restoring)
@@ -498,16 +504,16 @@ internal sealed class Launcher : IAsyncDisposable
         // folders the file already names are kept as they are (a restore that could not open them must not forget them)
         LauncherSettings where;
         // R21: never written over a file that could not be read unless it was kept aside (workbench-settings.bad.json)
-        var (before, why, safe) = LauncherSettings.Load(SettingsPath, midSession: !_restoring);
+        var (before, why, safe, notSaved) = LauncherSettings.Read(SettingsPath, midSession: !_restoring);
         // R70: during the restore what could not be read is said once, on the Start line (RestoreAsync's sentence)
-        if (!safe) { if (!_restoring) SettingsNote = why; return _restoring ? null : why; }
+        if (!safe) { if (_restoring) return null; Note(notSaved); return notSaved; }
         if (Instance is not null) where = new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null);
         else
         {
             where = before is null ? new LauncherSettings(null, null, null, null, null)
                   : new LauncherSettings(before.Instance, before.Profile, before.Game, before.Output, before.WorkFolder);
         }
-        string? back = null;
+        KeptNote? back = null;
         // V3-2: the start could not read the file, so no choice was restored: the file's are taken back first, with what this
         // session changed since, so the defaults the session started with are never written over them
         if (_unrestored is { } start)
@@ -518,20 +524,26 @@ internal sealed class Launcher : IAsyncDisposable
                 var said = new List<string>();
                 var refused = new List<string>();
                 RestoreChoices(LauncherSettings.Merge(start, ChoicesNow(where), before, _changed), said, refused);
-                back = refused.Count == 0 ? ChoicesBackNote : ChoicesBackNote + " " + char.ToUpperInvariant(refused[0][0]) + string.Join("; ", refused)[1..] + ".";
+                back = ChoicesBack(refused);
             }
             _seen = null; _changed.Clear();
         }
         var failed = LauncherSettings.Save(SettingsPath, ChoicesNow(where), what);
-        SettingsNote = failed ?? back ?? (_restoring ? SettingsNote : why);   // R21: what could not be read, and where the file was kept, is said when it is written over
-        return _restoring ? null : failed ?? back;   // R70: a restore says it once, on the Start line
+        // RS1-5: the saved settings came back but could not be written: the line says why it was not saved, the "?" that they are back
+        var kept = failed is not null && back is not null ? failed with { More = failed.More + " " + back.Line + " " + back.More } : failed ?? back;
+        // R21: what could not be read, and where the file was kept, is said when it is written over
+        if (kept is not null) Note(kept);
+        else if (!_restoring) Note(why is null ? null : new KeptNote(why));
+        return _restoring ? null : kept;   // R70: a restore says it once, on the Start line
     }
 
     /// <summary>R27: houseCARL mode keeps no settings of its own (R73), so a change there is said as not kept.</summary>
-    internal static string NotKeptHere(string what) => $"{what} is used now but not kept for the next session: SkyWright keeps no settings in houseCARL mode.";
+    internal static KeptNote NotKeptHere(string what) => new("Used now, not kept: houseCARL mode keeps no settings.",
+        Callout.Sentence($"{what} is used in this session but not kept for the next: SkyWright keeps no settings of its own in houseCARL mode"));
 
-    /// <summary>R27: a change's own sentence, then what <see cref="Remember"/> said of keeping it, if anything.</summary>
-    internal static string AndKept(string said, string? kept) => kept is null ? said : Callout.Sentence(said) + " " + Callout.Sentence(kept);
+    /// <summary>R27: a change's own sentence, then what <see cref="Remember"/> said of keeping it, if anything, in one line;
+    /// the detail behind its "?" is the kept note's (RS1-3).</summary>
+    internal static KeptNote AndKept(string said, KeptNote? kept) => kept is null ? new KeptNote(said) : new KeptNote(Callout.Sentence(said) + " " + Callout.Sentence(kept.Line), kept.More);
 
     /// <summary>The settings to write: <paramref name="where"/> with every choice this session holds now.</summary>
     LauncherSettings ChoicesNow(LauncherSettings where) => where with
@@ -562,24 +574,30 @@ internal sealed class Launcher : IAsyncDisposable
         _changed.Clear();
     }
 
-    /// <summary>V3-2: what a change says when it is the first saved after a start that could not read the settings file.</summary>
-    internal const string ChoicesBackNote = "the saved settings can be read now: the last session's choices are back with this change, and the 3D view takes them when the next scene opens.";
+    /// <summary>V3-2: what a change says when it is the first saved after a start that could not read the settings file
+    /// (RS1-3: one short line; what came back and when behind its "?"); a saved entry that could not be used is said too.</summary>
+    internal const string ChoicesBackLine = "Your saved settings are back, with this change.";
+    internal const string ChoicesBackMore = "They could not be read when SkyWright started. Colours and controls are used at once; the open scene's layers and switches change when the next scene opens.";
+
+    static KeptNote ChoicesBack(List<string> refused) => refused.Count == 0 ? new KeptNote(ChoicesBackLine, ChoicesBackMore)
+        : new KeptNote("Your saved settings are back, with this change; not all could be used.",
+                       ChoicesBackMore + " " + Callout.Sentence(string.Join("; ", refused)));
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).
     /// The sentence to say beside the change, or null (R27).</summary>
-    internal string? RememberWeather(string what = "this change") => Remember(what);
+    internal KeptNote? RememberWeather(string what = "this change") => Remember(what);
 
     /// <summary>A view choice changed (colours, controls, dragon landing markers, navmesh colours, the 3D view's switches):
     /// written with the rest (free mode only, as the rest is). The sentence to say beside the change, or null (R27).
     /// RS1-2: <paramref name="whole"/> names a section the change set as a whole ("Reset all colours": <see cref="LauncherSettings.ColoursEntry"/>).</summary>
-    internal string? RememberView(string what = "this change", string? whole = null) => Remember(what, whole);
+    internal KeptNote? RememberView(string what = "this change", string? whole = null) => Remember(what, whole);
 
     /// <summary>What the next scan reports (items 61 (a) and 49): only conflicts with the load order (the default) or
     /// everything; the scan records it in its folder as it starts.</summary>
     internal ReportMode Report { get; private set; } = ReportMode.LoadOrder;
 
     /// <summary>Choose what the next scan reports; remembered with the rest (free mode only, as the rest is).</summary>
-    internal string? SetReport(ReportMode m) { Report = m; return Remember("this report choice"); }
+    internal KeptNote? SetReport(ReportMode m) { Report = m; return Remember("this report choice"); }
 
     /// <summary>Open what the settings file remembers: the instance and profile, then the Output Folder and a chosen Work
     /// Folder. Each refusal is said; nothing is restored silently in part.</summary>
@@ -630,10 +648,10 @@ internal sealed class Launcher : IAsyncDisposable
     /// them wrote the defaults over them at the first change. Null, or the one sentence of what could not be restored.</summary>
     internal string? RestoreChoicesOnly()
     {
-        SettingsNote = LauncherSettings.CannotWrite(SettingsPath);   // R97: said before anything is restored, as RestoreAsync says it
+        Note(LauncherSettings.CannotWrite(SettingsPath));   // R97: said before anything is restored, as RestoreAsync says it
         var (s, why, _) = LauncherSettings.Load(SettingsPath);
         NoteUnrestored(s, why);   // V3-2
-        if (s is null) { if (why is not null) SettingsNote = why; return why; }
+        if (s is null) { if (why is not null) Note(new KeptNote(why)); return why; }
         var said = new List<string>();
         var refused = new List<string>();
         if (why is not null) refused.Add(why.TrimEnd('.'));
@@ -660,10 +678,10 @@ internal sealed class Launcher : IAsyncDisposable
     async Task<string> RestoreCoreAsync()
     {
         RestoreDetail = null;
-        SettingsNote = LauncherSettings.CannotWrite(SettingsPath);
+        Note(LauncherSettings.CannotWrite(SettingsPath));
         var (s, why, _) = LauncherSettings.Load(SettingsPath);
         NoteUnrestored(s, why);   // V3-2
-        if (s is null && why is not null) { SettingsNote = why; return why; }
+        if (s is null && why is not null) { Note(new KeptNote(why)); return why; }
         var gone = GoneEngineNote(s);                                 // read before anything is written back
         if (s is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }
         var said = new List<string>();
@@ -881,7 +899,7 @@ internal sealed class Launcher : IAsyncDisposable
         }
         var kept = Remember("the Output Folder");
         PrepareWorldRead();
-        return AndKept(said, kept);
+        return AndKept(said, kept).Whole;
     }
 
     internal string SetWorkFolder(string? path)
@@ -892,7 +910,7 @@ internal sealed class Launcher : IAsyncDisposable
         WorldReadFolder.Apply(WorkFolder);   // the world read's prepared files follow the Work Folder (WorldReadFolder.cs)
         var kept = Remember("the Work Folder");
         PrepareWorldRead();
-        return AndKept($"the Work Folder is '{WorkFolder}'", kept);
+        return AndKept($"the Work Folder is '{WorkFolder}'", kept).Whole;
     }
 
     /// <summary>The profile's load order and the Work Folder are known: its plugins' world-read files are prepared in the
