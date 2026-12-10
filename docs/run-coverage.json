@@ -3644,7 +3644,9 @@
         "--allow-unreadable-assets": "Opt out of the failure exit for found-but-unreadable assets; omissions remain disclosed in the frame, report and run record.",
         "--nav-link": "Ask where SOURCE_NAVM's edges cross into TARGET_NAVM; consult the linked parser for accepted values.",
         "--prepare-out": "write the prepared --ring square as a live-scene area (LiveArea.cs) and stop, for a host to load later",
-        "--live": "with --ring N under a host: the host adds and drops the square's cells in the live renderer (LiveScene.cs)"
+        "--live": "with --ring N under a host: the host adds and drops the square's cells in the live renderer (LiveScene.cs)",
+        "--checked": "Comma-separated checked plugins; each occlusion plane's edge style tells what they did to it (left alone, from a master, added, moved). Needs --checked-masters.",
+        "--checked-masters": "Comma-separated masters of the --checked plugins, down the whole chain, as the scan's scope reads them; viewprobe reads no plugin header for them."
       }
     },
     {
