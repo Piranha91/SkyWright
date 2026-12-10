@@ -3703,8 +3703,8 @@ static class TexturedScene
                 // tag 7 the edge's hidden part, drawn only where something stands in front (and only when drawn through)
                 var (pFaces, pEdges, pHidden) = PlaneOverlay.Build(planes, cam.Eye, interactive?.PlaneFaceColour);
                 if (pFaces.Count > 0) AddLayer("plane-faces", (pFaces.ToArray(), true, false, 4, PlanePalette.FaceAlpha));
-                if (pEdges.Count > 0) AddLayer("plane-edges", (pEdges.ToArray(), true, false, 6, 1f));
-                if (pHidden.Count > 0) AddLayer("plane-hidden", (pHidden.ToArray(), false, false, 7, 1f));
+                if (pEdges.Count > 0) AddLayer("plane-edges", (pEdges.ToArray(), true, false, PlaneOverlay.EdgesTag, 1f));
+                if (pHidden.Count > 0) AddLayer("plane-hidden", (pHidden.ToArray(), false, false, PlaneOverlay.HiddenTag, 1f));
                 if (interactive is not null)
                 {
                     interactive.PlaneOrigins = planes.GroupBy(p => p.Origin).ToDictionary(g => g.Key, g => g.Count());
@@ -3783,8 +3783,9 @@ static class TexturedScene
                     }
                     else { GL.Disable(EnableCap.Blend); GL.Uniform1(alphaLoc, 1.0f); }
                     // the cell outline is built drawn through everything; a host can have it hidden behind what is in front
-                    if (nav == 7) { GL.Enable(EnableCap.DepthTest); GL.DepthFunc(DepthFunction.Greater); }   // where hidden only
-                    else if (depthTested || (nav == 5 && interactive is { CellOutlineThrough: false })) { GL.Enable(EnableCap.DepthTest); GL.DepthFunc(DepthFunction.Lequal); }
+                    var depth = Overlay.DepthOf(nav, depthTested, interactive is { CellOutlineThrough: false });
+                    if (depth == Overlay.LayerDepth.WhereHidden) { GL.Enable(EnableCap.DepthTest); GL.DepthFunc(DepthFunction.Greater); }   // where hidden only
+                    else if (depth == Overlay.LayerDepth.WhereSeen) { GL.Enable(EnableCap.DepthTest); GL.DepthFunc(DepthFunction.Lequal); }
                     else GL.Disable(EnableCap.DepthTest);
                     if (cullBack) { GL.Enable(EnableCap.CullFace); GL.CullFace(CullFaceMode.Back); }
                     else GL.Disable(EnableCap.CullFace);
@@ -3798,7 +3799,7 @@ static class TexturedScene
                         _ => "grid-seam-outline-mask"
                     }, wireVbo, data, layerLabels?.GetValueOrDefault(data));
                     GL.DrawArrays(PrimitiveType.Triangles, 0, data.Length / 9);
-                    if (nav == 7) GL.DepthFunc(DepthFunction.Lequal);
+                    if (depth == Overlay.LayerDepth.WhereHidden) GL.DepthFunc(DepthFunction.Lequal);
                 }
                 if (ghostData is not null)
                 {
@@ -4454,6 +4455,16 @@ static class TexturedScene
     /// "flat, exactly this colour" and a real one means "shade me".</summary>
     internal static class Overlay
     {
+        /// <summary>How an overlay layer is depth-tested when drawn: through everything, only where nothing stands in front
+        /// (LEQUAL), or (R73 (d)) only where something does (GREATER): the planes' hidden part.</summary>
+        internal enum LayerDepth { Through, WhereSeen, WhereHidden }
+
+        /// <summary>The depth test the draw loop gives a layer of <paramref name="tag"/>, built depth-tested or not;
+        /// <paramref name="outlineBehind"/>: the host hides the cell outline behind what is in front.</summary>
+        internal static LayerDepth DepthOf(int tag, bool depthTested, bool outlineBehind) =>
+            tag == PlaneOverlay.HiddenTag ? LayerDepth.WhereHidden
+            : depthTested || (tag == 5 && outlineBehind) ? LayerDepth.WhereSeen : LayerDepth.Through;
+
         public static void Vertex(List<float> dst, Vector3 p, Vector3 colour, Vector3 normal)
         {
             dst.Add(p.X); dst.Add(p.Y); dst.Add(p.Z);

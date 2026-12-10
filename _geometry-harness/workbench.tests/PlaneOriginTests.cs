@@ -264,6 +264,22 @@ public class PlaneOriginTests
         }
     }
 
+    /// <summary>R73 (d): the part of a plane's edge something stands in front of is drawn in its own layer, and the draw loop
+    /// tests that layer GREATER (drawn only where the scene is nearer than the edge: hidden), the seen edge LEQUAL. Through
+    /// the decision the draw loop makes for each layer (<see cref="TexturedScene.Overlay.DepthOf"/>) and the tags the scene
+    /// gives the plane layers.</summary>
+    [Fact]
+    public void R73d_a_plane_edges_hidden_part_is_drawn_only_where_something_stands_in_front()
+    {
+        Assert.Equal(TexturedScene.Overlay.LayerDepth.WhereHidden, TexturedScene.Overlay.DepthOf(PlaneOverlay.HiddenTag, depthTested: false, outlineBehind: false));
+        Assert.Equal(TexturedScene.Overlay.LayerDepth.WhereHidden, TexturedScene.Overlay.DepthOf(PlaneOverlay.HiddenTag, depthTested: false, outlineBehind: true));
+        Assert.Equal(TexturedScene.Overlay.LayerDepth.WhereSeen, TexturedScene.Overlay.DepthOf(PlaneOverlay.EdgesTag, depthTested: true, outlineBehind: false));
+        // the other layers keep theirs: the navmesh wire's dashes are drawn through, the cell outline behind only when asked
+        Assert.Equal(TexturedScene.Overlay.LayerDepth.Through, TexturedScene.Overlay.DepthOf(1, depthTested: false, outlineBehind: false));
+        Assert.Equal(TexturedScene.Overlay.LayerDepth.WhereSeen, TexturedScene.Overlay.DepthOf(5, depthTested: false, outlineBehind: true));
+        Assert.Equal(TexturedScene.Overlay.LayerDepth.Through, TexturedScene.Overlay.DepthOf(5, depthTested: false, outlineBehind: false));
+    }
+
     /// <summary>The lengths of the pieces of <paramref name="d"/> (crossed ribbons) that lie along the segment a-b.</summary>
     static List<float> PiecesOn(List<float> d, Vector3 a, Vector3 b)
     {

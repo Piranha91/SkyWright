@@ -498,6 +498,9 @@ static class PlaneOverlay
     /// <summary>V2-3: every edge of a moved plane holds at least this many dashes, the dash shortened to fit, so a short edge
     /// built far from the load-time eye never reads as one solid (added) line.</summary>
     public const int MovedMinDashes = 3;
+    /// <summary>The overlay layer tags the scene gives the edges where seen and their hidden part (R73 (d): the draw loop
+    /// draws the hidden part only where something stands in front, <see cref="TexturedScene.Overlay.DepthOf"/>).</summary>
+    public const int EdgesTag = 6, HiddenTag = 7;
 
     public static float HalfWidthAt(float d) => Math.Clamp(d * 0.0015f, 0.5f, 20f);
 
