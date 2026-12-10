@@ -260,6 +260,23 @@ public sealed class PlaneScopeTests
         Assert.Contains("--checked-masters-unread", unread);
     }
 
+    /// <summary>Codex Q29-C: results opened with checked-mod options already on the command line (another mod's, from an
+    /// earlier start) kept them and added the results' own, so viewprobe read the union of both while the scene's key
+    /// (<see cref="SceneDirector.CheckedKeyOf"/>) read the first pair: the planes classified against one checked set and the
+    /// scene filed under another. The results' own checked mod is the one the first scene is told, once.</summary>
+    [Fact]
+    public void Q29C_opened_results_replace_checked_options_given_on_the_command_line()
+    {
+        var args = OpenedArgs("[ ]", "--checked", "Stale.esp", "--checked-masters", "Old.esm", "--checked-masters-unread");
+        Assert.Equal(1, args.Count(a => a == "--checked"));
+        Assert.Equal(1, args.Count(a => a == "--checked-masters"));
+        var read = CheckedScope.Read(args);
+        Assert.Equal(new[] { FindingsBundle.Sel }, read.Plugins.ToArray());
+        Assert.Empty(read.MasterSet);
+        Assert.False(read.MastersUnread);
+        Assert.Equal(SceneDirector.CheckedKeyOf(OpenedArgs("[ ]")), SceneDirector.CheckedKeyOf(args));
+    }
+
     /// <summary>A bundle opened as the window opens it (<c>Program.OpenBundle</c> on the shell's thread), its plan's target
     /// recording <paramref name="footprintMasters"/> (a JSON array; null: no record), with <paramref name="extra"/> on the
     /// command line; viewprobe's arguments for its first scene.</summary>

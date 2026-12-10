@@ -39,13 +39,20 @@ internal static class Program
     {
         ClashList.Current = null;                              // a check's results replace a loaded clash list
         var rest = new List<string>(); string? dir = null; string? arm = null; string? outDir = null;
+        var givenChecked = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--bundle" && i + 1 < args.Length) dir = args[++i];
             else if (args[i] == "--arm" && i + 1 < args.Length) arm = args[++i];
+            // Codex Q29-C: the results' own checked mod is the scene's (added below, once); checked-mod options given on the
+            // command line are left out, so viewprobe and the scene's key never read two checked sets
+            else if (args[i] == CheckedScope.UnreadFlag) givenChecked.Add(args[i]);
+            else if (args[i] is CheckedScope.PluginsFlag or CheckedScope.MastersFlag && i + 1 < args.Length) givenChecked.Add(args[i] + " " + args[++i]);
             else { if (args[i] == "--out" && i + 1 < args.Length) outDir = args[i + 1]; rest.Add(args[i]); }
         }
         if (dir is null) return args;
+        if (givenChecked.Count > 0)
+            WorkbenchHost.Say($"the results' own checked mod is used for the 3D view; left out: {string.Join(" ", givenChecked)}");
         arm ??= BundleConflicts.DefaultArm(dir);               // the plan's review arm in manual mode, else baseline
         // the scene is built on the load order the check measured this arm on: the arm's candidate file the bundle carries
         // (its plugins and mod folders, a ticked mod MO2 has switched off included), as the re-check and the navmesh repair
