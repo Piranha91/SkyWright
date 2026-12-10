@@ -1,0 +1,1688 @@
+{
+ "Probe": "stateprobe",
+ "Instance": "X:\\Skyrim Conflict Lab",
+ "GeneratedUtc": "2026-12-07 08:27:57Z",
+ "Conflicts": [
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 18.4u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "18.4u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06AABB:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 24.2u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "24.2u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06AABC:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 23.1u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "23.1u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06A559:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 26.5u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "26.5u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06AABA:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 23.8u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "23.8u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06AAB9:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 22.2u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "22.2u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06A555:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 26.1u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "26.1u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06AABD:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 22.9u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "22.9u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06A557:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 25.2u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "25.2u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06A558:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 17.4u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "17.4u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06A552:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 23.8u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "23.8u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06A554:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 22.9u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "22.9u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06A556:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  },
+  {
+   "Kind": "STATE-CONTACT@2BA380:SurWR.esp@Unknown",
+   "A": "SurWR.esp",
+   "B": "SkyrimSewers.esp",
+   "Summary": "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves \u2014 Sunk: the host leaves with the flip \u2014 hung from the host as authored (0u gap); under the winner it sits 14.7u inside something else in WhiterunPLainsDistrict03 (ext)",
+   "Necessary": [
+    {
+     "FormKey": "259CA7:SurWR.esp",
+     "Role": "placed-ref",
+     "Label": "WhiterunPLainsDistrict03 (ext)",
+     "Physical": "Holds",
+     "PhysicalDetail": "14.7u inside something in the state"
+    }
+   ],
+   "Alternative": [
+    {
+     "FormKey": "06A553:SkyrimSewers.esp",
+     "Role": "placed-ref"
+    }
+   ]
+  }
+ ],
+ "Coverage": [
+  {
+   "Population": "plugins",
+   "Judged": 82,
+   "Unjudgeable": {
+    "UnreadablePlugin": 0
+   }
+  },
+  {
+   "Population": "states",
+   "Judged": 3200,
+   "Note": "70,465 changed references"
+  },
+  {
+   "Population": "changed references with a box",
+   "Judged": 66117,
+   "Unjudgeable": {
+    "NoBox": 16,
+    "MarkerPrimitive": 186,
+    "PlacedTrap": 321,
+    "EffectVolume": 385,
+    "TypeOutsideRoles": 162,
+    "OverSizeCap": 7
+   },
+   "SetAside": {
+    "LightWithNoModel": 107,
+    "ActivatorWithNoModel": 237,
+    "DoorWithNoModel": 0,
+    "EditorMarker": 1153,
+    "MarkerPrimitiveNotSolid": 0,
+    "Decal": 496
+   },
+   "Note": "no primitive table given (--primitive-solidity): every collision marker's primitive stays unjudged (MarkerPrimitive)"
+  },
+  {
+   "Population": "changed placed actors",
+   "Judged": 35,
+   "Unjudgeable": {
+    "ActorOffNavmesh": 91,
+    "ActorInSolid": 2,
+    "ActorFloating": 3,
+    "ActorBuried": 0,
+    "ActorUnmeasured": 680
+   },
+   "SetAside": {
+    "ActorDeparts": 467
+   },
+   "Note": "judged from placement, not checked in game: an arriving actor over the cell's winning navmesh, on the state's floor and with no actor-solid surface in its humanoid body is judged where its author put it; no actor is a row"
+  },
+  {
+   "Population": "state-overlap changed obstructing references",
+   "Judged": 0,
+   "Unjudgeable": {
+    "ActualSurfacePredicateUnavailable": 4450
+   },
+   "Note": "STATE-OVERLAP is withheld: this evaluator does not yet carry strict placed render surfaces; diagnostic boxes provide no finding or repair credit"
+  },
+  {
+   "Population": "route obstacles",
+   "Judged": 665,
+   "Unjudgeable": {
+    "NoNavmesh": 828,
+    "NoGeometry": 0,
+    "Unjudged": 948
+   },
+   "SetAside": {
+    "DoorOrMovable": 120,
+    "NeverEntersColumn": 2884
+   }
+  },
+  {
+   "Population": "contact pairs",
+   "Judged": 5563,
+   "Unjudgeable": {
+    "Unmeasured": 64
+   },
+   "SetAside": {
+    "ReSupported": 2337,
+    "TouchingOnArrival": 1834,
+    "FloatingOnArrival": 443
+   }
+  },
+  {
+   "Population": "empty-space arriving-fixture x mover pairs",
+   "Judged": 72,
+   "Unjudgeable": {},
+   "SetAside": {
+    "AbsentInArm": 42,
+    "Falls": 9,
+    "NoRelation": 1,
+    "FloatsAsShipped": 0,
+    "FloorPopulation": 0
+   },
+   "Note": "class 0"
+  },
+  {
+   "Population": "population scope",
+   "Judged": 7713,
+   "Unjudgeable": {},
+   "SetAside": {
+    "ChangedReferenceOutsidePopulation": 37676,
+    "ReferenceStateOutsidePopulation": 60219,
+    "EmptySpaceArrivalOutsidePopulation": 21761,
+    "EmptySpaceJudgedForExteriorMemo": 0
+   },
+   "Note": "changed references processed only where the plan's population reaches them (contact 3,915, route-ring 3,798); population 0c33481e23d1 (C:\\hc-runs\\2026-12-06-manual-test\\output\\workbench-runs\\20261207T081450Z\\run\\evaluation\\population.json): 1 plugin(s), 1 mod folder(s); 13,833 delta references, 89 cells, 292 other records, 121 mod files; seeds 13,833 (S1 delta plugin record 13,833)"
+  }
+ ],
+ "Population": "load-time+population:0c33481e23d1",
+ "State": "baseline",
+ "Configuration": {
+  "SchemaVersion": 1,
+  "Fingerprint": "f6f5cd2298dc07b9fef144965110540cacf9c056ea402a4197c97d055493554c",
+  "Source": "candidate:candidate-01.json",
+  "Plugins": [
+   {
+    "Name": "Skyrim.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\Skyrim.esm",
+    "Sha256": "e198c3b85e5e48e0c92a6580d8f66e644256b68d812ee32b61735cf9b753df73",
+    "Bytes": 249752131,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": []
+   },
+   {
+    "Name": "Update.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\Update.esm",
+    "Sha256": "b298b0f65fa0127fd13c1f5ef6bb30eaf9d21fd19f5e6f8f91f829c9007d3280",
+    "Bytes": 19121864,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm"
+    ]
+   },
+   {
+    "Name": "Dawnguard.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\Dawnguard.esm",
+    "Sha256": "fc8f92cb7ed55217046ee96b84caa54c058c12f7c408ac2a71da880a7bd3eab7",
+    "Bytes": 25884488,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm"
+    ]
+   },
+   {
+    "Name": "HearthFires.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\HearthFires.esm",
+    "Sha256": "0f681496771e6d1983c6c1c9dd6602964068837f015bfa21e69a149c3b050047",
+    "Bytes": 3979105,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm"
+    ]
+   },
+   {
+    "Name": "Dragonborn.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\Dragonborn.esm",
+    "Sha256": "635f21a938a17b8677f524cf41210933afc7f23820f2e210ab3bb6d3cd837046",
+    "Bytes": 64664159,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm"
+    ]
+   },
+   {
+    "Name": "ccasvsse001-almsivi.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccasvsse001-almsivi.esm",
+    "Sha256": "4f8a43fe99a305a1ae7f9a3a8ecdbf63e62f2f70779dcf5cea1e579131bfddd6",
+    "Bytes": 649485,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse001-fish.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse001-fish.esm",
+    "Sha256": "0036c3bb38754d1681529f6f828987506efbecc97fe6008753ac05e7c6738fff",
+    "Bytes": 1425176,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse002-exoticarrows.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse002-exoticarrows.esl",
+    "Sha256": "be6202927255114b403dd1df6ab7f3cb85bf35e4c9add0a21cda9d387b716be4",
+    "Bytes": 182186,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse003-zombies.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse003-zombies.esl",
+    "Sha256": "46835eb4607b8a63355ed7647ec70d65adcac86cef991f00cab788a727b533f6",
+    "Bytes": 180899,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse004-ruinsedge.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse004-ruinsedge.esl",
+    "Sha256": "3fe31d2d8cd9d9492e92894f9bff3ddf5a03494e33d815cfcdcf51769dc02933",
+    "Bytes": 7913,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse005-goldbrand.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse005-goldbrand.esl",
+    "Sha256": "0d3dbe1c03d60c3d3dbd0f2a5def05f8052daf175b9c4b9661d1e3ec9546a257",
+    "Bytes": 213662,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse006-stendarshammer.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse006-stendarshammer.esl",
+    "Sha256": "b04f468adb59abf6bd9c40a8b18a947377aa3ef519fb2e8667975ee45541917d",
+    "Bytes": 4539,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse007-chrysamere.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse007-chrysamere.esl",
+    "Sha256": "97f6238ffdae7f320a163b69c750a19e25f4218ec4e5993d4bc4131e6a3f0bbe",
+    "Bytes": 54185,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse010-petdwarvenarmoredmudcrab.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse010-petdwarvenarmoredmudcrab.esl",
+    "Sha256": "1207ba28ac45ad379d2ab0f4b8bb14693917fd92630ca973c0eccb287159df14",
+    "Bytes": 10489,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse011-hrsarmrelvn.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse011-hrsarmrelvn.esl",
+    "Sha256": "812f58daa05852e057db5e63b13ed6b526e63e055644659321a521d0b77f86b8",
+    "Bytes": 896,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse012-hrsarmrstl.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse012-hrsarmrstl.esl",
+    "Sha256": "7667c5506fc5856d7e7b756e003f121cffc7fcd8cc89af2549435b35da6c8ab1",
+    "Bytes": 910,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse014-spellpack01.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse014-spellpack01.esl",
+    "Sha256": "e0816d2b6b8fc9303fa6343ad8acfad8f80fbc519d9dfc01b560706b539af486",
+    "Bytes": 45414,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse019-staffofsheogorath.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse019-staffofsheogorath.esl",
+    "Sha256": "3b210b998139c10e0cf0c21d19628877ab4780c3146a66e0fe887fd6f42d5c88",
+    "Bytes": 172972,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse020-graycowl.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse020-graycowl.esl",
+    "Sha256": "97668c48af7219009bc708ce252c46de51112a407b7850adfa35242597a9e31d",
+    "Bytes": 70659,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse021-lordsmail.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse021-lordsmail.esl",
+    "Sha256": "3b018358b456a170e557338811de30b7aab9435e42c8aa37c859f875f01ce921",
+    "Bytes": 113076,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccmtysse001-knightsofthenine.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccmtysse001-knightsofthenine.esl",
+    "Sha256": "8ca4517aebc66bae2df7cf6d5059c37729dae72e14dfbfdd2072a9a143980fc2",
+    "Bytes": 87925,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccqdrsse001-survivalmode.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccqdrsse001-survivalmode.esl",
+    "Sha256": "0aeb0734128137f77fed4c2c329fd4ce71a4d043a2093871886ad84e5821ac47",
+    "Bytes": 240724,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "cctwbsse001-puzzledungeon.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\cctwbsse001-puzzledungeon.esm",
+    "Sha256": "8c0c595fd27539463716af1a6009e8554319b150b1dcc647ff0235e461eb0e3b",
+    "Bytes": 1411214,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "cceejsse001-hstead.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\cceejsse001-hstead.esm",
+    "Sha256": "17754840707fb1899c7de07ed956b2ff02541caa9f6702dee2e8e96adce86fb2",
+    "Bytes": 354470,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccqdrsse002-firewood.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccqdrsse002-firewood.esl",
+    "Sha256": "4e1b0294195c59c7c7acd4f3278adece6ec4b358f247f51d91983bf713aeac56",
+    "Bytes": 264689,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse018-shadowrend.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse018-shadowrend.esl",
+    "Sha256": "7ffcdfd2882445f25db3c5b4d40de7efa28dcca03d8eceb7a3e155e3c6618cfc",
+    "Bytes": 299516,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse035-petnhound.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse035-petnhound.esl",
+    "Sha256": "9c6763048559dbcdc50184ce8cac1d1b3eb3d4aa07c7b5008457662098af0267",
+    "Bytes": 201862,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccfsvsse001-backpacks.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccfsvsse001-backpacks.esl",
+    "Sha256": "ce6a492ff9c69a0900ce43defc94b1faa8e8424533318b63a5914060fd10abab",
+    "Bytes": 18898,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm"
+    ]
+   },
+   {
+    "Name": "cceejsse002-tower.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\cceejsse002-tower.esl",
+    "Sha256": "7ea314b35b1ae2f1d470486d8cb13598f712901e65adc3b5f7ab5aeccca00910",
+    "Bytes": 399976,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccedhsse001-norjewel.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccedhsse001-norjewel.esl",
+    "Sha256": "63eb4851f786c0bab2a3276121f7b3c75a8d83d78ba05067182760627f7afb0a",
+    "Bytes": 196569,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccvsvsse002-pets.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccvsvsse002-pets.esl",
+    "Sha256": "a9150f8c296fe26be3a13a06cd60869828af51357b620401166e6eb00b938dbb",
+    "Bytes": 186345,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccBGSSSE037-Curios.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccBGSSSE037-Curios.esl",
+    "Sha256": "75209dbb177ea27f3abd164b6ecf07670ecdc3858cc01e4a3db8d1e2443136fe",
+    "Bytes": 37476,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse034-mntuni.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse034-mntuni.esl",
+    "Sha256": "d8c2f05920e70e8fbeb1800cab39c28d5717b5db82a55ffc9ca327e89cd5e5ee",
+    "Bytes": 146017,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse045-hasedoki.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse045-hasedoki.esl",
+    "Sha256": "fae74f32a956ab9eb628a93f48cf091e22022afdce3f84be240149a2a30e4bd3",
+    "Bytes": 117019,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse008-wraithguard.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse008-wraithguard.esl",
+    "Sha256": "dbb3fe0f68e32a2920661121b448971b22859c8ab676f2f63f5b45dc1464c57a",
+    "Bytes": 240474,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse036-petbwolf.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse036-petbwolf.esl",
+    "Sha256": "5630ca51269e841b076a3e3ef91b4098370c8c586ac8a3000c77632d3f0d0bd7",
+    "Bytes": 135121,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccffbsse001-imperialdragon.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccffbsse001-imperialdragon.esl",
+    "Sha256": "d8297b04bd660d605a8a63403b865ce2ebfbe9795a8e5e98be27014f7e664f8f",
+    "Bytes": 207143,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccmtysse002-ve.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccmtysse002-ve.esl",
+    "Sha256": "d6e0b38530a41cc6af8a789b5008f40a12186dd37860448814aaa8b65d762ffc",
+    "Bytes": 259928,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse043-crosselv.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse043-crosselv.esl",
+    "Sha256": "fbc20fea84add0b2a3d11a4476a03e2c3aaf16935bc9092ea1ef7df63472c1ca",
+    "Bytes": 143881,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm"
+    ]
+   },
+   {
+    "Name": "ccvsvsse001-winter.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccvsvsse001-winter.esl",
+    "Sha256": "13f7d0d3c30a667077191c74432d2ee80049b4483f7a403a5204c07cc8e1b997",
+    "Bytes": 115940,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm"
+    ]
+   },
+   {
+    "Name": "cceejsse003-hollow.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\cceejsse003-hollow.esl",
+    "Sha256": "e93082e766e7894b063cb094118d0d8be94d3878fa52937b86efaecb984c126a",
+    "Bytes": 309934,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse016-umbra.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse016-umbra.esm",
+    "Sha256": "4b33a4d16461786edca6f54beeaf32c6ca2bc0d8b07529e268352dc5bffd2164",
+    "Bytes": 471115,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse031-advcyrus.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse031-advcyrus.esm",
+    "Sha256": "4159b3763be26dc441013d9fb1e07657481584c1f444d2692c4fe76fa2ba980a",
+    "Bytes": 855131,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse038-bowofshadows.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse038-bowofshadows.esl",
+    "Sha256": "c04ef30ee2debe7e87999d147d5b282669cadbbe5caea611cba0ad00e9642be8",
+    "Bytes": 114743,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse040-advobgobs.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse040-advobgobs.esl",
+    "Sha256": "70803775e0ba731281f8654badf9b5d45a151ffeabb7808d144f81754f03d7da",
+    "Bytes": 316111,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse050-ba_daedric.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse050-ba_daedric.esl",
+    "Sha256": "3d4b1a048a1fb86a3366cf592d44a667482db7b51f86fec8be56c33b43b27ad8",
+    "Bytes": 118387,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse052-ba_iron.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse052-ba_iron.esl",
+    "Sha256": "0cef545548268b9f09d041ca8cbc63c38cfe361a754cb08131214eee3efa9f2f",
+    "Bytes": 114892,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse054-ba_orcish.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse054-ba_orcish.esl",
+    "Sha256": "0748cf5dcc522d8ed093934dabc5e197e770a693cc0819373d76c9b7fe2e8cb5",
+    "Bytes": 25666,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse058-ba_steel.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse058-ba_steel.esl",
+    "Sha256": "984359acacc1fa376ac40e7c3778b5db8944015345a349062a0da0ca30631e7d",
+    "Bytes": 120621,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse059-ba_dragonplate.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse059-ba_dragonplate.esl",
+    "Sha256": "426493c7264a7d3cff297785b1211dadffecc4167e1abd34a8b2b8c332d0f8ab",
+    "Bytes": 131189,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse061-ba_dwarven.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse061-ba_dwarven.esl",
+    "Sha256": "1ed7978f5514cfed91d36aa30529493b171ae695d21c5892d4254a775f5c4d5e",
+    "Bytes": 111160,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccpewsse002-armsofchaos.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccpewsse002-armsofchaos.esl",
+    "Sha256": "ef1ef4bc38173e349ec6d3df8ec1e719b807ae10c9c147fa01d48675f8e57c02",
+    "Bytes": 141394,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse041-netchleather.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse041-netchleather.esl",
+    "Sha256": "ae2a0f3079cbab21aadccc4763ce9d510138018c4ea177277aafef4628d0e567",
+    "Bytes": 263377,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccedhsse002-splkntset.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccedhsse002-splkntset.esl",
+    "Sha256": "af6694f07df8246628fa8445282eaa4d93d44ea81371969449dff4739295612e",
+    "Bytes": 160351,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse064-ba_elven.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse064-ba_elven.esl",
+    "Sha256": "3a6b953db5188744e8eb1c166ca3027f5cdc1e27a222051c44d3be2ed7cc1ce5",
+    "Bytes": 111662,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse063-ba_ebony.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse063-ba_ebony.esl",
+    "Sha256": "7eb4502b4e270860ac7a8fa45f678bc03f08335c541b3bf466690f4ed04c0804",
+    "Bytes": 134877,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse062-ba_dwarvenmail.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse062-ba_dwarvenmail.esl",
+    "Sha256": "e2c08d9c6d7863ee10f43c786876ac163cba62b9836763c5ff1e6820abdcc66e",
+    "Bytes": 114053,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse060-ba_dragonscale.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse060-ba_dragonscale.esl",
+    "Sha256": "99990bf801b45c6e60f46f9ce8f788640cce1cded98e19295266f74d9e760cea",
+    "Bytes": 116459,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse056-ba_silver.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse056-ba_silver.esl",
+    "Sha256": "42ac28d0a708a2162fc3dd9884e1dd9009a416b5be9447ff14282e7b3a7a1a5a",
+    "Bytes": 114511,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse055-ba_orcishscaled.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse055-ba_orcishscaled.esl",
+    "Sha256": "108d436999461d759d5d40bd256ebf1e5ce0ddb5987259842c36263f63c67864",
+    "Bytes": 29220,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse053-ba_leather.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse053-ba_leather.esl",
+    "Sha256": "a2ddd7d20ec9e62d8f6703c5d0630bdafe621f78f160913bf093ef70bb4b7f70",
+    "Bytes": 115734,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse051-ba_daedricmail.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse051-ba_daedricmail.esl",
+    "Sha256": "fe4d2b95cbd50d1d48a8bd9133d0b69e374519811954f312206bb93b0fc5893c",
+    "Bytes": 121476,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse057-ba_stalhrim.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse057-ba_stalhrim.esl",
+    "Sha256": "eb633ba1390e0e3f3d672fba31cc3307dee579948b346e35a44829744a7c98b2",
+    "Bytes": 176136,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse066-staves.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse066-staves.esl",
+    "Sha256": "a09bb9c1c1be60b0bf3c94425d81adc75de7131c145e90e0bbe4fe90e5be4e29",
+    "Bytes": 272311,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse067-daedinv.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse067-daedinv.esm",
+    "Sha256": "80452d196523f08c784234d3f05bc134dc085ce2da012dfcceb08f46ca3cf964",
+    "Bytes": 1179531,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse068-bloodfall.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse068-bloodfall.esl",
+    "Sha256": "c11a7fc5acfc0223d2d10d4ca10ba86edc17b2797b695b387200e9b5f0203cf7",
+    "Bytes": 12087,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse069-contest.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse069-contest.esl",
+    "Sha256": "3d5477334a8cdfa3d19cc0817b3c46c67e0ebb824bd6f493ff01f5b3d2cf6010",
+    "Bytes": 17984,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccvsvsse003-necroarts.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccvsvsse003-necroarts.esl",
+    "Sha256": "a485b204315ab8b0a3e6805e3de21c5bedb3734c3efd94b1bddc67731a14758f",
+    "Bytes": 224611,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccvsvsse004-beafarmer.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccvsvsse004-beafarmer.esl",
+    "Sha256": "3cff6feab109b434d1ec9c85f2ed996fdc73302bf3173388300170ba19b3ff9d",
+    "Bytes": 485046,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse025-advdsgs.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse025-advdsgs.esm",
+    "Sha256": "070784062525ac872b98503cf60918bcd7e7b8aede7fcedd86839a57467add5b",
+    "Bytes": 812873,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccffbsse002-crossbowpack.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccffbsse002-crossbowpack.esl",
+    "Sha256": "7582a30a61c87205b00ee5a36d417eb35b26cc2cde30398c6765839a25064faf",
+    "Bytes": 22307,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccbgssse013-dawnfang.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccbgssse013-dawnfang.esl",
+    "Sha256": "3f6456a23c8aa5a2a6a62d7d9ff8ca7ec71c528789b67d4f36c7bd0ce4e19f5a",
+    "Bytes": 244256,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccrmssse001-necrohouse.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccrmssse001-necrohouse.esl",
+    "Sha256": "aaa19416a23b459a832f9b1cb9dfb377a3d0ee784e5042c6f9e526f48a393b1b",
+    "Bytes": 393319,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccedhsse003-redguard.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccedhsse003-redguard.esl",
+    "Sha256": "7cdd253ef4c71b7be60473186483b9ee4054b778ef99cae983151f15bec33029",
+    "Bytes": 151347,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm"
+    ]
+   },
+   {
+    "Name": "cceejsse004-hall.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\cceejsse004-hall.esl",
+    "Sha256": "248c7c874aa199f3f73e5292c223a03db0a64f2db0bfe872de4511ce9122f177",
+    "Bytes": 382824,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "cceejsse005-cave.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\cceejsse005-cave.esm",
+    "Sha256": "b8fa63c12cc0d1ff088f368b88ac930014b037e3809049a959bbc321cbad18f9",
+    "Bytes": 422743,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "cckrtsse001_altar.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\cckrtsse001_altar.esl",
+    "Sha256": "1f46e579367c0c661b9a8a25ef201f017425dbad29861a6294147f21b25049e1",
+    "Bytes": 499020,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "cccbhsse001-gaunt.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\cccbhsse001-gaunt.esl",
+    "Sha256": "a1c8b3cd87f334400923af4825d390ed7096090fd961e4bbba87c68c25a4d6dc",
+    "Bytes": 28801,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "ccafdsse001-dwesanctuary.esm",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\ccafdsse001-dwesanctuary.esm",
+    "Sha256": "9cfefe347a7b5b9867ef5c7e0e50de2660442f9669e9a6a6bfd61a61b3a2dd83",
+    "Bytes": 523532,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "_ResourcePack.esl",
+    "Path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\_ResourcePack.esl",
+    "Sha256": "3479f3aa9002e28d206a1e7366d613e52d7ba93fc6b96c207a1fcf89051a67db",
+    "Bytes": 78483,
+    "Provider": "Data",
+    "MasterFlag": true,
+    "LightFlag": true,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "HearthFires.esm"
+    ]
+   },
+   {
+    "Name": "SurWR.esp",
+    "Path": "X:\\Skyrim Conflict Lab\\mods\\Capital Whiterun Expansion\\SurWR.esp",
+    "Sha256": "79fe1939d92163396fd5fcd68906fd58e6d24e4b8433286b702aa6b0630ae276",
+    "Bytes": 1532847,
+    "Provider": "Capital Whiterun Expansion",
+    "MasterFlag": false,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   },
+   {
+    "Name": "SkyrimSewers.esp",
+    "Path": "X:\\Skyrim Conflict Lab\\mods\\Skyrim Sewers 4\\SkyrimSewers.esp",
+    "Sha256": "2d2d3e1b78e32affc5b1979c0a165ba15cdcd6c21228ac9600ad030a8c76a47d",
+    "Bytes": 1607107,
+    "Provider": "Skyrim Sewers 4",
+    "MasterFlag": false,
+    "LightFlag": false,
+    "Masters": [
+     "Skyrim.esm",
+     "Update.esm",
+     "Dawnguard.esm",
+     "HearthFires.esm",
+     "Dragonborn.esm"
+    ]
+   }
+  ],
+  "Providers": [
+   {
+    "Name": "overwrite",
+    "Kind": "overwrite"
+   },
+   {
+    "Name": "Skyrim Sewers 4",
+    "Kind": "mod"
+   },
+   {
+    "Name": "Capital Whiterun Expansion",
+    "Kind": "mod"
+   },
+   {
+    "Name": "Data",
+    "Kind": "data"
+   }
+  ],
+  "Overlays": [],
+  "Population": "load-time+population:0c33481e23d1",
+  "State": "baseline",
+  "Limits": [
+   "candidate names 'SkyrimSewers.esp', which the base profile's loadorder.txt does not list: its position comes from the candidate file and MO2 has no position of its own for it, so this order is not one the profile could be switched into without registering the plugin first."
+  ],
+  "Unknown": {
+   "installerChoices": "not modelled: MO2 keeps no per-mod record of the FOMOD options taken; the installed files are the evidence",
+   "gameBuild": "not read: the executable version and SKSE/plugin set are not part of a records run",
+   "distributors": "not read: SPID / KID / SkyPatcher layers are not scanned; only BOS ini files are listed as overlays",
+   "saveState": "not applicable: a records run judges a fresh load, never a save"
+  },
+  "Short": "f6f5cd2298dc (82 plugins, 4 providers, load-time+population:0c33481e23d1/baseline, candidate:candidate-01.json)"
+ },
+ "MeasurementPolicy": "state-contact-route-v5|state-overlap-unmeasured-v1|primitive-table=none",
+ "PopulationIdentity": "load-time+population:0c33481e23d1 / state baseline"
+}

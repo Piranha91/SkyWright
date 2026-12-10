@@ -1086,7 +1086,7 @@ internal static class StartPage
     /// 0 is known, when no finished check has a row at all; otherwise null: a row in the run's ledger may be the mod's own or
     /// one that cannot be sorted, so it is never counted as a clash (B2).</summary>
     internal static int? WithClashes(PipeModel m, (Dictionary<string, int> Per, int Total)? clashes) =>
-        clashes is { } cl ? cl.Per.Count(kv => kv.Value > 0)
+        clashes is not null ? m.Checks.Count(c => c.State == "done" && ScanPipeline.ClassOf(c) == CheckStatusWords.CheckClass.Clashes)   // V3-1: the tube's class
         : m.Checks.Any(c => c.State == "done" && c.Result is not ("nothing found" or CheckCoverage.NothingCompared)) ? null : 0;
 
     /// <summary>The finished line while this scan's results are not open: the run's own rows are not sorted yet, so it says
@@ -1128,8 +1128,7 @@ internal static class StartPage
 
     /// <summary>R35, R69: the finished checks whose receipt could not be read and that hold no row, counted one way for the
     /// finished line and the tally.</summary>
-    internal static int Unread(PipeModel m) =>
-        m.Checks.Count(c => c.State == "done" && c.Result == CheckCoverage.CountsUnread && c.Found is null or 0 && c.Own == 0 && c.Unsorted == 0);
+    internal static int Unread(PipeModel m) => m.Checks.Count(c => c.State == "done" && ScanPipeline.ClassOf(c) == CheckStatusWords.CheckClass.Unread);
 
     static string And(IReadOnlyList<string> parts) => parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
 
@@ -1144,9 +1143,11 @@ internal static class StartPage
         if (withClashes is null) { if (done - unread > 0) parts.Add($"{done - unread} finished"); }
         else if (withClashes > 0) parts.Add($"{withClashes} found clashes");
         int comparedNothing = m.Checks.Count(c => c.State == "done" && c.Result == CheckCoverage.NothingCompared);   // B21: never counted as found nothing
-        // R3: a check whose rows are all the mod's own or could not be sorted found something, just no clash
-        int noClash = withClashes is null ? 0 : m.Checks.Count(c => c.State == "done" && c.Found == 0 && (c.Own > 0 || c.Unsorted > 0));
-        if (noClash > 0) parts.Add($"{noClash} found no clash, only rows in the mod itself or that could not be sorted");
+        // R3, V3-1: a check whose rows are all the mod's own, could not be sorted or are held in another check's row found
+        // something, just no clash to review: its class and words are its tube's (CheckStatusWords)
+        var other = withClashes is null ? [] : m.Checks.Where(c => c.State == "done" && ScanPipeline.ClassOf(c) == CheckStatusWords.CheckClass.OtherRows).ToList();
+        int noClash = other.Count;
+        if (noClash > 0) parts.Add($"{noClash} " + CheckStatusWords.OtherRowsWords(other.Any(c => c.Own > 0), other.Any(c => c.Unsorted > 0), other.Any(c => c.Held > 0)));
         if (done - withClashes - comparedNothing - noClash - unread > 0) parts.Add($"{done - withClashes - comparedNothing - noClash - unread} found nothing");
         if (comparedNothing > 0) parts.Add($"{comparedNothing} compared nothing");
         if (unread > 0) parts.Add($"{unread} whose counts could not be read");

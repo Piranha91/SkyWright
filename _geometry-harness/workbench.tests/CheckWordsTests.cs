@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using HarnessShared;
 using Workbench;
 using Xunit;
 
@@ -129,9 +130,73 @@ public sealed class CheckWordsTests
             Assert.Equal("nothing found", Word("records.cell-attributes"));
             int? with = StartPage.WithClashes(m, (per, total));
             Assert.Equal("No check found a clash between Mod and your load order, and 226 rows that could not be sorted.", StartPage.FinishedLine("Mod", m, with, total));
-            Assert.Equal("Of the 3 checks, 2 found no clash, only rows in the mod itself or that could not be sorted and 1 found nothing.", StartPage.TallyLine(m, with));
+            Assert.Equal("Of the 3 checks, 2 found no clash to review, only rows in the mod itself or that could not be sorted and 1 found nothing.", StartPage.TallyLine(m, with));
         }
         finally { Shell.Bundle = before; try { Directory.Delete(run, true); } catch { } }
+    }
+
+    /// <summary>V3-1: a check whose rows are all held inside another check's row says so on its tube, in the tally, on its
+    /// Other issues line, and the finished line counts the clashes once. The rows are the real Sewers rows
+    /// (<c>fixtures/clash-merge</c>), the switch-on file less the one row that does not fold (<c>fixtures/held-scan</c>), read
+    /// by the bundle's own readers; the list folds them (<see cref="Shell.HeldNow"/>), the launcher counts them
+    /// (<see cref="Launcher.Clashes"/>) and builds the channel (<see cref="Launcher.Pipeline"/>) and the tally
+    /// (<see cref="Launcher.TallyNow"/>) as the Start tab does; ungated.</summary>
+    [Fact]
+    public void V3_1_a_check_whose_rows_are_all_held_in_another_checks_row_says_so_in_all_four_places()
+    {
+        const string State = "state.conditional-geometry";
+        string held = Path.Combine(AppContext.BaseDirectory, "fixtures", "held-scan"), merge = Path.Combine(AppContext.BaseDirectory, "fixtures", "clash-merge");
+        var names = BundleConflicts.Names.Load(Path.Combine(merge, "names.json"));
+        var overlap = BundleConflicts.PlacedRowsOf(ConflictIo.Read(Path.Combine(merge, "overlap-candidate-01.json")), Check, names, "calibrated-inference", null).ToList();
+        var state = BundleConflicts.FindingRowsOf(ConflictIo.Read(Path.Combine(held, "switch-on-candidate-01.json")), State, names);
+        // what the fixture builds: 14 overlap rows, 13 switch-on rows, every one of them naming an object an overlap row names
+        Assert.Equal(14, overlap.Count);
+        Assert.Equal(13, state.Count);
+        var run = Path.Combine(Path.GetTempPath(), "v31-" + Guid.NewGuid().ToString("N"));
+        var eval = Path.Combine(run, "run", "evaluation");
+        Directory.CreateDirectory(Path.Combine(eval, "receipts"));
+        Directory.CreateDirectory(Path.Combine(run, "run", "runlog"));
+        File.Copy(Path.Combine(held, "ledger.json"), Path.Combine(eval, "ledger.json"));
+        foreach (var id in new[] { Check, State })
+            foreach (var arm in new[] { "baseline", "candidate-01" })
+                File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "finished-scan", "receipt.json"), Path.Combine(eval, "receipts", $"{id}__{arm}.json"));
+        var bundle = Path.Combine(run, "bundle");
+        Directory.CreateDirectory(bundle);
+        var before = (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity);
+        string? workBefore = Environment.GetEnvironmentVariable("WB_WORK");
+        Environment.SetEnvironmentVariable("WB_WORK", Path.Combine(run, "work"));
+        Directory.CreateDirectory(Path.Combine(run, "work"));
+        try
+        {
+            Shell.Severity = ClashMergeTests.Severity();
+            Shell.Bundle = new BundleConflicts { Dir = bundle, PlanId = "p", Arm = "candidate-01", Targets = ["SkyrimSewers.esp"], VerifyPath = "", VerifySummary = "",
+                Rows = overlap, Findings = state, Notes = [], EmitsRead = [], Mode = ReportMode.LoadOrder,
+                Checks = [new CheckStatus(Check, "ran", 14, null), new CheckStatus(State, "ran", 13, null)] };
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.ShowAll = false; Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
+            Assert.Equal(13, Shell.HeldNow().GetValueOrDefault(State));   // the list holds every switch-on row inside an overlap row
+
+            var l = new Launcher();
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);
+            Set(nameof(Launcher.RunFolder), run); Set(nameof(Launcher.RunBundle), bundle); Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "done");
+            l.RunChecks.AddRange(new[] { Check, State });
+            var cl = l.Clashes();
+            Assert.NotNull(cl);
+            var m = l.Pipeline(cl!.Value.Per);
+            string Tube(string id) => ScanPipeline.DoneWord(m.Checks.Single(c => c.Id == id)).Word;
+            Assert.Equal("14 to review", Tube(Check));
+            Assert.Equal("13 held in a row on In the world", Tube(State));
+            Assert.Equal("1 check found 14 clashes between Mod and your load order.", StartPage.FinishedLine("Mod", m, StartPage.WithClashes(m, cl), cl.Value.Total, l.OwnIssues()));
+            Assert.Equal("Of the 2 checks, 1 found clashes and 1 found no clash to review, only rows held in a row on In the world.", l.TallyNow());
+            Assert.Equal("13 held in a row on In the world", Said(LineOf(Shell.Bundle.Checks.Single(c => c.CheckId == State), Shell.HeldNow())));
+        }
+        finally
+        {
+            (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity) = before;
+            Environment.SetEnvironmentVariable("WB_WORK", workBefore);
+            try { Directory.Delete(run, true); } catch { }
+        }
     }
 
     static IEnumerable<DependencyObject> Descendants(DependencyObject root)

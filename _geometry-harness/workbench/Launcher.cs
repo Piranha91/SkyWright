@@ -298,8 +298,8 @@ internal sealed class Launcher : IAsyncDisposable
         string[] stoppedOnes; lock (_gate) stoppedOnes = AbortedChecks.ToArray();
         string key = $"{RunFolder}|{RunEndedUtc:O}|{_groupAborted}|{RunState}|{string.Join(",", plan.Select(p => p.Id + ":" + p.Bypass))}|{(found is null ? "" : string.Join(",", found.Select(kv => kv.Key + "=" + kv.Value)))}|{string.Join(",", stoppedOnes)}";
         // R1: each check's rows of the open results that are no clash, with the clash counts they go with
-        var rest = found is not null && OpenChecks() is { } open ? RestCounts(open) : null;
-        if (rest is not null) key += "|" + string.Join(",", rest.Select(kv => $"{kv.Key}={kv.Value.Own}/{kv.Value.Unsorted}"));
+        var rest = found is not null && OpenChecks() is { } open ? RestCounts(open, Shell.HeldNow()) : null;
+        if (rest is not null) key += "|" + string.Join(",", rest.Select(kv => $"{kv.Key}={kv.Value.Own}/{kv.Value.Unsorted}/{kv.Value.Held}"));
         if (ended && RunEndedUtc is not null && _endedModel is { } kept && kept.Key == key) return kept.Model;
         // the checks the modder stopped one by one read "stopped", not as a crash (their killed runs leave open records)
         var m = ScanPipeline.WithRest(ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, at, ended, stopped: _groupAborted, found, stoppedOnes), rest);
@@ -1411,9 +1411,11 @@ internal sealed class Launcher : IAsyncDisposable
             ? ob.Checks : null;
 
     /// <summary>R1: each check's rows that are no clash to review: the mod's own issues (counted under "Everything") and the
-    /// rows that could not be sorted (said in either choice), from the same statuses <see cref="ClashCounts"/> reads.</summary>
-    internal static Dictionary<string, (int Own, int Unsorted)> RestCounts(IEnumerable<CheckStatus> checks) =>
-        checks.Where(c => c.State == "ran" && c.Rows is not null).ToDictionary(c => c.CheckId, c => (c.Own, c.Unsorted), StringComparer.OrdinalIgnoreCase);
+    /// rows that could not be sorted (said in either choice), from the same statuses <see cref="ClashCounts"/> reads; V3-1:
+    /// and the rows the list holds inside another check's row (<paramref name="held"/>, as <see cref="ClashCounts"/> takes them away).</summary>
+    internal static Dictionary<string, (int Own, int Unsorted, int Held)> RestCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held = null) =>
+        checks.Where(c => c.State == "ran" && c.Rows is not null).ToDictionary(c => c.CheckId,
+            c => (c.Own, c.Unsorted, Math.Min(held?.GetValueOrDefault(c.CheckId) ?? 0, c.Rows!.Value)), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The clashes to review per check and their total: each check's conflicts with the load order (its rows less
     /// the mod's own issues, items 61 (a) and 49, and rows that cannot be sorted, B1) less those held inside another check's row (item 34,

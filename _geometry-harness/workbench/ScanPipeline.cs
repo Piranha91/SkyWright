@@ -33,6 +33,8 @@ internal sealed record PipeCheck(string Id, string Name, bool Sweep, string Stat
     /// those that could not be sorted: a check with none to review but some of these did find something.</summary>
     internal int Own { get; init; }
     internal int Unsorted { get; init; }
+    /// <summary>V3-1: of the open results' rows, those the list holds inside another check's row (item 34): counted there.</summary>
+    internal int Held { get; init; }
     /// <summary>Item 35: the check is ready but waits for memory beside the checks of its group that run (runcontrol's
     /// waiting.json); Why then says how much it needs and what was free.</summary>
     internal bool WaitsForMemory { get; init; }
@@ -568,13 +570,18 @@ internal static class ScanPipeline
     /// review from the open results (Found, sorted by the report's choice); without them, "nothing found" only when the run
     /// has no row at all, else plain "done", since a row may be the mod's own or one that cannot be sorted (B2).</summary>
     internal static (string Word, bool Pill) DoneWord(PipeCheck c) => c.Found is { } n
-        ? (CheckStatusWords.Word(n, c.Own, c.Unsorted, 0, false, c.Result == CheckCoverage.NothingCompared, c.Result == CheckCoverage.CountsUnread), n > 0)   // R64: one word source
+        ? (CheckStatusWords.Word(n, c.Own, c.Unsorted, c.Held, false, c.Result == CheckCoverage.NothingCompared, c.Result == CheckCoverage.CountsUnread), n > 0)   // R64: one word source
         : (c.Result is "nothing found" or CheckCoverage.NothingCompared or CheckCoverage.CountsUnread ? c.Result! : "done", false);
 
-    /// <summary>R1: the finished channel with each check's own and unsorted rows of the open results
+    /// <summary>V3-1: a finished check's class (<see cref="CheckStatusWords.Class"/>) from the same fields its tube's word is
+    /// made of, for the tally and the finished line.</summary>
+    internal static CheckStatusWords.CheckClass ClassOf(PipeCheck c) => CheckStatusWords.Class(c.Found ?? 0, c.Own, c.Unsorted, c.Held,
+        c.Result == CheckCoverage.NothingCompared, c.Result == CheckCoverage.CountsUnread);
+
+    /// <summary>R1: the finished channel with each check's own, unsorted and held rows of the open results
     /// (<see cref="Launcher.RestCounts"/>), so its word says what it found when nothing is a clash to review.</summary>
-    internal static PipeModel WithRest(PipeModel m, IReadOnlyDictionary<string, (int Own, int Unsorted)>? rest) => rest is null ? m
-        : m with { Checks = m.Checks.Select(c => rest.TryGetValue(c.Id, out var r) ? c with { Own = r.Own, Unsorted = r.Unsorted } : c).ToList() };
+    internal static PipeModel WithRest(PipeModel m, IReadOnlyDictionary<string, (int Own, int Unsorted, int Held)>? rest) => rest is null ? m
+        : m with { Checks = m.Checks.Select(c => rest.TryGetValue(c.Id, out var r) ? c with { Own = r.Own, Unsorted = r.Unsorted, Held = r.Held } : c).ToList() };
 
     /// <summary>The line under the buttons when a scan has finished: how many checks found clashes, and how many; under
     /// "Everything", the mod's own issues (<paramref name="own"/>) counted apart, in their own words (items 61 (a) and 49);

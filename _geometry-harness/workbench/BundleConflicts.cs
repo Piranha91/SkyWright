@@ -104,11 +104,39 @@ internal static class CheckStatusWords
         static string N(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
         var parts = new List<string>();
         if (found > 0) parts.Add($"{N(found)} {(before ? "new" : "to review")}");
-        if (own > 0) parts.Add($"{N(own)} in the mod itself");
-        if (unsorted > 0) parts.Add($"{N(unsorted)} could not be sorted");
-        if (held > 0) parts.Add($"{N(held)} held in a row on In the world");
+        if (own > 0) parts.Add($"{N(own)} {OwnWords}");
+        if (unsorted > 0) parts.Add($"{N(unsorted)} {UnsortedWords}");
+        if (held > 0) parts.Add($"{N(held)} {HeldWords}");
         if (parts.Count > 0) return string.Join(", ", parts);
-        return countsUnread ? CheckCoverage.CountsUnread : comparedNothing ? CheckCoverage.NothingCompared : before ? "nothing new" : "nothing found";
+        return Class(found, own, unsorted, held, comparedNothing, countsUnread) switch
+        {
+            CheckClass.Unread => CheckCoverage.CountsUnread,
+            CheckClass.ComparedNothing => CheckCoverage.NothingCompared,
+            _ => before ? "nothing new" : "nothing found",
+        };
+    }
+
+    /// <summary>V3-1: what a finished check found, the one rule the tube and the Other issues line (<see cref="Word"/>), the
+    /// tally and the finished line (<see cref="StartPage.TallyLine"/>, <see cref="StartPage.WithClashes"/>) all sort it by:
+    /// clashes to review; no clash but rows of another kind (the mod's own, not sortable, or held in another check's row);
+    /// nothing; nothing compared; or counts that could not be read.</summary>
+    internal enum CheckClass { Clashes, OtherRows, Nothing, ComparedNothing, Unread }
+
+    internal static CheckClass Class(int found, int own, int unsorted, int held, bool comparedNothing, bool countsUnread) =>
+        found > 0 ? CheckClass.Clashes : own > 0 || unsorted > 0 || held > 0 ? CheckClass.OtherRows
+        : countsUnread ? CheckClass.Unread : comparedNothing ? CheckClass.ComparedNothing : CheckClass.Nothing;
+
+    const string OwnWords = "in the mod itself", UnsortedWords = "could not be sorted", HeldWords = "held in a row on In the world";
+
+    /// <summary>V3-1: the tally's words for checks of <see cref="CheckClass.OtherRows"/>, naming only the kinds of row they
+    /// hold, in <see cref="Word"/>'s words: "found no clash to review, only rows in the mod itself or that could not be sorted".</summary>
+    internal static string OtherRowsWords(bool own, bool unsorted, bool held)
+    {
+        var kinds = new List<string>();
+        if (own) kinds.Add(OwnWords);
+        if (unsorted) kinds.Add("that " + UnsortedWords);
+        if (held) kinds.Add(HeldWords);
+        return "found no clash to review, only rows " + (kinds.Count <= 1 ? string.Concat(kinds) : string.Join(", ", kinds.Take(kinds.Count - 1)) + " or " + kinds[^1]);
     }
 }
 

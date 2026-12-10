@@ -1,0 +1,33 @@
+{
+ "schemaVersion": 1,
+ "entries": {
+  "geometry.object-overlap__baseline": {
+   "checkId": "geometry.object-overlap",
+   "armId": "baseline",
+   "status": "completed",
+   "detector": "no-finding",
+   "receiptPath": "receipts/geometry.object-overlap__baseline.json"
+  },
+  "geometry.object-overlap__candidate-01": {
+   "checkId": "geometry.object-overlap",
+   "armId": "candidate-01",
+   "status": "completed",
+   "detector": "no-finding",
+   "receiptPath": "receipts/geometry.object-overlap__candidate-01.json"
+  },
+  "state.conditional-geometry__baseline": {
+   "checkId": "state.conditional-geometry",
+   "armId": "baseline",
+   "status": "completed",
+   "detector": "no-finding",
+   "receiptPath": "receipts/state.conditional-geometry__baseline.json"
+  },
+  "state.conditional-geometry__candidate-01": {
+   "checkId": "state.conditional-geometry",
+   "armId": "candidate-01",
+   "status": "completed",
+   "detector": "no-finding",
+   "receiptPath": "receipts/state.conditional-geometry__candidate-01.json"
+  }
+ }
+}

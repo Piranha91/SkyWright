@@ -316,7 +316,7 @@ public sealed class ReportChoiceTests
         Assert.Equal(("226 could not be sorted", false), ScanPipeline.DoneWord(route));     // R1: its rows found, said, not "nothing found"
         Assert.Equal(ScanPipeline.DoneLine(c.Mod, with, dflt.Total, null, 226), StartPage.FinishedLine(c.Mod, open, with, dflt.Total));
         Assert.EndsWith(", and 226 rows that could not be sorted.", StartPage.FinishedLine(c.Mod, open, with, dflt.Total));   // R3
-        Assert.Contains("1 found no clash, only rows in the mod itself or that could not be sorted", StartPage.TallyLine(open, with));   // R3
+        Assert.Contains("1 found no clash to review, only rows ", StartPage.TallyLine(open, with));   // R3; V3-1: the kinds it holds, in its tube's words
         if (Environment.GetEnvironmentVariable("WB_RUNCOPY_OUT") is { Length: > 0 } outDir)
             File.WriteAllText(Path.Combine(outDir, "b2-finished-line.txt"),
                 $"checks with rows in the ledger: {ledgerFound}\nchecks with clashes in the default: {with}\nfinished line, results open: {StartPage.FinishedLine(c.Mod, open, with, dflt.Total)}\n"
