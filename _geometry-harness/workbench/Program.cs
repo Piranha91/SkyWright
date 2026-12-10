@@ -18,15 +18,13 @@ internal static class Program
     /// <summary>The rulebook the in-process houseCARL reads: WB_CORPUS, else the build's (Data\\corpus.json).</summary>
     internal static string Corpus() => Piece(HarnessShared.CheckoutLayout.Piece.Corpus, "rulebook corpus.json");
 
+    /// <summary>A 3D view choice changed (a layer, Draw through, the snap, a cell switch): kept with the rest, and a change
+    /// not kept said on the banner, where the view's own changes are said (R27). RS1-1: the sentence is handed to the
+    /// banner's one owner for a switch (<see cref="WorkbenchHost.ViewChoiceKept"/>), which says it with the switch's words.</summary>
+    internal static void RememberViewChoice() => WorkbenchHost.ViewChoiceKept(Shell.Launcher.RememberView());
+
     /// <summary>The start with --bundle or --instance: the last session's choices first (R62: the colours, controls, view
     /// choices, weather and report choice; no profile is opened), then the results. What could not be restored is said.</summary>
-    /// <summary>A 3D view choice changed (a layer, Draw through, the snap, a cell switch): kept with the rest, and a change
-    /// not kept said on the banner, where the view's own changes are said (R27).</summary>
-    internal static void RememberViewChoice()
-    {
-        if (Shell.Launcher.RememberView() is { } kept) Shell.SetBanner(Callout.Sentence(kept));
-    }
-
     internal static string[]? StartOnBundle(string[] args)
     {
         // R97: the sentence stays on the Start page's settings line (Launcher.SettingsNote); the bundle's own banners follow

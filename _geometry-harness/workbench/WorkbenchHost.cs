@@ -654,10 +654,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var edits = PendingPanel(); var context = ContextPanel();
         Grid.SetColumn(context, 1);
         pendingPanel.Children.Add(edits); pendingPanel.Children.Add(context);
-        _layerBar = new LayerBar(() => _layers, (l, on) => { try { Shell.SetBanner(SetLayer(l, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } },
-                                 (o, on) => { try { Shell.SetBanner(SetBorderOption(o, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } },
-                                 () => _markerGizmos?.Kinds ?? Array.Empty<(string, int)>(), (k, on) => Shell.SetBanner(SetMarkerKind(k, on)),
-                                 on => Shell.SetBanner(SetAllMarkerKinds(on)));
+        // RS1-1: each switch's words and what keeping it said, by the banner's one owner for a switch (SaySwitch)
+        _layerBar = new LayerBar(() => _layers, (l, on) => { try { SaySwitch(SetLayer(l, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } },
+                                 (o, on) => { try { SaySwitch(SetBorderOption(o, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } },
+                                 () => _markerGizmos?.Kinds ?? Array.Empty<(string, int)>(), (k, on) => SaySwitch(SetMarkerKind(k, on)),
+                                 on => SaySwitch(SetAllMarkerKinds(on)));
         // the layer toggles, with the frame-rate switch at the row's right end and its readout under the row when shown
         var topRow = new DockPanel();
         var fps = FpsToggle();
@@ -1828,13 +1829,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         _lodButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "LOD", Margin = new Thickness(4, 2, 0, 2), Padding = new Thickness(6, 1, 6, 1), Focusable = false };
         ToolTipService.SetShowOnDisabled(_lodButton, true);
-        _lodButton.Click += (_, _) => Shell.SetBanner(SetLod(_lodButton.IsChecked == true));
+        _lodButton.Click += SwitchClick(_lodButton, SetLod);
         var menu = new ContextMenu();
         foreach (var k in ViewLayers.LodKinds)
         {
             var item = new MenuItem { Header = k.Label, IsCheckable = true, StaysOpenOnClick = true };
             var kind = k.Kind;
-            item.Click += (_, _) => Shell.SetBanner(SetLodKind(kind, item.IsChecked));
+            item.Click += (_, _) => SaySwitch(SetLodKind(kind, item.IsChecked));
             _lodItems[kind] = item; menu.Items.Add(item);
         }
         var arrow = new Button { Content = "\u25BE", Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), Focusable = false, ContextMenu = menu,
@@ -2021,6 +2022,44 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (_window is not null) { if (tree) Shell.FillTree(BuildTree()); UpdateKey(); UpdateStatus(); Invalidate("cells"); }
     }
 
+    /// <summary>RS1-1: what keeping the last 3D-view choice said (not kept, or the saved settings back), until the banner's
+    /// one owner for a switch change (<see cref="SaySwitch"/>) says it with the switch's own words.</summary>
+    static string? _viewKept;
+    static int _viewKeptTurn;
+
+    /// <summary>RS1-1: <see cref="Program.RememberViewChoice"/>'s sentence, raised inside the switch's setter, before the
+    /// switch's own words exist. It waits for <see cref="SaySwitch"/>; a change made where no switch speaks (a key, the frame
+    /// rate button, the state tools) has it said alone once that change is done, so it is never lost.</summary>
+    internal static void ViewChoiceKept(string? kept)
+    {
+        if (kept is null) return;
+        _viewKept = kept;
+        int turn = ++_viewKeptTurn;
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (turn != _viewKeptTurn || _viewKept is not { } k) return;
+            _viewKept = null;
+            Shell.SetBanner(Callout.Sentence(k));
+        });
+    }
+
+    /// <summary>RS1-1: the one owner of the banner after a 3D-view switch changes: the switch's words, then, when it was not
+    /// kept as usual, what keeping it said, in one line.</summary>
+    internal static void SaySwitch(string said, string? more = null)
+    {
+        var kept = _viewKept;
+        _viewKept = null;
+        Shell.SetBanner(kept is null ? said : Launcher.AndKept(said, kept), more);
+    }
+
+    /// <summary>A toolbar switch's click: <paramref name="set"/> with the button's state, said by <see cref="SaySwitch"/>; a
+    /// refusal is said instead and the button shows <paramref name="actual"/> again.</summary>
+    internal static RoutedEventHandler SwitchClick(System.Windows.Controls.Primitives.ToggleButton button, Func<bool, string> set, Func<bool>? actual = null) => (_, _) =>
+    {
+        try { SaySwitch(set(button.IsChecked == true)); }
+        catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); if (actual is not null) button.IsChecked = actual(); }
+    };
+
     /// <summary>The Loaded cells choice beside the layer toggles: the square's width, up to what the scene prepared.</summary>
     UIElement GridsControl()
     {
@@ -2043,23 +2082,19 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Padding = new Thickness(6, 1, 6, 1), Focusable = false,
             ToolTip = $"The large references beyond the loaded cells (buildings, cliffs and other objects the worldspace lists as large), drawn out to a "
                     + $"square {_live.Far} cells wide as the game does: {_opt.LargeGridSource}. Off draws the loaded cells only." };
-        far.Click += (_, _) =>
-        {
-            try { Shell.SetBanner(SetFar(far.IsChecked == true)); }
-            catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); far.IsChecked = _live.FarOn; }
-        };
+        far.Click += SwitchClick(far, SetFar, () => _live.FarOn);
         row.Children.Add(far); _farToggle = far;
         var follow = new System.Windows.Controls.Primitives.ToggleButton { Content = "Follow camera", IsChecked = _follow, Margin = new Thickness(4, 2, 2, 2),
             Padding = new Thickness(6, 1, 6, 1), Focusable = false,
             ToolTip = "The loaded cells and the far grid move with the camera, as the game's move with the player: crossing into a neighbouring "
                     + "cell builds the cells that come in and frees the ones that go out. Off holds them where they are." };
-        follow.Click += (_, _) => Shell.SetBanner(SetFollow(follow.IsChecked == true));
+        follow.Click += SwitchClick(follow, SetFollow);
         row.Children.Add(follow); _followToggle = follow;
         var preload = new System.Windows.Controls.Primitives.ToggleButton { Content = "Preload cells", IsChecked = _preloadOn, Margin = new Thickness(4, 2, 2, 2),
             Padding = new Thickness(6, 1, 6, 1), Focusable = false,
             ToolTip = "When the camera nears the edge of the area this scene prepared, prepare the area around it in the background (another viewprobe "
                     + "process, about 10 to 15 s of CPU), so the loaded cells keep following. Each prepared area holds a few hundred MB; switch it off to keep memory down." };
-        preload.Click += (_, _) => Shell.SetBanner(SetPreload(preload.IsChecked == true));
+        preload.Click += SwitchClick(preload, SetPreload);
         row.Children.Add(preload); _preloadToggle = preload;
         row.Children.Add(LodControl());
         return row;
@@ -3579,7 +3614,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             filling = true;
             try { snap.ItemsSource = ViewChoices.SnapList; snap.SelectedIndex = ViewChoices.SnapIndex(); }
             finally { filling = false; }
-            Shell.SetBanner($"snap: grid {_input.SnapStep} units, turn {_input.AngleStep}°");
+            SaySwitch($"snap: grid {_input.SnapStep} units, turn {_input.AngleStep}°");
         };
         row.Children.Add(snap);
         row.Children.Add(B("Drop to surface", "lower the selected object straight down onto what the view draws below it; it lowers only", () =>
