@@ -100,11 +100,14 @@ public sealed class ClashMergeTests
         Assert.Same(all, none.Findings);
     }
 
-    /// <summary>Review of round 6, 34 point 5: a switch-on row is held only by a conflict row the list shows. In each filter
-    /// state every switch-on row is either held by a listed row or listed in its own section (never both, never neither), and
-    /// the switch-on check's total is the rows its section lists.</summary>
+    /// <summary>W1f (WC-3; Codex Q21: "hiding an applicable intended decision cannot change what the scan found"), replacing
+    /// round 6's 34 point 5 (a switch-on row held only by a row the list shows, which made the Start tab's count move with
+    /// "show clashes marked as intended"): on the real cut-down rows a switch-on row is held by the conflict row of the same
+    /// clash whatever the switches. In each filter state every switch-on row is held (by a row drawn, or by a row hidden as
+    /// intended, with it) or listed in its own section, never both, never neither; the count is the same with the mark hidden
+    /// and shown; and the place says how many it hides.</summary>
     [Fact]
-    public void A_switch_on_row_is_held_only_by_a_listed_row_in_every_filter_state()
+    public void A_switch_on_row_is_held_by_its_clash_in_every_filter_state()
     {
         var (_, _, rows, all) = Read();
         var intended = rows.Single(r => r.Row.RefKey == "06AABB:SkyrimSewers.esp");
@@ -112,26 +115,32 @@ public sealed class ClashMergeTests
             ? (new Decision("i", "p", r.Row.CheckId, Decisions.RowKey(r.Row), "intentional", "r", DateTimeOffset.UtcNow, new RowState(null, "", ""), Array.Empty<ObjectState>(), ""),
                new DecisionMatch(Standing.Applies, "applies"))
             : Undecided(r);
-        var states = new (string Name, IReadOnlyList<RankedRow> Rows, Func<RankedRow, (Decision?, DecisionMatch)> Standing, bool Decided, int Held)[]
+        var states = new (string Name, IReadOnlyList<RankedRow> Rows, Func<RankedRow, (Decision?, DecisionMatch)> Standing, bool Decided, int Drawn, int Hidden)[]
         {
-            ("every row shown", rows, Undecided, false, 13),
-            ("only the checked mod's rows, none of them here", Array.Empty<RankedRow>(), Undecided, false, 0),
-            ("one row marked as intended and hidden", rows, MarkedIntended, false, 12),
-            ("rows marked as intended shown", rows, MarkedIntended, true, 13),
+            ("every row shown", rows, Undecided, false, 13, 0),
+            ("no conflict row", Array.Empty<RankedRow>(), Undecided, false, 0, 0),
+            ("one row marked as intended and hidden", rows, MarkedIntended, false, 12, 1),
+            ("rows marked as intended shown", rows, MarkedIntended, true, 13, 0),
         };
-        foreach (var (name, listedRows, standing, decided, held) in states)
+        var checks = new[] { new CheckStatus(Overlap, "ran", 14, null), new CheckStatus(State, "ran", 14, null) };
+        var totals = new List<string>();
+        foreach (var (name, listedRows, standing, decided, drawn, hidden) in states)
         {
             var v = ReviewList.BuildScenesView(listedRows, all, Policy(), standing, decided, includeFindingsOnly: true);
             var items = ReviewList.Items(v, all.ToDictionary(f => f.Rank), ReviewList.FindingsFoldAt, new HashSet<int>(), false, Policy());
             var inSection = items.Where(i => i.Kind == "finding").Select(i => ((RankedFinding)i.Tag!).Rank).ToList();
-            var heldRanks = items.Where(i => i.Kind == "row").SelectMany(i => ((ReviewEntry)i.Tag!).Row.Also).Select(a => a.Rank).ToList();
-            Assert.True(held == heldRanks.Count, $"{name}: {heldRanks.Count} held, {held} expected");
-            Assert.True(all.Select(f => f.Rank).OrderBy(r => r).SequenceEqual(inSection.Concat(heldRanks).OrderBy(r => r)), $"{name}: a switch-on row is in neither list or in both");
-            var checks = new[] { new CheckStatus(Overlap, "ran", 14, null), new CheckStatus(State, "ran", 14, null) };
+            var heldDrawn = items.Where(i => i.Kind == "row").SelectMany(i => ((ReviewEntry)i.Tag!).Row.Also).Select(a => a.Rank).ToList();
+            var heldAll = v.Holding.Values.SelectMany(h => h.Also).Select(a => a.Rank).ToList();
+            Assert.True(drawn == heldDrawn.Count, $"{name}: {heldDrawn.Count} held in a row drawn, {drawn} expected");
+            Assert.True(heldAll.Count == heldAll.Distinct().Count() && !heldAll.Intersect(inSection).Any(), $"{name}: a switch-on row is held twice, or held and listed");
+            Assert.True(all.Select(f => f.Rank).OrderBy(r => r).SequenceEqual(inSection.Concat(heldAll).OrderBy(r => r)), $"{name}: a switch-on row is in neither list or in both");
+            Assert.True(hidden == v.Scenes.Sum(s => s.Hidden), $"{name}: the places hide {v.Scenes.Sum(s => s.Hidden)} rows, {hidden} expected");
             Assert.True(inSection.Count == Launcher.ClashCounts(checks, v.Held).Per[State], $"{name}: the switch-on total is not the rows its section lists");
+            if (listedRows.Count > 0) totals.Add($"{name}: {Launcher.ClashCounts(checks, v.Held).Total}");
             if (inSection.Count > 0)
                 Assert.Contains(items, i => i.Kind == "section" && i.Text.StartsWith($"{ProbeNames.Of(State)} ({inSection.Count})", StringComparison.Ordinal));
         }
+        Assert.True(totals.Select(t => t.Split(": ")[1]).Distinct().Count() == 1, "the count moved with a switch: " + string.Join("; ", totals));
     }
 
     /// <summary>The same two objects in another cell is another clash: a switch-on row whose pair is in another exterior

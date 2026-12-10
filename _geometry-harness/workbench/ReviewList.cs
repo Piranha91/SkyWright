@@ -13,8 +13,8 @@ internal sealed record SceneView(Scene Scene, IReadOnlyList<ReviewEntry> Rows, i
 /// <summary>The scenes as drawn, and what is left out: cells holding only Findings rows (behind a toggle) and rows no scene placed.</summary>
 internal sealed record ScenesView(IReadOnlyList<SceneView> Scenes, int FindingsOnlyCells, int FindingsOnlyRows, int Unplaced)
 {
-    /// <summary>Per check, the Findings rows held inside a conflict row the list shows (item 34); every clash total
-    /// subtracts these, so the totals and the lists agree in each filter state.</summary>
+    /// <summary>Per check, the Findings rows held inside a conflict row (item 34), whatever the switches (W1f, WC-3); every
+    /// clash total subtracts these, so a clash two checks find counts once.</summary>
     internal IReadOnlyDictionary<string, int> Held { get; init; } = new Dictionary<string, int>();
     /// <summary>How many of the mod's own rows the list holds inside another row (B5).</summary>
     internal int HeldOwn { get; init; }
@@ -93,11 +93,11 @@ internal static class ReviewList
     internal static ScenesView BuildScenesView(IReadOnlyList<RankedRow> rows, IReadOnlyList<RankedFinding> findings, SceneKeyPolicy policy,
         Func<RankedRow, (Decision? Decision, DecisionMatch Standing)> standing, bool includeDecided, bool includeFindingsOnly)
     {
-        // one clash, one row (item 34): a Findings row is held only by a conflict row the list shows, after the filters
-        // (the checked mod's rows, rows marked as intended); one whose row is not listed stays in its own section
-        var listed = Build(rows, standing, includeDecided).Select(e => e.Row).ToList();
-        var (foldedListed, left) = ClashMerge.Fold(listed, findings, policy);
-        var holding = foldedListed.Where(r => r.Also.Count > 0).ToDictionary(r => r.Rank);
+        // one clash, one row (item 34): a Findings row is held by the conflict row of the same clash whatever the switches
+        // (W1f, WC-3: what the scan found does not move with "show clashes marked as intended"); a row hidden as intended
+        // hides the one clash, what it holds with it
+        var (foldedAll, left) = ClashMerge.Fold(rows, findings, policy);
+        var holding = foldedAll.Where(r => r.Also.Count > 0).ToDictionary(r => r.Rank);
         rows = rows.Select(r => holding.TryGetValue(r.Rank, out var h) ? h : r).ToList();
         findings = left;
         var byRank = rows.GroupBy(r => r.Rank).ToDictionary(g => g.Key, g => g.First());
