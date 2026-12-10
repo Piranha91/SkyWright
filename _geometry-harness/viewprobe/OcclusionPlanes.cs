@@ -509,10 +509,13 @@ static class PlaneOverlay
 
     public static float HalfWidthAt(float d) => Math.Clamp(d * 0.0015f, 0.5f, 20f);
 
-    public static (List<float> Faces, List<float> Edges, List<float> Hidden)
+    /// <summary>The layer's geometry; <c>Undrawn</c> (Codex Q29-B) counts the edge pieces left out because they are too short
+    /// to cut into dashes at their position, or have a coordinate that is not a finite number.</summary>
+    public static (List<float> Faces, List<float> Edges, List<float> Hidden, int Undrawn)
         Build(IReadOnlyList<PlaneRender> planes, Vector3 eye, Vector3? faceColour = null)
     {
         var faces = new List<float>(); var edges = new List<float>(); var hidden = new List<float>();
+        int undrawn = 0;
         var face = (faceColour ?? PlanePalette.Face) / 1.5f;   // a caller's own colour (the workbench's palette), else viewprobe's
         foreach (var p in planes)
         {
@@ -530,9 +533,9 @@ static class PlaneOverlay
                     Fill(faces, new[] { c[ring[0]], c[ring[1]], c[ring[2]], c[ring[3]] }, face);
                 foreach (var (a, b) in PlaneGeometry.BoxEdges) lines.Add(new[] { c[a], c[b] });
             }
-            foreach (var pts in lines) Edge(edges, hidden, pts, p.Origin, eye);
+            foreach (var pts in lines) undrawn += Edge(edges, hidden, pts, p.Origin, eye);
         }
-        return (faces, edges, hidden);
+        return (faces, edges, hidden, undrawn);
     }
 
     /// <summary>The edge colour of an origin, before the overlay shader's x1.5 lift.</summary>
@@ -545,17 +548,20 @@ static class PlaneOverlay
         V(ring[0]); V(ring[2]); V(ring[3]);
     }
 
-    static void Edge(List<float> edges, List<float> hidden, Vector3[] pts, PlaneOrigin origin, Vector3 eye)
+    /// <summary>One edge, seen and hidden; returns how many of its pieces were left out (Codex Q29-B).</summary>
+    static int Edge(List<float> edges, List<float> hidden, Vector3[] pts, PlaneOrigin origin, Vector3 eye)
     {
         var col = EdgeColour(origin) / 1.5f;                // pre-divided for the overlay shader's x1.5 lift
-        float d = MathF.Max(1f, Vector3.Distance((pts[0] + pts[^1]) * 0.5f, eye));
+        float d = Vector3.Distance((pts[0] + pts[^1]) * 0.5f, eye) is var e && float.IsFinite(e) ? MathF.Max(1f, e) : 1f;
         bool thick = origin is PlaneOrigin.Added or PlaneOrigin.Moved;
+        int undrawn = 0;
         if (origin == PlaneOrigin.Moved)
-            TexturedScene.Overlay.DashedPolyline(edges, pts, col, HalfWidthAt(d) * ThickFactor, eye, MovedDash, crossed: true, minDashes: MovedMinDashes);
+            undrawn += TexturedScene.Overlay.DashedPolyline(edges, pts, col, HalfWidthAt(d) * ThickFactor, eye, MovedDash, crossed: true, minDashes: MovedMinDashes);
         else
             TexturedScene.Overlay.SolidPolyline(edges, pts, col, x => HalfWidthAt(x) * (thick ? ThickFactor : 1f), eye, crossed: true);
         // P16: crossed, so the layer built for the load-time eye keeps an edge's width from wherever the camera moves
-        TexturedScene.Overlay.DashedPolyline(hidden, pts, col, HalfWidthAt(d) * HiddenFactor, eye, HiddenDash, crossed: true);
+        undrawn += TexturedScene.Overlay.DashedPolyline(hidden, pts, col, HalfWidthAt(d) * HiddenFactor, eye, HiddenDash, crossed: true);
+        return undrawn;
     }
 }
 

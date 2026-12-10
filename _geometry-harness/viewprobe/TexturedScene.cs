@@ -3701,7 +3701,7 @@ static class TexturedScene
             {
                 // item 60: tag 4 the faces (a host's filled style only), tag 6 the edge in its origin's style where seen,
                 // tag 7 the edge's hidden part, drawn only where something stands in front (and only when drawn through)
-                var (pFaces, pEdges, pHidden) = PlaneOverlay.Build(planes, cam.Eye, interactive?.PlaneFaceColour);
+                var (pFaces, pEdges, pHidden, pUndrawn) = PlaneOverlay.Build(planes, cam.Eye, interactive?.PlaneFaceColour);
                 if (pFaces.Count > 0) AddLayer("plane-faces", (pFaces.ToArray(), true, false, 4, PlanePalette.FaceAlpha));
                 if (pEdges.Count > 0) AddLayer("plane-edges", (pEdges.ToArray(), true, false, PlaneOverlay.EdgesTag, 1f));
                 if (pHidden.Count > 0) AddLayer("plane-hidden", (pHidden.ToArray(), false, false, PlaneOverlay.HiddenTag, 1f));
@@ -3715,7 +3715,9 @@ static class TexturedScene
                                 + "edge by origin against the checked mod ("
                                 + string.Join("; ", new[] { PlaneOrigin.Standing, PlaneOrigin.Inherited, PlaneOrigin.Added, PlaneOrigin.Moved }
                                     .Select(o => $"{PlaneOrigins.EdgeWords(o)}: {PlaneOrigins.Meaning(o, anyChecked: true)}"))   // V2-5: their one owner
-                                + "), thin short dashes where hidden; faint white faces in the filled style");
+                                + "), thin short dashes where hidden; faint white faces in the filled style"
+                                // Codex Q29-B: a piece too short to cut into dashes where it stands is left out, and said
+                                + (pUndrawn > 0 ? $"; {pUndrawn} edge piece(s) left out: too short to draw as dashes at their position" : ""));
             }
             if (interactive is not null)
                 foreach (var p in planes)
@@ -4490,16 +4492,39 @@ static class TexturedScene
                 var p = pts[i]; var q = pts[i + 1];
                 var seg = q - p;
                 float len = seg.Length();
-                if (len < 1e-4f) continue;
+                if (!float.IsFinite(len) || len < 1e-4f) continue;
                 var dir = seg / len;
                 var mid = (p + q) * 0.5f;
-                var toEye = Vector3.Normalize(eye - mid);
-                var side0 = Vector3.Cross(toEye, dir);
-                if (side0.LengthSquared() < 1e-8f) side0 = Vector3.UnitZ;
-                var s = Vector3.Normalize(side0) * halfWidthAt(MathF.Max(1f, Vector3.Distance(mid, eye)));
+                var s = Across(eye, mid, dir) * halfWidthAt(EyeDistance(mid, eye));
                 Ribbon(dst, YUp(p), YUp(q), dir, s, colour, crossed);
             }
         }
+
+        /// <summary>Codex Q29-B: a unit vector across a piece of direction <paramref name="dir"/> standing at
+        /// <paramref name="mid"/>, facing the eye: perpendicular to the piece and to the line of sight. When the eye stands at
+        /// the piece's middle or on its own line there is no line of sight across it, and the vector is the world's up (or
+        /// east, for an upright piece) made perpendicular to the piece: never a normalised zero.</summary>
+        internal static Vector3 Across(Vector3 eye, Vector3 mid, Vector3 dir)
+        {
+            var view = eye - mid;
+            var side = Vector3.Cross(view, dir);
+            float l = side.Length(), v = view.Length();
+            if (float.IsFinite(l) && float.IsFinite(v) && l > 1e-4f * v && l > 0f) return side / l;
+            var up = MathF.Abs(dir.Z) < 0.9f ? Vector3.UnitZ : Vector3.UnitX;
+            return Vector3.Normalize(up - Vector3.Dot(up, dir) * dir);
+        }
+
+        /// <summary>The distance from the eye that sizes a piece's dash and width: at least 1, and 1 when it cannot be measured.</summary>
+        static float EyeDistance(Vector3 mid, Vector3 eye) => Vector3.Distance(mid, eye) is var d && float.IsFinite(d) ? MathF.Max(1f, d) : 1f;
+
+        /// <summary>Codex Q29-B: the most dashes one piece of a dashed line holds; a piece that would hold more gets longer
+        /// dashes, so a long edge near the eye costs at most this many ribbons, seen or hidden.</summary>
+        public const int MaxDashes = 256;
+
+        /// <summary>Codex Q29-B, the subdivision-precision boundary: a piece is cut into dashes only where each dash and each
+        /// gap spans at least this many float steps at the piece's own coordinates (a float steps by 1 at 10 000 000 and by
+        /// 1/32 at 262 144, the edge of a Skyrim worldspace), so no dash rounds to zero length or swallows its gaps.</summary>
+        public const int MinFloatSteps = 8;
 
         /// <summary>One piece of a ribbon from <paramref name="pa"/> to <paramref name="pb"/> (Y-up) with the Skyrim-space
         /// half-width vector <paramref name="s"/>, and with <paramref name="crossed"/> a second one at a quarter turn about
@@ -4525,37 +4550,49 @@ static class TexturedScene
         /// so the dashes read the same size near and far.
         /// <paramref name="minDashes"/> (V2-3): when above 0, every piece of the line starts on a dash and holds at least
         /// that many, the dash shortened to fit (n dashes and n - 1 gaps of 0.9 dash), so a piece no longer than one
-        /// distance-sized dash is never drawn as one unbroken line.</summary>
-        public static void DashedPolyline(List<float> dst, IReadOnlyList<Vector3> pts, Vector3 colour,
-                                          float halfWidth, Vector3 eye, float dashPerUnit = 0.012f, bool crossed = false, int minDashes = 0)
+        /// distance-sized dash is never drawn as one unbroken line.
+        /// Codex Q29-B: a piece holds at most <see cref="MaxDashes"/> dashes (longer dashes when it would hold more), the dashes
+        /// are counted with an integer, and a piece is cut only within the precision boundary (<see cref="MinFloatSteps"/>).
+        /// Returns how many pieces were not drawn: a piece with a coordinate that is not a finite number, or one too short to
+        /// cut into dashes at its position (it is left out rather than drawn as zero-length or whole dashes).</summary>
+        public static int DashedPolyline(List<float> dst, IReadOnlyList<Vector3> pts, Vector3 colour,
+                                         float halfWidth, Vector3 eye, float dashPerUnit = 0.012f, bool crossed = false, int minDashes = 0)
         {
+            int undrawn = 0;
             float travelled = 0f;
             for (int i = 0; i + 1 < pts.Count; i++)
             {
                 var p = pts[i]; var q = pts[i + 1];
                 var seg = q - p;
                 float len = seg.Length();
+                if (!float.IsFinite(len)) { undrawn++; continue; }
                 if (len < 1e-4f) continue;
                 var dir = seg / len;
                 var mid = (p + q) * 0.5f;
-                float camLen = MathF.Max(1f, Vector3.Distance(mid, eye));
-                float on = Math.Clamp(camLen * dashPerUnit, 3f, 400f);
+                float on = Math.Clamp(EyeDistance(mid, eye) * dashPerUnit, 3f, 400f);
                 if (minDashes > 0) { on = MathF.Min(on, len / (1.9f * minDashes - 0.9f)); travelled = 0f; }
-                float period = on * 1.9f;
-                // Camera-facing: cross(view direction, segment direction) is the on-screen normal.
-                var toEye = Vector3.Normalize(eye - mid);
-                var side0 = Vector3.Cross(toEye, dir);
-                if (side0.LengthSquared() < 1e-8f) side0 = Vector3.UnitZ;
-                var s = Vector3.Normalize(side0) * halfWidth;
                 // Phase off the polyline start so consecutive segments keep one dash rhythm.
-                for (float t = -(travelled % period); t < len; t += period)
+                double period = on * 1.9, t0 = -(travelled % period);
+                double n = Math.Ceiling((len - t0) / period);
+                if (n > MaxDashes)
                 {
-                    float a = MathF.Max(t, 0f), b = MathF.Min(t + on, len);
+                    // the bound: exactly MaxDashes dashes and their gaps fill the piece, starting on a dash
+                    on = len / (1.9f * MaxDashes - 0.9f); period = on * 1.9; t0 = 0; n = MaxDashes;
+                }
+                travelled += len;
+                // the precision boundary: each dash and gap must span MinFloatSteps float steps at the piece's coordinates
+                float far = MathF.Max(MathF.Max(MathF.Abs(p.X), MathF.Abs(p.Y)), MathF.Max(MathF.Max(MathF.Abs(p.Z), MathF.Abs(q.X)), MathF.Max(MathF.Abs(q.Y), MathF.Abs(q.Z))));
+                if (0.9f * on < MinFloatSteps * (MathF.BitIncrement(far) - far)) { undrawn++; continue; }
+                var s = Across(eye, mid, dir) * halfWidth;   // camera-facing: across the line of sight and the piece
+                for (int k = 0; k < (int)n; k++)
+                {
+                    double t = t0 + k * period;
+                    float a = (float)Math.Max(t, 0.0), b = (float)Math.Min(t + on, len);
                     if (b <= a) continue;
                     Ribbon(dst, YUp(p + dir * a), YUp(p + dir * b), dir, s, colour, crossed);
                 }
-                travelled += len;
             }
+            return undrawn;
         }
 
         /// <summary>A small UV sphere at a Y-up centre. 10x6 is plenty: at these sizes the

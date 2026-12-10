@@ -164,7 +164,7 @@ public class PlaneOriginTests
     public void Each_origin_draws_its_own_edge_and_the_faces_are_the_callers_colour_at_the_records_alpha()
     {
         var eye = new Vector3(0, -20000, 0);
-        (List<float> Faces, List<float> Edges, List<float> Hidden) Build(PlaneOrigin o, Vector3? face = null) =>
+        (List<float> Faces, List<float> Edges, List<float> Hidden, int Undrawn) Build(PlaneOrigin o, Vector3? face = null) =>
             PlaneOverlay.Build(new[] { new PlaneRender(FormKey.Factory("000801:Test.esp"), PlaneKind.PortalBox, new Vector3(4000, 2, 2000),
                 Vector3.Zero, new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = o } }, eye, face);
 
@@ -208,7 +208,7 @@ public class PlaneOriginTests
     public void P16_a_plane_edge_keeps_its_width_from_any_direction_the_camera_moves_to()
     {
         var eye = new Vector3(0, -20000, 0);
-        (List<float> Faces, List<float> Edges, List<float> Hidden) Build(PlaneOrigin o) =>
+        (List<float> Faces, List<float> Edges, List<float> Hidden, int Undrawn) Build(PlaneOrigin o) =>
             PlaneOverlay.Build(new[] { new PlaneRender(FormKey.Factory("000801:Test.esp"), PlaneKind.PortalBox, new Vector3(4000, 2, 2000),
                 Vector3.Zero, new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = o } }, eye);
         var added = Build(PlaneOrigin.Added); var moved = Build(PlaneOrigin.Moved);
@@ -262,6 +262,87 @@ public class PlaneOriginTests
             var whole = PiecesOn(added, c[a], c[b]);
             Assert.Equal(size, Assert.Single(whole), 1);                         // the added plane: one unbroken line
         }
+    }
+
+    static PlaneRender Box(float size, PlaneOrigin o) => new(FormKey.Factory("000801:Test.esp"), PlaneKind.Box, new Vector3(size, size, size), Vector3.Zero,
+        new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = o };
+
+    /// <summary>Codex Q29-B: the dash rule had no bound. A moved Box of 100 000 units with the eye 100 units off the middle of
+    /// one edge asked for a 3-unit dash every 5.7 units on that edge, about 17 500 dashes, and its hidden part the same;
+    /// a still longer piece could stop the loop advancing (a float t += period that no longer changes t). Through the one
+    /// builder the scene calls: no piece holds more than 256 dashes, seen or hidden, and a piece of 300 000 000 units ends.</summary>
+    [Fact]
+    public void Q29B_a_long_edge_near_the_eye_holds_a_bounded_number_of_dashes_seen_and_hidden()
+    {
+        var box = Box(100000f, PlaneOrigin.Moved);
+        var c = box.Corners;
+        var (ea, eb) = PlaneGeometry.BoxEdges.First();
+        var mid = (c[ea] + c[eb]) / 2;
+        var eye = mid + Vector3.Normalize(mid) * 100f;                       // 100 units out from the edge's middle
+        Assert.Equal(100f, Vector3.Distance(mid, eye), 1);
+        var built = PlaneOverlay.Build(new[] { box }, eye);
+        var near = PiecesOn(built.Edges, TexturedScene.YUp(c[ea]), TexturedScene.YUp(c[eb]));
+        Assert.True(near.Count is >= 3 and <= 256, $"a moved 100000-unit edge 100 units from the eye is {near.Count} dashes");
+        var hiddenNear = PiecesOn(built.Hidden, TexturedScene.YUp(c[ea]), TexturedScene.YUp(c[eb]));
+        Assert.True(hiddenNear.Count is >= 3 and <= 256, $"its hidden part is {hiddenNear.Count} dashes");
+        Assert.True(Dashes(built.Edges) <= 12 * 256 && Dashes(built.Hidden) <= 12 * 256, $"the box is {Dashes(built.Edges)} seen and {Dashes(built.Hidden)} hidden dashes");
+        // a piece long enough that float t += 5.7 stops advancing at t = 134217728: the build ends, within the bound
+        var far = new List<float>();
+        TexturedScene.Overlay.DashedPolyline(far, new[] { Vector3.Zero, new Vector3(3e8f, 0, 0) }, Vector3.One, 1f, new Vector3(1.5e8f, 100, 0),
+                                             PlaneOverlay.MovedDash, crossed: true, minDashes: PlaneOverlay.MovedMinDashes);
+        Assert.True(Dashes(far) is >= 3 and <= 256, $"a 300000000-unit piece is {Dashes(far)} dashes");
+        Assert.Equal(256, TexturedScene.Overlay.MaxDashes);                  // the bound the comments above name
+        Assert.Equal(0, built.Undrawn);
+    }
+
+    /// <summary>Codex Q29-B: a 1-unit edge at X = 10 000 000, where a float steps by 1, cannot be cut into three dashes: its
+    /// local cuts round to two zero-length dashes and one dash of the whole edge. No dash of zero length is drawn, and the
+    /// edge is never drawn as one unbroken line in the moved style.</summary>
+    [Fact]
+    public void Q29B_an_edge_too_short_to_cut_at_its_position_is_not_drawn_as_zero_length_or_whole_dashes()
+    {
+        Vector3 a = new(1e7f, 0, 0), b = new(1e7f + 1, 0, 0);
+        Assert.Equal(1f, b.X - a.X);                                         // the fixture: one float step long
+        var dst = new List<float>();
+        int undrawn = TexturedScene.Overlay.DashedPolyline(dst, new[] { a, b }, Vector3.One, 1f, new Vector3(1e7f, -500, 0),
+                                                           PlaneOverlay.MovedDash, crossed: true, minDashes: PlaneOverlay.MovedMinDashes);
+        var pieces = PiecesOn(dst, TexturedScene.YUp(a), TexturedScene.YUp(b));
+        Assert.True(pieces.All(l => l > 0), $"a 1-unit edge at X 10000000 is drawn as dashes of {string.Join(", ", pieces)}");
+        Assert.True(pieces.Count is 0 or >= 3 && pieces.Sum() < 0.9f, $"a 1-unit edge at X 10000000 is drawn as {pieces.Count} dash(es) covering {pieces.Sum()}");
+        // left out, and counted so the scene's log says so; the same edge near the origin is cut as usual
+        Assert.Equal(1, undrawn);
+        var near = new List<float>();
+        Assert.Equal(0, TexturedScene.Overlay.DashedPolyline(near, new[] { Vector3.Zero, Vector3.UnitX }, Vector3.One, 1f, new Vector3(0, -500, 0),
+                                                             PlaneOverlay.MovedDash, crossed: true, minDashes: PlaneOverlay.MovedMinDashes));
+        Assert.Equal(3, PiecesOn(near, Vector3.Zero, TexturedScene.YUp(Vector3.UnitX)).Count);
+        // the boundary at the edge of a Skyrim worldspace (262 144, where a float steps by 1/32): a 5-unit edge is still cut
+        var edge = new List<float>(); Vector3 w = new(262144f, 0, 0);
+        Assert.Equal(0, TexturedScene.Overlay.DashedPolyline(edge, new[] { w, w + 5 * Vector3.UnitX }, Vector3.One, 1f, w - 500 * Vector3.UnitY,
+                                                             PlaneOverlay.MovedDash, crossed: true, minDashes: PlaneOverlay.MovedMinDashes));
+        Assert.Equal(3, PiecesOn(edge, TexturedScene.YUp(w), TexturedScene.YUp(w + 5 * Vector3.UnitX)).Count);
+    }
+
+    /// <summary>Codex Q29-B: the eye exactly at an edge's middle (a zero view vector) and the eye on a vertical edge's own line
+    /// gave the ribbon no direction across it: NaN vertices, or a crossed quad normalised from zero. Every plane style builds
+    /// finite geometry there.</summary>
+    [Fact]
+    public void Q29B_an_eye_at_an_edges_middle_or_on_its_line_builds_finite_geometry()
+    {
+        var c = Box(300f, PlaneOrigin.Moved).Corners;
+        var (ea, eb) = PlaneGeometry.BoxEdges.First();
+        var (va, vb) = PlaneGeometry.BoxEdges.First(e => MathF.Abs(c[e.Item1].X - c[e.Item2].X) < 1e-3f && MathF.Abs(c[e.Item1].Y - c[e.Item2].Y) < 1e-3f);
+        var top = c[va].Z > c[vb].Z ? c[va] : c[vb];
+        foreach (var (eye, where) in new[] { ((c[ea] + c[eb]) / 2, "at an edge's middle"), (top + new Vector3(0, 0, 500), "500 units above a vertical edge") })
+            foreach (var o in new[] { PlaneOrigin.Moved, PlaneOrigin.Added, PlaneOrigin.Standing, PlaneOrigin.Inherited })
+            {
+                var built = PlaneOverlay.Build(new[] { Box(300f, o) }, eye);
+                foreach (var (layer, d) in new[] { ("seen", built.Edges), ("hidden", built.Hidden) })
+                {
+                    int bad = d.Count(f => !float.IsFinite(f));
+                    Assert.True(bad == 0, $"a {o} box with the eye {where}: {bad} of {d.Count} {layer} floats are not finite");
+                    Assert.True(d.Count > 0, $"a {o} box with the eye {where} has no {layer} edge");
+                }
+            }
     }
 
     /// <summary>R73 (d): the part of a plane's edge something stands in front of is drawn in its own layer, and the draw loop
