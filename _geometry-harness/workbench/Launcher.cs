@@ -610,6 +610,7 @@ internal sealed class Launcher : IAsyncDisposable
     KeptNote Refused(KeptNote why, int attempt, string what, LauncherSettings now)
     {
         var held = why with { Held = true };
+        if (attempt < _wroteAt) return held;   // Q18: older than the last write, which kept everything it asked for
         HashSet<string> differ;
         if (_lastKnown is { } known) differ = Differ(known, now);
         else
@@ -618,7 +619,12 @@ internal sealed class Launcher : IAsyncDisposable
             _lastAttempt = now;
             differ = new HashSet<string>(_sinceWrite, StringComparer.Ordinal);
         }
-        if (differ.Count == 0) differ.Add(NotKeptFact.Unnamed + what);   // a refusal with no setting known to differ: said as the change it was
+        if (differ.Count == 0)
+        {
+            // SC-3: every setting is back to what this session last read or wrote, so nothing is outstanding
+            if (_lastKnown is not null && _notKeptPaths.Count > 0) { _notKeptPaths.Clear(); SetNotKept(null); return held; }
+            differ.Add(NotKeptFact.Unnamed + what);   // a refusal with no setting known to differ: said as the change it was
+        }
         _notKeptPaths.RemoveAll(p => !differ.Contains(p) && !p.StartsWith(NotKeptFact.Unnamed, StringComparison.Ordinal));
         foreach (var p in differ.OrderBy(p => p, StringComparer.Ordinal)) if (!_notKeptPaths.Contains(p)) _notKeptPaths.Add(p);
         SetNotKept(new NotKeptFact(_notKeptPaths.ToList(), why));
