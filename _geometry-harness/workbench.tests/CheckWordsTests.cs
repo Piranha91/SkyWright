@@ -576,14 +576,22 @@ public sealed class CheckWordsTests
     /// <see cref="BundleConflicts.Compare"/>: no row of the check is then known to be in both load orders or only with the
     /// mods. The receipt is changed in the copy after the bundle was verified: a receipt so changed before opening is refused
     /// by the verifier.</summary>
-    static Func<BundleConflicts.Compared, BundleConflicts.Compared> RejectedDiff(string dir) => _ =>
+    /// W1f (RW1e-2, Codex Q19): <see cref="BundleConflicts.Compare"/> is handed both arms' verified emits, as the reader hands
+    /// them, so only the rejection leaves the rows not established (a comparison that ignored it would place each row).
+    static Func<BundleConflicts.Compared, BundleConflicts.Compared> RejectedDiff(string dir, BundleConflicts? whole = null) => _ =>
     {
         var p = Path.Combine(dir, "receipts", Check + "__candidate-01__diff.json");
         var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(p))!;
         Assert.True(node["validation"]!["accepted"]!.GetValue<bool>(), "what the fixture holds: the scan's comparison was accepted");
         node["validation"]!["accepted"] = false;
         File.WriteAllText(p, node.ToJsonString());
-        return BundleConflicts.Compare(dir, Check, "candidate-01", new List<string>(), () => null, () => null);
+        if (whole is null) return null!;
+        using var v = JsonDocument.Parse(File.ReadAllText(whole.VerifyPath));
+        string Resolved(string receipt) => Path.Combine(dir, v.RootElement.GetProperty("receiptOutputs").EnumerateArray()
+            .First(e => e.GetProperty("receipt").GetString() == receipt && e.GetProperty("recordedPath").GetString()!.EndsWith(".json")).GetProperty("path").GetString()!);
+        string baseEmit = Resolved(Check + "__baseline__arm"), armEmit = Resolved(Check + "__candidate-01__arm");
+        Assert.True(File.Exists(baseEmit) && File.Exists(armEmit), "what the fixture holds: both arms' verified emits");
+        return BundleConflicts.Compare(dir, Check, "candidate-01", new List<string>(), () => baseEmit, () => armEmit);
     };
 
     /// <summary>W1e (RW1d-3; Codex Q19: "membership and judgment are independent axes… count only judged eligible clashes"):
@@ -600,7 +608,7 @@ public sealed class CheckWordsTests
     public void W1e_a_row_not_compared_naming_a_checked_plugin_is_counted_only_when_judged(PhysicalState? physical)
     {
         static bool SA(Conflict c) => new[] { c.A, c.B }.Order(StringComparer.Ordinal).SequenceEqual(new[] { "A.esp", "S.esp" });
-        var (off, on) = DrawnOn("other-mods/others-scan.zip", variant: (dir, whole) => Restated(dir, whole, physical, RejectedDiff(dir), SA));
+        var (off, on) = DrawnOn("other-mods/others-scan.zip", variant: (dir, whole) => Restated(dir, whole, physical, RejectedDiff(dir, whole), SA));
         bool judged = physical == PhysicalState.Holds;
         string sa = off.Lines.SingleOrDefault(l => l.Contains("(S.esp)") && l.Contains("(A.esp)")) ?? "";
         Assert.Equal(judged ? 3 : 2, off.Counted);
@@ -620,7 +628,7 @@ public sealed class CheckWordsTests
     public void W1e_a_row_not_compared_naming_the_mods_winning_plugin_is_the_mods()
     {
         BundleConflicts? read = null;
-        var (off, on) = DrawnOn("other-mods/w1d-scan.zip", variant: (dir, whole) => read = Restated(dir, whole, PhysicalState.Holds, RejectedDiff(dir)));
+        var (off, on) = DrawnOn("other-mods/w1d-scan.zip", variant: (dir, whole) => read = Restated(dir, whole, PhysicalState.Holds, RejectedDiff(dir, whole)));
         static bool DupThird(ConflictRow r) => new[] { r.A, r.B }.Order(StringComparer.Ordinal).SequenceEqual(new[] { "Dup.esp", "Third.esp" });
         // what the fixture builds: every row of the check is not established, and Dup.esp's provider is S
         Assert.All(read!.Rows, r => Assert.Null(r.NewOnArm));
@@ -641,7 +649,7 @@ public sealed class CheckWordsTests
     [Fact]
     public void W1e_a_rejected_differential_leaves_every_row_not_compared()
     {
-        var (_, on) = DrawnOn("other-mods/others-scan.zip", variant: (dir, whole) => Restated(dir, whole, PhysicalState.Holds, RejectedDiff(dir)));
+        var (_, on) = DrawnOn("other-mods/others-scan.zip", variant: (dir, whole) => Restated(dir, whole, PhysicalState.Holds, RejectedDiff(dir, whole)));
         Assert.Equal("also list clashes between other plugins: none in the cells this scan checked", on.Box);
         Assert.DoesNotContain(on.Lines, l => l.StartsWith("Clashes between other plugins"));
         Assert.Contains("2 more row(s) could not be compared with your load order without the mods", on.Lines);
