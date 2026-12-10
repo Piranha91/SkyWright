@@ -28,19 +28,19 @@ public class PaletteTests
             Assert.Null(LauncherSettings.Save(path, s with { Colours = Palette.ToSettings() }));
             Assert.DoesNotContain("\"colours\"", File.ReadAllText(path), StringComparison.Ordinal);   // all defaults: nothing written
 
-            Assert.Equal("What a drop landed on: #11AA22", Palette.Set(Palette.Role.DropLanded, "11aa22"));
+            Assert.Equal("Navcut box: #11AA22", Palette.Set(Palette.Role.Navcut, "11aa22"));
             Palette.Set(Palette.Role.Navmesh, "#4073FF");                                             // its default: not a change
             Assert.False(Palette.IsChanged(Palette.Role.Navmesh));
             Assert.Null(LauncherSettings.Save(path, s with { Colours = Palette.ToSettings() }));
             var text = File.ReadAllText(path);
-            Assert.Contains("\"DropLanded\": \"#11AA22\"", text, StringComparison.Ordinal);
+            Assert.Contains("\"Navcut\": \"#11AA22\"", text, StringComparison.Ordinal);
             Assert.DoesNotContain("Navmesh", text, StringComparison.Ordinal);
 
             Palette.ResetAll();
-            Assert.Equal("#FF991A", Palette.Hex(Palette.Role.DropLanded));
+            Assert.Equal("#1ACCB2", Palette.Hex(Palette.Role.Navcut));
             Assert.Null(Palette.FromSettings(LauncherSettings.Load(path).Settings!.Colours));          // as after a restart
-            Assert.Equal("#11AA22", Palette.Hex(Palette.Role.DropLanded));
-            Assert.Equal(new OpenTK.Mathematics.Vector3(0x11 / 255f, 0xAA / 255f, 0x22 / 255f), ViewTints.LandedColour);   // drawn in it
+            Assert.Equal("#11AA22", Palette.Hex(Palette.Role.Navcut));
+            Assert.Equal(new OpenTK.Mathematics.Vector3(0x11 / 255f, 0xAA / 255f, 0x22 / 255f), Palette.Gl(Palette.Role.Navcut));   // drawn in it
         }
         finally { Palette.ResetAll(); Directory.Delete(dir, recursive: true); }
     }
@@ -87,11 +87,11 @@ public class PaletteTests
         {
             Palette.ResetAll();
             Assert.Empty(Palette.Warnings());
-            Palette.Set(Palette.Role.Candidate3, "#FF9A20");                                          // near what a drop landed on
+            Palette.Set(Palette.Role.Candidate3, "#FFE020");                                          // near the overlap's yellow
             var w = Palette.Warnings();
-            Assert.True(w.TryGetValue(Palette.Role.Candidate3, out var said), "no warning beside candidate place 3, though it is near what a drop landed on");
-            Assert.Equal("close to what a drop landed on, shown with it; they may be hard to tell apart.", said);
-            Assert.True(w.ContainsKey(Palette.Role.DropLanded));
+            Assert.True(w.TryGetValue(Palette.Role.Candidate3, out var said), "no warning beside candidate place 3, though it is near the overlap's colour");
+            Assert.Equal("close to where the two objects overlap: the crossing band and the buried part, shown with it; they may be hard to tell apart.", said);
+            Assert.True(w.ContainsKey(Palette.Role.Overlap));
             Palette.Reset(Palette.Role.Candidate3);                                                   // back to apart
             Assert.Empty(Palette.Warnings());
             Palette.Set(Palette.Role.TriggerVolume, "#A673FF");                                       // the editor marker's violet, shown with it
@@ -150,14 +150,45 @@ public class PaletteTests
         {
             Palette.ResetAll();
             Assert.Null(LauncherSettings.Save(path, new LauncherSettings(inst, "Test Drive", game, null, null,
-                Colours: new Dictionary<string, string> { ["DropLanded"] = "#11AA22", ["Sparkle"] = "#FFFFFF" })));
+                Colours: new Dictionary<string, string> { ["Navcut"] = "#11AA22", ["Sparkle"] = "#FFFFFF" })));
             var said = await new Launcher { SettingsPath = path }.RestoreAsync();
             Assert.Equal("restored the last session: profile 'Test Drive'; the settings file's colours could not all be used ('Sparkle' names no colour), so that one keeps its default", said);
-            Assert.Equal("#11AA22", Palette.Hex(Palette.Role.DropLanded));
+            Assert.Equal("#11AA22", Palette.Hex(Palette.Role.Navcut));
             var back = LauncherSettings.Load(path).Settings!.Colours;                // opening the profile wrote the settings back
             Assert.True(back is not null, "the settings written back hold no colours");
-            Assert.Equal("#11AA22", back!["DropLanded"]);
+            Assert.Equal("#11AA22", back!["Navcut"]);
             Assert.False(back.ContainsKey("Sparkle"));
+        }
+        finally { Palette.ResetAll(); Directory.Delete(root, recursive: true); }
+    }
+
+    /// <summary>RDX-3, through the real path: a settings file saved while the branch's Drop had its "what a drop landed on"
+    /// colour still loads at start-up without a word about it, its other colours are taken, and the retired entry is not
+    /// written back. The Settings tab no longer offers that colour, nor says "or of a drop".</summary>
+    [Fact]
+    public async Task A_settings_file_holding_the_retired_drop_colour_loads_without_a_word_and_drops_it()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "sw-palette-retired-" + Guid.NewGuid().ToString("N"));
+        var inst = Path.Combine(root, "inst"); var game = Path.Combine(root, "game"); var mods = Path.Combine(root, "mods"); var profiles = Path.Combine(root, "profiles");
+        Directory.CreateDirectory(Path.Combine(game, "Data")); Directory.CreateDirectory(Path.Combine(mods, "Example")); Directory.CreateDirectory(Path.Combine(profiles, "Test Drive"));
+        Directory.CreateDirectory(inst);
+        File.WriteAllText(Path.Combine(profiles, "Test Drive", "modlist.txt"), "+Example\n");
+        File.WriteAllText(Path.Combine(inst, "ModOrganizer.ini"), $"[General]\nselected_profile=Test Drive\n[Settings]\nmod_directory={mods}\nprofiles_directory={profiles}\n");
+        var path = Path.Combine(root, LauncherSettings.FileName);
+        try
+        {
+            Palette.ResetAll();
+            Assert.Null(LauncherSettings.Save(path, new LauncherSettings(inst, "Test Drive", game, null, null,
+                Colours: new Dictionary<string, string> { ["DropLanded"] = "#11AA22", ["Navmesh"] = "#102030" })));
+            Assert.Contains("\"DropLanded\": \"#11AA22\"", File.ReadAllText(path), StringComparison.Ordinal);   // the file really holds it
+            var said = await new Launcher { SettingsPath = path }.RestoreAsync();
+            Assert.Equal("restored the last session: profile 'Test Drive'", said);
+            Assert.Equal("#102030", Palette.Hex(Palette.Role.Navmesh));
+            var back = LauncherSettings.Load(path).Settings!.Colours;
+            Assert.True(back is not null, "the settings written back hold no colours");
+            Assert.Equal("#102030", back!["Navmesh"]);
+            Assert.False(back.ContainsKey("DropLanded"));
+            Assert.DoesNotContain(Palette.Roles, r => r.Words.Contains("drop", StringComparison.OrdinalIgnoreCase));
         }
         finally { Palette.ResetAll(); Directory.Delete(root, recursive: true); }
     }
@@ -185,14 +216,14 @@ public class PaletteTests
 
                 var c3 = Hex("Candidate place 3");
                 Assert.False(Reset("Candidate place 3").IsEnabled);
-                Type(c3, "#ff9a20");
-                Assert.Equal("#FF9A20", Palette.Hex(Palette.Role.Candidate3));
-                Assert.Equal("#FF9A20", c3.Text);
+                Type(c3, "#ffe020");
+                Assert.Equal("#FFE020", Palette.Hex(Palette.Role.Candidate3));
+                Assert.Equal("#FFE020", c3.Text);
                 Assert.True(Reset("Candidate place 3").IsEnabled);
                 Assert.Equal(Visibility.Visible, Warning(c3).Visibility);
-                Assert.Equal("close to what a drop landed on, shown with it; they may be hard to tell apart.", Warning(c3).Text);
-                Assert.Equal(Visibility.Visible, Warning(Hex("What a drop landed on")).Visibility);
-                Assert.Equal("Candidate place 3: #FF9A20.", ColoursSettings.Says.Text);
+                Assert.Equal("close to where the two objects overlap: the crossing band and the buried part, shown with it; they may be hard to tell apart.", Warning(c3).Text);
+                Assert.Equal(Visibility.Visible, Warning(Hex("Where the two objects overlap: the crossing band and the buried part")).Visibility);
+                Assert.Equal("Candidate place 3: #FFE020.", ColoursSettings.Says.Text);
                 Shot(host, ui, "D64-colours-near");
 
                 Type(Hex("The navmesh layer"), "#12345");

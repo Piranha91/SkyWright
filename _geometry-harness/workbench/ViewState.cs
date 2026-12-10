@@ -430,9 +430,6 @@ internal sealed class ViewTints : IRenderOverlay
     internal ViewState? State;
     int _version = -1;
     List<float> _ghost = new(), _tint = new(), _nav = new();
-    /// <summary>The palette's "landed on" colour (item 64's Colours setting). Nothing draws it since Drop went back to main's
-    /// (DX); the role and this read stay so a saved settings file keeps its meaning.</summary>
-    internal static OpenTK.Mathematics.Vector3 LandedColour => Palette.Gl(Palette.Role.DropLanded);
     /// <summary>The green navmesh under the selected object (item 51: it follows the Navmesh button).</summary>
     internal static OpenTK.Mathematics.Vector3 NavUnderColour => NavColour;
     IReadOnlyList<(int N, List<float> Triangles)> _candidates = Array.Empty<(int, List<float>)>();

@@ -11,7 +11,7 @@ internal static class Palette
 {
     internal enum Role
     {
-        Selected, Candidate1, Candidate2, Candidate3, OtherObject, Overlap, InTheWay, Walkable, Navmesh, DropLanded,
+        Selected, Candidate1, Candidate2, Candidate3, OtherObject, Overlap, InTheWay, Walkable, Navmesh,
         NavCompareMine, NavCompareOther, Navcut, CellBorder, CellFence, HandleHot, RowBox, SetAside,
         HandleX, HandleY, HandleZ, CollisionBox, TriggerVolume, OcclusionPlane, MarkerNoModelRead, DragonLanding,
     }
@@ -27,10 +27,9 @@ internal static class Palette
         new(Role.Candidate3, "Candidate place 3", "#D9FFFF", "candidate 3"),
         new(Role.OtherObject, "The other object of the clash (and where a removed light stood)", "#FF00FF", "the other object"),
         new(Role.Overlap, "Where the two objects overlap: the crossing band and the buried part", "#FFE60D", "overlap"),
-        new(Role.InTheWay, "What is in the way: of the test path, or of a drop", "#F22626", "in the way"),
+        new(Role.InTheWay, "What is in the way of the test path", "#F22626", "in the way"),
         new(Role.Walkable, "Walkable: the test path, and the navmesh under the selected object", "#33FF4C", "walkable"),
         new(Role.Navmesh, "The navmesh layer", "#4073FF", "navmesh"),
-        new(Role.DropLanded, "What a drop landed on", "#FF991A", "landed on"),
         new(Role.NavCompareMine, "Navmesh comparison: the checked mod's version", "#E69F00", "the checked mod's navmesh"),
         new(Role.NavCompareOther, "Navmesh comparison: the other plugin's version", "#8A4DFF", "the other plugin's navmesh"),
         new(Role.Navcut, "Navcut box", "#1ACCB2", "navcut box"),
@@ -50,6 +49,11 @@ internal static class Palette
     };
 
     static readonly Dictionary<Role, string> Chosen = new();
+
+    /// <summary>Roles an earlier SkyWright had and this one draws nothing in: a settings file that still holds one loads
+    /// without a word, and the entry is not written back. DropLanded: what the branch's Drop landed on (main's Drop marks
+    /// nothing).</summary>
+    static readonly HashSet<string> Retired = new(StringComparer.Ordinal) { "DropLanded" };
 
     /// <summary>The role's colour in use: the modder's choice, else the default.</summary>
     internal static string Hex(Role r) => Chosen.TryGetValue(r, out var h) ? h : Info(r).Default;
@@ -85,6 +89,7 @@ internal static class Palette
         var bad = new List<string>();
         foreach (var (name, hex) in saved ?? new Dictionary<string, string>())
         {
+            if (Retired.Contains(name)) continue;
             if (!Enum.TryParse<Role>(name, ignoreCase: false, out var r) || !Enum.IsDefined(r)) { bad.Add($"'{name}' names no colour"); continue; }
             if (Normal(hex) is not { } h) { bad.Add($"{Info(r).Words} is '{hex}', not a colour"); continue; }
             if (h != Info(r).Default) Chosen[r] = h;
@@ -97,7 +102,7 @@ internal static class Palette
     /// <summary>Roles seen together in one view whose colours are near enough to be mistaken (item 64 (3)).</summary>
     internal static readonly IReadOnlyList<Role[]> SeenTogether = new[]
     {
-        new[] { Role.Selected, Role.OtherObject, Role.Overlap, Role.InTheWay, Role.Walkable, Role.Navmesh, Role.DropLanded, Role.SetAside,
+        new[] { Role.Selected, Role.OtherObject, Role.Overlap, Role.InTheWay, Role.Walkable, Role.Navmesh, Role.SetAside,
                 Role.Candidate1, Role.Candidate2, Role.Candidate3 },
         new[] { Role.NavCompareMine, Role.NavCompareOther, Role.Selected, Role.Walkable },
         new[] { Role.Navcut, Role.CollisionBox, Role.TriggerVolume, Role.MarkerNoModelRead, Role.DragonLanding, Role.Selected },
