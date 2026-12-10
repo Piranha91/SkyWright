@@ -57,18 +57,27 @@ public static class ScanPlugins
     /// so a mod none of whose plugins was checked is never said to have been; every ticked mod when none qualifies (a scan
     /// with no record of a plugin choice). The scope sentence names mods by this rule; the Start tab's finished line by
     /// <see cref="ClashNamed"/>.</summary>
-    public static List<string> Named(IReadOnlyList<string> ticked, IReadOnlyList<ScanPluginsMod> record) => Chosen(ticked, record, Words);
-
-    /// <summary>RW1-1: the ticked mods the Start tab's finished line names, chosen as <see cref="Named"/> chooses them, each in
-    /// <see cref="ClashWords"/>, the words for what its count is about.</summary>
-    public static List<string> ClashNamed(IReadOnlyList<string> ticked, IReadOnlyList<ScanPluginsMod> record) => Chosen(ticked, record, ClashWords);
-
-    static List<string> Chosen(IReadOnlyList<string> ticked, IReadOnlyList<ScanPluginsMod> record, Func<ScanPluginsMod, string> words)
+    public static List<string> Named(IReadOnlyList<string> ticked, IReadOnlyList<ScanPluginsMod> record)
     {
         var by = new Dictionary<string, ScanPluginsMod>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in record) by.TryAdd(r.Mod, r);
         var named = ticked.Where(m => by.TryGetValue(m, out var r) && r.Checked.Count > 0).ToList();
-        return (named.Count > 0 ? named : ticked).Select(m => by.TryGetValue(m, out var r) ? words(r) : m).ToList();
+        return (named.Count > 0 ? named : ticked).Select(m => by.TryGetValue(m, out var r) ? Words(r) : m).ToList();
+    }
+
+    /// <summary>RW1-1, RW1-3: what the Start tab's finished line names, from a scan's record (never empty; a scan with no
+    /// record names its ticks): each ticked mod the scan compared something of as the mod's own, in the order ticked, in
+    /// <see cref="ClashWords"/>. Compared: a plugin it checks as the mod's; the mod's own copy of a plugin it does not check,
+    /// compared where a checked plugin's cells are (<see cref="UnseenLines"/>). When the record shows nothing of any ticked
+    /// mod compared, one entry that says so of them all ("X (none of its plugins checked)"), never the ticks alone.</summary>
+    public static List<string> ClashNamed(IReadOnlyList<string> ticked, IReadOnlyList<ScanPluginsMod> record)
+    {
+        var by = new Dictionary<string, ScanPluginsMod>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in record) by.TryAdd(r.Mod, r);
+        bool anyChecked = record.Any(r => r.Checked.Count > 0);
+        var named = ticked.Where(m => by.TryGetValue(m, out var r) && (r.Checked.Count > 0 || anyChecked && r.NotSeen.Any(u => !u.Replaced)))
+                          .Select(m => ClashWords(by[m])).ToList();
+        return named.Count > 0 ? named : [$"{Names(ticked)} (none of {(ticked.Count == 1 ? "its" : "their")} plugins checked)"];
     }
 
     /// <summary>RW1-1: a ticked mod named in a sentence about the clashes a scan counts as the mod's (the Start tab's finished

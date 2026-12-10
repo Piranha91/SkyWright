@@ -290,9 +290,33 @@ public sealed class CheckWordsTests
     [Fact]
     public void RW1_1_the_finished_line_names_the_mod_when_its_count_holds_a_clash_of_a_plugin_of_it_not_checked()
     {
-        var run = Path.Combine(Path.GetTempPath(), "rw11-" + Guid.NewGuid().ToString("N"));
+        var (line, rows) = FinishedOn(Path.Combine("shadow-scan", "bundle-P.zip"), "Sel");
+        // what the fixture builds: the two rows the list shows, one of them Dup.esp's, which the scan did not check as Sel's
+        Assert.Equal("Dup.esp x Third.esp; Sel.esp x Third.esp", rows);
+        Assert.Equal("1 check found 2 clashes between Sel and your load order.", line);
+    }
+
+    /// <summary>RW1-3: when the scan's record shows nothing of the ticked mods checked as theirs and the scan still ran, the
+    /// finished line says so, never the ticks alone. A real runcontrol scan (fixtures/mesh-scan/xbsa.zip) of round5/w1b/inst-xbsa:
+    /// X ticked alone, X.esp replaced by MO2's overwrite copy, X's archive loading beside that copy, so the scan was not
+    /// refused (ScopeRules.NothingChecked). Through the same path as RW1-1; ungated.</summary>
+    [Fact]
+    public void RW1_3_a_scan_that_checked_no_plugin_of_the_ticked_mods_says_so_in_the_finished_line()
+    {
+        var (line, rows) = FinishedOn(Path.Combine("mesh-scan", "xbsa.zip"), "X");
+        Assert.Equal("", rows);
+        Assert.Equal("No check found a clash between X (none of its plugins checked) and your load order.", line);
+    }
+
+    /// <summary>A real scan bundle (zipped whole) opened as the app opens it, with the scan's own ledger and object overlap
+    /// receipts where the run keeps them, the mods ticked whole in the order given; the Start tab's finished line, through
+    /// <see cref="Launcher.ScanMod"/>, <see cref="Launcher.Clashes"/> and <see cref="StartPage.FinishedLine"/>, and the rows the
+    /// Conflicts list shows ("A x B", sorted, joined by "; ").</summary>
+    static (string Line, string Rows) FinishedOn(string zip, params string[] mods)
+    {
+        var run = Path.Combine(Path.GetTempPath(), "w1b-" + Guid.NewGuid().ToString("N"));
         var bundle = Path.Combine(run, "run", "bundle", "evidence");
-        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", "shadow-scan", "bundle-P.zip"), bundle);
+        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", zip), bundle);
         // the scan's own ledger and the one check's receipts, which the bundle carries, where the run keeps them
         var eval = Path.Combine(run, "run", "evaluation");
         Directory.CreateDirectory(Path.Combine(eval, "receipts"));
@@ -315,13 +339,12 @@ public sealed class CheckWordsTests
             var l = new Launcher();
             void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);
             Set(nameof(Launcher.RunFolder), run); Set(nameof(Launcher.RunTask), Task.CompletedTask);
-            l.RunMods.Add("Sel"); l.RunWords.Add("Sel"); l.RunChecks.Add(Check);   // as the main button starts it: Sel ticked whole, object overlap
+            l.RunMods.AddRange(mods); l.RunWords.AddRange(mods); l.RunChecks.Add(Check);   // as the main button starts it: ticked whole, object overlap
             Set(nameof(Launcher.RunBundle), bundle); Set(nameof(Launcher.RunState), "done");
-            // what the fixture builds: the two rows the list shows, one of them Dup.esp's, which the scan did not check as Sel's
-            Assert.Equal("Dup.esp x Third.esp; Sel.esp x Third.esp", string.Join("; ", Shell.Visible.Select(r => $"{r.Row.A} x {r.Row.B}").Order(StringComparer.Ordinal)));
+            var rows = string.Join("; ", Shell.Visible.Select(r => $"{r.Row.A} x {r.Row.B}").Order(StringComparer.Ordinal));
             var cl = l.Clashes();
             var m = l.Pipeline(cl?.Per);
-            Assert.Equal("1 check found 2 clashes between Sel and your load order.", StartPage.FinishedLine(l.ScanMod!, m, StartPage.WithClashes(m, cl), cl?.Total, l.OwnIssues()));
+            return (StartPage.FinishedLine(l.ScanMod!, m, StartPage.WithClashes(m, cl), cl?.Total, l.OwnIssues()), rows);
         }
         finally
         {
