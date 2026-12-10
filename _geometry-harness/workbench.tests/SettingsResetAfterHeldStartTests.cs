@@ -87,7 +87,7 @@ public class SettingsResetAfterHeldStartTests : IDisposable
                 Assert.Equal("Every colour is back to its default. Your saved settings are back, with this change.  ?", SettingsSaveSaidTests.Shown(ColoursSettings.Says));
                 Assert.StartsWith("They could not be read when SkyWright started.", (string)ColoursSettings.Says.ToolTip);
             }
-            finally { Shell.Launcher.SettingsPath = was; }
+            finally { Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession(); }
         });
     }
 
@@ -114,7 +114,7 @@ public class SettingsResetAfterHeldStartTests : IDisposable
                 Assert.Equal("#123456", s.Colours?.GetValueOrDefault("Navmesh"));
                 Assert.Equal("#123456", Palette.Hex(Palette.Role.Navmesh));
             }
-            finally { ViewChoices.Changed -= Workbench.Program.RememberViewChoice; Shell.Launcher.SettingsPath = was; }
+            finally { ViewChoices.Changed -= Workbench.Program.RememberViewChoice; Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession(); }
         });
     }
 
@@ -146,7 +146,7 @@ public class SettingsResetAfterHeldStartTests : IDisposable
                              SettingsSaveSaidTests.Shown(ControlsSettings.Says));
                 Assert.Contains("take back the last staged edit: Ctrl+U already does \"hide or show the move handle\"", (string)ControlsSettings.Says.ToolTip);
             }
-            finally { Shell.Launcher.SettingsPath = was; }
+            finally { Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession(); }
         });
     }
 

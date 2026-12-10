@@ -387,7 +387,7 @@ public sealed class FindingsTests
             Assert.Equal("Ctrl+U", ViewGestures.Keys(ViewGestures.Act.Undo));
             Assert.True(ViewLayers.IsOn(Layer.Markers));
         }
-        finally { Shell.Launcher.SettingsPath = was; Defaults(); }
+        finally { Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession(); Defaults(); }
     }
 
     /// <summary>Opens a bundle as the window does (OpenBundle, on an STA thread) and returns its answer or the failure.</summary>

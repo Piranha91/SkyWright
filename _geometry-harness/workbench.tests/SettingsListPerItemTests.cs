@@ -65,7 +65,7 @@ public class SettingsListPerItemTests : IDisposable
                 after = LauncherSettings.Load(SettingsFile).Settings!.View;
             }
             catch (Exception ex) { failed = ex; }
-            finally { ViewChoices.Changed -= Workbench.Program.RememberViewChoice; Shell.Launcher.SettingsPath = was; }
+            finally { ViewChoices.Changed -= Workbench.Program.RememberViewChoice; Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession(); }
         });
         if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
         return after;

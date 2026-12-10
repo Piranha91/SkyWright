@@ -44,7 +44,7 @@ public sealed class NotSavedWordsTests : IDisposable
         Assert.Equal("Not saved yet: another program has the settings file open.", said?.Line);
         Assert.Contains("Your change is in use now." + After + "that program closes the file" + Lost, said?.More);
         Assert.DoesNotContain("kept", said!.Line, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(said.Line, l.SettingsNote);                                // the Start line says the same
+        Assert.Equal("Far grid not saved yet: " + said.Line["Not saved yet: ".Length..], l.SettingsNote);   // the Start line: the one fact, named (SC-5)
     }
 
     [Fact]

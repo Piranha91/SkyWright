@@ -22,6 +22,7 @@ internal static class Shell
     internal static IReadOnlyList<RankedFinding> Findings = Array.Empty<RankedFinding>();
     /// <summary>The launcher (manual mode): the Start tab and the state tools drive this one instance.</summary>
     internal static readonly Launcher Launcher = new();
+    static Shell() { Workbench.Launcher.NotKeptChanged += RedrawForFact; }   // SC-1: the banner shows the fact as it is now
     internal static TabControl? Tabs;
     /// <summary>The navmesh repair of a Findings row: the open bundle's arm order, the write target, this checkout's navownprobe
     /// (and its navedit, for a plan that carries a set).</summary>
@@ -625,11 +626,14 @@ internal static class Shell
 
     /// <summary>One short line on the banner; <paramref name="more"/>, the reason or the detail, is behind a "?" in its
     /// tooltip (Piranha's wording rule, feedback item 18).</summary>
+    /// <remarks>SC-1: every text the banner shows passes through here, and here alone the settings save's one not-kept fact
+    /// (<see cref="Launcher.NotKept"/>) is added to it: no caller supplies the line, so no writer can lose it. SC-6: the order is
+    /// the message of the moment first, the not-kept line after it; both wrap whole.</remarks>
     internal static void SetBanner(string text, string? more = null)
     {
         _bannerTurn++;
         _bannerOwn = (text, more is { Length: > 0 } ? more : null);
-        // RS1b-1: a change's not-kept line goes on with every later banner of the work it started, the last one too
+        // SC-4: in houseCARL mode a change's note goes on with every later banner of the work it started, the last one too
         if (_carried is { } c)
         {
             if (Launcher.Saves != c.Saves) _carried = null;           // saved since: the line is no longer true
@@ -640,25 +644,52 @@ internal static class Shell
                 if (!c.Working()) _carried = null;
             }
         }
-        _bannerSaid = text; _bannerMore = more is { Length: > 0 } ? more : null;
+        _bannerMessage = (text, more is { Length: > 0 } ? more : null);
+        DrawBanner();
+    }
+
+    /// <summary>SC-1: the banner drawn from the message of the moment and the settings save's not-kept fact as it is now; the
+    /// fact changing (set, renamed, cleared by a write) draws it again, so the line is there exactly while the fact is.</summary>
+    static void DrawBanner()
+    {
+        var (text, more) = _bannerMessage;
+        var fact = Launcher.NotKept;
+        if (fact is not null)
+        {
+            text = text.Trim().Length == 0 ? fact.Line : Callout.Sentence(text) + " " + fact.Line;     // SC-6: message first
+            more = more is null ? fact.More : Callout.Sentence(more) + "\n\n" + fact.More;
+        }
+        _bannerSaid = text; _bannerMore = more;
         Banner.Inlines.Clear();
         Banner.Inlines.Add(new System.Windows.Documents.Run(text.Length > 0 && char.IsLower(text[0]) ? char.ToUpperInvariant(text[0]) + text[1..] : text));
         if (_bannerMore is not null)
             Banner.Inlines.Add(new System.Windows.Documents.Run("  ?") { Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Theme.Dim)) });
         Banner.ToolTip = _bannerMore is { } m ? char.ToUpperInvariant(m[0]) + m[1..] : null;
-        WorkbenchHost.Say("banner: " + text + (_bannerMore is { } said ? " | " + said : ""));
+        WorkbenchHost.Say("banner: " + text + (_bannerMore is { } said ? " | " + said.Replace('\n', ' ') : ""));
     }
+
+    /// <summary>SC-1: the fact changed: the banner is drawn again with the message it shows (on the banner's own thread).</summary>
+    static void RedrawForFact()
+    {
+        if (Banner.Dispatcher.CheckAccess()) DrawBanner();
+        else Banner.Dispatcher.BeginInvoke(DrawBanner);
+    }
+
     static string _bannerSaid = "";
     static string? _bannerMore;
+    static (string Text, string? More) _bannerMessage = ("", null);
 
     /// <summary>RS1b-1: the one owner of what the banner says after a change of the modder's (a 3D-view switch, a key, a
     /// button): the change's words (<paramref name="said"/>, may be empty), then, when it was not kept as usual, what keeping
     /// it said (<paramref name="kept"/>), in one line, its detail behind the "?". A not-kept line is then carried by every
     /// later banner while <paramref name="working"/> says the work the change started (cells built or prepared) is under
     /// way, and by the first banner after it ends; the next change said, or a write of the settings, ends it.</summary>
+    /// <remarks>SC-1: a free-mode refusal (<see cref="KeptNote.Held"/>) is not carried here: the banner adds the settings save's
+    /// fact to every text while it is outstanding. What is carried is a note that is no such fact: houseCARL mode's (SC-4).</remarks>
     internal static void SayChange(string said, string? more, KeptNote? kept, Func<bool> working)
     {
         _carried = null;
+        if (kept is { Held: true }) kept = null;
         var line = said.Length == 0 && kept is not null ? new KeptNote(Callout.Sentence(kept.Line), kept.More) : Launcher.AndKept(said, kept);
         SetBanner(line.Line, line.More ?? more);
         if (kept is { Back: false } && working()) _carried = new Carried(said, kept, working, Launcher.Saves);

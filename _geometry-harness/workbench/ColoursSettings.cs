@@ -83,8 +83,7 @@ internal static class ColoursSettings
     {
         var kept = Shell.Launcher.RememberView("this colour change", whole);   // R27: a change not kept is said here, where it was made
         var sentence = Shell.Current is { } h ? h.ColoursChanged(said) : said + ".";
-        var line = Launcher.AndKept(sentence, kept);
-        PathBox.Say(Says, Callout.Sentence(line.Line), kept is null ? Theme.Text : Theme.HeldBack, line.More);
+        PathBox.SayKept(Says, sentence, () => Shell.Launcher.KeptFor(LauncherSettings.ColoursEntry), kept);   // SC-1
         Fill();
     }
 

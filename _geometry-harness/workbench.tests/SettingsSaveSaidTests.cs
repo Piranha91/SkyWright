@@ -44,9 +44,9 @@ public class SettingsSaveSaidTests
                 Assert.Equal("#123456", Palette.Hex(Palette.Role.Navmesh));                // used now
                 Assert.False(File.Exists(path));                                            // and not kept
                 // RS1-3: one short line where the change was made, the file, the system's message and what to do behind its "?"
-                Assert.Equal("The navmesh layer: #123456. This colour change is not kept for next time: SkyWright can't save its settings.  ?", Shown(ColoursSettings.Says));
+                Assert.Equal("The navmesh layer: #123456. Not saved yet: SkyWright can't save its settings.  ?", Shown(ColoursSettings.Says));   // SC-1: the one fact
                 var more = (string)ColoursSettings.Says.ToolTip;
-                Assert.StartsWith($"The settings file '{Path.GetFullPath(path)}' could not be written (", more);
+                Assert.Contains($"\nWhy, and what to do: The settings file '{Path.GetFullPath(path)}' could not be written (", more);
                 Assert.EndsWith("). Make its folder writable, or run SkyWright from a folder you can write.", more);
                 Assert.DoesNotContain(".tmp", more);                                        // not the write's own temp file
                 Assert.DoesNotContain("Output Folder", ColoursSettings.Says.Text);
@@ -56,7 +56,7 @@ public class SettingsSaveSaidTests
             finally
             {
                 sec.RemoveAccessRule(deny); info.SetAccessControl(sec);
-                Shell.Launcher.SettingsPath = was; Palette.ResetAll();
+                Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession(); Palette.ResetAll();
             }
         });
         Directory.Delete(dir, recursive: true);

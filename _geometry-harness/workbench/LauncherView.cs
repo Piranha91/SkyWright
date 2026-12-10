@@ -169,8 +169,8 @@ internal static class LauncherView
     internal static readonly TextBlock WorkHint = new();
 
     /// <summary>Apply the Output or Work box as Enter does, saying the result under it (Browse, and the state tools' press).</summary>
-    static string ApplyOutput() { var said = PathBox.Apply(Output.Text, OutputSays, t => L.SetOutput(t), () => L.FolderKept); Fill(); return said; }
-    static string ApplyWork() { var said = PathBox.Apply(Work.Text, WorkSays, t => L.SetWorkFolder(t), () => L.FolderKept); Fill(); return said; }
+    static string ApplyOutput() { var said = PathBox.Apply(Output.Text, OutputSays, t => L.SetOutput(t), () => L.KeptFor("output")); Fill(); return said; }
+    static string ApplyWork() { var said = PathBox.Apply(Work.Text, WorkSays, t => L.SetWorkFolder(t), () => L.KeptFor("workFolder")); Fill(); return said; }
     static ScrollViewer? _settings;
 
     /// <summary>The Settings tab's content (built with the Start page, whose fields it shares).</summary>
@@ -201,8 +201,8 @@ internal static class LauncherView
             Fill();
         };
         // item 41: the folder boxes apply on Enter and on leaving them; no Set button
-        PathBox.Wire(Output, OutputSays, () => L.Output, t => L.SetOutput(t), Fill, () => L.FolderKept);
-        PathBox.Wire(Work, WorkSays, () => L.WorkFolderChosen ? L.WorkFolder : "", t => L.SetWorkFolder(t), Fill, () => L.FolderKept);
+        PathBox.Wire(Output, OutputSays, () => L.Output, t => L.SetOutput(t), Fill, () => L.KeptFor("output"));
+        PathBox.Wire(Work, WorkSays, () => L.WorkFolderChosen ? L.WorkFolder : "", t => L.SetWorkFolder(t), Fill, () => L.KeptFor("workFolder"));
         FullCheck.PreviewMouseLeftButtonDown += (_, e) => { _pressAt = DateTime.UtcNow; _pressCount = e.ClickCount; };
         FullCheck.Click += (_, _) => MainButton();
         CheckAgain.Click += (_, _) => Start(CheckAgain);
@@ -303,7 +303,7 @@ internal static class LauncherView
             if (m == L.Report && (Shell.Bundle is null || Shell.Bundle.Mode == m)) return;
             var kept = L.SetReport(m);   // R27: a choice not kept is said here, where it was made
             if (Shell.Bundle is not null) { var said = Launcher.AndKept(Shell.ApplyReport(m), kept); Say(said.Line, said.More); }
-            else if (kept is not null) Say(Callout.Sentence(kept.Line), kept.More);
+            else if (kept is { Held: false }) Say(Callout.Sentence(kept.Line), kept.More);   // SC-1: a refusal is on the settings line
             Refresh();
         };
         ModsSection.Children.Add(mainButtons);
@@ -349,7 +349,8 @@ internal static class LauncherView
         {
             if (_fillingDragon || DragonBox.SelectedIndex < 0) return;
             var said = ChooseDragonLanding(DragonLandingChoice.Items[DragonBox.SelectedIndex].Choice);
-            PathBox.Say(DragonSays, Callout.Sentence(said.Line), more: said.More);
+            if (L.Mode == "free") PathBox.SayKept(DragonSays, said.Line, () => L.KeptFor("dragonLanding"), null);   // SC-1: follows the fact
+            else PathBox.Say(DragonSays, Callout.Sentence(said.Line), more: said.More);
         };
         DragonBox.Loaded += (_, _) => ShowDragonChoice();
         var dragonRow = Row("Dragon landing markers", DragonBox);
@@ -365,7 +366,8 @@ internal static class LauncherView
         {
             if (_fillingNav || NavBox.SelectedIndex < 0) return;
             var said = ChooseNavColours(NavColours.Presets[NavBox.SelectedIndex]);
-            PathBox.Say(NavSays, Callout.Sentence(said.Line), more: said.More);
+            if (L.Mode == "free") PathBox.SayKept(NavSays, said.Line, () => L.KeptFor("navColours"), null);   // SC-1: follows the fact
+            else PathBox.Say(NavSays, Callout.Sentence(said.Line), more: said.More);
         };
         NavBox.Loaded += (_, _) => ShowNavChoice();
         var navRow = Row("Navmesh comparison colours", NavBox);
@@ -906,17 +908,30 @@ internal static class LauncherView
         Say(StartPage.IncludeLine(L.ScanMod ?? "the mod", named, review));
     }
 
+    /// <summary>The Start tab's settings line from the launcher now (SC-1: the settings save's not-kept fact while it is
+    /// outstanding, drawn again whenever it changes).</summary>
+    static void ShowSettingsLine()
+    {
+        Settings.Text = L.SettingsNote ?? "";
+        Settings.ToolTip = L.SettingsMore;   // RS1-3: the detail behind the short line's "?"
+        if (L.SettingsNote is not null && L.SettingsMore is not null)
+            Settings.Inlines.Add(new System.Windows.Documents.Run("  ?") { Foreground = Theme.Brush(Theme.Dim) });
+        Settings.Visibility = L.SettingsNote is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+    static readonly bool _settingsLineWired = WireSettingsLine();
+    static bool WireSettingsLine()
+    {
+        Launcher.NotKeptChanged += () => { if (Settings.Dispatcher.CheckAccess()) ShowSettingsLine(); else Settings.Dispatcher.BeginInvoke(ShowSettingsLine); };
+        return true;
+    }
+
     /// <summary>The page's buttons, lines and channel from the launcher's state now.</summary>
     static void Refresh()
     {
         bool was = _filling; _filling = true;
         try
         {
-            Settings.Text = L.SettingsNote ?? "";
-            Settings.ToolTip = L.SettingsMore;   // RS1-3: the detail behind the short line's "?"
-            if (L.SettingsNote is not null && L.SettingsMore is not null)
-                Settings.Inlines.Add(new System.Windows.Documents.Run("  ?") { Foreground = Theme.Brush(Theme.Dim) });
-            Settings.Visibility = L.SettingsNote is null ? Visibility.Collapsed : Visibility.Visible;
+            ShowSettingsLine();
             bool running = L.RunTask is { IsCompleted: false };
             // "Stop this check"'s sentence ("…; the rest of the scan goes on") is about a scan going on: gone once it has ended
             if (!running && _stopSaid is { } ss) { if (Status.Text == ss) Say(""); _stopSaid = null; }

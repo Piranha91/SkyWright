@@ -24,6 +24,7 @@ public class NotKeptCarriedTests : IDisposable
     static void Reset() { ViewChoices.FromSettings(null); Palette.FromSettings(null); ViewGestures.FromSettings(null); }
 
     const string HeldLine = "Not saved yet: another program has the settings file open.";
+    const string FarLine = "Far grid not saved yet: another program has the settings file open.";
     const string FarSaid = "Far grid 9x9 shown (uLargeRefLODGridSize 9): building 3 cell(s), nearest first, 0 freed, 25 held";
 
     // the cells the switch queued, built one a frame as BuildNextCell builds them
@@ -84,7 +85,7 @@ public class NotKeptCarriedTests : IDisposable
             finally
             {
                 ViewChoices.Changed -= Workbench.Program.RememberViewChoice;
-                Shell.Launcher.SettingsPath = was; WorkbenchHost.SwitchWork = work;
+                Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession(); WorkbenchHost.SwitchWork = work;
                 if (mode is not null) HouseCarl(modeWas);
                 Shell.SetBanner("");   // no carried line left for the next test
             }
@@ -118,17 +119,17 @@ public class NotKeptCarriedTests : IDisposable
         {
             Assert.False(ViewChoices.FarGrid);                                   // restored
             using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None)) Click(Far, true);
-            Assert.Equal(FarSaid + ". " + HeldLine, Banner.Line);
+            Assert.Equal(FarSaid + ". " + FarLine, Banner.Line);
             BuildCell();                                                         // the next frame
-            Assert.Equal("Loading cells: 1 built, 2 to go. " + HeldLine, Banner.Line);
-            Assert.StartsWith(FarSaid + ". The settings file '" + SettingsFile + "' could not be read (", Banner.More);
+            Assert.Equal("Loading cells: 1 built, 2 to go. " + FarLine, Banner.Line);
+            Assert.StartsWith("Not saved yet: Far grid. In use now.\nWhy, and what to do: The settings file '" + SettingsFile + "' could not be read (", Banner.More);
             BuildCell();
-            Assert.Equal("Loading cells: 2 built, 1 to go. " + HeldLine, Banner.Line);
+            Assert.Equal("Loading cells: 2 built, 1 to go. " + FarLine, Banner.Line);
             BuildCell();                                                         // the last: said with the result
-            Assert.Equal("Loaded 28 cells. " + HeldLine, Banner.Line);
-            Assert.StartsWith("Loaded cells: 28 cells, 25 whole (5x5) and 3 with their large references only (far grid 9x9); 3 of them built in 0.4 s. " + FarSaid + ". The settings file '", Banner.More);
-            Shell.SetBanner("Landed on 000ABC:Skyrim.esm");                     // the work is over: the next banner is its own
-            Assert.Equal("Landed on 000ABC:Skyrim.esm", Banner.Line);
+            Assert.Equal("Loaded 28 cells. " + FarLine, Banner.Line);
+            Assert.StartsWith("Loaded cells: 28 cells, 25 whole (5x5) and 3 with their large references only (far grid 9x9); 3 of them built in 0.4 s.\n\nNot saved yet: Far grid.", Banner.More);
+            Shell.SetBanner("Landed on 000ABC:Skyrim.esm");                     // SC-1: still not saved, so still said
+            Assert.Equal("Landed on 000ABC:Skyrim.esm. " + FarLine, Banner.Line);
             Assert.Contains("\"farGrid\": false", File.ReadAllText(SettingsFile));   // not saved, as said
         });
     }
@@ -142,7 +143,7 @@ public class NotKeptCarriedTests : IDisposable
         {
             using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None)) Click(Far, true);   // A: not saved
             BuildCell();
-            Assert.Equal("Loading cells: 1 built, 2 to go. " + HeldLine, Banner.Line);
+            Assert.Equal("Loading cells: 1 built, 2 to go. " + FarLine, Banner.Line);
             Click(Preload, false);                                               // B, after the release: saved, A with it
             Assert.Equal("Preload cells off: the scene keeps the cells it prepared when it opened", Banner.Line);
             Assert.DoesNotContain("\"farGrid\"", File.ReadAllText(SettingsFile));     // Far grid on (the default) is saved now
@@ -190,8 +191,8 @@ public class NotKeptCarriedTests : IDisposable
                 Shell.SetBanner("the clash's objects are hidden again by what stands in front of them");   // what Do then says
             }
             Pump();
-            Assert.Equal("The clash's objects are hidden again by what stands in front of them. " + HeldLine, Banner.Line);
-            Assert.StartsWith("The settings file '", Banner.More);
+            Assert.Equal("The clash's objects are hidden again by what stands in front of them. Draw through not saved yet: " + HeldLine["Not saved yet: ".Length..], Banner.Line);
+            Assert.StartsWith("Not saved yet: Draw through. In use now.\nWhy, and what to do: The settings file '", Banner.More);
         });
     }
 }

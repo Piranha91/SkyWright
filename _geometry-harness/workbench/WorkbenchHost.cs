@@ -2020,7 +2020,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// rate button, the state tools) has it said alone once that change is done, so it is never lost.</summary>
     internal static void ViewChoiceKept(KeptNote? kept)
     {
-        if (kept is null) return;
+        // SC-1: a free-mode refusal is the settings save's one fact, which the banner adds to every text itself
+        if (kept is null or { Held: true }) return;
         _viewKept = kept;
         int turn = ++_viewKeptTurn, banner = Shell.BannerTurn;
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, () =>

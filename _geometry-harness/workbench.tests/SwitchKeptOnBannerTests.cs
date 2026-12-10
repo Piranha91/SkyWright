@@ -52,7 +52,7 @@ public class SwitchKeptOnBannerTests : IDisposable
                 act();
             }
             catch (Exception ex) { failed = ex; }
-            finally { ViewChoices.Changed -= Workbench.Program.RememberViewChoice; Shell.Launcher.SettingsPath = was; }
+            finally { ViewChoices.Changed -= Workbench.Program.RememberViewChoice; Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession(); }
         });
         if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
     }
@@ -79,8 +79,8 @@ public class SwitchKeptOnBannerTests : IDisposable
             Assert.False(ViewChoices.FarGrid);                                   // restored
             using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None)) Click(Far, true);
             Assert.True(ViewChoices.FarGrid);
-            Assert.Equal("Far grid shown. Not saved yet: another program has the settings file open.", Banner.Line);
-            Assert.StartsWith($"The settings file '{SettingsFile}' could not be read (", Banner.More);
+            Assert.Equal("Far grid shown. Far grid not saved yet: another program has the settings file open.", Banner.Line);   // SC-5: named
+            Assert.Contains($"\nWhy, and what to do: The settings file '{SettingsFile}' could not be read (", Banner.More);
             Assert.Contains("\"farGrid\": false", File.ReadAllText(SettingsFile));   // not saved, as said
         });
     }
@@ -100,8 +100,8 @@ public class SwitchKeptOnBannerTests : IDisposable
                 Click(Preload, false);
                 Assert.False(ViewChoices.PreloadCells);
                 Assert.False(File.Exists(SettingsFile));
-                Assert.Equal("Preload cells off: the scene keeps the cells it prepared when it opened. This change is not kept for next time: SkyWright can't save its settings.", Banner.Line);
-                Assert.StartsWith($"The settings file '{SettingsFile}' could not be written (", Banner.More);
+                Assert.Equal("Preload cells off: the scene keeps the cells it prepared when it opened. Preload cells not saved yet: SkyWright can't save its settings.", Banner.Line);
+                Assert.Contains($"\nWhy, and what to do: The settings file '{SettingsFile}' could not be written (", Banner.More);
             });
         }
         finally { sec.RemoveAccessRule(deny); info.SetAccessControl(sec); }

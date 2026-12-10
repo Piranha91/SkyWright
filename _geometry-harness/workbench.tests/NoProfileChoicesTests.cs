@@ -160,8 +160,8 @@ public class NoProfileChoicesTests : IDisposable
             l.RememberView();
             // R70: mid-session the change is what is not saved yet, and the fix is now, not at the next start; RS1-5: the change
             // stays in use and is saved with the next one, so the modder is not told to make it again
-            Assert.Equal("Not saved yet: another program has the settings file open.", l.SettingsNote);
-            Assert.StartsWith($"The settings file '{SettingsFile}' could not be read (", l.SettingsMore);
+            Assert.Equal("This change not saved yet: another program has the settings file open.", l.SettingsNote);   // SC-5: no setting differs, so the change
+            Assert.Contains($"\nWhy, and what to do: The settings file '{SettingsFile}' could not be read (", l.SettingsMore);
             Assert.EndsWith("Your change is in use now. It is saved with the next change you make after that program closes the file; if you close SkyWright first, it is not kept. Close the program that holds it (another SkyWright?).", l.SettingsMore);
             Assert.DoesNotContain("again", l.SettingsNote + l.SettingsMore);
         }

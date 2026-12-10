@@ -107,10 +107,12 @@ internal sealed class Launcher : IAsyncDisposable
     // ---- the settings file (free mode), the probes of the current run, and what was aborted
     /// <summary>Where free mode remembers the instance, profile and Output Folder; beside the exe unless a test says otherwise.</summary>
     internal string SettingsPath { get; set; } = LauncherSettings.DefaultPath;
-    /// <summary>Why the settings were not written or read, in one sentence; null when they were.</summary>
-    internal string? SettingsNote { get; private set; }
+    /// <summary>Why the settings were not written or read, in one sentence; null when they were. SC-1: while the settings save
+    /// holds a not-kept fact, that fact's line (<see cref="NotKept"/>).</summary>
+    internal string? SettingsNote { get => NotKept?.Line ?? _settingsNote; private set => _settingsNote = value; }
     /// <summary>RS1-3: the detail behind <see cref="SettingsNote"/>'s "?" (the file, the system's message, what to do), or null.</summary>
-    internal string? SettingsMore { get; private set; }
+    internal string? SettingsMore { get => NotKept is { } f ? f.More : _settingsMore; private set => _settingsMore = value; }
+    string? _settingsNote, _settingsMore;
 
     /// <summary>Put <paramref name="n"/> on the Start tab's settings line: its short line, and its detail behind the "?".</summary>
     void Note(KeptNote? n) { SettingsNote = n?.Line; SettingsMore = n?.More; }
@@ -500,13 +502,14 @@ internal sealed class Launcher : IAsyncDisposable
             _seen = now;
         }
         if (Mode != "free") return NotKeptHere(what);
+        int attempt = ++_attempts;   // SC-3: attempts are ordered as they are made
         // item 65: the choices that depend on no profile are kept with no profile open too; then the instance, profile and
         // folders the file already names are kept as they are (a restore that could not open them must not forget them)
         LauncherSettings where;
         // R21: never written over a file that could not be read unless it was kept aside (workbench-settings.bad.json)
         var (before, why, safe, notSaved) = LauncherSettings.Read(SettingsPath, midSession: !_restoring);
         // R70: during the restore what could not be read is said once, on the Start line (RestoreAsync's sentence)
-        if (!safe) { if (_restoring) return null; Note(notSaved); return notSaved; }
+        if (!safe) { if (_restoring) return null; return Refused(notSaved!, attempt, what, ChoicesNow(PlaceNow())); }
         if (Instance is not null) where = new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null);
         else
         {
@@ -528,14 +531,124 @@ internal sealed class Launcher : IAsyncDisposable
             }
             _seen = null; _changed.Clear();
         }
-        var failed = LauncherSettings.Save(SettingsPath, ChoicesNow(where), what);
-        if (failed is null) Saves++;
+        var written = ChoicesNow(where);
+        var failed = LauncherSettings.Save(SettingsPath, written, what);
+        if (failed is null) { Saves++; Wrote(written, attempt); }
         // RS1-5: the saved settings came back but could not be written: the line says why it was not saved, the "?" that they are back
         var kept = failed is not null && back is not null ? failed with { More = failed.More + " " + back.Line + " " + back.More } : failed ?? back;
+        // SC-1: a refused write is the one not-kept fact, recorded here whatever change asked for it
+        if (failed is not null && !_restoring) return Refused(kept!, attempt, what, written);
         // R21: what could not be read, and where the file was kept, is said when it is written over
         if (kept is not null) Note(kept);
         else if (!_restoring) Note(why is null ? null : new KeptNote(why));
         return _restoring ? null : kept;   // R70: a restore says it once, on the Start line
+    }
+
+    // ---- SC-1: the one not-kept fact, owned by the settings save -------------------------------------------------------
+
+    /// <summary>SC-1: what the settings save could not keep, or null when nothing is outstanding: each setting this session
+    /// changed that is not in the file, once by its place in the file (<see cref="LauncherSettings.Changes"/>'s paths, and
+    /// "profile", "output", "workFolder"), the first refused first; and the latest refusal's note (its cause, and the detail
+    /// behind the "?"). It is recorded the moment a save is refused, whatever change asked for it, and cleared only by a
+    /// successful write (which writes every setting) or by every setting it names being changed back to what this session last
+    /// read or wrote (SC-2, SC-3). The banner (Shell.SetBanner), the Start line, the folder boxes, the Open profile line and the
+    /// Colours and Controls lines all show this one fact; none keeps a copy.</summary>
+    internal NotKeptFact? NotKept { get; private set; }
+
+    /// <summary>SC-1: raised when <see cref="NotKept"/> changes (set, renamed or cleared), so every place that shows it redraws.</summary>
+    internal static event Action? NotKeptChanged;
+
+    /// <summary>SC-1: a line beside one setting (<paramref name="path"/>: "output", "profile", "colours", ...): what to say of
+    /// keeping it now. Free mode: the one not-kept fact while it names that setting (or one under it), else null. houseCARL mode
+    /// keeps nothing by design, so its own note (SC-4).</summary>
+    internal KeptNote? KeptFor(string path) =>
+        Mode != "free" ? NotKeptHere(Callout.Sentence(NotKeptFact.Label(path)).TrimEnd('.'))
+        // a refusal no setting was found to differ for (no start told what the file holds) is said on every such line
+        : NotKept is { } f && f.Paths.Any(p => p == path || p.StartsWith(path + "/", StringComparison.Ordinal) || p.StartsWith(NotKeptFact.Unnamed, StringComparison.Ordinal)) ? f.Local : null;
+
+    int _attempts, _wroteAt;
+    /// <summary>SC-3: what this session last read from or wrote to the file (its choices and place); null when it does not know
+    /// (a start that could not read the file, or no start yet): then only a write clears the line.</summary>
+    LauncherSettings? _lastKnown;
+    /// <summary>SC-3: while <see cref="_lastKnown"/> is null, the choices at the last attempt, and every setting changed since
+    /// the last write (or the start).</summary>
+    LauncherSettings? _lastAttempt;
+    readonly HashSet<string> _sinceWrite = new(StringComparer.Ordinal);
+    /// <summary>The fact's settings, the first refused first.</summary>
+    readonly List<string> _notKeptPaths = new();
+
+    /// <summary>The place to write or compare: the open instance, profile and folders, or, with no profile open, the file's.</summary>
+    LauncherSettings PlaceNow(LauncherSettings? file = null) =>
+        Instance is not null ? new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null)
+        : (file ?? _lastKnown) is { } f ? new LauncherSettings(f.Instance, f.Profile, f.Game, f.Output, f.WorkFolder) : NoPlace;
+
+    /// <summary>The settings that differ between two, by place in the file.</summary>
+    static HashSet<string> Differ(LauncherSettings a, LauncherSettings b)
+    {
+        var d = new HashSet<string>(StringComparer.Ordinal);
+        LauncherSettings.Changes(a, b, d);
+        if (!string.Equals(a.Instance, b.Instance, StringComparison.OrdinalIgnoreCase) || !string.Equals(a.Profile, b.Profile, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(a.Game, b.Game, StringComparison.OrdinalIgnoreCase)) d.Add("profile");
+        if (!string.Equals(a.Output, b.Output, StringComparison.OrdinalIgnoreCase)) d.Add("output");
+        if (!string.Equals(a.WorkFolder, b.WorkFolder, StringComparison.OrdinalIgnoreCase)) d.Add("workFolder");
+        return d;
+    }
+
+    /// <summary>SC-2: a write went through: it wrote every setting, so nothing is outstanding.</summary>
+    void Wrote(LauncherSettings written, int attempt)
+    {
+        _wroteAt = Math.Max(_wroteAt, attempt);
+        _lastKnown = _lastAttempt = written;
+        _sinceWrite.Clear();
+        SetNotKept(null);
+    }
+
+    /// <summary>SC-1: attempt <paramref name="attempt"/> to save <paramref name="now"/> was refused (<paramref name="why"/>):
+    /// the fact names every setting still different from what this session last read or wrote (or, not knowing that, every
+    /// setting changed since the last write), the first refused first, with this refusal's cause. Q18, SC-3: an attempt older
+    /// than the last write never sets it. Returns the note marked as the fact's, for the caller to say its own words only.</summary>
+    KeptNote Refused(KeptNote why, int attempt, string what, LauncherSettings now)
+    {
+        var held = why with { Held = true };
+        HashSet<string> differ;
+        if (_lastKnown is { } known) differ = Differ(known, now);
+        else
+        {
+            if (_lastAttempt is { } was) _sinceWrite.UnionWith(Differ(was, now));
+            _lastAttempt = now;
+            differ = new HashSet<string>(_sinceWrite, StringComparer.Ordinal);
+        }
+        if (differ.Count == 0) differ.Add(NotKeptFact.Unnamed + what);   // a refusal with no setting known to differ: said as the change it was
+        _notKeptPaths.RemoveAll(p => !differ.Contains(p) && !p.StartsWith(NotKeptFact.Unnamed, StringComparison.Ordinal));
+        foreach (var p in differ.OrderBy(p => p, StringComparer.Ordinal)) if (!_notKeptPaths.Contains(p)) _notKeptPaths.Add(p);
+        SetNotKept(new NotKeptFact(_notKeptPaths.ToList(), why));
+        return held;
+    }
+
+    /// <summary>SC-2: what a new session starts with: nothing outstanding and nothing known of the file. Only closing SkyWright
+    /// ends a fact; a test starts each case as a new session with this.</summary>
+    internal void NewSession()
+    {
+        _notKeptPaths.Clear(); _sinceWrite.Clear();
+        _lastKnown = _lastAttempt = null;
+        SetNotKept(null);
+    }
+
+    void SetNotKept(NotKeptFact? f)
+    {
+        if (Equals(NotKept, f) || (NotKept is { } a && f is { } b && a.Paths.SequenceEqual(b.Paths) && a.Cause == b.Cause)) return;
+        NotKept = f;
+        NotKeptChanged?.Invoke();
+    }
+
+    /// <summary>SC-3: what the start read is what this session knows of the file (<paramref name="file"/>: the settings read,
+    /// for the place when no profile opened); a start that could not read it knows nothing, and only a write clears.</summary>
+    void Known(LauncherSettings? file)
+    {
+        _sinceWrite.Clear(); _notKeptPaths.Clear();
+        if (_unrestored is not null) { _lastKnown = null; _lastAttempt = _unrestored; }
+        else _lastKnown = _lastAttempt = ChoicesNow(PlaceNow(file));
+        SetNotKept(null);
     }
 
     /// <summary>R27: houseCARL mode keeps no settings of its own (R73), so a change there is said as not kept.</summary>
@@ -544,8 +657,9 @@ internal sealed class Launcher : IAsyncDisposable
         Callout.Sentence($"{what} is used in this session but not kept for the next: SkyWright keeps no settings of its own in houseCARL mode"));
 
     /// <summary>R27: a change's own sentence, then what <see cref="Remember"/> said of keeping it, if anything, in one line;
-    /// the detail behind its "?" is the kept note's (RS1-3).</summary>
-    internal static KeptNote AndKept(string said, KeptNote? kept) => kept is null ? new KeptNote(said) : new KeptNote(Callout.Sentence(said) + " " + Callout.Sentence(kept.Line), kept.More);
+    /// the detail behind its "?" is the kept note's (RS1-3). SC-1: the one not-kept fact (<see cref="KeptNote.Held"/>) is not
+    /// the writer's to say: its owner's places show it.</summary>
+    internal static KeptNote AndKept(string said, KeptNote? kept) => kept is null or { Held: true } ? new KeptNote(said) : new KeptNote(Callout.Sentence(said) + " " + Callout.Sentence(kept.Line), kept.More);
 
     /// <summary>The settings to write: <paramref name="where"/> with every choice this session holds now.</summary>
     LauncherSettings ChoicesNow(LauncherSettings where) => where with
@@ -670,6 +784,12 @@ internal sealed class Launcher : IAsyncDisposable
         Note(LauncherSettings.CannotWrite(SettingsPath));   // R97: said before anything is restored, as RestoreAsync says it
         var (s, why, _) = LauncherSettings.Load(SettingsPath);
         NoteUnrestored(s, why);   // V3-2
+        try { return RestoreChoicesOnlyCore(s, why); }
+        finally { Known(s); }
+    }
+
+    string? RestoreChoicesOnlyCore(LauncherSettings? s, string? why)
+    {
         if (s is null) { if (why is not null) Note(new KeptNote(why)); return why; }
         var said = new List<string>();
         var refused = new List<string>();
@@ -683,6 +803,9 @@ internal sealed class Launcher : IAsyncDisposable
         return notAll;
     }
 
+    /// <summary>SC-3: the settings the last start read (its place, when no profile opened), or null.</summary>
+    LauncherSettings? _readAtStart;
+
     /// <summary>R70: a restore is under way: its sentence says what could not be read, so <see cref="Remember"/> leaves
     /// <see cref="SettingsNote"/> alone.</summary>
     bool _restoring;
@@ -691,7 +814,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         _restoring = true;
         try { return await RestoreCoreAsync(); }
-        finally { _restoring = false; }
+        finally { _restoring = false; Known(_readAtStart); }
     }
 
     async Task<string> RestoreCoreAsync()
@@ -700,6 +823,7 @@ internal sealed class Launcher : IAsyncDisposable
         Note(LauncherSettings.CannotWrite(SettingsPath));
         var (s, why, _) = LauncherSettings.Load(SettingsPath);
         NoteUnrestored(s, why);   // V3-2
+        _readAtStart = s;
         if (s is null && why is not null) { Note(new KeptNote(why)); return why; }
         var gone = GoneEngineNote(s);                                 // read before anything is written back
         if (s is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }
@@ -899,10 +1023,6 @@ internal sealed class Launcher : IAsyncDisposable
         return $"{Probes.Count} check(s) selected" + extra;
     }
 
-    /// <summary>RS1b-3: what keeping the last Output or Work Folder change said (not kept, or the saved settings back), or
-    /// null when it was kept; the folder's box says it on its line.</summary>
-    internal KeptNote? FolderKept { get; private set; }
-
     /// <summary>The Output Folder, with the rule's verdict; the Work Folder defaults from it unless one was chosen.</summary>
     internal string SetOutput(string? path)
     {
@@ -920,7 +1040,7 @@ internal sealed class Launcher : IAsyncDisposable
             }
             else said = $"the Output Folder is '{o}'; the Work Folder stays '{WorkFolder}'";
         }
-        var kept = FolderKept = Remember("the Output Folder");
+        var kept = Remember("the Output Folder");
         PrepareWorldRead();
         return AndKept(said, kept).Whole;
     }
@@ -931,7 +1051,7 @@ internal sealed class Launcher : IAsyncDisposable
         if (WorkFolderRule.Check(path ?? "", Instance!, Profile!, Game!) is { } why) throw new InvalidOperationException(why);
         lock (_gate) { WorkFolder = OutputFolderPolicy.Full(path!); WorkFolderChosen = true; }
         WorldReadFolder.Apply(WorkFolder);   // the world read's prepared files follow the Work Folder (WorldReadFolder.cs)
-        var kept = FolderKept = Remember("the Work Folder");
+        var kept = Remember("the Work Folder");
         PrepareWorldRead();
         return AndKept($"the Work Folder is '{WorkFolder}'", kept).Whole;
     }
