@@ -247,7 +247,7 @@ public sealed class ReportChoiceTests
         Assert.DoesNotContain(c.Default.Findings, f => f.Standing == RowScope.Unsorted);
         var all = c.Everything.Checks.Single(x => x.CheckId == "geometry.route-cut");
         Assert.True(all.UnsortedListed);
-        Assert.Contains("226 not sorted", CheckStatusWords.Short(all));
+        Assert.Contains("226 could not be sorted", CheckStatusWords.Short(all));   // R64: the line says it in the tube's words
         // the clash count is the conflicts alone, in both choices
         Assert.Equal(Launcher.ClashCounts(new[] { dflt }, null).Total, Launcher.ClashCounts(new[] { all }, null).Total);
     }
@@ -485,7 +485,9 @@ public sealed class ReportChoiceTests
         Assert.Equal(dflt.Total, all.Total);                                      // the clashes are the same in both choices
         int ownAll = c.Everything.Checks.Where(x => x.State == "ran").Sum(x => x.Own);
         Assert.Equal(Own(c.Everything), ownAll);
-        Assert.Equal(0, c.Default.Checks.Sum(x => x.Own));
+        // R64: the default lists none of the mod's own rows, but counts them in every choice
+        Assert.Equal(0, c.Default.Checks.Sum(x => x.OwnShown));
+        Assert.Equal(ownAll, c.Default.Checks.Where(x => x.State == "ran").Sum(x => x.Own));
         Assert.True(Listed(c.Everything) > Listed(c.Default));
         int with = dflt.Per.Count(kv => kv.Value > 0);
         var lineDefault = ScanPipeline.DoneLine(c.Mod, with, dflt.Total, null);
