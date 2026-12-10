@@ -1853,6 +1853,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// building the cells that come in and freeing the ones that go out. Past what the scene prepared, it says so once.</summary>
     void FollowCamera()
     {
+        _followPending = false;
         if (!_follow || !_live.Available || _live.Centre is not { } c) return;
         if (LiveCells.Follow(c, _eye.X, _eye.Y, 512f) is not { } to) { _beyondSaid = false; return; }
         if (LiveCells.MaxSquare(to, _opt.Reach) < _live.Grids)
@@ -1975,6 +1976,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal string SetFollow(bool on)
     {
         _follow = ViewChoices.FollowCamera = on; _beyondSaid = false;
+        _followPending = on;   // SC-4: the next frame's follow step is this switch's work
         var said = on ? "Follow camera on: the loaded cells move with the camera, as the game's do with the player"
                       : $"Follow camera off: the loaded cells stay around cell {_live.Centre?.X},{_live.Centre?.Y}";
         Say(said);
@@ -2044,7 +2046,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>RS1b-1: the work a switch starts is under way: the open scene's cells are being built or prepared.</summary>
-    internal static Func<bool> SwitchWork = () => Shell.Current is { CellsBuilding: true };
+    /// <remarks>SC-4, RS1c-1: Follow camera turned on starts its work on the next frame, so that frame's follow step counts as
+    /// under way (houseCARL mode's note is carried through it).</remarks>
+    internal static Func<bool> SwitchWork = () => Shell.Current is { CellsBuilding: true } or { _followPending: true };
+    bool _followPending;
 
     /// <summary>A toolbar switch's click: <paramref name="set"/> with the button's state, said by <see cref="SaySwitch"/>; a
     /// refusal is said instead and the button shows <paramref name="actual"/> again.</summary>
