@@ -110,10 +110,21 @@ public static class ScopeRules
     }
 
     // The archive sentence (3466b0a3): the game loads a folder's archive only beside a plugin of the same name or from the INI's list.
-    static string Unloaded(Reach r) => r.Held > r.Loaded
-        ? $" The game does not load {(r.Loaded == 0 ? (r.Held == 1 ? "its archive" : $"its {r.Held} archives") : $"{r.Held - r.Loaded} of its {r.Held} archives")}: "
-          + "an archive loads only beside a loaded plugin of the same name or from the INI's archive list, so what it holds is not measured."
-        : "";
+    // RW1b-2: with several ticked mods (reach given), the archives are named by the folders that hold one the game does not load
+    static string Unloaded(Reach r, PyDict? reach = null)
+    {
+        if (r.Held <= r.Loaded) return "";
+        string its = "its";
+        if (reach is not null)
+        {
+            var holders = Py.ListOrEmpty(reach.Get("folders")).Select(Py.D)
+                .Where(f => Py.ListOrEmpty(Py.DictOrEmpty(f.Get("archives")).Get("held")).Count > Py.ListOrEmpty(Py.DictOrEmpty(f.Get("archives")).Get("loaded")).Count)
+                .Select(f => PyText.Str(f.Get("name"))).ToList();
+            its = holders.Count == 1 ? holders[0] + "'s" : $"{ScanPlugins.Names(holders)}'s";
+        }
+        return $" The game does not load {(r.Loaded == 0 ? (r.Held == 1 ? $"{its} archive" : $"{its} {r.Held} archives") : $"{r.Held - r.Loaded} of {its} {r.Held} archives")}: "
+               + "an archive loads only beside a loaded plugin of the same name or from the INI's archive list, so what it holds is not measured.";
+    }
 
     // RB0c-6: a folder with no loose mesh and no loaded archive: "no mesh", or "no mesh the game loads" when it holds an archive
     // the game does not load (which may hold meshes). AssetOnlyLine and NothingChecked both say it by this rule.
@@ -125,28 +136,49 @@ public static class ScopeRules
     /// placed objects use a mesh it provides that wins and differs, why none does, and what is not measured.</summary>
     public static string AssetOnlyLine(PyDict reach, PyDict res)
     {
-        // V1-2: a ticked mod whose plugins the scan loads but does not evaluate has plugins, just none this check can see
-        string none = $"{Who(res)} has no plugin" + (InPlaceResolve.RecordOf(res).Any(m => m.NotSeen.Count > 0) ? " this check can see" : "");
+        // RW1b-2: with several ticked mods, each is named with what is true of it: all of them have no plugin (a plural verb),
+        // and the meshes are the reach's own folders that hold one (MeshFolders, as MeshClause names them), never "its"
+        var ticked = WhoList(res);
+        bool many = ticked.Count > 1;
         var r = Read(reach);
-        string notMeasured = $"Worn and actor meshes, its textures ({Count(r.Textures, "file")}) and other files are not measured.";
+        var owners = MeshFolders(reach);
+        string Mine(string one) => !many ? "its " + one : owners.Count == 1 ? $"{owners[0]}'s {one}" : $"the {one} of {ScanPlugins.Names(owners)}";
+        string it = !many ? "it" : owners.Count == 1 ? owners[0] : ScanPlugins.Names(owners), their = many ? "their" : "its", they = many ? "they" : "it";
+        string changes = !many || owners.Count == 1 ? "changes" : "change", provides = !many || owners.Count == 1 ? "provides" : "provide";
+        string whyUnknown = many ? WhyUnknown[..^".".Length] + "s." : WhyUnknown;   // "...not a fault in the mods."
+        // V1-2: a ticked mod whose plugins the scan loads but does not evaluate has plugins, just none this check can see
+        string none = $"{(many ? ScanPlugins.Names(ticked) : Who(res))} {(many ? "have" : "has")} no plugin"
+                      + (InPlaceResolve.RecordOf(res).Any(m => m.NotSeen.Count > 0) ? " this check can see" : "");
+        string notMeasured = $"Worn and actor meshes, {their} textures ({Count(r.Textures, "file")}) and other files are not measured.";
+        string unloaded = Unloaded(r, many ? reach : null);
         if (r.Credited > 0)
         {
             string eg = r.Example is { } e ? $" (for example {PyPath.Name(PyText.Str(e.Get("model")))} in {PyText.Str(e.Get("cell"))})" : "";
-            return $"{none}, so it places nothing; {Count(r.Credited, "placed object")} {Use(r.Credited)} a mesh it provides that wins and "
-                   + $"differs from the one it replaces{eg}. Object overlap and placement contact compare those with and without it. "
-                   + notMeasured + Unloaded(r);
+            return $"{none}, so {they} {(many ? "place" : "places")} nothing; {Count(r.Credited, "placed object")} {Use(r.Credited)} a mesh {it} {provides} that wins and "
+                   + $"differs from the one it replaces{eg}. Object overlap and placement contact compare those with and without {it}. "
+                   + notMeasured + unloaded;
         }
         if (!r.Complete)
-            return $"{none}; whether a placed object uses a mesh it changes is not known: {r.Why}." + Unloaded(r);
+            return $"{none}; whether a placed object uses a mesh {it} {changes} is not known: {r.Why}." + unloaded;
         if (r.Meshes == 0 && r.Loaded == 0)
             return $"{none} and {NoMesh(r)} ({Count(r.Textures, "texture file")}{(r.Held > 0 ? $", {Count(r.Held, "archive")}" : "")}), "
-                   + "so no check here can measure it: textures, sounds and scripts change nothing these checks read." + WhyUnknown + Unloaded(r);
+                   + $"so no check here can measure {(many ? "them" : "it")}: textures, sounds and scripts change nothing these checks read." + whyUnknown + unloaded;
         if (r.Refs == 0)
-            return $"{none}, and no placed object uses any of its {Count(r.Meshes, "mesh file")}, so object overlap and placement "
-                   + $"contact have nothing of it to compare. Worn and actor meshes (body and armour replacers) are not measured, nor are its "
-                   + $"textures ({Count(r.Textures, "file")})." + WhyUnknown + Unloaded(r);
-        return $"{none}, and no placed object uses a mesh it changes: of the {Count(r.Refs, "placed object")} that {Use(r.Refs)} one of "
-               + $"its meshes, {Split(r)}. " + notMeasured + WhyUnknown + Unloaded(r);
+            return $"{none}, and no placed object uses any of {Mine(Count(r.Meshes, "mesh file"))}, so object overlap and placement "
+                   + $"contact have nothing of {it} to compare. Worn and actor meshes (body and armour replacers) are not measured, nor are {their} "
+                   + $"textures ({Count(r.Textures, "file")})." + whyUnknown + unloaded;
+        return $"{none}, and no placed object uses a mesh {it} {changes}: of the {Count(r.Refs, "placed object")} that {Use(r.Refs)} one of "
+               + $"{Mine("meshes")}, {Split(r)}. " + notMeasured + whyUnknown + unloaded;
+    }
+
+    /// <summary>RW1-2, RW1b-2: whose meshes, by the reach's own folders: those holding a mesh file or a loaded archive, else
+    /// every folder of the reach. The one rule <see cref="MeshClause"/> and <see cref="AssetOnlyLine"/> name the meshes by.</summary>
+    static List<string> MeshFolders(PyDict reach)
+    {
+        var folders = Py.ListOrEmpty(reach.Get("folders")).Select(Py.D).ToList();
+        var named = folders.Where(f => N(f, "meshFiles") > 0 || Py.ListOrEmpty(Py.DictOrEmpty(f.Get("archives")).Get("loaded")).Count > 0)
+                           .Select(f => PyText.Str(f.Get("name"))).ToList();
+        return named.Count > 0 ? named : folders.Select(f => PyText.Str(f.Get("name"))).ToList();
     }
 
     /// <summary>RB0-6 (decided 2026-12-09): the refusal of a scan that would check nothing of the ticked mods, or null. It
@@ -178,10 +210,8 @@ public static class ScopeRules
         var r = Read(reach);
         if (r.Meshes == 0 && r.Loaded == 0 && r.Refs == 0) return null;   // a plugin mod that ships no mesh: nothing to say about meshes
         // RW1-2: whose meshes, by the reach's own folders (a mesh mod ticked beside a plugin mod is named, never "its" after
-        // the plugin mod's sentence): those holding a mesh file or a loaded archive
-        var named = folders.Where(f => N(f, "meshFiles") > 0 || Py.ListOrEmpty(Py.DictOrEmpty(f.Get("archives")).Get("loaded")).Count > 0)
-                           .Select(f => PyText.Str(f.Get("name"))).ToList();
-        if (named.Count == 0) named = folders.Select(f => PyText.Str(f.Get("name"))).ToList();
+        // the plugin mod's sentence)
+        var named = MeshFolders(reach);
         string who = ScanPlugins.Names(named), whose = named.Count == 1 ? $"{who}'s meshes" : $"the meshes of {who}", changes = named.Count == 1 ? "changes" : "change";
         if (r.Credited > 0) return $" {char.ToUpperInvariant(whose[0])}{whose[1..]}: {Count(r.Credited, "placed object")} {Use(r.Credited)} one that wins and differs from the one it replaces.";
         if (!r.Complete) return $" Whether a placed object uses a mesh {who} {changes} is not known: {r.Why}.";
@@ -325,8 +355,14 @@ public static class ScopeRules
         if (ticked.Count == 0) return "the selection";
         var record = InPlaceResolve.RecordOf(res);
         if (evaluatedOnly) return NamesOf(ScanPlugins.Named(ticked, record), 3);   // RB0c-2: the rule's one owner
-        var by = record.ToDictionary(r => r.Mod, StringComparer.OrdinalIgnoreCase);
-        return NamesOf(ticked.Select(m => by.TryGetValue(m, out var r) ? ScanPlugins.Words(r) : m), 3);
+        return NamesOf(WhoList(res), 3);
+    }
+
+    /// <summary>Each ticked mod in the record's words (<see cref="ScanPlugins.Words"/>), in the order ticked.</summary>
+    static List<string> WhoList(PyDict res)
+    {
+        var by = InPlaceResolve.RecordOf(res).ToDictionary(r => r.Mod, StringComparer.OrdinalIgnoreCase);
+        return Py.Strs(res.Get("selection")).Select(m => by.TryGetValue(m, out var r) ? ScanPlugins.Words(r) : m).ToList();
     }
 
     /// <summary>V1-2: what opens the tab's scope sentence: why each kept plugin of a ticked mod is not evaluated as the mod's

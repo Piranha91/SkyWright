@@ -84,6 +84,25 @@ public static partial class SelfTest
         Case("mesh reach: an incomplete reach with nothing credited says what is not known", () => Same("line",
             ScopeRules.AssetOnlyLine(ReachDoc(false, 0, ReachFolder("Tex", refs: 1)), res),
             "Tex has no plugin; whether a placed object uses a mesh it changes is not known: 1 plugin(s) could not be read (X.esp)."));
+        // RW1b-2: X and M ticked, nothing of X checked (X.esp replaced by MO2's overwrite copy), M one loose mesh no placed object
+        // uses: the real scan round5/w1b/runs/xm, its record (candidate-01's provenance) and its mesh reach (scope/mesh-reach.json)
+        // as written. Each mod is named with what is true of it; the mesh is M's, never X's.
+        var xmRes = new PyDict
+        {
+            ["selection"] = Py.Objs(["X", "M"]),
+            [InPlaceResolve.RecordKey] = new List<object?>
+            {
+                new PyDict { ["mod"] = "X", ["kept"] = Py.Objs(["X.esp"]), ["leftOut"] = Py.Objs([]), ["switchedOn"] = Py.Objs([]), ["modOff"] = false, ["looseFiles"] = false,
+                             [SkyWright.Core.ScanPlugins.UnseenKey] = new List<object?> { new PyDict { ["plugin"] = "X.esp", ["where"] = "overwrite", ["replaced"] = true } } },
+                new PyDict { ["mod"] = "M", ["kept"] = Py.Objs([]), ["leftOut"] = Py.Objs([]), ["switchedOn"] = Py.Objs([]), ["modOff"] = false, ["looseFiles"] = true,
+                             [SkyWright.Core.ScanPlugins.UnseenKey] = new List<object?>() },
+            },
+        };
+        Case("mesh reach: a no-plugin line for two ticked mods names each with what is true of it (X+M, RW1b-2)", () => Same("line",
+            ScopeRules.AssetOnlyLine(ReachDoc(true, 0, new PyDict(ReachFolder("M")), new PyDict(ReachFolder("X")) { ["meshFiles"] = 0L }), xmRes),
+            "X and M have no plugin this check can see, and no placed object uses any of M's 1 mesh file, so object overlap and placement contact "
+            + "have nothing of M to compare. Worn and actor meshes (body and armour replacers) are not measured, nor are their textures (0 files). "
+            + "With no plugin to read, the two checks cannot be ruled out, so they show as not complete; that is not a fault in the mods."));
         Case("mesh reach: a plugin selection's mesh clause, credited, changing nothing, none used, unknown, and no folder", () =>
             Same("credited", ScopeRules.MeshClause(ReachDoc(true, 2, ReachFolder("M", refs: 2, credited: 2))),
                  " M's meshes: 2 placed objects use one that wins and differs from the one it replaces.")
