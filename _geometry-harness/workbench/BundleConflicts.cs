@@ -615,7 +615,9 @@ internal sealed class BundleConflicts
         foreach (var t in plan.GetProperty("targets").EnumerateArray())
             if (t.TryGetProperty("footprint", out var fp) && fp.ValueKind == JsonValueKind.Object && fp.TryGetProperty("masters", out var ms) && ms.ValueKind == JsonValueKind.Array)
                 heads[t.GetProperty("name").GetString()!] = ms.EnumerateArray().Select(m => m.GetString()!).ToList();
-        foreach (var p in config?.Plugins ?? Array.Empty<ConfigPlugin>()) heads[p.Name] = p.Masters;
+        // Codex Q29-A: only a list known to be the header's own (ConfigPlugin.MastersKnown, its one owner); a header that did
+        // not read is not "no masters", and never replaces the plan's own record
+        foreach (var p in config?.Plugins ?? Array.Empty<ConfigPlugin>()) if (p.MastersKnown) heads[p.Name] = p.Masters;
         static bool Plugin(string n) => SkyWright.Core.PluginFile.IsPlugin(n);   // R94: the one owner
         // the folder each plugin was read from, so a mesh from a trusted master's own folder is trusted too (B6); the
         // overwrite layer holds anything, so it is never trusted

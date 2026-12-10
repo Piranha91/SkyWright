@@ -103,7 +103,19 @@ public sealed record PluginHeader(IReadOnlyList<string> Masters, bool MasterFlag
 /// hash, and its header facts. <paramref name="Provider"/> names the layer the path came from ("overwrite", a mod folder
 /// name, "Data") so a reader can see WHICH copy of a duplicated filename was read.</summary>
 public sealed record ConfigPlugin(string Name, string Path, string Sha256, long Bytes, string Provider,
-                                  bool MasterFlag, bool LightFlag, IReadOnlyList<string> Masters);
+                                  bool MasterFlag, bool LightFlag, IReadOnlyList<string> Masters)
+{
+    /// <summary>Codex Q29-A: whether the plugin's header was read, so <see cref="Masters"/> is its own list (an empty one is
+    /// "no masters"); false when it would not read (the list is then empty and means nothing). Null in a record written
+    /// before this mark, and from a maker that never reads headers. Not in the fingerprint.</summary>
+    public bool? MastersRead { get; init; }
+
+    /// <summary>Codex Q29-A: whether <see cref="Masters"/> is known to be the header's own list: marked read, or, in a record
+    /// with no mark, showing what only a read header gives (a master listed, or the master or light flag). An empty list with
+    /// neither is never taken as "no masters".</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool MastersKnown => MastersRead ?? (Masters is { Count: > 0 } || MasterFlag || LightFlag);
+}
 
 /// <summary>One asset provider in the view: a mod folder in MO2 priority order (top = highest, first in the list), or the
 /// overwrite layer, or the game Data folder. Only providers actually IN the view are listed — a disabled folder is not a

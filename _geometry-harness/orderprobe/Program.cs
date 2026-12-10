@@ -153,7 +153,7 @@ for (int i = 0; i < baseline.Count; i++)
     catch (Exception ex) { sha = "unreadable"; bytes = -1; warnings.Add($"'{name}': could not be hashed — {ex.Message}"); }
     configPlugins.Add(new ConfigPlugin(name, path, sha, bytes, ProviderOf(path),
                                        h?.MasterFlag ?? false, h?.LightFlag ?? false,
-                                       h?.Masters ?? Array.Empty<string>()));
+                                       h?.Masters ?? Array.Empty<string>()) { MastersRead = h is not null });   // Codex Q29-A
     __run.Progress(i + 1);
 }
 

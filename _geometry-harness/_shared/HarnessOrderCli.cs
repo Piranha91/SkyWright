@@ -269,10 +269,10 @@ public static class HarnessOrderCli
             var provider = ProviderOf(path, overwriteDir, modsDir, dataDir, viewMods);
             if (hdr is null)
                 warnings.Add($"'{name}': the TES4 header would not read, so its master flag and master list are recorded "
-                           + "EMPTY in the identity. That is an unreadable file, not a claim that it has no masters.");
+                           + "EMPTY in the identity and marked not read. That is an unreadable file, not a claim that it has no masters.");
             plugins.Add(new ConfigPlugin(name, path, sha, bytes, provider,
                                          hdr?.MasterFlag ?? false, hdr?.LightFlag ?? false,
-                                         hdr?.Masters ?? Array.Empty<string>()));
+                                         hdr?.Masters ?? Array.Empty<string>()) { MastersRead = hdr is not null });   // Codex Q29-A
             loadedMasters.Add((name, hdr?.Masters));
             if (provider is not ("overwrite" or "Data") && !inView.Contains(provider))
             {
