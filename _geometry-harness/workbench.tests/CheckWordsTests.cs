@@ -751,6 +751,34 @@ public sealed class CheckWordsTests
     /// Conflicts list shows ("A x B", sorted, joined by "; ").</summary>
     static string? LastCountWhy;
 
+    /// <summary>W1d (rule 5, RW1c-6): a plugin the scan read from the game's Data folder is called the base game's only when the
+    /// app's own list of base-game and Creation Club files says so; any other is said to be in the game's Data folder. Stand-in:
+    /// no real scan here holds a judged clash of other plugins read from Data, so the scope is made with the record's shape
+    /// (each plugin's provider folder) and the words read through <see cref="Shell.OthersWhose"/>, which the box's rows use.</summary>
+    [Fact]
+    public void W1d_only_a_base_game_or_creation_club_plugin_is_called_the_base_games()
+    {
+        var before = Shell.Bundle;
+        try
+        {
+            var where = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            { ["Skyrim.esm"] = "Data", ["Dawnguard.esm"] = "Data", ["ccBGSSSE001-Fish.esm"] = "Data", ["ByHand.esp"] = "Data", ["C.esp"] = "V1" };
+            Shell.Bundle = new BundleConflicts
+            {
+                Dir = "x", PlanId = "x", Arm = "candidate-01", Targets = new[] { "S", "S.esp" }, VerifyPath = "x", VerifySummary = "x",
+                Rows = Array.Empty<ConflictRow>(), Notes = Array.Empty<string>(), EmitsRead = Array.Empty<(string, string)>(),
+                Scope = new ScanScope(new[] { "S", "S.esp" }, _ => Array.Empty<string>(), p => where.GetValueOrDefault(p)),
+            };
+            static ConflictRow Row(string a, string b) => new("id", Check, "OVERLAP", a, b, "s", "000800:" + b, "000800:" + a, HarnessShared.PhysicalState.Holds,
+                null, null, null, null, null, "x", false);
+            Assert.Equal(" · between the game's Data folder and V1", Shell.OthersWhose(Row("ByHand.esp", "C.esp")));
+            Assert.Equal(" · between the base game and V1", Shell.OthersWhose(Row("Skyrim.esm", "C.esp")));
+            Assert.Equal(" · within the base game", Shell.OthersWhose(Row("Dawnguard.esm", "ccBGSSSE001-Fish.esm")));
+            Assert.Equal(" · between the base game and the game's Data folder", Shell.OthersWhose(Row("Skyrim.esm", "ByHand.esp")));
+        }
+        finally { Shell.Bundle = before; }
+    }
+
     /// <summary>W1d (rule 4, RW1c-5): on the real w1d scan the Start tab's count of 3 holds C.esp x D.esp, a clash between two
     /// unticked mods' plugins that appears only with S: the line keeps its short form, and the "?" beside it says how many of
     /// the 3 are such clashes. On the others-scan, whose 3 rows all name S.esp, there is no "?". Through the app's reader, the

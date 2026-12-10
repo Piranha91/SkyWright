@@ -141,13 +141,17 @@ public static class ScanPlugins
     public static List<(string Mod, List<string> Plugins)> OwnUnchecked(IReadOnlyList<ScanPluginsMod> mods) =>
         mods.Select(m => (m.Mod, m.NotSeen.Where(u => !u.Replaced).Select(u => u.Plugin).ToList())).Where(x => x.Item2.Count > 0).ToList();
 
+    /// <summary>W1d (rule 5): a folder a plugin was read from, in a modder's words: MO2's overwrite folder, the game's Data
+    /// folder, or the mod folder's own name. The one owner of these words.</summary>
+    public static string WhereWords(string where) => where switch { "overwrite" => "MO2's overwrite folder", "Data" => "the game's Data folder", var w => w };
+
     /// <summary>V1-2: what happens to an unseen plugin of a ticked mod, without the consequence: "Main.esp of Multi is
     /// replaced by the copy in MO2's overwrite folder", "Main.esp of Multi replaces the Main.esp in Lower, which still loads
     /// without Multi". <see cref="UnseenLines"/> and the refusal of a scan that would check nothing of the ticked mods (RB0-6)
     /// both say it by this rule.</summary>
     public static string UnseenClause(ScanPluginsMod m, ScanPluginsUnseen u)
     {
-        string where = u.Where switch { "overwrite" => "MO2's overwrite folder", "Data" => "the game's Data folder", var w => w };
+        string where = WhereWords(u.Where);
         return u.Replaced ? $"{u.Plugin} of {m.Mod} is replaced by the copy in {where}"
                           : $"{u.Plugin} of {m.Mod} replaces the {u.Plugin} in {where}, which still loads without {m.Mod}";
     }

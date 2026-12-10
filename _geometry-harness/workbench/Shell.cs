@@ -185,9 +185,14 @@ internal static class Shell
     internal static string OthersWhose(ConflictRow r)
     {
         if (Bundle?.Scope is not { } scope || r.A.Length == 0 || r.B.Length == 0) return "";
-        static string Name(string f) => f.Equals("Data", StringComparison.OrdinalIgnoreCase) ? "the base game" : f;
+        // W1d (rule 5, RW1c-6): "the base game" only for a plugin the app's own list of base-game and Creation Club files
+        // names; any other plugin read from the game's Data folder is said to be there (ScanPlugins.WhereWords)
+        static string Name(string plugin, string f) => !f.Equals("Data", StringComparison.OrdinalIgnoreCase) ? f
+            : HarnessShared.BaseGamePlugins.IsBaseGame(ScanScope.PluginOf(plugin)) || HarnessShared.BaseGamePlugins.IsCreationClub(ScanScope.PluginOf(plugin)) ? "the base game"
+            : SkyWright.Core.ScanPlugins.WhereWords(f);
         if (scope.ProviderOf(r.A) is not { } a || scope.ProviderOf(r.B) is not { } b) return "";
-        return a.Equals(b, StringComparison.OrdinalIgnoreCase) ? $" · within {Name(a)}" : $" · between {Name(a)} and {Name(b)}";
+        string wa = Name(r.A, a), wb = Name(r.B, b);
+        return wa.Equals(wb, StringComparison.OrdinalIgnoreCase) ? $" · within {wa}" : $" · between {wa} and {wb}";
     }
 
     /// <summary>W1c, rule 1c: a row counted as the mod's only because it is new with it, naming none of its checked plugins:
