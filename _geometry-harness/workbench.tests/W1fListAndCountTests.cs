@@ -41,6 +41,8 @@ public sealed class W1fListAndCountTests
             "other-mods/others-scan.zip", "other-mods/w1d-scan.zip", "other-mods/runcopy-lighting.zip", "shadow-scan/bundle-P.zip",
             "shadow-scan/bundle-Q.zip", "shadow-scan/switched-on-overwrite.zip", "mesh-scan/xbsa.zip", "mesh-scan/xm.zip", "mesh-scan/xym.zip",
             "other-mods/w1d-scan.zip|rejected", "other-mods/others-scan.zip|rejected",
+            // W1g (RW1f-1): a stand-in with held, folded, places-only and unplaced other issues (W1gStandIns.Merged)
+            "standin:merged",
         }.SelectMany(s => new[] { "load-order", "everything" }.Select(m => new object[] { s, m }));
 
     /// <summary>One drawing of the list under one set of switches, by what each item is.</summary>
@@ -163,6 +165,8 @@ public sealed class W1fListAndCountTests
             foreach (var rank in sv.Scene.Clusters.SelectMany(c => c.Ranks).Where(r => !shown.Contains(r)))
                 if (byRank.TryGetValue(rank, out var r)) hidden.Add(RowId(r.Row));
             inScenes.UnionWith(sv.Scene.FindingRanks);
+            // an opened fold states nothing: its rows are drawn (W1g, RW1f-1)
+            if (Opened.Contains(sv.Scene.Number)) continue;
             foreach (var fr in sv.Scene.FindingRanks.Skip(ReviewList.FindingsFoldAt))
                 if (fByRank.TryGetValue(fr, out var f)) folded.Add(FindingId(f.Row));
         }
@@ -307,7 +311,33 @@ public sealed class W1fListAndCountTests
 
     [Theory]
     [MemberData(nameof(Scans))]
-    public void W1f_the_start_count_and_the_list_account_for_the_same_clashes_by_identity(string scan, string report)
+    public void W1f_the_start_count_and_the_list_account_for_the_same_clashes_by_identity(string scan, string report) => Sweep(scan, report, _out);
+
+    /// <summary>W1g (RW1f-1): the sweep on a copy of the owner's run copy (WB_RUNCOPY_BUNDLE, its <c>run/bundle/evidence</c>), a
+    /// real scan whose switch-on rows are held in object overlap rows, with other issues in places and tied to no place.
+    /// Gated: the run copy is not committed.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void W1g_the_sweep_on_the_owners_run_copy()
+    {
+        // what the run copy holds of RW1f-1's cases, by the list as drawn with every switch off: switch-on rows held in a
+        // clash row (review-W1e: 13), counted other issues under a place, in places with only other issues, and tied to no place
+        OnScan("runcopy", ReportMode.LoadOrder, (_, _) =>
+        {
+            var s = Draw(false, false, false);
+            var v = Shell.ViewNow()!;
+            int held = v.Holding.Values.Sum(h => h.Also.Count), underPlace = s.Mine.Count(id => id.StartsWith("finding ", StringComparison.Ordinal));
+            var acc = Shell.AccountNow()!;
+            _out.WriteLine($"run copy, load order: N {s.N}; held in a clash row {held}; other issues drawn under a place {underPlace}; account {acc}; "
+                           + $"places with only other issues {v.FindingsOnlyCells} ({v.FindingsOnlyRows} rows); not tied to a place {v.Unplaced}; largest place's other issues {v.Scenes.Select(x => x.Scene.FindingRanks.Count).DefaultIfEmpty(0).Max()}");
+            Assert.True(held == 13, $"the run copy holds {held} switch-on rows in clash rows, review-W1e counted 13");
+            // read 2026-12-10 (W1g): 1 counted other issue under a place, 16 tied to no place; no place past the fold and no
+            // place with only other issues, which the stand-in (W1gStandIns.Merged) holds
+            Assert.True(underPlace == 1 && acc.Unplaced == 16 && acc.Folded == 0 && acc.PlacesOnly == 0, $"the run copy's other issues: {underPlace} under a place, {acc}");
+        });
+        foreach (var report in new[] { "load-order", "everything" }) Sweep("runcopy", report, _out);
+    }
+
+    internal static void Sweep(string scan, string report, ITestOutputHelper _out)
     {
         var mode = ReportChoice.Parse(report)!.Value;
         OnScan(scan, mode, (work, whole) =>
@@ -328,8 +358,9 @@ public sealed class W1fListAndCountTests
                 foreach (bool box in new[] { false, true })
                 foreach (bool decided in new[] { false, true })
                 foreach (bool places in new[] { false, true })
+                foreach (bool open in new[] { false, true })
                 {
-                    var s = Draw(box, decided, places);
+                    var s = Draw(box, decided, places, open);
                     string where = $"{scan} ({report}), {name}, " + Show(s);
                     _out.WriteLine(where);
                     // what the scan found does not move with a switch or a mark (WC-3, Q21)
