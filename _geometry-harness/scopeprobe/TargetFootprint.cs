@@ -48,7 +48,12 @@ static class TargetFootprint
         try
         {
             var self = mod.ModKey;
-            var types = new SortedDictionary<string, long[]>(StringComparer.Ordinal);   // sig -> [new, override]
+            // Codex Q30: a header the configuration recorded as not read gave no master list (its empty one means nothing);
+            // this open read the header, so the footprint's masters, which the results' scope trusts, are the open's
+            IReadOnlyList<string> masters = plugin.MastersRead == false
+                ? mod.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList()
+                : plugin.Masters;
+            var types =new SortedDictionary<string, long[]>(StringComparer.Ordinal);   // sig -> [new, override]
             var classNames = new Dictionary<string, string>(StringComparer.Ordinal);
             var linksByMaster = new SortedDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             var assetPaths = new List<string>();
@@ -109,7 +114,7 @@ static class TargetFootprint
             o.TargetPlacedReports.Add(report);
             o.Summaries.Add(new TargetSummary(
                 plugin.Name, plugin.Sha256, plugin.Provider, kind ?? "unknown", records, types.Count,
-                plugin.Masters.Count, scriptCarriers, assetCount, nexusId > 0 ? nexusId : null,
+                masters.Count, scriptCarriers, assetCount, nexusId > 0 ? nexusId : null,
                 report.Total, report.Interior, report.Exterior, report.Persistent, report.Navmesh, report.Land,
                 report.Cells.Count, report.ExteriorCells, report.Worldspaces.Count));
 
@@ -131,7 +136,7 @@ static class TargetFootprint
                     signatureUnresolved,
                     placed = report.ToJson(),
                     linksByMaster,
-                    masters = plugin.Masters,
+                    masters,
                     scripts = new { carriers = scriptCarriers },
                     assets = new { modelPaths = assetCount, listed = assetPaths },
                     nexusId = nexusId > 0 ? nexusId : (int?)null,

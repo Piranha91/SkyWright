@@ -53,6 +53,27 @@ static class ScopeSelfTest
                 && !ScopeOutcome.Complete(bad.WalkFailures.Count, bad.Summaries.Count, 1),
                 string.Join(" | ", bad.WalkFailures) + $"; unreadable records {bad.UnreadableRecords.Count}");
 
+        // Q30-4 (Codex Q30): a target whose header the configuration recorded as not read (an empty list marked unread) and
+        // whose open then succeeds: its footprint's masters, which the results' scope trusts, are the ones the open read,
+        // never the unread record's empty list. A list recorded as read stands as recorded.
+        string FootprintMasters(ConfigPlugin a)
+        {
+            var byName = new Dictionary<string, ConfigPlugin>(StringComparer.OrdinalIgnoreCase) { ["MrMaster.esm"] = Plugin("MrMaster.esm", master), ["MrA.esp"] = a };
+            var o = new FootprintLists();
+            TargetFootprint.Walk("MrA.esp", byName, byName.Count, "self-test", new Dictionary<string, string>(), t.Root, t.Root, 50, o);
+            if (o.TargetJson.Count != 1) return "no footprint: " + string.Join(" | ", o.WalkFailures);
+            using var j = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(o.TargetJson[0]));
+            return string.Join(",", j.RootElement.GetProperty("footprint").GetProperty("masters").EnumerateArray().Select(x => x.GetString()))
+                   + $"; summary masters {o.Summaries.Single().Masters}";
+        }
+        var unreadMark = FootprintMasters(Plugin("MrA.esp", mrA) with { Masters = Array.Empty<string>(), MastersRead = false });
+        t.Check("Q30-4 a target recorded as not read, opened after all: its footprint's masters are the open's (MrMaster.esm), not []",
+                unreadMark == "MrMaster.esm; summary masters 1", unreadMark);
+        var readMark = FootprintMasters(Plugin("MrA.esp", mrA) with { Masters = new[] { "Recorded.esm" }, MastersRead = true });
+        var noMark = FootprintMasters(Plugin("MrA.esp", mrA) with { Masters = new[] { "Recorded.esm" } });
+        t.Check("Q30-4 control: a list recorded as read, or in a record with no mark, stands as recorded",
+                readMark == "Recorded.esm; summary masters 1" && noMark == readMark, $"{readMark} / {noMark}");
+
         // SS-1: a configuration whose plugin lacks a master. The game will not start on it, so the shared reader refuses the
         // whole configuration before any walk (ruling 12, _shared/OrderMasters.cs): the refusal names MrA.esp and
         // MrMaster.esm, and the run exits 2 with no scope.json (ScopeOutcome.Refuse).
