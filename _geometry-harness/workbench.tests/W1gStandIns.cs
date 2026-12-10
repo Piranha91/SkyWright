@@ -35,6 +35,7 @@ internal static class W1gStandIns
             case "merged": Merged(dir); break;
             case "q23-standalone": Q23Standalone(dir); break;
             case "q23-mixed": Q23Mixed(dir); break;
+            case "wc7-lab": Wc7Lab(dir); break;
             default: throw new ArgumentException($"no stand-in '{name}'");
         }
     }
@@ -97,6 +98,21 @@ internal static class W1gStandIns
         SwitchOn(dir, new[] { new Row(Kind, "S.esp", "Third.esp", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)") });
     }
 
+    /// <summary>WC-7 (RW1f-4 (a), (c)): w1d-scan read as a lab bundle, on its candidate arm with no review arm in its plan (so
+    /// not a manual run: rows found in both load orders stay among the rows read, BundleConflicts.Placed), with one switch-on
+    /// row in both load orders naming Dup.esp (an unchecked plugin whose winning copy S provides) and Third.esp: Dup.esp's
+    /// 000860 with Third.esp's 000861 in the Sleeping Giant Inn.</summary>
+    static void Wc7Lab(string dir)
+    {
+        var plan = Path.Combine(dir, "plan.json");
+        var node = JsonNode.Parse(File.ReadAllText(plan))!;
+        node.AsObject().Remove("reviewArm");
+        File.WriteAllText(plan, node.ToJsonString());
+        AddNames(dir, new[] { ("000860:Dup.esp", "Dup.esp", SleepingGiant), ("000861:Third.esp", "Third.esp", SleepingGiant) });
+        var both = new[] { new Row(Kind, "Dup.esp", "Third.esp", "000860:Dup.esp", "000861:Third.esp", "RiverwoodSleepingGiantInn (int)") };
+        SwitchOn(dir, both, both);
+    }
+
     static JsonObject Conflict(Row r) => new()
     {
         ["Kind"] = r.Kind, ["A"] = r.A, ["B"] = r.B,
@@ -123,11 +139,11 @@ internal static class W1gStandIns
     }
 
     /// <summary>The switch-on check completed and accepted on both arms: the candidate arm's emit holds <paramref name="rows"/>,
-    /// the baseline arm's none (so each row is new with S).</summary>
-    static void SwitchOn(string dir, IReadOnlyList<Row> rows)
+    /// the baseline arm's <paramref name="baseline"/> (none unless given, so each row is new with S).</summary>
+    static void SwitchOn(string dir, IReadOnlyList<Row> rows, IReadOnlyList<Row>? baseline = null)
     {
         var template = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "clash-merge", "switch-on-candidate-01.json")))!;
-        foreach (var (arm, armRows) in new[] { ("candidate-01", rows), ("baseline", (IReadOnlyList<Row>)Array.Empty<Row>()) })
+        foreach (var (arm, armRows) in new[] { ("candidate-01", rows), ("baseline", baseline ?? Array.Empty<Row>()) })
         {
             var emit = template.DeepClone();
             emit["Conflicts"] = new JsonArray(armRows.Select(r => (JsonNode)Conflict(r)).ToArray());
