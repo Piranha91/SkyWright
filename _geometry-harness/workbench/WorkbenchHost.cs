@@ -1853,7 +1853,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// building the cells that come in and freeing the ones that go out. Past what the scene prepared, it says so once.</summary>
     void FollowCamera()
     {
+        bool pending = _followPending;
         _followPending = false;
+        int turn = Shell.BannerTurn;
+        FollowStep();
+        // Q24 (B3): the switch's frame said nothing (nothing to move): its work is over there, so its notice is not carried on
+        if (pending && Shell.BannerTurn == turn) Shell.WorkEnded();
+    }
+
+    void FollowStep()
+    {
         if (!_follow || !_live.Available || _live.Centre is not { } c) return;
         if (LiveCells.Follow(c, _eye.X, _eye.Y, 512f) is not { } to) { _beyondSaid = false; return; }
         if (LiveCells.MaxSquare(to, _opt.Reach) < _live.Grids)

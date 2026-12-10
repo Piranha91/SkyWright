@@ -771,6 +771,9 @@ internal static class Shell
         if (kept is { Back: false } && working()) _carried = new Carried(said, kept, working, Launcher.Saves);
     }
     sealed record Carried(string Said, KeptNote Note, Func<bool> Working, int Saves);
+    /// <summary>Q24 (B3): the work a change started ended without a banner of its own (Follow camera's frame had nothing to
+    /// move): a carried notice ends with it, so the next, unrelated banner carries only its own words.</summary>
+    internal static void WorkEnded() { if (_carried is { } c && !c.Working()) _carried = null; }
     static Carried? _carried;
     static int _bannerTurn;
     static (string Text, string? More) _bannerOwn = ("", null);

@@ -35,7 +35,9 @@ public class FollowFirstFrameHouseCarlTests : IDisposable
     }
 
     /// <summary>A scene with the cells of a 5x5 square around 5,-2 prepared and loaded, its eye in cell 8,-2.</summary>
-    static WorkbenchHost Scene()
+    static WorkbenchHost Scene() => Scene((8, -2));
+
+    static WorkbenchHost Scene((int X, int Y) eyeCell)
     {
         var opt = (ViewProbe.InteractiveOptions)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(ViewProbe.InteractiveOptions));
         opt.Grid = (5, -2); opt.GridsToLoad = 5; opt.LargeGrid = 9;
@@ -46,7 +48,7 @@ public class FollowFirstFrameHouseCarlTests : IDisposable
         Set("_opt", opt);
         Set("_live", new Workbench.LiveCells(opt));
         Set("_queue", new Queue<((int X, int Y) Cell, bool LargeOnly)>());
-        Set("_eye", new Vector3(8 * 4096 + 2048, -2 * 4096 + 2048, 0));
+        Set("_eye", new Vector3(eyeCell.X * 4096 + 2048, eyeCell.Y * 4096 + 2048, 0));
         return host;
     }
 
@@ -81,6 +83,49 @@ public class FollowFirstFrameHouseCarlTests : IDisposable
                 Shell.SetBanner("Landed on 259CA7:SurWR.esp.");                // the work is over: an unrelated message proceeds
                 Assert.Equal("Landed on 259CA7:SurWR.esp.", Line);
                 Assert.False(File.Exists(SettingsFile));                       // nothing written in houseCARL mode
+            }
+            catch (Exception ex) { failed = ex; }
+            finally
+            {
+                ViewChoices.Changed -= Workbench.Program.RememberViewChoice;
+                Shell.Current = current;
+                HouseCarl(modeWas);
+                Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession();
+                Shell.SetBanner("");
+            }
+        });
+        if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
+    }
+
+    /// <summary>Codex Q24 (S1e addendum B3): Follow camera turned on with the eye in the loaded square's own cell: the next
+    /// frame's follow step has nothing to move and says nothing, so the switch's work is over there. An unrelated banner after
+    /// it (Copy FormKey's "copied …", ResultsView) carries only its own words.</summary>
+    [Fact]
+    public void In_houseCARL_mode_a_Follow_camera_frame_that_moves_nothing_leaves_the_next_banner_its_own()
+    {
+        Exception? failed = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var was = Shell.Launcher.SettingsPath; var modeWas = Shell.Launcher.Mode; var current = Shell.Current;
+            ViewChoices.Changed += Workbench.Program.RememberViewChoice;   // as the app's start wires it
+            try
+            {
+                Shell.Launcher.SettingsPath = SettingsFile;
+                Assert.True(Shell.Launcher.RestoreAsync().IsCompleted);
+                HouseCarl("housecarl");
+                var host = Scene((5, -2));                                     // the eye in the square's own cell
+                Shell.Current = host;
+                ViewChoices.FollowCamera = false;
+                var button = new ToggleButton { IsChecked = true };
+                button.Click += WorkbenchHost.SwitchClick(button, host.SetFollow);   // the toolbar's own handler
+                button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal("Follow camera on: the loaded cells move with the camera, as the game's do with the player. " + NotKeptLine, Line);
+                Frame(host);                                                   // the next frame: nothing to move, nothing said
+                Assert.Equal("Follow camera on: the loaded cells move with the camera, as the game's do with the player. " + NotKeptLine, Line);
+                Pump();
+                Shell.SetBanner("copied 036228:SkyrimSewers.esp");            // Copy FormKey's banner
+                Assert.Equal("Copied 036228:SkyrimSewers.esp", Shell.BannerText.Length > 0 ? char.ToUpperInvariant(Line[0]) + Line[1..] : Line);
+                Assert.Null(Shell.BannerMore);
             }
             catch (Exception ex) { failed = ex; }
             finally
