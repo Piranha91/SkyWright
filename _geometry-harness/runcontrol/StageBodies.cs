@@ -73,15 +73,27 @@ public static class StageBodies
         if (Directory.Exists(cdir)) Directory.Delete(cdir, recursive: true);
         Directory.CreateDirectory(cdir);
         var rows = new List<object?>();
+        var armHeaders = res.Get(InPlaceResolve.ArmHeadersKey) as PyDict;
         foreach (var (name, arm, cand) in Candidates.Files(ctx, res))
         {
             string file = PyPath.Join(cdir, name);
             Candidates.Write(file, cand);
-            rows.Add(new PyDict
+            var row = new PyDict
             {
                 ["file"] = name, ["arm"] = arm["id"], ["role"] = arm["role"], ["variant"] = arm.Get("variant"), ["keys"] = arm["keys"],
                 ["plugins"] = arm["plugins"], ["mods"] = arm["mods"], ["sha256"] = Hashing.Sha256File(file),
-            });
+            };
+            // RB0c-1: the copy of each plugin this arm itself loads, which its scope must read (an in-place arm; added, so the
+            // record's existing keys keep their shape)
+            if (armHeaders?.Get(PyText.Str(arm["id"])) is PyDict own)
+            {
+                var mine = Py.D(own);
+                row["headers"] = new PyDict(Py.Strs(arm["plugins"]).Select(p => new KeyValuePair<string, object?>(p, new PyDict
+                {
+                    ["path"] = Py.D(mine[p])["path"], ["sha256"] = Py.D(mine[p])["sha256"],
+                })));
+            }
+            rows.Add(row);
         }
         var files = new PyDict();
         string pdir = PyPath.Join(ctx.Folders.ProfilesDir, ctx.Profile);   // an in-place profile is read where it is, never written
@@ -150,7 +162,8 @@ public static class StageBodies
                     throw new ChoiceRefusal(said);
                 throw new Refusal($"scope of arm {PyText.Str(arm["id"])} did not complete (exit {ChildLaunch.ExitText(r)}); read {PyOrder.Fwd(adir)}.");
             }
-            var headers = Py.D(prep["headers"]);
+            // RB0c-1: each arm against the copies it loads itself; a lab arm (no row headers) against the one view all its arms read
+            var headers = Py.D(row.Get("headers") ?? prep["headers"]);
             var censusCells = new PyDict();
             // an asset-only selection has no subject, so there is no census cell to reconcile
             if (subject.Count > 0 && targets.Contains(subject[0]))

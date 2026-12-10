@@ -196,8 +196,13 @@ public static class InPlaceResolve
                 ["leftOut"] = Py.Objs(wLeftOut),
             },
         };
+        // RB0c-1: a name both arms load can come from two files (the ticked mod's copy, and a lower mod's or the game's Data's
+        // without it). `headers` and `providers` stay the combined arm's copy for each name (the master checks, the placement,
+        // the records forecast and the houseCARL module read them so); each arm's own copies are kept beside them, for the
+        // scope stage's expectation and the order sentence
         return new PyDict
         {
+            [ArmHeadersKey] = new PyDict { ["combined"] = cHeaders, ["without-selection"] = wHeaders },
             ["headers"] = new PyDict(wHeaders).Update(cHeaders), ["providers"] = new PyDict(wProviders).Update(cProviders),
             ["baseline"] = Py.Objs(wPlugins), ["arms"] = arms, ["subject"] = Py.Objs(subject), ["partners"] = new List<object?>(),
             ["keys"] = new List<object?>(), ["selection"] = Py.Objs(sel), ["withoutProviders"] = wProviders,
@@ -220,6 +225,10 @@ public static class InPlaceResolve
 
     /// <summary>R93: where the resolution keeps the one record of the choice (for its combined arm).</summary>
     public const string RecordKey = "pluginRecord";
+
+    /// <summary>RB0c-1: where the resolution keeps each arm's own plugin headers, by arm id ({name: {path, sha256, masters}}
+    /// of the copy that arm loads). A lab resolution has none: its arms all read one view.</summary>
+    public const string ArmHeadersKey = "armHeaders";
 
     /// <summary>R93: the record of the choice the resolution carries for its combined arm, as SkyWright.Core reads it.</summary>
     public static List<ScanPluginsMod> RecordOf(PyDict res)

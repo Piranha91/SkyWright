@@ -366,18 +366,26 @@ public static partial class SelfTest
 
     // ---- the three built stages over an instance, scopeprobe stood in for
 
-    // What scopeprobe would write for one launch: the order it was given, its targets with one interior cell each.
+    // What scopeprobe would write for one launch: the order it was given, each plugin read from the copy that order's own mod
+    // folders give it on disk (RB0c-1: never the copy the stages were told to expect), its targets with one interior cell each.
     static ChildResult StandInScopeprobe(PyDict res, ChildJob job, List<string> launched)
     {
         var argv = job.Argv.ToList();
         launched.Add(job.Id);
         string Value(string flag) => argv.IndexOf(flag) is >= 0 and var at ? argv[at + 1] : throw new InvalidOperationException($"the stand-in was given no {flag}");
         if (argv.Contains("--mesh-reach")) return StandInMeshReach(Value("--population"), Value("--mesh-reach"), job);
-        var headers = D(res["headers"]);
         PyDict order = argv.Contains("--order")
             ? D(PyJson.ReadPipelineFile(Value("--order")))
             : new PyDict(L(res["arms"]).Select(D).First(a => a["id"] as string == "combined").Select(kv =>
                 new KeyValuePair<string, object?>(kv.Key == "plugins" ? "Plugins" : kv.Key == "mods" ? "Mods" : kv.Key, kv.Value)));
+        var folders = RunContext.ResolveFolders(Value("--instance"));
+        var copies = HarnessShared.HarnessOrderCli.PluginLayerMap(PyPath.Join(folders.ProfilesDir, Value("--profile")), Strings(order["Mods"]), folders.ModsDir,
+                                                    PyPath.Join(Value("--game"), "Data"), folders.OverwriteDir);
+        var headers = new PyDict();
+        foreach (string p in Strings(order["Plugins"]))
+            headers[p] = copies.TryGetValue(PyPath.Name(p), out var path)
+                ? new PyDict { ["path"] = PyOrder.Fwd(path), ["sha256"] = Hashing.Sha256File(path) }
+                : throw new InvalidOperationException($"the stand-in found no copy of {p} in the order's folders");
         var targets = Listed(argv, "--target", "--target-file");
         var alsoScanned = Listed(argv, "--also-scan", "--also-scan-file").Select(p => (object?)new PyDict
         {
@@ -933,14 +941,50 @@ public static partial class SelfTest
             return a.exit == Exit.Refused && a.output.Contains("does not take --through") && b.exit == Exit.Refused && b.output.Contains("is not a stage")
                    && c.exit == Exit.Refused && c.output.Contains("needs --out") ? null : $"{a.exit} {a.output} | {b.exit} {b.output} | {c.exit} {c.output}";
         });
+        const string rb0c1 = "case rb0c-1 a ticked plugin that replaces a lower mod's or the game's Data's copy is scoped against each arm's own copy by the real scopeprobe";
         string? probe = null;
         try { probe = File.Exists(Checkout.ScopeprobeExe) ? null : "scopeprobe is not built in this checkout"; }
         catch (Refusal r) { probe = r.Message; }
         if (probe != null)
         {
             Skip(b6, probe);
+            Skip(rb0c1, probe);
             return;
         }
+        Case(rb0c1, () =>
+        {
+            // Sel ships Dup.esp, which Other (lower, enabled, not ticked) also has, and Upd.esm, which the game's Data also has
+            // (a cleaned master); each pair differs in bytes. Both arms load both names, each from its own copy.
+            using var t = new Temp();
+            var (inst, game) = World(t, [Mod("Sel", "Sel.esp", "Dup.esp", "Upd.esm"), Mod("Other", "Dup.esp"), Mod("A", "A.esp")],
+                                     ["Sel", "Other", "A"], ["A.esp", "Sel.esp", "Dup.esp"], ["Base.esm", "Upd.esm"]);
+            WritePlugin(PyPath.Join(inst, "mods", "Other", "Dup.esp"), ["Base.esm"], records: 7);
+            WritePlugin(PyPath.Join(inst, "mods", "Sel", "Upd.esm"), ["Base.esm"], esm: true, records: 3);
+            File.WriteAllText(PyPath.Join(inst, "ModOrganizer.ini"), "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(P)\n");
+            string Rel(string p) => Path.GetRelativePath(t.Root, p).Replace('\\', '/');
+            string Copies(string name) => string.Join(" ", Directory.EnumerateFiles(t.Root, name, SearchOption.AllDirectories).Select(Rel).Order(StringComparer.Ordinal));
+            // the fixture: two copies of each name, and they differ
+            string? fx = Same("copies of Dup.esp", Copies("Dup.esp"), "instance/mods/Other/Dup.esp instance/mods/Sel/Dup.esp")
+                         ?? Same("copies of Upd.esm", Copies("Upd.esm"), "game/Data/Upd.esm instance/mods/Sel/Upd.esm")
+                         ?? (Hashing.Sha256File(PyPath.Join(inst, "mods", "Other", "Dup.esp")) == Hashing.Sha256File(PyPath.Join(inst, "mods", "Sel", "Dup.esp"))
+                             || Hashing.Sha256File(PyPath.Join(game, "Data", "Upd.esm")) == Hashing.Sha256File(PyPath.Join(inst, "mods", "Sel", "Upd.esm"))
+                             ? "the fixture: a pair of copies has the same bytes" : null);
+            if (fx != null) return fx;
+            PyJson.WritePipelineFile(t.At("entry.json"), InPlaceEntry(inst, game, ["Sel"], ["geometry.object-overlap"]));
+            var (exit, output) = Self(t.At("runlog"), "run", "--entry", t.At("entry.json"), "--out", t.At("out"), "--through", "scope");
+            if (exit != Exit.Ok)
+                return $"exit {exit}: " + string.Join(" | ", output.Split('\n').Select(l => l.Trim()).Where(l => l.Contains("REFUSED") || l.Contains(": accepted")));
+            // what each arm's real scope read: the plugin, the copy's place and whether its bytes are that copy's
+            string Read(string arm) => string.Join(" ", L(D(D(PyJson.ReadPipelineFile(t.At($"out/scope/{arm}/scope.json")))["configuration"])["plugins"]).Select(D)
+                .Where(r => S(r["Name"]) is "Dup.esp" or "Upd.esm")
+                .Select(r => $"{S(r["Name"])}={Rel(S(r["Path"]))}{(Equals(r["Sha256"], Hashing.Sha256File(S(r["Path"]))) ? "" : " (other bytes)")}"));
+            return Same("without the selection, the scope read", Read("candidate-00-baseline"), "Upd.esm=game/Data/Upd.esm Dup.esp=instance/mods/Other/Dup.esp")
+                   ?? Same("the scan's load order, the scope read", Read("candidate-01"), "Upd.esm=instance/mods/Sel/Upd.esm Dup.esp=instance/mods/Sel/Dup.esp")
+                   ?? Same("scope sentence", S(D(PyJson.ReadPipelineFile(t.At("out/scope/scope-line.json")))["line"]),
+                           "Dup.esp of Sel replaces the Dup.esp in Other, which still loads without Sel, so this check does not compare it. Upd.esm of Sel replaces "
+                           + "the Upd.esm in the game's Data folder, which still loads without Sel, so this check does not compare it. Sel.esp of Sel places nothing "
+                           + "in any cell, so no other plugin shares its cells.");
+        });
         Case(b6, () =>
         {
             using var t = new Temp();
