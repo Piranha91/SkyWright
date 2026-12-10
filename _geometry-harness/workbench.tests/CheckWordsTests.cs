@@ -388,7 +388,7 @@ public sealed class CheckWordsTests
     /// <see cref="ConflictRanking.Rank"/>, drawn by <see cref="Shell.FillConflicts"/> on the window's own thread.</summary>
     /// W1d: also the other plugins' heading's tooltip, the not-compared line's "?" words, and the object overlap check's
     /// count of rows it could not judge; <paramref name="variant"/> (dir, bundle as read) gives the bundle drawn instead.
-    sealed record Drawn(string Box, bool BoxWraps, List<string> Lines, bool AllWrap, int Counted, string? HeadingTip = null, string? NotComparedWhy = null, int NotTested = 0);
+    sealed record Drawn(string Box, bool BoxWraps, List<string> Lines, bool AllWrap, int Counted, string? HeadingTip = null, string? NotComparedWhy = null, int NotTested = 0, string? Choice = null);
 
     static (Drawn Off, Drawn On) DrawnOn(string zip, bool ownVerdict = false, Func<string, BundleConflicts, BundleConflicts>? variant = null)
     {
@@ -434,7 +434,8 @@ public sealed class CheckWordsTests
                     var why = all.Where(i => Equals(i.Tag, "not compared")).Select(i => ((TextBlock)i.Content).Inlines.OfType<System.Windows.Documents.InlineUIContainer>()
                         .Select(c => (c.Child as Button)?.ToolTip as string).FirstOrDefault()).FirstOrDefault();
                     d = new Drawn(b, bw, items.Select(i => i.Text).ToList(), items.All(i => i.Wraps), Launcher.ClashCounts(Shell.Bundle!.Checks, Shell.HeldNow()).Total,
-                        tip, why, Shell.Bundle.Checks.Where(c => c.CheckId == Check).Sum(c => c.NotTested));
+                        tip, why, Shell.Bundle.Checks.Where(c => c.CheckId == Check).Sum(c => c.NotTested),
+                        ((TextBlock)shell.GetField("ConflictsChoice", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!).Text);
                 });
                 return d!;
             }
@@ -663,6 +664,18 @@ public sealed class CheckWordsTests
             Assert.Contains("does not verify", ex.Message);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    /// <summary>W1e (RW1c-10): the line above the Conflicts list says what it lists. On the real others-scan, with the box off:
+    /// "Listing only the mod's clashes with your load order."; with it ticked, the other plugins' clashes listed last are
+    /// said too, never "only".</summary>
+    [Fact]
+    public void W1e_the_line_above_the_list_says_the_box_lists_other_plugins_clashes_too()
+    {
+        var (off, on) = DrawnOn("other-mods/others-scan.zip");
+        // the zipped bundle holds no record of its choice, so both lines begin by saying so (ReportChoice.Heading)
+        Assert.Equal("This scan did not record what it reports. Listing only the mod's clashes with your load order.", off.Choice);
+        Assert.Equal("This scan did not record what it reports. Listing the mod's clashes with your load order, then clashes between other plugins.", on.Choice);
     }
 
     /// <summary>W1d (Codex Q19): rejected or tampered evidence fails through the verifier. The real others-scan with one byte of

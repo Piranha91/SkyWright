@@ -752,13 +752,13 @@ internal static class Shell
     /// <summary>B4: the line above each results list saying which choice it is listed in, whichever scan made it.</summary>
     static readonly TextBlock ConflictsChoice = ChoiceLine(), FindingsChoice = ChoiceLine();
     static TextBlock ChoiceLine() => new() { Margin = new Thickness(6, 4, 6, 2), TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim) };
-    static void ShowChoice(TextBlock line)
+    static void ShowChoice(TextBlock line, bool others = false)
     {
         // item 59: and, for a scan that checked only some plugins of a mod, which ones. B0c: the line shows which plugins were
         // checked; why a plugin was not (V1-2) is long, so the whole headline is the line's tooltip
         var (shown, full) = Bundle is { } b0 ? ReportChoice.PluginsCheckedParts(b0.Dir) : (null, null);
         line.Text = Bundle is { Mode: { } m } b
-            ? ReportChoice.Heading(m, b.ModeRecorded) + (shown is not null ? " " + shown + (full != shown ? " (hover for why)" : "") : "") : "";
+            ? ReportChoice.Heading(m, b.ModeRecorded, others) + (shown is not null ? " " + shown + (full != shown ? " (hover for why)" : "") : "") : "";
         line.ToolTip = full != shown ? full : null;
         line.Visibility = line.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -766,7 +766,8 @@ internal static class Shell
     internal static void FillConflicts()
     {
         ConflictList.Items.Clear();
-        ShowChoice(ConflictsChoice);
+        // RW1c-10: with the box ticked the line says the other plugins' clashes are listed too
+        ShowChoice(ConflictsChoice, ShowAll && Bundle is not null);
         // the switches sort a check's rows: with no check open they have nothing to sort
         AllRows.Visibility = DecidedRows.Visibility = FindingsOnlyRows.Visibility = Bundle is null ? Visibility.Collapsed : Visibility.Visible;
         // a clash list loaded with no check open: its clashes, as written

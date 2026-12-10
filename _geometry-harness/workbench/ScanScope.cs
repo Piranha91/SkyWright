@@ -199,12 +199,20 @@ internal static class ReportChoice
 
     /// <summary>A few words near the results' headline saying which choice they were made with.</summary>
     /// P13: it names its own axis (the mod's own issues), apart from the list's box for other mods' clashes (Shell.AllRowsWords).
-    internal static string Shown(ReportMode m) => m == ReportMode.Everything ? "Listing the mod's own issues too, beside its clashes with your load order" : "Listing only the mod's clashes with your load order";
+    /// RW1c-10: with the Conflicts tab's box ticked (<paramref name="others"/>), the clashes between other plugins listed last
+    /// are said too, never "only".
+    internal static string Shown(ReportMode m, bool others = false) => (m, others) switch
+    {
+        (ReportMode.Everything, false) => "Listing the mod's own issues too, beside its clashes with your load order",
+        (ReportMode.Everything, true) => "Listing the mod's own issues too, beside its clashes with your load order, then clashes between other plugins",
+        (_, false) => "Listing only the mod's clashes with your load order",
+        (_, true) => "Listing the mod's clashes with your load order, then clashes between other plugins",
+    };
 
     /// <summary>B4: the line above open results, whichever scan made them: the choice they are listed in, and, for a scan that
     /// did not record its choice, that it did not and that today's is shown.</summary>
-    internal static string Heading(ReportMode m, bool recorded) => recorded ? Shown(m) + "."
-        : $"This scan did not record what it reports. {Shown(m)}.";
+    internal static string Heading(ReportMode m, bool recorded, bool others = false) => recorded ? Shown(m, others) + "."
+        : $"This scan did not record what it reports. {Shown(m, others)}.";
 
     /// <summary>The results at <paramref name="dir"/> listed in the choice their scan recorded, or in <paramref name="today"/>
     /// for a scan that recorded none, marked so (<see cref="BundleConflicts.ModeRecorded"/>).</summary>
