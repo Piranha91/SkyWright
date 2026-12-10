@@ -321,15 +321,20 @@ public class PlaneOriginTests
     [Fact]
     public void The_static_caption_describes_the_edges_in_the_keys_words()
     {
-        Assert.Equal("PLANES 12: thick white edge added 1 · thin grey edge left alone 11 — thin short dashes where hidden",
+        Assert.Equal("PLANES 12: thick white edge: the checked mod adds 1 · thin grey edge: the checked mod leaves alone 11 — thin short dashes where hidden",
             PlaneOrigins.Caption(new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Standing] = 11, [PlaneOrigin.Added] = 1 }, anyChecked: true));
-        Assert.Equal("PLANES 12: thin grey edge (no mod is being checked) 12 — thin short dashes where hidden",
+        Assert.Equal("PLANES 12: thin grey edge: (no mod is being checked) 12 — thin short dashes where hidden",
             PlaneOrigins.Caption(new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Standing] = 12 }, anyChecked: false));
-        // and the key's entries begin with the same edge words
-        var key = PlaneKey.Entries(new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Added] = 1, [PlaneOrigin.Moved] = 1, [PlaneOrigin.Inherited] = 1, [PlaneOrigin.Standing] = 1 },
-                                   false, false, anyChecked: true);
-        Assert.Equal(new[] { PlaneOrigin.Added, PlaneOrigin.Moved, PlaneOrigin.Inherited, PlaneOrigin.Standing }.Select(o => PlaneOrigins.EdgeWords(o) + ":"),
-                     key.Select(e => e.Words[..(e.Words.IndexOf(':') + 1)]));
+        Assert.Equal("PLANES 4: thin grey edge: the checked mod leaves alone 4 (1 may be from a master) — thin short dashes where hidden",
+            PlaneOrigins.Caption(new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Standing] = 4 }, anyChecked: true, maybeFromMaster: 1));
+        // V2-5: the key's entries and the caption say the same edge words AND the same meanings, word for word
+        var all = new[] { PlaneOrigin.Added, PlaneOrigin.Moved, PlaneOrigin.Inherited, PlaneOrigin.Standing };
+        var key = PlaneKey.Entries(all.ToDictionary(o => o, _ => 1), false, false, anyChecked: true);
+        var caption = PlaneOrigins.Caption(all.ToDictionary(o => o, _ => 1), anyChecked: true);
+        Assert.Equal(new[] { "thick white edge: occlusion plane the checked mod adds", "thick dashed white edge: occlusion plane the checked mod moves",
+                             "thin white edge: occlusion plane from a master, in a cell the checked mod edits", "thin grey edge: occlusion plane the checked mod leaves alone" },
+                     key.Select(e => e.Words));
+        foreach (var e in key) Assert.Contains(e.Words.Replace(": occlusion plane ", ": ") + " 1", caption);
     }
 
     /// <summary>R67: the scene is told the checked plugins and their masters from the scan's own scope (ScanScope: the

@@ -21,19 +21,20 @@ internal static class PlaneKey
         int N(PlaneOrigin o) => origins.GetValueOrDefault(o);
         string Count(PlaneOrigin o) => N(o) == 1 ? "1 occlusion plane" : $"{N(o)} occlusion planes";
         var list = new List<Entry>();
+        // V2-5: the edge words and their meaning are PlaneOrigins' (their one owner, the static caption's too)
+        string Words(PlaneOrigin o) => $"{PlaneOrigins.EdgeWords(o)}: occlusion plane {PlaneOrigins.Meaning(o, anyChecked)}";
         if (N(PlaneOrigin.Added) > 0)
-            list.Add(new(Swatch.ThickWhite, $"{PlaneOrigins.EdgeWords(PlaneOrigin.Added)}: occlusion plane the checked mod adds",
+            list.Add(new(Swatch.ThickWhite, Words(PlaneOrigin.Added),
                 $"{Count(PlaneOrigin.Added)} that a plugin of the checked mod defines"));
         if (N(PlaneOrigin.Moved) > 0)
-            list.Add(new(Swatch.ThickDashedWhite, $"{PlaneOrigins.EdgeWords(PlaneOrigin.Moved)}: occlusion plane the checked mod moves",
+            list.Add(new(Swatch.ThickDashedWhite, Words(PlaneOrigin.Moved),
                 $"{Count(PlaneOrigin.Moved)} that a plugin of the checked mod changes (where it stands, its size or shape, or whether it is enabled), and its version wins"));
         if (N(PlaneOrigin.Inherited) > 0)
-            list.Add(new(Swatch.ThinWhite, $"{PlaneOrigins.EdgeWords(PlaneOrigin.Inherited)}: occlusion plane from a master, in a cell the checked mod edits",
+            list.Add(new(Swatch.ThinWhite, Words(PlaneOrigin.Inherited),
                 $"{Count(PlaneOrigin.Inherited)} that a master of the checked mod defines and the checked mod leaves as it is, standing in a cell where the checked mod places objects"));
         bool maybe = anyChecked && maybeFromMaster > 0;
         if (N(PlaneOrigin.Standing) > 0)
-            list.Add(new(Swatch.ThinGrey, $"{PlaneOrigins.EdgeWords(PlaneOrigin.Standing)}: " + (anyChecked ? "occlusion plane the checked mod leaves alone" : "occlusion plane (no mod is being checked)")
-                                          + (maybe ? $" ({maybeFromMaster} may be from a master)" : ""),
+            list.Add(new(Swatch.ThinGrey, Words(PlaneOrigin.Standing) + (maybe ? $" ({maybeFromMaster} may be from a master)" : ""),
                 anyChecked ? $"{Count(PlaneOrigin.Standing)} the checked mod has nothing to do with"
                              + (maybe ? $". Not all of the checked mod's masters could be read, so {maybeFromMaster} of them, standing in a cell the checked mod edits, "
                                         + "may be from a master of it; hover one to see which plugin defines it" : "")

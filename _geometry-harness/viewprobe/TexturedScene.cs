@@ -3712,8 +3712,10 @@ static class TexturedScene
                 }
                 int nPortal = planes.Count(p => p.Kind == PlaneKind.PortalBox);
                 Console.WriteLine($"   planes layer: {planes.Count} {(showPlanes ? "drawn" : "resident, hidden until L")} — {nPortal} PortalBox, {planes.Count - nPortal} Box; "
-                                + "edge by origin against the checked mod (thin grey left alone, thin white inherited from a master, thick white added, "
-                                + "thick dashed white moved), thin short dashes where hidden; faint white faces in the filled style");
+                                + "edge by origin against the checked mod ("
+                                + string.Join("; ", new[] { PlaneOrigin.Standing, PlaneOrigin.Inherited, PlaneOrigin.Added, PlaneOrigin.Moved }
+                                    .Select(o => $"{PlaneOrigins.EdgeWords(o)}: {PlaneOrigins.Meaning(o, anyChecked: true)}"))   // V2-5: their one owner
+                                + "), thin short dashes where hidden; faint white faces in the filled style");
             }
             if (interactive is not null)
                 foreach (var p in planes)

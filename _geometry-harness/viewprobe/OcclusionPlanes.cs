@@ -199,17 +199,22 @@ static class PlaneOrigins
 
     /// <summary>R68: the static render's caption for its planes: each edge style drawn, with what it means and how many,
     /// in the key's order; and the hidden part's dashes, which the static path draws.</summary>
+    /// <summary>V2-5: what each edge style means, in the words the key, the static caption and the log all use (this is
+    /// their one owner): the key's entry reads "occlusion plane " and this.</summary>
+    public static string Meaning(PlaneOrigin o, bool anyChecked) => o switch
+    {
+        PlaneOrigin.Added => "the checked mod adds",
+        PlaneOrigin.Moved => "the checked mod moves",
+        PlaneOrigin.Inherited => "from a master, in a cell the checked mod edits",
+        _ => anyChecked ? "the checked mod leaves alone" : "(no mod is being checked)",
+    };
+
     public static string Caption(IReadOnlyDictionary<PlaneOrigin, int> counts, bool anyChecked, int maybeFromMaster = 0)
     {
-        string Meaning(PlaneOrigin o) => o switch
-        {
-            PlaneOrigin.Added => "added", PlaneOrigin.Moved => "moved", PlaneOrigin.Inherited => "from a master",
-            _ => anyChecked ? "left alone" : "(no mod is being checked)",
-        };
         // V2-1, Codex Q8: when the checked mod's masters could not all be read, how many "left alone" may be from a master
         string Maybe(PlaneOrigin o) => o == PlaneOrigin.Standing && maybeFromMaster > 0 ? $" ({maybeFromMaster} may be from a master)" : "";
         var shown = new[] { PlaneOrigin.Added, PlaneOrigin.Moved, PlaneOrigin.Inherited, PlaneOrigin.Standing }
-            .Where(o => counts.GetValueOrDefault(o) > 0).Select(o => $"{EdgeWords(o)} {Meaning(o)} {counts[o]}{Maybe(o)}");
+            .Where(o => counts.GetValueOrDefault(o) > 0).Select(o => $"{EdgeWords(o)}: {Meaning(o, anyChecked)} {counts[o]}{Maybe(o)}");
         return $"PLANES {counts.Values.Sum()}: {string.Join(" · ", shown)} — thin short dashes where hidden";
     }
 
