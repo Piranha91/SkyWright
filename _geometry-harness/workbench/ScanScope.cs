@@ -97,7 +97,9 @@ internal sealed class ScanScope
     /// <summary>RB3-1: whether a row is about the checked mod (the mod's clash, not one between other mods): new with the
     /// mod, or naming a checked plugin. The one rule the row's standing (<see cref="Of(IEnumerable{string?}, bool?, bool, bool)"/>,
     /// which the counts read) and the lists' "the mod's" (<see cref="ConflictRanking"/>, <see cref="FindingRanking"/>) share.</summary>
-    bool About(IEnumerable<string> plugins, bool? newWithMod) => newWithMod == true || plugins.Any(Checked.Contains);
+    // RW1d-2 (rule 3, Codex Q19): "naming a plugin of the mod" asks Ticked, the one owner, for every row whatever its
+    // membership: a plugin whose winning copy in the measured load order a ticked folder provides is the mod's
+    bool About(IEnumerable<string> plugins, bool? newWithMod) => newWithMod == true || plugins.Any(Ticked);
 
     internal bool About(ConflictRow r) => About(Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)), r.NewOnArm);
     internal bool About(FindingRow r) => About(Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)), r.NewOnArm);

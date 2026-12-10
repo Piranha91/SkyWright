@@ -608,6 +608,30 @@ public sealed class CheckWordsTests
         Assert.Equal(off.Counted, on.Counted);
     }
 
+    /// <summary>W1e (RW1d-2; rule 3 and Codex Q19: "preserve judged rows independently attributable by a known selected party"):
+    /// the real w1d-scan, S ticked, its differential rejected (<see cref="RejectedDiff"/>), so no row's membership is known.
+    /// Dup.esp x Third.esp names Dup.esp, whose winning copy in the measured load order S provides: it is S's, counted with
+    /// S's rows and never in the not-compared line whose "?" says its rows name no plugin of the mods you checked. Only
+    /// A.esp x B.esp and C.esp x D.esp, which name none of S's plugins, are in that line.</summary>
+    [Fact]
+    public void W1e_a_row_not_compared_naming_the_mods_winning_plugin_is_the_mods()
+    {
+        BundleConflicts? read = null;
+        var (off, on) = DrawnOn("other-mods/w1d-scan.zip", variant: (dir, whole) => read = Restated(dir, whole, PhysicalState.Holds, RejectedDiff(dir)));
+        static bool DupThird(ConflictRow r) => new[] { r.A, r.B }.Order(StringComparer.Ordinal).SequenceEqual(new[] { "Dup.esp", "Third.esp" });
+        // what the fixture builds: every row of the check is not established, and Dup.esp's provider is S
+        Assert.All(read!.Rows, r => Assert.Null(r.NewOnArm));
+        Assert.Equal("S", read.Scope!.ProviderOf("Dup.esp"));
+        var dt = Assert.Single(read.Rows, DupThird);
+        Assert.Equal(RowScope.Conflict, dt.Standing);
+        Assert.False(ScanScope.NotCompared(dt));
+        // counted with S (S.esp x Dup.esp, S.esp x Third.esp, Dup.esp x Third.esp; 2 before this fix); only A.esp x B.esp and
+        // C.esp x D.esp are in the line whose "?" says they name none of S's plugins (3 before this fix)
+        Assert.True(off.Counted == 3, "the Start tab's count: " + Show(off));
+        Assert.Contains("2 more row(s) could not be compared with your load order without the mods", on.Lines);
+        Assert.Equal(off.Counted, on.Counted);
+    }
+
     /// <summary>W1d (Codex Q19): rejected or tampered evidence fails through the verifier. The real others-scan with one byte of
     /// its baseline object overlap emit changed: opening it as the app does is refused in one sentence, naming the cause.</summary>
     [Fact]
