@@ -70,13 +70,26 @@ internal sealed class ScanScope
     internal RowScope Of(IEnumerable<string?> parties, bool? newWithMod, bool notTested = false, bool secondPartyUnknown = false)
     {
         var ps = parties.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)).ToList();
-        bool about = newWithMod == true || ps.Any(Checked.Contains);
+        bool about = About(ps, newWithMod);
         // a place is about the checked mod before it is anything else: one the check could not judge counts as not tested
         // only when it is about the mod (B3)
         if (!about) return RowScope.NotAboutMod;
         if (notTested) return RowScope.NotTested;
         return ps.Any(p => !Trusted.Contains(p)) ? RowScope.Conflict : secondPartyUnknown ? RowScope.Unsorted : RowScope.Own;
     }
+
+    /// <summary>RB3-1: whether a row is about the checked mod (the mod's clash, not one between other mods): new with the
+    /// mod, or naming a checked plugin. The one rule the row's standing (<see cref="Of(IEnumerable{string?}, bool?, bool, bool)"/>,
+    /// which the counts read) and the lists' "the mod's" (<see cref="ConflictRanking"/>, <see cref="FindingRanking"/>) share.</summary>
+    bool About(IEnumerable<string> plugins, bool? newWithMod) => newWithMod == true || plugins.Any(Checked.Contains);
+
+    internal bool About(ConflictRow r) => About(Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)), r.NewOnArm);
+    internal bool About(FindingRow r) => About(Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)), r.NewOnArm);
+
+    /// <summary>The scope a list ranks by when it has only the checked plugins (<paramref name="targets"/>, a bundle's
+    /// <see cref="BundleConflicts.Targets"/>, which its own scope's <see cref="Checked"/> is made of): masters are not needed
+    /// to tell whether a row is about the mod.</summary>
+    internal static ScanScope OfTargets(IEnumerable<string> targets) => new(targets, _ => Array.Empty<string>());
 
     /// <summary>Where a placed-object row stands: its parties are the two sides its check names (the plugins whose versions
     /// clash) and the plugins of the two objects.</summary>

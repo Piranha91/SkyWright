@@ -181,7 +181,8 @@ internal static class Shell
     /// <summary>A conflict row with what it holds in the list as it is now (item 34); the row as it is when it holds nothing.</summary>
     internal static RankedRow WithHeld(RankedRow r) => ViewNow()?.Holding.GetValueOrDefault(r.Rank) ?? r;
 
-    /// <summary>The rows the Conflicts tab lists now: subject rows (A or B a plan target) unless the toggle shows all.</summary>
+    /// <summary>The rows the Conflicts tab lists now: the mod's rows (<see cref="ScanScope.About(ConflictRow)"/>: new with the
+    /// mod, or naming a checked plugin; RB3-1) unless the toggle shows all.</summary>
     internal static IReadOnlyList<RankedRow> Visible => ShowAll ? Ranked : Ranked.Where(r => r.InvolvesTarget).ToList();
 
     /// <summary>A clash row's tooltip: no number of its own; the list's number (its place in its section) is the only one

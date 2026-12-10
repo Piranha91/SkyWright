@@ -423,10 +423,10 @@ internal static class FindingRanking
 
     internal static IReadOnlyList<RankedFinding> Rank(IEnumerable<FindingRow> rows, IReadOnlyCollection<string> targets, SeverityTable? sev)
     {
-        var t = new HashSet<string>(targets, StringComparer.OrdinalIgnoreCase);
+        var scope = ScanScope.OfTargets(targets);   // RB3-1: the counts' rule (ConflictRanking)
         return rows.Select(r =>
         {
-            bool target = t.Contains(r.A) || t.Contains(r.B);
+            bool target = scope.About(r);
             int ng = r.NewOnArm switch { true => 0, false => 1, null => 2 };
             int eg = Array.IndexOf(Grades, r.EvidenceStrength); if (eg < 0) eg = Grades.Length;
             int pg = r.Physical switch { PhysicalState.Holds => 0, PhysicalState.Unmeasured or null => 1, _ => 2 };

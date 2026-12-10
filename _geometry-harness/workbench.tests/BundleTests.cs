@@ -198,7 +198,9 @@ public class BundleTests : IClassFixture<R3Bundle>
         var r1 = ConflictRanking.Rank(second.Rows, second.Targets, sev).Where(r => r.Row.CheckId == "geometry.object-overlap").ToList();
         var hit = r1.Single(r => r.Row.Identity == chosen);
         Assert.Equal("new on this arm", hit.NewLabel);
-        var ties = r1.Where(r => r.Row.Identity != chosen && (r.InvolvesTarget, r.PhysicalGrade, r.EvidenceGrade) == (hit.InvolvesTarget, hit.PhysicalGrade, hit.EvidenceGrade)).ToList();
+        // its equals before it was new: RB3-1, a row new with the mod is the mod's (ScanScope.About), so key 1 may now set it apart too
+        var was = group.Select(r => r.Row.Identity).ToHashSet(StringComparer.Ordinal);
+        var ties = r1.Where(r => r.Row.Identity != chosen && was.Contains(r.Row.Identity)).ToList();
         Assert.NotEmpty(ties);
         Assert.All(ties, t => Assert.True(hit.Rank < t.Rank, $"the new row ranks {hit.Rank}, after {t.Row.Identity} at {t.Rank}"));
         Assert.All(ties, t => Assert.Equal("not new", t.NewLabel));

@@ -25,6 +25,8 @@
     <None Include="fixtures\held-scan\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\held-scan" />
     <!-- the plan's arms and candidates of a real app scan of two ticked mods, one replaced by an overwrite copy (RB0c-2) -->
     <None Include="fixtures\two-mods-scan\**\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\two-mods-scan" />
+    <!-- two real scan bundles of a mod whose second plugin replaces another mod's copy, zipped whole (RB3-1) -->
+    <None Include="fixtures\shadow-scan\*.zip" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\shadow-scan" />
     <!-- the shapes around the scaffold 259CA7:SurWR.esp that the app dumped in a real scene (item 51, C4), for DropRealGeometryTests -->
     <None Include="fixtures\drop\*.json.gz" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\drop" />
     <!-- the binder's method inventory and its recorded replies (decoupling stage 0c), for BinderInventoryTests and BinderContractTests -->

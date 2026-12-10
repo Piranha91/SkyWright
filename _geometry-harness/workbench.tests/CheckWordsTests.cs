@@ -238,6 +238,50 @@ public sealed class CheckWordsTests
         finally { Shell.Bundle = before; try { Directory.Delete(run, true); } catch { } }
     }
 
+    /// <summary>RB3-1: the Start tab's count of a scan's clashes (<see cref="Launcher.Clashes"/>) is the number of rows the
+    /// Conflicts list shows by default (<see cref="Shell.Visible"/>), on two real scan bundles opened as the app opens them
+    /// (verify-bundle, <see cref="BundleConflicts.Read"/>, <see cref="ReportChoice.ListIn"/>, the ranking): (P) Sel ticked,
+    /// its Dup.esp replacing Other's, which stays enabled; (Q) Other off, so Sel is an ordinary two-plugin mod. Fixtures:
+    /// <c>fixtures/shadow-scan/bundle-P.zip</c> (B3's app scan) and <c>bundle-Q.zip</c> (B3's scan of profile Q); ungated.</summary>
+    [Theory]
+    [InlineData("P", 2)]
+    [InlineData("Q", 3)]
+    public void RB3_1_the_Start_tabs_count_is_the_number_of_rows_the_Conflicts_list_shows(string profile, int clashes)
+    {
+        var run = Path.Combine(Path.GetTempPath(), $"rb31{profile}-" + Guid.NewGuid().ToString("N"));
+        var bundle = Path.Combine(run, "run", "bundle", "evidence");
+        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", "shadow-scan", $"bundle-{profile}.zip"), bundle);
+        var before = (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity);
+        string? workBefore = Environment.GetEnvironmentVariable("WB_WORK");
+        Environment.SetEnvironmentVariable("WB_WORK", Path.Combine(run, "work"));
+        Directory.CreateDirectory(Path.Combine(run, "work"));
+        try
+        {
+            Shell.Severity = ClashMergeTests.Severity();
+            var whole = BundleConflicts.Open(bundle, "candidate-01", Path.Combine(run, "work", "bundle-verify.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol));
+            Shell.Bundle = ReportChoice.ListIn(whole, bundle, ReportMode.LoadOrder);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.ShowAll = false; Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
+            // what the fixture builds: the plan checks Sel.esp only in P (Dup.esp is not evaluated as Sel's), both in Q
+            Assert.Equal(profile == "P" ? "Sel.esp" : "Dup.esp Sel.esp", string.Join(" ", Shell.Bundle.Targets.Where(t => t.EndsWith(".esp")).Order(StringComparer.Ordinal)));
+            var l = new Launcher();
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);
+            Set(nameof(Launcher.RunFolder), run); Set(nameof(Launcher.RunBundle), bundle); Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "done");
+            var cl = l.Clashes();
+            Assert.NotNull(cl);
+            var shown = Shell.Visible.Select(r => $"{r.Row.A} x {r.Row.B}").ToList();
+            Assert.True(cl!.Value.Total == shown.Count, $"the Start tab counts {cl.Value.Total} against {shown.Count} the list shows ({string.Join("; ", shown)})");
+            Assert.Equal(clashes, shown.Count);
+        }
+        finally
+        {
+            (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity) = before;
+            Environment.SetEnvironmentVariable("WB_WORK", workBefore);
+            try { Directory.Delete(run, true); } catch { }
+        }
+    }
+
     static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
         foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())

@@ -52,10 +52,11 @@ internal static class ConflictRanking
 
     internal static IReadOnlyList<RankedRow> Rank(IEnumerable<ConflictRow> rows, IReadOnlyCollection<string> targets, SeverityTable sev)
     {
-        var t = new HashSet<string>(targets, StringComparer.OrdinalIgnoreCase);
+        // RB3-1: "the mod's" is the scope's one rule, the same the counts read (a row new with the mod, or naming a checked plugin)
+        var scope = ScanScope.OfTargets(targets);
         var keyed = rows.Select(r =>
         {
-            bool target = t.Contains(r.A) || t.Contains(r.B);
+            bool target = scope.About(r);
             var (pg, pl) = r.Physical switch
             {
                 PhysicalState.Holds => (0, "holds"),

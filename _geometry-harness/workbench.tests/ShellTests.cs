@@ -27,7 +27,8 @@ public class ShellTests
         // identity order alone (key 6) is a different order.
         var rows = new[]
         {
-            Row("d-not-target", O, "Third.esp", PhysicalState.Holds, "record-fact", true, "Door"),
+            // RB3-1: not the mod's: it names no checked plugin and is not new with the mod (a new row is the mod's, ScanScope.About)
+            Row("d-not-target", O, "Third.esp", PhysicalState.Holds, "record-fact", false, "Door"),
             Row("c-gone", T, O, PhysicalState.Gone, "record-fact", true, "Door"),
             Row("y-unmeasured-calibrated", T, O, PhysicalState.Unmeasured, "calibrated-inference", true, "Door"),
             Row("b-unmeasured-record-fact", O, T, null, "record-fact", false, "Static"),
