@@ -758,12 +758,15 @@ public static partial class SelfTest
                                      ["Uses", "Lib"], ["Lib.esm", "Uses.esp"]);
             var ctx = new RunContext(InPlaceEntry(inst, game, ["Uses"], ["geometry.object-overlap"]), new PyDict(), t.At("run"));
             var res = ctx.Resolve();
+            // RB0-2: the order without the selection is read with its own providers; with Uses ticked it does not load Uses.esp,
+            // so that order's refusal is worded over a scan of Lib, where it loads Uses' copy
+            var libRes = new RunContext(InPlaceEntry(inst, game, ["Lib"], ["geometry.object-overlap"]), new PyDict(), t.At("run-lib")).Resolve();
             string? Said(string line, bool combined)
             {
                 string logs = t.At("logs-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(logs);
                 File.WriteAllLines(PyPath.Join(logs, "scope.txt"), ["$ scopeprobe", "(exit 2, 0.1s)", "", "   ! REFUSED:   " + line]);
-                return ScopeRules.OrderSentence(logs, res, ctx.Folders.ModsDir, combined);
+                return ScopeRules.OrderSentence(logs, combined ? res : libRes, ctx.Folders.ModsDir, combined);
             }
             return Same("missing master (the reader's)", Said("MISSING MASTER - 'Uses.esp' masters 'Lib.esm', which this order does not load; add it.", true),
                         "Uses.esp of Uses needs Lib.esm, which the load order this scan checks does not load; install Lib.esm or check it in MO2's Plugins tab, or untick Uses.")
@@ -941,6 +944,7 @@ public static partial class SelfTest
             return a.exit == Exit.Refused && a.output.Contains("does not take --through") && b.exit == Exit.Refused && b.output.Contains("is not a stage")
                    && c.exit == Exit.Refused && c.output.Contains("needs --out") ? null : $"{a.exit} {a.output} | {b.exit} {b.output} | {c.exit} {c.output}";
         });
+        const string rb02 = "case rb0-2 without the selection, a lower mod's or Data's copy of a ticked plugin that needs a ticked master is named with its own place";
         const string rb0c1 = "case rb0c-1 a ticked plugin that replaces a lower mod's or the game's Data's copy is scoped against each arm's own copy by the real scopeprobe";
         string? probe = null;
         try { probe = File.Exists(Checkout.ScopeprobeExe) ? null : "scopeprobe is not built in this checkout"; }
@@ -949,8 +953,38 @@ public static partial class SelfTest
         {
             Skip(b6, probe);
             Skip(rb0c1, probe);
+            Skip(rb02, probe);
             return;
         }
+        Case(rb02, () =>
+        {
+            // ticked S holds Uses.esp and its master Lib.esm; Uses.esp is also in a lower mod L (or in the game's Data), whose copy
+            // loads without S and needs Lib.esm too, which only S has: the real scopeprobe refuses the arm without S
+            foreach (string where in new[] { "L", "Data" })
+            {
+                using var t = new Temp();
+                ModFolder s = new("S", ("Uses.esp", ["Base.esm", "Lib.esm"]), ("Lib.esm", ["Base.esm"]));
+                var (inst, game) = World(t, where == "L" ? [s, new ModFolder("L", ("Uses.esp", ["Base.esm", "Lib.esm"]))] : [s],
+                                         where == "L" ? ["S", "L"] : ["S"], ["Lib.esm", "Uses.esp"]);
+                if (where == "Data") WritePlugin(PyPath.Join(game, "Data", "Uses.esp"), ["Base.esm", "Lib.esm"]);
+                File.WriteAllText(PyPath.Join(inst, "ModOrganizer.ini"), "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(P)\n");
+                // the fixture: two copies of Uses.esp, one of Lib.esm
+                string copies = string.Join(" ", Directory.EnumerateFiles(t.Root, "*.es?", SearchOption.AllDirectories)
+                    .Where(f => PyPath.Name(f) is "Uses.esp" or "Lib.esm").Select(f => Path.GetRelativePath(t.Root, f).Replace('\\', '/')).Order(StringComparer.Ordinal));
+                string? fx = Same($"{where}: copies", copies, where == "L" ? "instance/mods/L/Uses.esp instance/mods/S/Lib.esm instance/mods/S/Uses.esp"
+                                                                           : "game/Data/Uses.esp instance/mods/S/Lib.esm instance/mods/S/Uses.esp");
+                if (fx != null) return fx;
+                PyJson.WritePipelineFile(t.At("entry.json"), InPlaceEntry(inst, game, ["S"], ["geometry.object-overlap"]));
+                var (exit, output) = Self(t.At("runlog"), "run", "--entry", t.At("entry.json"), "--out", t.At("out"), "--through", "scope");
+                string want = where == "L"
+                    ? "scope: REFUSED: without the selected mods, Uses.esp of L needs Lib.esm, which only they load; tick L too, or pick another mod."
+                    : "scope: REFUSED: without the selected mods, Uses.esp needs Lib.esm, which only they load; uncheck Uses.esp in MO2's Plugins tab, or pick another mod.";
+                string said = string.Join(" | ", output.Split('\n').Select(l => l.Trim()).Where(l => l.Contains("REFUSED")));
+                string? why = exit == Exit.Choice ? Same($"{where}: refusal", said, want) : $"{where}: exit {exit}: {said}";
+                if (why != null) return why;
+            }
+            return null;
+        });
         Case(rb0c1, () =>
         {
             // Sel ships Dup.esp, which Other (lower, enabled, not ticked) also has, and Upd.esm, which the game's Data also has

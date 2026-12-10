@@ -240,7 +240,9 @@ public static class ScopeRules
     public static string? OrderSentence(string logs, PyDict res, string modsDir, bool combined)
     {
         if (OrderRefusal(logs) is not { } raw) return null;
-        var providers = Py.DictOrEmpty(res.Get("providers"));
+        // RB0-2: each load order's own providers; without the selected mods, a name a ticked mod also has loads from a lower
+        // mod or the game's Data, never from the ticked mod (`providers` holds the scan's own load order's)
+        var providers = Py.DictOrEmpty(combined ? res.Get("providers") : res.Get("withoutProviders") ?? res.Get("providers"));
         var sel = Py.Strs(res.Get("selection")).Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
         string? ModOf(string p) => providers.Get(p) as string;
         string Who(string p) => ModOf(p) is { } m ? $"{p} of {m}" : p;
