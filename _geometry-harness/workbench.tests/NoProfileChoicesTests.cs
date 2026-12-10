@@ -129,7 +129,8 @@ public class NoProfileChoicesTests : IDisposable
         {
             var l = new Launcher { SettingsPath = path };
             Assert.Null(l.RestoreChoicesOnly());
-            Assert.Equal($"the workbench's folder '{dir}' is not writable, so the instance, profile and Output Folder will not be remembered for the next session.", l.SettingsNote);
+            // R27: the colours, controls and view are not kept either, not only the instance, profile and Output Folder
+            Assert.Equal($"the workbench's folder '{dir}' is not writable, so no setting or choice you change is kept for the next session; make the folder writable, or run SkyWright from a folder you can write.", l.SettingsNote);
         }
         finally { sec.RemoveAccessRule(deny); info.SetAccessControl(sec); }
     }

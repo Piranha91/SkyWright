@@ -468,7 +468,7 @@ internal sealed class Launcher : IAsyncDisposable
             }
             Output = null; WorkFolder = null; WorkFolderChosen = false; RunState = _stopRefusal is null ? "idle" : "refused"; RunRefusal = _stopRefusal;
         }
-        Remember();
+        Remember("the profile you opened");
         return $"opened profile '{prof}' of '{inst}' (game '{g}'): {Mods.Count(x => !x.Separator)} mod folder(s), {Mods.Count(x => x.Enabled && !x.Separator)} enabled";
     }
 
@@ -480,17 +480,19 @@ internal sealed class Launcher : IAsyncDisposable
         catch (PluginFolderUnreadableException ex) { return (Array.Empty<string>(), ex.Message); }
     }
 
-    /// <summary>Free mode writes what it opened to the settings file; a folder it cannot write is said, not ignored.</summary>
-    void Remember()
+    /// <summary>Free mode writes what it opened to the settings file; a folder it cannot write is said, not ignored. R27: the
+    /// one sentence to say where the change was made when it was not kept as usual (<paramref name="what"/> names the
+    /// change: "this colour change", "the profile you opened"), or null when it was kept.</summary>
+    string? Remember(string what = "this change")
     {
-        if (Mode != "free") return;
+        if (Mode != "free") return NotKeptHere(what);
         // item 65: the choices that depend on no profile are kept with no profile open too; then the instance, profile and
         // folders the file already names are kept as they are (a restore that could not open them must not forget them)
         LauncherSettings where;
         // R21: never written over a file that could not be read unless it was kept aside (workbench-settings.bad.json)
         var (before, why, safe) = LauncherSettings.Load(SettingsPath, midSession: !_restoring);
         // R70: during the restore what could not be read is said once, on the Start line (RestoreAsync's sentence)
-        if (!safe) { if (!_restoring) SettingsNote = why; return; }
+        if (!safe) { if (!_restoring) SettingsNote = why; return _restoring ? null : why; }
         if (Instance is not null) where = new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null);
         else
         {
@@ -511,9 +513,16 @@ internal sealed class Launcher : IAsyncDisposable
                 back = refused.Count == 0 ? ChoicesBackNote : ChoicesBackNote + " " + char.ToUpperInvariant(refused[0][0]) + string.Join("; ", refused)[1..] + ".";
             }
         }
-        SettingsNote = LauncherSettings.Save(SettingsPath, ChoicesNow(where))
-            ?? back ?? (_restoring ? SettingsNote : why);   // R21: what could not be read, and where the file was kept, is said when it is written over
+        var failed = LauncherSettings.Save(SettingsPath, ChoicesNow(where), what);
+        SettingsNote = failed ?? back ?? (_restoring ? SettingsNote : why);   // R21: what could not be read, and where the file was kept, is said when it is written over
+        return _restoring ? null : failed ?? back;   // R70: a restore says it once, on the Start line
     }
+
+    /// <summary>R27: houseCARL mode keeps no settings of its own (R73), so a change there is said as not kept.</summary>
+    internal static string NotKeptHere(string what) => $"{what} is used now but not kept for the next session: SkyWright keeps no settings in houseCARL mode.";
+
+    /// <summary>R27: a change's own sentence, then what <see cref="Remember"/> said of keeping it, if anything.</summary>
+    internal static string AndKept(string said, string? kept) => kept is null ? said : Callout.Sentence(said) + " " + Callout.Sentence(kept);
 
     /// <summary>The settings to write: <paramref name="where"/> with every choice this session holds now.</summary>
     LauncherSettings ChoicesNow(LauncherSettings where) => where with
@@ -531,18 +540,20 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>V3-2: what a change says when it is the first saved after a start that could not read the settings file.</summary>
     internal const string ChoicesBackNote = "the saved settings can be read now: the last session's choices are back with this change, and the 3D view takes them when the next scene opens.";
 
-    /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
-    internal void RememberWeather() => Remember();
+    /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).
+    /// The sentence to say beside the change, or null (R27).</summary>
+    internal string? RememberWeather(string what = "this change") => Remember(what);
 
-    /// <summary>The Dragon landing markers choice changed: written with the rest (free mode only, as the rest is).</summary>
-    internal void RememberView() => Remember();
+    /// <summary>A view choice changed (colours, controls, dragon landing markers, navmesh colours, the 3D view's switches):
+    /// written with the rest (free mode only, as the rest is). The sentence to say beside the change, or null (R27).</summary>
+    internal string? RememberView(string what = "this change") => Remember(what);
 
     /// <summary>What the next scan reports (items 61 (a) and 49): only conflicts with the load order (the default) or
     /// everything; the scan records it in its folder as it starts.</summary>
     internal ReportMode Report { get; private set; } = ReportMode.LoadOrder;
 
     /// <summary>Choose what the next scan reports; remembered with the rest (free mode only, as the rest is).</summary>
-    internal void SetReport(ReportMode m) { Report = m; Remember(); }
+    internal string? SetReport(ReportMode m) { Report = m; return Remember("this report choice"); }
 
     /// <summary>Open what the settings file remembers: the instance and profile, then the Output Folder and a chosen Work
     /// Folder. Each refusal is said; nothing is restored silently in part.</summary>
@@ -842,9 +853,9 @@ internal sealed class Launcher : IAsyncDisposable
             }
             else said = $"the Output Folder is '{o}'; the Work Folder stays '{WorkFolder}'";
         }
-        Remember();
+        var kept = Remember("the Output Folder");
         PrepareWorldRead();
-        return said;
+        return AndKept(said, kept);
     }
 
     internal string SetWorkFolder(string? path)
@@ -853,9 +864,9 @@ internal sealed class Launcher : IAsyncDisposable
         if (WorkFolderRule.Check(path ?? "", Instance!, Profile!, Game!) is { } why) throw new InvalidOperationException(why);
         lock (_gate) { WorkFolder = OutputFolderPolicy.Full(path!); WorkFolderChosen = true; }
         WorldReadFolder.Apply(WorkFolder);   // the world read's prepared files follow the Work Folder (WorldReadFolder.cs)
-        Remember();
+        var kept = Remember("the Work Folder");
         PrepareWorldRead();
-        return $"the Work Folder is '{WorkFolder}'";
+        return AndKept($"the Work Folder is '{WorkFolder}'", kept);
     }
 
     /// <summary>The profile's load order and the Work Folder are known: its plugins' world-read files are prepared in the

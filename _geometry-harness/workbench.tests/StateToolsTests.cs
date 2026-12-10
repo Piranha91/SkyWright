@@ -511,7 +511,10 @@ public sealed class StateToolsTests : IAsyncLifetime
             // R73 (a): houseCARL mode keeps no settings of its own: opening and a view change write nothing, and a file a
             // free-mode session left keeps its bytes
             ViewChoices.PreloadCells = false;
-            _hub.Launcher.RememberView(); _hub.Launcher.RememberWeather();
+            // R27: and a change there is said as not kept, not left to look kept
+            Assert.Equal("this colour change is used now but not kept for the next session: SkyWright keeps no settings in houseCARL mode.",
+                _hub.Launcher.RememberView("this colour change"));
+            _hub.Launcher.RememberWeather();
             Assert.False(File.Exists(settings));
             File.WriteAllText(settings, "{\"weather\":\"clear\"}");
             var bytes = File.ReadAllBytes(settings);

@@ -126,10 +126,10 @@ internal static class LauncherView
     internal static string ChooseDragonLanding(DragonLanding choice)
     {
         DragonLandingChoice.Set(choice);
-        Shell.Launcher.RememberView();
+        var kept = Shell.Launcher.RememberView("this choice");
         if (DragonBox.IsLoaded) ShowDragonChoice();
-        return Shell.Current is { } h ? h.SetDragonLanding(choice)
-            : $"Dragon landing markers will be drawn as {(choice == DragonLanding.Dragon ? "the dragon model" : "the Creation Kit's landing pad")}.";
+        return Launcher.AndKept(Shell.Current is { } h ? h.SetDragonLanding(choice)
+            : $"Dragon landing markers will be drawn as {(choice == DragonLanding.Dragon ? "the dragon model" : "the Creation Kit's landing pad")}.", kept);
     }
 
     // the Settings tab's navmesh comparison colours (item 48)
@@ -149,9 +149,9 @@ internal static class LauncherView
     internal static string ChooseNavColours(NavColours.Preset p)
     {
         NavColours.Set(p);
-        Shell.Launcher.RememberView();
+        var kept = Shell.Launcher.RememberView("this choice");
         if (NavBox.IsLoaded) ShowNavChoice();
-        return Shell.Current is { } h ? h.SetNavColours(p) : $"Navmesh versions will be drawn in {p.FirstName} and {p.SecondName}.";
+        return Launcher.AndKept(Shell.Current is { } h ? h.SetNavColours(p) : $"Navmesh versions will be drawn in {p.FirstName} and {p.SecondName}.", kept);
     }
 
     static void Try(Func<string> act) { try { Say(act()); } catch (InvalidOperationException ex) { Say(ex.Message); } Fill(); }
@@ -298,8 +298,9 @@ internal static class LauncherView
             if (_syncingReport || ReportBox.SelectedItem is not ComboBoxItem { Tag: ReportMode m }) return;
             ReportBox.ToolTip = ReportChoice.Tip(m);
             if (m == L.Report && (Shell.Bundle is null || Shell.Bundle.Mode == m)) return;
-            L.SetReport(m);
-            if (Shell.Bundle is not null) Say(Shell.ApplyReport(m));
+            var kept = L.SetReport(m);   // R27: a choice not kept is said here, where it was made
+            if (Shell.Bundle is not null) Say(Launcher.AndKept(Shell.ApplyReport(m), kept));
+            else if (kept is not null) Say(Callout.Sentence(kept));
             Refresh();
         };
         ModsSection.Children.Add(mainButtons);

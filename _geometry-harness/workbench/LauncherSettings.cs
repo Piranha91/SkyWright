@@ -119,7 +119,7 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
         var probe = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ".write-check-" + Guid.NewGuid().ToString("N"));
         try { File.WriteAllText(probe, ""); File.Delete(probe); return null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { return $"the workbench's folder '{Path.GetDirectoryName(path)}' is not writable, so the instance, profile and Output Folder will not be remembered for the next session."; }
+        { return $"the workbench's folder '{Path.GetDirectoryName(path)}' is not writable, so no setting or choice you change is kept for the next session; make the folder writable, or run SkyWright from a folder you can write."; }
     }
 
     /// <summary>Write the settings; returns the one sentence saying why not, or null when they were written.</summary>
@@ -133,7 +133,8 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    internal static string? Save(string path, LauncherSettings s)
+    /// <remarks>R27: <paramref name="what"/> names the change the write was for, which the sentence says was not kept.</remarks>
+    internal static string? Save(string path, LauncherSettings s, string what = "this change")
     {
         string? tmp = null;
         static void TryDelete(string? f) { try { if (f is not null) File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
@@ -149,8 +150,8 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
         {
             TryDelete(tmp);
             if (InUse(path))
-                return $"the settings file '{path}' is in use by another program (another SkyWright?), so this change was not saved; it is saved with the next change once that program lets go of it.";
-            return $"the workbench's folder '{Path.GetDirectoryName(path)}' is not writable ({ex.Message.TrimEnd('.')}), so the instance, profile and Output Folder are not remembered for the next session.";
+                return $"the settings file '{path}' is in use by another program (another SkyWright?), so {what} was not saved; it is saved with the next change once that program lets go of it.";
+            return $"{what} was not kept for the next session: the settings file '{path}' could not be written ({ex.Message.TrimEnd('.')}); make its folder writable, or run SkyWright from a folder you can write.";
         }
     }
 }

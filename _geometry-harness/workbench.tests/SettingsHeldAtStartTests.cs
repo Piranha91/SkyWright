@@ -41,7 +41,7 @@ public class SettingsHeldAtStartTests : IDisposable
     {
         Assert.Equal(Palette.Info(Palette.Role.Navmesh).Default, Palette.Hex(Palette.Role.Navmesh));   // nothing was restored
         ViewChoices.PreloadCells = false;
-        l.RememberView();
+        Assert.Equal(Launcher.ChoicesBackNote, l.RememberView());                // said where the change was made (R27)
         var kept = LauncherSettings.Load(SettingsFile);
         Assert.Null(kept.Refusal);
         var s = kept.Settings!;

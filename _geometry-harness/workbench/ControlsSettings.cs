@@ -68,8 +68,8 @@ internal static class ControlsSettings
         try
         {
             var said = act();
-            Shell.Launcher.RememberView();
-            PathBox.Say(Says, Callout.Sentence(Shell.Current is { } h ? h.ControlsChanged(said) : said + "."));
+            var kept = Shell.Launcher.RememberView("this control change");   // R27: a change not kept is said here, where it was made
+            PathBox.Say(Says, Callout.Sentence(Launcher.AndKept(Shell.Current is { } h ? h.ControlsChanged(said) : said + ".", kept)), kept is null ? Theme.Text : Theme.HeldBack);
         }
         catch (InvalidOperationException ex) { PathBox.Say(Says, ex.Message, Theme.HeldBack); }
         Fill();

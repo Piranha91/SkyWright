@@ -2076,9 +2076,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (_opt.Interior) throw new InvalidOperationException("an interior has no sky, so there are no clouds to show.");
         WeatherChoice.SetClouds(on);
         string said = Relight(() => $"clouds {(on ? "shown" : "hidden")}; the scene is lit by " + WeatherChoice.Describe());
-        Shell.Launcher.RememberWeather();
+        var kept = Shell.Launcher.RememberWeather("this choice");   // R27: a choice not kept is said with it
         if (_cloudsButton is not null) _cloudsButton.IsChecked = on;
-        return said;
+        return Launcher.AndKept(said, kept);
     }
     bool _fillingWeather;
 
@@ -2155,9 +2155,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (_opt.Interior) throw new InvalidOperationException("an interior is lit by its own cell lighting; the weather lights exteriors.");
         WeatherChoice.Set(choice);
         string said = Relight(() => "the scene is lit by " + WeatherChoice.Describe());
-        Shell.Launcher.RememberWeather();
+        var kept = Shell.Launcher.RememberWeather("this choice");   // R27: a choice not kept is said with it
         FillWeather();
-        return said;
+        return Launcher.AndKept(said, kept);
     }
 
     /// <summary>Choose the weather again for this scene's cell and set it on the renderer (TexturedScene.ApplyLighting).</summary>

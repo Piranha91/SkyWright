@@ -20,6 +20,13 @@ internal static class Program
 
     /// <summary>The start with --bundle or --instance: the last session's choices first (R62: the colours, controls, view
     /// choices, weather and report choice; no profile is opened), then the results. What could not be restored is said.</summary>
+    /// <summary>A 3D view choice changed (a layer, Draw through, the snap, a cell switch): kept with the rest, and a change
+    /// not kept said on the banner, where the view's own changes are said (R27).</summary>
+    static void RememberViewChoice()
+    {
+        if (Shell.Launcher.RememberView() is { } kept) Shell.SetBanner(Callout.Sentence(kept));
+    }
+
     internal static string[]? StartOnBundle(string[] args)
     {
         // R97: the sentence stays on the Start page's settings line (Launcher.SettingsNote); the bundle's own banners follow
@@ -221,7 +228,7 @@ internal static class Program
         {
             try { first = StartOnBundle(args); }
             catch (InvalidOperationException ex) { Console.Error.WriteLine("workbench: " + ex.Message); Tell(ex.Message); return 2; }
-            ViewChoices.Changed += Shell.Launcher.RememberView;   // as after the other start's restore: each view choice changed is kept
+            ViewChoices.Changed += RememberViewChoice;   // as after the other start's restore: each view choice changed is kept
             if (first is null)
             {
                 // a bundle with nothing to open: shown in the window with no scene; the Open control and the tabs still work
@@ -239,7 +246,7 @@ internal static class Program
             {
                 try { var said = await Shell.Launcher.RestoreAsync(); if (said != Launcher.NothingToRestore) LauncherView.Say(said, Shell.Launcher.RestoreDetail); }
                 catch (Exception ex) { LauncherView.Say("the last session's settings could not be restored: " + ex.GetBaseException().Message); }
-                ViewChoices.Changed += Shell.Launcher.RememberView;   // item 65: after the restore, each view choice changed is kept
+                ViewChoices.Changed += RememberViewChoice;   // item 65: after the restore, each view choice changed is kept
                 LauncherView.Fill();
                 OpenBar.OpenAtStart();                           // the Data folder MO2 started the workbench in, when it did
             });

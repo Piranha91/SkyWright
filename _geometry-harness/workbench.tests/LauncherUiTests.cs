@@ -357,7 +357,7 @@ public sealed class LauncherUiTests : IDisposable
         var blocked = Path.Combine(_root, "no-such-folder", LauncherSettings.FileName);
         var why = LauncherSettings.Save(blocked, s);
         Assert.NotNull(why);
-        Assert.Contains("not writable", why);
+        Assert.Contains("could not be written", why);   // R27: said as what failed, a missing folder included
         File.WriteAllText(path, "{ not json");
         Assert.Contains("could not be read", LauncherSettings.Load(path).Refusal);
     }
