@@ -118,6 +118,38 @@ public class SettingsResetAfterHeldStartTests : IDisposable
         });
     }
 
+    /// <summary>RS1-6: the first change after the release gives a control the gesture a saved control has (the session showed
+    /// the defaults, so the gesture looked free). The merged set then clashes; the modder's new binding wins, and the saved
+    /// control that lost its gesture is said behind the line's "?". Through the Controls section's own box.</summary>
+    [Fact]
+    public void A_gesture_a_saved_control_has_given_after_a_held_start_is_the_modders_and_the_loser_is_said()
+    {
+        LastSession();                                                         // Undo is Ctrl+U in the file
+        OnUi(() =>
+        {
+            var was = Shell.Launcher.SettingsPath;
+            try
+            {
+                HeldStart(Shell.Launcher);
+                Assert.Equal("Ctrl+Z", ViewGestures.Keys(ViewGestures.Act.Undo));
+                var ui = (FrameworkElement)ControlsSettings.Section();
+                var box = Find<TextBox>(ui).Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Control: hide or show the move handle");
+                box.Text = "Ctrl+U"; box.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));   // after the release
+
+                Assert.Equal("Ctrl+U", ViewGestures.Keys(ViewGestures.Act.ToggleHandle));    // the modder's own binding wins
+                Assert.Equal("Ctrl+Z", ViewGestures.Keys(ViewGestures.Act.Undo));            // the saved one that lost its gesture
+                var s = LauncherSettings.Load(SettingsFile).Settings!;
+                Assert.Equal("Ctrl+U", s.Controls?.GetValueOrDefault("ToggleHandle"));
+                Assert.False(s.Controls?.ContainsKey("Undo"));
+                Assert.Equal("#123456", s.Colours?.GetValueOrDefault("Navmesh"));             // the rest of the saved choices are back
+                Assert.Equal("Hide or show the move handle: Ctrl+U. Your saved settings are back, with this change; not all could be used.  ?",
+                             SettingsSaveSaidTests.Shown(ControlsSettings.Says));
+                Assert.Contains("take back the last staged edit: Ctrl+U already does \"hide or show the move handle\"", (string)ControlsSettings.Says.ToolTip);
+            }
+            finally { Shell.Launcher.SettingsPath = was; }
+        });
+    }
+
     static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
     {
         if (root is T t) yield return t;
