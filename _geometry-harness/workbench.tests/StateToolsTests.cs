@@ -139,7 +139,7 @@ public sealed class StateToolsTests : IAsyncLifetime
         var sev = Path.Combine(Path.GetTempPath(), "hc-wb-sev-" + Guid.NewGuid().ToString("N") + ".json");
         File.WriteAllText(sev, """{ "unread": 25, "default": 25, "weights": { "*": { "Static": 50 } } }""");
         var rows = ConflictRanking.Rank(new[] { Row("a-first", RefKey, "000900:HcWbTest.esp"), Row("b-second", "000801:HcWbTest.esp", "000902:HcWbTest.esp") },
-                                        new[] { "Subject.esp" }, SeverityTable.Load(sev));
+                                        SeverityTable.Load(sev));
         _surface = new FakeSurface { SceneShown = _scene, Rows = rows };
         _hub = new StateHub(_ui, _surface) { Wait = TimeSpan.FromSeconds(2) };
         _server = await StateServer.StartAsync(FreePort(), _hub);

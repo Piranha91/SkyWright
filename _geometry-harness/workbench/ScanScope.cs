@@ -95,8 +95,8 @@ internal sealed class ScanScope
     }
 
     /// <summary>RB3-1: whether a row is about the checked mod (the mod's clash, not one between other mods): new with the
-    /// mod, or naming a checked plugin. The one rule the row's standing (<see cref="Of(IEnumerable{string?}, bool?, bool, bool)"/>,
-    /// which the counts read) and the lists' "the mod's" (<see cref="ConflictRanking"/>, <see cref="FindingRanking"/>) share.</summary>
+    /// mod, or naming a plugin of the mod. It makes the row's standing (<see cref="Of(IEnumerable{string?}, bool?, bool, bool)"/>),
+    /// which the counts and the lists both read (<see cref="Mods"/>).</summary>
     // RW1d-2 (rule 3, Codex Q19): "naming a plugin of the mod" asks Ticked, the one owner, for every row whatever its
     // membership: a plugin whose winning copy in the measured load order a ticked folder provides is the mod's
     bool About(IEnumerable<string> plugins, bool? newWithMod) => newWithMod == true || plugins.Any(Ticked);
@@ -104,10 +104,14 @@ internal sealed class ScanScope
     internal bool About(ConflictRow r) => About(Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)), r.NewOnArm);
     internal bool About(FindingRow r) => About(Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)), r.NewOnArm);
 
-    /// <summary>The scope a list ranks by when it has only the checked plugins (<paramref name="targets"/>, a bundle's
-    /// <see cref="BundleConflicts.Targets"/>, which its own scope's <see cref="Checked"/> is made of): masters are not needed
-    /// to tell whether a row is about the mod.</summary>
-    internal static ScanScope OfTargets(IEnumerable<string> targets) => new(targets, _ => Array.Empty<string>());
+    /// <summary>W1f (RW1e-1, WC-1): whether a row is the mod's, the one answer every list, heading, count and state reads: the
+    /// row's standing as the bundle's own scope stamped it when the bundle was read (<see cref="Of(ConflictRow)"/> on
+    /// <see cref="BundleConflicts.Scope"/>, which knows which mod provides each plugin), any standing but
+    /// <see cref="RowScope.NotAboutMod"/>. Another plugin's is <see cref="OtherPlugins"/>, not established is
+    /// <see cref="NotCompared"/>, and only appearing with the mod is <see cref="OnlyAppearsWith"/>; all four read that one
+    /// stamped standing and that one scope. No list builds a second scope from the checked plugins alone. A row made by hand
+    /// in a test stands as the standing it is given.</summary>
+    internal static bool Mods(RowScope standing) => standing != RowScope.NotAboutMod;
 
     /// <summary>Where a placed-object row stands: its parties are the two sides its check names (the plugins whose versions
     /// clash) and the plugins of the two objects.</summary>

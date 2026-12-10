@@ -181,7 +181,7 @@ public class BundleTests : IClassFixture<R3Bundle>
         var v = Path.Combine(dir + "-work", "verify.json");
         var said = BundleConflicts.Verify(dir, v, RunEngine.OfBuiltIn(R3Bundle.Runcontrol));
         var first = BundleConflicts.Read(dir, Arm, v, said);
-        var r0 = ConflictRanking.Rank(first.Rows, first.Targets, sev).Where(r => r.Row.CheckId == "geometry.object-overlap").ToList();
+        var r0 = ConflictRanking.Rank(first.Rows, sev).Where(r => r.Row.CheckId == "geometry.object-overlap").ToList();
         Assert.All(r0, r => Assert.Equal("not new", r.NewLabel));
         // The largest group that ties on keys 1-3; its last row by identity is the one made new.
         var group = r0.GroupBy(r => (r.InvolvesTarget, r.PhysicalGrade, r.EvidenceGrade)).OrderByDescending(g => g.Count()).First().ToList();
@@ -200,7 +200,7 @@ public class BundleTests : IClassFixture<R3Bundle>
         // on the arm.
         Assert.False(second.Rows.Single(r => r.Identity == chosen).NewOnArm);
         var rows2 = second.Rows.Select(r => r.Identity == chosen ? r with { NewOnArm = true } : r).ToList();
-        var r1 = ConflictRanking.Rank(rows2, second.Targets, sev).Where(r => r.Row.CheckId == "geometry.object-overlap").ToList();
+        var r1 = ConflictRanking.Rank(rows2, sev).Where(r => r.Row.CheckId == "geometry.object-overlap").ToList();
         var hit = r1.Single(r => r.Row.Identity == chosen);
         Assert.Equal("new on this arm", hit.NewLabel);
         // its equals before it was new: RB3-1, a row new with the mod is the mod's (ScanScope.About), so key 1 may now set it apart too

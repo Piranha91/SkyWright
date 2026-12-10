@@ -175,8 +175,8 @@ public sealed class W1fListAndCountTests
                 : BundleConflicts.Open(dir, "candidate-01", Path.Combine(work, "bundle-verify.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol));
             if (rejected) whole = Rejected(dir, whole);
             Shell.Bundle = ReportChoice.ListIn(whole, dir, mode);
-            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
-            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Severity);
             body(work, whole);
         }
         finally
@@ -216,6 +216,25 @@ public sealed class W1fListAndCountTests
             store.Put(new Decision(inst, prof, r.Row.CheckId, Decisions.RowKey(r.Row), "intentional", "W1f test", DateTimeOffset.Now,
                 stale ? now with { Summary = now.Summary + " (as it read before)" } : now, Array.Empty<ObjectState>(), "W1f"));
         }
+    }
+
+    /// <summary>RW1e-1 (Codex Q19: "keep the provider-aware count of 3 and draw that row exactly once"): the real w1d-scan with its
+    /// comparison rejected; Dup.esp x Third.esp names Dup.esp, whose winning copy S provides. With the box off and on it is
+    /// counted, drawn once among S's rows, and bold like them (its ranking reads the same standing).</summary>
+    [Fact]
+    public void W1f_a_row_counted_as_the_mods_is_drawn_once_with_the_box_off_and_on()
+    {
+        OnScan("other-mods/w1d-scan.zip|rejected", ReportMode.LoadOrder, (_, _) =>
+        {
+            var dt = Assert.Single(Shell.Ranked, r => new[] { r.Row.A, r.Row.B }.Order(StringComparer.Ordinal).SequenceEqual(new[] { "Dup.esp", "Third.esp" }));
+            Assert.True(dt.InvolvesTarget, "Dup.esp x Third.esp is not ranked (nor drawn bold) as S's");
+            foreach (bool box in new[] { false, true })
+            {
+                var s = Draw(box, false, false);
+                Assert.True(s.N == 3 && s.Mine.Count(id => id == RowId(dt.Row)) == 1, $"count {s.N}, {s.Mine.Count} lines, Dup.esp x Third.esp drawn {s.Mine.Count(id => id == RowId(dt.Row))} time(s): " + Show(s));
+                Assert.Contains("Overlap (3)", s.Lines);
+            }
+        });
     }
 
     [Theory]

@@ -173,8 +173,8 @@ public sealed class CheckWordsTests
             Shell.Bundle = new BundleConflicts { Dir = bundle, PlanId = "p", Arm = "candidate-01", Targets = ["SkyrimSewers.esp"], VerifyPath = "", VerifySummary = "",
                 Rows = overlap, Findings = state, Notes = [], EmitsRead = [], Mode = ReportMode.LoadOrder,
                 Checks = [new CheckStatus(Check, "ran", 14, null), new CheckStatus(State, "ran", 13, null)] };
-            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
-            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Severity);
             Shell.ShowAll = false; Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
             Assert.Equal(13, Shell.HeldNow().GetValueOrDefault(State));   // the list holds every switch-on row inside an overlap row
 
@@ -222,8 +222,8 @@ public sealed class CheckWordsTests
             var whole = BundleConflicts.Read(dir, "candidate-01", Path.Combine(dir, "verify.json"), "verify: the run copy's own verdict");
             Shell.Severity = ClashMergeTests.Severity();
             Shell.Bundle = ReportChoice.ListIn(whole, dir, ReportMode.LoadOrder);
-            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
-            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Severity);
             Shell.ShowAll = false; Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
             var l = new Launcher();
             void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);
@@ -304,8 +304,8 @@ public sealed class CheckWordsTests
             Shell.Severity = ClashMergeTests.Severity();
             var whole = BundleConflicts.Open(bundle, "candidate-01", Path.Combine(run, "work", "bundle-verify.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol));
             Shell.Bundle = ReportChoice.ListIn(whole, bundle, ReportMode.LoadOrder);
-            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
-            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Severity);
             Shell.ShowAll = false; Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
             // what the fixture builds: the plan checks Sel.esp only in P (Dup.esp is not evaluated as Sel's), both in Q
             Assert.Equal(profile == "P" ? "Sel.esp" : "Dup.esp Sel.esp", string.Join(" ", Shell.Bundle.Targets.Where(t => t.EndsWith(".esp")).Order(StringComparer.Ordinal)));
@@ -417,8 +417,8 @@ public sealed class CheckWordsTests
                 : BundleConflicts.Open(dir, "candidate-01", Path.Combine(dir, "work", "bundle-verify.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol));
             if (variant is not null) whole = variant(dir, whole);
             Shell.Bundle = ReportChoice.ListIn(whole, dir, ReportMode.LoadOrder);
-            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
-            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Severity);
             Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
             Drawn Draw(bool on)
             {
@@ -930,8 +930,8 @@ public sealed class CheckWordsTests
             Shell.Severity = ClashMergeTests.Severity();
             var whole = BundleConflicts.Open(bundle, "candidate-01", Path.Combine(run, "work", "bundle-verify.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol));
             Shell.Bundle = ReportChoice.ListIn(whole, bundle, ReportMode.LoadOrder);
-            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
-            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Severity);
             Shell.ShowAll = false; Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
             var l = new Launcher();
             void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);

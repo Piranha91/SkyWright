@@ -162,7 +162,7 @@ public sealed class ReportChoiceTests
     public void UnderEverythingASectionListsItsConflictsBeforeTheModsOwn()
     {
         var c = Read();
-        var ranked = FindingRanking.Rank(c.Everything.Findings, c.Everything.Targets, ClashMergeTests.Severity());
+        var ranked = FindingRanking.Rank(c.Everything.Findings, ClashMergeTests.Severity());
         var section = ranked.Where(f => f.Row.CheckId == "geometry.navmesh-ownership"
                                         && FindingWords.KindTitle(f.Row.Kind) == "Navmesh edges linked to a triangle that is not there").ToList();
         Assert.Equal(20, section.Count);
@@ -181,7 +181,7 @@ public sealed class ReportChoiceTests
         Assert.Equal(80, blocked.Unsorted.Count);
         Assert.Equal("Could not be sorted (80)", ScanScope.UnsortedFoldLine(blocked.Unsorted.Count));
         // the default lists conflicts only, so a section there has nothing to fold
-        var dflt = Shell.BySide(FindingRanking.Rank(c.Default.Findings, c.Default.Targets, ClashMergeTests.Severity()));
+        var dflt = Shell.BySide(FindingRanking.Rank(c.Default.Findings, ClashMergeTests.Severity()));
         Assert.Empty(dflt.Own);
         Assert.Empty(dflt.Unsorted);
     }

@@ -196,7 +196,7 @@ public sealed class FindingsTests
     /// <c>Open</c> and <c>Severity</c> are the bundle and the table the state tools read the Findings from.</summary>
     sealed class BundleSurface : IWorkbenchSurface
     {
-        public BundleSurface(BundleConflicts b, SeverityTable sev) { Open = b; Severity = sev; Listed = ConflictRanking.Rank(b.Rows, b.Targets, sev); }
+        public BundleSurface(BundleConflicts b, SeverityTable sev) { Open = b; Severity = sev; Listed = ConflictRanking.Rank(b.Rows, sev); }
         public BundleConflicts? Open { get; }
         public SeverityTable? Severity { get; }
         public object? Bundle => new { planId = Open!.PlanId, arm = Open.Arm };

@@ -50,13 +50,12 @@ internal static class ConflictRanking
 {
     static readonly string[] Grades = { "record-fact", "calibrated-inference", "engine-observation", "supplied-media" };
 
-    internal static IReadOnlyList<RankedRow> Rank(IEnumerable<ConflictRow> rows, IReadOnlyCollection<string> targets, SeverityTable sev)
+    internal static IReadOnlyList<RankedRow> Rank(IEnumerable<ConflictRow> rows, SeverityTable sev)
     {
-        // RB3-1: "the mod's" is the scope's one rule, the same the counts read (a row new with the mod, or naming a checked plugin)
-        var scope = ScanScope.OfTargets(targets);
         var keyed = rows.Select(r =>
         {
-            bool target = scope.About(r);
+            // W1f (RW1e-1, WC-2): "the mod's" is the row's standing as the bundle's own scope stamped it, the answer the counts read
+            bool target = ScanScope.Mods(r.Standing);
             var (pg, pl) = r.Physical switch
             {
                 PhysicalState.Holds => (0, "holds"),

@@ -43,8 +43,8 @@ public sealed class ClashMergeTests
         IReadOnlyList<FindingRow> state = BundleConflicts.FindingRowsOf(ConflictIo.Read(Fixture("switch-on-candidate-01.json")), State, names);
         if (alter is not null) state = alter(state);
         var sev = Severity();
-        var rows = ConflictRanking.Rank(overlap, Array.Empty<string>(), sev);
-        var all = FindingRanking.Rank(state, Array.Empty<string>(), sev);
+        var rows = ConflictRanking.Rank(overlap, sev);
+        var all = FindingRanking.Rank(state, sev);
         var (ranked, findings) = ClashMerge.Fold(rows, all, Policy());
         return (ranked, findings, rows, all);
     }

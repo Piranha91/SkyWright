@@ -78,7 +78,7 @@ public sealed class RecordBundleTests : IDisposable
         Assert.True(b.Manual);
         var f = Assert.Single(b.Findings, x => x.CheckId == "records.contested-fields");
         Assert.True(f.NewOnArm);
-        var ranked = Assert.Single(FindingRanking.Rank(b.Findings.Where(x => x.CheckId == "records.contested-fields"), b.Targets, null));
+        var ranked = Assert.Single(FindingRanking.Rank(b.Findings.Where(x => x.CheckId == "records.contested-fields"), null));
         // the row names no cell the fixture's names could resolve, so the shared line adds that it does not open the viewer
         // CORRECTED (r13, wording 2): no check id and no "finding"; it says it does not open in the 3D view
         // CORRECTED (correction 14): the detail under a row does not repeat the row's number

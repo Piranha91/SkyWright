@@ -27,8 +27,9 @@ public class ShellTests
         // identity order alone (key 6) is a different order.
         var rows = new[]
         {
-            // RB3-1: not the mod's: it names no checked plugin and is not new with the mod (a new row is the mod's, ScanScope.About)
-            Row("d-not-target", O, "Third.esp", PhysicalState.Holds, "record-fact", false, "Door"),
+            // RB3-1: not the mod's: it names no checked plugin and is not new with the mod (a new row is the mod's, ScanScope.About);
+            // W1f (WC-2): a row made by hand stands as the standing it is given, the one the ranking reads
+            Row("d-not-target", O, "Third.esp", PhysicalState.Holds, "record-fact", false, "Door") with { Standing = RowScope.NotAboutMod },
             Row("c-gone", T, O, PhysicalState.Gone, "record-fact", true, "Door"),
             Row("y-unmeasured-calibrated", T, O, PhysicalState.Unmeasured, "calibrated-inference", true, "Door"),
             Row("b-unmeasured-record-fact", O, T, null, "record-fact", false, "Static"),
@@ -37,7 +38,7 @@ public class ShellTests
             Row("m2-tie", T, O, PhysicalState.Holds, "calibrated-inference", true, "Static"),
             Row("m1-tie", T, O, PhysicalState.Holds, "calibrated-inference", true, "Static"),
         };
-        var ranked = ConflictRanking.Rank(rows, new[] { T }, Table());
+        var ranked = ConflictRanking.Rank(rows, Table());
         var got = ranked.Select(r => r.Row.Identity).ToArray();
         var want = new[] { "m1-tie", "m2-tie", "a-holds-door", "q-holds-static", "b-unmeasured-record-fact",
                            "y-unmeasured-calibrated", "c-gone", "d-not-target" };

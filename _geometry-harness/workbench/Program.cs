@@ -75,8 +75,8 @@ internal static class Program
                           + FormattableString.Invariant($"verified and read in {sw.Elapsed.TotalSeconds:0.0} s"));
         foreach (var n in Shell.Bundle.Notes) WorkbenchHost.Say("bundle note: " + n);
         // the bundle's rows as read; one clash, one row (item 34) is the list's to apply, to the rows it shows
-        Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
-        Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+        Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Severity);
+        Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Severity);
         var first = Shell.Visible.FirstOrDefault(r => r.Row.Cell is not null);
         // a review saved earlier reopens on the row it was on, so its cell (and that cell's edits) come back first
         try

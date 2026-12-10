@@ -28,8 +28,8 @@ public sealed class ReportChoiceShellTests
             // opened as the app opens it: listed in today's choice (the run copy records none), ranked, the list's switches off
             Shell.Severity = ClashMergeTests.Severity();
             Shell.Bundle = ReportChoice.ListIn(whole, dir, ReportMode.LoadOrder);
-            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
-            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Severity);
             Shell.ShowAll = false; Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
 
             // CORRECTED (B7 a): 44 was the rows listed before the merge. 13 of the 14 switch rows are the same clash as an

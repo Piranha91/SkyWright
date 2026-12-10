@@ -163,7 +163,7 @@ internal static class Shell
         var rows = whole.Rows.Concat(whole.PlacedBefore).Where(scope.OtherPlugins).ToList();
         if (rows.Count == 0) return Array.Empty<RankedRow>();
         int after = Ranked.Count == 0 ? 0 : Ranked.Max(r => r.Rank);
-        return ConflictRanking.Rank(rows, whole.Targets, Severity).Select(r => r with { Rank = after + r.Rank }).ToList();
+        return ConflictRanking.Rank(rows, Severity).Select(r => r with { Rank = after + r.Rank }).ToList();
     }
 
     /// <summary>W1d (rule 2c): the rows naming no checked plugin that the scan could not compare with the load order without the
@@ -277,9 +277,10 @@ internal static class Shell
     /// <summary>A conflict row with what it holds in the list as it is now (item 34); the row as it is when it holds nothing.</summary>
     internal static RankedRow WithHeld(RankedRow r) => ViewNow()?.Holding.GetValueOrDefault(r.Rank) ?? r;
 
-    /// <summary>The rows the Conflicts tab lists now: the mod's rows (<see cref="ScanScope.About(ConflictRow)"/>: new with the
-    /// mod, or naming a checked plugin; RB3-1) unless the toggle shows all.</summary>
-    internal static IReadOnlyList<RankedRow> Visible => ShowAll ? Ranked : Ranked.Where(r => r.InvolvesTarget).ToList();
+    /// <summary>The mod's rows the Conflicts tab lists: every row the report choice lists (<see cref="BundleConflicts.In"/>,
+    /// whose rows are the mod's by <see cref="ScanScope.Mods"/>), box ticked or not. W1f (RW1e-1, WC-2): the box adds only the
+    /// other plugins' rows (<see cref="Others"/>), under their own heading; it never changes which of the mod's rows are listed.</summary>
+    internal static IReadOnlyList<RankedRow> Visible => Ranked;
 
     /// <summary>A clash row's tooltip: no number of its own; the list's number (its place in its section) is the only one
     /// the modder reads (correction 7).</summary>
@@ -1034,8 +1035,8 @@ internal static class Shell
         if (b.Mode == mode) return $"the results already list {ReportChoice.Words(mode).ToLowerInvariant()}.";
         var at = CurrentRow?.Row.Identity;
         Bundle = (b.Whole ?? b).In(mode);
-        Ranked = ConflictRanking.Rank(Bundle.Rows, Bundle.Targets, Severity);
-        Findings = FindingRanking.Rank(Bundle.Findings, Bundle.Targets, Severity);
+        Ranked = ConflictRanking.Rank(Bundle.Rows, Severity);
+        Findings = FindingRanking.Rank(Bundle.Findings, Severity);
         if (at is not null) CurrentRow = Ranked.FirstOrDefault(r => r.Row.Identity == at);
         if (Window is not null) { FillConflicts(); FillFindings(); }
         return $"the results now list {ReportChoice.Words(mode).ToLowerInvariant()}: {Ranked.Count} on In the world, {Findings.Count} on Other issues.";
