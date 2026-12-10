@@ -62,7 +62,8 @@ public static class ScanPlugins
         if (HeadlineLead(mods) is not { } lead) return null;
         var said = Said(mods);
         int loose = said.Count(m => m.LeftOut.Count > 0 && m.LooseFiles);
-        return lead + (UnseenLines(said) is { Length: > 0 } why ? " " + why : "")
+        // the whole record: only a mod with an unseen plugin gives a line, and whether any plugin is checked is the record's
+        return lead + (UnseenLines(mods) is { Length: > 0 } why ? " " + why : "")
                + (loose == 0 ? "" : $" The loose files in {(loose == 1 ? "the mod's folder" : "those mods' folders")} still load.");
     }
 
@@ -85,7 +86,10 @@ public static class ScanPlugins
         UnseenClause(m, u) + (u.Replaced
             ? ", so this check cannot see it"
               + (m.SwitchedOn.Contains(u.Plugin, StringComparer.OrdinalIgnoreCase) ? "; this check loads that copy as if checked, which MO2 has off" : "") + "."
-            // V1-2b: both load orders the scan compares have the plugin, so it is not compared as the mod's
+            // V1-2b: both load orders the scan compares have the plugin, so it is not one of the mod's checked plugins. B3 (measured
+            // on a real scan, round5/b3/runs P and Q): its copy's objects are still compared, but only where the checked plugins'
+            // cells are, so an object it places elsewhere is not; with no checked plugin, nowhere
+            : mods.Any(x => x.Checked.Count > 0) ? ", so this check compares its objects only in the cells the checked plugins edit."
             : ", so this check does not compare it."))));
 
     /// <summary>V1-2: what happens to an unseen plugin of a ticked mod, without the consequence: "Main.esp of Multi is

@@ -327,9 +327,10 @@ public static partial class SelfTest
             return Same("kept", string.Join(" ", rec!.Kept), "Lib.esm Main.esp") ?? Same("left out", string.Join(" ", rec.LeftOut), "Extra.esp")
                    ?? Same("headline", headline,
                            "Checked only Lib.esm of Multi. Main.esp of Multi replaces the Main.esp in Lower, which still loads without Multi, so this check "
-                           + "does not compare it. The loose files in the mod's folder still load.")
+                           + "compares its objects only in the cells the checked plugins edit. The loose files in the mod's folder still load.")
                    ?? Same("scope sentence", line,
-                           "Main.esp of Multi replaces the Main.esp in Lower, which still loads without Multi, so this check does not compare it. Lib.esm of "
+                           "Main.esp of Multi replaces the Main.esp in Lower, which still loads without Multi, so this check compares its objects only in the "
+                           + "cells the checked plugins edit. Lib.esm of "
                            + "Multi edits 1 interior (Room); no other enabled plugin besides the base game touches those cells or the 2 cells around them "
                            + "(persistent references placed into those cells are not read). No placed object uses any of its meshes.")
                    ?? Same("not seen", Unseen(rec), "Main.esp in Lower, not replaced");
@@ -350,7 +351,7 @@ public static partial class SelfTest
             if (why != null) return why;
             var (bad, written, line, headline) = ThroughScopeOf(t, inst, game, ["X", "Y"], null);
             if (bad != null) return bad;
-            string unseen = shadow ? "X.esp of X replaces the X.esp in Lower, which still loads without X, so this check does not compare it."
+            string unseen = shadow ? "X.esp of X replaces the X.esp in Lower, which still loads without X, so this check compares its objects only in the cells the checked plugins edit."
                                    : "X.esp of X is replaced by the copy in MO2's overwrite folder, so this check cannot see it.";
             // the headline as the app reads it from the combined candidate: whole mods are ticked, so the record is written only
             // because X has a plugin the scan does not see; the scope sentence credits only Y with the cells

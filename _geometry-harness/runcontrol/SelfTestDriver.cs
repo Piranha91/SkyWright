@@ -516,7 +516,7 @@ public static partial class SelfTest
                 string? why = Same("children", string.Join(" ", launched), "census-scope scope-candidate-00-baseline scope-candidate-01 mesh-reach")
                               ?? Same("scope line", S(D(PyJson.ReadPipelineFile(t.At("run/scope/scope-line.json")))["line"]),
                                       // V1-2b: Sel's Dup.esp replaces Other's, which loads without Sel too, so only Sel.esp is compared
-                                      "Dup.esp of Sel replaces the Dup.esp in Other, which still loads without Sel, so this check does not compare it. "
+                                      "Dup.esp of Sel replaces the Dup.esp in Other, which still loads without Sel, so this check compares its objects only in the cells the checked plugins edit. "
                                       + "Sel.esp of Sel edits 1 interior (Room); no other enabled plugin besides the base game touches those cells or the 2 cells around them "
                                       + "(persistent references placed into those cells are not read).")
                               ?? Same("census cells", PyJson.Dumps(D(PyJson.ReadPipelineFile(t.At("run/census/census.json")))["cells"]), "{\"Sel.esp\": [\"000802:Base.esm\"]}")
@@ -1052,8 +1052,9 @@ public static partial class SelfTest
             return Same("without the selection, the scope read", Read("candidate-00-baseline"), "Upd.esm=game/Data/Upd.esm Dup.esp=instance/mods/Other/Dup.esp")
                    ?? Same("the scan's load order, the scope read", Read("candidate-01"), "Upd.esm=instance/mods/Sel/Upd.esm Dup.esp=instance/mods/Sel/Dup.esp")
                    ?? Same("scope sentence", S(D(PyJson.ReadPipelineFile(t.At("out/scope/scope-line.json")))["line"]),
-                           "Dup.esp of Sel replaces the Dup.esp in Other, which still loads without Sel, so this check does not compare it. Upd.esm of Sel replaces "
-                           + "the Upd.esm in the game's Data folder, which still loads without Sel, so this check does not compare it. Sel.esp of Sel places nothing "
+                           "Dup.esp of Sel replaces the Dup.esp in Other, which still loads without Sel, so this check compares its objects only in the cells the "
+                           + "checked plugins edit. Upd.esm of Sel replaces the Upd.esm in the game's Data folder, which still loads without Sel, so this check "
+                           + "compares its objects only in the cells the checked plugins edit. Sel.esp of Sel places nothing "
                            + "in any cell, so no other plugin shares its cells.");
         });
         Case(b6, () =>
