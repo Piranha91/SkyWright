@@ -415,6 +415,43 @@ public static partial class SelfTest
                                                       + "no other enabled plugin besides the base game touches those cells or the 2 cells around them (persistent "
                                                       + "references placed into those cells are not read).");
         });
+        Case("case p59z RB0c-6: a ticked mod whose only plugin a higher mod replaces is refused with advice that gets its own copy checked, and the advice holds", () =>
+        {
+            // High (enabled, not ticked) is above Multi in MO2's priority and has Multi's Main.esp too; no mesh anywhere
+            (string? why, string? line) Run(string[] ticked, string[] enabled)
+            {
+                using var t = new Temp();
+                var (inst, game) = World(t, [Mod("Multi", "Main.esp"), Mod("High", "Main.esp"), Mod("A", "A.esp")], enabled, ["A.esp", "Main.esp"]);
+                string order = string.Join(" ", File.ReadAllLines(PyPath.Join(inst, "profiles", "P", "modlist.txt")));
+                if (Same("the fixture's modlist", order, string.Join(" ", enabled.Select(m => "+" + m))) is { } fx) return (fx, null);
+                if (Directory.EnumerateFiles(inst, "*.nif", SearchOption.AllDirectories).Any()) return ("the fixture has a mesh", null);
+                var (why, _, line, _) = ThroughScopeOf(t, inst, game, ticked, null);
+                return (why, line);
+            }
+            var refused = Run(["Multi"], ["High", "Multi", "A"]);
+            string? bad = Same("refusal", refused.why, $"exit {Exit.Choice}: scope: REFUSED: Nothing of Multi would be checked: Main.esp of Multi is replaced by the copy in "
+                                                       + "High, and Multi has no mesh; give Multi a higher priority than High in MO2 and tick High too, or pick another mod.");
+            if (bad != null) return bad;
+            // the advice followed: Multi above High, both ticked; Multi's own Main.esp is checked
+            var followed = Run(["Multi", "High"], ["Multi", "High", "A"]);
+            return followed.why != null ? "with the advice followed: " + followed.why
+                : Same("with the advice followed", followed.line, "Main.esp of High is replaced by the copy in Multi, so this check cannot see it. Multi edits 1 interior "
+                                                                  + "(Room); no other enabled plugin besides the base game touches those cells or the 2 cells around them "
+                                                                  + "(persistent references placed into those cells are not read).");
+        });
+        Case("case p59za RB0c-6: a ticked mod whose only plugin is not checked and whose only archive the game does not load is refused as having no mesh the game loads", () =>
+        {
+            using var t = new Temp();
+            var (inst, game) = World(t, [Mod("Multi", "Main.esp"), Mod("Lower", "Main.esp"), Mod("A", "A.esp")], ["Multi", "Lower", "A"], ["A.esp", "Main.esp"]);
+            File.WriteAllText(PyPath.Join(inst, "mods", "Multi", "Loose.bsa"), "x");   // named after no plugin, so the game does not load it
+            string? why = Same("meshes", Directory.EnumerateFiles(inst, "*.nif", SearchOption.AllDirectories).Count().ToString(), "0")
+                          ?? Same("archives", string.Join(" ", Directory.EnumerateFiles(inst, "*.bsa", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(inst, f).Replace('\\', '/'))),
+                                  "mods/Multi/Loose.bsa");
+            if (why != null) return why;
+            var (refused, _, _, _) = ThroughScopeOf(t, inst, game, ["Multi"], null, archives: true);
+            return Same("refusal", refused, $"exit {Exit.Choice}: scope: REFUSED: Nothing of Multi would be checked: Main.esp of Multi replaces the Main.esp in Lower, "
+                                            + "which still loads without Multi, and Multi has no mesh the game loads; tick Lower too, or pick another mod.");
+        });
         Case("case p59m R108: a master whose only copy is in a mod MO2 has off names the mod to enable, checked in plugins.txt or not", () =>
         {
             string? Run(bool listedUnchecked, string want)
@@ -572,7 +609,10 @@ public static partial class SelfTest
     // ThroughScope. The mesh reach is stood in with each folder's mesh files as the fixture holds them on disk (*.nif under the
     // mod's folder), so a case's "no mesh" is the fixture's. Returns the written record as the app's reader reads it, the scope
     // sentence and the headline; or, when the run does not end with exit 0, why: "exit N: <what the driver printed>".
-    static (string? why, List<ScanPluginsMod>? written, string? line, string? headline) ThroughScopeOf(Temp t, string inst, string game, string[] mods, PyDict? ticks)
+    // With `archives`, each folder's archives are the *.bsa files at its top on disk ("held"), and those the probes' own reader
+    // loads for the scan's load order ("loaded"); otherwise none.
+    static (string? why, List<ScanPluginsMod>? written, string? line, string? headline) ThroughScopeOf(Temp t, string inst, string game, string[] mods, PyDict? ticks,
+                                                                                                    bool archives = false)
     {
         var entry = InPlaceEntry(inst, game, mods, ["geometry.object-overlap"]);
         if (ticks is not null) D(entry["selection"])["plugins"] = ticks;
@@ -582,12 +622,17 @@ public static partial class SelfTest
         var saved = ChildLaunch.RunJob;
         var launched = new List<string>();
         ChildLaunch.RunJob = (_, _, _, job) => StandInScopeprobe(res, job, launched);
+        List<object?> Held(string name) => archives && Directory.Exists(PyPath.Join(inst, "mods", name))
+            ? Directory.EnumerateFiles(PyPath.Join(inst, "mods", name), "*.bsa").Select(f => (object?)PyPath.Name(f)).ToList() : new List<object?>();
+        HashSet<string> Loaded() => HarnessOrderCli.Resolve("P", PyPath.Join(inst, "profiles", "P"), PyPath.Join(inst, "mods"), PyPath.Join(game, "Data"),
+                                                            PyPath.Join(inst, "overwrite"), game, t.At("run/prepare/candidates/candidate-01.json"), null, null)
+            .Archives.Archives.Select(a => Path.GetFileName(a.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         StandInReachNumbers = name => new PyDict
         {
             ["name"] = name, ["textureFiles"] = 0L,
             ["meshFiles"] = (long)(Directory.Exists(PyPath.Join(inst, "mods", name))
                                    ? Directory.EnumerateFiles(PyPath.Join(inst, "mods", name), "*.nif", SearchOption.AllDirectories).Count() : 0),
-            ["archives"] = new PyDict { ["held"] = new List<object?>(), ["loaded"] = new List<object?>() },
+            ["archives"] = new PyDict { ["held"] = Held(name), ["loaded"] = Held(name).Where(a => Loaded().Contains(S(a))).ToList() },
             ["references"] = 0L, ["credited"] = 0L, ["equalBytes"] = 0L, ["overriddenBy"] = new PyDict(), ["noFallback"] = 0L, ["unreadable"] = 0L,
             ["notLoaded"] = 0L, ["examples"] = new List<object?>(),
         };

@@ -101,12 +101,15 @@ public static class ScanPlugins
 
     /// <summary>RB0-6: what the modder can change so an unseen plugin's own copy is compared, or null when only another
     /// choice of mod helps (a copy in the game's Data folder): a copy in MO2's overwrite folder moved out of it; the mod whose
-    /// copy wins or whose lower copy still loads ticked too.</summary>
-    public static string? UnseenRemedy(ScanPluginsUnseen u) => u.Where switch
+    /// lower copy still loads ticked too. RB0c-6: a higher mod's copy that wins needs both, the mod raised above it in MO2 and
+    /// that mod ticked too: raised alone, the higher mod's copy still loads without the ticked mods; ticked alone, the scan
+    /// checks the higher mod's copy, not this mod's.</summary>
+    public static string? UnseenRemedy(ScanPluginsMod m, ScanPluginsUnseen u) => (u.Where, u.Replaced) switch
     {
-        "overwrite" => "move that copy out of MO2's overwrite folder",
-        "Data" => null,
-        var mod => $"tick {mod} too",
+        ("overwrite", _) => "move that copy out of MO2's overwrite folder",
+        ("Data", _) => null,
+        (var mod, true) => $"give {m.Mod} a higher priority than {mod} in MO2 and tick {mod} too",
+        (var mod, false) => $"tick {mod} too",
     };
 
     /// <summary>R96: a plugin box's tip, the same words for a plugin MO2 has on and one it has off: what ticking does, and

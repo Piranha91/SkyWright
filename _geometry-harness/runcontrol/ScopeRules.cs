@@ -115,6 +115,10 @@ public static class ScopeRules
           + "an archive loads only beside a loaded plugin of the same name or from the INI's archive list, so what it holds is not measured."
         : "";
 
+    // RB0c-6: a folder with no loose mesh and no loaded archive: "no mesh", or "no mesh the game loads" when it holds an archive
+    // the game does not load (which may hold meshes). AssetOnlyLine and NothingChecked both say it by this rule.
+    static string NoMesh(Reach r) => "no mesh" + (r.Held > 0 ? " the game loads" : "");
+
     const string WhyUnknown = " With no plugin to read, the two checks cannot be ruled out, so they show as not complete; that is not a fault in the mod.";
 
     /// <summary>The tab's plain sentence for a selection with no plugin, from the mesh reach (scope/mesh-reach.json): how many
@@ -135,7 +139,7 @@ public static class ScopeRules
         if (!r.Complete)
             return $"{none}; whether a placed object uses a mesh it changes is not known: {r.Why}." + Unloaded(r);
         if (r.Meshes == 0 && r.Loaded == 0)
-            return $"{none} and no mesh{(r.Held > 0 ? " the game loads" : "")} ({Count(r.Textures, "texture file")}{(r.Held > 0 ? $", {Count(r.Held, "archive")}" : "")}), "
+            return $"{none} and {NoMesh(r)} ({Count(r.Textures, "texture file")}{(r.Held > 0 ? $", {Count(r.Held, "archive")}" : "")}), "
                    + "so no check here can measure it: textures, sounds and scripts change nothing these checks read." + WhyUnknown + Unloaded(r);
         if (r.Refs == 0)
             return $"{none}, and no placed object uses any of its {Count(r.Meshes, "mesh file")}, so object overlap and placement "
@@ -159,9 +163,9 @@ public static class ScopeRules
         var r = Read(reach);
         if (!r.Complete || r.Meshes > 0 || r.Loaded > 0) return null;
         var why = record.SelectMany(m => m.NotSeen.Count > 0 ? m.NotSeen.Select(u => ScanPlugins.UnseenClause(m, u)) : [$"{m.Mod} has no plugin"]).ToList();
-        var remedies = record.SelectMany(m => m.NotSeen).Select(ScanPlugins.UnseenRemedy).OfType<string>().Distinct().ToList();
+        var remedies = record.SelectMany(m => m.NotSeen.Select(u => ScanPlugins.UnseenRemedy(m, u))).OfType<string>().Distinct().ToList();
         string mods = string.Join(" or ", record.Select(m => m.Mod));
-        return $"Nothing of {mods} would be checked: {string.Join(", ", why)}, and {(record.Count == 1 ? $"{record[0].Mod} has" : "they have")} no mesh; "
+        return $"Nothing of {mods} would be checked: {string.Join(", ", why)}, and {(record.Count == 1 ? $"{record[0].Mod} has" : "they have")} {NoMesh(r)}; "
                + string.Concat(remedies.Select(x => x + ", or ")) + "pick another mod.";
     }
 
