@@ -147,8 +147,23 @@ internal static class Shell
 
     /// <summary>RW1-4: the box's words, which say what ticking it found: as written while off; on, how many clashes between other
     /// plugins it lists (last, not counted), or that the scan found none in the cells it checked.</summary>
-    internal static string AllRowsLine(bool on, int others) =>
-        !on ? AllRowsWords : others == 0 ? $"{AllRowsWords}: none in the cells this scan checked" : $"{AllRowsWords}: {others}, listed last, not counted";
+    /// W1f (Codex Q21): <paramref name="others"/> is what the section draws under "show clashes marked as intended";
+    /// <paramref name="hidden"/> those of them marked intended and hidden, said apart so "none" is never said of them.
+    internal static string AllRowsLine(bool on, int others, int hidden = 0) =>
+        !on ? AllRowsWords
+        : others == 0 && hidden == 0 ? $"{AllRowsWords}: none in the cells this scan checked"
+        : (others > 0 ? $"{AllRowsWords}: {others}, listed last, not counted" : AllRowsWords + ":")
+          + (hidden > 0 ? $"{(others > 0 ? ";" : "")} {hidden} marked as intended, hidden" : "");
+
+    /// <summary>W1f (Codex Q21): the other plugins' rows the box's section draws now, under "show clashes marked as intended"
+    /// as the mod's rows are, and how many of them that switch hides; none while the box is off.</summary>
+    internal static (IReadOnlyList<ReviewEntry> Listed, int Hidden) OthersNow()
+    {
+        if (Bundle is null || !ShowAll) return (Array.Empty<ReviewEntry>(), 0);
+        var others = Others();
+        var listed = ReviewList.For(new LiveSurface(), others, Standings, ShowDecided);
+        return (listed, others.Count - listed.Count);
+    }
 
     /// <summary>RW1-4, RW1b-1: the bundle's judged clashes that are not the mod's (<see cref="RowScope.NotAboutMod"/>: neither
     /// new with the mod nor naming a checked plugin), which <see cref="BundleConflicts.In"/> leaves out of the list and of every
@@ -210,8 +225,10 @@ internal static class Shell
     /// wrapping; the box's words say how many, or none.</summary>
     static void AddOthers(LiveSurface live)
     {
-        var others = Bundle is null || !ShowAll ? Array.Empty<RankedRow>() : Others();
-        var line = AllRowsLine(ShowAll && Bundle is not null, others.Count);
+        // W1f (Codex Q21): the box changes only its own section, and that section follows "show clashes marked as intended"
+        // as the mod's rows do; its heading's number is the lines drawn under it
+        var (others, hidden) = OthersNow();
+        var line = AllRowsLine(ShowAll && Bundle is not null, others.Count, hidden);
         AllRows.Content = Line(line);
         System.Windows.Automation.AutomationProperties.SetName(AllRows, line);
         if (Bundle is null) return;
@@ -220,9 +237,10 @@ internal static class Shell
             // W1d, rule 2: every row listed here was found in both load orders (Shell.Others), so the words say so
             ConflictList.Items.Add(SectionItem($"Clashes between other plugins, not counted ({others.Count})",
                 "These name no plugin of the mods you checked. This scan found them in the cells it checked with those mods in your load order, "
-                + "and without them too. The Start tab does not count them."));
+                + "and without them too. The Start tab does not count them."
+                + (hidden > 0 ? $" {hidden} more marked as intended are hidden; tick \"show clashes marked as intended\" to list them." : "")));
             int n = 0;
-            foreach (var e in ReviewList.For(live, others, Standings, true))
+            foreach (var e in others)
                 ConflictList.Items.Add(RowItem(e, $"{++n}. {RowObjects(e.Row)}{OthersWhose(e.Row.Row)}"));
         }
         // rule 2c: rows the scan could not compare are not clashes of other plugins and not dropped silently: one line, with
