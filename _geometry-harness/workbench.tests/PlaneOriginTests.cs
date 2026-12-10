@@ -288,7 +288,9 @@ public class PlaneOriginTests
         };
         var scope = new ScanScope(new[] { "SkyrimSewers.esp", "Extra.esm", "odd,name.esp" }, p => heads.TryGetValue(p, out var m) ? m : null,
                                   p => p == "Lands.esp" ? "Lands Mod" : p.EndsWith(".esm") ? "Data" : "Skyrim Sewers 4");
-        Assert.Equal(new[] { "--checked", "Extra.esm,SkyrimSewers.esp", "--checked-masters", "Lands.esp,Skyrim.esm" }, SceneDirector.CheckedArgs(scope));
+        // V2-1: odd,name.esp's header is unknown to the scope, so the masters may be more than those given, and the scene is told
+        Assert.True(scope.Blind);
+        Assert.Equal(new[] { "--checked", "Extra.esm,SkyrimSewers.esp", "--checked-masters", "Lands.esp,Skyrim.esm", "--checked-masters-unread" }, SceneDirector.CheckedArgs(scope));
         Assert.Empty(SceneDirector.CheckedArgs(null));   // no results open, or results made by hand
     }
 

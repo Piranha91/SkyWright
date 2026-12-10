@@ -369,8 +369,10 @@ bool drawTerrainLayers = true;
 // first pass and picks the palette colour farthest from both the background and the reserved
 // conflict red; or force one of: green, cyan, magenta, yellow, blue.
 string navColor = "auto";
-var checkedPlugins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-HashSet<string>? checkedMastersArg = null;   // R67: the checked plugins' masters, as the scan's scope reads them (SkyWright passes both)
+// item 60, R67, V2-1: the checked mod's plugins and their masters, as the scan's scope reads them (--checked,
+// --checked-masters, --checked-masters-unread)
+var checkedScope = new ViewProbe.CheckedScope();
+var checkedPlugins = checkedScope.Plugins;
 // Background. The frame clears to a pale sky blue: what is behind the geometry IS sky, and
 // a sky-coloured gap reads as sky instead of as a hole in the render. --sky R,G,B overrides,
 // in either 0-255 or 0-1.
@@ -781,10 +783,9 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == "--clear-bounds" && i + 1 < args.Length) clearBounds = args[++i].ToLowerInvariant();
     else if (args[i] == "--inside-bounds" && i + 1 < args.Length) insideBounds = args[++i].ToLowerInvariant();
     else if (args[i] == "--nav-color" && i + 1 < args.Length) navColor = args[++i].ToLowerInvariant();
-    else if (args[i] == "--checked" && i + 1 < args.Length)   // item 60: the checked mod's plugins, the planes' origin is against
-        foreach (var c in args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) checkedPlugins.Add(c);
-    else if (args[i] == "--checked-masters" && i + 1 < args.Length)   // R67: their masters, down the whole chain, from the scan's scope
-        foreach (var c in args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) (checkedMastersArg ??= new(StringComparer.OrdinalIgnoreCase)).Add(c);
+    // item 60: --checked, --checked-masters (an empty value: none), --checked-masters-unread
+    else if ((args[i] == ViewProbe.CheckedScope.PluginsFlag || args[i] == ViewProbe.CheckedScope.MastersFlag || args[i] == ViewProbe.CheckedScope.UnreadFlag)
+             && checkedScope.Take(args, ref i)) { }
     else if (args[i] == "--npc" && i + 1 < args.Length) { npcSpecs.Add(args[++i]); textured = true; }
     else if (args[i] == "--npc-no-outfit") npcNoOutfit = true;
     else if (args[i] == "--npc-puck" && i + 1 < args.Length) npcPuck = args[++i].ToLowerInvariant();
@@ -1474,15 +1475,14 @@ var refEditorIdAll = new Dictionary<FormKey, string>();
 // a persistent plane merges into the scene by position, after the walk has decided its cell). The
 // plugins that contribute refs to the TARGET cell and are not a base master make it "contested".
 var planeMarkerKey = new FormKey(ModKey.FromNameAndExtension("Skyrim.esm"), 0x17);
-// item 60: the checked plugins' masters, from their own headers (read once, when the first plane needs them); a checked
-// plugin the order does not hold has none. R67: they are the scan's own scope (SkyWright.Workbench ScanScope: the masters
-// down the whole chain), passed with --checked-masters; viewprobe reads no header for them.
-if (checkedPlugins.Count > 0 && checkedMastersArg is null)
+// item 60, R67: the checked plugins' masters are the scan's own scope (SkyWright.Workbench ScanScope: the masters down the
+// whole chain), passed with --checked-masters; viewprobe reads no header for them. V2-1: an empty value is a known empty set;
+// only a --checked with no --checked-masters at all is refused.
+if (checkedScope.Refusal is { } noMasters)
 {
-    Console.Error.WriteLine("--checked needs --checked-masters, the checked plugins' masters as the scan's scope reads them (SkyWright passes both); add it, or leave out --checked.");
+    Console.Error.WriteLine(noMasters);
     return 1;
 }
-var checkedMasters = new Lazy<HashSet<string>>(() => checkedMastersArg ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 var planeHist = new Dictionary<FormKey, ViewProbe.PlaneHistory>();
 var cellContestedBy = new List<string>();
 var planePlacers = new ViewProbe.PlanePlacers();   // item 60, R63: every plugin placing references in each drawn cell, by the records alone
@@ -4493,13 +4493,13 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 var h = planeHist.TryGetValue(r.FormKey, out var ph) ? ph : null;
                 string definedBy = h?.DefinedBy ?? r.FormKey.ModKey.FileName.String;
                 var prov = h?.Classify(cellContestedBy.Count > 0) ?? ViewProbe.PlaneProvenance.Added;
-                var origin = ViewProbe.PlaneOrigins.Of(r, h, refCellOf.TryGetValue(r.FormKey, out var ownCell) ? ownCell : FormKey.Null,
-                                                       targetWorldspace, interior, planePlacers, checkedPlugins, checkedMasters.Value);
+                var (origin, maybeFromMaster) = ViewProbe.PlaneOrigins.Of(r, h, refCellOf.TryGetValue(r.FormKey, out var ownCell) ? ownCell : FormKey.Null,
+                                                                          targetWorldspace, interior, planePlacers, checkedScope);
                 planes.Add(new ViewProbe.PlaneRender(r.FormKey, kind.Value,
                     new System.Numerics.Vector3(prim.Bounds.X, prim.Bounds.Y, prim.Bounds.Z),
                     new System.Numerics.Vector3(r.Position.X, r.Position.Y, r.Position.Z),
                     r.Rotation, r.Scale, prov, definedBy, h?.ChangedBy,
-                    h?.Chain ?? new List<string> { definedBy }, RuntimeId(r.FormKey)) { Origin = origin });
+                    h?.Chain ?? new List<string> { definedBy }, RuntimeId(r.FormKey)) { Origin = origin, MaybeFromMaster = maybeFromMaster });
             }
             int nPortal = planes.Count(p => p.Kind == ViewProbe.PlaneKind.PortalBox), nBox = planes.Count - nPortal;
             int Prov(ViewProbe.PlaneProvenance pv) => planes.Count(p => p.Provenance == pv);
@@ -4518,7 +4518,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 Console.WriteLine(checkedPlugins.Count == 0
                     ? "      edges: no mod is checked, so every plane's edge is thin grey"
                     : $"      edges against the checked mod ({string.Join(", ", checkedPlugins)}): "
-                      + string.Join(", ", Enum.GetValues<ViewProbe.PlaneOrigin>().Select(o => $"{planes.Count(p => p.Origin == o)} {o.ToString().ToLowerInvariant()}")));
+                      + string.Join(", ", Enum.GetValues<ViewProbe.PlaneOrigin>().Select(o => $"{planes.Count(p => p.Origin == o)} {o.ToString().ToLowerInvariant()}"))
+                      + (checkedScope.MastersUnread ? $"; its masters could not all be read, so {planes.Count(p => p.MaybeFromMaster)} standing may be from a master" : ""));
                 Console.WriteLine(cellContestedBy.Count > 0
                     ? $"      cell contested by: {string.Join(", ", cellContestedBy)}"
                     : "      cell contested by: nobody — no plugin beyond the base masters places refs in it, so unchanged vanilla planes read as vanilla, not inherited");
@@ -4529,7 +4530,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 if (!showPlanes && occlusionMode == "off" && !planesReport)
                     Console.WriteLine("      (--planes draws them; --occlusion on|diff previews their culling; --planes-report lists them)");
                 // R68: the caption describes the edges this path draws, in the key's words (PlaneOrigins owns them)
-                planeLegend = ViewProbe.PlaneOrigins.Caption(planes.GroupBy(p => p.Origin).ToDictionary(g => g.Key, g => g.Count()), checkedPlugins.Count > 0);
+                planeLegend = ViewProbe.PlaneOrigins.Caption(planes.GroupBy(p => p.Origin).ToDictionary(g => g.Key, g => g.Count()), checkedPlugins.Count > 0,
+                                                             planes.Count(p => p.MaybeFromMaster));
             }
             else if (showPlanes || occlusionMode != "off" || planesReport)
                 Console.WriteLine("   occlusion planes: none in this cell" + (interior || !ringRefs ? "" : " or its ring"));

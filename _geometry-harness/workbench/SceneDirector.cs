@@ -197,26 +197,33 @@ internal static class SceneDirector
 
     /// <summary>R67: the checked mod's plugins and their masters, from the scan's own scope (<see cref="ScanScope"/>: the
     /// plan's targets, and the masters down the whole chain); its folder names are left out, and so is a name with a comma,
-    /// which the comma list cannot carry. Empty with no results open (or results made by hand, which have no scope).</summary>
-    internal static (IReadOnlyList<string> Checked, IReadOnlyList<string> Masters) CheckedOf(ScanScope? scope)
+    /// which the comma list cannot carry. Empty with no results open (or results made by hand, which have no scope).
+    /// <c>Unread</c> (V2-1, Codex Q8): a header on the way down could not be read (<see cref="ScanScope.Blind"/>), so the
+    /// masters may be more than those listed.</summary>
+    internal static (IReadOnlyList<string> Checked, IReadOnlyList<string> Masters, bool Unread) CheckedOf(ScanScope? scope)
     {
         static bool Plugin(string n) => SkyWright.Core.PluginFile.IsPlugin(n) && !n.Contains(',');
-        if (scope is null) return (Array.Empty<string>(), Array.Empty<string>());
+        if (scope is null) return (Array.Empty<string>(), Array.Empty<string>(), false);
         var chk = scope.Checked.Where(Plugin).Order(StringComparer.OrdinalIgnoreCase).ToList();
         var masters = scope.Trusted.Where(p => Plugin(p) && !scope.Checked.Contains(p)).Order(StringComparer.OrdinalIgnoreCase).ToList();
-        return (chk, masters);
+        return (chk, masters, scope.Blind);
     }
 
-    /// <summary>viewprobe's arguments for <see cref="CheckedOf"/>: none when no plugin is checked.</summary>
+    /// <summary>viewprobe's arguments for <see cref="CheckedOf"/>: none when no plugin is checked. V2-1: the masters are
+    /// always given, an empty value when there are none (viewprobe reads that as none, never as missing), and a scope that
+    /// could not read every master's header adds <c>--checked-masters-unread</c>.</summary>
     internal static string[] CheckedArgs(ScanScope? scope) => CheckedOf(scope) is { Checked.Count: > 0 } c
-        ? new[] { "--checked", string.Join(",", c.Checked), "--checked-masters", string.Join(",", c.Masters) } : Array.Empty<string>();
+        ? new[] { "--checked", string.Join(",", c.Checked), "--checked-masters", string.Join(",", c.Masters) }
+            .Concat(c.Unread ? new[] { "--checked-masters-unread" } : Array.Empty<string>()).ToArray()
+        : Array.Empty<string>();
 
     /// <summary>R65: the checked set a scene was started with, as its arguments carry it ("" for none): part of what a scene
     /// is, with its load order.</summary>
     internal static string CheckedKeyOf(IReadOnlyList<string> args)
     {
         string Value(string flag) { int i = args.ToList().IndexOf(flag); return i >= 0 && i + 1 < args.Count ? args[i + 1].ToLowerInvariant() : ""; }
-        return Value("--checked") is { Length: > 0 } c ? c + "|" + Value("--checked-masters") : "";
+        return Value("--checked") is { Length: > 0 } c
+            ? c + "|" + Value("--checked-masters") + (args.Contains("--checked-masters-unread") ? "|unread" : "") : "";
     }
 
     /// <summary>R65: the checked set of the viewprobe run in progress ("" for none); the key's "a mod is checked" reads this.</summary>

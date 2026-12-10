@@ -3706,7 +3706,10 @@ static class TexturedScene
                 if (pEdges.Count > 0) AddLayer("plane-edges", (pEdges.ToArray(), true, false, 6, 1f));
                 if (pHidden.Count > 0) AddLayer("plane-hidden", (pHidden.ToArray(), false, false, 7, 1f));
                 if (interactive is not null)
+                {
                     interactive.PlaneOrigins = planes.GroupBy(p => p.Origin).ToDictionary(g => g.Key, g => g.Count());
+                    interactive.PlanesMaybeFromMaster = planes.Count(p => p.MaybeFromMaster);
+                }
                 int nPortal = planes.Count(p => p.Kind == PlaneKind.PortalBox);
                 Console.WriteLine($"   planes layer: {planes.Count} {(showPlanes ? "drawn" : "resident, hidden until L")} — {nPortal} PortalBox, {planes.Count - nPortal} Box; "
                                 + "edge by origin against the checked mod (thin grey left alone, thin white inherited from a master, thick white added, "

@@ -13,7 +13,10 @@ internal static class PlaneKey
 
     /// <summary>The entries for <paramref name="origins"/> (how many planes of each the scene holds), in the key's order.
     /// <paramref name="anyChecked"/>: a mod is being checked (with none, every plane is left alone).</summary>
-    internal static IReadOnlyList<Entry> Entries(IReadOnlyDictionary<PlaneOrigin, int> origins, bool through, bool filled, bool anyChecked)
+    /// <paramref name="maybeFromMaster"/> (V2-1, Codex Q8): of the planes left alone, how many may be from a master of the
+    /// checked mod whose header could not be read.
+    internal static IReadOnlyList<Entry> Entries(IReadOnlyDictionary<PlaneOrigin, int> origins, bool through, bool filled, bool anyChecked,
+                                                 int maybeFromMaster = 0)
     {
         int N(PlaneOrigin o) => origins.GetValueOrDefault(o);
         string Count(PlaneOrigin o) => N(o) == 1 ? "1 occlusion plane" : $"{N(o)} occlusion planes";
@@ -27,9 +30,13 @@ internal static class PlaneKey
         if (N(PlaneOrigin.Inherited) > 0)
             list.Add(new(Swatch.ThinWhite, $"{PlaneOrigins.EdgeWords(PlaneOrigin.Inherited)}: occlusion plane from a master, in a cell the checked mod edits",
                 $"{Count(PlaneOrigin.Inherited)} that a master of the checked mod defines and the checked mod leaves as it is, standing in a cell where the checked mod places objects"));
+        bool maybe = anyChecked && maybeFromMaster > 0;
         if (N(PlaneOrigin.Standing) > 0)
-            list.Add(new(Swatch.ThinGrey, $"{PlaneOrigins.EdgeWords(PlaneOrigin.Standing)}: " + (anyChecked ? "occlusion plane the checked mod leaves alone" : "occlusion plane (no mod is being checked)"),
+            list.Add(new(Swatch.ThinGrey, $"{PlaneOrigins.EdgeWords(PlaneOrigin.Standing)}: " + (anyChecked ? "occlusion plane the checked mod leaves alone" : "occlusion plane (no mod is being checked)")
+                                          + (maybe ? $" ({maybeFromMaster} may be from a master)" : ""),
                 anyChecked ? $"{Count(PlaneOrigin.Standing)} the checked mod has nothing to do with"
+                             + (maybe ? $". Not all of the checked mod's masters could be read, so {maybeFromMaster} of them, standing in a cell the checked mod edits, "
+                                        + "may be from a master of it; hover one to see which plugin defines it" : "")
                            : $"{Count(PlaneOrigin.Standing)}; open a scan's row to see what its checked mod did to each"));
         if (list.Count == 0) return list;
         if (through)

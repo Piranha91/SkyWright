@@ -210,6 +210,7 @@ sealed class InteractiveOptions
     public System.Numerics.Vector3? PlaneFaceColour;       // the faces' colour a caller chose (the workbench's palette, item 64); null: PlanePalette.Face
     public bool PlaneFilled;                               // item 60: the planes' faces drawn faint white (false: the edges alone), read per frame
     public Dictionary<ViewProbe.PlaneOrigin, int> PlaneOrigins = new();   // item 60: how many planes of each origin the scene holds (the host's key)
+    public int PlanesMaybeFromMaster;   // V2-1, Codex Q8: of the "left alone" ones, how many may be from a master that could not be read
 
     // ---- the live scene (LiveScene.cs): cells a host adds to and drops from the scene it shows, without a rebuild ----------
     public LiveSession? Live;                              // set by the build just before the host's loop; dead after it

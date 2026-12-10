@@ -369,7 +369,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // item 60: one entry per edge style the scene's occlusion planes show, while the planes are shown
         if (_layers?.Has(Layer.Planes) == true && ViewLayers.IsOn(Layer.Planes))
             foreach (var e in PlaneKey.Entries(_opt.PlaneOrigins, ViewLayers.IsOn(LayerOption.PlaneThrough), ViewLayers.IsOn(LayerOption.PlaneSolid),
-                                               SceneDirector.BuiltChecked.Length > 0))   // R65: the scene's own checked set
+                                               SceneDirector.BuiltChecked.Length > 0,   // R65: the scene's own checked set
+                                               _opt.PlanesMaybeFromMaster))             // V2-1: masters not all read
                 _key.Children.Add(PlaneItem(e));
     }
 

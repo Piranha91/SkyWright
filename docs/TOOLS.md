@@ -8206,7 +8206,8 @@ Modifiers (do not select a separate mode):
 - `--cell-lighting` — Interiors lit by their own XCLL, image space and placed lights; already the default, kept for older command lines.
 - `--cells` — Set cells for this invocation; consult the linked parser for accepted values.
 - `--checked` — Comma-separated checked plugins; each occlusion plane's edge style tells what they did to it (left alone, from a master, added, moved). Needs --checked-masters.
-- `--checked-masters` — Comma-separated masters of the --checked plugins, down the whole chain, as the scan's scope reads them; viewprobe reads no plugin header for them.
+- `--checked-masters` — Comma-separated masters of the --checked plugins, down the whole chain, as the scan's scope reads them; an empty value means they have none. viewprobe reads no plugin header for them.
+- `--checked-masters-unread` — The --checked-masters list may be incomplete (a master's header could not be read); a plane left alone in a cell the checked mod edits says it may be from a master.
 - `--clear-bounds` — Set clear bounds for this invocation; consult the linked parser for accepted values.
 - `--clear-reach` — Set clear reach for this invocation; consult the linked parser for accepted values.
 - `--clouds` — Draw the weather's cloud layers in the sky, each on its card of the game's clouds.nif: on or off (default on; off keeps the dome, sun, moons and stars).

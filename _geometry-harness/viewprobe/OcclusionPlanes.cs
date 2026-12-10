@@ -104,6 +104,59 @@ sealed class PlanePlacers
     }
 }
 
+/// <summary>Item 60, V2-1: the checked mod as the scene is told it. <c>--checked</c>: its plugins. <c>--checked-masters</c>:
+/// their masters all the way down the chain, as the scan's scope reads them; an empty value is a known empty set (a plugin
+/// with no master, or every master itself checked), never a missing one. <c>--checked-masters-unread</c>: a header on the
+/// way down could not be read, so the masters may be more than those given (Codex Q8: the scene still opens, and a plane that
+/// may be from an unread master says so on its hover and in the key).</summary>
+sealed class CheckedScope
+{
+    public readonly HashSet<string> Plugins = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The masters given, or null when <c>--checked-masters</c> was not given at all.</summary>
+    public HashSet<string>? Masters { get; private set; }
+    public bool MastersUnread { get; private set; }
+
+    public CheckedScope() { }
+    public CheckedScope(IEnumerable<string> plugins, IEnumerable<string>? masters, bool mastersUnread = false)
+    {
+        Plugins.UnionWith(plugins);
+        if (masters is not null) Masters = new HashSet<string>(masters, StringComparer.OrdinalIgnoreCase);
+        MastersUnread = mastersUnread;
+    }
+
+    public const string PluginsFlag = "--checked", MastersFlag = "--checked-masters", UnreadFlag = "--checked-masters-unread";
+
+    static IEnumerable<string> Names(string list) => list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Read one of the three options at <paramref name="i"/> (viewprobe's argument loop calls this); false when the
+    /// argument is none of them.</summary>
+    public bool Take(IReadOnlyList<string> args, ref int i)
+    {
+        if (args[i] == UnreadFlag) { MastersUnread = true; return true; }
+        if (i + 1 >= args.Count) return false;
+        if (args[i] == PluginsFlag) { Plugins.UnionWith(Names(args[++i])); return true; }
+        if (args[i] == MastersFlag) { (Masters ??= new(StringComparer.OrdinalIgnoreCase)).UnionWith(Names(args[++i])); return true; }
+        return false;
+    }
+
+    /// <summary>The three options read from a whole command line, as viewprobe's loop reads them.</summary>
+    public static CheckedScope Read(IReadOnlyList<string> args)
+    {
+        var s = new CheckedScope();
+        for (int i = 0; i < args.Count; i++) s.Take(args, ref i);
+        return s;
+    }
+
+    /// <summary>Why the scene refuses: checked plugins came with no <c>--checked-masters</c> at all; null otherwise.</summary>
+    public string? Refusal => Plugins.Count > 0 && Masters is null ? MissingMasters : null;
+
+    public const string MissingMasters = "--checked was given without --checked-masters, so the planes from the checked mod's masters cannot be told apart; "
+                                       + "give its masters with --checked-masters (an empty value when it has none), or leave out --checked.";
+
+    /// <summary>The masters, empty when none were given.</summary>
+    public IReadOnlySet<string> MasterSet => Masters ?? (IReadOnlySet<string>)new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+}
+
 static class PlaneOrigins
 {
     /// <summary>The plane's origin against the checked mod (see the header above). <paramref name="checkedPlugins"/> and
@@ -120,8 +173,19 @@ static class PlaneOrigins
     /// draws, the target cell's and the ring's alike.</summary>
     public static PlaneOrigin Of(PlacedRef plane, PlaneHistory? history, FormKey recordCell, FormKey worldspace, bool interior,
                                  PlanePlacers placers, IReadOnlySet<string> checkedPlugins, IReadOnlySet<string> masters)
-        => Classify(history?.DefinedBy ?? plane.FormKey.ModKey.FileName.String, history?.ChangedBy, checkedPlugins, masters,
-                    placers.EditedBy(plane, recordCell, worldspace, interior, checkedPlugins));
+        => Of(plane, history, recordCell, worldspace, interior, placers, new CheckedScope(checkedPlugins, masters)).Origin;
+
+    /// <summary>V2-1, Codex Q8: the same, with whether the answer "left alone" may be wrong because the checked mod's masters
+    /// could not all be read: the plane stands in a cell the checked mod edits and is defined by a plugin that is not among the
+    /// masters read, so it may be from an unread master. What Program.cs asks for every plane it draws.</summary>
+    public static (PlaneOrigin Origin, bool MaybeFromMaster) Of(PlacedRef plane, PlaneHistory? history, FormKey recordCell, FormKey worldspace,
+                                                                bool interior, PlanePlacers placers, CheckedScope chk)
+    {
+        string definedBy = history?.DefinedBy ?? plane.FormKey.ModKey.FileName.String;
+        bool edited = placers.EditedBy(plane, recordCell, worldspace, interior, chk.Plugins);
+        var o = Classify(definedBy, history?.ChangedBy, chk.Plugins, chk.MasterSet, edited);
+        return (o, chk.MastersUnread && chk.Plugins.Count > 0 && o == PlaneOrigin.Standing && edited);
+    }
 
     /// <summary>R68: the edge style each origin is drawn with, in the words the key and the static caption both use (this
     /// is their one owner).</summary>
@@ -135,15 +199,17 @@ static class PlaneOrigins
 
     /// <summary>R68: the static render's caption for its planes: each edge style drawn, with what it means and how many,
     /// in the key's order; and the hidden part's dashes, which the static path draws.</summary>
-    public static string Caption(IReadOnlyDictionary<PlaneOrigin, int> counts, bool anyChecked)
+    public static string Caption(IReadOnlyDictionary<PlaneOrigin, int> counts, bool anyChecked, int maybeFromMaster = 0)
     {
         string Meaning(PlaneOrigin o) => o switch
         {
             PlaneOrigin.Added => "added", PlaneOrigin.Moved => "moved", PlaneOrigin.Inherited => "from a master",
             _ => anyChecked ? "left alone" : "(no mod is being checked)",
         };
+        // V2-1, Codex Q8: when the checked mod's masters could not all be read, how many "left alone" may be from a master
+        string Maybe(PlaneOrigin o) => o == PlaneOrigin.Standing && maybeFromMaster > 0 ? $" ({maybeFromMaster} may be from a master)" : "";
         var shown = new[] { PlaneOrigin.Added, PlaneOrigin.Moved, PlaneOrigin.Inherited, PlaneOrigin.Standing }
-            .Where(o => counts.GetValueOrDefault(o) > 0).Select(o => $"{EdgeWords(o)} {Meaning(o)} {counts[o]}");
+            .Where(o => counts.GetValueOrDefault(o) > 0).Select(o => $"{EdgeWords(o)} {Meaning(o)} {counts[o]}{Maybe(o)}");
         return $"PLANES {counts.Values.Sum()}: {string.Join(" · ", shown)} — thin short dashes where hidden";
     }
 
@@ -153,6 +219,8 @@ static class PlaneOrigins
         PlaneOrigin.Added => $"added by the checked mod ({p.DefinedBy})",
         PlaneOrigin.Moved => $"moved by the checked mod ({p.ChangedBy}; defined by {p.DefinedBy})",
         PlaneOrigin.Inherited => $"from {p.DefinedBy}, a master of the checked mod, standing in a cell the checked mod edits",
+        _ when p.MaybeFromMaster => $"left alone by the checked mod (defined by {p.DefinedBy}), unless {p.DefinedBy} is one of its masters: "
+                                    + "not all of them could be read",
         _ => $"left alone by the checked mod (defined by {p.DefinedBy})",
     };
 }
@@ -174,6 +242,9 @@ sealed record PlaneRender(
 {
     /// <summary>What the checked mod did to it (item 60): what the view's edge tells.</summary>
     public PlaneOrigin Origin { get; init; } = PlaneOrigin.Standing;
+    /// <summary>V2-1, Codex Q8: "left alone" may be wrong: the checked mod's masters could not all be read, and this plane
+    /// stands in a cell the checked mod edits, defined by a plugin not among the masters read.</summary>
+    public bool MaybeFromMaster { get; init; }
     Vector3[]? _corners;
     Vector3[]? _quad;
 
