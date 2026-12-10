@@ -340,6 +340,20 @@ public sealed class CheckWordsTests
         Assert.Equal("1 check found 2 clashes between Sel and your load order.", line);
     }
 
+    /// <summary>RW1b-3: a real runcontrol scan of round5/w1c/inst-rw3 (fixtures/shadow-scan/switched-on-overwrite.zip): Multi
+    /// ticked with Main.esp and Extra.esp; MO2 has Extra.esp off and a copy of it sits in MO2's overwrite folder, which the scan
+    /// loads as if checked (record: Extra.esp switched on, unseen, replaced). That copy loads only in the scan's load order, so
+    /// its two clashes with Third.esp are new with Multi and counted with Main.esp's one: the line names the mod, not "Main.esp
+    /// of Multi". Through the same path as RW1-1; ungated.</summary>
+    [Fact]
+    public void RW1b_3_the_finished_line_names_the_mod_when_its_count_holds_a_switched_on_overwrite_copys_clashes()
+    {
+        var (line, rows) = FinishedOn(Path.Combine("shadow-scan", "switched-on-overwrite.zip"), "Multi");
+        // what the fixture builds: two rows of the overwrite copy of Extra.esp, one of Main.esp
+        Assert.Equal("Extra.esp x Third.esp; Extra.esp x Third.esp; Main.esp x Third.esp", rows);
+        Assert.Equal("1 check found 3 clashes between Multi and your load order.", line);
+    }
+
     /// <summary>RW1-3: when the scan's record shows nothing of the ticked mods checked as theirs and the scan still ran, the
     /// finished line says so, never the ticks alone. A real runcontrol scan (fixtures/mesh-scan/xbsa.zip) of round5/w1b/inst-xbsa:
     /// X ticked alone, X.esp replaced by MO2's overwrite copy, X's archive loading beside that copy, so the scan was not

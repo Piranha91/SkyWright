@@ -77,7 +77,7 @@ public static class ScanPlugins
         var by = new Dictionary<string, ScanPluginsMod>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in record) by.TryAdd(r.Mod, r);
         bool anyChecked = record.Any(r => r.Checked.Count > 0);
-        var named = ticked.Where(m => by.TryGetValue(m, out var r) && (r.Checked.Count > 0 || r.LooseFiles || anyChecked && r.NotSeen.Any(u => !u.Replaced)))
+        var named = ticked.Where(m => by.TryGetValue(m, out var r) && (r.Checked.Count > 0 || r.LooseFiles || anyChecked && r.NotSeen.Any(u => LoadsOnlyWith(r, u))))
                           .Select(m => ClashWords(by[m])).ToList();
         return named.Count > 0 ? named : [$"{Names(ticked)} (none of {(ticked.Count == 1 ? "its" : "their")} plugins checked)"];
     }
@@ -87,7 +87,13 @@ public static class ScanPlugins
     /// scan does not check (one that replaces a lower mod's or the game's) and its loose files load only with the mod, so
     /// what they change is counted too, and the mod alone is named. <see cref="Words"/> otherwise: then nothing of the mod
     /// but its checked plugins differs between the two load orders ("Main.esp of Multi" with Extra.esp left out).</summary>
-    public static string ClashWords(ScanPluginsMod m) => m.LooseFiles || m.NotSeen.Any(u => !u.Replaced) ? m.Mod : Words(m);
+    public static string ClashWords(ScanPluginsMod m) => m.LooseFiles || m.NotSeen.Any(u => LoadsOnlyWith(m, u)) ? m.Mod : Words(m);
+
+    /// <summary>RW1b-3: a plugin of the mod the scan loads but does not check, whose copy loads only in the load order with the
+    /// mod: the mod's own copy (it replaces a lower one), or a copy in MO2's overwrite folder that the tick switched on (MO2 has
+    /// it off, so the load order without the mod does not load it, round5/w1c/runs/rw3-choice).</summary>
+    static bool LoadsOnlyWith(ScanPluginsMod m, ScanPluginsUnseen u) =>
+        !u.Replaced || m.SwitchedOn.Contains(u.Plugin, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The results' line on the plugins checked, or null when every ticked mod was checked as the profile has it:
     /// "Checked only Main.esp of Multi." when a plugin was left out, "Checked Multi with Extra.esp, which MO2 has off."
