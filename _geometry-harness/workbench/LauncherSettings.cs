@@ -73,7 +73,7 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
         {
             if (!midSession)
                 return (null, $"the saved settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so nothing was restored and they will not be written over; close what holds the file and start SkyWright again.", false, null);
-            var detail = $"The settings file '{path}' could not be read ({ex.Message.TrimEnd('.')}), and it is not written over while it cannot be read. "
+            var detail = $"The settings file '{Path.GetFullPath(path)}' could not be read ({ex.Message.TrimEnd('.')}), and it is not written over while it cannot be read. "
                        + "Your change is in use now, and saved with your next change once the file can be read.";
             return (null, null, false, InUse(ex)
                 ? new KeptNote("Not saved yet: another program has the settings file open. Your change is kept and saved with your next one once it is closed.", detail + " Close the program that holds it (another SkyWright?).")
@@ -211,12 +211,14 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
             TryDelete(tmp);
             if (InUse(path))
                 return new KeptNote("Not saved yet: another program has the settings file open. It is saved with your next change.",
-                    $"The settings file '{path}' is in use by another program (another SkyWright?), so {what} is not saved yet. It is in use now, and saved with your next change once that program lets go of the file.");
+                    $"The settings file '{Path.GetFullPath(path)}' is in use by another program (another SkyWright?), so {what} is not saved yet. It is in use now, and saved with your next change once that program lets go of the file.");
             // the system's message names this write's own temp file; the modder knows only the settings file
-            var message = tmp is null ? ex.Message : ex.Message.Replace(tmp, path, StringComparison.OrdinalIgnoreCase);
-            var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            // (as the system writes it: the full path, which a path given with forward slashes is not)
+            var full = Path.GetFullPath(path);
+            var message = tmp is null ? ex.Message : ex.Message.Replace(Path.GetFullPath(tmp), full, StringComparison.OrdinalIgnoreCase).Replace(tmp, full, StringComparison.OrdinalIgnoreCase);
+            var dir = Path.GetDirectoryName(full)!;
             return new KeptNote(Callout.Sentence($"{what} is not kept for next time: SkyWright can't save its settings"),
-                $"The settings file '{path}' could not be written ({message.TrimEnd('.')}). "
+                $"The settings file '{full}' could not be written ({message.TrimEnd('.')}). "
                 + (Directory.Exists(dir) ? "Make its folder writable, or run SkyWright from a folder you can write." : $"Its folder '{dir}' does not exist: run SkyWright from a folder you can write."));
         }
     }

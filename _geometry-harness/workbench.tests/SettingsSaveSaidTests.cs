@@ -18,7 +18,8 @@ public class SettingsSaveSaidTests
         // under the temp folder (a test run may point TEMP at a scratch folder); never the app's own settings file
         var dir = Path.Combine(Path.GetTempPath(), "sw-save-said-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, LauncherSettings.FileName);
+        // written with forward slashes, as a WB_SETTINGS path may be: the system's message names the temp file in full
+        var path = Path.Combine(dir, LauncherSettings.FileName).Replace('\\', '/');
         var info = new DirectoryInfo(dir);
         var sec = info.GetAccessControl();
         var deny = new System.Security.AccessControl.FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!,
@@ -45,7 +46,7 @@ public class SettingsSaveSaidTests
                 // RS1-3: one short line where the change was made, the file, the system's message and what to do behind its "?"
                 Assert.Equal("The navmesh layer: #123456. This colour change is not kept for next time: SkyWright can't save its settings.  ?", Shown(ColoursSettings.Says));
                 var more = (string)ColoursSettings.Says.ToolTip;
-                Assert.StartsWith($"The settings file '{path}' could not be written (", more);
+                Assert.StartsWith($"The settings file '{Path.GetFullPath(path)}' could not be written (", more);
                 Assert.EndsWith("). Make its folder writable, or run SkyWright from a folder you can write.", more);
                 Assert.DoesNotContain(".tmp", more);                                        // not the write's own temp file
                 Assert.DoesNotContain("Output Folder", ColoursSettings.Says.Text);
