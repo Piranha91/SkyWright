@@ -284,13 +284,19 @@ internal sealed class NavCompare : IRenderOverlay
         var p = NavColours.Current;
         if (Second is null)
             return [(p.First, $"{First.Plugin}'s navmesh, drawn alone", $"{p.FirstName}: {First.Plugin}'s version; {Alone}")];
-        var (fo, so, sh) = Compare(First.Mesh, Second.Mesh);
+        var (fo, so, sh, ssh) = Counts(First.Mesh, Second.Mesh);
+        const string SeeThrough = "; the fill is see-through, so on screen it looks lighter or darker than this swatch with the ground under it";
+        // RU1-5: the faint tint of the triangles both have gets its own entry; its swatch is the two colours' midpoint, as
+        // the two faint tints lie over each other there
+        var both = new GlVec3((p.First.X + p.Second.X) / 2f, (p.First.Y + p.Second.Y) / 2f, (p.First.Z + p.Second.Z) / 2f);
         return
         [
             (p.First, $"{First.Plugin}'s navmesh (solid edges){(First.StandIn ? ", a stand-in" : "")}",
-             $"{p.FirstName}: {(First.StandIn ? $"a stand-in for a picture, {First.Plugin}'s version with a third of its triangles left out" : "the checked mod's version")}; {fo} triangle(s) only it has are strong, the {sh} both have are faint"),
+             $"{p.FirstName}: {(First.StandIn ? $"a stand-in for a picture, {First.Plugin}'s version with a third of its triangles left out" : "the checked mod's version")}; {fo} triangle(s) only it has are strong, the {sh} both have are faint{SeeThrough}"),
             (p.Second, $"{Second.Plugin}'s navmesh (dashed edges){(Second.StandIn ? ", a stand-in" : "")}",
-             $"{p.SecondName}: {(Second.StandIn ? $"a stand-in for a picture, {Second.Plugin}'s version with another third of its triangles left out" : "the other plugin's version")}; {so} triangle(s) only it has are strong"),
+             $"{p.SecondName}: {(Second.StandIn ? $"a stand-in for a picture, {Second.Plugin}'s version with another third of its triangles left out" : "the other plugin's version")}; {so} triangle(s) only it has are strong{SeeThrough}"),
+            (both, $"In both versions, faint: {(sh == ssh ? $"{sh}" : $"{sh} of the first's, {ssh} of the second's")}{(First.StandIn ? " (stand-ins)" : "")}",
+             $"Triangles both versions have are drawn faint, each in its own version's colour ({p.FirstName} and {p.SecondName}), one over the other{SeeThrough}"),
         ];
     }
 

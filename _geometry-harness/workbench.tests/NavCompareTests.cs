@@ -94,10 +94,25 @@ public sealed class NavCompareTests
         Assert.All(se, e => Assert.True((e.B - e.A).Length <= 24.01f));
         Assert.True(se.Count > fe.Count);
         var key = c.KeyEntries();
-        Assert.Equal(2, key.Count);
+        Assert.Equal(3, key.Count);
         Assert.StartsWith("SurWR.esp's navmesh", key[0].Words);
         Assert.StartsWith("SkyrimSewers.esp's navmesh", key[1].Words);
         Assert.Equal(NavColours.Current.First, key[0].Colour);
+        // RU1-5: the faint tint of the 6 triangles both have has its own entry, and every fill is said to be see-through
+        Assert.Equal("In both versions, faint: 6", key[2].Words);
+        Assert.All(key, k => Assert.Contains("the fill is see-through", k.Tip));
+    }
+
+    /// <summary>RU1-5: two of the first's triangles matching one of the second's: the faint entry gives each version's count.</summary>
+    [Fact]
+    public void RU1_5_the_key_names_the_faint_tint_of_the_triangles_both_versions_have_with_its_count()
+    {
+        var c = new NavCompare();
+        c.Show(Nav.ToString(), new NavCompare.Version("A.esp", Tri(7.9f, copies: 2)), new NavCompare.Version("B.esp", Tri(8.1f)));
+        var key = c.KeyEntries();
+        Assert.Equal(3, key.Count);
+        Assert.Equal("In both versions, faint: 2 of the first's, 1 of the second's", key[2].Words);
+        Assert.DoesNotContain(NavColours.Current.FirstName, key[2].Words);    // no colour named in the entry's own words
     }
 
     /// <summary>C7: a row naming one plugin draws that plugin's version alone, in the first colour, never an invented second
