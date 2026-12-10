@@ -36,6 +36,8 @@ internal static class W1gStandIns
             case "q23-standalone": Q23Standalone(dir); break;
             case "q23-mixed": Q23Mixed(dir); break;
             case "wc7-lab": Wc7Lab(dir); break;
+            case "q26-reversed": Q26Reversed(dir); break;
+            case "q26-hosts": Q26Hosts(dir); break;
             default: throw new ArgumentException($"no stand-in '{name}'");
         }
     }
@@ -98,6 +100,33 @@ internal static class W1gStandIns
         SwitchOn(dir, new[] { new Row(Kind, "S.esp", "Third.esp", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)") });
     }
 
+    /// <summary>W1h (Codex Q26, the reverse direction): the object overlap check's only row is a clash with the load order
+    /// (Third.esp's side against S.esp, S.esp's 000801 with Skyrim.esm's 012345 in the Sleeping Giant Inn); the switch-on
+    /// check's only row names the same two objects in the same cell with only S.esp and its master, so it is S's own.</summary>
+    static void Q26Reversed(string dir)
+    {
+        AddNames(dir, new[] { ("012345:Skyrim.esm", "Skyrim.esm", SleepingGiant) });
+        OverlapRows(dir, new[] { new Row("OVERLAP", "Third.esp", "S.esp", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)") });
+        SwitchOn(dir, new[] { new Row(Kind, "S.esp", "Skyrim.esm", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)") });
+    }
+
+    /// <summary>W1h (Codex Q26, rule 3): three object overlap rows on the same two objects in the same cell (S.esp's 000801 with
+    /// Skyrim.esm's 012345 in the Sleeping Giant Inn), told apart by made-up kinds so each is a row of its own: "OVERLAP", S's
+    /// own (Skyrim.esm against S.esp), which ranks first; "OVERLAP~1" and "OVERLAP~2", each a clash (Third.esp against
+    /// S.esp), ranked after it in that order. The switch-on check's only row names the same two objects and credits the
+    /// vanilla object to Third.esp, a clash.</summary>
+    static void Q26Hosts(string dir)
+    {
+        AddNames(dir, new[] { ("012345:Skyrim.esm", "Skyrim.esm", SleepingGiant) });
+        OverlapRows(dir, new[]
+        {
+            new Row("OVERLAP", "Skyrim.esm", "S.esp", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)"),
+            new Row("OVERLAP~1", "Third.esp", "S.esp", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)"),
+            new Row("OVERLAP~2", "Third.esp", "S.esp", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)"),
+        });
+        SwitchOn(dir, new[] { new Row(Kind, "S.esp", "Third.esp", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)") });
+    }
+
     /// <summary>WC-7 (RW1f-4 (a), (c)): w1d-scan read as a lab bundle, on its candidate arm with no review arm in its plan (so
     /// not a manual run: rows found in both load orders stay among the rows read, BundleConflicts.Placed), with one switch-on
     /// row in both load orders naming Dup.esp (an unchecked plugin whose winning copy S provides) and Third.esp: Dup.esp's
@@ -116,7 +145,7 @@ internal static class W1gStandIns
     static JsonObject Conflict(Row r) => new()
     {
         ["Kind"] = r.Kind, ["A"] = r.A, ["B"] = r.B,
-        ["Summary"] = r.Kind == "OVERLAP"
+        ["Summary"] = r.Kind.StartsWith("OVERLAP", StringComparison.Ordinal)
             ? $"Static from {r.B} / Static from {r.A}: crossing, containment unassessed, 2 triangle pairs in {r.Place} [mm] {r.RefKey} / {r.Other}"
             : $"Contact StateConditional under W1gSwitch ({r.A}): {r.RefKey} [Static FarmIntInnEnd03] leaves; under the winner it sits 12.0u inside something else in {r.Place}",
         ["Necessary"] = new JsonArray(new JsonObject { ["FormKey"] = r.RefKey, ["Role"] = "placed-ref", ["Label"] = r.Place, ["Physical"] = "Holds",

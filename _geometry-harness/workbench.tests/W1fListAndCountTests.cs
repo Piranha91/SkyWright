@@ -53,6 +53,8 @@ public sealed class W1fListAndCountTests
         internal string? ListedWhy { get; init; }
         /// <summary>The MCP <c>workbench_state</c> "conflicts" part's live account, as an AI client reads it.</summary>
         internal JsonElement Mcp { get; init; }
+        /// <summary>W1h (Codex Q26): each drawn row or other issue of the mod's, by identity, with its line's words.</summary>
+        internal List<(string Id, string Line)> Tagged { get; init; } = new();
     }
 
     static (string Text, bool Wraps) Words(object? content) => content switch
@@ -98,14 +100,15 @@ public sealed class W1fListAndCountTests
                 var lines = items.Select(i => Words(i.Content).Text).ToList();
                 int heading = lines.FindIndex(l => l.StartsWith("Clashes between other plugins", StringComparison.Ordinal));
                 var mine = new List<string>(); var others = new List<string>();
+                var tagged = new List<(string, string)>();
                 var sections = new List<(string, int, int)>();
                 for (int i = 0; i < items.Count; i++)
                 {
                     bool after = heading >= 0 && i > heading;
                     switch (items[i].Tag)
                     {
-                        case RankedRow r: (after ? others : mine).Add(RowId(r.Row)); break;
-                        case RankedFinding f: mine.Add(FindingId(f.Row)); break;
+                        case RankedRow r: (after ? others : mine).Add(RowId(r.Row)); if (!after) tagged.Add((RowId(r.Row), lines[i])); break;
+                        case RankedFinding f: mine.Add(FindingId(f.Row)); tagged.Add((FindingId(f.Row), lines[i])); break;
                     }
                     // a section's line (a kind of clash, or the other plugins' heading): bold, not focusable, "… (n)"
                     if (items[i].Tag is null && items[i].FontWeight == FontWeights.SemiBold && !items[i].Focusable
@@ -133,6 +136,7 @@ public sealed class W1fListAndCountTests
                         .Select(c => (c.Child as Button)?.ToolTip as string).FirstOrDefault()).FirstOrDefault(),
                     Mcp = JsonDocument.Parse(JsonSerializer.Serialize(StateTools.Project(new LiveSurface(), new[] { "conflicts" }, 1000, 0, null,
                         new Dictionary<string, DecisionMatch>(StringComparer.OrdinalIgnoreCase), Shell.ShowDecided)["conflicts"])).RootElement.GetProperty("live").Clone(),
+                    Tagged = tagged,
                 };
             }
             catch (Exception ex) { failed = ex; }
@@ -344,6 +348,9 @@ public sealed class W1fListAndCountTests
         {
             var counted = CountedIds();
             _out.WriteLine($"{scan} ({report}): N counts {counted.Count}: {string.Join("; ", counted.Order(StringComparer.Ordinal))}");
+            // W1h (Codex Q26, rule 3): each host and what it holds, by identity, so a sweep before and after compares hosts
+            _out.WriteLine($"{scan} ({report}): hosts: " + string.Join("; ", (Shell.ViewNow()?.Holding.Values ?? Enumerable.Empty<RankedRow>()).OrderBy(h => RowId(h.Row), StringComparer.Ordinal)
+                .Select(h => RowId(h.Row) + " holds " + string.Join(", ", h.Also.Select(a => FindingId(a.Row)).Order(StringComparer.Ordinal)))));
             var decisions = new (string Name, IReadOnlyList<RankedRow> Rows)[]
             {
                 ("no mark", Array.Empty<RankedRow>()),
@@ -363,6 +370,8 @@ public sealed class W1fListAndCountTests
                     var s = Draw(box, decided, places, open);
                     string where = $"{scan} ({report}), {name}, " + Show(s);
                     _out.WriteLine(where);
+                    _out.WriteLine("  drawn, by identity: " + string.Join(" | ", s.Tagged.Select(t => t.Id)));
+                    _out.WriteLine("  state: " + s.State.GetRawText());
                     // what the scan found does not move with a switch or a mark (WC-3, Q21)
                     n ??= s.N;
                     Assert.True(s.N == n, $"the Start tab's count moved from {n}: {where}");

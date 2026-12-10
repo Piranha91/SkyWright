@@ -82,7 +82,7 @@ internal static class ClashMerge
 
     /// <summary>One clash, one row (item 34): a Findings row of a check the grouping data folds (foldInto) that names the
     /// same two placed objects in the same cell as a conflict row of a check it folds into is held by that conflict row
-    /// (the best-ranked one) and leaves the Findings rows. The switch-on check's rows are always Findings rows: the bundle
+    /// (the best-ranked one that may hold it, <see cref="Holds"/>) and leaves the Findings rows. The switch-on check's rows are always Findings rows: the bundle
     /// reads only the placed-object checks, lighting and occlusion as conflict rows (BundleConflicts.PlacedChecks).</summary>
     internal static (IReadOnlyList<RankedRow> Rows, IReadOnlyList<RankedFinding> Findings) Fold(IReadOnlyList<RankedRow> ranked,
         IReadOnlyList<RankedFinding> findings, SceneKeyPolicy? policy)
@@ -95,7 +95,7 @@ internal static class ClashMerge
         var folded = new HashSet<RankedFinding>(ReferenceEqualityComparer.Instance);
         foreach (var f in findings.OrderBy(f => f.Rank))
             if (policy.FoldInto.TryGetValue(f.Row.CheckId, out var into) && Key(f.Row) is { } k && hosts.TryGetValue(k, out var hs)
-                && hs.FirstOrDefault(h => into.Contains(h.Row.CheckId, StringComparer.OrdinalIgnoreCase)) is { } host)
+                && hs.FirstOrDefault(h => into.Contains(h.Row.CheckId, StringComparer.OrdinalIgnoreCase) && Holds(h, f)) is { } host)
             {
                 if (!onto.TryGetValue(host.Rank, out var list)) onto[host.Rank] = list = new();
                 list.Add(f); folded.Add(f);
@@ -104,6 +104,11 @@ internal static class ClashMerge
         return (ranked.Select(r => onto.TryGetValue(r.Rank, out var l) ? r with { Also = r.Also.Concat(l).ToList() } : r).ToList(),
                 findings.Where(f => !folded.Contains(f)).ToList());
     }
+
+    /// <summary>W1h (Codex Q23 and Q26): a clash with the load order is held only by a row that is itself one, so the row that
+    /// holds it counts it; any other row is held as before (a clash row still holds one of the mod's own). The best-ranked
+    /// row that may hold it holds it.</summary>
+    static bool Holds(RankedRow host, RankedFinding f) => f.Row.Standing != RowScope.Conflict || host.Row.Standing == RowScope.Conflict;
 
     /// <summary>How many rows of each check are held inside a conflict row (each counted there, once); the one count every
     /// clash total subtracts, so the totals and the lists agree. Only a held row its check counted as a clash is taken away:

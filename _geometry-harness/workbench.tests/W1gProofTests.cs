@@ -129,11 +129,15 @@ public sealed class W1gProofTests
     /// vanilla object to Third.esp, so it is a clash with the load order. Expected, by hand, in both report choices: one
     /// clash, that switch-on row, N = 1, drawn on a line V counts (V = 1 when its place is drawn); under "Everything" the
     /// own row is the mod's own issue too ("and 1 issue in S itself"). Under "Only conflicts with my load order" the own row
-    /// is not listed, so the switch-on row's place has only other issues.</summary>
-    [PinnedFact("waits on Codex Q23 case 2 (under \"Everything\" an own overlap row holds a clash's switch-on row: ClashMerge.Fold picks the host by key and check, Scenes.cs:92-98; N and V read 0, Launcher.cs:1676, Shell.cs:316); receipt round5\\w1g\\q23-case2.out; the owner decides on a seventh try")]
+    /// is not listed, so the switch-on row's place has only other issues. W1h (Codex Q26): a clash is held only by a row that
+    /// is itself a clash, so under "Everything" the own row and the switch-on row take two lines, the own row's without
+    /// " · also after a switch": N = 1, V = 1, one own issue; under "Only conflicts with my load order" the switch-on row is
+    /// drawn once, with places with only other issues shown.</summary>
+    [Fact]
     public void W1g_Q23_case_2_a_clash_held_by_the_mods_own_row_is_counted_once_in_both_choices()
     {
         const string sw = F + "000801:s.esp|012345:skyrim.esm";
+        const string ownRow = "row overlap|000801:s.esp|012345:skyrim.esm";
         var wrong = new List<string>();
         foreach (var mode in new[] { ReportMode.LoadOrder, ReportMode.Everything })
             OnScan("standin:q23-mixed", mode, (_, whole) =>
@@ -160,6 +164,14 @@ public sealed class W1gProofTests
                     if (acc.Listed != (placeDrawn ? 1 : 0)) wrong.Add($"{mode} [{s.Switches}] V {acc.Listed}, expected {(placeDrawn ? 1 : 0)} ({acc})");
                     var listed = s.Lines.FirstOrDefault(l => l.EndsWith("clashes found are listed here", StringComparison.Ordinal));
                     if (listed != (placeDrawn ? null : "0 of the 1 clashes found are listed here")) wrong.Add($"{mode} [{s.Switches}] listed-here line \"{listed}\"");
+                    // W1h (Codex Q26): the drawn lines by identity: the switch-on row once on its own line when its place is
+                    // drawn; under "Everything" the own row on a second line, holding nothing
+                    var drawnIds = s.Tagged.Select(t => t.Id).ToList();
+                    if (drawnIds.Count(id => id == sw) != (placeDrawn ? 1 : 0)) wrong.Add($"{mode} [{s.Switches}] the switch-on row drawn {drawnIds.Count(id => id == sw)} time(s) on its own line, expected {(placeDrawn ? 1 : 0)}");
+                    var wantIds = (everything ? new[] { ownRow } : Array.Empty<string>()).Concat(placeDrawn ? new[] { sw } : Array.Empty<string>()).ToHashSet();
+                    if (!wantIds.SetEquals(drawnIds) || drawnIds.Count != wantIds.Count) wrong.Add($"{mode} [{s.Switches}] drawn {string.Join("; ", drawnIds)}, expected {string.Join("; ", wantIds)}");
+                    foreach (var (id, text) in s.Tagged.Where(t => t.Id == ownRow))
+                        if (text.Contains("also after a switch", StringComparison.Ordinal)) wrong.Add($"{mode} [{s.Switches}] the own row's line \"{text.Trim()}\" holds the switch-on row");
                     foreach (var (surface, st) in new[] { ("the script's state", s.State), ("workbench_state", s.Mcp) })
                         if (st.GetProperty("found").GetInt32() != 1 || st.GetProperty("listedHere").GetInt32() != (placeDrawn ? 1 : 0))
                             wrong.Add($"{mode} [{s.Switches}] {surface}: found {st.GetProperty("found")}, listed here {st.GetProperty("listedHere")}");
