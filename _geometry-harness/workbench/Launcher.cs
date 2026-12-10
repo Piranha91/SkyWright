@@ -601,7 +601,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         _wroteAt = Math.Max(_wroteAt, attempt);
         _lastKnown = _lastAttempt = written;
-        _sinceWrite.Clear();
+        _sinceWrite.Clear(); _notKeptPaths.Clear();   // Q22 (A2): nothing the owner holds outlives the write
         SetNotKept(null);
     }
 
@@ -626,8 +626,9 @@ internal sealed class Launcher : IAsyncDisposable
         }
         if (differ.Count == 0)
         {
-            // SC-3: every setting is back to what this session last read or wrote, so nothing is outstanding
-            if (_lastKnown is not null && _notKeptPaths.Count > 0) { _notKeptPaths.Clear(); SetNotKept(null); return held; }
+            // SC-3: every setting is back to what this session last read or wrote, so nothing is outstanding; Q22 (A2): a
+            // refusal while the file already holds every choice records nothing either
+            if (_lastKnown is not null) { _notKeptPaths.Clear(); SetNotKept(null); return held; }
             differ.Add(NotKeptFact.Unnamed + what);   // a refusal with no setting known to differ: said as the change it was
         }
         _notKeptPaths.RemoveAll(p => !differ.Contains(p) && !p.StartsWith(NotKeptFact.Unnamed, StringComparison.Ordinal));
