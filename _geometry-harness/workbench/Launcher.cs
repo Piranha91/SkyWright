@@ -509,7 +509,9 @@ internal sealed class Launcher : IAsyncDisposable
         // R21: never written over a file that could not be read unless it was kept aside (workbench-settings.bad.json)
         var (before, why, safe, notSaved) = LauncherSettings.Read(SettingsPath, midSession: !_restoring);
         // R70: during the restore what could not be read is said once, on the Start line (RestoreAsync's sentence)
-        if (!safe) { if (_restoring) return null; return Refused(notSaved!, attempt, what, ChoicesNow(PlaceNow())); }
+        // Q22 (A1): a file read in part (a section that cannot be read, the file not kept aside) is still what a change is
+        // compared with: what it was read to hold now, not what the start read
+        if (!safe) { if (_restoring) return null; return Refused(notSaved!, attempt, what, ChoicesNow(PlaceNow()), read: before); }
         if (Instance is not null) where = new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null);
         else
         {
