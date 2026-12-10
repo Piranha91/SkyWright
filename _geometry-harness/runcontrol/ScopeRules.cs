@@ -371,7 +371,12 @@ public static class ScopeRules
         var nearby = Py.DictOrEmpty(scope.Get("nearby"));
         var inside = Py.ListOrEmpty(contributors.Get("locations")).SelectMany(loc => Py.ListOrEmpty(Py.D(loc).Get("plugins"))).Select(p => Py.S(Py.D(p)["name"]));
         var near = Py.ListOrEmpty(nearby.Get("plugins")).Select(p => Py.S(Py.D(p)["name"]));
-        var others = PyOrder.SortedByLowerKey(PyOrder.SortedByCodePoint(inside.Concat(near).Distinct().Where(n => !mine.Contains(PyText.Lower(n)) && !BaseGame(n))));
+        // RB3-2: a ticked mod's own copy of a plugin it does not check is the mod's, not another plugin: said as the mod's
+        var touching = inside.Concat(near).Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
+        var own = ScanPlugins.OwnUnchecked(InPlaceResolve.RecordOf(res))
+            .Select(o => (o.Mod, Plugins: o.Plugins.Where(p => touching.Contains(PyText.Lower(p)) && !mine.Contains(PyText.Lower(p))).ToList())).Where(o => o.Plugins.Count > 0).ToList();
+        var ownNames = own.SelectMany(o => o.Plugins).Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
+        var others = PyOrder.SortedByLowerKey(PyOrder.SortedByCodePoint(inside.Concat(near).Distinct().Where(n => !mine.Contains(PyText.Lower(n)) && !ownNames.Contains(PyText.Lower(n)) && !BaseGame(n))));
         object ring = Py.Truthy(nearby.Get("ring")) ? nearby["ring"]! : 0L;
         string joined = string.Join(" and ", parts);
         if (contributors.Get("complete") is false)
@@ -389,6 +394,7 @@ public static class ScopeRules
               + (Py.Truthy(ring) ? $" or the {PyText.Str(ring)} cells around them" : "") + $": {NamesOf(others, 6)}."
             : "no other enabled plugin besides the base game touches those cells"
               + (Py.Truthy(ring) ? $" or the {PyText.Str(ring)} cells around them (persistent references placed into those cells are not read)" : "") + ".";
+        foreach (var (mod, plugins) in own) line += $" {mod}'s own {ScanPlugins.Names(plugins)} also {(plugins.Count == 1 ? "touches" : "touch")} them.";
         var alsoScanned = Py.ListOrEmpty(nearby.Get("alsoScanned")).Select(Py.D).ToList();
         var hintMods = new List<string>();
         foreach (var x in alsoScanned)

@@ -104,6 +104,12 @@ public static class ScanPlugins
             : mods.Any(x => x.Checked.Count > 0) ? ", so this check compares its objects only in the cells the checked plugins edit."
             : ", so this check does not compare it."))));
 
+    /// <summary>RB3-2: each ticked mod's plugins the scan loads from the mod's own copy without evaluating them as the mod's
+    /// (a copy that replaces a lower mod's or the game's Data's, which still loads without the mod): the mod's own, never
+    /// "other" plugins. In the record's order; mods with none left out.</summary>
+    public static List<(string Mod, List<string> Plugins)> OwnUnchecked(IReadOnlyList<ScanPluginsMod> mods) =>
+        mods.Select(m => (m.Mod, m.NotSeen.Where(u => !u.Replaced).Select(u => u.Plugin).ToList())).Where(x => x.Item2.Count > 0).ToList();
+
     /// <summary>V1-2: what happens to an unseen plugin of a ticked mod, without the consequence: "Main.esp of Multi is
     /// replaced by the copy in MO2's overwrite folder", "Main.esp of Multi replaces the Main.esp in Lower, which still loads
     /// without Multi". <see cref="UnseenLines"/> and the refusal of a scan that would check nothing of the ticked mods (RB0-6)

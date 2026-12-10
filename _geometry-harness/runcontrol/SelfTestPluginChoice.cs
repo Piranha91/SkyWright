@@ -453,6 +453,24 @@ public static partial class SelfTest
             return Same("refusal", refused, $"exit {Exit.Choice}: scope: REFUSED: Nothing of Multi would be checked: Main.esp of Multi replaces the Main.esp in Lower, "
                                             + "which still loads without Multi, and Multi has no mesh the game loads; tick Lower too, or pick another mod.");
         });
+        Case("case rb3-2: the ticked mod's own copy of a plugin it does not check is named as the mod's, not among the other enabled plugins", () =>
+        {
+            // Sel ships Dup.esp, which replaces Other's (still enabled): the real resolve records it as Sel's, loaded, not checked.
+            // The scope is the shape scopeprobe wrote for B3's real scan P: Sel.esp's one interior, and the plugins with records there.
+            using var t = new Temp();
+            var (inst, game) = World(t, ShadowMods, ShadowEnabled, ShadowPlugins);
+            var res = Chosen(t, inst, game, null, mod: "Sel").Resolve();
+            var sel = InPlaceResolve.RecordOf(res).Single(r => r.Mod == "Sel");
+            string? fx = Same("Sel's unseen plugin", string.Join(" ", sel.NotSeen.Select(u => $"{u.Plugin}@{u.Where}:{(u.Replaced ? "replaced" : "own copy")}")), "Dup.esp@Other:own copy");
+            if (fx != null) return fx;
+            var scope = D(PyJson.Loads("""
+                {"targets": [{"name": "Sel.esp", "footprint": {"placed": {"cells": [{"cell": "000802:Base.esm", "kind": "interior", "name": "Room"}]}}}],
+                 "locationContributors": {"complete": true, "locations": [{"cell": "000802:Base.esm", "plugins": [{"name": "Dup.esp"}, {"name": "Sel.esp"}, {"name": "Third.esp"}]}]},
+                 "nearby": {"ring": 2, "plugins": []}}
+                """));
+            return Same("scope sentence", ScopeRules.Line(scope, res, new PyDict()),
+                        "Sel.esp of Sel edits 1 interior (Room); 1 other enabled plugin touches those cells or the 2 cells around them: Third.esp. Sel's own Dup.esp also touches them.");
+        });
         Case("case p59m R108: a master whose only copy is in a mod MO2 has off names the mod to enable, checked in plugins.txt or not", () =>
         {
             string? Run(bool listedUnchecked, string want)
