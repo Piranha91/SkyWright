@@ -363,8 +363,10 @@ static class BlockNavcutRuleSelfTest
             // BN-R116: the loop's own step (BlockRoute), not the gate alone: the cell's cut built by BlockRoute.CutOf from its
             // placed navcut references on the corridor (the box at x 0, and one at x 500 that is not there when the cell loads; the
             // corner box on `big` takes T0 whole, so everything near it is over-cut, R41), the reference's
-            // columns by BlockRoute.Columns from its soup, then BlockRoute.Step with its type, at the cut's top and the band's
-            // nominal top as the loop passes them
+            // columns by BlockRoute.Columns from its soup, then BlockRoute.Step with its type. RN0-2: the step measures at the
+            // top the cell was cut with (127.7 here, the controller's under a nominal 138) and takes no top of its own; this
+            // case passed it 112 beside a cell cut at 127.7. The raised block (z 120..200 over a floor at 0) is in the column
+            // 58.4..127.7 and out of 58.4..112, so its touched cells show which top the step measured at
             static (TriangleSoup Soup, Aabb Model) BoxSoup(float hx, float hy, float z0, float z1)
             {
                 var v = new Vector3[8];
@@ -379,7 +381,7 @@ static class BlockNavcutRuleSelfTest
             {
                 var at = new Vec3(x, y, 0);
                 return BlockRoute.Step(stepCut, type, BlockRoute.Columns(o.Soup, at, new Vec3(0, 0, 0), 1f), SpatialOverlap.ToWorld(o.Model, at, new Vec3(0, 0, 0), 1f),
-                                       Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+                                       Ladder, ix => NavGraph.Build(ix).Nodes);
             }
             var post = BoxSoup(10, 10, 0, 100);
             var sUnderBox = StepAt(0, 67, post);
@@ -387,14 +389,15 @@ static class BlockNavcutRuleSelfTest
             var sOnT1 = StepAt(500, 67, BoxSoup(30, 80, 0, 100));   // a wall across the corridor where the absent box would stand
             var sRaisedStep = StepAt(500, 67, BoxSoup(30, 80, 120, 200));
             var sEmptySoup = StepAt(500, 67, (new TriangleSoup(Array.Empty<Vector3>(), Array.Empty<int>()), post.Model));
-            t.Check("BN-R116 the loop's own step: the cut from the placed navcut boxes keeps only the one there at load; a post under it is not tested, Under; a Door there is set aside; a wall where the absent box would stand is measured; a block in the band only up to the nominal top is measured; a soup with no triangles is not tested as unread",
+            t.Check("BN-R116 the loop's own step: the cut from the placed navcut boxes keeps only the one there at load; a post under it is not tested, Under; a Door there is set aside; a wall where the absent box would stand is measured; a block in the band only above 112 is measured at the cut's top (127.7), which finds it; a soup with no triangles is not tested as unread",
                     stepKeys.Count == 1 && stepKeys[0].ID == 0x900 && stepCut.FilterTop == 138f
                     && sUnderBox.Gate == RouteGate.Outcome.NotTested && sUnderBox.Stand == NavcutRule.CutStand.Under && sUnderBox.Facts is null
                     && sDoorStep.Gate == RouteGate.Outcome.Door && sDoorStep.Why == RouteGate.DoorWhy
                     && sOnT1.Gate == RouteGate.Outcome.Measure && sOnT1.Stand == NavcutRule.CutStand.None && sOnT1.Facts is not null && sOnT1.Cut is not null
-                    && sRaisedStep.Gate == RouteGate.Outcome.Measure && sRaisedStep.Facts is not null
+                    && sRaisedStep.Gate == RouteGate.Outcome.Measure && sRaisedStep.Facts is { Touched: > 0 } raisedFacts
+                    && raisedFacts.BandTop == stepCut.Top && stepCut.Top == RouteGate.CellCut.TopOf(138f, true) && MathF.Abs(stepCut.Top - 127.7f) < 0.01f
                     && sEmptySoup.Gate == RouteGate.Outcome.NotTested && sEmptySoup.Why == RouteGate.ShapeUnreadWhy,
-                    $"keys {string.Join(",", stepKeys)}, filter top {stepCut.FilterTop}; under ({sUnderBox.Gate}, {sUnderBox.Stand}); door ({sDoorStep.Gate}); wall where the absent box would be ({sOnT1.Gate}, {sOnT1.Stand}, {sOnT1.Cut}); raised ({sRaisedStep.Gate}, {sRaisedStep.Why}); empty ({sEmptySoup.Gate}, {sEmptySoup.Why})");
+                    $"keys {string.Join(",", stepKeys)}, filter top {stepCut.FilterTop}; under ({sUnderBox.Gate}, {sUnderBox.Stand}); door ({sDoorStep.Gate}); wall where the absent box would be ({sOnT1.Gate}, {sOnT1.Stand}, {sOnT1.Cut}); raised ({sRaisedStep.Gate}, {sRaisedStep.Why}, measured at {sRaisedStep.Facts?.BandTop} with the cell cut at {stepCut.Top}, touched {sRaisedStep.Facts?.Touched}); empty ({sEmptySoup.Gate}, {sEmptySoup.Why})");
             // BN-R124: R110's band test was the cheap test (12 u inset, a navmesh-relative band) in front of the fallback. R112's
             // post (x 494..498, inside T1's inset by its edge x = 500) with the corner box's over-cut T0 in its window: the
             // cheap test reads it on no ground, the measurement reads it; it is Not tested, over-cut, never a silent "never
@@ -406,7 +409,7 @@ static class BlockNavcutRuleSelfTest
             {
                 var at = new Vec3(x, y, 0);
                 return BlockRoute.Step(cornerCut, "Static", BlockRoute.Columns(o.Soup, at, new Vec3(0, 0, 0), 1f), SpatialOverlap.ToWorld(o.Model, at, new Vec3(0, 0, 0), 1f),
-                                       Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+                                       Ladder, ix => NavGraph.Build(ix).Nodes);
             }
             var s124Post = StepOn(496, 320, BoxSoup(2, 10, 0, 100));
             var s124Rug = StepOn(265, 265, BoxSoup(10, 10, 0, 4));
@@ -429,7 +432,7 @@ static class BlockNavcutRuleSelfTest
             var (islandCut, _) = BlockRoute.CutOf(new[] { corridor, island }, new[] { islandBox }, null, Top, false);
             var wallAt = new Vec3(0, 67, 0); var agreeWall = BoxSoup(30, 80, 0, 100);
             var agreeCols = BlockRoute.Columns(agreeWall.Soup, wallAt, new Vec3(0, 0, 0), 1f)!; var agreeWorld = SpatialOverlap.ToWorld(agreeWall.Model, wallAt, new Vec3(0, 0, 0), 1f);
-            var sAgree = BlockRoute.Step(islandCut, "Static", agreeCols, agreeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            var sAgree = BlockRoute.Step(islandCut, "Static", agreeCols, agreeWorld, Ladder, ix => NavGraph.Build(ix).Nodes);
             var gAgree = Gate(islandCut, agreeCols, agreeWorld);
             string Both(RouteGate.CellCut c, MeshColumnIndex cols, Aabb w) => string.Join(" / ", new[] { c.Index, c.Kept!.Value }.Select(ix =>
             {
@@ -446,7 +449,7 @@ static class BlockNavcutRuleSelfTest
             // the sphere's own sentence, no verdict (before, the two measurements agreed and the row stood, noted)
             var a1Sphere = Primitive(0x923, "Sphere", 120, 67, 40, 49);
             var (a1Cut, _) = BlockRoute.CutOf(new[] { corridor, island }, new[] { islandBox, a1Sphere }, null, Top, false);
-            var sA1 = BlockRoute.Step(a1Cut, "Static", agreeCols, agreeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            var sA1 = BlockRoute.Step(a1Cut, "Static", agreeCols, agreeWorld, Ladder, ix => NavGraph.Build(ix).Nodes);
             t.Check("BN-A1 an object near both over-cut ground and a navcut sphere is not tested, the sphere named, through the loop's step (without the sphere, measured both ways)",
                     sA1.Gate == RouteGate.Outcome.NotTested && sA1.Cut is null && sA1.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
                     && sAgree.Gate == RouteGate.Outcome.Measure && sAgree.Cut is { } a1c && a1c.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
@@ -468,7 +471,7 @@ static class BlockNavcutRuleSelfTest
             var a5Post = BoxSoup(10, 10, 0, 100); var a5At = new Vec3(1000, 1900, 0);
             var a5Cols = BlockRoute.Columns(a5Post.Soup, a5At, new Vec3(0, 0, 0), 1f)!; var a5World = SpatialOverlap.ToWorld(a5Post.Model, a5At, new Vec3(0, 0, 0), 1f);
             var gA5 = Gate(a5Cut, a5Cols, a5World);
-            var sA5 = BlockRoute.Step(a5Cut, "Static", a5Cols, a5World, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            var sA5 = BlockRoute.Step(a5Cut, "Static", a5Cols, a5World, Ladder, ix => NavGraph.Build(ix).Nodes);
             t.Check("BN-A5 a post in open ground near over-cut ground gives NoLine both ways for the same reason: one answer, NoLine with the note, through the loop's step",
                     gA5.G == RouteGate.Outcome.OverCut && sA5.Gate == RouteGate.Outcome.Measure && sA5.Cut is { } a5c && a5c.Verdict == RouteCutVerdict.NoLine
                     && a5c.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
@@ -496,7 +499,7 @@ static class BlockNavcutRuleSelfTest
             var a4AsCut = RouteConnectivity.Measure(a4Cut.Index, a4Cols, a4World, RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep, Top, Ladder);
             // V1-4: through the loop's own step, not the gate alone: the crate is measured both ways (touched as cut, under
             // the balcony with the raised triangle kept), two answers, so Not tested with the over-cut sentence
-            var sA4 = BlockRoute.Step(a4Cut, "Static", a4Cols, a4World, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            var sA4 = BlockRoute.Step(a4Cut, "Static", a4Cols, a4World, Ladder, ix => NavGraph.Build(ix).Nodes);
             t.Check("BN-A4 a crate the measurement on the cut touches is not 'never enters' though the whole navmesh's one storey puts it under a balcony: through the loop's step it is Not tested, over-cut (two answers)",
                     a4Cut.CutPerBox[0] > 0 && a4Whole.Judged && a4Whole.Storeys == 1 && a4Whole.Touched == 0 && a4AsCut.Touched > 0
                     && gA4.G == RouteGate.Outcome.OverCut
@@ -517,7 +520,7 @@ static class BlockNavcutRuleSelfTest
             var a3Post = BoxSoup(10, 30, 0, 100); var a3At = new Vec3(-100, 160, 0);
             var a3Cols = BlockRoute.Columns(a3Post.Soup, a3At, new Vec3(0, 0, 0), 1f)!; var a3World = SpatialOverlap.ToWorld(a3Post.Model, a3At, new Vec3(0, 0, 0), 1f);
             var gA3 = Gate(a3Cell, a3Cols, a3World);
-            var sA3 = BlockRoute.Step(a3Cell, "Static", a3Cols, a3World, Top, Ladder, ix => NavGraph.Build(ix).Nodes);
+            var sA3 = BlockRoute.Step(a3Cell, "Static", a3Cols, a3World, Ladder, ix => NavGraph.Build(ix).Nodes);
             bool a3Removed = a3Cell.RemovedByCut(1, 0), a3KeptWhole = (a3Cell.Kept!.Value.NavAt(1).Triangles[0].Flags & NavcutRule.Removed) == 0;
             t.Check("BN-A3 a triangle two boxes hold between them, with a walkable strip in the gap, is over-cut and kept whole in the upper bound; a post whose way on runs through the strip gets two answers",
                     a3Removed && NavcutRule.OverCut(a3Cell.Index, 1, 0, a3Cell.Boxes, Top) && a3KeptWhole
@@ -545,9 +548,9 @@ static class BlockNavcutRuleSelfTest
             // unread are the unread reason, too large its own, a file not found none (its old row stays)
             var (plainCut, _) = BlockRoute.CutOf(new[] { corridor }, Array.Empty<PlacedRef>(), null, Top, false);
             var largeWorld = new Aabb(new Vec3(-30, -13, 0), new Vec3(30, 147, 100), false);
-            var uLarge = BlockRoute.Step(plainCut, "Static", null, largeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes, unreadWhy: RouteGate.UnreadWhy(RouteGate.Oversized));
-            var uDoor = BlockRoute.Step(plainCut, "Door", null, largeWorld, Top, Ladder, ix => NavGraph.Build(ix).Nodes, unreadWhy: RouteGate.UnreadWhy(RouteGate.Oversized));
-            var uNear = BlockRoute.Step(cornerCut, "Static", null, fence.World, Top, Ladder, ix => NavGraph.Build(ix).Nodes,
+            var uLarge = BlockRoute.Step(plainCut, "Static", null, largeWorld, Ladder, ix => NavGraph.Build(ix).Nodes, unreadWhy: RouteGate.UnreadWhy(RouteGate.Oversized));
+            var uDoor = BlockRoute.Step(plainCut, "Door", null, largeWorld, Ladder, ix => NavGraph.Build(ix).Nodes, unreadWhy: RouteGate.UnreadWhy(RouteGate.Oversized));
+            var uNear = BlockRoute.Step(cornerCut, "Static", null, fence.World, Ladder, ix => NavGraph.Build(ix).Nodes,
                                         unreadWhy: RouteGate.UnreadWhy(RouteGate.Unreadable));
             t.Check("BN-R114 the loop's step takes an unread model to the gate: too large, not tested with its own reason (key ShapeTooLarge); as a Door, set aside; near the cut, its stand first; the labels map to their reasons, a missing file to its own (A-8, key ModelNotFound)",
                     uLarge.Gate == RouteGate.Outcome.NotTested && uLarge.Why == NavcutRule.ShapeTooLargeWhy && NavcutRule.CoverageKey(uLarge.Why) == "ShapeTooLarge"

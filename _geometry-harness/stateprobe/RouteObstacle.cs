@@ -44,8 +44,8 @@ static class RouteObstacle
                                   TriangleSoup? soup, string soupSource, string type, float[] ladder,
                                   Func<string, Func<NavCell>, NavCell>? memo = null)
     {
-        float cutTop = RouteGate.CellCut.TopOf(bandTop, controller: true);   // R119: derived, as the cut derives it
         var ni = CutOf(navs, cuts, bandTop, memo);
+        float cutTop = ni.Ground.Top;   // RN0-2: the top the cell was cut with (R119 derives it), the one the gate asks at
         // R114: a shape the model read could not give goes to the gate (its set-aside and stand first, then its reason)
         var unread = RouteGate.UnreadWhy(soupSource);
         if (unread is null && (soup is null || model.IsEmpty)) return new(StepOutcome.NoGeometry, null, $"no actor-solid geometry ({soupSource})");

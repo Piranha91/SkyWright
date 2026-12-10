@@ -740,7 +740,6 @@ foreach (var (cellKey, tcell) in targetCells)
     if (!float.IsFinite(band.Top)) { Console.WriteLine($"UNJUDGEABLE actor band in {cellKey}: {band.Source}"); All("NotJudged", "the cell's actor band could not be derived"); continue; }
     if (FloorLandProblem(cellKey) is { } landWhy) { Console.WriteLine($"UNJUDGEABLE floor in {cellKey}: LAND gives no heights at {landWhy}"); floorLandUnjudged++; All("NotJudged", "the floor under the cell gives no heights"); continue; }
     ActorHeight = band.Top;
-    float physicalTop = RouteGate.CellCut.TopOf(band.Top, controllerBand);   // R119: the cut's own derivation
     // the navcut rule (item 46): the ground the present navcut boxes cut is not walkable for any object judged here
     var cellCut = CellCut(cellKey, navs.Select(n => n.Nav).ToList(), navs.Select(n => n.Plugin).ToList(), band.Top, controllerBand);
     index = cellCut.Index;
@@ -775,7 +774,7 @@ foreach (var (cellKey, tcell) in targetCells)
             // R114: a shape the model read could not give goes to the gate with no columns (the set-aside and the stand first,
             // then its reason), as stateprobe's oracle sends it; the row stays a not-judged row
             var uWorld = SpatialOverlap.ToWorld(g.Box, eff.Position, eff.Rotation, eff.Scale);
-            var uStep = BlockRoute.Step(cellCut, bm.Type, null, uWorld, physicalTop, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, unreadWhy: unreadWhy);
+            var uStep = BlockRoute.Step(cellCut, bm.Type, null, uWorld, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, unreadWhy: unreadWhy);
             if (uStep.Gate == RouteGate.Outcome.Door) { routeDoors++; Judge(r.FormKey, cname, "NotMeasured", uStep.Why); continue; }
             if (uStep.Gate == RouteGate.Outcome.Movable) { routeMovable++; Judge(r.FormKey, cname, "NotMeasured", uStep.Why); continue; }
             Judge(r.FormKey, cname, "NotJudged", uStep.Why); noGeo++; continue;
@@ -852,7 +851,7 @@ foreach (var (cellKey, tcell) in targetCells)
         // are its own; this passes the object's type, columns (null when its shape could not be read, R76) and world box.
         if (!built) { columns = BlockRoute.Columns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
         // R116: the gate and the route measurement are BlockRoute.Step, which BN-R116 calls too; this loop counts and lists
-        var step = BlockRoute.Step(cellCut, bm.Type, columns, world, physicalTop, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, () => FloorRead(floor, r.FormKey));
+        var step = BlockRoute.Step(cellCut, bm.Type, columns, world, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, () => FloorRead(floor, r.FormKey));
         var (gate, gateWhy, stand) = (step.Gate, step.Why, step.Stand);
         if (gate == RouteGate.Outcome.NotTested)
         {

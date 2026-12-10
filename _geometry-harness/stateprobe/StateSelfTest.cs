@@ -172,7 +172,11 @@ static class StateSelfTest
         t.Check("ST-R116 the oracle's own step: a post under the state's navcut box (passed as its placed primitive) is not tested, Under; a Door there is set aside; a wall in the band only up to the nominal top is measured (never enters at the cut's top); a soup with no triangles is not tested as unread; no soup is no actor-solid geometry",
                 sUnder == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, NavcutRule.NotTested(NavcutRule.CutStand.Under)!)
                 && sDoor.Outcome == RouteObstacle.StepOutcome.SetAside && sDoor.Why == RouteGate.DoorWhy
-                && sRaised.Outcome == RouteObstacle.StepOutcome.Measured && sRaisedAtCut.Outcome == RouteObstacle.StepOutcome.NeverEnters
+                // RN0-2: measured at the top the cell was cut with (127.7 under the nominal 138), whose column 58.4..127.7 the
+                // block (z 120..200, 60 u square: 5 x 5 raster cells with the ones its west and south faces lie on) enters;
+                // at a top of its own 15.7 u lower the step would touch nothing and say None
+                && sRaised.Outcome == RouteObstacle.StepOutcome.Measured && sRaised.Verdict == RouteCutVerdict.NoLine
+                && sRaised.Why.StartsWith("on walkable ground (25 cells)", StringComparison.Ordinal) && sRaisedAtCut.Outcome == RouteObstacle.StepOutcome.NeverEnters
                 && sEmpty == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NotTested, RouteCutVerdict.Unjudgeable, RouteGate.ShapeUnreadWhy)
                 && sNone == new RouteObstacle.StepResult(RouteObstacle.StepOutcome.NoGeometry, null, "no actor-solid geometry (none)"),
                 $"under {sUnder}; door {sDoor}; raised {sRaised}, at the cut's top {sRaisedAtCut}; empty {sEmpty}; none {sNone}");

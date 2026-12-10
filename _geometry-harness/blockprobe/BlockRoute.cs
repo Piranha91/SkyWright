@@ -43,10 +43,12 @@ static class BlockRoute
                                     (RouteCutVerdict Verdict, string Why)? Cut);
 
     /// <summary>The gate (<see cref="RouteGate.Decide"/>, R42, R81) on the cell's cut, then, when it says Measure, the route
-    /// measurement on the cut's own index at <paramref name="physicalTop"/>. <paramref name="graphOf"/> gives the cut's
-    /// walkable graph (the loop builds it once per cell); <paramref name="floorOf"/> gives the floor read, asked only when
-    /// the route is measured.</summary>
-    public static StepResult Step(RouteGate.CellCut cut, string baseType, MeshColumnIndex? columns, Aabb world, float physicalTop, float[] ladder,
+    /// measurement on the cut's own index at the top the cell was cut with (<see cref="RouteGate.CellCut.Top"/>). RN0-2:
+    /// the gate asks its questions at that top, so the step takes no top of its own: one value, or the gate could dismiss
+    /// an object in a column shorter than the one measured. <paramref name="graphOf"/> gives the cut's walkable graph (the
+    /// loop builds it once per cell); <paramref name="floorOf"/> gives the floor read, asked once, by the gate or by the
+    /// measurement, whichever needs it first.</summary>
+    public static StepResult Step(RouteGate.CellCut cut, string baseType, MeshColumnIndex? columns, Aabb world, float[] ladder,
                                   Func<NavmeshIndex, IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>> graphOf,
                                   Func<Func<float, float, float, float>?>? floorOf = null, string? unreadWhy = null)
     {
@@ -56,7 +58,7 @@ static class BlockRoute
         if (gate is not (RouteGate.Outcome.Measure or RouteGate.Outcome.OverCut) || columns is null) return new(gate, why, stand, null, null, null, null);
         (RouteFacts Facts, (RouteCutVerdict Verdict, string Why) V) MeasureOn(NavmeshIndex ground, IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>? graph)
         {
-            var f = RouteConnectivity.Measure(ground, columns, world, RouteGate.RouteMargin, RouteStep, ActorBand.PhysicalStep, physicalTop, ladder,
+            var f = RouteConnectivity.Measure(ground, columns, world, RouteGate.RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder,
                                               graph: graph, floorAt: floor.Value, isStairsMaterial: DetectorModel.IsStairsMaterial);
             var line = f.Line;
             return (f, DetectorModel.RouteCut(f.Judged, f.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN,
