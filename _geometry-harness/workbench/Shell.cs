@@ -137,7 +137,38 @@ internal static class Shell
     /// headline (<see cref="ScanScope.Shown"/>), which is about the mod's own issues.</summary>
     internal const string AllRowsWords = "also list clashes between other mods";
     static readonly CheckBox AllRows = new() { Content = AllRowsWords, Margin = new Thickness(6, 2, 6, 2),
-        ToolTip = "off: only the clashes that involve the mod you checked; on: also those this check found between other mods in your load order" };
+        ToolTip = "off: only the clashes that involve the mod you checked; on: also the clashes this scan found between other mods in the cells it "
+                  + "checked, listed last and apart; they are not counted in the Start tab's number" };
+
+    /// <summary>RW1-4: the box's words, which say what ticking it found: as written while off; on, how many clashes between other
+    /// mods it lists (last, not counted), or that the scan found none in the cells it checked.</summary>
+    internal static string AllRowsLine(bool on, int others) =>
+        !on ? AllRowsWords : others == 0 ? $"{AllRowsWords}: none in the cells this scan checked" : $"{AllRowsWords}: {others}, listed last, not counted";
+
+    /// <summary>RW1-4: the bundle's clashes that are not the mod's (<see cref="RowScope.NotAboutMod"/>: neither new with the
+    /// mod nor naming a checked plugin), which <see cref="BundleConflicts.In"/> leaves out of the list and of every count;
+    /// ranked among themselves and numbered after the mod's rows, so none takes a mod's row's place. The Conflicts list shows
+    /// them last, apart, only with the box ticked.</summary>
+    internal static IReadOnlyList<RankedRow> Others()
+    {
+        if (Bundle?.Whole is not { } whole) return Array.Empty<RankedRow>();
+        var rows = whole.Rows.Where(r => r.Standing == RowScope.NotAboutMod).ToList();
+        if (rows.Count == 0) return Array.Empty<RankedRow>();
+        int after = Ranked.Count == 0 ? 0 : Ranked.Max(r => r.Rank);
+        return ConflictRanking.Rank(rows, whole.Targets, Severity).Select(r => r with { Rank = after + r.Rank }).ToList();
+    }
+
+    /// <summary>RW1-4: with the box ticked, the other mods' clashes after the mod's, under their own heading; the box's words
+    /// say how many, or none.</summary>
+    static void AddOthers(LiveSurface live)
+    {
+        var others = Bundle is null || !ShowAll ? Array.Empty<RankedRow>() : Others();
+        AllRows.Content = AllRowsLine(ShowAll && Bundle is not null, others.Count);
+        if (others.Count == 0) return;
+        ConflictList.Items.Add(SectionItem($"Clashes between other mods, not counted ({others.Count})",
+            "These do not involve the mod you checked: they are there with or without it. The Start tab does not count them."));
+        foreach (var e in ReviewList.For(live, others, Standings, true)) ConflictList.Items.Add(RowItem(e));
+    }
     internal static IReadOnlyList<TreeNode> Tree = Array.Empty<TreeNode>();
     internal static WorkbenchHost? Current;
 
@@ -669,10 +700,12 @@ internal static class Shell
                     "fold" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontStyle = FontStyles.Italic, Foreground = Brushes.LightSkyBlue },
                     _ => new ListBoxItem { Content = it.Text, FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                 });
+            AddOthers(live);
             ConflictsEmpty();
             return;
         }
         foreach (var e in ReviewList.For(live, Visible, Standings, ShowDecided)) ConflictList.Items.Add(RowItem(e));
+        AddOthers(live);
         ConflictsEmpty();
     }
 
@@ -1222,6 +1255,9 @@ internal static class Shell
         conflicts = new
         {
             showAll = ShowAll, total = Ranked.Count, subject = Ranked.Count(r => r.InvolvesTarget), listed = Visible.Count,
+            // RW1-4: the box's words and the other mods' clashes it lists last (none while it is off)
+            box = AllRowsLine(ShowAll && Bundle is not null, ShowAll ? Others().Count : 0),
+            others = (ShowAll ? Others() : Array.Empty<RankedRow>()).Select(r => new { rank = r.Rank, check = r.Row.CheckId, a = r.Row.A, b = r.Row.B, cell = r.Row.Cell }).ToList(),
             rows = Visible.Select(r => new
             {
                 rank = r.Rank, identity = r.Row.Identity, check = r.Row.CheckId, kind = r.Row.Kind, a = r.Row.A, b = r.Row.B,

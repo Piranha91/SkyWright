@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using HarnessShared;
@@ -320,6 +321,57 @@ public sealed class CheckWordsTests
         var (line, rows) = FinishedOn(Path.Combine("mesh-scan", scan + ".zip"), mods);
         Assert.Equal("", rows);
         Assert.Equal(want, line);
+    }
+
+    /// <summary>RW1-4: the box "also list clashes between other mods" lists the bundle's clashes that are not the mod's, after the
+    /// mod's rows, never counted; or says there are none. (a) The owner's run's bundle cut to its lighting check
+    /// (fixtures/other-mods/runcopy-lighting.zip, every file as the scan wrote it): its 4 lighting rows name neither Sewers
+    /// plugin and are not new with it. (b) X+Y+M (mesh-scan/xym.zip): none. Read by <see cref="BundleConflicts.Read"/>, listed
+    /// by <see cref="ReportChoice.ListIn"/>, through the Shell's own state (<see cref="Shell.State"/>) and the launcher's
+    /// count (<see cref="Launcher.ClashCounts"/>); ungated.</summary>
+    [Theory]
+    [InlineData("other-mods/runcopy-lighting.zip", "also list clashes between other mods: 4, listed last, not counted", "SurWR.esp x ; SurWR.esp x ; Skyrim.esm x ; Skyrim.esm x ")]
+    [InlineData("mesh-scan/xym.zip", "also list clashes between other mods: none in the cells this scan checked", "")]
+    public void RW1_4_the_box_lists_other_mods_clashes_last_and_uncounted_or_says_there_are_none(string zip, string box, string others)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "rw14-" + Guid.NewGuid().ToString("N"));
+        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", zip), dir);
+        var before = (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity);
+        string? workBefore = Environment.GetEnvironmentVariable("WB_WORK");
+        Environment.SetEnvironmentVariable("WB_WORK", Path.Combine(dir, "work"));
+        try
+        {
+            var whole = BundleConflicts.Read(dir, "candidate-01", Path.Combine(dir, "verify.json"), "verify: the scan's own verdict");
+            Shell.Severity = ClashMergeTests.Severity();
+            Shell.Bundle = ReportChoice.ListIn(whole, dir, ReportMode.LoadOrder);
+            Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
+            Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
+            Shell.ShowDecided = false; Shell.ShowFindingsOnly = false;
+            JsonElement Conflicts() => JsonDocument.Parse(JsonSerializer.Serialize(Shell.State(null))).RootElement.GetProperty("conflicts").Clone();
+            int Counted() => Launcher.ClashCounts(Shell.Bundle!.Checks, Shell.HeldNow()).Total;
+
+            Shell.ShowAll = false;   // off: as before, the box's own words and none of the other mods' rows
+            var off = Conflicts();
+            int countedOff = Counted(), listedOff = off.GetProperty("listed").GetInt32();
+            Assert.Equal("also list clashes between other mods", off.GetProperty("box").GetString());
+            Assert.Equal(0, off.GetProperty("others").GetArrayLength());
+
+            Shell.ShowAll = true;    // on: the other mods' rows, numbered after the mod's, and not counted
+            var on = Conflicts();
+            Assert.Equal(box, on.GetProperty("box").GetString());
+            var listed = on.GetProperty("others").EnumerateArray().ToList();
+            Assert.Equal(others, string.Join("; ", listed.Select(o => $"{o.GetProperty("a").GetString()} x {o.GetProperty("b").GetString()}").OrderByDescending(s => s, StringComparer.Ordinal)));
+            int lastMod = Shell.Ranked.Count == 0 ? 0 : Shell.Ranked.Max(r => r.Rank);
+            Assert.All(listed, o => Assert.True(o.GetProperty("rank").GetInt32() > lastMod));
+            Assert.Equal(countedOff, Counted());
+            Assert.Equal(listedOff, on.GetProperty("listed").GetInt32());
+        }
+        finally
+        {
+            (Shell.Bundle, Shell.Ranked, Shell.Findings, Shell.ShowAll, Shell.ShowDecided, Shell.ShowFindingsOnly, Shell.Severity) = before;
+            Environment.SetEnvironmentVariable("WB_WORK", workBefore);
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 
     /// <summary>A real scan bundle (zipped whole) opened as the app opens it, with the scan's own ledger and object overlap

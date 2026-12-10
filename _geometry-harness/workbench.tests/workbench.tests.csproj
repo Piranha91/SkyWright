@@ -29,6 +29,8 @@
     <None Include="fixtures\shadow-scan\*.zip" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\shadow-scan" />
     <!-- real runcontrol scan bundles of a made-up instance: X.esp replaced by an overwrite copy, Y a plugin mod, M loose meshes only (RW1-2, RW1-3) -->
     <None Include="fixtures\mesh-scan\*.zip" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\mesh-scan" />
+    <!-- the owner's run's bundle cut to its lighting check (receipt, output, plan, candidates, names, scope, verify), unedited: 4 rows not the mod's (RW1-4) -->
+    <None Include="fixtures\other-mods\*.zip" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\other-mods" />
     <!-- the shapes around the scaffold 259CA7:SurWR.esp that the app dumped in a real scene (item 51, C4), for DropRealGeometryTests -->
     <None Include="fixtures\drop\*.json.gz" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\drop" />
     <!-- the binder's method inventory and its recorded replies (decoupling stage 0c), for BinderInventoryTests and BinderContractTests -->
