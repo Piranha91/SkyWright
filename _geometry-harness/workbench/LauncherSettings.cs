@@ -121,14 +121,30 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
 
     static string Under(string path, string key) => path.Length == 0 ? key : path + "/" + key;
 
+    /// <summary>RS1b-2: how two items of the list at <paramref name="path"/> are the same item (the list's owner says,
+    /// <see cref="ViewChoices.ListItems"/>), or null when the entry there is no list.</summary>
+    static IEqualityComparer<string>? ListAt(string path) =>
+        path.StartsWith(ViewEntry + "/", StringComparison.Ordinal) && path.IndexOf('/', ViewEntry.Length + 1) < 0 ? ViewChoices.ListItems(path[(ViewEntry.Length + 1)..]) : null;
+    const string ViewEntry = "view";
+
+    /// <summary>A list's items (none for an absent or empty list).</summary>
+    static List<string> Items(System.Text.Json.Nodes.JsonNode? n) =>
+        n is System.Text.Json.Nodes.JsonArray a ? a.Select(x => x is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var s) ? s : null).OfType<string>().ToList() : new();
+
+    /// <summary>The items in one list and not in the other, either way.</summary>
+    static IEnumerable<string> Toggled(List<string> a, List<string> b, IEqualityComparer<string> same) =>
+        a.Where(x => !b.Contains(x, same)).Concat(b.Where(x => !a.Contains(x, same)));
+
     /// <summary>RS1-2: the entries that differ between <paramref name="was"/> and <paramref name="now"/>, one path each
-    /// ("colours/Navmesh", "view/farGrid", "report"), added to <paramref name="into"/>: what one change of the modder's
+    /// ("colours/Navmesh", "view/farGrid", "report"; one item of a list: "view/markerKindsOff/Doors"), added to <paramref name="into"/>: what one change of the modder's
     /// changed, so that <see cref="Merge"/> can keep it even when it is a change back to the default.</summary>
     internal static void Changes(LauncherSettings was, LauncherSettings now, ISet<string> into)
     {
         static void Diff(System.Text.Json.Nodes.JsonNode? a, System.Text.Json.Nodes.JsonNode? b, string path, ISet<string> into)
         {
             if (System.Text.Json.Nodes.JsonNode.DeepEquals(a, b)) return;
+            // RS1b-2: a list is changed item by item ("view/markerKindsOff/Doors"), not as one entry
+            if (ListAt(path) is { } same) { foreach (var item in Toggled(Items(a), Items(b), same)) into.Add(Under(path, item)); return; }
             if (path.Length > 0 && !(Holds(a) && Holds(b))) { into.Add(path); return; }
             foreach (var key in Keys(a, b)) Diff((a as System.Text.Json.Nodes.JsonObject)?[key], (b as System.Text.Json.Nodes.JsonObject)?[key], Under(path, key), into);
         }
@@ -138,7 +154,7 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
 
     /// <summary>V3-2: the choices to keep after a start that restored none (the file could not be read then). What the session
     /// changed since that start is taken from <paramref name="now"/>, entry by entry (one colour, one control, one view
-    /// switch); everything else from the file as it is now (<paramref name="saved"/>). RS1-2: what was changed is
+    /// switch, one item of a list: RS1b-2); everything else from the file as it is now (<paramref name="saved"/>). RS1-2: what was changed is
     /// <paramref name="changed"/>, the entries the modder's changes touched (<see cref="Changes"/>; a whole section's path
     /// for "Reset all"), not a comparison of values, so a change back to the default is kept as the default; an entry that
     /// differs from <paramref name="start"/> counts as changed too. The instance, profile and folders are <paramref name="now"/>'s.</summary>
@@ -147,6 +163,17 @@ internal sealed record LauncherSettings(string? Instance, string? Profile, strin
         System.Text.Json.Nodes.JsonNode? Take(System.Text.Json.Nodes.JsonNode? b, System.Text.Json.Nodes.JsonNode? c, System.Text.Json.Nodes.JsonNode? f, string path)
         {
             if (path.Length > 0 && changed.Contains(path)) return c?.DeepClone();                    // changed: this session's
+            // RS1b-2: a list item by item: each item a change touched as this session has it, every other item as the file has it
+            if (ListAt(path) is { } same)
+            {
+                var touched = changed.Where(p => p.StartsWith(path + "/", StringComparison.Ordinal)).Select(p => p[(path.Length + 1)..])
+                                     .Concat(Toggled(Items(b), Items(c), same)).Distinct(same).ToList();
+                var session = Items(c);
+                var items = Items(f).Where(x => !touched.Contains(x, same))
+                                    .Concat(touched.Select(t => session.FirstOrDefault(x => same.Equals(x, t))).OfType<string>()).ToList();
+                return touched.Count == 0 ? f?.DeepClone()
+                     : items.Count == 0 ? null : new System.Text.Json.Nodes.JsonArray(items.Select(x => (System.Text.Json.Nodes.JsonNode?)System.Text.Json.Nodes.JsonValue.Create(x)).ToArray());
+            }
             bool inside = changed.Any(p => path.Length == 0 || p.StartsWith(path + "/", StringComparison.Ordinal));
             if (!inside && System.Text.Json.Nodes.JsonNode.DeepEquals(b, c)) return f?.DeepClone();  // not changed this session
             if (!(Holds(b) && Holds(c) && Holds(f))) return c?.DeepClone();

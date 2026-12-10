@@ -71,7 +71,9 @@ internal static class ViewLayers
     internal static bool IsOn(LayerOption o) => Options[o];
 
     // ---- the Markers arrow's menu (item 5): which kinds draw, by name, the window's choice kept across scenes ---------
-    static readonly HashSet<string> MarkerKindsOff = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Which marker kinds are the same kind: by name, in any case (RS1b-2: the settings file's list is merged by it).</summary>
+    internal static readonly StringComparer MarkerKindNames = StringComparer.OrdinalIgnoreCase;
+    static readonly HashSet<string> MarkerKindsOff = new(MarkerKindNames);
     internal static bool MarkerKindOn(string kind) => !MarkerKindsOff.Contains(kind);
     internal static void ChooseMarkerKind(string kind, bool on) { if (on ? MarkerKindsOff.Remove(kind) : MarkerKindsOff.Add(kind)) ViewChoices.Touched(); }
     /// <summary>The marker kinds switched off, by name.</summary>
@@ -137,6 +139,16 @@ internal static class ViewLayers
     /// <summary>A LOD kind by the name a script or a state tool uses, or null.</summary>
     internal static LodKind? LodKindNamed(string? name) =>
         LodKinds.FirstOrDefault(k => string.Equals(k.Name, (name ?? "").Trim(), StringComparison.OrdinalIgnoreCase))?.Kind;
+
+    /// <summary>Which LOD kind names are the same kind, as <see cref="LodKindNamed"/> reads them (RS1b-2: the settings file's
+    /// list is merged by it); a name that is no kind matches the same words, trimmed, in any case.</summary>
+    internal static readonly IEqualityComparer<string> LodKindNames = new LodNameComparer();
+    sealed class LodNameComparer : IEqualityComparer<string>
+    {
+        public bool Equals(string? a, string? b) => LodKindNamed(a) is { } k ? k == LodKindNamed(b)
+            : LodKindNamed(b) is null && string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+        public int GetHashCode(string s) => LodKindNamed(s) is { } k ? (int)k : StringComparer.OrdinalIgnoreCase.GetHashCode(s.Trim());
+    }
 
     /// <summary>A layer by the name a script or a state tool uses (any case, or its label), or the sentence refusing it.</summary>
     internal static (Layer? Layer, string? Why) Parse(string? name)

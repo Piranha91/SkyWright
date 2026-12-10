@@ -93,6 +93,15 @@ internal static class ViewChoices
     internal static bool PreloadCells { get => _preload; set { if (value == _preload) return; _preload = value; Touched(); } }
 
     // ---- the settings file ------------------------------------------------------------------------------------------------
+    /// <summary>RS1b-2: the entries of <see cref="ViewSettings"/> whose value is a list of items (the marker kinds and the LOD
+    /// kinds switched off), by their name in the settings file, with how two items are the same item, as
+    /// <see cref="FromSettings"/> reads them; null for an entry that is no list. A list is merged item by item.</summary>
+    internal static IEqualityComparer<string>? ListItems(string entry) =>
+        entry == FileName(nameof(ViewSettings.MarkerKindsOff)) ? ViewLayers.MarkerKindNames
+        : entry == FileName(nameof(ViewSettings.LodKindsOff)) ? ViewLayers.LodKindNames
+        : null;
+    static string FileName(string property) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(property);
+
     static string OptionKey(ViewLayers.OptionInfo o) => ViewLayers.Of(o.Owner).Name + "." + o.Name;
 
     /// <summary>What the settings file keeps: only what differs from the default; null when nothing does.</summary>
