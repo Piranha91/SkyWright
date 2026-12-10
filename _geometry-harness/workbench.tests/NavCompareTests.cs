@@ -162,6 +162,28 @@ public sealed class NavCompareTests
         Assert.Equal("Navmesh 105319:Skyrim.esm: two stand-ins made from SurWR.esp's version (467 triangles), each leaving out a different third, for a picture; 156 triangle(s) only in the first, 156 only in the second, 155 in both.", said);
     }
 
+    /// <summary>One triangle whose centre is at (<paramref name="cx"/>, 0, 0): corners (cx-2, 0), (cx+1, 3), (cx+1, -3).</summary>
+    static NavmeshGeometry Tri(float cx, int copies = 1)
+    {
+        var v = new List<Vec3> { new(cx - 2, 0, 0), new(cx + 1, 3, 0), new(cx + 1, -3, 0) };
+        var t = Enumerable.Repeat(new NavTri(0, 1, 2, 0), copies).ToList();
+        return new NavmeshGeometry(Nav, v, t, new Vec3(cx - 2, -3, 0), new Vec3(cx + 1, 3, 0));
+    }
+
+    /// <summary>R57: two versions of one triangle, 0.2 units apart, whose centres fall at x = 7.9 and 8.1, either side of
+    /// the 8-unit candidate grid's line: found by the neighbouring cell's search and read "in both". And two of the
+    /// first's triangles matching one of the second's are said per version, not as one count of the first's. Through
+    /// <see cref="NavCompare.Arrange"/>, which gives the banner its sentence.</summary>
+    [Fact]
+    public void R57_a_shared_triangle_across_a_grid_line_is_in_both_and_the_sentence_says_whose_count_it_is()
+    {
+        Assert.Equal((0, 1), ((int)MathF.Floor(7.9f / 8f), (int)MathF.Floor(8.1f / 8f)));    // two grid cells
+        var across = NavCompare.Arrange(Nav.ToString(), "A.esp", Tri(7.9f), "B.esp", Tri(8.1f), null, standIn: false);
+        Assert.Equal("Navmesh 105319:Skyrim.esm: A.esp's version and B.esp's; 0 triangle(s) only in the first, 0 only in the second, 1 in both.", across.Said);
+        var twoToOne = NavCompare.Arrange(Nav.ToString(), "A.esp", Tri(7.9f, copies: 2), "B.esp", Tri(8.1f), null, standIn: false);
+        Assert.Equal("Navmesh 105319:Skyrim.esm: A.esp's version and B.esp's; 0 triangle(s) only in the first, 0 only in the second, 2 of the first's and 1 of the second's in both.", twoToOne.Said);
+    }
+
     [Fact]
     public void ThePresetsAreSavedByNameAndTheDefaultWritesNothing()
     {

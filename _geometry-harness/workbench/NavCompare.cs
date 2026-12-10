@@ -108,10 +108,15 @@ internal sealed class NavCompare : IRenderOverlay
             var why = (whyB ?? $"{second} has no version of navmesh {navmesh}.").TrimEnd('.');
             return (new Version(first, a), null, why, $"Navmesh {navmesh}: {first}'s version is drawn alone, as {why}.");
         }
-        var (f, s, both) = Compare(a, b);
+        var (f, s, fs, ss) = Counts(a, b);
         return (new Version(first, a), new Version(second, b), null,
-                $"Navmesh {navmesh}: {first}'s version and {second}'s; {f} triangle(s) only in the first, {s} only in the second, {both} in both.");
+                $"Navmesh {navmesh}: {first}'s version and {second}'s; {f} triangle(s) only in the first, {s} only in the second, {InBoth(fs, ss)}.");
     }
+
+    /// <summary>R57: how many triangles both versions have, said per version when the two differ (two of the first's can
+    /// match one of the second's): "297 in both", or "2 of the first's and 1 of the second's in both".</summary>
+    internal static string InBoth(int first, int second) =>
+        first == second ? $"{first} in both" : $"{first} of the first's and {second} of the second's in both";
 
     /// <summary>How far apart two corners may be, in units, and be the same corner (C10): a triangle is in both versions when
     /// each of its corners has its own corner of the other's triangle within this distance, whatever the index or winding.
@@ -167,9 +172,17 @@ internal sealed class NavCompare : IRenderOverlay
     /// (counted in the first version).</summary>
     internal static (int FirstOnly, int SecondOnly, int Shared) Compare(NavmeshGeometry a, NavmeshGeometry b)
     {
+        var (f, s, fs, _) = Counts(a, b);
+        return (f, s, fs);
+    }
+
+    /// <summary>R57: each version's triangles only it has, and each version's triangles the other has too (the two differ
+    /// when two of one version's triangles match one of the other's).</summary>
+    internal static (int FirstOnly, int SecondOnly, int FirstShared, int SecondShared) Counts(NavmeshGeometry a, NavmeshGeometry b)
+    {
         var (ma, mb) = Matched(a, b);
         int Count(NavmeshGeometry m, bool[] matched, bool want) => Enumerable.Range(0, m.Triangles.Count).Count(i => Valid(m, m.Triangles[i]) && matched[i] == want);
-        return (Count(a, ma, false), Count(b, mb, false), Count(a, ma, true));
+        return (Count(a, ma, false), Count(b, mb, false), Count(a, ma, true), Count(b, mb, true));
     }
 
     /// <summary>Where the two versions differ: the centre and radius (Skyrim units) of the triangles only one of them has, or
