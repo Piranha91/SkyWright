@@ -65,9 +65,9 @@ LINES = {
 }
 # A plugin selection's line ends with the mesh clause; the plugin part is ScopeRules.Line's, unchanged.
 CLAUSES = {
-    "PpMeshModEsp": " Its meshes: 9 placed objects use one that wins and differs from the one it replaces.",
-    "PpSameEsp": " No placed object uses a mesh it changes: of the 4 placed objects that use one of its meshes, 4 get the same bytes "
-                 "they had without it.",
+    "PpMeshModEsp": " PpMeshModEsp's meshes: 9 placed objects use one that wins and differs from the one it replaces.",
+    "PpSameEsp": " No placed object uses a mesh PpSameEsp changes: of the 4 placed objects that use one of PpSameEsp's meshes, 4 get "
+                 "the same bytes they had without it.",
 }
 
 
