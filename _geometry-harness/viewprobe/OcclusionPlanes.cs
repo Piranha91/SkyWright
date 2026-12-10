@@ -495,6 +495,9 @@ static class PlaneOverlay
     public const float HiddenFactor = 0.6f;    // the hidden part's dashes, against a thin edge
     public const float MovedDash = 0.03f;      // the moved edge's dash length, per unit of distance from the eye
     public const float HiddenDash = 0.005f;    // the hidden part's dash length, per unit of distance from the eye
+    /// <summary>V2-3: every edge of a moved plane holds at least this many dashes, the dash shortened to fit, so a short edge
+    /// built far from the load-time eye never reads as one solid (added) line.</summary>
+    public const int MovedMinDashes = 3;
 
     public static float HalfWidthAt(float d) => Math.Clamp(d * 0.0015f, 0.5f, 20f);
 
@@ -540,7 +543,7 @@ static class PlaneOverlay
         float d = MathF.Max(1f, Vector3.Distance((pts[0] + pts[^1]) * 0.5f, eye));
         bool thick = origin is PlaneOrigin.Added or PlaneOrigin.Moved;
         if (origin == PlaneOrigin.Moved)
-            TexturedScene.Overlay.DashedPolyline(edges, pts, col, HalfWidthAt(d) * ThickFactor, eye, MovedDash, crossed: true);
+            TexturedScene.Overlay.DashedPolyline(edges, pts, col, HalfWidthAt(d) * ThickFactor, eye, MovedDash, crossed: true, minDashes: MovedMinDashes);
         else
             TexturedScene.Overlay.SolidPolyline(edges, pts, col, x => HalfWidthAt(x) * (thick ? ThickFactor : 1f), eye, crossed: true);
         // P16: crossed, so the layer built for the load-time eye keeps an edge's width from wherever the camera moves

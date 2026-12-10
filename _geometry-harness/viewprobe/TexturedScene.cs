@@ -4509,9 +4509,12 @@ static class TexturedScene
 
         /// <summary>A dashed ribbon along a Skyrim-space polyline, turned to face the camera so it
         /// keeps its width whatever the ground underneath is doing. Dash length tracks distance,
-        /// so the dashes read the same size near and far.</summary>
+        /// so the dashes read the same size near and far.
+        /// <paramref name="minDashes"/> (V2-3): when above 0, every piece of the line starts on a dash and holds at least
+        /// that many, the dash shortened to fit (n dashes and n - 1 gaps of 0.9 dash), so a piece no longer than one
+        /// distance-sized dash is never drawn as one unbroken line.</summary>
         public static void DashedPolyline(List<float> dst, IReadOnlyList<Vector3> pts, Vector3 colour,
-                                          float halfWidth, Vector3 eye, float dashPerUnit = 0.012f, bool crossed = false)
+                                          float halfWidth, Vector3 eye, float dashPerUnit = 0.012f, bool crossed = false, int minDashes = 0)
         {
             float travelled = 0f;
             for (int i = 0; i + 1 < pts.Count; i++)
@@ -4524,6 +4527,7 @@ static class TexturedScene
                 var mid = (p + q) * 0.5f;
                 float camLen = MathF.Max(1f, Vector3.Distance(mid, eye));
                 float on = Math.Clamp(camLen * dashPerUnit, 3f, 400f);
+                if (minDashes > 0) { on = MathF.Min(on, len / (1.9f * minDashes - 0.9f)); travelled = 0f; }
                 float period = on * 1.9f;
                 // Camera-facing: cross(view direction, segment direction) is the on-screen normal.
                 var toEye = Vector3.Normalize(eye - mid);

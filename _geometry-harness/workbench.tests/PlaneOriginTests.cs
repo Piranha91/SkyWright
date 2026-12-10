@@ -237,6 +237,47 @@ public class PlaneOriginTests
         }
     }
 
+    /// <summary>V2-3: a Box plane's twelve edges are each their own line, and a moved plane's dash was sized by the load-time
+    /// distance alone (0.03 per unit, 3 to 400), so a 300-unit edge built 10 000 units from the eye was one dash: the solid
+    /// "added" style. Through the one builder the scene calls: every edge of a moved Box of 300 and of 60 units, built 500,
+    /// 10 000 and 20 000 units from the eye, is at least three dashes with gaps between them, and the added Box beside it is
+    /// one whole line per edge.</summary>
+    [Theory]
+    [InlineData(300f, 500f)] [InlineData(300f, 10000f)] [InlineData(300f, 20000f)]
+    [InlineData(60f, 500f)] [InlineData(60f, 10000f)] [InlineData(60f, 20000f)]
+    public void V2_3_every_edge_of_a_moved_box_is_broken_into_dashes_whatever_its_load_distance(float size, float distance)
+    {
+        var eye = new Vector3(0, -distance, 0);
+        PlaneRender Box(PlaneOrigin o) => new(FormKey.Factory("000801:Test.esp"), PlaneKind.Box, new Vector3(size, size, size), Vector3.Zero,
+            new Vec3(0, 0, 0), 1f, PlaneProvenance.Vanilla, "Test.esp", null, new[] { "Test.esp" }, "FE000801") { Origin = o };
+        var moved = PlaneOverlay.Build(new[] { Box(PlaneOrigin.Moved) }, eye).Edges;
+        var added = PlaneOverlay.Build(new[] { Box(PlaneOrigin.Added) }, eye).Edges;
+        var c = Box(PlaneOrigin.Moved).Corners.Select(TexturedScene.YUp).ToArray();
+        Assert.Equal(size, Vector3.Distance(c[0], c[1]), 2);                      // the fixture: a cube of that size
+        foreach (var (a, b) in PlaneGeometry.BoxEdges)
+        {
+            var dashes = PiecesOn(moved, c[a], c[b]);
+            Assert.True(dashes.Count >= 3, $"a moved {size}-unit edge built {distance} units away is {dashes.Count} dash(es): {string.Join(", ", dashes.Select(x => x.ToString("F1")))}");
+            Assert.True(dashes.Sum() <= 0.65f * size, $"a moved {size}-unit edge built {distance} units away is {dashes.Sum():F1} units of dash: too little gap to read as dashed");
+            var whole = PiecesOn(added, c[a], c[b]);
+            Assert.Equal(size, Assert.Single(whole), 1);                         // the added plane: one unbroken line
+        }
+    }
+
+    /// <summary>The lengths of the pieces of <paramref name="d"/> (crossed ribbons) that lie along the segment a-b.</summary>
+    static List<float> PiecesOn(List<float> d, Vector3 a, Vector3 b)
+    {
+        var lengths = new List<float>();
+        var dir = Vector3.Normalize(b - a); float len = Vector3.Distance(a, b);
+        bool On(Vector3 p) { var t = Vector3.Dot(p - a, dir); return t >= -0.01f && t <= len + 0.01f && (p - (a + t * dir)).Length() < 0.01f; }
+        for (int q = 0; q < Dashes(d); q++)
+        {
+            var pa = (V(d, q * Crossed * 6) + V(d, q * Crossed * 6 + 1)) / 2; var pb = (V(d, q * Crossed * 6 + 2) + V(d, q * Crossed * 6 + 5)) / 2;
+            if (On(pa) && On(pb)) lengths.Add(Vector3.Distance(pa, pb));
+        }
+        return lengths;
+    }
+
     [Fact]
     public void The_key_names_each_edge_style_on_screen_and_the_hidden_part_and_faces_when_they_are_drawn()
     {
