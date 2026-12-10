@@ -15,7 +15,8 @@ using SkyWright.Engine;
 // primitive the cut leaves out (not a box, B14) lies near it (R43). (R110, R114) After the stand and before over-cut ground
 // or a sphere is asked: an object whose shape could not be read is not tested, wherever it stands; and one whose solid
 // reaches the actor band over no ground at all, kept or cut away, cannot block a path and never enters (a lamp high on a
-// wall near over-cut ground is not "not tested"). Last, whether its solid enters an actor column over walkable ground. Only
+// wall near over-cut ground is not "not tested"; V1-1: asked of every navmesh height under it, on the measurement's own
+// raster, floor and column: NothingInBand). Last, whether its solid enters an actor column over walkable ground. Only
 // then is the route measured.
 static class RouteGate
 {
@@ -24,8 +25,9 @@ static class RouteGate
     public enum Outcome { Measure, Door, Movable, NotTested, NeverEnters, OverCut }
 
     /// <summary>R127: the gate's rule as one name, carried by blockprobe's route-cut rows so two emits made under different
-    /// rules do not read as comparable. Bump it whenever a change to this gate changes an answer (R110 to R112 and R124 did).</summary>
-    public const string MeasurementPolicy = "route-gate/r124";
+    /// rules do not read as comparable. Bump it whenever a change to this gate changes an answer (R110 to R112, R124 and
+    /// V1-1 did).</summary>
+    public const string MeasurementPolicy = "route-gate/v1-1";
 
     /// <summary>The note a verdict measured both ways carries (R41's fallback, amended).</summary>
     public const string BothWaysNote = " (measured with the over-cut ground taken away and kept whole: the same answer)";
@@ -112,11 +114,12 @@ static class RouteGate
     /// when not asked).</summary>
     /// <paramref name="unreadWhy"/> (R114) says why the shape is unknown when <paramref name="columns"/> is null; the default
     /// is <see cref="ShapeUnreadWhy"/>.
-    /// <paramref name="ladder"/> and <paramref name="floorOf"/> (R124) are the route measurement's: given them, an object the
-    /// over-cut or sphere fallback would leave Not tested is asked first whether the measurement finds it on any ground
-    /// (<see cref="TouchesGround"/>); without them it is left Not tested.
+    /// <paramref name="floorOf"/> gives the floor the caller's route measurement stands the band on (null: the navmesh
+    /// itself). It must be the measurement's own, since an object the over-cut or sphere fallback would leave Not tested is
+    /// asked first whether it stands in the band over any floor at all (<see cref="NothingInBand"/>, V1-1); it is asked
+    /// for only then.
     public static Outcome Decide(string baseType, CellCut cut, MeshColumnIndex? columns, Aabb world, out string why, out NavcutRule.CutStand standing,
-                                 string? unreadWhy = null, float[]? ladder = null, Func<Func<float, float, float, float>?>? floorOf = null)
+                                 string? unreadWhy = null, Func<Func<float, float, float, float>?>? floorOf = null)
     {
         standing = NavcutRule.CutStand.None;
         var aside = SetAside(baseType, out why);
@@ -130,16 +133,16 @@ static class RouteGate
         if (columns is null) { why = unreadWhy ?? ShapeUnreadWhy; return Outcome.NotTested; }
         // the fallbacks: a navcut shape SkyWright does not model (R43) or over-cut ground (R41) near it. A-1: the shape not
         // modelled is asked first: neither of the over-cut path's two measurements models its cut, so their agreeing says
-        // nothing about it. R110, R124: one the route measurement finds on no ground, kept or cut away, on its own floor,
-        // cannot block a path, so it never enters; every other is Not tested
+        // nothing about it. R110, R124, V1-1: one that stands in the actor band over no floor under it, kept or cut away,
+        // cannot block a path, so it never enters; every other takes the fallback's outcome
         string? notModelled = NavcutRule.NearNotModelled(world, RouteMargin, cut.Top, cut.NotModelled);
         bool overCut = notModelled is null && removed.Any(r => NavcutRule.OverCut(cut.Index, r.Nav, r.Tri, cut.Boxes, cut.Top));
         string? fallback = notModelled ?? (overCut ? NavcutRule.OverCutWhy : null);
         if (fallback is not null)
         {
-            // A-4: "never enters" only when neither the measurement on the cut nor the one on the whole navmesh touches a cell
-            // (on the over-cut path too; R110's rug under the step still never enters)
-            if (ladder is not null && TouchesGround(cut, columns, world, ladder, floorOf?.Invoke()) == false) { why = NeverEntersWhy; return Outcome.NeverEnters; }
+            // V1-1: "never enters" only when it stands in the band over none of the navmesh heights under it, so that no
+            // measurement, on the cut or on the kept ground, could touch a cell (R110's rug under the step still never enters)
+            if (NothingInBand(cut, columns, world, floorOf?.Invoke())) { why = NeverEntersWhy; return Outcome.NeverEnters; }
             why = fallback;
             return overCut ? Outcome.OverCut : Outcome.NotTested;   // over-cut: the caller measures both ways (Agree)
         }
@@ -222,26 +225,24 @@ static class RouteGate
         return true;
     }
 
-    /// <summary>R124: does the route measurement find the object on any walkable ground, kept or cut away? The measurement
-    /// itself (<see cref="RouteConnectivity.Measure"/>, with the probes' margin, step, clearance and the cut's top, on the
-    /// caller's floor) on the cell's whole navmesh (<see cref="CellCut.Whole"/>): it stands the band on the floor read and
-    /// reads every raster cell whole, so no inset and no navmesh-relative band narrows it. A-4: more ground does not mean
-    /// more cells touched (extra triangles can join floors into one storey and move the floor a cell takes), so it is asked
-    /// on the cut too (BN-A4). True when either touched a cell; false when the whole navmesh judged a window of one storey
-    /// and neither touched any (a cut not judged gives no verdict, so "never enters" drops none: R110's rug); null
-    /// otherwise. The
-    /// measurement reports its worst storey and an unjudged storey never masks a judged one, so with two storeys "touched
-    /// none" can hide one it stands on that could not be judged (a post on a small upper navmesh): that is not an answer.</summary>
-    public static bool? TouchesGround(CellCut cut, MeshColumnIndex columns, Aabb world, float[] ladder, Func<float, float, float, float>? floorAt)
+    /// <summary>V1-1: does the object stand in the actor band over NO floor under it? Asked on the cell's whole navmesh
+    /// (<see cref="CellCut.Whole"/>: the ground kept and the ground the cut took away) with the route measurement's own
+    /// raster, ground read, floor and column (<see cref="RouteConnectivity.FloorsTouched"/>), at every navmesh height under
+    /// each raster cell the object is over. The cut and the kept ground only flag triangles of the whole navmesh as taken
+    /// away, and the measurement gives a raster cell one of the heights under it, so when this is true no measurement on
+    /// either ground touches a cell, whatever storeys they form and whether or not they are judged: the object cannot block
+    /// a path and "never enters" is true of it. False says only that a measurement may touch one. It replaces R124's and
+    /// A-4's test, which ran the measurement on the whole navmesh and on the cut and trusted the one floor each storey gave
+    /// a cell: more ground can move a cell to another floor, so the kept ground could find an object on ground that
+    /// neither did (BN-V1-1). No whole navmesh is no licence to dismiss.
+    /// RN0-2, the condition the argument holds under: the column asked here must be the one measured. So the top is the
+    /// cut's (<see cref="CellCut.Top"/>, which both probes' steps measure at), the margin, raster step and clearance are
+    /// the steps' own, and <paramref name="floorAt"/> must be the floor the step measures on (RN0-5: through the step's
+    /// own delegate, so blockprobe's near-drop bookkeeping sees these reads too).</summary>
+    public static bool NothingInBand(CellCut cut, MeshColumnIndex columns, Aabb world, Func<float, float, float, float>? floorAt)
     {
-        if (cut.Whole is not { } whole) return null;
-        var f = RouteConnectivity.Measure(whole.Value, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder,
-                                          graph: cut.GraphOf(whole.Value), floorAt: floorAt);   // A-10: the cell's graph, built once
-        if (f.Touched > 0) return true;
-        var c = RouteConnectivity.Measure(cut.Index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder,
-                                          graph: cut.GraphOf(cut.Index), floorAt: floorAt);
-        if (c.Touched > 0) return true;
-        return f.Judged && f.Storeys == 1 ? false : null;
+        if (cut.Whole is not { } whole) return false;
+        return RouteConnectivity.FloorsTouched(whole.Value, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, floorAt: floorAt).Touched == 0;
     }
 
     /// <summary>The cheap test before the route measurement: does the solid (<paramref name="columns"/>) cross the actor band

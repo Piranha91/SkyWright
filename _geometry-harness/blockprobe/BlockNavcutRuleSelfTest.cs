@@ -271,7 +271,7 @@ static class BlockNavcutRuleSelfTest
             var bigUncut = RouteGate.CellCut.Of(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, Top, false);
             var corridorCell = RouteGate.CellCut.Of(new[] { corridor }, new[] { box }, none, Top, false);
             (RouteGate.Outcome G, string Why, NavcutRule.CutStand S) Gate(RouteGate.CellCut c, MeshColumnIndex? columns, Aabb world, string type = "Static")
-                => (RouteGate.Decide(type, c, columns, world, out var w, out var s, ladder: Ladder), w, s);   // R124: as BlockRoute.Step passes it
+                => (RouteGate.Decide(type, c, columns, world, out var w, out var s), w, s);   // no floor read, as BlockRoute.Step given none
             var offWalk = Post(500, 300);   // beside the corridor (y 3..131), on no navmesh, far from its cut
             var gDoor = Gate(bigCell, fence.Columns, fence.World, "Door");
             var gWall = Gate(bigCell, fence.Columns, fence.World);
@@ -505,6 +505,111 @@ static class BlockNavcutRuleSelfTest
                     && gA4.G == RouteGate.Outcome.OverCut
                     && sA4.Gate == RouteGate.Outcome.NotTested && sA4.Why == "a navcut box removes more walking ground here than the game does, and the answer depends on it" && sA4.Facts is null,
                     $"cut {a4Cut.CutPerBox[0]}; crate {a4World.Min}..{a4World.Max}; whole judged {a4Whole.Judged} storeys {a4Whole.Storeys} touched {a4Whole.Touched}; as cut judged {a4AsCut.Judged} storeys {a4AsCut.Storeys} touched {a4AsCut.Touched}; gate {gA4}; step ({sA4.Gate}, {sA4.Why})");
+            // BN-V1-1 (the reviewer's three heights, all inside the crate's probe range, which ends at 65 - 58.4 + 128 = 134.6):
+            // a crate z 0..65 on a floor at z 0 under a balcony at z 70; elsewhere in its window ground at z 100, a triangle
+            // at z -40 that a box at its corner over-cuts (removed by the cut, kept whole in the upper bound) and a triangle
+            // at z 120 that one box holds whole (removed in both). The window is one storey each way: 0..100 as cut (middle
+            // 50: the crate's cells take the balcony, nothing touched), -40..100 kept (middle 30: they take the floor,
+            // touched), -40..120 whole (middle 40: the balcony again, nothing touched). Asked on the whole navmesh and the
+            // cut, the gate said "never enters"; the crate stands in the band over the floor at 0, so it goes on to be
+            // measured both ways, which gives two answers: Not tested, with the over-cut sentence
+            NavmeshGeometry Tri(uint id, float x, float y, float leg, float z) => new(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), id),
+                new[] { new Vec3(x, y, z), new Vec3(x + leg, y, z), new Vec3(x, y + leg, z) },
+                new[] { new NavTri(0, 1, 2, 0, -1, -1, -1) },
+                new Vec3(x, y, z), new Vec3(x + leg, y + leg, z), Array.Empty<NavEdgeLink>(), Array.Empty<NavDoorTriangle>());
+            PlacedRef BoxAt(uint id, float x, float y, float z, float ex, float ey, float ez) => new(new FormKey(BoxMod, id), "PlacedObject", null, new Vec3(x, y, z), new Vec3(0, 0, 0), 1f, null, false, false, false,
+                Primitive: new PlacedPrimitiveInfo("Box", new Vec3(ex, ey, ez)), CollisionLayerIndex: 49);
+            RouteFacts On(NavmeshIndex ground, MeshColumnIndex cols, Aabb w) =>
+                RouteConnectivity.Measure(ground, cols, w, RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep, Top, Ladder);
+            string Said(RouteFacts f) => $"judged {f.Judged} storeys {f.Storeys} middle {f.StoreyZ:0.#} touched {f.Touched}";
+            bool Removed(RouteGate.CellCut c, int nav, bool kept) => ((kept ? c.Kept!.Value : c.Index).NavAt(nav).Triangles[0].Flags & NavcutRule.Removed) != 0;
+            var (v11Cut, _) = BlockRoute.CutOf(new[] { Quad(0x810, 0, 260, 600, 600, 0), Quad(0x811, 280, 280, 360, 360, 70), Quad(0x812, 300, 100, 400, 200, 100),
+                                                       Tri(0x813, 100, 100, 150, -40), Tri(0x814, 440, 100, 80, 120) },
+                                               new[] { BoxAt(0x926, 100, 100, -40, 40, 40, 200), BoxAt(0x927, 480, 140, 120, 120, 120, 200) }, null, Top, false);
+            var v11Crate = BoxSoup(10, 10, 0, 65); var v11At = new Vec3(320, 320, 0);
+            var v11Cols = BlockRoute.Columns(v11Crate.Soup, v11At, new Vec3(0, 0, 0), 1f)!; var v11World = SpatialOverlap.ToWorld(v11Crate.Model, v11At, new Vec3(0, 0, 0), 1f);
+            var (v11AsCut, v11Kept, v11Whole) = (On(v11Cut.Index, v11Cols, v11World), On(v11Cut.Kept!.Value, v11Cols, v11World), On(v11Cut.Whole!.Value, v11Cols, v11World));
+            // what the fixture builds: each box cuts its one triangle; the low one is over-cut and back in the kept ground,
+            // the high one is held whole and gone from it; the three storey middles and what each measurement touches
+            bool v11Built = v11Cut.CutPerBox[0] == 1 && v11Cut.CutPerBox[1] == 1
+                && Removed(v11Cut, 3, false) && NavcutRule.OverCut(v11Cut.Index, 3, 0, v11Cut.Boxes, Top) && !Removed(v11Cut, 3, true)
+                && Removed(v11Cut, 4, false) && !NavcutRule.OverCut(v11Cut.Index, 4, 0, v11Cut.Boxes, Top) && Removed(v11Cut, 4, true)
+                && v11AsCut is { Judged: true, Storeys: 1, Touched: 0 } && MathF.Abs(v11AsCut.StoreyZ - 50f) < 0.01f
+                && v11Kept is { Judged: true, Storeys: 1, Touched: > 0 } && MathF.Abs(v11Kept.StoreyZ - 30f) < 0.01f
+                && v11Whole is { Judged: true, Storeys: 1, Touched: 0 } && MathF.Abs(v11Whole.StoreyZ - 40f) < 0.01f;
+            var sV11 = BlockRoute.Step(v11Cut, "Static", v11Cols, v11World, Ladder, ix => NavGraph.Build(ix).Nodes);
+            t.Check("BN-V1-1 a crate on a floor under a balcony, which only the measurement with the over-cut ground kept finds on ground, is not 'never enters': through the loop's step it is measured both ways and Not tested, over-cut (two answers)",
+                    v11Built && sV11.Gate == RouteGate.Outcome.NotTested && sV11.Why == "a navcut box removes more walking ground here than the game does, and the answer depends on it" && sV11.Facts is null,
+                    $"boxes cut {v11Cut.CutPerBox[0]} and {v11Cut.CutPerBox[1]}; crate {v11World.Min}..{v11World.Max}; as cut {Said(v11AsCut)}; kept {Said(v11Kept)}; whole {Said(v11Whole)}; step ({sV11.Gate}, {sV11.Why})");
+            // BN-V1-1b (the one-storey guard, gone): a rug 4 u high, under the step, 115 u from a navcut sphere the cut
+            // leaves out, in a window with a second storey 200 u below. The old test said "never enters" only when the whole
+            // navmesh judged ONE storey, so here it could not say and the rug was Not tested, the sphere named. The rug
+            // stands in the band over no floor on either storey, so it never enters; a 100 u post in its place does stand
+            // in the band and is still Not tested, the sphere named
+            var (v11bCut, _) = BlockRoute.CutOf(new[] { big, Quad(0x815, 0, 0, 500, 500, -200) }, new[] { Primitive(0x928, "Sphere", 380, 265, 40, 49) }, null, Top, false);
+            BlockRoute.StepResult StepNearSphere((TriangleSoup Soup, Aabb Model) o)
+            {
+                var at = new Vec3(265, 265, 0);
+                return BlockRoute.Step(v11bCut, "Static", BlockRoute.Columns(o.Soup, at, new Vec3(0, 0, 0), 1f), SpatialOverlap.ToWorld(o.Model, at, new Vec3(0, 0, 0), 1f),
+                                       Ladder, ix => NavGraph.Build(ix).Nodes);
+            }
+            var v11bRug = BoxSoup(10, 10, 0, 4);
+            var v11bWhole = On(v11bCut.Whole!.Value, BlockRoute.Columns(v11bRug.Soup, new Vec3(265, 265, 0), new Vec3(0, 0, 0), 1f)!, SpatialOverlap.ToWorld(v11bRug.Model, new Vec3(265, 265, 0), new Vec3(0, 0, 0), 1f));
+            var sV11bRug = StepNearSphere(v11bRug); var sV11bPost = StepNearSphere(BoxSoup(10, 10, 0, 100));
+            const string SphereWhy = "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested";
+            t.Check("BN-V1-1b a rug under the step near a navcut sphere, in a window with two storeys, never enters (it stands in the band over no floor); a post in its place is Not tested, the sphere named; both through the loop's step",
+                    v11bCut.Boxes.Count == 0 && v11bCut.NotModelled.Count == 1 && v11bWhole.Storeys == 2
+                    && sV11bRug.Gate == RouteGate.Outcome.NeverEnters && sV11bRug.Why == "never enters an actor column over walkable ground"
+                    && sV11bPost.Gate == RouteGate.Outcome.NotTested && sV11bPost.Why == SphereWhy,
+                    $"boxes {v11bCut.Boxes.Count}, not modelled {v11bCut.NotModelled.Count}; whole {Said(v11bWhole)}; rug ({sV11bRug.Gate}, {sV11bRug.Why}); post ({sV11bPost.Gate}, {sV11bPost.Why})");
+            // BN-V1-1c (all three grounds agree): BN-V1-1's crate, the over-cut triangle now at z 50 and no triangle at z 120,
+            // so the storey is 0..100 with its middle at 50 as cut, kept and whole, and every measurement gives the crate's
+            // cells the balcony. The crate still stands in the band over the floor at 0, so the gate does not call it "never
+            // enters": it goes to the measurement, which says None both ways, one answer, noted
+            var (v11cCut, _) = BlockRoute.CutOf(new[] { Quad(0x816, 0, 260, 600, 600, 0), Quad(0x817, 280, 280, 360, 360, 70), Quad(0x818, 300, 100, 400, 200, 100),
+                                                        Tri(0x819, 100, 100, 150, 50) },
+                                                new[] { BoxAt(0x929, 100, 100, 50, 40, 40, 200) }, null, Top, false);
+            var (v11cAsCut, v11cKept, v11cWhole) = (On(v11cCut.Index, v11Cols, v11World), On(v11cCut.Kept!.Value, v11Cols, v11World), On(v11cCut.Whole!.Value, v11Cols, v11World));
+            var sV11c = BlockRoute.Step(v11cCut, "Static", v11Cols, v11World, Ladder, ix => NavGraph.Build(ix).Nodes);
+            t.Check("BN-V1-1c the same crate where the cut, the kept and the whole ground all put it under the balcony goes on to the measurement (it stands in the band over the floor) and gets None both ways, noted",
+                    v11cCut.CutPerBox[0] == 1 && Removed(v11cCut, 3, false) && !Removed(v11cCut, 3, true)
+                    && new[] { v11cAsCut, v11cKept, v11cWhole }.All(f => f is { Judged: true, Storeys: 1, Touched: 0 } && MathF.Abs(f.StoreyZ - 50f) < 0.01f)
+                    && sV11c.Gate == RouteGate.Outcome.Measure && sV11c.Cut is { } v11cv && v11cv.Verdict == RouteCutVerdict.None
+                    && v11cv.Why == "the object never enters an actor column over walkable ground (measured with the over-cut ground taken away and kept whole: the same answer)",
+                    $"box cut {v11cCut.CutPerBox[0]}; as cut {Said(v11cAsCut)}; kept {Said(v11cKept)}; whole {Said(v11cWhole)}; step ({sV11c.Gate}, {sV11c.Why}, {sV11c.Cut})");
+            // BN-RN0-2 (the gate's column is the step's): a cell cut at the controller's top under a nominal 138 (127.7), a
+            // navcut sphere 115 u away, and a post z 115..125 on the floor at 0. The step measures the column 58.4..127.7,
+            // which the post enters; the gate asks the same column, so the post is not dismissed: Not tested, the sphere
+            // named. Asked at 112 (a column 58.4..112) the gate would call it "never enters"
+            var (rn2Cut, _) = BlockRoute.CutOf(new[] { big }, new[] { Primitive(0x92A, "Sphere", 380, 265, 40, 49) }, null, 138f, true);
+            var rn2Post = BoxSoup(10, 10, 115, 125); var rn2At = new Vec3(265, 265, 0);
+            var rn2World = SpatialOverlap.ToWorld(rn2Post.Model, rn2At, new Vec3(0, 0, 0), 1f);
+            var sRn2 = BlockRoute.Step(rn2Cut, "Static", BlockRoute.Columns(rn2Post.Soup, rn2At, new Vec3(0, 0, 0), 1f), rn2World, Ladder, ix => NavGraph.Build(ix).Nodes);
+            t.Check("BN-RN0-2 a post in the band only between 112 and the top the cell was cut with (127.7), near a navcut sphere, is not dismissed: the gate asks the column the step measures; Not tested, the sphere named",
+                    MathF.Abs(rn2Cut.Top - 127.7f) < 0.01f && rn2Cut.NotModelled.Count == 1 && rn2World.Min.Z == 115f && rn2World.Max.Z == 125f
+                    && sRn2.Gate == RouteGate.Outcome.NotTested && sRn2.Why == SphereWhy,
+                    $"cut top {rn2Cut.Top}; post {rn2World.Min}..{rn2World.Max}; step ({sRn2.Gate}, {sRn2.Why})");
+            // BN-RN0-5 (the gate's floor is the step's): the navmesh at 0, the physical floor read 20 u above it, the cell cut
+            // at 112, the same sphere, and the post z 115..125. Over the floor at 20 the column is 78.4..132, which the post
+            // enters; over the navmesh it is 58.4..112, which it does not. The gate reads the step's floor, so the post is
+            // not dismissed: Not tested, the sphere named. The floor is asked for once, by the gate
+            var (rn5Cut, _) = BlockRoute.CutOf(new[] { big }, new[] { Primitive(0x92B, "Sphere", 380, 265, 40, 49) }, null, Top, false);
+            int rn5FloorsMade = 0, rn5Reads = 0;
+            var sRn5 = BlockRoute.Step(rn5Cut, "Static", BlockRoute.Columns(rn2Post.Soup, rn2At, new Vec3(0, 0, 0), 1f), rn2World, Ladder, ix => NavGraph.Build(ix).Nodes,
+                                       () => { rn5FloorsMade++; return (x, y, z) => { rn5Reads++; return z + 20f; }; });
+            var sRn5NoFloor = BlockRoute.Step(rn5Cut, "Static", BlockRoute.Columns(rn2Post.Soup, rn2At, new Vec3(0, 0, 0), 1f), rn2World, Ladder, ix => NavGraph.Build(ix).Nodes);
+            t.Check("BN-RN0-5 a post in the band only over the physical floor (20 u above the navmesh), near a navcut sphere, is not dismissed: the gate reads the step's own floor; Not tested, the sphere named. With no floor read it never enters",
+                    rn5Cut.Top == Top && rn5FloorsMade == 1 && rn5Reads > 0
+                    && sRn5.Gate == RouteGate.Outcome.NotTested && sRn5.Why == SphereWhy
+                    && sRn5NoFloor.Gate == RouteGate.Outcome.NeverEnters && sRn5NoFloor.Why == RouteGate.NeverEntersWhy,
+                    $"cut top {rn5Cut.Top}; floor delegates made {rn5FloorsMade}, floor reads {rn5Reads}; step ({sRn5.Gate}, {sRn5.Why}); with no floor ({sRn5NoFloor.Gate}, {sRn5NoFloor.Why})");
+            // BN-RN0-6 (no whole navmesh is no licence): R110's rug on the corner cell, whose cut is given no whole navmesh.
+            // The gate cannot ask, so it does not dismiss: the over-cut fallback stands (the cut built by CellCut.Of always
+            // has one, where the rug never enters: BN-R110)
+            var gRugNoWhole = Gate(bigCell with { Whole = null }, rug.Columns, rug.World);
+            t.Check("BN-RN0-6 with no whole navmesh to ask, the gate does not say 'never enters': R110's rug takes the over-cut fallback",
+                    gRug.G == RouteGate.Outcome.NeverEnters && gRugNoWhole.G == RouteGate.Outcome.OverCut && gRugNoWhole.Why == NavcutRule.OverCutWhy,
+                    $"with the whole navmesh {gRug}; without {gRugNoWhole}");
             // BN-A3 (the reviewer's triangle): (0,0), (900,0), (0,900), one box over y -10..130 and one over y 190..900, both
             // across its width. Each of the seven pulled samples is held by one box or the other, so it was "not over-cut",
             // removed in both measurements, though the y 130..190 strip between the boxes is walkable in game. A 60 u corridor

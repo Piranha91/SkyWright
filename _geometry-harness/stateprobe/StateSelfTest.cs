@@ -100,7 +100,7 @@ static class StateSelfTest
         var uncut = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), none, top, false);
         (RouteCutVerdict? V, string Why) GateOf(NavCell c, MeshColumnIndex? columns, Aabb world, string type = "Static")
         {
-            var v = RouteObstacle.Gate(c, columns, world, type, out var w, ladder: new[] { 0f, 32f, 64f, 96f, 128f });   // R124: as the oracle's step passes it
+            var v = RouteObstacle.Gate(c, columns, world, type, out var w);   // no floor read, as the oracle's step given none
             return (v switch { RouteGate.Outcome.NotTested or RouteGate.Outcome.OverCut => RouteCutVerdict.Unjudgeable, RouteGate.Outcome.NeverEnters => RouteCutVerdict.None, _ => null }, w);
         }
         (RouteCutVerdict? V, string Why) Gate(NavCell c, (MeshColumnIndex Columns, Aabb World) o, string type = "Static") => GateOf(c, o.Columns, o.World, type);
@@ -301,6 +301,7 @@ static class StateSelfTest
         }
         string Three(RouteGate.CellCut c, Vec3 at, (TriangleSoup Soup, Aabb Model) o) => $"as cut {Said(c.Index, at, o)}; kept {Said(c.Kept!.Value, at, o)}; whole {Said(c.Whole!.Value, at, o)}";
         const string OverCutSentence = "a navcut box removes more walking ground here than the game does, and the answer depends on it";
+        const string SphereSentence = "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested";
         // ST-A4: floor z 0, a balcony z 100 over a crate z 0..95, low ground z -30 and a raised triangle z 150 over-cut by a
         // box at its corner: touched as cut (the storey's middle 35), under the balcony with the raised triangle back
         // (middle 60): two answers
@@ -313,6 +314,69 @@ static class StateSelfTest
                 a4Said == "as cut judged True storeys 1 middle 35 touched some; kept judged True storeys 1 middle 60 touched 0; whole judged True storeys 1 middle 60 touched 0"
                 && sA4.Outcome == RouteObstacle.StepOutcome.NotTested && sA4.Verdict == RouteCutVerdict.Unjudgeable && sA4.Why == OverCutSentence,
                 $"{a4Said}; step {sA4}");
+        // ST-V1-1 (the reviewer's three heights): a crate z 0..65 on a floor at z 0 under a balcony at z 70; ground at z 100, a
+        // triangle at z -40 over-cut by a box at its corner, a triangle at z 120 one box holds whole. Middles 50 as cut and
+        // 40 whole (the balcony: nothing touched), 30 kept (the floor: touched). It was "never enters"
+        var v11Navs = new[] { Quad(0x810, 0, 260, 600, 600, 0), Quad(0x811, 280, 280, 360, 360, 70), Quad(0x812, 300, 100, 400, 200, 100), Tri(0x813, 100, 100, 150, -40), Tri(0x814, 440, 100, 80, 120) };
+        var v11Cuts = new[] { Prim(0x935, "Box", 100, 100, -40, 40, 40, 200), Prim(0x936, "Box", 480, 140, 120, 120, 120, 200) };
+        var v11Crate = PostSoup(10, 10, 0, 65);
+        var v11Ground = RouteObstacle.CutOf(v11Navs, v11Cuts, 138f).Ground;
+        bool Gone(RouteGate.CellCut c, int nav, bool kept) => ((kept ? c.Kept!.Value : c.Index).NavAt(nav).Triangles[0].Flags & NavcutRule.Removed) != 0;
+        var v11Said = Three(v11Ground, crateAt, v11Crate);
+        var sV11 = StepIn(v11Navs, v11Cuts, crateAt, v11Crate);
+        t.Check("ST-V1-1 a crate on a floor under a balcony, which only the measurement with the over-cut ground kept finds on ground, is not 'never enters': through the oracle's step it is measured both ways and Not tested, over-cut (two answers)",
+                v11Ground.CutPerBox[0] == 1 && v11Ground.CutPerBox[1] == 1 && Gone(v11Ground, 3, false) && !Gone(v11Ground, 3, true) && Gone(v11Ground, 4, false) && Gone(v11Ground, 4, true)
+                && v11Said == "as cut judged True storeys 1 middle 50 touched 0; kept judged True storeys 1 middle 30 touched some; whole judged True storeys 1 middle 40 touched 0"
+                && sV11.Outcome == RouteObstacle.StepOutcome.NotTested && sV11.Verdict == RouteCutVerdict.Unjudgeable && sV11.Why == OverCutSentence,
+                $"boxes cut {v11Ground.CutPerBox[0]} and {v11Ground.CutPerBox[1]}; {v11Said}; step {sV11}");
+        // ST-V1-1b (the one-storey guard, gone): a rug under the step 115 u from a navcut sphere, with a second storey 200 u
+        // below: it stands in the band over no floor, so it never enters (the old test could not say with two storeys, and
+        // it was Not tested, the sphere named); a 100 u post in its place is still Not tested, the sphere named
+        var v11bNavs = new[] { big, Quad(0x815, 0, 0, 500, 500, -200) };
+        var v11bCuts = new[] { Prim(0x937, "Sphere", 380, 265, 0, 40, 40, 40) };
+        var rugAt = new Vec3(265, 265, 0);
+        var v11bSaid = Said(RouteObstacle.CutOf(v11bNavs, v11bCuts, 138f).Ground.Whole!.Value, rugAt, PostSoup(10, 10, 0, 4));
+        var sV11bRug = StepIn(v11bNavs, v11bCuts, rugAt, PostSoup(10, 10, 0, 4)); var sV11bPost = StepIn(v11bNavs, v11bCuts, rugAt, PostSoup(10, 10, 0, 100));
+        t.Check("ST-V1-1b a rug under the step near a navcut sphere, in a window with two storeys, never enters (it stands in the band over no floor); a post in its place is Not tested, the sphere named; both through the oracle's step",
+                v11bSaid.StartsWith("judged True storeys 2 ", StringComparison.Ordinal)
+                && sV11bRug.Outcome == RouteObstacle.StepOutcome.NeverEnters && sV11bRug.Verdict == RouteCutVerdict.None && sV11bRug.Why == "never enters an actor column over walkable ground"
+                && sV11bPost.Outcome == RouteObstacle.StepOutcome.NotTested && sV11bPost.Why == SphereSentence,
+                $"whole {v11bSaid}; rug {sV11bRug}; post {sV11bPost}");
+        // ST-V1-1c (all three grounds agree): ST-V1-1's crate with the over-cut triangle at z 50 and no triangle at z 120: the
+        // storey's middle is 50 as cut, kept and whole, each gives the crate's cells the balcony; it stands in the band over
+        // the floor, so it goes to the measurement and gets None both ways, noted
+        var v11cNavs = new[] { Quad(0x816, 0, 260, 600, 600, 0), Quad(0x817, 280, 280, 360, 360, 70), Quad(0x818, 300, 100, 400, 200, 100), Tri(0x819, 100, 100, 150, 50) };
+        var v11cCuts = new[] { Prim(0x938, "Box", 100, 100, 50, 40, 40, 200) };
+        var v11cSaid = Three(RouteObstacle.CutOf(v11cNavs, v11cCuts, 138f).Ground, crateAt, v11Crate);
+        var sV11c = StepIn(v11cNavs, v11cCuts, crateAt, v11Crate);
+        t.Check("ST-V1-1c the same crate where the cut, the kept and the whole ground all put it under the balcony goes on to the measurement and gets None both ways, noted, through the oracle's step",
+                v11cSaid == "as cut judged True storeys 1 middle 50 touched 0; kept judged True storeys 1 middle 50 touched 0; whole judged True storeys 1 middle 50 touched 0"
+                && sV11c.Outcome == RouteObstacle.StepOutcome.Measured && sV11c.Verdict == RouteCutVerdict.None
+                && sV11c.Why == "the object never enters an actor column over walkable ground (measured with the over-cut ground taken away and kept whole: the same answer)",
+                $"{v11cSaid}; step {sV11c}");
+        // ST-RN0-2 (the gate's column is the step's): the cell cut at 127.7 (the controller's top under the nominal 138), a
+        // navcut sphere 115 u away, a post z 115..125 on the floor at 0: in the column 58.4..127.7 the step measures and out of
+        // 58.4..112. The gate asks the step's column, so it is not dismissed: Not tested, the sphere named
+        var rn2Cuts = new[] { Prim(0x939, "Sphere", 380, 265, 0, 40, 40, 40) };
+        var sRn2 = StepIn(new[] { big }, rn2Cuts, rugAt, PostSoup(10, 10, 115, 125));
+        t.Check("ST-RN0-2 a post in the band only between 112 and the top the cell was cut with (127.7), near a navcut sphere, is not dismissed: the gate asks the column the step measures; Not tested, the sphere named",
+                MathF.Abs(RouteObstacle.CutOf(new[] { big }, rn2Cuts, 138f).Ground.Top - 127.7f) < 0.01f
+                && sRn2.Outcome == RouteObstacle.StepOutcome.NotTested && sRn2.Why == SphereSentence,
+                $"cut top {RouteObstacle.CutOf(new[] { big }, rn2Cuts, 138f).Ground.Top}; step {sRn2}");
+        // ST-RN0-5 (the gate's floor is the step's): the navmesh at 0, the physical floor read 20 u above it, the same sphere,
+        // a post z 130..140. Over the floor at 20 the column is 78.4..147.7, which it enters; over the navmesh it is
+        // 58.4..127.7, which it does not. The gate reads the step's floor, so it is not dismissed; with no floor it never enters
+        int rn5Reads = 0;
+        RouteObstacle.StepResult Rn5(Func<float, float, float, float>? floor)
+        {
+            var o = PostSoup(10, 10, 130, 140);
+            return RouteObstacle.Step(new[] { big }, rn2Cuts, 138f, floor, rugAt, new Vec3(0, 0, 0), 1f, o.Model, o.Soup, "", "Static", ladder5);
+        }
+        var sRn5 = Rn5((x, y, z) => { rn5Reads++; return z + 20f; }); var sRn5NoFloor = Rn5(null);
+        t.Check("ST-RN0-5 a post in the band only over the physical floor (20 u above the navmesh), near a navcut sphere, is not dismissed: the gate reads the step's own floor; Not tested, the sphere named. With no floor read it never enters",
+                rn5Reads > 0 && sRn5.Outcome == RouteObstacle.StepOutcome.NotTested && sRn5.Why == SphereSentence
+                && sRn5NoFloor.Outcome == RouteObstacle.StepOutcome.NeverEnters && sRn5NoFloor.Why == RouteGate.NeverEntersWhy,
+                $"floor reads {rn5Reads}; step {sRn5}; with no floor {sRn5NoFloor}");
         var door = Gate(cell, fence, "Door");
         t.Check("ST-R42 a door beside the navcut box (on the triangle the cut took out whole) is set aside as passable by design, not listed as not tested",
                 door == ((RouteCutVerdict?)null, RouteGate.DoorWhy), $"{door}");

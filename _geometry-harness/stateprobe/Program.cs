@@ -74,7 +74,10 @@ const string ActorLine = "changed placed actors";
 // state-contact-route-v6 (2026-12-09): the route gate (_shared/RouteGate.cs, R42 to R112) decides before the route is
 // measured: over-cut ground or a navcut sphere near an object is Not tested, the band test is asked first, the stand
 // wherever a box meets the object, and the gate's window in height is the measurement's; an unread shape has its own key.
-const string StatePolicyBase = "state-contact-route-v6|state-overlap-unmeasured-v1";
+// state-contact-route-v7 (2026-12-09): near over-cut ground or a navcut sphere an obstacle "never enters" only when it stands
+// in the actor band over none of the navmesh heights under it (V1-1, RouteGate.NothingInBand); before, the route measured
+// on the whole navmesh and on the cut decided, and one that only the kept ground finds on a floor was dropped.
+const string StatePolicyBase = "state-contact-route-v7|state-overlap-unmeasured-v1";
 
 string Instance = HarnessTarget.Instance;
 string GamePath = HarnessTarget.Game;

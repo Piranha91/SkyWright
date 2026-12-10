@@ -10,7 +10,7 @@ primitive table naming the fixture's CollisionMarker-shaped base: solid with no 
 The table's identity:
     1734  the "changed references with a box" line's note names the table (its sha256) when one is given, and says no table
           was given otherwise.
-    1735  the emit's measurement policy carries the table: state-contact-route-v6|...|primitive-table=<sha12> or =none.
+    1735  the emit's measurement policy carries the table: state-contact-route-v7|...|primitive-table=<sha12> or =none.
     1736  conflictdiff refuses an emit measured with the table against one measured without it, both ways round.
 Collision-marker boxes (station Q measured Box primitives with no layer to stop the player):
     1737  the route row for the solid marker box says it is a collision marker's box and that NPC pathing is not measured.
@@ -182,8 +182,8 @@ def main() -> int:
         def c1735():
             # Rejects: a policy that does not change with the table, so emits measured differently compare silently.
             a, b = str(L.doc("tab-RB").get("MeasurementPolicy")), str(L.doc("none-RB").get("MeasurementPolicy"))
-            assert a.startswith("state-contact-route-v6|") and a.endswith(f"|primitive-table={L.table_sha12}"), a
-            assert b.startswith("state-contact-route-v6|") and b.endswith("|primitive-table=none"), b
+            assert a.startswith("state-contact-route-v7|") and a.endswith(f"|primitive-table={L.table_sha12}"), a
+            assert b.startswith("state-contact-route-v7|") and b.endswith("|primitive-table=none"), b
 
         def c1736():
             # Rejects: a with-table emit diffed against a without-table one, crediting the marker rows as created or repaired.
