@@ -195,7 +195,12 @@ public class BundleTests : IClassFixture<R3Bundle>
         created["newExamples"] = new JsonArray(chosen);
         File.WriteAllText(p, d.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         var second = BundleConflicts.Read(dir, Arm, v, said);
-        var r1 = ConflictRanking.Rank(second.Rows, second.Targets, sev).Where(r => r.Row.CheckId == "geometry.object-overlap").ToList();
+        // W1d (Codex Q19): where a row was found is read from the verified baseline emit, which holds this row: a differential
+        // naming it new does not make it new. Ranking key 4 is then shown on the row as the reader would stamp one found only
+        // on the arm.
+        Assert.False(second.Rows.Single(r => r.Identity == chosen).NewOnArm);
+        var rows2 = second.Rows.Select(r => r.Identity == chosen ? r with { NewOnArm = true } : r).ToList();
+        var r1 = ConflictRanking.Rank(rows2, second.Targets, sev).Where(r => r.Row.CheckId == "geometry.object-overlap").ToList();
         var hit = r1.Single(r => r.Row.Identity == chosen);
         Assert.Equal("new on this arm", hit.NewLabel);
         // its equals before it was new: RB3-1, a row new with the mod is the mod's (ScanScope.About), so key 1 may now set it apart too

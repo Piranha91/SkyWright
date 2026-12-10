@@ -106,11 +106,30 @@ internal sealed class ScanScope
     /// clash) and the plugins of the two objects.</summary>
     internal RowScope Of(ConflictRow r) => Of(Parties(r), r.NewOnArm, NotTested(r));
 
-    /// <summary>A placed-object row the check could not judge: a lighting row whose verdict is "not judged".</summary>
-    internal static bool NotTested(ConflictRow r) => r.Light?.Verdict == "not judged";
+    /// <summary>A placed-object row the check could not judge: a lighting row whose verdict is "not judged", or (W1d, Codex
+    /// Q19) a row whose presence was compared with the load order without the mods while its own physical measure does not
+    /// hold (gone, unmeasured, or not recorded): where it was found is known, but it is no judged clash. Whether it was
+    /// compared and whether it was judged are two facts; neither is read from the other.</summary>
+    internal static bool NotTested(ConflictRow r) => r.Light?.Verdict == "not judged" || r.NewOnArm is not null && r.Physical != HarnessShared.PhysicalState.Holds;
+
+    /// <summary>W1d (Codex Q19, rules 2 and 3): a row the Conflicts tab's box lists as a clash between other plugins: found in
+    /// both load orders (<see cref="ConflictRow.NewOnArm"/> false, from the baseline emit), judged
+    /// (<see cref="NotTested(ConflictRow)"/> false), naming no checked plugin, and none of whose plugins is provided in the
+    /// measured load order by a ticked mod folder (<paramref name="ticked"/>; the winning source by <see cref="ProviderOf"/>,
+    /// not a copy a ticked folder ships that another mod overrides).</summary>
+    internal bool OtherPlugins(ConflictRow r, IReadOnlySet<string> ticked) =>
+        r.NewOnArm == false && r.Standing == RowScope.NotAboutMod && !NotTested(r)
+        && !Parties(r).Where(p => !string.IsNullOrWhiteSpace(p)).Any(p => ticked.Contains(p!) || ProviderOf(p!) is { } f && ticked.Contains(f));
+
+    /// <summary>W1d (rule 2c): a row naming no checked plugin whose presence in the load order without the mods the scan
+    /// cannot establish: never listed behind the box nor counted; the Conflicts tab says how many in one line.</summary>
+    internal static bool NotCompared(ConflictRow r) => r.NewOnArm is null && r.NotComparedWhy is not null && r.Standing == RowScope.NotAboutMod;
 
     /// <summary>Why a not-tested placed-object row was not judged.</summary>
-    internal static string NotTestedWhy(ConflictRow r) => r.Light?.Reason is { Length: > 0 } why ? why : "the check could not judge this light";
+    internal static string NotTestedWhy(ConflictRow r) => r.Light is not null
+        ? r.Light.Reason is { Length: > 0 } why ? why : "the check could not judge this light"
+        : r.Physical == HarnessShared.PhysicalState.Gone ? "the check found it but its own measure says the objects do not clash there"
+        : "the check found it but could not measure whether the objects clash there";
 
     /// <summary>Where an Other issues row stands: its parties as <see cref="Parties(FindingRow)"/> names them; a row the
     /// check could not judge (<see cref="FindingRow.NotJudged"/>, or a statement that part of what it reads went unread) is

@@ -116,7 +116,7 @@ public sealed class FindingsBundle : IDisposable
             Receipt("geometry.object-overlap__candidate-01__arm", "geometry.object-overlap", "conflict-file", "outputs/ov/candidate-01.json", new ConflictFile("overlapprobe", "i", T, created), "conflict-file");
             var ids = created.Take(2).Select(c => ConflictIo.RowIdentity(c.Kind, c.Necessary[0].FormKey, c.Alternative![0].FormKey, c.A, null)).ToArray();
             File.WriteAllText(Path.Combine(Dir, "receipts", "geometry.object-overlap__candidate-01__diff.json"), JsonSerializer.Serialize(new
-            { orderEvaluation = new { created = new { created = 7, newDefect = 7, unmeasured = 0, newExamples = ids } } }));
+            { validation = new { accepted = true }, orderEvaluation = new { created = new { created = 7, newDefect = 7, unmeasured = 0, newExamples = ids } } }));
         }
         // navmesh: N1 target vs N2 not (key 1); N3 created vs N4 in both (key 2); N6 Holds vs N7 unmeasured (key 4);
         // N8 a Static base vs N9 unread (key 5)

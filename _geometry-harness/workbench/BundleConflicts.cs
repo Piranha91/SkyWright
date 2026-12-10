@@ -41,6 +41,9 @@ internal sealed record ConflictRow(
     /// <summary>Where the row stands against the checked mod (<see cref="ScanScope.Of(ConflictRow)"/>), stamped as the bundle
     /// is read; a row made by hand stands as a conflict.</summary>
     internal RowScope Standing { get; init; } = RowScope.Conflict;
+    /// <summary>W1d: when the scan cannot say whether the load order without the mods has this row too
+    /// (<see cref="NewOnArm"/> null on an arm compared with it), why, in a modder's words; null otherwise.</summary>
+    internal string? NotComparedWhy { get; init; }
     /// <summary>For a row a mod folder's mesh alone creates (<see cref="Mesh"/> set): what happens, in a modder's words.</summary>
     internal string? MeshSentence => Mesh is not { } m ? null
         : Kind == "CONTACT"
@@ -208,6 +211,8 @@ internal sealed class BundleConflicts
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return false; }
     }
 
+    /// <summary>W1d: why a lighting or occlusion row's presence without the mods is not known.</summary>
+    internal const string NeverCompared = "its check does not compare your load order with and without the mods";
     internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.stranded-object", "geometry.load-door", LightRows.CheckId, OcclusionRows.CheckId };
 
     internal required string Dir { get; init; }
@@ -436,7 +441,7 @@ internal sealed class BundleConflicts
                 var (relative, full) = Outputs(key).FirstOrDefault();
                 if (full is null) throw new InvalidOperationException("The occlusion receipt has no result; restore the complete bundle.");
                 var (possible, lines, pending) = OcclusionRows.Read(full, strength.GetValueOrDefault(check, "unknown"));
-                foreach (var row in possible) if (seen.Add(row.Identity)) rows.Add(row);
+                foreach (var row in possible) if (seen.Add(row.Identity)) rows.Add(arm == baselineArm ? row : row with { NotComparedWhy = NeverCompared });
                 checkLines[check] = lines; occlusionPending = pending; read.Add((key, relative));
                 continue;
             }
@@ -448,19 +453,15 @@ internal sealed class BundleConflicts
                 if (lfull is null) { notes.Add($"{key} has no json output, so it gives no lighting rows"); continue; }
                 read.Add((key, lrel));
                 var (lrows, llines, lcounted) = LightRows.ReadAll(lfull, LightRows.Classes(Path.Combine(dir, "registry", "check-registry.json")), strength.GetValueOrDefault(check, "unknown"));
-                foreach (var lr in lrows) if (seen.Add(lr.Identity)) rows.Add(lr);
+                foreach (var lr in lrows) if (seen.Add(lr.Identity)) rows.Add(arm == baselineArm ? lr : lr with { NotComparedWhy = NeverCompared });
                 checkLines[check] = llines;
                 // the lights counted and not listed (a light that reaches nothing, under the registry's "count"): on the Findings tab to tidy
                 lightCounted.AddRange(lcounted.Select(c => new FindingRow(check, c.Kind, c.A, c.B, c.Summary, c.RefKey, c.Cell,
                     c.Cell is null ? "the scan did not record which cell this light stands in" : null, "counted, not a clash", c.Identity) { EvidenceStrength = c.EvidenceStrength, Arm = arm, Source = lrel }));
                 continue;
             }
-            HashSet<string>? newOnArm = arm == baselineArm ? null : NewRows(dir, check, arm, notes);
-            if (newOnArm is not null && BaselineEmit(check) is { } be && ArmEmit(key) is { } ae)
-            {
-                newOnArm.UnionWith(ReviewCredit.CreatedIds(ConflictIo.Read(be), ConflictIo.Read(ae)));   // every created row, not the capped examples
-                notes.RemoveAll(n => n.StartsWith(check + " on '" + arm + "': the differential counts"));
-            }
+            // W1d: where each row was found (both load orders, only with the mods, or not established), apart from its credit
+            var compared = arm == baselineArm ? null : Compare(dir, check, arm, notes, () => BaselineEmit(check), () => ArmEmit(key));
             foreach (var o in rec.GetProperty("outputs").EnumerateArray())
             {
                 var recorded = o.GetProperty("path").GetString()!;
@@ -478,7 +479,7 @@ internal sealed class BundleConflicts
                 var file = ConflictIo.Read(full);
                 config ??= file.Configuration;
                 {
-                    foreach (var row in PlacedRowsOf(file, check, names, strength.GetValueOrDefault(check, "unknown"), newOnArm))
+                    foreach (var row in PlacedRowsOf(file, check, names, strength.GetValueOrDefault(check, "unknown"), compared))
                         if (seen.Add(row.Identity)) rows.Add(row);
                 }
             }
@@ -568,30 +569,40 @@ internal sealed class BundleConflicts
         findings = findings.Select(f => CellRule.Persistent(f.Cell) ? f with { Cell = null, WhyNot = CellRule.PersistentWhy } : f).ToList();
         // a manual run compares the profile with the selected mods against the profile without them: a row both have is the
         // rest of the load order's own conflict (A vs B, the selection not involved), so it is counted and left out
-        int rowsBefore = 0, findingsBefore = 0;
-        var placedBefore = new List<ConflictRow>();
+        int findingsBefore = 0;
         if (manual)
         {
-            placedBefore = rows.Where(x => x.NewOnArm == false).ToList();
-            rowsBefore = placedBefore.Count; findingsBefore = findings.Count(x => x.NewOnArm == false);
-            rows = rows.Where(x => x.NewOnArm != false).ToList(); findings = findings.Where(x => x.NewOnArm != false).ToList();
-            if (rowsBefore + findingsBefore > 0)
-                notes.Add($"{rowsBefore + findingsBefore} row(s) the profile without the selected mods has too are the rest of the load order's own conflicts, so they are counted and not listed");
+            findingsBefore = findings.Count(x => x.NewOnArm == false);
+            findings = findings.Where(x => x.NewOnArm != false).ToList();
         }
         // where each row stands against the checked mod (items 61 (a) and 49): the scope's one owner, on the checked plugins
         // and their masters as the configuration the checks read records them
         var scope = ScopeOf(plan, targets, config);
-        rows = rows.Select(x => x with { Standing = scope.Of(x) }).ToList();
+        var (listedRows, placedBefore) = Placed(rows, manual, scope);
+        rows = listedRows;
+        int rowsBefore = placedBefore.Count;
+        if (rowsBefore + findingsBefore > 0)
+            notes.Add($"{rowsBefore + findingsBefore} row(s) the profile without the selected mods has too are the rest of the load order's own conflicts, so they are counted and not listed");
         findings = findings.Select(x => x with { Standing = scope.Of(x) }).ToList();
         if (scope.Blind) notes.Add("a master's header could not be read, so some rows of the mod's own may be listed as conflicts with the load order");
         return new BundleConflicts
         {
             Scope = scope,
             Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
-            PlacedBefore = placedBefore.Select(x => x with { Standing = scope.Of(x) }).ToList(),
+            PlacedBefore = placedBefore,
             Dir = dir, PlanId = planId, Arm = arm, Targets = targets, VerifyPath = verifyPath, VerifySummary = verifySummary,
             Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Checks = checks, OcclusionPending = occlusionPending, PairResults = pairResults,
         };
+    }
+
+    /// <summary>W1d: a bundle's placed-object rows stamped with where they stand (<see cref="ScanScope.Of(ConflictRow)"/>) and,
+    /// on a manual run, split by where they were found: a row found in both load orders (<see cref="ConflictRow.NewOnArm"/>
+    /// false, read from the baseline emit by <see cref="Compared"/>) is the rest of the load order's own, kept apart and never
+    /// listed among the mod's rows nor counted; every other row is read on.</summary>
+    internal static (List<ConflictRow> Rows, List<ConflictRow> Before) Placed(IEnumerable<ConflictRow> rows, bool manual, ScanScope scope)
+    {
+        var stamped = rows.Select(x => x with { Standing = scope.Of(x) }).ToList();
+        return manual ? (stamped.Where(x => x.NewOnArm != false).ToList(), stamped.Where(x => x.NewOnArm == false).ToList()) : (stamped, new List<ConflictRow>());
     }
 
     /// <summary>The checked mod's scope: its plugins (the plan's targets, and its mod folders, which have no masters) and every
@@ -615,18 +626,41 @@ internal sealed class BundleConflicts
                              p => folders.TryGetValue(p, out var f) ? f : null);
     }
 
-    /// <summary>Row identities the arm's differential lists as new defects (<c>orderEvaluation.created.newExamples</c> of
-    /// the <c>__diff</c> receipt). The receipt keeps at most a few examples; when it counts more, the note says the key is partial.</summary>
-    static HashSet<string>? NewRows(string dir, string check, string arm, List<string> notes)
+    /// <summary>W1d (Codex Q19, rule 1): where a placed-object check's rows were found, read from the scan's own record and
+    /// kept apart from whether the check judged them (their physical measure, <see cref="ScanScope.NotTested(ConflictRow)"/>)
+    /// and from the differential's credit. The two load orders were compared for the check when its differential receipt was
+    /// accepted (conflictdiff's gates passed) and both arms' emits are verified: then each row is in both (its identity is
+    /// among the baseline emit's, <see cref="DifferentialRows.Of"/>) or only with the mods. Otherwise only the rows the
+    /// differential names as new (<c>orderEvaluation.created.newExamples</c>, at most a few) are known to be only with the
+    /// mods; every other row is not established, and <see cref="Why"/> says why in a modder's words.</summary>
+    internal sealed record Compared(IReadOnlySet<string>? Before, IReadOnlySet<string> Named, string? Why)
     {
+        /// <summary>true: found only with the mods; false: found in both load orders; null: not established.</summary>
+        internal bool? OnlyWith(string id) => Before is not null ? !Before.Contains(id) : Named.Contains(id) ? true : null;
+    }
+
+    internal static Compared Compare(string dir, string check, string arm, List<string> notes, Func<string?> baseEmit, Func<string?> armEmit)
+    {
+        var none = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var p = Path.Combine(dir, "receipts", $"{check}__{arm}__diff.json");
-        if (!File.Exists(p)) { notes.Add($"no {check} differential on arm '{arm}': 'new on this arm' is not known for its rows"); return null; }
+        if (!File.Exists(p))
+        {
+            notes.Add($"no {check} differential on arm '{arm}': 'new on this arm' is not known for its rows");
+            return new(null, none, "the scan did not compare them with your load order without the mods");
+        }
         using var d = JsonDocument.Parse(File.ReadAllText(p));
-        if (!d.RootElement.TryGetProperty("orderEvaluation", out var oe) || !oe.TryGetProperty("created", out var cr)) { notes.Add($"{check}'s differential on '{arm}' records no created rows"); return null; }
-        var set = cr.TryGetProperty("newExamples", out var ex) ? ex.EnumerateArray().Select(x => x.GetString()!.ToLowerInvariant()).ToHashSet() : new HashSet<string>();
-        if (cr.TryGetProperty("newDefect", out var nd) && nd.GetInt32() > set.Count)
-            notes.Add($"{check} on '{arm}': the differential counts {nd.GetInt32()} new rows and names {set.Count}; 'new on this arm' is marked only for those named");
-        return set;
+        if (!(d.RootElement.TryGetProperty("validation", out var v) && v.TryGetProperty("accepted", out var a) && a.ValueKind == JsonValueKind.True))
+        {
+            notes.Add($"{check}'s differential on '{arm}' was not accepted, so 'new on this arm' is not known for its rows");
+            return new(null, none, "the scan's comparison with your load order without the mods was not accepted");
+        }
+        var named = d.RootElement.TryGetProperty("orderEvaluation", out var oe) && oe.TryGetProperty("created", out var cr)
+                    && cr.TryGetProperty("newExamples", out var ex) && ex.ValueKind == JsonValueKind.Array
+            ? ex.EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase) : none;
+        if (baseEmit() is { } be && armEmit() is { } _)
+            return new(DifferentialRows.Of(ConflictIo.Read(be)).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase), named, null);
+        notes.Add($"{check} on '{arm}': the load order without the mods has no verified result, so 'new on this arm' is marked only for the {named.Count} rows the differential names");
+        return new(null, named, "your load order without the mods has no verified result for this check");
     }
 
     /// <summary>The bundle's names enrichment: per reference its winning cell and base, per base its type and EditorID.</summary>
@@ -656,7 +690,7 @@ internal sealed class BundleConflicts
 
     /// <summary>The conflict rows of a placed-object check's conflict file: one per necessary record, its other object the
     /// first alternative, its cell the drawable one of the two.</summary>
-    internal static IEnumerable<ConflictRow> PlacedRowsOf(ConflictFile file, string check, Names? names, string strength, HashSet<string>? newOnArm)
+    internal static IEnumerable<ConflictRow> PlacedRowsOf(ConflictFile file, string check, Names? names, string strength, Compared? compared)
     {
         foreach (var c in file.Conflicts)
         {
@@ -668,7 +702,8 @@ internal sealed class BundleConflicts
                 var rn = names?.Ref(r.FormKey); var on = other is null ? null : names?.Ref(other);
                 yield return new ConflictRow(id, check, c.Kind, c.A, c.B, c.Summary, r.FormKey, other, r.Physical,
                     CellRule.Drawable(rn?.Cell, on?.Cell), rn?.BaseType, rn?.BaseEditorId, on?.BaseType, on?.BaseEditorId,
-                    strength, newOnArm is null ? null : newOnArm.Contains(id), c.Mesh) { PairCells = CellRule.PairKey(rn?.Cell, on?.Cell) };
+                    strength, compared?.OnlyWith(id), c.Mesh)
+                    { PairCells = CellRule.PairKey(rn?.Cell, on?.Cell), NotComparedWhy = compared?.OnlyWith(id) is null ? compared?.Why : null };
             }
         }
     }

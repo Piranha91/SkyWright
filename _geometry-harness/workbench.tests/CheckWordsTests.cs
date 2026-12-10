@@ -386,9 +386,11 @@ public sealed class CheckWordsTests
     /// runcontrol), or read on the scan's own verdict when <paramref name="ownVerdict"/> (the lighting cut, a subset of the
     /// owner's run's bundle that its whole verdict covers); listed by <see cref="ReportChoice.ListIn"/>, ranked by
     /// <see cref="ConflictRanking.Rank"/>, drawn by <see cref="Shell.FillConflicts"/> on the window's own thread.</summary>
-    sealed record Drawn(string Box, bool BoxWraps, List<string> Lines, bool AllWrap, int Counted);
+    /// W1d: also the other plugins' heading's tooltip, the not-compared line's "?" words, and the object overlap check's
+    /// count of rows it could not judge; <paramref name="variant"/> (dir, bundle as read) gives the bundle drawn instead.
+    sealed record Drawn(string Box, bool BoxWraps, List<string> Lines, bool AllWrap, int Counted, string? HeadingTip = null, string? NotComparedWhy = null, int NotTested = 0);
 
-    static (Drawn Off, Drawn On) DrawnOn(string zip, bool ownVerdict = false)
+    static (Drawn Off, Drawn On) DrawnOn(string zip, bool ownVerdict = false, Func<string, BundleConflicts, BundleConflicts>? variant = null)
     {
         var dir = Path.Combine(Path.GetTempPath(), "w1c-" + Guid.NewGuid().ToString("N"));
         System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", zip), dir);
@@ -401,6 +403,8 @@ public sealed class CheckWordsTests
         var box = (CheckBox)shell.GetField("AllRows", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
         static (string Text, bool Wraps) Words(object? content) => content switch
         {
+            TextBlock { Inlines.Count: > 0 } t when t.Inlines.OfType<System.Windows.Documents.Run>().Any()
+                => (string.Concat(t.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text)), t.TextWrapping == TextWrapping.Wrap),
             TextBlock t => (t.Text, t.TextWrapping == TextWrapping.Wrap),
             string s => (s, false),
             _ => (content?.ToString() ?? "", false),
@@ -411,6 +415,7 @@ public sealed class CheckWordsTests
             var whole = ownVerdict
                 ? BundleConflicts.Read(dir, "candidate-01", Path.Combine(dir, "verify.json"), "verify: the scan's own verdict")
                 : BundleConflicts.Open(dir, "candidate-01", Path.Combine(dir, "work", "bundle-verify.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol));
+            if (variant is not null) whole = variant(dir, whole);
             Shell.Bundle = ReportChoice.ListIn(whole, dir, ReportMode.LoadOrder);
             Shell.Ranked = ConflictRanking.Rank(Shell.Bundle.Rows, Shell.Bundle.Targets, Shell.Severity);
             Shell.Findings = FindingRanking.Rank(Shell.Bundle.Findings, Shell.Bundle.Targets, Shell.Severity);
@@ -423,8 +428,13 @@ public sealed class CheckWordsTests
                     Shell.ShowAll = on;
                     Shell.FillConflicts();
                     var (b, bw) = Words(box.Content);
-                    var items = list.Items.OfType<ListBoxItem>().Select(i => Words(i.Content)).ToList();
-                    d = new Drawn(b, bw, items.Select(i => i.Text).ToList(), items.All(i => i.Wraps), Launcher.ClashCounts(Shell.Bundle!.Checks, Shell.HeldNow()).Total);
+                    var all = list.Items.OfType<ListBoxItem>().ToList();
+                    var items = all.Select(i => Words(i.Content)).ToList();
+                    var tip = all.FirstOrDefault(i => Words(i.Content).Text.StartsWith("Clashes between other plugins"))?.ToolTip as string;
+                    var why = all.Where(i => Equals(i.Tag, "not compared")).Select(i => ((TextBlock)i.Content).Inlines.OfType<System.Windows.Documents.InlineUIContainer>()
+                        .Select(c => (c.Child as Button)?.ToolTip as string).FirstOrDefault()).FirstOrDefault();
+                    d = new Drawn(b, bw, items.Select(i => i.Text).ToList(), items.All(i => i.Wraps), Launcher.ClashCounts(Shell.Bundle!.Checks, Shell.HeldNow()).Total,
+                        tip, why, Shell.Bundle.Checks.Where(c => c.CheckId == Check).Sum(c => c.NotTested));
                 });
                 return d!;
             }
@@ -469,6 +479,147 @@ public sealed class CheckWordsTests
         Assert.DoesNotContain(on.Lines.Append(on.Box), l => l.Contains("other mods") || l.Contains("between mods"));
         Assert.True(on.AllWrap, "a drawn line does not wrap: " + Show(on));
         Assert.Equal(off.Counted, on.Counted);
+        // RW1c-7: both rows are in the baseline emit too, and only then does the heading say so
+        Assert.Contains("and without them too", on.HeadingTip);
+        Assert.Null(on.NotComparedWhy);
+    }
+
+    /// <summary>W1d (Codex Q19, rules 1 and 2; RW1c-1): where a row was found and whether it was judged are two facts. The real
+    /// others-scan, its object overlap emit read again by the app's own row reader (<see cref="BundleConflicts.PlacedRowsOf"/>),
+    /// with A.esp x B.esp (unticked U's two plugins) given the physical measure <paramref name="physical"/> and the scan's
+    /// comparison as <paramref name="found"/>: "both" is the scan's own (<see cref="BundleConflicts.Compare"/> on its verified
+    /// emits: the baseline emit holds the row); "only" the same with the row's identity taken out of the baseline's set (the
+    /// load order without S lacks it); "unknown" the comparison with no verified baseline result (every row of the check not
+    /// established, as when the baseline emit is missing). Split by <see cref="BundleConflicts.Placed"/>, listed, ranked and
+    /// drawn by <see cref="Shell.FillConflicts"/>. Stand-in: no real scan gives a class row a measure other than Holds
+    /// (overlapprobe's class rows hold by construction, Program.cs at its --emit), so the measure and the baseline's set are
+    /// changed in memory; everything after is the app's own path.</summary>
+    [Theory]
+    [InlineData("both", PhysicalState.Holds)]
+    [InlineData("both", PhysicalState.Gone)]
+    [InlineData("both", PhysicalState.Unmeasured)]
+    [InlineData("only", PhysicalState.Holds)]
+    [InlineData("only", PhysicalState.Gone)]
+    [InlineData("only", PhysicalState.Unmeasured)]
+    [InlineData("unknown", PhysicalState.Holds)]
+    [InlineData("unknown", PhysicalState.Gone)]
+    [InlineData("unknown", PhysicalState.Unmeasured)]
+    public void W1d_where_a_row_was_found_and_whether_it_was_judged_decide_where_it_is_drawn(string found, PhysicalState physical)
+    {
+        var (off, on) = DrawnOn("other-mods/others-scan.zip", variant: (dir, whole) => Restated(dir, whole, physical, found switch
+        {
+            "both" => c => c,
+            "only" => c => c with { Before = c.Before!.Where(id => id != AbId(dir, whole)).ToHashSet(StringComparer.OrdinalIgnoreCase) },
+            _ => c => new BundleConflicts.Compared(null, c.Named, "your load order without the mods has no verified result for this check"),
+        }));
+        string ab = AbLine(on);
+        bool judged = physical == PhysicalState.Holds;
+        switch (found)
+        {
+            case "both":
+                // listed behind the box only when judged; never counted; nothing said "could not be compared"
+                Assert.Equal(judged ? "also list clashes between other plugins: 2, listed last, not counted" : "also list clashes between other plugins: 1, listed last, not counted", on.Box);
+                Assert.Contains("and without them too", on.HeadingTip);
+                Assert.True(judged == (ab.Length > 0), "A.esp x B.esp drawn: '" + ab + "'\n" + Show(on));
+                Assert.Equal(3, on.Counted);
+                Assert.Null(on.NotComparedWhy);
+                break;
+            case "only":
+                // the selection's: judged, it is counted with S and said to appear with it; not judged, it is S's place the check
+                // could not judge (counted apart, never listed); never behind the box, never "without them too"
+                Assert.Equal("also list clashes between other plugins: 1, listed last, not counted", on.Box);
+                Assert.Equal(judged ? 4 : 3, on.Counted);
+                Assert.Equal(judged ? 0 : 1, on.NotTested);
+                if (judged)
+                {
+                    Assert.EndsWith(" · appears with S in your load order", ab);
+                    Assert.True(on.Lines.IndexOf(ab) < on.Lines.IndexOf("Clashes between other plugins, not counted (1)"), Show(on));
+                }
+                else Assert.Equal("", ab);
+                Assert.Null(on.NotComparedWhy);
+                break;
+            default:
+                // not established: neither behind the box nor counted nor dropped: one line, the reason behind its "?"
+                Assert.Equal("also list clashes between other plugins: none in the cells this scan checked", on.Box);
+                Assert.Equal("", ab);
+                Assert.Equal(3, on.Counted);
+                Assert.DoesNotContain(on.Lines, l => l.StartsWith("Clashes between other plugins"));
+                Assert.Contains("2 more row(s) could not be compared with your load order without the mods", on.Lines);
+                Assert.Contains("your load order without the mods has no verified result for this check", on.NotComparedWhy);
+                break;
+        }
+        Assert.DoesNotContain(off.Lines, l => l.Contains("could not be compared") || l.StartsWith("Clashes between other plugins"));
+        Assert.Equal(off.Counted, on.Counted);
+    }
+
+    /// <summary>W1d (Codex Q19, capped examples): with no verified baseline result, a row the differential names as new is
+    /// only with the mods, and a row it omits stays not established, never "in both". The real others-scan's comparison with
+    /// its baseline set dropped and A.esp x B.esp named as new (as a capped receipt names a few): A.esp x B.esp is counted
+    /// with S and appears with it; C.esp x D.esp is in the one not-compared line, not behind the box.</summary>
+    [Fact]
+    public void W1d_a_row_the_capped_examples_omit_stays_not_established()
+    {
+        var (_, on) = DrawnOn("other-mods/others-scan.zip", variant: (dir, whole) => Restated(dir, whole, PhysicalState.Holds,
+            c => new BundleConflicts.Compared(null, new HashSet<string>(new[] { AbId(dir, whole) }, StringComparer.OrdinalIgnoreCase), "your load order without the mods has no verified result for this check")));
+        Assert.EndsWith(" · appears with S in your load order", AbLine(on));
+        Assert.Equal(4, on.Counted);
+        Assert.Equal("also list clashes between other plugins: none in the cells this scan checked", on.Box);
+        Assert.Contains("1 more row(s) could not be compared with your load order without the mods", on.Lines);
+        Assert.DoesNotContain(on.Lines, l => l.Contains("(C.esp)") && l.Contains("(D.esp)"));
+    }
+
+    /// <summary>W1d (Codex Q19): rejected or tampered evidence fails through the verifier. The real others-scan with one byte of
+    /// its baseline object overlap emit changed: opening it as the app does is refused in one sentence, naming the cause.</summary>
+    [Fact]
+    public void W1d_a_tampered_baseline_emit_is_refused_by_the_verifier()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "w1d-t-" + Guid.NewGuid().ToString("N"));
+        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", "other-mods", "others-scan.zip"), dir);
+        try
+        {
+            var emits = Directory.EnumerateFiles(dir, "baseline.json", SearchOption.AllDirectories).Where(f => f.Contains("overlapprobe")).ToList();
+            Assert.NotEmpty(emits);
+            foreach (var emit in emits) File.AppendAllText(emit, " ");   // one byte more: the file no longer hashes to what the scan recorded
+            var ex = Assert.Throws<InvalidOperationException>(() => BundleConflicts.Open(dir, "candidate-01", Path.Combine(dir, "work", "v.json"), RunEngine.OfBuiltIn(TestBuild.Runcontrol)));
+            Assert.Contains("does not verify", ex.Message);
+            Assert.EndsWith("open a bundle that runcontrol verify-bundle passes.", ex.Message);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    /// <summary>The drawn line of A.esp x B.esp, or "" when it is not drawn.</summary>
+    static string AbLine(Drawn d) => d.Lines.SingleOrDefault(l => l.Contains("(A.esp)") && l.Contains("(B.esp)")) ?? "";
+
+    /// <summary>A.esp x B.esp's row identity in the others-scan's candidate emit.</summary>
+    static string AbId(string dir, BundleConflicts whole) =>
+        BundleConflicts.PlacedRowsOf(ConflictIo.Read(Path.Combine(dir, whole.EmitsRead.Single(e => e.Receipt == Check + "__candidate-01__arm").Path)), Check, null, "x", null)
+            .Single(r => r.A == "A.esp" && r.B == "B.esp").Identity;
+
+    /// <summary>The bundle as read, its object overlap rows read again by the app's own reader from the verified candidate emit
+    /// with A.esp x B.esp's measure set to <paramref name="physical"/> and the scan's own comparison (<see cref="BundleConflicts.Compare"/>
+    /// on the verified baseline and candidate emits) changed by <paramref name="compare"/>, then split and stamped by
+    /// <see cref="BundleConflicts.Placed"/>.</summary>
+    static BundleConflicts Restated(string dir, BundleConflicts whole, PhysicalState physical, Func<BundleConflicts.Compared, BundleConflicts.Compared> compare)
+    {
+        using var v = JsonDocument.Parse(File.ReadAllText(whole.VerifyPath));
+        string Resolved(string receipt) => Path.Combine(dir, v.RootElement.GetProperty("receiptOutputs").EnumerateArray()
+            .First(e => e.GetProperty("receipt").GetString() == receipt && e.GetProperty("recordedPath").GetString()!.EndsWith(".json")).GetProperty("path").GetString()!);
+        var real = BundleConflicts.Compare(dir, Check, "candidate-01", new List<string>(), () => Resolved(Check + "__baseline__arm"), () => Resolved(Check + "__candidate-01__arm"));
+        Assert.NotNull(real.Before);   // what the fixture builds: the scan compared the two load orders
+        var file = ConflictIo.Read(Resolved(Check + "__candidate-01__arm"));
+        file = file with { Conflicts = file.Conflicts.Select(c => c.A == "A.esp" && c.B == "B.esp"
+            ? c with { Necessary = c.Necessary.Select(n => n with { Physical = physical }).ToList() } : c).ToList() };
+        var strength = whole.Rows.Concat(whole.PlacedBefore).First(r => r.CheckId == Check).EvidenceStrength;
+        var rows = BundleConflicts.PlacedRowsOf(file, Check, BundleConflicts.Names.Load(Path.Combine(dir, "enrichment", "names", "names.json")), strength, compare(real))
+            .Concat(whole.Rows.Concat(whole.PlacedBefore).Where(r => r.CheckId != Check)).ToList();
+        var (listed, before) = BundleConflicts.Placed(rows, whole.Manual, whole.Scope!);
+        return new BundleConflicts
+        {
+            Dir = whole.Dir, PlanId = whole.PlanId, Arm = whole.Arm, Targets = whole.Targets, Scope = whole.Scope, VerifyPath = whole.VerifyPath,
+            VerifySummary = whole.VerifySummary, Rows = listed, Findings = whole.Findings, Checks = whole.Checks, OcclusionPending = whole.OcclusionPending,
+            PairResults = whole.PairResults, Manual = whole.Manual, RowsBefore = before.Count, FindingsBefore = whole.FindingsBefore, PlacedBefore = before,
+            Notes = whole.Notes, EmitsRead = whole.EmitsRead,
+        };
     }
 
     /// <summary>RW1b-1: the owner's run's bundle cut to its lighting check (fixtures/other-mods/runcopy-lighting.zip): its four
@@ -480,7 +631,9 @@ public sealed class CheckWordsTests
         var (off, on) = DrawnOn("other-mods/runcopy-lighting.zip", ownVerdict: true);
         Assert.Equal("also list clashes between other plugins: none in the cells this scan checked", on.Box);
         Assert.DoesNotContain(on.Lines, l => l.Contains("not counted") || l.Contains("Not judged"));
-        Assert.Equal(off.Lines, on.Lines);
+        // W1d, rule 2c: the lighting check never compares the two load orders, so its four rows are said in one line, not dropped
+        Assert.Equal(new[] { "4 more row(s) could not be compared with your load order without the mods" }, on.Lines);
+        Assert.Contains(BundleConflicts.NeverCompared, on.NotComparedWhy);
         Assert.Equal(off.Counted, on.Counted);
     }
 

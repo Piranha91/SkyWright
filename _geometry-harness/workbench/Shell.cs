@@ -139,7 +139,7 @@ internal static class Shell
     internal const string AllRowsWords = "also list clashes between other plugins";
     static readonly CheckBox AllRows = new() { Content = Line(AllRowsWords), Margin = new Thickness(6, 2, 6, 2),
         ToolTip = "off: only the clashes that involve the mods you checked; on: also the clashes this scan judged between other plugins in the "
-                  + "cells it checked, with your mods loaded, listed last and apart; they are not counted in the Start tab's number" };
+                  + "cells it checked, found both with and without your mods, listed last and apart; they are not counted in the Start tab's number" };
 
     /// <summary>A line of the Conflicts tab that wraps at the panel's edge instead of being cut there (W1c, rule 5).</summary>
     static TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
@@ -156,13 +156,33 @@ internal static class Shell
     /// them last, apart, only with the box ticked.</summary>
     internal static IReadOnlyList<RankedRow> Others()
     {
-        if (Bundle?.Whole is not { } whole) return Array.Empty<RankedRow>();
-        // with the rows the load order without the mods has too (a scan from the Start tab compares both and lists only the new)
-        var rows = whole.Rows.Concat(whole.PlacedBefore).Where(r => r.Standing == RowScope.NotAboutMod && !ScanScope.NotTested(r)).ToList();
+        if (Bundle?.Whole is not { Scope: { } scope } whole) return Array.Empty<RankedRow>();
+        // W1d (Codex Q19): only rows the scan found in both load orders (read from the load order without the mods, never
+        // from the absence of a credit), judged, and none of whose plugins a ticked mod provides
+        var ticked = TickedFolders(whole);
+        var rows = whole.Rows.Concat(whole.PlacedBefore).Where(r => scope.OtherPlugins(r, ticked)).ToList();
         if (rows.Count == 0) return Array.Empty<RankedRow>();
         int after = Ranked.Count == 0 ? 0 : Ranked.Max(r => r.Rank);
         return ConflictRanking.Rank(rows, whole.Targets, Severity).Select(r => r with { Rank = after + r.Rank }).ToList();
     }
+
+    /// <summary>The ticked mod folders of a bundle (its targets that are not plugins).</summary>
+    static IReadOnlySet<string> TickedFolders(BundleConflicts b) =>
+        b.Targets.Where(t => !SkyWright.Core.PluginFile.IsPlugin(t)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>W1d (rule 2c): the rows naming no checked plugin that the scan could not compare with the load order without the
+    /// mods (<see cref="ScanScope.NotCompared"/>), on a scan that compares the two: never listed as clashes nor counted.</summary>
+    internal static IReadOnlyList<ConflictRow> NotCompared() =>
+        Bundle?.Whole is { Manual: true } whole ? whole.Rows.Where(ScanScope.NotCompared).ToList() : Array.Empty<ConflictRow>();
+
+    /// <summary>W1d: the one line saying how many rows could not be compared, and why behind its "?" (per check).</summary>
+    internal static string NotComparedLine(int n) =>
+        $"{n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} more row(s) could not be compared with your load order without the mods";
+
+    internal static string NotComparedWhy(IReadOnlyList<ConflictRow> rows) =>
+        "They name no plugin of the mods you checked, and this scan cannot tell whether your load order without the mods has them too, "
+        + "so they are not listed or counted. " + string.Join("; ", rows.GroupBy(r => (r.CheckId, r.NotComparedWhy))
+            .Select(g => $"{ProbeNames.Of(g.Key.CheckId)} ({g.Count()}): {g.Key.NotComparedWhy}")) + ".";
 
     /// <summary>W1c (Codex Q7, rule 1b): whose plugins an other plugins' clash is between, by the mod folder the scan's own record
     /// says provides each of its two plugins: " · within U" for one mod, " · between V1 and V2" for two; nothing when the
@@ -193,15 +213,24 @@ internal static class Shell
         var line = AllRowsLine(ShowAll && Bundle is not null, others.Count);
         AllRows.Content = Line(line);
         System.Windows.Automation.AutomationProperties.SetName(AllRows, line);
-        if (others.Count == 0) return;
-        // rule 2: "without them too" only when the scan compared every one of these rows with the load order without the mods
-        bool both = others.All(r => r.Row.NewOnArm == false);
-        ConflictList.Items.Add(SectionItem($"Clashes between other plugins, not counted ({others.Count})",
-            "These name no plugin of the mods you checked. This scan found them in the cells it checked with those mods in your load order"
-            + (both ? ", and without them too" : "") + ". The Start tab does not count them."));
-        int n = 0;
-        foreach (var e in ReviewList.For(live, others, Standings, true))
-            ConflictList.Items.Add(RowItem(e, $"{++n}. {RowObjects(e.Row)}{OthersWhose(e.Row.Row)}"));
+        if (!ShowAll || Bundle is null) return;
+        if (others.Count > 0)
+        {
+            // W1d, rule 2: every row listed here was found in both load orders (Shell.Others), so the words say so
+            ConflictList.Items.Add(SectionItem($"Clashes between other plugins, not counted ({others.Count})",
+                "These name no plugin of the mods you checked. This scan found them in the cells it checked with those mods in your load order, "
+                + "and without them too. The Start tab does not count them."));
+            int n = 0;
+            foreach (var e in ReviewList.For(live, others, Standings, true))
+                ConflictList.Items.Add(RowItem(e, $"{++n}. {RowObjects(e.Row)}{OthersWhose(e.Row.Row)}"));
+        }
+        // rule 2c: rows the scan could not compare are not clashes of other plugins and not dropped silently: one line
+        var unknown = NotCompared();
+        if (unknown.Count == 0) return;
+        var said = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        said.Inlines.Add(new System.Windows.Documents.Run(NotComparedLine(unknown.Count)));
+        said.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(NotComparedWhy(unknown))) { BaselineAlignment = BaselineAlignment.Center });
+        ConflictList.Items.Add(new ListBoxItem { Content = said, Foreground = Brushes.DarkGray, Tag = "not compared", Focusable = false });
     }
     internal static IReadOnlyList<TreeNode> Tree = Array.Empty<TreeNode>();
     internal static WorkbenchHost? Current;
@@ -1326,6 +1355,7 @@ internal static class Shell
             // RW1-4: the box's words and the other mods' clashes it lists last (none while it is off)
             box = AllRowsLine(ShowAll && Bundle is not null, ShowAll ? Others().Count : 0),
             others = (ShowAll ? Others() : Array.Empty<RankedRow>()).Select(r => new { rank = r.Rank, check = r.Row.CheckId, a = r.Row.A, b = r.Row.B, cell = r.Row.Cell }).ToList(),
+            notCompared = ShowAll ? NotCompared().Count : 0,
             rows = Visible.Select(r => new
             {
                 rank = r.Rank, identity = r.Row.Identity, check = r.Row.CheckId, kind = r.Row.Kind, a = r.Row.A, b = r.Row.B,
