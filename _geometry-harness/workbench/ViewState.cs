@@ -111,11 +111,6 @@ internal sealed class ViewState
         return list;
     }
 
-    /// <summary>Whether a view tool hides this mesh: Hide or Isolate, a layer switched off, or an eye switched off in the key
-    /// (item 51, C2). An object hidden because it is disabled, or not there in the load order shown, is not hidden by a view
-    /// tool: it is not there.</summary>
-    internal bool HiddenByViewTool(GlMesh m) => _meshesHidden.Contains(m) || _layerHidden.Contains(m) || _eyeHidden.Contains(m);
-
     void HideMeshes(IEnumerable<GlMesh> meshes) { foreach (var m in meshes) if (_meshesHidden.Add(m)) m.IsHiddenByHost = true; }
 
     /// <summary>Show a mesh again unless the other owner of the host switch (a hide here, or a layer switched off) still holds it.</summary>
@@ -370,27 +365,6 @@ internal sealed class ViewState
         return said;
     }
 
-    // ---- item 51: what a drop landed on, or what is in the way of one, tinted until the selection changes -----------------
-    (FormKey Key, bool Landed)? _drop;
-    List<float>? _dropTris;
-    internal (FormKey Key, bool Landed)? DropMark => _drop;
-
-    /// <summary>Tint what a drop landed on (<paramref name="landed"/>) or what is in the way of it; null clears the tint.</summary>
-    internal void MarkDrop(FormKey? key, bool landed)
-    {
-        if (_drop is null && key is null) return;
-        _drop = key is { } k ? (k, landed) : null; _dropTris = null; Version++;
-    }
-
-    internal List<float> DropTriangles()
-    {
-        if (_dropTris is not null) return _dropTris;
-        var list = new List<float>();
-        if (_drop is { } d && (_session.IsDrawn(d.Key) ? _session.RefOf(d.Key) : _drawn().FirstOrDefault(r => r.Ref.RefKey == d.Key)) is { } ro)
-            foreach (var sh in ro.Shapes) AddTriangles(list, sh.Verts, sh.Tris);
-        return _dropTris = list;
-    }
-
     List<float> _nav = new();
     /// <summary>Item 5: the navmesh triangles under the selected reference, highlighted; Skyrim space in, Y-up out.</summary>
     internal void HighlightNav(IEnumerable<(Vector3 A, Vector3 B, Vector3 C)> tris)
@@ -455,11 +429,10 @@ internal sealed class ViewTints : IRenderOverlay
 {
     internal ViewState? State;
     int _version = -1;
-    List<float> _ghost = new(), _tint = new(), _nav = new(), _drop = new();
-    (FormKey Key, bool Landed)? _dropMark;
-    /// <summary>Item 51: what a drop landed on, and what is in the way of a refused one.</summary>
+    List<float> _ghost = new(), _tint = new(), _nav = new();
+    /// <summary>The palette's "landed on" colour (item 64's Colours setting). Nothing draws it since Drop went back to main's
+    /// (DX); the role and this read stay so a saved settings file keeps its meaning.</summary>
     internal static OpenTK.Mathematics.Vector3 LandedColour => Palette.Gl(Palette.Role.DropLanded);
-    internal static OpenTK.Mathematics.Vector3 InTheWayColour => Palette.Gl(Palette.Role.InTheWay);
     /// <summary>The green navmesh under the selected object (item 51: it follows the Navmesh button).</summary>
     internal static OpenTK.Mathematics.Vector3 NavUnderColour => NavColour;
     IReadOnlyList<(int N, List<float> Triangles)> _candidates = Array.Empty<(int, List<float>)>();
@@ -473,13 +446,12 @@ internal sealed class ViewTints : IRenderOverlay
     public void Draw(GlRenderer renderer, in OverlayContext context)
     {
         if (State is not { } s) return;
-        if (s.Version != _version) { _ghost = s.GhostTriangles(); _tint = s.TintTriangles(); _nav = s.NavTriangles(); _drop = s.DropTriangles(); _dropMark = s.DropMark; _candidates = s.CandidateTriangles().ToList(); _version = s.Version; }
+        if (s.Version != _version) { _ghost = s.GhostTriangles(); _tint = s.TintTriangles(); _nav = s.NavTriangles(); _candidates = s.CandidateTriangles().ToList(); _version = s.Version; }
         bool nav = _nav.Count >= 18 && ViewLayers.IsOn(Layer.Navmesh);
-        if (_ghost.Count < 18 && _tint.Count < 18 && !nav && _drop.Count < 18 && _candidates.Count == 0) return;
+        if (_ghost.Count < 18 && _tint.Count < 18 && !nav && _candidates.Count == 0) return;
         if (!renderer.BeginOverlaySurfacePass(context, out var st)) return;
         var none = Array.Empty<(int, int, OpenTK.Mathematics.Vector3)>();
         if (nav) renderer.DrawOverlayTranslucentTint(_nav, NavColour, 0.35f, none);
-        if (_drop.Count >= 18 && _dropMark is { } dm) renderer.DrawOverlayTranslucentTint(_drop, dm.Landed ? LandedColour : InTheWayColour, 0.5f, none);
         if (_tint.Count >= 18) renderer.DrawOverlayTranslucentTint(_tint, TintColour, 0.3f, none);
         if (_ghost.Count >= 18) renderer.DrawOverlayTranslucentTint(_ghost, GhostColour, 0.35f, none);
         foreach (var (n, tris) in _candidates)

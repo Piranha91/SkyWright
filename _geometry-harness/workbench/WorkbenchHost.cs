@@ -51,10 +51,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
     internal int ResultsMarked => _resultMarks.Marked;
     readonly TextBlock _status = new() { Margin = new Thickness(6, 2, 6, 2), TextWrapping = TextWrapping.Wrap };
-    /// <summary>C15: the last Drop to surface's answer for the selected object, beside the Drop button.</summary>
-    readonly TextBlock _dropSaid = new() { Margin = new Thickness(4, 0, 8, 0), MaxWidth = 460, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-    FormKey? _dropSaidFor;
-    internal string DropSaid => _dropSaid.Text;
     readonly string _outDir;
     Window _window = null!;
     Vector3 _eye; float _yaw, _pitch, _fov;
@@ -268,7 +264,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _marks.Set(_marks.Selected, _marks.Partner);
         MarkRoute();
         _viewState?.ApplyThrough(ClashObjects());
-        _viewState?.MarkDrop(null, false);
         UpdateKey();
         LoadOrderPanel.Selection(_session.Selected?.ToString(), other);
     }
@@ -327,12 +322,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (_marks.Enabled && _marks.Partner is { } par) _key.Children.Add(WithEye(par, Item(C(ConflictMarks.PartnerColour), false, $"{NameOf(par)}, the other object of the clash", "tinted magenta; Outlines shows its outline through anything in front")));
         // item 63 (b): one entry for the overlap, the solid inside both and its edge
         if (_marks.Enabled && _marks.OverlapKey() is { } ov) _key.Children.Add(Item(C(ConflictMarks.OverlapColour), false, ov.Words, ov.Tip));
-        if (_viewState?.DropMark is { } dm && DrawnRefs().FirstOrDefault(r => r.Ref.RefKey == dm.Key) is { } dro)
-        {
-            var (nm, landed) = (NameOf(dro), dm.Landed);
-            _key.Children.Add(landed ? Item(C(ViewTints.LandedColour), false, $"{nm}: dropped onto", "Drop to surface lowered the selected object onto this")
-                                     : Item(C(ViewTints.InTheWayColour), false, $"{nm}: in the way of the drop", "the selected object already passes through this, so Drop to surface refused"));
-        }
         foreach (var ne in _navCompare.KeyEntries()) _key.Children.Add(Item(C(ne.Colour), false, ne.Words, ne.Tip));
         if (NavLayerPaused)   // P4: a note, not a mark: no swatch (an empty square read as an unticked box)
             _key.Children.Add(new TextBlock { Text = "Navmesh layer paused while the versions are shown", ToolTip = NavPausedWhy, FontStyle = FontStyles.Italic,
@@ -560,7 +549,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     void UpdateStatus()
     {
-        if (_dropSaidFor is not null && _session.Selected != _dropSaidFor) { _dropSaid.Text = ""; _dropSaid.ToolTip = null; _dropSaidFor = null; }
         string sel = _session.Selected is { } k ? $"selected {k} {EditSession.Describe(_session.Current(k))}" : "nothing selected (click a reference)";
         string target = _writer?.Target.ToString() ?? (TargetFromEnv()?.ToString() ?? "no write target set");
         string marks = !_marks.Enabled ? "marks off" : _marks.Selected is null ? "" :
@@ -3343,56 +3331,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     Task<string> IWorkbenchScene.ShowNavVersions(FormKey navmesh, string first, string? second, bool standIn) => ShowNavVersionsAsync(navmesh, first, second, standIn);
     string IWorkbenchScene.SetDrawThrough(bool on) { var s = _viewState.SetDrawThrough(on, ClashObjects()); _throughButton.IsChecked = on; Invalidate("through"); return s; }
 
-    /// <summary>Item 51: what Drop may land on: the shapes the view draws now (not switched off, hidden by a layer, by
-    /// Isolate or by an eye in the key; <see cref="Pickable(PickShape)"/>), with the object's own shapes.</summary>
-    internal static CaptureViews.Geometry DropScene(IEnumerable<PickShape> shapes, IReadOnlyCollection<PickShape> own) =>
-        DropScene(shapes, own, ViewLayers.IsOn(Layer.Terrain));
-    internal static CaptureViews.Geometry DropScene(IEnumerable<PickShape> shapes, IReadOnlyCollection<PickShape> own, bool terrainShown) =>
-        CaptureViews.FromPickShapes(shapes.Where(s => !own.Contains(s) && Pickable(s, terrainShown)).Concat(own));
-
-    /// <summary>Item 51 (C2): what a view tool hides (<see cref="ViewState.HiddenByViewTool"/>, and the terrain when its layer
-    /// is off). Drop never lands on these, but names one it would pass through.</summary>
-    internal static CaptureViews.Geometry DropHiddenScene(IEnumerable<PickShape> shapes, IReadOnlyCollection<PickShape> own, ViewState view, bool terrainShown) =>
-        CaptureViews.FromPickShapes(shapes.Where(s => !own.Contains(s) && !Pickable(s, terrainShown)
-            && (s.Kind == PickKind.Terrain ? !terrainShown : s.Kind == PickKind.Ref && s.Mesh is { } m && view.HiddenByViewTool(m))));
-
-    /// <summary>Item 51: Drop to surface on <paramref name="k"/>. It lands only on what is drawn, says what it landed on and
-    /// tints it; a refused drop tints what is in the way. The sentence is short; the IDs are the tooltip.</summary>
-    internal (string Said, string? Tip, bool Landed) DropNow(FormKey k)
-    {
-        var (ans, said, tip) = DropOn(_session, _opt.PickShapes, k, _viewState, ViewLayers.IsOn(Layer.Terrain));
-        // C15: the answer also stands by the Drop button, where the eye is, until another object is selected
-        _dropSaid.Text = said; _dropSaid.ToolTip = tip; _dropSaidFor = k;
-        _dropSaid.Foreground = Theme.Brush(ans.Refusal is null ? Theme.Text : Theme.HeldBack);
-        if (ans.Refusal is null) AfterStage();
-        string? marked = ans.Refusal is null ? (ans.Onto == CaptureViews.TerrainKey ? null : ans.Onto) : ans.Blocker;
-        _viewState.MarkDrop(marked is not null && FormKey.TryFactory(marked, out var mk) ? mk : null, landed: ans.Refusal is null);
-        UpdateKey();
-        return (said, tip, ans.Refusal is null);
-    }
-
-    /// <summary>Item 51, the one drop: measured on what the view draws (<see cref="DropScene"/>), staged as one lowering,
-    /// and said in a short sentence with the IDs apart for a tooltip. With <paramref name="view"/>, Show original is switched
-    /// off first, and a shape a view tool hides that the drop passes through is named in the same sentence (C2).</summary>
-    internal static (CaptureViews.DropAnswer Answer, string Said, string? Tip) DropOn(EditSession session, IEnumerable<PickShape> shapes, FormKey k,
-                                                                                    ViewState? view = null, bool? terrainOn = null)
-    {
-        if (view is { ShowingOriginal: true }) view.ShowOriginal(false);   // measure where the edits put things
-        bool terrainShown = terrainOn ?? ViewLayers.IsOn(Layer.Terrain);
-        var all = shapes as IReadOnlyCollection<PickShape> ?? shapes.ToList();
-        var own = session.RefOf(k).Shapes;
-        var ans = CaptureViews.Drop(DropScene(all, own, terrainShown), k.ToString(), view is null ? null : DropHiddenScene(all, own, view, terrainShown));
-        if (ans.Refusal is { } why) return (ans, why, ans.Detail);
-        var dist = ans.Distance!.Value;
-        session.StageDelta(k, new Vector3(0, 0, -dist), Vector3.UnitZ, 0f);
-        bool terrain = ans.Onto == CaptureViews.TerrainKey;
-        var name = session.RefOf(k).Ref.BaseEditorId ?? k.ToString();
-        var onto = terrain ? "the terrain" : ans.OntoName == name ? $"another {name}" : ans.OntoName;
-        var tip = (terrain ? k.ToString() : $"{k} onto {ans.Onto}") + (ans.HiddenKeys.Count > 0 ? $"; through {string.Join(", ", ans.HiddenKeys)}" : "");
-        return (ans, FormattableString.Invariant($"Lowered {name} {dist:0.##} units onto {onto}.") + (ans.Hidden is { } h ? " " + h : ""), tip);
-    }
-    (string Said, string? Tip, bool Landed) IWorkbenchScene.Drop(FormKey k) => DropNow(k);
-
     /// <summary>Hide in front's pick (item 44): the eye's ray through the object's drawn centre when that is on screen, so
     /// the view need not be centred on it first; else the screen-centre ray.</summary>
     internal PickHit? PickToward(FormKey k)
@@ -3409,7 +3347,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     Task<(RowState Row, IReadOnlyList<ObjectState> Objects, string ServerBuild)> IWorkbenchScene.DecisionInputsAsync(RankedRow row) => DecisionInputsAsync(row);
     string? IWorkbenchScene.Cell => SceneCell;
     string IWorkbenchScene.Status => _status.Text;
-    string IWorkbenchScene.DropSaid => _dropSaid.Text;
     string? IWorkbenchScene.CellOf(FormKey key) => CellOf(key);
     void IWorkbenchScene.Select(FormKey? key) => SelectKey(key);
     void IWorkbenchScene.AfterStage() => AfterStage();
@@ -3618,18 +3555,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             SaySwitch($"snap: grid {_input.SnapStep} units, turn {_input.AngleStep}°");
         };
         row.Children.Add(snap);
-        row.Children.Add(B("Drop to surface", "lower the selected object straight down onto what the view draws below it; it lowers only", () =>
+        row.Children.Add(B("Drop to surface", "lower the selected object straight down onto the drawn surface or terrain below it; it lowers only", () => Do(() =>
         {
-            if (_session.Selected is not { } k) { Shell.SetBanner("select an object first"); return; }
-            try
-            {
-                var (said, tip, _) = DropNow(k);
-                Say(said); Shell.SetBanner(said, tip);
-            }
-            catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
-            UpdateStatus(); Invalidate();
-        }));
-        row.Children.Add(_dropSaid);
+            if (_session.Selected is not { } k) return "select an object first";
+            var ans = CaptureViews.Drop(CaptureViews.FromPickShapes(_opt.PickShapes), k.ToString());
+            if (ans.Refusal is { } why) return why;
+            _session.StageDelta(k, new Vector3(0, 0, -ans.Distance!.Value), Vector3.UnitZ, 0f);
+            AfterStage();
+            return FormattableString.Invariant($"lowered {k} {ans.Distance:0.##} units onto {(ans.Onto == CaptureViews.TerrainKey ? "the terrain" : $"{ans.Onto} ({ans.OntoName})")}");
+        })));
 
         row.Children.Add(new TextBlock { Text = "  Decide:", VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(_reason);
