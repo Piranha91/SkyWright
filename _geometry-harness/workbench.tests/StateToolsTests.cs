@@ -1040,6 +1040,34 @@ public sealed class StateToolsTests : IAsyncLifetime
         Assert.Equal(new[] { 30f, 0f, 0f }, P(P(locked, "state", "pending").EnumerateArray().Single(), "moved").EnumerateArray().Select(e => e.GetSingle()));
     }
 
+    // DX: Drop is main's (2c723d7c) again. On the wire the verb says main's three sentences, word for word: a 40-unit box
+    // whose base is 100 above the terrain is lowered 100 onto it; with the terrain at 110 (inside the box, above its lowest
+    // 0.5) it is refused as sunk; with nothing below it is refused as having nothing within 512 units.
+    [Fact]
+    public async Task DX_drop_on_the_wire_says_mains_three_sentences()
+    {
+        const string k = "000800:HcWbTest.esp";
+        async Task<(bool Error, string Text)> DropWith(params PickShape[] others)
+        {
+            // a fresh box each time: a landed drop moves the shapes of the one it staged
+            var box = Boxes.Box(0x800, new SkyWright.Engine.Vec3(1000, 0, 100), new System.Numerics.Vector3(20, 20, 20), name: "Barrel");
+            Assert.Equal(100f, box.Shapes.SelectMany(s => s.Verts).Min(v => v.Y));      // the fixture: its base is at z 100 (Y-up)
+            _surface.SceneShown = _scene = new FakeScene(new EditSession(new[] { box })) { Shapes = box.Shapes.Concat(others).ToList() };
+            await Ok("workbench_act", A(("verb", "select"), ("ref", k)));
+            return await Call("workbench_act", A(("verb", "drop"), ("ref", k)));
+        }
+        var landed = await DropWith(Boxes.Terrain(0, 1000, 0));
+        Assert.False(landed.Error, landed.Text);
+        using (var d = JsonDocument.Parse(landed.Text))
+            Assert.Equal($"lowered {k} 100 units onto the terrain; drop lowers onto drawn surfaces (render triangles), not collision", P(d.RootElement, "said").GetString());
+        var sunk = await DropWith(Boxes.Terrain(110, 1000, 0));
+        Assert.True(sunk.Error, sunk.Text);
+        Assert.Equal($"the terrain crosses {k} above its lowest 16 units, so it is already sunk into it; drop lowers only, so move it up first.", sunk.Text);
+        var none = await DropWith();
+        Assert.True(none.Error, none.Text);
+        Assert.Equal($"nothing drawn lies within 512 units below {k}; drop lowers only, onto a drawn surface below it.", none.Text);
+    }
+
     // ---- Gate C review, round 2
 
     static readonly RefPlacementEdit.Pose Z0 = new(new SkyWright.Engine.Vec3(0, 0, 0), new SkyWright.Engine.Vec3(0, 0, 0), 1f);
