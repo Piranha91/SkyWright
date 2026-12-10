@@ -95,8 +95,14 @@ internal sealed class ScanScope
         // only when it is about the mod (B3)
         if (!about) return RowScope.NotAboutMod;
         if (notTested) return RowScope.NotTested;
-        return ps.Any(p => !Trusted.Contains(p)) ? RowScope.Conflict : secondPartyUnknown ? RowScope.Unsorted : RowScope.Own;
+        return Outside(ps).Count > 0 ? RowScope.Conflict : secondPartyUnknown ? RowScope.Unsorted : RowScope.Own;
     }
+
+    /// <summary>W1i (rule 2): a row's parties outside the trusted set, as plugin (or mod folder) names, each once, in the order
+    /// the row names them: what makes a row about the mod a conflict with the load order (<see cref="Of(IEnumerable{string?}, bool?, bool, bool)"/>).</summary>
+    internal IReadOnlyList<string> Outside(IEnumerable<string?> parties) =>
+        parties.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => PluginOf(p!)).Where(p => !Trusted.Contains(p))
+               .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>RB3-1: whether a row is about the checked mod (the mod's clash, not one between other mods): new with the
     /// mod, or naming a plugin of the mod. It makes the row's standing (<see cref="Of(IEnumerable{string?}, bool?, bool, bool)"/>),

@@ -221,6 +221,23 @@ internal static class Shell
     internal static string AppearsWith(RankedFinding f) =>
         Bundle?.Scope is not { } scope || !CountedAlone(f, null) || !scope.OnlyAppearsWith(f.Row) ? "" : AppearsWithWords();
 
+    /// <summary>W1i (rule 2): on a line of the mod's clash with the load order (standing <see cref="RowScope.Conflict"/>), the
+    /// plugins outside the mod and its masters that make it one (<see cref="ScanScope.Outside"/>, the test the standing was
+    /// stamped by) which <paramref name="line"/> does not already name: " · clashes with Third.esp", put right after what the
+    /// line names (before " · also after a switch" or " · appears with …"); nothing for any other line, or when the line names
+    /// them all.</summary>
+    internal static string ClashWith(RowScope standing, IEnumerable<string?> parties, string line)
+    {
+        if (standing != RowScope.Conflict || Bundle?.Scope is not { } scope) return "";
+        var unnamed = scope.Outside(parties).Where(p => !Names(line, p)).ToList();
+        return unnamed.Count == 0 ? "" : " · clashes with " + (unnamed.Count == 1 ? unnamed[0] : string.Join(", ", unnamed.Take(unnamed.Count - 1)) + " and " + unnamed[^1]);
+    }
+
+    /// <summary>Whether a line names a plugin (or mod folder): its name, not as part of a longer name.</summary>
+    static bool Names(string line, string name) =>
+        System.Text.RegularExpressions.Regex.IsMatch(line, $@"(?<![\w.\-]){System.Text.RegularExpressions.Regex.Escape(name)}(?![\w])",
+                                                     System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     static string AppearsWithWords()
     {
         var mods = Bundle!.Targets.Where(t => !SkyWright.Core.PluginFile.IsPlugin(t)).ToList();
@@ -969,7 +986,10 @@ internal static class Shell
     {
         var r = e.Row;
         string decided = e.Decision is { } d ? $"\n   {d.Verdict}: {d.Reason} — {e.Standing.Sentence}" : "";
-        var item = new ListBoxItem { Content = inSection is not null ? Wrapped(inSection + decided) : Line(RowLabel(r) + AppearsWith(r.Row) + decided), Tag = r, ToolTip = tip ?? RowText(r) };
+        // W1i (rule 2): a whole label names the plugin its clash rests on after what it names (a line under its section has
+        // the words from ReviewList.Items)
+        string shown = inSection ?? RowLabel(r) + ClashWith(r.Row.Standing, ScanScope.Parties(r.Row), RowLabel(r)) + AppearsWith(r.Row);
+        var item = new ListBoxItem { Content = inSection is not null ? Wrapped(shown + decided) : Line(shown + decided), Tag = r, ToolTip = tip ?? RowText(r) };
         if (r.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
         if (e.Standing.Standing == Standing.Reconsider) item.Foreground = Brushes.Salmon;
         else if (e.Decision is not null) item.Foreground = Brushes.DarkGray;

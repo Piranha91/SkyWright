@@ -139,7 +139,8 @@ internal static class ReviewList
                 // a merged row (item 34) carries its other check's note; that row's own words are in the tooltip
                 var es = g.ToList();
                 var lines = FindingWords.Lines(es, (e, ids) => Shell.RowObjects(e.Row, ids));
-                for (int i = 0; i < es.Count; i++) items.Add(new ListItem("row", $"{i + 1}. {lines[i]}{ClashMerge.Tag(es[i].Row, policyOf)}", es[i],
+                // W1i (rule 2): after the objects, the plugin the clash rests on when the line does not name it
+                for (int i = 0; i < es.Count; i++) items.Add(new ListItem("row", $"{i + 1}. {lines[i]}{Shell.ClashWith(es[i].Row.Row.Standing, ScanScope.Parties(es[i].Row.Row), lines[i])}{ClashMerge.Tag(es[i].Row, policyOf)}", es[i],
                     ClashMerge.Tip(es[i].Row, policyOf)));
             }
             var fr = sv.Scene.FindingRanks;
@@ -152,7 +153,7 @@ internal static class ReviewList
                 items.Add(new ListItem("section", $"{ProbeNames.Of(g.Key)} ({perCheck.GetValueOrDefault(g.Key)}){NotValidated(g.Key)}", null, PipelineView.HeldNote(g.Key)));
                 var fs = g.ToList();
                 var lines = FindingWords.Lines(fs, (f, ids) => FindingWords.Participants(f.Row, ids));
-                for (int i = 0; i < fs.Count; i++) items.Add(new ListItem("finding", $"   {i + 1}. {lines[i]}", fs[i], FindingWords.Line(fs[i], manual)));
+                for (int i = 0; i < fs.Count; i++) items.Add(new ListItem("finding", $"   {i + 1}. {lines[i]}{Shell.ClashWith(fs[i].Row.Standing, ScanScope.Parties(fs[i].Row), lines[i])}", fs[i], FindingWords.Line(fs[i], manual)));
             }
             if (show < fr.Count)
                 items.Add(new ListItem("fold", $"   {fr.Count - show} more other issues in this place (click to show them)", new FoldTag(sv.Scene.Number)));

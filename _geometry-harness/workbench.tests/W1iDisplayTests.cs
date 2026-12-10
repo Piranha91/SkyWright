@@ -118,6 +118,92 @@ public sealed class W1iDisplayTests
         Assert.True(wrong.Count == 0, "W1i rule 1, the owner's run copy:\n  " + string.Join("\n  ", wrong));
     }
 
+    const string With = " · clashes with ";
+
+    /// <summary>Rule 2's property on any drawing: every line of the mod's clash with the load order names, in its words, a
+    /// plugin outside the mod and its masters (the scan's own trusted set); no other line carries the words.</summary>
+    static List<string> ClashLinesNameTheirPlugin(Seen s)
+    {
+        var wrong = new List<string>();
+        var trusted = Shell.Bundle!.Scope!.Trusted;
+        var rows = Shell.Ranked.Select(r => (Id: RowId(r.Row), r.Row.Standing, Parties: ScanScope.Parties(r.Row)))
+            .Concat(Shell.Findings.Select(f => (Id: FindingId(f.Row), f.Row.Standing, Parties: ScanScope.Parties(f.Row))))
+            .GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First());
+        foreach (var (id, line) in s.Tagged)
+        {
+            var (_, st, parties) = rows[id];
+            var first = line.Split('\n')[0];
+            if (st != RowScope.Conflict) { if (first.Contains(With, StringComparison.Ordinal)) wrong.Add($"{id} ({st}) carries the words: {first.Trim()}"); continue; }
+            var outside = parties.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => ScanScope.PluginOf(p!)).Where(p => !trusted.Contains(p)).Distinct().ToList();
+            if (!outside.Any(p => first.Contains(p, StringComparison.OrdinalIgnoreCase)))
+                wrong.Add($"{id}, a clash, names none of its parties outside the mod and its masters ({string.Join(", ", outside)}): {first.Trim()}");
+        }
+        return wrong;
+    }
+
+    /// <summary>Rule 2 on a stand-in: the lines whose identity is in <paramref name="words"/> carry those words after their
+    /// objects, last or before a tag such as " · also after a switch" (by hand);
+    /// every other drawn line carries none; and the property above holds.</summary>
+    void Words(string scan, ReportMode mode, Dictionary<string, string> words)
+    {
+        var wrong = new List<string>();
+        OnScan(scan, mode, (_, _) =>
+        {
+            var s = Draw(false, false, true);
+            _out.WriteLine($"{scan} {mode}:\n  " + string.Join("\n  ", s.Tagged.Select(t => $"{t.Id}: {t.Line.Trim()}")));
+            foreach (var (id, line) in s.Tagged)
+            {
+                var first = line.Split('\n')[0];
+                if (words.TryGetValue(id, out var w)) { if (!first.EndsWith(w, StringComparison.Ordinal) && !first.Contains(w + " · ", StringComparison.Ordinal)) wrong.Add($"{id}: \"{first.Trim()}\" does not carry \"{w}\" after its objects"); }
+                else if (first.Contains(With, StringComparison.Ordinal)) wrong.Add($"{id}: \"{first.Trim()}\" carries the words");
+            }
+            foreach (var id in words.Keys.Where(k => !s.Tagged.Any(t => t.Id == k))) wrong.Add($"{id} is not drawn");
+            wrong.AddRange(ClashLinesNameTheirPlugin(s));
+        });
+        Assert.True(wrong.Count == 0, $"W1i rule 2, {scan}, {mode}:\n  " + string.Join("\n  ", wrong));
+    }
+
+    /// <summary>Rule 2, the owner's example (W1g, <c>q23-mixed</c>): the clash after a switch names S.esp's and Skyrim.esm's
+    /// objects; Third.esp, whose change of the vanilla object makes it a clash, is named at its end: " · clashes with
+    /// Third.esp". The mod's own overlap row beside it (under "Everything") has no such words.</summary>
+    [Fact]
+    public void W1i_rule_2_the_clash_after_a_switch_names_third_esp()
+    {
+        var want = new Dictionary<string, string> { [F + "000801:s.esp|012345:skyrim.esm"] = With + "Third.esp" };
+        Words("standin:q23-mixed", ReportMode.Everything, want);
+        Words("standin:q23-mixed", ReportMode.LoadOrder, want);
+    }
+
+    /// <summary>Rule 2, W1h (<c>q26-reversed</c>): the clash is the object overlap row, Third.esp's side against S.esp, on S.esp's
+    /// and Skyrim.esm's objects: it says " · clashes with Third.esp" (under "Everything" before " · also after a switch", the
+    /// own switch-on row it holds); that own row is never drawn with the words. On <c>q23-standalone</c> the clash names both its plugins (C.esp, D.esp): no words.</summary>
+    [Fact]
+    public void W1i_rule_2_words_only_where_the_line_misses_the_plugin()
+    {
+        Words("standin:q26-reversed", ReportMode.Everything, new() { ["row overlap|000801:s.esp|012345:skyrim.esm"] = With + "Third.esp" });
+        Words("standin:q26-reversed", ReportMode.LoadOrder, new() { ["row overlap|000801:s.esp|012345:skyrim.esm"] = With + "Third.esp" });
+        Words("standin:q23-standalone", ReportMode.LoadOrder, new());
+        Words("standin:merged", ReportMode.Everything, new());
+    }
+
+    /// <summary>Rule 2 on a copy of the owner's run copy (WB_RUNCOPY_BUNDLE), both choices: every clash line names a plugin
+    /// outside the mod and its masters, no other line carries the words; the lines that gained them are written to the test's
+    /// output. Gated: the run copy is not committed.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void W1i_rule_2_on_the_owners_run_copy()
+    {
+        var wrong = new List<string>();
+        foreach (var mode in new[] { ReportMode.LoadOrder, ReportMode.Everything })
+            OnScan("runcopy", mode, (_, _) =>
+            {
+                var s = Draw(false, false, true);
+                _out.WriteLine($"run copy {mode}, lines with the words:\n  " + string.Join("\n  ", s.Tagged.Where(t => t.Line.Contains(With, StringComparison.Ordinal)).Select(t => $"{t.Id}: {t.Line.Trim()}")));
+                _out.WriteLine($"run copy {mode}, every line:\n  " + string.Join("\n  ", s.Tagged.Select(t => $"{t.Id}: {t.Line.Trim()}")));
+                wrong.AddRange(ClashLinesNameTheirPlugin(s).Select(w => $"{mode}: {w}"));
+            });
+        Assert.True(wrong.Count == 0, "W1i rule 2, the owner's run copy:\n  " + string.Join("\n  ", wrong));
+    }
+
     /// <summary>The In the world list as drawn, each line with what it is: a place's heading ("place"), a row, an other issue,
     /// a fold, or any other line ("line").</summary>
     internal static List<(string Kind, string Text)> Drawn(bool decided, bool places)
