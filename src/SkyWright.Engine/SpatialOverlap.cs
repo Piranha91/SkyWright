@@ -608,6 +608,20 @@ public sealed class MeshColumnIndex
         return false;
     }
 
+    /// <summary>Is any triangle indexed over the plan rectangle of <paramref name="column"/> (its heights are not read)?
+    /// These are the buckets <see cref="BlocksColumn"/> itself reads there, so when none holds a triangle BlocksColumn is
+    /// false over that rectangle at every height. Coarse (a bucket is one grid cell wide): true says only that it may.</summary>
+    public bool AnyOver(Aabb column)
+    {
+        if (column.IsEmpty) return false;
+        int gx0 = (int)MathF.Floor(column.Min.X / _cell), gx1 = (int)MathF.Floor(column.Max.X / _cell);
+        int gy0 = (int)MathF.Floor(column.Min.Y / _cell), gy1 = (int)MathF.Floor(column.Max.Y / _cell);
+        for (int gx = gx0; gx <= gx1; gx++)
+            for (int gy = gy0; gy <= gy1; gy++)
+                foreach (var _ in At(gx, gy)) return true;
+        return false;
+    }
+
     /// <summary>Does any triangle come within <paramref name="radius"/> IN PLAN of (<paramref name="cx"/>, <paramref name="cy"/>)
     /// while inside the height slab [<paramref name="zLo"/>, <paramref name="zHi"/>]? The capsule test the route-cut rule
     /// sweeps along a path line (roadmap 4.7, the rule Part C returned): a disc of the walker's capsule radius, extruded

@@ -241,6 +241,114 @@ public static class RouteConnectivity
     public static (float Lo, float Hi) ProbeRange(Aabb objectBox, float clearance, float height, float storeyTolerance = 128f)
         => (objectBox.Min.Z - height - storeyTolerance, objectBox.Max.Z - clearance + storeyTolerance);
 
+    /// <summary>The raster <see cref="Measure"/> reads an object's window on: the object's box grown by
+    /// <paramref name="margin"/> in plan, in cells of <paramref name="step"/>, doubled until the window holds at most
+    /// <paramref name="maxCells"/>. One owner, so <see cref="FloorsTouched"/> asks the very cells Measure reads.</summary>
+    static (float MinX, float MinY, int Nx, int Ny, float Step) Window(Aabb objectBox, float margin, float step, int maxCells)
+    {
+        float minX = objectBox.Min.X - margin, maxX = objectBox.Max.X + margin;
+        float minY = objectBox.Min.Y - margin, maxY = objectBox.Max.Y + margin;
+        int nx, ny;
+        while (true)
+        {
+            nx = Math.Max(1, (int)MathF.Ceiling((maxX - minX) / step));
+            ny = Math.Max(1, (int)MathF.Ceiling((maxY - minY) / step));
+            if ((long)nx * ny <= maxCells) break;
+            step *= 2f;
+        }
+        return (minX, minY, nx, ny, step);
+    }
+
+    /// <summary>Every navmesh height under a raster cell's centre within the probe range, in query order; null when there
+    /// is none. A triangle carrying <paramref name="deletedFlag"/> is no ground. Measure's read of the ground, and
+    /// <see cref="FloorsTouched"/>'s.</summary>
+    static List<float>? HeightsAt(NavmeshIndex navs, float cx, float cy, float probeLo, float probeHi, int deletedFlag)
+    {
+        var probe = new Aabb(new Vec3(cx - 0.5f, cy - 0.5f, probeLo), new Vec3(cx + 0.5f, cy + 0.5f, probeHi), false);
+        List<float>? zs = null;
+        foreach (var hit in navs.Query(probe))
+        {
+            if ((hit.Flags & deletedFlag) != 0) continue;
+            var nav = navs.NavAt(hit.NavIndex);
+            var tri = nav.Triangles[hit.TriangleIndex];
+            var a = nav.Vertices[tri.A]; var b = nav.Vertices[tri.B]; var c = nav.Vertices[tri.C];
+            if (HeightAt(a, b, c, cx, cy) is not { } z) continue;
+            if (z < probeLo || z > probeHi) continue;
+            (zs ??= new List<float>()).Add(z);
+        }
+        return zs;
+    }
+
+    /// <summary>What <see cref="FloorsTouched"/> found under one object.</summary>
+    /// <param name="Cells">Raster cells of the measurement's window that hold walkable ground within the object's reach
+    /// (<see cref="ProbeRange"/>) and have some part of the object's solid over them.</param>
+    /// <param name="Floors">The ground heights asked under those cells: every navmesh height there, so a cell over two
+    /// floors counts twice.</param>
+    /// <param name="Touched">How many of those the object's solid stands in the actor column of.</param>
+    public readonly record struct FloorTouch(int Cells, int Floors, int Touched);
+
+    /// <summary>Does the object's solid stand in the actor column over ANY floor under it? <see cref="Measure"/>'s own
+    /// raster (<see cref="Window"/>), ground read (<see cref="HeightsAt"/>, the same probe range), floor
+    /// (<see cref="FloorUnder"/>, on <paramref name="floorAt"/>) and column (<see cref="ColumnOver"/>, tested with
+    /// <see cref="MeshColumnIndex.BlocksColumn"/>), asked of every navmesh height under a cell and not only of the one a
+    /// storey takes. Measure chains the window's heights into storeys and gives each cell the height nearest its storey's
+    /// middle, so which floor a cell stands on depends on every other height in the window: more ground can move a cell
+    /// to another floor and so touch fewer cells. But on any ground whose triangles are among <paramref name="navs"/>'
+    /// (a navcut's cut of it, or that cut with triangles restored), whatever storeys it forms, judged or not, each
+    /// cell's floor is one of the heights asked here. So nothing touched here means Measure touches no cell on any such
+    /// ground; something touched means only that it may. The parameters are Measure's and must be given as Measure is
+    /// given them. A cell no part of the solid is over (<see cref="MeshColumnIndex.AnyOver"/>) is not read at all.</summary>
+    public static FloorTouch FloorsTouched(NavmeshIndex navs, MeshColumnIndex obj, Aabb objectBox,
+                                           float margin, float step, float clearance, float height,
+                                           float storeyTolerance = 128f, int maxCells = 16384, int deletedFlag = 0x08,
+                                           Func<float, float, float, float>? floorAt = null)
+    {
+        if (objectBox.IsEmpty) return default;
+        (float minX, float minY, int nx, int ny, step) = Window(objectBox, margin, step, maxCells);
+        var (probeLo, probeHi) = ProbeRange(objectBox, clearance, height, storeyTolerance);
+        int cells = 0, floors = 0, touched = 0;
+        for (int j = 0; j < ny; j++)
+            for (int i = 0; i < nx; i++)
+            {
+                // the cell's plan rectangle is the column's at any height, so the buckets asked are the ones BlocksColumn reads
+                if (!obj.AnyOver(ColumnOver(minX, minY, step, i, j, 0f, clearance, height))) continue;
+                var (cx, cy) = CellCentre(minX, minY, step, i, j);
+                if (HeightsAt(navs, cx, cy, probeLo, probeHi, deletedFlag) is not { } zs) continue;
+                cells++;
+                foreach (var z in zs)
+                {
+                    floors++;
+                    if (obj.BlocksColumn(ColumnOver(minX, minY, step, i, j, FloorUnder(minX, minY, step, i, j, z, floorAt), clearance, height))) touched++;
+                }
+            }
+        return new FloorTouch(cells, floors, touched);
+    }
+
+    /// <summary>The centre of raster cell (<paramref name="i"/>, <paramref name="j"/>) in plan: where a cell's ground
+    /// heights and its floor are read.</summary>
+    static (float X, float Y) CellCentre(float minX, float minY, float step, int i, int j) => (minX + (i + 0.5f) * step, minY + (j + 0.5f) * step);
+
+    /// <summary>The floor the actor band stands on over raster cell (<paramref name="i"/>, <paramref name="j"/>) whose
+    /// ground is at navmesh height <paramref name="navZ"/>: the physical floor <paramref name="floorAt"/> gives at the
+    /// cell's centre on that height, or the navmesh itself when the caller gave no floor. One owner (RN0-3):
+    /// <see cref="MeasureStorey"/> and <see cref="FloorsTouched"/> both read the floor here, so the gate that dismisses
+    /// an object and the measurement it stands in for cannot come to read it differently.</summary>
+    static float FloorUnder(float minX, float minY, float step, int i, int j, float navZ, Func<float, float, float, float>? floorAt)
+    {
+        if (floorAt is null) return navZ;
+        var (cx, cy) = CellCentre(minX, minY, step, i, j);
+        return floorAt(cx, cy, navZ);
+    }
+
+    /// <summary>The actor column over raster cell (<paramref name="i"/>, <paramref name="j"/>) standing on
+    /// <paramref name="floor"/> (<see cref="FloorUnder"/>): the cell whole in plan, from <paramref name="clearance"/> to
+    /// <paramref name="height"/> above the floor. One owner (RN0-3), for the same reason.</summary>
+    static Aabb ColumnOver(float minX, float minY, float step, int i, int j, float floor, float clearance, float height)
+    {
+        float x0 = minX + i * step, y0 = minY + j * step;
+        return new Aabb(new Vec3(x0, y0, floor + clearance), new Vec3(x0 + step, y0 + step, floor + height), false);
+    }
+
     public static RouteFacts Measure(NavmeshIndex navs, MeshColumnIndex obj, Aabb objectBox,
                                      float margin, float step, float clearance, float height, float[] ladder,
                                      float storeyTolerance = 128f, int maxCells = 16384, int deletedFlag = 0x08,
@@ -252,16 +360,7 @@ public static class RouteConnectivity
         if (objectBox.IsEmpty) return Unjudged("object box is empty", ladder, step);
         if (ladder.Length == 0 || ladder[0] != 0f) throw new ArgumentException("the clearance ladder must start at 0", nameof(ladder));
 
-        float minX = objectBox.Min.X - margin, maxX = objectBox.Max.X + margin;
-        float minY = objectBox.Min.Y - margin, maxY = objectBox.Max.Y + margin;
-        int nx, ny;
-        while (true)
-        {
-            nx = Math.Max(1, (int)MathF.Ceiling((maxX - minX) / step));
-            ny = Math.Max(1, (int)MathF.Ceiling((maxY - minY) / step));
-            if ((long)nx * ny <= maxCells) break;
-            step *= 2f;
-        }
+        (float minX, float minY, int nx, int ny, step) = Window(objectBox, margin, step, maxCells);
         if (nx < 4 || ny < 4) return Unjudged("window too small to resolve a corridor", ladder, step);
 
         // ---- 1. the ground: every navmesh height under every cell, within the object's REACH ----
@@ -275,20 +374,9 @@ public static class RouteConnectivity
         for (int j = 0; j < ny; j++)
             for (int i = 0; i < nx; i++)
             {
-                float cx = minX + (i + 0.5f) * step, cy = minY + (j + 0.5f) * step;
-                var probe = new Aabb(new Vec3(cx - 0.5f, cy - 0.5f, probeLo), new Vec3(cx + 0.5f, cy + 0.5f, probeHi), false);
-                List<float>? zs = null;
-                foreach (var hit in navs.Query(probe))
-                {
-                    if ((hit.Flags & deletedFlag) != 0) continue;
-                    var nav = navs.NavAt(hit.NavIndex);
-                    var tri = nav.Triangles[hit.TriangleIndex];
-                    var a = nav.Vertices[tri.A]; var b = nav.Vertices[tri.B]; var c = nav.Vertices[tri.C];
-                    if (HeightAt(a, b, c, cx, cy) is not { } z) continue;
-                    if (z < probeLo || z > probeHi) continue;
-                    (zs ??= new List<float>()).Add(z);
-                    allZ.Add(z);
-                }
+                var (cx, cy) = CellCentre(minX, minY, step, i, j);
+                var zs = HeightsAt(navs, cx, cy, probeLo, probeHi, deletedFlag);
+                if (zs is not null) allZ.AddRange(zs);
                 candidates[j * nx + i] = zs!;
             }
         if (allZ.Count < 4) return Unjudged("no walkable ground in the window", ladder, step);
@@ -372,7 +460,7 @@ public static class RouteConnectivity
         {
             physZ = new float[nx * ny];
             for (int k = 0; k < state.Length; k++)
-                if (state[k] == FreeCell) physZ[k] = floorAt(minX + (k % nx + 0.5f) * step, minY + (k / nx + 0.5f) * step, floorZ[k]);
+                if (state[k] == FreeCell) physZ[k] = FloorUnder(minX, minY, step, k % nx, k / nx, floorZ[k], floorAt);
         }
 
         // ---- 3. the object: mark the cells whose actor column it stands in ----
@@ -382,9 +470,7 @@ public static class RouteConnectivity
             {
                 int k = j * nx + i;
                 if (state[k] != FreeCell) continue;
-                float x0 = minX + i * step, y0 = minY + j * step;
-                var col = new Aabb(new Vec3(x0, y0, physZ[k] + clearance), new Vec3(x0 + step, y0 + step, physZ[k] + height), false);
-                if (obj.BlocksColumn(col)) { state[k] = BlockedCell; touched++; }
+                if (obj.BlocksColumn(ColumnOver(minX, minY, step, i, j, physZ[k], clearance, height))) { state[k] = BlockedCell; touched++; }
             }
 
         // ---- 4. with vs without, per clearance rung ----
