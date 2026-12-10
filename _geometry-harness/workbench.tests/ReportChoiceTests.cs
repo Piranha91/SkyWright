@@ -394,7 +394,11 @@ public sealed class ReportChoiceTests
         try
         {
             Assert.Null(ReportChoice.PluginsChecked(bundle));   // no plan
-            File.WriteAllText(Path.Combine(bundle, "plan.json"), """{ "arms": [ { "armId": "combined", "candidateFile": "candidate-01.json" } ] }""");
+            // B0c: the plan as runcontrol writes it for a scan (seen in a real scan's bundle/evidence/plan.json): its arms are
+            // baseline and candidate-01, and only the candidate's provenance says which is the combined arm
+            File.WriteAllText(Path.Combine(bundle, "plan.json"), """{ "arms": [ { "armId": "baseline", "candidateFile": "candidate-00-baseline.json" }, { "armId": "candidate-01", "candidateFile": "candidate-01.json" } ] }""");
+            File.WriteAllText(Path.Combine(bundle, "candidates", "candidate-00-baseline.json"),
+                "{ \"SchemaVersion\": 1, \"Plugins\": [], \"Provenance\": { \"arm\": \"without-selection\" } }");
             Record(null);
             Assert.Null(ReportChoice.PluginsChecked(bundle));   // mods as the profile has them
             Record("""[ { "mod": "Multi", "kept": ["Main.esp"], "leftOut": ["Lib.esm"], "switchedOn": [], "modOff": false, "looseFiles": true }, { "mod": "Two", "kept": ["B.esp", "C.esm"], "leftOut": ["D.esp"], "switchedOn": [], "modOff": false, "looseFiles": true } ]""");

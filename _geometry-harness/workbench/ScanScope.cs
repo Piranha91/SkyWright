@@ -195,13 +195,35 @@ internal static class ReportChoice
     /// bundle with no combined arm. A candidate that cannot be read says so.</summary>
     internal static string? PluginsChecked(string resultsDir) => PluginsCheckedParts(resultsDir).Full;
 
+    /// <summary>The bundle's candidate file of the arm runcontrol made as the profile with the ticked mods (its provenance's
+    /// "arm" is "combined"), whatever the plan calls that arm; null when no arm's candidate says so (a lab bundle).</summary>
+    static string? CombinedCandidate(string bundle)
+    {
+        using var p = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(bundle, "plan.json")));
+        foreach (var a in p.RootElement.GetProperty("arms").EnumerateArray())
+        {
+            if (!a.TryGetProperty("armId", out var id) || id.GetString() is not { } arm) continue;
+            string file = BundleConflicts.CandidateFile(bundle, arm);
+            System.Text.Json.JsonDocument c;
+            try { c = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file)); }
+            catch (System.Text.Json.JsonException) { return file; }   // a candidate that cannot be read: the caller says so
+            using var _ = c;
+            if (c.RootElement.TryGetProperty("Provenance", out var prov) && prov.ValueKind == System.Text.Json.JsonValueKind.Object
+                && prov.TryGetProperty("arm", out var which) && which.ValueKind == System.Text.Json.JsonValueKind.String && which.GetString() == "combined")
+                return file;
+        }
+        return null;
+    }
+
     /// <summary><see cref="PluginsChecked"/> with the part a narrow line shows: its first sentence, which plugins were checked
     /// (SkyWright.Core.ScanPlugins.HeadlineLead), the whole of it going behind the line's tooltip. Both null as there.</summary>
     internal static (string? Shown, string? Full) PluginsCheckedParts(string resultsDir)
     {
         if (Up(resultsDir, "plan.json") is not { } plan) return (null, null);
         string bundle = Path.GetDirectoryName(plan)!, cand;
-        try { cand = BundleConflicts.CandidateFile(bundle, "combined"); }
+        // B0c: a scan's plan names its arms baseline and candidate-01, never "combined"; the combined arm is the candidate
+        // whose provenance says so (runcontrol's Candidates.Files writes "arm": "combined" there)
+        try { if (CombinedCandidate(bundle) is { } c) cand = c; else return (null, null); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException or KeyNotFoundException) { return (null, null); }
         try
         {
