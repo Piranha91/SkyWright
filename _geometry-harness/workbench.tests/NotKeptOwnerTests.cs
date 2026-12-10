@@ -169,8 +169,9 @@ public class NotKeptOwnerTests : IDisposable
         {
             using (Hold())
             {
-                ViewChoices.FarGrid = true;
+                Assert.True(ViewChoices.FarGrid);                                // nothing restored: the default, on
                 ViewChoices.FarGrid = false;
+                ViewChoices.FarGrid = true;                                      // back to what the session started with
                 Pump();
                 Assert.Equal("Far grid not saved yet: " + Held, Line);
             }
