@@ -286,6 +286,63 @@ internal static class Shell
 
     static ScenesView? Store(ScenesView? view, ViewFrom from) { _view = (view, from); return view; }
 
+    /// <summary>W1f (Codex Q21, WC-4): the Start tab's count of what the scan found (<see cref="Found"/>, which no switch
+    /// moves) against what the In the world list draws of it now (<see cref="Listed"/>), and, by kind, every one it does not
+    /// draw: marked as intended and hidden, other issues folded in their place, other issues in places with only other
+    /// issues, other issues tied to no place. Found is Listed plus the four. The mod's own issues and rows that cannot be
+    /// sorted (under "Everything"), headings, folds, rows held inside a clash and the not-compared line add nothing.</summary>
+    internal sealed record ListAccount(int Found, int Listed, int Intended, int Folded, int PlacesOnly, int Unplaced);
+
+    /// <summary>The list's account now (<see cref="ListAccount"/>), from the same list model the window draws; null with no
+    /// results open.</summary>
+    internal static ListAccount? AccountNow()
+    {
+        if (Bundle is null) return null;
+        int found = Launcher.ClashCounts(Bundle.Checks, HeldNow()).Total;
+        static bool Clash(FindingRow f) => f.Standing == RowScope.Conflict && f.Role != "counted, not a clash";
+        if (ViewNow() is not { } v)
+        {
+            var shown = ReviewList.For(new LiveSurface(), Visible, Standings, ShowDecided);
+            int rows = shown.Count(e => e.Row.Row.Standing == RowScope.Conflict);
+            return new(found, rows, Visible.Count(r => r.Row.Standing == RowScope.Conflict) - rows, 0, 0, 0);
+        }
+        var fByRank = Findings.GroupBy(f => f.Rank).ToDictionary(g => g.Key, g => g.First());
+        var byRank = Ranked.GroupBy(r => r.Rank).ToDictionary(g => g.Key, g => g.First());
+        int listed = 0, intended = 0, folded = 0;
+        var inScenes = new HashSet<int>();
+        foreach (var sv in v.Scenes)
+        {
+            var shownRanks = sv.Rows.Select(e => e.Row.Rank).ToHashSet();
+            listed += sv.Rows.Count(e => e.Row.Row.Standing == RowScope.Conflict);
+            intended += sv.Scene.Clusters.SelectMany(c => c.Ranks).Count(r => !shownRanks.Contains(r) && byRank.TryGetValue(r, out var x) && x.Row.Standing == RowScope.Conflict);
+            int show = ExpandedScenes.Contains(sv.Scene.Number) ? sv.Scene.FindingRanks.Count : Math.Min(sv.Scene.FindingRanks.Count, ReviewList.FindingsFoldAt);
+            listed += sv.Scene.FindingRanks.Take(show).Count(r => fByRank.TryGetValue(r, out var f) && Clash(f.Row));
+            folded += sv.Scene.FindingRanks.Skip(show).Count(r => fByRank.TryGetValue(r, out var f) && Clash(f.Row));
+            inScenes.UnionWith(sv.Scene.FindingRanks);
+        }
+        var held = v.Holding.Values.SelectMany(h => h.Also).Select(a => a.Rank).ToHashSet();
+        var rest = Findings.Where(f => !inScenes.Contains(f.Rank) && !held.Contains(f.Rank) && Clash(f.Row)).ToList();
+        return new(found, listed, intended, folded, rest.Count(f => f.Row.Clickable), rest.Count(f => !f.Row.Clickable));
+    }
+
+    /// <summary>W1f (Codex Q21): the line above the list when it draws fewer of the clashes found than the Start tab counts:
+    /// "2 of the 3 clashes found are listed here"; null when it draws them all.</summary>
+    internal static string? ListedLine(ListAccount a) =>
+        a.Listed >= a.Found ? null : $"{N(a.Listed)} of the {N(a.Found)} clashes found are listed here";
+
+    /// <summary>Why, behind the line's "?": each kind it does not list, and the switch or click that lists it.</summary>
+    internal static string ListedWhy(ListAccount a)
+    {
+        var parts = new List<string>();
+        if (a.Intended > 0) parts.Add($"{N(a.Intended)} marked as intended (tick \"show clashes marked as intended\" to list {(a.Intended == 1 ? "it" : "them")})");
+        if (a.Folded > 0) parts.Add($"{N(a.Folded)} other {(a.Folded == 1 ? "issue" : "issues")} folded in {(a.Folded == 1 ? "its" : "their")} place (click its \"more other issues\" line)");
+        if (a.PlacesOnly > 0) parts.Add($"{N(a.PlacesOnly)} in places with only other issues (tick \"show places with only other issues\")");
+        if (a.Unplaced > 0) parts.Add($"{N(a.Unplaced)} other {(a.Unplaced == 1 ? "issue" : "issues")} not tied to one place (the Other issues tab lists {(a.Unplaced == 1 ? "it" : "them")})");
+        return $"The Start tab counts every clash this scan found; switches here do not change that number. Not listed now: {string.Join("; ", parts)}.";
+    }
+
+    static string N(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>Per check, the Findings rows held inside a conflict row the list shows now (item 34).</summary>
     internal static IReadOnlyDictionary<string, int> HeldNow() => ViewNow()?.Held ?? new Dictionary<string, int>();
 
@@ -835,6 +892,15 @@ internal static class Shell
         var from = ViewInputs();
         var built = ReviewList.ScenesViewFor(live, Standings, ShowDecided, ShowFindingsOnly);
         Store(Bundle is null ? null : built, from);
+        // W1f (Codex Q21): when the list draws fewer of the clashes found than the Start tab counts, one line says how many it
+        // draws, and why the rest are not listed behind its "?"
+        if (AccountNow() is { } account && ListedLine(account) is { } listedLine)
+        {
+            var said = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            said.Inlines.Add(new System.Windows.Documents.Run(listedLine));
+            said.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(ListedWhy(account))) { BaselineAlignment = BaselineAlignment.Center });
+            ConflictList.Items.Add(new ListBoxItem { Content = said, Foreground = Brushes.DarkGray, Tag = "listed here", Focusable = false });
+        }
         if (built is { } view)
         {
             // Findings indexed by rank once; long runs folded; findings-only cells counted unless the toggle lists them

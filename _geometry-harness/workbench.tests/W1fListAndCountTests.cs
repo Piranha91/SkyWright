@@ -45,7 +45,11 @@ public sealed class W1fListAndCountTests
 
     /// <summary>One drawing of the list under one set of switches, by what each item is.</summary>
     internal sealed record Seen(string Switches, int N, List<string> Mine, List<string> Others, int? OthersHeading, string Box, List<string> Lines,
-                                List<(string Section, int Said, int Under)> Sections, int NotComparedDrawn, JsonElement State, List<string> SceneTips);
+                                List<(string Section, int Said, int Under)> Sections, int NotComparedDrawn, JsonElement State, List<string> SceneTips)
+    {
+        /// <summary>The words behind the "listed here" line's "?", or null with no such line.</summary>
+        internal string? ListedWhy { get; init; }
+    }
 
     static (string Text, bool Wraps) Words(object? content) => content switch
     {
@@ -107,7 +111,11 @@ public sealed class W1fListAndCountTests
                 var tips = items.Where(i => i.Tag is Scene).Select(i => i.ToolTip as string ?? "").ToList();
                 seen = new Seen($"box {(box ? "on" : "off")}, intended {(decided ? "shown" : "hidden")}, other-issue places {(findingsOnly ? "shown" : "hidden")}",
                     Launcher.ClashCounts(Shell.Bundle!.Checks, Shell.HeldNow()).Total, mine, others, othersHeading, Words(boxControl.Content).Text, lines,
-                    sections, ncDrawn, state, tips);
+                    sections, ncDrawn, state, tips)
+                {
+                    ListedWhy = items.Where(i => Equals(i.Tag, "listed here")).Select(i => ((TextBlock)i.Content).Inlines.OfType<System.Windows.Documents.InlineUIContainer>()
+                        .Select(c => (c.Child as Button)?.ToolTip as string).FirstOrDefault()).FirstOrDefault(),
+                };
             }
             catch (Exception ex) { failed = ex; }
         });
@@ -237,6 +245,37 @@ public sealed class W1fListAndCountTests
         });
     }
 
+    /// <summary>Codex Q21's walk on the accepted real w1d-scan: C.esp x D.esp (a clash between two unticked mods' plugins that
+    /// appears only with S) marked intended through the app's decisions file. The Start tab still counts 3 found; the list
+    /// draws 2 of S's clashes and says "2 of the 3 clashes found are listed here", with why behind its "?"; with "show clashes
+    /// marked as intended" ticked, or with the mark needing reconsideration (the row reads differently now), it draws 3 and
+    /// says nothing more. The box's section is not changed by any of it.</summary>
+    [Fact]
+    public void W1f_a_clash_marked_intended_is_still_found_and_said_not_listed()
+    {
+        OnScan("other-mods/w1d-scan.zip", ReportMode.LoadOrder, (work, _) =>
+        {
+            var cd = Assert.Single(Shell.Ranked, r => new[] { r.Row.A, r.Row.B }.Order(StringComparer.Ordinal).SequenceEqual(new[] { "C.esp", "D.esp" }));
+            MarkIntended(work, new[] { cd });
+            var hid = Draw(false, false, false);
+            Assert.True(hid.N == 3 && hid.Mine.Count == 2 && !hid.Mine.Contains(RowId(cd.Row)), "marked intended and hidden: " + Show(hid));
+            Assert.Contains("2 of the 3 clashes found are listed here", hid.Lines);
+            Assert.Equal(new Shell.ListAccount(3, 2, 1, 0, 0, 0), Shell.AccountNow());
+            Assert.Equal("The Start tab counts every clash this scan found; switches here do not change that number. "
+                         + "Not listed now: 1 marked as intended (tick \"show clashes marked as intended\" to list it).", hid.ListedWhy);
+            var boxOn = Draw(true, false, false);
+            Assert.True(boxOn.N == 3 && boxOn.Mine.SequenceEqual(hid.Mine) && boxOn.Others.Count == 1, "box on: " + Show(boxOn));
+            var shown = Draw(false, true, false);
+            Assert.True(shown.N == 3 && shown.Mine.Count == 3 && shown.Mine.Contains(RowId(cd.Row)), "intended shown: " + Show(shown));
+            Assert.DoesNotContain(shown.Lines, l => l.EndsWith("listed here", StringComparison.Ordinal));
+            File.Delete(Path.Combine(work, DecisionStore.FileName));
+            MarkIntended(work, new[] { cd }, stale: true);
+            var again = Draw(false, false, false);
+            Assert.True(again.N == 3 && again.Mine.Count == 3 && again.Mine.Contains(RowId(cd.Row)), "the mark needs reconsideration: " + Show(again));
+            Assert.DoesNotContain(again.Lines, l => l.EndsWith("listed here", StringComparison.Ordinal));
+        });
+    }
+
     [Theory]
     [MemberData(nameof(Scans))]
     public void W1f_the_start_count_and_the_list_account_for_the_same_clashes_by_identity(string scan, string report)
@@ -280,6 +319,12 @@ public sealed class W1fListAndCountTests
                     Assert.True(missing.Count == 0, $"count {s.N}, {drawn.Count} lines: counted and neither drawn nor stated: {string.Join("; ", missing)}: {where}");
                     Assert.True(accounted.Count == accounted.Distinct().Count(), "a clash is both drawn and stated hidden: " + where);
                     Assert.Empty(s.Mine.Except(counted).Where(id => Shell.Ranked.Any(r => RowId(r.Row) == id && r.Row.Standing == RowScope.Conflict)));
+                    // the list says how many of N it draws when it draws fewer, by the same identities (Q21's "V listed here")
+                    var acc = Shell.AccountNow()!;
+                    Assert.True(acc.Found == s.N && acc.Listed == drawn.Count && acc.Intended == hidden.Count && acc.Folded == folded.Count
+                                && acc.PlacesOnly + acc.Unplaced == lined.Count, $"the list's account {acc} against {drawn.Count} drawn, {hidden.Count} hidden, {folded.Count} folded, {lined.Count} in a line: {where}");
+                    Assert.Equal(drawn.Count < s.N ? $"{drawn.Count} of the {s.N} clashes found are listed here" : null,
+                                 s.Lines.FirstOrDefault(l => l.EndsWith("clashes found are listed here", StringComparison.Ordinal)));
                     // the places' hidden counts, said in their headings' tooltips, add up to the hidden identities
                     int saidHidden = s.SceneTips.Sum(t => System.Text.RegularExpressions.Regex.Match(t, @"(\d+) hidden \(decided intentional\)") is { Success: true } h
                         ? int.Parse(h.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0);

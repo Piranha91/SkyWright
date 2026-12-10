@@ -1034,7 +1034,8 @@ internal static class StartPage
     internal static string? CountWhy(string mod, int? clashes)
     {
         if (clashes is not { } n || n == 0 || Shell.Bundle?.Scope is not { } scope) return null;
-        int k = Shell.Ranked.Count(r => scope.OnlyAppearsWith(r.Row));
+        // W1f (Codex Q21): "K of N" counts among the same rows N counts (the mod's clashes, never its own issues)
+        int k = Shell.Ranked.Count(r => r.Row.Standing == RowScope.Conflict && scope.OnlyAppearsWith(r.Row));
         if (k == 0) return null;
         return k == 1 ? $"1 of the {n} is a clash between other plugins that appears only with {mod} in your load order."
                       : $"{k} of the {n} are clashes between other plugins that appear only with {mod} in your load order.";
