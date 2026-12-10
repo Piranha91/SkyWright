@@ -101,8 +101,7 @@ internal static class Shell
         {
             PartnerFor = null;
             Current?.NavRowOpened();   // C9: the last row's selection, marks and key entries go
-            _ = OpenNavRow(nav, f.Row.A, f.Row.B, f.Row.Cell);   // a row naming one plugin draws its version alone (C7)
-            return;
+            _ = OpenNavRow(nav, f.Row.A, f.Row.B, f.Row.Cell);   // a row naming one plugin draws its version alone (C7)            return;
         }
         PartnerFor = PairOf(f.Row.RefKey, f.Row.OtherKey);
         OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route, f.Row.RouteClosed);
@@ -1420,36 +1419,53 @@ internal static class Shell
 
     /// <summary>A second place to mark when the next landing happens (a lighting row's gone fixture), and what it marks.</summary>
     internal static (System.Numerics.Vector3 At, string What)? PendingPoint;
-    /// <summary>Item 48: the navmesh and its two plugins the next scene draws, when a navmesh row asked for another cell.</summary>
-    internal static (FormKey Nav, string First, string Second)? PendingNav;
+    /// <summary>Item 48: a navmesh comparison asked for, and the scene request it was asked with (RU1-1, Codex Q9): it is
+    /// drawn only in the scene that answers that very request. <paramref name="Second"/> null or the first: one version.</summary>
+    internal sealed record NavAsk(FormKey Nav, string First, string? Second, bool StandIn, SceneRequest? For);
+    /// <summary>Item 48: the comparison the next scene draws, when a navmesh row asked for another cell.</summary>
+    internal static NavAsk? PendingNav;
 
-    /// <summary>Item 48: open a navmesh row's cell with each plugin's version drawn over it. The navmesh check records no
-    /// cell for its rows, so the cell is the one the first plugin files the navmesh under, read from that plugin's file in
-    /// the check's load order (<see cref="NavmeshCellIn"/>).</summary>
-    static async Task OpenNavRow(FormKey nav, string first, string second, string? cell)
+    /// <summary>RU1-1, Codex Q9: the comparison the scene answering <paramref name="showing"/> draws, or null. A landing ends
+    /// any pending comparison: one asked with another request was superseded (another cell was opened before it landed).</summary>
+    internal static NavAsk? TakeNav(SceneRequest? showing)
     {
+        var pn = PendingNav; PendingNav = null;
+        return pn is not null && pn.For is not null && ReferenceEquals(pn.For, showing) ? pn : null;
+    }
+
+    /// <summary>Item 48, RU1-1: the one way a navmesh comparison starts (a navmesh row, and the state tools' nav_compare): open
+    /// the navmesh's cell, then draw each plugin's version over it. The navmesh check records no cell for its rows, so the
+    /// cell is the one the first plugin files the navmesh under, read from that plugin's file in the check's load order
+    /// (<see cref="NavmeshCellIn"/>). Never drawn into another scene: without the check's load order, or with no cell found,
+    /// it is refused in one sentence and nothing is drawn. Returns what it said.</summary>
+    internal static async Task<string> OpenNavRow(FormKey nav, string first, string? second, string? cell, bool standIn = false)
+    {
+        static string Refuse(string why) { SetBanner(why); LastLanding = "refused: " + why; return why; }
         if (BundleOrder is not { } bo)
         {
-            if (Current is { } h0 && (cell is null || string.Equals(h0.SceneCell, cell, StringComparison.OrdinalIgnoreCase))) await ShowNav(h0, nav, first, second);
-            else SetBanner("This navmesh's cell cannot be opened: the check's load order is not available.");
-            return;
+            if (cell is not null && Current is { } h0 && string.Equals(h0.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
+                return await ShowNav(h0, new NavAsk(nav, first, second, standIn, SceneDirector.Showing));
+            return Refuse(cell is null
+                ? $"Navmesh {nav} was not drawn: its cell cannot be found without the check's load order; open the check's results and its navmesh row."
+                : $"Navmesh {nav} is in cell {cell}, which cannot be opened without the check's load order; open the check's results and its navmesh row.");
         }
         if (cell is null)
         {
             try { cell = await Task.Run(() => NavmeshCellIn(LoadOrderIndexes.PathsOf(bo), nav, first)); }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException)
-            { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; return; }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException) { return Refuse(ex.Message); }
             if (cell is null)
-            {
-                var why = $"{first} has no version of navmesh {nav} in this load order, so its cell cannot be found; check that {first} is still enabled.";
-                SetBanner(why); LastLanding = "refused: " + why; return;
-            }
+                return Refuse($"{first} has no version of navmesh {nav} in this load order, so its cell cannot be found; check that {first} is still enabled.");
         }
         if (Current is { } h && !h.ReadOnly && SceneDirector.Order?.Key == bo.Key && string.Equals(h.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
-        { await ShowNav(h, nav, first, second); return; }
-        PendingNav = (nav, first, second);
-        try { SceneDirector.Request(new SceneRequest(bo, cell, null, $"to show navmesh {nav}", ReadOnly: false)); }
-        catch (InvalidOperationException ex) { PendingNav = null; SetBanner(ex.Message); }
+            return await ShowNav(h, new NavAsk(nav, first, second, standIn, SceneDirector.Showing));
+        var req = new SceneRequest(bo, cell, null, $"to show navmesh {nav}", ReadOnly: false);
+        PendingNav = new NavAsk(nav, first, second, standIn, req);
+        string said;
+        try { said = SceneDirector.Request(req); }
+        catch (InvalidOperationException ex) { PendingNav = null; return Refuse($"Navmesh {nav} is in cell {cell}, which was not opened: {ex.Message}"); }
+        // the open scene answered the request itself (the cell drawn beside it, or recentred on): draw here, now
+        if (ReferenceEquals(SceneDirector.Showing, req) && Current is { } hr && TakeNav(req) is { } here) return await ShowNav(hr, here);
+        return said;
     }
 
     /// <summary>The cell (as a FormKey) that <paramref name="plugin"/>, found among a load order's plugin files, files a
@@ -1465,11 +1481,14 @@ internal static class Shell
     internal static string? PluginFileIn(IEnumerable<string> orderPaths, string plugin) =>
         orderPaths.LastOrDefault(p => string.Equals(Path.GetFileName(p), plugin, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Draw a navmesh's two versions in the shown scene and say what was drawn.</summary>
-    internal static async Task ShowNav(WorkbenchHost h, FormKey nav, string first, string second)
+    /// <summary>Draw a navmesh's versions in the shown scene and say what was drawn. Codex Q9: drawn only while
+    /// <paramref name="h"/> is the scene shown and it still answers the request the comparison was asked with, so a late
+    /// read never draws over, or re-words the banner of, a cell opened meanwhile.</summary>
+    internal static async Task<string> ShowNav(WorkbenchHost h, NavAsk ask)
     {
-        try { await h.ShowNavVersionsAsync(nav, first, second); }   // the banner and the landing line are set where they are drawn
-        catch (Exception ex) when (ex is InvalidOperationException or IOException) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
+        bool Wanted() => ReferenceEquals(Current, h) && ReferenceEquals(SceneDirector.Showing, ask.For);
+        try { return await h.ShowNavVersionsAsync(ask.Nav, ask.First, ask.Second, ask.StandIn, Wanted); }   // the banner and the landing line are set where they are drawn
+        catch (Exception ex) when (ex is InvalidOperationException or IOException) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; return ex.Message; }
     }
     /// <summary>The route the next landing draws (a blocked-path row's path line, item 29) and the object it was opened
     /// for: every open replaces it, a refused open clears it, and a landing on any other object draws none of it.</summary>

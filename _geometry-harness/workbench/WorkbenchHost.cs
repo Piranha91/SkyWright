@@ -506,14 +506,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>Item 48: draw two plugins' versions of a navmesh over the scene, the checked mod's first, frame the camera
     /// on it, and name each colour's plugin in the key. With no other version (C7), the first alone, said why; stand-ins only
     /// for the state tool's explicit picture call (<paramref name="standIn"/>), never from a row (<see cref="NavCompare.Arrange"/>).</summary>
-    internal async Task<string> ShowNavVersionsAsync(FormKey navmesh, string first, string? second, bool standIn = false)
+    internal async Task<string> ShowNavVersionsAsync(FormKey navmesh, string first, string? second, bool standIn = false, Func<bool>? wanted = null)
     {
         var (a, whyA) = await NavmeshOf(navmesh, first);
+        NavmeshGeometry? b = null; string? whyB = null;
+        if (a is not null && !standIn && !string.IsNullOrWhiteSpace(second) && !string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
+            (b, whyB) = await NavmeshOf(navmesh, second);
+        // Codex Q9: another cell was opened while the versions were read: nothing is drawn and that cell's banner stays
+        if (wanted is not null && !wanted()) return NavSuperseded(navmesh);
         if (a is null) return whyA!;
         NavRowOpened();   // P10: whoever asks (a row or the state tools), the last clash row's selection, marks and key entries go
-        NavmeshGeometry? b = null; string? whyB = null;
-        if (!standIn && !string.IsNullOrWhiteSpace(second) && !string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
-            (b, whyB) = await NavmeshOf(navmesh, second);
         var (fv, sv, alone, said) = NavCompare.Arrange(navmesh.ToString(), first, a, second, b, whyB, standIn);
         if (sv is null) _navCompare.ShowAlone(navmesh.ToString(), fv, alone!);
         else _navCompare.Show(navmesh.ToString(), fv, sv);
@@ -522,6 +524,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         Shell.LastLanding = said; Shell.SetBanner(said);   // P1: whoever asked (a row or the state tools), the banner says what is drawn
         return said;
     }
+
+    /// <summary>Codex Q9: what a comparison overtaken by another cell's opening answers (no banner: the cell opened has it).</summary>
+    internal static string NavSuperseded(FormKey navmesh) => $"Navmesh {navmesh} was not drawn: another cell was opened while its versions were read.";
 
     /// <summary>A three-quarter view of a box in Skyrim space, as <see cref="FrameScene"/> frames a cell.</summary>
     internal void FrameBox(Vector3 min, Vector3 max)
@@ -751,7 +756,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; }
             else if (ViewLayers.TakePose(SceneDirector.Showing?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);   // the same cell again, for a layer
             else if (SceneDirector.Showing is not null) FrameScene();   // a cell asked for with no reference to land on
-            if (Shell.PendingNav is { } pn) { Shell.PendingNav = null; _ = Shell.ShowNav(this, pn.Nav, pn.First, pn.Second); }   // item 48
+            if (Shell.TakeNav(SceneDirector.Showing) is { } pn) _ = Shell.ShowNav(this, pn);   // item 48; Codex Q9: only for the request it was asked with
             ScheduleCell();   // the rest of the loaded square, once the window draws
             StartNudgeNeighbourhood();   // review F1: the scene's nudge neighbourhood, read in the background
             ApplyLod();       // distant LOD streams around the camera from the first frames
@@ -3357,7 +3362,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     PickHit? IWorkbenchScene.PickToward(FormKey key) => PickToward(key);
     string IWorkbenchScene.SetEye(FormKey key, bool shown) { var s = _viewState.SetEye(key, shown); UpdateKey(); Invalidate("eye"); return s; }
     string IWorkbenchScene.SetNavCleared() { _navCompare.Clear(); ApplyNavLayer(); Invalidate("navmesh versions"); return "The navmesh versions are no longer drawn."; }
-    Task<string> IWorkbenchScene.ShowNavVersions(FormKey navmesh, string first, string? second, bool standIn) => ShowNavVersionsAsync(navmesh, first, second, standIn);
     string IWorkbenchScene.SetDrawThrough(bool on) { var s = _viewState.SetDrawThrough(on, ClashObjects()); _throughButton.IsChecked = on; Invalidate("through"); return s; }
 
     /// <summary>Hide in front's pick (item 44): the eye's ray through the object's drawn centre when that is on screen, so

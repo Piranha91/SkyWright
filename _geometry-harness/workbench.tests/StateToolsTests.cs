@@ -851,6 +851,36 @@ public sealed class StateToolsTests : IAsyncLifetime
         Assert.Contains("is not a view operation", await Refused("workbench_act", A(("verb", "view"), ("op", "blur"))));
     }
 
+    /// <summary>RU1-1: the state tools' nav_compare, with the check's load order known and another cell's scene open
+    /// (00B4BA:Skyrim.esm), opens the cell HcWiBase.esm files the navmesh under (000902:HcWiBase.esm) through the row's own
+    /// way, and draws nothing into the open scene meanwhile.</summary>
+    [Fact]
+    public async Task RU1_1_nav_compare_opens_the_navmeshs_own_cell_not_the_open_scene()
+    {
+        using var o = new NavCompareOpenTests.NavOrder();
+        _scene.View = new ViewState(_scene.Session, () => Array.Empty<ViewProbe.RefOcclusion>());
+        var order = Shell.BundleOrder;
+        Shell.BundleOrder = o.Order;
+        // the banner's controls belong to the Shell's own UI thread (the window's), so this server's hub works on it
+        var hub = new StateHub(ShellCollection.Ui.Value, _surface) { Wait = TimeSpan.FromSeconds(5) };
+        await using var server = await StateServer.StartAsync(FreePort(), hub);
+        await using var client = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(server.Url + "/"), TransportMode = HttpTransportMode.StreamableHttp }));
+        try
+        {
+            var res = await client.CallToolAsync("workbench_act", A(("verb", "view"), ("op", "nav_compare"), ("ref", WorldTreeWorld.NavWild.ToString()), ("plugin", "HcWiBase.esm,HcWiMove.esp")));
+            var text = string.Join("\n", res.Content.OfType<TextContentBlock>().Select(c => c.Text));
+            Assert.False(res.IsError == true, text);
+            using var d = JsonDocument.Parse(text);
+            var r = d.RootElement.Clone();
+            Assert.Equal("loading cell 000902:HcWiBase.esm on profile 'P' (to show navmesh 000914:HcWiBase.esm); picking another cell stops this load.", P(r, "said").GetString());
+            var req = SceneDirector.Take();
+            Assert.Equal("000902:HcWiBase.esm", req?.Cell);
+            Assert.Same(req, Shell.PendingNav?.For);
+            Assert.Equal("HcWiMove.esp", Shell.PendingNav!.Second);
+        }
+        finally { Shell.BundleOrder = order; Shell.PendingNav = null; SceneDirector.Take(); }
+    }
+
     // I1g: originals on the wire, and a stage while they show puts the edits back
     [Fact]
     public async Task I1g_show_original_through_the_state_tools_and_a_stage_while_showing_clears_it()

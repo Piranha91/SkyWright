@@ -94,9 +94,9 @@ internal interface IWorkbenchScene
     /// and Draw through; one sentence saying what was done.</summary>
     string SetEye(FormKey key, bool shown) => throw new InvalidOperationException("this scene has no key to switch objects off in.");
     string SetDrawThrough(bool on) => throw new InvalidOperationException("this scene cannot draw objects through what covers them.");
-    /// <summary>Item 48: draw two plugins' versions of a navmesh (the same plugin twice: a stand-in second version).</summary>
+    /// <summary>Item 48: clear a navmesh comparison. One is drawn only through <see cref="Shell.OpenNavRow"/> (RU1-1), which
+    /// opens the navmesh's own cell first.</summary>
     string SetNavCleared() => "no navmesh versions are drawn.";
-    Task<string> ShowNavVersions(FormKey navmesh, string first, string? second, bool standIn) => throw new InvalidOperationException("this scene cannot draw a navmesh's versions.");
     /// <summary>Undo a written edit by removing its override from its patch; one sentence saying what was done.</summary>
     Task<string> RevertWrittenAsync(FormKey key) => throw new InvalidOperationException("this scene has no write target to remove a written edit with; open it from the launcher's profile.");
     /// <summary>The folder of a patch this session wrote, by its plugin name; null when not known.</summary>

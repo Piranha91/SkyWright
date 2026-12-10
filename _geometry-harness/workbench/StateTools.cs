@@ -329,8 +329,9 @@ internal sealed class StateTools
                     if (refKey is null || Key(refKey, out var nwhy) is not { } nk) return Refuse("nav_compare needs ref, the navmesh's FormKey.");
                     var names = (plugin ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
                     if (names.Length is < 1 or > 2) return Refuse("nav_compare needs plugin: the two plugins, as \"first.esp,second.esp\", or one for two stand-in versions made from its own, for a picture.");
-                    // one plugin: two stand-ins for a picture, asked for here explicitly; a row never draws one (C7)
-                    said = await sc.ShowNavVersions(nk, names[0], names.Length == 2 ? names[1] : null, standIn: names.Length == 1); break;
+                    // one plugin: two stand-ins for a picture, asked for here explicitly; a row never draws one (C7). RU1-1: the
+                    // row's own way, which opens the navmesh's cell first and never draws into another scene
+                    said = await Shell.OpenNavRow(nk, names[0], names.Length == 2 ? names[1] : null, cell: null, standIn: names.Length == 1); break;
                 }
                 case "nav_clear": said = sc.SetNavCleared(); break;
                 case "camera":
