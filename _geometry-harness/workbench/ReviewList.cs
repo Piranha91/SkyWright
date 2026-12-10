@@ -126,8 +126,10 @@ internal static class ReviewList
         var items = new List<ListItem>();
         foreach (var sv in v.Scenes)
         {
+            // W1i (rule 3): a place's heading is drawn only with a line under it (a place whose only rows are hidden as
+            // marked intended draws nothing); it is put in front of its lines once they are known
+            int at = items.Count;
             // the heading names the scene only; its counts are its tooltip (item 22)
-            items.Add(new ListItem("header", sv.Title, sv.Scene, sv.Header));
             // one section per kind of clash, each row naming only what takes part (item 26), numbered within its section
             // (correction 13: both lists number their rows the same way)
             foreach (var g in sv.Rows.GroupBy(e => e.Row.Row.Kind))
@@ -154,6 +156,7 @@ internal static class ReviewList
             }
             if (show < fr.Count)
                 items.Add(new ListItem("fold", $"   {fr.Count - show} more other issues in this place (click to show them)", new FoldTag(sv.Scene.Number)));
+            if (items.Count > at) items.Insert(at, new ListItem("header", sv.Title, sv.Scene, sv.Header));
         }
         if (v.FindingsOnlyCells > 0)
             items.Add(new ListItem("count", $"{v.FindingsOnlyCells} more {S(v.FindingsOnlyCells, "place has", "places have")} only other issues ({v.FindingsOnlyRows} {S(v.FindingsOnlyRows, "row", "rows")}).", null,

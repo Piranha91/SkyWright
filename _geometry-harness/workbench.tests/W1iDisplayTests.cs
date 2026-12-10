@@ -117,4 +117,104 @@ public sealed class W1iDisplayTests
         });
         Assert.True(wrong.Count == 0, "W1i rule 1, the owner's run copy:\n  " + string.Join("\n  ", wrong));
     }
+
+    /// <summary>The In the world list as drawn, each line with what it is: a place's heading ("place"), a row, an other issue,
+    /// a fold, or any other line ("line").</summary>
+    internal static List<(string Kind, string Text)> Drawn(bool decided, bool places)
+    {
+        var got = new List<(string, string)>();
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            Shell.ShowAll = false; Shell.ShowDecided = decided; Shell.ShowFindingsOnly = places;
+            Opened.Clear();
+            Shell.FillConflicts();
+            foreach (var i in ListOf("ConflictList").Items.OfType<ListBoxItem>())
+                got.Add((i.Tag switch { Scene => "place", RankedRow => "row", RankedFinding => "finding", FoldTag => "fold", _ => "line" },
+                         i.Content switch { TextBlock t => t.Text, var c => c?.ToString() ?? "" }));
+        });
+        return got;
+    }
+
+    /// <summary>Rule 3: the headings drawn with no row, other issue or fold under them before the next heading or the list's end.</summary>
+    static List<string> EmptyHeadings(List<(string Kind, string Text)> drawn)
+    {
+        var empty = new List<string>();
+        for (int i = 0; i < drawn.Count; i++)
+        {
+            if (drawn[i].Kind != "place") continue;
+            int j = i + 1;
+            bool under = false;
+            for (; j < drawn.Count && drawn[j].Kind != "place"; j++) under |= drawn[j].Kind is "row" or "finding" or "fold";
+            if (!under) empty.Add(drawn[i].Text);
+        }
+        return empty;
+    }
+
+    /// <summary>Rule 3 on a stand-in: with the rows in <paramref name="mark"/> marked intended and hidden, the place
+    /// <paramref name="place"/> has nothing left to draw: its heading is not drawn, with places with only other issues hidden
+    /// and shown; no heading anywhere is drawn empty; with the marked rows shown again the heading is back.</summary>
+    void NoEmptyHeading(string scan, ReportMode mode, string place, Func<RankedRow, bool> mark)
+    {
+        var wrong = new List<string>();
+        OnScan(scan, mode, (work, _) =>
+        {
+            var before = Drawn(false, true);
+            if (!before.Any(d => d.Kind == "place" && d.Text == place)) wrong.Add($"the fixture: {place} is not drawn before any row is marked");
+            var marked = Shell.Ranked.Where(mark).ToList();
+            if (marked.Count == 0) wrong.Add("the fixture: no row to mark");
+            MarkIntended(work, marked);
+            foreach (bool places in new[] { false, true })
+            {
+                var drawn = Drawn(false, places);
+                _out.WriteLine($"{scan} {mode}, places {(places ? "shown" : "hidden")}:\n  " + string.Join("\n  ", drawn.Select(d => $"[{d.Kind}] {d.Text}")));
+                foreach (var e in EmptyHeadings(drawn)) wrong.Add($"places {(places ? "shown" : "hidden")}: the heading {e} is drawn with nothing under it");
+                if (drawn.Any(d => d.Kind == "place" && d.Text == place)) wrong.Add($"places {(places ? "shown" : "hidden")}: {place} is drawn, though its rows are hidden as intended");
+            }
+            var shown = Drawn(true, true);
+            if (!shown.Any(d => d.Kind == "place" && d.Text == place)) wrong.Add($"intended shown: {place} is not drawn");
+        });
+        Assert.True(wrong.Count == 0, $"W1i rule 3, {scan}, {mode}:\n  " + string.Join("\n  ", wrong));
+    }
+
+    /// <summary>Rule 3, the case of the pictures (W1g, <c>merged</c>, on w1d-scan): C.esp x D.esp, the only row in
+    /// WhiterunBreezehome under "Only conflicts with my load order" (it holds the switch-on row of the same pair; S's own row
+    /// there is not listed in this choice), marked intended: WhiterunBreezehome has no heading.</summary>
+    [Fact]
+    public void W1i_rule_3_a_place_whose_rows_are_all_marked_intended_has_no_heading()
+        => NoEmptyHeading("standin:merged", ReportMode.LoadOrder, "WhiterunBreezehome", r => RowId(r.Row) == "row overlap|000800:c.esp|000800:d.esp");
+
+    /// <summary>Rule 3, W1h (<c>q26-hosts</c>): the two clash rows in the Sleeping Giant Inn marked intended under "Only
+    /// conflicts with my load order" (the switch-on row is held by the first of them; the own row is not listed): the place
+    /// has no heading.</summary>
+    [Fact]
+    public void W1i_rule_3_a_place_whose_clashes_and_held_rows_are_hidden_has_no_heading()
+        => NoEmptyHeading("standin:q26-hosts", ReportMode.LoadOrder, "RiverwoodSleepingGiantInn", r => r.Row.Standing == RowScope.Conflict);
+
+    /// <summary>Rule 3 on a copy of the owner's run copy (WB_RUNCOPY_BUNDLE): with every row of the scan marked intended and
+    /// hidden, each place is drawn only when an other issue of it is drawn, and no heading is empty; with the rows shown again
+    /// every place with a row is back. Gated: the run copy is not committed.</summary>
+    [WhenSetFact("WB_RUNCOPY_BUNDLE")]
+    public void W1i_rule_3_on_the_owners_run_copy()
+    {
+        var wrong = new List<string>();
+        OnScan("runcopy", ReportMode.LoadOrder, (work, _) =>
+        {
+            ShellCollection.Ui.Value.Invoke(() => { Shell.ShowDecided = true; Shell.ShowFindingsOnly = true; Shell.FillConflicts(); });
+            var scenes = Shell.ViewNow()!.Scenes.Select(s => (s.Title, Rows: s.Rows.Count, Findings: s.Scene.FindingRanks.Count)).ToList();
+            _out.WriteLine("run copy places: " + string.Join("; ", scenes.Select(s => $"{s.Title} {s.Rows} row(s), {s.Findings} other issue(s)")));
+            MarkIntended(work, Shell.Ranked);
+            foreach (bool places in new[] { false, true })
+            {
+                var drawn = Drawn(false, places);
+                _out.WriteLine($"places {(places ? "shown" : "hidden")}:\n  " + string.Join("\n  ", drawn.Select(d => $"[{d.Kind}] {d.Text}")));
+                foreach (var e in EmptyHeadings(drawn)) wrong.Add($"places {(places ? "shown" : "hidden")}: the heading {e} is drawn with nothing under it");
+                foreach (var (title, _, findings) in scenes.Where(s => s.Findings == 0))
+                    if (drawn.Any(d => d.Kind == "place" && d.Text == title)) wrong.Add($"places {(places ? "shown" : "hidden")}: {title}, with no other issue, is drawn though its rows are hidden");
+            }
+            var shown = Drawn(true, true);
+            foreach (var (title, rows, _) in scenes.Where(s => s.Rows > 0))
+                if (!shown.Any(d => d.Kind == "place" && d.Text == title)) wrong.Add($"intended shown: {title} is not drawn");
+        });
+        Assert.True(wrong.Count == 0, "W1i rule 3, the owner's run copy:\n  " + string.Join("\n  ", wrong));
+    }
 }
