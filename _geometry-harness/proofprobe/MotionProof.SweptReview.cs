@@ -197,17 +197,17 @@ static partial class MotionProof
         // Keys the evaluator cannot interpret refuse the motion where it is read, with one sentence naming the key; the cube at
         // 45 degrees lies on the sweep the readable keys describe (0 -> 90 degrees over [0, 1]). Unfixed, an unusable key posed and
         // bounded as NaN, which every comparison reads as clear.
-        const string Cannot = ", so its motion cannot be bounded; correct or remove the key in the mesh";
+        const string Cannot = ", so SkyWright cannot tell where the node moves; fix or delete that key in NifSkope";
         Case(check, "S4-2 a zero quaternion key: refused, naming the key", () =>
         {
             var (decision, detail) = ArcContact(Quats(QK(0, Z(0)), QK(0.5f, new Quaternion(0, 0, 0, 0)), QK(1, Z(90))), 1, 45);
-            return (decision == "refused" && detail == "quaternion key 2 (time 0.5) on 'Mover' (sequence 'Turn') has zero length" + Cannot, detail);
+            return (decision == "refused" && detail == "Rotation key 1 of node 'Mover' in sequence 'Turn' (time 0.5, keys numbered from 0 as NifSkope lists them) is all zeros, which is not a rotation" + Cannot, detail);
         });
 
         Case(check, "S4-3a a NaN in a quaternion key: refused, naming the key", () =>
         {
             var (decision, detail) = ArcContact(Quats(QK(0, Z(0)), QK(0.5f, new Quaternion(float.NaN, 0, 0, 1)), QK(1, Z(90))), 1, 45);
-            return (decision == "refused" && detail == "quaternion key 2 (time 0.5) on 'Mover' (sequence 'Turn') has a non-finite value" + Cannot, detail);
+            return (decision == "refused" && detail == "Rotation key 1 of node 'Mover' in sequence 'Turn' (time 0.5, keys numbered from 0 as NifSkope lists them) is not a finite number" + Cannot, detail);
         });
 
         Case(check, "S4-3b a NaN in a translation key: refused, naming the key", () =>
@@ -215,13 +215,13 @@ static partial class MotionProof
             var data = Quats(QK(0, Z(0)), QK(1, Z(90)));
             data.Translations = VG(KeyType.LINEAR_KEY, (0f, Vector3.Zero), (0.5f, new Vector3(float.NaN, 0, 0)), (1f, Vector3.Zero));
             var (decision, detail) = ArcContact(data, 1, 45);
-            return (decision == "refused" && detail == "translation key 2 (time 0.5) on 'Mover' (sequence 'Turn') has a non-finite value" + Cannot, detail);
+            return (decision == "refused" && detail == "Translation key 1 of node 'Mover' in sequence 'Turn' (time 0.5, keys numbered from 0 as NifSkope lists them) is not a finite number" + Cannot, detail);
         });
 
         Case(check, "S4-4 quaternion key times that go backwards: refused, naming the key", () =>
         {
             var (decision, detail) = ArcContact(Quats(QK(0, Z(0)), QK(1, Z(90)), QK(0.5f, Z(45))), 1, 45);
-            return (decision == "refused" && detail == "quaternion key 3 (time 0.5) on 'Mover' (sequence 'Turn') is earlier than the key before it (time 1)" + Cannot, detail);
+            return (decision == "refused" && detail == "Rotation key 2 of node 'Mover' in sequence 'Turn' (time 0.5, keys numbered from 0 as NifSkope lists them) is earlier than the key before it (time 1)" + Cannot, detail);
         });
 
         Case(check, "S4-5 clean keys 0, 45, 45 degrees at 0, 1, 2, cube at 67.5 degrees (control): never", () =>
@@ -311,7 +311,7 @@ static partial class MotionProof
         // sequence before it is read, so the mesh then read as a certified (switch) or wind-labelled box. Fixture: Rig's "Mover" (the
         // quad x 99..101) with one sequence "Open" whose second quaternion key has zero length, plus a static "Frame"; 2a adds a
         // NiSwitchNode "Sw" with a shape "Short" [0,10]^3, 2b sets Tree_Anim on "Frame". The motion is refused with the key's sentence.
-        const string ZeroKeyOpen = "quaternion key 2 (time 0.5) on 'Mover' (sequence 'Open') has zero length" + Cannot;
+        const string ZeroKeyOpen = "Rotation key 1 of node 'Mover' in sequence 'Open' (time 0.5, keys numbered from 0 as NifSkope lists them) is all zeros, which is not a rotation" + Cannot;
         byte[] ZeroKeyRig(Action<NiflySharp.NifFile, NiNode> extra) =>
             Rig(MrQuadY0(99, 101, -1, 1), Vector3.Zero, Quats(QK(0, Z(0)), QK(0.5f, new Quaternion(0, 0, 0, 0)), QK(1, Z(90))), extra: extra);
         Case(check, "S4b-2a a switch-node mesh whose only sequence has a zero quaternion key: reach refused with the key's sentence", () =>
@@ -368,7 +368,7 @@ static partial class MotionProof
         {
             var nif = Rig(MrQuadY0(99, 101, -1, 1), Vector3.Zero, Quats(QK(0, Z(0)), QK(0.5f, new Quaternion(0, 0, 0, 0)), QK(1, Z(90))), direct: true);
             var m = NifMotion.Read(nif, null);
-            return (m.Status == "refused" && m.Reason == "quaternion key 2 (time 0.5) on 'Mover' (direct controller) has zero length" + Cannot, $"{m.Status}: {m.Reason}");
+            return (m.Status == "refused" && m.Reason == "Rotation key 1 of node 'Mover' in its direct controller (time 0.5, keys numbered from 0 as NifSkope lists them) is all zeros, which is not a rotation" + Cannot, $"{m.Status}: {m.Reason}");
         });
         Case(check, "S4b-3d a zero quaternion key in a behaviour graph's sequence: refused, naming the key", () =>
         {
@@ -381,7 +381,7 @@ static partial class MotionProof
             var nif = Save(f, "S4b graph zero key");
             var read = Files(GraphFiles("S4bKeys", [new FxState("Play", "sequence", ["Turn"])]));
             var m = NifMotion.Read(nif, read);
-            return (m.Status == "refused" && m.Reason == "quaternion key 2 (time 0.5) on 'N1' (sequence 'Turn') has zero length" + Cannot, $"{m.Status}: {m.Reason}");
+            return (m.Status == "refused" && m.Reason == "Rotation key 1 of node 'N1' in sequence 'Turn' (time 0.5, keys numbered from 0 as NifSkope lists them) is all zeros, which is not a rotation" + Cannot, $"{m.Status}: {m.Reason}");
         });
 
         // Review RS4-5 (chunk S4c, 2026-12-11): a Havok clip with unusable data. Fixture: ChainNif's N1 carrying the quad in y = 0 from

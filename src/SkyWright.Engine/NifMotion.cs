@@ -334,27 +334,29 @@ public static partial class NifMotion
     /// <summary>The first key the evaluator cannot interpret (the key named, then what is wrong with it), or null: a time that is
     /// not finite or earlier than the key before it, a value or Hermite tangent that is not finite, a quaternion whose length cannot
     /// be normalised. Two keys at one time are a jump, which the bound takes as a full step (<see cref="NifMotionKeys.BeforeJump"/>).
-    /// Only the channels <see cref="NifKeySource.Eval"/> reads are checked.</summary>
-    static (string Key, string Fault)? KeyValueProblem(NiKeyframeData kd)
+    /// Only the channels <see cref="NifKeySource.Eval"/> reads are checked.
+    /// The key is named by its channel as NifSkope shows it (Rotation, Translation, Scale, X/Y/Z rotation), its index counted from
+    /// 0 as NifSkope lists keys, and its time (null when the time itself is not a number).</summary>
+    static (string What, int Index, float? Time, string Fault)? KeyValueProblem(NiKeyframeData kd)
     {
         static string T(float t) => t.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
-        static (string, string)? Times<TKey>(string what, List<TKey> keys, Func<TKey, float> time)
+        static (string, int, float?, string)? Times<TKey>(string what, List<TKey> keys, Func<TKey, float> time)
         {
             for (int i = 0; i < keys.Count; i++)
-                if (!NifMotionKeys.Finite(time(keys[i]))) return ($"{what} key {i + 1}", "has a non-finite time");
+                if (!NifMotionKeys.Finite(time(keys[i]))) return (what, i, null, "has a time that is not a finite number");
             int j = NifMotionKeys.FirstEarlier(keys, time);
-            if (j > 0) return ($"{what} key {j + 1} (time {T(time(keys[j]))})", $"is earlier than the key before it (time {T(time(keys[j - 1]))})");
+            if (j > 0) return (what, j, time(keys[j]), $"is earlier than the key before it (time {T(time(keys[j - 1]))})");
             return null;
         }
-        static (string, string)? Floats(string what, KeyGroup<float> g)
+        static (string, int, float?, string)? Floats(string what, KeyGroup<float> g)
         {
             if (g.Keys is not { Count: > 0 } k) return null;
             if (Times(what, k, x => x.Time) is { } bad) return bad;
             for (int i = 0; i < k.Count; i++)
             {
-                if (!NifMotionKeys.Finite(k[i].Value)) return ($"{what} key {i + 1} (time {T(k[i].Time)})", "has a non-finite value");
+                if (!NifMotionKeys.Finite(k[i].Value)) return (what, i, k[i].Time, "is not a finite number");
                 if (g.Interpolation == KeyType.QUADRATIC_KEY && !NifMotionKeys.Finite(k[i].Forward, k[i].Backward))
-                    return ($"{what} key {i + 1} (time {T(k[i].Time)})", "has a non-finite tangent");
+                    return (what, i, k[i].Time, "has a tangent that is not a finite number");
             }
             return null;
         }
@@ -365,35 +367,40 @@ public static partial class NifMotion
         }
         else if (kd.QuaternionKeys is { Count: > 0 } qk)
         {
-            if (Times("quaternion", qk, x => x.Time) is { } bad) return bad;
+            if (Times("Rotation", qk, x => x.Time) is { } bad) return bad;
             for (int i = 0; i < qk.Count; i++)
             {
                 var q = qk[i].Value;
-                string key = $"quaternion key {i + 1} (time {T(qk[i].Time)})";
-                if (!NifMotionKeys.Finite(q.X, q.Y, q.Z, q.W)) return (key, "has a non-finite value");
+                if (!NifMotionKeys.Finite(q.X, q.Y, q.Z, q.W)) return ("Rotation", i, qk[i].Time, "is not a finite number");
                 float lsq = q.LengthSquared();
-                if (lsq == 0) return (key, "has zero length");
-                if (!float.IsNormal(lsq)) return (key, "has a length too small or too large to normalise");
+                if (lsq == 0) return ("Rotation", i, qk[i].Time, "is all zeros, which is not a rotation");
+                if (!float.IsNormal(lsq)) return ("Rotation", i, qk[i].Time, "is too close to all zeros, or too large, to be a rotation");
             }
         }
         if (kd.Translations.Keys is { Count: > 0 } tk)
         {
-            if (Times("translation", tk, x => x.Time) is { } bad) return bad;
+            if (Times("Translation", tk, x => x.Time) is { } bad) return bad;
             for (int i = 0; i < tk.Count; i++)
                 if (!NifMotionKeys.Finite(tk[i].Value.X, tk[i].Value.Y, tk[i].Value.Z))
-                    return ($"translation key {i + 1} (time {T(tk[i].Time)})", "has a non-finite value");
+                    return ("Translation", i, tk[i].Time, "is not a finite number");
         }
-        return Floats("scale", kd.Scales);
+        return Floats("Scale", kd.Scales);
     }
 
     /// <summary>The refusal of a node's keyframe data (a key type the evaluator does not read, or a key it cannot interpret), one
     /// sentence naming the node and its owner (<c>sequence 'name'</c>, <c>direct controller</c>), or null. The one check every
-    /// reader of NIF keys goes through.</summary>
+    /// reader of NIF keys goes through. A bad key is named as NifSkope shows it: its channel, its index from 0, its time.</summary>
     static string? KeyRefusal(NiKeyframeData kd, string node, string owner)
     {
         var prob = KeyTypeProblem(kd);
         if (prob.Length > 0) return $"{prob} on '{node}' ({owner}) is not supported";
-        if (KeyValueProblem(kd) is { } bad) return $"{bad.Key} on '{node}' ({owner}) {bad.Fault}, so its motion cannot be bounded; correct or remove the key in the mesh";
+        if (KeyValueProblem(kd) is { } bad)
+        {
+            string time = bad.Time is { } t ? $"time {t.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}, " : "";
+            string where = owner == "direct controller" ? "its direct controller" : owner;
+            return $"{bad.What} key {bad.Index} of node '{node}' in {where} ({time}keys numbered from 0 as NifSkope lists them) {bad.Fault}, "
+                 + "so SkyWright cannot tell where the node moves; fix or delete that key in NifSkope";
+        }
         return null;
     }
 
