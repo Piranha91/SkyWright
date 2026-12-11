@@ -123,6 +123,22 @@ public sealed class OcclusionRowsTests
     }
 
     [Fact]
+    public void Control_unassessed_views_group_by_the_probe_sentence()
+    {
+        // The three sentences are occlprobe's (OcclDirectedViews); the app prints what the report carries.
+        const string water = "the water level at this viewing place could not be read, so SkyWright cannot tell whether a player would stand in water there";
+        const string floor = "no floor was found under the navmesh at this viewing place, so SkyWright cannot tell where a player would stand there";
+        const string navmesh = "the navmesh gave no answer about a walkable spot at this viewing place, so SkyWright cannot tell whether a player can stand there";
+        using var f = new Fixture(); f.Report = f.Report with { UnassessedViews = [new("view-a", water, "geometry"),
+            new("view-b", floor, "geometry"), new("view-c", water, "geometry"), new("view-d", navmesh, "geometry")] }; f.Write();
+        var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Contains("Unassessed views: 2 — " + water, lines);
+        Assert.Contains("Unassessed views: 1 — " + floor, lines);
+        Assert.Contains("Unassessed views: 1 — " + navmesh, lines);
+        Assert.DoesNotContain(lines, x => x.Contains("NoNavmeshAnswer") || x.Contains("WaterUnknown") || x.Contains("FloorUnknown"));
+    }
+
+    [Fact]
     public void Finite_completion_keeps_the_held_limit()
     {
         using var f = new Fixture(); f.Report = f.Report with { SearchFinished = true, Stop = "finite search completed", Coverage = new(true, 10, 10, 1, 0, true, 2, 0, 2, 2, 1) }; f.Write();

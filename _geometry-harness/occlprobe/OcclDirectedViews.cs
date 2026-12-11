@@ -31,6 +31,19 @@ static class OcclDirectedViews
     static bool InstrumentUnknown(StationRejection reason)
         => reason is StationRejection.NoNavmeshAnswer or StationRejection.FloorUnknown or StationRejection.WaterUnknown;
 
+    /// <summary>The one sentence filed, on both routes, for an eye an instrument could not judge; the app groups
+    /// unassessed views by it. No step for the modder is offered: none of the three has one.</summary>
+    internal static string UnknownSentence(StationRejection reason) => reason switch
+    {
+        StationRejection.WaterUnknown =>
+            "the water level at this viewing place could not be read, so SkyWright cannot tell whether a player would stand in water there",
+        StationRejection.FloorUnknown =>
+            "no floor was found under the navmesh at this viewing place, so SkyWright cannot tell where a player would stand there",
+        StationRejection.NoNavmeshAnswer =>
+            "the navmesh gave no answer about a walkable spot at this viewing place, so SkyWright cannot tell whether a player can stand there",
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "Only an instrument that did not answer has a sentence here."),
+    };
+
     /// <summary>Why a pair whose object has no usable shape spheres is unassessed: its mesh was read only in part
     /// (<paramref name="partial"/>), or it could not be read.</summary>
     internal static string ModelRefusal(bool partial) => partial ? OcclShapes.PartialModel : OcclusionAttribution.ModelUnread;
@@ -117,9 +130,9 @@ static class OcclDirectedViews
             }
             if (!pose.Accepted)
             {
-                rows.Add(new(id, pose, InstrumentUnknown(pose.RejectionReason)
-                    ? OcclDirectedDisposition.StationUnassessed : OcclDirectedDisposition.CompositionRejected,
-                    pose.RejectionReason.ToString(), null));
+                rows.Add(InstrumentUnknown(pose.RejectionReason)
+                    ? new(id, pose, OcclDirectedDisposition.StationUnassessed, UnknownSentence(pose.RejectionReason), null)
+                    : new(id, pose, OcclDirectedDisposition.CompositionRejected, pose.RejectionReason.ToString(), null));
                 continue;
             }
             OcclStationValidation station;
@@ -170,7 +183,7 @@ static class OcclDirectedViews
             return new(env, tri);
         }
         var verdict = RouteStations.Test(area, Read, pose.Eye.X, pose.Eye.Y, pose.NavZ);
-        if (InstrumentUnknown(verdict.Reason)) return new(false, verdict.Reason, pose.Eye, verdict.Detail);
+        if (InstrumentUnknown(verdict.Reason)) return new(false, verdict.Reason, pose.Eye, UnknownSentence(verdict.Reason));
         if (verdict.Reason == StationRejection.Unreachable)
             return new(false, verdict.Reason, pose.Eye, "the supplied graph does not demonstrate a connection to a door triangle");
         bool sameWorldspace = verdict.Env.Worldspace == pose.Worldspace;

@@ -148,7 +148,8 @@ static class OcclDirectedSelfTest
         }
         var noFloor = Run(ground: env with { Floor = new(0, 0, FloorSource.None, NoFloorReason.NoSurface, false, 0) });
         check("DV8 missing floor leaves every proposal unassessed", noFloor.Proposed == 12 && noFloor.Views.All(v =>
-            v.Disposition == OcclDirectedDisposition.StationUnassessed && v.Reason == StationRejection.FloorUnknown.ToString()), "no navmesh-as-floor fallback");
+            v.Disposition == OcclDirectedDisposition.StationUnassessed
+            && v.Reason == "no floor was found under the navmesh at this viewing place, so SkyWright cannot tell where a player would stand there"), "no navmesh-as-floor fallback");
         var water = StationRule.Classify(new DetectorModel.WaterTuple(true, false, null, 1000f, null, null, null, null),
             null, exterior: true, fromWorldspace: "world");
         var submerged = Run(ground: env with { Water = water });
@@ -217,17 +218,20 @@ static class OcclDirectedSelfTest
             pair.Views.Select(v => OcclDirectedSearch.View(v, new HashSet<string>())).ToArray());
         var onlyEye = normal.Views.Single(v => v.Pose.RingBearingDeg == 180f && v.Pose.K == 0.5f);
         var drowned = env with { Water = water };
-        foreach (var (name, unknownGround, reason) in new[] {
-            ("DV16 unknown water", env with { Water = WaterResolution.NotTested }, StationRejection.WaterUnknown),
-            ("DV17 unknown floor", env with { Floor = new(0, 0, FloorSource.None, NoFloorReason.NoSurface, false, 0) }, StationRejection.FloorUnknown),
-            ("DV18 no navmesh answer", env with { Answered = false }, StationRejection.NoNavmeshAnswer) })
+        foreach (var (name, unknownGround, sentence) in new[] {
+            ("DV16 unknown water", env with { Water = WaterResolution.NotTested },
+                "the water level at this viewing place could not be read, so SkyWright cannot tell whether a player would stand in water there"),
+            ("DV17 unknown floor", env with { Floor = new(0, 0, FloorSource.None, NoFloorReason.NoSurface, false, 0) },
+                "no floor was found under the navmesh at this viewing place, so SkyWright cannot tell where a player would stand there"),
+            ("DV18 no navmesh answer", env with { Answered = false },
+                "the navmesh gave no answer about a walkable spot at this viewing place, so SkyWright cannot tell whether a player can stand there") })
         {
             var pair = Run(environment: (x, y) => x == onlyEye.Pose.Eye.X && y == onlyEye.Pose.Eye.Y ? unknownGround : drowned);
             var atEye = pair.Views.Single(v => v.Id == onlyEye.Id);
             string status = PairStatus(pair);
             check(name + " at the only admissible eye leaves the station and the pair unassessed",
                 onlyEye.Disposition == OcclDirectedDisposition.Candidate && pair.Proposed == 12
-                && atEye.Disposition == OcclDirectedDisposition.StationUnassessed && atEye.Reason == reason.ToString()
+                && atEye.Disposition == OcclDirectedDisposition.StationUnassessed && atEye.Reason == sentence
                 && pair.Views.Where(v => v.Id != onlyEye.Id).All(v => v.Disposition == OcclDirectedDisposition.CompositionRejected
                     && v.Reason == StationRejection.StationUnderwater.ToString())
                 && status == "unassessed",
