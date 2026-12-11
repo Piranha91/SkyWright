@@ -167,4 +167,38 @@ public sealed class RecheckEvidenceTests
         var a = await AfterAChange("m5e1c", _ => { });
         Assert.Equal("This is the result of the re-check of conflict 1 run earlier: " + Resolved, a);
     }
+
+    /// <summary>Opens <paramref name="r"/>, which is in another cell than the scene shown: the real switch route (the scene
+    /// is rebuilt, which empties <see cref="Shell.CurrentRow"/>), then the new scene lands it. Returns why the director
+    /// rebuilt and the landing's banner.</summary>
+    static (string? Rebuilt, string Banner) OpenAcross(Lab l, RankedRow r)
+    {
+        Shell.OpenRow(r);
+        var why = SceneDirector.LastRebuildWhy;
+        Assert.True(Shell.PendingLand == r.Row.RefKey, $"opening {r.Row.Identity} queued the landing {Shell.PendingLand ?? "nothing"}");
+        l.LandScene(r.Row.Cell!);
+        return (why, Shell.BannerText);
+    }
+
+    /// <summary>M5e-2 (RM5d-2, red before: the kept outcome is never said after a cell switch): row A (cell 009001) is
+    /// re-checked; row B (cell 000902) is opened, which rebuilds the scene; A's re-check is released resolved; A is opened
+    /// again, which rebuilds the scene back to 009001 and lands A on the new host's first frame. A's landing says the
+    /// earlier result, literally.</summary>
+    [Fact]
+    public async Task M5e_2_after_a_cell_switch_both_ways_the_rows_next_open_says_its_earlier_result()
+    {
+        var (toB, bannerB, toA, a) = await InLab("m5e2", OtherCell, async l =>
+        {
+            Open(l.A);
+            var t = l.H.StartRecheck("WbM5");
+            var (toB, bannerB) = OpenAcross(l, l.B);
+            l.Let(l.A); Assert.Equal("resolved", await t);
+            var (toA, a) = OpenAcross(l, l.A);
+            return (toB, bannerB, toA, a);
+        });
+        Assert.Equal($"cell {OtherCell} is not among the cells this scene drew", toB);
+        Assert.StartsWith(KeyB + " is not drawn here.", bannerB);
+        Assert.Equal($"cell {OpenCell} is not among the cells this scene drew", toA);
+        Assert.Equal("This is the result of the re-check of conflict 1 run earlier: " + Resolved, a);
+    }
 }

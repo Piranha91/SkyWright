@@ -721,16 +721,21 @@ internal static class Shell
     /// the row's re-check outcome the banner has not shown. Every open of an object replaces it (null for a Records pick).</summary>
     internal static (string Row, long Intent)? RowLanding;
 
-    /// <summary>M5d: a landing ended on <paramref name="h"/>: when it is the landing of the open row's own open, say that row's
-    /// re-check outcome the banner has not shown (<see cref="RecheckOutcomes.Landed"/>) on the banner, over the landing's.</summary>
+    /// <summary>M5d: a landing ended on <paramref name="h"/>: when it is the landing of a row's own open, say that row's
+    /// re-check outcome the banner has not shown (<see cref="RecheckOutcomes.Landed"/>) on the banner, over the landing's.
+    /// M5e (RM5d-2): the row is the one <see cref="RowLanding"/> names, not <see cref="CurrentRow"/>, which a scene rebuild
+    /// (a row in another cell) empties; its number is the one the list shows now.</summary>
     internal static void Landed(WorkbenchHost h)
     {
-        if (RowLanding is not { } rl || rl.Intent != SceneDirector.Intent || CurrentRow is not { } cr || cr.Row.Identity != rl.Row) return;
+        if (RowLanding is not { } rl || rl.Intent != SceneDirector.Intent) return;
         RowLanding = null;
         // M5e: the evidence is read (the patch, the mod list, the order's plugin files: a few ms for hundreds of plugins) only
         // for an outcome not yet said, so a landing of a row said before reads nothing
         if (Rechecks.Of(rl.Row) is not { Shown: false } o) return;
-        if (Rechecks.Landed(rl.Row, $"conflict {cr.Rank}", h.RecheckStampNow(o.Plugin)) is { } said) SetBanner(said);
+        int? rank = Ranked.FirstOrDefault(r => r.Row.Identity == rl.Row)?.Rank
+                    ?? (CurrentRow is { } cr && cr.Row.Identity == rl.Row ? cr.Rank : null);
+        var of = rank is { } n ? $"conflict {n}" : o.Of ?? "this conflict";
+        if (Rechecks.Landed(rl.Row, of, h.RecheckStampNow(o.Plugin)) is { } said) SetBanner(said);
     }
 
     /// <summary>The MCP state tools' server, when <c>WB_MCP_PORT</c> asks for one (DESIGN.md section 7).</summary>
@@ -1565,7 +1570,7 @@ internal static class Shell
             switch (p)
             {
                 case ClickPlan.Land l: h!.Land(l.Ref); break;
-                case ClickPlan.Refuse f: PendingRoute = null; SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
+                case ClickPlan.Refuse f: RowLanding = null; PendingRoute = null; SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
                 case ClickPlan.Switch s:
                     // M5d: the landing has the number Request takes next (its first count, after any refusal), as Codex Q38's ask
                     if (row is not null) RowLanding = (row, SceneDirector.Intent + 1);
@@ -1582,7 +1587,7 @@ internal static class Shell
         switch (plan)
         {
             case ClickPlan.Land l: h.Land(l.Ref); break;
-            case ClickPlan.Refuse f: PendingRoute = null; SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
+            case ClickPlan.Refuse f: RowLanding = null; PendingRoute = null; SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
             case ClickPlan.Switch s:
                 PendingLand = s.Ref.ToString(); SwitchCell = s.Cell; SwitchClock = Stopwatch.StartNew();
                 SetBanner($"loading cell {s.Cell} to show {s.Ref}: the scene is being rebuilt.");
