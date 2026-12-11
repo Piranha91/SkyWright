@@ -306,6 +306,16 @@ static class OcclDirectedSelfTest
         var hasConnection = OcclDirectedViews.ValidateStation(atGround, connected, Reader(connected), true);
         check("DG10 supplied door path and physical ground validate the exact eye", hasConnection.Complete
             && hasConnection.Reason == StationRejection.None && hasConnection.Eye == atGround.Eye, hasConnection.Detail);
+        // The station proof reads the ground again, so it can be unknown where the composer's read was not (O2b-3).
+        // DG10's fixture, but the load order defines no cell at the eye's grid square, so its water cannot be read.
+        StationEnvironmentReader NoCellReader(RouteArea area) => new(
+            xy => area.MeshesNear(xy.X, xy.Y, 1), new() { [(0, 0)] = new() }, new() { [(0, 0)] = new float[33, 33] },
+            _ => null, _ => true, _ => null, _ => new WorldFacts(null, null), worldKey.ToString(), maxFields: 1);
+        var waterUnread = OcclDirectedViews.ValidateStation(atGround, connected, NoCellReader(connected), true);
+        check("DG15 water the station proof cannot read leaves the station unassessed", !waterUnread.Complete
+            && waterUnread.Reason == StationRejection.WaterUnknown
+            && waterUnread.Detail == "the water level at this viewing place could not be read, so SkyWright cannot tell whether a player would stand in water there",
+            $"complete {waterUnread.Complete}; {waterUnread.Reason}; {waterUnread.Detail}");
         bool surveyRefused = false;
         try { RouteStations.Sample(connected, (_, _, _) => throw new InvalidDataException("the survey started")); }
         catch (InvalidOperationException) { surveyRefused = true; }
