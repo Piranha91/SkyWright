@@ -207,6 +207,26 @@ public sealed class PlaneScopeTests
         return BundleConflicts.ScopeOf(plan.RootElement, new[] { "A.esp" }, read ? config : null);
     }
 
+    /// <summary>RP2-1: the tip of the key's "thin grey edge" entry for a scene the app starts while <paramref name="results"/> are
+    /// open, through <see cref="SceneDirector.ArgsFor"/>, <see cref="SceneDirector.Began"/> and the window's
+    /// <see cref="WorkbenchHost.PlaneKeyEntries"/>; null when the scene is not told the masters are not all known. Call it on
+    /// the Shell collection's UI thread.</summary>
+    internal static string? KeyTip(BundleConflicts results)
+    {
+        var before = Shell.Bundle;
+        var work = Path.Combine(Path.GetTempPath(), "t1-rp21-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Shell.Bundle = results;
+            var args = SceneDirector.ArgsFor(new SceneRequest(Order, "009001:Skyrim.esm", null, "the test's cell"), work);
+            if (!args.Contains("--checked-masters-unread")) return null;
+            SceneDirector.Began(Order, null, args);
+            return Shown(new() { [PlaneOrigin.Standing] = 2 }, 1).PlaneKeyEntries(through: false, filled: false)
+                .Single(e => e.Swatch == PlaneKey.Swatch.ThinGrey).Tip;
+        }
+        finally { SceneDirector.Ended(); Shell.Bundle = before; try { Directory.Delete(work, true); } catch { } }
+    }
+
     static BundleConflicts Results(ScanScope scope) => new() { Dir = Path.GetTempPath(), PlanId = "p", Arm = "candidate-01", Targets = ["A.esp"], VerifyPath = "",
                                                                VerifySummary = "", Rows = [], Notes = [], EmitsRead = [], Scope = scope };
 

@@ -34,17 +34,20 @@ internal sealed class ScanScope
     internal bool Blind { get; }
 
     /// <summary>Codex Q30: a plugin whose masters are not known on the way down is one the scan recorded as unread (its header
-    /// could not be read), not only one an older scan did not say it read.</summary>
-    internal bool HeaderFailed { get; }
+    /// could not be read): true; false: the scan's record does not say which headers it read (an older scan); null (RP2-1):
+    /// the scan recorded which headers it read and none on the way down is among the unread, so why is not known.</summary>
+    internal bool? HeaderFailed { get; }
 
-    /// <summary>The results' note when the scope is blind, else null; the one owner of both its sentences (Codex Q30): a header
-    /// the scan recorded as unread says so, and a record that only does not say (an older scan) says the scan did not record
-    /// the masters.</summary>
-    internal string? BlindNote => !Blind ? null : HeaderFailed ? HeaderFailedNote : NotRecordedNote;
+    /// <summary>The results' note when the scope is blind, else null; the one owner of its sentences (Codex Q30): a header
+    /// the scan recorded as unread says so, a record that only does not say (an older scan) says the scan did not record
+    /// the masters, and a reason not known (RP2-1) says only that.</summary>
+    internal string? BlindNote => !Blind ? null : HeaderFailed switch { true => HeaderFailedNote, false => NotRecordedNote, null => NotKnownNote };
     internal const string HeaderFailedNote = HeaderFailedCause + ", so " + OwnListed;
     internal const string NotRecordedNote = NotRecordedCause + ", so " + OwnListed + "; " + SettleIt;
+    internal const string NotKnownNote = NotKnownCause + ", so " + OwnListed;
     const string HeaderFailedCause = "a master's header could not be read";
     const string NotRecordedCause = "this scan did not record all of the mod's masters";
+    const string NotKnownCause = "not all of the mod's masters are known";
     const string OwnListed = "some rows of the mod's own may be listed as conflicts with the load order";
     const string SettleIt = "scan again to settle it";
 
@@ -56,7 +59,7 @@ internal sealed class ScanScope
     {
         true => $"{HeaderFailedCause}, so {so}",
         false => $"{NotRecordedCause}, so {so}; {SettleIt}",
-        null => $"not all of the mod's masters are known, so {so}",
+        null => $"{NotKnownCause}, so {so}",
     };
 
     /// <param name="checkedPlugins">The checked mod's plugins in the scan.</param>
@@ -64,8 +67,10 @@ internal sealed class ScanScope
     /// <param name="folderOf">The mod folder (or the game's Data) a plugin was read from, or null when not known or when it is
     /// the overwrite layer, which mixes everything.</param>
     /// <param name="headerFailed">Codex Q30: whether the scan recorded a plugin's header as not read (null: no plugin is).</param>
+    /// <param name="readsRecorded">RP2-1: whether the scan recorded which headers it read, so a plugin not known on the way
+    /// down that it does not record as unread is not known for a reason not known, rather than an older scan's silence.</param>
     internal ScanScope(IEnumerable<string> checkedPlugins, Func<string, IReadOnlyList<string>?> direct, Func<string, string?>? folderOf = null,
-                       Func<string, bool>? headerFailed = null)
+                       Func<string, bool>? headerFailed = null, bool readsRecorded = false)
     {
         var chk = new HashSet<string>(checkedPlugins.Where(p => p.Length > 0), StringComparer.OrdinalIgnoreCase);
         var trusted = new HashSet<string>(chk, StringComparer.OrdinalIgnoreCase);
@@ -82,7 +87,7 @@ internal sealed class ScanScope
             foreach (var p in trusted.ToList())
                 if (folderOf(p) is { Length: > 0 } folder) trusted.Add(folder);
         Checked = chk; Trusted = trusted; Blind = blind; _folderOf = folderOf;
-        HeaderFailed = headerFailed is not null && unknown.Any(headerFailed);
+        HeaderFailed = headerFailed is not null && unknown.Any(headerFailed) ? true : readsRecorded ? null : false;
     }
 
     readonly Func<string, string?>? _folderOf;

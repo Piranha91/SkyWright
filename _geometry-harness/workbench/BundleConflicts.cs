@@ -615,6 +615,24 @@ internal sealed class BundleConflicts
         foreach (var t in plan.GetProperty("targets").EnumerateArray())
             if (t.TryGetProperty("footprint", out var fp) && fp.ValueKind == JsonValueKind.Object && fp.TryGetProperty("masters", out var ms) && ms.ValueKind == JsonValueKind.Array)
                 heads[t.GetProperty("name").GetString()!] = ms.EnumerateArray().Select(m => m.GetString()!).ToList();
+        // RP2-1: the masters on the way down as the scan's footprint recorded them (scopeprobe's masterHeaders), each with its
+        // own masters or marked unread; whatever checks were ticked, every scan writes the plan's targets. A plan written
+        // before it carries none, and reads as before.
+        var failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool readsRecorded = false;
+        foreach (var t in plan.GetProperty("targets").EnumerateArray())
+            if (t.TryGetProperty("footprint", out var fp) && fp.ValueKind == JsonValueKind.Object
+                && fp.TryGetProperty("masterHeaders", out var mh) && mh.ValueKind == JsonValueKind.Array)
+            {
+                readsRecorded = true;
+                foreach (var e in mh.EnumerateArray())
+                {
+                    if (!e.TryGetProperty("name", out var n) || n.GetString() is not { Length: > 0 } name) continue;
+                    if (e.TryGetProperty("read", out var r) && r.ValueKind == JsonValueKind.False) failed.Add(name);
+                    else if (r.ValueKind == JsonValueKind.True && e.TryGetProperty("masters", out var em) && em.ValueKind == JsonValueKind.Array)
+                        heads.TryAdd(name, em.EnumerateArray().Select(m => m.GetString()!).ToList());
+                }
+            }
         // Codex Q29-A: only a list known to be the header's own (ConfigPlugin.MastersKnown, its one owner); a header that did
         // not read is not "no masters", and never replaces the plan's own record
         foreach (var p in config?.Plugins ?? Array.Empty<ConfigPlugin>()) if (p.MastersKnown) heads[p.Name] = p.Masters;
@@ -625,10 +643,13 @@ internal sealed class BundleConflicts
         foreach (var p in config?.Plugins ?? Array.Empty<ConfigPlugin>())
             if (p.Provider is { Length: > 0 } pr && !pr.Equals("overwrite", StringComparison.OrdinalIgnoreCase)) folders[p.Name] = pr;
         // Codex Q30: the plugins the scan recorded as unread (MastersRead false), apart from an older record that does not say
-        var failed = new HashSet<string>((config?.Plugins ?? Array.Empty<ConfigPlugin>()).Where(p => p.MastersRead == false).Select(p => p.Name),
-                                         StringComparer.OrdinalIgnoreCase);
+        foreach (var p in config?.Plugins ?? Array.Empty<ConfigPlugin>())
+        {
+            if (p.MastersRead == false) failed.Add(p.Name);
+            readsRecorded |= p.MastersRead is not null;
+        }
         return new ScanScope(targets, p => heads.TryGetValue(p, out var m) ? m : Plugin(p) ? null : Array.Empty<string>(),
-                             p => folders.TryGetValue(p, out var f) ? f : null, failed.Contains);
+                             p => folders.TryGetValue(p, out var f) ? f : null, failed.Contains, readsRecorded);
     }
 
     /// <summary>W1d (Codex Q19, rule 1): where a placed-object check's rows were found, read from the scan's own record and
