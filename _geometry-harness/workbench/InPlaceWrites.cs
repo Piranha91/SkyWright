@@ -70,9 +70,12 @@ internal sealed class InPlaceWrites
     /// at the poses written. The write's record beside its backup (<see cref="WriteRecord"/>) is removed only once the write
     /// is recorded here AND the session file has kept it: <paramref name="save"/> (the session file; false when it could not
     /// be written; none when this scene keeps no session file) runs once the write has ended, unless <paramref name="live"/>
-    /// says its window has closed, in which case nothing keeps the write and its record stays, so the next scene says it.</summary>
+    /// says its window has closed, in which case nothing keeps the write and its record stays, so the next scene says it.
+    /// A real write (not <paramref name="dryRun"/>) of a staged nudge the probes have not proven, or rejected, is refused
+    /// before anything is backed up or written (Gate F, <see cref="NudgeRule.CommitRefusal"/>), as on the new-patch path.</summary>
     internal async Task<(string Said, PluginEditWrite? Done)> WriteAsync(EditSession session, string plugin,
-        Func<IReadOnlyList<PendingEdit>, Task<(string Said, PluginEditWrite? Done)>> write, Func<bool>? save = null, Func<bool>? live = null)
+        Func<IReadOnlyList<PendingEdit>, Task<(string Said, PluginEditWrite? Done)>> write, Func<bool>? save = null, Func<bool>? live = null,
+        bool dryRun = false)
     {
         PluginEditWrite? recorded = null;   // the write the session holds now: its record goes once the session file keeps it
         (string Said, PluginEditWrite? Done) result;
@@ -83,6 +86,8 @@ internal sealed class InPlaceWrites
             {
                 var staged = session.Pending.ToList();
                 var net = session.Net();
+                // Gate F: a nudge the probes have not proven, or rejected, is not written into a plugin either
+                if (!dryRun && NudgeRule.CommitRefusal(net, session.Proving) is { } unproven) throw new InvalidOperationException(unproven);
                 try
                 {
                     result = await write(net);

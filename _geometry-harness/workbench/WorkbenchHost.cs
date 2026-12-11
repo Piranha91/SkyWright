@@ -3954,7 +3954,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var mine = closer.Begin(session.WriteRunning, plugin, dryRun, backups);
         try
         {
-            var writing = ledger.WriteAsync(session, plugin, net => commit(net, x => closer.Noted(mine, x)), save, live);
+            var writing = ledger.WriteAsync(session, plugin, net => commit(net, x => closer.Noted(mine, x)), save, live, dryRun);
             closer.Track(mine, writing);
             return await writing;
         }
