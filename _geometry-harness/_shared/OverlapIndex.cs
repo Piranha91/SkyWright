@@ -492,6 +492,10 @@ public sealed class OverlapIndex
     /// overlap pass. No box size, depth or volume gate applies. Flat triangle soups remain eligible. <paramref
     /// name="markerModel"/>: the base's model draws only editor-marker shapes (<see cref="OnlyEditorMarkers"/>), counted
     /// with the other editor markers.</summary>
+    /// <summary>The marker rule <see cref="SurfaceCandidates"/> applies, for the measurement policy stored results are keyed by:
+    /// the base's Is-Marker flag decides, never "marker" in its editor ID (M4, 2026-12-11).</summary>
+    public const string MarkerRulePolicy = "+marker-flag-decides-v1";
+
     public List<SurfaceOverlapCandidate> SurfaceCandidates(
         Func<FormKey, (TriangleSoup? Soup, char Src, string? Reason)> geometryOf,
         ISet<string> obstructing, Func<int, bool> excludeResponsible, out CandidateSkips skips,
@@ -509,7 +513,8 @@ public sealed class OverlapIndex
             if (excludeResponsible(s.Plugin)) { skips.ExcludedResponsible++; continue; }
             if (!RefBase.TryGetValue(key, out var bk) || !BaseInfo.TryGetValue(bk, out var bi) || !obstructing.Contains(bi.Type))
             { skips.NonObstructingType++; continue; }
-            if (BaseIsMarker.Contains(bk) || DetectorModel.ClassifyHost(bi.Type, bi.Edid) == HostClass.Marker
+            // the base's Is-Marker flag is read with its BaseInfo, so the flag decides, not "marker" in its name (M4)
+            if (DetectorModel.ClassifyHost(bi.Type, bi.Edid, BaseIsMarker.Contains(bk)) == HostClass.Marker
                 || (BaseMesh.TryGetValue(bk, out var mesh) && Path.GetFileName(mesh).StartsWith("MarkerX", StringComparison.OrdinalIgnoreCase))
                 || (markerModel?.Invoke(bk) ?? false))
             { skips.MarkerMesh++; continue; }

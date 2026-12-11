@@ -1737,7 +1737,7 @@ Console.WriteLine($"                                  {skips.InvalidTransform:N0
 // the emit below and by --reverse-of.
 long reconciliationPredicates = 0;
 CoverageLine PluginsLine() => new("plugins", paths.Count - unreadablePlugins.Count, new Dictionary<string, long> { ["UnreadablePlugin"] = unreadablePlugins.Count });
-string MeasurementPolicy() => NifOverlapGeometry.SurfaceMeasurementIdentity(surfaceTolerance) + (populationFeed is null ? "" : PopulationReadFeed.Policy);
+string MeasurementPolicy() => NifOverlapGeometry.SurfaceMeasurementIdentity(surfaceTolerance) + OverlapIndex.MarkerRulePolicy + (populationFeed is null ? "" : PopulationReadFeed.Policy);
 CoverageLine BaseRecordsLine()
 {
     long measuredBases = geometryCounts.GetValueOrDefault("measured") + geometryCounts.GetValueOrDefault("degenerate_geometry");
