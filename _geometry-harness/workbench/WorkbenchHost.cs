@@ -4396,7 +4396,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 var wtr = await WriterAsync();
                 var (pp, pr) = await wtr.ReadPlacementAsync(open.Row.RefKey, source: plugin);
                 _session.ShowWritten(rk, new RefPlacementEdit.Pose(pp, pr, _session.Current(rk).Scale), plugin);
-                Reframe(rk);
+                if (Shown()) Reframe(rk);   // RM5-4: the camera is the shown row's; another open since the start keeps it
             }
             var engine = Shell.Launcher.Engine;
             var harness = engine.HarnessDir();
