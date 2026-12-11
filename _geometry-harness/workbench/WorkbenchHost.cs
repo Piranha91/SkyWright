@@ -1331,7 +1331,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Shell.LastLanding = (Shell.LastLanding ?? "") + "; " + pp.What;
             Invalidate("point");
         }
-        Shell.Landed(this);   // M5d: a row's landing says its re-check outcome the banner has not shown
+        Shell.Landed(this, ticket);   // M5d: a row's landing says its re-check outcome the banner has not shown
         return landed;
     }
 
@@ -4385,16 +4385,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// and the frozen rule say (<see cref="Recheck"/>). Runs off the UI thread; the banner says "re-checking" meanwhile.</summary>
     internal async Task<string?> RecheckAsync(string patchName)
     {
-        // M5: the banner is the shown row's. Captured before the first await: this host, the row and the open number the
+        // M5: the banner is the shown row's. Captured before the first await: this host, the row and the open (its ticket) the
         // scene director holds; the re-check says its result on the banner only while all three still match. Otherwise the
         // row's own state (LastRecheck, the refusal, the nudged objects' Edits lines) is kept as before and the log says it.
-        var me = this; var rowId = Shell.CurrentRow?.Row.Identity; long intent = SceneDirector.Intent;
+        var me = this; var rowId = Shell.CurrentRow?.Row.Identity; var opened = SceneDirector.CurrentTicket;
         var of = Shell.CurrentRow is { } cr ? $"conflict {cr.Rank}" : null; _recheckOf = of;
         // M5d: the evidence its answer rests on, taken now (RecheckStamp), and the outcome kept under its own row when it ends
         var plugin0 = PluginName(patchName); var stamp = RecheckStampNow(plugin0); var key = rowId ?? "";
         // M5e (RM5d-1): the load order's plugin files, read on the pool (a candidate order resolves, which can hash a plugin)
         var order0 = Shell.BundleOrder; var pluginsAt = Task.Run(() => RecheckPlugins.Of(order0));
-        bool Shown() => ReferenceEquals(Shell.Current, me) && Shell.CurrentRow?.Row.Identity == rowId && SceneDirector.Intent == intent;
+        bool Shown() => ReferenceEquals(Shell.Current, me) && Shell.CurrentRow?.Row.Identity == rowId && opened.IsCurrent;
         bool Banner(string text, string? more = null, string? ended = null)
         {
             if (Shown()) { Shell.SetBanner(text, more); return true; }

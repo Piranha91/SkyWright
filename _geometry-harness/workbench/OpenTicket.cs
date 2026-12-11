@@ -11,7 +11,10 @@ internal sealed class OpenTicket(long number)
     internal (Vector3 At, string What)? Point;
     internal (string Ref, IReadOnlyList<Vector3> Points, IReadOnlyList<Vector3>? Closed)? Route;
     internal Shell.NavAsk? Nav;
-    internal void Drop() { Land = null; Point = null; Route = null; Nav = null; }
+    /// <summary>The Conflicts row this open lands (its identity), or null: its landing says the row's re-check outcome the
+    /// banner has not shown (<see cref="Shell.Landed"/>).</summary>
+    internal string? Row;
+    internal void Drop() { Land = null; Point = null; Route = null; Nav = null; Row = null; }
 }
 
 /// <summary>The request's own ticket, even when its dispatcher flush admits another open.</summary>

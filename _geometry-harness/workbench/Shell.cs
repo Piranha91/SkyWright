@@ -718,25 +718,28 @@ internal static class Shell
     /// <summary>M5d (RM5-2): each row's last re-check outcome, for the session; every host writes and reads it here.</summary>
     internal static readonly RecheckOutcomes Rechecks = new();
 
-    /// <summary>M5d: the row a Conflicts-row open is landing, and the open number its landing has: the landing on it says
-    /// the row's re-check outcome the banner has not shown. Every open of an object replaces it (null for a Records pick).</summary>
-    internal static (string Row, long Intent)? RowLanding;
+    /// <summary>M5d: the row a Conflicts-row open is landing: the landing on it says the row's re-check outcome the banner
+    /// has not shown. T1 (RCT-2): it is the open's own (<see cref="OpenTicket.Row"/>); this accessor onto the current open
+    /// is left for the tests' clean-up only.</summary>
+    internal static string? RowLanding { get => SceneDirector.CurrentTicket.Row; set => SceneDirector.CurrentTicket.Row = value; }
 
     /// <summary>M5d: a landing ended on <paramref name="h"/>: when it is the landing of a row's own open, say that row's
     /// re-check outcome the banner has not shown (<see cref="RecheckOutcomes.Landed"/>) on the banner, over the landing's.
-    /// M5e (RM5d-2): the row is the one <see cref="RowLanding"/> names, not <see cref="CurrentRow"/>, which a scene rebuild
-    /// (a row in another cell) empties; its number is the one the list shows now.</summary>
-    internal static void Landed(WorkbenchHost h)
+    /// M5e (RM5d-2): the row is the one the open's own <paramref name="ticket"/> names (T1, RCT-2: carried from the click
+    /// through any scene rebuild), not <see cref="CurrentRow"/>, which a scene rebuild (a row in another cell) empties; its
+    /// number is the one the list shows now.</summary>
+    internal static void Landed(WorkbenchHost h, OpenTicket ticket)
     {
-        if (RowLanding is not { } rl || rl.Intent != SceneDirector.Intent) return;
-        RowLanding = null;
+        if (ticket.Row is not { } row) return;
+        ticket.Row = null;
+        if (!ticket.IsCurrent) return;
         // M5e: the evidence is read (the patch, the mod list, the order's plugin files: a few ms for hundreds of plugins) only
         // for an outcome not yet said, so a landing of a row said before reads nothing
-        if (Rechecks.Of(rl.Row) is not { Shown: false } o) return;
-        int? rank = Ranked.FirstOrDefault(r => r.Row.Identity == rl.Row)?.Rank
-                    ?? (CurrentRow is { } cr && cr.Row.Identity == rl.Row ? cr.Rank : null);
+        if (Rechecks.Of(row) is not { Shown: false } o) return;
+        int? rank = Ranked.FirstOrDefault(r => r.Row.Identity == row)?.Rank
+                    ?? (CurrentRow is { } cr && cr.Row.Identity == row ? cr.Rank : null);
         var of = rank is { } n ? $"conflict {n}" : o.Of ?? "this conflict";
-        if (Rechecks.Landed(rl.Row, of, h.RecheckStampNow(o.Plugin)) is { } said) SetBanner(said);
+        if (Rechecks.Landed(row, of, h.RecheckStampNow(o.Plugin)) is { } said) SetBanner(said);
     }
 
     /// <summary>The MCP state tools' server, when <c>WB_MCP_PORT</c> asks for one (DESIGN.md section 7).</summary>
@@ -1452,7 +1455,7 @@ internal static class Shell
             // row's cell, land here (its stand-in or its record's place) instead
             if (Current is { } h && !h.ReadOnly && !SceneDirector.Waiting && t.Cell is not null && string.Equals(h.SceneCell, t.Cell, StringComparison.OrdinalIgnoreCase)
                 && FormKey.TryFactory(t.RefKey!, out var fk))
-            { RowLanding = (r.Row.Identity, SceneDirector.Intent); h.Land(fk, ticket); return; }
+            { ticket.Row = r.Row.Identity; h.Land(fk, ticket); return; }
             OpenRef(t.RefKey!, t.Cell, ticket: ticket, row: r.Row.Identity);
             return;
         }
@@ -1561,7 +1564,7 @@ internal static class Shell
                                  string? row = null)
     {
         ticket ??= SceneDirector.BeginOpen();
-        RowLanding = row is null ? null : (row, SceneDirector.Intent);
+        ticket.Row = row;
         ticket.Route = route is null ? null : (refKey, route, closed);
         var h = Current;
         // the bundle's load order is known: any of its cells can be asked for, whatever the window shows now
@@ -1573,12 +1576,10 @@ internal static class Shell
             switch (p)
             {
                 case ClickPlan.Land l: h!.Land(l.Ref, ticket); break;
-                case ClickPlan.Refuse f: RowLanding = null; ticket.Drop(); SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
+                case ClickPlan.Refuse f: ticket.Drop(); SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
                 case ClickPlan.Switch s:
-                    // M5d: the landing has the number Request takes next (its first count, after any refusal), as Codex Q38's ask
-                    if (row is not null) RowLanding = (row, SceneDirector.Intent + 1);
                     try { SceneDirector.Request(new SceneRequest(bo, s.Cell, s.Ref.ToString(), $"to show {s.Ref}", ReadOnly: false), ticket: ticket); }
-                    catch (InvalidOperationException ex) { RowLanding = null; ticket.Drop(); if (ticket.IsCurrent) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; } }
+                    catch (InvalidOperationException ex) { ticket.Drop(); if (ticket.IsCurrent) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; } }
                     break;
             }
             return;
@@ -1590,7 +1591,7 @@ internal static class Shell
         switch (plan)
         {
             case ClickPlan.Land l: h.Land(l.Ref, ticket); break;
-            case ClickPlan.Refuse f: RowLanding = null; ticket.Drop(); SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
+            case ClickPlan.Refuse f: ticket.Drop(); SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
             case ClickPlan.Switch s:
                 ticket.Land = s.Ref.ToString(); SwitchCell = s.Cell; SwitchClock = Stopwatch.StartNew();
                 SetBanner($"loading cell {s.Cell} to show {s.Ref}: the scene is being rebuilt.");
