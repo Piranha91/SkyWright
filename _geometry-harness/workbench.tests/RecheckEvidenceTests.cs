@@ -194,6 +194,49 @@ public sealed class RecheckEvidenceTests
         Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file changed since it started; to re-check it, make the fix again and press Write patch.", a);
     }
 
+    /// <summary>T2-1a (RM5f-1, red before: the patch was looked up under the new Output Folder, not found there, and the banner
+    /// asked to make the fix again): after A's resolved re-check ended off-screen, the modder sets another Output Folder
+    /// (<see cref="WorkbenchHost.ManualTarget"/> with a new, empty folder), then opens A. The patch is unchanged where it was
+    /// written, so the true reason is said with the scan ending; the patch at its stamped path is byte for byte as before,
+    /// and no second plugin of that name exists anywhere under the lab.</summary>
+    [Fact]
+    public async Task T2_1a_another_output_folder_says_scan_again_and_leaves_the_patch_alone()
+    {
+        // the files are read inside the lab: its folder is deleted when it ends
+        var (a, before, after, patch, plugins) = await InLab("t21a", OpenCell, async l =>
+        {
+            var patch = Path.Combine(l.Root, "out", "SkyWright - WbM5", "WbM5.esp");
+            Assert.True(File.Exists(patch), $"{patch} is not the test's patch");
+            Open(l.A);
+            var t = l.H.StartRecheck("WbM5");
+            Open(l.B);
+            l.Let(l.A); Assert.Equal("resolved", await t);
+            var before = File.ReadAllBytes(patch);
+            var output2 = Path.Combine(l.Root, "out-2"); Directory.CreateDirectory(output2);
+            var target = WorkbenchHost.ManualTarget!;
+            WorkbenchHost.ManualTarget = new WriteTarget(target.Instance, target.Profile, target.DataDir, output2);
+            var a = Open(l.A);
+            return (a, before, File.ReadAllBytes(patch), patch, Directory.GetFiles(l.Root, "WbM5.esp", SearchOption.AllDirectories));
+        });
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the profile, the Output Folder or the open results changed since it started; scan again to confirm.", a);
+        Assert.Equal(before, after);
+        Assert.Equal(new[] { patch }, plugins);
+    }
+
+    /// <summary>T2-1b (control, green before and after): after A's resolved re-check ended off-screen, the patch is deleted at
+    /// the path stamped when it started. The fix is gone, so the patch file's ending is said.</summary>
+    [Fact]
+    public async Task T2_1b_control_the_patch_deleted_at_its_stamped_path_says_make_the_fix_again()
+    {
+        var a = await AfterAChange("t21b", l =>
+        {
+            var patch = Path.Combine(l.Root, "out", "SkyWright - WbM5", "WbM5.esp");
+            Assert.True(File.Exists(patch), $"{patch} is not the test's patch");
+            File.Delete(patch);
+        });
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file changed since it started; to re-check it, make the fix again and press Write patch.", a);
+    }
+
     /// <summary>M5e-1c (control, green before and after): nothing changed after A's re-check ended off-screen, so A's next
     /// open says the earlier result.</summary>
     [Fact]

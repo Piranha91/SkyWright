@@ -33,6 +33,20 @@ internal sealed record RecheckStamp(WriteTarget? Target, string? Results, string
     internal bool SamePatch(RecheckStamp other) =>
         string.Equals(Patch, other.Patch, StringComparison.OrdinalIgnoreCase) && Length == other.Length && WrittenUtc == other.WrittenUtc;
 
+    /// <summary>RM5f-1: whether the patch file this stamp names is still at its own path with the same length and last write
+    /// time, re-read there (not looked up again under the Output Folder as it is now, which another Output Folder or MO2
+    /// instance would not hold). False when it is gone or cannot be read.</summary>
+    internal bool PatchStillAsStamped()
+    {
+        if (Patch is null) return false;
+        try
+        {
+            var f = new FileInfo(Patch);
+            return f.Exists && f.Length == Length && f.LastWriteTimeUtc == WrittenUtc;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     internal bool SameModlist(RecheckStamp other) =>
         string.Equals(Modlist, other.Modlist, StringComparison.OrdinalIgnoreCase) && ModlistLength == other.ModlistLength && ModlistWrittenUtc == other.ModlistWrittenUtc;
 }
@@ -87,7 +101,10 @@ internal sealed class RecheckOutcomes
     {
         if (Of(row) is not { Shown: false } o) return null;
         _byRow[row] = o with { Shown = true };
-        var patchChanged = !o.Stamp.SamePatch(now);
+        // RM5f-1: the patch file stamped at the start, re-read at its own path; another Output Folder or instance since then is
+        // the "profile, Output Folder or open results" reason below, not a changed patch. With no patch stamped at the start,
+        // there is no file to re-read, and the stamp's comparison decides as before.
+        var patchChanged = o.Stamp.Patch is null ? !o.Stamp.SamePatch(now) : !o.Stamp.PatchStillAsStamped();
         var what = patchChanged ? "the patch file"
                  // not compared when the start's read found no load order, or has not finished (the row opened within ms of it)
                  : o.Plugins is { IsCompletedSuccessfully: true, Result: { } p } && p.Changed() ? "a plugin file of the load order"
