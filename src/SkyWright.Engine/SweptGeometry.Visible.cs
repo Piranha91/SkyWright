@@ -33,6 +33,8 @@ public static partial class SweptGeometry
         if (pMesh is null) return new("refused", "partner: " + why, null, null, null, 0, 0, none);
         // 1. the never-test per sample (SweptGeometry.Contact's): samples that are not clear are measured
         var unclear = new List<SweptSample>();
+        var probes = new ComponentProbes();
+        int[]? partnerProbes = null;
         foreach (var s in moving.Samples)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -42,17 +44,10 @@ public static partial class SweptGeometry
             if (!Overlap(sBox, pBox, s.Delta)) continue;
             var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
             if (sMesh is null || MeshIntersection.MeshesWithin(sMesh, pMesh, s.Delta)) { unclear.Add(s); continue; }
-            bool contained = false;
-            if (partnerIsSolid && sd.Vertices.Length > 0)
-            {
-                var v = FirstVertex(sd, s.Soup);
-                contained |= MeshIntersection.PointInSolid(pMesh, v.X, v.Y, v.Z) != 0;
-            }
-            if (moving.Solid && pd.Vertices.Length > 0 && sMesh is not null)
-            {
-                var v = FirstVertex(pd, partner);
-                contained |= MeshIntersection.PointInSolid(sMesh, v.X, v.Y, v.Z) != 0;
-            }
+            // one probe per connected piece, both ways (SweptGeometry.Contact's containment step)
+            bool contained = partnerIsSolid && sd.Vertices.Length > 0 && MayContain(pMesh, s.Soup.Vertices, probes.Of(s.Soup, s.Tags));
+            if (!contained && moving.Solid && pd.Vertices.Length > 0 && sMesh is not null)
+                contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= Components(pd));
             if (contained) unclear.Add(s);
         }
         if (unclear.Count == 0) return new("never", null, null, null, null, 0, 0, none);

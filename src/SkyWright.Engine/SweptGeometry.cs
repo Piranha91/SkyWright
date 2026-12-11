@@ -65,7 +65,9 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v2 (2026-12-11): NIF quaternion key deltas read the angle in double precision.
     // swept_sampled_certified_v3 (2026-12-11): a sampled interval ending at two NIF quaternion keys at one time is bounded by its
     // departure from its first pose, not by the summed path through the jump (nif_motion_v3).
-    public const string PolicyVersion = "swept_sampled_certified_v3";
+    // swept_sampled_certified_v4 (2026-12-11): the containment step probes one vertex per connected piece of each member, not one
+    // vertex per soup (a buried piece listed after an outside one read as outside).
+    public const string PolicyVersion = "swept_sampled_certified_v4";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology
@@ -285,10 +287,70 @@ public static partial class SweptGeometry
         return (pd, pd.TriangleCount > 0 && MeshVolume.Solid(pd).Status == "solid");
     }
 
-    /// <summary>The containment probe point: the soup's first vertex as before, or, for a drawn view that left triangles out, the
-    /// first vertex a drawn triangle uses (the vertex array is shared with the whole soup).</summary>
-    internal static System.Numerics.Vector3 FirstVertex(TriangleSoup view, TriangleSoup whole) =>
-        ReferenceEquals(view, whole) || view.Indices.Length == 0 ? view.Vertices[0] : view.Vertices[view.Indices[0]];
+    // CONTAINMENT PROBES (swept finding 3, chunk S3). Once no surface of a pose comes within the bound of the other member's, each
+    // connected piece of it lies wholly inside or wholly outside the other's solid, so one vertex per piece decides; one vertex
+    // for the whole soup read a buried piece listed after an outside one as outside. The pieces are the index-connected
+    // components of the drawn view's triangles (union-find over the index array, no coarser than the geometric pieces), and only
+    // a vertex a triangle uses is a probe. A pose is inside when any probe reads inside or ambiguous (PointInSolid != 0).
+
+    /// <summary>Union-find passes made on this thread (<see cref="Components"/>); proofprobe S3-6b counts them per region.</summary>
+    [ThreadStatic] internal static int ComponentRuns;
+
+    /// <summary>One vertex number per index-connected component of the view's triangles, each a vertex a triangle uses.</summary>
+    internal static int[] Components(TriangleSoup view)
+    {
+        ComponentRuns++;
+        var idx = view.Indices;
+        var parent = new int[view.Vertices.Length];
+        Array.Fill(parent, -1);   // -1: no triangle uses the vertex
+        foreach (int i in idx) parent[i] = i;
+        int Root(int i)
+        {
+            while (parent[i] != i) { parent[i] = parent[parent[i]]; i = parent[i]; }
+            return i;
+        }
+        for (int t = 0; t + 2 < idx.Length; t += 3)
+        {
+            int a = Root(idx[t]);
+            int b = Root(idx[t + 1]); if (b != a) parent[b] = a;
+            int c = Root(idx[t + 2]); if (c != a) parent[c] = a;
+        }
+        var probes = new List<int>();
+        for (int i = 0; i < parent.Length; i++) if (parent[i] == i) probes.Add(i);
+        return probes.ToArray();
+    }
+
+    /// <summary>The probes of a member's samples. The components depend only on the index array and the tags (the drawn view), so
+    /// they are computed once per member and reused by every sample whose arrays are the same ones or hold the same values (the
+    /// samples of a region share one index array; MemberMotion.Decide poses each sample afresh).</summary>
+    internal sealed class ComponentProbes
+    {
+        readonly List<(int[] Indices, string[]? Tags, int[] Probes)> known = new();
+
+        /// <summary>The probe vertex numbers (into <paramref name="soup"/>'s vertices) of the drawn view of the soup.</summary>
+        internal int[] Of(TriangleSoup soup, string[]? tags)
+        {
+            foreach (var k in known)
+                if (Same(k.Indices, soup.Indices) && Same(k.Tags, tags)) return k.Probes;
+            var probes = Components(MeshSurface.Drawn(soup, tags).Soup);
+            known.Add((soup.Indices, tags, probes));
+            return probes;
+        }
+
+        static bool Same(int[] a, int[] b) => ReferenceEquals(a, b) || a.AsSpan().SequenceEqual(b);
+        static bool Same(string[]? a, string[]? b) => ReferenceEquals(a, b) || (a is not null && b is not null && a.AsSpan().SequenceEqual(b));
+    }
+
+    /// <summary>True when any probe of the vertices reads inside the solid or ambiguous.</summary>
+    internal static bool MayContain(object solid, Vector3[] vertices, int[] probes)
+    {
+        foreach (int i in probes)
+        {
+            var p = vertices[i];
+            if (MeshIntersection.PointInSolid(solid, p.X, p.Y, p.Z) != 0) return true;
+        }
+        return false;
+    }
 
     /// <summary>Witness / never / cannot_tell of a placed region against a placed partner (solid or open surface).</summary>
     public static SweptDecision Contact(SweptRegion moving, TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid,
@@ -305,6 +367,8 @@ public static partial class SweptGeometry
         if (pMesh is null) return new("refused", "partner: " + why, null, null, null, 0, false, null, null);
         // 1. never-test per sample; samples that are not clear are the witness candidates
         var unclear = new List<SweptSample>();
+        var probes = new ComponentProbes();
+        int[]? partnerProbes = null;
         foreach (var s in moving.Samples)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -315,17 +379,9 @@ public static partial class SweptGeometry
             var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
             if (sMesh is null || MeshIntersection.MeshesWithin(sMesh, pMesh, s.Delta)) { unclear.Add(s); continue; }
             // no surface within delta: each component is wholly inside or outside the other; check containment both ways
-            bool contained = false;
-            if (partnerIsSolid && sd.Vertices.Length > 0)
-            {
-                var v = FirstVertex(sd, s.Soup);
-                contained |= MeshIntersection.PointInSolid(pMesh, v.X, v.Y, v.Z) != 0;
-            }
-            if (moving.Solid && pd.Vertices.Length > 0 && sMesh is not null)
-            {
-                var v = FirstVertex(pd, partner);
-                contained |= MeshIntersection.PointInSolid(sMesh, v.X, v.Y, v.Z) != 0;
-            }
+            bool contained = partnerIsSolid && sd.Vertices.Length > 0 && MayContain(pMesh, s.Soup.Vertices, probes.Of(s.Soup, s.Tags));
+            if (!contained && moving.Solid && pd.Vertices.Length > 0 && sMesh is not null)
+                contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= Components(pd));
             if (contained) unclear.Add(s);
         }
         if (unclear.Count == 0) return new("never", null, null, null, null, 0, moving.Converged, null, null);

@@ -149,6 +149,25 @@ if (args.Length >= 2 && args[0] == "--only" && args[1] == "facing")
     return fail == 0 ? 0 : 1;
 }
 
+// --only swept-contacts (2026-12-11, chunk S3): every suite that calls SweptGeometry.Contact, ContactVisible, ContactBoth or
+// MemberPredicates.Contact, alone (swept-review has its own selector), for a change to their never test.
+if (args.Length >= 2 && args[0] == "--only" && args[1] == "swept-contacts")
+{
+    MotionProof.Run(Check);
+    MotionProof.RunFollowUps(Check);
+    MotionProof.RunStageA7(Check);
+    MotionProof.RunContactGaps(Check);
+    MotionProof.RunMotionRigs(Check);
+    MotionProof.RunSampleTopology(Check);
+    MotionProof.RunMemberMotion(Check);
+    AlphaSamplingProof.Run(Check);
+    AlphaSamplingProof.RunWiring(Check);
+    Console.WriteLine();
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    if (fail > 0) Console.WriteLine("   failed: " + string.Join(", ", failures));
+    return fail == 0 ? 0 : 1;
+}
+
 // --only sweptnear (2026-10-21): the instanced swept near test (MV4-MV6) and the volume identity cases beside it, alone.
 if (args.Length >= 2 && args[0] == "--only" && args[1] == "sweptnear")
 {

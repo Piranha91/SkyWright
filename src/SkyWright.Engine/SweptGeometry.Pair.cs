@@ -53,9 +53,10 @@ public static partial class SweptGeometry
     }
 
     // an exact crossing of two placed soups by the existing predicates (Contact's witness test). Pruned first: two
-    // surfaces that come nowhere near each other cross only if one lies inside the other, which one vertex decides.
+    // surfaces that come nowhere near each other cross only if one lies inside the other, which one vertex per connected piece
+    // decides (ComponentProbes).
     static bool Crosses(TriangleSoup a, string[]? tagsA, bool solidA, TriangleSoup b, string[]? tagsB, bool solidB, VolumeGeometry g, CancellationToken ct,
-                        Func<TriangleSoup, object?> mesh, Func<TriangleSoup, object?> solid)
+                        Func<TriangleSoup, object?> mesh, Func<TriangleSoup, object?> solid, ComponentProbes probes)
     {
         // the pruning reads the drawn view of both soups (ShapeDrawing); the crossing measure keeps the whole soups
         var (ad, _) = MeshSurface.Drawn(a, tagsA); var (bd, _) = MeshSurface.Drawn(b, tagsB);
@@ -65,9 +66,8 @@ public static partial class SweptGeometry
         if (ma is not null && mb is not null && !MeshIntersection.MeshesWithin(ma, mb, 0))
         {
             bool inside = false;
-            var va = FirstVertex(ad, a); var vb = FirstVertex(bd, b);
-            if (solidB && ad.Vertices.Length > 0 && solid(bd) is { } sb) inside |= MeshIntersection.PointInSolid(sb, va.X, va.Y, va.Z) != 0;
-            if (solidA && bd.Vertices.Length > 0 && solid(ad) is { } sa) inside |= MeshIntersection.PointInSolid(sa, vb.X, vb.Y, vb.Z) != 0;
+            if (solidB && ad.Vertices.Length > 0 && solid(bd) is { } sb) inside = MayContain(sb, a.Vertices, probes.Of(a, tagsA));
+            if (!inside && solidA && bd.Vertices.Length > 0 && solid(ad) is { } sa) inside = MayContain(sa, b.Vertices, probes.Of(b, tagsB));
             if (!inside) return false;
         }
         if (solidA && solidB)
@@ -106,8 +106,10 @@ public static partial class SweptGeometry
         var boxB = MeshIntersection.MeshBounds(meshB);
         var unclearA = new List<int>();
         // containment: a sample with no surface near the other region is wholly inside or outside each of its solids;
-        // one vertex decides (as Contact does). Prepared solids are cached; the tests are counted against a cap.
+        // one vertex per connected piece decides (as Contact does; ComponentProbes, one set per member). Prepared solids are
+        // cached; the tests are counted against a cap.
         var solidsA = new object?[a.Samples.Count]; var solidsB = new object?[b.Samples.Count];
+        var probes = new ComponentProbes();
         long containTests = 0; bool containCapped = false;
         bool Contained(System.Numerics.Vector3 p, SweptRegion r, object?[] cache)
         {
@@ -123,6 +125,11 @@ public static partial class SweptGeometry
             }
             return false;
         }
+        bool AnyContained(SweptSample s, SweptRegion r, object?[] cache)
+        {
+            foreach (int k in probes.Of(s.Soup, s.Tags)) if (Contained(s.Soup.Vertices[k], r, cache)) return true;
+            return false;
+        }
         for (int i = 0; i < a.Samples.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -132,14 +139,14 @@ public static partial class SweptGeometry
             if (!Overlap(Box(sd), boxB, s.Delta + maxDb)) continue;
             var ms = MeshIntersection.PrepareSurfaceMesh(sd, out _);
             if (ms is null || MeshIntersection.MeshesWithin(ms, meshB, s.Delta + maxDb)) { unclearA.Add(i); continue; }
-            if (b.Solid && sd.Vertices.Length > 0 && Contained(FirstVertex(sd, s.Soup), b, solidsB)) unclearA.Add(i);
+            if (b.Solid && sd.Vertices.Length > 0 && AnyContained(s, b, solidsB)) unclearA.Add(i);
         }
         bool bInsideA = false;
         if (unclearA.Count == 0 && a.Solid)
             foreach (var sb in b.Samples)
             {
                 var (sbd, _) = MeshSurface.Drawn(sb.Soup, sb.Tags);
-                if (sbd.TriangleCount > 0 && Contained(FirstVertex(sbd, sb.Soup), a, solidsA)) { bInsideA = true; break; }
+                if (sbd.TriangleCount > 0 && AnyContained(sb, a, solidsA)) { bInsideA = true; break; }
             }
         if (containCapped)
             return new("cannot_tell", $"containment budget reached: {containmentBudget} point-in-solid tests made before the never test finished",
@@ -152,7 +159,7 @@ public static partial class SweptGeometry
         var solidCache = new Dictionary<TriangleSoup, object?>(ReferenceEqualityComparer.Instance);
         object? MeshOf(TriangleSoup t) => meshCache.TryGetValue(t, out var m) ? m : meshCache[t] = MeshIntersection.PrepareSurfaceMesh(t, out _);
         object? SolidOf(TriangleSoup t) => solidCache.TryGetValue(t, out var m) ? m : solidCache[t] = MeshIntersection.PrepareVolumeSolid(t, 50_000_000, CancellationToken.None).Solid;
-        bool X(TriangleSoup p, string[]? tp, bool sp, TriangleSoup q, string[]? tq, bool sq) => Crosses(p, tp, sp, q, tq, sq, g, cancellationToken, MeshOf, SolidOf);
+        bool X(TriangleSoup p, string[]? tp, bool sp, TriangleSoup q, string[]? tq, bool sq) => Crosses(p, tp, sp, q, tq, sq, g, cancellationToken, MeshOf, SolidOf, probes);
         bool Take() { if (examined >= pairBudget) { budgetHit = true; return false; } examined++; return true; }
 
         // 2. witness: only with no coupling, and only where one side rests at a held pose against any time of the other

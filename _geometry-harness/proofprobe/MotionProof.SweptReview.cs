@@ -796,6 +796,8 @@ static partial class MotionProof
             return (d.Decision == "witness" && d.Origin == MemberMotion.OriginClip && d.Time == 0.5f, ShowMD(d));
         });
 
+        RunSweptComponents(check);
+
         static NiTransformData Quats(params QuatKey<Quaternion>[] keys) => new()
         {
             RotationType = KeyType.LINEAR_KEY, NumRotationKeys = (uint)keys.Length, QuaternionKeys = keys.ToList(),
@@ -815,5 +817,198 @@ static partial class MotionProof
                 Translations = NoVKeys(), Scales = NoKeys(),
             };
         }
+    }
+
+    // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
+    // outside and whose second piece is buried read as not inside. Fixture: a moving shape "Part" of two quads in planes x = const,
+    // each y -1..1, z -1..1 (area 4), on "Mover" sliding 1 u in +y over [0, 1] (MultiClipRig, Slide); the partner a solid cube of
+    // half-width 10 at the origin. At every pose the quad at x = 0 lies 8 u or more from every face of the cube (y -1..2 against
+    // the faces at +-10), and the quad at x = 30 lies 20 u beyond the face x = 10: no surface comes within a sample's delta (at most
+    // 0.5 u), so containment alone decides. Entered as the earlier swept-review cases: MemberMotion.Read and Region at the default
+    // 0.5 u target, then SweptGeometry.Contact / ContactVisible / ContactBoth; MemberPredicates.Contact through MemberMotion.Decide.
+    static void RunSweptComponents(Action<string, bool, string> check)
+    {
+        const VolumeGeometry render = VolumeGeometry.Render;
+        static string F(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        static TriangleSoup Join(TriangleSoup a, TriangleSoup b) =>
+            new([.. a.Vertices, .. b.Vertices], [.. a.Indices, .. b.Indices.Select(i => i + a.Vertices.Length)]);
+        var outside = MrQuadX(30, -1, 1, -1, 1);
+        var inside = MrQuadX(0, -1, 1, -1, 1);
+        var partner = Cube(0, 0, 0, 10);
+        (byte[] Nif, MemberModel Model, SweptRegion Region, string? Why) Moving(TriangleSoup part)
+        {
+            var nif = MultiClipRig(part, Vector3.Zero, [("Slide", Slide(new Vector3(0, 1, 0)))]);
+            var model = MemberMotion.Read(nif, null, null);
+            if (model.Status != "moving") return (nif, model, null!, model.Reason ?? model.Status);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep());
+            return (nif, model, region, region.Status == "built" ? null : region.Reason ?? region.Status);
+        }
+        static string First(SweptRegion r) { var v = r.Samples[0].Soup.Vertices[0]; return $"sample 0 vertex 0 = ({F(v.X)}, {F(v.Y)}, {F(v.Z)})"; }
+        string Say(SweptRegion r, SweptDecision d) =>
+            $"verdict={d.Decision}, time={d.Time}, samples={r.Samples.Count}, max delta={F(r.MaxDelta)}, solid={r.Solid}, {First(r)}, reason={d.Reason}";
+        // the buried area the witness rule reads at the witness pose (Contact: MeshSurface.Measure, max of AInB / BInA Inside.Lower)
+        string Buried(SweptRegion r, SweptDecision d, TriangleSoup p, out SurfaceInterval? inside)
+        {
+            inside = null;
+            var s = r.Samples.FirstOrDefault(x => x.AnimationId == d.AnimationId && x.Time == d.Time);
+            if (s is null) return "no witness pose";
+            var c = MeshSurface.Measure(s.Soup, s.Tags, p, null, render);
+            var ab = c.AInB?.Inside; var ba = c.BInA?.Inside;
+            inside = (ab?.Lower ?? 0) >= (ba?.Lower ?? 0) ? ab : ba;
+            return $"buried at the witness: A in B [{F(ab?.Lower ?? 0)}, {F(ab?.Upper ?? 0)}], B in A [{F(ba?.Lower ?? 0)}, {F(ba?.Upper ?? 0)}]";
+        }
+
+        // 1. The review's fixture, the outside quad listed first. Expected: witness, with 4 square units buried (the inner quad's
+        // whole area; the measure's interval contains 4). Unfixed: the probe is vertex 0, (30, -1, -1) at t 0, outside: never.
+        Case(check, "S3-1 a buried second piece (outside quad listed first): witness, buried interval containing 4", () =>
+        {
+            var (_, _, r, why) = Moving(Join(outside, inside));
+            if (why is not null) return (false, why);
+            var d = SweptGeometry.Contact(r, partner, null, true);
+            SurfaceInterval? area = null;
+            string b = d.Decision == "witness" ? Buried(r, d, partner, out area) : "no witness";
+            bool ok = d.Decision == "witness" && area is { Lower: > 0 } && area.Contains(4);
+            return (ok, Say(r, d) + "; " + b);
+        });
+        // 1b. The same member through the shared decision loop's predicate (MemberPredicates.Contact, MemberMotion.Decide); the routing
+        // stands in as in S1-3 (production sends a clip-only member to Region/Contact).
+        Case(check, "S3-1b the same buried second piece through MemberPredicates.Contact and Decide: witness", () =>
+        {
+            var (nif, model, _, why) = Moving(Join(outside, inside));
+            if (why is not null) return (false, why);
+            var (predicate, pwhy) = MemberPredicates.Contact(partner, null, true, render, new MemberCapture());
+            if (predicate is null) return (false, pwhy ?? "no predicate");
+            var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), predicate);
+            return (d.Decision == "witness", ShowMD(d));
+        });
+
+        // 2. Vertex 0 is (30, 0, 0), used by no triangle; the only triangles are the buried quad's (vertices 1 to 4). Expected:
+        // witness. Unfixed: the probe is vertex 0 (FirstVertex takes Vertices[0] when the drawn view is the whole soup): never.
+        Case(check, "S3-2 an unused vertex 0 outside, the only piece buried: witness", () =>
+        {
+            var part = new TriangleSoup([new Vector3(30, 0, 0), .. inside.Vertices], inside.Indices.Select(i => i + 1).ToArray());
+            var (_, _, r, why) = Moving(part);
+            if (why is not null) return (false, why);
+            var d = SweptGeometry.Contact(r, partner, null, true);
+            return (d.Decision == "witness", Say(r, d) + $", vertices={r.Samples[0].Soup.Vertices.Length}");
+        });
+
+        // 3. Control: both pieces outside (x = 30 and x = -30, 20 u beyond the faces x = +-10): never before and after.
+        Case(check, "S3-3 both pieces outside (control): never", () =>
+        {
+            var (_, _, r, why) = Moving(Join(outside, MrQuadX(-30, -1, 1, -1, 1)));
+            if (why is not null) return (false, why);
+            var d = SweptGeometry.Contact(r, partner, null, true);
+            return (d.Decision == "never" && d.Width == 0, Say(r, d) + $", width={F(d.Width)}");
+        });
+
+        // 4. Roles swapped: the moving member is the solid cube (half 10, sliding 1 u in +y, so the region is solid) and the partner
+        // the open two-piece soup, outside quad first, read as not solid. Contact's second probe (a partner vertex inside the moving
+        // solid) decides. Expected: witness (the partner's inner quad buried in the cube). Unfixed: the probe is the partner's vertex
+        // 0, (30, -1, -1), outside: never.
+        Case(check, "S3-4 the partner is the disconnected one (moving solid cube, partner's second piece inside it): witness", () =>
+        {
+            var (_, _, r, why) = Moving(partner);
+            if (why is not null) return (false, why);
+            var p = Join(outside, inside);
+            var d = SweptGeometry.Contact(r, p, null, false);
+            string b = d.Decision == "witness" ? Buried(r, d, p, out _) : "no witness";
+            return (d.Decision == "witness", Say(r, d) + "; " + b);
+        });
+
+        // 5a. ContactVisible's never test had the same probe. Expected: no_visible_at_samples (the buried quad keeps its poses
+        // unclear; a buried quad has no visible crossing, and that reading is not a never). Unfixed: never.
+        Case(check, "S3-5a ContactVisible, buried second piece: no_visible_at_samples (not never)", () =>
+        {
+            var (_, _, r, why) = Moving(Join(outside, inside));
+            if (why is not null) return (false, why);
+            var d = SweptGeometry.ContactVisible(r, null, partner, null, null, true);
+            return (d.Decision == "no_visible_at_samples", $"verdict={d.Decision}, measured={d.SampledPoses}, reason={d.Reason}, labels={string.Join(" | ", d.Labels)}");
+        });
+
+        // 5b. ContactBoth: A the two-piece member, B the solid cube on a CLAMP slide of 0 (built through Region; its held poses
+        // through SweptGeometry.HeldSoups). The never test probes A's samples against B's solid samples, and the witness test
+        // (B held, A any time) prunes by the same probe in Crosses. Expected: witness. Unfixed: never.
+        Case(check, "S3-5b ContactBoth, buried second piece against a held solid cube: witness", () =>
+        {
+            var (_, _, a, why) = Moving(Join(outside, inside));
+            if (why is not null) return (false, why);
+            var nifB = MultiClipRig(partner, Vector3.Zero, [("Hold", Slide(Vector3.Zero))]);
+            var mb = MemberMotion.Read(nifB, null, null);
+            if (mb.Status != "moving") return (false, "B: " + (mb.Reason ?? mb.Status));
+            var b = MemberMotion.Region(nifB, mb, render, new MemberSweep());
+            if (b.Status != "built") return (false, "B: " + (b.Reason ?? b.Status));
+            var heldB = SweptGeometry.HeldSoups(nifB, NifMotion.Read(nifB, null), render, V0, V0, 1);
+            var d = SweptGeometry.ContactBoth(a, [], b, heldB, null);
+            return (d.Decision == "witness", $"verdict={d.Decision}, held B={heldB.Count}, B solid={b.Solid}, containment tests={d.ContainmentTests}, pairs={d.PairsExamined}, reason={d.Reason}");
+        });
+
+        // 6b. Union-find passes per region (written with the fix: it reads SweptGeometry.ComponentRuns, which the fix adds; before
+        // the fix no pass existed). S3-1's member (5 samples sharing one index array) through Contact, and the same member through
+        // Decide, whose predicate is handed a freshly posed soup (new arrays) at each evaluation. The moving member is not solid, so
+        // the partner's pieces are never asked for. Decide reads S3-3's member (both pieces outside), so that no witness ends it at
+        // its first evaluation. Expected: 1 pass for Contact and 1 for Decide.
+        Case(check, "S3-6b union-find passes per region: 1 through Contact (5 samples) and 1 through Decide (2 or more evaluations)", () =>
+        {
+            var (_, _, r, why) = Moving(Join(outside, inside));
+            if (why is not null) return (false, why);
+            SweptGeometry.ComponentRuns = 0;
+            var d = SweptGeometry.Contact(r, partner, null, true);
+            int contactRuns = SweptGeometry.ComponentRuns;
+            var (nif, model, _, why2) = Moving(Join(outside, MrQuadX(-30, -1, 1, -1, 1)));
+            if (why2 is not null) return (false, why2);
+            var (predicate, pwhy) = MemberPredicates.Contact(partner, null, true, render, new MemberCapture());
+            if (predicate is null) return (false, pwhy ?? "no predicate");
+            SweptGeometry.ComponentRuns = 0;
+            var md = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), predicate);
+            int decideRuns = SweptGeometry.ComponentRuns;
+            return (contactRuns == 1 && decideRuns == 1 && md.Evaluations >= 2,
+                    $"Contact: {contactRuns} pass(es) over {r.Samples.Count} samples ({d.Decision}); Decide: {decideRuns} pass(es) over {md.Evaluations} evaluations ({md.Decision})");
+        });
+
+        // 6. Cost (a record, not a pass/fail): a 32 x 32 grid over x, y 6.5..9.5 in z = 0 where every triangle has its own three
+        // vertices (2,048 triangles, 6,144 vertices, one geometric piece), sliding 0.4 u in z, against a solid square prism: a cube of
+        // half 10 / sqrt 2 turned 45 degrees about Z (corners at x, y = +-10; faces |x| + |y| = 10). The grid lies inside the prism's
+        // box and 3 / sqrt 2 = 2.12 u outside its face (|x| + |y| >= 13), so every sample reaches the containment step and every
+        // probe reads outside (the worst case: no probe ends the search early). Printed: the containment tests ContactBoth counts
+        // (each probe against each of B's samples whose box holds it) and their number per (A sample, B sample), the wall time of
+        // Contact and ContactBoth (after one warm-up call each), and the verdicts.
+        try
+        {
+            const int n = 32; const float lo = 6.5f, step = 3f / n;
+            var v = new List<Vector3>(); var ix = new List<int>();
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                {
+                    foreach (var (gx, gy) in new[] { (i, j), (i + 1, j), (i + 1, j + 1), (i, j), (i + 1, j + 1), (i, j + 1) })
+                    {
+                        ix.Add(v.Count);
+                        v.Add(new Vector3(lo + gx * step, lo + gy * step, 0));
+                    }
+                }
+            var grid = new TriangleSoup(v.ToArray(), ix.ToArray());
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
+            var c = Cube(0, 0, 0, 10 / MathF.Sqrt(2));
+            var prism = new TriangleSoup(c.Vertices.Select(x => Vector3.Transform(x, turn)).ToArray(), c.Indices);
+            var nifA = MultiClipRig(grid, Vector3.Zero, [("Slide", Slide(new Vector3(0, 0, 0.4f)))]);
+            var a = MemberMotion.Region(nifA, MemberMotion.Read(nifA, null, null), render, new MemberSweep());
+            var nifB = MultiClipRig(prism, Vector3.Zero, [("Hold", Slide(Vector3.Zero))]);
+            var b = MemberMotion.Region(nifB, MemberMotion.Read(nifB, null, null), render, new MemberSweep());
+            if (a.Status != "built" || b.Status != "built") throw new InvalidOperationException($"A {a.Status} {a.Reason}; B {b.Status} {b.Reason}");
+            SweptGeometry.Contact(a, prism, null, true);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var one = SweptGeometry.Contact(a, prism, null, true);
+            double contactMs = sw.Elapsed.TotalMilliseconds;
+            SweptGeometry.ContactBoth(a, [], b, [], null);
+            sw.Restart();
+            var both = SweptGeometry.ContactBoth(a, [], b, [], null);
+            double bothMs = sw.Elapsed.TotalMilliseconds;
+            Console.WriteLine($"   NOTE  S3-6 split-vertex grid cost (record): triangles={grid.TriangleCount}, vertices={a.Samples[0].Soup.Vertices.Length}, "
+                              + $"index components={SweptGeometry.Components(a.Samples[0].Soup).Length}, "
+                              + $"A samples={a.Samples.Count}, B samples={b.Samples.Count}, B solid={b.Solid}; Contact: {one.Decision} in {contactMs:0.###} ms; "
+                              + $"ContactBoth: {both.Decision} in {bothMs:0.###} ms, containment tests={both.ContainmentTests} "
+                              + $"(= {(double)both.ContainmentTests / (a.Samples.Count * b.Samples.Count):0.###} per A sample per B sample)");
+        }
+        catch (Exception ex) { check("S3-6 split-vertex grid cost record", false, ex.GetType().Name + ": " + ex.Message); }
     }
 }

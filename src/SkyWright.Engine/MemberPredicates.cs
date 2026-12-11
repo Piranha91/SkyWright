@@ -45,6 +45,9 @@ public static class MemberPredicates
         if (pMesh is null) return (null, "partner: " + why);
         var pBox = SpatialOverlap.SoupBounds(pd);
         bool? movingSolid = null;
+        // one containment probe per connected piece (SweptGeometry.ComponentProbes), each member's pieces found once per predicate
+        var probes = new SweptGeometry.ComponentProbes();
+        int[]? partnerProbes = null;
         return ((soup, tags, delta) =>
         {
             // the member's solidity is read once, from the first pose (every pose has the same triangles), as the swept region does
@@ -58,9 +61,9 @@ public static class MemberPredicates
             if (sMesh is not null && !MeshIntersection.MeshesWithin(sMesh, pMesh, delta))
             {
                 // no surface within the bound: each component is wholly inside or outside the other
-                bool contained = false;
-                if (partnerIsSolid && sd.Vertices.Length > 0) { var v = SweptGeometry.FirstVertex(sd, soup); contained |= MeshIntersection.PointInSolid(pMesh, v.X, v.Y, v.Z) != 0; }
-                if (movingSolid == true && pd.Vertices.Length > 0) { var v = SweptGeometry.FirstVertex(pd, partner); contained |= MeshIntersection.PointInSolid(sMesh, v.X, v.Y, v.Z) != 0; }
+                bool contained = partnerIsSolid && sd.Vertices.Length > 0 && SweptGeometry.MayContain(pMesh, soup.Vertices, probes.Of(soup, tags));
+                if (!contained && movingSolid == true && pd.Vertices.Length > 0)
+                    contained = SweptGeometry.MayContain(sMesh, pd.Vertices, partnerProbes ??= SweptGeometry.Components(pd));
                 if (!contained) return MemberTest.Clear(Above(delta));
             }
             if (!Overlap(sBox, pBox, 0)) return MemberTest.Open;

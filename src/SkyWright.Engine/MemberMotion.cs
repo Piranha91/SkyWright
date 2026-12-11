@@ -101,7 +101,9 @@ public static partial class MemberMotion
     // cell spans.
     // member_motion_v3 (2026-12-11): a cell spanning several NIF quaternion keys is bounded by its departure from the cell's first
     // pose, not by the path length (nif_motion_v3).
-    public const string PolicyVersion = "member_motion_v3";
+    // member_motion_v4 (2026-12-11): the contact predicate's containment step probes one vertex per connected piece of each member
+    // (swept_sampled_certified_v4).
+    public const string PolicyVersion = "member_motion_v4";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
