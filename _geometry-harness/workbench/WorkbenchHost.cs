@@ -589,7 +589,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                        : _session.Selected is { } bk ? "\nthe view shows " + bk + " where the load order places it" : "";
         // RM5-1: not gated; each part names the row it is about as the list numbers it, so another row's status bar is not read as its own
         string recheck = Rechecking ? "re-checking" + (_recheckOf is { } ro ? " " + ro : "")
-                       : LastRecheck is { } lr ? $"last re-check{(_lastRecheckOf is { } lo ? $" ({lo})" : "")}: {lr.Row.Word}, {lr.New.Count} new"
+                       : LastRecheck is { } lr ? $"last re-check{(Shell.Rechecks.Of(_verdictRow)?.Of is { } lo ? $" ({lo})" : "")}: {lr.Row.Word}, {lr.New.Count} new"
                        : RecheckRefusal is { } rr ? $"re-check{(_recheckOf is { } fo ? " of " + fo : "")} refused: " + rr : "";
         if (ReadOnly)
         {
@@ -1328,6 +1328,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Shell.LastLanding = (Shell.LastLanding ?? "") + "; " + pp.What;
             Invalidate("point");
         }
+        Shell.Landed(this);   // M5d: a row's landing says its re-check outcome the banner has not shown
         return landed;
     }
 
@@ -4333,12 +4334,21 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>What the status bar says about the selected reference's drawn placement (written or load order).</summary>
     internal string StatusText => _status.Text;
 
-    internal RecheckResult? LastRecheck { get; private set; }
-    internal string? RecheckRefusal { get; private set; }
+    /// <summary>M5d: reads of <see cref="Shell.Rechecks"/>, the one owner: the verdict kept for the row of the last re-check
+    /// this host ended with a verdict, and the refusal kept for the row of the last one it ended refused (cleared when a
+    /// later one reaches its probe run). Null when that row's latest outcome is not of that kind.</summary>
+    internal RecheckResult? LastRecheck => Shell.Rechecks.Of(_verdictRow)?.Result;
+    internal string? RecheckRefusal => Shell.Rechecks.Of(_refusedRow)?.Refusal;
     internal bool Rechecking { get; private set; }
-    /// <summary>RM5-1: the row the last re-check started on, and the row <see cref="LastRecheck"/> is for, as the list numbers
-    /// them ("conflict 3"); null when none was open. The status bar names them.</summary>
-    string? _recheckOf, _lastRecheckOf;
+    /// <summary>RM5-1: the row the last re-check started on, as the list numbers it ("conflict 3"); null when none was open.
+    /// The status bar names it, and the row <see cref="LastRecheck"/> is for (its outcome's own).</summary>
+    string? _recheckOf;
+    /// <summary>M5d: the rows (identities; "" for none open) whose outcomes <see cref="LastRecheck"/> and
+    /// <see cref="RecheckRefusal"/> read. Keys, not a copy of the outcome.</summary>
+    string? _verdictRow, _refusedRow;
+
+    /// <summary>M5d: the evidence a re-check of <paramref name="plugin"/> would rest on now (<see cref="RecheckStamp"/>).</summary>
+    internal RecheckStamp RecheckStampNow(string plugin) => RecheckStamp.Now(_writer?.Target ?? TargetFromEnv(), Shell.Bundle, plugin);
 
     /// <summary>The probe run <see cref="RecheckAsync"/> awaits: <see cref="Recheck.RunAll"/>'s own signature.</summary>
     internal delegate RecheckResult RecheckRunner(string bundleDir, string arm, ConflictRow row, string patchPlugin, string patchFolder,
@@ -4363,11 +4373,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // row's own state (LastRecheck, the refusal, the nudged objects' Edits lines) is kept as before and the log says it.
         var me = this; var rowId = Shell.CurrentRow?.Row.Identity; long intent = SceneDirector.Intent;
         var of = Shell.CurrentRow is { } cr ? $"conflict {cr.Rank}" : null; _recheckOf = of;
+        // M5d: the evidence its answer rests on, taken now (RecheckStamp), and the outcome kept under its own row when it ends
+        var plugin0 = PluginName(patchName); var stamp = RecheckStampNow(plugin0); var key = rowId ?? "";
         bool Shown() => ReferenceEquals(Shell.Current, me) && Shell.CurrentRow?.Row.Identity == rowId && SceneDirector.Intent == intent;
-        void Banner(string text, string? more = null)
+        bool Banner(string text, string? more = null)
         {
-            if (Shown()) Shell.SetBanner(text, more);
-            else Say($"re-check of row {rowId}: another row or cell was opened since it started, so the banner was left as it is: {text}");
+            if (Shown()) { Shell.SetBanner(text, more); return true; }
+            Say($"re-check of row {rowId}: another row or cell was opened since it started, so the banner was left as it is: {text}");
+            return false;
         }
         try
         {
@@ -4405,7 +4418,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var buildDirs = (Environment.GetEnvironmentVariable("WB_PROBE_DIRS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
             var game = Path.GetDirectoryName(Path.GetFullPath(t.DataDir.TrimEnd('\\', '/')))!;
             var work = Path.Combine(_outDir, "recheck-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss"));
-            Rechecking = true; RecheckRefusal = null;
+            Rechecking = true; _refusedRow = null;
             Banner($"Re-checking this clash with {plugin}; the window stays usable.",
                             Recheck.RunningBanner(open.Row.Kind, plugin, disabled is not null, nudged is not null, Recheck.RouteArmMissing(b.Dir, b.Arm) is null));
             UpdateStatus();
@@ -4421,8 +4434,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 foreach (var line in said) Say(line);
                 r = r with { Row = r.Row with { Word = word }, Held = held, Own = ProbeNames.Of(open.Row.CheckId).ToLowerInvariant() };
             }
-            LastRecheck = r; _lastRecheckOf = of;
-            Banner(Recheck.Banner(r, NameOf));
+            var ended = Recheck.Banner(r, NameOf);
+            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, r, null, ended, stamp, Banner(ended)));
+            _verdictRow = key;
             // the Edits line of each nudged object says this re-check's short words (review E2)
             foreach (var nk in nudged ?? Array.Empty<string>())
                 if (FormKey.TryFactory(nk, out var nfk)) _session.NoteNudgeRechecked(nfk, Recheck.NudgeOutcome(r));
@@ -4438,8 +4452,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         catch (Exception ex)
         {
-            RecheckRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
-            Banner("re-check refused: " + RecheckRefusal);
+            var why = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
+            var refused = "re-check refused: " + why;
+            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, null, why, refused, stamp, Banner(refused)));
+            _refusedRow = key;
             return null;
         }
         finally { Rechecking = false; UpdateStatus(); }

@@ -714,6 +714,23 @@ internal static class Shell
     /// <summary>Each decided row's standing as last compared, shared by the window's decision buttons and the state tools.</summary>
     internal static readonly Dictionary<string, DecisionMatch> Standings = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>M5d (RM5-2): each row's last re-check outcome, for the session; every host writes and reads it here.</summary>
+    internal static readonly RecheckOutcomes Rechecks = new();
+
+    /// <summary>M5d: the row a Conflicts-row open is landing, and the open number its landing has: the landing on it says
+    /// the row's re-check outcome the banner has not shown. Every open of an object replaces it (null for a Records pick).</summary>
+    internal static (string Row, long Intent)? RowLanding;
+
+    /// <summary>M5d: a landing ended on <paramref name="h"/>: when it is the landing of the open row's own open, say that row's
+    /// re-check outcome the banner has not shown (<see cref="RecheckOutcomes.Landed"/>) on the banner, over the landing's.</summary>
+    internal static void Landed(WorkbenchHost h)
+    {
+        if (RowLanding is not { } rl || rl.Intent != SceneDirector.Intent || CurrentRow is not { } cr || cr.Row.Identity != rl.Row) return;
+        RowLanding = null;
+        if (Rechecks.Of(rl.Row) is not { } o) return;
+        if (Rechecks.Landed(rl.Row, $"conflict {cr.Rank}", h.RecheckStampNow(o.Plugin)) is { } said) SetBanner(said);
+    }
+
     /// <summary>The MCP state tools' server, when <c>WB_MCP_PORT</c> asks for one (DESIGN.md section 7).</summary>
     internal static StateServer? Server;
 
@@ -1427,11 +1444,11 @@ internal static class Shell
             // row's cell, land here (its stand-in or its record's place) instead
             if (Current is { } h && !h.ReadOnly && t.Cell is not null && string.Equals(h.SceneCell, t.Cell, StringComparison.OrdinalIgnoreCase)
                 && FormKey.TryFactory(t.RefKey!, out var fk))
-            { h.Land(fk); return; }
-            OpenRef(t.RefKey!, t.Cell);
+            { RowLanding = (r.Row.Identity, SceneDirector.Intent); h.Land(fk); return; }
+            OpenRef(t.RefKey!, t.Cell, row: r.Row.Identity);
             return;
         }
-        OpenRef(r.Row.RefKey, r.Row.Cell);
+        OpenRef(r.Row.RefKey, r.Row.Cell, row: r.Row.Identity);
     }
 
     /// <summary>A second place to mark when the next landing happens (a lighting row's gone fixture), and what it marks.</summary>
@@ -1528,10 +1545,13 @@ internal static class Shell
     internal static (string Ref, IReadOnlyList<System.Numerics.Vector3> Points, IReadOnlyList<System.Numerics.Vector3>? Closed)? PendingRoute;
 
     /// <summary>Land on a reference: here if this scene draws it, else rebuild the scene for its cell. A blocked-path
-    /// row passes its <paramref name="route"/>, which the landing on <paramref name="refKey"/> draws.</summary>
-    internal static void OpenRef(string refKey, string? cell, IReadOnlyList<System.Numerics.Vector3>? route = null, IReadOnlyList<System.Numerics.Vector3>? closed = null)
+    /// row passes its <paramref name="route"/>, which the landing on <paramref name="refKey"/> draws. M5d: a Conflicts row
+    /// passes its identity as <paramref name="row"/>, so its landing says the row's re-check outcome not yet shown.</summary>
+    internal static void OpenRef(string refKey, string? cell, IReadOnlyList<System.Numerics.Vector3>? route = null, IReadOnlyList<System.Numerics.Vector3>? closed = null,
+                                 string? row = null)
     {
         SceneDirector.NewIntent();   // RC1c-2: a Records pick, an object row, the script's records step: landing here or not
+        RowLanding = row is null ? null : (row, SceneDirector.Intent);
         PendingRoute = route is null ? null : (refKey, route, closed);
         var h = Current;
         // the bundle's load order is known: any of its cells can be asked for, whatever the window shows now
@@ -1545,8 +1565,10 @@ internal static class Shell
                 case ClickPlan.Land l: h!.Land(l.Ref); break;
                 case ClickPlan.Refuse f: PendingRoute = null; SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
                 case ClickPlan.Switch s:
+                    // M5d: the landing has the number Request takes next (its first count, after any refusal), as Codex Q38's ask
+                    if (row is not null) RowLanding = (row, SceneDirector.Intent + 1);
                     try { SceneDirector.Request(new SceneRequest(bo, s.Cell, s.Ref.ToString(), $"to show {s.Ref}", ReadOnly: false)); }
-                    catch (InvalidOperationException ex) { PendingRoute = null; SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
+                    catch (InvalidOperationException ex) { RowLanding = null; PendingRoute = null; SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
                     break;
             }
             return;
