@@ -119,6 +119,7 @@ internal static class SceneDirector
             if (same && !shown && !Waiting && !req.Reload && h.ReadOnly == req.ReadOnly && h.RecentreGrid(req.Cell) is { } grid)
             {
                 Showing = req; Reused++; LastRebuildWhy = null;
+                h.NavCompareGone();   // Codex Q33: a comparison is drawn only in its own cell's scene
                 var moved = h.Recentre(req.Cell, null, grid);
                 if (req.LandOn is { } k0 && Mutagen.Bethesda.Plugins.FormKey.TryFactory(k0, out var key0)) h.Land(key0);
                 if (req.Camera is { } camera0) h.SetPose(camera0);
@@ -128,6 +129,7 @@ internal static class SceneDirector
             if (same && !Waiting && !req.Reload && h.ReadOnly == req.ReadOnly && (shown || beside))
             {
                 Showing = req; Reused++;
+                if (!shown) h.NavCompareGone();   // Codex Q33: another cell's request; the scene's own cell keeps its comparison
                 if (req.LandOn is { } k && Mutagen.Bethesda.Plugins.FormKey.TryFactory(k, out var key)) h.Land(key);
                 if (req.Camera is { } camera) h.SetPose(camera);
                 req.Shown?.Invoke();

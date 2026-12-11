@@ -454,6 +454,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     internal void RowOpened() { _viewState?.ClearEyes(); _navCompare.Clear(); ApplyNavLayer(); Invalidate("row"); }
 
+    /// <summary>Codex Q33: the scene is reused for another cell (recentred on it, or landing on one drawn beside it): a
+    /// comparison drawn for the cell it showed goes, with its key entries, as when another row opens.</summary>
+    internal void NavCompareGone()
+    {
+        if (!_navCompare.Shown) return;
+        _navCompare.Clear(); ApplyNavLayer(); Invalidate("navmesh versions");
+    }
+
     /// <summary>C9: a navmesh row opened. The last row's selection, its marks (the clash's tints, a test path) and their key
     /// entries go: the navmesh row is about the navmesh, not about the object the last row selected.</summary>
     internal void NavRowOpened()
