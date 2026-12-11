@@ -674,6 +674,17 @@ static partial class MotionProof
             var (decision, detail) = ClipContact("S4eKnotsEnd", block, new(100, GapY, 0), SplineClip(block, 26, 25f / 32, 1f / 32), 0.05f, Around(GapY));
             return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4eKnotsEndAnim.hkx' (frames 0 to 25) has spline knots that cover only frames 0 to 5" + ClipCannot, detail);
         });
+        // Review RS4d-2 (chunk S4e): no tolerance below the last frame reached. Degree 1, y control points 0, 100 (bytes 0, 255),
+        // knots 0 0 25 25, 26 frames, frame duration 1/32 s, duration 25.0005f / 32 s: the sampler reaches frame 25.0005 (the
+        // division by 1/32 is exact in single precision), 0.0005 frame past the last knot, where De Boor extrapolates. The 1e-3
+        // frame tolerance accepted that; with none it is refused. Expected, literally: refused, the knots covering only frames 0
+        // to 25 of frames 0 to 26 (the frames named run to the reached frame rounded up).
+        Case(check, "S4e-2 a Havok clip whose duration reaches 0.0005 frame past its last knot: refused (no tolerance)", () =>
+        {
+            var block = SplineYBlock(1, [0, 0, 25, 25], [0, 255]);
+            var (decision, detail) = ClipContact("S4eKnotsShort", block, new(100, 50, 0), SplineClip(block, 26, 25.0005f / 32, 1f / 32));
+            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4eKnotsShortAnim.hkx' (frames 0 to 26) has spline knots that cover only frames 0 to 25" + ClipCannot, detail);
+        });
 
         // Review RS4c-2 (chunk S4d, 2026-12-11): a skeleton's reference pose enters the bound of a reference-pose state unchecked.
         // Fixture: the quad on N1 (y = 0, x 99..101, z -1..1); a behaviour graph with a sequence state "Play" holding N1 at its

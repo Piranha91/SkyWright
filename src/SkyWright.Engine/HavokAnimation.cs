@@ -408,8 +408,9 @@ public static class HavokAnimation
     /// knots[n + 1], n + 1 control points) does not hold every frame the sampler reaches in its block, where De Boor would
     /// extrapolate and neither bound holds. The sampler reaches, as <see cref="HavokClip"/>'s Locate does, frames 0 to framesPerBlock
     /// of every block before the one holding the clip's last frame (<paramref name="lastFrame"/>, duration / frame duration), and
-    /// 0 to the last frame's local frame in that block; later blocks are never reached. A knot domain may end up to 1e-3 frame short
-    /// of the frame reached, the single-precision rounding of duration / frame duration (a real clip of 275 frames reads 274.00001).</summary>
+    /// 0 to the last frame's local frame in that block; later blocks are never reached. No tolerance: a knot domain that ends any
+    /// fraction of a frame short of the frame reached is refused (none of the 40 census clips needs one; in single precision the
+    /// two-block wheel clip of 275 frames reads 274.0, its last knot exactly).</summary>
     static HavokTrackFault? TrackFault(HavokSplineTrack[][] blocks, int framesPerBlock, float lastFrame)
     {
         int lastBlock = framesPerBlock > 0 ? Math.Min((int)(lastFrame / framesPerBlock), blocks.Length - 1) : 0;
@@ -428,8 +429,8 @@ public static class HavokAnimation
                         int j = NifMotionKeys.FirstEarlier(kn, x => x);
                         if (j > 0) return new(k, name, f0 + kn[j], f0 + kn[j], $"has a spline knot earlier than the knot before it (frame {f0 + kn[j - 1]})");
                         int d0 = kn[ch.Degree], d1 = kn[ch.Cps.Length];
-                        if (b <= lastBlock && (d0 > 0 || d1 < reach - 1e-3f))
-                            return new(k, name, f0, f0 + (int)MathF.Ceiling(reach - 1e-3f), $"has spline knots that cover only frames {f0 + d0} to {f0 + d1}");
+                        if (b <= lastBlock && (d0 > 0 || d1 < reach))
+                            return new(k, name, f0, f0 + (int)MathF.Ceiling(reach), $"has spline knots that cover only frames {f0 + d0} to {f0 + d1}");
                         for (int i = 0; i < ch.Cps.Length; i++)
                             if (!NifMotionKeys.Finite(ch.Cps[i].X, ch.Cps[i].Y, ch.Cps[i].Z, ch.Cps[i].W))
                                 return new(k, name, f0 + kn[Math.Min(i, kn.Length - 1)], f0 + kn[Math.Min(i + ch.Degree + 1, kn.Length - 1)], "is not a finite number");
