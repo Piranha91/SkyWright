@@ -87,13 +87,18 @@ internal sealed class RecheckOutcomes
     {
         if (Of(row) is not { Shown: false } o) return null;
         _byRow[row] = o with { Shown = true };
-        var what = !o.Stamp.SamePatch(now) ? "the patch file"
+        var patchChanged = !o.Stamp.SamePatch(now);
+        var what = patchChanged ? "the patch file"
                  // not compared when the start's read found no load order, or has not finished (the row opened within ms of it)
                  : o.Plugins is { IsCompletedSuccessfully: true, Result: { } p } && p.Changed() ? "a plugin file of the load order"
                  : !o.Stamp.SameModlist(now) ? "the MO2 mod list"
                  : o.Stamp != now ? "the profile, the Output Folder or the open results" : null;
         if (what is null) return $"This is the result of the re-check of {of} run earlier: {o.Text}";
-        // RM5d-12: the window re-checks a row only after a write, so the sentence names that button by its own label
-        return $"The re-check of {of} run earlier is out of date: {what} changed since it started; to re-check it, make the fix again and press {WorkbenchHost.WritePatchLabel}.";
+        // M5f (RM5e-1): only a changed patch file may mean the fix is gone, so only then is the modder told to make it again
+        // (RM5d-12: by the button's own label); whatever else changed with it. Otherwise the fix is still in the patch on disk,
+        // and Write patch would write a second patch with the same edit, so the sentence asks for a scan, in Scenes' words.
+        if (patchChanged)
+            return $"The re-check of {of} run earlier is out of date: {what} changed since it started; to re-check it, make the fix again and press {WorkbenchHost.WritePatchLabel}.";
+        return $"The re-check of {of} run earlier is out of date: {what} changed since it started; scan again to confirm.";
     }
 }
