@@ -454,6 +454,19 @@ static partial class MotionProof
             return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4cBackAnim.hkx' (frame 0) has a spline knot earlier than the knot before it (frame 1)" + ClipCannot, detail);
         });
 
+        // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
+        // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
+        // mesh (a zero quaternion key in sequence 'Turn'); a hand-made unsupported_pose outcome stands in for the render measurement
+        // and Program.SweptProxy's pose-only filter, which it passes.
+        Case(check, "S4c-3 overlapprobe swept discovery of a mesh with a zero key: the kept unsupported_pose outcome carries the key's sentence", () =>
+        {
+            var nif = MultiClipRig(MrQuadY0(99, 101, -1, 1), Vector3.Zero, [("Turn", Quats(QK(0, Z(0)), QK(0.5f, new Quaternion(0, 0, 0, 0)), QK(1, Z(90))))]);
+            var original = new NifRenderGeometryOutcome(NifRenderGeometryStatus.UnsupportedPose, "a shape's pose is not supported", null, null, null, "", "key");
+            var o = SweptProxyMotion.Of(nif, original, _ => null, 0.5);
+            const string want = "a shape's pose is not supported; motion: Rotation key 1 of node 'Mover' in sequence 'Turn' (time 0.5, keys numbered from 0 as NifSkope lists them) is all zeros, which is not a rotation" + Cannot;
+            return (o.Status == NifRenderGeometryStatus.UnsupportedPose && o.Reason == want, $"{o.Status}: {o.Reason}");
+        });
+
         // Review RS1-6 (chunk S1b, 2026-12-11): the blend slerp arm's angle (MemberMotion.Blend.cs, MixSource) and a several-key clip
         // through the routing production gives a member that is not clip-only.
         //

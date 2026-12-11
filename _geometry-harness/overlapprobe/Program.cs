@@ -956,21 +956,7 @@ NifRenderGeometryOutcome SweptProxy(byte[] bytes, NifRenderGeometryOutcome origi
     var visible = original.Model?.Shapes.Where(s => !s.Hidden).ToList();
     if (visible is null || visible.Count == 0 || !visible.All(s => s.VerticesRead && s.TrianglesRead && s.InvalidTriangleCount == 0)
         || !visible.Any(s => s.PoseIssue is not null)) return original;
-    // lane M: the shared reader (a clip-only member's region is exactly SweptGeometry.Build's; the base record is not known here)
-    var model = MemberMotion.Read(bytes, Read, null);
-    if (model.Status != "moving") return original;
-    // review ruling (Gate C): only a region that converged in its budget is a proxy; otherwise today's refusal stands, named
-    var region = MemberMotion.DiscoveryProxy(bytes, model, VolumeGeometry.Render, new MemberSweep(DeltaTarget: motionDelta), Read);
-    if (region.Status != "built")
-        return region.Reason is { } why && why.StartsWith("motion region did not converge", StringComparison.Ordinal)
-            ? original with { Reason = $"{original.Reason}; {why}" } : original;
-    // lane K: a pinned body whose controllers are left out is swept over its hinge swing, not over those controllers
-    string anims = model.Labels.Contains(MemberMotion.AnimatedPinnedLabel)
-        ? "the hinge swing (the stored pose and every angle within the file's limits); " + MemberMotion.AnimatedPinnedLabel
-        : string.Join(", ", region.Animations.Select(a => $"{a.Id} {a.Cycle}"));
-    return new NifRenderGeometryOutcome(NifRenderGeometryStatus.Measured,
-        $"swept proxy: {region.SampleCount} sampled poses' boxes grown by their certified delta (max {region.MaxDelta:0.###} u, {(region.Converged ? "converged" : "not converged")}) over {anims}; an outer bound for discovery only",
-        region.Box, region.Soup!, original.Model, original.ContentSha256, original.CacheKey + "|swept:" + MemberMotion.PolicyVersion + ":" + motionDelta.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    return SweptProxyMotion.Of(bytes, original, Read, motionDelta);
 }
 
 // --reach (G1 build list, Stage A): the reach region of a record that has no render box (MeshReach). The asset is the
