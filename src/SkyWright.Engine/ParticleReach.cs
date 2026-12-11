@@ -84,7 +84,7 @@ public static class ParticleReach
     }
 
     /// <summary>S12: the refusal when a moving particle frame's scale cannot be bounded.</summary>
-    public const string ScaleUnknown = "the scale of a moving particle system or emitter cannot be bounded over its animation, so how far its particles travel is not known; check the scale keys of the animation that moves it";
+    public const string ScaleUnknown = "the scale of a moving particle system or emitter cannot be bounded over its animation, so how far its particles travel is not known; check the scale of each node on its chain and the scale keys of the animation that moves it";
 
     public const string PolicyVersion = "particle_model_v1";
     public const string PolicyVersion2 = "particle_model_v2";

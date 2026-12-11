@@ -1666,6 +1666,17 @@ static partial class MotionProof
             return (r.Status == "uncertified" && part is not null && S12B(part.Box) == "(-21.226726531982422, -21.226726531982422, -20.812511444091797)..(21.226726531982422, 21.226726531982422, 20.812511444091797)", detail);
         });
 
+        // Review RS12-6 (chunk S12b, 2026-12-11): ParticleReach.ScaleUnknown is reached when the moving chain's scale bound is not finite.
+        // Fixture: 1a's mesh, graph and clip with N1's stored scale NaN (a malformed file; the key readers refuse a non-finite key, but
+        // the stored scale is not checked before the particle model reads it). Expected, literally: refused with that sentence.
+        Case(check, "S12b-6a particles on a clip-moved bone whose stored scale is NaN: refused, the frame scale cannot be bounded", () =>
+        {
+            const string name = "S12bNaN";
+            var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], [], n1Scale: float.NaN), "N1");
+            var (_, r, detail) = S12Reach(nif, S12Clip(name, SplineClip(ClipBlock())), S12Cube(110, 0, 0, 0.5f));
+            return (r.Status == "refused" && r.Reason == "particles 'Sparks': " + ParticleReach.ScaleUnknown, detail);
+        });
+
         // Controls, green before and after with the same digits.
         // 2a: 1a's graph and clip with Sparks on the root (no source drives it). The particle part is the cube of half 1 grown by
         // 11.41421: every face at +-12.4142136 (1e-5).
