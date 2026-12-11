@@ -110,7 +110,7 @@ public sealed class RecheckOffScreenTests
     }
 
     sealed record WorldSeen(string PoseAfterA, string PoseAfterB, string PoseAfter, string BannerB, string BannerHeld, string BannerAfter,
-                            SkyWright.Engine.Vec3 DrawnAfter, List<string> Said);
+                            SkyWright.Engine.Vec3 DrawnAfter, List<string> Said, bool HeldRunStarted = false);
 
     /// <summary>Patch <see cref="WorldPatch"/> moves <see cref="TiltedRefWorld.Ref"/> to <see cref="Moved"/>, written through
     /// the write target's writer. Row A (that object) opened in the shown scene, its re-check started; it stops at its read of
@@ -162,11 +162,11 @@ public sealed class RecheckOffScreenTests
                     // the read of the patch's placement returns on the pool and continues here; the held run starts after the running banner's write
                     var waited = System.Diagnostics.Stopwatch.StartNew();
                     while (!started.IsSet && !t.IsCompleted && waited.Elapsed < TimeSpan.FromMinutes(1)) await Task.Delay(20);
-                    var held = Shell.BannerText;
+                    var held = Shell.BannerText; bool heldRunStarted = started.IsSet;
                     release.Set();
                     await t;
                     return new WorldSeen(poseA, poseB, Pose(h), bannerB, held, Shell.BannerText, h.Session.Current(TiltedRefWorld.Ref).Position,
-                                         WorkbenchHost.Log.Skip(from).ToList());
+                                         WorkbenchHost.Log.Skip(from).ToList(), heldRunStarted);
                 }
                 finally { release.Set(); Shell.Bundle = bundleBefore; Shell.BundleOrder = orderBefore; Shell.CurrentRow = rowBefore; WorkbenchHost.ManualTarget = targetBefore; }
             });
@@ -190,6 +190,20 @@ public sealed class RecheckOffScreenTests
         Assert.Equal(LandedOnA, s.PoseAfterB);
         Assert.Equal(LandedOnA, s.PoseAfter);
         Assert.DoesNotContain(s.Said, l => l.StartsWith("re-framed on the moved reference", StringComparison.Ordinal));
+    }
+
+    /// <summary>M5c-5 (RM5-3, red without M5's gate on the running banner): A's re-check stops at its read of the patch's
+    /// placement, which is before the running banner is written; row B is opened in that wait. Once the held probe run has
+    /// started (so the running banner's write has been reached), the banner is still exactly B's landing banner, and it
+    /// stays so after the run ends.</summary>
+    [Fact]
+    public async Task M5c_5_the_running_banner_is_not_written_for_a_row_no_longer_shown()
+    {
+        var s = await RecheckWorldA(() => Shell.OpenRow(WorldRow(2, "000997:HcWbWorld.esm")));
+        Assert.True(s.HeldRunStarted);
+        Assert.StartsWith("000997:HcWbWorld.esm is not drawn here.", s.BannerB);
+        Assert.Equal(s.BannerB, s.BannerHeld);
+        Assert.Equal(s.BannerB, s.BannerAfter);
     }
 
     /// <summary>M5c-2 (RM5-1, red before): A's re-check ends resolved while row B is shown. The status bar's re-check words

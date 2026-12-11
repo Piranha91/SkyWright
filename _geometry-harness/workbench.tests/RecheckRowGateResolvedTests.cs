@@ -105,8 +105,10 @@ public sealed class RecheckRowGateResolvedTests
         Assert.DoesNotContain(s.Said, l => l.Contains("banner was left as it is", StringComparison.Ordinal));
     }
 
-    /// <summary>M5b-3: the "running" banner the re-check wrote on A is not left on B: once B is opened, B shows its own
-    /// landing banner ("000997:HcWiBase.esm is not drawn here. ..."), while the run is still held and after it ends.</summary>
+    /// <summary>M5b-3 (control, green with and without M5's gate): the "running" banner the re-check wrote on A is not left
+    /// on B: once B is opened, B shows its own landing banner ("000997:HcWiBase.esm is not drawn here. ..."), while the run
+    /// is still held and after it ends. The running banner is written while A is still shown and B's landing replaces it,
+    /// so this pins that B shows its own landing; the gate on the running banner is tested by RecheckOffScreenTests.M5c_5.</summary>
     [Fact]
     public async Task M5b_3_the_running_banner_is_not_left_on_the_row_opened_after_it()
     {
