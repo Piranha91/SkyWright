@@ -16,8 +16,8 @@ internal sealed record DisableFacts(string Key, string? RecordType, long RawFlag
     /// the nudge's refusals read it (<see cref="NudgeRule"/>), the disable's do not.</summary>
     public string? BaseType { get; init; }
     public string? BaseEditorId { get; init; }
-    /// <summary>The base carries the Is-Marker header flag (0x00800000).</summary>
-    public bool BaseMarkerFlag { get; init; }
+    /// <summary>The base carries the Is-Marker header flag (0x00800000); null when the base record's flags were not read.</summary>
+    public bool? BaseMarkerFlag { get; init; }
     /// <summary>The reference is a trigger or other primitive box (XPRM).</summary>
     public bool Primitive { get; init; }
     /// <summary>The reference is a map marker (XMRK).</summary>

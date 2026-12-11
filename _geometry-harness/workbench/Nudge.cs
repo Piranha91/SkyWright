@@ -187,7 +187,8 @@ internal static class NudgeRule
         if ((f.RawFlags & DisableRule.InitiallyDisabled) != 0)
             return ($"{f.Key} is initially disabled in the load order, so a nudge changes nothing in game; try reopening the scene, as it may be out of date.", null);
         string What(string phrase) => $"{f.Key} is {phrase}{(f.BaseEditorId is { } e ? $" ({e})" : "")}, which the game, its actors or its scripts use where it stands, so a nudge does not move it; {Try}.";
-        bool marker = f.BaseMarkerFlag || HarnessShared.DetectorModel.ClassifyHost(f.BaseType, f.BaseEditorId) == HarnessShared.HostClass.Marker;
+        // the shared rule: the base's marker flag decides where it was read, its name only where it was not (M4)
+        bool marker = HarnessShared.DetectorModel.ClassifyHost(f.BaseType, f.BaseEditorId, f.BaseMarkerFlag) == HarnessShared.HostClass.Marker;
         foreach (var (fact, holds) in new[] { ("leadsSomewhere", f.LeadsTo is not null), ("largeReference", f.LargeIn is not null), ("mapMarker", f.MapMarker),
                                               ("primitive", f.Primitive), ("marker", marker) })
             if (holds && kinds.Facts.TryGetValue(fact, out var phrase))

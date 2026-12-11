@@ -157,7 +157,7 @@ internal sealed class ServerContextSource : IContextSource
         if (d.TryGetValue("CollisionLayer", out var cl) && uint.TryParse(cl, out var index))
             navcut = (await CollisionLayersAsync().ConfigureAwait(false)).IsNavcut(index);
         // the base record: its type, EditorID and flags (the Is-Marker flag), by the same reader
-        string? baseType = null, baseEdid = null; long baseRaw = 0;
+        string? baseType = null, baseEdid = null; long? baseRaw = null;   // null: the base's flags were not read, which is not "clear"
         if (d.TryGetValue("Base", out var bv) && System.Text.RegularExpressions.Regex.Match(bv, @"[0-9A-Fa-f]{6}:[^\s\)\]]+\.es[mpl]") is { Success: true } bm)
         {
             var b = await Records(new() { ["formids"] = new[] { bm.Value }, ["project"] = new Dictionary<string, object?>
@@ -180,7 +180,7 @@ internal sealed class ServerContextSource : IContextSource
             d.TryGetValue("TeleportDestination.Door", out var door) ? door : null,
             navcut, await LargeInAsync(key).ConfigureAwait(false), Array.Empty<(string, string)>(), 0)
         {
-            BaseType = baseType, BaseEditorId = baseEdid, BaseMarkerFlag = (baseRaw & 0x00800000) != 0,
+            BaseType = baseType, BaseEditorId = baseEdid, BaseMarkerFlag = baseRaw is { } br ? (br & 0x00800000) != 0 : null,
             Primitive = Present(d, "Primitive"), MapMarker = Present(d, "MapMarker"),
         };
     }
