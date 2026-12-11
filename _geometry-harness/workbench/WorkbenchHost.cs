@@ -4334,6 +4334,20 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal string? RecheckRefusal { get; private set; }
     internal bool Rechecking { get; private set; }
 
+    /// <summary>The probe run <see cref="RecheckAsync"/> awaits: <see cref="Recheck.RunAll"/>'s own signature.</summary>
+    internal delegate RecheckResult RecheckRunner(string bundleDir, string arm, ConflictRow row, string patchPlugin, string patchFolder,
+        string instance, string profile, string game, string workDir, RunEngine engine, string conflictdiffExe,
+        IEnumerable<string> buildDirs, string? localProbesRoot, Action<string> say, IReadOnlyList<string>? disabled = null,
+        IReadOnlyList<string>? moved = null, CancellationToken ct = default,
+        IReadOnlyList<(string Key, SkyWright.Engine.Vec3 Home, SkyWright.Engine.Vec3 At)>? routeAt = null, Action<string>? armReported = null,
+        bool batch = false, IReadOnlyList<RequestedEdit>? asked = null, RecheckPairReuse? pairReuse = null,
+        IReadOnlyList<RecheckPairReuse.Receipt>? scanPairs = null);
+
+    /// <summary>The probe run behind <see cref="RecheckAsync"/>; null, so <see cref="Recheck.RunAll"/>, in the app. A test puts
+    /// a held run here (M5b), as <see cref="Launcher.LaunchStep"/> takes a test's launch. Null rather than initialised, so a
+    /// host a test makes without its constructor still runs <see cref="Recheck.RunAll"/>.</summary>
+    internal RecheckRunner? RecheckRun { get; set; }
+
     /// <summary>Re-run the open row's detector on the written patch's cell, unpatched and patched, and show what conflictdiff
     /// and the frozen rule say (<see cref="Recheck"/>). Runs off the UI thread; the banner says "re-checking" meanwhile.</summary>
     internal async Task<string?> RecheckAsync(string patchName)
@@ -4390,7 +4404,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             UpdateStatus();
             var row = open.Row; var arm = b.Arm; var dir = b.Dir;
             var routeAt = nudged is null ? null : Recheck.RouteTargets(_session, nudged);
-            var r = await Task.Run(() => Recheck.RunAll(dir, arm, row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
+            var r = await Task.Run(() => (RecheckRun ?? Recheck.RunAll)(dir, arm, row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
                 buildDirs, harness, s => _window?.Dispatcher.BeginInvoke(() => Say("re-check: " + s)), disabled, nudged, routeAt: routeAt, pairReuse: _proofPairs, scanPairs: b.PairResults));
             // a merged row (item 34): what it holds (a Findings row) has no re-check, so the row reads in two parts and is not
             // counted as resolved for that part
