@@ -313,7 +313,9 @@ public static partial class NifMotion
     // (the pose takes one scale per node; swept finding 6).
     // nif_motion_v5 (2026-12-11): a Havok spline is evaluated inside its knot domain only; a duration a few float steps past the
     // last knot (admitted as rounding) samples the last pose, not an extrapolation outside the bounded hull (CB1-2).
-    public const string PolicyVersion = "nif_motion_v5";
+    // nif_motion_v6 (2026-12-11): the Havok reader admits a clip's duration at most 2 float steps past its last knot, not 4; a clip
+    // 3 or 4 steps past is now refused (S4g-2, commit 316a6002, which narrowed the admission without bumping this string).
+    public const string PolicyVersion = "nif_motion_v6";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
