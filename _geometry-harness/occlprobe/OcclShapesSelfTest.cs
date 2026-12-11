@@ -73,6 +73,7 @@ static class OcclShapesSelfTest
             ["posed"] = Nif(new Part("Rock", Aside), new Part("Door", AsideToo, Controlled: true)),
             ["hidden"] = Nif(new Part("Ghost", InShadow, Hidden: true), new Part("Rock", Aside)),
             ["glow"] = Nif(new Part("Glow", InShadow, Effect: true)),
+            ["marker"] = Nif(new Part(ShapeDrawing.EditorMarkerName, InShadow), new Part("Rock", Aside)),
         };
         string dir = Path.Combine(Path.GetTempPath(), "occl-shapes-" + Guid.NewGuid().ToString("N"));
         string data = Path.Combine(dir, "data");
@@ -129,6 +130,11 @@ static class OcclShapesSelfTest
             var glowPair = Pair("glow");
             check("O3-4 control: an effect-shader shape is still a subject",
                 Status(glowPair) == "render-candidate" && glowPair.Candidates > 0 && glowPair.FactsRefusal is null, Say(glowPair));
+
+            // 8 (O3-2): a shape named exactly EditorMarker is not drawn (ShapeDrawing.IsEditorMarker), so it is not a subject.
+            var markerPair = Pair("marker");
+            check("O3-8 an EditorMarker shape inside the shadow supplies no candidate",
+                Status(markerPair) == "sampled-without-witness" && markerPair.Candidates == 0, Say(markerPair));
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }

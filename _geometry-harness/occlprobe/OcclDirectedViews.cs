@@ -20,7 +20,8 @@ static class OcclDirectedViews
 {
     // /2: with two or more shapes the camera looks at the nearest shape in the shadow, not at the first listed.
     // /3: hidden shapes are not subjects, and a mesh read only in part is unassessed (OcclShapes.Subjects).
-    internal const string Policy = "occlusion-directed-observing/3";
+    // /4: a shape named EditorMarker is not a subject (ShapeDrawing.IsEditorMarker).
+    internal const string Policy = "occlusion-directed-observing/4";
     internal const int MaximumProposals = 24;
     static readonly float[] K = { 0.5f, 1f }, Laterals = { 0f }, Bearings = { 0f, 45f, 135f, 180f, 225f, 315f };
 
