@@ -488,6 +488,10 @@ public sealed class OverlapIndex
         return visible.Count > 0 && visible.All(s => ShapeDrawing.IsEditorMarker(s.Name));
     }
 
+    /// <summary>The marker rule <see cref="SurfaceCandidates"/> applies, for the measurement policy stored results are keyed by:
+    /// the base's Is-Marker flag decides, never "marker" in its editor ID (M4, 2026-12-11).</summary>
+    public const string MarkerRulePolicy = "+marker-flag-decides-v1";
+
     /// <summary>The identity of a measurement over <see cref="SurfaceCandidates"/>: core's surface measurement at this tolerance
     /// under <see cref="MarkerRulePolicy"/>. The one composer: overlapprobe's emit policy and its geometry manifest's
     /// policyVersion are both this text (the emit adds its population suffix after it).</summary>
@@ -498,10 +502,6 @@ public sealed class OverlapIndex
     /// overlap pass. No box size, depth or volume gate applies. Flat triangle soups remain eligible. <paramref
     /// name="markerModel"/>: the base's model draws only editor-marker shapes (<see cref="OnlyEditorMarkers"/>), counted
     /// with the other editor markers.</summary>
-    /// <summary>The marker rule <see cref="SurfaceCandidates"/> applies, for the measurement policy stored results are keyed by:
-    /// the base's Is-Marker flag decides, never "marker" in its editor ID (M4, 2026-12-11).</summary>
-    public const string MarkerRulePolicy = "+marker-flag-decides-v1";
-
     public List<SurfaceOverlapCandidate> SurfaceCandidates(
         Func<FormKey, (TriangleSoup? Soup, char Src, string? Reason)> geometryOf,
         ISet<string> obstructing, Func<int, bool> excludeResponsible, out CandidateSkips skips,
