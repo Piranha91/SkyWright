@@ -471,7 +471,8 @@ public static class HavokAnimation
                         if (j > 0) return new(k, name, f0 + kn[j], f0 + kn[j], $"has a spline knot earlier than the knot before it (frame {f0 + kn[j - 1]})");
                         int d0 = kn[ch.Degree], d1 = kn[ch.Cps.Length];
                         if (b <= lastBlock && (d0 > 0 || d1 < need))
-                            return new(k, name, f0, f0 + (int)MathF.Ceiling(reach), $"has spline knots that cover only frames {f0 + d0} to {f0 + d1}");
+                            // the frames named run to the nearest whole frame reached: the clip's own last frame, not one past it
+                            return new(k, name, f0, f0 + (int)MathF.Round(reach, MidpointRounding.AwayFromZero), $"has spline knots that cover only frames {f0 + d0} to {f0 + d1}");
                         for (int i = 0; i < ch.Cps.Length; i++)
                             if (!NifMotionKeys.Finite(ch.Cps[i].X, ch.Cps[i].Y, ch.Cps[i].Z, ch.Cps[i].W))
                             {

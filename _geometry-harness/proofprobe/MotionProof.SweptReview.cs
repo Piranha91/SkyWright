@@ -679,12 +679,13 @@ static partial class MotionProof
         // knots 0 0 25 25, 26 frames, frame duration 1/32 s, duration 25.0005f / 32 s: the sampler reaches frame 25.0005 (the
         // division by 1/32 is exact in single precision), 0.0005 frame past the last knot, where De Boor extrapolates. The 1e-3
         // frame tolerance accepted that; with none it is refused. Expected, literally: refused, the knots covering only frames 0
-        // to 25 of frames 0 to 26 (the frames named run to the reached frame rounded up).
+        // to 25 of frames 0 to 25 (the frames named run to the reached frame rounded to the nearest whole frame: review RS3b-2,
+        // chunk S4f, the clip's 26 frames are 0 to 25).
         Case(check, "S4e-2 a Havok clip whose duration reaches 0.0005 frame past its last knot: refused (no tolerance)", () =>
         {
             var block = SplineYBlock(1, [0, 0, 25, 25], [0, 255]);
             var (decision, detail) = ClipContact("S4eKnotsShort", block, new(100, 50, 0), SplineClip(block, 26, 25.0005f / 32, 1f / 32));
-            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4eKnotsShortAnim.hkx' (frames 0 to 26) has spline knots that cover only frames 0 to 25" + ClipCannot, detail);
+            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4eKnotsShortAnim.hkx' (frames 0 to 25) has spline knots that cover only frames 0 to 25" + ClipCannot, detail);
         });
 
         // Review RS3b-1 (chunk S4f, 2026-12-11): real clips store, for a last frame N, the duration fl32(N / 30) and the frame
@@ -738,7 +739,7 @@ static partial class MotionProof
         Case(check, "S4f-1d control: the 50-frame Havok clip with its last knot one whole frame short (48): refused", () =>
         {
             var (decision, detail) = ClipContact("S4fShort50", [], new(100, 50, 0), RealClip(49, shortBy: 1));
-            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4fShort50Anim.hkx' (frames 0 to 50) has spline knots that cover only frames 0 to 48" + ClipCannot, detail);
+            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4fShort50Anim.hkx' (frames 0 to 49) has spline knots that cover only frames 0 to 48" + ClipCannot, detail);
         });
 
         // Swept finding 6 (chunk S6, 2026-12-11): a Havok scale that differs by axis. The clip source posed a node with Scale.X only,
