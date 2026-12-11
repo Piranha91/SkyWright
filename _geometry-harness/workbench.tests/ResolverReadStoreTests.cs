@@ -157,4 +157,29 @@ public sealed class ResolverReadStoreTests : IDisposable
             Assert.All(lone.Plugins, p => Assert.Equal(ShaOf(p.Path), p.Sha256));
         }
     }
+
+    /// <summary>M3b (RM3a-1): a candidate order's plugins are hashed at its legality check, so the "(hashed in N s)" figure
+    /// <see cref="HarnessOrderCli.Print"/> shows (<see cref="ResolvedConfiguration.HashSeconds"/>) must include that hashing.
+    /// Three plugins of 96 MB each; the oracle is the time this test takes to hash the same files itself.</summary>
+    [Fact]
+    public void M3b_1_a_candidate_orders_hashing_is_in_its_printed_time()
+    {
+        var i = Make("timed");
+        var pad = new byte[96 << 20];
+        File.WriteAllBytes(i.Plugin("Base.esm"), Header(esm: true).Concat(pad).ToArray());
+        File.WriteAllBytes(i.Plugin("Extra.esm"), Header(esm: true).Concat(pad).ToArray());
+        File.WriteAllBytes(i.Plugin("A.esp"), Header(esm: false, "Base.esm").Concat(pad).ToArray());
+        var cand = Path.Combine(_root, "timed", "candidate.json");
+        new CandidateFile(ConfigurationIdentity.CurrentSchema, "timed", "Default", new[] { "Base.esm", "Extra.esm", "A.esp" },
+                          null, Array.Empty<string>(), null).Write(cand);
+
+        var cfg = HarnessOrderCli.Resolve("Default", i.Profile, i.Mods, i.Data, i.Overwrite, i.Game, cand, null, null);
+        Assert.False(cfg.Refused, cfg.RefusedReason);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var p in cfg.Plugins) Assert.Equal(ShaOf(p.Path), p.Sha256);
+        var here = clock.Elapsed.TotalSeconds;
+        Assert.True(cfg.HashSeconds >= here / 2,
+            $"the resolver says it hashed for {cfg.HashSeconds:0.000} s; hashing the same three files here took {here:0.000} s");
+    }
 }

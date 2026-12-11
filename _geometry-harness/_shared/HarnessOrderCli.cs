@@ -148,6 +148,9 @@ public static class HarnessOrderCli
         List<string> names;
         IReadOnlyList<string> viewMods;
         string source;
+        // Hashing is the only expensive part of this reader, so it is timed (Read, below). A candidate's plugins are first
+        // read, and so hashed, at its legality check; the clock runs there too, so the printed time is the hashing's own.
+        var hashClock = new Stopwatch();
 
         if (orderFile is not null)
         {
@@ -195,6 +198,7 @@ public static class HarnessOrderCli
                              + "not one the profile could be switched into without registering the plugin first.");
             }
 
+            hashClock.Start();
             refusals.AddRange(CheckLegality(names, paths, warnings));
             if (refusals.Count > 0)
                 return Refuse($"{Path.GetFileName(orderFile)} describes an order this run will not evaluate:\n   - "
@@ -255,8 +259,8 @@ public static class HarnessOrderCli
         }
 
         // The identity's plugin list is what was actually LOADED, in order, with its content hash and the layer it
-        // came from. Hashing is the only expensive part of this reader, so it is timed and kept (Read, below).
-        var hashClock = Stopwatch.StartNew();
+        // came from. Each read is kept (Read, below).
+        hashClock.Start();
         var plugins = new List<ConfigPlugin>(paths.Count);
         var inView = new HashSet<string>(viewMods, StringComparer.OrdinalIgnoreCase);
         var outOfView = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
