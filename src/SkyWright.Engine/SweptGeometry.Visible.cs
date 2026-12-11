@@ -47,7 +47,7 @@ public static partial class SweptGeometry
             // one probe per connected piece, both ways (SweptGeometry.Contact's containment step)
             bool contained = partnerIsSolid && sd.Vertices.Length > 0 && MayContain(pMesh, s.Soup.Vertices, probes.Of(s.Soup, s.Tags));
             if (!contained && moving.Solid && pd.Vertices.Length > 0 && sMesh is not null)
-                contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= Components(pd));
+                contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= PiecesOf(pd).For(pd.Vertices));
             if (contained) unclear.Add(s);
         }
         if (unclear.Count == 0) return new("never", null, null, null, null, 0, 0, none);

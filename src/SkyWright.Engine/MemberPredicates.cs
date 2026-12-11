@@ -63,7 +63,7 @@ public static class MemberPredicates
                 // no surface within the bound: each component is wholly inside or outside the other
                 bool contained = partnerIsSolid && sd.Vertices.Length > 0 && SweptGeometry.MayContain(pMesh, soup.Vertices, probes.Of(soup, tags));
                 if (!contained && movingSolid == true && pd.Vertices.Length > 0)
-                    contained = SweptGeometry.MayContain(sMesh, pd.Vertices, partnerProbes ??= SweptGeometry.Components(pd));
+                    contained = SweptGeometry.MayContain(sMesh, pd.Vertices, partnerProbes ??= SweptGeometry.PiecesOf(pd).For(pd.Vertices));
                 if (!contained) return MemberTest.Clear(Above(delta));
             }
             if (!Overlap(sBox, pBox, 0)) return MemberTest.Open;

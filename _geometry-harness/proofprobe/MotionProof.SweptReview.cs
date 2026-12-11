@@ -966,6 +966,22 @@ static partial class MotionProof
                     $"Contact: {contactRuns} pass(es) over {r.Samples.Count} samples ({d.Decision}); Decide: {decideRuns} pass(es) over {md.Evaluations} evaluations ({md.Decision})");
         });
 
+        // 7. Position welding (chunk S3, commit S3-2), at the function the contact tests call (SweptGeometry.PiecesOf and
+        // ProbeSet.For; the contact tests stand outside it). Two triangles of the square 0..1 in z = 0 with their own vertices
+        // (0,0) (1,0) (1,1) and (0,0) (1,1) (0,1): 2 index components sharing two positions, so 1 piece. With the second triangle's
+        // (1,1) moved to (1,1,0.5) the pair (0,0) still coincides: still 1. With both of its shared vertices moved by 0.5 in z
+        // the pieces no longer touch at the probed pose: back to the 2 index probes. Expected, literally: 2 / 1 / 1 / 2.
+        Case(check, "S3-7 position welding: split square 2 index components, 1 welded; 1 with one shared vertex moved, 2 with both moved", () =>
+        {
+            Vector3[] v = [new(0, 0, 0), new(1, 0, 0), new(1, 1, 0), new(0, 0, 0), new(1, 1, 0), new(0, 1, 0)];
+            var soup = new TriangleSoup(v, [0, 1, 2, 3, 4, 5]);
+            var p = SweptGeometry.PiecesOf(soup);
+            var one = (Vector3[])v.Clone(); one[4] = new(1, 1, 0.5f);
+            var both = (Vector3[])v.Clone(); both[3] = new(0, 0, 0.5f); both[4] = new(1, 1, 0.5f);
+            int i = p.IndexProbes.Length, w = p.For(v).Length, w1 = p.For(one).Length, w2 = p.For(both).Length;
+            return (i == 2 && w == 1 && w1 == 1 && w2 == 2, $"index={i}, welded={w}, one shared vertex moved={w1}, both moved={w2}, weld pairs={p.WeldA.Length}");
+        });
+
         // 6. Cost (a record, not a pass/fail): a 32 x 32 grid over x, y 6.5..9.5 in z = 0 where every triangle has its own three
         // vertices (2,048 triangles, 6,144 vertices, one geometric piece), sliding 0.4 u in z, against a solid square prism: a cube of
         // half 10 / sqrt 2 turned 45 degrees about Z (corners at x, y = +-10; faces |x| + |y| = 10). The grid lies inside the prism's
@@ -1005,6 +1021,7 @@ static partial class MotionProof
             double bothMs = sw.Elapsed.TotalMilliseconds;
             Console.WriteLine($"   NOTE  S3-6 split-vertex grid cost (record): triangles={grid.TriangleCount}, vertices={a.Samples[0].Soup.Vertices.Length}, "
                               + $"index components={SweptGeometry.Components(a.Samples[0].Soup).Length}, "
+                              + $"probes after position welding={SweptGeometry.PiecesOf(a.Samples[0].Soup).For(a.Samples[0].Soup.Vertices).Length}, "
                               + $"A samples={a.Samples.Count}, B samples={b.Samples.Count}, B solid={b.Solid}; Contact: {one.Decision} in {contactMs:0.###} ms; "
                               + $"ContactBoth: {both.Decision} in {bothMs:0.###} ms, containment tests={both.ContainmentTests} "
                               + $"(= {(double)both.ContainmentTests / (a.Samples.Count * b.Samples.Count):0.###} per A sample per B sample)");

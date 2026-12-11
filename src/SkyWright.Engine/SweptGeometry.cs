@@ -66,7 +66,8 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v3 (2026-12-11): a sampled interval ending at two NIF quaternion keys at one time is bounded by its
     // departure from its first pose, not by the summed path through the jump (nif_motion_v3).
     // swept_sampled_certified_v4 (2026-12-11): the containment step probes one vertex per connected piece of each member, not one
-    // vertex per soup (a buried piece listed after an outside one read as outside).
+    // vertex per soup (a buried piece listed after an outside one read as outside); index components that share a vertex position
+    // at the probed pose count as one piece.
     public const string PolicyVersion = "swept_sampled_certified_v4";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
@@ -293,15 +294,35 @@ public static partial class SweptGeometry
     // components of the drawn view's triangles (union-find over the index array, no coarser than the geometric pieces), and only
     // a vertex a triangle uses is a probe. A pose is inside when any probe reads inside or ambiguous (PointInSolid != 0).
 
-    /// <summary>Union-find passes made on this thread (<see cref="Components"/>); proofprobe S3-6b counts them per region.</summary>
+    // Split vertices (UV seams, hard edges) make many index components of one geometric piece: a 32 x 32 grid with its own three
+    // vertices per triangle is 2,048 components, so 2,048 probes per sample (proofprobe S3-6). So the index components are then
+    // merged where two of their used vertices have the same position, exactly (the three floats' bits; a hash of them finds the
+    // pairs). Two pieces that share a point are one connected piece, so this is still no coarser than the geometric pieces, but
+    // only at a pose where the shared points still coincide: the merges are found on the first sample seen and kept as vertex
+    // pairs, and a sample where any pair no longer coincides falls back to the index components.
+
+    /// <summary>Union-find passes made on this thread (<see cref="PiecesOf"/>); proofprobe S3-6b counts them per region.</summary>
     [ThreadStatic] internal static int ComponentRuns;
 
-    /// <summary>One vertex number per index-connected component of the view's triangles, each a vertex a triangle uses.</summary>
-    internal static int[] Components(TriangleSoup view)
+    /// <summary>A view's probes: one vertex per index component, one per piece after merging components that share a vertex
+    /// position, and the vertex pairs those merges rest on (each a pair that coincided when the pieces were found).</summary>
+    internal sealed record ProbeSet(int[] IndexProbes, int[] WeldedProbes, int[] WeldA, int[] WeldB)
+    {
+        /// <summary>The welded probes when every merging pair still coincides in these vertices, else the index probes.</summary>
+        internal int[] For(Vector3[] vertices)
+        {
+            for (int k = 0; k < WeldA.Length; k++) if (vertices[WeldA[k]] != vertices[WeldB[k]]) return IndexProbes;
+            return WeldedProbes;
+        }
+    }
+
+    /// <summary>One union-find pass over the view's triangles (index components; only vertices a triangle uses), then the merge of
+    /// components whose used vertices share a position in this view.</summary>
+    internal static ProbeSet PiecesOf(TriangleSoup view)
     {
         ComponentRuns++;
-        var idx = view.Indices;
-        var parent = new int[view.Vertices.Length];
+        var idx = view.Indices; var v = view.Vertices;
+        var parent = new int[v.Length];
         Array.Fill(parent, -1);   // -1: no triangle uses the vertex
         foreach (int i in idx) parent[i] = i;
         int Root(int i)
@@ -315,26 +336,47 @@ public static partial class SweptGeometry
             int b = Root(idx[t + 1]); if (b != a) parent[b] = a;
             int c = Root(idx[t + 2]); if (c != a) parent[c] = a;
         }
-        var probes = new List<int>();
-        for (int i = 0; i < parent.Length; i++) if (parent[i] == i) probes.Add(i);
-        return probes.ToArray();
+        int[] Roots()
+        {
+            var r = new List<int>();
+            for (int i = 0; i < parent.Length; i++) if (parent[i] == i) r.Add(i);
+            return r.ToArray();
+        }
+        var indexProbes = Roots();
+        if (indexProbes.Length <= 1) return new(indexProbes, indexProbes, [], []);
+        var first = new Dictionary<(int, int, int), int>();
+        var weldA = new List<int>(); var weldB = new List<int>();
+        for (int i = 0; i < v.Length; i++)
+        {
+            if (parent[i] < 0) continue;
+            var key = (BitConverter.SingleToInt32Bits(v[i].X), BitConverter.SingleToInt32Bits(v[i].Y), BitConverter.SingleToInt32Bits(v[i].Z));
+            if (!first.TryGetValue(key, out int j)) { first[key] = i; continue; }
+            int ri = Root(i), rj = Root(j);
+            if (ri == rj) continue;
+            parent[ri] = rj; weldA.Add(i); weldB.Add(j);
+        }
+        return new(indexProbes, weldA.Count == 0 ? indexProbes : Roots(), weldA.ToArray(), weldB.ToArray());
     }
+
+    /// <summary>The index-component probes of a view (one union-find pass).</summary>
+    internal static int[] Components(TriangleSoup view) => PiecesOf(view).IndexProbes;
 
     /// <summary>The probes of a member's samples. The components depend only on the index array and the tags (the drawn view), so
     /// they are computed once per member and reused by every sample whose arrays are the same ones or hold the same values (the
-    /// samples of a region share one index array; MemberMotion.Decide poses each sample afresh).</summary>
+    /// samples of a region share one index array; MemberMotion.Decide poses each sample afresh); each sample then checks the
+    /// position merges against its own vertices.</summary>
     internal sealed class ComponentProbes
     {
-        readonly List<(int[] Indices, string[]? Tags, int[] Probes)> known = new();
+        readonly List<(int[] Indices, string[]? Tags, ProbeSet Pieces)> known = new();
 
         /// <summary>The probe vertex numbers (into <paramref name="soup"/>'s vertices) of the drawn view of the soup.</summary>
         internal int[] Of(TriangleSoup soup, string[]? tags)
         {
             foreach (var k in known)
-                if (Same(k.Indices, soup.Indices) && Same(k.Tags, tags)) return k.Probes;
-            var probes = Components(MeshSurface.Drawn(soup, tags).Soup);
-            known.Add((soup.Indices, tags, probes));
-            return probes;
+                if (Same(k.Indices, soup.Indices) && Same(k.Tags, tags)) return k.Pieces.For(soup.Vertices);
+            var pieces = PiecesOf(MeshSurface.Drawn(soup, tags).Soup);
+            known.Add((soup.Indices, tags, pieces));
+            return pieces.For(soup.Vertices);
         }
 
         static bool Same(int[] a, int[] b) => ReferenceEquals(a, b) || a.AsSpan().SequenceEqual(b);
@@ -381,7 +423,7 @@ public static partial class SweptGeometry
             // no surface within delta: each component is wholly inside or outside the other; check containment both ways
             bool contained = partnerIsSolid && sd.Vertices.Length > 0 && MayContain(pMesh, s.Soup.Vertices, probes.Of(s.Soup, s.Tags));
             if (!contained && moving.Solid && pd.Vertices.Length > 0 && sMesh is not null)
-                contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= Components(pd));
+                contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= PiecesOf(pd).For(pd.Vertices));
             if (contained) unclear.Add(s);
         }
         if (unclear.Count == 0) return new("never", null, null, null, null, 0, moving.Converged, null, null);
