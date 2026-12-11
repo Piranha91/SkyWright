@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using SkyWright.Core;
 using SkyWright.Engine;
@@ -254,7 +255,7 @@ public static class HarnessOrderCli
         }
 
         // The identity's plugin list is what was actually LOADED, in order, with its content hash and the layer it
-        // came from. Hashing is the only expensive part of this reader, so it is timed and cached.
+        // came from. Hashing is the only expensive part of this reader, so it is timed and kept (Read, below).
         var hashClock = Stopwatch.StartNew();
         var plugins = new List<ConfigPlugin>(paths.Count);
         var inView = new HashSet<string>(viewMods, StringComparer.OrdinalIgnoreCase);
@@ -264,8 +265,7 @@ public static class HarnessOrderCli
         {
             var path = paths[i];
             var name = i < names.Count && orderFile is not null ? names[i] : Path.GetFileName(path);
-            var (sha, bytes) = Hash(path);
-            var hdr = Header(path);
+            var (sha, bytes, hdr) = Read(path);
             var provider = ProviderOf(path, overwriteDir, modsDir, dataDir, viewMods);
             if (hdr is null)
                 warnings.Add($"'{name}': the TES4 header would not read, so its master flag and master list are recorded "
@@ -370,7 +370,7 @@ public static class HarnessOrderCli
         var headers = new PluginHeader?[names.Count];
         for (int i = 0; i < names.Count; i++)
         {
-            headers[i] = Header(paths[i]);
+            headers[i] = Read(paths[i]).Header;
             if (headers[i] is null)
                 warnings.Add($"'{names[i]}': the TES4 header would not read, so the master and load-group checks were "
                            + "SKIPPED for it. An unreadable header is not a clean bill of health.");
@@ -518,32 +518,46 @@ public static class HarnessOrderCli
     }
 
     // ---------------------------------------------------------------------------------------------
-    //  Hashing, cached by (path, length, mtime) for the life of the process
+    //  One read of a plugin (its hash and its header together), kept by (path, length, mtime) for the life of the process
     // ---------------------------------------------------------------------------------------------
 
-    static readonly Dictionary<(string Path, long Bytes, long Ticks), (string Sha, long Bytes)> _hashes = new();
-    static readonly Dictionary<string, PluginHeader?> _headers = new(StringComparer.OrdinalIgnoreCase);
+    // M3a: the workbench resolves in-process, on several tasks at once, across its own writes into plugins, so the store is
+    // concurrent, the hash and header are kept as ONE entry from one read of one version of the file (the length and time
+    // are the same before and after the read), and a failed read (no hash, or a header that would not read) is never kept:
+    // the next resolve reads the file again. Hashing is the only real cost, which is why there is a store at all.
+    static readonly ConcurrentDictionary<(string Path, long Bytes, long Ticks), (string Sha, long Bytes, PluginHeader Header)> _reads = new();
 
-    static (string Sha, long Bytes) Hash(string path)
+    static (string Path, long Bytes, long Ticks)? Stat(string path)
     {
-        FileInfo fi;
-        try { fi = new FileInfo(path); }
-        catch { return ("unreadable", 0); }
-        var key = (path.ToLowerInvariant(), fi.Exists ? fi.Length : -1, fi.Exists ? fi.LastWriteTimeUtc.Ticks : 0);
-        if (_hashes.TryGetValue(key, out var hit)) return hit;
-        (string, long) v;
-        // A file that will not hash is recorded as "unreadable", which is NOT a content hash: two unreadable files
-        // compare equal, and the caller's warning is what says so. Silently hashing empty would be worse.
-        try { v = (ConfigurationIdentity.Sha256File(path), fi.Length); }
-        catch { v = ("unreadable", fi.Exists ? fi.Length : 0); }
-        _hashes[key] = v;
-        return v;
+        try
+        {
+            var fi = new FileInfo(path);
+            return (path.ToLowerInvariant(), fi.Exists ? fi.Length : -1, fi.Exists ? fi.LastWriteTimeUtc.Ticks : 0);
+        }
+        catch { return null; }
     }
 
-    static PluginHeader? Header(string path)
+    // A file that will not hash is recorded as "unreadable", which is NOT a content hash: two unreadable files compare
+    // equal, and the caller's warning is what says so. Silently hashing empty would be worse. A file whose length or time
+    // changed during every one of three reads is answered as unreadable too, rather than with a hash and a header that
+    // may come from two different versions of it.
+    static (string Sha, long Bytes, PluginHeader? Header) Read(string path)
     {
-        if (_headers.TryGetValue(path, out var hit)) return hit;
-        return _headers[path] = PluginHeader.TryRead(path);
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (Stat(path) is not { } key) return ("unreadable", 0, null);
+            if (_reads.TryGetValue(key, out var hit)) return hit;
+            var hdr = PluginHeader.TryRead(path);
+            string? sha;
+            try { sha = ConfigurationIdentity.Sha256File(path); }
+            catch { sha = null; }
+            if (Stat(path) != key) continue;                    // the file changed under the read: read it again
+            var bytes = Math.Max(key.Bytes, 0);
+            if (sha is null) return ("unreadable", bytes, hdr);
+            if (hdr is not null) _reads.TryAdd(key, (sha, bytes, hdr));
+            return (sha, bytes, hdr);
+        }
+        return ("unreadable", 0, null);
     }
 
     /// <summary>The one sentence for a candidate whose BaseProfile is not the profile this run resolves it through (letter
