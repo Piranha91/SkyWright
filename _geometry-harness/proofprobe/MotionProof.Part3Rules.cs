@@ -229,8 +229,9 @@ static partial class MotionProof
         });
         Case(check, "part3 K-PA2: transformOnly — an NiTransformController block on the particle node still refuses (a moving emitter)", () =>
         {
+            // chunk S12c (review RS12b-3): the refusal's sentence is ParticleReach.ChainMovesUnmodelled (it said "... is animated ...")
             var b = ParticleReach.Bounds(transformCtl, transformOnly: true).Single();
-            return (b.Status == "refused" && (b.Reason ?? "").Contains("animated", StringComparison.Ordinal), $"{b.Status} {b.Reason}");
+            return (b.Status == "refused" && b.Reason == ParticleReach.ChainMovesUnmodelled, $"{b.Status} {b.Reason}");
         });
         Case(check, "part3 K-PA3: MeshReach with the particles rule — the emitter-controller fixture is uncertified (particle model), not refused", () =>
         {
