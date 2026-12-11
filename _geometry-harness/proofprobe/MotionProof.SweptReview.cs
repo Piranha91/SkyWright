@@ -212,6 +212,67 @@ static partial class MotionProof
             return (decision == "never", detail);
         });
 
+        // Review RS1-6 (chunk S1b, 2026-12-11): the blend slerp arm's angle (MemberMotion.Blend.cs, MixSource) and a several-key clip
+        // through the routing production gives a member that is not clip-only.
+        //
+        // S1b-1a fixture: a behaviour graph with two sequence states, A holding N1 at 0 deg and B holding N1 at 0.0172 deg about Z
+        // (theta = 0.0172 pi / 180 = 3.00197e-4 rad, below the 4.88e-4 rad a single-precision dot reads as 0). "Part" is a cube of
+        // half 1 at (10000, 0, 0) in N1: its farthest vertex (10001, 1, 1) is r = sqrt(10001^2 + 2) = 10001.0001 from the pivot. The
+        // transition's slerp family moves Part's tip from A's pose to B's along theta: 2 r sin(theta / 2) = 3.00227 u. Entered through
+        // MemberMotion.Read and MemberMotion.Region (the member is not clip-only: the cell loop poses MixCells); the region's target is
+        // 1e9 u, so its samples are the initial cells, whose bound spans the whole weight range. Unfixed, the arc reads 0 and the
+        // slerp samples' bound is the margins alone (about 3e-6 r + 1e-4 = 0.030 u).
+        Case(check, "S1b-1a blend of two held poses 3.0e-4 rad apart, tip radius 10001: the slerp family's bound covers the 3.00227 u tip travel", () =>
+        {
+            const float deg = 0.0172f;
+            var nif = ChainNif(@"Lab\S1bTiny.hkx", [("Part", "N1", Cube(10000, 0, 0, 1), false)],
+                               [("SeqA", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP), ("SeqB", [new FxKeys("N1", deg, deg)], CycleType.CYCLE_CLAMP)]);
+            var read = Files(GraphFiles("S1bTiny", [new FxState("A", "sequence", ["SeqA"]), new FxState("B", "sequence", ["SeqB"])]));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, ShowMM(model));
+            if (MemberMotion.IsClipOnly(nif, model, read)) return (false, "the member reads as clip-only: the blend cells are not reached");
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(DeltaTarget: 1e9), read);
+            if (region.Status != "built") return (false, region.Reason ?? region.Status);
+            var slerp = region.Samples.Where(s => s.AnimationId.EndsWith(":slerp", StringComparison.Ordinal)).ToList();
+            if (slerp.Count == 0) return (false, "no slerp blend sample: " + string.Join(", ", region.Samples.Select(s => s.AnimationId).Distinct()));
+            double theta = 0.0172 * Math.PI / 180, r = Math.Sqrt(10001.0 * 10001.0 + 2), need = 2 * r * Math.Sin(theta / 2);
+            double bound = slerp.Max(s => s.Delta);
+            return (bound >= need, $"largest slerp sample bound={F(bound)} u, tip travel={F(need)} u, slerp samples={slerp.Count}");
+        });
+
+        // S1b-1b (control: the long-arc branch was read right before S1 as well, so this case is green with the S1 lines reverted; it
+        // pins the sign line). Fixture: A holds N1 at 0 deg; B turns N1 170 -> 190 deg about Z over [0, 1] (keys 20 deg apart, the
+        // shortest arc). At B's clock start the dot of A's and B's rotations is cos(85 deg) = 0.08716, below B's chord over its clock
+        // (2 sin(20 deg / 4) = 0.1743), so the cell carries a sign branch; in branch -1 B is negated and the dot is -0.08716 < 0: the
+        // slerp runs the long arc, 360 - 170 = 190 deg. Entered through MemberMotion.Read (the reading's slerp family) and the
+        // family's own bound (MixSource.Bound, what MixCell hands SweptGeometry.DeltaBound); the cell stands in for the loop's
+        // refinement: A's clock at 0, B's clock [0, 1], weight [0.25, 0.5], branch -1. Expected, by hand:
+        // B's clock bound 20 deg + 1e-6 = 0.34906727 (float keys); e = 2 sin(0.34906727 / 4) = 0.17431219, eb = e + 1e-6;
+        // beta = 4.2 eb = 0.73211541; f = 1 / sqrt(1 - beta^2) = 1.46803943; the long arc 190 deg = 3.31612569 over a weight change of
+        // 0.25 = 0.82903142; bound = 0.34906727 x f + 0.82903142 = 1.341476 rad (under pi, so not capped). With the sign line dropped
+        // the arc would be 170 deg and the bound 1.254209, 0.0873 lower.
+        Case(check, "S1b-1b long-arc slerp branch (dot -0.0872), weight [0.25, 0.5], B turning 170 -> 190 deg (control): bound 1.341476 rad", () =>
+        {
+            var nif = ChainNif(@"Lab\S1bLong.hkx", [("Part", "N1", Cube(50, 0, 0, 1), false)],
+                               [("SeqA", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP), ("SeqB", [new FxKeys("N1", 170, 190)], CycleType.CYCLE_CLAMP)]);
+            var read = Files(GraphFiles("S1bLong", [new FxState("A", "sequence", ["SeqA"]), new FxState("B", "sequence", ["SeqB"])]));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, ShowMM(model));
+            var fam = MemberMotion.ReadingOf(nif, model, read).Blends.SingleOrDefault(f => f.Interp == "slerp");
+            if (fam is null) return (false, "no slerp family");
+            var mix = (MixMix)fam.Root;
+            var leaves = mix.Children.Cast<MixLeaf>().ToList();
+            if (fam.Dims.Count != 3 || leaves[0].Dim != 0 || leaves[1].Dim != 1 || mix.WDim != 2)
+                return (false, $"family layout differs from the fixture's: dims={fam.Dims.Count}, leaf dims={leaves[0].Dim},{leaves[1].Dim}, weight dim={mix.WDim}");
+            var src = new MixSource(fam, [0, 0, 0.25], [0, 1, 0.5], new Dictionary<(int, string), int> { [(mix.Id, "N1")] = -1 })
+            {
+                Animation = new MotionAnimation("blend:" + fam.Name, "member-blend", fam.Name, fam.Interp, 0, 0, null, fam.Label),
+            };
+            var a = src.Bound("N1", new NodeXf(Matrix4x4.Identity, 1, Vector3.Zero), 0, 1).A;
+            const double expect = 1.341476;
+            return (Math.Abs(a - expect) <= 1e-5, $"bound={F(a)} rad, expected={F(expect)}, capped={src.Capped}");
+        });
+
         static NiTransformData Quats(params QuatKey<Quaternion>[] keys) => new()
         {
             RotationType = KeyType.LINEAR_KEY, NumRotationKeys = (uint)keys.Length, QuaternionKeys = keys.ToList(),
