@@ -201,4 +201,25 @@ public sealed class RecheckEvidenceTests
         Assert.Equal($"cell {OpenCell} is not among the cells this scene drew", toA);
         Assert.Equal("This is the result of the re-check of conflict 1 run earlier: " + Resolved, a);
     }
+
+    /// <summary>M5e-3 (RM5d-3, red before: the refusal is named by the last re-check started): A's re-check starts, B is
+    /// opened and its re-check starts, then A's is released and refused while B's still runs. The status bar's re-check
+    /// words name A, whose refusal they are.</summary>
+    [Fact]
+    public async Task M5e_3_the_status_bar_names_the_refused_row_while_another_recheck_runs()
+    {
+        var (status, rowA) = await InLab("m5e3", OpenCell, async l =>
+        {
+            l.Refuses.Add(l.A.Row.Identity);
+            Open(l.A);
+            var ta = l.H.StartRecheck("WbM5");
+            Open(l.B);
+            var tb = l.H.StartRecheck("WbM5");
+            l.Let(l.A); Assert.Null(await ta);
+            var status = l.H.StatusText.Split('\n')[0];
+            l.Let(l.B); Assert.Equal("resolved", await tb);
+            return (status, l.A.Row.Identity);
+        });
+        Assert.EndsWith("  |  re-check of conflict 1 refused: " + RefusalOf(rowA), status);
+    }
 }

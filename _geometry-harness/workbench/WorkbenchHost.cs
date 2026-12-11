@@ -590,7 +590,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // RM5-1: not gated; each part names the row it is about as the list numbers it, so another row's status bar is not read as its own
         string recheck = Rechecking ? "re-checking" + (_recheckOf is { } ro ? " " + ro : "")
                        : LastRecheck is { } lr ? $"last re-check{(Shell.Rechecks.Of(_verdictRow)?.Of is { } lo ? $" ({lo})" : "")}: {lr.Row.Word}, {lr.New.Count} new"
-                       : RecheckRefusal is { } rr ? $"re-check{(_recheckOf is { } fo ? " of " + fo : "")} refused: " + rr : "";
+                       // RM5d-3: named by the refused row's own outcome, not by the last re-check started
+                       : RecheckRefusal is { } rr ? $"re-check{(Shell.Rechecks.Of(_refusedRow)?.Of is { } fo ? " of " + fo : "")} refused: " + rr : "";
         if (ReadOnly)
         {
             _status.Text = (Shell.SceneCaption is { } cap ? cap + "  |  " : "") + $"{sel}  |  read-only scene on {SceneDirector.Order?.Label ?? "its load order"}" + (marks.Length > 0 ? "\n" + marks : "");
