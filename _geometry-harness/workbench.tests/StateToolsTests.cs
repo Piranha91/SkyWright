@@ -877,8 +877,16 @@ public sealed class StateToolsTests : IAsyncLifetime
             Assert.Equal("000902:HcWiBase.esm", req?.Cell);
             Assert.Same(req, Shell.PendingNav?.For);
             Assert.Equal("HcWiMove.esp", Shell.PendingNav!.Second);
+            // Codex Q9, this way in too: another cell opened before the comparison's cell lands; its landing draws no comparison
+            var onB = ShellCollection.Ui.Value.Invoke(() =>
+            {
+                SceneDirector.Request(new SceneRequest(o.Order, "000903:HcWiBase.esm", null, "another row", ReadOnly: false));
+                SceneDirector.Began(o.Order, SceneDirector.Take(), Array.Empty<string>());
+                return Shell.TakeNav(SceneDirector.Showing);
+            });
+            Assert.True(onB is null, $"cell 000903's landing drew navmesh {onB?.Nav}'s comparison, asked for cell 000902");
         }
-        finally { Shell.BundleOrder = order; Shell.PendingNav = null; SceneDirector.Take(); }
+        finally { Shell.BundleOrder = order; Shell.PendingNav = null; SceneDirector.Ended(); SceneDirector.Take(); }
     }
 
     // I1g: originals on the wire, and a stage while they show puts the edits back
