@@ -87,7 +87,9 @@ public static class MeshReach
     // reach_region_v4 (2026-12-11): emitter widening scales a link's turn by the link's own scale (NifMotion.NodeSweep).
     // reach_region_v5 (2026-12-11): without rules, a model the motion reader refused (bad keys, physics, cloth) stays refused
     // with its reason; only shape refusals (switch node, wind) take the file-geometry branch.
-    public const string PolicyVersion = "reach_region_v5";
+    // reach_region_v6 (2026-12-11): a sampled interval ending at two NIF quaternion keys at one time is bounded by its departure
+    // from its first pose, not by the summed path through the jump (nif_motion_v3).
+    public const string PolicyVersion = "reach_region_v6";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v4: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

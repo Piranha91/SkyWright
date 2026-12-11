@@ -137,20 +137,26 @@ internal sealed class NifKeySource : MotionSource
         }
         else if (kd.QuaternionKeys is { Count: > 0 } qk)
         {
-            // A shortest-arc segment moves monotonically along its arc. Sum segment lengths
-            // across interior keys; the farthest intermediate pose can lie beyond every key. Two keys at one time are a jump: a key
-            // at t1 followed by another at t1 is the pose just before t1, so it is walked and the jump counts as a full step.
-            var previous = NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t0);
-            double travel = 0;
-            int first = NifMotionKeys.Piece(qk, k => k.Time, t0, out _) + 1;
-            for (int i = first; i < qk.Count && (qk[i].Time < t1 || NifMotionKeys.BeforeJump(qk, k => k.Time, i, t1)) && travel < Math.PI; ++i)
+            // The departure from q0, the pose at t0. The poses over [t0, t1] are the walk q0, every key shown inside, the pose at
+            // t1. Between two walk entries a and b the evaluator (LINEAR only: slerp, or normalised lerp when close) moves along the
+            // shortest arc from a to b, so for a pose x there d(q0, x) <= d(q0, a) + d(a, x) and d(q0, x) <= d(q0, b) + d(x, b),
+            // which add to d(q0, a) + d(q0, b) + d(a, b): half of that bounds the segment, wherever the arc goes. Two keys at one
+            // time are a jump: a key at t1 followed by another at t1 is the pose just before t1, so it is walked; a jump shows only
+            // its two ends, each within the same half. The largest over the segments, capped at pi.
+            var q0 = NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t0);
+            var previous = q0;
+            double fromQ0 = 0, departure = 0;
+            void Segment(Quaternion next)
             {
-                var next = Quaternion.Normalize(NifMotionKeys.FromNifly(qk[i].Value));
-                travel += HavokClip.AngleBetween(previous, next);
-                previous = next;
+                double toNext = HavokClip.AngleBetween(q0, next);
+                departure = Math.Max(departure, (fromQ0 + toNext + HavokClip.AngleBetween(previous, next)) / 2);
+                previous = next; fromQ0 = toNext;
             }
-            travel += HavokClip.AngleBetween(previous, NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t1));
-            dA = (float)Math.Min(Math.PI, travel);
+            int first = NifMotionKeys.Piece(qk, k => k.Time, t0, out _) + 1;
+            for (int i = first; i < qk.Count && (qk[i].Time < t1 || NifMotionKeys.BeforeJump(qk, k => k.Time, i, t1)) && departure < Math.PI; ++i)
+                Segment(Quaternion.Normalize(NifMotionKeys.FromNifly(qk[i].Value)));
+            Segment(NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t1));
+            dA = (float)Math.Min(Math.PI, departure);
         }
         if (Has(kd.Translations))
         {
@@ -294,7 +300,9 @@ public static partial class NifMotion
     // nif_motion_v2 (2026-12-11): a quaternion key source's rotation bound reads angles in double precision and sums the
     // shortest arcs of every key segment in the interval (capped at pi); two keys at one time count as a full step at that time,
     // for rotation, translation and scale alike.
-    public const string PolicyVersion = "nif_motion_v2";
+    // nif_motion_v3 (2026-12-11): that rotation bound is the departure from the interval's first pose (for each key segment, half
+    // of the two angles from the first pose to its ends plus its length; the largest, capped at pi), not the summed path length.
+    public const string PolicyVersion = "nif_motion_v3";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>

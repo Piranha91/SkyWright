@@ -109,6 +109,142 @@ static partial class MotionProof
         }
         catch (Exception ex) { check("S1-5 oscillation record", false, ex.GetType().Name + ": " + ex.Message); }
 
+        // Review RS1-1/RS1-2 (chunk S11, 2026-12-11): a cell spanning several quaternion keys is bounded by its departure from the
+        // cell's first pose, not by the length of the path. S11-1: S1-5's oscillation (Z keys +5, -5, +5, ... over 20 keys at
+        // times k/19; the quad x 99..101, z -1..1, farthest vertex r = sqrt(101^2 + 1) = 101.00495037). The first pose is +5 deg, every
+        // pose lies within 10 deg of it, and the -5 keys are exactly 10 deg away: the true departure is 10 deg. The whole-clip cell's
+        // delta is the angle bound x r + 1e-4 + 1e-6 r (SweptGeometry.DeltaBound, scale 1, no translation). Expected: the angle
+        // bound is 10 deg + the code's 1e-6 rad margin (allowing 2e-7 rad of single-precision rounding): delta in
+        // [10 deg x r + 2.0100495e-4, (10 deg + 1.2e-6) x r + 2.0100495e-4] = [17.6288902, 17.6290114] u. The path-length rule gave
+        // 180 deg (19 x 10 = 190, capped), 317.317 u. Entered as S1-3 (MemberMotion.Read, MemberMotion.Decide), with a predicate that
+        // clears every cell and records the largest delta it is handed (the whole-clip cell's; the end-pose cell's is 0).
+        Case(check, "S11-1 oscillation +-5 deg over 20 keys: the whole-clip bound is the 10 deg departure + 1e-6 rad, 17.62899 u (path rule: 317.317 u)", () =>
+        {
+            var angles = Enumerable.Range(0, 20).Select(k => (k % 2 == 0 ? 5f : -5f) * MathF.PI / 180).ToArray();
+            var nif = MultiClipRig(MrQuadY0(99, 101, -1, 1), Vector3.Zero, [("Wobble", ZKeys(angles))]);
+            var model = MemberMotion.Read(nif, null, null);
+            if (model.Status != "moving") return (false, model.Reason ?? model.Status);
+            double whole = 0;
+            var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(),
+                (_, _, delta) => { whole = Math.Max(whole, delta); return MemberTest.Clear(double.PositiveInfinity); });
+            double r = Math.Sqrt(101.0 * 101.0 + 1), tenDeg = 10 * Math.PI / 180, margins = 1e-4 + 1e-6 * r;
+            double lo = tenDeg * r + margins, hi = (tenDeg + 1.2e-6) * r + margins, rad = (whole - margins) / r;
+            return (whole >= lo && whole <= hi,
+                    $"whole-clip bound={F(whole)} u = {F(rad)} rad ({rad * 180 / Math.PI:0.######} deg); expected [{F(lo)}, {F(hi)}] u; "
+                    + $"10 deg = {F(tenDeg)} rad; verdict={d.Decision}, evaluations={d.Evaluations}");
+        });
+
+        // S11-2: the review's cost model as a mesh. A +-5 deg wobble about -5 deg: Z keys 0, -10, 0, ... deg over 301 keys at times
+        // k/300 (a 10 s wobble baked at 30 keys a second), so the turning point the partner faces is the 0 deg pose and an axis-aligned
+        // cube can face it squarely. The quad x 498..500, z -1..1 (tip radius 500.001). The partner, a cube of half 0.05 centred at
+        // (500 + gap + 0.05, 0, 0) (face x = 500 + gap, y -0.05..0.05: the review's partner point gap u outside the swing's radius at its
+        // end), is gap u from the tip edge at the 0 deg keys and farther at every other pose (the tip's x is 500 cos theta): never.
+        // Entered as S1-3 (MemberMotion.Read, MemberPredicates.Contact, MemberMotion.Decide); the routing stands in: production sends
+        // this clip-only model to Region/Contact, and Decide only a member that is not clip-only.
+        // The review's one-dimensional model (Euclidean distance from a point) needs, path rule / departure rule: 1 u, more than 4096 /
+        // 1875; 5 u, 3127 / 863. The real predicate clears a pose by a separating-axis distance (MeshIntersection.MeshesWithin), a lower
+        // bound of the Euclidean distance, so the real loop refines cells that span no key (where both rules give the same bound)
+        // much further: measured (chunk S11) with the path rule 1 u: cannot_tell at 4096 (4672 to never), 5 u: never in 3408. So the
+        // 5 u case is a CONTROL (never within the budget under both rules), and the 1 u gap is a record (S11-2r).
+        (MemberDecision Default, MemberDecision Large) WobbleDecide(float gap)
+        {
+            var angles = Enumerable.Range(0, 301).Select(k => (k % 2 == 0 ? 0f : -10f) * MathF.PI / 180).ToArray();
+            var nif = MultiClipRig(MrQuadY0(498, 500, -1, 1), Vector3.Zero, [("Wobble", ZKeys(angles))]);
+            var model = MemberMotion.Read(nif, null, null);
+            if (model.Status != "moving") throw new InvalidOperationException(model.Reason ?? model.Status);
+            var (predicate, why) = MemberPredicates.Contact(Cube(500 + gap + 0.05f, 0, 0, 0.05f), null, true, render, new MemberCapture());
+            if (predicate is null) throw new InvalidOperationException(why ?? "no predicate");
+            return (MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), predicate),
+                    MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(Budget: 1_000_000), predicate));
+        }
+        static string Say(MemberDecision d) => $"verdict={d.Decision}, evaluations={d.Evaluations}, width={F(d.Width)}, reason={d.Reason}";
+        Case(check, "S11-2 wobble of 10 deg over 301 keys, radius 500, partner 5 u beyond the swing's end (control): never within the 4096 budget", () =>
+        {
+            var (d, big) = WobbleDecide(5);
+            return (d.Decision == "never" && d.Evaluations < new MemberSweep().Budget,
+                    $"budget 4096: {Say(d)}; budget 1,000,000: {Say(big)}");
+        });
+        try
+        {
+            var (d, big) = WobbleDecide(1);
+            Console.WriteLine($"   NOTE  S11-2r the same wobble, partner 1 u beyond the swing's end (record): budget 4096: {Say(d)}; budget 1,000,000: {Say(big)}");
+        }
+        catch (Exception ex) { check("S11-2r wobble record", false, ex.GetType().Name + ": " + ex.Message); }
+
+        // S11-4 (record with a seed; green under the path-length rule too, which is also valid): NifKeySource.Bound never under the
+        // sampled departure. Random LINEAR quaternion key lists (1 to 8 keys; a fifth of the time steps a repeated time, a jump;
+        // values anywhere, or a tiny turn, a near-half turn or a Z turn from the key before, sign-flipped and scaled 0.5..1.7 at
+        // random) and intervals (inside, around and outside the keys, ends snapped to key times a third of the time). The departure
+        // is sampled with the evaluator the poses come from (NifMotionKeys.EvalQuaternion): 256 even times over [t0, t1], every key
+        // time inside and the float just below it (a jump's earlier key is approached there), and the float just below t1; the angle
+        // is this oracle's own, 4 atan2(|a - b|, |a + b|) in double with the signs aligned (not HavokClip.AngleBetween). A failure
+        // prints the key set.
+        Case(check, "S11-4 NIF quaternion bound never under the sampled departure: 10,000 random key sets and intervals, seed 11", () =>
+        {
+            var rng = new Random(11);
+            static double Angle(Quaternion a, Quaternion b)
+            {
+                double ax = a.X, ay = a.Y, az = a.Z, aw = a.W, bx = b.X, by = b.Y, bz = b.Z, bw = b.W;
+                double na = Math.Sqrt(ax * ax + ay * ay + az * az + aw * aw), nb = Math.Sqrt(bx * bx + by * by + bz * bz + bw * bw);
+                ax /= na; ay /= na; az /= na; aw /= na; bx /= nb; by /= nb; bz /= nb; bw /= nb;
+                if (ax * bx + ay * by + az * bz + aw * bw < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; }
+                double dx = ax - bx, dy = ay - by, dz = az - bz, dw = aw - bw, sx = ax + bx, sy = ay + by, sz = az + bz, sw = aw + bw;
+                return 4 * Math.Atan2(Math.Sqrt(dx * dx + dy * dy + dz * dz + dw * dw), Math.Sqrt(sx * sx + sy * sy + sz * sz + sw * sw));
+            }
+            Quaternion RandomUnit()
+            {
+                var axis = Vector3.Normalize(new Vector3((float)(rng.NextDouble() * 2 - 1), (float)(rng.NextDouble() * 2 - 1), (float)(rng.NextDouble() * 2 - 1)) + new Vector3(1e-3f));
+                return Quaternion.CreateFromAxisAngle(axis, (float)((rng.NextDouble() * 2 - 1) * Math.PI));
+            }
+            var stored = new NodeXf(Matrix4x4.Identity, 1, Vector3.Zero);
+            double smallest = double.PositiveInfinity; int trials = 10000, jumps = 0, nearPi = 0;
+            for (int trial = 0; trial < trials; trial++)
+            {
+                int n = 1 + rng.Next(8);
+                var keys = new List<QuatKey<Quaternion>>();
+                float time = (float)(rng.NextDouble() * 2 - 1);
+                var prev = RandomUnit();
+                for (int i = 0; i < n; i++)
+                {
+                    if (i > 0)
+                    {
+                        if (rng.NextDouble() < 0.2) jumps++; else time += (float)(0.05 + rng.NextDouble());
+                        double kind = rng.NextDouble();
+                        var axis = Vector3.Normalize(new Vector3((float)rng.NextDouble() - 0.5f, (float)rng.NextDouble() - 0.5f, (float)rng.NextDouble() - 0.5f) + new Vector3(1e-3f));
+                        prev = kind < 0.35 ? RandomUnit()
+                             : kind < 0.55 ? Quaternion.Normalize(prev * Quaternion.CreateFromAxisAngle(axis, (float)(rng.NextDouble() * 1e-3)))
+                             : kind < 0.75 ? Quaternion.Normalize(prev * Quaternion.CreateFromAxisAngle(axis, (float)(Math.PI - rng.NextDouble() * 1e-2)))
+                             : Quaternion.Normalize(prev * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (float)((rng.NextDouble() * 2 - 1) * Math.PI)));
+                        if (kind >= 0.55 && kind < 0.75) nearPi++;
+                    }
+                    float sign = rng.NextDouble() < 0.5 ? -1 : 1, scale = (float)(0.5 + rng.NextDouble() * 1.2);
+                    keys.Add(new QuatKey<Quaternion> { Time = time, Value = Raw(prev * (sign * scale)) });
+                }
+                float first = keys[0].Time, last = keys[^1].Time;
+                float Pick()
+                {
+                    if (rng.NextDouble() < 1.0 / 3) return keys[rng.Next(n)].Time;
+                    return (float)(first - 0.3 + rng.NextDouble() * (last - first + 0.6));
+                }
+                float t0 = Pick(), t1 = Pick();
+                if (t1 < t0) (t0, t1) = (t1, t0);
+                if (!(t1 > t0)) t1 = t0 + 0.25f;
+                var src = new NifKeySource { Animation = new MotionAnimation("s11", "sequence", "s11", "CYCLE_CLAMP", first, last, null, "") };
+                src.Data["N"] = Quats(keys.ToArray());
+                double bound = src.Bound("N", stored, t0, t1).A;
+                var q0 = NifMotionKeys.EvalQuaternion(keys, KeyType.LINEAR_KEY, t0);
+                var times = Enumerable.Range(0, 257).Select(k => k == 256 ? t1 : t0 + (t1 - t0) * k / 256f).Append(MathF.BitDecrement(t1)).ToList();
+                foreach (var k in keys) if (k.Time > t0 && k.Time <= t1) { times.Add(k.Time); if (MathF.BitDecrement(k.Time) > t0) times.Add(MathF.BitDecrement(k.Time)); }
+                double departure = 0;
+                foreach (var t in times) if (t >= t0 && t <= t1) departure = Math.Max(departure, Angle(q0, NifMotionKeys.EvalQuaternion(keys, KeyType.LINEAR_KEY, t)));
+                smallest = Math.Min(smallest, bound - departure);
+                if (bound < departure)
+                    return (false, $"trial {trial}: bound {F(bound)} rad under the sampled departure {F(departure)} rad over [{F(t0)}, {F(t1)}]; keys (time; file w x y z): "
+                                   + string.Join(" ", keys.Select(k => $"({F(k.Time)}; {F(k.Value.X)} {F(k.Value.Y)} {F(k.Value.Z)} {F(k.Value.W)})")));
+            }
+            return (true, $"{trials} trials ({jumps} repeated key times, {nearPi} near-half turns): smallest (bound - sampled departure) {F(smallest)} rad");
+        });
+
         // Swept open question A (chunk S2, 2026-12-11): the emitter reach (NifMotion.NodeSweep, which the particle reach calls through
         // MeshReach's NodeSweeper) adds per link the chord of the turn times the radius below the link. The radius is in the link's
         // child frame and the link's own scale multiplies it, so the chord must be scaled too. Fixture: "Mover" turns 0 -> 1 rad about

@@ -99,7 +99,9 @@ public static partial class MemberMotion
 {
     // member_motion_v2 (2026-12-11): NIF quaternion key bounds read the angle in double precision and cover every key a
     // cell spans.
-    public const string PolicyVersion = "member_motion_v2";
+    // member_motion_v3 (2026-12-11): a cell spanning several NIF quaternion keys is bounded by its departure from the cell's first
+    // pose, not by the path length (nif_motion_v3).
+    public const string PolicyVersion = "member_motion_v3";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
