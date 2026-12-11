@@ -1,0 +1,53 @@
+# Dragon landing spots
+
+The first implementation is a read-only catalog and perch display. It identifies landing interactions, records the dragon size inputs that a load order provides, and keeps every full landing-fit result **not measured**. It does not certify a live actor from the Creation Kit's posed dragon or landing-pad dimensions.
+
+In the app, choose **Dragon landing spots** on the Start page. **Read profile load order** reads the selected MO2 profile's enabled plugins and asset providers, independently of the mod checkboxes used for a clash scan. Choose a work folder outside the mod instance and game. **Open saved report** opens an earlier report; its date and load order remain visible. Reading a saved report does not recheck the current load order.
+
+The separate `dragonlandingprobe` program accepts:
+
+```text
+dragonlandingprobe --instance DIR --profile NAME --game DIR --output DIR --cache DIR [--order FILE]
+```
+
+Resolve the executable through `CheckoutLayout.ProgramExe` or the Python `buildlayout` helper. The output and cache must be outside the game and mod instance. The command writes `dragon-landings.json` and `dragon-landings.md`; it never writes a plugin or changes the MO2 profile. `--order` uses the existing candidate-load-order reader, including its master/order validation.
+
+The report includes disabled references and special quest interactions. A site count is not a count of native combat landing choices. Dragon records and template alternatives do not prove which dragons will spawn. Missing templates, cycles, unresolved assets and unsupported effective inheritance retain reasons. Nominal scale is reported only for direct, readable race/actor height inputs; it is not a measured body envelope. Stored weight and placed actor scales are separate facts.
+
+The placed-actor section covers direct references to discovered NPC records. It does not enumerate placed leveled-list spawn references or predict their chosen actors. Generic 3D Nudge/Disable behavior remains governed by the existing app rules; this report adds no editing permission or new patch action.
+
+The Markers layer now shows the editor shapes of dragon furniture, including tower, rock and word-wall perches. Classification uses the winning perch flags, interaction keyword and known special forms. It does not depend on an English editor name. Physical shapes remain in the normal scene. An unreadable or absent editor shape falls back to a selectable diamond. The ordinary landing pad/posed-dragon setting is unchanged, and neither preview establishes fit.
+
+## Ownership
+
+| Rule | Owner |
+|---|---|
+| Ground/crash defaults and furniture classification | `SkyWright.Core/DragonLandingCatalog` |
+| Winning race/actor inputs and template alternatives | `SkyWright.Core/DragonTypeCatalog` |
+| Placed references and plugin freshness | existing `SkyWright.Engine/WorldRead` |
+| Enable-parent state | existing `SkyWright.Core/EnableState` |
+| Candidate load order and asset providers | existing `HarnessOrderCli` and `AssetResolver` |
+| Three-state aggregation and supplied static-surface clearance | `SkyWright.Engine/DragonLandingFit` |
+| Saved-report schema and claim validation | `SkyWright.Engine/DragonLandingReportIo` |
+| Patch availability | `SkyWright.Core/DragonLandingEditPolicy` |
+| Editor-shape choice | existing `MarkerShapeTable`, consuming catalog classification |
+
+The core, probe and app do not depend on `integration/housecarl`.
+
+## Evidence behind the rules
+
+The implementation reads record fields through Mutagen 0.54.4 and the existing world/asset readers. The ground and crash identities come from the load order's DLZM/DCZM default objects. Furniture classification uses the flags documented in the pinned [CommonLibSSE-NG TESFurniture source](https://github.com/alandtse/CommonLibSSE-NG/blob/98f770bff0b3ea4e3be5be4a12b2cf385c270554/include/RE/T/TESFurniture.h). Direct actor/race height multiplication follows [TESNPC::GetHeight](https://github.com/alandtse/CommonLibSSE-NG/blob/98f770bff0b3ea4e3be5be4a12b2cf385c270554/src/RE/T/TESNPC.cpp); effective template inheritance and runtime scale are deliberately not inferred from that function.
+
+The reference comparison uses a separately written raw-plugin census retained with the research report. It checks reference identities and placements, not just aggregate counts. None of these sources establishes native landing selection, a general per-type landing filter, or the consequences of a failed clearance test in the game.
+
+## Remaining gates
+
+The catalog is stage 1 of the researched plan; the perch display and report window provide the report-only portion of stage 3. The static-surface primitive is an instrument, not a completed stage 2 landing detector.
+
+Stage 2 needs a verified external skeleton/skin actor assembly, effective template inheritance, named settled poses and contact points, and calibration against the game. Existing `NifMotion` poses a supported mesh and its graph; it does not establish the game's assembly of separate actor assets or which dragon landing pose applies. Missing ground, unsupported skin/animation data or unknown actor state must remain not measured.
+
+Stage 4 must compose existing Nudge, proof and patch/undo owners only after a measured candidate passes all required checks. Moving a marker and proving that the dragon can use it are separate requirements. This catalog supplies no permission to move, disable or restrict a site.
+
+Stage 5 needs supported animation sweeps and an established approach model. Stage 6 additionally needs a complete dragon population and reviewed script/package/quest dependencies before disabling a site. Stage 7 is a research gate: no general per-spot dragon-type filter has been established, and furniture cloning can break exact-base animation conditions. No restriction control is exposed.
+
+The original research and unrun DevBench experiment are retained at `C:/hc-runs/2026-12-11-dragon-landing-research/REPORT.md`. Game calibration, installing test mods and changing the lab profile were not performed as part of this offline implementation.

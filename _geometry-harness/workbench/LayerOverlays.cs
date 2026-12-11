@@ -191,7 +191,7 @@ internal sealed class CellBorders : IRenderOverlay
 /// editor marker's), its base's record type, a light's kind and its own primitive (<see cref="UndrawnPlace"/>).</summary>
 internal sealed record MarkerPlace(FormKey Key, Vector3 At, Vec3 Rotation, bool Marker, string Kind, FormKey Base, string? BaseEditorId,
                                    float Scale = 1f, string? Model = null, string? BaseType = null, string? Light = null, PlacedPrimitiveInfo? Primitive = null,
-                                   bool Navcut = false)
+                                   bool Navcut = false, string? DragonInteraction = null)
 {
     /// <summary>A static editor marker's kind is its base's editor ID (XMarkerHeading, MapMarker...), a few each scene;
     /// any other marker is named by its base's record type (furniture markers for sitting and leaning, activator markers
@@ -327,22 +327,25 @@ internal sealed class MarkerGizmos : IRenderOverlay
     internal IReadOnlyList<string> UseMeshes(IReadOnlyDictionary<string, MarkerShapesRead> meshes)
     {
         foreach (var (k, v) in meshes) _meshes[k] = v;
+        _mainColour.Clear();
         var said = new List<string>();
         foreach (var g in _places.Select((p, i) => (p, s: _shapes[i], i)).Where(x => x.s.Draw == MarkerDraw.Mesh).GroupBy(x => x.p.Kind))
         {
-            var bad = g.Where(x => _meshes.ContainsKey(x.s.Mesh!) && !Readable(x.s.Mesh!)).Select(x => (x.p, x.s, x.i)).FirstOrDefault();
+            var bad = g.Where(x => _meshes.ContainsKey(x.s.Mesh!) && !Readable(x.s.Mesh!, x.s.EditorOnly)).Select(x => (x.p, x.s, x.i)).FirstOrDefault();
             if (bad.p is null || !_said.Add((g.Key, bad.s.Mesh!))) continue;
             var instead = MeshOf(bad.i) is { } used ? Path.GetFileName(used)
                         : !Readable(bad.s.Instead) && bad.s.Instead is not null && !_meshes.ContainsKey(bad.s.Instead) ? null      // its fallback is still being read
                         : bad.p.Marker ? "a stem" : "a diamond";
             if (instead is null) { _said.Remove((g.Key, bad.s.Mesh!)); continue; }
-            said.Add($"The Markers layer draws {g.Key} as {instead}: its shape {bad.s.Mesh} {(_meshes[bad.s.Mesh!].Why ?? "is not in the game's files")}.");
+            var why = bad.s.EditorOnly && Readable(bad.s.Mesh) ? "has no editor-marker shapes" : _meshes[bad.s.Mesh!].Why ?? "is not in the game's files";
+            said.Add($"The Markers layer draws {g.Key} as {instead}: its shape {bad.s.Mesh} {why}.");
         }
         Rebuild();
         return said;
     }
 
-    bool Readable(string? mesh) => mesh is not null && _meshes.GetValueOrDefault(mesh) is { Triangles.Count: > 0 };
+    bool Readable(string? mesh, bool editorOnly = false) => mesh is not null && _meshes.GetValueOrDefault(mesh) is { Triangles.Count: > 0 } model
+        && (!editorOnly || model.Triangles.Any(t => t.EditorMarker));
 
     /// <summary>The mesh place <paramref name="i"/> is drawn with now: its shape's own, else its fallback mesh, once read;
     /// null while neither is (it is then its stem or diamond).</summary>
@@ -350,7 +353,7 @@ internal sealed class MarkerGizmos : IRenderOverlay
     {
         var s = _shapes[i];
         if (s.Draw != MarkerDraw.Mesh) return null;
-        return Readable(s.Mesh) ? s.Mesh : Readable(s.Instead) ? s.Instead : null;
+        return Readable(s.Mesh, s.EditorOnly) ? s.Mesh : Readable(s.Instead, s.EditorOnly) ? s.Instead : null;
     }
 
     /// <summary>Each kind in this scene with how many it has, editor markers first, then the most numerous: the Markers
@@ -400,9 +403,10 @@ internal sealed class MarkerGizmos : IRenderOverlay
                     // a tint stands for the colours of a model that has none of its own (the dragon), never for its fallback's
                     var tint = mesh == _shapes[i].Mesh ? _shapes[i].Tint : null;
                     if (tint is { } tc) Group(p, new Vector3(tc.X, tc.Y, tc.Z), false);
-                    else { own++; Group(p, MainColour(mesh), false); }
+                    else { own++; Group(p, MainColour(mesh, _shapes[i].EditorOnly), false); }
                     foreach (var t in _meshes[mesh].Triangles)
                     {
+                        if (_shapes[i].EditorOnly && !t.EditorMarker) continue;
                         Vector3 a = p.World(t.A, turn), b = p.World(t.B, turn), c = p.World(t.C, turn);
                         min = Vector3.Min(min, Vector3.Min(a, Vector3.Min(b, c))); max = Vector3.Max(max, Vector3.Max(a, Vector3.Max(b, c)));
                         var col = tint ?? t.Colour;
@@ -453,12 +457,13 @@ internal sealed class MarkerGizmos : IRenderOverlay
 
     /// <summary>A marker model's main colour: the colour (to 1/31) most of its triangles carry, as <see cref="Shell"/> draws
     /// them; the key's swatch for a kind drawn in its model's own colours (C13).</summary>
-    Vector3 MainColour(string mesh)
+    Vector3 MainColour(string mesh, bool editorOnly = false)
     {
-        if (_mainColour.TryGetValue(mesh, out var c)) return c;
-        var best = _meshes[mesh].Triangles.GroupBy(t => ((int)MathF.Round(t.Colour.X * 31), (int)MathF.Round(t.Colour.Y * 31), (int)MathF.Round(t.Colour.Z * 31)))
+        var cacheKey = mesh + (editorOnly ? "|editor" : "|all");
+        if (_mainColour.TryGetValue(cacheKey, out var c)) return c;
+        var best = _meshes[mesh].Triangles.Where(t => !editorOnly || t.EditorMarker).GroupBy(t => ((int)MathF.Round(t.Colour.X * 31), (int)MathF.Round(t.Colour.Y * 31), (int)MathF.Round(t.Colour.Z * 31)))
                                           .OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
-        return _mainColour[mesh] = new Vector3(best.Item1 / 31f, best.Item2 / 31f, best.Item3 / 31f);
+        return _mainColour[cacheKey] = new Vector3(best.Item1 / 31f, best.Item2 / 31f, best.Item3 / 31f);
     }
     readonly Dictionary<string, Vector3> _mainColour = new(StringComparer.OrdinalIgnoreCase);
 

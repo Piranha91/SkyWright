@@ -403,6 +403,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which dangling-reference findings are already present in the base-game floor?](#tool-floorprobe) — `floorprobe`
 - [Which declared placement dependencies lost or moved their hosts?](#tool-depprobe) — `depprobe`
 - [Which doors does a plugin's version of a navmesh record link (its door triangles)?](#tool-pluginread) — `pluginread`
+- [Which dragon landing interactions, dragon configurations and winning assets does this load order contain?](#tool-dragonlandingprobe) — `dragonlandingprobe`
 - [Which effective inputs identify this renderer configuration?](#tool-viewprobe.config-identity) — `viewprobe.config-identity`
 - [Which enable-parent switches and trigger bindings affect this cell?](#tool-switchprobe.census) — `switchprobe.census`
 - [Which enable-parent switches gate this cell, and which bound scripts or quest stages flip them?](#tool-switchprobe) — `switchprobe`
@@ -2579,6 +2580,33 @@ Modifiers (do not select a separate mode):
 - `--world-read` — on (default) reads compact prepared source/far/enable histories with no geometry; off retains the whole-order comparison and descriptive navmesh diagnostics.
 - `--world-read-cache` — Folder for the shared prepared world files (else SKYWRIGHT_WORLD_READ_CACHE).
 - `--write-kd-emits` — Write the self-test's KD22 emits (baseline, arm, reverse) and the wording fixture kd-full.json into a folder, and exit.
+
+<a id="tool-dragonlandingprobe"></a>
+
+### dragonlandingprobe
+
+**Which dragon landing interactions, dragon configurations and winning assets does this load order contain?**
+
+Inventory landing sites and dragon size inputs before investigating modded dragon clearance. The report is read-only.
+
+Inputs: Explicit mod instance, profile, game, output and cache folders; optionally a candidate load order.
+
+Outputs: dragon-landings.json and dragon-landings.md: sites, dependencies, dragon size inputs, asset hashes, editor-preview bounds and not-measured reasons.
+
+Limit: Landing fit is not measured: actual actor assembly, support, animation sweep and approach remain unvalidated. No move, disable or per-dragon restriction is authorized by this catalog.
+
+Source: [src/SkyWright.Engine.Tests/DragonLandingTests.cs](../src/SkyWright.Engine.Tests/DragonLandingTests.cs) — `public sealed class DragonLandingTests`
+
+
+Modifiers (do not select a separate mode):
+
+- `--cache` — Work folder for the existing world reader's cache; must be outside the instance and game.
+- `--game` — Skyrim game folder, read only.
+- `--help` — Show supported options.
+- `--instance` — Mod Organizer instance folder, read only.
+- `--order` — Optional candidate load order, resolved by the shared load-order reader.
+- `--output` — Work folder for the JSON and Markdown reports; must be outside the instance and game.
+- `--profile` — Profile name in that instance, read only.
 
 <a id="tool-driftprobe"></a>
 

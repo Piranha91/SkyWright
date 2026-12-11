@@ -32,6 +32,26 @@ public static class OutputFolderPolicy
             || path.StartsWith(d + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Reports and caches for a read-only check belong outside every input root,
+    /// including MO2's separately configured base directory. Unlike patch output, the mods
+    /// folder itself is not allowed. Linked ancestors are refused rather than guessed.</summary>
+    public static string? ReadOnlyWorkRefusal(string output, Mo2OutputLayout layout)
+    {
+        try
+        {
+            string path = Full(output);
+            if (File.Exists(path)) return "The report or cache destination is a file; choose a work folder.";
+            foreach (var root in layout.InstanceRoots.Concat(new[] { layout.Mods, layout.Profiles, layout.Overwrite, layout.Game, layout.Data }).OfType<string>())
+                if (AtOrUnder(path, root)) return "The report and cache must be outside the game and mod instance; choose a work folder.";
+            for (var directory = new DirectoryInfo(path); directory is not null; directory = directory.Parent)
+                if (directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) != 0)
+                    return "The report or cache path passes through a linked folder; choose a direct work folder outside the game and mod instance.";
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { return "The report or cache path could not be checked: " + ex.Message + "; choose another work folder."; }
+    }
+
     /// <summary>Null when <paramref name="output"/> may take a patch's SkyWright folder, else one sentence saying why not.</summary>
     public static string? Refusal(string? output, Mo2OutputLayout l)
     {

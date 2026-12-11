@@ -5,7 +5,7 @@ using NiflySharp.Blocks;
 namespace SkyWright.Engine;
 
 /// <summary>One triangle of a mesh in model space, with its colour (the mean of its three vertex colours, RGBA 0..1).</summary>
-public readonly record struct ColouredTriangle(Vector3 A, Vector3 B, Vector3 C, Vector4 Colour);
+public readonly record struct ColouredTriangle(Vector3 A, Vector3 B, Vector3 C, Vector4 Colour, bool EditorMarker = false);
 
 /// <summary>A mesh's triangles as an editor draws them (<see cref="MarkerShapes.Read"/>), or why there are none, worded to
 /// follow "its shape (the mesh's path)".</summary>
@@ -55,7 +55,8 @@ public static class MarkerShapes
             {
                 if (tri.V1 >= pos.Count || tri.V2 >= pos.Count || tri.V3 >= pos.Count) continue;
                 var c = colours is null ? grey : (C(colours[tri.V1]) + C(colours[tri.V2]) + C(colours[tri.V3])) / 3f;
-                tris.Add(new(xf.Apply(pos[tri.V1]), xf.Apply(pos[tri.V2]), xf.Apply(pos[tri.V3]), c));
+                tris.Add(new(xf.Apply(pos[tri.V1]), xf.Apply(pos[tri.V2]), xf.Apply(pos[tri.V3]), c,
+                    (sh.Name?.String ?? "").StartsWith("EditorMarker", StringComparison.OrdinalIgnoreCase)));
             }
         }
         return new(tris, shapes, tris.Count > 0 ? null : "holds nothing to draw");

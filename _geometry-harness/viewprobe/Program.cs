@@ -1527,6 +1527,7 @@ bool largeIsChild = false;
 BosLayer? bosLayer = null;
 IReadOnlyList<BosIniFile>? discoveredBosInis = null;
 var baseIsMarker = new HashSet<FormKey>();
+var dragonInteractions = new Dictionary<FormKey, string>();
 var baseEditorId = new Dictionary<FormKey, string>();
 // Base record TYPE and OBND, for --refs-at (WHAT is near a spot: a Door, a Container) and
 // --inside-at (whose box a point is in). Modeled bases only — the set baseMesh covers —
@@ -1893,7 +1894,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     winNav.Clear(); navByPlugin.Clear();
     navVersionPlugins.Clear(); foreach (var plugin in cliNavVersionPlugins) navVersionPlugins.Add(plugin);
     refCellOf.Clear();
-    baseMesh.Clear(); baseIsMarker.Clear(); baseEditorId.Clear(); baseType.Clear(); baseObnd.Clear(); baseLight.Clear(); navcutLayers.Clear();
+    baseMesh.Clear(); baseIsMarker.Clear(); dragonInteractions.Clear(); baseEditorId.Clear(); baseType.Clear(); baseObnd.Clear(); baseLight.Clear(); navcutLayers.Clear();
     ltexToTxst.Clear(); ltexEditorId.Clear(); txstDiffuse.Clear(); txstNormal.Clear();
     baseMato.Clear(); matoRec.Clear(); watrRec.Clear(); cellWater.Clear();
     wsWater = null; wsDefaultWaterHeight = float.MaxValue;
@@ -2240,7 +2241,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     if (!string.IsNullOrWhiteSpace(txst.Diffuse?.GivenPath)) txstDiffuse[txst.FormKey] = txst.Diffuse!.GivenPath;
                     if (!string.IsNullOrWhiteSpace(txst.NormalOrGloss?.GivenPath)) txstNormal[txst.FormKey] = txst.NormalOrGloss!.GivenPath;
                     // a texture set placed on its own is a decal (a shadow mark): the 3D view names it by its editor ID and type
-                    ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd, baseLight);
+                    ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd, baseLight, dragonInteractions);
                     continue;
                 }
                 // WATR — the water body's own colours and wave-noise layers. Values are COPIED
@@ -2291,7 +2292,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 }
                 // Preserve known model-less bases and winning removals; BaseModel owns the
                 // world-model choice and the header flag alone identifies editor markers.
-                ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd, baseLight);
+                ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd, baseLight, dragonInteractions);
                 // STAT.Material -> MATO, with STAT.MaxAngle beside it. This is the ONLY path a
                 // covering reaches the world by (Static is the only modeled record type carrying
                 // a FormLink<IMaterialObjectGetter>), so this one line is the whole wiring.
@@ -2408,6 +2409,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         foreach (var x in navSelection.Overrides.Values) navVersionPlugins.Add(x);
         foreach (var x in f.BaseMeshes) baseMesh[x.Key] = x.Value;
         foreach (var x in f.MarkerBases) baseIsMarker.Add(x);
+        foreach (var x in f.DragonInteractions) dragonInteractions[x.Key] = x.Value;
         foreach (var x in f.BaseEditorIds) baseEditorId[x.Key] = x.Value;
         foreach (var x in f.BaseTypes) baseType[x.Key] = x.Value;
         foreach (var x in f.BaseLights) baseLight[x.Key] = x.Value;
@@ -2463,7 +2465,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             Doors = doorWhere.ToDictionary(x => x.Key,
                 x => (x.Value.Cell, x.Value.CellEd, ViewProbe.CellWalkFacts.Copy(x.Value.Ref))),
             Navigation = navGraph,
-            BaseMeshes = new(baseMesh), MarkerBases = baseIsMarker.ToHashSet(),
+            BaseMeshes = new(baseMesh), MarkerBases = baseIsMarker.ToHashSet(), DragonInteractions = new(dragonInteractions),
             BaseEditorIds = new(baseEditorId), BaseTypes = new(baseType), BaseLights = new(baseLight), NavcutLayers = navcutLayers.Copy(), BaseBounds = new(baseObnd),
             LtexToTxst = new(ltexToTxst), LtexEditorIds = new(ltexEditorId), TxstDiffuse = new(txstDiffuse), TxstNormal = new(txstNormal),
             BaseMato = new(baseMato), Mato = new(matoRec), WaterRecords = new(watrRec),
@@ -2907,7 +2909,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 if (!baseType.ContainsKey(bk)) unreadBase++;
                 refOutcome[r.FormKey] = ("no-model", BaseEd(r));
                 refUndrawnAt[r.FormKey] = new ViewProbe.UndrawnPlace(rPos, rRot, bk, rScale, null, baseLight.GetValueOrDefault(bk), r.Primitive,
-                    navcutLayers.IsNavcut(r.CollisionLayerIndex));
+                    navcutLayers.IsNavcut(r.CollisionLayerIndex), dragonInteractions.GetValueOrDefault(bk));
                 continue;
             }
             // Effect meshes (beams, mists, glows) are translucent volumes that drown a first-person
@@ -2918,6 +2920,11 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             // --list-meshes). So a census entry reading "geometry" means "not an effects\ file", not
             // "nothing in it is an effect".
             bool isMarker = baseIsMarker.Contains(bk);
+            // Dragon furniture can contain both physical geometry and editor-only perch shapes. Keep
+            // its normal scene reference; the Markers layer draws only the editor shapes separately.
+            if (dragonInteractions.TryGetValue(bk, out var dragonInteraction))
+                refUndrawnAt[r.FormKey] = new ViewProbe.UndrawnPlace(rPos, rRot, bk, rScale, rel,
+                    baseLight.GetValueOrDefault(bk), r.Primitive, navcutLayers.IsNavcut(r.CollisionLayerIndex), dragonInteraction);
             bool isFx = rel.Replace('/', '\\').Contains(@"effects\", StringComparison.OrdinalIgnoreCase);
             if (meshCensus is not null)
             {
@@ -2931,7 +2938,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             {
                 markerSkipped++; refOutcome[r.FormKey] = ("marker", BaseEd(r));
                 refUndrawnAt[r.FormKey] = new ViewProbe.UndrawnPlace(rPos, rRot, bk, rScale, rel, baseLight.GetValueOrDefault(bk), r.Primitive,
-                    navcutLayers.IsNavcut(r.CollisionLayerIndex));
+                    navcutLayers.IsNavcut(r.CollisionLayerIndex), dragonInteractions.GetValueOrDefault(bk));
                 continue;
             }
             var explicitlyHighlighted = highlightColors.TryGetValue(r.FormKey, out var highlightColor);
