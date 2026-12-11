@@ -1512,7 +1512,12 @@ internal static class Shell
     {
         bool Wanted() => ReferenceEquals(Current, h) && ReferenceEquals(SceneDirector.Showing, ask.For) && !SceneDirector.Waiting;
         try { return await h.ShowNavVersionsAsync(ask.Nav, ask.First, ask.Second, ask.StandIn, Wanted); }   // the banner and the landing line are set where they are drawn
-        catch (Exception ex) when (ex is InvalidOperationException or IOException) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; return ex.Message; }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            // Codex Q33: a read that fails after another cell was opened says nothing over that cell's banner either
+            if (!Wanted()) return WorkbenchHost.NavSuperseded(ask.Nav);
+            SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; return ex.Message;
+        }
     }
     /// <summary>The route the next landing draws (a blocked-path row's path line, item 29) and the object it was opened
     /// for: every open replaces it, a refused open clears it, and a landing on any other object draws none of it.</summary>
