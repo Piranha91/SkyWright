@@ -680,12 +680,12 @@ static partial class MotionProof
         // division by 1/32 is exact in single precision), 0.0005 frame past the last knot, where De Boor extrapolates. The 1e-3
         // frame tolerance accepted that; with none it is refused. Expected, literally: refused, the knots covering only frames 0
         // to 25 of frames 0 to 25 (the frames named run to the reached frame rounded to the nearest whole frame: review RS3b-2,
-        // chunk S4f, the clip's 26 frames are 0 to 25).
+        // chunk S4f, the clip's 26 frames are 0 to 25), short of frame 25.0005 that the duration reaches (review RS4f-1, S4g).
         Case(check, "S4e-2 a Havok clip whose duration reaches 0.0005 frame past its last knot: refused (no tolerance)", () =>
         {
             var block = SplineYBlock(1, [0, 0, 25, 25], [0, 255]);
             var (decision, detail) = ClipContact("S4eKnotsShort", block, new(100, 50, 0), SplineClip(block, 26, 25.0005f / 32, 1f / 32));
-            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4eKnotsShortAnim.hkx' (frames 0 to 25) has spline knots that cover only frames 0 to 25" + ClipCannot, detail);
+            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4eKnotsShortAnim.hkx' (frames 0 to 25) has spline knots that cover only frames 0 to 25, short of frame 25.0005 that the clip's duration reaches" + ClipCannot, detail);
         });
 
         // Review RS3b-1 (chunk S4f, 2026-12-11): real clips store, for a last frame N, the duration fl32(N / 30) and the frame
@@ -801,14 +801,16 @@ static partial class MotionProof
             return (rows.All(r => r.Ok), string.Join("; ", rows.Select(r => r.Text)));
         });
         // Codex's own case (control, both halves green before and after): controls 0 and 100, knots 0 0 1 1, 2 frames, frame
-        // duration 1 s. Duration 1: decoded, sampled travel 100, bound 100.000404 (Codex's figure). Duration 1.0005: refused.
+        // duration 1 s. Duration 1: decoded, sampled travel 100, bound 100.000404 (Codex's figure). Duration 1.0005: refused, the
+        // sentence naming frame 1.0005 that the duration reaches (review RS4f-1, S4g).
         Case(check, "CB1-2c control: Codex's clip at duration 1 decodes, travel 100, bound 100.000404; at duration 1.0005 it is refused", () =>
         {
             var block = SplineYBlock(1, [0, 0, 1, 1], [0, 255]);
             var c1 = HavokAnimation.Decode(SplineClip(block, 2, 1f, 1f)); var c2 = HavokAnimation.Decode(SplineClip(block, 2, 1.0005f, 1f));
             if (c1.Status != "decoded") return (false, $"duration 1: {c1.Status} {c1.Reason}");
             float travel = c1.Sample(0, 1f).Translation.Y - c1.Sample(0, 0f).Translation.Y, bound = c1.Bound(0, 0f, 1f).Translation;
-            return (travel == 100f && bound == 100.000404f && c2.Status == "refused",
+            return (travel == 100f && bound == 100.000404f && c2.Status == "refused"
+                    && c2.Reason == "Translation of track 0 (frames 0 to 1) has spline knots that cover only frames 0 to 1, short of frame 1.0005 that the clip's duration reaches",
                     $"duration 1: travel {F(travel)}, bound {F(bound)}; duration 1.0005: {c2.Status} {c2.Reason}");
         });
         // RealClip for every N = 1..4096: the pose sampled at the clip's duration lies in its block's control hull, y 0..100.
