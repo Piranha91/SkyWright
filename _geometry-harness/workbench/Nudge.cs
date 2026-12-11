@@ -165,11 +165,12 @@ internal static class NudgeRule
         recheck is null ? $"written to {patch}: {name}, nudged; not yet re-checked" : $"written to {patch}: {name}, nudged; re-check: {recheck}";
 
     /// <summary>The same, read back from a staged nudge's note (it is saved with the session): the quick judge's words while it is
-    /// not yet proven, the rejection and what to try when the proof rejected it, else the proof's words.</summary>
+    /// not yet proven (or not <see cref="Proved"/>, as an empty note or one in words the app never writes), the rejection and
+    /// what to try when the proof rejected it, else the proof's words.</summary>
     internal static string WordsOf(string note)
     {
         if (Rejected(note)) { int i = note.IndexOf(RejectedMark, StringComparison.Ordinal); return note[i..]; }
-        if (Unproven(note)) return QuickChosen;
+        if (!Proved(note)) return QuickChosen;
         return Words(note.Contains(CheckedAll, StringComparison.Ordinal));
     }
     const string Try = "try moving the other object of the conflict, or move this one by hand";
@@ -238,7 +239,7 @@ internal static class NudgeRule
             if (s.Proving(key)) return ("refused", $"the staged nudge of {key} is being proved now; wait for its proof, or abort it.");
             if (again) return ("next", null);
             if (Rejected(note)) return ("next", null);
-            if (Unproven(note)) return ("prove", null);
+            if (!Proved(note)) return ("prove", null);
         }
         return OneFix(s, key) is { } r ? ("refused", r) : ("search", null);
     }

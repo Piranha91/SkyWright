@@ -189,7 +189,7 @@ internal sealed class EditSession
     internal string Line(PendingEdit e, string? baseName)
     {
         var line = Sentence(e, baseName);
-        if (e.Nudge is not { } n || !NudgeRule.Unproven(n)) return line;
+        if (e.Nudge is not { } n || NudgeRule.Proved(n) || NudgeRule.Rejected(n)) return line;
         return line + (Proving(e.Ref) ? $" ({NudgeRule.ProofProgress(ArmsReported(e.Ref))})"
                        : e.Batch is not null || _pending.LastOrDefault(x => x.Ref == e.Ref)?.Batch is not null ? " (its proof has not confirmed this place: press Nudge cell or Nudge plugin again to prove the whole nudge)"
                        : " (its proof has not confirmed this place: press Nudge to prove it)");
