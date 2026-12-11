@@ -18,9 +18,13 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
     IReadOnlyList<string> Targets, string ScopePolicy, IReadOnlyList<string> ScopeLimits,
     string Stop, string Phase, bool SearchFinished, OcclusionSearchCoverage Coverage, double Seconds,
     string? Checkpoint, IReadOnlyList<OcclusionWitness> Witnesses, IReadOnlyList<OcclusionViewIssue> UnassessedViews,
-    IReadOnlyList<OcclusionArtifact> Artifacts)
+    IReadOnlyList<OcclusionArtifact> Artifacts, long? PairsBeyondReach = null)
 {
     internal const string CurrentSchema = "skywright.occlusion-check/1";
+    /// <summary>The search looks only at content within this many units, in plan, of the ground squares a plane is
+    /// viewed from; a hiding farther away is not found. <see cref="PairsBeyondReach"/> counts the plane and content pairs
+    /// this limit left out, when the search got far enough to count them (absent in reports written before it).</summary>
+    internal const float ContentReach = 6144;
     internal const string FinishedWithUnknownInventory = "available pair worklist completed; record inventory remains incomplete";
     internal static readonly JsonSerializerOptions Json = new()
     {
@@ -74,7 +78,7 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
         var c = Coverage!;
         Need(c.CompletedPairs >= 0 && c.UnassessedPairs >= 0 && c.UnassessedPairs <= c.CompletedPairs
             && c.CandidateViews >= 0 && c.PendingViews >= 0 && c.MeasuredViews >= 0
-            && c.UnknownRecords >= 0 && c.MissingDependencies >= 0, "coverage counts");
+            && c.UnknownRecords >= 0 && c.MissingDependencies >= 0 && PairsBeyondReach is null or >= 0, "coverage counts");
         Need(c.RecordInventoryKnown || (c.PotentialPairs is null && c.NotAttempted is null && c.CompletedPairs == 0), "unknown inventory");
         Need(c.PotentialPairs is { } total ? total >= c.CompletedPairs && c.NotAttempted == total - c.CompletedPairs
             : c.NotAttempted is null && !c.GeometrySearchFinished, "remaining pair count");

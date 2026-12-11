@@ -151,12 +151,17 @@ static class OcclCheck
         }
         long? Count(string key) => c.GetProperty(key).ValueKind == JsonValueKind.Null ? null : c.GetProperty(key).GetInt64();
         int CountArray(string key) => c.GetProperty(key).ValueKind == JsonValueKind.Null ? 0 : c.GetProperty(key).GetArrayLength();
+        // Pairs the content reach left out: those the spatial inventory dropped and those dropped when visited.
+        // Unknown until the inventory has been listed, and in a search summary that does not carry the figure.
+        long? beyondReach = Count("potentialPairs") is null || !c.TryGetProperty("excludedBoundsPairs", out var listedOut)
+            || listedOut.ValueKind != JsonValueKind.Number ? null
+            : listedOut.GetInt64() + counts.GetValueOrDefault("excluded-bounds");
         return new(OcclusionCheckReport.CurrentSchema, "held", root.GetProperty("configuration").Deserialize<ConfigurationIdentity>()!,
             targets.ToArray(), OcclTargetScope.Policy, scopeLimits, root.GetProperty("stop").GetString()!, root.GetProperty("phase").GetString()!,
             finished, new(c.GetProperty("recordInventoryKnown").GetBoolean(), Count("potentialPairs"), c.GetProperty("completedPairs").GetInt64(),
                 c.GetProperty("counts").TryGetProperty("unassessed", out var unassessed) ? unassessed.GetInt64() : 0,
                 Count("notAttempted"), c.GetProperty("geometrySearchFinished").GetBoolean(), c.GetProperty("candidateViews").GetInt32(),
                 c.GetProperty("pendingViews").GetInt32(), measured.Length, CountArray("unknownRecords"), CountArray("missingDependencies")),
-            elapsed.Elapsed.TotalSeconds, artifacts.Single(a => a.Kind == "checkpoint").Path, witnesses, issues, artifacts);
+            elapsed.Elapsed.TotalSeconds, artifacts.Single(a => a.Kind == "checkpoint").Path, witnesses, issues, artifacts, beyondReach);
     }
 }

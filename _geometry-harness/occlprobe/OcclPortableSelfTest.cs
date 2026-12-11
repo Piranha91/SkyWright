@@ -92,6 +92,7 @@ static class OcclPortableSelfTest
         var mixedSearch = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(search))!;
         mixedSearch["checkpoint"] = mixedCheckpoint;
         mixedSearch["coverage"]!["counts"] = System.Text.Json.JsonSerializer.SerializeToNode(new Dictionary<string, int> { [mixedPair.Status] = 1 });
+        mixedSearch["coverage"]!["excludedBoundsPairs"] = 5;
         string mixedPath = Path.Combine(dir, "projection-mixed.search.json"), mixedOutput = Path.Combine(dir, "projection-mixed.json");
         File.WriteAllText(mixedPath, mixedSearch.ToJsonString());
         var mixedReport = OcclCheck.FromSearch(mixedOutput, mixedPath, new[] { "Selected.esp" }, Array.Empty<string>(), new(), true,
@@ -101,6 +102,8 @@ static class OcclPortableSelfTest
             && mixedReport.Witnesses.Count == 1 && mixedReport.UnassessedViews.Count == 2
             && mixedReport.UnassessedViews.Select(v => v.ViewId).ToHashSet().SetEquals(mixedViews.Skip(1).Select(v => v.Id)),
             "one mixed pair, one measured witness, two explicit unknown views");
+        check("PC11 the report carries the pairs the content reach left out", mixedReport.PairsBeyondReach == 5,
+            $"carried {mixedReport.PairsBeyondReach?.ToString() ?? "nothing"}, the search listed 5 and visited none beyond it");
         string changedSearch = Path.Combine(dir, "projection-changed.search.json");
         File.WriteAllText(changedSearch, File.ReadAllText(search).Replace("\"completedPairs\": 1", "\"completedPairs\": 2"));
         bool badSummary = false;

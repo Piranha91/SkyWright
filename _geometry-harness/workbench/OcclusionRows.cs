@@ -25,6 +25,7 @@ internal static class OcclusionRows
             $"Views: {c.MeasuredViews} returned, {c.PendingViews} pending, {report.UnassessedViews.Count} unassessed",
             $"Unread records: {c.UnknownRecords}; missing dependencies: {c.MissingDependencies}",
             "Scope: " + report.ScopePolicy,
+            ReachLine(report.PairsBeyondReach),
         };
         lines.AddRange(report.ScopeLimits.Select(x => "Scope limit: " + x));
         lines.AddRange(report.UnassessedViews.GroupBy(x => x.Reason).Select(g => $"Unassessed views: {g.Count()} — {g.Key}"));
@@ -47,6 +48,22 @@ internal static class OcclusionRows
           + (checkpoint ? "; Continue searches with one more allowance" : "; Continue prepares the search again");
 
     internal const string NoFootprint = "no exterior footprint";
+
+    /// <summary>The search's distance limit, with the figure from the report contract and, when the report counted
+    /// them, the pairs it left out (finding 8a).</summary>
+    internal static string ReachLine(long? left)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        string reach = "Scope limit: the search looks only at objects within "
+            + OcclusionCheckReport.ContentReach.ToString("N0", inv) + " units of a plane, measured across the ground; ";
+        return left switch
+        {
+            null => reach + "a plane can hide an object farther away, and the search would not find it",
+            0 => reach + "no plane and object pair was left out by this limit",
+            1 => reach + "1 plane and object pair farther apart was left out, and the search would not find a hiding in it",
+            { } n => reach + n.ToString("N0", inv) + " plane and object pairs farther apart were left out, and the search would not find a hiding among them",
+        };
+    }
 
     /// <summary>Each stop text occlprobe writes for a search it did not end, in words.</summary>
     internal static readonly IReadOnlyDictionary<string, string> Stops = new Dictionary<string, string>(StringComparer.Ordinal)

@@ -96,6 +96,32 @@ public sealed class OcclusionRowsTests
         Assert.Contains("Pairs: 4 of 10 visited, 1 unassessed, 6 not attempted", lines);
     }
 
+    static void SetReportField(string path, string name, long? value)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        node.Remove(name);
+        if (value is { } v) node[name] = v;
+        File.WriteAllText(path, node.ToJsonString());
+    }
+
+    [Fact]
+    public void Scope_lines_state_the_reach_and_the_pairs_it_left_out()
+    {
+        using var f = new Fixture(); SetReportField(f.Primary, "pairsBeyondReach", 37);
+        var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Contains("Scope limit: the search looks only at objects within 6,144 units of a plane, measured across the ground; "
+            + "37 plane and object pairs farther apart were left out, and the search would not find a hiding among them", lines);
+    }
+
+    [Fact]
+    public void Scope_lines_of_an_older_report_state_the_reach_without_a_count()
+    {
+        using var f = new Fixture(); SetReportField(f.Primary, "pairsBeyondReach", null);
+        var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Contains("Scope limit: the search looks only at objects within 6,144 units of a plane, measured across the ground; "
+            + "a plane can hide an object farther away, and the search would not find it", lines);
+    }
+
     [Fact]
     public void Finite_completion_keeps_the_held_limit()
     {

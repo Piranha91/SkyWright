@@ -14,7 +14,7 @@ static class OcclDirectedSearch
 {
     internal const string Schema = "occlprobe/directed-geometry/2";
     internal const int RemoteLinksPerPlane = 64;
-    internal const float ContentReach = 6144;
+    internal const float ContentReach = OcclusionCheckReport.ContentReach;
     const long MemoryLimit = 6L * 1024 * 1024 * 1024;
     const string BaseGame = "base game";
     /// <summary>Self-test seam only: called after each saved pair is copied with the copied count and the search's
