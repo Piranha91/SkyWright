@@ -1169,6 +1169,61 @@ static partial class MotionProof
             return (Math.Abs(r - Math.Sqrt(145)) <= 1e-4, detail);
         });
 
+        // Review RS6b-2 (chunk S6c, 2026-12-11): the two sites of the reference-pose margin that had no test of their own.
+        // 2a: SweptGeometry.Build (the sampling loop Build and MeshReach's PlacedSampleBounds share, SweptGeometry.Sample) and Contact
+        // on 1a's fixture, the motion read as the reach rules read it: the reference-pose sample's delta is (2 - 1) x sqrt(145) and the
+        // cube at (0, 22, 0), which the file's pose touches, reads cannot_tell, not never.
+        Case(check, "S6c-2a SweptGeometry.Build + Contact on 1a's fixture (reference pose (1, 2, 1)): delta sqrt(145), cannot_tell, not never", () =>
+        {
+            const string name = "S6c2a";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], []);
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)],
+                                        referenceScaleAxes: new Vector3(1, 2, 1)));
+            var model = S6cRead(nif, read, false);
+            if (model.Status == "refused") return (false, "refused: " + model.Reason);
+            var region = SweptGeometry.Build(nif, model, null, render, null, read);
+            if (region.Status != "built") return (false, region.Reason ?? region.Status);
+            var d = SweptGeometry.Contact(region, Cube(0, 22, 0, 0.5f), null, true);
+            double want = Math.Sqrt(145);
+            return (d.Decision == "cannot_tell" && Math.Abs(region.MaxDelta - want) <= 1e-6 * want,
+                    $"verdict={d.Decision}, samples={region.Samples.Count} [{string.Join(",", region.Samples.Select(s => s.AnimationId))}], max delta={F(region.MaxDelta)}, oracle {F(want)}, reason={d.Reason}");
+        });
+        // 2b: a two-leaf member blend (1e's fixture: a sequence "Turn" holding N1 at its stored pose, and the reference pose (1, 2, 1))
+        // through the reading's own transition family and MixCell.Initial, with the family's dimensions narrowed to the cells under
+        // test (the loop's own refinement never reaches a point: every family has a weight dimension over [0, 1]). The point cell at
+        // weight 1 (the reference leaf alone, the clock at 0) is the reference pose posed by X: its delta must be AxisScaleBound,
+        // sqrt(145) (MixCell; it was 0). The cell over weights [0.5, 1] is posed at 0.5 (both leaves scale 1 by X: the quad's top at
+        // y 12) while the file's pose at weight 1 puts it at y 24: its delta must reach 12 (MixSource's leaf scale bound carries the
+        // reference leaf's spread).
+        Case(check, "S6c-2b member blend with a reference leaf (1, 2, 1): point cell at weight 1 delta sqrt(145); cell [0.5, 1] delta >= 12", () =>
+        {
+            const string name = "S6c2b";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)]);
+            var read = Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"]), new FxState("Idle", "reference", [])],
+                                        skeleton: [("N1", Quaternion.Identity, Vector3.Zero)], referenceScaleAxes: new Vector3(1, 2, 1)));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, ShowMM(model));
+            var r = MemberMotion.ReadingOf(nif, model, read);
+            var fam = r.Blends.FirstOrDefault(f => f.Interp == "nlerp" && f.Kind == MemberMotion.KindBlend);
+            if (fam is null) return (false, "no nlerp transition family");
+            var leaves = fam.Leaves;
+            if (fam.Root is not MixMix mix || leaves.Count != 2 || fam.Dims.Count != 2 || leaves[0].Dim != 0 || leaves[1].Dim != -1 || mix.WDim != 1
+                || leaves[1].Source?.Animation.Id.StartsWith("ref:", StringComparison.Ordinal) != true)
+                return (false, $"family layout differs from the fixture's: dims={fam.Dims.Count}, leaves={leaves.Count}, second leaf={leaves.ElementAtOrDefault(1)?.Source?.Animation.Id}");
+            MixFamily Narrow(double wLo, double wHi) => new()
+            {
+                Root = fam.Root, Dims = [(true, 0, 0), (false, wLo, wHi)], Interp = fam.Interp, Kind = fam.Kind, Label = fam.Label,
+                Name = fam.Name, Blender = fam.Blender, Leaves = fam.Leaves, Nodes = fam.Nodes,
+            };
+            var ctx = MemberCtx.Of(model, r, render);
+            var point = MixCell.Initial(ctx, Narrow(1, 1)).ToList();
+            var span = MixCell.Initial(ctx, Narrow(0.5, 1)).ToList();
+            if (point.Count != 1 || span.Count != 1) return (false, $"cells: point {point.Count}, span {span.Count}");
+            double want = Math.Sqrt(145);
+            return (point[0].Delta >= want * (1 - 1e-6) && span[0].Delta >= 12,
+                    $"point cell delta={F(point[0].Delta)} (oracle {F(want)}), cell [0.5, 1] delta={F(span[0].Delta)} (needs 12)");
+        });
+
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
         // mesh (a zero quaternion key in sequence 'Turn'); a hand-made unsupported_pose outcome stands in for the render measurement
