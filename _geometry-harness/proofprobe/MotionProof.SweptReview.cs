@@ -283,16 +283,27 @@ static partial class MotionProof
             var (decision, detail) = KeyContact(FirstJumpSlide(), new(100, 150, 0));
             return (decision == "never", detail);
         });
-        Case(check, "S4b-1e jump at an interval's start inside the clip: VectorRange over [1, 2] of x keys (0,0) (1,0) (1,100) (2,100) is [-0.00011, 100.00011]", () =>
+        Case(check, "S4b-1e jump at an interval's start inside the clip: VectorRange over [1, 2] of x keys (0,0) (1,0) (1,100) (2,100) is tight, [99.99989, 100.00011]", () =>
         {
-            // the evaluator gives 100 at every t in [1, 2] (at exactly 1 the later key); the rule takes every key with time >= t0,
-            // so the key (1, 0), never shown in [1, 2], is in the range too: an over-bound, valid, and the cell does not converge.
+            // the evaluator gives 100 at every t in [1, 2] (at exactly 1 the later key); a key at t0 is taken only when it is the
+            // last key at t0 (review RS4b-1), so the key (1, 0), never shown in [1, 2], is not in the range.
             // margin = 1e-5 + 1e-6 x 100 = 1.1e-4
             var g = VG(KeyType.LINEAR_KEY, (0f, Vector3.Zero), (1f, Vector3.Zero), (1f, new Vector3(100, 0, 0)), (2f, new Vector3(100, 0, 0)));
             var at1 = NifMotionKeys.EvalVector(g, 1).X;
             var (lo, hi) = NifMotionKeys.VectorRange(g, 1, 2);
-            return (Math.Abs(lo.X - -1.1e-4) <= 1e-6 && Math.Abs(hi.X - 100.00011) <= 1e-5 && at1 == 100,
+            return (Math.Abs(lo.X - 99.99989) <= 1e-5 && Math.Abs(hi.X - 100.00011) <= 1e-5 && at1 == 100,
                     $"x range [{F(lo.X)}, {F(hi.X)}], value at t 1 = {F(at1)}");
+        });
+        // Review RS4b-1 (chunk S4c, 2026-12-11): the same keys as a member's translation, clip [0, 2]: x 0 on [0, 1), x 100 from
+        // t 1. The quad (x 99..101) reaches x 101 before the jump and x 201 after it; the cube of half 0.5 at x 250 (face 249.5) is
+        // 48.5 u beyond every pose. Taking the never-shown key (1, 0) into the cells after t 1 grew the post-jump pose's box by the
+        // 100 u jump (to x 301), so the partner read cannot_tell.
+        Case(check, "S4c-0 jump inside the clip (x keys (0,0) (1,0) (1,100) (2,100)), partner at x 250 beyond every pose: never", () =>
+        {
+            var data = Quats();
+            data.Translations = VG(KeyType.LINEAR_KEY, (0f, Vector3.Zero), (1f, Vector3.Zero), (1f, new Vector3(100, 0, 0)), (2f, new Vector3(100, 0, 0)));
+            var (decision, detail) = KeyContact(data, new(250, 0, 0), 2);
+            return (decision == "never", detail);
         });
 
         // Review RS4-2 (chunk S4b, 2026-12-11): MeshReach.OfModel without rules (strandprobe, overlapprobe --reach) keeps a refused

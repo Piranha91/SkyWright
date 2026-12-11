@@ -56,6 +56,12 @@ public static class NifMotionKeys
     internal static bool BeforeJump<TKey>(List<TKey> keys, Func<TKey, float> time, int i, float t) =>
         time(keys[i]) == t && i + 1 < keys.Count && time(keys[i + 1]) == t;
 
+    /// <summary>True when keys[i] is shown somewhere on an interval starting at t0: it lies after t0, or it is the LAST key at t0.
+    /// Just after t0 the evaluator runs from the last key at t0 (at the first key time, key 0 is given at t0 itself and is taken as
+    /// the value at t0), so an earlier key at an interior t0 is never shown on the interval and is not taken.</summary>
+    internal static bool FromStart<TKey>(List<TKey> keys, Func<TKey, float> time, int i, float t0) =>
+        time(keys[i]) > t0 || (time(keys[i]) == t0 && (i + 1 == keys.Count || time(keys[i + 1]) > t0));
+
     /// <summary>Value of a float key group at time t.</summary>
     public static float EvalFloat(KeyGroup<float> group, float t)
     {
@@ -154,8 +160,8 @@ public static class NifMotionKeys
         float lo = float.MaxValue, hi = float.MinValue;
         void Take(float v) { if (v < lo) lo = v; if (v > hi) hi = v; }
         Take(EvalFloat(group, t0)); Take(EvalFloat(group, t1));
-        // keys at t0 too: at t0 the evaluator may give an earlier key (key 0 at the first key time) than the one it runs from just after
-        for (int i = 0; i < k.Count; i++) if (k[i].Time >= t0 && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) Take(k[i].Value);
+        // the last key at t0 too: at t0 the evaluator may give an earlier key (key 0 at the first key time) than the one it runs from just after
+        for (int i = 0; i < k.Count; i++) if (FromStart(k, x => x.Time, i, t0) && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) Take(k[i].Value);
         if (group.Interpolation == KeyType.QUADRATIC_KEY)
             for (int i = 0; i + 1 < k.Count; i++)
             {
@@ -192,7 +198,7 @@ public static class NifMotionKeys
         var a = EvalVector(group, t0); var b = EvalVector(group, t1);
         var lo = Vector3.Min(a, b); var hi = Vector3.Max(a, b);
         for (int i = 0; i < k.Count; i++)
-            if (k[i].Time >= t0 && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) { lo = Vector3.Min(lo, k[i].Value); hi = Vector3.Max(hi, k[i].Value); }
+            if (FromStart(k, x => x.Time, i, t0) && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) { lo = Vector3.Min(lo, k[i].Value); hi = Vector3.Max(hi, k[i].Value); }
         var margin = new Vector3(1e-5f) + 1e-6f * Vector3.Max(Vector3.Abs(lo), Vector3.Abs(hi));
         return (lo - margin, hi + margin);
     }
