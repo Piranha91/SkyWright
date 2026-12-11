@@ -171,9 +171,10 @@ static class OcclDirectedSearch
             {
                 Tick();
                 if (!version.FactsComplete || version.Base is not { } b || snapshot.Bases.GetValueOrDefault(b)?.Model is not { } mesh) return null;
-                var stored = shapes.Stored(mesh);
-                return shapes.ReadIncomplete(mesh) ? null : OcclCandidates.PlaceAll(stored, version);
+                return shapes.Place(mesh, version);
             }
+            bool Partial(OcclusionVersion version)
+                => version.Base is { } b && snapshot.Bases.GetValueOrDefault(b)?.Model is { } mesh && shapes.Partial(mesh);
             var plans = new Dictionary<FormKey, OcclDirectedStationPlan>();
             if (OcclDirectedShortlist.Enabled)
             {
@@ -272,7 +273,7 @@ static class OcclDirectedSearch
                     if (!OcclusionPairIndex.MayOverlap(new(work.Content, work.Plane.Worldspace,
                         new(win.Position.X, win.Position.Y, win.Position.Z), spheres), region))
                         result = Result("excluded-bounds", "complete winning bounds outside all proposed station squares and content reach");
-                    else if (spheres is not { Count: > 0 }) result = Result("unassessed", OcclusionAttribution.ModelUnread);
+                    else if (spheres is not { Count: > 0 }) result = Result("unassessed", OcclDirectedViews.ModelRefusal(Partial(win)));
                     else
                     {
                         if (!stationFacts.TryGetValue(plan.Plane, out var memo))
@@ -296,7 +297,7 @@ static class OcclDirectedSearch
                         }
                         var answer = OcclDirectedViews.Compose(work.Plane.Key, work.Content, plan.Worldspace.ToString(), plan.Cell,
                             rule, snapshot.Chains, Spheres, (x, y) => { Tick(); return memo.Environment(x, y); },
-                            pose => { Tick(); return memo.Validate(pose); }, BaseGame);
+                            pose => { Tick(); return memo.Validate(pose); }, BaseGame, Partial);
                         var views = answer.Views.Select(v => View(v, targetMods)).ToArray();
                         string status = OcclDirectedProgress.Status(answer.FactsRefusal, views);
                         result = Result(status, answer.FactsRefusal, views);

@@ -57,5 +57,6 @@
     <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />
     <Compile Include="..\_shared\MovedRefFixture.cs" Link="MovedRefFixture.cs" />
     <Compile Include="..\_shared\FloorReachFixture.cs" Link="FloorReachFixture.cs" />
+    <Compile Include="..\_shared\NifBoxFixture.cs" Link="NifBoxFixture.cs" />
   </ItemGroup>
 </Project>

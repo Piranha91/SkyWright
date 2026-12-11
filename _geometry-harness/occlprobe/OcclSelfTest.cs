@@ -149,6 +149,7 @@ static class OcclSelfTest
         }));
 
         OcclDirectedSelfTest.Run(C);
+        OcclShapesSelfTest.Run(C);
         OcclFloorSelfTest.Run(C);
         OcclStationFactsSelfTest.Run(C);
         OcclNavScopeSelfTest.Run(C);

@@ -19,7 +19,8 @@ sealed record OcclDirectedPair(string Policy, string? FactsRefusal, IReadOnlyLis
 static class OcclDirectedViews
 {
     // /2: with two or more shapes the camera looks at the nearest shape in the shadow, not at the first listed.
-    internal const string Policy = "occlusion-directed-observing/2";
+    // /3: hidden shapes are not subjects, and a mesh read only in part is unassessed (OcclShapes.Subjects).
+    internal const string Policy = "occlusion-directed-observing/3";
     internal const int MaximumProposals = 24;
     static readonly float[] K = { 0.5f, 1f }, Laterals = { 0f }, Bearings = { 0f, 45f, 135f, 180f, 225f, 315f };
 
@@ -27,6 +28,10 @@ static class OcclDirectedViews
     /// the eye is unassessed, never an ordinary rejection.</summary>
     static bool InstrumentUnknown(StationRejection reason)
         => reason is StationRejection.NoNavmeshAnswer or StationRejection.FloorUnknown or StationRejection.WaterUnknown;
+
+    /// <summary>Why a pair whose object has no usable shape spheres is unassessed: its mesh was read only in part
+    /// (<paramref name="partial"/>), or it could not be read.</summary>
+    internal static string ModelRefusal(bool partial) => partial ? OcclShapes.PartialModel : OcclusionAttribution.ModelUnread;
 
     internal static PrimitiveGeometry Geometry(FormKey key, OcclusionPrimitive primitive, string worldspace, string cell)
         => new(key.ToString(), primitive.Kind == OcclusionPrimitiveKind.Box ? PrimitiveKind.Box : PrimitiveKind.PortalBox,
@@ -53,7 +58,7 @@ static class OcclDirectedViews
     internal static OcclDirectedPair Compose(FormKey plane, FormKey content, string worldspace, string cell,
         OcclusionRule rule, OcclusionChains chains, Func<OcclusionVersion, IReadOnlyList<SphereBound>?> shapes,
         Func<float, float, StationEnvironment> environment, Func<StationPose, OcclStationValidation> validate,
-        string baseGame)
+        string baseGame, Func<OcclusionVersion, bool>? partial = null)
     {
         var p = chains.Version(plane, null);
         var c = chains.Version(content, null);
@@ -64,7 +69,7 @@ static class OcclDirectedViews
         var spheres = shapes(c);
         if (spheres is not { Count: > 0 } || spheres.Any(s => !float.IsFinite(s.Center.X) || !float.IsFinite(s.Center.Y)
             || !float.IsFinite(s.Center.Z) || !float.IsFinite(s.Radius) || s.Radius < 0))
-            return new(Policy, OcclusionAttribution.ModelUnread, Array.Empty<OcclDirectedView>());
+            return new(Policy, ModelRefusal(partial?.Invoke(c) == true), Array.Empty<OcclDirectedView>());
         var geometry = Geometry(plane, primitive, worldspace, cell);
         var bounds = spheres.Select(s => new ContentBound(content.ToString(), s)).ToArray();
         var unread = new Dictionary<int, string>();
