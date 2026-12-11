@@ -174,6 +174,36 @@ static partial class MotionProof
             return (decision == "witness", detail);
         });
 
+        // Keys the evaluator cannot interpret refuse the motion where it is read, with one sentence naming the key; the cube at
+        // 45 degrees lies on the sweep the readable keys describe (0 -> 90 degrees over [0, 1]). Unfixed, an unusable key posed and
+        // bounded as NaN, which every comparison reads as clear.
+        const string Cannot = ", so its motion cannot be bounded; correct or remove the key in the mesh";
+        Case(check, "S4-2 a zero quaternion key: refused, naming the key", () =>
+        {
+            var (decision, detail) = ArcContact(Quats(QK(0, Z(0)), QK(0.5f, new Quaternion(0, 0, 0, 0)), QK(1, Z(90))), 1, 45);
+            return (decision == "refused" && detail == "quaternion key 2 (time 0.5) on 'Mover' (sequence 'Turn') has zero length" + Cannot, detail);
+        });
+
+        Case(check, "S4-3a a NaN in a quaternion key: refused, naming the key", () =>
+        {
+            var (decision, detail) = ArcContact(Quats(QK(0, Z(0)), QK(0.5f, new Quaternion(float.NaN, 0, 0, 1)), QK(1, Z(90))), 1, 45);
+            return (decision == "refused" && detail == "quaternion key 2 (time 0.5) on 'Mover' (sequence 'Turn') has a non-finite value" + Cannot, detail);
+        });
+
+        Case(check, "S4-3b a NaN in a translation key: refused, naming the key", () =>
+        {
+            var data = Quats(QK(0, Z(0)), QK(1, Z(90)));
+            data.Translations = VG(KeyType.LINEAR_KEY, (0f, Vector3.Zero), (0.5f, new Vector3(float.NaN, 0, 0)), (1f, Vector3.Zero));
+            var (decision, detail) = ArcContact(data, 1, 45);
+            return (decision == "refused" && detail == "translation key 2 (time 0.5) on 'Mover' (sequence 'Turn') has a non-finite value" + Cannot, detail);
+        });
+
+        Case(check, "S4-4 quaternion key times that go backwards: refused, naming the key", () =>
+        {
+            var (decision, detail) = ArcContact(Quats(QK(0, Z(0)), QK(1, Z(90)), QK(0.5f, Z(45))), 1, 45);
+            return (decision == "refused" && detail == "quaternion key 3 (time 0.5) on 'Mover' (sequence 'Turn') is earlier than the key before it (time 1)" + Cannot, detail);
+        });
+
         Case(check, "S4-5 clean keys 0, 45, 45 degrees at 0, 1, 2, cube at 67.5 degrees (control): never", () =>
         {
             // every pose lies between 0 and 45 degrees; the cube at 67.5 degrees is 2 x 100 x sin(11.25 deg) - 0.5 x sqrt 2 = 38.3 u

@@ -331,6 +331,74 @@ public static partial class NifMotion
         return "";
     }
 
+    /// <summary>The first key the evaluator cannot interpret (the key named, then what is wrong with it), or null: a time that is
+    /// not finite or earlier than the key before it, a value or Hermite tangent that is not finite, a quaternion whose length cannot
+    /// be normalised. Two keys at one time are a jump, which the bound takes as a full step (<see cref="NifMotionKeys.BeforeJump"/>).
+    /// Only the channels <see cref="NifKeySource.Eval"/> reads are checked.</summary>
+    static (string Key, string Fault)? KeyValueProblem(NiKeyframeData kd)
+    {
+        static string T(float t) => t.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        static (string, string)? Times<TKey>(string what, List<TKey> keys, Func<TKey, float> time)
+        {
+            for (int i = 0; i < keys.Count; i++)
+            {
+                float t = time(keys[i]);
+                if (!float.IsFinite(t)) return ($"{what} key {i + 1}", "has a non-finite time");
+                if (i > 0 && t < time(keys[i - 1])) return ($"{what} key {i + 1} (time {T(t)})", $"is earlier than the key before it (time {T(time(keys[i - 1]))})");
+            }
+            return null;
+        }
+        static (string, string)? Floats(string what, KeyGroup<float> g)
+        {
+            if (g.Keys is not { Count: > 0 } k) return null;
+            if (Times(what, k, x => x.Time) is { } bad) return bad;
+            for (int i = 0; i < k.Count; i++)
+            {
+                if (!float.IsFinite(k[i].Value)) return ($"{what} key {i + 1} (time {T(k[i].Time)})", "has a non-finite value");
+                if (g.Interpolation == KeyType.QUADRATIC_KEY && !(float.IsFinite(k[i].Forward) && float.IsFinite(k[i].Backward)))
+                    return ($"{what} key {i + 1} (time {T(k[i].Time)})", "has a non-finite tangent");
+            }
+            return null;
+        }
+        if (kd.RotationType == KeyType.XYZ_ROTATION_KEY && kd.XYZRotations is { } xyz)
+        {
+            for (int a = 0; a < Math.Min(3, xyz.Length); a++)
+                if (xyz[a] is KeyGroup<float> g && Floats("XYZ"[a] + " rotation", g) is { } bad) return bad;
+        }
+        else if (kd.QuaternionKeys is { Count: > 0 } qk)
+        {
+            if (Times("quaternion", qk, x => x.Time) is { } bad) return bad;
+            for (int i = 0; i < qk.Count; i++)
+            {
+                var q = qk[i].Value;
+                string key = $"quaternion key {i + 1} (time {T(qk[i].Time)})";
+                if (!(float.IsFinite(q.X) && float.IsFinite(q.Y) && float.IsFinite(q.Z) && float.IsFinite(q.W))) return (key, "has a non-finite value");
+                float lsq = q.LengthSquared();
+                if (lsq == 0) return (key, "has zero length");
+                if (!float.IsNormal(lsq)) return (key, "has a length too small or too large to normalise");
+            }
+        }
+        if (kd.Translations.Keys is { Count: > 0 } tk)
+        {
+            if (Times("translation", tk, x => x.Time) is { } bad) return bad;
+            for (int i = 0; i < tk.Count; i++)
+                if (!(float.IsFinite(tk[i].Value.X) && float.IsFinite(tk[i].Value.Y) && float.IsFinite(tk[i].Value.Z)))
+                    return ($"translation key {i + 1} (time {T(tk[i].Time)})", "has a non-finite value");
+        }
+        return Floats("scale", kd.Scales);
+    }
+
+    /// <summary>The refusal of a node's keyframe data (a key type the evaluator does not read, or a key it cannot interpret), one
+    /// sentence naming the node and its owner (<c>sequence 'name'</c>, <c>direct controller</c>), or null. The one check every
+    /// reader of NIF keys goes through.</summary>
+    static string? KeyRefusal(NiKeyframeData kd, string node, string owner)
+    {
+        var prob = KeyTypeProblem(kd);
+        if (prob.Length > 0) return $"{prob} on '{node}' ({owner}) is not supported";
+        if (KeyValueProblem(kd) is { } bad) return $"{bad.Key} on '{node}' ({owner}) {bad.Fault}, so its motion cannot be bounded; correct or remove the key in the mesh";
+        return null;
+    }
+
     /// <summary>Read what moves a mesh. <paramref name="read"/> resolves behaviour-graph files by their path relative to
     /// Data (null when the mesh needs none or the caller has no asset access — a graph then refuses).</summary>
     public static MotionModel Read(byte[] nif, Func<string, byte[]?>? read, MotionPlacement? placement = null, MotionReadOptions? options = null)
@@ -485,8 +553,7 @@ public static partial class NifMotion
                 if (!nodeByName.ContainsKey(node)) return $"sequence '{seq.Name?.String}' drives a node '{node}' that is not in the file";
                 int di = ti.Data?.Index ?? -1;
                 if (di < 0 || blocks[di] is not NiKeyframeData kd) continue;          // pose-only interpolator: no motion
-                var prob = KeyTypeProblem(kd);
-                if (prob.Length > 0) return $"{prob} on '{node}' (sequence '{seq.Name?.String}') is not supported";
+                if (KeyRefusal(kd, node, $"sequence '{seq.Name?.String}'") is { } bad) return bad;
                 src.Data[node] = kd;
             }
             if (src.Data.Count > 0) rig.Sources[src.Animation.Id] = src;
@@ -507,8 +574,7 @@ public static partial class NifMotion
                     if (interp is NiTransformInterpolator ti && ti.Data?.Index is int di && di >= 0 && blocks[di] is NiKeyframeData kd && kd != null)
                     {
                         if (tc.Flags?.Active != true) return $"controller inactive: the transform controller on '{node}' is started at runtime";
-                        var prob = KeyTypeProblem(kd);
-                        if (prob.Length > 0) return $"{prob} on '{node}' (direct controller) is not supported";
+                        if (KeyRefusal(kd, node, "direct controller") is { } bad) return bad;
                         var src = new NifKeySource
                         {
                             Animation = new MotionAnimation($"ctl:{node}", "nif-controller", node, tc.Flags.CycleType.ToString(), tc.StartTime, tc.StopTime, null, trigger),
@@ -675,8 +741,7 @@ public static partial class NifMotion
                 if (ii < 0 || rig.Nif.Blocks[ii] is not NiTransformInterpolator ti) continue;
                 if (ti.Data?.Index is int di && di >= 0 && rig.Nif.Blocks[di] is NiKeyframeData kd)
                 {
-                    var prob = KeyTypeProblem(kd);
-                    if (prob.Length > 0) return $"{prob} on '{cb.NodeName}' (sequence '{seqName}') is not supported";
+                    if (KeyRefusal(kd, $"{cb.NodeName}", $"sequence '{seqName}'") is { } bad) return bad;
                     src.Data[cb.NodeName?.ToString() ?? ""] = kd;
                 }
             }
