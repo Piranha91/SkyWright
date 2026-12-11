@@ -94,6 +94,7 @@ internal static class Shell
     /// the other object it names marked, keyed and kept by Isolate beside it (item 44), as an Overlap row's are.</summary>
     internal static void OpenFindingRow(RankedFinding f)
     {
+        SceneDirector.NewIntent();   // RC1-3: a navmesh row's cell lookup still running gives way to this row
         CurrentRow = null;
         Current?.RowOpened();
         // item 48: a navmesh row shows its cell with each plugin's version of the navmesh drawn over it
@@ -1468,8 +1469,13 @@ internal static class Shell
         }
         if (cell is null)
         {
+            long mine = SceneDirector.NewIntent();
+            string? failed = null;
             try { cell = await Task.Run(() => NavmeshCellIn(LoadOrderIndexes.PathsOf(bo), nav, first)); }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException) { return Refuse(ex.Message); }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException) { failed = ex.Message; }
+            // RC1-3: another row or cell was asked for while the cell was looked up: that one stands, and its banner stays
+            if (SceneDirector.Intent != mine) return $"Navmesh {nav} was not opened: another row or cell was opened while its cell was looked up.";
+            if (failed is not null) return Refuse(failed);
             if (cell is null)
                 return Refuse($"{first} has no version of navmesh {nav} in this load order, so its cell cannot be found; check that {first} is still enabled.");
         }

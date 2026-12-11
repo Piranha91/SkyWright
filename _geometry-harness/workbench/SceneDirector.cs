@@ -85,12 +85,19 @@ internal static class SceneDirector
     /// <summary>Why the last request on an open scene rebuilt instead of reusing it; null when it reused it.</summary>
     internal static string? LastRebuildWhy { get; private set; }
 
+    /// <summary>RC1-3: the modder's open intents, counted: every scene request and every row opened takes the next number.
+    /// Work that waits before it requests (a navmesh row's cell lookup) keeps its number and goes ahead only while it is
+    /// still the latest, so a newer row or cell asked for meanwhile is never replaced by it.</summary>
+    internal static long Intent { get; private set; }
+    internal static long NewIntent() => ++Intent;
+
     /// <summary>Take the request waiting for a new viewprobe run.</summary>
     internal static SceneRequest? Take() { var r = _pending; _pending = null; return r; }
 
     /// <summary>Ask for a scene. Returns one sentence saying what happens; a refusal is an <see cref="InvalidOperationException"/>.</summary>
     internal static string Request(SceneRequest req)
     {
+        NewIntent();
         Requested?.Invoke(req);
         if (Shell.Current is { } h)
         {
