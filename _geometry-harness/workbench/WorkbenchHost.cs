@@ -3237,13 +3237,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var factsClock = System.Diagnostics.Stopwatch.StartNew();
         var kinds = NudgeKinds.Load(NudgeKinds.DefaultPath());
         var keys = chosen.SelectMany(r => new[] { FormKey.Factory(r.Row.RefKey), FormKey.Factory(r.Row.OtherKey!) }).Distinct().ToList();
-        var refused = new Dictionary<FormKey, string?>();
-        foreach (var k in keys)
-        {
-            string? why = NudgeRule.OneFix(_session, k) ?? await src.MismatchAsync(k);
-            why ??= NudgeRule.Refusal(await NudgeRule.ReadAsync(src, k), kinds).Refusal;
-            refused[k] = why;
-        }
+        var (refused, unread) = await NudgeRule.BatchRefusalsAsync(src, keys, kinds, k => NudgeRule.OneFix(_session, k));
+        if (unread is not null) Say($"nudge of {label}: {unread}");
         Say(FormattableString.Invariant($"nudge of {label}: {chosen.Count} overlap row(s), {keys.Count} object(s); what depends on where each stands read in {factsClock.Elapsed.TotalSeconds:0.00} s ({refused.Count(r => r.Value is not null)} refused)"));
         var rows = chosen.Select(r => new NudgeBatchRow(r.Row.Identity, FormKey.Factory(r.Row.RefKey), FormKey.Factory(r.Row.OtherKey!), r.Rank)).ToList();
         var (movers, left) = NudgeBatchPlan.Movers(rows, k => refused.GetValueOrDefault(k), scope == "plugin" ? OfPlugin : null);

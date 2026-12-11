@@ -62,6 +62,24 @@ internal static class NudgeRule
         return f;
     }
 
+    /// <summary>A batch nudge's refusals, read once per object, one object after another (the one-object nudge's rule and its
+    /// one-fix rule, <paramref name="oneFix"/>); and one sentence when the objects' meshes could not be read for the marker
+    /// check (null otherwise). RCB1-1: the batch's marker reads share ONE asset view, opened here and disposed when the loop
+    /// ends (<see cref="ServerContextSource.OpenMarkerView"/>, where its lifetime and limits are stated).</summary>
+    internal static async Task<(Dictionary<FormKey, string?> Refused, string? Unread)> BatchRefusalsAsync(IContextSource src, IReadOnlyList<FormKey> keys,
+        NudgeKinds kinds, Func<FormKey, string?> oneFix)
+    {
+        using var view = src.OpenMarkerView();
+        var refused = new Dictionary<FormKey, string?>();
+        foreach (var k in keys)
+        {
+            string? why = oneFix(k) ?? await src.MismatchAsync(k);
+            why ??= Refusal(await ReadAsync(src, k), kinds).Refusal;
+            refused[k] = why;
+        }
+        return (refused, view?.Unread);
+    }
+
     /// <summary>The banner once a commit has written <paramref name="written"/> (the staged edits as they stood) to
     /// <paramref name="plugin"/>: what was written, in the modder's words, so no sentence from before the write (a proof's
     /// "nothing is written until you commit") is left standing. A re-check that starts after the write says its own.</summary>
