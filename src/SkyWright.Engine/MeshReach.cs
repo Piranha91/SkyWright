@@ -107,7 +107,9 @@ public static class MeshReach
     // (particle_model_v6; review RS12-3, chunk S12b).
     // reach_region_v15 (2026-12-11): a behaviour-graph transform block the reader does not read refuses the reading (nif_motion_v7;
     // review RS12-1, chunk S12b).
-    public const string PolicyVersion = "reach_region_v15";
+    // reach_region_v16 (2026-12-11): the v1 particle bound (no rules, or rules without `particles`) refuses a system on a chain any motion
+    // source drives, a behaviour graph's included (review RS12-2, chunk S12b).
+    public const string PolicyVersion = "reach_region_v16";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v6: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
@@ -129,6 +131,10 @@ public static class MeshReach
     public const string PrimitiveActivatorReason = "primitive on a model-less activator: not solid whatever its stated layer (measured in the lab, station T and station AD: an item and the player passed through every layer that occurs on them)";
     public const string ParticlesAsideLabel = "particles set aside: the region holds the render shapes only";
     public const string SkinUnionLabel = "uncertified: skin weight sources disagree; region holds both sources' placement (renderer's source untested)";
+
+    // S12b: the driven-node set is read only for a file whose header names a particle-system block type (every such type's name holds
+    // "ParticleSystem"); with none, every particle bound is empty whatever moves, so the rig is not rebuilt for it
+    static bool MayHoldParticles(byte[] nif) => nif.AsSpan().IndexOf("ParticleSystem"u8) >= 0;
 
     static ReachRegion Refuse(string why) => new("refused", why, Aabb.Empty, PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
 
@@ -158,7 +164,9 @@ public static class MeshReach
         var box = Aabb.Empty;
 
         // particle systems: the declared model, labelled
-        foreach (var p in options.ParticlesAside ? Array.Empty<ParticleBound>() : ParticleReach.Bounds(nif))
+        // S12b (review RS12-2): the v1 bound refuses a chain any motion source drives, a behaviour graph's included
+        var drivenV1 = options.ParticlesAside || motion.Status == "refused" || !MayHoldParticles(nif) ? null : NifMotion.DrivenNodes(nif, motion, read);
+        foreach (var p in options.ParticlesAside ? Array.Empty<ParticleBound>() : ParticleReach.Bounds(nif, false, drivenV1))
         {
             if (p.Status != "modelled") return Refuse($"particles '{p.SystemName}': {p.Reason}");
             var w = BoxWorld(p.ModelBox, position, rotation, scale);
@@ -285,9 +293,10 @@ public static class MeshReach
         }
         // S12 (review RS6c-1): the particle model counts as moving every node the motion reader's sources drive, a behaviour graph's
         // included (a refused reading refuses the region below)
-        var driven = rules.Particles && motion.Status != "refused" ? NifMotion.DrivenNodes(nif, motion, read) : null;
+        // S12b (review RS12-2): the v1 bound (rules without `particles`) takes them too
+        var driven = !options.ParticlesAside && motion.Status != "refused" && MayHoldParticles(nif) ? NifMotion.DrivenNodes(nif, motion, read) : null;
         foreach (var p0 in options.ParticlesAside ? Array.Empty<ParticleBound>()
-                           : rules.Particles ? ParticleReach.BoundsFromModifiers(nif, sweeper, settled, driven) : ParticleReach.Bounds(nif, false))
+                           : rules.Particles ? ParticleReach.BoundsFromModifiers(nif, sweeper, settled, driven) : ParticleReach.Bounds(nif, false, driven))
         {
             var p = p0;
             if (p.Status != "modelled") return Refuse($"particles '{p.SystemName}': {p.Reason}");

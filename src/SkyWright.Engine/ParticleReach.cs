@@ -554,13 +554,21 @@ static float Down(double x) { float g = (float)x; return g > x ? MathF.BitDecrem
     /// <summary>As <see cref="Bounds(byte[])"/>; <paramref name="transformOnly"/>: a node counts as moving only when a TRANSFORM
     /// block drives it (a particle emitter controller animates birth rate and emitter-active, a modifier-active controller a
     /// modifier's active flag: nif.xml NiPSysEmitterCtlr, NiPSysModifierActiveCtlr), the reach rule `particles`.</summary>
-    public static IReadOnlyList<ParticleBound> Bounds(byte[] nif, bool transformOnly)
+    public static IReadOnlyList<ParticleBound> Bounds(byte[] nif, bool transformOnly) => Bounds(nif, transformOnly, null);
+
+    /// <summary>As above; <paramref name="driven"/> names the nodes the motion reader's sources drive (NifMotion.DrivenNodes, a
+    /// behaviour graph's clips, sequences and reference poses included). A chain holding one is animated, so v1 refuses it (review
+    /// RS12-2, chunk S12b: such a system was bounded at its stored pose). Null: only the NIF's own controllers, as before.</summary>
+    public static IReadOnlyList<ParticleBound> Bounds(byte[] nif, bool transformOnly, IReadOnlySet<string>? driven)
     {
         var f = new NifFile();
         using (var ms = new MemoryStream(nif, writable: false))
             if (f.Load(ms) != 0) return new[] { new ParticleBound("refused", "the NIF could not be read", "", Aabb.Empty, 0, 0, Assumed) };
         var rig = new MotionRig { Nif = f, Bytes = nif, Shapes = new(), NodeByName = new(StringComparer.Ordinal), Sources = new(StringComparer.Ordinal), Poses = new() };
         var animated = AnimatedNodes(f, transformOnly);
+        if (driven is not null)
+            foreach (var n in f.Blocks.OfType<NiAVObject>())
+                if (n.Name?.String is { Length: > 0 } dn && driven.Contains(dn)) animated.Add(n);
         var list = new List<ParticleBound>();
         foreach (var ps in f.Blocks.OfType<NiParticleSystem>())
             list.Add(One(f, rig, ps, animated));

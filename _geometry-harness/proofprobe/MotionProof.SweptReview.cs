@@ -1590,6 +1590,49 @@ static partial class MotionProof
             return (meets && r.Status == "uncertified" && part is not null && S12B(part.Box) == "(-15.539430618286133, -15.539430618286133, -15.539430618286133)..(215.53944396972656, 15.539430618286133, 15.539430618286133)", detail);
         });
 
+        // Review RS12-2 (chunk S12b, 2026-12-11): the v1 particle bound (ParticleReach.Bounds), used by MeshReach.OfModel with no rules
+        // and under rules without `particles` (overlapprobe --reach), read only the NIF's own controllers, so 1a's system on a bone the
+        // Havok clip moves was bounded at its stored pose (+-12, never) while the render shapes were swept. It now takes the motion
+        // reader's driven nodes and refuses such a chain with its own sentence. Partner a cube of half 0.5 at (110, 0, 0).
+        const string S12bV1Refusal = "particles 'Sparks': the particle system's node chain is animated (a moving emitter is not bounded)";
+        ReachRegion S12bV1(byte[] nif, Func<string, byte[]?>? read, bool rules) =>
+            MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, read,
+                              new ReachOptions(0.5, 4096, rules ? new ReachRules(Graph: true, Emitter: true, ClipNames: true, Blend: true) : null));
+        string S12bV1Detail(ReachRegion r)
+        {
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleLabel);
+            return $"meets={MeshReach.Meets(r, S12Cube(110, 0, 0, 0.5f))}, status={r.Status}, reason={r.Reason}, region={S12B(r.Box)}, particle part={(part is null ? "none" : S12B(part.Box))}";
+        }
+        // 3a: 1a's mesh, graph and clip, no rules: refused. Before S12b-3: the particle part +-12, never.
+        Case(check, "S12b-3a v1 particle bound, no rules: particles on a bone a Havok clip moves are refused, not bounded at the stored pose", () =>
+        {
+            const string name = "S12bV1";
+            var r = S12bV1(S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1"), S12Clip(name, SplineClip(ClipBlock())), false);
+            return (r.Status == "refused" && r.Reason == S12bV1Refusal, S12bV1Detail(r));
+        });
+        // 3b: the same under rules without `particles` (graph, emitter, clip names, blend): refused. Before S12b-3: never.
+        Case(check, "S12b-3b v1 particle bound, rules without particles: particles on a clip-moved bone are refused", () =>
+        {
+            const string name = "S12bV1R";
+            var r = S12bV1(S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1"), S12Clip(name, SplineClip(ClipBlock())), true);
+            return (r.Status == "refused" && r.Reason == S12bV1Refusal, S12bV1Detail(r));
+        });
+        // 3c (control): no graph, Sparks on N1, no sequence: the v1 part, digits unchanged.
+        Case(check, "S12b-3c control: v1 particle bound, no graph: digits unchanged", () =>
+        {
+            var r = S12bV1(S12Sparks(ChainNif(null, [("Part", "N1", S12Quad(), false)], []), "N1"), null, false);
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleLabel);
+            return (r.Status == "uncertified" && part is not null && S12B(part.Box) == "(-12, -12, -12)..(12, 12, 12)", S12bV1Detail(r));
+        });
+        // 3d (control): the clip drives N1, Sparks on the root (no driven node on its chain): the v1 part, digits unchanged.
+        Case(check, "S12b-3d control: v1 particle bound, a graph that drives no particle chain: digits unchanged", () =>
+        {
+            const string name = "S12bV1Root";
+            var r = S12bV1(S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), null), S12Clip(name, SplineClip(ClipBlock())), false);
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleLabel);
+            return (r.Status == "uncertified" && part is not null && S12B(part.Box) == "(-12, -12, -12)..(12, 12, 12)", S12bV1Detail(r));
+        });
+
         // Controls, green before and after with the same digits.
         // 2a: 1a's graph and clip with Sparks on the root (no source drives it). The particle part is the cube of half 1 grown by
         // 11.41421: every face at +-12.4142136 (1e-5).
