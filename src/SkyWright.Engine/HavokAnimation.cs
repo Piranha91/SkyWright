@@ -217,7 +217,7 @@ sealed class HavokChannel
 
     Vector4 DeBoor(float u)
     {
-        // Evaluate inside the knot domain: the decoder admits a domain up to 4 float steps short of the frame reached, rounding of the
+        // Evaluate inside the knot domain: the decoder admits a domain up to 2 float steps short of the frame reached, rounding of the
         // duration, so the pose at the domain's end IS the last pose, and every value stays in the control hull Bound certifies.
         int p = Degree;
         u = MathF.Max(Knots![p], MathF.Min(u, Knots[Cps.Length]));

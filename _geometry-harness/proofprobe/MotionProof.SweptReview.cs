@@ -742,8 +742,8 @@ static partial class MotionProof
             return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4fShort50Anim.hkx' (frames 0 to 49) has spline knots that cover only frames 0 to 48" + ClipCannot, detail);
         });
 
-        // Codex review CB1-2 (S4f follow-up, 2026-12-11): the knot check admits a domain ending up to 4 float steps of the frame
-        // count short of the frame reached; the sampler must not then evaluate past the domain, or a sampled pose leaves the control
+        // Codex review CB1-2 (S4f follow-up, 2026-12-11): the knot check admits a domain ending up to 2 float steps (4 before S4g-2)
+        // of the frame count short of the frame reached; the sampler must not then evaluate past the domain, or a sampled pose leaves the control
         // hull that Bound certifies. Entry points: HavokAnimation.Decode, HavokClip.Sample and HavokClip.Bound. BlockClip lays the
         // given blocks out as Havok does (block offsets in order, `fpb` frames per block).
         static byte[] BlockClip(List<byte[]> blocks, int frames, float duration, float frameDuration, int fpb)
@@ -820,6 +820,67 @@ static partial class MotionProof
             return (travel == 100f && bound == 100.000404f && c2.Status == "refused"
                     && c2.Reason == "Translation of track 0 (frames 0 to 1) has spline knots that cover only frames 0 to 1, short of frame 1.0005 that the clip's duration reaches",
                     $"duration 1: travel {F(travel)}, bound {F(bound)}; duration 1.0005: {c2.Status} {c2.Reason}");
+        });
+        // Review RS4f-3 (S4g-3): one block shows the fault too; what the brief's first fixture lacked was steepness, not a second
+        // block. One block of frames 0..255 (frame duration 1/32 s), translation y 0, 0, 1e7 over knots 0 0 254 255 255: the last
+        // span ramps 0 -> 1e7 over frame 254..255. Duration 255/32 s stepped up k = 1..2 float steps reaches frame 255 + k x 2^-16;
+        // De Boor past knot 255 puts the end 152.6 u per step past the hull (about 113 and 265 u over the bound for k = 1, 2), as
+        // Bound's margin is 40 u. Expected, literally: sampled travel not above the bound for k = 1 and 2.
+        Case(check, "S4g-3 a steep last span in one Havok block, duration 1 to 2 float steps past its last knot: sampled travel not above the bound", () =>
+        {
+            var block = SplineYBlock(1, [0, 0, 254, 255, 255], [0, 0, 255], 1e7f);
+            var rows = Enumerable.Range(1, 2).Select(k =>
+            {
+                float dur = StepsUp(255f / 32, k);
+                var c = HavokAnimation.Decode(SplineClip(block, 256, dur, 1f / 32));
+                if (c.Status != "decoded") return (Ok: false, Text: $"k {k}: {c.Status} {c.Reason}");
+                float travel = c.Sample(0, dur).Translation.Y - c.Sample(0, 254f / 32).Translation.Y, bound = c.Bound(0, 254f / 32, dur).Translation;
+                return (Ok: travel <= bound, Text: $"k {k}: sampled travel {F(travel)}, bound {F(bound)}");
+            }).ToList();
+            return (rows.All(r => r.Ok), string.Join("; ", rows.Select(r => r.Text)));
+        });
+        // Review RS4f-4 (S4g-4): the clamp on a rotation (THREECOMP40) track. The same one-block layout with the rotation a degree-1
+        // spline over identity, identity and 90 degrees about Z (knots 0 0 254 255 255): over frame 254..255 the angle turns 90
+        // degrees, about 1.41 rad per frame at the end, so k steps past knot 255 turn 2.16e-5 k rad past the last control point,
+        // against Bound's 1e-5 rad margin. Expected, literally: sampled angle not above the bound's for k = 1 and 2.
+        static byte[] ThreeComp40(Quaternion q)
+        {
+            float[] c = [q.X, q.Y, q.Z, q.W];
+            int drop = 0;
+            for (int i = 1; i < 4; i++) if (MathF.Abs(c[i]) > MathF.Abs(c[drop])) drop = i;
+            const double frac = 0.70710678118654752 / 2047.0;
+            ulong v = 0; int slot = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                if (i == drop) continue;
+                ulong code = (ulong)Math.Clamp((int)Math.Round(c[i] / frac) + 2047, 0, 4095);
+                v |= code << (12 * slot++);
+            }
+            v |= (ulong)drop << 36;
+            if (c[drop] < 0) v |= 1UL << 38;
+            return [(byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24), (byte)(v >> 32)];
+        }
+        static byte[] RotationBlock(byte[] knots, Quaternion[] cps)
+        {
+            var b = new List<byte> { 4, 0x00, 0xF0, 0x00 };   // rotations THREECOMP40, rotation a spline, no translation, no scale
+            b.AddRange(BitConverter.GetBytes((ushort)(cps.Length - 1))); b.Add(1); b.AddRange(knots);
+            foreach (var q in cps) b.AddRange(ThreeComp40(q));
+            while (b.Count % 4 != 0) b.Add(0);
+            return b.ToArray();
+        }
+        Case(check, "S4g-4 a steep Havok rotation in one block, duration 1 to 2 float steps past its last knot: sampled angle not above the bound", () =>
+        {
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
+            var block = RotationBlock([0, 0, 254, 255, 255], [Quaternion.Identity, Quaternion.Identity, turn]);
+            var rows = Enumerable.Range(1, 2).Select(k =>
+            {
+                float dur = StepsUp(255f / 32, k);
+                var c = HavokAnimation.Decode(SplineClip(block, 256, dur, 1f / 32));
+                if (c.Status != "decoded") return (Ok: false, Text: $"k {k}: {c.Status} {c.Reason}");
+                float angle = HavokClip.AngleBetween(c.Sample(0, dur).Rotation, c.Sample(0, 254f / 32).Rotation), bound = c.Bound(0, 254f / 32, dur).Angle;
+                return (Ok: angle <= bound, Text: $"k {k}: sampled angle {F(angle)} rad, bound {F(bound)} rad");
+            }).ToList();
+            return (rows.All(r => r.Ok), string.Join("; ", rows.Select(r => r.Text)));
         });
         // RealClip for every N = 1..4096: the pose sampled at the clip's duration lies in its block's control hull, y 0..100.
         Case(check, "CB1-2d Havok clips of last frame N = 1..4096 stored as real clips are: the pose at the duration lies in the control hull (y 0..100) for every N", () =>
