@@ -1523,7 +1523,7 @@ public sealed class InPlaceWritesTests : IDisposable
 
     // ---- maintainability finding 1 (M1): only a nudge the probes proved in this session is written into a plugin ----
 
-    const string ProvenNote = "moved 50 units east from where the load order places it; chosen by the app's quick check and proved by the probes; clear of the other object, still supported and no walking route cut";
+    static readonly string ProvenNote = NudgeRule.ProvedNote("50 units east", "", true);
     static string RejectedNudge => "moved 50 units east from where the load order places it; " + NudgeRule.RejectedNote("it would make a new clash or leave something in the air");
     static string QuickNudge => "moved 50 units east from where the load order places it; " + NudgeRule.QuickChosen;
     static string NotProvenSentence => $"the staged nudge of {EditWorld.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
