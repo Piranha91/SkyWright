@@ -1593,6 +1593,34 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_proved_nudge_restored_from_the_session_file_is_not_yet_proven_and_is_not_written_into_the_plugin()
+    {
+        await using var w = Writer();
+        var home = new RefPlacementEdit.Pose(EditWorld.Pos, EditWorld.Rot, 1f);
+        var home3 = new RefPlacementEdit.Pose(EditWorld.Pos3, EditWorld.Rot, 1f);
+        SessionData Saved(params SavedEdit[] staged) => new("plan", "arm", null, null, null, staged, []);
+
+        // a single nudge saved proved
+        var s = Scene();
+        Assert.Empty(SessionFile.Restore(s, Saved(new SavedEdit(EditWorld.Ref.ToString(), home, At(EditWorld.Pos, 90f), false, ProvenNote)), (_, _) => null));
+        Assert.Equal(NotProvenSentence, NudgeRule.CommitRefusal(s.Net(), _ => false));
+        await RefusedUntouched(w, s, new InPlaceWrites(), "a restored proved nudge", NotProvenSentence);
+
+        // a batch saved proved, and a batch one of whose members was saved with no note
+        string batchRefusal = "the staged nudge of cell SwAeCell (2 objects) is not yet proven (its proof has not confirmed these places), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
+        foreach (var (what, second) in new[] { ("a restored proved batch", (string?)ProvenNote), ("a restored batch with a member saved with no note", null) })
+        {
+            var b = Scene();
+            var batch = "cell SwAeCell#0a1b2c3d";
+            Assert.Empty(SessionFile.Restore(b, Saved(new SavedEdit(EditWorld.Ref.ToString(), home, At(EditWorld.Pos, 90f), false, ProvenNote, batch),
+                                                      new SavedEdit(EditWorld.Ref3.ToString(), home3, At(EditWorld.Pos3, 20f), false, second, batch)), (_, _) => null));
+            Assert.True(b.Pending.Count == 2 && b.Pending.All(e => e.Batch == batch), $"{what}: the batch was not restored whole");
+            Assert.True(NudgeRule.CommitRefusal(b.Net(), _ => false) == batchRefusal, $"{what}: refused as \"{NudgeRule.CommitRefusal(b.Net(), _ => false) ?? "allowed"}\"");
+            await RefusedUntouched(w, b, new InPlaceWrites(), what, batchRefusal);
+        }
+    }
+
+    [Fact]
     public async Task Control_a_proved_nudge_and_a_move_by_hand_are_still_written_into_the_plugin()
     {
         await using var w = Writer();

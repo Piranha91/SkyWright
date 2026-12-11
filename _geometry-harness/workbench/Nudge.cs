@@ -140,6 +140,14 @@ internal static class NudgeRule
     internal static string BatchChangedNote(RefPlacementEdit.Pose before, RefPlacementEdit.Pose after)
         => $"moved {Move(before, after)} from where the load order places it; {QuickChosen} ({BatchChanged})";
 
+    /// <summary>A staged nudge restored from the session file: a proof from an earlier session cannot vouch for the world now
+    /// (its plugins may have changed, and its layout is not kept), so the nudge is restored not yet proven. A note already not
+    /// yet proven, or rejected, is refused at commit as it is, and keeps its words.</summary>
+    internal const string Restored = "restored from your saved session, so the probes must prove it again";
+    internal static string RestoredNote(string? note, RefPlacementEdit.Pose before, RefPlacementEdit.Pose after)
+        => note is not null && (Unproven(note) || Rejected(note)) ? note
+            : $"moved {Move(before, after)} from where the load order places it; {QuickChosen} ({Restored})";
+
     /// <summary>The Edits line of a written nudge (review E2): only what is known. Before a re-check, that it is written and not
     /// yet re-checked; after one, the re-check's own short words (<see cref="Recheck.NudgeOutcome"/>).</summary>
     internal static string WrittenLine(string name, string patch, string? recheck) =>
