@@ -1,4 +1,5 @@
 using System.Numerics;
+using NiflySharp;
 using NiflySharp.Blocks;
 using NiflySharp.Enums;
 using NiflySharp.Structs;
@@ -292,6 +293,43 @@ static partial class MotionProof
             var (lo, hi) = NifMotionKeys.VectorRange(g, 1, 2);
             return (Math.Abs(lo.X - -1.1e-4) <= 1e-6 && Math.Abs(hi.X - 100.00011) <= 1e-5 && at1 == 100,
                     $"x range [{F(lo.X)}, {F(hi.X)}], value at t 1 = {F(at1)}");
+        });
+
+        // Review RS4-2 (chunk S4b, 2026-12-11): MeshReach.OfModel without rules (strandprobe, overlapprobe --reach) keeps a refused
+        // model's file geometry when only switch-node or wind shapes refuse and no animation was read. A key refusal drops the bad
+        // sequence before it is read, so the mesh then read as a certified (switch) or wind-labelled box. Fixture: Rig's "Mover" (the
+        // quad x 99..101) with one sequence "Open" whose second quaternion key has zero length, plus a static "Frame"; 2a adds a
+        // NiSwitchNode "Sw" with a shape "Short" [0,10]^3, 2b sets Tree_Anim on "Frame". The motion is refused with the key's sentence.
+        const string ZeroKeyOpen = "quaternion key 2 (time 0.5) on 'Mover' (sequence 'Open') has zero length" + Cannot;
+        byte[] ZeroKeyRig(Action<NiflySharp.NifFile, NiNode> extra) =>
+            Rig(MrQuadY0(99, 101, -1, 1), Vector3.Zero, Quats(QK(0, Z(0)), QK(0.5f, new Quaternion(0, 0, 0, 0)), QK(1, Z(90))), extra: extra);
+        Case(check, "S4b-2a a switch-node mesh whose only sequence has a zero quaternion key: reach refused with the key's sentence", () =>
+        {
+            var nif = ZeroKeyRig((f, root) =>
+            {
+                var sw = new NiSwitchNode { Name = new NiStringRef("Sw"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33() };
+                root.Children.AddBlockRef(f.AddBlock(sw));
+                sw.Children.AddBlockRef(f.AddBlock(Shape("Short", Box(0, 0, 0, 10, 10, 10))));
+            });
+            var r = MeshReach.OfModel(nif, Origin, Origin, 1f);
+            return (r.Status == "refused" && r.Reason == ZeroKeyOpen, SayA7(r));
+        });
+        Case(check, "S4b-2b a wind (Tree_Anim) mesh whose only sequence has a zero quaternion key: reach refused with the key's sentence", () =>
+        {
+            var r = MeshReach.OfModel(ZeroKeyRig((f, _) => WindShader(f, "Frame", treeAnim: true)), Origin, Origin, 1f);
+            return (r.Status == "refused" && r.Reason == ZeroKeyOpen, SayA7(r));
+        });
+        Case(check, "S4b-2c clean switch mesh (control, as stageA7 R3): certified, box [0,10]x[0,10]x[0,300], no label", () =>
+        {
+            var r = MeshReach.OfModel(SwitchNif(), Origin, Origin, 1f);
+            return (r.Status == "certified" && r.Labels.Count == 0 && BoxIs(r.Box, 0, 0, 0, 10, 10, 300), SayA7(r));
+        });
+        Case(check, "S4b-2d clean wind mesh (control, as stageA7 R9): uncertified, the wind label, box and wind part [100,110]x[0,10]x[0,10]", () =>
+        {
+            var r = MeshReach.OfModel(WindNif(), Origin, Origin, 1f);
+            var part = r.UncertifiedParts.FirstOrDefault(x => x.Label == MeshReach.WindLabel);
+            return (r.Status == "uncertified" && r.Labels.SequenceEqual(new[] { MeshReach.WindLabel }) && part is not null && BoxIs(part.Box, 100, 0, 0, 110, 10, 10)
+                    && BoxIs(r.Box, 100, 0, 0, 110, 10, 10), SayA7(r));
         });
 
         // Review RS1-6 (chunk S1b, 2026-12-11): the blend slerp arm's angle (MemberMotion.Blend.cs, MixSource) and a several-key clip

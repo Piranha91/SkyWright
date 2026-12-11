@@ -85,7 +85,9 @@ public static class MeshReach
     // reach_region_v3 (2026-12-11): sampled motion deltas and blend and emitter widening read NIF quaternion key angles in
     // double precision.
     // reach_region_v4 (2026-12-11): emitter widening scales a link's turn by the link's own scale (NifMotion.NodeSweep).
-    public const string PolicyVersion = "reach_region_v4";
+    // reach_region_v5 (2026-12-11): without rules, a model the motion reader refused (bad keys, physics, cloth) stays refused
+    // with its reason; only shape refusals (switch node, wind) take the file-geometry branch.
+    public const string PolicyVersion = "reach_region_v5";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v4: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
@@ -163,9 +165,10 @@ public static class MeshReach
         else
         {
             // A switch node (every child is a candidate: their union holds whichever is active) or a wind-swayed shape
-            // (its file geometry, labelled) in an otherwise unanimated, unskinned mesh. Anything else keeps the refusal.
+            // (its file geometry, labelled) in an otherwise unanimated, unskinned mesh. Anything else keeps the refusal, and so does
+            // a refusal of the model itself (a key, physics, cloth: its reason is not a shape's), whose animation was never read.
             var refusing = motion.Shapes.Where(s => s.Refusal is not null && !s.Refusal.StartsWith("particles", StringComparison.Ordinal)).ToList();
-            bool onlySwitchWind = refusing.Count > 0
+            bool onlySwitchWind = (motion.Reason ?? "").StartsWith("shape '", StringComparison.Ordinal) && refusing.Count > 0
                 && refusing.All(s => s.Refusal!.StartsWith("switch node", StringComparison.Ordinal) || s.Refusal!.StartsWith("wind:", StringComparison.Ordinal))
                 && motion.Animations.Count == 0 && motion.Shapes.All(s => s.Mover != "skinned");
             if (!onlySwitchWind) return Refuse(motion.Reason ?? "motion refused");
