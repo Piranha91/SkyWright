@@ -98,14 +98,16 @@ internal static class SceneDirector
     /// <summary>Ask for a scene. Returns one sentence saying what happens; a refusal is an <see cref="InvalidOperationException"/>.</summary>
     internal static string Request(SceneRequest req)
     {
+        if (Shell.Current is { Session.Pending.Count: > 0 } hs)   // RC1c-2: refused before it is numbered: a refusal opens nothing
+        {
+            Requested?.Invoke(req);
+            if (hs.Session.WriteRunning is { } writing) throw new InvalidOperationException(EditSession.WhileWriting(writing));
+            throw new InvalidOperationException($"opening cell {req.Cell} would drop {hs.Session.Pending.Count} staged edit(s); write or undo them first.");
+        }
         NewIntent();
         Requested?.Invoke(req);
         if (Shell.Current is { } h)
         {
-            if (h.Session.Pending.Count > 0 && h.Session.WriteRunning is { } writing)
-                throw new InvalidOperationException(EditSession.WhileWriting(writing));
-            if (h.Session.Pending.Count > 0)
-                throw new InvalidOperationException($"opening cell {req.Cell} would drop {h.Session.Pending.Count} staged edit(s); write or undo them first.");
             bool same = SameScene(req);   // R65: the load order and the checked mod
             bool shown = string.Equals(h.SceneCell, req.Cell, StringComparison.OrdinalIgnoreCase) || string.Equals(h.SceneLabel, req.Cell, StringComparison.OrdinalIgnoreCase);
             // a cell this scene already draws beside its own, on the same load order: land there, no rebuild

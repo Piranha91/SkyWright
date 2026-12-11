@@ -94,8 +94,7 @@ internal static class Shell
     /// the other object it names marked, keyed and kept by Isolate beside it (item 44), as an Overlap row's are.</summary>
     internal static void OpenFindingRow(RankedFinding f)
     {
-        SceneDirector.NewIntent();   // RC1-3: a navmesh row's cell lookup still running gives way to this row
-        CurrentRow = null;
+        CurrentRow = null;   // RC1c-2: numbered where it opens (OpenNavRow, OpenRef)
         Current?.RowOpened();
         // item 48: a navmesh row shows its cell with each plugin's version of the navmesh drawn over it
         if (f.Row.IsNavmeshRow && FormKey.TryFactory(f.Row.RefKey!, out var nav))
@@ -1403,6 +1402,7 @@ internal static class Shell
     /// <summary>A click on a Conflicts row: land on the row's reference (its Necessary record, the one a fix touches).</summary>
     internal static void OpenRow(RankedRow r)
     {
+        SceneDirector.NewIntent();   // RC1c-2: every row opened, landing here or not; a navmesh row's lookup still running gives way
         WorkbenchHost.Say($"open conflict {r.Rank}: {r.Row.Identity}"); CurrentRow = r; PartnerFor = null;
         Current?.RowOpened();                    // item 44: the key's eyes last until another row is opened
         if (r.Row.Occlusion is { } witness)
@@ -1458,10 +1458,11 @@ internal static class Shell
     internal static async Task<string> OpenNavRow(FormKey nav, string first, string? second, string? cell, bool standIn = false)
     {
         static string Refuse(string why) { SetBanner(why); LastLanding = "refused: " + why; return why; }
+        long mine = SceneDirector.NewIntent();   // RC1c-2: numbered when asked (a row, or nav_compare); gives way to anything newer
         if (BundleOrder is not { } bo)
         {
             if (cell is not null && Current is { } h0 && string.Equals(h0.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
-                return await ShowNav(h0, new NavAsk(nav, first, second, standIn, SceneDirector.Showing));
+                return await ShowNav(h0, new NavAsk(nav, first, second, standIn, SceneDirector.Showing), mine);
             // RC1-2: the load order is known only when the results were opened with a profile (Program.OpenBundle: the Start
             // tab's profile, or a check run there), so that is the remedy; the modder has just opened the row itself
             const string Why = "the load order these results were checked on is not known; open the check's profile on the Start tab, then open these results again.";
@@ -1469,7 +1470,6 @@ internal static class Shell
         }
         if (cell is null)
         {
-            long mine = SceneDirector.NewIntent();
             string? failed = null;
             try { cell = await Task.Run(() => NavmeshCellIn(LoadOrderIndexes.PathsOf(bo), nav, first)); }
             catch (Exception ex) when (ex is InvalidOperationException or IOException) { failed = ex.Message; }
@@ -1480,14 +1480,14 @@ internal static class Shell
                 return Refuse($"{first} has no version of navmesh {nav} in this load order, so its cell cannot be found; check that {first} is still enabled.");
         }
         if (Current is { } h && !h.ReadOnly && SceneDirector.Order?.Key == bo.Key && string.Equals(h.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
-            return await ShowNav(h, new NavAsk(nav, first, second, standIn, SceneDirector.Showing));
+            return await ShowNav(h, new NavAsk(nav, first, second, standIn, SceneDirector.Showing), mine);
         var req = new SceneRequest(bo, cell, null, $"to show navmesh {nav}", ReadOnly: false);
         PendingNav = new NavAsk(nav, first, second, standIn, req);
         string said;
         try { said = SceneDirector.Request(req); }
         catch (InvalidOperationException ex) { PendingNav = null; return Refuse($"Navmesh {nav} is in cell {cell}, which was not opened: {ex.Message}"); }
         // the open scene answered the request itself (the cell drawn beside it, or recentred on): draw here, now
-        if (ReferenceEquals(SceneDirector.Showing, req) && Current is { } hr && TakeNav(req) is { } here) return await ShowNav(hr, here);
+        if (ReferenceEquals(SceneDirector.Showing, req) && Current is { } hr && TakeNav(req) is { } here) return await ShowNav(hr, here, SceneDirector.Intent);
         return said;
     }
 
@@ -1508,9 +1508,11 @@ internal static class Shell
     /// <paramref name="h"/> is the scene shown and it still answers the request the comparison was asked with, so a late
     /// read never draws over, or re-words the banner of, a cell opened meanwhile; RC1-4: nor of a cell asked for that has
     /// not landed yet ("Loading cell B." stays).</summary>
-    internal static async Task<string> ShowNav(WorkbenchHost h, NavAsk ask)
+    internal static async Task<string> ShowNav(WorkbenchHost h, NavAsk ask, long? intent = null)
     {
-        bool Wanted() => ReferenceEquals(Current, h) && ReferenceEquals(SceneDirector.Showing, ask.For) && !SceneDirector.Waiting;
+        // RC1c-2: a draw in the scene shown also stops when anything was opened after it (a row landing in this same scene)
+        bool Wanted() => ReferenceEquals(Current, h) && ReferenceEquals(SceneDirector.Showing, ask.For) && !SceneDirector.Waiting
+                         && (intent is null || SceneDirector.Intent == intent);
         try { return await h.ShowNavVersionsAsync(ask.Nav, ask.First, ask.Second, ask.StandIn, Wanted); }   // the banner and the landing line are set where they are drawn
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
@@ -1527,6 +1529,7 @@ internal static class Shell
     /// row passes its <paramref name="route"/>, which the landing on <paramref name="refKey"/> draws.</summary>
     internal static void OpenRef(string refKey, string? cell, IReadOnlyList<System.Numerics.Vector3>? route = null, IReadOnlyList<System.Numerics.Vector3>? closed = null)
     {
+        SceneDirector.NewIntent();   // RC1c-2: a Records pick, an object row, the script's records step: landing here or not
         PendingRoute = route is null ? null : (refKey, route, closed);
         var h = Current;
         // the bundle's load order is known: any of its cells can be asked for, whatever the window shows now

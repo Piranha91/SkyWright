@@ -503,6 +503,7 @@ internal static class ResultsView
             && (string.Equals(h.SceneCell, OpenCell, StringComparison.OrdinalIgnoreCase) || string.Equals(SceneDirector.Showing.Cell, OpenCell, StringComparison.OrdinalIgnoreCase))
             && Mutagen.Bethesda.Plugins.FormKey.TryFactory(key, out var fk))
         {
+            SceneDirector.NewIntent();   // RC1c-2: landing here is an open too
             h.Land(fk);
             return Shell.BannerText;
         }
