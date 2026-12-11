@@ -11,6 +11,9 @@ header facts. runcontrol's order step runs the same cases (SelfTestOrderHeaders.
     C2752  an older record: A.esp with no masters, no flags and no read mark
     C2753  control: every header read, or an older record showing a read header, is still free
     C2754  Q39: an older record in A.esp's chain, M.esp with no masters, no flags and no read mark
+    C2755  Q39: A.esp lists M.esp, M.esp lists B.esp, every header read: not called free
+    C2756  Q39: A.esp lists M.esp, M.esp lists N.esp, N.esp lists B.esp, every header read: not called free
+    C2757  Q39 control: A.esp lists M.esp, M.esp lists N.esp, which reaches no B.esp, every header read: still free
 
 Exit 0: every case passed; 1: a case failed.
 """
@@ -32,7 +35,7 @@ failed = 0
 PAIR = ["A.esp", "B.esp"]
 PLAN = {"targets": [{"name": "A.esp"}, {"name": "B.esp"}],
         "arms": [{"armId": "c1", "requested": {"plugins": [{"name": "M.esp", "sha256": "mm"}, {"name": "A.esp", "sha256": "aa"},
-                                                           {"name": "B.esp", "sha256": "bb"}]}}]}
+                                                           {"name": "B.esp", "sha256": "bb"}, {"name": "N.esp", "sha256": "nn"}]}}]}
 
 
 def check(name: str, ok: bool, detail: str) -> None:
@@ -90,6 +93,20 @@ ch = choice(row("M.esp", "mm", [], None), row("A.esp", "aa", ["M.esp"], True), r
 check("C2754 an older record in the chain, M.esp with no masters, no flags and no read mark: not called free",
       unread(ch, "M.esp", "this scan did not record whether the header of M.esp was read, so SkyWright cannot tell "
                           "whether the order of A.esp and B.esp is a choice; scan again to settle it"), f"{ch}")
+# Codex Q39: one of the pair requires the other through a master; the rule reads only the pair's direct lists, so the
+# order is not called free: the answer is unknown, naming the master the order may be forced through
+through_m = {"pair": PAIR, "forced": None, "rule": None, "loadsFirst": None,
+             "missing": ["A.esp lists M.esp as a master, which needs B.esp, so the order may be forced through M.esp"]}
+ch = choice(row("M.esp", "mm", ["B.esp"], True), row("A.esp", "aa", ["M.esp"], True), row("B.esp", "bb", [], True))
+check("C2755 A.esp lists M.esp, M.esp lists B.esp, every header read: not called free", ch == through_m, f"{ch}")
+ch = choice(row("M.esp", "mm", ["N.esp"], True), row("A.esp", "aa", ["M.esp"], True), row("B.esp", "bb", [], True),
+            row("N.esp", "nn", ["B.esp"], True))
+check("C2756 A.esp lists M.esp, M.esp lists N.esp, N.esp lists B.esp, every header read: not called free",
+      ch == through_m, f"{ch}")
+ch = choice(row("M.esp", "mm", ["N.esp"], True), row("A.esp", "aa", ["M.esp"], True), row("B.esp", "bb", [], True),
+            row("N.esp", "nn", [], True))
+check("C2757 control: A.esp lists M.esp, M.esp lists N.esp, which reaches no B.esp, every header read: still free",
+      ch == want_free, f"{ch}")
 
 print(f"{'all passed' if not failed else f'{failed} failed'}")
 sys.exit(1 if failed else 0)

@@ -179,10 +179,11 @@ def pair_headers(d: Path, manifest: dict, plan: dict, pair: list, recorded: dict
         """Codex Q31/Q39: the first master in the plugin's chain whose header is not known, else None. Each record is
         judged by the pair records' rule (ConfigPlugin.Known, as recorded_plugin_headers marks it): an unknown one,
         recorded as not read or an older record that does not say, is re-read at the recorded bytes and stays unknown
-        when that read fails. A master the bundle holds no record for is not followed, as before."""
-        seen, todo = set(), [str(m).lower() for m in head.get("masters") or []]
+        when that read fails. A master the bundle holds no record for is not followed, as before. `through` gets each
+        known master the walk reaches, with the plugin's direct master it is reached through (Q39)."""
+        seen, todo = set(), [(str(m).lower(), str(m)) for m in head.get("masters") or []]
         while todo:
-            m = todo.pop(0)
+            m, via = todo.pop(0)
             if m in seen or m not in setup:
                 continue
             seen.add(m)
@@ -192,7 +193,8 @@ def pair_headers(d: Path, manifest: dict, plan: dict, pair: list, recorded: dict
             h = rec if "unread" not in rec else facts(m, setup[m])
             if "unread" in h:
                 return h
-            todo += [str(n).lower() for n in h.get("masters") or []]
+            head["through"].setdefault(m, via)
+            todo += [(str(n).lower(), via) for n in h.get("masters") or []]
         return None
 
     out = {}
@@ -201,11 +203,18 @@ def pair_headers(d: Path, manifest: dict, plan: dict, pair: list, recorded: dict
         if head is None:
             continue
         if "unread" not in head:
+            head["through"] = {}
             u = unread_in_chain(head)
             if u is not None:   # the chain's unknown master carries its own read mark (False: not read; None: not said)
                 head["unread"], head["readMark"] = u["unread"], u.get("readMark")
+                del head["through"]
         out[low_] = head
     return out
+
+
+def through(h: dict | None, other: str) -> str | None:
+    """Codex Q39: the direct master of h through which its chain reaches `other` (every header on the way known), else None."""
+    return ((h or {}).get("through") or {}).get(other.lower())
 
 
 def order_choice(pair: list, heads: dict) -> dict:
@@ -241,6 +250,14 @@ def order_choice(pair: list, heads: dict) -> dict:
     fa, fb = is_master_file(a, ha), is_master_file(b, hb)
     if fa != fb:
         return {"pair": [a, b], "forced": True, "rule": "ESM flag", "loadsFirst": a if fa else b, "missing": []}
+    # Codex Q39 (OrderChoice.ThroughClause's words): one of the pair requires the other through a master (A lists M, M
+    # lists B, every header on the way known). This rule reads the pair's direct lists only, so the order is not called
+    # free; the master is named
+    via_a, via_b = through(ha, b), through(hb, a)
+    if via_a or via_b:
+        x, m, y = (a, via_a, b) if via_a else (b, via_b, a)
+        return {"pair": [a, b], "forced": None, "rule": None, "loadsFirst": None,
+                "missing": [f"{x} lists {m} as a master, which needs {y}, so the order may be forced through {m}"]}
     return {"pair": [a, b], "forced": False, "rule": "free (both ESM-flagged)" if fa else "free (both non-master)",
             "loadsFirst": None, "missing": []}
 

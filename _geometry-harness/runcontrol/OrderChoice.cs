@@ -18,6 +18,10 @@ public static class OrderChoice
         /// <summary>The read mark (MastersRead) of the header <see cref="Unread"/> names, else this record's own: false
         /// when the header was recorded as not read, null in an older record that does not say.</summary>
         public bool? ReadMark { get; init; }
+
+        /// <summary>Codex Q39: each plugin this one's chain reaches (lower-cased; every header on the way known), with
+        /// the direct master it is reached through.</summary>
+        public IReadOnlyDictionary<string, string>? Through { get; init; }
     }
 
     /// <summary>forced: true, false, or null when a header fact is missing (then missing says which, and
@@ -66,6 +70,18 @@ public static class OrderChoice
         if (ma.Contains(lb) || mb.Contains(la)) return new Choice(true, "master", ma.Contains(lb) ? b : a, null);
         bool fa = IsMasterFile(a, ha), fb = IsMasterFile(b, hb);
         if (fa != fb) return new Choice(true, "ESM flag", fa ? a : b, null);
+        // Codex Q39: one of the pair requires the other through a master (A lists M, M lists B, every header on the way
+        // known). This rule reads the pair's direct lists only, so the order is not called free; the master is named
+        string? viaA = Through(ha, lb), viaB = Through(hb, la);
+        if (viaA != null || viaB != null)
+            return new Choice(null, null, null, viaA != null ? ThroughClause(a, viaA, b) : ThroughClause(b, viaB!, a));
         return new Choice(false, fa ? "free (both ESM-flagged)" : "free (both non-master)", null, null);
     }
+
+    static string? Through(Head h, string other) => h.Through?.GetValueOrDefault(other);
+
+    /// <summary>Codex Q39: why nothing is said when <paramref name="x"/> requires <paramref name="y"/> through its
+    /// master <paramref name="m"/>, as a clause.</summary>
+    public static string ThroughClause(string x, string m, string y) =>
+        $"{x} lists {m} as a master, which needs {y}, so the order may be forced through {m}";
 }

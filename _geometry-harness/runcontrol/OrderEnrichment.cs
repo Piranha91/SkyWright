@@ -72,9 +72,15 @@ public static class OrderEnrichment
         foreach (var (low, q) in want)
         {
             if (Facts(low, q, recorded) is not { } head) continue;
+            if (head.Unread != null)
+            {
+                heads[low] = head;
+                continue;
+            }
+            var through = new Dictionary<string, string>(StringComparer.Ordinal);
             // the chain's unknown master carries its own read mark: false when recorded as not read, null when not said
-            heads[low] = head.Unread == null && UnreadInChain(head, setup, recorded) is { } unread
-                ? head with { Unread = unread.Unread, ReadMark = unread.ReadMark } : head;
+            heads[low] = UnreadInChain(head, setup, recorded, through) is { } unread
+                ? head with { Unread = unread.Unread, ReadMark = unread.ReadMark } : head with { Through = through };
         }
         return heads;
     }
@@ -97,21 +103,23 @@ public static class OrderEnrichment
     /// recorded facts give them) whose header is not known, else null. Each record is judged by the pair records' rule
     /// (ConfigPlugin.Known, as RecordedHeaders marks it): an unknown one, recorded as not read or an older record that
     /// does not say, is re-read at the recorded bytes and stays unknown when that read fails. A master the bundle holds
-    /// no record for is not followed, as before.</summary>
+    /// no record for is not followed, as before. <paramref name="through"/> gets each known master the walk reaches,
+    /// with the plugin's direct master it is reached through (Q39).</summary>
     static OrderChoice.Head? UnreadInChain(OrderChoice.Head head, Dictionary<string, PyDict> setup,
-        List<((string name, string sha) key, OrderChoice.Head head)> recorded)
+        List<((string name, string sha) key, OrderChoice.Head head)> recorded, Dictionary<string, string> through)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var todo = new Queue<string>(head.Masters.Select(PyText.Lower));
+        var todo = new Queue<(string m, string via)>(head.Masters.Select(x => (PyText.Lower(x), x)));
         while (todo.Count > 0)
         {
-            string m = todo.Dequeue();
+            var (m, via) = todo.Dequeue();
             if (!seen.Add(m) || !setup.TryGetValue(m, out var q)) continue;
             string sha = PyText.Lower(PyValue.Truthy(q.Get("sha256")) ? Ev.Str(q["sha256"]) : "");
             if (recorded.FirstOrDefault(r => r.key == (m, sha)).head is not { } rec) continue;   // no record held: not followed
             var h = rec.Unread == null ? rec : Facts(m, q, recorded)!;   // an unknown one is re-read at the recorded bytes
             if (h.Unread != null) return h;
-            foreach (var n in h.Masters) todo.Enqueue(PyText.Lower(n));
+            through.TryAdd(m, via);
+            foreach (var n in h.Masters) todo.Enqueue((PyText.Lower(n), via));
         }
         return null;
     }

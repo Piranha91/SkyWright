@@ -10,7 +10,7 @@ public static partial class SelfTestFinalize
     const string OrderPlan = """
         { "targets": [ { "name": "A.esp" }, { "name": "B.esp" } ],
           "arms": [ { "armId": "c1", "requested": { "plugins": [
-            { "name": "M.esp", "sha256": "mm" }, { "name": "A.esp", "sha256": "aa" }, { "name": "B.esp", "sha256": "bb" } ] } } ] }
+            { "name": "M.esp", "sha256": "mm" }, { "name": "A.esp", "sha256": "aa" }, { "name": "B.esp", "sha256": "bb" }, { "name": "N.esp", "sha256": "nn" } ] } } ] }
         """;
 
     // One Configuration.Plugins row; read: true, false, or null for an older record with no mark.
@@ -65,5 +65,22 @@ public static partial class SelfTestFinalize
             Row("M.esp", "mm", "", null), Row("A.esp", "aa", "\"M.esp\"", true), Row("B.esp", "bb", "", true)),
             "This scan did not record whether the header of M.esp was read, so SkyWright cannot tell whether the order of A.esp and "
             + "B.esp is a choice; scan again to settle it."));
+        // Codex Q39: one of the pair requires the other through a master; the rule reads only the pair's direct lists,
+        // so the order is not called free: the answer is unknown, naming the master the order may be forced through
+        const string ThroughM = "Whether the order is a choice is not said: A.esp lists M.esp as a master, which needs B.esp, "
+            + "so the order may be forced through M.esp.";
+        Case("order step (Q39): A.esp lists M.esp, M.esp lists B.esp, every header read: not called free", () => Unread(OrderStep(
+            Row("M.esp", "mm", "\"B.esp\"", true), Row("A.esp", "aa", "\"M.esp\"", true), Row("B.esp", "bb", "", true)), ThroughM));
+        Case("order step (Q39): A.esp lists M.esp, M.esp lists N.esp, N.esp lists B.esp, every header read: not called free", () => Unread(OrderStep(
+            Row("M.esp", "mm", "\"N.esp\"", true), Row("A.esp", "aa", "\"M.esp\"", true), Row("B.esp", "bb", "", true),
+            Row("N.esp", "nn", "\"B.esp\"", true)), ThroughM));
+        Case("order step (Q39) control: A.esp lists M.esp, M.esp lists N.esp, which reaches no B.esp, every header read: still free", () =>
+        {
+            var st = OrderStep(Row("M.esp", "mm", "\"N.esp\"", true), Row("A.esp", "aa", "\"M.esp\"", true), Row("B.esp", "bb", "", true),
+                Row("N.esp", "nn", "", true));
+            string? why = Same("status", Ev.Str(st.Get("status")), "refused");
+            return why != null || !Ev.Str(st.Get("sentence")).StartsWith("The order of A.esp and B.esp is free", StringComparison.Ordinal)
+                ? why ?? $"sentence: {Show(Ev.Str(st.Get("sentence")))}" : null;
+        });
     }
 }

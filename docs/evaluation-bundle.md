@@ -889,7 +889,9 @@ adds files derived after measurement to a bundle that verifies (refused otherwis
 as not read or, in an older record, an empty master list with no flags, or a master in either's chain judged the same
 way (Codex Q39), and the file does not read at the recorded bytes; the sentence names that plugin: a header recorded as not read "could not be read", with "check that it is a plugin and
 readable, then scan again"; an older record "this scan did not record whether the header … was read", with "scan again to
-settle it") or `refused` (free: this controller does not derive the reversed setup's record
+settle it"; or, Codex Q39, one of the pair requires the other through a master, every header on the way known, which
+the pair rule, reading only the pair's direct lists, does not follow: "A.esp lists M.esp as a master, which needs B.esp,
+so the order may be forced through M.esp") or `refused` (free: this controller does not derive the reversed setup's record
 rows, and the sentence says so; the module derives them on its own bundle, see
 [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md), "Record rows").
 
