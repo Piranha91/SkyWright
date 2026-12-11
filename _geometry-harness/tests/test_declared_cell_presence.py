@@ -67,8 +67,13 @@ def _outcomes(result):
     return {row["cell"]: row["outcome"] for row in result["cells"]}
 
 
-@unittest.skipUnless(os.path.exists(EXE), "needs a built overlapprobe")
 class DeclaredCellPresence(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # skips by hand; fails under the harness-suites guard (SKYWRIGHT_REQUIRE_BUILT=1)
+        buildlayout.require_built(EXE, "overlapprobe", "build the solution (scripts/build.ps1), or point "
+                                  "SKYWRIGHT_TEST_OVERLAPPROBE at a built overlapprobe")
+
     def test_c600_owner_neither_loaded_nor_mastered_is_absent(self):
         cell = f"000D01:{ABSENT}"
         result = _check({"plugins": _plugins(), "declared": [{"cell": cell, "declaredBy": IMPORTED}]})

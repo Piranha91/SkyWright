@@ -144,6 +144,33 @@ def piece(key: str, config: str | None = None) -> Path:
     return root(config) / spec[key]
 
 
+REQUIRE_BUILT = "SKYWRIGHT_REQUIRE_BUILT"
+
+
+def built_required() -> bool:
+    """Whether a suite whose program is not built must fail instead of skipping: SKYWRIGHT_REQUIRE_BUILT=1, which the
+    harness-suites guard sets for every runner it starts. A skipped run exits 0, so without it a moved program would
+    pass the guard by running less; run by hand, without the variable, the suite skips and says why."""
+    return os.environ.get(REQUIRE_BUILT) == "1"
+
+
+class NotBuilt(Exception):
+    """A program a suite runs is not built, under SKYWRIGHT_REQUIRE_BUILT=1."""
+
+
+def require_built(path, what: str, hint: str = "build the solution (scripts/build.ps1)") -> None:
+    """A suite's check that a program it runs is built, for setUpClass. Returns when `path` is a file. Otherwise one
+    sentence naming the path and what to try, raised as NotBuilt under SKYWRIGHT_REQUIRE_BUILT=1 (the suite fails) or
+    as unittest.SkipTest without it (the cases skip, the sentence said)."""
+    if path and Path(path).is_file():
+        return
+    sentence = f"{what} is not built at {path}; {hint}."
+    if built_required():
+        raise NotBuilt(sentence)
+    import unittest
+    raise unittest.SkipTest(sentence)
+
+
 def runcontrol(config: str | None = None) -> Path:
     return program("runcontrol", config)
 
