@@ -1607,13 +1607,14 @@ static partial class MotionProof
             var (_, r, detail) = S12cHeld("S12cTurned", Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
             return (r.Status == "refused" && r.Reason == "sequence 'Turn' holds the rotation of node 'N1' at one fixed value that is not the one the mesh stores, which SkyWright does not read yet, so it cannot tell where that node sits; give that sequence rotation keys for the node in NifSkope, or check the object in game", detail);
         });
-        // 2f (control): the same with the rotation value equal to the stored one: the region is, to the digit, that of the same file
-        // with every channel of the value unset (written before the red run as this relation, both read through OfModel).
+        // 2f (control): the same with the rotation value equal to the stored one: certified, the region to the digit that of the same
+        // file with every channel of the value unset (review RS12c-2, chunk S12d: the pass condition is now these literal digits,
+        // read from the unset-value file's run at S12c).
         Case(check, "S12c-2f control: a keyed graph sequence whose interpolator rotation value is the stored one: region unchanged to the digit", () =>
         {
             var (_, r, detail) = S12cHeld("S12cStill", Quaternion.Identity);
-            var (_, r0, _) = S12cHeld("S12cUnset", null);
-            return (r.Status == r0.Status && r.Status != "refused" && S12B(r.Box) == S12B(r0.Box), detail + $"; unset-value region={S12B(r0.Box)}, status={r0.Status}");
+            return (r.Status == "certified"
+                    && S12B(r.Box) == "(-0.39075642824172974, 9.109057426452637, -0.8909425139427185)..(100.00032043457031, 10.890942573547363, 0.8909425139427185)", detail);
         });
         // 2d (control): the keyed NiTransformInterpolator x 0 -> 100 with Sparks on N1: met, the particle part's digits unchanged.
         Case(check, "S12b-2d control: a keyed graph sequence with particles on N1: met, digits unchanged", () =>
