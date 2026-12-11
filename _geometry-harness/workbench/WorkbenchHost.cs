@@ -756,7 +756,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         EventHandler tick = (_, _) => { TickStamps?.Add(Clock.Elapsed.TotalMilliseconds); if (_loop == "wpf-tick" && _alive) Frame(); };
         System.Windows.Media.CompositionTarget.Rendering += tick;
         _alive = true;
-        long shownFor = SceneDirector.Intent;   // Codex Q38: the open this scene was shown for, before Start is queued
+        var shownFor = MarkShown();   // Codex Q38, RC1f-1: the open this scene was shown for, before Start is queued
         void Start()
         {
             _window.Activate(); _window.Topmost = true; _window.Topmost = false; _window.Focus();
@@ -770,11 +770,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             ShowFps(ViewChoices.FrameRate);
             if (!Frames.Logging && !_launchLogStarted && Environment.GetEnvironmentVariable("WB_FPS_LOG") is { Length: > 0 } fl)
             { _launchLogStarted = true; Say(Frames.StartLog(fl, Now)); }
-            if (SceneDirector.Intent != shownFor) Shell.PendingLand = null;   // Codex Q38: a row opened since the scene was shown keeps its camera
-            else if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
-            else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; }
-            else if (ViewLayers.TakePose(SceneDirector.Showing?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);   // the same cell again, for a layer
-            else if (SceneDirector.Showing is not null) FrameScene();   // a cell asked for with no reference to land on
+            LandShown(shownFor);
             _ = LandNav();   // item 48
             ScheduleCell();   // the rest of the loaded square, once the window draws
             StartNudgeNeighbourhood();   // review F1: the scene's nudge neighbourhood, read in the background
@@ -822,6 +818,24 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// asked with another request (another cell opened before it landed) is dropped. RC1d-1: anything opened after the
     /// landing (a row or pick in this cell) stands. The drawing, or null when none.</summary>
     internal Task<string>? LandNav() => Shell.TakeNav(SceneDirector.Showing) is { } pn ? Shell.ShowNav(this, pn, pn.Intent) : null;
+
+    /// <summary>RC1f-1: the open a scene was shown for, the camera it had then and the landing then queued for it.</summary>
+    internal readonly record struct ShownMark(long Intent, Vector3 Eye, float Yaw, float Pitch, string? Land);
+    internal ShownMark MarkShown() => new(SceneDirector.Intent, _eye, _yaw, _pitch, Shell.PendingLand);
+
+    /// <summary>Start's camera: the observer pose, the landing queued, the kept layer pose, or the cell framed. Codex Q38,
+    /// RC1f-1: skipped only when an open newer than <paramref name="shown"/> took the camera meanwhile (its landing moved
+    /// it, or it queued a landing of its own); a newer open that was refused or set no camera leaves this landing as before.</summary>
+    internal void LandShown(ShownMark shown)
+    {
+        bool queued = !ReferenceEquals(Shell.PendingLand, shown.Land);   // a newer open's landing, left for the scene it asked for
+        bool took = SceneDirector.Intent != shown.Intent && (queued || _eye != shown.Eye || _yaw != shown.Yaw || _pitch != shown.Pitch);
+        if (took) { if (!queued) Shell.PendingLand = null; }   // Codex Q38: a row opened since the scene was shown keeps its camera
+        else if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
+        else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; }
+        else if (ViewLayers.TakePose(SceneDirector.Showing?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);   // the same cell again, for a layer
+        else if (SceneDirector.Showing is not null) FrameScene();   // a cell asked for with no reference to land on
+    }
 
     /// <summary>End this scene's frame loop (the window closed, or a cell switch was asked for).</summary>
     internal void StopFrame() { if (_frameLoop is { } f) f.Continue = false; }
