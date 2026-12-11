@@ -147,8 +147,8 @@ static class OcclDirectedSelfTest
                 v.Disposition == OcclDirectedDisposition.StationRejected && v.Reason == rejection.ToString()), "no attribution before station proof");
         }
         var noFloor = Run(ground: env with { Floor = new(0, 0, FloorSource.None, NoFloorReason.NoSurface, false, 0) });
-        check("DV8 missing floor rejects every proposal", noFloor.Proposed == 12 && noFloor.Views.All(v =>
-            v.Disposition == OcclDirectedDisposition.CompositionRejected && v.Reason == StationRejection.FloorUnknown.ToString()), "no navmesh-as-floor fallback");
+        check("DV8 missing floor leaves every proposal unassessed", noFloor.Proposed == 12 && noFloor.Views.All(v =>
+            v.Disposition == OcclDirectedDisposition.StationUnassessed && v.Reason == StationRejection.FloorUnknown.ToString()), "no navmesh-as-floor fallback");
         var water = StationRule.Classify(new DetectorModel.WaterTuple(true, false, null, 1000f, null, null, null, null),
             null, exterior: true, fromWorldspace: "world");
         var submerged = Run(ground: env with { Water = water });
@@ -210,6 +210,44 @@ static class OcclDirectedSelfTest
             && centred.Poses.All(p => p.LookAt == new Vector3(0, 1000, StationRule.EyeHeight))
             && given.Poses.All(p => p.LookAt == new Vector3(123.25f, 4567.5f, StationRule.EyeHeight)),
             $"centred {string.Join(" ", centred.Poses.Select(p => p.LookAt).Distinct())}; given {string.Join(" ", given.Poses.Select(p => p.LookAt).Distinct())}");
+
+        // An instrument that could not answer is not a judged pair (O2-2). One eye, the face-on bearing 180 at k 0.5,
+        // is a candidate on dry ground (checked below); every other eye stands under water, an ordinary rejection.
+        string PairStatus(OcclDirectedPair pair) => OcclDirectedProgress.Status(pair.FactsRefusal,
+            pair.Views.Select(v => OcclDirectedSearch.View(v, new HashSet<string>())).ToArray());
+        var onlyEye = normal.Views.Single(v => v.Pose.RingBearingDeg == 180f && v.Pose.K == 0.5f);
+        var drowned = env with { Water = water };
+        foreach (var (name, unknownGround, reason) in new[] {
+            ("DV16 unknown water", env with { Water = WaterResolution.NotTested }, StationRejection.WaterUnknown),
+            ("DV17 unknown floor", env with { Floor = new(0, 0, FloorSource.None, NoFloorReason.NoSurface, false, 0) }, StationRejection.FloorUnknown),
+            ("DV18 no navmesh answer", env with { Answered = false }, StationRejection.NoNavmeshAnswer) })
+        {
+            var pair = Run(environment: (x, y) => x == onlyEye.Pose.Eye.X && y == onlyEye.Pose.Eye.Y ? unknownGround : drowned);
+            var atEye = pair.Views.Single(v => v.Id == onlyEye.Id);
+            string status = PairStatus(pair);
+            check(name + " at the only admissible eye leaves the station and the pair unassessed",
+                onlyEye.Disposition == OcclDirectedDisposition.Candidate && pair.Proposed == 12
+                && atEye.Disposition == OcclDirectedDisposition.StationUnassessed && atEye.Reason == reason.ToString()
+                && pair.Views.Where(v => v.Id != onlyEye.Id).All(v => v.Disposition == OcclDirectedDisposition.CompositionRejected
+                    && v.Reason == StationRejection.StationUnderwater.ToString())
+                && status == "unassessed",
+                $"eye {atEye.Disposition} {atEye.Reason}; pair {status}");
+        }
+        // Control: no content in the shadow at an eye where the rule also refuses (a slightly tilted plane, which the
+        // rule refuses everywhere: a tilt of 0.01 rad gives a normal z of about 0.01, over the rule's 0.001) stays an
+        // ordinary rejection and the pair stays sampled.
+        var tilted = primitive with { Rotation = new(0.01f, 0, 0) };
+        var tiltedChains = new OcclusionChains(); tiltedChains.Add(plane, P(tilted)); tiltedChains.Add(content, c);
+        // The object is far behind the plane and 20000 units up: the -Y eyes look at it face-on through the plane,
+        // but it lies above the shadow (whose top at y = 5000 is below z = 7000 from these eyes).
+        var aside = Run(input: tiltedChains, shapes: _ => new[] { new SphereBound(new(0, 5000, 20000), 20) });
+        int refusedEmpty = aside.Views.Count(v => v.Reason == StationRejection.NoContentInShadow.ToString()
+            && rule.Shadow(tilted, v.Pose.Eye).Issue is not null);
+        string asideStatus = PairStatus(aside);
+        check("DV19 control: no content in the shadow where the rule refuses stays a sampled rejection",
+            refusedEmpty > 0 && aside.Views.All(v => v.Disposition == OcclDirectedDisposition.CompositionRejected)
+            && asideStatus == "sampled-without-witness",
+            $"{refusedEmpty} empty views the rule refuses; dispositions {string.Join(",", aside.Views.Select(v => v.Disposition).Distinct())}; reasons {string.Join(",", aside.Views.Select(v => v.Reason).Distinct())}; pair {asideStatus}");
 
         var worldKey = FormKey.Factory("000900:Graph.esm");
         var nearKey = FormKey.Factory("000901:Graph.esm");

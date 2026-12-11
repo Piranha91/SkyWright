@@ -23,6 +23,11 @@ static class OcclDirectedViews
     internal const int MaximumProposals = 24;
     static readonly float[] K = { 0.5f, 1f }, Laterals = { 0f }, Bearings = { 0f, 45f, 135f, 180f, 225f, 315f };
 
+    /// <summary>No navmesh answer, no physical floor found and unresolved water are instruments that did not answer:
+    /// the eye is unassessed, never an ordinary rejection.</summary>
+    static bool InstrumentUnknown(StationRejection reason)
+        => reason is StationRejection.NoNavmeshAnswer or StationRejection.FloorUnknown or StationRejection.WaterUnknown;
+
     internal static PrimitiveGeometry Geometry(FormKey key, OcclusionPrimitive primitive, string worldspace, string cell)
         => new(key.ToString(), primitive.Kind == OcclusionPrimitiveKind.Box ? PrimitiveKind.Box : PrimitiveKind.PortalBox,
             primitive.Bounds * primitive.Scale, primitive.Position,
@@ -95,7 +100,9 @@ static class OcclDirectedViews
             }
             if (!pose.Accepted)
             {
-                rows.Add(new(id, pose, OcclDirectedDisposition.CompositionRejected, pose.RejectionReason.ToString(), null));
+                rows.Add(new(id, pose, InstrumentUnknown(pose.RejectionReason)
+                    ? OcclDirectedDisposition.StationUnassessed : OcclDirectedDisposition.CompositionRejected,
+                    pose.RejectionReason.ToString(), null));
                 continue;
             }
             OcclStationValidation station;
@@ -140,6 +147,7 @@ static class OcclDirectedViews
             return new(env, tri);
         }
         var verdict = RouteStations.Test(area, Read, pose.Eye.X, pose.Eye.Y, pose.NavZ);
+        if (InstrumentUnknown(verdict.Reason)) return new(false, verdict.Reason, pose.Eye, verdict.Detail);
         if (verdict.Reason == StationRejection.Unreachable)
             return new(false, verdict.Reason, pose.Eye, "the supplied graph does not demonstrate a connection to a door triangle");
         bool sameWorldspace = verdict.Env.Worldspace == pose.Worldspace;
