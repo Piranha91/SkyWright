@@ -7,11 +7,13 @@ namespace SkyWright.Engine;
 // node chain that is a nonlinear set; two sound outer bounds:
 //  * PRODUCT: when every driven node's poses lie on one 1-DOF family (rotation about one fixed axis with a fixed translation, or
 //    translation along one line with a fixed rotation), a blend of any of them stays inside that node's family between the
-//    family's extreme parameters, so the reachable set lies in the product of the per-node intervals. The box is swept over a
+//    family's extreme parameters while they span less than pi (a rotation span of pi or more is taken as the full turn, see
+//    RotationFamily), so the reachable set lies in the product of the per-node intervals. The box is swept over a
 //    grid of that product, each grid pose's box grown by a certified delta (the largest move any point can make between grid
 //    neighbours, from the chord of the half step times the distance to the node's pivot, summed down the chain).
 //  * CHORD: otherwise each node's local transform stays within angle theta and distance tau of a reference pose (a geodesic ball
-//    of rotation angle < pi is convex, so normalized blends stay inside it; a translation ball is convex); a point's deviation
+//    of rotation angle below pi/2 is convex, so normalized blends stay inside it, and NifMotionBlend passes a larger cap as the
+//    whole sphere; a translation ball is convex); a point's deviation
 //    from its reference world position is bounded by the triangle inequality down the chain. theta >= pi uses the full sphere.
 // Conventions (both functions): local transform x -> R x + T (System.Numerics Vector3.Transform with the quaternion); the
 // chain is listed root first; the point is in the last link's frame; the result is in the first link's parent frame.
@@ -71,11 +73,17 @@ public static class BlendEnvelope
                 float a = 2 * MathF.Atan2(Vector3.Dot(new Vector3(rel.X, rel.Y, rel.Z), ax), rel.W);
                 lo = MathF.Min(lo, a); hi = MathF.Max(hi, a);
             }
-            return new BlendFamily("rotation", q0, t0, ax, lo, hi);
+            return RotationFamily(q0, t0, ax, lo, hi);
         }
         why = "both rotation and translation change between poses";
         return null;
     }
+
+    /// <summary>A rotation family over [lo, hi], or the full turn [-pi, pi] when the span is pi or more: a blend follows the shortest
+    /// arc between its poses, which leaves a signed interval of pi or more across its +-pi cut (poses at +120 and -120 degrees blend
+    /// through 180). An interval shorter than pi holds every shortest arc between its points.</summary>
+    internal static BlendFamily RotationFamily(Quaternion q, Vector3 t, Vector3 axis, float lo, float hi) =>
+        hi - lo >= MathF.PI ? new("rotation", q, t, axis, -MathF.PI, MathF.PI) : new("rotation", q, t, axis, lo, hi);
 
     static (Quaternion R, Vector3 T) At(BlendFamily f, float p) => f.Kind switch
     {

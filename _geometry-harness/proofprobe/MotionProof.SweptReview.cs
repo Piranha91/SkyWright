@@ -919,6 +919,61 @@ static partial class MotionProof
             return (d.Decision == "witness" && d.Origin == MemberMotion.OriginClip && d.Time == 0.5f, ShowMD(d));
         });
 
+        // Swept finding 7 (chunk S6, 2026-12-11): the blend reach box (NifMotion.BlendBox, the labelled "uncertified" reach path).
+        // Fixture (the review's): "Part" on N1 the quad in y = 0 from x 99 to 101, z -1..1; a behaviour graph with two sequence states,
+        // A holding N1 at +120 degrees about Z and B at -120. The two rotations are 120 degrees apart across 180 (dot -0.5), so the
+        // equal-weight blend is the turn of exactly 180 degrees: the quad on x -101..-99 (its far corner (101, 0, z) at x -101). The
+        // signed interval [-120, 120] reaches only 101 cos 120 = -50.5 (product box); the chord box at a cap of 120 degrees reaches
+        // about 101 - 2 sin 60 x 101.005 = -73.9. Entered at NifMotion.BlendBox after MemberMotion.Read, as MeshReach calls it.
+        (Aabb Box, string Kind, string Detail) BlendOf(string name, float degA, float degB, Quaternion? n1Stored = null, float n1Scale = 1f,
+                                                       (string, FxKeys[], CycleType)[]? sequences = null, string shapeParent = "N1")
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", shapeParent, MrQuadY0(99, 101, -1, 1), false)],
+                               sequences ?? [("SeqA", [new FxKeys("N1", degA, degA)], CycleType.CYCLE_CLAMP), ("SeqB", [new FxKeys("N1", degB, degB)], CycleType.CYCLE_CLAMP)],
+                               n1Stored, n1Scale);
+            var read = Files(GraphFiles(name, [new FxState("A", "sequence", ["SeqA"]), new FxState("B", "sequence", ["SeqB"])]));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (Aabb.Empty, "none", ShowMM(model));
+            var (box, label, why) = NifMotion.BlendBox(nif, model.Motion, read, 0.5f);
+            string kind = label == NifMotion.BlendChordLabel ? "chord" : label == NifMotion.BlendProductLabel ? "product" : "none";
+            return (box, kind, $"{kind} box min ({F(box.Min.X)}, {F(box.Min.Y)}, {F(box.Min.Z)}) max ({F(box.Max.X)}, {F(box.Max.Y)}, {F(box.Max.Z)}), refusal={why}");
+        }
+        static Quaternion RxDeg(float d) => Quaternion.CreateFromAxisAngle(Vector3.UnitX, d * MathF.PI / 180);
+        // 7a: the product path. Expected, literally: the box reaches x -101 or below (the blended quad's far corner).
+        Case(check, "S7-1a blend of states at +120 and -120 deg (product box): the box reaches x -101, the equal-weight blend's far corner", () =>
+        {
+            var (box, kind, detail) = BlendOf("S7Arc", 120, -120);
+            return (kind == "product" && box.Min.X <= -101, detail);
+        });
+        // 7b: the chord path. N1's stored rotation 2 deg about X puts the poses' relative rotations on different axes, so there is no
+        // one-axis family and the chord box is used; its cap is the largest angle from the stored rotation, 2 acos(cos 60 cos 1) =
+        // 120.01 deg. The blend still turns N1 to 180 deg about Z. Expected, literally: a chord box reaching x -101 or below.
+        Case(check, "S7-1b the same blend on the chord path (stored rotation 2 deg about X, cap 120.01 deg): the box reaches x -101", () =>
+        {
+            var (box, kind, detail) = BlendOf("S7ArcChord", 120, -120, RxDeg(2));
+            return (kind == "chord" && box.Min.X <= -101, detail);
+        });
+        // 7c (control): states at +89.9 and -89.9 deg, a signed span of 179.8 deg, under pi: the tighter interval box stays. Its true
+        // least x is the corner (99, 0, z) at 89.9 deg, 99 cos 89.9 = 0.172788; the product box holds it and is grown by at most the
+        // 0.5 delta. Expected, literally: a product box whose least x lies in [-0.327212, 0.172788]. The same digits before and after.
+        Case(check, "S7-2 control: states at +89.9 and -89.9 deg (span 179.8 deg, under pi): the product box's least x is in [-0.327212, 0.172788]", () =>
+        {
+            var (box, kind, detail) = BlendOf("S7Under", 89.9f, -89.9f);
+            double lo = 99 * Math.Cos(89.9 * Math.PI / 180);
+            return (kind == "product" && box.Min.X >= lo - 0.5 - 1e-6 && box.Min.X <= lo, detail + $"; 99 cos 89.9 = {F(lo)}");
+        });
+        // 7d (control): the chord path at a cap just under a quarter turn: stored 2 deg about X, states at +85 and -85 deg about Z.
+        // Cap = 2 acos(cos 42.5 cos 1) = 85.02 deg (its sine half-angle, computed below in double). The chord box of the corner
+        // (101, 0, 1), whose stored position has x 101 and whose distance from the pivot is sqrt(101^2 + 1) = 101.00495, reaches
+        // 101 - 2 sin(cap / 2) x 101.00495 = -35.50; the corners at x 99 reach less far. Expected, literally: a chord box whose least
+        // x is that figure within 1e-3 (the widening by the keys' own bound is below 1e-5 rad). The same digits before and after.
+        Case(check, "S7-3 control: the chord path at a cap of 85.02 deg (under a quarter turn): the chord box's least x is 101 - 2 sin(cap / 2) x 101.00495", () =>
+        {
+            var (box, kind, detail) = BlendOf("S7Quarter", 85, -85, RxDeg(2));
+            double cap = 2 * Math.Acos(Math.Cos(42.5 * Math.PI / 180) * Math.Cos(1 * Math.PI / 180));
+            double want = 101 - 2 * Math.Sin(cap / 2) * Math.Sqrt(101.0 * 101 + 1);
+            return (kind == "chord" && Math.Abs(box.Min.X - want) <= 1e-3, detail + $"; cap {F(cap * 180 / Math.PI)} deg, expected least x {F(want)}");
+        });
         RunSweptComponents(check);
 
         static NiTransformData Quats(params QuatKey<Quaternion>[] keys) => new()

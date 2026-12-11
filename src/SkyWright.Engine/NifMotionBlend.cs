@@ -120,11 +120,15 @@ public static partial class NifMotion
                 }
             }
         }
-        var chord = new ChordLink(qs, st.T, maxAng + widenA, maxTr + widenT);
+        // the chord bound holds a blend only while the ball of rotations around the reference is convex, below a quarter turn: past
+        // it the shortest arc between two poses can leave the ball (poses at +120 and -120 degrees blend through 180), so the cap
+        // is then the whole sphere
+        float cap = maxAng + widenA;
+        var chord = new ChordLink(qs, st.T, cap >= MathF.PI / 2 ? MathF.PI : cap, maxTr + widenT);
         if (sMax - sMin > 1e-4f * MathF.Max(1, MathF.Abs(st.S)) || widenS > 1e-6f)
             return new(null, chord, st.S, null, sMin - widenS, sMax + widenS);   // the scale changes: chord bound with the scale range
         var fam = BlendEnvelope.Family(poses, out _);
-        if (fam is { Kind: "rotation" }) fam = fam with { Min = fam.Min - widenA, Max = fam.Max + widenA };
+        if (fam is { Kind: "rotation" }) fam = BlendEnvelope.RotationFamily(fam.Q0, fam.T0, fam.Axis, fam.Min - widenA, fam.Max + widenA);
         else if (fam is { Kind: "translation" }) fam = fam with { Min = fam.Min - widenT, Max = fam.Max + widenT };
         else if (fam is { Kind: "fixed" } && (widenA > 1e-6f || widenT > 1e-6f)) fam = null;   // motion between samples: not provably fixed
         return new(fam, chord, st.S, null);

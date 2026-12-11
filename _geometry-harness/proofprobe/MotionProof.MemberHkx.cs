@@ -249,14 +249,15 @@ static partial class MotionProof
 
     /// <summary>root -> "N1" -> "N2" -> shapes. <paramref name="shapes"/>: (name, parent node "N1" or "N2", soup in that node's frame,
     /// alpha-blended). Sequences: name -> key sources (NiControllerSequence blocks under a manager). <paramref name="graph"/>: the
-    /// BSBehaviorGraphExtraData path (null = none; the sequences then play as tier-1 animations).</summary>
+    /// BSBehaviorGraphExtraData path (null = none; the sequences then play as tier-1 animations). <paramref name="n1Scale"/>: N1's
+    /// stored scale.</summary>
     internal static byte[] ChainNif(string? graph, (string Name, string Parent, TriangleSoup Soup, bool Alpha)[] shapes,
-                                    (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences, Quaternion? n1Stored = null)
+                                    (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences, Quaternion? n1Stored = null, float n1Scale = 1f)
     {
         var f = new NifFile(); f.Create(Ver, withRootNode: true);
         var root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
         var r1 = n1Stored is { } q ? Matrix4x4.CreateFromQuaternion(q) : Matrix4x4.Identity;
-        var n1 = new NiNode { Name = new NiStringRef("N1"), Flags_ui = 0xE, Scale = 1f,
+        var n1 = new NiNode { Name = new NiStringRef("N1"), Flags_ui = 0xE, Scale = n1Scale,
                               Rotation = new Matrix33 { M11 = r1.M11, M12 = r1.M12, M13 = r1.M13, M21 = r1.M21, M22 = r1.M22, M23 = r1.M23, M31 = r1.M31, M32 = r1.M32, M33 = r1.M33 } };
         var n2 = new NiNode { Name = new NiStringRef("N2"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33() };
         root.Children.AddBlockRef(f.AddBlock(n1));
