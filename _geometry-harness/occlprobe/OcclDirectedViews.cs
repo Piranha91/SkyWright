@@ -21,7 +21,8 @@ static class OcclDirectedViews
     // /2: with two or more shapes the camera looks at the nearest shape in the shadow, not at the first listed.
     // /3: hidden shapes are not subjects, and a mesh read only in part is unassessed (OcclShapes.Subjects).
     // /4: a shape named EditorMarker is not a subject (ShapeDrawing.IsEditorMarker).
-    internal const string Policy = "occlusion-directed-observing/4";
+    // /5: a mesh read only in part nominates views from its rigid drawn shapes; its pair stays unassessed.
+    internal const string Policy = "occlusion-directed-observing/5";
     internal const int MaximumProposals = 24;
     static readonly float[] K = { 0.5f, 1f }, Laterals = { 0f }, Bearings = { 0f, 45f, 135f, 180f, 225f, 315f };
 
@@ -71,6 +72,8 @@ static class OcclDirectedViews
         if (spheres is not { Count: > 0 } || spheres.Any(s => !float.IsFinite(s.Center.X) || !float.IsFinite(s.Center.Y)
             || !float.IsFinite(s.Center.Z) || !float.IsFinite(s.Radius) || s.Radius < 0))
             return new(Policy, ModelRefusal(partial?.Invoke(c) == true), Array.Empty<OcclDirectedView>());
+        // A mesh read only in part nominates views but cannot prove absence: the pair stays unassessed whatever they show.
+        string? refusal = partial?.Invoke(c) == true ? OcclShapes.PartialModel : null;
         var geometry = Geometry(plane, primitive, worldspace, cell);
         var bounds = spheres.Select(s => new ContentBound(content.ToString(), s)).ToArray();
         var unread = new Dictionary<int, string>();
@@ -94,6 +97,14 @@ static class OcclDirectedViews
         if (!composed.Closes || composed.Poses.Count != composed.Composed || environmentReads != composed.Composed)
             throw new InvalidDataException("The directed station accounting does not close; inspect the station rule before continuing.");
         var rows = new List<OcclDirectedView>(composed.Composed);
+        // The attribution owner consults the shapes of one version right before it notes that test's outcome.
+        OcclusionVersion? consulted = null; bool unproven = false;
+        IReadOnlyList<SphereBound>? Consult(OcclusionVersion version) { consulted = version; return shapes(version); }
+        void Observe(OcclusionAttributionStep step)
+        {
+            if (step.Outcome == "outside" && consulted is { } version && partial!(version)) unproven = true;
+            consulted = null;
+        }
         // Retain every proposal, including duplicates caused by the composer's clamped standoff. Stable index order
         // is independent of outcomes, so a continuation cannot renumber work after a negative or an unreadable pose.
         foreach (var pose in composed.Poses.OrderBy(pose => pose.StationIndex))
@@ -126,7 +137,13 @@ static class OcclDirectedViews
                 rows.Add(new(id, pose, OcclDirectedDisposition.StationRejected, station.Reason.ToString(), null));
                 continue;
             }
-            var answer = OcclusionAttribution.Attribute(plane, content, pose.Eye, rule, chains, shapes, baseGame);
+            consulted = null; unproven = false;
+            var answer = OcclusionAttribution.Attribute(plane, content, pose.Eye, rule, chains, Consult, baseGame,
+                partial is null ? null : Observe);
+            // An "outside" from a version whose mesh was read only in part is unproven: its unread or posed shapes may be
+            // inside. A verdict that rests on one cannot stand.
+            if (unproven && answer.Kind != AttributionKind.CannotTell)
+                answer = answer with { Kind = AttributionKind.CannotTell, Reason = OcclShapes.PartialModel };
             var disposition = answer.Kind switch
             {
                 AttributionKind.Candidate => OcclDirectedDisposition.Candidate,
@@ -135,7 +152,7 @@ static class OcclDirectedViews
             };
             rows.Add(new(id, pose, disposition, answer.Reason, answer));
         }
-        return new(Policy, null, rows.AsReadOnly());
+        return new(Policy, refusal, rows.AsReadOnly());
     }
 
     /// <summary>The route owner's per-point validator, without Sample, paths or fill coverage. The host must prove

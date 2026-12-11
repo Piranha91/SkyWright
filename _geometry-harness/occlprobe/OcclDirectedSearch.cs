@@ -167,11 +167,19 @@ static class OcclDirectedSearch
             }
             phase = "resume validation";
             if (saved is not null) modelSources.Restore(saved.Assets, cancel.Token);
+            // Spheres are proof bounds (null for a model read only in part), used to exclude pairs; Nominees may also come
+            // from a partial model and only nominate views.
             IReadOnlyList<SphereBound>? Spheres(OcclusionVersion version)
             {
                 Tick();
                 if (!version.FactsComplete || version.Base is not { } b || snapshot.Bases.GetValueOrDefault(b)?.Model is not { } mesh) return null;
                 return shapes.Place(mesh, version);
+            }
+            IReadOnlyList<SphereBound>? Nominees(OcclusionVersion version)
+            {
+                Tick();
+                if (!version.FactsComplete || version.Base is not { } b || snapshot.Bases.GetValueOrDefault(b)?.Model is not { } mesh) return null;
+                return shapes.Nominate(mesh, version);
             }
             bool Partial(OcclusionVersion version)
                 => version.Base is { } b && snapshot.Bases.GetValueOrDefault(b)?.Model is { } mesh && shapes.Partial(mesh);
@@ -273,7 +281,7 @@ static class OcclDirectedSearch
                     if (!OcclusionPairIndex.MayOverlap(new(work.Content, work.Plane.Worldspace,
                         new(win.Position.X, win.Position.Y, win.Position.Z), spheres), region))
                         result = Result("excluded-bounds", "complete winning bounds outside all proposed station squares and content reach");
-                    else if (spheres is not { Count: > 0 }) result = Result("unassessed", OcclDirectedViews.ModelRefusal(Partial(win)));
+                    else if (Nominees(win) is not { Count: > 0 }) result = Result("unassessed", OcclDirectedViews.ModelRefusal(Partial(win)));
                     else
                     {
                         if (!stationFacts.TryGetValue(plan.Plane, out var memo))
@@ -296,7 +304,7 @@ static class OcclDirectedSearch
                             stationFacts.Add(plan.Plane, memo);
                         }
                         var answer = OcclDirectedViews.Compose(work.Plane.Key, work.Content, plan.Worldspace.ToString(), plan.Cell,
-                            rule, snapshot.Chains, Spheres, (x, y) => { Tick(); return memo.Environment(x, y); },
+                            rule, snapshot.Chains, Nominees, (x, y) => { Tick(); return memo.Environment(x, y); },
                             pose => { Tick(); return memo.Validate(pose); }, BaseGame, Partial);
                         var views = answer.Views.Select(v => View(v, targetMods)).ToArray();
                         string status = OcclDirectedProgress.Status(answer.FactsRefusal, views);

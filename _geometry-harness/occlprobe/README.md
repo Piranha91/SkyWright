@@ -51,7 +51,7 @@ an explicit deletion still establishes absence. A deleted enable parent cannot i
 `--audit-records keys.txt` exports only the bounded record/parent chains and needs no rule or models. Both audit modes
 share the same record reader. `--self-test` checks parsing and refusals without game data; engine tests own the rule.
 
-The directed-view provider uses policy `occlusion-directed-observing/4`: k = [0.5, 1], lateral = [0], and bearings =
+The directed-view provider uses policy `occlusion-directed-observing/5`: k = [0.5, 1], lateral = [0], and bearings =
 [0, 45, 135, 180, 225, 315] degrees. That gives twelve PortalBox or twenty-four Box proposals per pair. The existing
 observing composer supplies physical floor, water, eye height and level gaze; the target XY changes where
 the camera looks while preserving its height. At each eye the camera looks at the content shape inside the plane's
@@ -62,7 +62,9 @@ The subjects are the model's drawn shapes: a hidden shape is not one, nor is a s
 `ShapeDrawing` rule; policy `/3` kept it), and an effect-shader shape is. A model read only in
 part (a shape block the reader did not enumerate, or any shape posed at run time) cannot prove that nothing is hidden:
 its pair is unassessed with the reason "the mesh could not be read completely, so SkyWright cannot tell whether a plane
-hides part of it". Policy `/2` took every listed shape, hidden or posed, at its stored sphere; its checkpoints refuse.
+hides part of it". Its drawn rigid shapes with a stored sphere still nominate views, and a view keeps its witness, but
+an eye whose verdict rests on one of its versions being outside a shadow cannot tell (policy `/5`; `/3` and `/4` made
+no views for it). Policy `/2` took every listed shape, hidden or posed, at its stored sphere; its checkpoints refuse.
 Each proposal keeps a stable id and its composition, station or
 attribution outcome. A finite search without a witness is not evidence that every possible view is clear.
 

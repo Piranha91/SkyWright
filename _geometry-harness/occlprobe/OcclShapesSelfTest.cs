@@ -60,6 +60,12 @@ static class OcclShapesSelfTest
         var placed = new OcclusionVersion(1, "Content", false, false, null, false, new(0, 0, 0), default, 1, content, null);
         var chains = new OcclusionChains();
         chains.Add(plane, planeVersion); chains.Add(content, placed);
+        // The same content with an earlier version, in another mod, standing 10000 units higher: without the content's
+        // mod the object is above every shadow, so the content's mod is necessary for a hiding.
+        var raised = new OcclusionChains();
+        raised.Add(plane, planeVersion);
+        raised.Add(content, placed with { Plugin = 0, Mod = "Earlier", Position = new(0, 0, 10000) });
+        raised.Add(content, placed);
         var dry = StationRule.Classify(new DetectorModel.WaterTuple(false, false, null, null, null, null, null, null),
             null, exterior: true, fromWorldspace: "world");
         var env = new StationEnvironment(true, true, true, 0, new FloorReading(0, 0, FloorSource.Mesh, NoFloorReason.Found, false, 1),
@@ -74,6 +80,7 @@ static class OcclShapesSelfTest
             ["hidden"] = Nif(new Part("Ghost", InShadow, Hidden: true), new Part("Rock", Aside)),
             ["glow"] = Nif(new Part("Glow", InShadow, Effect: true)),
             ["marker"] = Nif(new Part(ShapeDrawing.EditorMarkerName, InShadow), new Part("Rock", Aside)),
+            ["nominee"] = Nif(new Part("Rock", InShadow), new Part("Door", AsideToo, Controlled: true)),
         };
         string dir = Path.Combine(Path.GetTempPath(), "occl-shapes-" + Guid.NewGuid().ToString("N"));
         string data = Path.Combine(dir, "data");
@@ -93,7 +100,9 @@ static class OcclShapesSelfTest
                 => OcclDirectedViews.Compose(plane, content, "world", "cell", rule, input ?? chains, spheres,
                     (_, _) => env, Good, "base game", partial);
             OcclDirectedPair Pair(string name, OcclusionChains? input = null)
-                => Compose(v => shapes.Place(Mesh(name), v), _ => shapes.Partial(Mesh(name)), input);
+                => Compose(v => shapes.Nominate(Mesh(name), v), _ => shapes.Partial(Mesh(name)), input);
+            string Candidates(OcclDirectedPair pair) => JsonSerializer.Serialize(pair.Views
+                .Where(v => v.Disposition == OcclDirectedDisposition.Candidate).Select(v => new { v.Id, v.Pose.Eye, v.Pose.LookAt, v.Attribution }));
             string Say(OcclDirectedPair pair) => $"pair {Status(pair)}, refusal {pair.FactsRefusal ?? "none"}, {pair.Proposed} views, "
                 + $"{pair.Candidates} candidates, dispositions {string.Join(",", pair.Views.Select(v => v.Disposition).Distinct())}";
 
@@ -115,8 +124,8 @@ static class OcclShapesSelfTest
             // 2: a read that is not complete. STAND-IN: no file this test can write leaves a parsed shape block out of
             // NiflySharp's shape enumeration, so the decoded complete model gets one unread block by hand.
             var decoded = NifGeometry.MeasureVisibleRender(files["rigid"]).Model!;
-            var (unreadBounds, unreadPartial) = OcclShapes.Subjects(decoded with { RenderUnread = new[] { "stand-in: one shape block not enumerated" } });
-            var unreadPair = Compose(v => OcclCandidates.PlaceAll(unreadBounds, v), _ => unreadPartial);
+            var (_, unreadPartial, unreadNominees) = OcclShapes.Subjects(decoded with { RenderUnread = new[] { "stand-in: one shape block not enumerated" } });
+            var unreadPair = Compose(v => OcclCandidates.PlaceAll(unreadNominees, v), _ => unreadPartial);
             check("O3-2 a mesh whose shapes were not all read cannot prove that nothing is hidden (stand-in model)",
                 Status(unreadPair) == "unassessed" && unreadPair.FactsRefusal == Reason, Say(unreadPair));
 
@@ -135,6 +144,25 @@ static class OcclShapesSelfTest
             var markerPair = Pair("marker");
             check("O3-8 an EditorMarker shape inside the shadow supplies no candidate",
                 Status(markerPair) == "sampled-without-witness" && markerPair.Candidates == 0, Say(markerPair));
+
+            // 6 (O3-3): the rigid shape inside the shadow, the posed one beside the plane: the same candidate views as the
+            // complete rigid model (control 5), and the pair stays unassessed.
+            var nomineePair = Pair("nominee");
+            check("O3-6 a partial model's rigid shape inside the shadow still makes the candidate views",
+                Status(nomineePair) == "unassessed" && nomineePair.FactsRefusal == Reason && nomineePair.Candidates > 0
+                && Candidates(nomineePair) == Candidates(rigidPair), Say(nomineePair));
+
+            // 9 (O3-3): necessity rests on an arm. The control (the complete rigid model) names the content's mod at the
+            // face-on eye, because without that mod the object stands above the shadow; for the partial model that arm's
+            // "outside" is unproven, so the eye cannot tell.
+            static OcclDirectedView? FaceOn(OcclDirectedPair p) => p.Views.SingleOrDefault(v => v.Pose.RingBearingDeg == 180f && v.Pose.K == 0.5f);
+            var complete = FaceOn(Pair("rigid", raised));
+            var partial = FaceOn(Pair("nominee", raised));
+            check("O3-9 a partial model cannot prove a mod necessary through an arm where its known shapes are outside",
+                complete is { Disposition: OcclDirectedDisposition.Candidate, Attribution: { PlaneMod: "Plane", ContentMod: "Content" } }
+                && partial is { Disposition: OcclDirectedDisposition.AttributionUnassessed, Reason: Reason },
+                $"complete {complete?.Disposition.ToString() ?? "no face-on view"} {complete?.Attribution?.PlaneMod}/{complete?.Attribution?.ContentMod}; "
+                + $"partial {partial?.Disposition.ToString() ?? "no face-on view"} {partial?.Reason}");
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }

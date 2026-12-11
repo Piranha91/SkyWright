@@ -5,7 +5,10 @@ using SkyWright.Engine;
 sealed class OcclShapes(OcclModelSources sources)
 {
     internal OcclShapes(AssetResolver assets) : this(new OcclModelSources(assets)) { }
-    internal sealed record Model(string Mesh, PlacementSource? Source, string? Sha256, NifShapeBound[]? Bounds, bool ReadIncomplete, bool Partial = false);
+    /// <summary>Bounds are the proof bounds (null when unknown or the model is partial); Nominees are the shapes that may
+    /// still nominate views (equal to Bounds for a complete model).</summary>
+    internal sealed record Model(string Mesh, PlacementSource? Source, string? Sha256, NifShapeBound[]? Bounds, bool ReadIncomplete,
+        bool Partial = false, NifShapeBound[]? Nominees = null);
     readonly Dictionary<string, Model> _models = new(StringComparer.OrdinalIgnoreCase);
     internal IReadOnlyCollection<Model> Models => _models.Values;
 
@@ -15,21 +18,27 @@ sealed class OcclShapes(OcclModelSources sources)
     {
         if (_models.TryGetValue(mesh, out var hit)) return hit;
         var (identity, bytes) = sources.Read(mesh);
-        var (bounds, partial) = bytes is not null && NifGeometry.MeasureVisibleRender(bytes) is { Model: { } model }
-            ? Subjects(model) : (null, false);
-        return _models[mesh] = new(mesh, identity.Source, identity.Sha256, bounds, identity.ReadIncomplete, partial);
+        var (bounds, partial, nominees) = bytes is not null && NifGeometry.MeasureVisibleRender(bytes) is { Model: { } model }
+            ? Subjects(model) : (null, false, null);
+        return _models[mesh] = new(mesh, identity.Source, identity.Sha256, bounds, identity.ReadIncomplete, partial, nominees);
     }
 
     /// <summary>The stored spheres of the shapes a view can show. A hidden shape (bit zero on it or an ancestor) is not
     /// drawn, so it is not a subject, nor is an editor marker (<see cref="ShapeDrawing.IsEditorMarker"/>); an effect-shader
-    /// shape is one (the renderer reports its material as unsupported, not absent). A model read only in part cannot prove that nothing is hidden: a shape block the reader did not enumerate,
-    /// or any shape, hidden ones too, posed at run time (controller, skin, switch or behaviour graph). Then Partial is set
-    /// and Bounds is null.</summary>
-    internal static (NifShapeBound[]? Bounds, bool Partial) Subjects(NifGeometryModel model)
+    /// shape is one (the renderer reports its material as unsupported, not absent). A model read only in part cannot prove
+    /// that nothing is hidden: a shape block the reader did not enumerate, or any shape, hidden ones too, posed at run time
+    /// (controller, skin, switch or behaviour graph). Then Partial is set and Bounds is null, and its Nominees are the drawn
+    /// shapes that are rigid and have a stored sphere: they may still find a hiding, never prove there is none.</summary>
+    internal static (NifShapeBound[]? Bounds, bool Partial, NifShapeBound[]? Nominees) Subjects(NifGeometryModel model)
     {
-        if (!model.RenderComplete || model.Shapes.Any(s => s.PoseIssue is not null)) return (null, true);
         var drawn = model.Shapes.Where(s => !s.Hidden && !ShapeDrawing.IsEditorMarker(s.Name)).ToArray();
-        return (drawn.Length > 0 && drawn.All(s => s.StoredBound is not null) ? drawn.Select(s => s.StoredBound!).ToArray() : null, false);
+        if (!model.RenderComplete || model.Shapes.Any(s => s.PoseIssue is not null))
+        {
+            var rigid = drawn.Where(s => s.PoseIssue is null && s.StoredBound is not null).Select(s => s.StoredBound!).ToArray();
+            return (null, true, rigid.Length > 0 ? rigid : null);
+        }
+        var bounds = drawn.Length > 0 && drawn.All(s => s.StoredBound is not null) ? drawn.Select(s => s.StoredBound!).ToArray() : null;
+        return (bounds, false, bounds);
     }
 
     /// <summary>A pair's reason when its object's mesh was read only in part (<see cref="Subjects"/>).</summary>
@@ -43,6 +52,14 @@ sealed class OcclShapes(OcclModelSources sources)
     {
         var stored = Stored(mesh);
         return ReadIncomplete(mesh) ? null : OcclCandidates.PlaceAll(stored, version);
+    }
+
+    /// <summary>The world spheres of the shapes that may nominate views (<see cref="Subjects"/>), placed by
+    /// <paramref name="version"/>, or null when there are none. For a partial model they prove no absence.</summary>
+    internal IReadOnlyList<SphereBound>? Nominate(string mesh, OcclusionVersion version)
+    {
+        var nominees = Read(mesh).Nominees;
+        return ReadIncomplete(mesh) ? null : OcclCandidates.PlaceAll(nominees, version);
     }
 
     internal bool ReadIncomplete(string mesh) => _models.TryGetValue(mesh, out var model) && model.ReadIncomplete;
