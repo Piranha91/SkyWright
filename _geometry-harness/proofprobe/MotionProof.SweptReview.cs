@@ -305,6 +305,17 @@ static partial class MotionProof
             var (decision, detail) = KeyContact(data, new(250, 0, 0), 2);
             return (decision == "never", detail);
         });
+        // Review RS4c-6 (chunk S4d, 2026-12-11): the FloatRange half of S4c-0, which no case pinned. Scale keys (0,1) (1,1) (1,3) (2,3),
+        // clip [0, 2]: scale 1 on [0, 1), 3 from t 1. The quad (x 99..101) reaches x 101 before the jump and x 303 after it; the cube
+        // of half 0.5 at x 400 (face 399.5) is 96.5 u beyond every pose. Taking the never-shown key (1, 1) into the cells after t 1
+        // widens the post-jump pose's scale range to [1, 3], about 2 x 101 = 202 u of growth (to x 505), so the partner read cannot_tell.
+        Case(check, "S4d-3 scale jump inside the clip (keys (0,1) (1,1) (1,3) (2,3)), partner at x 400 beyond every pose: never", () =>
+        {
+            var data = Quats();
+            data.Scales = FG(KeyType.LINEAR_KEY, FK(0, 1), FK(1, 1), FK(1, 3), FK(2, 3));
+            var (decision, detail) = KeyContact(data, new(400, 0, 0), 2);
+            return (decision == "never", detail);
+        });
 
         // Review RS4-2 (chunk S4b, 2026-12-11): MeshReach.OfModel without rules (strandprobe, overlapprobe --reach) keeps a refused
         // model's file geometry when only switch-node or wind shapes refuse and no animation was read. A key refusal drops the bad
