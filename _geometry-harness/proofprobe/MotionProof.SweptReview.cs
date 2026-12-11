@@ -662,6 +662,18 @@ static partial class MotionProof
             var (decision, detail) = ClipContact("S4dReal", block, new(100, 50, 0), SplineClip(block, 31, 1f, 1f / 30));
             return (decision == "witness", detail);
         });
+        // Review RS4d-1 (chunk S4e, 2026-12-11): the mirror of 1a, pinning the END half of the coverage rule (1a is refused by its
+        // start alone). Degree 2, y control points 0, 0, 100 (bytes 0, 0, 255), knots 0 0 0 5 5 5, one block of frames 0..25, frame
+        // duration 1/32 s, duration 25/32 s. The knot domain is frames 0..5, but the sampler reaches frames 0..25; past frame 5 De
+        // Boor extrapolates the last span: y(u) = 100 (u / 5)^2, 100 at frame 5 and 2500 at frame 25, so the quad sweeps face first
+        // through every y in (100, 2500). The partner, 1a's cube of half 0.05 at (100, 2499, 0), lies on that sweep. Expected,
+        // literally: refused, the knots covering only frames 0 to 5 of frames 0 to 25.
+        Case(check, "S4e-1 a Havok clip whose spline knots (0..5) end before the frames the sampler reaches (0..25), partner on the extrapolated travel: refused", () =>
+        {
+            var block = SplineYBlock(2, [0, 0, 0, 5, 5, 5], [0, 0, 255]);
+            var (decision, detail) = ClipContact("S4eKnotsEnd", block, new(100, GapY, 0), SplineClip(block, 26, 25f / 32, 1f / 32), 0.05f, Around(GapY));
+            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4eKnotsEndAnim.hkx' (frames 0 to 25) has spline knots that cover only frames 0 to 5" + ClipCannot, detail);
+        });
 
         // Review RS4c-2 (chunk S4d, 2026-12-11): a skeleton's reference pose enters the bound of a reference-pose state unchecked.
         // Fixture: the quad on N1 (y = 0, x 99..101, z -1..1); a behaviour graph with a sequence state "Play" holding N1 at its
