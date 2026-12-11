@@ -229,6 +229,10 @@ internal static class SceneDirector
     /// <summary>R65: the checked set of the viewprobe run in progress ("" for none); the key's "a mod is checked" reads this.</summary>
     internal static string BuiltChecked { get; private set; } = "";
 
+    /// <summary>RI1d-1: for a scene told its checked mod's masters are not all known, why (<see cref="ScanScope.HeaderFailed"/>
+    /// of the results whose scope gave the scene its checked set); null when they are known or the reason is not.</summary>
+    internal static bool? BuiltHeaderFailed { get; private set; }
+
     /// <summary>R65: whether a scene built on <paramref name="built"/> with <paramref name="builtChecked"/> can answer a
     /// request on <paramref name="wanted"/> with the checked set of the results open now: the same load order AND the same
     /// checked mod, else the planes would keep another scan's origins.</summary>
@@ -244,6 +248,8 @@ internal static class SceneDirector
     internal static void Began(LoadOrderSpec? order, SceneRequest? first, IReadOnlyList<string> args)
     {
         Running = true; Order = order; Showing = first; _next = null; _abandon = false; BuiltChecked = CheckedKeyOf(args);
+        BuiltHeaderFailed = args.Contains("--checked-masters-unread") && Shell.Bundle?.Scope is { Blind: true } s
+                            && CheckedKeyOf(CheckedArgs(s)) == BuiltChecked ? s.HeaderFailed : null;
         BuildingCell = first?.Cell; Shell.ReadOnlyScene = first?.ReadOnly ?? false;
         BuildStarted();
     }
@@ -310,7 +316,7 @@ internal static class SceneDirector
     /// <summary>"1 staged edit is" or "3 staged edits are".</summary>
     internal static string StagedWords(int n) => n == 1 ? "1 staged edit is" : $"{n} staged edits are";
 
-    internal static void Ended() { Running = false; Order = null; Showing = null; BuildingCell = null; _abandon = false; BuiltChecked = ""; Loading.Clear("scene"); }
+    internal static void Ended() { Running = false; Order = null; Showing = null; BuildingCell = null; _abandon = false; BuiltChecked = ""; BuiltHeaderFailed = null; Loading.Clear("scene"); }
 
     static void BuildStarted() { BuildClock.Restart(); LongestGapMs = 0; Pumps = 0; _lastPump = Stopwatch.GetTimestamp(); ShowProgress(); }
 

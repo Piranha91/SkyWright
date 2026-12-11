@@ -125,7 +125,8 @@ public sealed class PlaneScopeTests
         var key = PlaneKey.Entries(Counts(s), through: false, filled: false, anyChecked: SceneDirector.CheckedKeyOf(args).Length > 0, Maybe(s));
         var grey = key.Single(e => e.Swatch == PlaneKey.Swatch.ThinGrey);
         Assert.Equal("thin grey edge: occlusion plane the checked mod leaves alone (1 may be from a master)", grey.Words);
-        Assert.Equal("2 occlusion planes the checked mod has nothing to do with. Not all of the checked mod's masters could be read, so 1 of them, "
+        // called with no reason (RI1d-1: the window's key gives the scene's own, PlaneScopeTests.RI1d_1_…)
+        Assert.Equal("2 occlusion planes the checked mod has nothing to do with. Not all of the mod's masters are known, so 1 of these planes, "
                      + "standing in a cell the checked mod edits, may be from a master of it", grey.Tip);
         // the 3D view has no hover over a plane (a click or a hover picks only drawn objects and the landscape): the tip
         // sends the modder to none
@@ -331,6 +332,42 @@ public sealed class PlaneScopeTests
         Assert.Equal("thin grey edge: occlusion plane (no mod is being checked)", Grey(new[] { "--worklist", "w.json" }, 0));
         Assert.Equal("thin grey edge: occlusion plane the checked mod leaves alone", Grey(whole, 0));
         Assert.Equal("thin grey edge: occlusion plane the checked mod leaves alone (2 may be from a master)", Grey(whole, 2));
+    }
+
+    /// <summary>RI1d-1: the key's tip for planes that may be from a master says why the checked mod's masters are not all known
+    /// in the results' own sentence (<see cref="ScanScope.BlindSaying"/>, the owner of the results' note too): "could not be
+    /// read" only where the scan recorded a header it could not read, and for an older scan that did not record them, that it
+    /// did not and to scan again. Through the emit a probe writes (<see cref="UnreadHeaderScopeTests"/>' made-up load order),
+    /// the results' scope reader, the arguments the app gives a scene (<see cref="SceneDirector.ArgsFor"/>), the scene's start
+    /// (<see cref="SceneDirector.Began"/>) and the window's key (<see cref="WorkbenchHost.PlaneKeyEntries"/>).</summary>
+    [Fact]
+    public void RI1d_1_the_keys_tip_says_could_not_be_read_only_where_the_scan_recorded_it()
+    {
+        using var made = new UnreadHeaderScopeTests();
+        string Tip(ScanScope scope) => ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var before = Shell.Bundle;
+            var work = Path.Combine(Path.GetTempPath(), "k1-ri1d1-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Shell.Bundle = Results(scope);
+                var args = SceneDirector.ArgsFor(new SceneRequest(Order, "009001:Skyrim.esm", null, "the test's cell"), work);
+                Assert.Contains("--checked-masters-unread", args);
+                SceneDirector.Began(Order, null, args);
+                return Shown(new() { [PlaneOrigin.Standing] = 2 }, 1).PlaneKeyEntries(through: false, filled: false)
+                    .Single(e => e.Swatch == PlaneKey.Swatch.ThinGrey).Tip;
+            }
+            finally { SceneDirector.Ended(); Shell.Bundle = before; try { Directory.Delete(work, true); } catch { } }
+        });
+        const string Lead = "2 occlusion planes the checked mod has nothing to do with. ";
+        const string So = "1 of these planes, standing in a cell the checked mod edits, may be from a master of it";
+        // the scan recorded M.esm's header as not read
+        Assert.Equal(Lead + "A master's header could not be read, so " + So,
+                     Tip(UnreadHeaderScopeTests.Scope(made.Emitted(), "A.esp", """[ "M.esm" ]""")));
+        // an older scan read Lonely.esp's header but did not record that it did
+        var older = Tip(UnreadHeaderScopeTests.Scope(made.Emitted(older: true), "Lonely.esp", null));
+        Assert.Equal(Lead + "This scan did not record all of the mod's masters, so " + So + "; scan again to settle it", older);
+        Assert.DoesNotContain("could not be read", older);
     }
 
     /// <summary>Codex Q30: when the scene drew any plane edge unbroken because it is too short to cut into dashes where it

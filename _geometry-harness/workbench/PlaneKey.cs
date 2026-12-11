@@ -17,9 +17,11 @@ internal static class PlaneKey
     /// checked mod whose header could not be read.
     /// <paramref name="unbroken"/> (Codex Q30): how many plane edges the scene draws as one unbroken line, too short to cut
     /// into dashes where they stand; the key says so in a line of its own.
+    /// <paramref name="headerFailed"/> (RI1d-1): why those masters are not all known (<see cref="SceneDirector.BuiltHeaderFailed"/>).
     internal static IReadOnlyList<Entry> Entries(IReadOnlyDictionary<PlaneOrigin, int> origins, bool through, bool filled, bool anyChecked,
-                                                 int maybeFromMaster = 0, int unbroken = 0)
+                                                 int maybeFromMaster = 0, int unbroken = 0, bool? headerFailed = null)
     {
+        static string Cap(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
         int N(PlaneOrigin o) => origins.GetValueOrDefault(o);
         string Count(PlaneOrigin o) => N(o) == 1 ? "1 occlusion plane" : $"{N(o)} occlusion planes";
         var list = new List<Entry>();
@@ -38,8 +40,10 @@ internal static class PlaneKey
         if (N(PlaneOrigin.Standing) > 0)
             list.Add(new(Swatch.ThinGrey, Words(PlaneOrigin.Standing) + (maybe ? $" ({maybeFromMaster} may be from a master)" : ""),
                 anyChecked ? $"{Count(PlaneOrigin.Standing)} the checked mod has nothing to do with"
-                             + (maybe ? $". Not all of the checked mod's masters could be read, so {maybeFromMaster} of them, standing in a cell the checked mod edits, "
-                                        + "may be from a master of it" : "")   // no plane hover in the 3D view: the tip names none
+                             // RI1d-1: why the masters are not all known is the scope's own sentence (ScanScope.BlindSaying)
+                             + (maybe ? ". " + Cap(ScanScope.BlindSaying(headerFailed,
+                                           $"{maybeFromMaster} of these planes, standing in a cell the checked mod edits, may be from a master of it")) : "")
+                             // no plane hover in the 3D view: the tip names none
                            : $"{Count(PlaneOrigin.Standing)}; open a scan's row to see what its checked mod did to each"));
         if (list.Count == 0) return list;
         if (unbroken > 0)

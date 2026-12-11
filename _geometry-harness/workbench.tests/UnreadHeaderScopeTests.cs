@@ -35,7 +35,7 @@ public sealed class UnreadHeaderScopeTests : IDisposable
     /// A.esp (masters M.esm), Lonely.esp (read, no masters, no flags) and U.esp (its header does not read). The emit a probe
     /// writes for it, read back as the results read it; <paramref name="older"/> strips the read mark, as a record written
     /// before it was carried.</summary>
-    ConfigurationIdentity Emitted(bool older = false)
+    internal ConfigurationIdentity Emitted(bool older = false)
     {
         var mod = Path.Combine(_root, "inst", "mods", "Mod"); var profile = Path.Combine(_root, "inst", "profiles", "Default");
         var data = Path.Combine(_root, "game", "Data");
@@ -70,7 +70,7 @@ public sealed class UnreadHeaderScopeTests : IDisposable
         return read;
     }
 
-    static ScanScope Scope(ConfigurationIdentity cfg, string target, string? footprint)
+    internal static ScanScope Scope(ConfigurationIdentity cfg, string target, string? footprint)
     {
         var fp = footprint is null ? "" : $$""", "footprint": { "masters": {{footprint}} } """;
         using var plan = JsonDocument.Parse($$"""{ "targets": [ { "name": "{{target}}"{{fp}} } ] }""");

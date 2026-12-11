@@ -41,8 +41,23 @@ internal sealed class ScanScope
     /// the scan recorded as unread says so, and a record that only does not say (an older scan) says the scan did not record
     /// the masters.</summary>
     internal string? BlindNote => !Blind ? null : HeaderFailed ? HeaderFailedNote : NotRecordedNote;
-    internal const string HeaderFailedNote = "a master's header could not be read, so some rows of the mod's own may be listed as conflicts with the load order";
-    internal const string NotRecordedNote = "this scan did not record all of the mod's masters, so some rows of the mod's own may be listed as conflicts with the load order; scan again to settle it";
+    internal const string HeaderFailedNote = HeaderFailedCause + ", so " + OwnListed;
+    internal const string NotRecordedNote = NotRecordedCause + ", so " + OwnListed + "; " + SettleIt;
+    const string HeaderFailedCause = "a master's header could not be read";
+    const string NotRecordedCause = "this scan did not record all of the mod's masters";
+    const string OwnListed = "some rows of the mod's own may be listed as conflicts with the load order";
+    const string SettleIt = "scan again to settle it";
+
+    /// <summary>RI1d-1: why the checked mod's masters are not all known, followed by <paramref name="so"/> (what that may make
+    /// wrong where the words are shown), in the same two sentences as <see cref="BlindNote"/>: a header the scan recorded as
+    /// unread (<paramref name="headerFailed"/> true) says so, an older scan's record that does not say (false) says the scan did
+    /// not record them and to scan again. Null: the reason is not known where the words are shown, which says only that.</summary>
+    internal static string BlindSaying(bool? headerFailed, string so) => headerFailed switch
+    {
+        true => $"{HeaderFailedCause}, so {so}",
+        false => $"{NotRecordedCause}, so {so}; {SettleIt}",
+        null => $"not all of the mod's masters are known, so {so}",
+    };
 
     /// <param name="checkedPlugins">The checked mod's plugins in the scan.</param>
     /// <param name="direct">A plugin's masters as its header declares them, or null when its header cannot be read.</param>

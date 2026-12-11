@@ -377,7 +377,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         PlaneKey.Entries(_opt.PlaneOrigins, through, filled,
                          SceneDirector.BuiltChecked.Length > 0,   // R65: the scene's own checked set
                          _opt.PlanesMaybeFromMaster,              // V2-1: masters not all read
-                         _opt.PlaneEdgesUnbroken);                // Codex Q30: edges too short to dash where they stand
+                         _opt.PlaneEdgesUnbroken,                 // Codex Q30: edges too short to dash where they stand
+                         SceneDirector.BuiltHeaderFailed);        // RI1d-1: why the masters are not all known
 
     /// <summary>Item 60: a plane entry of the key, its swatch a short stretch of the edge style it names.</summary>
     static UIElement PlaneItem(PlaneKey.Entry e)
