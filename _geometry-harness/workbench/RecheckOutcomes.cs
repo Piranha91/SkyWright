@@ -57,8 +57,7 @@ internal sealed record RecheckPlugins(IReadOnlyList<string> Paths, string Identi
     /// <summary>Whether any of the files has another size or write time now, or is gone.</summary>
     internal bool Changed() => Said(Paths) != Identity;
 
-    static string Said(IEnumerable<string> paths) =>
-        string.Join("\n", MapTileCache.Identity(paths).Select(p => FormattableString.Invariant($"{p.Path}|{p.Size}|{p.WriteTicks}")));
+    static string Said(IEnumerable<string> paths) => MapTileCache.IdentityText(paths);
 }
 
 /// <summary>M5d: one row's last re-check outcome: the verdict (<paramref name="Result"/>) or the refusal, the banner words
