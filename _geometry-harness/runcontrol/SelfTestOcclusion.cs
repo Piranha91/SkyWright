@@ -95,6 +95,16 @@ internal static class SelfTestOcclusion
             return PyValue.Truthy(v.Get("accepted")) && Ev.Eq(v.Get("detector"), "inconclusive")
                 && Ev.Items(v.Get("artifactOutputs")).Count() == 1 && Ev.Items(v.Get("coverage")).Count() == 2 ? null : PyJson.Dumps(v);
         });
+        Case("occlusion: an unassessed pair is not counted as judged", () =>
+        {
+            // 3 completed pairs, 1 of them unassessed (for example, unknown water at its only admissible eye):
+            // judged = 3 - 1 = 2, with 1 unassessed and 7 not attempted of 10.
+            using var f = new Fixture(); f.Report = f.Report with { Coverage = new(true, 10, 3, 1, 7, false, 1, 1, 0, 0, 0) }; f.Write();
+            var v = f.Validate(); var pairs = PyValue.Dict(Ev.Items(v.Get("coverage")).First());
+            var unknown = Ev.OrEmpty(pairs.Get("Unjudgeable"));
+            return PyValue.Truthy(v.Get("accepted")) && Ev.Eq(pairs.Get("Judged"), 2L) && Ev.Eq(unknown.Get("unassessed pairs"), 1L)
+                && Ev.Eq(unknown.Get("not attempted pairs"), 7L) ? null : PyJson.Dumps(pairs);
+        });
         Case("occlusion: zero exit cannot conceal a partial search", () =>
         { using var f = new Fixture(); return PyValue.Truthy(f.Validate(0).Get("accepted")) ? "accepted partial as zero exit" : null; });
         Case("occlusion: finite completion still has no clean-world credit", () =>
