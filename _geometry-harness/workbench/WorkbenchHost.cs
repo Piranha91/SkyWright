@@ -819,9 +819,22 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// landing (a row or pick in this cell) stands. The drawing, or null when none.</summary>
     internal Task<string>? LandNav() => Shell.TakeNav(SceneDirector.Showing) is { } pn ? Shell.ShowNav(this, pn, pn.Intent) : null;
 
-    /// <summary>RC1f-1: the open a scene was shown for, the camera it had then and the landing then queued for it.</summary>
-    internal readonly record struct ShownMark(long Intent, Vector3 Eye, float Yaw, float Pitch, string? Land);
-    internal ShownMark MarkShown() => new(SceneDirector.Intent, _eye, _yaw, _pitch, Shell.PendingLand);
+    /// <summary>RC1f-1: the open a scene was shown for, the camera it had then and the landing then queued for it. RC1h-1:
+    /// and the marks that landing would draw (a lighting row's gone fixture, a blocked-path row's route).</summary>
+    internal readonly record struct ShownMark(long Intent, Vector3 Eye, float Yaw, float Pitch, string? Land,
+                                              (Vector3 At, string What)? Point = null,
+                                              (string Ref, IReadOnlyList<Vector3> Points, IReadOnlyList<Vector3>? Closed)? Route = null);
+    internal ShownMark MarkShown() => new(SceneDirector.Intent, _eye, _yaw, _pitch, Shell.PendingLand, Shell.PendingPoint, Shell.PendingRoute);
+
+    /// <summary>RC1h-1: the scene's own landing is dropped, so the marks it would have drawn go with it; a mark that is no
+    /// longer the one recorded belongs to a newer open and stays.</summary>
+    static void DropOwnMarks(ShownMark shown)
+    {
+        if (Equals(Shell.PendingPoint, shown.Point)) Shell.PendingPoint = null;
+        if (Equals(Shell.PendingRoute, shown.Route)) Shell.PendingRoute = null;
+    }
+    /// <summary>RC1h-1: the mark <see cref="LandShown"/> was given, for the first frame's drop.</summary>
+    ShownMark _shown;
 
     /// <summary>Start's camera: the observer pose, the landing queued, the kept layer pose, or the cell framed. Codex Q38,
     /// RC1f-1: skipped when an open newer than <paramref name="shown"/> took the camera meanwhile (its landing moved it, or
@@ -833,6 +846,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         bool newer = SceneDirector.Intent != shown.Intent;
         bool took = newer && (queued || _eye != shown.Eye || _yaw != shown.Yaw || _pitch != shown.Pitch);
         if (newer && !queued) Shell.PendingLand = null;   // RC1g-1: this scene's own landing belongs to the open it was shown for
+        if (newer && !queued) DropOwnMarks(shown);   // RC1h-1: and so do the marks that landing would have drawn
+        _shown = shown;
         if (took) return;   // Codex Q38: a row opened since the scene was shown keeps its camera
         if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
         else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; _landFor = (shown.Intent, _eye, _yaw, _pitch); }
@@ -1168,6 +1183,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (_landOnFirstFrame is not { } land) return;
         _landOnFirstFrame = null;
         var f = _landFor;
+        if (SceneDirector.Intent != f.Intent) DropOwnMarks(_shown);   // RC1h-1: the dropped landing's marks go with it
         if (SceneDirector.Intent == f.Intent)
         {
             // a reference this scene does not draw has nothing to land on: say so, and show the cell instead of the placeholder pose
