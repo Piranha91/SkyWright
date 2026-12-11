@@ -72,9 +72,9 @@ public static class OrderEnrichment
         foreach (var (low, q) in want)
         {
             if (Facts(low, q, recorded) is not { } head) continue;
-            // a master in the chain is followed only when recorded as not read (UnreadInChain), so its mark is false
+            // the chain's unknown master carries its own read mark: false when recorded as not read, null when not said
             heads[low] = head.Unread == null && UnreadInChain(head, setup, recorded) is { } unread
-                ? head with { Unread = unread, ReadMark = false } : head;
+                ? head with { Unread = unread.Unread, ReadMark = unread.ReadMark } : head;
         }
         return heads;
     }
@@ -93,10 +93,12 @@ public static class OrderEnrichment
         return PluginHeader.TryRead(path) is { } h ? new OrderChoice.Head(h.Masters, h.MasterFlag) : rec;
     }
 
-    /// <summary>Codex Q31: the first master in the plugin's chain (its masters, theirs, and so on, as the setup's
-    /// recorded facts give them) whose header was recorded as not read, else null. A master the bundle holds no facts
-    /// for, or holds in an older record that does not say, is not followed, as before.</summary>
-    static string? UnreadInChain(OrderChoice.Head head, Dictionary<string, PyDict> setup,
+    /// <summary>Codex Q31/Q39: the first master in the plugin's chain (its masters, theirs, and so on, as the setup's
+    /// recorded facts give them) whose header is not known, else null. Each record is judged by the pair records' rule
+    /// (ConfigPlugin.Known, as RecordedHeaders marks it): an unknown one, recorded as not read or an older record that
+    /// does not say, is re-read at the recorded bytes and stays unknown when that read fails. A master the bundle holds
+    /// no record for is not followed, as before.</summary>
+    static OrderChoice.Head? UnreadInChain(OrderChoice.Head head, Dictionary<string, PyDict> setup,
         List<((string name, string sha) key, OrderChoice.Head head)> recorded)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -106,12 +108,9 @@ public static class OrderEnrichment
             string m = todo.Dequeue();
             if (!seen.Add(m) || !setup.TryGetValue(m, out var q)) continue;
             string sha = PyText.Lower(PyValue.Truthy(q.Get("sha256")) ? Ev.Str(q["sha256"]) : "");
-            if (recorded.FirstOrDefault(r => r.key == (m, sha)).head is not { } rec) continue;   // no facts held: not followed
-            // a master in an older record that does not say whether its header was read is not followed, as before
-            // (scopeprobe's TargetFootprint.MasterHeaders lists such a master neither way); only a recorded unread one stops
-            if (rec.Unread != null && rec.ReadMark != false) continue;
-            var h = rec.Unread == null ? rec : Facts(m, q, recorded)!;   // an unread one is re-read at the recorded bytes
-            if (h.Unread != null) return h.Unread;
+            if (recorded.FirstOrDefault(r => r.key == (m, sha)).head is not { } rec) continue;   // no record held: not followed
+            var h = rec.Unread == null ? rec : Facts(m, q, recorded)!;   // an unknown one is re-read at the recorded bytes
+            if (h.Unread != null) return h;
             foreach (var n in h.Masters) todo.Enqueue(PyText.Lower(n));
         }
         return null;

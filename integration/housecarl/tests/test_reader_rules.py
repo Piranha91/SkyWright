@@ -894,6 +894,9 @@ def p3_bundle(flags=None, masters=None, variant=None, patch=False, patch_variant
     sibling, with `patch_variant` the reversed rows on the patched setup."""
     m = {OTHER: [BASE], A: [BASE], B: [BASE]}
     m.update(masters or {})
+    # the base game's header as the real file records it: no masters and the master flag (Codex Q39: a record with
+    # neither, and no read mark, is a header the scan did not show as read)
+    flags = {BASE: {"MasterFlag": True}, **(flags or {})}
     # A's Name on one record and Scale on a third are lost to B in the measured order
     rows = [P.lost_row(A, B, f"000801:{BASE}", "Name", "a1", "b1", "v1"),
             P.lost_row(A, B, f"000803:{BASE}", "Scale", "a3", "b3", "v3")]
@@ -1128,7 +1131,7 @@ def item18_free_both_plan(want_index=False):
     results = {(CONTACT, a_): [] for a_ in ("baseline", "dependency-only", "plus-a", "plus-b")}
     return P.compile_and_render(P.four_arms(), results, [A, B], want_index=want_index,
                                 count_only={k: max(1, len(v)) for k, v in enr.items()}, enrichment=enr, masters=m,
-                                plugin_flags={A: {"MasterFlag": False}, B: {"MasterFlag": False}},
+                                plugin_flags={BASE: {"MasterFlag": True}, A: {"MasterFlag": False}, B: {"MasterFlag": False}},
                                 order_variant={(RECORDS, "baseline"): ([BASE, OTHER, B, A], rev)})
 
 

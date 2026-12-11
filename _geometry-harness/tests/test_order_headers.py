@@ -10,6 +10,7 @@ header facts. runcontrol's order step runs the same cases (SelfTestOrderHeaders.
     C2751  a master in A.esp's chain, M.esp, recorded as not read
     C2752  an older record: A.esp with no masters, no flags and no read mark
     C2753  control: every header read, or an older record showing a read header, is still free
+    C2754  Q39: an older record in A.esp's chain, M.esp with no masters, no flags and no read mark
 
 Exit 0: every case passed; 1: a case failed.
 """
@@ -83,6 +84,12 @@ free = [choice(row("M.esp", "mm", [], True), row("A.esp", "aa", ["M.esp"], True)
 want_free = {"pair": PAIR, "forced": False, "rule": "free (both non-master)", "loadsFirst": None, "missing": []}
 check("C2753 control: every header read, or an older record showing a read header, is still free",
       all(c == want_free for c in free), f"{free}")
+# Codex Q39: A lists M, M's older record shows nothing (no list, no flag, no mark) and no file is at hand: M may itself
+# require B, so the pair is judged by the same rule as a pair record and the order is not called free
+ch = choice(row("M.esp", "mm", [], None), row("A.esp", "aa", ["M.esp"], True), row("B.esp", "bb", [], True))
+check("C2754 an older record in the chain, M.esp with no masters, no flags and no read mark: not called free",
+      unread(ch, "M.esp", "this scan did not record whether the header of M.esp was read, so SkyWright cannot tell "
+                          "whether the order of A.esp and B.esp is a choice; scan again to settle it"), f"{ch}")
 
 print(f"{'all passed' if not failed else f'{failed} failed'}")
 sys.exit(1 if failed else 0)

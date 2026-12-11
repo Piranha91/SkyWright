@@ -59,5 +59,11 @@ public static partial class SelfTestFinalize
             }
             return null;
         });
+        // Codex Q39: A lists M, M's older record shows nothing (no list, no flag, no mark) and no file is at hand: M may
+        // itself require B, so M is judged by the same rule as a pair record and the order is not called free
+        Case("order step (Q39): an older record in the chain, M.esp with no masters, no flags and no read mark: not called free", () => Unread(OrderStep(
+            Row("M.esp", "mm", "", null), Row("A.esp", "aa", "\"M.esp\"", true), Row("B.esp", "bb", "", true)),
+            "This scan did not record whether the header of M.esp was read, so SkyWright cannot tell whether the order of A.esp and "
+            + "B.esp is a choice; scan again to settle it."));
     }
 }

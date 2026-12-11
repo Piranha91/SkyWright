@@ -176,8 +176,10 @@ def pair_headers(d: Path, manifest: dict, plan: dict, pair: list, recorded: dict
         return dict(rec) if rec is not None else None
 
     def unread_in_chain(head):
-        """Codex Q31: the first master in the plugin's chain whose header was recorded as not read, else None; a master
-        the bundle holds no facts for, or holds in an older record that does not say, is not followed."""
+        """Codex Q31/Q39: the first master in the plugin's chain whose header is not known, else None. Each record is
+        judged by the pair records' rule (ConfigPlugin.Known, as recorded_plugin_headers marks it): an unknown one,
+        recorded as not read or an older record that does not say, is re-read at the recorded bytes and stays unknown
+        when that read fails. A master the bundle holds no record for is not followed, as before."""
         seen, todo = set(), [str(m).lower() for m in head.get("masters") or []]
         while todo:
             m = todo.pop(0)
@@ -185,11 +187,11 @@ def pair_headers(d: Path, manifest: dict, plan: dict, pair: list, recorded: dict
                 continue
             seen.add(m)
             rec = recorded.get((m, str(setup[m].get("sha256") or "").lower()))
-            if rec is None or ("unread" in rec and rec.get("readMark") is not False):
+            if rec is None:   # no record held: not followed
                 continue
             h = rec if "unread" not in rec else facts(m, setup[m])
             if "unread" in h:
-                return h["unread"]
+                return h
             todo += [str(n).lower() for n in h.get("masters") or []]
         return None
 
@@ -200,8 +202,8 @@ def pair_headers(d: Path, manifest: dict, plan: dict, pair: list, recorded: dict
             continue
         if "unread" not in head:
             u = unread_in_chain(head)
-            if u is not None:   # a chain master is followed only when recorded as not read, so its mark is False
-                head["unread"], head["readMark"] = u, False
+            if u is not None:   # the chain's unknown master carries its own read mark (False: not read; None: not said)
+                head["unread"], head["readMark"] = u["unread"], u.get("readMark")
         out[low_] = head
     return out
 

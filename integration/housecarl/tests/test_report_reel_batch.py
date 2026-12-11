@@ -352,7 +352,7 @@ def p3_two_check_bundle():
     res = {(CONTACT, a_): [] for a_ in ("baseline", "dependency-only", "plus-a", "plus-b")}
     return P.compile_and_render(P.four_arms(), res, [A, B], want_index=True,
                                 count_only={k: max(1, len(v)) for k, v in enr.items()}, enrichment=enr, masters=m,
-                                plugin_flags={A: {"MasterFlag": False}, B: {"MasterFlag": False}},
+                                plugin_flags={BASE: {"MasterFlag": True}, A: {"MasterFlag": False}, B: {"MasterFlag": False}},
                                 order_variant={(RECORDS, "baseline"): ([BASE, OTHER, B, A], rev),
                                                (CELLATTR, "baseline"): ([BASE, OTHER, B, A], rev_cell)})
 
