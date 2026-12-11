@@ -4376,10 +4376,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // M5d: the evidence its answer rests on, taken now (RecheckStamp), and the outcome kept under its own row when it ends
         var plugin0 = PluginName(patchName); var stamp = RecheckStampNow(plugin0); var key = rowId ?? "";
         bool Shown() => ReferenceEquals(Shell.Current, me) && Shell.CurrentRow?.Row.Identity == rowId && SceneDirector.Intent == intent;
-        bool Banner(string text, string? more = null)
+        // RM5-6: off the banner, the log names the row as the list numbered it and says only what is true: what made the
+        // view differ (Shown's three parts), and, once it ended, that the result is kept for the row (Shell.Rechecks)
+        string which = of is null ? "The re-check" : "The re-check of " + of;
+        bool Banner(string text, string? more = null, string? ended = null)
         {
             if (Shown()) { Shell.SetBanner(text, more); return true; }
-            Say($"re-check of row {rowId}: another row or cell was opened since it started, so the banner was left as it is: {text}");
+            Say(ended is null
+                ? $"{which} is running after another open, or a rebuild or close of the scene, so the banner does not say so."
+                : $"{which} ended after another open, or a rebuild or close of the scene, so its result is {(of is null ? "" : $"kept for {of}'s next opening and ")}not put on the banner: {ended}");
             return false;
         }
         try
@@ -4434,8 +4439,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 foreach (var line in said) Say(line);
                 r = r with { Row = r.Row with { Word = word }, Held = held, Own = ProbeNames.Of(open.Row.CheckId).ToLowerInvariant() };
             }
-            var ended = Recheck.Banner(r, NameOf);
-            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, r, null, ended, stamp, Banner(ended)));
+            var verdict = Recheck.Banner(r, NameOf);
+            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, r, null, verdict, stamp, Banner(verdict, ended: $"{r.Row.Word}: {r.Row.Sentence}")));
             _verdictRow = key;
             // the Edits line of each nudged object says this re-check's short words (review E2)
             foreach (var nk in nudged ?? Array.Empty<string>())
@@ -4454,7 +4459,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             var why = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
             var refused = "re-check refused: " + why;
-            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, null, why, refused, stamp, Banner(refused)));
+            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, null, why, refused, stamp, Banner(refused, ended: refused)));
             _refusedRow = key;
             return null;
         }

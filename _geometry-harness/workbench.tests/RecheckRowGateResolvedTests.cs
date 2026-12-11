@@ -20,7 +20,7 @@ public sealed class RecheckRowGateResolvedTests
     /// one object key in the row id, so "the open clash"; no new rows, nothing disabled or nudged).</summary>
     const string Resolved = "re-check of the open clash: resolved. no new conflict involving the moved reference. (m5b held run; 1.0 s)";
     const string Running = "Re-checking this clash with WbM5.esp; the window stays usable.";
-    const string Overtaken = "re-check of row " + RowA + ": another row or cell was opened since it started, so the banner was left as it is: " + Resolved;
+    const string Overtaken = "The re-check of conflict 1 ended after another open, or a rebuild or close of the scene, so its result is kept for conflict 1's next opening and not put on the banner: resolved: the overlap is gone.";
     const System.Reflection.BindingFlags Own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
 
     static RankedRow Row(int rank, string refKey) =>

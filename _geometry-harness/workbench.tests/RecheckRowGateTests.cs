@@ -19,7 +19,7 @@ public sealed class RecheckRowGateTests
     const string Check = "geometry.m5-no-probe";
     const string Refused = "re-check refused: a geometry.m5-no-probe row has no probe re-run here.";
     /// <summary>The log line a re-check of row A writes in place of the banner when another open came since it started.</summary>
-    const string Overtaken = "re-check of row m5|000999:HcWiBase.esm: another row or cell was opened since it started, so the banner was left as it is: " + Refused;
+    const string Overtaken = "The re-check of conflict 1 ended after another open, or a rebuild or close of the scene, so its result is kept for conflict 1's next opening and not put on the banner: " + Refused;
     const System.Reflection.BindingFlags Own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
 
     static RankedRow Row(int rank, string refKey) =>
