@@ -449,14 +449,17 @@ public static class HavokAnimation
     /// knots[n + 1], n + 1 control points) does not hold every frame the sampler reaches in its block, where De Boor would
     /// extrapolate and neither bound holds. The sampler reaches, as <see cref="HavokClip"/>'s Locate does, frames 0 to framesPerBlock
     /// of every block before the one holding the clip's last frame (<paramref name="lastFrame"/>, duration / frame duration), and
-    /// 0 to the last frame's local frame in that block; later blocks are never reached. A knot domain may end 4 float steps of
-    /// <paramref name="lastFrame"/> short of it and no more (0.0005 frame short is refused), the allowance below.</summary>
+    /// 0 to the last frame's local frame in that block; later blocks are never reached. A knot domain may end up to 2 float steps
+    /// of <paramref name="lastFrame"/> short of it (the allowance below): under 0.00025 frame below 2,048 frames, so a domain
+    /// 0.0005 frame short is refused below 2,048 frames and admitted from 2,048 on. The sampler clamps to the domain, so an
+    /// admitted sliver is posed at the domain's end and every sampled pose stays inside the bound either way; how the game treats
+    /// a real gap that small is not measured.</summary>
     static HavokTrackFault? TrackFault(HavokSplineTrack[][] blocks, int framesPerBlock, float lastFrame)
     {
         // Allowance in float steps, not frames: duration / frame duration, two single-precision roundings from the whole frame
-        // count N for a clip stored as fl32(N / fps), fl32(duration / N), reads at most 1 step above N; 4 steps leave a margin.
+        // count N, reads at most 1 step above N (every rate and exporter formula checked up to 65,535 frames); 1 step of margin.
         float covered = lastFrame;
-        for (int s = 0; s < 4; s++) covered = MathF.BitDecrement(covered);
+        for (int s = 0; s < 2; s++) covered = MathF.BitDecrement(covered);
         int lastBlock = framesPerBlock > 0 ? Math.Min((int)(lastFrame / framesPerBlock), blocks.Length - 1) : 0;
         for (int b = 0; b < blocks.Length; b++)
             for (int k = 0; k < blocks[b].Length; k++)

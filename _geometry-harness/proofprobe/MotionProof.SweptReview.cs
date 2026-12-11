@@ -767,15 +767,23 @@ static partial class MotionProof
             return b.ToArray();
         }
         // The steep fixture: frames 0..256 in two blocks of 255 frames, frame duration 1/32 s. Block 0 holds still; block 1 (frame
-        // 255 to 256) moves 1e7 over its one frame, knots 0 0 1 1. Duration 8 s stepped up k = 1..4 float steps reaches frame
-        // 256 + k x 2^-15 (k steps of 256, admitted): De Boor past knot 1 puts the end at 1e7 (1 + k x 2^-15), 305 u per step past
-        // the hull, while Bound's own margin there is 1e-5 + 4e-6 x 1e7 = 40 u. (One block cannot show it: the overshoot is k steps
-        // of the frame count against 4e-6 of the magnitude, at most 4.8e-7 / 4e-6 of the margin; a later block's short span can.)
+        // 255 to 256) moves 1e7 over its one frame, knots 0 0 1 1. Duration 8 s stepped up k float steps reaches frame
+        // 256 + k x 2^-15 (k steps of 256; k = 1..2 admitted since S4g-2, 1..4 before): De Boor past knot 1 puts the end at
+        // 1e7 (1 + k x 2^-15), 305 u per step past the hull, while Bound's own margin there is 1e-5 + 4e-6 x 1e7 = 40 u.
         static float StepsUp(float x, int k) { for (int i = 0; i < k; i++) x = MathF.BitIncrement(x); return x; }
-        Case(check, "CB1-2a a steep Havok translation whose duration runs 1 to 4 float steps past its last knot: sampled travel not above the bound", () =>
+        // Review RS4f-2 (S4g-2): the allowance is 2 float steps of the frame count; the same clip 3 steps past is refused, naming
+        // the frame its duration reaches. Expected, literally: refused, with that sentence.
+        Case(check, "S4g-2 the steep two-block Havok clip 3 float steps past its last knot: refused (the allowance is 2 steps)", () =>
         {
             var blocks = new List<byte[]> { SplineYBlock(1, [0, 0, 255, 255], [0, 0], 1e7f), SplineYBlock(1, [0, 0, 1, 1], [0, 255], 1e7f) };
-            var rows = Enumerable.Range(1, 4).Select(k =>
+            var c = HavokAnimation.Decode(BlockClip(blocks, 257, StepsUp(8f, 3), 1f / 32, 255));
+            return (c.Status == "refused" && c.Reason == "Translation of track 0 (frames 255 to 256) has spline knots that cover only frames 255 to 256, short of frame 256.0001 that the clip's duration reaches",
+                    $"{c.Status}: {c.Reason}");
+        });
+        Case(check, "CB1-2a a steep Havok translation whose duration runs 1 to 2 float steps past its last knot: sampled travel not above the bound", () =>
+        {
+            var blocks = new List<byte[]> { SplineYBlock(1, [0, 0, 255, 255], [0, 0], 1e7f), SplineYBlock(1, [0, 0, 1, 1], [0, 255], 1e7f) };
+            var rows = Enumerable.Range(1, 2).Select(k =>
             {
                 float dur = StepsUp(8f, k);
                 var c = HavokAnimation.Decode(BlockClip(blocks, 257, dur, 1f / 32, 255));
@@ -787,10 +795,10 @@ static partial class MotionProof
         });
         // The same for a scale track: block 1's scale runs 1 -> 1e6 on every axis; Bound's margin is 1e-6 + 4e-6 x (|s0| + bound),
         // about 6.9, the overshoot about 30.5 per axis per step (52.8 as a distance over the three axes).
-        Case(check, "CB1-2b a steep Havok scale whose duration runs 1 to 4 float steps past its last knot: sampled change not above the bound", () =>
+        Case(check, "CB1-2b a steep Havok scale whose duration runs 1 to 2 float steps past its last knot: sampled change not above the bound", () =>
         {
             var blocks = new List<byte[]> { ScaleXyzBlock([0, 0, 255, 255], 1f, 1f), ScaleXyzBlock([0, 0, 1, 1], 1f, 1e6f) };
-            var rows = Enumerable.Range(1, 4).Select(k =>
+            var rows = Enumerable.Range(1, 2).Select(k =>
             {
                 float dur = StepsUp(8f, k);
                 var c = HavokAnimation.Decode(BlockClip(blocks, 257, dur, 1f / 32, 255));
