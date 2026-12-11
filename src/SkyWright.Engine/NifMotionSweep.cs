@@ -10,8 +10,8 @@ public static partial class NifMotion
 {
     /// <summary>A named node's model transforms at every sample time of every source that drives a node on its chain (key times,
     /// span ends, 64 uniform samples), and a distance bounding how far a point within <paramref name="radius"/> of the node origin
-    /// moves between consecutive samples (per link: translation bound plus the chord of the angle bound plus the scale change, each
-    /// times the largest distance below that link, scaled by the links above). Null when no source moves the chain, when the graph
+    /// moves between consecutive samples (per link: translation bound plus the chord of the angle bound times the link's largest scale
+    /// plus the scale change, each times the largest distance below that link, scaled by the links above). Null when no source moves the chain, when the graph
     /// blends several such sources (single-source samples would miss the blends), or the node is absent.</summary>
     /// <summary>Whether <paramref name="src"/> holds every link of <paramref name="links"/> it drives at the link's stored local (1e-4 u,
     /// 1e-5 rad, 1e-6 scale) at every key time, both span ends and 63 uniform samples, with zero certified motion between consecutive
@@ -98,7 +98,9 @@ public static partial class NifMotion
                     {
                         var st = rig.Stored(links[i], false);
                         var bd = s.Bound(nm, st, ts[k], ts[k + 1]);
-                        move += scaleAbove * (bd.T + (2 * Math.Sin(Math.Min(bd.A, Math.PI) / 2) + Math.Abs(bd.S)) * rho[i]);
+                        // rho[i] is in the link's child frame and the link's own scale multiplies it, so the turn's chord is
+                        // scaled by the bound of that scale over the motion (LinkReach S)
+                        move += scaleAbove * (bd.T + (reach[i].S * 2 * Math.Sin(Math.Min(bd.A, Math.PI) / 2) + Math.Abs(bd.S)) * rho[i]);
                     }
                     scaleAbove *= reach[i].S;
                 }

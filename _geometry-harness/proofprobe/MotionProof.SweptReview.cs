@@ -99,6 +99,51 @@ static partial class MotionProof
         }
         catch (Exception ex) { check("S1-5 oscillation record", false, ex.GetType().Name + ": " + ex.Message); }
 
+        // Swept open question A (chunk S2, 2026-12-11): the emitter reach (NifMotion.NodeSweep, which the particle reach calls through
+        // MeshReach's NodeSweeper) adds per link the chord of the turn times the radius below the link. The radius is in the link's
+        // child frame and the link's own scale multiplies it, so the chord must be scaled too. Fixture: "Mover" turns 0 -> 1 rad about
+        // Z over [0, 1] (two quaternion keys) with the scale keys given; NodeSweep samples 65 times (64 intervals of 1/64 s, 1/64 rad
+        // each); radius 1 about the node origin. Per interval the code adds a 1e-6 rad margin to the angle (NifKeySource.Bound).
+        // Exact chord of 1/64 rad at radius 1: 2 sin(1/128) = 0.01562490; with the margin 2 sin((1/64 + 1e-6)/2) = 0.01562590.
+        (double? Widen, string Detail) Emitter(float s0, float s1)
+        {
+            var keys = ZKeys(0, 1);
+            keys.Scales = FG(KeyType.LINEAR_KEY, FK(0, s0), FK(1, s1));
+            var nif = MultiClipRig(MrQuadY0(0, 1, -1, 1), Vector3.Zero, [("Turn", keys)]);
+            var model = NifMotion.Read(nif, null);
+            if (model.Status == "refused") return (null, "model refused: " + model.Reason);
+            var sweep = NifMotion.NodeSweep(nif, model, null, "Mover", 1);
+            if (sweep is null) return (null, "NodeSweep returned null");
+            return (sweep.Value.Widen, $"widen={F(sweep.Value.Widen)}, transforms={sweep.Value.Xf.Count}");
+        }
+
+        Case(check, "S2-1 scale 3 turning 1 rad in 64 steps: the emitter reach per step is at least 3 x (1/64) = 0.046875", () =>
+        {
+            // a point at local radius 1 sits 3 u from the pivot: the arc per step is 3/64 = 0.046875, the chord 6 sin(1/128) = 0.0468745;
+            // the code's 1e-6 rad margin puts the scaled term at 6 sin((1/64 + 1e-6)/2) = 0.0468777, above the arc
+            var (w, detail) = Emitter(3, 3);
+            return (w is double v && v >= 0.046875, detail);
+        });
+
+        Case(check, "S2-2 scale 1 (control): the emitter reach per step is 2 sin((1/64 + 1e-6)/2) = 0.0156258 within 1e-5", () =>
+        {
+            // the step angle is read from single-precision key rotations: the unfixed tree gave 0.01562796095202137, 2.1e-6 above
+            // the exact figure; 1e-5 holds that noise and is still far from the scale-3 figure (0.0469)
+            var (w, detail) = Emitter(1, 1);
+            double expect = 2 * Math.Sin((1.0 / 64 + 1e-6) / 2);
+            return (w is double v && Math.Abs(v - expect) <= 1e-5, detail + $", expected={F(expect)}");
+        });
+
+        Case(check, "S2-3 scale 1 -> 3 over the turn: the step's chord takes scale 3, reach at least 6 sin(1/128) + 2/64 = 0.0781245", () =>
+        {
+            // scale rises 2/64 per step; the largest scale over the motion is 3 (reached at the end), so a step's reach is at least
+            // 3 x chord + the scale change x radius = 0.0468745 + 0.03125 = 0.0781245. Scale 2.96875 (the last sample's start) would
+            // give 0.0776 and the unscaled chord 0.0468758: both below. (The true end-step displacement, |3 e^{i/64} - 2.96875|, is
+            // 0.0561, already above the unscaled figure.)
+            var (w, detail) = Emitter(1, 3);
+            return (w is double v && v >= 6 * Math.Sin(1.0 / 128) + 2.0 / 64, detail);
+        });
+
         static NiTransformData ZKeys(params float[] radians)
         {
             var keys = radians.Select((angle, i) => new QuatKey<Quaternion>
