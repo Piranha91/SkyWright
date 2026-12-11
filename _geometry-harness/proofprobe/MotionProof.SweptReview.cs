@@ -273,6 +273,31 @@ static partial class MotionProof
             return (Math.Abs(a - expect) <= 1e-5, $"bound={F(a)} rad, expected={F(expect)}, capped={src.Capped}");
         });
 
+        // S1b-2: the several-key clip of S1-3 (Z keys 0, +91, -91, 0 deg at 0, 1/3, 2/3, 1; the quad in y = 0 from x 99 to 101 on
+        // N1) as a member that is NOT clip-only: a behaviour graph with a sequence state playing it and a reference-pose state (N1 at
+        // identity), the shape contactprobe's MotionReview routes to MemberMotion.Decide (behind !IsClipOnly). Decide opens one
+        // ClipCell over the clip's whole span [0, 1]. Its first pose (t = 0) is the quad at x 99..101; the cube of half 0.5 at
+        // (-100, 0, 0) is 198.5 u away. Before S1-2 that cell's bound was 91 deg x 101.005 + margins = 160.42 u, so it cleared and the
+        // clip had no witness; with the path bound (pi, 317.3 u) the cell splits and its upper half starts at t = 0.5, the 180 deg
+        // pose (the quad on x -101..-99 through the cube): a clip witness at time 0.5.
+        Case(check, "S1b-2 several quaternion keys on a member that is not clip-only (graph with a reference pose), through Decide: clip witness at t = 0.5", () =>
+        {
+            var f = Load(ChainNif(@"Lab\S1bKeys.hkx", [("Part", "N1", MrQuadY0(99, 101, -1, 1), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)]));
+            var data = f.Blocks.OfType<NiTransformData>().Single();
+            var keys = ZKeys(0, k91, -k91, 0);
+            data.QuaternionKeys = keys.QuaternionKeys; data.NumRotationKeys = keys.NumRotationKeys;
+            var nif = Save(f, "S1b several keys");
+            var read = Files(GraphFiles("S1bKeys", [new FxState("Play", "sequence", ["Turn"]), new FxState("Idle", "reference", [])],
+                                        skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, ShowMM(model));
+            if (MemberMotion.IsClipOnly(nif, model, read)) return (false, "the member reads as clip-only: the fixture does not reach the cell loop");
+            var (predicate, why) = MemberPredicates.Contact(Cube(-100, 0, 0, 0.5f), null, true, render, new MemberCapture());
+            if (predicate is null) return (false, why ?? "no predicate");
+            var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), predicate, read);
+            return (d.Decision == "witness" && d.Origin == MemberMotion.OriginClip && d.Time == 0.5f, ShowMD(d));
+        });
+
         static NiTransformData Quats(params QuatKey<Quaternion>[] keys) => new()
         {
             RotationType = KeyType.LINEAR_KEY, NumRotationKeys = (uint)keys.Length, QuaternionKeys = keys.ToList(),
