@@ -137,8 +137,9 @@ public sealed class ResolverReadStoreTests : IDisposable
         Assert.Equal(want, p.Sha256);
     }
 
-    /// <summary>Many resolves at once over the same profile, each round on a new instance so every round fills the store
-    /// from empty: no exception, and every answer is the one a lone resolve gives.</summary>
+    /// <summary>A RECORD, not a test of the race (green before and after the M3a fix): many resolves at once over the same
+    /// profile, each round on a new instance so every round fills the store from empty: no exception, and every answer is the
+    /// one a lone resolve gives. The concurrency fix is the ConcurrentDictionary, shown by reading the code.</summary>
     [Fact]
     public void M3a_4_concurrent_resolves_agree()
     {
@@ -156,6 +157,24 @@ public sealed class ResolverReadStoreTests : IDisposable
             Assert.Equal(3 + plugins, lone.Plugins.Count);
             Assert.All(lone.Plugins, p => Assert.Equal(ShaOf(p.Path), p.Sha256));
         }
+    }
+
+    /// <summary>M3b (RM3a-3): a plugin that hashes but whose header will not read (it does not start with TES4) is not
+    /// stored. The second resolve runs while the file is held open without sharing: a stored entry would answer with the
+    /// file's real hash, a fresh read fails and answers "unreadable".</summary>
+    [Fact]
+    public void M3b_2_a_hash_without_a_header_is_not_kept()
+    {
+        var i = Make("headerless");
+        var a = i.Plugin("A.esp");
+        File.WriteAllBytes(a, Encoding.ASCII.GetBytes("XXXX").Concat(new byte[40]).ToArray());
+        var first = Of(i.Resolve(), "A.esp");
+        Assert.False(first.MastersRead);
+        Assert.Equal(ShaOf(a), first.Sha256);
+
+        ResolvedConfiguration second;
+        using (new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.None)) second = i.Resolve();
+        Assert.Equal("unreadable", Of(second, "A.esp").Sha256);
     }
 
     /// <summary>M3b (RM3a-1): a candidate order's plugins are hashed at its legality check, so the "(hashed in N s)" figure
