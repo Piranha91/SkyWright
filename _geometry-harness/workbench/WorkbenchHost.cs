@@ -817,8 +817,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>Item 48, Codex Q9: at this scene's landing, draw the comparison asked with the very request it answers; one
-    /// asked with another request (another cell opened before it landed) is dropped. The drawing, or null when none.</summary>
-    internal Task<string>? LandNav() => Shell.TakeNav(SceneDirector.Showing) is { } pn ? Shell.ShowNav(this, pn) : null;
+    /// asked with another request (another cell opened before it landed) is dropped. RC1d-1: anything opened after the
+    /// landing (a row or pick in this cell) stands. The drawing, or null when none.</summary>
+    internal Task<string>? LandNav() => Shell.TakeNav(SceneDirector.Showing) is { } pn ? Shell.ShowNav(this, pn, SceneDirector.Intent) : null;
 
     /// <summary>End this scene's frame loop (the window closed, or a cell switch was asked for).</summary>
     internal void StopFrame() { if (_frameLoop is { } f) f.Continue = false; }
