@@ -74,6 +74,25 @@ static class ScopeSelfTest
         t.Check("Q30-4 control: a list recorded as read, or in a record with no mark, stands as recorded",
                 readMark == "Recorded.esm; summary masters 1" && noMark == readMark, $"{readMark} / {noMark}");
 
+        // RP2-1: the footprint records every master on the way down with its own masters, or that the configuration recorded
+        // its header as not read, so the results' scope knows it whatever checks the scan ran
+        string MasterHeaders(ConfigPlugin m)
+        {
+            var byName = new Dictionary<string, ConfigPlugin>(StringComparer.OrdinalIgnoreCase) { ["MrMaster.esm"] = m, ["MrA.esp"] = Plugin("MrA.esp", mrA) with { MastersRead = true } };
+            var o = new FootprintLists();
+            TargetFootprint.Walk("MrA.esp", byName, byName.Count, "self-test", new Dictionary<string, string>(), t.Root, t.Root, 50, o);
+            if (o.TargetJson.Count != 1) return "no footprint: " + string.Join(" | ", o.WalkFailures);
+            using var j = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(o.TargetJson[0]));
+            return j.RootElement.GetProperty("footprint").GetProperty("masterHeaders").GetRawText();
+        }
+        var unreadHeader = MasterHeaders(Plugin("MrMaster.esm", master) with { MastersRead = false });
+        t.Check("RP2-1 a master recorded as not read: the footprint's masterHeaders says so",
+                unreadHeader == """[{"name":"MrMaster.esm","read":false,"masters":null}]""", unreadHeader);
+        var readHeader = MasterHeaders(Plugin("MrMaster.esm", master) with { MastersRead = true });
+        var silent = MasterHeaders(Plugin("MrMaster.esm", master));
+        t.Check("RP2-1 control: a master read gives its own masters; a record that does not say is not listed",
+                readHeader == """[{"name":"MrMaster.esm","read":true,"masters":[]}]""" && silent == "[]", $"{readHeader} / {silent}");
+
         // SS-1: a configuration whose plugin lacks a master. The game will not start on it, so the shared reader refuses the
         // whole configuration before any walk (ruling 12, _shared/OrderMasters.cs): the refusal names MrA.esp and
         // MrMaster.esm, and the run exits 2 with no scope.json (ScopeOutcome.Refuse).

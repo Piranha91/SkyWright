@@ -23,6 +23,26 @@ sealed class FootprintLists
 // unwalkable, or holding a record that cannot be read).
 static class TargetFootprint
 {
+    /// <summary>RP2-1: every master on the way down from a target (the closure's one owner, <see cref="MadeFrom.Masters"/>,
+    /// from the target's <paramref name="masters"/>), each with its own masters as the configuration read them, or marked
+    /// unread when the configuration recorded that its header could not be read (its masters are then not known and not
+    /// followed). A master the configuration does not hold, or holds in a record that does not say whether its header was
+    /// read (<see cref="ConfigPlugin.MastersKnown"/> false with no mark), is not listed: why it is not known is not known. The results' scope reads it, so a scan whose
+    /// checks write no configuration still says which headers it could not read.</summary>
+    internal static List<object> MasterHeaders(string target, IReadOnlyList<string> masters, IReadOnlyDictionary<string, ConfigPlugin> byName)
+    {
+        var below = new List<object>();
+        MadeFrom.Masters(target, p =>
+        {
+            if (p.Equals(target, StringComparison.OrdinalIgnoreCase)) return masters;
+            if (!byName.TryGetValue(p, out var c)) return null;
+            if (c.MastersRead == false) below.Add(new { name = c.Name, read = false, masters = (IReadOnlyList<string>?)null });
+            else if (c.MastersKnown) below.Add(new { name = c.Name, read = true, masters = (IReadOnlyList<string>?)c.Masters });
+            return c.MastersRead != false && c.MastersKnown ? c.Masters : null;
+        });
+        return below;
+    }
+
     public static void Walk(string wanted, IReadOnlyDictionary<string, ConfigPlugin> byName, int configPlugins, object configSource,
                             IReadOnlyDictionary<string, string> providerKind, string dataDir, string modsDir, int assetsListed,
                             FootprintLists o)
@@ -53,6 +73,7 @@ static class TargetFootprint
             IReadOnlyList<string> masters = plugin.MastersRead == false
                 ? mod.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList()
                 : plugin.Masters;
+            var masterHeaders = MasterHeaders(plugin.Name, masters, byName);
             var types =new SortedDictionary<string, long[]>(StringComparer.Ordinal);   // sig -> [new, override]
             var classNames = new Dictionary<string, string>(StringComparer.Ordinal);
             var linksByMaster = new SortedDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
@@ -137,7 +158,8 @@ static class TargetFootprint
                     placed = report.ToJson(),
                     linksByMaster,
                     masters,
-                    scripts = new { carriers = scriptCarriers },
+                    masterHeaders,
+                    scripts =new { carriers = scriptCarriers },
                     assets = new { modelPaths = assetCount, listed = assetPaths },
                     nexusId = nexusId > 0 ? nexusId : (int?)null,
                     nexusIdNote = providerNote,
