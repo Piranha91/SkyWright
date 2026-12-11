@@ -12,15 +12,16 @@ internal static class LoadOrderIndexes
 
     /// <summary>A kept index: its load order (<see cref="Order"/>: instance, profile, game, order file), M3b's key (the order
     /// and its plugin files' identity), the files a lookup re-reads to decide a hit (the order's list files, then the plugin
-    /// paths the index was built from) and what they read when it was kept.</summary>
-    sealed class Kept(string order, string key, IReadOnlyList<string> lists, IReadOnlyList<string> paths, string stamp, Task<WorldIndex> index)
+    /// paths the index was built from) and what they read when it was kept. M3d: no stamp (null) when the lists named an
+    /// active plugin no folder provided, so such an order is read again on every lookup.</summary>
+    sealed class Kept(string order, string key, IReadOnlyList<string> lists, IReadOnlyList<string> paths, string? stamp, Task<WorldIndex> index)
     {
         public string Order { get; } = order;
         public string Key { get; } = key;
         public IReadOnlyList<string> Lists { get; } = lists;
         public IReadOnlyList<string> Paths { get; } = paths;
-        public string Stamp { get => Volatile.Read(ref _stamp); set => Volatile.Write(ref _stamp, value); }
-        string _stamp = stamp;
+        public string? Stamp { get => Volatile.Read(ref _stamp); set => Volatile.Write(ref _stamp, value); }
+        string? _stamp = stamp;
         public Task<WorldIndex> Index { get; } = index;
     }
 
@@ -29,11 +30,12 @@ internal static class LoadOrderIndexes
         MapTileCache.IdentityText(lists) + "\n" + MapTileCache.IdentityText(paths);
 
     /// <summary>The files that say what a load order is: the profile's plugins.txt, loadorder.txt and modlist.txt (a
-    /// candidate is resolved through the profile's mod list too), and the candidate's order file when there is one.</summary>
+    /// candidate is resolved through the profile's mod list too), the instance's ModOrganizer.ini (MO2's folder settings,
+    /// which say where the mods, profiles and overwrite folders are; M3d), and the candidate's order file when there is one.</summary>
     static IReadOnlyList<string> ListFiles(LoadOrderSpec o)
     {
         var profileDir = Path.Combine(SkyWright.Core.Mo2Instance.Folders(o.Instance).ProfilesDir, o.Profile);
-        var files = new List<string> { Path.Combine(profileDir, "plugins.txt"), Path.Combine(profileDir, "loadorder.txt"), Path.Combine(profileDir, "modlist.txt") };
+        var files = new List<string> { Path.Combine(profileDir, "plugins.txt"), Path.Combine(profileDir, "loadorder.txt"), Path.Combine(profileDir, "modlist.txt"), SkyWright.Core.Mo2Instance.IniPath(o.Instance) };
         if (o.OrderFile is not null) files.Add(Path.GetFullPath(o.OrderFile));
         return files;
     }
@@ -51,19 +53,24 @@ internal static class LoadOrderIndexes
     /// already read it, resolved in place of the file as it is now.</summary>
     static IReadOnlyList<string> PathsOf(LoadOrderSpec o, HarnessShared.CandidateFile? read)
     {
+        if (o.OrderFile is null) return ProfileOrder(o).OrderedPaths;
         var (profileDir, mods, data, overwrite) = FoldersOf(o);
-        if (o.OrderFile is null)
-        {
-            var r = Mo2LoadOrder.Build(profileDir, mods, data, overwrite);
-            if (r.OrderedPaths.Count == 0)
-                throw new InvalidOperationException($"the load order of {o.Label} is empty ({string.Join("; ", r.Warnings.DefaultIfEmpty("its plugins.txt and loadorder.txt list nothing"))}).");
-            return r.OrderedPaths;
-        }
         var cfg = read is null
             ? HarnessShared.HarnessOrderCli.Resolve(o.Profile, profileDir, mods, data, overwrite, o.Game, o.OrderFile, null, null)
             : HarnessShared.HarnessOrderCli.Resolve(o.Profile, profileDir, mods, data, overwrite, o.Game, o.OrderFile, read);
         if (cfg.Refused) throw new InvalidOperationException(cfg.RefusedReason ?? $"the order file '{o.OrderFile}' was refused.");
         return cfg.OrderedPaths;
+    }
+
+    /// <summary>A profile's order as <see cref="Mo2LoadOrder.Build"/> reads it from the profile's lists; refused in one sentence
+    /// when it is empty.</summary>
+    static Mo2OrderResult ProfileOrder(LoadOrderSpec o)
+    {
+        var (profileDir, mods, data, overwrite) = FoldersOf(o);
+        var r = Mo2LoadOrder.Build(profileDir, mods, data, overwrite);
+        if (r.OrderedPaths.Count == 0)
+            throw new InvalidOperationException($"the load order of {o.Label} is empty ({string.Join("; ", r.Warnings.DefaultIfEmpty("its plugins.txt and loadorder.txt list nothing"))}).");
+        return r;
     }
 
     /// <summary>The order's folders (profile, mods, Data, overwrite), refused in one sentence when the profile folder, the
@@ -82,10 +89,16 @@ internal static class LoadOrderIndexes
     /// reads it (no plugin is hashed there); a candidate's names are only mapped to their files through the profile's lists
     /// (<see cref="HarnessShared.HarnessOrderCli.CandidatePaths"/>), and the candidate as read here is handed back for the build
     /// task's full resolve (legality and hashing).</summary>
-    static IReadOnlyList<string> ListedPathsOf(LoadOrderSpec o, out HarnessShared.CandidateFile? read)
+    static IReadOnlyList<string> ListedPathsOf(LoadOrderSpec o, out HarnessShared.CandidateFile? read, out bool complete)
     {
         read = null;
-        if (o.OrderFile is null) return PathsOf(o, null);
+        complete = true;   // a candidate naming a plugin no folder provides is refused, so it is never kept
+        if (o.OrderFile is null)
+        {
+            var r = ProfileOrder(o);
+            complete = r.ResolvedCount == r.ActiveCount;
+            return r.OrderedPaths;
+        }
         var (profileDir, mods, data, overwrite) = FoldersOf(o);
         try { read = HarnessShared.CandidateFile.Read(o.OrderFile); }
         catch (Exception ex) { throw new InvalidOperationException(ex.Message, ex); }   // the sentence the full resolve refuses with
@@ -98,12 +111,13 @@ internal static class LoadOrderIndexes
     /// plugin switched on or off in MO2, an order file rewritten, or a plugin replaced at the same path is a new index,
     /// built from exactly those paths; a reader holding the old index keeps it.
     /// M3c: a lookup first re-reads only the sizes and write times of the files the newest kept index of this load order
-    /// was decided by (plugins.txt, loadorder.txt, modlist.txt, the order file if any, and the plugin paths it was built
-    /// from); if none changed it returns that index without reading the order. Otherwise it reads the order on the caller's
-    /// thread, so the order a caller asked for is the one built, and keys it as M3b does. M3d: for a candidate that read only
-    /// maps its names to files through the profile's lists, hashing nothing; its full resolve runs in the build task. The limit: a plugin
-    /// copy that appears in a higher MO2 layer (for example the overwrite folder) with no list file changing is not seen
-    /// until one of those files or one of the kept paths changes.</summary>
+    /// was decided by (plugins.txt, loadorder.txt, modlist.txt, ModOrganizer.ini, the order file if any, and the plugin paths
+    /// it was built from); if none changed it returns that index without reading the order. Otherwise it reads the order on
+    /// the caller's thread, so the order a caller asked for is the one built, and keys it as M3b does. M3d: for a candidate
+    /// that read only maps its names to files through the profile's lists, hashing nothing; its full resolve runs in the
+    /// build task. A profile whose lists name an active plugin that no folder provided is read again on every lookup, so the
+    /// plugin is seen as soon as it appears. The limit: a plugin copy that appears in a higher MO2 layer (for example the
+    /// overwrite folder) with no list file changing is not seen until one of those files or one of the kept paths changes.</summary>
     internal static Task<WorldIndex> For(LoadOrderSpec o, IProgress<string>? say = null)
     {
         var order = string.Join("|", Path.GetFullPath(o.Instance), o.Profile, Path.GetFullPath(o.Game), o.OrderFile is null ? "" : Path.GetFullPath(o.OrderFile)).ToLowerInvariant();
@@ -113,7 +127,7 @@ internal static class LoadOrderIndexes
             Built.RemoveAll(b => b.Index.IsFaulted || b.Index.IsCanceled);
             newest = Built.LastOrDefault(b => b.Order == order);
         }
-        if (newest is not null && StampOf(newest.Lists, newest.Paths) == newest.Stamp)
+        if (newest?.Stamp is { } keptStamp && StampOf(newest.Lists, newest.Paths) == keptStamp)
             lock (Gate)
             {
                 int at = Built.IndexOf(newest);
@@ -122,18 +136,19 @@ internal static class LoadOrderIndexes
 
         IReadOnlyList<string> lists, paths;
         HarnessShared.CandidateFile? read;
+        bool complete;
         string listsSaid;
         try
         {
             lists = ListFiles(o);
             listsSaid = MapTileCache.IdentityText(lists);   // read before the order, so a list changed while it is read misses next time
             _orderReadsHere++;
-            paths = ListedPathsOf(o, out read);
+            paths = ListedPathsOf(o, out read, out complete);
         }
         catch (Exception ex) { return Task.FromException<WorldIndex>(ex); }   // as before: the order's refusal is the task's
         var pathsSaid = MapTileCache.IdentityText(paths);
         var key = (order + "\n" + pathsSaid).ToLowerInvariant();
-        var stamp = listsSaid + "\n" + pathsSaid;
+        var stamp = complete ? listsSaid + "\n" + pathsSaid : null;   // M3d: a named plugin no folder has is looked for again next time
         lock (Gate)
         {
             Built.RemoveAll(b => b.Index.IsFaulted || b.Index.IsCanceled);

@@ -194,5 +194,48 @@ public sealed class LoadOrderIndexesTests : IDisposable
         Assert.Equal("C.esp", Winner(await first));
     }
 
+    /// <summary>M3d test 2a (RM3c-1 a): the profile's lists name D.esp, ticked, and no folder has it when the index is built;
+    /// then D.esp (with its own version of the contested static) appears in the game's Data folder and no list file changes:
+    /// a miss, and the rebuilt index loads D.esp last, so D.esp wins.</summary>
+    [Fact]
+    public async Task M3d_2a_a_named_plugin_that_appears_later_is_a_new_index_with_it()
+    {
+        Retry(() => File.WriteAllLines(ProfileFile("plugins.txt"), new[] { "*Base.esm", "*A.esp", "*C.esp", "*D.esp" }));
+        Retry(() => File.WriteAllLines(ProfileFile("loadorder.txt"), new[] { "Base.esm", "A.esp", "C.esp", "D.esp" }));
+        var spec = Spec(null);
+        var first = LoadOrderIndexes.For(spec);
+        Assert.Equal("C.esp", Winner(await first));
+
+        WritePlugin("D", overrideBase: true);
+        var second = LoadOrderIndexes.For(spec);
+        Assert.NotSame(first, second);
+        var index = await second;
+        Assert.Equal(new[] { "Base.esm", "A.esp", "C.esp", "D.esp" }, index.Plugins);
+        Assert.Equal("D.esp", Winner(index));
+    }
+
+    /// <summary>M3d test 2b (RM3c-1 b): MO2's folder settings changed. The mod list enables M from the start, but with no
+    /// ModOrganizer.ini the mods folder is the instance's own, which has no M, so the Data copy of C.esp wins. Then
+    /// ModOrganizer.ini moves the mods folder to one whose M holds a C.esp without the override, and nothing else changes: a
+    /// miss, and the rebuilt index's winner is A.esp.</summary>
+    [Fact]
+    public async Task M3d_2b_moved_mod_folder_settings_are_a_new_index_with_the_new_winner()
+    {
+        var modC = new SkyrimMod(new ModKey("C", ModType.Plugin), Rel);
+        modC.Statics.Add(new Static(new FormKey(modC.ModKey, 0x800), Rel) { EditorID = "OwnC" });
+        var mods2 = Directory.CreateDirectory(Path.Combine(_root, "mods2")).FullName;
+        var modDir = Directory.CreateDirectory(Path.Combine(mods2, "M")).FullName;
+        modC.BeginWrite.ToPath(Path.Combine(modDir, "C.esp")).WithLoadOrder(_base).Write();
+        Retry(() => File.WriteAllText(ProfileFile("modlist.txt"), "+M\r\n"));
+        var spec = Spec(null);
+        var first = LoadOrderIndexes.For(spec);
+        Assert.Equal("C.esp", Winner(await first));
+
+        Retry(() => File.WriteAllText(Path.Combine(_instance, "ModOrganizer.ini"), "[Settings]\r\nmod_directory=" + mods2.Replace('\\', '/') + "\r\n"));
+        var second = LoadOrderIndexes.For(spec);
+        Assert.NotSame(first, second);
+        Assert.Equal("A.esp", Winner(await second));
+    }
+
     public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 }
