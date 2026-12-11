@@ -71,9 +71,6 @@ public static class DialogueInfoOrder
     /// merge's fidelity ceiling; pinned by DialogueInfoOrderProbe's PNAM-ZERO-AXIS and WRITER-DROPS-NULL.</summary>
     public static bool PnamZeroIsDistinguishable => true;
 
-    /// <summary>Move analysis is O(n·m); past this many lines it is skipped, and said to be skipped.</summary>
-    const int MaxMoveAnalysisLines = 400;
-
     /// <summary>Ceiling on PNAM-chain recursion depth — one frame per hop, and a stack overflow cannot be caught.</summary>
     const int MaxChainDepth = 400;
 
@@ -132,7 +129,7 @@ public static class DialogueInfoOrder
         var order = state.Order;
 
         // Skipped where the baseline is untrustworthy: a spurious moved set is stated as fact by the render.
-        var movedKeys = originIdx is null || order.Count > MaxMoveAnalysisLines || !originIsDefiningPlugin
+        var movedKeys = originIdx is null || !originIsDefiningPlugin
             ? new HashSet<FormKey>()
             : RelativeOrderChanges(order, originIdx);
 
@@ -151,14 +148,14 @@ public static class DialogueInfoOrder
 
         (state.Cycles, state.CycleMembers) = CountPnamCycles(order, state.Placed);
         return new InfoOrderView(entries, contributing, moved,
-                                 BuildNote(state, order.Count, originIdx is not null, unreadContributors, originIsDefiningPlugin))
+                                 BuildNote(state, originIdx is not null, unreadContributors, originIsDefiningPlugin))
             { UnreadContributors = unreadContributors ?? Array.Empty<string>(),
               BaselineTrusted = originIsDefiningPlugin,
-              MovesComputed = originIdx is not null && order.Count <= MaxMoveAnalysisLines && originIsDefiningPlugin };
+              MovesComputed = originIdx is not null && originIsDefiningPlugin };
     }
 
     /// <summary>The DEGRADATION note: what did not run cleanly, and on what input. Data problems, not tool limits.</summary>
-    static string? BuildNote(MergeState state, int lineCount, bool haveOrigin,
+    static string? BuildNote(MergeState state, bool haveOrigin,
                              IReadOnlyList<string>? unreadContributors, bool originIsDefiningPlugin)
     {
         var parts = new List<string>();
@@ -172,9 +169,6 @@ public static class DialogueInfoOrder
                       $"({string.Join(", ", unreadContributors)}) — their lines are MISSING from the order below, " +
                       "so it is incomplete and any line's position may be wrong; re-run (a plugin moved or locked " +
                       "by MO2/xEdit mid-call is the usual cause)");
-        if (haveOrigin && lineCount > MaxMoveAnalysisLines)
-            parts.Add($"this topic carries {lineCount} lines, past the {MaxMoveAnalysisLines}-line ceiling for move " +
-                      "analysis — the order above is exact, but which lines moved was NOT computed");
         if (state.SelfReferencing.Count > 0)
             parts.Add($"{state.SelfReferencing.Count} line(s) carry a PNAM naming their OWN record " +
                       $"({string.Join(", ", state.SelfReferencing.Take(3))}" +
@@ -270,23 +264,43 @@ public static class DialogueInfoOrder
         var a = originIdx.Where(kv => live.Contains(kv.Key)).OrderBy(kv => kv.Value).Select(kv => kv.Key).ToList();
         var b = effective.Where(originIdx.ContainsKey).ToList();
 
-        int n = a.Count, m = b.Count;
-        var dp = new int[n + 1, m + 1];
-        for (int i = n - 1; i >= 0; i--)
-            for (int j = m - 1; j >= 0; j--)
-                dp[i, j] = a[i] == b[j] ? dp[i + 1, j + 1] + 1 : Math.Max(dp[i + 1, j], dp[i, j + 1]);
-
-        var kept = new HashSet<FormKey>();
-        for (int i = 0, j = 0; i < n && j < m; )
-        {
-            if (a[i] == b[j]) { kept.Add(a[i]); i++; j++; }
-            else if (dp[i + 1, j] >= dp[i, j + 1]) i++;
-            else j++;
-        }
+        // a and b are the same distinct lines in two orders (Place evicts before it places), so a common subsequence is an
+        // increasing run of b's positions in a: the longest common subsequence is a longest increasing subsequence, in
+        // O(n log n). Which one is kept follows the table this replaced, whose backtrack from (0, 0) advanced i on a tie
+        // (dp[i+1, j] >= dp[i, j+1]): that keeps b[j] whenever it can start a longest run of what is left, so the run kept
+        // is the one taking the earliest such b[j] each time. DialogueInfoOrderMoveTests compares the two exhaustively.
+        var rank = new Dictionary<FormKey, int>(a.Count);
+        for (int i = 0; i < a.Count; i++) rank[a[i]] = i;
+        var p = new int[b.Count];
+        for (int j = 0; j < b.Count; j++) p[j] = rank[b[j]];
 
         var moved = new HashSet<FormKey>();
-        foreach (var fk in b) if (!kept.Contains(fk)) moved.Add(fk);
+        var keep = KeptRun(p);
+        for (int j = 0; j < b.Count; j++) if (!keep[j]) moved.Add(b[j]);
         return moved;
+    }
+
+    /// <summary>Over <paramref name="p"/>, a permutation of 0..n-1: which items form the longest increasing run that takes,
+    /// at each step, the earliest item that can still start a longest run of the rest.</summary>
+    static bool[] KeptRun(int[] p)
+    {
+        int n = p.Length;
+        // from[j]: the longest increasing run starting at j, by a Fenwick tree of maxima over values taken high to low
+        var from = new int[n];
+        var tree = new int[n + 1];
+        for (int j = n - 1; j >= 0; j--)
+        {
+            int slot = n - p[j], best = 0;                       // values above p[j] sit in slots below n - p[j]
+            for (int k = slot - 1; k > 0; k -= k & -k) best = Math.Max(best, tree[k]);
+            from[j] = best + 1;
+            for (int k = slot; k <= n; k += k & -k) tree[k] = Math.Max(tree[k], from[j]);
+        }
+        var keep = new bool[n];
+        int left = 0, last = -1;
+        foreach (int f in from) left = Math.Max(left, f);
+        for (int j = 0; j < n && left > 0; j++)
+            if (p[j] > last && from[j] >= left) { keep[j] = true; last = p[j]; left--; }
+        return keep;
     }
 
     /// <summary>Count PNAM cycles over the final placed set — the placement-time guard misses a cycle whose
