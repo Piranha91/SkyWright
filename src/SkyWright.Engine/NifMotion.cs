@@ -341,11 +341,9 @@ public static partial class NifMotion
         static (string, string)? Times<TKey>(string what, List<TKey> keys, Func<TKey, float> time)
         {
             for (int i = 0; i < keys.Count; i++)
-            {
-                float t = time(keys[i]);
-                if (!float.IsFinite(t)) return ($"{what} key {i + 1}", "has a non-finite time");
-                if (i > 0 && t < time(keys[i - 1])) return ($"{what} key {i + 1} (time {T(t)})", $"is earlier than the key before it (time {T(time(keys[i - 1]))})");
-            }
+                if (!NifMotionKeys.Finite(time(keys[i]))) return ($"{what} key {i + 1}", "has a non-finite time");
+            int j = NifMotionKeys.FirstEarlier(keys, time);
+            if (j > 0) return ($"{what} key {j + 1} (time {T(time(keys[j]))})", $"is earlier than the key before it (time {T(time(keys[j - 1]))})");
             return null;
         }
         static (string, string)? Floats(string what, KeyGroup<float> g)
@@ -354,8 +352,8 @@ public static partial class NifMotion
             if (Times(what, k, x => x.Time) is { } bad) return bad;
             for (int i = 0; i < k.Count; i++)
             {
-                if (!float.IsFinite(k[i].Value)) return ($"{what} key {i + 1} (time {T(k[i].Time)})", "has a non-finite value");
-                if (g.Interpolation == KeyType.QUADRATIC_KEY && !(float.IsFinite(k[i].Forward) && float.IsFinite(k[i].Backward)))
+                if (!NifMotionKeys.Finite(k[i].Value)) return ($"{what} key {i + 1} (time {T(k[i].Time)})", "has a non-finite value");
+                if (g.Interpolation == KeyType.QUADRATIC_KEY && !NifMotionKeys.Finite(k[i].Forward, k[i].Backward))
                     return ($"{what} key {i + 1} (time {T(k[i].Time)})", "has a non-finite tangent");
             }
             return null;
@@ -372,7 +370,7 @@ public static partial class NifMotion
             {
                 var q = qk[i].Value;
                 string key = $"quaternion key {i + 1} (time {T(qk[i].Time)})";
-                if (!(float.IsFinite(q.X) && float.IsFinite(q.Y) && float.IsFinite(q.Z) && float.IsFinite(q.W))) return (key, "has a non-finite value");
+                if (!NifMotionKeys.Finite(q.X, q.Y, q.Z, q.W)) return (key, "has a non-finite value");
                 float lsq = q.LengthSquared();
                 if (lsq == 0) return (key, "has zero length");
                 if (!float.IsNormal(lsq)) return (key, "has a length too small or too large to normalise");
@@ -382,7 +380,7 @@ public static partial class NifMotion
         {
             if (Times("translation", tk, x => x.Time) is { } bad) return bad;
             for (int i = 0; i < tk.Count; i++)
-                if (!(float.IsFinite(tk[i].Value.X) && float.IsFinite(tk[i].Value.Y) && float.IsFinite(tk[i].Value.Z)))
+                if (!NifMotionKeys.Finite(tk[i].Value.X, tk[i].Value.Y, tk[i].Value.Z))
                     return ($"translation key {i + 1} (time {T(tk[i].Time)})", "has a non-finite value");
         }
         return Floats("scale", kd.Scales);
@@ -659,7 +657,9 @@ public static partial class NifMotion
                 var bytes = read(path);
                 if (bytes is null) return $"behaviour graph file missing: {path}";
                 clip = HavokAnimation.Decode(bytes);
-                if (clip.Status != "decoded") return $"clip '{path}': {clip.Reason}";
+                if (clip.Status != "decoded")
+                    return clip.Fault is { } bad && sk is not null && bad.Track < clip.TrackToBone.Count && clip.TrackToBone[bad.Track] is var bi && bi >= 0 && bi < sk.Bones.Count
+                        ? bad.Sentence(path, sk.Bones[bi]) : $"clip '{path}': {clip.Reason}";
                 clipCache[path] = clip;
             }
             float end = Math.Max(0, clip.Duration - c.CropEnd), start0 = Math.Clamp(c.CropStart, 0, end);

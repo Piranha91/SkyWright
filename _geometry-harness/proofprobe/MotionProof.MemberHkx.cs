@@ -157,6 +157,9 @@ static partial class MotionProof
             int gen;
             if (s.Kind == "sequence") gen = Seq(s.Sequences[0]);
             else if (s.Kind == "reference") { gen = bh.Add("hkbReferencePoseGenerator", 80); bh.Str(gen, 56, "RefPose" + i); }
+            // an hkbClipGenerator (name +56, animationName +72, mode +114 = 0 SINGLE_PLAY, crops and start time 0) playing the
+            // clip file Sequences[0], relative to the project's folder
+            else if (s.Kind == "clip") { gen = bh.Add("hkbClipGenerator", 120); bh.Str(gen, 56, "Clip" + i).Str(gen, 72, s.Sequences[0]); }
             else
             {
                 gen = bh.Add("hkbBlenderGenerator", 112); bh.Str(gen, 56, "Blend" + i).I8(gen, 92, (sbyte)(s.SubtractLastChild ? 1 : 0));

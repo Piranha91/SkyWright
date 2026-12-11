@@ -384,6 +384,76 @@ static partial class MotionProof
             return (m.Status == "refused" && m.Reason == "quaternion key 2 (time 0.5) on 'N1' (sequence 'Turn') has zero length" + Cannot, $"{m.Status}: {m.Reason}");
         });
 
+        // Review RS4-5 (chunk S4c, 2026-12-11): a Havok clip with unusable data. Fixture: ChainNif's N1 carrying the quad in y = 0 from
+        // x 99 to 101, z -1..1; a behaviour graph with one clip state playing meshes\Lab\{name}Anim.hkx (an hkaSplineCompressedAnimation,
+        // one track bound to the skeleton's one bone N1, one block of frames 0 and 1, frame duration and duration 1 s). Its translation
+        // x is a degree-1 spline from 0 to 100 (knots 0 0 1 1, 1-byte control points 0 and 255), y a spline from yLo to yHi; scale is
+        // 1, or x static. Entered as S4's cases: MemberMotion.Read, Region at the default 0.5 u target, SweptGeometry.Contact; the
+        // partner a cube of half 0.5. On clean data the quad's x span is 99 + 100t .. 101 + 100t: it crosses the cube at (150, 0, 0)
+        // for t in [0.485, 0.515] and never comes within 49 u of the cube at (150, 50, 0).
+        static byte[] ClipBlock(float yLo = 0, float yHi = 0, byte[]? knots = null, float? scaleX = null)
+        {
+            // mask: quantization (positions and scales 1 byte per scalar, rotations THREECOMP40), positions x and y spline,
+            // no rotation (identity), scale x static or none
+            var b = new List<byte> { 4, 0x30, 0x00, (byte)(scaleX is null ? 0 : 0x01) };
+            b.AddRange(BitConverter.GetBytes((ushort)1)); b.Add(1); b.AddRange(knots ?? [0, 0, 1, 1]);
+            while (b.Count % 4 != 0) b.Add(0);
+            foreach (var v in new[] { 0f, 100f, yLo, yHi }) b.AddRange(BitConverter.GetBytes(v));
+            b.AddRange(new byte[] { 0, 0, 255, 255 });   // control points (x, y): (0, 0) then (255, 255)
+            if (scaleX is { } s) b.AddRange(BitConverter.GetBytes(s));
+            return b.ToArray();
+        }
+        static byte[] SplineClip(byte[] block)
+        {
+            // hkaSplineCompressedAnimation at the offsets HavokAnimation.Decode reads: type 5 (+16), duration (+20), tracks (+24),
+            // float tracks (+28), frames (+56), blocks (+60), max frames per block (+64), mask bytes (+68), frame duration (+80),
+            // block offsets (+88, block 0 at 0), data (+152), endian (+168, 0 little)
+            var h = new Hkx(); int a = h.Add("hkaSplineCompressedAnimation", 176);
+            h.I32(a, 16, 5).F32(a, 20, 1f).I32(a, 24, 1).I32(a, 28, 0).I32(a, 56, 2).I32(a, 60, 1).I32(a, 64, 2).I32(a, 68, 4).F32(a, 80, 1f);
+            h.StructArray(a, 88, 4, 1, new byte[4]).StructArray(a, 152, 1, block.Length, block);
+            return h.Save();
+        }
+        (string Decision, string Detail) ClipContact(string name, byte[] block, Vector3 partner)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", MrQuadY0(99, 101, -1, 1), false)], []);
+            var files = GraphFiles(name, [new FxState("Play", "clip", [$"{name}Anim.hkx"])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]);
+            files[$@"meshes\Lab\{name}Anim.hkx"] = SplineClip(block);
+            var read = Files(files);
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (model.Status, model.Reason ?? model.Status);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (region.Status, region.Reason ?? region.Status);
+            var d = SweptGeometry.Contact(region, Cube(partner.X, partner.Y, partner.Z, 0.5f), null, true);
+            return (d.Decision, $"verdict={d.Decision}, time={d.Time}, samples={region.Samples.Count}, max delta={F(region.MaxDelta)}, "
+                              + $"converged={region.Converged}, width={F(d.Width)}, reason={d.Reason}");
+        }
+        const string ClipCannot = ", so SkyWright cannot tell where the node moves; fix or re-export the clip";
+        Case(check, "S4c-1a clean Havok clip, partner at (150, 0, 0) on the sweep (control: the fixture moves): witness", () =>
+        {
+            var (decision, detail) = ClipContact("S4cOn", ClipBlock(), new(150, 0, 0));
+            return (decision == "witness", detail);
+        });
+        Case(check, "S4c-1b clean Havok clip, partner at (150, 50, 0) out of reach (control): never", () =>
+        {
+            var (decision, detail) = ClipContact("S4cOff", ClipBlock(), new(150, 50, 0));
+            return (decision == "never", detail);
+        });
+        Case(check, "S4c-1c a Havok clip whose translation y is NaN: refused, naming the node, the clip and the frames", () =>
+        {
+            var (decision, detail) = ClipContact("S4cNan", ClipBlock(float.NaN, float.NaN), new(150, 0, 0));
+            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4cNanAnim.hkx' (frames 0 to 1) is not a finite number" + ClipCannot, detail);
+        });
+        Case(check, "S4c-1d a Havok clip whose scale is infinite: refused, naming the node, the clip and the frames", () =>
+        {
+            var (decision, detail) = ClipContact("S4cInf", ClipBlock(scaleX: float.PositiveInfinity), new(150, 0, 0));
+            return (decision == "refused" && detail == @"Scale of node 'N1' in clip 'meshes\Lab\S4cInfAnim.hkx' (frames 0 to 1) is not a finite number" + ClipCannot, detail);
+        });
+        Case(check, "S4c-1e a Havok clip whose spline knots go backwards (0 1 0 1): refused, naming the node, the clip and the frame", () =>
+        {
+            var (decision, detail) = ClipContact("S4cBack", ClipBlock(knots: [0, 1, 0, 1]), new(150, 0, 0));
+            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4cBackAnim.hkx' (frame 0) has a spline knot earlier than the knot before it (frame 1)" + ClipCannot, detail);
+        });
+
         // Review RS1-6 (chunk S1b, 2026-12-11): the blend slerp arm's angle (MemberMotion.Blend.cs, MixSource) and a several-key clip
         // through the routing production gives a member that is not clip-only.
         //

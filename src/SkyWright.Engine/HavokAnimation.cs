@@ -24,11 +24,25 @@ public readonly record struct HavokTrackSample(Vector3 Translation, Quaternion R
 /// translation change and the largest rotation angle (radians) and scale change, from the B-spline control hull.</summary>
 public readonly record struct HavokTrackBound(float Translation, float Angle, float Scale);
 
-/// <summary>Status <c>decoded</c> or <c>refused</c> (Reason names the unsupported part).</summary>
+/// <summary>A clip track's unusable data, found where the clip is decoded: the channel (Translation, Rotation, Scale), the frames
+/// it affects, and what is wrong in plain words. The reader that knows the track's bone words the sentence.</summary>
+public sealed record HavokTrackFault(int Track, string Channel, int FirstFrame, int LastFrame, string Fault)
+{
+    string Frames => FirstFrame == LastFrame ? $"frame {FirstFrame}" : $"frames {FirstFrame} to {LastFrame}";
+    /// <summary>The refusal without the bone's name (track numbered from 0, as the clip stores it).</summary>
+    public string Reason => $"{Channel} of track {Track} ({Frames}) {Fault}";
+    /// <summary>The refusal naming the node the track drives and the clip file.</summary>
+    public string Sentence(string clip, string node) =>
+        $"{Channel} of node '{node}' in clip '{clip}' ({Frames}) {Fault}, so SkyWright cannot tell where the node moves; fix or re-export the clip";
+}
+
+/// <summary>Status <c>decoded</c> or <c>refused</c> (Reason names the unsupported part; Fault the unusable track data, if that
+/// is why).</summary>
 public sealed class HavokClip
 {
     public string Status { get; init; } = "refused";
     public string? Reason { get; init; }
+    public HavokTrackFault? Fault { get; init; }
     public float Duration { get; init; }
     public float FrameDuration { get; init; }
     public int Frames { get; init; }
@@ -365,6 +379,10 @@ public static class HavokAnimation
             }
             if (map.Count == 0) map = Enumerable.Range(0, tracks).ToList();
             if (map.Count != tracks) return Refuse($"binding maps {map.Count} tracks, the clip has {tracks}");
+            if (!(NifMotionKeys.Finite(duration, frameDuration) && duration >= 0 && frameDuration >= 0))
+                return Refuse($"the clip's duration ({duration}) or frame duration ({frameDuration}) is not a usable number");
+            if (TrackFault(blocks, maxFpb - 1) is { } fault)
+                return new HavokClip { Status = "refused", Reason = fault.Reason, Fault = fault, TransformTracks = tracks, TrackToBone = map };
             return new HavokClip
             {
                 Status = "decoded", Duration = duration, FrameDuration = frameDuration, Frames = numFrames, Blocks = numBlocks,
@@ -373,6 +391,34 @@ public static class HavokAnimation
             };
         }
         catch (HavokFormatException ex) { return Refuse(ex.Message); }
+    }
+
+    /// <summary>The first decoded track value the sampler and the bound cannot use: spline knots that go backwards (the B-spline
+    /// is then not a blend of its control points, so the control hull bounds nothing), or a control point or static value that is
+    /// not a finite number. Checked after dequantisation, on the values Sample and Bound read. Frames are the clip's (block b starts
+    /// at frame b x framesPerBlock); a control point i affects the frames of knots i to i + degree + 1.</summary>
+    static HavokTrackFault? TrackFault(HavokSplineTrack[][] blocks, int framesPerBlock)
+    {
+        for (int b = 0; b < blocks.Length; b++)
+            for (int k = 0; k < blocks[b].Length; k++)
+            {
+                var tr = blocks[b][k];
+                int f0 = b * framesPerBlock;
+                foreach (var (name, ch) in new[] { ("Translation", tr.Position), ("Rotation", tr.Rotation), ("Scale", tr.Scale) })
+                {
+                    if (ch.Knots is { } kn)
+                    {
+                        int j = NifMotionKeys.FirstEarlier(kn, x => x);
+                        if (j > 0) return new(k, name, f0 + kn[j], f0 + kn[j], $"has a spline knot earlier than the knot before it (frame {f0 + kn[j - 1]})");
+                        for (int i = 0; i < ch.Cps.Length; i++)
+                            if (!NifMotionKeys.Finite(ch.Cps[i].X, ch.Cps[i].Y, ch.Cps[i].Z, ch.Cps[i].W))
+                                return new(k, name, f0 + kn[Math.Min(i, kn.Length - 1)], f0 + kn[Math.Min(i + ch.Degree + 1, kn.Length - 1)], "is not a finite number");
+                    }
+                    else if (!NifMotionKeys.Finite(ch.Constant.X, ch.Constant.Y, ch.Constant.Z, ch.Constant.W))
+                        return new(k, name, f0, f0 + framesPerBlock, "is not a finite number");
+                }
+            }
+        return null;
     }
 
     /// <summary>Read the skeleton file named by a character's rigName.</summary>

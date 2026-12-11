@@ -56,6 +56,19 @@ public static class NifMotionKeys
     internal static bool BeforeJump<TKey>(List<TKey> keys, Func<TKey, float> time, int i, float t) =>
         time(keys[i]) == t && i + 1 < keys.Count && time(keys[i + 1]) == t;
 
+    /// <summary>The value check both motion readers share (NIF keys in NifMotion.KeyValueProblem, Havok clip tracks in
+    /// HavokAnimation.Decode): every component is a finite number. Each reader words its own sentence.</summary>
+    internal static bool Finite(float x, float y = 0, float z = 0, float w = 0) =>
+        float.IsFinite(x) && float.IsFinite(y) && float.IsFinite(z) && float.IsFinite(w);
+
+    /// <summary>The time-order check both motion readers share: the index of the first item whose time is earlier than the one
+    /// before it, or -1. Equal times are allowed (a NIF jump; a Havok knot of multiplicity).</summary>
+    internal static int FirstEarlier<T>(IReadOnlyList<T> items, Func<T, float> time)
+    {
+        for (int i = 1; i < items.Count; i++) if (time(items[i]) < time(items[i - 1])) return i;
+        return -1;
+    }
+
     /// <summary>True when keys[i] is shown somewhere on an interval starting at t0: it lies after t0, or it is the LAST key at t0.
     /// Just after t0 the evaluator runs from the last key at t0 (at the first key time, key 0 is given at t0 itself and is taken as
     /// the value at t0), so an earlier key at an interior t0 is never shown on the interval and is not taken.</summary>
