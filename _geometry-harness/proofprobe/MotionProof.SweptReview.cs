@@ -1539,6 +1539,57 @@ static partial class MotionProof
             return (meets && r.Status == "uncertified", detail);
         });
 
+        // Review RS12-1 (chunk S12b, 2026-12-11; RS6c-4): a sequence the graph plays whose transform block on N1 is not a keyed
+        // NiTransformInterpolator was skipped, so N1 stayed at its stored pose for the render shapes and the particle model: a false
+        // never. Fixture: ChainNif's mesh with a sequence "Turn" whose one block (controller type NiTransformController) drives N1; a
+        // behaviour graph with one sequence state playing Turn. Variants: the block's interpolator a NiPathInterpolator (position keys
+        // linear (0, 0, 0) -> (100, 0, 0) over [0, 1]), a key-less NiTransformInterpolator posed at (100, 0, 0), or the keyed
+        // NiTransformInterpolator x 0 -> 100 (the control). Partner a cube of half 0.5 at (110, 0, 0), reached only in the moved pose.
+        const string S12bUnread = ", which the behaviour-graph reader does not read, so SkyWright cannot tell where the node moves; re-export that sequence with keyed transform interpolators";
+        byte[] S12bSeqNif(string name, string kind, bool sparks)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], [("Turn", [new FxKeys("N1", X0: 0, X1: 100)], CycleType.CYCLE_CLAMP)]);
+            if (sparks) nif = S12Sparks(nif, "N1");
+            if (kind == "keyed") return nif;
+            var f = Load(nif);
+            var seq = f.Blocks.OfType<NiControllerSequence>().Single();
+            var cb = seq.ControlledBlocks[0];
+            NiInterpolator interp = kind == "path"
+                ? new NiPathInterpolator { PathData = new(f.AddBlock(new NiPosData { Data = VG(KeyType.LINEAR_KEY, (0f, Vector3.Zero), (1f, new Vector3(100, 0, 0))) })), PercentData = new(-1) }
+                : new NiTransformInterpolator { Data = new(-1), Transform = new NiQuatTransform { Translation = new Vector3(100, 0, 0), Rotation = Raw(Quaternion.Identity), Scale = 1f } };
+            cb.Interpolator = new(f.AddBlock(interp));
+            seq.ControlledBlocks[0] = cb;
+            return Save(f, $"S12b {kind}");
+        }
+        (bool Meets, ReachRegion Region, string Detail) S12bSeq(string name, string kind, bool sparks) =>
+            S12Reach(S12bSeqNif(name, kind, sparks), Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"])])), S12Cube(110, 0, 0, 0.5f));
+        // 2a: the path block, no particle system: refused with the reader's sentence. Before S12b-2: certified at the stored pose, never.
+        Case(check, "S12b-2a a graph sequence drives N1 with a NiPathInterpolator: refused by name, not the stored-pose never", () =>
+        {
+            var (_, r, detail) = S12bSeq("S12bPath", "path", false);
+            return (r.Status == "refused" && r.Reason == "sequence 'Turn' drives node 'N1' with a NiPathInterpolator" + S12bUnread, detail);
+        });
+        // 2b: the reviewer's case, the path block with Sparks on N1: refused (the particle model, with no motion reading, refuses a chain
+        // a transform block names). Before S12b-2: never.
+        Case(check, "S12b-2b the same path block with particles on N1: refused, not never", () =>
+        {
+            var (_, r, detail) = S12bSeq("S12bPathP", "path", true);
+            return (r.Status == "refused" && r.Reason == "particles 'Sparks': the particle system's node chain is animated (a moving emitter is not bounded)", detail);
+        });
+        // 2c: a key-less NiTransformInterpolator posed at (100, 0, 0), N1 stored at the origin: refused by name. Before S12b-2: never.
+        Case(check, "S12b-2c a graph sequence poses N1 with a key-less interpolator away from its stored pose: refused by name", () =>
+        {
+            var (_, r, detail) = S12bSeq("S12bPose", "pose", false);
+            return (r.Status == "refused" && r.Reason == "sequence 'Turn' drives node 'N1' with a NiTransformInterpolator with no keys whose pose is not the node's stored one" + S12bUnread, detail);
+        });
+        // 2d (control): the keyed NiTransformInterpolator x 0 -> 100 with Sparks on N1: met, the particle part's digits unchanged.
+        Case(check, "S12b-2d control: a keyed graph sequence with particles on N1: met, digits unchanged", () =>
+        {
+            var (meets, r, detail) = S12bSeq("S12bKeyed", "keyed", true);
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            return (meets && r.Status == "uncertified" && part is not null && S12B(part.Box) == "(-15.539430618286133, -15.539430618286133, -15.539430618286133)..(215.53944396972656, 15.539430618286133, 15.539430618286133)", detail);
+        });
+
         // Controls, green before and after with the same digits.
         // 2a: 1a's graph and clip with Sparks on the root (no source drives it). The particle part is the cube of half 1 grown by
         // 11.41421: every face at +-12.4142136 (1e-5).

@@ -315,7 +315,10 @@ public static partial class NifMotion
     // last knot (admitted as rounding) samples the last pose, not an extrapolation outside the bounded hull (CB1-2).
     // nif_motion_v6 (2026-12-11): the Havok reader admits a clip's duration at most 2 float steps past its last knot, not 4; a clip
     // 3 or 4 steps past is now refused (S4g-2, commit 316a6002, which narrowed the admission without bumping this string).
-    public const string PolicyVersion = "nif_motion_v6";
+    // nif_motion_v7 (2026-12-11): a transform block a behaviour graph plays with an interpolator the reader does not read (a path or
+    // B-spline interpolator), or with a key-less NiTransformInterpolator posed away from the node's stored local, is refused by name
+    // instead of skipped (review RS12-1, RS6c-4; chunk S12b).
+    public const string PolicyVersion = "nif_motion_v7";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -400,6 +403,34 @@ public static partial class NifMotion
                     return ("Translation", i, tk[i].Time, "is not a finite number");
         }
         return Floats("Scale", kd.Scales);
+    }
+
+    /// <summary>S12b (review RS12-1, RS6c-4): the refusal of a transform block a behaviour graph plays that the reader does not read.</summary>
+    internal static string GraphUnread(string sequence, string node, string what) =>
+        $"sequence '{sequence}' drives node '{node}' with {what}, which the behaviour-graph reader does not read, so SkyWright cannot tell where "
+        + "the node moves; re-export that sequence with keyed transform interpolators";
+
+    /// <summary>Whether a key-less transform interpolator's pose is the node's stored local: each channel the file leaves unset (its
+    /// TRS flag false, or the float maximum NIF writes for "not set") keeps the stored value; a set channel must equal it (rotation rows
+    /// to 1e-5 each, translation and scale to 1e-5 relative).</summary>
+    static bool PoseIsStored(NiflySharp.Structs.NiQuatTransform p, NodeXf stored)
+    {
+        static bool Unset(float x) => !float.IsFinite(x) || Math.Abs(x) >= 3.0e38f;
+        bool Valid(int i) => p.TRSValid is not { } v || v.Length <= i || v[i] != false;
+        if (Valid(0) && !(Unset(p.Translation.X) || Unset(p.Translation.Y) || Unset(p.Translation.Z)))
+            if (Vector3.Distance(p.Translation, stored.T) > 1e-5f * (1 + stored.T.Length())) return false;
+        if (Valid(1) && !(Unset(p.Rotation.X) || Unset(p.Rotation.Y) || Unset(p.Rotation.Z) || Unset(p.Rotation.W)))
+        {
+            // the same conversion keyed rotations take (FromNifly, QuaternionRows), compared entry by entry with the stored rows
+            var q = NifMotionKeys.FromNifly(p.Rotation);
+            if (!(q.Length() > 0)) return false;
+            var r = NifMotionKeys.QuaternionRows(Quaternion.Normalize(q));
+            float[] a = { r.M11, r.M12, r.M13, r.M21, r.M22, r.M23, r.M31, r.M32, r.M33 };
+            float[] b = { stored.R.M11, stored.R.M12, stored.R.M13, stored.R.M21, stored.R.M22, stored.R.M23, stored.R.M31, stored.R.M32, stored.R.M33 };
+            for (int i = 0; i < 9; i++) if (Math.Abs(a[i] - b[i]) > 1e-5f) return false;
+        }
+        if (Valid(2) && !Unset(p.Scale) && Math.Abs(p.Scale - stored.S) > 1e-5f * (1 + Math.Abs(stored.S))) return false;
+        return true;
     }
 
     /// <summary>The refusal of a node's keyframe data (a key type the evaluator does not read, or a key it cannot interpret), one
@@ -775,12 +806,23 @@ public static partial class NifMotion
             foreach (var cb in seq.ControlledBlocks ?? new())
             {
                 int ii = cb.Interpolator?.Index ?? -1;
-                if (ii < 0 || rig.Nif.Blocks[ii] is not NiTransformInterpolator ti) continue;
-                if (ti.Data?.Index is int di && di >= 0 && rig.Nif.Blocks[di] is NiKeyframeData kd)
+                if (ii < 0 || ii >= rig.Nif.Blocks.Count) continue;
+                var interp = rig.Nif.Blocks[ii];
+                string ctype = cb.ControllerType?.ToString() ?? "";
+                string node = cb.NodeName?.ToString() ?? "";
+                // S12b (review RS12-1, RS6c-4): a transform block the graph plays is read, or refused by name; never skipped (a skipped
+                // block left its node at the stored pose: a false never for the render shapes and the particle model alike)
+                bool transform = ctype.Contains("Transform", StringComparison.Ordinal) || ctype.Contains("Keyframe", StringComparison.Ordinal) || interp is NiTransformInterpolator;
+                if (!transform) continue;
+                if (interp is not NiTransformInterpolator ti) return GraphUnread(seqName, node, $"a {interp.GetType().Name}");
+                if (ti.Data?.Index is int di && di >= 0 && di < rig.Nif.Blocks.Count && rig.Nif.Blocks[di] is NiKeyframeData kd)
                 {
                     if (KeyRefusal(kd, $"{cb.NodeName}", $"sequence '{seqName}'") is { } bad) return bad;
-                    src.Data[cb.NodeName?.ToString() ?? ""] = kd;
+                    src.Data[node] = kd;
                 }
+                // a key-less interpolator poses its node at its own value: allowed only where that is the node's stored local
+                else if (rig.NodeByName.TryGetValue(node, out var pn) && !PoseIsStored(ti.Transform, rig.Stored(pn, false)))
+                    return GraphUnread(seqName, node, "a NiTransformInterpolator with no keys whose pose is not the node's stored one");
             }
             if (src.Data.Count > 0) rig.Sources[src.Animation.Id] = src;
             return null;
