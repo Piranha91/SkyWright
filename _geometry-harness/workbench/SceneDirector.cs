@@ -77,6 +77,9 @@ internal static class SceneDirector
     internal const double PumpEveryMs = 30;
 
     internal static bool HasPending => _pending is not null;
+    /// <summary>RC1-4: another scene has been asked for and has not landed yet (a rebuild on any load order, or the next
+    /// cell of the running build); the scene shown is closing.</summary>
+    internal static bool Waiting => _pending is not null || _next is not null;
     /// <summary>Requests answered by the scene already shown (its own cell, or one drawn beside it), with no rebuild.</summary>
     internal static int Reused { get; private set; }
     /// <summary>Why the last request on an open scene rebuilt instead of reusing it; null when it reused it.</summary>

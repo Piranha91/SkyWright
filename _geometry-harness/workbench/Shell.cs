@@ -1500,10 +1500,11 @@ internal static class Shell
 
     /// <summary>Draw a navmesh's versions in the shown scene and say what was drawn. Codex Q9: drawn only while
     /// <paramref name="h"/> is the scene shown and it still answers the request the comparison was asked with, so a late
-    /// read never draws over, or re-words the banner of, a cell opened meanwhile.</summary>
+    /// read never draws over, or re-words the banner of, a cell opened meanwhile; RC1-4: nor of a cell asked for that has
+    /// not landed yet ("Loading cell B." stays).</summary>
     internal static async Task<string> ShowNav(WorkbenchHost h, NavAsk ask)
     {
-        bool Wanted() => ReferenceEquals(Current, h) && ReferenceEquals(SceneDirector.Showing, ask.For);
+        bool Wanted() => ReferenceEquals(Current, h) && ReferenceEquals(SceneDirector.Showing, ask.For) && !SceneDirector.Waiting;
         try { return await h.ShowNavVersionsAsync(ask.Nav, ask.First, ask.Second, ask.StandIn, Wanted); }   // the banner and the landing line are set where they are drawn
         catch (Exception ex) when (ex is InvalidOperationException or IOException) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; return ex.Message; }
     }
