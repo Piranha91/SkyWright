@@ -63,6 +63,7 @@ public static partial class SelfTestFinalize
         foreach (var c in L(commands["cases"]).Select(D)) BundleCommandCase(c, commands);
         DefaultBundleCase(commands);
         OrderChoiceCases(L(ka["order"]));
+        OrderHeaderCases();
         FileVocabularyCases(D(ka["files"]));
         TextRuleCases(D(ka["text"]));
         WalkCases(D(ka["walk"]));

@@ -8,11 +8,28 @@ namespace RunControl;
 /// bundle's `order` statement was written by and is not called here.</summary>
 public static class OrderChoice
 {
-    /// <summary>One plugin's header facts: its direct masters, and the master flag as recorded (any JSON value).</summary>
-    public sealed record Head(IReadOnlyList<string> Masters, object? Master);
+    /// <summary>One plugin's header facts: its direct masters, and the master flag as recorded (any JSON value).
+    /// <see cref="Unread"/> (Codex Q31): the plugin, this one or a master in its chain, whose header was not read, so
+    /// these facts do not settle the order.</summary>
+    public sealed record Head(IReadOnlyList<string> Masters, object? Master)
+    {
+        public string? Unread { get; init; }
 
-    /// <summary>forced: true, false, or null when a header fact is missing (then missing says which).</summary>
-    public sealed record Choice(bool? Forced, string? Rule, string? LoadsFirst, string? Missing);
+        /// <summary>The record's read mark (MastersRead): false when the header was recorded as not read, null in an
+        /// older record that does not say.</summary>
+        public bool? ReadMark { get; init; }
+    }
+
+    /// <summary>forced: true, false, or null when a header fact is missing (then missing says which, and
+    /// <see cref="Unread"/> names the plugin whose header was not read, when that is why).</summary>
+    public sealed record Choice(bool? Forced, string? Rule, string? LoadsFirst, string? Missing)
+    {
+        public string? Unread { get; init; }
+    }
+
+    /// <summary>Codex Q31: why nothing is said when a header the answer rests on was not read, as a clause.</summary>
+    public static string UnreadClause(string plugin, string a, string b) =>
+        $"the header of {plugin} was not read, so SkyWright cannot tell whether the order of {a} and {b} is a choice; scan again";
 
     /// <summary>A master file as the game loads it: the ESM flag, or the .esm/.esl extension (an ESL flag alone does not).</summary>
     public static bool IsMasterFile(string name, Head? head)
@@ -27,6 +44,9 @@ public static class OrderChoice
         string la = PyText.Lower(a), lb = PyText.Lower(b);
         heads.TryGetValue(la, out var ha);
         heads.TryGetValue(lb, out var hb);
+        // Codex Q31: an unread header gives no master list and no flags, so neither "free" nor "forced" is known
+        if ((ha?.Unread ?? hb?.Unread) is { } unread)
+            return new Choice(null, null, null, UnreadClause(unread, a, b)) { Unread = unread };
         if (ha == null || hb == null)
         {
             var gone = new List<string>();

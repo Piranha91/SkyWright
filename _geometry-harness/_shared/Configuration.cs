@@ -114,7 +114,12 @@ public sealed record ConfigPlugin(string Name, string Path, string Sha256, long 
     /// with no mark, showing what only a read header gives (a master listed, or the master or light flag). An empty list with
     /// neither is never taken as "no masters".</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool MastersKnown => MastersRead ?? (Masters is { Count: > 0 } || MasterFlag || LightFlag);
+    public bool MastersKnown => Known(MastersRead, Masters, MasterFlag, LightFlag);
+
+    /// <summary>The rule of <see cref="MastersKnown"/> for header facts held outside a ConfigPlugin (a probe emit's
+    /// Configuration.Plugins row as JSON, read by runcontrol's order step).</summary>
+    public static bool Known(bool? read, IReadOnlyList<string>? masters, bool masterFlag, bool lightFlag) =>
+        read ?? (masters is { Count: > 0 } || masterFlag || lightFlag);
 }
 
 /// <summary>One asset provider in the view: a mod folder in MO2 priority order (top = highest, first in the list), or the

@@ -76,6 +76,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does any record of a plugin file refer to a given object (its FormID through the plugin's masters, compressed records and script properties included)?](#tool-refscan) — `refscan`
 - [Does blockprobe --rows write every route-cut row its listing states, uncapped, with the passage share the rule states?](#tool-_geometry-harness-tests-test_route_cut_rows.py) — `_geometry-harness/tests/test_route_cut_rows.py`
 - [Does buildlayout.py's fallback marker equal the one the build writes, and do its paths exist in that build?](#tool-_geometry-harness-tests-test_buildlayout.py) — `_geometry-harness/tests/test_buildlayout.py`
+- [Does bundleenrich withhold a free or forced order when a header the answer rests on was not read?](#tool-_geometry-harness-tests-test_order_headers.py) — `_geometry-harness/tests/test_order_headers.py`
 - [Does contactprobe --reverse-of give the full reverse's emit, refuse a baseline emit that is not this run's own, and does conflictdiff refuse contactprobe emits (sweep, --terrain or --empty-space) measured under different or unknown rules, or of another mode?](#tool-_geometry-harness-tests-test_contact_reverse.py) — `_geometry-harness/tests/test_contact_reverse.py`
 - [Does contactprobe take the fast memory route when the memory is there, lean under a limit or when other programs hold the memory (warning by name, unattended default recorded), stop with exit 5 under --memory-route ask, and leave no emit or rows behind when it refuses or runs out of memory?](#tool-_geometry-harness-tests-test_contact_memory_route.py) — `_geometry-harness/tests/test_contact_memory_route.py`
 - [Does corridorprobe find a --plugin that lives in a mod folder, and refuse one it cannot find or read in one sentence?](#tool-_geometry-harness-tests-test_corridorprobe_plugin_lookup.py) — `_geometry-harness/tests/test_corridorprobe_plugin_lookup.py`
@@ -1281,6 +1282,21 @@ Inputs: The Release navownprobe; NavRepairFixture laid out as an MO2 instance.
 Outputs: Assertion results for: Does navownprobe count a link into a deleted navmesh, emit mod deletions, judge border links by their geometry, find navmesh left on moved ground, and plan a relink that refuses an ambiguous match?
 
 Source: [_geometry-harness/tests/test_navmesh_repair_rules.py](../_geometry-harness/tests/test_navmesh_repair_rules.py) — `Known answers for the navmesh repair rules and the relink plan (C2450-C2489), on navownprobe/NavRepairFixture.cs.`
+
+
+<a id="tool-_geometry-harness-tests-test_order_headers.py"></a>
+
+### _geometry-harness/tests/test_order_headers.py
+
+**Does bundleenrich withhold a free or forced order when a header the answer rests on was not read?**
+
+Qualify a change to bundleenrich.recorded_plugin_headers, pair_headers or order_choice, beside runcontrol's order step (--names-self-test).
+
+Inputs: The harness Python modules; a made-up bundle written to a temporary folder.
+
+Outputs: Assertion results for: Does bundleenrich withhold a free or forced order when a header the answer rests on was not read?
+
+Source: [_geometry-harness/tests/test_order_headers.py](../_geometry-harness/tests/test_order_headers.py) — `the pair's order is not called free when a header it rests on was not read`
 
 
 <a id="tool-_geometry-harness-tests-test_order_input_refusal.py"></a>

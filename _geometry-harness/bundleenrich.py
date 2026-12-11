@@ -115,9 +115,16 @@ def recorded_plugin_headers(d: Path, manifest: dict) -> dict:
             continue
         seen.add(e.get("armId"))
         for x in rows:
-            out.setdefault((str(x["Name"]).lower(), str(x["Sha256"]).lower()), {
-                "name": x["Name"], "sha256": str(x["Sha256"]).lower(), "masters": [str(m) for m in x["Masters"]],
-                "master": x.get("MasterFlag"), "light": x.get("LightFlag"), "source": e["path"]})
+            head = {"name": x["Name"], "sha256": str(x["Sha256"]).lower(), "masters": [str(m) for m in x["Masters"]],
+                    "master": x.get("MasterFlag"), "light": x.get("LightFlag"), "source": e["path"]}
+            # Codex Q31: a header recorded as not read, or an older record that does not show a read one, is marked
+            # unread: its empty list is not "no masters". The rule is ConfigPlugin.Known's (_shared/Configuration.cs),
+            # kept the same here in one commit with runcontrol's order step (a stated debt: Python holds a second copy)
+            read = x.get("MastersRead")
+            if not (read if isinstance(read, bool) else bool(x["Masters"] or x.get("MasterFlag") or x.get("LightFlag"))):
+                head["unread"] = x["Name"]
+                head["readMark"] = read if isinstance(read, bool) else None
+            out.setdefault((str(x["Name"]).lower(), str(x["Sha256"]).lower()), head)
     return out
 
 
@@ -144,21 +151,58 @@ def pair_headers(d: Path, manifest: dict, plan: dict, pair: list, recorded: dict
         for q in plugins_:
             if isinstance(q, dict) and str(q.get("name") or "").lower() in {p.lower() for p in pair}:
                 want.setdefault(str(q["name"]).lower(), q)
-    out = {}
-    for low_, q in want.items():
+    # every plugin of the setups, first met, for a master's own facts (Codex Q31)
+    setup = {}
+    for plugins_ in sources:
+        for q in plugins_:
+            if isinstance(q, dict):
+                setup.setdefault(str(q.get("name") or "").lower(), q)
+
+    def facts(low_, q):
+        """The recorded facts for these bytes, else the file's header read at them, else None; a record marked unread
+        is re-read at the recorded bytes and stays unread when that read fails."""
         sha_ = str(q.get("sha256") or "").lower()
         rec = recorded.get((low_, sha_))
-        if rec is not None:
-            out[low_] = dict(rec)
-            continue
+        if rec is not None and "unread" not in rec:
+            return dict(rec)
         path = q.get("path")
         try:
             if path and Path(path).is_file() and sha(Path(path)) == sha_:
                 h = evalbase.plugin_header(path)
-                out[low_] = {"name": q["name"], "sha256": sha_, "masters": h["masters"], "master": h["esm"],
-                             "light": h["esl"], "source": "header at the recorded bytes"}
+                return {"name": q["name"], "sha256": sha_, "masters": h["masters"], "master": h["esm"],
+                        "light": h["esl"], "source": "header at the recorded bytes"}
         except (OSError, ValueError, evalbase.Refusal):
+            pass
+        return dict(rec) if rec is not None else None
+
+    def unread_in_chain(head):
+        """Codex Q31: the first master in the plugin's chain whose header was recorded as not read, else None; a master
+        the bundle holds no facts for, or holds in an older record that does not say, is not followed."""
+        seen, todo = set(), [str(m).lower() for m in head.get("masters") or []]
+        while todo:
+            m = todo.pop(0)
+            if m in seen or m not in setup:
+                continue
+            seen.add(m)
+            rec = recorded.get((m, str(setup[m].get("sha256") or "").lower()))
+            if rec is None or ("unread" in rec and rec.get("readMark") is not False):
+                continue
+            h = rec if "unread" not in rec else facts(m, setup[m])
+            if "unread" in h:
+                return h["unread"]
+            todo += [str(n).lower() for n in h.get("masters") or []]
+        return None
+
+    out = {}
+    for low_, q in want.items():
+        head = facts(low_, q)
+        if head is None:
             continue
+        if "unread" not in head:
+            u = unread_in_chain(head)
+            if u is not None:
+                head["unread"] = u
+        out[low_] = head
     return out
 
 
@@ -169,6 +213,12 @@ def order_choice(pair: list, heads: dict) -> dict:
     plugin's header facts, nothing is said: {forced: None, missing: [...]}."""
     a, b = pair
     ha, hb = heads.get(a.lower()), heads.get(b.lower())
+    # Codex Q31: an unread header gives no master list and no flags, so neither free nor forced is known
+    unread = (ha or {}).get("unread") or (hb or {}).get("unread")
+    if unread:
+        return {"pair": [a, b], "forced": None, "rule": None, "loadsFirst": None, "unread": unread,
+                "missing": [f"the header of {unread} was not read, so SkyWright cannot tell whether the order of {a} and "
+                            f"{b} is a choice; scan again"]}
     if ha is None or hb is None:
         gone = [x for x, h in ((a, ha), (b, hb)) if h is None]
         return {"pair": [a, b], "forced": None, "rule": None, "loadsFirst": None,

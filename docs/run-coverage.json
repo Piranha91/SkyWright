@@ -11142,6 +11142,27 @@
       ]
     },
     {
+      "id": "_geometry-harness/tests/test_order_headers.py",
+      "path": "_geometry-harness/tests/test_order_headers.py",
+      "kind": "script",
+      "answers": [
+        "Does bundleenrich withhold a free or forced order when a header the answer rests on was not read?"
+      ],
+      "useWhen": "Qualify a change to bundleenrich.recorded_plugin_headers, pair_headers or order_choice, beside runcontrol's order step (--names-self-test).",
+      "evidence": [
+        {
+          "path": "_geometry-harness/tests/test_order_headers.py",
+          "anchor": "the pair's order is not called free when a header it rests on was not read"
+        }
+      ],
+      "inputs": [
+        "The harness Python modules; a made-up bundle written to a temporary folder."
+      ],
+      "outputs": [
+        "Assertion results for: Does bundleenrich withhold a free or forced order when a header the answer rests on was not read?"
+      ]
+    },
+    {
       "id": "_geometry-harness/tests/test_navedit.py",
       "path": "_geometry-harness/tests/test_navedit.py",
       "kind": "script",

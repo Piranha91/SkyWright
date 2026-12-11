@@ -36,8 +36,13 @@ public static class OrderEnrichment
             foreach (var x in rows)
             {
                 var key = (PyText.Lower(Ev.Str(x["Name"])), PyText.Lower(Ev.Str(x["Sha256"])));
+                var masters = ((List<object?>)x["Masters"]!).Select(Ev.Str).ToList();
+                // Codex Q31: a header recorded as not read, or an older record that does not show a read one, is marked
+                // unread (ConfigPlugin.Known, the rule's one owner): its empty list is not "no masters"
+                var mark = x.Get("MastersRead") as bool?;
+                bool known = ConfigPlugin.Known(mark, masters, PyValue.Truthy(x.Get("MasterFlag")), PyValue.Truthy(x.Get("LightFlag")));
                 if (keys.Add(key))
-                    found.Add((key, new OrderChoice.Head(((List<object?>)x["Masters"]!).Select(Ev.Str).ToList(), x.Get("MasterFlag"))));
+                    found.Add((key, new OrderChoice.Head(masters, x.Get("MasterFlag")) { Unread = known ? null : Ev.Str(x["Name"]), ReadMark = mark }));
             }
         }
         return found;
@@ -58,18 +63,56 @@ public static class OrderEnrichment
                 string low = PyText.Lower(PyValue.Truthy(q.Get("name")) ? Ev.Str(q["name"]) : "");
                 if (pairLow.Contains(low) && !want.Any(w => w.low == low)) want.Add((low, q));
             }
+        // every plugin of the plan's setups, first met, for a master's own facts (Codex Q31)
+        var setup = new Dictionary<string, PyDict>(StringComparer.Ordinal);
+        foreach (var plugins in sources)
+            foreach (var q in plugins.OfType<PyDict>())
+                setup.TryAdd(PyText.Lower(PyValue.Truthy(q.Get("name")) ? Ev.Str(q["name"]) : ""), q);
         var heads = new Dictionary<string, OrderChoice.Head>(StringComparer.Ordinal);
         foreach (var (low, q) in want)
         {
-            string sha = PyText.Lower(PyValue.Truthy(q.Get("sha256")) ? Ev.Str(q["sha256"]) : "");
-            var rec = recorded.FirstOrDefault(r => r.key == (low, sha)).head;
-            if (rec != null) { heads[low] = rec; continue; }
-            if (!PyValue.Truthy(q.Get("path"))) continue;
-            string path = PyPath.Str(Ev.Str(q["path"]));
-            if (!File.Exists(path) || Hashing.Sha256FileOrNull(path) != sha) continue;
-            if (PluginHeader.TryRead(path) is { } h) heads[low] = new OrderChoice.Head(h.Masters, h.MasterFlag);
+            if (Facts(low, q, recorded) is not { } head) continue;
+            heads[low] = head.Unread == null && UnreadInChain(head, setup, recorded) is { } unread ? head with { Unread = unread } : head;
         }
         return heads;
+    }
+
+    /// <summary>One plugin's header facts for the bytes the setup names (q): the bundle's recorded ones, else the file's
+    /// header read at the recorded bytes, else null. A record marked unread is re-read at the recorded bytes and stays
+    /// unread when that read fails.</summary>
+    static OrderChoice.Head? Facts(string low, PyDict q, List<((string name, string sha) key, OrderChoice.Head head)> recorded)
+    {
+        string sha = PyText.Lower(PyValue.Truthy(q.Get("sha256")) ? Ev.Str(q["sha256"]) : "");
+        var rec = recorded.FirstOrDefault(r => r.key == (low, sha)).head;
+        if (rec is { Unread: null }) return rec;
+        if (!PyValue.Truthy(q.Get("path"))) return rec;
+        string path = PyPath.Str(Ev.Str(q["path"]));
+        if (!File.Exists(path) || Hashing.Sha256FileOrNull(path) != sha) return rec;
+        return PluginHeader.TryRead(path) is { } h ? new OrderChoice.Head(h.Masters, h.MasterFlag) : rec;
+    }
+
+    /// <summary>Codex Q31: the first master in the plugin's chain (its masters, theirs, and so on, as the setup's
+    /// recorded facts give them) whose header was recorded as not read, else null. A master the bundle holds no facts
+    /// for, or holds in an older record that does not say, is not followed, as before.</summary>
+    static string? UnreadInChain(OrderChoice.Head head, Dictionary<string, PyDict> setup,
+        List<((string name, string sha) key, OrderChoice.Head head)> recorded)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var todo = new Queue<string>(head.Masters.Select(PyText.Lower));
+        while (todo.Count > 0)
+        {
+            string m = todo.Dequeue();
+            if (!seen.Add(m) || !setup.TryGetValue(m, out var q)) continue;
+            string sha = PyText.Lower(PyValue.Truthy(q.Get("sha256")) ? Ev.Str(q["sha256"]) : "");
+            if (recorded.FirstOrDefault(r => r.key == (m, sha)).head is not { } rec) continue;   // no facts held: not followed
+            // a master in an older record that does not say whether its header was read is not followed, as before
+            // (scopeprobe's TargetFootprint.MasterHeaders lists such a master neither way); only a recorded unread one stops
+            if (rec.Unread != null && rec.ReadMark != false) continue;
+            var h = rec.Unread == null ? rec : Facts(m, q, recorded)!;   // an unread one is re-read at the recorded bytes
+            if (h.Unread != null) return h.Unread;
+            foreach (var n in h.Masters) todo.Enqueue(PyText.Lower(n));
+        }
+        return null;
     }
 
     // The plan's evaluated plugins by name.
@@ -108,7 +151,13 @@ public static class OrderEnrichment
             var recorded = RecordedHeaders(d, m);
             var heads = PairHeaders(d, m, plan, pair, recorded);
             var ch = OrderChoice.Decide(pair[0], pair[1], heads);
-            if (ch.Forced == null)
+            if (ch.Unread != null)   // Codex Q31: a header the answer rests on was not read
+                st = new PyDict
+                {
+                    ["status"] = "unknown", ["pair"] = names, ["rule"] = null,
+                    ["sentence"] = char.ToUpperInvariant(ch.Missing![0]) + ch.Missing[1..] + ".",
+                };
+            else if (ch.Forced == null)
                 st = new PyDict
                 {
                     ["status"] = "unknown", ["pair"] = names, ["rule"] = null,
