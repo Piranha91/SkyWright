@@ -226,6 +226,26 @@ def test_g14c_cli_writes_both_files_and_binds_to_an_evalrun_plan():
         assert r2.returncode == 2 and "not an arm of evalrun plan" in r2.stderr, r2.stderr
 
 
+def test_g14d_cli_with_no_evalcontrol_refuses_in_one_sentence():
+    # rejects: a missing switch-scope owner reaching the operator as a traceback and exit 1
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "census.json").write_text(json.dumps(census()), encoding="utf-8")
+        (t / "scope.json").write_text(json.dumps(SCOPE), encoding="utf-8")
+        scripts_dir(tmp)
+        missing = t.as_posix() + "/no-such-build/evalcontrol.exe"
+        env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(t / "runlog"), HOUSECARL_EVALCONTROL=missing)
+        r = subprocess.run([sys.executable, str(Path(HERE).parent / "flipplan.py"),
+                            "--arm", "patched", "Prof-P", str(t / "census.json"), "--scope", str(t / "scope.json"),
+                            "--scripts", str(t / "scripts"), "--out", str(t / "flip.json"),
+                            "--groups", str(t / "groups.json")], capture_output=True, text=True, env=env)
+        want = ("the switch-scope rule could not be asked: the houseCARL integration module's evalcontrol is not at "
+                + missing + "; build the module (scripts/build.ps1) or name evalcontrol.exe under the key evalcontrol"
+                " in the machine file.\n")
+        assert (r.returncode, r.stderr, r.stdout) == (2, want, ""), (r.returncode, r.stdout + r.stderr)
+        assert not (t / "flip.json").exists() and not (t / "groups.json").exists()
+
+
 def test_g18_paths_sending_the_same_calls_are_one_group():
     # rejects: a branch that flips nothing (an If with no switch call) doubling every group
     with tempfile.TemporaryDirectory() as tmp:

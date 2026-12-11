@@ -424,8 +424,11 @@ def main(argv=None) -> int:
             if unknown:
                 return refuse(f"--arm {', '.join(unknown)} is not an arm of evalrun plan {ep.get('planId')}: use the plan's arm ids.")
             binding = {"planId": ep.get("planId"), "checkId": CHECK_ID}
-        plan, doc = build(arms, scope, Path(a.scripts), neutral_cell=a.neutral_cell, binding=binding,
-                          canary_command=a.canary_command)
+        try:
+            plan, doc = build(arms, scope, Path(a.scripts), neutral_cell=a.neutral_cell, binding=binding,
+                              canary_command=a.canary_command)
+        except RuntimeError as ex:  # the switch-scope rule's owner, evalcontrol, missing or refusing: its sentence
+            return refuse(str(ex))
         Path(a.out).write_text(dumps(plan), encoding="utf-8")
         Path(a.groups).write_text(dumps(doc), encoding="utf-8")
         for arm in doc["arms"]:
