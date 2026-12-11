@@ -53,6 +53,15 @@ internal static class NudgeRule
     /// <summary>What a nudge's words say was checked: all three, or the two and that walking routes were not.</summary>
     internal static string Words(bool routesHeld) => routesHeld ? CheckedAll : $"{Checked}; {RoutesNotChecked}";
 
+    /// <summary>The facts a nudge is judged on: the disable's (<see cref="DisableRule.ReadAsync"/>) with the base's marker model
+    /// read too, off the caller's thread (the disable never reads it, M4d).</summary>
+    internal static async Task<DisableFacts> ReadAsync(IContextSource src, FormKey key)
+    {
+        var f = await DisableRule.ReadAsync(src, key).ConfigureAwait(false);
+        await f.ReadMarkerModelAsync().ConfigureAwait(false);
+        return f;
+    }
+
     /// <summary>The banner once a commit has written <paramref name="written"/> (the staged edits as they stood) to
     /// <paramref name="plugin"/>: what was written, in the modder's words, so no sentence from before the write (a proof's
     /// "nothing is written until you commit") is left standing. A re-check that starts after the write says its own.</summary>

@@ -2910,7 +2910,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (!File.Exists(probeExe)) throw new InvalidOperationException($"overlapprobe is not built at {probeExe}, so the nudge's neighbourhood cannot be read; build SkyWright (scripts\\build.ps1).");
         var src = ((IWorkbenchScene)this).ContextSource ?? throw new InvalidOperationException("this scene has no write target to read what depends on the object from; open it from the launcher's profile.");
         if (await src.MismatchAsync(key) is { } why) throw new InvalidOperationException(why);
-        var (action, refusal, note) = NudgeRule.Gate(_session, key, await DisableRule.ReadAsync(src, key), NudgeKinds.Load(NudgeKinds.DefaultPath()), again);
+        var (action, refusal, note) = NudgeRule.Gate(_session, key, await NudgeRule.ReadAsync(src, key), NudgeKinds.Load(NudgeKinds.DefaultPath()), again);
         if (refusal is not null) throw new InvalidOperationException(refusal);
         var boxes = ((IWorkbenchScene)this).PairBoxes(key) ?? throw new InvalidOperationException($"{key} or {ok} is not drawn in this scene, so no candidate can be made.");
         var home = RefPlacementEdit.BakedPose(_session.RefOf(key).Ref);
@@ -3239,7 +3239,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         foreach (var k in keys)
         {
             string? why = NudgeRule.OneFix(_session, k) ?? await src.MismatchAsync(k);
-            why ??= NudgeRule.Refusal(await DisableRule.ReadAsync(src, k), kinds).Refusal;
+            why ??= NudgeRule.Refusal(await NudgeRule.ReadAsync(src, k), kinds).Refusal;
             refused[k] = why;
         }
         Say(FormattableString.Invariant($"nudge of {label}: {chosen.Count} overlap row(s), {keys.Count} object(s); what depends on where each stands read in {factsClock.Elapsed.TotalSeconds:0.00} s ({refused.Count(r => r.Value is not null)} refused)"));

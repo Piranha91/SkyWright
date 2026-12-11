@@ -316,7 +316,7 @@ internal sealed class PatchWriter : IAsyncDisposable
 
     /// <summary>The reads <see cref="DisableRule"/> is asked with at a commit, through this writer's own houseCARL; kept, so
     /// the large-reference lists are read once per load order.</summary>
-    ServerContextSource Rules => _rules ??= new ServerContextSource(Task.FromResult(this), _ => null);
+    internal ServerContextSource Rules => _rules ??= new ServerContextSource(Task.FromResult(this), _ => null);
     ServerContextSource? _rules;
 
     static string F(float v) => v.ToString("R", CultureInfo.InvariantCulture);

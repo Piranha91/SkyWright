@@ -176,9 +176,14 @@ internal sealed class ServerContextSource : IContextSource
             }
         }
         // a flag-clear base whose model the game does not draw is a marker too, by the probes' marker-model rule (M4c); a set
-        // flag needs no mesh, and an unread base has no model to ask about
-        bool? markerModel = baseRaw is { } clear && (clear & 0x00800000) == 0 && baseModel is { } model
-            ? await MarkerModelAsync(model).ConfigureAwait(false) : null;
+        // flag needs no mesh, and an unread base has no model to ask about. The mesh is read only when the nudge asks
+        // (DisableFacts.BaseMarkerModel): a disable and the commit's disable gate read none and build no asset view (M4d)
+        Func<bool?>? markerModel = null;
+        if (baseRaw is { } clear && (clear & 0x00800000) == 0 && baseModel is { } model)
+        {
+            var t = (await _writer.ConfigureAwait(false)).Target;
+            markerModel = () => MarkerModel(t, model);
+        }
         static bool Present(Dictionary<string, string> d, string field) =>
             d.Any(kv => (kv.Key == field || kv.Key.StartsWith(field + ".", StringComparison.Ordinal)) && kv.Value is not ("(absent)" or "" or "null"));
         return new DisableFacts(key.ToString(), type, raw, d.TryGetValue("IsDeleted", out var del) && del == "True",
@@ -187,19 +192,29 @@ internal sealed class ServerContextSource : IContextSource
             navcut, await LargeInAsync(key).ConfigureAwait(false), Array.Empty<(string, string)>(), 0)
         {
             BaseType = baseType, BaseEditorId = baseEdid, BaseMarkerFlag = baseRaw is { } br ? (br & 0x00800000) != 0 : null,
-            BaseMarkerModel = markerModel,
+            MarkerModelRead = markerModel,
             Primitive = Present(d, "Primitive"), MapMarker = Present(d, "MapMarker"),
         };
     }
 
     (IReadOnlyList<(string Path, DateTime Stamp)> Plugins, BuildingMeshes Assets)? _meshes;
 
+    /// <summary>How many times this source has asked whether a base's model is a marker model (each ask builds or reuses
+    /// the asset view and reads the mesh); counted for the tests that show which presses ask it.</summary>
+    internal int MarkerModelReads;
+
+    /// <summary>The write target's asset view, as <see cref="BuildingMeshes.For(WriteTarget)"/> builds it; a test stands a
+    /// failing build in here.</summary>
+    internal Func<WriteTarget, BuildingMeshes> AssetView { get; init; } = BuildingMeshes.For;
+
     /// <summary>Whether a model is a marker model (<see cref="BuildingMeshes.MarkerModelOf"/>), over the write target's asset
-    /// view (its profile's enabled mods and active archives), built once and again when a plugin or the order changes.</summary>
-    async Task<bool?> MarkerModelAsync(string model)
+    /// view (its profile's enabled mods and active archives), built once and again when a plugin or the order changes. Null
+    /// (not known, so the name decides) when the asset view cannot be built; never an exception. Runs on the caller's thread:
+    /// the nudge asks it on the pool (<see cref="NudgeRule.ReadAsync"/>).</summary>
+    bool? MarkerModel(WriteTarget t, string model)
     {
-        var t = (await _writer.ConfigureAwait(false)).Target;
-        return await Task.Run(() =>
+        Interlocked.Increment(ref MarkerModelReads);
+        try
         {
             var stamps = t.LoadOrder().OrderedPaths.Select(p => (p, File.GetLastWriteTimeUtc(p))).ToList();
             lock (this)   // held while the model is read, so an asset view replaced by another read is never disposed under this one
@@ -207,11 +222,13 @@ internal sealed class ServerContextSource : IContextSource
                 if (_meshes is not { } c || !c.Plugins.SequenceEqual(stamps))
                 {
                     _meshes?.Assets.Dispose();
-                    _meshes = c = (stamps, BuildingMeshes.For(t));
+                    _meshes = null;   // a build that fails leaves no disposed view behind, and the next ask builds again
+                    _meshes = c = (stamps, AssetView(t));
                 }
                 return c.Assets.MarkerModelOf(model);
             }
-        }).ConfigureAwait(false);
+        }
+        catch (Exception) { return null; }   // an asset view that cannot be built leaves the model unknown (M4d)
     }
 
     (IReadOnlyList<(string Path, DateTime Stamp)> Plugins, Dictionary<FormKey, LargeReferenceLists> Lists)? _large;
