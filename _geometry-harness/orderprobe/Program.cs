@@ -124,7 +124,7 @@ foreach (var name in comp.OrderedPluginNames)
 {
     if (inactive.Contains(name)) continue;
     if (!map.TryGetValue(name, out var p))
-    { warnings.Add($"'{name}' is in the load order but no mod folder, overwrite or Data provides it — it is left out of the baseline."); continue; }
+    { warnings.Add(Mo2LoadOrder.NotProvided(name, overwriteDir)); continue; }   // dropped as the profile reader drops it
     baseline.Add(name);
     paths.Add(p);
 }

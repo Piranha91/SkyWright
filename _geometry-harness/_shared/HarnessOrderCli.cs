@@ -383,7 +383,7 @@ public static class HarnessOrderCli
     static bool Notable(string w)
         => w.Contains("REFUSED") || w.Contains("MISSING MASTER") || w.Contains("nothing to do")
         || w.Contains("unreadable") || w.Contains("would not read") || w.Contains("would not hash")
-        || w.Contains("could not read");
+        || w.Contains("could not read") || w.Contains(Mo2LoadOrder.NotProvidedMark);   // a listed plugin left out of the order
 
     /// <summary>The loose roots in VFS precedence — overwrite, the view's mods highest-priority-first, Data. The same
     /// rule AssetResolver and BosHook use, restated here so a probe that links neither still resolves overlays.</summary>
