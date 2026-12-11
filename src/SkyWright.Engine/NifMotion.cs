@@ -137,9 +137,19 @@ internal sealed class NifKeySource : MotionSource
         }
         else if (kd.QuaternionKeys is { Count: > 0 } qk)
         {
-            var q0 = NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t0);
-            foreach (float t in new[] { t1 }.Concat(qk.Select(k => k.Time).Where(x => x > t0 && x < t1)))
-                dA = MathF.Max(dA, HavokClip.AngleBetween(q0, NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t)));
+            // A shortest-arc segment moves monotonically along its arc. Sum segment lengths
+            // across interior keys; the farthest intermediate pose can lie beyond every key.
+            var previous = NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t0);
+            double travel = 0;
+            int first = NifMotionKeys.Piece(qk, k => k.Time, t0, out _) + 1;
+            for (int i = first; i < qk.Count && qk[i].Time < t1 && travel < Math.PI; ++i)
+            {
+                var next = Quaternion.Normalize(NifMotionKeys.FromNifly(qk[i].Value));
+                travel += HavokClip.AngleBetween(previous, next);
+                previous = next;
+            }
+            travel += HavokClip.AngleBetween(previous, NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t1));
+            dA = (float)Math.Min(Math.PI, travel);
         }
         if (Has(kd.Translations))
         {
@@ -280,7 +290,8 @@ internal sealed class RigShape
 
 public static partial class NifMotion
 {
-    // nif_motion_v2 (2026-12-11): a quaternion key source's rotation bound reads angles in double precision.
+    // nif_motion_v2 (2026-12-11): a quaternion key source's rotation bound reads angles in double precision and sums the
+    // shortest arcs of every key segment in the interval (capped at pi).
     public const string PolicyVersion = "nif_motion_v2";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
