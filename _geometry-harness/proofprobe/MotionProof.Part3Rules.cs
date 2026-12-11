@@ -204,10 +204,12 @@ static partial class MotionProof
         byte[] emitterCtl = ParticleNifWithBlock("NiPSysEmitterCtlr");
         byte[] transformCtl = ParticleNifWithBlock("NiTransformController");
         // ================= fixture controls (existing code; hold on the base) =================
-        Case(check, "part3 fixture control: rules off, an emitter-controller block on the particle node refuses as 'node chain is animated' (today's reading)", () =>
+        // chunk S12c (review RS12b-3): the sentence is now "an animation moves the node the particle system hangs from ..." (was "the
+        // particle system's node chain is animated ..."); same refusal.
+        Case(check, "part3 fixture control: rules off, an emitter-controller block on the particle node refuses as 'an animation moves the node' (today's reading)", () =>
         {
             var b = ParticleReach.Bounds(emitterCtl).Single();
-            return (b.Status == "refused" && (b.Reason ?? "").Contains("node chain is animated", StringComparison.Ordinal), $"{b.Status} {b.Reason}");
+            return (b.Status == "refused" && (b.Reason ?? "").Contains("an animation moves the node the particle system hangs from", StringComparison.Ordinal), $"{b.Status} {b.Reason}");
         });
         Case(check, "part3 fixture control: the fixture's blocks round-trip (one sequence, node 'Sparks', the controller type given)", () =>
         {

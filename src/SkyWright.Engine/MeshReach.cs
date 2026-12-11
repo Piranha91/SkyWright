@@ -140,6 +140,20 @@ public static class MeshReach
 
     // S12b: the driven-node set is read only for a file whose header names a particle-system block type (every such type's name holds
     // "ParticleSystem"); with none, every particle bound is empty whatever moves, so the rig is not rebuilt for it
+    /// <summary>The shapes a refused reading names other than particle systems (the switch/wind case reads them as file geometry).</summary>
+    static List<MotionShape> SwitchWindRefusing(MotionModel motion) =>
+        motion.Shapes.Where(s => s.Refusal is not null && !s.Refusal.StartsWith("particles", StringComparison.Ordinal)).ToList();
+
+    /// <summary>A switch node (every child a candidate) or a wind-swayed shape in an otherwise unanimated, unskinned mesh: the one
+    /// refused reading the v1 path reads as file geometry.</summary>
+    static bool OnlySwitchWind(MotionModel motion)
+    {
+        var refusing = SwitchWindRefusing(motion);
+        return (motion.Reason ?? "").StartsWith("shape '", StringComparison.Ordinal) && refusing.Count > 0
+            && refusing.All(s => s.Refusal!.StartsWith("switch node", StringComparison.Ordinal) || s.Refusal!.StartsWith("wind:", StringComparison.Ordinal))
+            && motion.Animations.Count == 0 && motion.Shapes.All(s => s.Mover != "skinned");
+    }
+
     static bool MayHoldParticles(byte[] nif) => nif.AsSpan().IndexOf("ParticleSystem"u8) >= 0;
 
     static ReachRegion Refuse(string why) => new("refused", why, Aabb.Empty, PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
@@ -171,6 +185,9 @@ public static class MeshReach
 
         // particle systems: the declared model, labelled
         // S12b (review RS12-2): the v1 bound refuses a chain any motion source drives, a behaviour graph's included
+        // S12c (review RS12b-3): a refused motion reading is shown before any particle refusal (the region is refused either way), except
+        // the switch/wind case below, which reads the file geometry
+        if (motion.Status != "moving" && motion.Status != "static" && !OnlySwitchWind(motion)) return Refuse(motion.Reason ?? "motion refused");
         var drivenV1 = options.ParticlesAside || motion.Status == "refused" || !MayHoldParticles(nif) ? null : NifMotion.DrivenNodes(nif, motion, read);
         foreach (var p in options.ParticlesAside ? Array.Empty<ParticleBound>() : ParticleReach.Bounds(nif, false, drivenV1))
         {
@@ -201,11 +218,8 @@ public static class MeshReach
             // A switch node (every child is a candidate: their union holds whichever is active) or a wind-swayed shape
             // (its file geometry, labelled) in an otherwise unanimated, unskinned mesh. Anything else keeps the refusal, and so does
             // a refusal of the model itself (a key, physics, cloth: its reason is not a shape's), whose animation was never read.
-            var refusing = motion.Shapes.Where(s => s.Refusal is not null && !s.Refusal.StartsWith("particles", StringComparison.Ordinal)).ToList();
-            bool onlySwitchWind = (motion.Reason ?? "").StartsWith("shape '", StringComparison.Ordinal) && refusing.Count > 0
-                && refusing.All(s => s.Refusal!.StartsWith("switch node", StringComparison.Ordinal) || s.Refusal!.StartsWith("wind:", StringComparison.Ordinal))
-                && motion.Animations.Count == 0 && motion.Shapes.All(s => s.Mover != "skinned");
-            if (!onlySwitchWind) return Refuse(motion.Reason ?? "motion refused");
+            var refusing = SwitchWindRefusing(motion);
+            if (!OnlySwitchWind(motion)) return Refuse(motion.Reason ?? "motion refused");
             var g = NifGeometry.MeasureVisibleRender(nif, includeTriangles: true);
             if (g.Model is not { Soup: { } soup, SoupShapeOfTriangle: { } map } m || !m.RenderComplete) return Refuse("render geometry unreadable or partial");
             var world = SpatialOverlap.TransformSoup(soup, position, rotation, scale);
@@ -300,6 +314,8 @@ public static class MeshReach
         // S12 (review RS6c-1): the particle model counts as moving every node the motion reader's sources drive, a behaviour graph's
         // included (a refused reading refuses the region below)
         // S12b (review RS12-2): the v1 bound (rules without `particles`) takes them too
+        // S12c (review RS12b-3): a refused reading is shown before any particle refusal (the region is refused either way)
+        if (motion.Status == "refused") return Refuse(motion.Reason ?? "motion refused");
         var driven = !options.ParticlesAside && motion.Status != "refused" && MayHoldParticles(nif) ? NifMotion.DrivenNodes(nif, motion, read) : null;
         foreach (var p0 in options.ParticlesAside ? Array.Empty<ParticleBound>()
                            : rules.Particles ? ParticleReach.BoundsFromModifiers(nif, sweeper, settled, driven) : ParticleReach.Bounds(nif, false, driven))

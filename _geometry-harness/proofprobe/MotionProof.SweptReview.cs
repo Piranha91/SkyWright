@@ -1572,11 +1572,11 @@ static partial class MotionProof
             return (r.Status == "refused" && r.Reason == "sequence 'Turn' drives node 'N1' with a NiPathInterpolator" + S12bUnread, detail);
         });
         // 2b: the reviewer's case, the path block with Sparks on N1: refused (the particle model, with no motion reading, refuses a chain
-        // a transform block names). Before S12b-2: never.
+        // a transform block names). Before S12b-2: never. Chunk S12c (review RS12b-3): the motion refusal is shown, not the particle one.
         Case(check, "S12b-2b the same path block with particles on N1: refused, not never", () =>
         {
             var (_, r, detail) = S12bSeq("S12bPathP", "path", true);
-            return (r.Status == "refused" && r.Reason == "particles 'Sparks': the particle system's node chain is animated (a moving emitter is not bounded)", detail);
+            return (r.Status == "refused" && r.Reason == "sequence 'Turn' drives node 'N1' with a NiPathInterpolator" + S12bUnread, detail);
         });
         // 2c: a key-less NiTransformInterpolator posed at (100, 0, 0), N1 stored at the origin: refused by name. Before S12b-2: never.
         // The sentence is S12c's, in the modder's words (review RS12b-2).
@@ -1627,7 +1627,8 @@ static partial class MotionProof
         // and under rules without `particles` (overlapprobe --reach), read only the NIF's own controllers, so 1a's system on a bone the
         // Havok clip moves was bounded at its stored pose (+-12, never) while the render shapes were swept. It now takes the motion
         // reader's driven nodes and refuses such a chain with its own sentence. Partner a cube of half 0.5 at (110, 0, 0).
-        const string S12bV1Refusal = "particles 'Sparks': the particle system's node chain is animated (a moving emitter is not bounded)";
+        // The sentence is S12c's (review RS12b-3).
+        const string S12bV1Refusal = "particles 'Sparks': an animation moves the node the particle system hangs from, and SkyWright bounds moving particles only with the reach rules particles and emitter; add both to --reach-rules";
         ReachRegion S12bV1(byte[] nif, Func<string, byte[]?>? read, bool rules) =>
             MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, read,
                               new ReachOptions(0.5, 4096, rules ? new ReachRules(Graph: true, Emitter: true, ClipNames: true, Blend: true) : null));

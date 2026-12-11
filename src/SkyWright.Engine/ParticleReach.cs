@@ -83,6 +83,10 @@ public static class ParticleReach
         return list;
     }
 
+    /// <summary>S12c (review RS12b-3): the refusal of a particle system an animation moves where the moving-particle model is not
+    /// applied (no reach rules, or rules without both <c>particles</c> and <c>emitter</c>); overlapprobe's switch is --reach-rules.</summary>
+    public const string ChainMovesUnmodelled = "an animation moves the node the particle system hangs from, and SkyWright bounds moving particles only with the reach rules particles and emitter; add both to --reach-rules";
+
     /// <summary>S12: the refusal when a moving particle frame's scale cannot be bounded.</summary>
     public const string ScaleUnknown = "the scale of a moving particle system or emitter cannot be bounded over its animation, so how far its particles travel is not known; check the scale of each node on its chain and the scale keys of the animation that moves it";
 
@@ -275,7 +279,7 @@ public static class ParticleReach
         bool chainMoves = rig.Chain(ps).Any(animated.Contains), moving = false, turns = false, sysFrameChanges = false;
         double inheritSpeed = 0, sysScaleMoving = double.NaN;
         var sysDisp = Aabb.Empty.Add(Vector3.Zero);
-        if (chainMoves && sweep is null) return Refuse("the particle system's node chain is animated (a moving emitter is not bounded)");
+        if (chainMoves && sweep is null) return Refuse(ChainMovesUnmodelled);
         if (chainMoves)
         {
             // the system node moves: local-space particles move with it (its displacement from the stored pose is added to the
@@ -604,7 +608,7 @@ static float Down(double x) { float g = (float)x; return g > x ? MathF.BitDecrem
     {
         string name = ps.Name?.String ?? $"#{f.Blocks.IndexOf(ps)}";
         ParticleBound Refuse(string why) => new("refused", why, name, Aabb.Empty, 0, 0, Assumed);
-        if (rig.Chain(ps).Any(animated.Contains)) return Refuse("the particle system's node chain is animated (a moving emitter is not bounded)");
+        if (rig.Chain(ps).Any(animated.Contains)) return Refuse(ChainMovesUnmodelled);
         var mods = new List<INiObject>();
         foreach (int i in ps.Modifiers?.Indices ?? Enumerable.Empty<int>())
             if (i >= 0 && i < f.Blocks.Count) mods.Add(f.Blocks[i]);
