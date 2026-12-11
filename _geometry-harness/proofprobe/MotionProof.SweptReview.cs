@@ -403,29 +403,30 @@ static partial class MotionProof
             if (scaleX is { } s) b.AddRange(BitConverter.GetBytes(s));
             return b.ToArray();
         }
-        static byte[] SplineClip(byte[] block)
+        static byte[] SplineClip(byte[] block, int frames = 2, float duration = 1f, float frameDuration = 1f)
         {
             // hkaSplineCompressedAnimation at the offsets HavokAnimation.Decode reads: type 5 (+16), duration (+20), tracks (+24),
             // float tracks (+28), frames (+56), blocks (+60), max frames per block (+64), mask bytes (+68), frame duration (+80),
-            // block offsets (+88, block 0 at 0), data (+152), endian (+168, 0 little)
+            // block offsets (+88, block 0 at 0), data (+152), endian (+168, 0 little); one block holding every frame
             var h = new Hkx(); int a = h.Add("hkaSplineCompressedAnimation", 176);
-            h.I32(a, 16, 5).F32(a, 20, 1f).I32(a, 24, 1).I32(a, 28, 0).I32(a, 56, 2).I32(a, 60, 1).I32(a, 64, 2).I32(a, 68, 4).F32(a, 80, 1f);
+            h.I32(a, 16, 5).F32(a, 20, duration).I32(a, 24, 1).I32(a, 28, 0).I32(a, 56, frames).I32(a, 60, 1).I32(a, 64, frames).I32(a, 68, 4).F32(a, 80, frameDuration);
             h.StructArray(a, 88, 4, 1, new byte[4]).StructArray(a, 152, 1, block.Length, block);
             return h.Save();
         }
-        (string Decision, string Detail) ClipContact(string name, byte[] block, Vector3 partner)
+        (string Decision, string Detail) ClipContact(string name, byte[] block, Vector3 partner, byte[]? clipFile = null, float half = 0.5f,
+                                                     Func<SweptRegion, string>? more = null)
         {
             var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", MrQuadY0(99, 101, -1, 1), false)], []);
             var files = GraphFiles(name, [new FxState("Play", "clip", [$"{name}Anim.hkx"])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]);
-            files[$@"meshes\Lab\{name}Anim.hkx"] = SplineClip(block);
+            files[$@"meshes\Lab\{name}Anim.hkx"] = clipFile ?? SplineClip(block);
             var read = Files(files);
             var model = MemberMotion.Read(nif, read, null);
             if (model.Status != "moving") return (model.Status, model.Reason ?? model.Status);
             var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
             if (region.Status != "built") return (region.Status, region.Reason ?? region.Status);
-            var d = SweptGeometry.Contact(region, Cube(partner.X, partner.Y, partner.Z, 0.5f), null, true);
+            var d = SweptGeometry.Contact(region, Cube(partner.X, partner.Y, partner.Z, half), null, true);
             return (d.Decision, $"verdict={d.Decision}, time={d.Time}, samples={region.Samples.Count}, max delta={F(region.MaxDelta)}, "
-                              + $"converged={region.Converged}, width={F(d.Width)}, reason={d.Reason}");
+                              + $"converged={region.Converged}, width={F(d.Width)}, reason={d.Reason}" + (more is null ? "" : ", " + more(region)));
         }
         const string ClipCannot = ", so SkyWright cannot tell where the node moves; fix or re-export the clip";
         Case(check, "S4c-1a clean Havok clip, partner at (150, 0, 0) on the sweep (control: the fixture moves): witness", () =>
@@ -452,6 +453,67 @@ static partial class MotionProof
         {
             var (decision, detail) = ClipContact("S4cBack", ClipBlock(knots: [0, 1, 0, 1]), new(150, 0, 0));
             return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4cBackAnim.hkx' (frame 0) has a spline knot earlier than the knot before it (frame 1)" + ClipCannot, detail);
+        });
+
+        // Review RS4c-1 (chunk S4d, 2026-12-11): track times the sampler cannot use. Same entry points as S4c-1 (ClipContact:
+        // MemberMotion.Read, Region at the default 0.5 u target, SweptGeometry.Contact) and the same quad on N1 (y = 0, x 99..101,
+        // z -1..1, face normal y). SplineYBlock: translation y a spline over 1-byte control points between 0 and 100, x and z 0, no
+        // rotation, scale 1.
+        static byte[] SplineYBlock(byte degree, byte[] knots, byte[] cps)
+        {
+            var b = new List<byte> { 4, 0x20, 0x00, 0x00 };
+            b.AddRange(BitConverter.GetBytes((ushort)(cps.Length - 1))); b.Add(degree); b.AddRange(knots);
+            while (b.Count % 4 != 0) b.Add(0);
+            b.AddRange(BitConverter.GetBytes(0f)); b.AddRange(BitConverter.GetBytes(100f));
+            b.AddRange(cps);
+            while (b.Count % 4 != 0) b.Add(0);
+            return b.ToArray();
+        }
+        // the sampled poses on either side of y (the quad lies in one plane y = const, so a pose's y is its first vertex's)
+        static Func<SweptRegion, string> Around(float y) => r =>
+        {
+            var ys = r.Samples.Select(s => (Y: s.Soup.Vertices[0].Y, s.Time, s.Delta)).ToList();
+            var below = ys.Where(p => p.Y <= y).OrderByDescending(p => p.Y).FirstOrDefault();
+            var above = ys.Where(p => p.Y > y).OrderBy(p => p.Y).FirstOrDefault();
+            return $"pose below y {F(below.Y)} (t {below.Time}, delta {F(below.Delta)}), pose above y {F(above.Y)} (t {above.Time}, delta {F(above.Delta)})";
+        };
+        // 1a: degree 2, y control points 100, 0, 0 (bytes 255, 0, 0), knots 20 20 20 25 25 25, one block of frames 0..25, frame
+        // duration 1/32 s, duration 25/32 s. The knot domain is frames 20..25, but the sampler reaches frames 0..25; below frame 20
+        // De Boor extrapolates the first span: y(u) = 100 (1 - s)^2 with s = (u - 20) / 5, so y runs from 2500 at frame 0 down to 100
+        // at frame 20 and 0 at frame 25, and the quad sweeps face first through every y in (0, 2500): a partner there is touched.
+        // The derivative bound reads the domain's polygon, 2 x 100 / 5 = 40 u per frame, against 200 u per frame at frame 0
+        // (review: 0.31 u bound against 1.56 u travel per 2^-7 frame). The partner, a cube of half 0.05 at (100, Y, 0), sits between
+        // two sampled poses, outside both grown boxes.
+        const float GapY = 2499f;
+        Case(check, "S4d-1a a Havok clip whose spline knots (20..25) do not cover the frames the sampler reaches (0..25), partner inside the travel: refused", () =>
+        {
+            var block = SplineYBlock(2, [20, 20, 20, 25, 25, 25], [255, 0, 0]);
+            var (decision, detail) = ClipContact("S4dKnots", block, new(100, GapY, 0), SplineClip(block, 26, 25f / 32, 1f / 32), 0.05f, Around(GapY));
+            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4dKnotsAnim.hkx' (frames 0 to 25) has spline knots that cover only frames 20 to 25" + ClipCannot, detail);
+        });
+        // 1b: S4c-1a's clip (x 0 -> 100 over frames 0 and 1) with frame duration 0: every time then samples frame 0, so the clip
+        // reads as standing at x 0 while its frames move it 100 u; the cube at (150, 0, 0) lies on the frames' sweep (S4c-1a: witness).
+        Case(check, "S4d-1b a Havok clip of 2 frames whose frame duration is 0, partner on the frames' sweep: refused", () =>
+        {
+            var (decision, detail) = ClipContact("S4dDur0", ClipBlock(), new(150, 0, 0), SplineClip(ClipBlock(), 2, 1f, 0f));
+            return (decision == "refused" && detail == @"Motion of node 'N1' in clip 'meshes\Lab\S4dDur0Anim.hkx' (frames 0 to 1) has a frame duration of 0 seconds" + ClipCannot, detail);
+        });
+        // 1c: degree 2 over 2 control points (y 100, 0; knots 0 0 0 1 1): a B-spline of degree p needs p + 1 control points
+        Case(check, "S4d-1c a Havok clip whose spline degree (2) is above its control points (2): refused", () =>
+        {
+            var block = SplineYBlock(2, [0, 0, 0, 1, 1], [255, 0]);
+            var (decision, detail) = ClipContact("S4dDeg", block, new(100, 50, 0), SplineClip(block), 0.5f);
+            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4dDegAnim.hkx' (frames 0 to 1) has a spline of degree 2 over only 2 control points" + ClipCannot, detail);
+        });
+        // 1d (control): the knot layout of a real Skyrim clip (see the S4d hand-back): degree 3, the first and last knots repeated
+        // degree + 1 times (clamped) at the block's first and last frame. Here 5 control points y 0, 25, 50, 75, 100 (bytes 0, 64,
+        // 128, 191, 255) over frames 0..30, knots 0 0 0 0 15 30 30 30 30, frame duration 1/30 s, duration 1 s: y rises 0 -> 100,
+        // so the quad passes y 50 and the cube at (100, 50, 0) is touched.
+        Case(check, "S4d-1d control: a clamped degree-3 Havok clip as real clips are laid out, partner at y 50 on its sweep: witness", () =>
+        {
+            var block = SplineYBlock(3, [0, 0, 0, 0, 15, 30, 30, 30, 30], [0, 64, 128, 191, 255]);
+            var (decision, detail) = ClipContact("S4dReal", block, new(100, 50, 0), SplineClip(block, 31, 1f, 1f / 30));
+            return (decision == "witness", detail);
         });
 
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion

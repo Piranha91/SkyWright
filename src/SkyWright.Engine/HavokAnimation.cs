@@ -381,7 +381,14 @@ public static class HavokAnimation
             if (map.Count != tracks) return Refuse($"binding maps {map.Count} tracks, the clip has {tracks}");
             if (!(NifMotionKeys.Finite(duration, frameDuration) && duration >= 0 && frameDuration >= 0))
                 return Refuse($"the clip's duration ({duration}) or frame duration ({frameDuration}) is not a usable number");
-            if (TrackFault(blocks, maxFpb - 1) is { } fault)
+            if (numFrames > 1 && frameDuration == 0)
+            {
+                // every time would sample frame 0 (Locate), so a clip whose frames move would read as standing still
+                if (tracks == 0) return Refuse($"the clip has {numFrames} frames and a frame duration of 0 seconds");
+                var still = new HavokTrackFault(0, "Motion", 0, numFrames - 1, "has a frame duration of 0 seconds");
+                return new HavokClip { Status = "refused", Reason = still.Reason, Fault = still, TransformTracks = tracks, TrackToBone = map };
+            }
+            if (TrackFault(blocks, maxFpb - 1, frameDuration > 0 ? duration / frameDuration : 0) is { } fault)
                 return new HavokClip { Status = "refused", Reason = fault.Reason, Fault = fault, TransformTracks = tracks, TrackToBone = map };
             return new HavokClip
             {
@@ -396,20 +403,33 @@ public static class HavokAnimation
     /// <summary>The first decoded track value the sampler and the bound cannot use: spline knots that go backwards (the B-spline
     /// is then not a blend of its control points, so the control hull bounds nothing), or a control point or static value that is
     /// not a finite number. Checked after dequantisation, on the values Sample and Bound read. Frames are the clip's (block b starts
-    /// at frame b x framesPerBlock); a control point i affects the frames of knots i to i + degree + 1.</summary>
-    static HavokTrackFault? TrackFault(HavokSplineTrack[][] blocks, int framesPerBlock)
+    /// at frame b x framesPerBlock); a control point i affects the frames of knots i to i + degree + 1.
+    /// Also refused: a spline of degree p over fewer than p + 1 control points, and a spline whose knot domain (knots[p] to
+    /// knots[n + 1], n + 1 control points) does not hold every frame the sampler reaches in its block, where De Boor would
+    /// extrapolate and neither bound holds. The sampler reaches, as <see cref="HavokClip"/>'s Locate does, frames 0 to framesPerBlock
+    /// of every block before the one holding the clip's last frame (<paramref name="lastFrame"/>, duration / frame duration), and
+    /// 0 to the last frame's local frame in that block; later blocks are never reached. A knot domain may end up to 1e-3 frame short
+    /// of the frame reached, the single-precision rounding of duration / frame duration (a real clip of 275 frames reads 274.00001).</summary>
+    static HavokTrackFault? TrackFault(HavokSplineTrack[][] blocks, int framesPerBlock, float lastFrame)
     {
+        int lastBlock = framesPerBlock > 0 ? Math.Min((int)(lastFrame / framesPerBlock), blocks.Length - 1) : 0;
         for (int b = 0; b < blocks.Length; b++)
             for (int k = 0; k < blocks[b].Length; k++)
             {
                 var tr = blocks[b][k];
                 int f0 = b * framesPerBlock;
+                float reach = b < lastBlock ? framesPerBlock : lastFrame - b * framesPerBlock;
                 foreach (var (name, ch) in new[] { ("Translation", tr.Position), ("Rotation", tr.Rotation), ("Scale", tr.Scale) })
                 {
                     if (ch.Knots is { } kn)
                     {
+                        if (ch.Degree >= ch.Cps.Length)
+                            return new(k, name, f0 + kn[0], f0 + kn[^1], $"has a spline of degree {ch.Degree} over only {ch.Cps.Length} control points");
                         int j = NifMotionKeys.FirstEarlier(kn, x => x);
                         if (j > 0) return new(k, name, f0 + kn[j], f0 + kn[j], $"has a spline knot earlier than the knot before it (frame {f0 + kn[j - 1]})");
+                        int d0 = kn[ch.Degree], d1 = kn[ch.Cps.Length];
+                        if (b <= lastBlock && (d0 > 0 || d1 < reach - 1e-3f))
+                            return new(k, name, f0, f0 + (int)MathF.Ceiling(reach - 1e-3f), $"has spline knots that cover only frames {f0 + d0} to {f0 + d1}");
                         for (int i = 0; i < ch.Cps.Length; i++)
                             if (!NifMotionKeys.Finite(ch.Cps[i].X, ch.Cps[i].Y, ch.Cps[i].Z, ch.Cps[i].W))
                                 return new(k, name, f0 + kn[Math.Min(i, kn.Length - 1)], f0 + kn[Math.Min(i + ch.Degree + 1, kn.Length - 1)], "is not a finite number");
