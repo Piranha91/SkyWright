@@ -94,18 +94,19 @@ internal static class Shell
     /// the other object it names marked, keyed and kept by Isolate beside it (item 44), as an Overlap row's are.</summary>
     internal static void OpenFindingRow(RankedFinding f)
     {
-        CurrentRow = null;   // RC1c-2: numbered where it opens (OpenNavRow, OpenRef)
+        var ticket = SceneDirector.BeginOpen();
+        CurrentRow = null;
         Current?.RowOpened();
         // item 48: a navmesh row shows its cell with each plugin's version of the navmesh drawn over it
         if (f.Row.IsNavmeshRow && FormKey.TryFactory(f.Row.RefKey!, out var nav))
         {
             PartnerFor = null;
             Current?.NavRowOpened();   // C9: the last row's selection, marks and key entries go
-            _ = OpenNavRow(nav, f.Row.A, f.Row.B, f.Row.Cell);   // a row naming one plugin draws its version alone (C7)
+            _ = OpenNavRow(nav, f.Row.A, f.Row.B, f.Row.Cell, ticket: ticket);   // a row naming one plugin draws its version alone (C7)
             return;
         }
         PartnerFor = PairOf(f.Row.RefKey, f.Row.OtherKey);
-        OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route, f.Row.RouteClosed);
+        OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route, f.Row.RouteClosed, ticket);
     }
     /// <summary>A few words the status line leads with while a read-only scene is shown (which setup it is), or null.</summary>
     internal static string? SceneCaption;
@@ -118,7 +119,7 @@ internal static class Shell
     static readonly CheckBox FindingsOnlyRows = new() { Content = "show places with only other issues", Margin = new Thickness(6, 2, 6, 2),
         ToolTip = "places where the checks found other issues (Other issues tab) but no clash between mods" };
     static readonly HashSet<int> ExpandedScenes = new();
-    internal static string? PendingLand;            // a reference to land on when the next scene arrives
+    internal static string? PendingLand { get => SceneDirector.CurrentTicket.Land; set => SceneDirector.CurrentTicket.Land = value; }            // a reference to land on when the next scene arrives
     internal static Stopwatch? SwitchClock;         // runs from a cell switch's request to the next scene's arrival
     internal static string? SwitchCell;
     internal static int ExpectFailures;
@@ -1426,7 +1427,7 @@ internal static class Shell
     /// <summary>A click on a Conflicts row: land on the row's reference (its Necessary record, the one a fix touches).</summary>
     internal static void OpenRow(RankedRow r)
     {
-        SceneDirector.NewIntent();   // RC1c-2: every row opened, landing here or not; a navmesh row's lookup still running gives way
+        var ticket = SceneDirector.BeginOpen();
         WorkbenchHost.Say($"open conflict {r.Rank}: {r.Row.Identity}"); CurrentRow = r; PartnerFor = null;
         Current?.RowOpened();                    // item 44: the key's eyes last until another row is opened
         if (r.Row.Occlusion is { } witness)
@@ -1436,9 +1437,9 @@ internal static class Shell
             try
             {
                 SceneDirector.Request(OcclusionRows.Request(witness, order,
-                    () => { CurrentRow = r; SetBanner("Saved observer camera.", "SkyWright's own drawing of the view from the camera the search saved; whether the game hides this object here is not confirmed in the game"); }));
+                    () => { CurrentRow = r; SetBanner("Saved observer camera.", "SkyWright's own drawing of the view from the camera the search saved; whether the game hides this object here is not confirmed in the game"); }), ticket: ticket);
             }
-            catch (InvalidOperationException ex) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
+            catch (InvalidOperationException ex) { ticket.Drop(); if (ticket.IsCurrent) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; } }
             return;
         }
         if (r.Row.Light is not null)
@@ -1446,33 +1447,36 @@ internal static class Shell
             // a lighting row: land on the light (or fixture) in its cell, and mark where a gone fixture stood (LightRows.Target)
             var t = LightRows.Target(r.Row);
             if (t.WhyNot is { } why) { SetBanner(why); LastLanding = "refused: " + why; return; }
-            PendingPoint = t.FixtureAt is { } fa ? (fa, $"the magenta diamond marks where {r.Row.Light.FixtureEdid ?? r.Row.OtherKey ?? "the fixture"} stood in its own setup") : null;
+            ticket.Point = t.FixtureAt is { } fa ? (fa, $"the magenta diamond marks where {r.Row.Light.FixtureEdid ?? r.Row.OtherKey ?? "the fixture"} stood in its own setup") : null;
             // a light has no model, so the scene never draws it and the click planner would refuse it; when the scene already shows the
             // row's cell, land here (its stand-in or its record's place) instead
-            if (Current is { } h && !h.ReadOnly && t.Cell is not null && string.Equals(h.SceneCell, t.Cell, StringComparison.OrdinalIgnoreCase)
+            if (Current is { } h && !h.ReadOnly && !SceneDirector.Waiting && t.Cell is not null && string.Equals(h.SceneCell, t.Cell, StringComparison.OrdinalIgnoreCase)
                 && FormKey.TryFactory(t.RefKey!, out var fk))
-            { RowLanding = (r.Row.Identity, SceneDirector.Intent); h.Land(fk); return; }
-            OpenRef(t.RefKey!, t.Cell, row: r.Row.Identity);
+            { RowLanding = (r.Row.Identity, SceneDirector.Intent); h.Land(fk, ticket); return; }
+            OpenRef(t.RefKey!, t.Cell, ticket: ticket, row: r.Row.Identity);
             return;
         }
-        OpenRef(r.Row.RefKey, r.Row.Cell, row: r.Row.Identity);
+        OpenRef(r.Row.RefKey, r.Row.Cell, ticket: ticket, row: r.Row.Identity);
     }
 
     /// <summary>A second place to mark when the next landing happens (a lighting row's gone fixture), and what it marks.</summary>
-    internal static (System.Numerics.Vector3 At, string What)? PendingPoint;
+    internal static (System.Numerics.Vector3 At, string What)? PendingPoint { get => SceneDirector.CurrentTicket.Point; set => SceneDirector.CurrentTicket.Point = value; }
     /// <summary>Item 48: a navmesh comparison asked for, and the scene request it was asked with (RU1-1, Codex Q9): it is
     /// drawn only in the scene that answers that very request. <paramref name="Second"/> null or the first: one version.
-    /// Codex Q38: <paramref name="Intent"/> is the open number its own click ended with, so a later landing never borrows a newer one.</summary>
-    internal sealed record NavAsk(FormKey Nav, string First, string? Second, bool StandIn, SceneRequest? For, long? Intent = null);
+    /// The action identity is carried from before the lookup, never predicted from a future request.</summary>
+    internal sealed record NavAsk(FormKey Nav, string First, string? Second, bool StandIn, SceneRequest? For, OpenTicket? Ticket = null);
     /// <summary>Item 48: the comparison the next scene draws, when a navmesh row asked for another cell.</summary>
-    internal static NavAsk? PendingNav;
+    internal static NavAsk? PendingNav { get => SceneDirector.CurrentTicket.Nav; set => SceneDirector.CurrentTicket.Nav = value; }
 
     /// <summary>RU1-1, Codex Q9: the comparison the scene answering <paramref name="showing"/> draws, or null. A landing ends
     /// any pending comparison: one asked with another request was superseded (another cell was opened before it landed).</summary>
     internal static NavAsk? TakeNav(SceneRequest? showing)
     {
-        var pn = PendingNav; PendingNav = null;
-        return pn is not null && pn.For is not null && ReferenceEquals(pn.For, showing) ? pn : null;
+        var owner = showing?.Ticket;
+        var pn = owner?.Nav;
+        if (owner is null || !owner.IsCurrent || pn is null || !ReferenceEquals(pn.For, showing)) return null;
+        owner.Nav = null;
+        return pn;
     }
 
     /// <summary>Item 48, RU1-1: the one way a navmesh comparison starts (a navmesh row, and the state tools' nav_compare): open
@@ -1480,14 +1484,14 @@ internal static class Shell
     /// cell is the one the first plugin files the navmesh under, read from that plugin's file in the check's load order
     /// (<see cref="NavmeshCellIn"/>). Never drawn into another scene: without the check's load order, or with no cell found,
     /// it is refused in one sentence and nothing is drawn. Returns what it said.</summary>
-    internal static async Task<string> OpenNavRow(FormKey nav, string first, string? second, string? cell, bool standIn = false)
+    internal static async Task<string> OpenNavRow(FormKey nav, string first, string? second, string? cell, bool standIn = false, OpenTicket? ticket = null)
     {
-        static string Refuse(string why) { SetBanner(why); LastLanding = "refused: " + why; return why; }
-        long mine = SceneDirector.NewIntent();   // RC1c-2: numbered when asked (a row, or nav_compare); gives way to anything newer
+        var mine = ticket ?? SceneDirector.BeginOpen();
+        string Refuse(string why) { mine.Drop(); if (mine.IsCurrent) { SetBanner(why); LastLanding = "refused: " + why; } return why; }
         if (BundleOrder is not { } bo)
         {
-            if (cell is not null && Current is { } h0 && string.Equals(h0.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
-                return await ShowNav(h0, new NavAsk(nav, first, second, standIn, SceneDirector.Showing), mine);
+            if (!SceneDirector.Waiting && cell is not null && Current is { } h0 && string.Equals(h0.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
+                return await ShowNav(h0, new NavAsk(nav, first, second, standIn, SceneDirector.Showing, mine));
             // RC1-2: the load order is known only when the results were opened with a profile (Program.OpenBundle: the Start
             // tab's profile, or a check run there), so that is the remedy; the modder has just opened the row itself
             const string Why = "the load order these results were checked on is not known; open the check's profile on the Start tab, then open these results again.";
@@ -1499,21 +1503,20 @@ internal static class Shell
             try { cell = await Task.Run(() => NavmeshCellIn(LoadOrderIndexes.PathsOf(bo), nav, first)); }
             catch (Exception ex) when (ex is InvalidOperationException or IOException) { failed = ex.Message; }
             // RC1-3: another row or cell was asked for while the cell was looked up: that one stands, and its banner stays
-            if (SceneDirector.Intent != mine) return $"Navmesh {nav} was not opened: another row or cell was opened while its cell was looked up.";
+            if (!mine.IsCurrent) return $"Navmesh {nav} was not opened: another row or cell was opened while its cell was looked up.";
             if (failed is not null) return Refuse(failed);
             if (cell is null)
                 return Refuse($"{first} has no version of navmesh {nav} in this load order, so its cell cannot be found; check that {first} is still enabled.");
         }
-        if (Current is { } h && !h.ReadOnly && SceneDirector.Order?.Key == bo.Key && string.Equals(h.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
-            return await ShowNav(h, new NavAsk(nav, first, second, standIn, SceneDirector.Showing), mine);
+        if (!SceneDirector.Waiting && Current is { } h && !h.ReadOnly && SceneDirector.Order?.Key == bo.Key && string.Equals(h.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
+            return await ShowNav(h, new NavAsk(nav, first, second, standIn, SceneDirector.Showing, mine));
         var req = new SceneRequest(bo, cell, null, $"to show navmesh {nav}", ReadOnly: false);
-        // Codex Q38: the number Request takes next (its first count, after any refusal) is this click's, kept with the ask
-        PendingNav = new NavAsk(nav, first, second, standIn, req, SceneDirector.Intent + 1);
+        mine.Nav = new NavAsk(nav, first, second, standIn, req, mine);
         string said;
-        try { said = SceneDirector.Request(req); }
-        catch (InvalidOperationException ex) { PendingNav = null; return Refuse($"Navmesh {nav} is in cell {cell}, which was not opened: {ex.Message}"); }
+        try { said = SceneDirector.Request(req, ticket: mine); }
+        catch (InvalidOperationException ex) { return Refuse($"Navmesh {nav} is in cell {cell}, which was not opened: {ex.Message}"); }
         // the open scene answered the request itself (the cell drawn beside it, or recentred on): draw here, now
-        if (ReferenceEquals(SceneDirector.Showing, req) && Current is { } hr && TakeNav(req) is { } here) return await ShowNav(hr, here, here.Intent);
+        if (ReferenceEquals(SceneDirector.Showing, req) && Current is { } hr && TakeNav(req) is { } here) return await ShowNav(hr, here);
         return said;
     }
 
@@ -1534,11 +1537,11 @@ internal static class Shell
     /// <paramref name="h"/> is the scene shown and it still answers the request the comparison was asked with, so a late
     /// read never draws over, or re-words the banner of, a cell opened meanwhile; RC1-4: nor of a cell asked for that has
     /// not landed yet ("Loading cell B." stays).</summary>
-    internal static async Task<string> ShowNav(WorkbenchHost h, NavAsk ask, long? intent = null)
+    internal static async Task<string> ShowNav(WorkbenchHost h, NavAsk ask)
     {
         // RC1c-2: a draw in the scene shown also stops when anything was opened after it (a row landing in this same scene)
         bool Wanted() => ReferenceEquals(Current, h) && ReferenceEquals(SceneDirector.Showing, ask.For) && !SceneDirector.Waiting
-                         && (intent is null || SceneDirector.Intent == intent);
+                         && (ask.Ticket ?? ask.For?.Ticket)?.IsCurrent != false;
         try { return await h.ShowNavVersionsAsync(ask.Nav, ask.First, ask.Second, ask.StandIn, Wanted); }   // the banner and the landing line are set where they are drawn
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
@@ -1549,47 +1552,47 @@ internal static class Shell
     }
     /// <summary>The route the next landing draws (a blocked-path row's path line, item 29) and the object it was opened
     /// for: every open replaces it, a refused open clears it, and a landing on any other object draws none of it.</summary>
-    internal static (string Ref, IReadOnlyList<System.Numerics.Vector3> Points, IReadOnlyList<System.Numerics.Vector3>? Closed)? PendingRoute;
+    internal static (string Ref, IReadOnlyList<System.Numerics.Vector3> Points, IReadOnlyList<System.Numerics.Vector3>? Closed)? PendingRoute { get => SceneDirector.CurrentTicket.Route; set => SceneDirector.CurrentTicket.Route = value; }
 
     /// <summary>Land on a reference: here if this scene draws it, else rebuild the scene for its cell. A blocked-path
     /// row passes its <paramref name="route"/>, which the landing on <paramref name="refKey"/> draws. M5d: a Conflicts row
     /// passes its identity as <paramref name="row"/>, so its landing says the row's re-check outcome not yet shown.</summary>
-    internal static void OpenRef(string refKey, string? cell, IReadOnlyList<System.Numerics.Vector3>? route = null, IReadOnlyList<System.Numerics.Vector3>? closed = null,
+    internal static void OpenRef(string refKey, string? cell, IReadOnlyList<System.Numerics.Vector3>? route = null, IReadOnlyList<System.Numerics.Vector3>? closed = null, OpenTicket? ticket = null,
                                  string? row = null)
     {
-        SceneDirector.NewIntent();   // RC1c-2: a Records pick, an object row, the script's records step: landing here or not
+        ticket ??= SceneDirector.BeginOpen();
         RowLanding = row is null ? null : (row, SceneDirector.Intent);
-        PendingRoute = route is null ? null : (refKey, route, closed);
+        ticket.Route = route is null ? null : (refKey, route, closed);
         var h = Current;
         // the bundle's load order is known: any of its cells can be asked for, whatever the window shows now
         if (BundleOrder is { } bo)
         {
-            bool here = h is not null && !h.ReadOnly && SceneDirector.Order?.Key == bo.Key;
+            bool here = h is not null && !h.ReadOnly && !SceneDirector.Waiting && SceneDirector.Order?.Key == bo.Key;
             var p = ClickThrough.Plan(refKey, cell, here ? h!.SceneCell : null, cell is null ? Array.Empty<string>() : new[] { cell },
                                       here ? h!.Session.Pending.Count : 0, k => here && h!.Session.IsDrawn(k), here ? h!.Session.WriteRunning : null);
             switch (p)
             {
-                case ClickPlan.Land l: h!.Land(l.Ref); break;
-                case ClickPlan.Refuse f: RowLanding = null; PendingRoute = null; SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
+                case ClickPlan.Land l: h!.Land(l.Ref, ticket); break;
+                case ClickPlan.Refuse f: RowLanding = null; ticket.Drop(); SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
                 case ClickPlan.Switch s:
                     // M5d: the landing has the number Request takes next (its first count, after any refusal), as Codex Q38's ask
                     if (row is not null) RowLanding = (row, SceneDirector.Intent + 1);
-                    try { SceneDirector.Request(new SceneRequest(bo, s.Cell, s.Ref.ToString(), $"to show {s.Ref}", ReadOnly: false)); }
-                    catch (InvalidOperationException ex) { RowLanding = null; PendingRoute = null; SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
+                    try { SceneDirector.Request(new SceneRequest(bo, s.Cell, s.Ref.ToString(), $"to show {s.Ref}", ReadOnly: false), ticket: ticket); }
+                    catch (InvalidOperationException ex) { RowLanding = null; ticket.Drop(); if (ticket.IsCurrent) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; } }
                     break;
             }
             return;
         }
-        if (h is null) { PendingRoute = null; return; }
+        if (h is null) { ticket.Drop(); return; }
         if (SceneDirector.Order is not null)
-        { PendingRoute = null; SetBanner("Restart SkyWright with this check's results to open its rows.", "this window has moved to another load order, and the results do not name their own in full"); return; }
+        { ticket.Drop(); SetBanner("Restart SkyWright with this check's results to open its rows.", "this window has moved to another load order, and the results do not name their own in full"); return; }
         var plan = ClickThrough.Plan(refKey, cell, h.SceneCell, WorklistCells, h.Session.Pending.Count, k => h.Session.IsDrawn(k), h.Session.WriteRunning);
         switch (plan)
         {
-            case ClickPlan.Land l: h.Land(l.Ref); break;
-            case ClickPlan.Refuse f: RowLanding = null; PendingRoute = null; SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
+            case ClickPlan.Land l: h.Land(l.Ref, ticket); break;
+            case ClickPlan.Refuse f: RowLanding = null; ticket.Drop(); SetBanner(f.Sentence); LastLanding = "refused: " + f.Sentence; break;
             case ClickPlan.Switch s:
-                PendingLand = s.Ref.ToString(); SwitchCell = s.Cell; SwitchClock = Stopwatch.StartNew();
+                ticket.Land = s.Ref.ToString(); SwitchCell = s.Cell; SwitchClock = Stopwatch.StartNew();
                 SetBanner($"loading cell {s.Cell} to show {s.Ref}: the scene is being rebuilt.");
                 h.RequestCell(s.CellIndex);
                 break;

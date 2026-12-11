@@ -408,6 +408,7 @@ internal static class LoadOrderPanel
     static void Ask()
     {
         if (_base is not { } b) return;
+        var ticket = SceneDirector.BeginOpen();
         ForgetObjectSwitches();                     // the cell is built again: no object stays switched on its own
         try
         {
@@ -426,12 +427,12 @@ internal static class LoadOrderPanel
                 req = b with { Order = order, Why = $"without {Names(Off.ToList())}" };
             }
             _asking = true;
-            try { Shell.SetBanner(SceneDirector.Request(req)); }
+            try { var receipt = SceneDirector.Request(req, ticket: ticket); if (receipt.Ticket.IsCurrent) Shell.SetBanner(receipt.Sentence); }
             finally { _asking = false; }
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException)
         {
-            Shell.SetBanner($"the scene without those plugins could not be asked for: {ex.Message}");
+            if (ticket.IsCurrent) Shell.SetBanner($"the scene without those plugins could not be asked for: {ex.Message}");
         }
         SayOrder(); Fill();
     }

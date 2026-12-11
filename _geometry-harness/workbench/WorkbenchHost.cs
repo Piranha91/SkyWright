@@ -145,8 +145,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         float yr = float.DegreesToRadians(_yaw), pr = float.DegreesToRadians(_pitch);
         return new Vector3(MathF.Sin(yr) * MathF.Cos(pr), MathF.Cos(yr) * MathF.Cos(pr), -MathF.Sin(pr));
     }
-    void SyncCamera()
+    long _cameraRevision;
+    void SyncCamera(bool written = true)
     {
+        if (written) _cameraRevision++;
         var look = _eye + Forward() * 512f;
         var eyeY = TexturedScene.YUp(_eye); var lookY = TexturedScene.YUp(look);
         var off = eyeY - lookY;
@@ -753,7 +755,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (Shell.SwitchClock is { } sw)
         {
             Say(FormattableString.Invariant($"cell switch to {Shell.SwitchCell}: scene rebuilt in {sw.Elapsed.TotalSeconds:0.0} s (request to window back)"));
-            Shell.SetBanner(FormattableString.Invariant($"Cell {Shell.SwitchCell} loaded in {sw.Elapsed.TotalSeconds:0.0} s."));
+            if (_sceneTicket?.IsCurrent == true) Shell.SetBanner(FormattableString.Invariant($"Cell {Shell.SwitchCell} loaded in {sw.Elapsed.TotalSeconds:0.0} s."));
             Shell.SwitchClock = null;
         }
 
@@ -763,6 +765,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var shownFor = MarkShown();   // Codex Q38, RC1f-1: the open this scene was shown for, before Start is queued
         void Start()
         {
+            if (_stopping || SceneDirector.Waiting) return;
             _window.Activate(); _window.Topmost = true; _window.Topmost = false; _window.Focus();
             if (_view.MakeCurrent())
                 Say($"GL: {GL.GetString(StringName.Vendor)} | {GL.GetString(StringName.Renderer)} | {GL.GetString(StringName.Version)}; "
@@ -780,7 +783,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             StartNudgeNeighbourhood();   // review F1: the scene's nudge neighbourhood, read in the background
             ApplyLod();       // distant LOD streams around the camera from the first frames
         }
-        SyncCamera();
+        SyncCamera(written: false);
         UpdateStatus();
         _script = Script.Attach(this);
         _frameLoop = new DispatcherFrame();
@@ -818,49 +821,45 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         Say(Shell.Closed ? "window closed" : "scene closed for a cell switch");
     }
 
-    /// <summary>Item 48, Codex Q9: at this scene's landing, draw the comparison asked with the very request it answers; one
-    /// asked with another request (another cell opened before it landed) is dropped. RC1d-1: anything opened after the
-    /// landing (a row or pick in this cell) stands. The drawing, or null when none.</summary>
-    internal Task<string>? LandNav() => Shell.TakeNav(SceneDirector.Showing) is { } pn ? Shell.ShowNav(this, pn, pn.Intent) : null;
+    SceneRequest? _sceneRequest;
+    OpenTicket? _sceneTicket;
+    bool _stopping;
+    internal void BindScene(SceneRequest? request, OpenTicket ticket) { _sceneRequest = request; _sceneTicket = ticket; }
 
-    /// <summary>RC1f-1: the open a scene was shown for, the camera it had then and the landing then queued for it. RC1h-1:
-    /// and the marks that landing would draw (a lighting row's gone fixture, a blocked-path row's route).</summary>
-    internal readonly record struct ShownMark(long Intent, Vector3 Eye, float Yaw, float Pitch, string? Land,
-                                              (Vector3 At, string What)? Point = null,
-                                              (string Ref, IReadOnlyList<Vector3> Points, IReadOnlyList<Vector3>? Closed)? Route = null);
-    internal ShownMark MarkShown() => new(SceneDirector.Intent, _eye, _yaw, _pitch, Shell.PendingLand, Shell.PendingPoint, Shell.PendingRoute);
+    /// <summary>Check the host and ticket before taking a comparison: an outgoing Start owns no newer payload.</summary>
+    internal Task<string>? LandNav() => !_stopping && !SceneDirector.Waiting && ReferenceEquals(Shell.Current, this)
+        && (_sceneTicket ?? SceneDirector.Showing?.Ticket)?.IsCurrent == true
+        && Shell.TakeNav(_sceneRequest ?? SceneDirector.Showing) is { } pn ? Shell.ShowNav(this, pn) : null;
 
-    /// <summary>RC1h-1: the scene's own landing is dropped, so the marks it would have drawn go with it; a mark that is no
-    /// longer the one recorded belongs to a newer open and stays.</summary>
-    static void DropOwnMarks(ShownMark shown)
-    {
-        if (Equals(Shell.PendingPoint, shown.Point)) Shell.PendingPoint = null;
-        if (Equals(Shell.PendingRoute, shown.Route)) Shell.PendingRoute = null;
-    }
-    /// <summary>RC1h-1: the mark <see cref="LandShown"/> was given, for the first frame's drop.</summary>
+    /// <summary>The build's original action and the camera revision before Start is queued; never adopts a later click.</summary>
+    internal readonly record struct ShownMark(OpenTicket Ticket, SceneRequest? Request, long CameraRevision);
+    internal ShownMark MarkShown() => new(_sceneTicket ?? SceneDirector.Showing!.Ticket!, _sceneRequest ?? SceneDirector.Showing, _cameraRevision);
+    static void DropOwnMarks(ShownMark shown) => shown.Ticket.Drop();
     ShownMark _shown;
 
-    /// <summary>Start's camera: the observer pose, the landing queued, the kept layer pose, or the cell framed. Codex Q38,
-    /// RC1f-1: skipped when an open newer than <paramref name="shown"/> took the camera meanwhile (its landing moved it, or
-    /// it queued a landing of its own). RC1g-1: after any newer open this scene's own landing never runs; when nothing took
-    /// the camera, only the camera is set (the observer pose, the kept layer pose, or the cell framed).</summary>
+    /// <summary>Only this scene's open can land. A newer open permits camera-only framing when nothing took the camera
+    /// and no newer scene waits; its refusal and pending marks remain its own.</summary>
     internal void LandShown(ShownMark shown)
     {
-        bool queued = !ReferenceEquals(Shell.PendingLand, shown.Land);   // a newer open's landing, left for the scene it asked for
-        bool newer = SceneDirector.Intent != shown.Intent;
-        bool took = newer && (queued || _eye != shown.Eye || _yaw != shown.Yaw || _pitch != shown.Pitch);
-        if (newer && !queued) Shell.PendingLand = null;   // RC1g-1: this scene's own landing belongs to the open it was shown for
-        if (newer && !queued) DropOwnMarks(shown);   // RC1h-1: and so do the marks that landing would have drawn
         _shown = shown;
-        if (took) return;   // Codex Q38: a row opened since the scene was shown keeps its camera
-        if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
-        else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; _landFor = (shown.Intent, _eye, _yaw, _pitch); }
-        else if (ViewLayers.TakePose(SceneDirector.Showing?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);   // the same cell again, for a layer
-        else if (SceneDirector.Showing is not null) FrameScene();   // a cell asked for with no reference to land on
+        if (!shown.Ticket.IsCurrent) DropOwnMarks(shown);
+        if (_stopping || SceneDirector.Waiting || _cameraRevision != shown.CameraRevision) return;
+        if (shown.Ticket.IsCurrent && shown.Request?.Camera is null && shown.Ticket.Land is { } land)
+        {
+            shown.Ticket.Land = null;
+            _landOnFirstFrame = land; _landFor = _cameraRevision;
+        }
+        else FrameShownCamera(shown.Request);
+    }
+    void FrameShownCamera(SceneRequest? request)
+    {
+        if (request?.Camera is { } observer) SetPose(observer);
+        else if (ViewLayers.TakePose(request?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);
+        else if (request is not null) FrameScene();
     }
 
     /// <summary>End this scene's frame loop (the window closed, or a cell switch was asked for).</summary>
-    internal void StopFrame() { if (_frameLoop is { } f) f.Continue = false; }
+    internal void StopFrame() { _stopping = true; if (_frameLoop is { } f) f.Continue = false; }
 
     /// <summary>Ask viewprobe for the worklist's cell <paramref name="index"/>: this scene closes, viewprobe rebuilds, and
     /// the shell calls the host again with the new scene.</summary>
@@ -1177,23 +1176,21 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     string? _landOnFirstFrame;
 
     /// <summary>RC1g-1: the open number the queued landing belongs to, and the camera as <see cref="LandShown"/> left it.</summary>
-    (long Intent, Vector3 Eye, float Yaw, float Pitch) _landFor;
+    long _landFor;
 
-    /// <summary>The first frame's landing, queued by <see cref="LandShown"/>. RC1g-1: landed only while the open number is
-    /// still the one the scene was shown for; after a newer open it is dropped, and the cell is framed (camera only) when
-    /// nothing has moved the camera since Start, else the camera is left alone.</summary>
+    /// <summary>The first frame consumes only the shown action's landing and marks. A stale action can frame only an
+    /// untouched camera, never an outgoing scene with a newer landing queued.</summary>
     internal void LandFirstFrame()
     {
         if (_landOnFirstFrame is not { } land) return;
         _landOnFirstFrame = null;
-        var f = _landFor;
-        if (SceneDirector.Intent != f.Intent) DropOwnMarks(_shown);   // RC1h-1: the dropped landing's marks go with it
-        if (SceneDirector.Intent == f.Intent)
+        if (!_shown.Ticket.IsCurrent) DropOwnMarks(_shown);
+        if (_stopping || SceneDirector.Waiting || _cameraRevision != _landFor) return;
+        if (_shown.Ticket.IsCurrent)
         {
-            // a reference this scene does not draw has nothing to land on: say so, and show the cell instead of the placeholder pose
-            if (!Land(FormKey.Factory(land)) && !_session.IsDrawn(FormKey.Factory(land)) && SceneDirector.Showing is not null) FrameScene();
+            if (!Land(FormKey.Factory(land), _shown.Ticket) && !_session.IsDrawn(FormKey.Factory(land))) FrameShownCamera(_shown.Request);
         }
-        else if (_eye == f.Eye && _yaw == f.Yaw && _pitch == f.Pitch && SceneDirector.Showing is not null) FrameScene();
+        else FrameShownCamera(_shown.Request);
     }
 
     /// <summary>The cell this scene was built for, as the bundle names cells (a FormKey string).</summary>
@@ -1310,19 +1307,24 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>Select <paramref name="key"/> and frame the camera on it: the eye looks at the reference's box centre
     /// from a distance that fits the box, trying a few headings and pitches until a pick at the screen centre names the
     /// reference (other geometry can stand in front). Says which pose it kept and whether the centre pick named it.</summary>
-    internal bool Land(FormKey key)
+    internal bool Land(FormKey key, OpenTicket? ticket = null)
     {
+        ticket ??= SceneDirector.CurrentTicket;
+        if (!ticket.IsCurrent || _stopping || SceneDirector.Waiting) return false;
+        ticket.Land = null;
         bool landed = LandOn(key);
+        if (!ticket.IsCurrent) return landed;
         // a blocked-path row's route: drawn green through anything in front, the camera already on the blocker (item 29)
-        var pending = Shell.PendingRoute; Shell.PendingRoute = null;
+        var pending = ticket.Route; ticket.Route = null;
         var route = pending is { } pr && pr.Ref == key.ToString() ? pr.Points : null;     // a route opened for another object is not this one's
         _routePoints = route; _routeBlocker = route is null ? null : key; _routeClosed = route is null ? null : pending!.Value.Closed; MarkRoute();
         _marks.Route = route is null ? new() : route.Zip(route.Skip(1), (a, b) => (TexturedScene.YUp(a + new Vector3(0, 0, 4f)), TexturedScene.YUp(b + new Vector3(0, 0, 4f)))).ToList();
         if (route is not null) { Shell.LastLanding = (Shell.LastLanding ?? "") + $"; the green line is the test path it cuts ({route.Count} points)"; Invalidate("route"); UpdateKey(); }
         // a lighting row's gone fixture: the scene shows the combination, where it is not, so its own setup's spot is marked
-        if (Shell.PendingPoint is { } pp)
+        _marks.PointTris = new(); _marks.PointFor = null;
+        if (ticket.Point is { } pp)
         {
-            Shell.PendingPoint = null;
+            ticket.Point = null;
             var tris = new List<float>();
             MarkerGizmos.DiamondTriangles(tris, pp.At + new Vector3(0, 0, 40f), 32f);
             _marks.PointTris = tris; _marks.PointFor = pp.What;

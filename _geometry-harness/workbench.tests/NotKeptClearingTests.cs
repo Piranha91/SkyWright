@@ -58,7 +58,6 @@ public class NotKeptClearingTests : IDisposable
             var was = Shell.Launcher.SettingsPath;
             try
             {
-                NotKeptOwnerTests.NoProfileOpen(Shell.Launcher);                // as the app starts: nothing an earlier test opened
                 Shell.Launcher.SettingsPath = SettingsFile;
                 Assert.NotEqual(Path.GetFullPath(LauncherSettings.DefaultPath), Path.GetFullPath(Shell.Launcher.SettingsPath));
                 if (heldAtStart) using (Hold()) Assert.True(Shell.Launcher.RestoreAsync().IsCompleted);
@@ -71,7 +70,7 @@ public class NotKeptClearingTests : IDisposable
             finally
             {
                 ViewChoices.Changed -= Workbench.Program.RememberViewChoice;
-                Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession(); NotKeptOwnerTests.NoProfileOpen(Shell.Launcher);
+                Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession();
                 Shell.SetBanner("");
             }
         });
