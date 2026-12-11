@@ -18,6 +18,10 @@ internal sealed record DisableFacts(string Key, string? RecordType, long RawFlag
     public string? BaseEditorId { get; init; }
     /// <summary>The base carries the Is-Marker header flag (0x00800000); null when the base record's flags were not read.</summary>
     public bool? BaseMarkerFlag { get; init; }
+    /// <summary>The base's model is a marker model the game does not draw, by the probes' rule (<see cref="BuildingMeshes.MarkerModelOf"/>);
+    /// null when not known: the base was not read, its flag is set (nothing more is needed), it names no model, or the model
+    /// could not be read. The nudge's refusal reads it, the disable's does not.</summary>
+    public bool? BaseMarkerModel { get; init; }
     /// <summary>The reference is a trigger or other primitive box (XPRM).</summary>
     public bool Primitive { get; init; }
     /// <summary>The reference is a map marker (XMRK).</summary>

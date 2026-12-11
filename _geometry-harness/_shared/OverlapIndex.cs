@@ -477,16 +477,9 @@ public sealed class OverlapIndex
         return list;
     }
 
-    /// <summary>A model the game draws nothing of: it has a visible render shape, and every visible one is editor-marker
-    /// geometry by core's <see cref="ShapeDrawing.IsEditorMarker"/> (AutoLoadMarker01.nif: a load door's marker, 17
-    /// triangle pairs measured as render surfaces before this). Core's overlap measure leaves editor markers to the
-    /// caller, so the caller's marker gate asks this. A model mixing drawn and marker shapes is not a marker model; its
-    /// marker triangles are core's to leave out.</summary>
-    public static bool OnlyEditorMarkers(IEnumerable<NifShapeGeometry>? shapes)
-    {
-        var visible = (shapes ?? Array.Empty<NifShapeGeometry>()).Where(s => !s.Hidden).ToList();
-        return visible.Count > 0 && visible.All(s => ShapeDrawing.IsEditorMarker(s.Name));
-    }
+    /// <summary>A model the game draws nothing of, by its owner, <see cref="ShapeDrawing.OnlyEditorMarkers"/>. Core's overlap
+    /// measure leaves editor markers to the caller, so the caller's marker gate asks this.</summary>
+    public static bool OnlyEditorMarkers(IEnumerable<NifShapeGeometry>? shapes) => ShapeDrawing.OnlyEditorMarkers(shapes);
 
     /// <summary>The marker rule <see cref="SurfaceCandidates"/> applies, for the measurement policy stored results are keyed by:
     /// the base's Is-Marker flag decides, never "marker" in its editor ID (M4, 2026-12-11).</summary>
@@ -521,7 +514,7 @@ public sealed class OverlapIndex
             { skips.NonObstructingType++; continue; }
             // the base's Is-Marker flag is read with its BaseInfo, so the flag decides, not "marker" in its name (M4)
             if (DetectorModel.ClassifyHost(bi.Type, bi.Edid, BaseIsMarker.Contains(bk)) == HostClass.Marker
-                || (BaseMesh.TryGetValue(bk, out var mesh) && Path.GetFileName(mesh).StartsWith("MarkerX", StringComparison.OrdinalIgnoreCase))
+                || (BaseMesh.TryGetValue(bk, out var mesh) && ShapeDrawing.IsMarkerXFile(mesh))
                 || (markerModel?.Invoke(bk) ?? false))
             { skips.MarkerMesh++; continue; }
             var (model, src, _) = geometryOf(bk);

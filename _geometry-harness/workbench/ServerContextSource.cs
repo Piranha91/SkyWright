@@ -157,11 +157,11 @@ internal sealed class ServerContextSource : IContextSource
         if (d.TryGetValue("CollisionLayer", out var cl) && uint.TryParse(cl, out var index))
             navcut = (await CollisionLayersAsync().ConfigureAwait(false)).IsNavcut(index);
         // the base record: its type, EditorID and flags (the Is-Marker flag), by the same reader
-        string? baseType = null, baseEdid = null; long? baseRaw = null;   // null: the base's flags were not read, which is not "clear"
+        string? baseType = null, baseEdid = null, baseModel = null; long? baseRaw = null;   // null: the base's flags were not read, which is not "clear"
         if (d.TryGetValue("Base", out var bv) && System.Text.RegularExpressions.Regex.Match(bv, @"[0-9A-Fa-f]{6}:[^\s\)\]]+\.es[mpl]") is { Success: true } bm)
         {
             var b = await Records(new() { ["formids"] = new[] { bm.Value }, ["project"] = new Dictionary<string, object?>
-                { ["form"] = "fields", ["fields"] = new[] { "EditorID", "MajorRecordFlagsRaw" }, ["depth"] = 1 } }).ConfigureAwait(false);
+                { ["form"] = "fields", ["fields"] = new[] { "EditorID", "MajorRecordFlagsRaw", "Model" }, ["depth"] = 2 } }).ConfigureAwait(false);
             foreach (var r in Rows(b, "records"))
             {
                 baseType = S(r, "type");
@@ -169,10 +169,16 @@ internal sealed class ServerContextSource : IContextSource
                 {
                     if (S(f, "path") is not { } p || !f.TryGetProperty("value", out var v)) continue;
                     var text = v.ValueKind == JsonValueKind.String ? v.GetString()! : v.GetRawText();
-                    if (p == "EditorID") baseEdid = text; else if (p == "MajorRecordFlagsRaw" && long.TryParse(text, out var n2)) baseRaw = n2;
+                    if (p == "EditorID") baseEdid = text;
+                    else if (p == "MajorRecordFlagsRaw" && long.TryParse(text, out var n2)) baseRaw = n2;
+                    else if (p == "Model.File" && text is { Length: > 0 } and not ("(absent)" or "null")) baseModel = text;
                 }
             }
         }
+        // a flag-clear base whose model the game does not draw is a marker too, by the probes' marker-model rule (M4c); a set
+        // flag needs no mesh, and an unread base has no model to ask about
+        bool? markerModel = baseRaw is { } clear && (clear & 0x00800000) == 0 && baseModel is { } model
+            ? await MarkerModelAsync(model).ConfigureAwait(false) : null;
         static bool Present(Dictionary<string, string> d, string field) =>
             d.Any(kv => (kv.Key == field || kv.Key.StartsWith(field + ".", StringComparison.Ordinal)) && kv.Value is not ("(absent)" or "" or "null"));
         return new DisableFacts(key.ToString(), type, raw, d.TryGetValue("IsDeleted", out var del) && del == "True",
@@ -181,8 +187,31 @@ internal sealed class ServerContextSource : IContextSource
             navcut, await LargeInAsync(key).ConfigureAwait(false), Array.Empty<(string, string)>(), 0)
         {
             BaseType = baseType, BaseEditorId = baseEdid, BaseMarkerFlag = baseRaw is { } br ? (br & 0x00800000) != 0 : null,
+            BaseMarkerModel = markerModel,
             Primitive = Present(d, "Primitive"), MapMarker = Present(d, "MapMarker"),
         };
+    }
+
+    (IReadOnlyList<(string Path, DateTime Stamp)> Plugins, BuildingMeshes Assets)? _meshes;
+
+    /// <summary>Whether a model is a marker model (<see cref="BuildingMeshes.MarkerModelOf"/>), over the write target's asset
+    /// view (its profile's enabled mods and active archives), built once and again when a plugin or the order changes.</summary>
+    async Task<bool?> MarkerModelAsync(string model)
+    {
+        var t = (await _writer.ConfigureAwait(false)).Target;
+        return await Task.Run(() =>
+        {
+            var stamps = t.LoadOrder().OrderedPaths.Select(p => (p, File.GetLastWriteTimeUtc(p))).ToList();
+            lock (this)   // held while the model is read, so an asset view replaced by another read is never disposed under this one
+            {
+                if (_meshes is not { } c || !c.Plugins.SequenceEqual(stamps))
+                {
+                    _meshes?.Assets.Dispose();
+                    _meshes = c = (stamps, BuildingMeshes.For(t));
+                }
+                return c.Assets.MarkerModelOf(model);
+            }
+        }).ConfigureAwait(false);
     }
 
     (IReadOnlyList<(string Path, DateTime Stamp)> Plugins, Dictionary<FormKey, LargeReferenceLists> Lists)? _large;

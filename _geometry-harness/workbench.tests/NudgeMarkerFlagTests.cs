@@ -21,7 +21,7 @@ public sealed class MarkerFlagWorld : IDisposable
 
     internal static readonly FormKey NamedRock = K(0x801), FlaggedRock = K(0x802), HeadingLike = K(0x803), Cell = K(0x804);
     internal static readonly FormKey Missing = K(0x8FF);                // no record holds it: the base is never read
-    internal static readonly FormKey NamedRockRef = K(0x810);           // (i)   TestMarkerRock, flag clear, an ordinary mesh
+    internal static readonly FormKey NamedRockRef = K(0x810);           // (i)   TestMarkerRock, flag clear, an ordinary mesh (written)
     internal static readonly FormKey FlaggedRockRef = K(0x811);         // (ii)  TestRock, flag set
     internal static readonly FormKey HeadingLikeRef = K(0x812);         // (iii) TestXMarkerHeading, flag clear, MarkerXHeading.nif
     internal static readonly FormKey UnreadRef = K(0x813);              // its base is not in the load order
@@ -43,6 +43,8 @@ public sealed class MarkerFlagWorld : IDisposable
         Root = Path.Combine(Path.GetTempPath(), "hc-wb-markerflag-" + Guid.NewGuid().ToString("N"));
         var profile = Path.Combine(Instance, "profiles", "Default");
         Directory.CreateDirectory(profile); Directory.CreateDirectory(DataDir); Directory.CreateDirectory(Path.GetDirectoryName(MasterPath)!);
+        // (i)'s ordinary mesh, written where the record names it: one drawn shape that is not an editor marker (M4c)
+        MarkerModelWorld.WriteMesh(Path.GetDirectoryName(MasterPath)!, @"Landscape\Rocks\TestRock01.nif", MarkerModelWorld.OneShape("TestRock01:0"));
 
         var m = new SkyrimMod(Master, Rel);
         m.Statics.Add(new Static(NamedRock, Rel) { EditorID = "TestMarkerRock", Model = new Model { File = "Landscape\\Rocks\\TestRock01.nif" } });

@@ -187,8 +187,12 @@ internal static class NudgeRule
         if ((f.RawFlags & DisableRule.InitiallyDisabled) != 0)
             return ($"{f.Key} is initially disabled in the load order, so a nudge changes nothing in game; try reopening the scene, as it may be out of date.", null);
         string What(string phrase) => $"{f.Key} is {phrase}{(f.BaseEditorId is { } e ? $" ({e})" : "")}, which the game, its actors or its scripts use where it stands, so a nudge does not move it; {Try}.";
-        // the shared rule: the base's marker flag decides where it was read, its name only where it was not (M4)
-        bool marker = HarnessShared.DetectorModel.ClassifyHost(f.BaseType, f.BaseEditorId, f.BaseMarkerFlag) == HarnessShared.HostClass.Marker;
+        // the shared rule: the base's marker flag decides where it was read, its name only where it was not (M4); a flag-clear
+        // base whose model is a marker model the game does not draw is a marker too, by the probes' rule, and where that model
+        // could not be read the name decides again (M4c)
+        bool? flag = f.BaseMarkerFlag is false && f.BaseMarkerModel is null ? null : f.BaseMarkerFlag;
+        bool marker = f.BaseMarkerModel is true
+                      || HarnessShared.DetectorModel.ClassifyHost(f.BaseType, f.BaseEditorId, flag) == HarnessShared.HostClass.Marker;
         foreach (var (fact, holds) in new[] { ("leadsSomewhere", f.LeadsTo is not null), ("largeReference", f.LargeIn is not null), ("mapMarker", f.MapMarker),
                                               ("primitive", f.Primitive), ("marker", marker) })
             if (holds && kinds.Facts.TryGetValue(fact, out var phrase))
