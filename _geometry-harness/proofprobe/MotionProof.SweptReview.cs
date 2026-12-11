@@ -982,6 +982,60 @@ static partial class MotionProof
             return (i == 2 && w == 1 && w1 == 1 && w2 == 2, $"index={i}, welded={w}, one shared vertex moved={w1}, both moved={w2}, weld pairs={p.WeldA.Length}");
         });
 
+        // 8. The weld fall-back through the contact entry points (review RS3-1, chunk S3b). Two shapes of one member, welded at rest,
+        // that separate under a second clip with the separated piece buried. The pairs are found on the first sample that reaches
+        // the containment step; a later sample from ANOTHER clip is not one continuous motion from it, so only the per-sample pair
+        // check (ProbeSet.For through ComponentProbes.Of) stops the welded probe from standing for the separated piece.
+        // Fixture (the review's, moved so the rest pose reaches the containment step): the review's partner, a cube at the origin,
+        // has a box equal to its solid, so a member at rest outside it (x = 30) is set aside by the box test and its pairs would be
+        // found on the buried pose, where they do not coincide. So the partner is S3-6's solid square prism (a cube of half
+        // 10 / sqrt 2 turned 45 degrees about Z: faces |x| + |y| = 10, z +-7.07; box x, y -10..10). ChainNif (root -> N1 -> N2; the
+        // member's soup lists N2's shape first, so the welded piece's probe is a vertex of N2's shape): "Frame" on N2, the quad
+        // x = 8, y 7..9, z -1..1; "Leaf" on N1, the quad x = 8, y 5..7, z -1..1 with its own four vertices, sharing the positions
+        // (8, 7, -1) and (8, 7, 1) with Frame. Clip "Rest" holds N1 and N2 at 0 (both quads in the prism's box and outside the
+        // prism, |x| + |y| >= 13, 3 / sqrt 2 = 2.12 u or more from a face); clip "In" holds N1 at x -8 and N2 at x +8, so Frame stays
+        // where it was (8 - 8 + 8, exact in floats) and Leaf moves to x = 0, y 5..7: |x| + |y| <= 7, 2.12 u or more inside every
+        // face. No surface comes within a sample's delta, so containment alone decides. At rest the two quads are one welded piece
+        // whose probe is Frame's vertex 0, (8, 7, -1). Probes of the first sample reused at the In samples read only that vertex,
+        // outside: never, with Leaf's 4 square units buried. Expected, literally: witness (and, through Contact, a buried interval
+        // containing 4).
+        (byte[] Nif, MemberModel Model, string? Why) Hinge()
+        {
+            var nif = ChainNif(null, [("Frame", "N2", MrQuadX(8, 7, 9, -1, 1), false), ("Leaf", "N1", MrQuadX(8, 5, 7, -1, 1), false)],
+                               [("Rest", [new FxKeys("N1", X0: 0, X1: 0), new FxKeys("N2", X0: 0, X1: 0)], CycleType.CYCLE_CLAMP),
+                                ("In", [new FxKeys("N1", X0: -8, X1: -8), new FxKeys("N2", X0: 8, X1: 8)], CycleType.CYCLE_CLAMP)]);
+            var model = MemberMotion.Read(nif, null, null);
+            return (nif, model, model.Status == "moving" ? null : model.Reason ?? model.Status);
+        }
+        var turned = Cube(0, 0, 0, 10 / MathF.Sqrt(2));
+        var turn45 = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
+        var hingePartner = new TriangleSoup(turned.Vertices.Select(x => Vector3.Transform(x, turn45)).ToArray(), turned.Indices);
+        static string Clips(SweptRegion r) => string.Join(" ", r.Samples.Select(s => s.AnimationId + "@" + s.Time));
+        Case(check, "S3b-1 welded at rest, separated and buried under a second clip, through Contact: witness, buried interval containing 4", () =>
+        {
+            var (nif, model, why) = Hinge();
+            if (why is not null) return (false, why);
+            var r = MemberMotion.Region(nif, model, render, new MemberSweep());
+            if (r.Status != "built") return (false, r.Reason ?? r.Status);
+            var d = SweptGeometry.Contact(r, hingePartner, null, true);
+            SurfaceInterval? area = null;
+            string b = d.Decision == "witness" ? Buried(r, d, hingePartner, out area) : "no witness";
+            var p = SweptGeometry.PiecesOf(r.Samples[0].Soup);
+            bool ok = d.Decision == "witness" && area is { Lower: > 0 } && area.Contains(4);
+            var w = r.Samples[0].Soup.Vertices[p.WeldedProbes[0]];
+            return (ok, Say(r, d) + $", witness clip={d.AnimationId}; " + b + $"; sample 0: index pieces={p.IndexProbes.Length}, welded={p.WeldedProbes.Length} "
+                        + $"(probe ({F(w.X)}, {F(w.Y)}, {F(w.Z)})), weld pairs={p.WeldA.Length}; samples: {Clips(r)}");
+        });
+        Case(check, "S3b-1b the same member through MemberPredicates.Contact and Decide: witness", () =>
+        {
+            var (nif, model, why) = Hinge();
+            if (why is not null) return (false, why);
+            var (predicate, pwhy) = MemberPredicates.Contact(hingePartner, null, true, render, new MemberCapture());
+            if (predicate is null) return (false, pwhy ?? "no predicate");
+            var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), predicate);
+            return (d.Decision == "witness", ShowMD(d));
+        });
+
         // 6. Cost (a record, not a pass/fail): a 32 x 32 grid over x, y 6.5..9.5 in z = 0 where every triangle has its own three
         // vertices (2,048 triangles, 6,144 vertices, one geometric piece), sliding 0.4 u in z, against a solid square prism: a cube of
         // half 10 / sqrt 2 turned 45 degrees about Z (corners at x, y = +-10; faces |x| + |y| = 10). The grid lies inside the prism's
