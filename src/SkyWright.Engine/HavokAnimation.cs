@@ -445,11 +445,14 @@ public static class HavokAnimation
     /// knots[n + 1], n + 1 control points) does not hold every frame the sampler reaches in its block, where De Boor would
     /// extrapolate and neither bound holds. The sampler reaches, as <see cref="HavokClip"/>'s Locate does, frames 0 to framesPerBlock
     /// of every block before the one holding the clip's last frame (<paramref name="lastFrame"/>, duration / frame duration), and
-    /// 0 to the last frame's local frame in that block; later blocks are never reached. No tolerance: a knot domain that ends any
-    /// fraction of a frame short of the frame reached is refused (none of the 40 census clips needs one; in single precision the
-    /// two-block wheel clip of 275 frames reads 274.0, its last knot exactly).</summary>
+    /// 0 to the last frame's local frame in that block; later blocks are never reached. A knot domain may end 4 float steps of
+    /// <paramref name="lastFrame"/> short of it and no more (0.0005 frame short is refused), the allowance below.</summary>
     static HavokTrackFault? TrackFault(HavokSplineTrack[][] blocks, int framesPerBlock, float lastFrame)
     {
+        // Allowance in float steps, not frames: duration / frame duration, two single-precision roundings from the whole frame
+        // count N for a clip stored as fl32(N / fps), fl32(duration / N), reads at most 1 step above N; 4 steps leave a margin.
+        float covered = lastFrame;
+        for (int s = 0; s < 4; s++) covered = MathF.BitDecrement(covered);
         int lastBlock = framesPerBlock > 0 ? Math.Min((int)(lastFrame / framesPerBlock), blocks.Length - 1) : 0;
         for (int b = 0; b < blocks.Length; b++)
             for (int k = 0; k < blocks[b].Length; k++)
@@ -457,6 +460,7 @@ public static class HavokAnimation
                 var tr = blocks[b][k];
                 int f0 = b * framesPerBlock;
                 float reach = b < lastBlock ? framesPerBlock : lastFrame - b * framesPerBlock;
+                float need = b < lastBlock ? framesPerBlock : covered - b * framesPerBlock;
                 foreach (var (name, ch) in new[] { ("Translation", tr.Position), ("Rotation", tr.Rotation), ("Scale", tr.Scale) })
                 {
                     if (ch.Knots is { } kn)
@@ -466,7 +470,7 @@ public static class HavokAnimation
                         int j = NifMotionKeys.FirstEarlier(kn, x => x);
                         if (j > 0) return new(k, name, f0 + kn[j], f0 + kn[j], $"has a spline knot earlier than the knot before it (frame {f0 + kn[j - 1]})");
                         int d0 = kn[ch.Degree], d1 = kn[ch.Cps.Length];
-                        if (b <= lastBlock && (d0 > 0 || d1 < reach))
+                        if (b <= lastBlock && (d0 > 0 || d1 < need))
                             return new(k, name, f0, f0 + (int)MathF.Ceiling(reach), $"has spline knots that cover only frames {f0 + d0} to {f0 + d1}");
                         for (int i = 0; i < ch.Cps.Length; i++)
                             if (!NifMotionKeys.Finite(ch.Cps[i].X, ch.Cps[i].Y, ch.Cps[i].Z, ch.Cps[i].W))

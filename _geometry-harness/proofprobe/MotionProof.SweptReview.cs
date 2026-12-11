@@ -687,6 +687,60 @@ static partial class MotionProof
             return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4eKnotsShortAnim.hkx' (frames 0 to 26) has spline knots that cover only frames 0 to 25" + ClipCannot, detail);
         });
 
+        // Review RS3b-1 (chunk S4f, 2026-12-11): real clips store, for a last frame N, the duration fl32(N / 30) and the frame
+        // duration fl32(duration / N) (the formula fits all 19 distinct census rows, reviews\s3b\census_formula_check.out.txt), and
+        // in single precision duration / frame duration reads N + 1 float step for 383 of N = 1..2000 (N = 49, 53, 57, 61, ...).
+        // A spline clamped to its last frame N must decode. RealDuration gives the pair; RealClip lays a clip of frames 0..N out as
+        // Havok does (255 frames per block, N / 255 + 1 blocks), translation y a degree-1 spline 0 -> 100 in each block, its knots
+        // ending `shortBy` frames before the block's last frame.
+        static (float Duration, float FrameDuration) RealDuration(int n) { float dur = (float)(n / 30.0); return (dur, dur / n); }
+        static byte[] RealClip(int n, int shortBy = 0)
+        {
+            const int fpb = 255;
+            var blocks = new List<byte[]>();
+            for (int b = 0; b <= n / fpb; b++)
+            {
+                byte end = (byte)(Math.Min(fpb, n - b * fpb) - shortBy);
+                blocks.Add(SplineYBlock(1, [0, 0, end, end], [0, 255]));
+            }
+            var (dur, fd) = RealDuration(n);
+            var h = new Hkx(); int a = h.Add("hkaSplineCompressedAnimation", 176);
+            h.I32(a, 16, 5).F32(a, 20, dur).I32(a, 24, 1).I32(a, 28, 0).I32(a, 56, n + 1).I32(a, 60, blocks.Count).I32(a, 64, fpb + 1).I32(a, 68, 4).F32(a, 80, fd);
+            var offsets = new List<byte>(); int at = 0;
+            foreach (var bl in blocks) { offsets.AddRange(BitConverter.GetBytes(at)); at += bl.Length; }
+            h.StructArray(a, 88, 4, blocks.Count, offsets.ToArray()).StructArray(a, 152, 1, at, blocks.SelectMany(x => x).ToArray());
+            return h.Save();
+        }
+        // 1a: a 50-frame clip (N = 49): duration fl32(49 / 30), frame duration fl32(duration / 49), knots 0 0 49 49, y 0 -> 100;
+        // the cube at (100, 50, 0) lies on its sweep (as S4d-1d). Expected, literally: witness (the clip decodes and moves).
+        Case(check, "S4f-1a a 50-frame Havok clip stored as real clips are (duration / frame duration reads 49 + 1 float step), clamped to frame 49: witness", () =>
+        {
+            var (decision, detail) = ClipContact("S4fReal50", [], new(100, 50, 0), RealClip(49));
+            var (dur, fd) = RealDuration(49);
+            return (decision == "witness", detail + $", frame reached {F(dur / fd)}");
+        });
+        // 1b: the next three affected lengths, 54, 58 and 62 frames, the same way. Expected, literally: witness for each.
+        Case(check, "S4f-1b Havok clips of 54, 58 and 62 frames stored as real clips are, clamped to their last frame: witness for each", () =>
+        {
+            var runs = new[] { 53, 57, 61 }.Select(n => (N: n, R: ClipContact($"S4fReal{n + 1}", [], new(100, 50, 0), RealClip(n)))).ToList();
+            return (runs.All(r => r.R.Decision == "witness"), string.Join("; ", runs.Select(r => $"{r.N + 1} frames: {r.R.Detail}")));
+        });
+        // 1c: every last frame N = 1..4096 (clips of 2..4097 frames, up to 17 blocks) at 30 frames per second, the only rate the
+        // census shows, through HavokAnimation.Decode (the reader MemberMotion.Read calls). Expected, literally: 0 refused.
+        Case(check, "S4f-1c Havok clips of last frame N = 1..4096 stored as real clips are, clamped to their last frame: 0 refused", () =>
+        {
+            var refused = Enumerable.Range(1, 4096).Select(n => (N: n, C: HavokAnimation.Decode(RealClip(n)))).Where(r => r.C.Status != "decoded").ToList();
+            return (refused.Count == 0, $"refused {refused.Count} of 4096" + string.Concat(refused.Take(6).Select(r =>
+                $"; N {r.N} (frame reached {F(RealDuration(r.N).Duration / RealDuration(r.N).FrameDuration)}): {r.C.Reason}")));
+        });
+        // 1d (control, refused before and after): the 50-frame clip of 1a with its knots one whole frame short (0 0 48 48). Expected,
+        // literally: refused, the knots covering only frames 0 to 48.
+        Case(check, "S4f-1d control: the 50-frame Havok clip with its last knot one whole frame short (48): refused", () =>
+        {
+            var (decision, detail) = ClipContact("S4fShort50", [], new(100, 50, 0), RealClip(49, shortBy: 1));
+            return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4fShort50Anim.hkx' (frames 0 to 50) has spline knots that cover only frames 0 to 48" + ClipCannot, detail);
+        });
+
         // Swept finding 6 (chunk S6, 2026-12-11): a Havok scale that differs by axis. The clip source posed a node with Scale.X only,
         // so a node scaled (1, 2, 1) put a point at y 10 where the file says 20. How the game applies a per-axis Havok scale is not
         // known, so such a clip is refused, naming the clip, the node and the three values. Fixture: ClipContact's graph (one clip
