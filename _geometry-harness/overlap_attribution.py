@@ -249,14 +249,21 @@ def attribute(setups: dict[str, dict], combined: str, comparisons: list[str],
                 json.dumps(after_predicate, sort_keys=True, separators=(",", ":")))
             policy_mismatch = (not before_predicate or not after_predicate or before_policy != after_policy
                 or any(v is None for v in before_policy + after_policy))
+            # overlapprobe writes its motion setting (mode, delta, the motion policy strings) into scope.motion; a manifest
+            # without it predates the field, so it cannot be told apart from one written under another motion policy
+            motion_mismatch = ((before_manifest.get("scope") or {}).get("motion")
+                != (after_manifest.get("scope") or {}).get("motion"))
             hard_unresolved = (not before_valid or not after_valid or after_missing or policy_mismatch
-                or unproven_endpoint
+                or motion_mismatch or unproven_endpoint
                 or any(o["status"] == "unresolved" for o in before_objects + after_objects))
             relation_unresolved = ((before_pair is not None and _relation(before_pair)["intersects"] is None and not before_absent)
                 or (after_pair is not None and _relation(after_pair)["intersects"] is None and not after_absent))
             if hard_unresolved:
                 status = "unresolved"
                 reason = ("reader/predicate/tolerance/limit identities do not match" if policy_mismatch
+                    else ("the two manifests name different motion settings, or one was written before the motion setting "
+                        "was recorded; rerun overlapprobe for both setups with this build and the same --motion setting")
+                    if motion_mismatch
                     else "a retained pair row names an endpoint this scene never enumerated, so its absence is unproven"
                     if unproven_endpoint
                     else "a setup, object, or retained union row is unresolved")

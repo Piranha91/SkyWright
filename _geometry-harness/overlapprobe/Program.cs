@@ -2486,6 +2486,11 @@ if (geometryManifestPath is not null)
             historicalPairs = historicalPairsPath is null ? null : new { path = Path.GetFullPath(historicalPairsPath), sha256 = historicalCrosswalkSha256 },
             contactEvidencePairs = contactEvidencePairsPath is null ? null : new { path = Path.GetFullPath(contactEvidencePairsPath), sha256 = contactEvidencePairsSha256, count = contactEvidenceKeys.Count },
             predicate = new { tolerance = surfaceTolerance, maxTrianglePairs, pairSeconds, policyVersion = MeshIntersection.PolicyVersion },
+            // the motion setting the swept proxies were built under; overlap_attribution.py refuses to compare manifests whose
+            // motion settings differ or that lack this field
+            motion = motionSwept
+                ? new { mode = "swept", delta = (double?)motionDelta, policyVersion = (string?)$"{MemberMotion.PolicyVersion}|{SweptGeometry.PolicyVersion}|{NifMotion.PolicyVersion}" }
+                : new { mode = "off", delta = (double?)null, policyVersion = (string?)null },
             configuration = manifestIdentity
         },
         scene = !sceneCapture ? null : new

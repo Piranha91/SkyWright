@@ -156,6 +156,25 @@ class AttributionContractTests(unittest.TestCase):
         row=_attribute({"source":s,"combined":c},["source"])["pairs"][0]
         self.assertEqual("unresolved",row["attribution"]["status"])
 
+    MOTION_REASON = ("the two manifests name different motion settings, or one was written before the motion setting was "
+        "recorded; rerun overlapprobe for both setups with this build and the same --motion setting")
+
+    def test_motion_policy_absent_on_one_side_is_unresolved(self):
+        # S1b-4 (review RS1-4/RS1-5): an older manifest names no motion setting; a new one does
+        a,b="000001:FixtureA.esp","000002:FixtureB.esp"; p=_pair(a,b)
+        s=_setup("source",[_record(a,"a"),_record(b,"b")],[p]); c=copy.deepcopy(s)
+        c["scope"]["motion"]={"mode":"swept","delta":0.5,"policyVersion":"member_motion_v2|swept_sampled_certified_v2|nif_motion_v2"}
+        comparison=_attribute({"source":s,"combined":c},["source"])["pairs"][0]["attribution"]["comparisons"][0]
+        self.assertEqual(("unresolved",self.MOTION_REASON),(comparison["status"],comparison["reason"]))
+
+    def test_motion_policy_that_differs_is_unresolved(self):
+        a,b="000001:FixtureA.esp","000002:FixtureB.esp"; p=_pair(a,b)
+        s=_setup("source",[_record(a,"a"),_record(b,"b")],[p]); c=copy.deepcopy(s)
+        s["scope"]["motion"]={"mode":"swept","delta":0.5,"policyVersion":"member_motion_v1|swept_sampled_certified_v1|nif_motion_v1"}
+        c["scope"]["motion"]={"mode":"swept","delta":0.5,"policyVersion":"member_motion_v2|swept_sampled_certified_v2|nif_motion_v2"}
+        comparison=_attribute({"source":s,"combined":c},["source"])["pairs"][0]["attribution"]["comparisons"][0]
+        self.assertEqual(("unresolved",self.MOTION_REASON),(comparison["status"],comparison["reason"]))
+
     def test_measured_narrow_without_origin_is_explicitly_unavailable(self):
         a,b="000001:FixtureA.esp","000002:FixtureB.esp"; p=_pair(a,b)
         p["oldNarrowVerdict"]={"status":"measured","origin":None,"reason":"geometry unavailable"}
