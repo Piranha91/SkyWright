@@ -687,6 +687,97 @@ static partial class MotionProof
             return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4eKnotsShortAnim.hkx' (frames 0 to 26) has spline knots that cover only frames 0 to 25" + ClipCannot, detail);
         });
 
+        // Swept finding 6 (chunk S6, 2026-12-11): a Havok scale that differs by axis. The clip source posed a node with Scale.X only,
+        // so a node scaled (1, 2, 1) put a point at y 10 where the file says 20. How the game applies a per-axis Havok scale is not
+        // known, so such a clip is refused, naming the clip, the node and the three values. Fixture: ClipContact's graph (one clip
+        // state, the skeleton's one bone N1) with "Part" on N1 a quad in the plane x = 0, y 10..12, z -1..1 (vertex 0 at (0, 10, -1)).
+        // ScaleBlock: translation x a degree-1 spline 0 -> 100 over frames 0..last (knots 0 0 last last, 1-byte control points 0
+        // and 255), no rotation, and the scale channel as given: static words (mask bits 0..2) and, for a spline, Y only (mask bit 5)
+        // over 1-byte control points between 1 and 2. Entered as S4c-1's cases: MemberMotion.Read (decode, the graph's clip source),
+        // MemberMotion.Region at the default 0.5 u target (the pose), and SweptGeometry.Contact for the pair.
+        static byte[] ScaleBlock(byte last, byte scaleTypes, float[] scaleWords, byte[]? scaleKnots = null, byte[]? scaleCps = null)
+        {
+            var b = new List<byte> { 4, 0x10, 0x00, scaleTypes };
+            b.AddRange(BitConverter.GetBytes((ushort)1)); b.Add(1); b.AddRange(new byte[] { 0, 0, last, last });
+            while (b.Count % 4 != 0) b.Add(0);
+            b.AddRange(BitConverter.GetBytes(0f)); b.AddRange(BitConverter.GetBytes(100f));
+            b.AddRange(new byte[] { 0, 255 });
+            while (b.Count % 4 != 0) b.Add(0);
+            if (scaleCps is not null)
+            {
+                b.AddRange(BitConverter.GetBytes((ushort)(scaleCps.Length - 1))); b.Add(1); b.AddRange(scaleKnots!);
+                while (b.Count % 4 != 0) b.Add(0);
+            }
+            foreach (var w in scaleWords) b.AddRange(BitConverter.GetBytes(w));
+            if (scaleCps is not null) { b.AddRange(scaleCps); while (b.Count % 4 != 0) b.Add(0); }
+            return b.ToArray();
+        }
+        static TriangleSoup ScaleQuad() => MrQuadX(0, 10, 12, -1, 1);
+        // the pose: the first sample's vertex 0 (the quad's (0, 10, -1) in N1's frame), or the refusal
+        (string Status, string Detail) ScalePose(string name, byte[] clipFile)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], []);
+            var files = GraphFiles(name, [new FxState("Play", "clip", [$"{name}Anim.hkx"])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]);
+            files[$@"meshes\Lab\{name}Anim.hkx"] = clipFile;
+            var read = Files(files);
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (model.Status, model.Reason ?? model.Status);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (region.Status, region.Reason ?? region.Status);
+            var s = region.Samples[0]; var v = s.Soup.Vertices[0];
+            return ("posed", $"sample 0 at t {F(s.Time)}: vertex 0 at ({F(v.X)}, {F(v.Y)}, {F(v.Z)})");
+        }
+        // 6a: scale (1, 2, 1) on all frames (static words 1, 2, 1). Expected, literally: refused with the sentence below.
+        // Unfixed: posed with Scale.X = 1, vertex 0 at y 10.
+        Case(check, "S6-1a a Havok clip whose scale is (1, 2, 1): refused, naming the clip, the node and the three values", () =>
+        {
+            var (status, detail) = ScalePose("S6Aniso", SplineClip(ScaleBlock(1, 0x07, [1f, 2f, 1f])));
+            return (status == "refused" && detail == @"Scale of node 'N1' in clip 'meshes\Lab\S6AnisoAnim.hkx' (frames 0 to 1) is (1, 2, 1), not one scale on all three axes" + ClipCannot, $"{status}: {detail}");
+        });
+        // 6b (control): scale 2 on every axis. Vertex 0 (0, 10, -1) scaled by 2 at t 0 (translation 0): (0, 20, -2). Posed before
+        // and after.
+        Case(check, "S6-1b control: a Havok clip whose scale is 2 on every axis: posed, vertex 0 at (0, 20, -2)", () =>
+        {
+            var (status, detail) = ScalePose("S6Uni", SplineClip(ScaleBlock(1, 0x07, [2f, 2f, 2f])));
+            return (status == "posed" && detail == "sample 0 at t 0: vertex 0 at (0, 20, -2)", $"{status}: {detail}");
+        });
+        // 6c: scale 1 at frames 0 and 2 and (1, 2, 1) at control point 1. Three frames (frame duration 1 s, duration 2 s); scale X and
+        // Z static 1 (mask bits 0 and 2), Y a degree-1 spline over control points 1, 2, 1 (bytes 0, 255, 0 between 1 and 2; knots 0 0
+        // 1 2 2): control point 1 acts on frames 0 to 2 (knots 1 to 3). Expected, literally: refused with the sentence below.
+        Case(check, "S6-1c a Havok clip whose scale becomes (1, 2, 1) at one control point mid-clip: refused", () =>
+        {
+            var block = ScaleBlock(2, 0x25, [1f, 1f, 2f, 1f], [0, 0, 1, 2, 2], [0, 255, 0]);
+            var (status, detail) = ScalePose("S6Mid", SplineClip(block, 3, 2f, 1f));
+            return (status == "refused" && detail == @"Scale of node 'N1' in clip 'meshes\Lab\S6MidAnim.hkx' (frames 0 to 2) is (1, 2, 1), not one scale on all three axes" + ClipCannot, $"{status}: {detail}");
+        });
+        // 6d: the pair. With scale (1, 2, 1) the file puts the quad at y 20..24 (z -1..1) as it sweeps x 0 -> 100; the cube of half
+        // 0.5 at (50, 22, 0) lies on that sweep at t 0.5. Posed by Scale.X the quad sweeps y 10..12, 9.5 u below the cube: never,
+        // a false never. Expected, literally: refused with 6a's sentence. 6e (control) poses the same pair at scale 2 on every axis
+        // (quad y 20..24, z -2..2): the sweep crosses the cube: witness, before and after.
+        (string Decision, string Detail) ScaleContact(string name, byte[] block)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], []);
+            var files = GraphFiles(name, [new FxState("Play", "clip", [$"{name}Anim.hkx"])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]);
+            files[$@"meshes\Lab\{name}Anim.hkx"] = SplineClip(block);
+            var read = Files(files);
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (model.Status, model.Reason ?? model.Status);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (region.Status, region.Reason ?? region.Status);
+            var d = SweptGeometry.Contact(region, Cube(50, 22, 0, 0.5f), null, true);
+            return (d.Decision, $"verdict={d.Decision}, time={d.Time}, samples={region.Samples.Count}, max delta={F(region.MaxDelta)}, width={F(d.Width)}, reason={d.Reason}");
+        }
+        Case(check, "S6-1d a pair whose true reach (scale (1, 2, 1)) touches the cube at (50, 22, 0): refused, not never", () =>
+        {
+            var (decision, detail) = ScaleContact("S6Pair", ScaleBlock(1, 0x07, [1f, 2f, 1f]));
+            return (decision == "refused" && detail == @"Scale of node 'N1' in clip 'meshes\Lab\S6PairAnim.hkx' (frames 0 to 1) is (1, 2, 1), not one scale on all three axes" + ClipCannot, detail);
+        });
+        Case(check, "S6-1e control: the same pair at scale 2 on every axis: witness", () =>
+        {
+            var (decision, detail) = ScaleContact("S6PairUni", ScaleBlock(1, 0x07, [2f, 2f, 2f]));
+            return (decision == "witness", detail);
+        });
+
         // Review RS4c-2 (chunk S4d, 2026-12-11): a skeleton's reference pose enters the bound of a reference-pose state unchecked.
         // Fixture: the quad on N1 (y = 0, x 99..101, z -1..1); a behaviour graph with a sequence state "Play" holding N1 at its
         // stored pose (0 degrees) and a reference-pose state "Idle" posing N1 from the skeleton's one bone. Entered as S4c-1's cases

@@ -68,7 +68,8 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v4 (2026-12-11): the containment step probes one vertex per connected piece of each member, not one
     // vertex per soup (a buried piece listed after an outside one read as outside); index components that share a vertex position
     // at the probed pose count as one piece.
-    public const string PolicyVersion = "swept_sampled_certified_v4";
+    // swept_sampled_certified_v5 (2026-12-11): a clip whose Havok scale differs by axis is refused (nif_motion_v4).
+    public const string PolicyVersion = "swept_sampled_certified_v5";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology

@@ -148,6 +148,34 @@ public sealed class HavokClip
         return (float)(2 * Math.Atan2(Math.Sqrt(x * x + y * y + z * z), Math.Abs(w)));
     }
 
+    /// <summary>The first scale value of a track that is not one number on all three axes (X, Y and Z not exactly equal), as a
+    /// fault naming the frames it affects and the three values; null when every constant and every control point is uniform. The
+    /// pose model takes one scale per node, and how the game applies a Havok scale that differs by axis is not known, so such a
+    /// track is refused, not posed. A B-spline weights the three axes alike, so equal axes at every control point keep every
+    /// sampled scale uniform. Exact equality: none of the 300 scale values of the 40 census clips differs by axis (S6 count).</summary>
+    internal HavokTrackFault? NonUniformScale(int track)
+    {
+        static bool Uniform(Vector4 v) => v.X == v.Y && v.X == v.Z;
+        static string Values(Vector4 v) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"({v.X:R}, {v.Y:R}, {v.Z:R})");
+        const string Fault = "is {0}, not one scale on all three axes";
+        for (int b = 0; b < Data.Length; b++)
+        {
+            var ch = Data[b][track].Scale; int f0 = b * FramesPerBlock;
+            if (!ch.IsSpline)
+            {
+                if (!Uniform(ch.Constant)) return new(track, "Scale", f0, f0 + FramesPerBlock, string.Format(Fault, Values(ch.Constant)));
+                continue;
+            }
+            for (int i = 0; i < ch.Cps.Length; i++)
+                if (!Uniform(ch.Cps[i]))
+                {
+                    var (first, last) = ch.ControlFrames(i);
+                    return new(track, "Scale", f0 + first, f0 + last, string.Format(Fault, Values(ch.Cps[i])));
+                }
+        }
+        return null;
+    }
+
     /// <summary>Knot times (seconds) of every spline track, the times a sampler must include.</summary>
     public IReadOnlyList<float> KnotTimes()
     {
@@ -174,6 +202,11 @@ sealed class HavokChannel
     public Vector4[] Cps = Array.Empty<Vector4>();
 
     public bool IsSpline => Knots is not null;
+
+    /// <summary>The block-local frames control point <paramref name="i"/> of a spline affects: knots i to i + degree + 1 (clamped
+    /// to the knot array).</summary>
+    public (int First, int Last) ControlFrames(int i) =>
+        (Knots![Math.Min(i, Knots.Length - 1)], Knots[Math.Min(i + Degree + 1, Knots.Length - 1)]);
 
     int Span(float u)
     {
@@ -437,7 +470,10 @@ public static class HavokAnimation
                             return new(k, name, f0, f0 + (int)MathF.Ceiling(reach), $"has spline knots that cover only frames {f0 + d0} to {f0 + d1}");
                         for (int i = 0; i < ch.Cps.Length; i++)
                             if (!NifMotionKeys.Finite(ch.Cps[i].X, ch.Cps[i].Y, ch.Cps[i].Z, ch.Cps[i].W))
-                                return new(k, name, f0 + kn[Math.Min(i, kn.Length - 1)], f0 + kn[Math.Min(i + ch.Degree + 1, kn.Length - 1)], "is not a finite number");
+                            {
+                                var (first, last) = ch.ControlFrames(i);
+                                return new(k, name, f0 + first, f0 + last, "is not a finite number");
+                            }
                     }
                     else if (!NifMotionKeys.Finite(ch.Constant.X, ch.Constant.Y, ch.Constant.Z, ch.Constant.W))
                         return new(k, name, f0, f0 + framesPerBlock, "is not a finite number");

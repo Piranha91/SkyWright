@@ -302,7 +302,9 @@ public static partial class NifMotion
     // for rotation, translation and scale alike.
     // nif_motion_v3 (2026-12-11): that rotation bound is the departure from the interval's first pose (for each key segment, half
     // of the two angles from the first pose to its ends plus its length; the largest, capped at pi), not the summed path length.
-    public const string PolicyVersion = "nif_motion_v3";
+    // nif_motion_v4 (2026-12-11): a behaviour-graph clip whose scale differs by axis at any constant or control point is refused
+    // (the pose takes one scale per node; swept finding 6).
+    public const string PolicyVersion = "nif_motion_v4";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -693,6 +695,8 @@ public static partial class NifMotion
                 if (sk is null || bi < 0 || bi >= sk.Bones.Count) return $"clip '{path}' track {k} maps to no skeleton bone";
                 string bone = sk.Bones[bi];
                 if (!rig.NodeByName.ContainsKey(bone)) return $"clip track bone '{bone}' has no NIF node";
+                // ClipSource poses one scale per node (Scale.X): a scale that differs by axis is refused, not posed (swept finding 6)
+                if (clip.NonUniformScale(k) is { } aniso) return aniso.Sentence(path, bone);
                 src.Track[bone] = k;
             }
             rig.Sources[src.Animation.Id] = src;
