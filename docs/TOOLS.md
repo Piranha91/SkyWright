@@ -323,6 +323,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Is a selection whose only effect is its meshes evaluated in place: do object overlap and placement contact apply when a selected folder's mesh wins for a placed object and differs (with a plugin that places nothing or none), does a mesh-only mod get its new crossings, and is the scope line built from the mesh reach?](#tool-_geometry-harness-tests-test_asset_only_selection.py) — `_geometry-harness/tests/test_asset_only_selection.py`
 - [Is an AI-side evaluation complete, and does its overlay bundle still bind to the app bundle it was made over?](#tool-evalcontrol) — `evalcontrol`
 - [Is each overlap pair of a combined setup new, inherited, changed, absent or unresolved against each source setup?](#tool-overlap-attribution) — `overlap-attribution`
+- [Is orderprobe's baseline the configuration a default detector run loads, fingerprint and plugin list alike?](#tool-_geometry-harness-tests-test_orderprobe_baseline_identity.py) — `_geometry-harness/tests/test_orderprobe_baseline_identity.py`
 - [Is the machine idle enough to launch the game or time a heavy job?](#tool-machineidle) — `machineidle`
 - [Is this evaluation settings file valid?](#tool-evalsettings.validate) — `evalsettings.validate`
 - [Is this flip plan one the live driver can honour?](#tool-switchflip.validate) — `switchflip.validate`
@@ -1343,6 +1344,21 @@ Inputs: Controlled fixtures for test_orderpass.
 Outputs: Assertion results or generated fixture data for: Does orderpass record a failed or missing stage as unassessed, carry on, and make an added mod's view the pass's first read?
 
 Source: [_geometry-harness/tests/test_orderpass.py](../_geometry-harness/tests/test_orderpass.py) — `Known answers for orderpass, the whole-order pass driver, over stand-in programs.`
+
+
+<a id="tool-_geometry-harness-tests-test_orderprobe_baseline_identity.py"></a>
+
+### _geometry-harness/tests/test_orderprobe_baseline_identity.py
+
+**Is orderprobe's baseline the configuration a default detector run loads, fingerprint and plugin list alike?**
+
+Qualify a change to orderprobe's baseline, SyntheticOrder's switched-off layer or the profile reader's dropped-plugin sentence.
+
+Inputs: Release builds of orderprobe, doorprobe and waterprobe; a temporary MO2 layout with a BOS ini and an active plugin only a switched-off mod holds.
+
+Outputs: Assertion results comparing candidates.json's baseline identity with a detector emit's configuration identity.
+
+Source: [_geometry-harness/tests/test_orderprobe_baseline_identity.py](../_geometry-harness/tests/test_orderprobe_baseline_identity.py) — `Known answers: orderprobe's baseline is the configuration a default detector run loads (cases M2-1 to M2-4).`
 
 
 <a id="tool-_geometry-harness-tests-test_ordersweep_memory_route.py"></a>

@@ -8548,6 +8548,27 @@
       ]
     },
     {
+      "id": "_geometry-harness/tests/test_orderprobe_baseline_identity.py",
+      "path": "_geometry-harness/tests/test_orderprobe_baseline_identity.py",
+      "kind": "script",
+      "answers": [
+        "Is orderprobe's baseline the configuration a default detector run loads, fingerprint and plugin list alike?"
+      ],
+      "useWhen": "Qualify a change to orderprobe's baseline, SyntheticOrder's switched-off layer or the profile reader's dropped-plugin sentence.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/tests/test_orderprobe_baseline_identity.py",
+          "anchor": "Known answers: orderprobe's baseline is the configuration a default detector run loads (cases M2-1 to M2-4)."
+        }
+      ],
+      "inputs": [
+        "Release builds of orderprobe, doorprobe and waterprobe; a temporary MO2 layout with a BOS ini and an active plugin only a switched-off mod holds."
+      ],
+      "outputs": [
+        "Assertion results comparing candidates.json's baseline identity with a detector emit's configuration identity."
+      ]
+    },
+    {
       "id": "_geometry-harness/tests/test_corridorprobe_plugin_lookup.py",
       "path": "_geometry-harness/tests/test_corridorprobe_plugin_lookup.py",
       "kind": "script",
