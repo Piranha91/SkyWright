@@ -587,7 +587,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                        : _session.Selected is { } wk && _session.Written.TryGetValue(wk, out var wv) ? "\n" + EditSession.WrittenLabel(wk, wv.Patch, _session.InPlaceOf(wk) is not null)
                        : _session.Selected is { } sk2 && _session.Pending.Any(e => e.Ref == sk2) ? "\nthe view shows " + sk2 + " at its staged place" + (_session.IsNudged(sk2) ? " (a nudge)" : "") + " (hold Space to see where the load order places it)"
                        : _session.Selected is { } bk ? "\nthe view shows " + bk + " where the load order places it" : "";
-        string recheck = Rechecking ? "re-checking" : LastRecheck is { } lr ? $"last re-check: {lr.Row.Word}, {lr.New.Count} new" : RecheckRefusal is { } rr ? "re-check refused: " + rr : "";
+        // RM5-1: not gated; each part names the row it is about as the list numbers it, so another row's status bar is not read as its own
+        string recheck = Rechecking ? "re-checking" + (_recheckOf is { } ro ? " " + ro : "")
+                       : LastRecheck is { } lr ? $"last re-check{(_lastRecheckOf is { } lo ? $" ({lo})" : "")}: {lr.Row.Word}, {lr.New.Count} new"
+                       : RecheckRefusal is { } rr ? $"re-check{(_recheckOf is { } fo ? " of " + fo : "")} refused: " + rr : "";
         if (ReadOnly)
         {
             _status.Text = (Shell.SceneCaption is { } cap ? cap + "  |  " : "") + $"{sel}  |  read-only scene on {SceneDirector.Order?.Label ?? "its load order"}" + (marks.Length > 0 ? "\n" + marks : "");
@@ -4333,6 +4336,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal RecheckResult? LastRecheck { get; private set; }
     internal string? RecheckRefusal { get; private set; }
     internal bool Rechecking { get; private set; }
+    /// <summary>RM5-1: the row the last re-check started on, and the row <see cref="LastRecheck"/> is for, as the list numbers
+    /// them ("conflict 3"); null when none was open. The status bar names them.</summary>
+    string? _recheckOf, _lastRecheckOf;
 
     /// <summary>The probe run <see cref="RecheckAsync"/> awaits: <see cref="Recheck.RunAll"/>'s own signature.</summary>
     internal delegate RecheckResult RecheckRunner(string bundleDir, string arm, ConflictRow row, string patchPlugin, string patchFolder,
@@ -4356,6 +4362,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // scene director holds; the re-check says its result on the banner only while all three still match. Otherwise the
         // row's own state (LastRecheck, the refusal, the nudged objects' Edits lines) is kept as before and the log says it.
         var me = this; var rowId = Shell.CurrentRow?.Row.Identity; long intent = SceneDirector.Intent;
+        var of = Shell.CurrentRow is { } cr ? $"conflict {cr.Rank}" : null; _recheckOf = of;
         bool Shown() => ReferenceEquals(Shell.Current, me) && Shell.CurrentRow?.Row.Identity == rowId && SceneDirector.Intent == intent;
         void Banner(string text, string? more = null)
         {
@@ -4414,7 +4421,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 foreach (var line in said) Say(line);
                 r = r with { Row = r.Row with { Word = word }, Held = held, Own = ProbeNames.Of(open.Row.CheckId).ToLowerInvariant() };
             }
-            LastRecheck = r;
+            LastRecheck = r; _lastRecheckOf = of;
             Banner(Recheck.Banner(r, NameOf));
             // the Edits line of each nudged object says this re-check's short words (review E2)
             foreach (var nk in nudged ?? Array.Empty<string>())
