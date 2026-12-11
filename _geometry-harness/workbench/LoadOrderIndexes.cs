@@ -8,7 +8,40 @@ internal static class LoadOrderIndexes
 {
     const int Keep = 6;                                    // a results pair's two setups, a browsed load order, and room to go back
     static readonly object Gate = new();
-    static readonly List<(string Key, Task<WorldIndex> Index)> Built = new();
+    static readonly List<Kept> Built = new();
+
+    /// <summary>A kept index: its load order (<see cref="Order"/>: instance, profile, game, order file), M3b's key (the order
+    /// and its plugin files' identity), the files a lookup re-reads to decide a hit (the order's list files, then the plugin
+    /// paths the index was built from) and what they read when it was kept.</summary>
+    sealed class Kept(string order, string key, IReadOnlyList<string> lists, IReadOnlyList<string> paths, string stamp, Task<WorldIndex> index)
+    {
+        public string Order { get; } = order;
+        public string Key { get; } = key;
+        public IReadOnlyList<string> Lists { get; } = lists;
+        public IReadOnlyList<string> Paths { get; } = paths;
+        public string Stamp { get => Volatile.Read(ref _stamp); set => Volatile.Write(ref _stamp, value); }
+        string _stamp = stamp;
+        public Task<WorldIndex> Index { get; } = index;
+    }
+
+    /// <summary>The stamp a lookup compares: the list files' sizes and write times, then the plugin files'.</summary>
+    static string StampOf(IReadOnlyList<string> lists, IReadOnlyList<string> paths) =>
+        MapTileCache.IdentityText(lists) + "\n" + MapTileCache.IdentityText(paths);
+
+    /// <summary>The files that say what a load order is: the profile's plugins.txt, loadorder.txt and modlist.txt (a
+    /// candidate is resolved through the profile's mod list too), and the candidate's order file when there is one.</summary>
+    static IReadOnlyList<string> ListFiles(LoadOrderSpec o)
+    {
+        var profileDir = Path.Combine(SkyWright.Core.Mo2Instance.Folders(o.Instance).ProfilesDir, o.Profile);
+        var files = new List<string> { Path.Combine(profileDir, "plugins.txt"), Path.Combine(profileDir, "loadorder.txt"), Path.Combine(profileDir, "modlist.txt") };
+        if (o.OrderFile is not null) files.Add(Path.GetFullPath(o.OrderFile));
+        return files;
+    }
+
+    /// <summary>M3c, a test seam: how many times <see cref="For"/> has read a load order (<see cref="PathsOf"/>) on this
+    /// thread. Per thread, so a test reads only its own calls.</summary>
+    [ThreadStatic] static int _orderReadsHere;
+    internal static int OrderReadsHere => _orderReadsHere;
 
     /// <summary>The load order's plugin files, winner last, read by the owner viewprobe reads them with: the profile's
     /// own lists, or the candidate order file resolved through that profile. Refused in one sentence.</summary>
@@ -36,19 +69,47 @@ internal static class LoadOrderIndexes
     /// is not kept, so asking again tries again. M3b: the key holds the order's plugin files as they are now (their paths
     /// in load order, each with its size and last write time, as <see cref="MapTileCache.Identity"/> reads them), so a
     /// plugin switched on or off in MO2, an order file rewritten, or a plugin replaced at the same path is a new index,
-    /// built from exactly those paths; a reader holding the old index keeps it. Reading them is done on the caller's thread.</summary>
+    /// built from exactly those paths; a reader holding the old index keeps it.
+    /// M3c: a lookup first re-reads only the sizes and write times of the files the newest kept index of this load order
+    /// was decided by (plugins.txt, loadorder.txt, modlist.txt, the order file if any, and the plugin paths it was built
+    /// from); if none changed it returns that index without reading the order. Otherwise it reads the order (PathsOf, on
+    /// the caller's thread, so the order a caller asked for is the one built) and keys it as M3b does. The limit: a plugin
+    /// copy that appears in a higher MO2 layer (for example the overwrite folder) with no list file changing is not seen
+    /// until one of those files or one of the kept paths changes.</summary>
     internal static Task<WorldIndex> For(LoadOrderSpec o, IProgress<string>? say = null)
     {
-        IReadOnlyList<string> paths;
-        try { paths = PathsOf(o); }
+        var order = string.Join("|", Path.GetFullPath(o.Instance), o.Profile, Path.GetFullPath(o.Game), o.OrderFile is null ? "" : Path.GetFullPath(o.OrderFile)).ToLowerInvariant();
+        Kept? newest;
+        lock (Gate)
+        {
+            Built.RemoveAll(b => b.Index.IsFaulted || b.Index.IsCanceled);
+            newest = Built.LastOrDefault(b => b.Order == order);
+        }
+        if (newest is not null && StampOf(newest.Lists, newest.Paths) == newest.Stamp)
+            lock (Gate)
+            {
+                int at = Built.IndexOf(newest);
+                if (at >= 0) { Built.RemoveAt(at); Built.Add(newest); return newest.Index; }
+            }
+
+        IReadOnlyList<string> lists, paths;
+        string listsSaid;
+        try
+        {
+            lists = ListFiles(o);
+            listsSaid = MapTileCache.IdentityText(lists);   // read before the order, so a list changed while it is read misses next time
+            _orderReadsHere++;
+            paths = PathsOf(o);
+        }
         catch (Exception ex) { return Task.FromException<WorldIndex>(ex); }   // as before: the order's refusal is the task's
-        var key = (string.Join("|", Path.GetFullPath(o.Instance), o.Profile, Path.GetFullPath(o.Game), o.OrderFile is null ? "" : Path.GetFullPath(o.OrderFile))
-                   + "\n" + string.Join("\n", MapTileCache.Identity(paths).Select(p => FormattableString.Invariant($"{p.Path}|{p.Size}|{p.WriteTicks}")))).ToLowerInvariant();
+        var pathsSaid = MapTileCache.IdentityText(paths);
+        var key = (order + "\n" + pathsSaid).ToLowerInvariant();
+        var stamp = listsSaid + "\n" + pathsSaid;
         lock (Gate)
         {
             Built.RemoveAll(b => b.Index.IsFaulted || b.Index.IsCanceled);
             int at = Built.FindIndex(b => b.Key == key);
-            if (at >= 0) { var hit = Built[at]; Built.RemoveAt(at); Built.Add(hit); return hit.Index; }
+            if (at >= 0) { var hit = Built[at]; Built.RemoveAt(at); hit.Stamp = stamp; Built.Add(hit); return hit.Index; }
             var task = Task.Run(async () =>
             {
                 WorldReadPrepare.Start(o, WorldReadPrepare.SettingsFor(Array.Empty<string>(), Shell.Launcher.WorkFolder));   // its world-read files, beside the index (WorldReadPrepare.cs)
@@ -56,7 +117,7 @@ internal static class LoadOrderIndexes
                 var corpus = Program.Corpus();
                 return await WorldIndex.BuildAsync(paths, say, CancellationToken.None, corpus);
             });
-            Built.Add((key, task));
+            Built.Add(new Kept(order, key, lists, paths, stamp, task));
             // the oldest is forgotten, not disposed: a tab may still be showing it, and it holds no file open
             while (Built.Count > Keep) Built.RemoveAt(0);
             return task;

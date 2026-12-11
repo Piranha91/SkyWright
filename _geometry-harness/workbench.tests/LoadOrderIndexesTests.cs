@@ -122,5 +122,62 @@ public sealed class LoadOrderIndexesTests : IDisposable
         Assert.Equal("C.esp", Winner(await held));
     }
 
+    string ProfileFile(string name) => Path.Combine(_instance, "profiles", Profile, name);
+
+    /// <summary>M3c test 2: the mod list changed, so a mod folder's copy of C.esp (without its override of the contested
+    /// static) now wins over the game folder's: a miss, and the rebuilt index's winner is A.esp. The mod folder's copy is on
+    /// disk before the first ask; between the two asks only modlist.txt changes.</summary>
+    [Fact]
+    public async Task M3c_2_a_mod_list_change_is_a_new_index_with_the_new_winner()
+    {
+        var modC = new SkyrimMod(new ModKey("C", ModType.Plugin), Rel);
+        modC.Statics.Add(new Static(new FormKey(modC.ModKey, 0x800), Rel) { EditorID = "OwnC" });
+        var modDir = Directory.CreateDirectory(Path.Combine(_instance, "mods", "M")).FullName;
+        modC.BeginWrite.ToPath(Path.Combine(modDir, "C.esp")).WithLoadOrder(_base).Write();
+        var spec = Spec(null);
+        var first = LoadOrderIndexes.For(spec);
+        Assert.Equal("C.esp", Winner(await first));
+
+        Retry(() => File.WriteAllText(ProfileFile("modlist.txt"), "+M\r\n"));
+        var second = LoadOrderIndexes.For(spec);
+        Assert.NotSame(first, second);
+        Assert.Equal("A.esp", Winner(await second));
+    }
+
+    /// <summary>M3c test 3: the profile's plugins reordered in MO2 (plugins.txt and loadorder.txt rewritten, same names,
+    /// same sizes): a miss, and the rebuilt index holds the new order and its winner.</summary>
+    [Fact]
+    public async Task M3c_3_a_reordered_profile_is_a_new_index_in_the_new_order()
+    {
+        var spec = Spec(null);
+        var first = LoadOrderIndexes.For(spec);
+        Assert.Equal("C.esp", Winner(await first));
+
+        Retry(() => File.WriteAllLines(ProfileFile("plugins.txt"), new[] { "*Base.esm", "*C.esp", "*A.esp" }));
+        Retry(() => File.WriteAllLines(ProfileFile("loadorder.txt"), new[] { "Base.esm", "C.esp", "A.esp" }));
+        var second = LoadOrderIndexes.For(spec);
+        Assert.NotSame(first, second);
+        var index = await second;
+        Assert.Equal(new[] { "Base.esm", "C.esp", "A.esp" }, index.Plugins);
+        Assert.Equal("A.esp", Winner(index));
+    }
+
+    /// <summary>M3c test 5: a hit does not read the load order: <see cref="LoadOrderIndexes.OrderReadsHere"/> (the count of
+    /// <c>PathsOf</c> calls <c>For</c> made on this thread) does not move across a lookup that returns the kept index.</summary>
+    [Fact]
+    public async Task M3c_5_a_hit_does_not_read_the_order()
+    {
+        foreach (var spec in new[] { Spec(Candidate("Base.esm", "A.esp", "C.esp")), Spec(null) })
+        {
+            var first = LoadOrderIndexes.For(spec);
+            await first;
+            int before = LoadOrderIndexes.OrderReadsHere;
+            var again = LoadOrderIndexes.For(spec);
+            int reads = LoadOrderIndexes.OrderReadsHere - before;
+            Assert.Same(first, again);
+            Assert.Equal(0, reads);
+        }
+    }
+
     public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 }
