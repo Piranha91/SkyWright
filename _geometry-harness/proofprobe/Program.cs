@@ -129,6 +129,22 @@ if (args.Length >= 2 && args[0] == "--only" && args[1] == "particlesaside")
     return fail == 0 ? 0 : 1;
 }
 
+// --only particles (2026-12-11, chunk S12): the particle model's suites alone (Part 3, the model, particles aside, the bomb axis,
+// Part 3b and its round 2), in the whole run's order, for a change to the particle reach.
+if (args.Length >= 2 && args[0] == "--only" && args[1] == "particles")
+{
+    MotionProof.RunPart3Rules(Check);
+    MotionProof.RunParticleModel(Check);
+    MotionProof.RunParticlesAside(Check);
+    MotionProof.RunBombAxis(Check);
+    MotionProof.RunPart3bRules(Check);
+    MotionProof.RunPart3bRound2(Check);
+    Console.WriteLine();
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    if (fail > 0) Console.WriteLine("   failed: " + string.Join(", ", failures));
+    return fail == 0 ? 0 : 1;
+}
+
 // --only samplingloop (2026-11-05): the shared sampling loop's known answers (SL-1..SL-4) alone, for red runs and sabotage arms.
 if (args.Length >= 2 && args[0] == "--only" && args[1] == "samplingloop")
 {
