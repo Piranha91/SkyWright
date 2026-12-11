@@ -72,7 +72,9 @@ public static class OrderEnrichment
         foreach (var (low, q) in want)
         {
             if (Facts(low, q, recorded) is not { } head) continue;
-            heads[low] = head.Unread == null && UnreadInChain(head, setup, recorded) is { } unread ? head with { Unread = unread } : head;
+            // a master in the chain is followed only when recorded as not read (UnreadInChain), so its mark is false
+            heads[low] = head.Unread == null && UnreadInChain(head, setup, recorded) is { } unread
+                ? head with { Unread = unread, ReadMark = false } : head;
         }
         return heads;
     }

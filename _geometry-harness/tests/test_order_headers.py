@@ -58,18 +58,26 @@ def choice(*rows):
         return bundleenrich.order_choice(PAIR, bundleenrich.pair_headers(d, manifest, PLAN, PAIR))
 
 
-def unread(ch, plugin):
-    want = (f"the header of {plugin} was not read, so SkyWright cannot tell whether the order of A.esp and B.esp is a "
-            f"choice; scan again")
+def unread(ch, plugin, want):
+    """RO1-2: the sentence, word for word."""
     return ch.get("forced") is None and ch.get("missing") == [want] and ch.get("unread") == plugin
 
 
+def could_not_read(plugin):
+    """A header the scan recorded as not read: scanning again alone does not help."""
+    return (f"the header of {plugin} could not be read, so SkyWright cannot tell whether the order of A.esp and B.esp is "
+            f"a choice; check that {plugin} is a plugin and readable, then scan again")
+
+
 ch = choice(row("M.esp", "mm", [], True), row("A.esp", "aa", [], False), row("B.esp", "bb", [], True))
-check("C2750 A.esp's header recorded as not read: not called free", unread(ch, "A.esp"), f"{ch}")
+check("C2750 A.esp's header recorded as not read: not called free", unread(ch, "A.esp", could_not_read("A.esp")), f"{ch}")
 ch = choice(row("M.esp", "mm", [], False), row("A.esp", "aa", ["M.esp"], True), row("B.esp", "bb", [], True))
-check("C2751 a master in the chain, M.esp, recorded as not read: not called free", unread(ch, "M.esp"), f"{ch}")
+check("C2751 a master in the chain, M.esp, recorded as not read: not called free", unread(ch, "M.esp", could_not_read("M.esp")),
+      f"{ch}")
 ch = choice(row("M.esp", "mm", [], None, flag=True), row("A.esp", "aa", [], None), row("B.esp", "bb", ["M.esp"], None))
-check("C2752 an older record, A.esp with no masters, no flags and no read mark: not called free", unread(ch, "A.esp"), f"{ch}")
+check("C2752 an older record, A.esp with no masters, no flags and no read mark: not called free",
+      unread(ch, "A.esp", "this scan did not record whether the header of A.esp was read, so SkyWright cannot tell whether "
+                          "the order of A.esp and B.esp is a choice; scan again to settle it"), f"{ch}")
 free = [choice(row("M.esp", "mm", [], True), row("A.esp", "aa", ["M.esp"], True), row("B.esp", "bb", [], True)),
         choice(row("M.esp", "mm", [], None, flag=True), row("A.esp", "aa", ["M.esp"], None), row("B.esp", "bb", ["M.esp"], None))]
 want_free = {"pair": PAIR, "forced": False, "rule": "free (both non-master)", "loadsFirst": None, "missing": []}

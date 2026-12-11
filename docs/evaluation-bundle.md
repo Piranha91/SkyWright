@@ -887,7 +887,9 @@ adds files derived after measurement to a bundle that verifies (refused otherwis
 `{status, pair, rule, sentence}` whether the evaluated pair's order is a choice: `forced` (with `loadsFirst`),
 `unknown` (a header fact missing; or, Codex Q31, a header the answer rests on was not read: either plugin's recorded
 as not read or, in an older record, an empty master list with no flags, or a master in either's chain recorded as not
-read, and the file does not read at the recorded bytes; the sentence names that plugin and says to scan again) or `refused` (free: this controller does not derive the reversed setup's record
+read, and the file does not read at the recorded bytes; the sentence names that plugin: a header recorded as not read "could not be read", with "check that it is a plugin and
+readable, then scan again"; an older record "this scan did not record whether the header … was read", with "scan again to
+settle it") or `refused` (free: this controller does not derive the reversed setup's record
 rows, and the sentence says so; the module derives them on its own bundle, see
 [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md), "Record rows").
 

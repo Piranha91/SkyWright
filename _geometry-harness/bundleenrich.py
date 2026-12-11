@@ -200,8 +200,8 @@ def pair_headers(d: Path, manifest: dict, plan: dict, pair: list, recorded: dict
             continue
         if "unread" not in head:
             u = unread_in_chain(head)
-            if u is not None:
-                head["unread"] = u
+            if u is not None:   # a chain master is followed only when recorded as not read, so its mark is False
+                head["unread"], head["readMark"] = u, False
         out[low_] = head
     return out
 
@@ -214,11 +214,19 @@ def order_choice(pair: list, heads: dict) -> dict:
     a, b = pair
     ha, hb = heads.get(a.lower()), heads.get(b.lower())
     # Codex Q31: an unread header gives no master list and no flags, so neither free nor forced is known
-    unread = (ha or {}).get("unread") or (hb or {}).get("unread")
-    if unread:
-        return {"pair": [a, b], "forced": None, "rule": None, "loadsFirst": None, "unread": unread,
-                "missing": [f"the header of {unread} was not read, so SkyWright cannot tell whether the order of {a} and "
-                            f"{b} is a choice; scan again"]}
+    hu = ha if (ha or {}).get("unread") else hb if (hb or {}).get("unread") else None
+    if hu is not None:
+        # RO1-2 (OrderChoice.UnreadClause's words): a header the scan recorded as not read could not be read, and the
+        # file was already tried at the recorded bytes, so the remedy is the file; an older record that does not say
+        # is settled by scanning again
+        unread = hu["unread"]
+        if hu.get("readMark") is False:
+            why = (f"the header of {unread} could not be read, so SkyWright cannot tell whether the order of {a} and {b} "
+                   f"is a choice; check that {unread} is a plugin and readable, then scan again")
+        else:
+            why = (f"this scan did not record whether the header of {unread} was read, so SkyWright cannot tell whether "
+                   f"the order of {a} and {b} is a choice; scan again to settle it")
+        return {"pair": [a, b], "forced": None, "rule": None, "loadsFirst": None, "unread": unread, "missing": [why]}
     if ha is None or hb is None:
         gone = [x for x, h in ((a, ha), (b, hb)) if h is None]
         return {"pair": [a, b], "forced": None, "rule": None, "loadsFirst": None,

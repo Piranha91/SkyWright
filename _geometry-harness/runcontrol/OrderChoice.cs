@@ -15,8 +15,8 @@ public static class OrderChoice
     {
         public string? Unread { get; init; }
 
-        /// <summary>The record's read mark (MastersRead): false when the header was recorded as not read, null in an
-        /// older record that does not say.</summary>
+        /// <summary>The read mark (MastersRead) of the header <see cref="Unread"/> names, else this record's own: false
+        /// when the header was recorded as not read, null in an older record that does not say.</summary>
         public bool? ReadMark { get; init; }
     }
 
@@ -27,9 +27,15 @@ public static class OrderChoice
         public string? Unread { get; init; }
     }
 
-    /// <summary>Codex Q31: why nothing is said when a header the answer rests on was not read, as a clause.</summary>
-    public static string UnreadClause(string plugin, string a, string b) =>
-        $"the header of {plugin} was not read, so SkyWright cannot tell whether the order of {a} and {b} is a choice; scan again";
+    /// <summary>Codex Q31: why nothing is said when a header the answer rests on was not read, as a clause. RO1-2: a
+    /// header the scan recorded as not read (<paramref name="readMark"/> false) could not be read, and the step has
+    /// already tried the file at the recorded bytes, so the remedy is the file; an older record that does not say
+    /// (null) is settled by scanning again.</summary>
+    public static string UnreadClause(string plugin, bool? readMark, string a, string b) => readMark == false
+        ? $"the header of {plugin} could not be read, so SkyWright cannot tell whether the order of {a} and {b} is a choice; "
+            + $"check that {plugin} is a plugin and readable, then scan again"
+        : $"this scan did not record whether the header of {plugin} was read, so SkyWright cannot tell whether the order of "
+            + $"{a} and {b} is a choice; scan again to settle it";
 
     /// <summary>A master file as the game loads it: the ESM flag, or the .esm/.esl extension (an ESL flag alone does not).</summary>
     public static bool IsMasterFile(string name, Head? head)
@@ -45,8 +51,8 @@ public static class OrderChoice
         heads.TryGetValue(la, out var ha);
         heads.TryGetValue(lb, out var hb);
         // Codex Q31: an unread header gives no master list and no flags, so neither "free" nor "forced" is known
-        if ((ha?.Unread ?? hb?.Unread) is { } unread)
-            return new Choice(null, null, null, UnreadClause(unread, a, b)) { Unread = unread };
+        if ((ha?.Unread != null ? ha : hb?.Unread != null ? hb : null) is { Unread: { } unread } hu)
+            return new Choice(null, null, null, UnreadClause(unread, hu.ReadMark, a, b)) { Unread = unread };
         if (ha == null || hb == null)
         {
             var gone = new List<string>();

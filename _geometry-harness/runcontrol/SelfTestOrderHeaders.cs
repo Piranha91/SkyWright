@@ -26,19 +26,25 @@ public static partial class SelfTestFinalize
         return OrderEnrichment.Step(t.Root);
     }
 
-    static string? Unread(PyDict st, string plugin) =>
-        Same("status", Ev.Str(st.Get("status")), "unknown")
-        ?? Same("sentence", Ev.Str(st.Get("sentence")),
-            $"The header of {plugin} was not read, so SkyWright cannot tell whether the order of A.esp and B.esp is a choice; scan again.");
+    // RO1-2: the sentence, word for word. A header the scan recorded as not read could not be read, and scanning again
+    // alone does not help; an older record that does not say is settled by scanning again.
+    static string? Unread(PyDict st, string sentence) =>
+        Same("status", Ev.Str(st.Get("status")), "unknown") ?? Same("sentence", Ev.Str(st.Get("sentence")), sentence);
+
+    static string CouldNotRead(string plugin) =>
+        $"The header of {plugin} could not be read, so SkyWright cannot tell whether the order of A.esp and B.esp is a choice; "
+        + $"check that {plugin} is a plugin and readable, then scan again.";
 
     public static void OrderHeaderCases()
     {
         Case("order step (Q31): A.esp's header recorded as not read: not called free", () => Unread(OrderStep(
-            Row("M.esp", "mm", "", true), Row("A.esp", "aa", "", false), Row("B.esp", "bb", "", true)), "A.esp"));
+            Row("M.esp", "mm", "", true), Row("A.esp", "aa", "", false), Row("B.esp", "bb", "", true)), CouldNotRead("A.esp")));
         Case("order step (Q31): a master in the chain, M.esp, recorded as not read: not called free", () => Unread(OrderStep(
-            Row("M.esp", "mm", "", false), Row("A.esp", "aa", "\"M.esp\"", true), Row("B.esp", "bb", "", true)), "M.esp"));
+            Row("M.esp", "mm", "", false), Row("A.esp", "aa", "\"M.esp\"", true), Row("B.esp", "bb", "", true)), CouldNotRead("M.esp")));
         Case("order step (Q31): an older record, A.esp with no masters, no flags and no read mark: not called free", () => Unread(OrderStep(
-            Row("M.esp", "mm", "", null, flag: true), Row("A.esp", "aa", "", null), Row("B.esp", "bb", "\"M.esp\"", null)), "A.esp"));
+            Row("M.esp", "mm", "", null, flag: true), Row("A.esp", "aa", "", null), Row("B.esp", "bb", "\"M.esp\"", null)),
+            "This scan did not record whether the header of A.esp was read, so SkyWright cannot tell whether the order of A.esp and "
+            + "B.esp is a choice; scan again to settle it."));
         Case("order step (Q31) control: every header read, or an older record showing a read header, is still free", () =>
         {
             foreach (var st in new[]
