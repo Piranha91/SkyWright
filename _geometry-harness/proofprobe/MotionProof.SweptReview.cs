@@ -606,12 +606,12 @@ static partial class MotionProof
         // MemberMotion.Read, Region at the default 0.5 u target, SweptGeometry.Contact) and the same quad on N1 (y = 0, x 99..101,
         // z -1..1, face normal y). SplineYBlock: translation y a spline over 1-byte control points between 0 and 100, x and z 0, no
         // rotation, scale 1.
-        static byte[] SplineYBlock(byte degree, byte[] knots, byte[] cps)
+        static byte[] SplineYBlock(byte degree, byte[] knots, byte[] cps, float hi = 100f)
         {
             var b = new List<byte> { 4, 0x20, 0x00, 0x00 };
             b.AddRange(BitConverter.GetBytes((ushort)(cps.Length - 1))); b.Add(degree); b.AddRange(knots);
             while (b.Count % 4 != 0) b.Add(0);
-            b.AddRange(BitConverter.GetBytes(0f)); b.AddRange(BitConverter.GetBytes(100f));
+            b.AddRange(BitConverter.GetBytes(0f)); b.AddRange(BitConverter.GetBytes(hi));
             b.AddRange(cps);
             while (b.Count % 4 != 0) b.Add(0);
             return b.ToArray();
@@ -740,6 +740,83 @@ static partial class MotionProof
         {
             var (decision, detail) = ClipContact("S4fShort50", [], new(100, 50, 0), RealClip(49, shortBy: 1));
             return (decision == "refused" && detail == @"Translation of node 'N1' in clip 'meshes\Lab\S4fShort50Anim.hkx' (frames 0 to 49) has spline knots that cover only frames 0 to 48" + ClipCannot, detail);
+        });
+
+        // Codex review CB1-2 (S4f follow-up, 2026-12-11): the knot check admits a domain ending up to 4 float steps of the frame
+        // count short of the frame reached; the sampler must not then evaluate past the domain, or a sampled pose leaves the control
+        // hull that Bound certifies. Entry points: HavokAnimation.Decode, HavokClip.Sample and HavokClip.Bound. BlockClip lays the
+        // given blocks out as Havok does (block offsets in order, `fpb` frames per block).
+        static byte[] BlockClip(List<byte[]> blocks, int frames, float duration, float frameDuration, int fpb)
+        {
+            var h = new Hkx(); int a = h.Add("hkaSplineCompressedAnimation", 176);
+            h.I32(a, 16, 5).F32(a, 20, duration).I32(a, 24, 1).I32(a, 28, 0).I32(a, 56, frames).I32(a, 60, blocks.Count).I32(a, 64, fpb + 1).I32(a, 68, 4).F32(a, 80, frameDuration);
+            var offsets = new List<byte>(); int at = 0;
+            foreach (var bl in blocks) { offsets.AddRange(BitConverter.GetBytes(at)); at += bl.Length; }
+            h.StructArray(a, 88, 4, blocks.Count, offsets.ToArray()).StructArray(a, 152, 1, at, blocks.SelectMany(x => x).ToArray());
+            return h.Save();
+        }
+        // scale x, y and z one degree-1 spline (1-byte control points, every axis from lo to hi), no translation, no rotation
+        static byte[] ScaleXyzBlock(byte[] knots, float lo, float hi)
+        {
+            var b = new List<byte> { 4, 0x00, 0x00, 0x70 };
+            b.AddRange(BitConverter.GetBytes((ushort)1)); b.Add(1); b.AddRange(knots);
+            while (b.Count % 4 != 0) b.Add(0);
+            for (int axis = 0; axis < 3; axis++) { b.AddRange(BitConverter.GetBytes(lo)); b.AddRange(BitConverter.GetBytes(hi)); }
+            b.AddRange(new byte[] { 0, 0, 0, 255, 255, 255 });
+            while (b.Count % 4 != 0) b.Add(0);
+            return b.ToArray();
+        }
+        // The steep fixture: frames 0..256 in two blocks of 255 frames, frame duration 1/32 s. Block 0 holds still; block 1 (frame
+        // 255 to 256) moves 1e7 over its one frame, knots 0 0 1 1. Duration 8 s stepped up k = 1..4 float steps reaches frame
+        // 256 + k x 2^-15 (k steps of 256, admitted): De Boor past knot 1 puts the end at 1e7 (1 + k x 2^-15), 305 u per step past
+        // the hull, while Bound's own margin there is 1e-5 + 4e-6 x 1e7 = 40 u. (One block cannot show it: the overshoot is k steps
+        // of the frame count against 4e-6 of the magnitude, at most 4.8e-7 / 4e-6 of the margin; a later block's short span can.)
+        static float StepsUp(float x, int k) { for (int i = 0; i < k; i++) x = MathF.BitIncrement(x); return x; }
+        Case(check, "CB1-2a a steep Havok translation whose duration runs 1 to 4 float steps past its last knot: sampled travel not above the bound", () =>
+        {
+            var blocks = new List<byte[]> { SplineYBlock(1, [0, 0, 255, 255], [0, 0], 1e7f), SplineYBlock(1, [0, 0, 1, 1], [0, 255], 1e7f) };
+            var rows = Enumerable.Range(1, 4).Select(k =>
+            {
+                float dur = StepsUp(8f, k);
+                var c = HavokAnimation.Decode(BlockClip(blocks, 257, dur, 1f / 32, 255));
+                if (c.Status != "decoded") return (Ok: false, Text: $"k {k}: {c.Status} {c.Reason}");
+                float travel = c.Sample(0, dur).Translation.Y - c.Sample(0, 255f / 32).Translation.Y, bound = c.Bound(0, 255f / 32, dur).Translation;
+                return (Ok: travel <= bound, Text: $"k {k}: sampled travel {F(travel)}, bound {F(bound)}");
+            }).ToList();
+            return (rows.All(r => r.Ok), string.Join("; ", rows.Select(r => r.Text)));
+        });
+        // The same for a scale track: block 1's scale runs 1 -> 1e6 on every axis; Bound's margin is 1e-6 + 4e-6 x (|s0| + bound),
+        // about 6.9, the overshoot about 30.5 per axis per step (52.8 as a distance over the three axes).
+        Case(check, "CB1-2b a steep Havok scale whose duration runs 1 to 4 float steps past its last knot: sampled change not above the bound", () =>
+        {
+            var blocks = new List<byte[]> { ScaleXyzBlock([0, 0, 255, 255], 1f, 1f), ScaleXyzBlock([0, 0, 1, 1], 1f, 1e6f) };
+            var rows = Enumerable.Range(1, 4).Select(k =>
+            {
+                float dur = StepsUp(8f, k);
+                var c = HavokAnimation.Decode(BlockClip(blocks, 257, dur, 1f / 32, 255));
+                if (c.Status != "decoded") return (Ok: false, Text: $"k {k}: {c.Status} {c.Reason}");
+                float change = Vector3.Distance(c.Sample(0, dur).Scale, c.Sample(0, 255f / 32).Scale), bound = c.Bound(0, 255f / 32, dur).Scale;
+                return (Ok: change <= bound, Text: $"k {k}: sampled change {F(change)}, bound {F(bound)}");
+            }).ToList();
+            return (rows.All(r => r.Ok), string.Join("; ", rows.Select(r => r.Text)));
+        });
+        // Codex's own case (control, both halves green before and after): controls 0 and 100, knots 0 0 1 1, 2 frames, frame
+        // duration 1 s. Duration 1: decoded, sampled travel 100, bound 100.000404 (Codex's figure). Duration 1.0005: refused.
+        Case(check, "CB1-2c control: Codex's clip at duration 1 decodes, travel 100, bound 100.000404; at duration 1.0005 it is refused", () =>
+        {
+            var block = SplineYBlock(1, [0, 0, 1, 1], [0, 255]);
+            var c1 = HavokAnimation.Decode(SplineClip(block, 2, 1f, 1f)); var c2 = HavokAnimation.Decode(SplineClip(block, 2, 1.0005f, 1f));
+            if (c1.Status != "decoded") return (false, $"duration 1: {c1.Status} {c1.Reason}");
+            float travel = c1.Sample(0, 1f).Translation.Y - c1.Sample(0, 0f).Translation.Y, bound = c1.Bound(0, 0f, 1f).Translation;
+            return (travel == 100f && bound == 100.000404f && c2.Status == "refused",
+                    $"duration 1: travel {F(travel)}, bound {F(bound)}; duration 1.0005: {c2.Status} {c2.Reason}");
+        });
+        // RealClip for every N = 1..4096: the pose sampled at the clip's duration lies in its block's control hull, y 0..100.
+        Case(check, "CB1-2d Havok clips of last frame N = 1..4096 stored as real clips are: the pose at the duration lies in the control hull (y 0..100) for every N", () =>
+        {
+            var outside = Enumerable.Range(1, 4096).Select(n => { var c = HavokAnimation.Decode(RealClip(n)); return (N: n, Y: c.Sample(0, c.Duration).Translation.Y); })
+                                    .Where(r => r.Y > 100f || r.Y < 0f).ToList();
+            return (outside.Count == 0, $"outside {outside.Count} of 4096" + string.Concat(outside.Take(6).Select(r => $"; N {r.N}: y {F(r.Y)}")));
         });
 
         // Swept finding 6 (chunk S6, 2026-12-11): a Havok scale that differs by axis. The clip source posed a node with Scale.X only,

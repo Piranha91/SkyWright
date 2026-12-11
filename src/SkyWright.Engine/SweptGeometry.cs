@@ -69,7 +69,8 @@ public static partial class SweptGeometry
     // vertex per soup (a buried piece listed after an outside one read as outside); index components that share a vertex position
     // at the probed pose count as one piece.
     // swept_sampled_certified_v5 (2026-12-11): a clip whose Havok scale differs by axis is refused (nif_motion_v4).
-    public const string PolicyVersion = "swept_sampled_certified_v5";
+    // swept_sampled_certified_v6 (2026-12-11): Havok splines are evaluated inside their knot domain only (nif_motion_v5).
+    public const string PolicyVersion = "swept_sampled_certified_v6";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology

@@ -104,7 +104,8 @@ public static partial class MemberMotion
     // member_motion_v4 (2026-12-11): the contact predicate's containment step probes one vertex per connected piece of each member
     // (swept_sampled_certified_v4).
     // member_motion_v5 (2026-12-11): a clip whose Havok scale differs by axis is refused (nif_motion_v4).
-    public const string PolicyVersion = "member_motion_v5";
+    // member_motion_v6 (2026-12-11): Havok splines are evaluated inside their knot domain only (nif_motion_v5).
+    public const string PolicyVersion = "member_motion_v6";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

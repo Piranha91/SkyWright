@@ -304,7 +304,9 @@ public static partial class NifMotion
     // of the two angles from the first pose to its ends plus its length; the largest, capped at pi), not the summed path length.
     // nif_motion_v4 (2026-12-11): a behaviour-graph clip whose scale differs by axis at any constant or control point is refused
     // (the pose takes one scale per node; swept finding 6).
-    public const string PolicyVersion = "nif_motion_v4";
+    // nif_motion_v5 (2026-12-11): a Havok spline is evaluated inside its knot domain only; a duration a few float steps past the
+    // last knot (admitted as rounding) samples the last pose, not an extrapolation outside the bounded hull (CB1-2).
+    public const string PolicyVersion = "nif_motion_v5";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>

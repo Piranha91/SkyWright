@@ -94,7 +94,8 @@ public static class MeshReach
     // sphere for a chord link whose cap reaches a quarter turn (shortest-arc blends leave both; swept finding 7).
     // reach_region_v9 (2026-12-11): a blend chord link's translation length under a negative parent scale is folded by the
     // scale's size, not its sign.
-    public const string PolicyVersion = "reach_region_v9";
+    // reach_region_v10 (2026-12-11): behaviour-graph Havok splines are evaluated inside their knot domain only (nif_motion_v5).
+    public const string PolicyVersion = "reach_region_v10";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v4: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
