@@ -177,6 +177,30 @@ public sealed partial class InProcessStrictTests
         Assert.Empty(PatchFaults(Path.Combine(o, "SkyWright - WbT1Held", "WbT1Held.esp"), TiltedRefWorld.Ref, after));
     }
 
+    /// <summary>M1 step 2: through the app's own commit to a new patch (<see cref="PatchWriter.CommitStagedAsync"/>), a nudge
+    /// whose note is empty, or in words the app never writes, is not proven: refused in the not-yet-proven sentence, and no
+    /// patch file is written anywhere.</summary>
+    [Fact]
+    public async Task A_nudge_whose_note_is_empty_or_in_words_the_app_never_writes_is_refused_and_no_patch_is_written()
+    {
+        using var w = new TiltedRefWorld();
+        var o = NewOut(w.Root);
+        var game = Path.GetDirectoryName(w.DataDir)!;
+        var after = Drawn with { Position = new Vec3(560f, -256f, 64f) };
+        await using var p = Open(w, o);
+        var before = Contents(w.Instance, game, o);
+        foreach (var (what, note) in new[] { ("an empty note", ""), ("a note in words the app never writes", "moved 48 units from where the load order places it; looks fine") })
+        {
+            var net = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after, Nudge: note) };
+            var ex = await Record.ExceptionAsync(() => p.CommitStagedAsync(net, "WbT1Unknown", dryRun: false, _ => false));
+            var sentence = $"the staged nudge of {TiltedRefWorld.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
+            Assert.True(ex is InvalidOperationException && ex.Message == sentence,
+                $"{what}: the commit to a new patch must be refused with \"{sentence}\"; it {(ex is null ? "was written" : $"failed with {ex.GetType().Name}: {ex.Message}")}");
+            Assert.False(File.Exists(Path.Combine(o, "SkyWright - WbT1Unknown", "WbT1Unknown.esp")), $"{what}: the patch file was written");
+            Assert.Empty(Diff(before, Contents(w.Instance, game, o)));
+        }
+    }
+
     /// <summary>Refused calls leave no stray file anywhere: a commit whose drawn placement is stale (not the load
     /// order's), and an in_place edit asked of the app's writer.</summary>
     [Fact]

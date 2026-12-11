@@ -250,7 +250,7 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         foreach (var (what, r) in new[] { ("a running proof", running), ("no proof", notRun), ("a rejection", rejected) })
             Assert.True(r is not null && r.TrimEnd().EndsWith('.') && r.Contains("not written", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.Matches(r, @"\.\s").Count == 0,
                 $"a nudge with {what} was not refused at commit in one sentence: {r ?? "allowed"}");
-        Assert.Null(NudgeRule.CommitRefusal(new[] { E("moved; " + NudgeRule.Words(true)) }, _ => false));
+        Assert.Null(NudgeRule.CommitRefusal(new[] { E(NudgeRule.ProvedNote("8 units", "", true)) }, _ => false));
         Assert.Null(NudgeRule.CommitRefusal(new[] { E(null) }, _ => false));
     }
 

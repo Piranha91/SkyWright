@@ -78,10 +78,21 @@ internal static class NudgeRule
     /// <summary>The note's tail when the proof rejected the staged place.</summary>
     internal static string RejectedNote(string why) => RejectedMark + why + NextOrRevert;
 
+    /// <summary>Gate F: the words a proved nudge's note carries, and the only words that let a nudge be written (<see cref="Proved"/>).</summary>
+    internal const string ProvedMark = "proved by the probes";
+
+    /// <summary>The note the proof writes for a place it proved (<see cref="NudgeLane.Outcome"/>): the move, what it found still there
+    /// from before the move and its route words (<paramref name="detail"/>, each starting "; "), then what was checked.</summary>
+    internal static string ProvedNote(string move, string detail, bool routesHeld)
+        => $"moved {move} from where the load order places it; chosen by the app's quick check and {ProvedMark}{detail}; {Words(routesHeld)}";
+
     /// <summary>The staged nudge's note is the quick judge's alone: no proof has confirmed or rejected it.</summary>
     internal static bool Unproven(string note) => note.Contains(QuickChosen, StringComparison.Ordinal);
     /// <summary>The proof rejected the staged place.</summary>
     internal static bool Rejected(string note) => note.Contains(RejectedMark, StringComparison.Ordinal);
+    /// <summary>The probes proved the staged place in this session: the note carries <see cref="ProvedMark"/> and neither of the
+    /// other two marks. An empty note, or one in words the app never writes, is not proved.</summary>
+    internal static bool Proved(string note) => note.Contains(ProvedMark, StringComparison.Ordinal) && !Unproven(note) && !Rejected(note);
 
     /// <summary>While the proof runs: which of the three arms have reported and which are still to report.</summary>
     internal static string ProofProgress(IReadOnlyCollection<string> reported)
@@ -108,7 +119,7 @@ internal static class NudgeRule
             var rejected = members.Where(e => Rejected(e.Nudge!)).ToList();
             if (rejected.Count > 0)
                 return $"the probes rejected {rejected.Count} of the {members.Count} places of {what}, so none of it is written; revert {(rejected.Count == 1 ? "that object" : "those objects")} and press Nudge again to prove the rest, or undo the whole nudge, then commit.";
-            var unproven = members.Where(e => Unproven(e.Nudge!)).ToList();
+            var unproven = members.Where(e => !Proved(e.Nudge!)).ToList();
             if (unproven.Count == 0) continue;
             if (unproven.Any(e => e.Nudge!.Contains(BatchChanged, StringComparison.Ordinal)))
                 return $"{what} is not yet proven ({BatchChanged}), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
@@ -121,7 +132,7 @@ internal static class NudgeRule
             if (e.Batch is not null) continue;
             if (e.Nudge is not { } note) continue;
             if (Rejected(note)) return $"the probes rejected the staged nudge of {e.Ref}, so it is not written; press Nudge for the next place, or undo it, then commit.";
-            if (Unproven(note))
+            if (!Proved(note))
                 return proving(e.Ref)
                     ? $"the staged nudge of {e.Ref} is not yet proven (its proof is running), so it is not written; wait for the proof, or undo it, then commit."
                     : $"the staged nudge of {e.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
@@ -707,7 +718,7 @@ internal sealed class NudgeLane
         var route = rc.Route;
         bool routesHeld = route?.Word == "held";
         var routeNote = route is null ? "" : $"; route cut: {route.Sentence}";
-        var note = FormattableString.Invariant($"moved {move} from where the load order places it; chosen by the app's quick check and proved by the probes{still}{routeNote}; {NudgeRule.Words(routesHeld)}");
+        var note = NudgeRule.ProvedNote(move, still + routeNote, routesHeld);
         var touches = stillKeys.Count == 0 ? "" : $", and it still touches {string.Join(" and ", stillKeys.Select(_nameOf))}, as it did before the move";
         var oldCut = route is { Remains.Count: > 0 } ? $"; {string.Join(" and ", route.Remains.Select(_nameOf))} already blocked a walking route before the move and still {(route.Remains.Count == 1 ? "does" : "do")}" : "";
         var banner = routesHeld

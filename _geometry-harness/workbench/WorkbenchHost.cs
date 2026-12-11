@@ -3211,7 +3211,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var stagedBatch = _session.Pending.Where(e => e.Batch is { } bid && NudgeRule.BatchLabel(bid) == label).GroupBy(e => e.Batch!).LastOrDefault()?.ToList();
         if (stagedBatch is { Count: > 0 })
         {
-            if (stagedBatch.All(e => e.Nudge is { } n && !NudgeRule.Unproven(n) && !NudgeRule.Rejected(n)))
+            if (stagedBatch.All(e => e.Nudge is { } n && NudgeRule.Proved(n)))
                 throw new InvalidOperationException($"the nudge of {label} is staged and proven; commit it, or undo it to nudge again.");
             var only = stagedBatch.Where(e => !NudgeRule.Rejected(e.Nudge!)).ToList();
             var mv = only.Select(e => new NudgeMover(e.Ref, chosen.Where(r => r.Row.RefKey == e.Ref.ToString() || r.Row.OtherKey == e.Ref.ToString())

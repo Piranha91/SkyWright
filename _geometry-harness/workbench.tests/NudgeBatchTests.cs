@@ -158,7 +158,7 @@ public sealed class NudgeBatchTests
             $"a batch with one rejected place was refused as: {r ?? "allowed"}; one sentence saying 1 of the 3 places was rejected and none of it is written");
         // a proven batch one of whose objects is reverted: the rest were judged against its batch place, so they are unproven again
         var changed = Session(A, B, C);
-        changed.StageBatch(new[] { A, B, C }.Select((k, i) => (k, P(i * 100 - 8, 0, 0), "moved; " + NudgeRule.Words(true))).ToList(), "batch-3");
+        changed.StageBatch(new[] { A, B, C }.Select((k, i) => (k, P(i * 100 - 8, 0, 0), NudgeRule.ProvedNote("8 units", "", true))).ToList(), "batch-3");
         Assert.Null(NudgeRule.CommitRefusal(changed.Net(), _ => false));
         changed.Revert(B);
         var c = NudgeRule.CommitRefusal(changed.Net(), _ => false);

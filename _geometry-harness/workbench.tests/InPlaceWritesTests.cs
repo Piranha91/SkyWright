@@ -1621,6 +1621,18 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_nudge_whose_note_is_empty_or_in_words_the_app_never_writes_is_not_written_into_the_plugin()
+    {
+        await using var w = Writer();
+        foreach (var (what, note) in new[] { ("an empty note", ""), ("a note in words the app never writes", "moved 50 units east from where the load order places it; looks fine") })
+        {
+            var s = Scene();
+            s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f), note);
+            await RefusedUntouched(w, s, new InPlaceWrites(), what, NotProvenSentence);
+        }
+    }
+
+    [Fact]
     public async Task Control_a_proved_nudge_and_a_move_by_hand_are_still_written_into_the_plugin()
     {
         await using var w = Writer();

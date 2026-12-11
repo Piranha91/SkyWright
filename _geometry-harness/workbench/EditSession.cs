@@ -503,7 +503,7 @@ internal sealed class EditSession
         HeldNot();
         var mine = _pending.Where(e => e.Batch == batch).ToList();
         if (mine.Count == 0 || plan.Dropped.Any(k => mine.LastOrDefault(e => e.Ref == k) is not { Nudge: { } n } || !NudgeRule.Rejected(n))
-            || plan.StayProven.Any(k => mine.LastOrDefault(e => e.Ref == k) is not { Nudge: { } n } || NudgeRule.Unproven(n) || NudgeRule.Rejected(n)))
+            || plan.StayProven.Any(k => mine.LastOrDefault(e => e.Ref == k) is not { Nudge: { } n } || !NudgeRule.Proved(n)))
             return false;
         Replacing?.Invoke();
         var drop = plan.Dropped.ToHashSet();
