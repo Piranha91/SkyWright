@@ -51,6 +51,11 @@ public static class NifMotionKeys
         return lo;
     }
 
+    /// <summary>True when keys[i] lies at time t and so does the key after it: two keys at one time are a jump, the value at t is
+    /// the later key's and the value just before t approaches keys[i], so a range over an interval ending at t must take keys[i].</summary>
+    internal static bool BeforeJump<TKey>(List<TKey> keys, Func<TKey, float> time, int i, float t) =>
+        time(keys[i]) == t && i + 1 < keys.Count && time(keys[i + 1]) == t;
+
     /// <summary>Value of a float key group at time t.</summary>
     public static float EvalFloat(KeyGroup<float> group, float t)
     {
@@ -149,7 +154,7 @@ public static class NifMotionKeys
         float lo = float.MaxValue, hi = float.MinValue;
         void Take(float v) { if (v < lo) lo = v; if (v > hi) hi = v; }
         Take(EvalFloat(group, t0)); Take(EvalFloat(group, t1));
-        for (int i = 0; i < k.Count; i++) if (k[i].Time > t0 && k[i].Time < t1) Take(k[i].Value);
+        for (int i = 0; i < k.Count; i++) if (k[i].Time > t0 && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) Take(k[i].Value);
         if (group.Interpolation == KeyType.QUADRATIC_KEY)
             for (int i = 0; i + 1 < k.Count; i++)
             {
@@ -185,7 +190,8 @@ public static class NifMotionKeys
         var k = group.Keys;
         var a = EvalVector(group, t0); var b = EvalVector(group, t1);
         var lo = Vector3.Min(a, b); var hi = Vector3.Max(a, b);
-        foreach (var key in k) if (key.Time > t0 && key.Time < t1) { lo = Vector3.Min(lo, key.Value); hi = Vector3.Max(hi, key.Value); }
+        for (int i = 0; i < k.Count; i++)
+            if (k[i].Time > t0 && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) { lo = Vector3.Min(lo, k[i].Value); hi = Vector3.Max(hi, k[i].Value); }
         var margin = new Vector3(1e-5f) + 1e-6f * Vector3.Max(Vector3.Abs(lo), Vector3.Abs(hi));
         return (lo - margin, hi + margin);
     }

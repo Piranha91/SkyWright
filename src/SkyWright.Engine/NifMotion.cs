@@ -138,11 +138,12 @@ internal sealed class NifKeySource : MotionSource
         else if (kd.QuaternionKeys is { Count: > 0 } qk)
         {
             // A shortest-arc segment moves monotonically along its arc. Sum segment lengths
-            // across interior keys; the farthest intermediate pose can lie beyond every key.
+            // across interior keys; the farthest intermediate pose can lie beyond every key. Two keys at one time are a jump: a key
+            // at t1 followed by another at t1 is the pose just before t1, so it is walked and the jump counts as a full step.
             var previous = NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t0);
             double travel = 0;
             int first = NifMotionKeys.Piece(qk, k => k.Time, t0, out _) + 1;
-            for (int i = first; i < qk.Count && qk[i].Time < t1 && travel < Math.PI; ++i)
+            for (int i = first; i < qk.Count && (qk[i].Time < t1 || NifMotionKeys.BeforeJump(qk, k => k.Time, i, t1)) && travel < Math.PI; ++i)
             {
                 var next = Quaternion.Normalize(NifMotionKeys.FromNifly(qk[i].Value));
                 travel += HavokClip.AngleBetween(previous, next);
@@ -291,7 +292,8 @@ internal sealed class RigShape
 public static partial class NifMotion
 {
     // nif_motion_v2 (2026-12-11): a quaternion key source's rotation bound reads angles in double precision and sums the
-    // shortest arcs of every key segment in the interval (capped at pi).
+    // shortest arcs of every key segment in the interval (capped at pi); two keys at one time count as a full step at that time,
+    // for rotation, translation and scale alike.
     public const string PolicyVersion = "nif_motion_v2";
     const string TriggerNotSettled = "trigger: not settled by the files";
 

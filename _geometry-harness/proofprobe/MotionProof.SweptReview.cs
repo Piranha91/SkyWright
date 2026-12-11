@@ -144,6 +144,50 @@ static partial class MotionProof
             return (w is double v && v >= 6 * Math.Sin(1.0 / 128) + 2.0 / 64, detail);
         });
 
+        // Swept finding 8 / review RS1-3 (chunk S4, 2026-12-11): key data the evaluator cannot interpret. Fixture: the quad in y = 0
+        // from x 99 to 101, z -1..1 (radius 101.005) on "Mover", turning about Z; the partner is a cube of half-width 0.5 centred at
+        // radius 100 at the angle named. A turn of theta moves the quad's radius-100 point 2 x 100 x sin(theta / 2).
+        static Vector3 OnArc(float degrees) => new(100 * MathF.Cos(degrees * MathF.PI / 180), 100 * MathF.Sin(degrees * MathF.PI / 180), 0);
+        static QuatKey<Quaternion> QK(float time, Quaternion raw) => new() { Time = time, Value = raw };
+        static Quaternion Z(float degrees) => Raw(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, degrees * MathF.PI / 180));
+        (string Decision, string Detail) ArcContact(NiTransformData data, float stop, float partnerDegrees)
+        {
+            var nif = MultiClipRig(MrQuadY0(99, 101, -1, 1), Vector3.Zero, [("Turn", data)], stop);
+            var model = MemberMotion.Read(nif, null, null);
+            if (model.Status != "moving") return (model.Status, model.Reason ?? model.Status);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep());
+            if (region.Status != "built") return (region.Status, region.Reason ?? region.Status);
+            var p = OnArc(partnerDegrees);
+            var d = SweptGeometry.Contact(region, Cube(p.X, p.Y, p.Z, 0.5f), null, true);
+            return (d.Decision, $"verdict={d.Decision}, time={d.Time}, samples={region.Samples.Count}, max delta={F(region.MaxDelta)}, "
+                              + $"converged={region.Converged}, width={F(d.Width)}, reason={d.Reason}");
+        }
+
+        // Two keys at one time (a jump): Z degrees (0, 0), (1, 90), (1, 45), (2, 45). The pose is 45 at t = 0.5 and approaches 90
+        // just before t = 1 (it is 45 at t = 1), so over (0.5, 1) the quad sweeps 45 -> 90 degrees: 2 x 100 x sin(22.5 deg) = 76.5 u
+        // at radius 100. The cube at 67.5 degrees lies on that sweep. The rule taken: the jump is bounded as a full step between the
+        // two keys, so the poses before t = 1 are sampled and one crosses the cube.
+        NiTransformData JumpKeys(float lastDegrees) => Quats(QK(0, Z(0)), QK(1, Z(90)), QK(1, Z(lastDegrees)), QK(2, Z(lastDegrees)));
+        Case(check, "S4-1 two quaternion keys at one time: the sweep from 45 to 90 degrees before the jump is witnessed", () =>
+        {
+            var (decision, detail) = ArcContact(JumpKeys(45), 2, 67.5f);
+            return (decision == "witness", detail);
+        });
+
+        Case(check, "S4-5 clean keys 0, 45, 45 degrees at 0, 1, 2, cube at 67.5 degrees (control): never", () =>
+        {
+            // every pose lies between 0 and 45 degrees; the cube at 67.5 degrees is 2 x 100 x sin(11.25 deg) - 0.5 x sqrt 2 = 38.3 u
+            // from the 45 degree pose's radius-100 point
+            var (decision, detail) = ArcContact(Quats(QK(0, Z(0)), QK(1, Z(45)), QK(2, Z(45))), 2, 67.5f);
+            return (decision == "never", detail);
+        });
+
+        static NiTransformData Quats(params QuatKey<Quaternion>[] keys) => new()
+        {
+            RotationType = KeyType.LINEAR_KEY, NumRotationKeys = (uint)keys.Length, QuaternionKeys = keys.ToList(),
+            Translations = NoVKeys(), Scales = NoKeys(),
+        };
+
         static NiTransformData ZKeys(params float[] radians)
         {
             var keys = radians.Select((angle, i) => new QuatKey<Quaternion>
