@@ -4375,6 +4375,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var of = Shell.CurrentRow is { } cr ? $"conflict {cr.Rank}" : null; _recheckOf = of;
         // M5d: the evidence its answer rests on, taken now (RecheckStamp), and the outcome kept under its own row when it ends
         var plugin0 = PluginName(patchName); var stamp = RecheckStampNow(plugin0); var key = rowId ?? "";
+        // M5e (RM5d-1): the load order's plugin files, read on the pool (a candidate order resolves, which can hash a plugin)
+        var order0 = Shell.BundleOrder; var pluginsAt = Task.Run(() => RecheckPlugins.Of(order0));
         bool Shown() => ReferenceEquals(Shell.Current, me) && Shell.CurrentRow?.Row.Identity == rowId && SceneDirector.Intent == intent;
         // RM5-6: off the banner, the log names the row as the list numbered it and says only what is true: what made the
         // view differ (Shown's three parts), and, once it ended, that the result is kept for the row (Shell.Rechecks)
@@ -4440,7 +4442,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 r = r with { Row = r.Row with { Word = word }, Held = held, Own = ProbeNames.Of(open.Row.CheckId).ToLowerInvariant() };
             }
             var verdict = Recheck.Banner(r, NameOf);
-            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, r, null, verdict, stamp, Banner(verdict, ended: $"{r.Row.Word}: {r.Row.Sentence}")));
+            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, r, null, verdict, stamp, pluginsAt, Banner(verdict, ended: $"{r.Row.Word}: {r.Row.Sentence}")));
             _verdictRow = key;
             // the Edits line of each nudged object says this re-check's short words (review E2)
             foreach (var nk in nudged ?? Array.Empty<string>())
@@ -4459,7 +4461,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             var why = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
             var refused = "re-check refused: " + why;
-            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, null, why, refused, stamp, Banner(refused, ended: refused)));
+            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, null, why, refused, stamp, pluginsAt, Banner(refused, ended: refused)));
             _refusedRow = key;
             return null;
         }

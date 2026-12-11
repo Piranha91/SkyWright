@@ -1,0 +1,170 @@
+using ViewProbe;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>M5e (review M5d: RM5d-1, RM5d-2, RM5d-3): what the window says about a re-check that ended while its row was not
+/// shown must be true. Each case enters through <see cref="WorkbenchHost.StartRecheck"/> on hosts with no window and no GL
+/// (<see cref="NavCompareOpenTests.Hosted"/>) and opens rows through the real <see cref="Shell.OpenRow"/>, as
+/// <see cref="RecheckEarlierResultTests"/> does. A row in another cell goes the real cell-switch route as far as the app
+/// goes in a test: <see cref="Shell.OpenRef"/>'s <c>ClickPlan.Switch</c>, <see cref="SceneDirector.Request"/>'s rebuild
+/// branch, then what viewprobe and Program do once the shown frame stops (<see cref="LandScene"/>, as
+/// <c>NavCompareOpenTests.Land</c> does), a new host, and its <see cref="WorkbenchHost.MarkShown"/>,
+/// <see cref="WorkbenchHost.LandShown"/> and <see cref="WorkbenchHost.LandFirstFrame"/>. What stands in: the probe run
+/// (<see cref="WorkbenchHost.RecheckRun"/>, held per row until the test releases it), viewprobe's build of the new cell (a
+/// windowless host is made the shown scene), and the patch (an empty file). Row identities are this class's own.</summary>
+[Collection("Shell"), Trait("tier", "integration")]
+public sealed class RecheckEvidenceTests
+{
+    const string OpenCell = "009001:Skyrim.esm", OtherCell = "000902:HcWiBase.esm";
+    const string KeyA = "000999:HcWiBase.esm", KeyB = "000997:HcWiBase.esm";
+    /// <summary>The banner a resolved re-check of a one-object row says (Recheck.Banner, as M5b's const worked it by hand).</summary>
+    const string Resolved = "re-check of the open clash: resolved. no new conflict involving the moved reference. (m5e held run; 1.0 s)";
+    const System.Reflection.BindingFlags Own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
+    static RankedRow Row(string tag, int rank, string refKey, string cell) =>
+        new(rank, new ConflictRow(tag + "|" + refKey, "geometry.m5-no-probe", "OVERLAP", "HcWiBase.esm", "HcWiMove.esp", "", refKey, null,
+                                  HarnessShared.PhysicalState.Holds, cell, null, null, null, null, "measured", null), true, 0, "", 0, "", 0, "", 0, "");
+
+    static string RefusalOf(string row) => $"the held run of {row} refused.";
+
+    sealed class Lab
+    {
+        internal WorkbenchHost H = null!;
+        internal RankedRow A = null!, B = null!;
+        internal NavCompareOpenTests.NavOrder Order = null!;
+        internal string Root = "";
+        internal readonly Dictionary<string, ManualResetEventSlim> Release = new();
+        internal readonly HashSet<string> Refuses = new();
+        internal void Let(RankedRow r) => Release[r.Row.Identity].Set();
+
+        /// <summary>A windowless host of <paramref name="cell"/>, made the shown scene.</summary>
+        internal WorkbenchHost NewHost(string cell)
+        {
+            var h = NavCompareOpenTests.Hosted();
+            var opt = (InteractiveOptions)typeof(WorkbenchHost).GetField("_opt", Own)!.GetValue(h)!;
+            opt.PickShapes = new(); opt.CellKey = Mutagen.Bethesda.Plugins.FormKey.Factory(cell); opt.CellLabel = cell;
+            typeof(WorkbenchHost).GetField("_status", Own)!.SetValue(h, new System.Windows.Controls.TextBlock());
+            typeof(WorkbenchHost).GetField("_outDir", Own)!.SetValue(h, Path.Combine(Root, "wb-out"));
+            h.RecheckRun = (_, _, row, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) =>
+            {
+                if (!Release[row.Identity].Wait(TimeSpan.FromMinutes(1))) throw new TimeoutException("the test never released the held re-check run.");
+                if (Refuses.Contains(row.Identity)) throw new InvalidOperationException(RefusalOf(row.Identity));
+                return new RecheckResult(new RowVerdict(row.Identity, "resolved", "vanished", "the overlap is gone."), Array.Empty<RowVerdict>(),
+                                         "m5e held run", Array.Empty<string>(), "the held run has no build.", 1.0);
+            };
+            Shell.Current = h;
+            return h;
+        }
+
+        /// <summary>What follows the shown frame's stop for a cell switch, as viewprobe and Program do it (the same steps as
+        /// <c>NavCompareOpenTests.Land</c>): the running viewprobe takes the cell asked for on the same load order, the new
+        /// scene is shown, then Start's camera and the first frame's landing run on its host.</summary>
+        internal WorkbenchHost LandScene(string cell)
+        {
+            Shell.Current = null;
+            if (InteractiveViewer.TakeCellRequest() is null)
+            {
+                var next = SceneDirector.Take();
+                Assert.True(next is not null, "the shown scene stopped with no cell to build and no request waiting");
+                SceneDirector.Ended();
+                SceneDirector.Began(next!.Order, next, Array.Empty<string>());
+            }
+            else SceneDirector.SceneClosed();
+            var h = NewHost(cell);
+            SceneDirector.SceneShown();
+            var shown = h.MarkShown();
+            h.LandShown(shown);
+            h.LandFirstFrame();
+            return h;
+        }
+    }
+
+    static async Task<T> InLab<T>(string tag, string cellB, Func<Lab, Task<T>> body)
+    {
+        using var o = new NavCompareOpenTests.NavOrder();
+        var lab = new Lab { Order = o, Root = Path.GetDirectoryName(o.Order.Instance)!, A = Row(tag, 1, KeyA, OpenCell), B = Row(tag, 2, KeyB, cellB) };
+        lab.Release[lab.A.Row.Identity] = new(); lab.Release[lab.B.Row.Identity] = new();
+        var output = Path.Combine(lab.Root, "out"); var folder = Path.Combine(output, "SkyWright - WbM5");
+        Directory.CreateDirectory(folder); File.WriteAllBytes(Path.Combine(folder, "WbM5.esp"), Array.Empty<byte>());
+        var bundle = Path.Combine(lab.Root, "bundle"); Directory.CreateDirectory(bundle);
+        try
+        {
+            return await NavCompareOpenTests.OnUi(async () =>
+            {
+                var (bundleBefore, rowBefore, targetBefore, rankedBefore) = (Shell.Bundle, Shell.CurrentRow, WorkbenchHost.ManualTarget, Shell.Ranked);
+                try
+                {
+                    Shell.BundleOrder = o.Order;
+                    Shell.Bundle = new BundleConflicts { Dir = bundle, PlanId = "p", Arm = "candidate-01", Targets = ["HcWiMove.esp"], VerifyPath = "", VerifySummary = "",
+                        Rows = [], Notes = [], EmitsRead = [], Checks = [] };
+                    Shell.Ranked = new[] { lab.A, lab.B };
+                    WorkbenchHost.ManualTarget = new WriteTarget(o.Order.Instance, o.Order.Profile, Path.Combine(o.Order.Game, "Data"), output);
+                    SceneDirector.Began(o.Order, new SceneRequest(o.Order, OpenCell, null, "shown", ReadOnly: false), Array.Empty<string>());
+                    lab.H = lab.NewHost(OpenCell);
+                    return await body(lab);
+                }
+                finally
+                {
+                    foreach (var e in lab.Release.Values) e.Set();
+                    Shell.Bundle = bundleBefore; Shell.CurrentRow = rowBefore; WorkbenchHost.ManualTarget = targetBefore; Shell.Ranked = rankedBefore; Shell.RowLanding = null;
+                }
+            });
+        }
+        finally { foreach (var e in lab.Release.Values) e.Dispose(); }
+    }
+
+    static string Open(RankedRow r) { Shell.OpenRow(r); return Shell.BannerText; }
+
+    /// <summary>A's re-check ends resolved while B (same cell) is shown; then <paramref name="change"/> happens; then A is
+    /// opened. Returns A's banner.</summary>
+    static Task<string> AfterAChange(string tag, Action<Lab> change) => InLab(tag, OpenCell, async l =>
+    {
+        Open(l.A);
+        var t = l.H.StartRecheck("WbM5");
+        Open(l.B);
+        l.Let(l.A); Assert.Equal("resolved", await t);
+        change(l);
+        return Open(l.A);
+    });
+
+    /// <summary>M5e-1a (RM5d-1, red before: the stale verdict is shown): after A's resolved re-check ended off-screen, one
+    /// plugin file of the load order (HcWiBase.esm in the game's Data folder) is written again at the same path, as a mod
+    /// update replaces it. A's next open says the earlier re-check is out of date and gives no verdict.</summary>
+    [Fact]
+    public async Task M5e_1a_a_plugin_of_the_load_order_rewritten_makes_the_earlier_recheck_out_of_date()
+    {
+        var a = await AfterAChange("m5e1a", l =>
+        {
+            var plugin = Path.Combine(l.Order.Order.Game, "Data", "HcWiBase.esm");
+            Assert.True(File.Exists(plugin), $"{plugin} is not in the test's load order");
+            var bytes = File.ReadAllBytes(plugin);
+            File.WriteAllBytes(plugin, bytes.Concat(new byte[] { 0 }).ToArray());
+        });
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: a plugin file of the load order changed since it started, so run the re-check again.", a);
+    }
+
+    /// <summary>M5e-1b (RM5d-1, red before): after A's resolved re-check ended off-screen, the profile's modlist.txt is
+    /// written again (a mod enabled in MO2). A's next open says the earlier re-check is out of date and gives no verdict.</summary>
+    [Fact]
+    public async Task M5e_1b_the_mo2_mod_list_rewritten_makes_the_earlier_recheck_out_of_date()
+    {
+        var a = await AfterAChange("m5e1b", l =>
+        {
+            var modlist = Path.Combine(l.Order.Order.Instance, "profiles", l.Order.Order.Profile, "modlist.txt");
+            Assert.True(File.Exists(modlist), $"{modlist} is not the test profile's mod list");
+            File.WriteAllText(modlist, "+M5eMod\r\n");
+        });
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the MO2 mod list changed since it started, so run the re-check again.", a);
+    }
+
+    /// <summary>M5e-1c (control, green before and after): nothing changed after A's re-check ended off-screen, so A's next
+    /// open says the earlier result.</summary>
+    [Fact]
+    public async Task M5e_1c_control_nothing_changed_the_earlier_result_is_said()
+    {
+        var a = await AfterAChange("m5e1c", _ => { });
+        Assert.Equal("This is the result of the re-check of conflict 1 run earlier: " + Resolved, a);
+    }
+}

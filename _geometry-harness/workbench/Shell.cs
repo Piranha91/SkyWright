@@ -727,7 +727,9 @@ internal static class Shell
     {
         if (RowLanding is not { } rl || rl.Intent != SceneDirector.Intent || CurrentRow is not { } cr || cr.Row.Identity != rl.Row) return;
         RowLanding = null;
-        if (Rechecks.Of(rl.Row) is not { } o) return;
+        // M5e: the evidence is read (the patch, the mod list, the order's plugin files: a few ms for hundreds of plugins) only
+        // for an outcome not yet said, so a landing of a row said before reads nothing
+        if (Rechecks.Of(rl.Row) is not { Shown: false } o) return;
         if (Rechecks.Landed(rl.Row, $"conflict {cr.Rank}", h.RecheckStampNow(o.Plugin)) is { } said) SetBanner(said);
     }
 

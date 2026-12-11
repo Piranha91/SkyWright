@@ -1,37 +1,72 @@
 namespace Workbench;
 
 /// <summary>M5d (RM5-2): what a re-check's answer rests on, taken when it starts: the patch file it re-checks (its full path,
-/// length and last write time), the write target whose profile and game it runs on, and the results it re-runs (the bundle's
-/// folder and arm). Nothing else feeds the probe run, so while these are unchanged its answer still stands; a write of the
-/// patch, another target or other results make it out of date. The scene's load order is not part of it: the re-check runs
-/// on the target's profile and the results' arm, not on what the scene draws, and a navmesh layer reload changes the scene's
-/// key without changing the answer.</summary>
-internal sealed record RecheckStamp(WriteTarget? Target, string? Results, string? Arm, string? Patch, long Length, DateTime WrittenUtc)
+/// length and last write time), the write target whose profile and game it runs on, the results it re-runs (the bundle's
+/// folder and arm), and (M5e, RM5d-1) the target profile's MO2 mod list (modlist.txt's length and last write time), which
+/// decides which mod's copy of a plugin wins. The load order's plugin files are the other part (<see cref="RecheckPlugins"/>).
+/// While these are unchanged its answer still stands. Not part of it: the scene's load order key (its navmesh part changes
+/// on a layer reload without changing the answer), loose files such as meshes, and the probes' own builds.</summary>
+internal sealed record RecheckStamp(WriteTarget? Target, string? Results, string? Arm, string? Patch, long Length, DateTime WrittenUtc,
+                                    string? Modlist, long ModlistLength, DateTime ModlistWrittenUtc)
 {
-    /// <summary>The stamp as things are now; a patch that cannot be found (no target, not exactly one folder holding it) has no
-    /// path, length -1.</summary>
+    /// <summary>The stamp as things are now; a file that cannot be found (no target, not exactly one folder holding the patch,
+    /// no mod list) has no path, length -1.</summary>
     internal static RecheckStamp Now(WriteTarget? target, BundleConflicts? bundle, string plugin)
     {
-        string? path = null; long length = -1; DateTime written = default;
-        if (target is not null)
-            try
-            {
-                var f = new FileInfo(Path.Combine(Recheck.PatchFolder(target.PatchRoot, plugin), plugin));
-                if (f.Exists) { path = f.FullName; length = f.Length; written = f.LastWriteTimeUtc; }
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
-        return new(target, bundle?.Dir, bundle?.Arm, path, length, written);
+        var (path, length, written) = Stat(() => Path.Combine(Recheck.PatchFolder(target!.PatchRoot, plugin), plugin), target);
+        var (modlist, mlength, mwritten) = Stat(() => Path.Combine(SkyWright.Core.Mo2Instance.Folders(target!.Instance).ProfilesDir, target.Profile, "modlist.txt"), target);
+        return new(target, bundle?.Dir, bundle?.Arm, path, length, written, modlist, mlength, mwritten);
+    }
+
+    static (string? Path, long Length, DateTime Written) Stat(Func<string> file, WriteTarget? target)
+    {
+        if (target is null) return (null, -1, default);
+        try
+        {
+            var f = new FileInfo(file());
+            if (f.Exists) return (f.FullName, f.Length, f.LastWriteTimeUtc);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
+        return (null, -1, default);
     }
 
     internal bool SamePatch(RecheckStamp other) =>
         string.Equals(Patch, other.Patch, StringComparison.OrdinalIgnoreCase) && Length == other.Length && WrittenUtc == other.WrittenUtc;
+
+    internal bool SameModlist(RecheckStamp other) =>
+        string.Equals(Modlist, other.Modlist, StringComparison.OrdinalIgnoreCase) && ModlistLength == other.ModlistLength && ModlistWrittenUtc == other.ModlistWrittenUtc;
+}
+
+/// <summary>M5e (RM5d-1): the load order's plugin files when a re-check started (<see cref="LoadOrderIndexes.PathsOf"/> of the
+/// results' load order, which has no navmesh part), with each file's size and last write time as
+/// <see cref="MapTileCache.Identity"/> reads them. Read off the window's thread when the re-check starts: with a candidate
+/// order file the paths come through the resolver, which hashes a plugin it has not read before. A landing re-reads only
+/// these files' sizes and times (<see cref="Changed"/>), so a mod's plugin replaced at the same path is seen; a mod list
+/// change that makes another copy win is seen through the mod list in <see cref="RecheckStamp"/>.</summary>
+internal sealed record RecheckPlugins(IReadOnlyList<string> Paths, string Identity)
+{
+    /// <summary>The plugin files of <paramref name="order"/> now; null when no load order is known for the results or it
+    /// cannot be read (then the plugin files are not compared, and only the rest of the stamp is).</summary>
+    internal static RecheckPlugins? Of(LoadOrderSpec? order)
+    {
+        if (order is null) return null;
+        try { var paths = LoadOrderIndexes.PathsOf(order); return new(paths, Said(paths)); }
+        catch (Exception) { return null; }   // read on the pool: a refusal here must not become the re-check's refusal
+    }
+
+    /// <summary>Whether any of the files has another size or write time now, or is gone.</summary>
+    internal bool Changed() => Said(Paths) != Identity;
+
+    static string Said(IEnumerable<string> paths) =>
+        string.Join("\n", MapTileCache.Identity(paths).Select(p => FormattableString.Invariant($"{p.Path}|{p.Size}|{p.WriteTicks}")));
 }
 
 /// <summary>M5d: one row's last re-check outcome: the verdict (<paramref name="Result"/>) or the refusal, the banner words
-/// it said or would have said, the row as the list numbered it when it started, the stamp, and whether the banner has shown
-/// it since it was made.</summary>
+/// it said or would have said, the row as the list numbered it when it started, the stamp, the read of the load order's
+/// plugin files started with it (<see cref="RecheckPlugins"/>; held as its task, so a refusal before the first await is
+/// still said at once), and whether the banner has shown it since it was made.</summary>
 internal sealed record RecheckOutcome(string Row, string? Of, string Plugin, RecheckResult? Result, string? Refusal, string Text,
-                                      RecheckStamp Stamp, bool Shown);
+                                      RecheckStamp Stamp, Task<RecheckPlugins?> Plugins, bool Shown);
 
 /// <summary>M5d (RM5-2): the one owner of each row's last re-check outcome, keyed by the row's identity, for the session
 /// only (nothing is written to disk; a restart forgets them). A re-check that ends writes its outcome under its own row, so
@@ -53,8 +88,12 @@ internal sealed class RecheckOutcomes
     {
         if (Of(row) is not { Shown: false } o) return null;
         _byRow[row] = o with { Shown = true };
-        if (o.Stamp == now) return $"This is the result of the re-check of {of} run earlier: {o.Text}";
-        var what = o.Stamp.SamePatch(now) ? "the write target or the check's results" : "the patch file";
+        var what = !o.Stamp.SamePatch(now) ? "the patch file"
+                 // not compared when the start's read found no load order, or has not finished (the row opened within ms of it)
+                 : o.Plugins is { IsCompletedSuccessfully: true, Result: { } p } && p.Changed() ? "a plugin file of the load order"
+                 : !o.Stamp.SameModlist(now) ? "the MO2 mod list"
+                 : o.Stamp != now ? "the write target or the check's results" : null;
+        if (what is null) return $"This is the result of the re-check of {of} run earlier: {o.Text}";
         return $"The re-check of {of} run earlier is out of date: {what} changed since it started, so run the re-check again.";
     }
 }
