@@ -231,6 +231,15 @@ static partial class MotionProof
     /// along X from <paramref name="x0"/> to <paramref name="x1"/>.</summary>
     internal sealed record FxKeys(string Node, float? Deg0 = null, float? Deg1 = null, float? X0 = null, float? X1 = null, bool Negate = false);
 
+    /// <summary>A keyed interpolator's own value as Skyrim's exporters write it: every channel "not set" (-3.4028235E+38; read from
+    /// WSBlackSmithForgeMarker.nif's sequence blocks, chunk S12c). NiflySharp's default is zeros (rotation all 0, scale 0), which the
+    /// reader takes as set values.</summary>
+    internal static NiQuatTransform UnsetTransform()
+    {
+        const float U = -3.4028235E+38f;
+        return new NiQuatTransform { Translation = new Vector3(U, U, U), Rotation = new Quaternion(U, U, U, U), Scale = U };
+    }
+
     static NiTransformData KeyData(FxKeys k)
     {
         if (k.Deg0 is { } d0 && k.Deg1 is { } d1)
@@ -300,7 +309,7 @@ static partial class MotionProof
                 seq.ControlledBlocks = keys.Select(k => new ControlledBlock
                 {
                     NodeName = new NiStringRef(k.Node), ControllerType = new NiStringRef("NiTransformController"),
-                    Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(KeyData(k))) })), Controller = new(mtcIndex),
+                    Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(KeyData(k))), Transform = UnsetTransform() })), Controller = new(mtcIndex),
                 }).ToList();
                 seq.NumControlledBlocks = (uint)seq.ControlledBlocks.Count;
                 mgr.ControllerSequences.AddBlockRef(f.AddBlock(seq));

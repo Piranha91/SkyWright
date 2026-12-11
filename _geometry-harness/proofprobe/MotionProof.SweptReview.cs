@@ -1579,10 +1579,41 @@ static partial class MotionProof
             return (r.Status == "refused" && r.Reason == "particles 'Sparks': the particle system's node chain is animated (a moving emitter is not bounded)", detail);
         });
         // 2c: a key-less NiTransformInterpolator posed at (100, 0, 0), N1 stored at the origin: refused by name. Before S12b-2: never.
+        // The sentence is S12c's, in the modder's words (review RS12b-2).
         Case(check, "S12b-2c a graph sequence poses N1 with a key-less interpolator away from its stored pose: refused by name", () =>
         {
             var (_, r, detail) = S12bSeq("S12bPose", "pose", false);
-            return (r.Status == "refused" && r.Reason == "sequence 'Turn' drives node 'N1' with a NiTransformInterpolator with no keys whose pose is not the node's stored one" + S12bUnread, detail);
+            return (r.Status == "refused" && r.Reason == "sequence 'Turn' holds node 'N1' at one fixed place that is not where the mesh stores it, which SkyWright does not read yet, so it cannot tell where that node sits; give that sequence keys for the node in NifSkope, or check the object in game", detail);
+        });
+        // Review RS12b-2 (chunk S12c, 2026-12-11): a keyed graph interpolator's channels without keys were posed at the node's stored
+        // local; by the reading the key-less refusal rests on, the interpolator's own value poses them. Fixture: ChainNif's graph mesh
+        // with a quad on N1 at x 0, y 9.5..10.5, z +-0.5; the graph plays sequence "Turn", whose keyed interpolator on N1 has
+        // translation keys x 0 -> 100 and no rotation keys, and its own rotation value is 90 deg about z (2e) or identity, the stored
+        // rotation (2f). Turned, the quad sits at x -10.5..-9.5, y 0 at t 0; unturned it never leaves y 9.5..10.5. Partner a cube of
+        // half 0.5 at (-10, 0, 0), reached only by the turned node.
+        byte[] S12cHeldNif(string name, Quaternion? rotationValue)
+        {
+            var f = Load(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", MrQuadX(0, 9.5f, 10.5f, -0.5f, 0.5f), false)], [("Turn", [new FxKeys("N1", X0: 0, X1: 100)], CycleType.CYCLE_CLAMP)]));
+            if (rotationValue is not { } rv) return Save(f, "S12c keyed, value unset");
+            var ti = f.Blocks.OfType<NiTransformInterpolator>().Single();
+            var p = ti.Transform; p.Rotation = Raw(rv); ti.Transform = p;
+            return Save(f, "S12c keyed, rotation value set");
+        }
+        (bool Meets, ReachRegion Region, string Detail) S12cHeld(string name, Quaternion? rotationValue) =>
+            S12Reach(S12cHeldNif(name, rotationValue), Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"])])), S12Cube(-10, 0, 0, 0.5f));
+        // 2e: refused, naming the rotation. Before S12c-2: never.
+        Case(check, "S12c-2e a keyed graph sequence whose interpolator turns N1 by its own rotation value: refused, not never", () =>
+        {
+            var (_, r, detail) = S12cHeld("S12cTurned", Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
+            return (r.Status == "refused" && r.Reason == "sequence 'Turn' holds the rotation of node 'N1' at one fixed value that is not the one the mesh stores, which SkyWright does not read yet, so it cannot tell where that node sits; give that sequence rotation keys for the node in NifSkope, or check the object in game", detail);
+        });
+        // 2f (control): the same with the rotation value equal to the stored one: the region is, to the digit, that of the same file
+        // with every channel of the value unset (written before the red run as this relation, both read through OfModel).
+        Case(check, "S12c-2f control: a keyed graph sequence whose interpolator rotation value is the stored one: region unchanged to the digit", () =>
+        {
+            var (_, r, detail) = S12cHeld("S12cStill", Quaternion.Identity);
+            var (_, r0, _) = S12cHeld("S12cUnset", null);
+            return (r.Status == r0.Status && r.Status != "refused" && S12B(r.Box) == S12B(r0.Box), detail + $"; unset-value region={S12B(r0.Box)}, status={r0.Status}");
         });
         // 2d (control): the keyed NiTransformInterpolator x 0 -> 100 with Sparks on N1: met, the particle part's digits unchanged.
         Case(check, "S12b-2d control: a keyed graph sequence with particles on N1: met, digits unchanged", () =>
