@@ -22,25 +22,34 @@ static partial class MotionProof
         // of it at both keys (y 0 at the first; 0.3996..0.4004 at the last). True tip travel 2 x 1001.0005 x sin(0.0002) = 0.4004 u.
         const float smallTurn = 0.0004f;
         byte[] SmallTurnNif() => MultiClipRig(MrQuadY0(999, 1001, -1, 1), Vector3.Zero, [("Turn", ZKeys(0, smallTurn))]);
-        (string Decision, string Detail) SmallTurn(float partnerY)
+        (string Decision, string Detail) SmallTurn(float partnerY, double target = 0.01)
         {
             var nif = SmallTurnNif();
             var model = MemberMotion.Read(nif, null, null);
             if (model.Status != "moving") return (model.Status, model.Reason ?? model.Status);
             // the bound over the whole clip (one interval: the target is never met by refining)
             var whole = MemberMotion.Region(nif, model, render, new MemberSweep(DeltaTarget: 1e9));
-            // the region at a 0.01 u target: the samples are dense enough to land inside the crossing window
-            var region = MemberMotion.Region(nif, model, render, new MemberSweep(DeltaTarget: 0.01));
+            // the region at the target: at 0.01 u the samples are dense enough to land inside the crossing window
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(DeltaTarget: target));
             if (region.Status != "built") return (region.Status, region.Reason ?? region.Status);
             var d = SweptGeometry.Contact(region, Cube(1000, partnerY, 0, 0.035f), null, true);
             return (d.Decision, $"verdict={d.Decision}, whole-clip bound={F(whole.Samples[0].Delta)} u (tip travel 0.4004), samples={region.Samples.Count}, "
                               + $"max delta={F(region.MaxDelta)}, converged={region.Converged}, width={F(d.Width)}, reason={d.Reason}");
         }
 
-        Case(check, "S1-1 small quaternion turn: the quad crossing the cube at half time is witnessed", () =>
+        Case(check, "S1-1 small quaternion turn at a 0.01 u target (a witness only at that target): the quad crossing the cube at half time is witnessed", () =>
         {
             var (decision, detail) = SmallTurn(0.2f);
             return (decision == "witness", detail);
+        });
+
+        // Review RS1-7 (chunk S1b): at the default 0.5 u target the whole-clip bound (0.4025 u) already meets the target, so only the
+        // two key poses are sampled; neither crosses the cube (y 0 and 0.4 against 0.165..0.235), and the cube lies within the first
+        // sample's bound of it, so the answer is cannot_tell, not witness (and not never).
+        Case(check, "S1-1b the same small turn at the default 0.5 u target: cannot_tell", () =>
+        {
+            var (decision, detail) = SmallTurn(0.2f, new MemberSweep().DeltaTarget);
+            return (decision == "cannot_tell", detail);
         });
 
         Case(check, "S1-2 small quaternion turn, cube 5 u away in Y (control): never", () =>
@@ -117,29 +126,39 @@ static partial class MotionProof
             return (sweep.Value.Widen, $"widen={F(sweep.Value.Widen)}, transforms={sweep.Value.Xf.Count}");
         }
 
-        Case(check, "S2-1 scale 3 turning 1 rad in 64 steps: the emitter reach per step is at least 3 x (1/64) = 0.046875", () =>
+        Case(check, "S2-1 scale 3 turning 1 rad in 64 steps: the emitter reach per step covers the true step 6 sin(1/128) = 0.0468745", () =>
         {
-            // a point at local radius 1 sits 3 u from the pivot: the arc per step is 3/64 = 0.046875, the chord 6 sin(1/128) = 0.0468745;
-            // the code's 1e-6 rad margin puts the scaled term at 6 sin((1/64 + 1e-6)/2) = 0.0468777, above the arc
+            // a point at local radius 1 sits 3 u from the pivot and turns 1/64 rad per step: it moves the chord 6 sin(1/128) =
+            // 0.0468745 (review RS2-2: the arc 3/64 = 0.046875 is 4.8e-7 above the true need, so a correct bound with no angle margin
+            // would have failed the earlier literal); the unfixed term was the unscaled chord, 0.0156
             var (w, detail) = Emitter(3, 3);
-            return (w is double v && v >= 0.046875, detail);
+            return (w is double v && v >= 6 * Math.Sin(1.0 / 128), detail + $", true step={F(6 * Math.Sin(1.0 / 128))}");
         });
 
-        Case(check, "S2-2 scale 1 (control): the emitter reach per step is 2 sin((1/64 + 1e-6)/2) = 0.0156258 within 1e-5", () =>
+        Case(check, "S2-2 scale 1 (control): the emitter reach per step is S x 2 sin((1/64 + 1e-6)/2) + |bd.S| = 0.0156279 within 2e-7", () =>
         {
-            // the step angle is read from single-precision key rotations: the unfixed tree gave 0.01562796095202137, 2.1e-6 above
-            // the exact figure; 1e-5 holds that noise and is still far from the scale-3 figure (0.0469)
+            // review RS2-1/RS2-3: the scale keys 1 -> 1 are widened by FloatRange's margin 1e-6 + 1e-6 x 1, rounded where it is added
+            // to 1 in single precision: bd.S = float(1 + 2e-6) - 1 = 2.0265579e-6, and LinkReach S = 1 + bd.S. The per-step term is
+            // S x the chord of the step angle with its 1e-6 rad margin, plus |bd.S| x radius 1: 0.0156278992. 2e-7 holds the
+            // single-precision residue of the step angle (9.3e-8 per unit of chord, by the reviewer's arithmetic).
             var (w, detail) = Emitter(1, 1);
-            double expect = 2 * Math.Sin((1.0 / 64 + 1e-6) / 2);
-            return (w is double v && Math.Abs(v - expect) <= 1e-5, detail + $", expected={F(expect)}");
+            double bS = (double)(1f + 2e-6f) - 1, expect = (1 + bS) * 2 * Math.Sin((1.0 / 64 + 1e-6) / 2) + bS;
+            return (w is double v && Math.Abs(v - expect) <= 2e-7, detail + $", expected={F(expect)}");
         });
 
-        Case(check, "S2-3 scale 1 -> 3 over the turn: the step's chord takes scale 3, reach at least 6 sin(1/128) + 2/64 = 0.0781245", () =>
+        Case(check, "S2-3 scale 1 -> 3 over the turn: the emitter reach per step covers the true largest step |3 e^(i/64) - 2.96875| = 0.0561328", () =>
         {
-            // scale rises 2/64 per step; the largest scale over the motion is 3 (reached at the end), so a step's reach is at least
-            // 3 x chord + the scale change x radius = 0.0468745 + 0.03125 = 0.0781245. Scale 2.96875 (the last sample's start) would
-            // give 0.0776 and the unscaled chord 0.0468758: both below. (The true end-step displacement, |3 e^{i/64} - 2.96875|, is
-            // 0.0561, already above the unscaled figure.)
+            // scale rises 2/64 per step and the turn 1/64 rad: a point at local radius 1 moves from 2.96875 at angle 63/64 to 3 at
+            // angle 1 in the last step, |3 e^(i/64) - 2.96875| = 0.0561328 (the largest of the 64 steps); the unfixed term was 0.0468799
+            double need = Math.Sqrt(Math.Pow(3 * Math.Cos(1.0 / 64) - 2.96875, 2) + Math.Pow(3 * Math.Sin(1.0 / 64), 2));
+            var (w, detail) = Emitter(1, 3);
+            return (w is double v && v >= need, detail + $", true step={F(need)}");
+        });
+
+        Case(check, "S2-3p scale 1 -> 3, pins the current formula: reach at least 3 x 2 sin(1/128) + 2/64 = 0.0781245 (the scale at a step's start, 2.96875, gives 0.0776)", () =>
+        {
+            // not a need: the current term is the largest scale over the motion (3) x the chord + the scale change x radius; a
+            // tighter correct bound would fail this pin, and the true need is S2-3's
             var (w, detail) = Emitter(1, 3);
             return (w is double v && v >= 6 * Math.Sin(1.0 / 128) + 2.0 / 64, detail);
         });
