@@ -97,7 +97,10 @@ public static class MeshReach
     // reach_region_v10 (2026-12-11): behaviour-graph Havok splines are evaluated inside their knot domain only (nif_motion_v5).
     // reach_region_v11 (2026-12-11): a reference-pose sample and the blend envelope of a node a reference pose drives carry the bound
     // of posing by X where the skeleton's scale differs by axis (review RS6-1).
-    public const string PolicyVersion = "reach_region_v11";
+    // reach_region_v12 (2026-12-11): the path and emitter reach (NifMotion.LinkReach, NodeSweep) carry the same bound for a node a
+    // reference pose drives: the link's scale bound adds the axes' spread, such a chain never holds its stored pose, and every emitter
+    // sample carries AxisScaleBound (review RS6b-1).
+    public const string PolicyVersion = "reach_region_v12";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v4: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

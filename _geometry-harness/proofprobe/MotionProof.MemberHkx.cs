@@ -251,9 +251,11 @@ static partial class MotionProof
     /// <summary>root -> "N1" -> "N2" -> shapes. <paramref name="shapes"/>: (name, parent node "N1" or "N2", soup in that node's frame,
     /// alpha-blended). Sequences: name -> key sources (NiControllerSequence blocks under a manager). <paramref name="graph"/>: the
     /// BSBehaviorGraphExtraData path (null = none; the sequences then play as tier-1 animations). <paramref name="n1Scale"/>: N1's
-    /// stored scale.</summary>
+    /// stored scale. <paramref name="n2Translation"/>: N2's stored translation (zero when not given). <paramref name="pathOnRoot"/>:
+    /// a node "P" between the root and N1, driven by a path interpolator (position keys (0, 0, 0) -> (1, 0, 0) over [0, 1]).</summary>
     internal static byte[] ChainNif(string? graph, (string Name, string Parent, TriangleSoup Soup, bool Alpha)[] shapes,
-                                    (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences, Quaternion? n1Stored = null, float n1Scale = 1f)
+                                    (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences, Quaternion? n1Stored = null, float n1Scale = 1f,
+                                    Vector3? n2Translation = null, bool pathOnRoot = false)
     {
         var f = new NifFile(); f.Create(Ver, withRootNode: true);
         var root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
@@ -261,7 +263,18 @@ static partial class MotionProof
         var n1 = new NiNode { Name = new NiStringRef("N1"), Flags_ui = 0xE, Scale = n1Scale,
                               Rotation = new Matrix33 { M11 = r1.M11, M12 = r1.M12, M13 = r1.M13, M21 = r1.M21, M22 = r1.M22, M23 = r1.M23, M31 = r1.M31, M32 = r1.M32, M33 = r1.M33 } };
         var n2 = new NiNode { Name = new NiStringRef("N2"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33() };
-        root.Children.AddBlockRef(f.AddBlock(n1));
+        if (n2Translation is { } t2) n2.Translation = t2;
+        if (pathOnRoot)
+        {
+            var p = new NiNode { Name = new NiStringRef("P"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33() };
+            int pi = f.AddBlock(p); root.Children.AddBlockRef(pi);
+            var pos = new NiPosData { Data = VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 0, 0)), (1f, new Vector3(1, 0, 0))) };
+            var interp = new NiPathInterpolator { PathData = new(f.AddBlock(pos)), PercentData = new(-1) };
+            var ctl = new NiTransformController { Interpolator = new(f.AddBlock(interp)), StartTime = 0, StopTime = 1, Frequency = 1 };
+            ctl.Flags.Active = true; ctl.Target = new(pi); p.Controller = new(f.AddBlock(ctl));
+            p.Children.AddBlockRef(f.AddBlock(n1));
+        }
+        else root.Children.AddBlockRef(f.AddBlock(n1));
         n1.Children.AddBlockRef(f.AddBlock(n2));
         foreach (var (name, parent, soup, alpha) in shapes)
         {

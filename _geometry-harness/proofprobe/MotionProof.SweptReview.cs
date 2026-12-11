@@ -1099,6 +1099,76 @@ static partial class MotionProof
                     $"{kind} box min ({F(box.Min.X)}, {F(box.Min.Y)}, {F(box.Min.Z)}) max ({F(box.Max.X)}, {F(box.Max.Y)}, {F(box.Max.Z)}), refusal={why}");
         });
 
+        // Review RS6b-1 (chunk S6c, 2026-12-11): the emitter reach (NifMotion.NodeSweep) and the path reach (NifMotion.PathBox, through
+        // LinkReach) took a reference-pose node at its X scale with no margin. Both entered with the motion read as the reach rules read
+        // it (NifMotion.Read with the graph options; PathHull for the path), the skeleton's one bone N1 at identity rotation and zero
+        // translation, its reference pose at the per-axis scale given, one behaviour state (the reference pose).
+        static MotionModel S6cRead(byte[] nif, Func<string, byte[]?> read, bool path) =>
+            NifMotion.Read(nif, read, null, new MotionReadOptions(Graph: new GraphOptions(true, true, true, ClipNames: true, Blend: true), PathHull: path));
+        // Emitter: node N2 under bone N1, N2's stored translation (0, 10, 0); radius 0 about N2's origin. The file's reference pose
+        // (1, 2, 1) puts N2's origin at y 20. On the tree before, ChainHoldsStored read N1 as holding its stored pose (X scale 1), so
+        // the origin was y 10 with widen 0. Expected: the largest origin y plus the widen reaches 20.
+        (double Top, double Widen, string Detail) EmitterTop(string name, Vector3 scale)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N2", MrQuadX(0, -1, 1, -1, 1), false)], [], n2Translation: new Vector3(0, 10, 0));
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)],
+                                        referenceScaleAxes: scale));
+            var model = S6cRead(nif, read, false);
+            if (model.Status == "refused") return (double.NaN, double.NaN, "refused: " + model.Reason);
+            var sweep = NifMotion.NodeSweep(nif, model, read, "N2", 0);
+            if (sweep is null) return (double.NaN, double.NaN, "NodeSweep returned null");
+            double top = sweep.Value.Xf.Max(x => (double)x.T.Y);
+            return (top, sweep.Value.Widen, $"origins={sweep.Value.Xf.Count}, largest origin y={F(top)}, widen={F(sweep.Value.Widen)}, reaches y={F(top + sweep.Value.Widen)}");
+        }
+        Case(check, "S6c-1a emitter under a reference pose scaled (1, 2, 1), stored at y 10: origins plus widen reach the file's y 20", () =>
+        {
+            var (top, widen, detail) = EmitterTop("S6cEmit", new Vector3(1, 2, 1));
+            return (top + widen >= 20, detail);
+        });
+        Case(check, "S6c-1b control: the emitter at reference scale 2 on every axis: origin y 20, widen 0", () =>
+        {
+            var (top, widen, detail) = EmitterTop("S6cEmitUni2", new Vector3(2, 2, 2));
+            return (top == 20 && widen == 0, detail);
+        });
+        Case(check, "S6c-1c control: the emitter at reference scale 1 on every axis: origin y 10, widen 0", () =>
+        {
+            var (top, widen, detail) = EmitterTop("S6cEmitUni1", new Vector3(1, 1, 1));
+            return (top == 10 && widen == 0, detail);
+        });
+        // Path: node P (a path, keys (0, 0, 0) -> (1, 0, 0)) over bone N1, the quad of 1a on N1 (farthest vertex (0, 12, 1), |.| =
+        // sqrt(145) = 12.0416). The subtree radius under the reference pose (1, 2, 1) must hold (0, 24, 1), |.| = 24.02. On the tree
+        // before, N1 counted scale 1: the radius was 12.04. Entered at NifMotion.PathSubtreeRadius (the radius PathBox and PathTube grow
+        // the path hull by; it reads each link through LinkReach), on the rig of the motion the reach rules read. PathBox itself never
+        // meets a reference pose: a NIF with a behaviour graph has its own controllers (the path interpolator) left unread (NifMotion.Read
+        // calls ReadNifAnimations only when graphFile is null), so the detail also records the rig's path node count (0).
+        (double R, string Detail) PathRadiusOf(string name, Vector3 scale)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], [], pathOnRoot: true);
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)],
+                                        referenceScaleAxes: scale));
+            var model = S6cRead(nif, read, true);
+            if (model.Status == "refused") return (double.NaN, "refused: " + model.Reason);
+            var rig = NifMotion.RigOf(nif, model, read);
+            if (!rig.NodeByName.TryGetValue("P", out var p)) return (double.NaN, "no node P");
+            double r = NifMotion.PathSubtreeRadius(rig, p, out var why);
+            return (why is null ? r : double.NaN, $"subtree radius={F(r)}, refusal={why}, sources=[{string.Join(",", rig.Sources.Keys)}], path nodes in the rig={rig.PathNodes.Count}");
+        }
+        Case(check, "S6c-1d path subtree radius over a reference pose scaled (1, 2, 1): holds the file's (0, 24, 1), radius >= 24.02", () =>
+        {
+            var (r, detail) = PathRadiusOf("S6cPath", new Vector3(1, 2, 1));
+            return (r >= Math.Sqrt(24 * 24 + 1), detail);
+        });
+        Case(check, "S6c-1e control: the path subtree radius at reference scale 2 on every axis: 2 sqrt(145) = 24.0832", () =>
+        {
+            var (r, detail) = PathRadiusOf("S6cPathUni2", new Vector3(2, 2, 2));
+            return (Math.Abs(r - 2 * Math.Sqrt(145)) <= 1e-4, detail);
+        });
+        Case(check, "S6c-1f control: the path subtree radius at reference scale 1 on every axis: sqrt(145) = 12.0416", () =>
+        {
+            var (r, detail) = PathRadiusOf("S6cPathUni1", new Vector3(1, 1, 1));
+            return (Math.Abs(r - Math.Sqrt(145)) <= 1e-4, detail);
+        });
+
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
         // mesh (a zero quaternion key in sequence 'Turn'); a hand-made unsupported_pose outcome stands in for the render measurement

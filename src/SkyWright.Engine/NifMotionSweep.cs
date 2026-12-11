@@ -15,7 +15,8 @@ public static partial class NifMotion
     /// blends several such sources (single-source samples would miss the blends), or the node is absent.</summary>
     /// <summary>Whether <paramref name="src"/> holds every link of <paramref name="links"/> it drives at the link's stored local (1e-4 u,
     /// 1e-5 rad, 1e-6 scale) at every key time, both span ends and 63 uniform samples, with zero certified motion between consecutive
-    /// samples.</summary>
+    /// samples. A link the source poses by one scale where the file's scale differs by axis (a reference pose) never holds: the
+    /// stored uniform scale is not the file's pose (review RS6b-1).</summary>
     static bool ChainHoldsStored(MotionRig rig, MotionSource src, IReadOnlyList<NiflySharp.Blocks.NiAVObject> links)
     {
         float a = src.Animation.Start, b = src.Animation.End;
@@ -24,6 +25,7 @@ public static partial class NifMotion
         {
             var nm = link.Name?.String;
             if (nm is null || !src.Nodes.Contains(nm)) continue;
+            if (src.AxisSpread(nm) > 0) return false;
             var st = rig.Stored(link, false);
             var q0 = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(st.R));
             for (int k = 0; k < ts.Count; k++)
@@ -82,6 +84,12 @@ public static partial class NifMotion
         double acc = radius;
         for (int i = 0; i < links.Count; i++) { rho[i] = acc; acc = reach[i].T + reach[i].S * acc; }   // links[0] = the node itself
         var xfs = new List<(Matrix4x4, float, Vector3)>(); double widen = 0, speed = 0;
+        // a reference pose is posed by X where the file's scale may differ by axis (review RS6b-1): at every sample, a single-sample
+        // source included, the points within radius of the node origin (held by the corners of the radius cube: the posed cube holds
+        // the posed ball) carry SweptGeometry.AxisScaleBound, the same recursion as every other reference-pose sample
+        var corners = new List<Vector3>();
+        foreach (float x in new[] { -(float)radius, (float)radius }) foreach (float y in new[] { -(float)radius, (float)radius }) foreach (float z in new[] { -(float)radius, (float)radius }) corners.Add(new Vector3(x, y, z));
+        var piece = new List<SweptGeometry.ChainPiece> { new(links.Select(l => new SweptGeometry.RigNodeRef(l, l.Name?.String)).ToList(), corners) };
         foreach (var s in srcs)
         {
             float a = s.Animation.Start, b = s.Animation.End;
@@ -89,8 +97,10 @@ public static partial class NifMotion
             for (int k = 0; k < ts.Count; k++)
             {
                 var m = rig.Model(node, s, ts[k], false); xfs.Add((m.R, m.S, m.T));
+                double axes = SweptGeometry.AxisScaleBound(rig, s, piece, ts[k], false);
+                widen = Math.Max(widen, axes);
                 if (k + 1 >= ts.Count) continue;
-                double move = 0, scaleAbove = 1;
+                double move = axes, scaleAbove = 1;
                 for (int i = links.Count - 1; i >= 0; i--)
                 {
                     var nm = links[i].Name?.String;
