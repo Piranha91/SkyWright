@@ -389,6 +389,9 @@ internal sealed class PatchWriter : IAsyncDisposable
                                             float tolerance = 0.01f, CancellationToken ct = default, string? outPath = null, SentChoices? choices = null)
     {
         if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
+        // Gate F for a real write into an existing patch (review M1, RM1-4): a nudge the probes have not proven, or rejected, is
+        // not written there either, before anything is read, backed up or changed. A trial or proof writes a new patch of its own.
+        if (!dryRun && into is not null && NudgeRule.CommitRefusal(net, _ => false) is { } unproven) throw new InvalidOperationException(unproven);
         if (!dryRun && Target.WriteGate() is { } changed) throw new InvalidOperationException(changed);
         foreach (var e in net)
         {
