@@ -139,7 +139,7 @@ internal sealed class NifKeySource : MotionSource
         {
             var q0 = NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t0);
             foreach (float t in new[] { t1 }.Concat(qk.Select(k => k.Time).Where(x => x > t0 && x < t1)))
-                dA = MathF.Max(dA, 2 * MathF.Acos(MathF.Min(1, MathF.Abs(Quaternion.Dot(q0, NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t))))));
+                dA = MathF.Max(dA, HavokClip.AngleBetween(q0, NifMotionKeys.EvalQuaternion(qk, kd.RotationType, t)));
         }
         if (Has(kd.Translations))
         {
@@ -280,7 +280,8 @@ internal sealed class RigShape
 
 public static partial class NifMotion
 {
-    public const string PolicyVersion = "nif_motion_v1";
+    // nif_motion_v2 (2026-12-11): a quaternion key source's rotation bound reads angles in double precision.
+    public const string PolicyVersion = "nif_motion_v2";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>

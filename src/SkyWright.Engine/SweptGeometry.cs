@@ -62,7 +62,8 @@ public sealed record SweptVolume(string Status, string? Reason, VolumeInterval? 
 
 public static partial class SweptGeometry
 {
-    public const string PolicyVersion = "swept_sampled_certified_v1";
+    // swept_sampled_certified_v2 (2026-12-11): NIF quaternion key deltas read the angle in double precision.
+    public const string PolicyVersion = "swept_sampled_certified_v2";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology

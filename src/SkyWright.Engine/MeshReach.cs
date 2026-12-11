@@ -82,7 +82,9 @@ public static class MeshReach
 {
     // reach_region_v2 (2026-11-08): a model-less activator's primitive is no_geometry whatever its stated layer (station AD),
     // and a measured primitive table decides Box and PortalBox shapes only (station Q measured no other).
-    public const string PolicyVersion = "reach_region_v2";
+    // reach_region_v3 (2026-12-11): sampled motion deltas and blend and emitter widening read NIF quaternion key angles in
+    // double precision.
+    public const string PolicyVersion = "reach_region_v3";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v4: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

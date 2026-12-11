@@ -970,7 +970,7 @@ NifRenderGeometryOutcome SweptProxy(byte[] bytes, NifRenderGeometryOutcome origi
         : string.Join(", ", region.Animations.Select(a => $"{a.Id} {a.Cycle}"));
     return new NifRenderGeometryOutcome(NifRenderGeometryStatus.Measured,
         $"swept proxy: {region.SampleCount} sampled poses' boxes grown by their certified delta (max {region.MaxDelta:0.###} u, {(region.Converged ? "converged" : "not converged")}) over {anims}; an outer bound for discovery only",
-        region.Box, region.Soup!, original.Model, original.ContentSha256, original.CacheKey + "|swept:" + motionDelta.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        region.Box, region.Soup!, original.Model, original.ContentSha256, original.CacheKey + "|swept:" + MemberMotion.PolicyVersion + ":" + motionDelta.ToString(System.Globalization.CultureInfo.InvariantCulture));
 }
 
 // --reach (G1 build list, Stage A): the reach region of a record that has no render box (MeshReach). The asset is the

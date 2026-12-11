@@ -50,6 +50,12 @@ void Check(string name, bool ok, string detail)
     else if (ok) { fail++; failures.Add(name); Console.WriteLine($"   FAIL  canary PASSED: {name,-56} {detail}   [a canary must fail]"); }
     else { fail++; failures.Add(name); Console.WriteLine($"   FAIL  {name,-56} {detail}"); }
 }
+if (args is ["--only", "swept-review"])
+{
+    MotionProof.RunSweptReview(Check);
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    return fail == 0 ? 0 : 1;
+}
 // --only stations|route-stations: the existing focused station proof, including its frozen defaults.
 if (args.Length == 2 && args[0] == "--only" && args[1] == "state-field")
 {
@@ -3430,6 +3436,7 @@ MotionProof.RunActualShape(Check);
 MotionProof.RunContactEvidencePlaced(Check);
 // Surface crossing envelope on the curve (2026-10-05): interior-segment endpoints lie on the intersection line.
 MotionProof.RunEnvelopeOffset(Check);
+MotionProof.RunSweptReview(Check);
 MotionProof.RunSampleTopology(Check);
 // 2026-10-21 (task 2026-10-21-swept-instanced-pose-storage): instanced swept near test, MV4-MV6 (red until implemented).
 MotionProof.RunSweptNear(Check);

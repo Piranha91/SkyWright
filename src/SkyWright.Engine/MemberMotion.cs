@@ -97,7 +97,8 @@ public sealed record MemberDecision(string Decision, string? Reason, string? Ori
 
 public static partial class MemberMotion
 {
-    public const string PolicyVersion = "member_motion_v1";
+    // member_motion_v2 (2026-12-11): NIF quaternion key bounds read the angle in double precision.
+    public const string PolicyVersion = "member_motion_v2";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
