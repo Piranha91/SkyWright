@@ -1469,15 +1469,17 @@ static partial class MotionProof
         });
         // 1d reference pose (1, 2, 1): one behaviour state, the reference pose of the skeleton's one bone N1 at that per-axis scale;
         // Sparks on N2, stored at (0, 10, 0) in N1's frame. The file's pose puts the emitter at y 20, its cube y 18..22 (Y scale 2), and
-        // the particles' y travel at 2 x 11.41421: they reach y 22 + 22.82843 = 44.82843. The partner, a cube of half 0.25 at
-        // (0, 44.5, 0), lies inside that. The stored pose reaches y 22.41421. Expected, literally: met, uncertified. Unfixed: never.
-        Case(check, "S12-1d particles under a reference pose scaled (1, 2, 1): the file pose reaches the partner at (0, 44.5, 0), met, not never", () =>
+        // the particles' y travel at 2 x 11.41421: they reach y 22 + 22.82843 = 44.82843. The partner, a cube of half 0.1 at
+        // (0, 44.6, 0) (y 44.5..44.7; review RS12-4, chunk S12b: at (0, 44.5, 0) half 0.25 the frame scale held at 1 still reached it,
+        // y 44.40, so the axis spread went untested), lies inside that. The stored pose reaches y 22.41421; the frame scale held at 1
+        // (S12's "scale" arm) y 44.40. Expected, literally: met, uncertified. Unfixed: never.
+        Case(check, "S12-1d particles under a reference pose scaled (1, 2, 1): the file pose reaches the partner at (0, 44.6, 0), met, not never", () =>
         {
             const string name = "S12Ref";
             var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], [], n2Translation: new Vector3(0, 10, 0)), "N2");
             var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)],
                                         referenceScaleAxes: new Vector3(1, 2, 1)));
-            var (meets, r, detail) = S12Reach(nif, read, S12Cube(0, 44.5f, 0, 0.25f));
+            var (meets, r, detail) = S12Reach(nif, read, S12Cube(0, 44.6f, 0, 0.1f));
             return (meets && r.Status == "uncertified", detail);
         });
         // 1e blend: two states, a sequence "Turn" holding N1 at its stored pose (scale 1) and the reference pose at scale 3 on every axis;
