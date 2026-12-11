@@ -111,10 +111,12 @@ public static class MeshReach
     // source drives, a behaviour graph's included (review RS12-2, chunk S12b).
     // reach_region_v17 (2026-12-11): a particle system whose node turns or changes scale is refused when an emitter object is not fixed in
     // its frame (particle_model_v7; review RS12-7, chunk S12b).
-    public const string PolicyVersion = "reach_region_v17";
+    // reach_region_v18 (2026-12-11): the not-fixed-emitter refusal covers any moving system frame, a translation alone included
+    // (particle_model_v8; review RS12b-1, chunk S12c).
+    public const string PolicyVersion = "reach_region_v18";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
-    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v7: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
+    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v8: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
     public const string SettledGravityLabelPrefix = "uncertified: gravity frame and sign settled by in-game observation";
     public const string BookClosedLabel = "rest: closed (modelling rule)";
     /// <summary>The rest rule's tilt margin on a landed body (the drop translates rigidly; a body that tilts or turns on landing

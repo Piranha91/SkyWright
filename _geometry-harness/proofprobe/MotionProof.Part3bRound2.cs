@@ -363,12 +363,15 @@ static partial class MotionProof
             var r = MeshReach.OfModel(MovingParticleNif(true), Origin, Origin, 1f, null, new ReachOptions(0.5, 4096, new ReachRules(Particles: true, Emitter: true)));
             return (r.Status == "uncertified" && r.Box.Max.X >= 105 + R2Iso - 1e-2 && r.Box.Min.X <= -5 - R2Iso + 1e-2, ShowRR(r));
         });
-        // W7: the particle system node itself under the mover (emitter object on the still root): the system's displacement carries the
-        // particles: x max = 5 + 100 + 63.91421 = 168.91421. Rejects the displacement dropped (68.91).
-        Case(check, "r2 K-W7: system node displaced x 0 -> 100 - x max 168.91421", () =>
+        // W7: the particle system node itself under the mover (emitter object on the still root). Through chunk S12b the system's
+        // displacement carried the particles: x max = 5 + 100 + 63.91421 = 168.91421 (rejecting the displacement dropped, 68.91). Chunk
+        // S12c (review RS12b-1): the emitter object is not fixed in the moving frame, and a particle born at one end of the travel and
+        // carried back leaves that bound, so the system is refused; changed expectation. The displacement with a fixed emitter is pinned
+        // by SweptReview's S12b-2d.
+        Case(check, "r2 K-W7: system node displaced x 0 -> 100, emitter object the still root - refused (S12c)", () =>
         {
             var r = MeshReach.OfModel(MovingParticleNif(false), Origin, Origin, 1f, null, new ReachOptions(0.5, 4096, new ReachRules(Particles: true, Emitter: true)));
-            return (r.Status == "uncertified" && r.Box.Max.X >= 105 + R2Iso - 1e-2, ShowRR(r));
+            return (r.Status == "refused" && r.Reason == "particles 'Sparks': the emitter object 'Scene Root' does not move with the particle system's node, which an animation moves, so SkyWright cannot bound where its particles go; parent the emitter object under the particle system's node or keep that node still", ShowRR(r));
         });
         // W8: a node a sequence drives with keys that hold its stored pose (translation (0,0,0) -> (0,0,0)) does not move: the particle
         // system under it, its emitter object and its gravity object keep the still-frame model (planar gravity on z only): x half

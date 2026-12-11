@@ -290,10 +290,10 @@ public static class ParticleReach
             sysDisp = new Aabb(new Vec3(sysDisp.Min.X - (float)sw.Widen, sysDisp.Min.Y - (float)sw.Widen, sysDisp.Min.Z - (float)sw.Widen),
                                new Vec3(sysDisp.Max.X + (float)sw.Widen, sysDisp.Max.Y + (float)sw.Widen, sysDisp.Max.Z + (float)sw.Widen), false);
             moving = true; turns |= Turns(sw.Xf);
-            // S12b (review RS12-7): a born particle's offset from the system origin turns and scales with the system's frame; the model
-            // holds that only for an emitter fixed in that frame
-            var stS = rig.Model(ps, null, 0, false).S;
-            sysFrameChanges = Turns(sw.Xf) || sw.Xf.Any(x => x.S != stS) || sw.Scale > Math.Abs(stS);
+            // S12b (review RS12-7), S12c (RS12b-1): a born particle's offset from the system origin moves with the system's frame (a turn,
+            // a scale change, or a translation back after the birth: the displacement then ranges over the difference of the travel with
+            // itself); the model holds that only for an emitter fixed in that frame, so any moving frame checks the emitter objects
+            sysFrameChanges = true;
         }
         // S12b (RS12-7): whether an emitter object keeps one place in the system's frame: below the two chains' common node, neither
         // chain holds a node that moves
@@ -307,8 +307,8 @@ public static class ParticleReach
             return true;
         }
         string NotFixed(NiAVObject obj) =>
-            $"the emitter object '{obj.Name?.String}' does not move with the particle system's node while that node turns or changes scale, so where its "
-            + "particles go is not bounded; parent the emitter object to the particle system's node or keep that node still";
+            $"the emitter object '{obj.Name?.String}' does not move with the particle system's node, which an animation moves, so SkyWright cannot "
+            + "bound where its particles go; parent the emitter object under the particle system's node or keep that node still";
         var mods = new List<INiObject>();
         foreach (int i in ps.Modifiers?.Indices ?? Enumerable.Empty<int>())
             if (i >= 0 && i < f.Blocks.Count) mods.Add(f.Blocks[i]);
