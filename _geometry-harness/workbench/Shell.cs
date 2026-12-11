@@ -101,7 +101,8 @@ internal static class Shell
         {
             PartnerFor = null;
             Current?.NavRowOpened();   // C9: the last row's selection, marks and key entries go
-            _ = OpenNavRow(nav, f.Row.A, f.Row.B, f.Row.Cell);   // a row naming one plugin draws its version alone (C7)            return;
+            _ = OpenNavRow(nav, f.Row.A, f.Row.B, f.Row.Cell);   // a row naming one plugin draws its version alone (C7)
+            return;
         }
         PartnerFor = PairOf(f.Row.RefKey, f.Row.OtherKey);
         OpenRef(f.Row.RefKey!, f.Row.Cell, f.Row.Route, f.Row.RouteClosed);
