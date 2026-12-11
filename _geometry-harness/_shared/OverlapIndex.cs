@@ -488,6 +488,12 @@ public sealed class OverlapIndex
         return visible.Count > 0 && visible.All(s => ShapeDrawing.IsEditorMarker(s.Name));
     }
 
+    /// <summary>The identity of a measurement over <see cref="SurfaceCandidates"/>: core's surface measurement at this tolerance
+    /// under <see cref="MarkerRulePolicy"/>. The one composer: overlapprobe's emit policy and its geometry manifest's
+    /// policyVersion are both this text (the emit adds its population suffix after it).</summary>
+    public static string SurfaceCandidateIdentity(double tolerance) =>
+        NifOverlapGeometry.SurfaceMeasurementIdentity(tolerance) + MarkerRulePolicy;
+
     /// <summary>Build actual-surface candidates under the same declared source/state/type/marker rules as the historical
     /// overlap pass. No box size, depth or volume gate applies. Flat triangle soups remain eligible. <paramref
     /// name="markerModel"/>: the base's model draws only editor-marker shapes (<see cref="OnlyEditorMarkers"/>), counted

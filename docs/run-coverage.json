@@ -9923,6 +9923,27 @@
       ]
     },
     {
+      "id": "_geometry-harness/tests/test_scene_manifest_policy.py",
+      "path": "_geometry-harness/tests/test_scene_manifest_policy.py",
+      "kind": "script",
+      "answers": [
+        "Does a scene-capture manifest name the marker rule its candidates were selected under, so a comparison refuses captures made under another rule?"
+      ],
+      "useWhen": "Qualify a change to overlapprobe's candidate selection identity (OverlapIndex.SurfaceCandidateIdentity) or to the geometry manifest's policyVersion.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/tests/test_scene_manifest_policy.py",
+          "anchor": "The scene-capture manifest carries the marker rule its candidates were selected under (M4b, review RM4-1)."
+        }
+      ],
+      "inputs": [
+        "A Release build of overlapprobe; a temporary MO2 layout with a byte-written plugin."
+      ],
+      "outputs": [
+        "Assertion results for: Does a scene-capture manifest name the marker rule its candidates were selected under, so a comparison refuses captures made under another rule?"
+      ]
+    },
+    {
       "id": "_geometry-harness/tests/test_state_row_identity.py",
       "path": "_geometry-harness/tests/test_state_row_identity.py",
       "kind": "script",

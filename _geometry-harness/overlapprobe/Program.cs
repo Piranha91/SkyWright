@@ -1737,7 +1737,7 @@ Console.WriteLine($"                                  {skips.InvalidTransform:N0
 // the emit below and by --reverse-of.
 long reconciliationPredicates = 0;
 CoverageLine PluginsLine() => new("plugins", paths.Count - unreadablePlugins.Count, new Dictionary<string, long> { ["UnreadablePlugin"] = unreadablePlugins.Count });
-string MeasurementPolicy() => NifOverlapGeometry.SurfaceMeasurementIdentity(surfaceTolerance) + OverlapIndex.MarkerRulePolicy + (populationFeed is null ? "" : PopulationReadFeed.Policy);
+string MeasurementPolicy() => OverlapIndex.SurfaceCandidateIdentity(surfaceTolerance) + (populationFeed is null ? "" : PopulationReadFeed.Policy);
 CoverageLine BaseRecordsLine()
 {
     long measuredBases = geometryCounts.GetValueOrDefault("measured") + geometryCounts.GetValueOrDefault("degenerate_geometry");
@@ -2476,7 +2476,7 @@ if (geometryManifestPath is not null)
     {
         schemaVersion = "nif-overlap-actual-shape-manifest-v2",
         readerVersion = NifOverlapGeometry.ReaderVersion,
-        policyVersion = NifOverlapGeometry.SurfaceMeasurementIdentity(surfaceTolerance),
+        policyVersion = OverlapIndex.SurfaceCandidateIdentity(surfaceTolerance),
         job = "nif-overlap-actual-shape",
         scope = new
         {
