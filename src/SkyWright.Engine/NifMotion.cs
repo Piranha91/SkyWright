@@ -667,7 +667,8 @@ public static partial class NifMotion
                 if (bytes is null) return $"behaviour graph file missing: {path}";
                 clip = HavokAnimation.Decode(bytes);
                 if (clip.Status != "decoded")
-                    return clip.Fault is { } bad && sk is not null && bad.Track < clip.TrackToBone.Count && clip.TrackToBone[bad.Track] is var bi && bi >= 0 && bi < sk.Bones.Count
+                    return clip.ClipFault is not null ? clip.ClipSentence(path)
+                         : clip.Fault is { } bad && sk is not null && bad.Track < clip.TrackToBone.Count && clip.TrackToBone[bad.Track] is var bi && bi >= 0 && bi < sk.Bones.Count
                         ? bad.Sentence(path, sk.Bones[bi]) : $"clip '{path}': {clip.Reason}";
                 clipCache[path] = clip;
             }

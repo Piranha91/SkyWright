@@ -643,7 +643,8 @@ static partial class MotionProof
         Case(check, "S4d-1b a Havok clip of 2 frames whose frame duration is 0, partner on the frames' sweep: refused", () =>
         {
             var (decision, detail) = ClipContact("S4dDur0", ClipBlock(), new(150, 0, 0), SplineClip(ClipBlock(), 2, 1f, 0f));
-            return (decision == "refused" && detail == @"Motion of node 'N1' in clip 'meshes\Lab\S4dDur0Anim.hkx' (frames 0 to 1) has a frame duration of 0 seconds" + ClipCannot, detail);
+            // the sentence names the clip, not one node (review RS4d-6, chunk S4e): the fault is the whole clip's
+            return (decision == "refused" && detail == @"Clip 'meshes\Lab\S4dDur0Anim.hkx' has 2 frames and a frame duration of 0 seconds, so SkyWright cannot tell where its nodes move; fix or re-export the clip", detail);
         });
         // 1c: degree 2 over 2 control points (y 100, 0; knots 0 0 0 1 1): a B-spline of degree p needs p + 1 control points
         Case(check, "S4d-1c a Havok clip whose spline degree (2) is above its control points (2): refused", () =>

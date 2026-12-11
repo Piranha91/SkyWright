@@ -43,6 +43,11 @@ public sealed class HavokClip
     public string Status { get; init; } = "refused";
     public string? Reason { get; init; }
     public HavokTrackFault? Fault { get; init; }
+    /// <summary>The whole clip's unusable data in plain words, when it is no one track's (a frame duration of 0).</summary>
+    public string? ClipFault { get; init; }
+    /// <summary>The refusal naming the clip file, for a <see cref="ClipFault"/>.</summary>
+    public string ClipSentence(string clip) =>
+        $"Clip '{clip}' {ClipFault}, so SkyWright cannot tell where its nodes move; fix or re-export the clip";
     public float Duration { get; init; }
     public float FrameDuration { get; init; }
     public int Frames { get; init; }
@@ -384,9 +389,8 @@ public static class HavokAnimation
             if (numFrames > 1 && frameDuration == 0)
             {
                 // every time would sample frame 0 (Locate), so a clip whose frames move would read as standing still
-                if (tracks == 0) return Refuse($"the clip has {numFrames} frames and a frame duration of 0 seconds");
-                var still = new HavokTrackFault(0, "Motion", 0, numFrames - 1, "has a frame duration of 0 seconds");
-                return new HavokClip { Status = "refused", Reason = still.Reason, Fault = still, TransformTracks = tracks, TrackToBone = map };
+                string still = $"has {numFrames} frames and a frame duration of 0 seconds";
+                return new HavokClip { Status = "refused", Reason = "the clip " + still, ClipFault = still, TransformTracks = tracks, TrackToBone = map };
             }
             if (TrackFault(blocks, maxFpb - 1, frameDuration > 0 ? duration / frameDuration : 0) is { } fault)
                 return new HavokClip { Status = "refused", Reason = fault.Reason, Fault = fault, TransformTracks = tracks, TrackToBone = map };
