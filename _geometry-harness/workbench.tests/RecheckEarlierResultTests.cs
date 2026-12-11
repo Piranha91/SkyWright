@@ -164,7 +164,7 @@ public sealed class RecheckEarlierResultTests
             File.WriteAllBytes(l.Patch, new byte[] { 1, 2, 3 });
             return Open(l.A);
         });
-        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file changed since it started, so run the re-check again.", a);
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file changed since it started; to re-check it, make the fix again and press Write patch.", a);
         Assert.DoesNotContain("resolved", a, StringComparison.Ordinal);
     }
 

@@ -3902,7 +3902,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         void Set() => _undoButton.IsEnabled = _dryButton.IsEnabled = _writeButton.IsEnabled = _writeTo.IsEnabled = on;
         if (_undoButton.Dispatcher.CheckAccess()) Set(); else _undoButton.Dispatcher.BeginInvoke(Set);
     }
-    readonly Button _writeButton = new() { Content = "Write patch", Margin = new Thickness(4) };
+    readonly Button _writeButton = new() { Content = WritePatchLabel, Margin = new Thickness(4) };
+    /// <summary>The bar's write button's label; a sentence that tells the modder to press it names it by this.</summary>
+    internal const string WritePatchLabel = "Write patch";
 
     IEnumerable<FormKey> StagedKeys() => _session.Pending.Select(e => e.Ref).Distinct();
 

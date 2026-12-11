@@ -142,7 +142,7 @@ public sealed class RecheckEvidenceTests
             var bytes = File.ReadAllBytes(plugin);
             File.WriteAllBytes(plugin, bytes.Concat(new byte[] { 0 }).ToArray());
         });
-        Assert.Equal("The re-check of conflict 1 run earlier is out of date: a plugin file of the load order changed since it started, so run the re-check again.", a);
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: a plugin file of the load order changed since it started; to re-check it, make the fix again and press Write patch.", a);
     }
 
     /// <summary>M5e-1b (RM5d-1, red before): after A's resolved re-check ended off-screen, the profile's modlist.txt is
@@ -156,7 +156,22 @@ public sealed class RecheckEvidenceTests
             Assert.True(File.Exists(modlist), $"{modlist} is not the test profile's mod list");
             File.WriteAllText(modlist, "+M5eMod\r\n");
         });
-        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the MO2 mod list changed since it started, so run the re-check again.", a);
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the MO2 mod list changed since it started; to re-check it, make the fix again and press Write patch.", a);
+    }
+
+    /// <summary>M5e-5 (RM5d-12, red before: the sentence said "write target" and "run the re-check again", which names no
+    /// control): after A's resolved re-check ended off-screen, other results are opened (another results folder). A's next
+    /// open says the earlier re-check is out of date in the modder's words and names the control that re-checks.</summary>
+    [Fact]
+    public async Task M5e_5_other_results_make_it_out_of_date_in_the_modders_words()
+    {
+        var a = await AfterAChange("m5e5", l =>
+        {
+            var other = Path.Combine(l.Root, "bundle-2"); Directory.CreateDirectory(other);
+            Shell.Bundle = new BundleConflicts { Dir = other, PlanId = "p", Arm = "candidate-01", Targets = ["HcWiMove.esp"], VerifyPath = "", VerifySummary = "",
+                Rows = [], Notes = [], EmitsRead = [], Checks = [] };
+        });
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the profile, the Output Folder or the open results changed since it started; to re-check it, make the fix again and press Write patch.", a);
     }
 
     /// <summary>M5e-1c (control, green before and after): nothing changed after A's re-check ended off-screen, so A's next

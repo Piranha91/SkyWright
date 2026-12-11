@@ -92,8 +92,9 @@ internal sealed class RecheckOutcomes
                  // not compared when the start's read found no load order, or has not finished (the row opened within ms of it)
                  : o.Plugins is { IsCompletedSuccessfully: true, Result: { } p } && p.Changed() ? "a plugin file of the load order"
                  : !o.Stamp.SameModlist(now) ? "the MO2 mod list"
-                 : o.Stamp != now ? "the write target or the check's results" : null;
+                 : o.Stamp != now ? "the profile, the Output Folder or the open results" : null;
         if (what is null) return $"This is the result of the re-check of {of} run earlier: {o.Text}";
-        return $"The re-check of {of} run earlier is out of date: {what} changed since it started, so run the re-check again.";
+        // RM5d-12: the window re-checks a row only after a write, so the sentence names that button by its own label
+        return $"The re-check of {of} run earlier is out of date: {what} changed since it started; to re-check it, make the fix again and press {WorkbenchHost.WritePatchLabel}.";
     }
 }
