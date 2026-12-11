@@ -974,6 +974,18 @@ static partial class MotionProof
             double want = 101 - 2 * Math.Sin(cap / 2) * Math.Sqrt(101.0 * 101 + 1);
             return (kind == "chord" && Math.Abs(box.Min.X - want) <= 1e-3, detail + $"; cap {F(cap * 180 / Math.PI)} deg, expected least x {F(want)}");
         });
+        // 7e: a negative scale above a translating link (chord path). N1 stored at scale -1; "Part" on N2; state A slides N2 along x
+        // 0 -> 10, state B turns N2 0 -> 1 deg about Z, so N2's poses change in both rotation and translation (no family: chord box).
+        // With N1 at -1 the file puts the slid quad's corner (101, 0, z) at x -(101 + 10) = -111. The folded chord length was
+        // MaxTranslation x (product of the scales above) = -10.16: a negative length that shrank the box, about 101 - 10.16 - 1.76 =
+        // -92.8. Expected, literally: the chord box reaches x -111 or below.
+        Case(check, "S7-4 a translating link under a parent of scale -1 (chord path): the box reaches x -111, the slid corner", () =>
+        {
+            var (box, kind, detail) = BlendOf("S7Neg", 0, 0, null, -1f,
+                [("SeqA", [new FxKeys("N2", X0: 0, X1: 10)], CycleType.CYCLE_CLAMP), ("SeqB", [new FxKeys("N2", 0, 1)], CycleType.CYCLE_CLAMP)], "N2");
+            return (kind == "chord" && box.Min.X <= -111, detail);
+        });
+
         RunSweptComponents(check);
 
         static NiTransformData Quats(params QuatKey<Quaternion>[] keys) => new()

@@ -183,7 +183,8 @@ public static partial class NifMotion
         foreach (var (e, _) in links)
         {
             fams.Add(e.Family is { } f ? f with { T0 = f.T0 * c, Axis = f.Kind == "translation" ? f.Axis * c : f.Axis } : null);
-            chords.Add(e.Chord with { TRef = e.Chord.TRef * c, MaxTranslation = e.Chord.MaxTranslation * c });
+            // a length: the scale's size, not its sign (a negative parent scale made a negative length that shrank the box)
+            chords.Add(e.Chord with { TRef = e.Chord.TRef * c, MaxTranslation = e.Chord.MaxTranslation * MathF.Abs(c) });
             c *= e.Scale;
         }
         var box = Aabb.Empty;
