@@ -952,6 +952,82 @@ static partial class MotionProof
             return (decision == "never", detail);
         });
 
+        // Review RS6-1 (chunk S6b, 2026-12-11): a skeleton's reference pose is posed by its X scale, and the file's scale may differ by
+        // axis (by rounding on 13 of the 20 census skeletons); the reference-pose sample had a delta of 0, so a partner the file's own
+        // pose touches could read never. Fixture: a quad "Part" on N1 in the plane x = 0; one behaviour state, a reference-pose
+        // generator posing N1 from the skeleton's one bone (identity rotation, zero translation) at the per-axis scale given. Entered
+        // as S4d-2's cases: MemberMotion.Read, MemberMotion.Region at the default 0.5 u target (the stored-pose sample and the
+        // reference-pose sample) and SweptGeometry.Contact against a solid box. The oracle for the reference-pose delta is the bound's
+        // own arithmetic done here by hand: (largest axis scale - smallest) x the distance of the quad's farthest vertex from N1's pivot.
+        (string Decision, string Detail, double RefDelta) RefAxisContact(string name, TriangleSoup quad, Vector3 scale, TriangleSoup partner)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", quad, false)], []);
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)],
+                                        referenceScaleAxes: scale));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (model.Status, model.Reason ?? model.Status, double.NaN);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (region.Status, region.Reason ?? region.Status, double.NaN);
+            double refDelta = region.Samples.Where(s => s.Origin == MemberMotion.OriginReference).Select(s => s.Delta).DefaultIfEmpty(double.NaN).Max();
+            var d = SweptGeometry.Contact(region, partner, null, true);
+            return (d.Decision, $"verdict={d.Decision}, samples={region.Samples.Count} [{string.Join(",", region.Samples.Select(s => s.Origin ?? "clip"))}], "
+                              + $"reference delta={F(refDelta)}, max delta={F(region.MaxDelta)}, width={F(d.Width)}, reason={d.Reason}", refDelta);
+        }
+        // 1a: scale (1, 2, 1). The file puts the quad (y 10..12, z -1..1 in N1's frame) at y 20..24; the cube of half 0.5 at (0, 22, 0)
+        // sits on it. Posed by X the quad stays at y 10..12, 9.5 u below the cube: never on the tree before. The bound: (2 - 1) x
+        // |(0, 12, 1)| = sqrt(145) = 12.0416 u > 9.5 u, so the sample is within its bound of the cube and no pose crosses it.
+        // Expected, literally: cannot_tell, reference delta sqrt(145) (to float rounding of the radius, 1e-6 relative).
+        Case(check, "S6b-1a a reference pose scaled (1, 2, 1) whose file pose touches the cube at (0, 22, 0): cannot_tell, reference delta sqrt(145), not never", () =>
+        {
+            var (decision, detail, refDelta) = RefAxisContact("S6bAniso", ScaleQuad(), new Vector3(1, 2, 1), Cube(0, 22, 0, 0.5f));
+            double want = Math.Sqrt(145);
+            return (decision == "cannot_tell" && Math.Abs(refDelta - want) <= 1e-6 * want, detail + $"; oracle {F(want)}");
+        });
+        // 1b: the rounding case, the census's worst bone (BucketRot of the sharpening wheel): scale (0.99999946, 0.9999977,
+        // 0.99999994), Y 38 float steps below Z. The quad in the plane x = 0 at y 1480..1481, z -1..1. Posed by X its low edge is at
+        // y 1480 x 0.99999946 = 1479.9991; the file's Y puts it at 1480 x 0.9999977 = 1479.9966. The partner, a solid box x -0.5..0.5,
+        // y 1479..1479.998, z -0.5..0.5, holds the file's low edge (1479.9966 < 1479.998) and is 0.0011 u below the posed one (and
+        // 0.002 u below the stored pose's, scale 1): never on the tree before. The bound: (0.99999994 - 0.9999977) x |(0, 1481, 1)| =
+        // 2.2649765e-6 x 1481.0003 = 0.0033544 u. Expected, literally: cannot_tell, reference delta that figure (1e-6 relative).
+        Case(check, "S6b-1b a reference pose 38 float steps from uniform (the census's BucketRot), partner inside the 0.0034 u band at 1,480 u: cannot_tell, not never", () =>
+        {
+            var scale = new Vector3(0.99999946f, 0.9999977f, 0.99999994f);
+            var (decision, detail, refDelta) = RefAxisContact("S6bRound", MrQuadX(0, 1480, 1481, -1, 1), scale, Box(-0.5f, 1479f, -0.5f, 0.5f, 1479.998f, 0.5f));
+            double want = ((double)scale.Z - scale.Y) * Math.Sqrt(1481.0 * 1481.0 + 1);
+            return (decision == "cannot_tell" && Math.Abs(refDelta - want) <= 1e-6 * want, detail + $"; oracle {F(want)}");
+        });
+        // 1c (control): scale 2 on every axis. The quad at y 20..24, z -2..2 holds the cube at (0, 22, 0): witness, reference delta 0,
+        // the same before and after.
+        Case(check, "S6b-1c control: the same pair at reference scale 2 on every axis: witness, reference delta 0", () =>
+        {
+            var (decision, detail, refDelta) = RefAxisContact("S6bUni", ScaleQuad(), new Vector3(2, 2, 2), Cube(0, 22, 0, 0.5f));
+            return (decision == "witness" && refDelta == 0, detail);
+        });
+        // 1d (control): the rounding fixture at 0.99999946 on every axis (exactly uniform): the posed low edge 1479.9991 is 0.0011 u
+        // above the box: never, reference delta 0, the same before and after.
+        Case(check, "S6b-1d control: the rounding fixture exactly uniform (0.99999946 on every axis): never, reference delta 0", () =>
+        {
+            var (decision, detail, refDelta) = RefAxisContact("S6bRoundUni", MrQuadX(0, 1480, 1481, -1, 1), new Vector3(0.99999946f), Box(-0.5f, 1479f, -0.5f, 0.5f, 1479.998f, 0.5f));
+            return (decision == "never" && refDelta == 0, detail);
+        });
+        // 1e: the blend widen. Two states, a sequence "Turn" holding N1 at its stored pose (0 degrees, scale 1) and the reference pose
+        // scaled (1, 2, 1): the graph blends them (a transition), so NifMotion.BlendBox bounds the blends. A blend at full weight on the
+        // reference pose is the file's reference pose, whose quad top edge is at y 2 x 12 = 24. Posed by X the box reached y 12 (plus
+        // the key bound's widening). Expected, literally: box max y >= 24.
+        Case(check, "S6b-1e the blend box of a stored pose and a reference pose scaled (1, 2, 1) reaches the file's y 24", () =>
+        {
+            const string name = "S6bBlend";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)]);
+            var read = Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"]), new FxState("Idle", "reference", [])],
+                                        skeleton: [("N1", Quaternion.Identity, Vector3.Zero)], referenceScaleAxes: new Vector3(1, 2, 1)));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, $"{model.Status}: {model.Reason}");
+            var (box, label, why) = NifMotion.BlendBox(nif, model.Motion, read, 0.5f);
+            string kind = label == NifMotion.BlendChordLabel ? "chord" : label == NifMotion.BlendProductLabel ? "product" : "none";
+            return (why is null && !box.IsEmpty && box.Max.Y >= 24,
+                    $"{kind} box min ({F(box.Min.X)}, {F(box.Min.Y)}, {F(box.Min.Z)}) max ({F(box.Max.X)}, {F(box.Max.Y)}, {F(box.Max.Z)}), refusal={why}");
+        });
+
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
         // mesh (a zero quaternion key in sequence 'Turn'); a hand-made unsupported_pose outcome stands in for the render measurement

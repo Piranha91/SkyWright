@@ -99,8 +99,17 @@ public static partial class NifMotion
         var qs = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(st.R));
         poses.Add((qs, st.T));
         float widenA = 0, widenT = 0, widenS = 0, maxAng = 0, maxTr = 0, sMin = st.S, sMax = st.S;
+        bool axes = false;
         foreach (var s in rig.Sources.Values.Where(s => s.Nodes.Contains(node)))
         {
+            // a source posed by X where the file's scale differs by axis (a reference pose): every axis is within the spread of the
+            // posed scale, so the scale range widened by it holds them all and the scaled chord bound applies (review RS6-1)
+            double spread = s.AxisSpread(node);
+            if (spread > 0)
+            {
+                float w = (float)spread; if (w < spread) w = MathF.BitIncrement(w);
+                widenS = MathF.Max(widenS, w); axes = true;
+            }
             float a = s.Animation.Start, b = s.Animation.End;
             var times = s.KeyTimes().Where(t => t >= a && t <= b).Append(a).Append(b);
             if (b > a) times = times.Concat(Enumerable.Range(1, 63).Select(k => a + (b - a) * k / 64f));
@@ -125,7 +134,7 @@ public static partial class NifMotion
         // is then the whole sphere
         float cap = maxAng + widenA;
         var chord = new ChordLink(qs, st.T, cap >= MathF.PI / 2 ? MathF.PI : cap, maxTr + widenT);
-        if (sMax - sMin > 1e-4f * MathF.Max(1, MathF.Abs(st.S)) || widenS > 1e-6f)
+        if (axes || sMax - sMin > 1e-4f * MathF.Max(1, MathF.Abs(st.S)) || widenS > 1e-6f)
             return new(null, chord, st.S, null, sMin - widenS, sMax + widenS);   // the scale changes: chord bound with the scale range
         var fam = BlendEnvelope.Family(poses, out _);
         if (fam is { Kind: "rotation" }) fam = BlendEnvelope.RotationFamily(fam.Q0, fam.T0, fam.Axis, fam.Min - widenA, fam.Max + widenA);

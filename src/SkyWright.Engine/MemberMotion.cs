@@ -105,7 +105,9 @@ public static partial class MemberMotion
     // (swept_sampled_certified_v4).
     // member_motion_v5 (2026-12-11): a clip whose Havok scale differs by axis is refused (nif_motion_v4).
     // member_motion_v6 (2026-12-11): Havok splines are evaluated inside their knot domain only (nif_motion_v5).
-    public const string PolicyVersion = "member_motion_v6";
+    // member_motion_v7 (2026-12-11): a reference-pose cell, and a blend with a reference-pose leaf, carry the bound of posing by X
+    // where the skeleton's scale differs by axis (review RS6-1).
+    public const string PolicyVersion = "member_motion_v7";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -588,7 +590,10 @@ internal sealed class ClipCell : MemberCell
     public ClipCell(MemberCtx ctx, string id, float a, float b, string origin)
     {
         this.id = id; this.a = a; this.b = b; this.origin = origin;
-        Delta = b > a ? SweptGeometry.DeltaBound(ctx.Reading.Rig, ctx.Reading.Rig.Sources[id], ctx.Pieces, a, b, ctx.Collision) : 0;
+        var src = ctx.Reading.Rig.Sources[id];
+        // plus a reference pose's bound for posing by X where the file's scale differs by axis (0 otherwise; review RS6-1)
+        Delta = (b > a ? SweptGeometry.DeltaBound(ctx.Reading.Rig, src, ctx.Pieces, a, b, ctx.Collision) : 0)
+              + SweptGeometry.AxisScaleBound(ctx.Reading.Rig, src, ctx.Pieces, a, ctx.Collision);
     }
     public override string Origin => origin;
     public override bool Splittable => b - a > 1e-6f && Delta > 0;

@@ -75,6 +75,8 @@ internal sealed class MixSource : MotionSource
     public override NodeXf Local(string node, NodeXf stored, float t) => Get(node, stored).Rep;
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1) { var g = Get(node, stored); return (g.T, g.A, g.S); }
     public override IEnumerable<float> KeyTimes() => new[] { 0f };
+    public override double AxisSpread(string node) =>
+        fam.Leaves.Where(l => l.Source is not null && l.Source.Nodes.Contains(node)).Select(l => l.Source!.AxisSpread(node)).DefaultIfEmpty(0).Max();
     /// <summary>True when every branched (mix, node) takes, at the representative parameters, the sign its branch assumes.</summary>
     public bool RepRealized => branches.All(kv => !NaturalSign.TryGetValue(kv.Key, out int s) || s == 0 || s == kv.Value);
     /// <summary>A product this close to 0 is the engine's own float arithmetic's to sign (Havok's, not ours): both branches are taken.</summary>
@@ -110,7 +112,10 @@ internal sealed class MixSource : MotionSource
                 double ch = float.IsFinite(bd.Item2) ? 2 * Math.Sin(Math.Min(bd.Item2, Math.PI) / 4) : 2;
                 ClockChord[leaf.Dim] = Math.Max(ClockChord.GetValueOrDefault(leaf.Dim), ch);
             }
-            return new(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(x.R)), x.T, x.S, bd.Item2, bd.Item1, Math.Abs(bd.Item3), nonFinite);
+            // a leaf posed by X where the file's scale differs by axis (a reference pose) is that far from every axis: the scale bound
+            // carries it, and a mix's weights (summing to 1) keep the blended axes within the largest leaf's spread (review RS6-1)
+            return new(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(x.R)), x.T, x.S, bd.Item2, bd.Item1,
+                       Math.Abs(bd.Item3) + leaf.Source.AxisSpread(node), nonFinite);
         }
         var mix = (MixMix)n;
         int k = mix.Children.Count;
@@ -235,7 +240,7 @@ internal sealed class MixCell : MemberCell
         bool point = true;
         for (int i = 0; i < lo.Length; i++) if (hi[i] > lo[i]) point = false;
         Delta = SweptGeometry.DeltaBound(ctx.Reading.Rig, src, ctx.Pieces, 0, 1, ctx.Collision);
-        if (point && src.Unassigned.Count == 0) Delta = 0;
+        if (point && src.Unassigned.Count == 0) Delta = SweptGeometry.AxisScaleBound(ctx.Reading.Rig, src, ctx.Pieces, 0, ctx.Collision);
         rep = src; repAt = lo; realized = src.RepRealized;
         if (!realized)
         {

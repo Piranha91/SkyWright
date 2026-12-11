@@ -70,7 +70,9 @@ public static partial class SweptGeometry
     // at the probed pose count as one piece.
     // swept_sampled_certified_v5 (2026-12-11): a clip whose Havok scale differs by axis is refused (nif_motion_v4).
     // swept_sampled_certified_v6 (2026-12-11): Havok splines are evaluated inside their knot domain only (nif_motion_v5).
-    public const string PolicyVersion = "swept_sampled_certified_v6";
+    // swept_sampled_certified_v7 (2026-12-11): a sample of a skeleton's reference pose carries the bound of posing by X where the
+    // file's scale differs by axis (AxisScaleBound; review RS6-1).
+    public const string PolicyVersion = "swept_sampled_certified_v7";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology
@@ -172,6 +174,34 @@ public static partial class SweptGeometry
         return worst + 1e-4 + 1e-6 * mag;
     }
 
+    // REFERENCE-POSE SCALE BY AXIS (review RS6-1). A source that poses a node by one scale where the file gives three (a reference
+    // pose, by X) puts a point q of the node's frame at R s_x q + T where the file says R diag(s) q' + T, q' the file's own point
+    // below: the gap R (diag(s) (q' - q) + (diag(s) - s_x) q) is at most (|s_x| + a) |q' - q| + a |q|, with a = largest axis scale
+    // - smallest (so |s_i - s_x| <= a for every axis). Walking leaf to root, D = (|s_x| + a) D + a r (r: the posed points' largest
+    // distance from the node's pivot) bounds that gap at every vertex of the node and its descendants; 0 when no axes differ.
+    internal static double AxisScaleBound(MotionRig rig, MotionSource src, List<ChainPiece> pieces, float t, bool collision)
+    {
+        if (!src.Nodes.Any(n => src.AxisSpread(n) > 0)) return 0;
+        double worst = 0;
+        foreach (var piece in pieces)
+        {
+            var cur = piece.Points;
+            double r = cur.Count == 0 ? 0 : cur.Max(p => (double)p.Length()), D = 0;
+            foreach (var nr in piece.Nodes)
+            {
+                var stored = rig.Stored(nr.Node, collision);
+                bool driven = nr.Name is not null && src.Nodes.Contains(nr.Name);
+                var local = driven ? src.Local(nr.Name!, stored, t) : stored;
+                double a = driven ? src.AxisSpread(nr.Name!) : 0;
+                D = (Math.Abs(local.S) + a) * D + a * r;
+                cur = cur.Select(local.Apply).ToList();
+                r = cur.Count == 0 ? 0 : cur.Max(p => (double)p.Length());
+            }
+            worst = Math.Max(worst, D);
+        }
+        return worst;
+    }
+
     /// <summary>Build the swept region of a mesh over the given animations (all of the model's when null).</summary>
     public static SweptRegion Build(byte[] nif, MotionModel model, IEnumerable<string>? animationIds, VolumeGeometry geometry,
                                     MotionOptions? options = null, Func<string, byte[]?>? read = null,
@@ -254,7 +284,7 @@ public static partial class SweptGeometry
             {
                 var p = NifMotion.PoseWith(rig, src, id, t, geometry);
                 if (p.Status != "posed") return $"{id}@{t}: {p.Reason}";
-                sink(id, t, p.Soup!, p.Tags, d);
+                sink(id, t, p.Soup!, p.Tags, d + AxisScaleBound(rig, src, pieces, t, collision));
             }
         }
         return null;

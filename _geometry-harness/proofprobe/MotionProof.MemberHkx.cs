@@ -134,12 +134,13 @@ static partial class MotionProof
     /// <summary>The files a NIF naming <c>Lab\{name}.hkx</c> reads: project, character, behaviour and (with bones) skeleton, keyed by
     /// their Data-relative paths. Every graph carries a transition effect (duration <paramref name="duration"/>) as its class list;
     /// <paramref name="boneWeights"/> adds an hkbBoneWeightArray object; <paramref name="referenceScale"/> is every bone's reference
-    /// pose scale.</summary>
+    /// pose scale; <paramref name="referenceScaleAxes"/>, when given, is every bone's reference pose scale by axis (X, Y, Z) instead.</summary>
     internal static Dictionary<string, byte[]> GraphFiles(string name, IReadOnlyList<FxState> states, float duration = 0.25f,
                                                          (string Bone, Quaternion R, Vector3 T)[]? skeleton = null, bool boneWeights = false,
                                                          string transitionClass = "hkbBlendingTransitionEffect", FxBlender? blender = null,
-                                                         float referenceScale = 1f)
+                                                         float referenceScale = 1f, Vector3? referenceScaleAxes = null)
     {
+        var rs = referenceScaleAxes ?? new Vector3(referenceScale);
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var pj = new Hkx(); int p = pj.Add("hkbProjectStringData", 64); pj.StrArray(p, 48, $"{name}Char.hkx");
         files[$@"meshes\Lab\{name}.hkx"] = pj.Save();
@@ -204,7 +205,7 @@ static partial class MotionProof
             for (int i = 0; i < n; i++)
             {
                 var (_, r, t) = skeleton[i];
-                float[] v = { t.X, t.Y, t.Z, 0, r.X, r.Y, r.Z, r.W, referenceScale, referenceScale, referenceScale, 0 };
+                float[] v = { t.X, t.Y, t.Z, 0, r.X, r.Y, r.Z, r.W, rs.X, rs.Y, rs.Z, 0 };
                 for (int k = 0; k < 12; k++) BinaryPrimitives.WriteSingleLittleEndian(pose.AsSpan(48 * i + 4 * k), v[k]);
             }
             sk.Str(o, 16, name + "Skeleton").StructArray(o, 24, 2, n, parents)

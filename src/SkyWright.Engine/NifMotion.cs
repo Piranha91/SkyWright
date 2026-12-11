@@ -84,6 +84,7 @@ internal sealed class WindowSource(MotionSource inner, float t0, float t1) : Mot
     public override NodeXf Local(string node, NodeXf stored, float t) => inner.Local(node, stored, t);
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float a, float b) => inner.Bound(node, stored, a, b);
     public override IEnumerable<float> KeyTimes() => inner.KeyTimes().Where(t => t >= t0 && t <= t1);
+    public override double AxisSpread(string node) => inner.AxisSpread(node);
 }
 
 internal abstract class MotionSource
@@ -95,6 +96,9 @@ internal abstract class MotionSource
     public abstract (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1);
     /// <summary>Times a sampler must include (keys / knots) inside the animation's span.</summary>
     public abstract IEnumerable<float> KeyTimes();
+    /// <summary>The file's largest axis scale minus its smallest on a node that <see cref="Local"/> poses by one scale (a skeleton's
+    /// reference pose, posed by X); 0 when the source poses the file's own scale (review RS6-1).</summary>
+    public virtual double AxisSpread(string node) => 0;
 }
 
 /// <summary>NIF keyframe data driving nodes (a sequence's controlled blocks or one direct controller).</summary>
@@ -218,6 +222,9 @@ internal sealed class RefPoseSource : MotionSource
         Pose.TryGetValue(node, out var s) ? new NodeXf(NifMotionKeys.QuaternionRows(s.Rotation), s.Scale.X, s.Translation) : stored;
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1) => (0, 0, 0);
     public override IEnumerable<float> KeyTimes() => new[] { 0f };
+    // posed by Scale.X; the file's other axes may differ (by rounding on 13 of the 20 census skeletons): the bounds carry the spread
+    public override double AxisSpread(string node) =>
+        Pose.TryGetValue(node, out var s) ? (double)MathF.Max(s.Scale.X, MathF.Max(s.Scale.Y, s.Scale.Z)) - MathF.Min(s.Scale.X, MathF.Min(s.Scale.Y, s.Scale.Z)) : 0;
 }
 
 /// <summary>Everything parsed once per mesh: shapes, vertices, triangles, materials, skins, and the animation sources.</summary>
