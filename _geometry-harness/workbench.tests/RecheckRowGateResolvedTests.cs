@@ -95,14 +95,15 @@ public sealed class RecheckRowGateResolvedTests
     }
 
     /// <summary>M5b-2 (control, green with and without M5): no row is opened while A's re-check runs; the banner says A's
-    /// resolved sentence exactly as before M5, and no "banner was left" line is written.</summary>
+    /// resolved sentence exactly as before M5, and the off-banner log line (the code's own builder,
+    /// <see cref="WorkbenchHost.RecheckOffBanner"/>, for this ending) is not written.</summary>
     [Fact]
     public async Task M5b_2_control_a_recheck_ending_resolved_on_its_own_row_says_it_on_the_banner()
     {
         var s = await RecheckA(() => { });
         Assert.Equal(Resolved, s.After);
         Assert.Same(s.Answer, s.Stored);
-        Assert.DoesNotContain(s.Said, l => l.Contains("banner was left as it is", StringComparison.Ordinal));
+        Assert.DoesNotContain(WorkbenchHost.RecheckOffBanner("conflict 1", "resolved: the overlap is gone."), s.Said);
     }
 
     /// <summary>M5b-3 (control, green with and without M5's gate): the "running" banner the re-check wrote on A is not left

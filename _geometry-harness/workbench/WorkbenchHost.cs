@@ -4365,6 +4365,18 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// host a test makes without its constructor still runs <see cref="Recheck.RunAll"/>.</summary>
     internal RecheckRunner? RecheckRun { get; set; }
 
+    /// <summary>RM5-6: the log line of a re-check whose words are not put on the banner (its row, host or open number is no
+    /// longer the one shown): while it runs (<paramref name="ended"/> null), or once it ended with <paramref name="ended"/>.
+    /// It names the row as the list numbered it when it started (<paramref name="of"/>, null when none was open) and says
+    /// only what is true: what made the view differ, and that the result is kept for the row (<see cref="Shell.Rechecks"/>).</summary>
+    internal static string RecheckOffBanner(string? of, string? ended)
+    {
+        string which = of is null ? "The re-check" : "The re-check of " + of;
+        return ended is null
+            ? $"{which} is running after another open, or a rebuild or close of the scene, so the banner does not say so."
+            : $"{which} ended after another open, or a rebuild or close of the scene, so its result is {(of is null ? "" : $"kept for {of}'s next opening and ")}not put on the banner: {ended}";
+    }
+
     /// <summary>Re-run the open row's detector on the written patch's cell, unpatched and patched, and show what conflictdiff
     /// and the frozen rule say (<see cref="Recheck"/>). Runs off the UI thread; the banner says "re-checking" meanwhile.</summary>
     internal async Task<string?> RecheckAsync(string patchName)
@@ -4379,15 +4391,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // M5e (RM5d-1): the load order's plugin files, read on the pool (a candidate order resolves, which can hash a plugin)
         var order0 = Shell.BundleOrder; var pluginsAt = Task.Run(() => RecheckPlugins.Of(order0));
         bool Shown() => ReferenceEquals(Shell.Current, me) && Shell.CurrentRow?.Row.Identity == rowId && SceneDirector.Intent == intent;
-        // RM5-6: off the banner, the log names the row as the list numbered it and says only what is true: what made the
-        // view differ (Shown's three parts), and, once it ended, that the result is kept for the row (Shell.Rechecks)
-        string which = of is null ? "The re-check" : "The re-check of " + of;
         bool Banner(string text, string? more = null, string? ended = null)
         {
             if (Shown()) { Shell.SetBanner(text, more); return true; }
-            Say(ended is null
-                ? $"{which} is running after another open, or a rebuild or close of the scene, so the banner does not say so."
-                : $"{which} ended after another open, or a rebuild or close of the scene, so its result is {(of is null ? "" : $"kept for {of}'s next opening and ")}not put on the banner: {ended}");
+            Say(RecheckOffBanner(of, ended));
             return false;
         }
         try
