@@ -33,22 +33,27 @@ OUTCOMES = ("complete", "fail", "not-measured")
 READINGS = ("finding", "no-finding", "unsettled")
 
 
-def _exe() -> Path:
+RULE = "the switch-flip reading rule"
+
+
+def _exe(rule: str = RULE) -> Path:
     import evalpipeline
     named = os.environ.get("HOUSECARL_EVALCONTROL")
     try:
         return evalpipeline.evalcontrol_exe({"evalcontrol": named} if named else None)
     except evalpipeline.Refusal as ex:
-        raise RuntimeError(f"the switch-flip reading rule could not be asked: {ex}") from None
+        raise RuntimeError(f"{rule} could not be asked: {ex}") from None
 
 
-def _ask(request: dict):
-    exe = _exe()
+def _ask(request: dict, verb: str = "switchflip-outcome", rule: str = RULE):
+    """One JSON request to `evalcontrol VERB`, its JSON answer back; RuntimeError with one sentence otherwise. Also the
+    asker of switchflip_scope (verb switchflip-scope)."""
+    exe = _exe(rule)
     try:
-        r = subprocess.run([str(exe), "switchflip-outcome"], input=json.dumps(request, default=str), capture_output=True,
+        r = subprocess.run([str(exe), verb], input=json.dumps(request, default=str), capture_output=True,
                            text=True, encoding="utf-8", timeout=120, creationflags=no_window())
     except (OSError, subprocess.SubprocessError) as ex:
-        raise RuntimeError(f"the switch-flip reading rule could not be asked: evalcontrol switchflip-outcome could not run "
+        raise RuntimeError(f"{rule} could not be asked: evalcontrol {verb} could not run "
                            f"({ex}); rebuild the module and try again.") from None
     try:
         got = json.loads(r.stdout) if r.returncode == 0 else None
@@ -56,9 +61,9 @@ def _ask(request: dict):
         got = None
     if not isinstance(got, dict):
         why = (r.stderr or r.stdout or "").strip().splitlines()
-        raise RuntimeError("the switch-flip reading rule could not be asked: "
+        raise RuntimeError(f"{rule} could not be asked: "
                            + (why[-1].removeprefix("REFUSED: ") if why else
-                              f"evalcontrol switchflip-outcome exited {r.returncode} with no answer"))
+                              f"evalcontrol {verb} exited {r.returncode} with no answer"))
     return got
 
 

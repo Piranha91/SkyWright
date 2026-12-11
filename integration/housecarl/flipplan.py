@@ -12,7 +12,8 @@ and their placed cells); a folder of decompiled scripts, one `<Script>.psc` per 
 `switchprobe --show-script <Script>` prints it.
 
 Rules:
-  - the population is switchflip_scope's: switches a script drives that touch a target by plugin or by cell;
+  - the population is the switch-scope rule's (its owner evalcontrol/SwitchFlipScope.cs, asked through
+    switchflip_scope): switches a script drives that touch a target by plugin or by cell;
   - a group is one script function's calls on one branch path, in source order: an If/ElseIf/Else chain gives one
     path per arm (an If without Else also a path that skips it), so calls in different branches are never sent
     together. A path is planned when one of its calls flips a switch in the population; its other mapped calls
