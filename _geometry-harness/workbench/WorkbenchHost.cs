@@ -4338,6 +4338,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// and the frozen rule say (<see cref="Recheck"/>). Runs off the UI thread; the banner says "re-checking" meanwhile.</summary>
     internal async Task<string?> RecheckAsync(string patchName)
     {
+        // M5: the banner is the shown row's. Captured before the first await: this host, the row and the open number the
+        // scene director holds; the re-check says its result on the banner only while all three still match. Otherwise the
+        // row's own state (LastRecheck, the refusal, the nudged objects' Edits lines) is kept as before and the log says it.
+        var me = this; var rowId = Shell.CurrentRow?.Row.Identity; long intent = SceneDirector.Intent;
+        bool Shown() => ReferenceEquals(Shell.Current, me) && Shell.CurrentRow?.Row.Identity == rowId && SceneDirector.Intent == intent;
+        void Banner(string text, string? more = null)
+        {
+            if (Shown()) Shell.SetBanner(text, more);
+            else Say($"re-check of row {rowId}: another row or cell was opened since it started, so the banner was left as it is: {text}");
+        }
         try
         {
             var open = Shell.CurrentRow ?? throw new InvalidOperationException("no conflict row is open, so there is nothing to re-check; open one from the Conflicts tab.");
@@ -4375,7 +4385,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var game = Path.GetDirectoryName(Path.GetFullPath(t.DataDir.TrimEnd('\\', '/')))!;
             var work = Path.Combine(_outDir, "recheck-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss"));
             Rechecking = true; RecheckRefusal = null;
-            Shell.SetBanner($"Re-checking this clash with {plugin}; the window stays usable.",
+            Banner($"Re-checking this clash with {plugin}; the window stays usable.",
                             Recheck.RunningBanner(open.Row.Kind, plugin, disabled is not null, nudged is not null, Recheck.RouteArmMissing(b.Dir, b.Arm) is null));
             UpdateStatus();
             var row = open.Row; var arm = b.Arm; var dir = b.Dir;
@@ -4391,7 +4401,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 r = r with { Row = r.Row with { Word = word }, Held = held, Own = ProbeNames.Of(open.Row.CheckId).ToLowerInvariant() };
             }
             LastRecheck = r;
-            Shell.SetBanner(Recheck.Banner(r, NameOf));
+            Banner(Recheck.Banner(r, NameOf));
             // the Edits line of each nudged object says this re-check's short words (review E2)
             foreach (var nk in nudged ?? Array.Empty<string>())
                 if (FormKey.TryFactory(nk, out var nfk)) _session.NoteNudgeRechecked(nfk, Recheck.NudgeOutcome(r));
@@ -4408,7 +4418,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         catch (Exception ex)
         {
             RecheckRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
-            Shell.SetBanner("re-check refused: " + RecheckRefusal);
+            Banner("re-check refused: " + RecheckRefusal);
             return null;
         }
         finally { Rechecking = false; UpdateStatus(); }
