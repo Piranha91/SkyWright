@@ -2563,7 +2563,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         ViewLayers.KeepPose(show.Cell, _eye, _yaw, _pitch);
         try
         {
-            var said = SceneDirector.Request(show with { Reload = true, LandOn = null, Why = "its navmesh was asked for" });
+            var said = SceneDirector.Request(show with { Reload = true, LandOn = null, Why = "its navmesh was asked for" }, open: false);   // RC1d-2: not an open
             _layerBar?.Refresh(loading: said);
             return said;
         }

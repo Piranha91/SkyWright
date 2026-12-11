@@ -95,8 +95,10 @@ internal static class SceneDirector
     /// <summary>Take the request waiting for a new viewprobe run.</summary>
     internal static SceneRequest? Take() { var r = _pending; _pending = null; return r; }
 
-    /// <summary>Ask for a scene. Returns one sentence saying what happens; a refusal is an <see cref="InvalidOperationException"/>.</summary>
-    internal static string Request(SceneRequest req)
+    /// <summary>Ask for a scene. Returns one sentence saying what happens; a refusal is an <see cref="InvalidOperationException"/>.
+    /// RC1d-2: a request that is not an open (<paramref name="open"/> false: a layer's reload) takes no number, so an open
+    /// still reading is not dropped by it.</summary>
+    internal static string Request(SceneRequest req, bool open = true)
     {
         if (Shell.Current is { Session.Pending.Count: > 0 } hs)   // RC1c-2: refused before it is numbered: a refusal opens nothing
         {
@@ -104,7 +106,7 @@ internal static class SceneDirector
             if (hs.Session.WriteRunning is { } writing) throw new InvalidOperationException(EditSession.WhileWriting(writing));
             throw new InvalidOperationException($"opening cell {req.Cell} would drop {hs.Session.Pending.Count} staged edit(s); write or undo them first.");
         }
-        NewIntent();
+        if (open) NewIntent();
         Requested?.Invoke(req);
         if (Shell.Current is { } h)
         {
