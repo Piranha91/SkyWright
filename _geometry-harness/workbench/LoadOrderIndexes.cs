@@ -33,10 +33,17 @@ internal static class LoadOrderIndexes
     }
 
     /// <summary>The index of a load order: the one already built or being built, else a new build. A build that failed
-    /// is not kept, so asking again tries again.</summary>
+    /// is not kept, so asking again tries again. M3b: the key holds the order's plugin files as they are now (their paths
+    /// in load order, each with its size and last write time, as <see cref="MapTileCache.Identity"/> reads them), so a
+    /// plugin switched on or off in MO2, an order file rewritten, or a plugin replaced at the same path is a new index,
+    /// built from exactly those paths; a reader holding the old index keeps it. Reading them is done on the caller's thread.</summary>
     internal static Task<WorldIndex> For(LoadOrderSpec o, IProgress<string>? say = null)
     {
-        var key = string.Join("|", Path.GetFullPath(o.Instance), o.Profile, Path.GetFullPath(o.Game), o.OrderFile is null ? "" : Path.GetFullPath(o.OrderFile)).ToLowerInvariant();
+        IReadOnlyList<string> paths;
+        try { paths = PathsOf(o); }
+        catch (Exception ex) { return Task.FromException<WorldIndex>(ex); }   // as before: the order's refusal is the task's
+        var key = (string.Join("|", Path.GetFullPath(o.Instance), o.Profile, Path.GetFullPath(o.Game), o.OrderFile is null ? "" : Path.GetFullPath(o.OrderFile))
+                   + "\n" + string.Join("\n", MapTileCache.Identity(paths).Select(p => FormattableString.Invariant($"{p.Path}|{p.Size}|{p.WriteTicks}")))).ToLowerInvariant();
         lock (Gate)
         {
             Built.RemoveAll(b => b.Index.IsFaulted || b.Index.IsCanceled);
@@ -44,7 +51,6 @@ internal static class LoadOrderIndexes
             if (at >= 0) { var hit = Built[at]; Built.RemoveAt(at); Built.Add(hit); return hit.Index; }
             var task = Task.Run(async () =>
             {
-                var paths = PathsOf(o);
                 WorldReadPrepare.Start(o, WorldReadPrepare.SettingsFor(Array.Empty<string>(), Shell.Launcher.WorkFolder));   // its world-read files, beside the index (WorldReadPrepare.cs)
                 say?.Report($"reading {paths.Count} plugin(s) of {o.Label}");
                 var corpus = Program.Corpus();
