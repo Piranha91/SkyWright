@@ -718,11 +718,6 @@ internal static class Shell
     /// <summary>M5d (RM5-2): each row's last re-check outcome, for the session; every host writes and reads it here.</summary>
     internal static readonly RecheckOutcomes Rechecks = new();
 
-    /// <summary>M5d: the row a Conflicts-row open is landing: the landing on it says the row's re-check outcome the banner
-    /// has not shown. T1 (RCT-2): it is the open's own (<see cref="OpenTicket.Row"/>); this accessor onto the current open
-    /// is left for the tests' clean-up only.</summary>
-    internal static string? RowLanding { get => SceneDirector.CurrentTicket.Row; set => SceneDirector.CurrentTicket.Row = value; }
-
     /// <summary>M5d: a landing ended on <paramref name="h"/>: when it is the landing of a row's own open, say that row's
     /// re-check outcome the banner has not shown (<see cref="RecheckOutcomes.Landed"/>) on the banner, over the landing's.
     /// M5e (RM5d-2): the row is the one the open's own <paramref name="ticket"/> names (T1, RCT-2: carried from the click

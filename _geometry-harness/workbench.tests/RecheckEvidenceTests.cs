@@ -108,7 +108,7 @@ public sealed class RecheckEvidenceTests
                 finally
                 {
                     foreach (var e in lab.Release.Values) e.Set();
-                    Shell.Bundle = bundleBefore; Shell.CurrentRow = rowBefore; WorkbenchHost.ManualTarget = targetBefore; Shell.Ranked = rankedBefore; Shell.RowLanding = null;
+                    Shell.Bundle = bundleBefore; Shell.CurrentRow = rowBefore; WorkbenchHost.ManualTarget = targetBefore; Shell.Ranked = rankedBefore;
                 }
             });
         }
