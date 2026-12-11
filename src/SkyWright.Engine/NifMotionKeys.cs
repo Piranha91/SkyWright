@@ -61,6 +61,17 @@ public static class NifMotionKeys
     internal static bool Finite(float x, float y = 0, float z = 0, float w = 0) =>
         float.IsFinite(x) && float.IsFinite(y) && float.IsFinite(z) && float.IsFinite(w);
 
+    /// <summary>The rotation check both readers of stored quaternions share (NIF keys in NifMotion.KeyValueProblem, a skeleton's
+    /// reference pose in NifMotion.ReadGraph): what is wrong with a quaternion that cannot be normalised, in plain words, or null.</summary>
+    internal static string? QuaternionFault(Quaternion q)
+    {
+        if (!Finite(q.X, q.Y, q.Z, q.W)) return "is not a finite number";
+        float lsq = q.LengthSquared();
+        if (lsq == 0) return "is all zeros, which is not a rotation";
+        if (!float.IsNormal(lsq)) return "is too close to all zeros, or too large, to be a rotation";
+        return null;
+    }
+
     /// <summary>The time-order check both motion readers share: the index of the first item whose time is earlier than the one
     /// before it, or -1. Equal times are allowed (a NIF jump; a Havok knot of multiplicity).</summary>
     internal static int FirstEarlier<T>(IReadOnlyList<T> items, Func<T, float> time)

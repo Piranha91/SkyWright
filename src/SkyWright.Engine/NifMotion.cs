@@ -369,13 +369,7 @@ public static partial class NifMotion
         {
             if (Times("Rotation", qk, x => x.Time) is { } bad) return bad;
             for (int i = 0; i < qk.Count; i++)
-            {
-                var q = qk[i].Value;
-                if (!NifMotionKeys.Finite(q.X, q.Y, q.Z, q.W)) return ("Rotation", i, qk[i].Time, "is not a finite number");
-                float lsq = q.LengthSquared();
-                if (lsq == 0) return ("Rotation", i, qk[i].Time, "is all zeros, which is not a rotation");
-                if (!float.IsNormal(lsq)) return ("Rotation", i, qk[i].Time, "is too close to all zeros, or too large, to be a rotation");
-            }
+                if (NifMotionKeys.QuaternionFault(qk[i].Value) is { } fault) return ("Rotation", i, qk[i].Time, fault);
         }
         if (kd.Translations.Keys is { Count: > 0 } tk)
         {
@@ -701,7 +695,19 @@ public static partial class NifMotion
                 Animation = new MotionAnimation($"ref:{rp}", "behaviour-reference-pose", rp, "REFERENCE_POSE", 0, 0, g.SkeletonPath, trigger),
             };
             for (int k = 0; k < sk!.Bones.Count && k < sk.ReferencePose.Count; k++)
-                if (rig.NodeByName.ContainsKey(sk.Bones[k])) src.Pose[sk.Bones[k]] = sk.ReferencePose[k];
+                if (rig.NodeByName.ContainsKey(sk.Bones[k]))
+                {
+                    // the pose enters every bound that composes with it: the shared finite and rotation checks (review RS4c-2)
+                    var p = sk.ReferencePose[k];
+                    var (channel, fault) = !NifMotionKeys.Finite(p.Translation.X, p.Translation.Y, p.Translation.Z) ? ("Translation", "is not a finite number")
+                                         : NifMotionKeys.QuaternionFault(p.Rotation) is { } rf ? ("Rotation", rf)
+                                         : !NifMotionKeys.Finite(p.Scale.X, p.Scale.Y, p.Scale.Z) ? ("Scale", "is not a finite number")
+                                         : ((string?)null, (string?)null);
+                    if (fault is not null)
+                        return $"{channel} of the reference pose of bone '{sk.Bones[k]}' in skeleton '{g.SkeletonPath}' {fault}, "
+                             + "so SkyWright cannot tell where the node moves; fix or re-export the skeleton";
+                    src.Pose[sk.Bones[k]] = p;
+                }
             rig.Sources[src.Animation.Id] = src;
             if (labels is not null && !labels.Contains(MeshReach.ReferencePoseLabel)) labels.Add(MeshReach.ReferencePoseLabel);
         }

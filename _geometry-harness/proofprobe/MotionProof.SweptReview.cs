@@ -516,6 +516,40 @@ static partial class MotionProof
             return (decision == "witness", detail);
         });
 
+        // Review RS4c-2 (chunk S4d, 2026-12-11): a skeleton's reference pose enters the bound of a reference-pose state unchecked.
+        // Fixture: the quad on N1 (y = 0, x 99..101, z -1..1); a behaviour graph with a sequence state "Play" holding N1 at its
+        // stored pose (0 degrees) and a reference-pose state "Idle" posing N1 from the skeleton's one bone. Entered as S4c-1's cases
+        // (MemberMotion.Read, Region at the default 0.5 u target, SweptGeometry.Contact); the partner the cube of half 0.5 at
+        // (100, 50, 0), 49.5 u from the quad at its stored pose and at a clean reference pose.
+        (string Decision, string Detail) RefPoseContact(string name, Quaternion r, Vector3 t)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", MrQuadY0(99, 101, -1, 1), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)]);
+            var read = Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"]), new FxState("Idle", "reference", [])], skeleton: [("N1", r, t)]));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (model.Status, model.Reason ?? model.Status);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (region.Status, region.Reason ?? region.Status);
+            var d = SweptGeometry.Contact(region, Cube(100, 50, 0, 0.5f), null, true);
+            return (d.Decision, $"verdict={d.Decision}, time={d.Time}, samples={region.Samples.Count}, max delta={F(region.MaxDelta)}, "
+                              + $"converged={region.Converged}, width={F(d.Width)}, reason={d.Reason}");
+        }
+        const string SkelCannot = ", so SkyWright cannot tell where the node moves; fix or re-export the skeleton";
+        Case(check, "S4d-2a a skeleton whose reference pose translation is NaN, read by a reference-pose state: refused, naming the skeleton and the bone", () =>
+        {
+            var (decision, detail) = RefPoseContact("S4dRefNan", Quaternion.Identity, new(float.NaN, 0, 0));
+            return (decision == "refused" && detail == @"Translation of the reference pose of bone 'N1' in skeleton 'meshes\Lab\S4dRefNanSkel.hkx' is not a finite number" + SkelCannot, detail);
+        });
+        Case(check, "S4d-2b a skeleton whose reference pose rotation is all zeros, read by a reference-pose state: refused, naming the skeleton and the bone", () =>
+        {
+            var (decision, detail) = RefPoseContact("S4dRefZero", new Quaternion(0, 0, 0, 0), Vector3.Zero);
+            return (decision == "refused" && detail == @"Rotation of the reference pose of bone 'N1' in skeleton 'meshes\Lab\S4dRefZeroSkel.hkx' is all zeros, which is not a rotation" + SkelCannot, detail);
+        });
+        Case(check, "S4d-2c control: a clean skeleton (identity reference pose), partner at (100, 50, 0) out of reach: never", () =>
+        {
+            var (decision, detail) = RefPoseContact("S4dRefClean", Quaternion.Identity, Vector3.Zero);
+            return (decision == "never", detail);
+        });
+
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
         // mesh (a zero quaternion key in sequence 'Turn'); a hand-made unsupported_pose outcome stands in for the render measurement
