@@ -272,7 +272,7 @@ public static class ParticleReach
     {
         string name = ps.Name?.String ?? $"#{f.Blocks.IndexOf(ps)}";
         ParticleBound Refuse(string why) => new("refused", why, name, Aabb.Empty, 0, 0, Assumed2);
-        bool chainMoves = rig.Chain(ps).Any(animated.Contains), moving = false, turns = false;
+        bool chainMoves = rig.Chain(ps).Any(animated.Contains), moving = false, turns = false, sysFrameChanges = false;
         double inheritSpeed = 0, sysScaleMoving = double.NaN;
         var sysDisp = Aabb.Empty.Add(Vector3.Zero);
         if (chainMoves && sweep is null) return Refuse("the particle system's node chain is animated (a moving emitter is not bounded)");
@@ -290,7 +290,25 @@ public static class ParticleReach
             sysDisp = new Aabb(new Vec3(sysDisp.Min.X - (float)sw.Widen, sysDisp.Min.Y - (float)sw.Widen, sysDisp.Min.Z - (float)sw.Widen),
                                new Vec3(sysDisp.Max.X + (float)sw.Widen, sysDisp.Max.Y + (float)sw.Widen, sysDisp.Max.Z + (float)sw.Widen), false);
             moving = true; turns |= Turns(sw.Xf);
+            // S12b (review RS12-7): a born particle's offset from the system origin turns and scales with the system's frame; the model
+            // holds that only for an emitter fixed in that frame
+            var stS = rig.Model(ps, null, 0, false).S;
+            sysFrameChanges = Turns(sw.Xf) || sw.Xf.Any(x => x.S != stS) || sw.Scale > Math.Abs(stS);
         }
+        // S12b (RS12-7): whether an emitter object keeps one place in the system's frame: below the two chains' common node, neither
+        // chain holds a node that moves
+        bool FixedInSystemFrame(NiAVObject obj)
+        {
+            var cs = rig.Chain(ps).ToList(); var co = rig.Chain(obj).ToList();
+            var common = co.FirstOrDefault(x => cs.Any(y => ReferenceEquals(x, y)));
+            if (common is null) return false;
+            foreach (var x in cs) { if (ReferenceEquals(x, common)) break; if (animated.Contains(x)) return false; }
+            foreach (var x in co) { if (ReferenceEquals(x, common)) break; if (animated.Contains(x)) return false; }
+            return true;
+        }
+        string NotFixed(NiAVObject obj) =>
+            $"the emitter object '{obj.Name?.String}' does not move with the particle system's node while that node turns or changes scale, so where its "
+            + "particles go is not bounded; parent the emitter object to the particle system's node or keep that node still";
         var mods = new List<INiObject>();
         foreach (int i in ps.Modifiers?.Indices ?? Enumerable.Empty<int>())
             if (i >= 0 && i < f.Blocks.Count) mods.Add(f.Blocks[i]);
@@ -325,6 +343,13 @@ public static class ParticleReach
                     radius = Math.Max(radius, KeyMax("NiPSysEmitterInitialRadiusCtlr", emName, em.InitialRadius) + Math.Abs(em.RadiusVariation));
                     var (sbox0, _, swhy) = Extent(f, rig, em, stillNodes);
                     if (swhy is not null) return Refuse(swhy);
+                    if (sysFrameChanges)
+                    {
+                        IEnumerable<int> eobjs = em is NiPSysVolumeEmitter vem ? new[] { vem.EmitterObject?.Index ?? -1 }
+                                               : em is NiPSysMeshEmitter mem ? (mem.EmitterMeshes?.Indices ?? Enumerable.Empty<int>()) : Enumerable.Empty<int>();
+                        foreach (int oi in eobjs)
+                            if (oi >= 0 && oi < f.Blocks.Count && f.Blocks[oi] is NiAVObject eo && !FixedInSystemFrame(eo)) return Refuse(NotFixed(eo));
+                    }
                     storedExtent = storedExtent.Union(sbox0);
                     var (ebox, es, why) = Extent(f, rig, em, animated);
                     if (why is not null && sweep is not null && why.Contains("moves"))

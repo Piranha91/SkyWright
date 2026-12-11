@@ -1635,6 +1635,37 @@ static partial class MotionProof
             return (r.Status == "uncertified" && part is not null && S12B(part.Box) == "(-12, -12, -12)..(12, 12, 12)", S12bV1Detail(r));
         });
 
+        // Review RS12-7 (chunk S12b, 2026-12-11): a local-space system's particles follow M_sys(t) M_sys(t0)^-1 (birth point); the model
+        // adds the system node's displacement and a travel sphere but not the turn of a born particle's offset from the system origin, so
+        // an emitter object not fixed in the system's frame under a turning system was under-bounded. Fixture (the reviewer's figures):
+        // ChainNif's mesh, no graph, the NIF's own sequence "Turn" turning N1 0 -> 90 deg about Z over 1 s; Sparks under N1 (1a's
+        // parameters: v 10, T 1, sphere radius 1) with its emitter object a still node "E" under the root at (50, 0, 0). A particle born
+        // at t 0 at (50, 0, 0) sits at (0, 50, 0) at t 1 before any travel; the model reached y 1 + sqrt 3 x 11.41421 = 20.77. Partner
+        // a cube of half 0.5 at (0, 50, 0). Rules particles and emitter.
+        byte[] S12bSiblingNif(bool emitterOnSystemNode)
+        {
+            var f = Load(S12Sparks(ChainNif(null, [("Part", "N1", S12Quad(), false)], [("Turn", [new FxKeys("N1", 0, 90)], CycleType.CYCLE_CLAMP)]), "N1"));
+            if (emitterOnSystemNode) return Save(f, "S12b rigid emitter");
+            var root = f.GetRootNodes().First();
+            var e = new NiNode { Name = new NiStringRef("E"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), Translation = new Vector3(50, 0, 0) };
+            int ei = f.AddBlock(e); root.Children.AddBlockRef(ei);
+            f.Blocks.OfType<NiPSysSphereEmitter>().Single().EmitterObject = new(ei);
+            return Save(f, "S12b sibling emitter");
+        }
+        // 5a: refused with the sentence. Before S12b-5: never (y to 20.77).
+        Case(check, "S12b-5a a turning system whose emitter object is a still sibling: refused, not never", () =>
+        {
+            var (_, r, detail) = S12Reach(S12bSiblingNif(false), null, S12Cube(0, 50, 0, 0.5f), graph: false);
+            return (r.Status == "refused" && r.Reason == "particles 'Sparks': the emitter object 'E' does not move with the particle system's node while that node turns or changes scale, so where its particles go is not bounded; parent the emitter object to the particle system's node or keep that node still", detail);
+        });
+        // 5b (control): the same turn with the emitter object on N1 itself (fixed in the system's frame): modelled, digits unchanged.
+        Case(check, "S12b-5b control: a turning system whose emitter object is its own node: modelled, digits unchanged", () =>
+        {
+            var (_, r, detail) = S12Reach(S12bSiblingNif(true), null, S12Cube(0, 50, 0, 0.5f), graph: false);
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            return (r.Status == "uncertified" && part is not null && S12B(part.Box) == "(-21.226726531982422, -21.226726531982422, -20.812511444091797)..(21.226726531982422, 21.226726531982422, 20.812511444091797)", detail);
+        });
+
         // Controls, green before and after with the same digits.
         // 2a: 1a's graph and clip with Sparks on the root (no source drives it). The particle part is the cube of half 1 grown by
         // 11.41421: every face at +-12.4142136 (1e-5).
