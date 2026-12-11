@@ -104,9 +104,12 @@ internal static class SceneDirector
             string? partner = req.LandOn is { } lo ? Shell.PartnerFor?.Invoke(lo) : null;
             LastRebuildWhy = shown && same ? null : !same ? (Order?.Key == req.Order.Key ? "the checked mod differs" : "another load order") : req.Reload ? "a layer it was built without was asked for"
                            : h.ReadOnly != req.ReadOnly ? "the scene's read-only state differs" : h.WhyNotShown(req.Cell, req.LandOn, partner);
+            // Codex Q35: another cell already waits (this scene's frame is stopping for it): the scene shown cannot answer,
+            // so this request becomes the one destination below instead of the older one
+            if (Waiting && LastRebuildWhy is null) LastRebuildWhy = "another cell was already loading";
             bool beside = !shown && LastRebuildWhy is null;
             // a cell of the live scene's prepared square: the scene recentres on it, building only the cells that come in
-            if (same && !shown && !req.Reload && h.ReadOnly == req.ReadOnly && h.RecentreGrid(req.Cell) is { } grid)
+            if (same && !shown && !Waiting && !req.Reload && h.ReadOnly == req.ReadOnly && h.RecentreGrid(req.Cell) is { } grid)
             {
                 Showing = req; Reused++; LastRebuildWhy = null;
                 var moved = h.Recentre(req.Cell, null, grid);
@@ -115,7 +118,7 @@ internal static class SceneDirector
                 req.Shown?.Invoke();
                 return moved + (req.LandOn is null ? "" : $"; {Shell.BannerText}");
             }
-            if (same && !req.Reload && h.ReadOnly == req.ReadOnly && (shown || beside))
+            if (same && !Waiting && !req.Reload && h.ReadOnly == req.ReadOnly && (shown || beside))
             {
                 Showing = req; Reused++;
                 if (req.LandOn is { } k && Mutagen.Bethesda.Plugins.FormKey.TryFactory(k, out var key)) h.Land(key);
@@ -127,14 +130,16 @@ internal static class SceneDirector
             Shell.PendingLand = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
             Shell.CurrentRow = null; Shell.ReadOnlyScene = req.ReadOnly;
             string said;
+            // Codex Q35: one destination, as in the running-build branch below; a request admitted before the frame stops
+            // (Shell.Flush) replaces the other slot, so nothing older is left waiting under the scene that lands
             if (same)
             {
-                InteractiveViewer.CellRequest = req.Cell; InteractiveViewer.CellRequestNav = ViewLayers.NavFor(req.Order); _next = req;
+                InteractiveViewer.CellRequest = req.Cell; InteractiveViewer.CellRequestNav = ViewLayers.NavFor(req.Order); _next = req; _pending = null;
                 said = $"loading cell {req.Cell} ({req.Why}); picking another cell stops this load.";
             }
             else
             {
-                _pending = req;
+                InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null; _next = null; _pending = req;
                 said = $"loading cell {req.Cell} on {req.Order.Label} ({req.Why}): the scene is rebuilt on that load order; picking another cell stops this load.";
             }
             Shell.SetBanner($"Loading cell {req.Cell}.", said);
