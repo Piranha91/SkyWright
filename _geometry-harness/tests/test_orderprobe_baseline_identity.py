@@ -22,6 +22,9 @@ Cases:
     M2-3  control: waterprobe --enable Foo.esp on Stale still loads Foo.esp from the switched-off OffMod folder (the one
           job SyntheticOrder's switched-off layer is for), and its identity says that folder is not in the asset view.
     M2-4  control: on Clean the two fingerprints are equal.
+    M2-5  waterprobe --disable A.esp on Stale (a synthetic arm that does not name Foo.esp) loads exactly Skyrim.esm: the
+          switched-off folder supplies only a name the arm switches on, so Foo.esp is dropped as the default scan drops it,
+          no limit names OffMod, and the console carries Mo2LoadOrder's sentence once.
 
 The detector is doorprobe (--world-read off: no prepared-read cache is written) because it keys its identity with the
 same population and state orderprobe does ("load-time", "baseline"). --keep DIR copies every program's output and console
@@ -177,6 +180,20 @@ def main() -> int:
         check(sum("resolved from the folder 'OffMod', which is NOT in this configuration's asset view" in l and "Foo.esp" in l
                   for l in limits) == 1,
               "M2-3 control: the identity's limits say Foo.esp came from a folder outside the asset view", f"{limits}")
+
+        # M2-5: a synthetic arm that does not name Foo.esp leaves out the switched-off folder's copy (SyntheticOrder's gate).
+        w_dis = tmp / "work" / "Stale-waterprobe-disable"
+        c_dis, out_dis = run("waterprobe", ["--disable", "A.esp", "--emit", "out.json"], tmp, "Stale", inst, game, w_dis)
+        dconf = get(read_json(w_dis / "out.json"), "Configuration")
+        dlimits = get(dconf, "Limits") or []
+        print(f"Stale --disable A.esp: waterprobe exit {c_dis}, plugins {names(dconf)}")
+        check(names(dconf) == ["Skyrim.esm"],
+              "M2-5 Stale --disable A.esp: waterprobe's configuration plugins are exactly Skyrim.esm (Foo.esp absent)",
+              f"exit {c_dis}; {names(dconf)}" + ("" if dconf else "\n" + out_dis[-800:]))
+        check(not any("OffMod" in l for l in dlimits),
+              "M2-5 Stale --disable A.esp: no limit names the switched-off folder OffMod", f"{dlimits}")
+        check(out_dis.count(SENTENCE) == 1, "M2-5 Stale --disable A.esp: waterprobe prints Mo2LoadOrder's sentence for "
+              "Foo.esp once", f"x{out_dis.count(SENTENCE)}")
 
         # M2-4 (control): no BOS ini and no switched-off plugin.
         base, conf, _, _, c_order, c_door = pair(tmp, "Clean", inst, game)
