@@ -1461,9 +1461,10 @@ internal static class Shell
         {
             if (cell is not null && Current is { } h0 && string.Equals(h0.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
                 return await ShowNav(h0, new NavAsk(nav, first, second, standIn, SceneDirector.Showing));
-            return Refuse(cell is null
-                ? $"Navmesh {nav} was not drawn: its cell cannot be found without the check's load order; open the check's results and its navmesh row."
-                : $"Navmesh {nav} is in cell {cell}, which cannot be opened without the check's load order; open the check's results and its navmesh row.");
+            // RC1-2: the load order is known only when the results were opened with a profile (Program.OpenBundle: the Start
+            // tab's profile, or a check run there), so that is the remedy; the modder has just opened the row itself
+            const string Why = "the load order these results were checked on is not known; open the check's profile on the Start tab, then open these results again.";
+            return Refuse(cell is null ? $"Navmesh {nav} was not drawn: {Why}" : $"Navmesh {nav} is in cell {cell}, which cannot be opened: {Why}");
         }
         if (cell is null)
         {
