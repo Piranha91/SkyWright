@@ -154,7 +154,8 @@ public static class NifMotionKeys
         float lo = float.MaxValue, hi = float.MinValue;
         void Take(float v) { if (v < lo) lo = v; if (v > hi) hi = v; }
         Take(EvalFloat(group, t0)); Take(EvalFloat(group, t1));
-        for (int i = 0; i < k.Count; i++) if (k[i].Time > t0 && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) Take(k[i].Value);
+        // keys at t0 too: at t0 the evaluator may give an earlier key (key 0 at the first key time) than the one it runs from just after
+        for (int i = 0; i < k.Count; i++) if (k[i].Time >= t0 && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) Take(k[i].Value);
         if (group.Interpolation == KeyType.QUADRATIC_KEY)
             for (int i = 0; i + 1 < k.Count; i++)
             {
@@ -191,7 +192,7 @@ public static class NifMotionKeys
         var a = EvalVector(group, t0); var b = EvalVector(group, t1);
         var lo = Vector3.Min(a, b); var hi = Vector3.Max(a, b);
         for (int i = 0; i < k.Count; i++)
-            if (k[i].Time > t0 && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) { lo = Vector3.Min(lo, k[i].Value); hi = Vector3.Max(hi, k[i].Value); }
+            if (k[i].Time >= t0 && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) { lo = Vector3.Min(lo, k[i].Value); hi = Vector3.Max(hi, k[i].Value); }
         var margin = new Vector3(1e-5f) + 1e-6f * Vector3.Max(Vector3.Abs(lo), Vector3.Abs(hi));
         return (lo - margin, hi + margin);
     }

@@ -231,6 +231,69 @@ static partial class MotionProof
             return (decision == "never", detail);
         });
 
+        // Review RS4-1 (chunk S4b, 2026-12-11): a jump at the FIRST key time. At t = t0 the evaluator gives key 0; just after t0 it
+        // runs from the last key at t0, so a range over [t0, t1] must take that key. Clip [0, 1], so the sampler's key times are
+        // {0, 1}. Same entry points as S4 (MemberMotion.Read, Region at the default 0.5 u target, SweptGeometry.Contact); the quad
+        // in y = 0 from x 99 to 101, z -1..1 on "Mover"; the partner a cube of half-width 0.5. Unfixed, the bound of the cell [0, 1]
+        // is the margin alone, so only the poses at 0 and 1 are sampled (both the key-0 pose) and the partner reads never.
+        (string Decision, string Detail) KeyContact(NiTransformData data, Vector3 partner)
+        {
+            var nif = MultiClipRig(MrQuadY0(99, 101, -1, 1), Vector3.Zero, [("Turn", data)], 1);
+            var model = MemberMotion.Read(nif, null, null);
+            if (model.Status != "moving") return (model.Status, model.Reason ?? model.Status);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep());
+            if (region.Status != "built") return (region.Status, region.Reason ?? region.Status);
+            var d = SweptGeometry.Contact(region, Cube(partner.X, partner.Y, partner.Z, 0.5f), null, true);
+            return (d.Decision, $"verdict={d.Decision}, time={d.Time}, samples={region.Samples.Count}, max delta={F(region.MaxDelta)}, "
+                              + $"converged={region.Converged}, width={F(d.Width)}, reason={d.Reason}");
+        }
+        // translation keys (0, (0,0,0)) (0, (0,100,0)) (1, (0,0,0)): y = 100 (1 - t) for t > 0, 0 at t = 0 (100 u of travel)
+        NiTransformData FirstJumpSlide()
+        {
+            var data = Quats();
+            data.Translations = VG(KeyType.LINEAR_KEY, (0f, Vector3.Zero), (0f, new Vector3(0, 100, 0)), (1f, Vector3.Zero));
+            return data;
+        }
+        Case(check, "S4b-1a translation jump at the first key time, partner at y 50 inside the 100 u travel: witness", () =>
+        {
+            // the quad (x 99..101 at y = 100 (1 - t)) crosses the cube y 49.5..50.5 at x 99.5..100.5 for t in [0.495, 0.505]
+            var (decision, detail) = KeyContact(FirstJumpSlide(), new(100, 50, 0));
+            return (decision == "witness", detail);
+        });
+        Case(check, "S4b-1b scale jump at the first key time (1 -> 3 at t 0, back to 1 at t 1), partner at x 200: witness", () =>
+        {
+            // scale s = 3 - 2t for t > 0; the quad spans x 99s..101s in y = 0, so it crosses the cube x 199.5..200.5 for s in
+            // [1.9752, 2.0253], t in [0.4874, 0.5124]
+            var data = Quats();
+            data.Scales = FG(KeyType.LINEAR_KEY, FK(0, 1), FK(0, 3), FK(1, 1));
+            var (decision, detail) = KeyContact(data, new(200, 0, 0));
+            return (decision == "witness", detail);
+        });
+        Case(check, "S4b-1c XYZ rotation jump at the first key time (Z 0 -> 90 deg at t 0, back to 0 at t 1), partner at 45 deg: witness", () =>
+        {
+            // angle 90 (1 - t) degrees for t > 0: 45 at t = 0.5, where the quad passes through the cube at radius 100, 45 degrees
+            var data = Xyz(NoKeys(), NoKeys(), FG(KeyType.LINEAR_KEY, FK(0, 0), FK(0, MathF.PI / 2), FK(1, 0)));
+            var (decision, detail) = KeyContact(data, OnArc(45));
+            return (decision == "witness", detail);
+        });
+        Case(check, "S4b-1d translation jump at the first key time, partner at y 150 out of reach (control): never", () =>
+        {
+            // every pose lies in y 0..100; the cube's nearest face is at y 149.5
+            var (decision, detail) = KeyContact(FirstJumpSlide(), new(100, 150, 0));
+            return (decision == "never", detail);
+        });
+        Case(check, "S4b-1e jump at an interval's start inside the clip: VectorRange over [1, 2] of x keys (0,0) (1,0) (1,100) (2,100) is [-0.00011, 100.00011]", () =>
+        {
+            // the evaluator gives 100 at every t in [1, 2] (at exactly 1 the later key); the rule takes every key with time >= t0,
+            // so the key (1, 0), never shown in [1, 2], is in the range too: an over-bound, valid, and the cell does not converge.
+            // margin = 1e-5 + 1e-6 x 100 = 1.1e-4
+            var g = VG(KeyType.LINEAR_KEY, (0f, Vector3.Zero), (1f, Vector3.Zero), (1f, new Vector3(100, 0, 0)), (2f, new Vector3(100, 0, 0)));
+            var at1 = NifMotionKeys.EvalVector(g, 1).X;
+            var (lo, hi) = NifMotionKeys.VectorRange(g, 1, 2);
+            return (Math.Abs(lo.X - -1.1e-4) <= 1e-6 && Math.Abs(hi.X - 100.00011) <= 1e-5 && at1 == 100,
+                    $"x range [{F(lo.X)}, {F(hi.X)}], value at t 1 = {F(at1)}");
+        });
+
         // Review RS1-6 (chunk S1b, 2026-12-11): the blend slerp arm's angle (MemberMotion.Blend.cs, MixSource) and a several-key clip
         // through the routing production gives a member that is not clip-only.
         //
