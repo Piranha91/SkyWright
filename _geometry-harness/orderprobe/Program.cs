@@ -147,7 +147,7 @@ var limits = new List<string>(cfg.Limits)
 {
     "candidates change PLUGIN ORDER only: every candidate's Mods is null, so the asset view stays this profile's and asset-priority alternatives are not explored by this milestone",
     "asset contention: loose files only, BSA contents not compared",
-    "the baseline identity is the shared order reader's for this profile with no --order, --enable or --disable (its plugins, asset providers and BOS ini overlays), keyed load-time/baseline: it equals the fingerprint of a detector run so made that keys its identity load-time/baseline (doorprobe, strandprobe); a run that keys another population or state (an enable population, a state arm, overlapprobe with its mesh rule on) or reads only part of the order carries a different fingerprint for the same plugins",
+    "the baseline identity is the shared order reader's for this profile with no --order, --enable or --disable (its plugins, asset providers and BOS ini overlays), keyed load-time/baseline: it equals the fingerprint of a detector run so made that keys its identity load-time/baseline (doorprobe, strandprobe); a run that keys another population or state (an enable population, a state arm, overlapprobe with its mesh rule on), reads another asset view (contactprobe --vanilla-assets) or reads only part of the order carries a different fingerprint for the same plugins",
 };
 
 var identity = cfg.Identity("load-time", "baseline") with { Limits = limits };
