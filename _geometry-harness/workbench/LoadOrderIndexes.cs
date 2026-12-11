@@ -117,7 +117,9 @@ internal static class LoadOrderIndexes
     /// that read only maps its names to files through the profile's lists, hashing nothing; its full resolve runs in the
     /// build task. A profile whose lists name an active plugin that no folder provided is read again on every lookup, so the
     /// plugin is seen as soon as it appears. The limit: a plugin copy that appears in a higher MO2 layer (for example the
-    /// overwrite folder) with no list file changing is not seen until one of those files or one of the kept paths changes.</summary>
+    /// overwrite folder) with no list file changing is not seen until one of those files or one of the kept paths changes.
+    /// CB1-1: a candidate read here (its files' stamp changed) whose names map to a kept index's files is validated by the
+    /// full resolve before that index is handed back (<see cref="ValidatedHit"/>); a same-stamp hit reads nothing.</summary>
     internal static Task<WorldIndex> For(LoadOrderSpec o, IProgress<string>? say = null)
     {
         var order = string.Join("|", Path.GetFullPath(o.Instance), o.Profile, Path.GetFullPath(o.Game), o.OrderFile is null ? "" : Path.GetFullPath(o.OrderFile)).ToLowerInvariant();
@@ -153,14 +155,18 @@ internal static class LoadOrderIndexes
         {
             Built.RemoveAll(b => b.Index.IsFaulted || b.Index.IsCanceled);
             int at = Built.FindIndex(b => b.Key == key);
-            if (at >= 0) { var hit = Built[at]; Built.RemoveAt(at); hit.Stamp = stamp; Built.Add(hit); return hit.Index; }
+            if (at >= 0)
+            {
+                var hit = Built[at]; Built.RemoveAt(at); Built.Add(hit);
+                if (read is null) { hit.Stamp = stamp; return hit.Index; }
+                return ValidatedHit(o, read, paths, hit, stamp);   // CB1-1: a newly read candidate is validated before reuse
+            }
             var task = Task.Run(async () =>
             {
                 // M3d: a candidate's full resolve (its legality, and the hashing that needs) runs here, off the caller's thread,
                 // on the candidate as the caller read it; a refusal is the task's, and so is an order whose files changed
                 // between the caller's mapping and this read
-                if (read is not null && !PathsOf(o, read).SequenceEqual(paths, StringComparer.OrdinalIgnoreCase))
-                    throw new InvalidOperationException($"the files of {o.Label} changed on disk while it was read, so open it again.");
+                if (read is not null) Validate(o, read, paths);
                 WorldReadPrepare.Start(o, WorldReadPrepare.SettingsFor(Array.Empty<string>(), Shell.Launcher.WorkFolder));   // its world-read files, beside the index (WorldReadPrepare.cs)
                 say?.Report($"reading {paths.Count} plugin(s) of {o.Label}");
                 var corpus = Program.Corpus();
@@ -172,4 +178,26 @@ internal static class LoadOrderIndexes
             return task;
         }
     }
+
+    /// <summary>A candidate's full resolve (<see cref="PathsOf(LoadOrderSpec, HarnessShared.CandidateFile?)"/>: its legality, and
+    /// the hashing that needs) on the candidate as the caller read it: refused in Resolve's sentence, or in one sentence when
+    /// its files changed between the caller's mapping (<paramref name="paths"/>) and this read.</summary>
+    static void Validate(LoadOrderSpec o, HarnessShared.CandidateFile read, IReadOnlyList<string> paths)
+    {
+        if (!PathsOf(o, read).SequenceEqual(paths, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"the files of {o.Label} changed on disk while it was read, so open it again.");
+    }
+
+    /// <summary>CB1-1: a kept index whose plugin files a NEWLY READ candidate maps to. The mapping is not validation: a name
+    /// listed twice or one no folder provides drops out of it, and the base profile is not in the key, so the candidate is
+    /// validated (<see cref="Validate"/>, off the caller's thread, as a new build's) before the kept index is handed back; a
+    /// refusal is the returned task's. Only a validated reading gets the new stamp, so a refused candidate is read and refused
+    /// again on the next lookup, never answered by the cheap same-stamp hit.</summary>
+    static Task<WorldIndex> ValidatedHit(LoadOrderSpec o, HarnessShared.CandidateFile read, IReadOnlyList<string> paths, Kept hit, string? stamp) =>
+        Task.Run(async () =>
+        {
+            Validate(o, read, paths);
+            hit.Stamp = stamp;
+            return await hit.Index.ConfigureAwait(false);
+        });
 }

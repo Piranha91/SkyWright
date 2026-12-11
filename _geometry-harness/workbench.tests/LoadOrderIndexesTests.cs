@@ -271,5 +271,84 @@ public sealed class LoadOrderIndexesTests : IDisposable
         Assert.Equal("A.esp", Winner(index));
     }
 
+    /// <summary>CB1-1: the candidate [Base.esm, A.esp, C.esp] is warmed through <c>For</c>; then the SAME file is rewritten by
+    /// <paramref name="rewrite"/> and its write time advanced 5 s, so its names still map to the same three files. Returns the
+    /// sentence the direct validator (<see cref="LoadOrderIndexes.PathsOf(LoadOrderSpec)"/>, the one owner) refuses the
+    /// rewritten candidate with, and what the second <c>For</c> gave: its refusal, or what it returned instead.</summary>
+    async Task<(string Expected, string Got)> WarmThenRewrite(Action<string> rewrite)
+    {
+        var path = Candidate("Base.esm", "A.esp", "C.esp");
+        var spec = Spec(path);
+        var first = LoadOrderIndexes.For(spec);
+        var kept = await first;
+        rewrite(path);
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddSeconds(5));
+        var direct = Record.Exception(() => LoadOrderIndexes.PathsOf(spec));
+        Assert.True(direct is InvalidOperationException, $"the direct validator did not refuse the rewritten candidate: {direct?.GetType().Name ?? "no refusal"}");
+        var second = LoadOrderIndexes.For(spec);
+        var refused = await Record.ExceptionAsync(() => second);
+        if (refused is not null) return (direct!.Message, refused.Message);
+        var index = await second;
+        return (direct!.Message, $"no refusal: For returned {(ReferenceEquals(first, second) ? "the same task" : "a task")} whose index is "
+            + $"{(ReferenceEquals(kept, index) ? "the old one" : "another")}, plugins [{string.Join(", ", index.Plugins)}]");
+    }
+
+    [Fact]
+    public async Task CB1_1a_a_kept_candidate_rewritten_to_list_a_plugin_twice_is_refused_as_PathsOf_refuses_it()
+    {
+        var (expected, got) = await WarmThenRewrite(_ => Candidate("Base.esm", "A.esp", "C.esp", "A.esp"));
+        Assert.Equal(expected, got);
+    }
+
+    [Fact]
+    public async Task CB1_1b_a_kept_candidate_rewritten_to_name_a_missing_plugin_is_refused_as_PathsOf_refuses_it()
+    {
+        var (expected, got) = await WarmThenRewrite(_ => Candidate("Base.esm", "A.esp", "C.esp", "Missing.esp"));
+        Assert.Equal(expected, got);
+    }
+
+    [Fact]
+    public async Task CB1_1c_a_kept_candidate_rewritten_for_another_base_profile_is_refused_as_PathsOf_refuses_it()
+    {
+        var (expected, got) = await WarmThenRewrite(path => Retry(() =>
+            new CandidateFile(ConfigurationIdentity.CurrentSchema, "test", "WrongProfile", new[] { "Base.esm", "A.esp", "C.esp" }, null, Array.Empty<string>(), null).Write(path)));
+        Assert.Equal(expected, got);
+    }
+
+    /// <summary>CB1-1 CONTROL (green before and after the fix): an unchanged valid candidate is a hit that reads no order and
+    /// hashes nothing on the caller.</summary>
+    [Fact]
+    public async Task CB1_1d_control_an_unchanged_candidate_is_a_hit_with_no_order_read_and_no_hash_on_the_caller()
+    {
+        var spec = Spec(Candidate("Base.esm", "A.esp", "C.esp"));
+        var first = LoadOrderIndexes.For(spec);
+        await first;
+        int reads = LoadOrderIndexes.OrderReadsHere, hashes = HarnessOrderCli.HashesHere;
+        var again = LoadOrderIndexes.For(spec);
+        Assert.Equal(0, LoadOrderIndexes.OrderReadsHere - reads);
+        Assert.Equal(0, HarnessOrderCli.HashesHere - hashes);
+        Assert.Same(first, again);
+    }
+
+    /// <summary>CB1-1 CONTROL (green before and after the fix): the candidate rewritten with the same content and a newer write
+    /// time is read again (one order read, no hash on the caller) and ends as the same index; the next lookup is a hit again.</summary>
+    [Fact]
+    public async Task CB1_1e_control_a_candidate_rewritten_with_the_same_content_ends_as_the_same_index()
+    {
+        var path = Candidate("Base.esm", "A.esp", "C.esp");
+        var spec = Spec(path);
+        var kept = await LoadOrderIndexes.For(spec);
+        Candidate("Base.esm", "A.esp", "C.esp");
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddSeconds(5));
+        int reads = LoadOrderIndexes.OrderReadsHere, hashes = HarnessOrderCli.HashesHere;
+        var second = LoadOrderIndexes.For(spec);
+        Assert.Equal(1, LoadOrderIndexes.OrderReadsHere - reads);
+        Assert.Equal(0, HarnessOrderCli.HashesHere - hashes);
+        Assert.Same(kept, await second);
+        reads = LoadOrderIndexes.OrderReadsHere;
+        Assert.Same(kept, await LoadOrderIndexes.For(spec));
+        Assert.Equal(0, LoadOrderIndexes.OrderReadsHere - reads);
+    }
+
     public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 }
