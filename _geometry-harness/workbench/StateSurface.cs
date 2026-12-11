@@ -173,7 +173,7 @@ internal sealed class LiveSurface : IWorkbenchSurface
     {
         Shell.OpenFindingRow(row);
         return Shell.SwitchClock is not null
-            ? $"finding {row.Rank} is in cell {row.Row.Cell}, which is not loaded: the window is rebuilding the scene for it; read the state again in a minute."
+            ? NotLoaded($"finding {row.Rank}", row.Row.Cell)
             : $"opened finding {row.Rank} ({row.Row.CheckId}) at {row.Row.RefKey}: " + (Shell.LastLanding ?? Shell.BannerText);
     }
 
@@ -181,7 +181,12 @@ internal sealed class LiveSurface : IWorkbenchSurface
     {
         Shell.OpenRow(row);
         return Shell.SwitchClock is not null
-            ? $"conflict {row.Rank} is in cell {row.Row.Cell}, which is not loaded: the window is rebuilding the scene for it; read the state again in a minute."
+            ? NotLoaded($"conflict {row.Rank}", row.Row.Cell)
             : $"opened conflict {row.Rank} ({row.Row.Kind}, {row.Row.A} / {row.Row.B}): " + (Shell.LastLanding ?? Shell.BannerText);
     }
+
+    /// <summary>P2-1: a row whose scene is being rebuilt; a row naming no cell (a navmesh row) is not said to be "in cell ".</summary>
+    static string NotLoaded(string what, string? cell) =>
+        (string.IsNullOrEmpty(cell) ? $"{what}'s cell is not loaded" : $"{what} is in cell {cell}, which is not loaded")
+        + ": the window is rebuilding the scene for it; read the state again in a minute.";
 }
