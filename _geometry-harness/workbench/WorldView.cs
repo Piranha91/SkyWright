@@ -275,10 +275,10 @@ internal static class WorldView
         return t;
     }
 
-    static void Say(Func<string> act)
+    static void Say(Func<string> act, OpenTicket? ticket = null)
     {
-        try { Shell.SetBanner(act()); }
-        catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
+        try { var said = act(); if (ticket?.IsCurrent != false) Shell.SetBanner(said); }
+        catch (InvalidOperationException ex) { if (ticket?.IsCurrent != false) Shell.SetBanner(ex.Message); }
     }
 
     /// <summary>The tab's top line: <paramref name="s"/>, short, and a dim "?" whose tooltip holds <paramref name="more"/>
@@ -492,25 +492,26 @@ internal static class WorldView
     };
 
     /// <summary>Ask for a cell's scene on the browsed load order.</summary>
-    internal static string OpenCell(string cellKey, string? landOn)
+    internal static string OpenCell(string cellKey, string? landOn, OpenTicket? ticket = null)
     {
+        var mine = ticket ?? SceneDirector.BeginOpen();
         var (x, order) = Need();
         // the map marks the cell however it was asked for (the tree, a search, the map, a state tool)
         if (x.Cells.FirstOrDefault(c => string.Equals(c.Key, cellKey, StringComparison.OrdinalIgnoreCase)) is { Worldspace: { } world, GridX: { } gx, GridY: { } gy })
             ShowMap(world, (gx, gy));
         int gen = ++_pickGeneration;
-        long mine = SceneDirector.NewIntent();   // RC1c-1: numbered when asked; anything opened during the read stands
+
         var ui = Dispatcher.CurrentDispatcher;
         // that the cell reads on this load order is checked from its records (a moment), off the window's thread
         x.ObjectsOfAsync(cellKey, CancellationToken.None).ContinueWith(r => ui.BeginInvoke(() =>
         {
-            if (gen != _pickGeneration || SceneDirector.Intent != mine) return;
+            if (gen != _pickGeneration || !mine.IsCurrent) return;
             Say(() =>
             {
                 if (r.IsFaulted) throw new InvalidOperationException($"cell {cellKey} could not be read: {r.Exception!.GetBaseException().Message}");
                 Shell.PartnerFor = null; Shell.SceneCaption = null;
-                return SceneDirector.Request(new SceneRequest(order, cellKey, landOn, landOn is null ? "the World tab's cell" : $"to show {landOn}"));
-            });
+                return SceneDirector.Request(new SceneRequest(order, cellKey, landOn, landOn is null ? "the World tab's cell" : $"to show {landOn}"), ticket: mine);
+            }, mine);
         }), TaskScheduler.Default);
         return $"opening cell {cellKey}";
     }
@@ -519,26 +520,27 @@ internal static class WorldView
 
     static string OpenObject(ObjectRow o)
     {
+        var mine = SceneDirector.BeginOpen();
         var (x, _) = Need();
         if (o.Type is "NAVM" or "LAND")
         {
             // a navmesh or landscape record is not an object the camera lands on: its cell is opened
             var where = x.Locate(o.Key)?.Cell ?? throw new InvalidOperationException($"{o.Key} is not filed under a cell in this load order.");
-            return OpenCell(where, null);
+            return OpenCell(where, null, mine);
         }
         if (o.Deleted) throw new InvalidOperationException($"{o.Key} is deleted by {o.Winner}, so no scene draws it.");
         int gen = ++_pickGeneration;
-        long mine = SceneDirector.NewIntent();   // RC1c-1: numbered when asked; anything opened during the read stands
+
         var ui = Dispatcher.CurrentDispatcher;
         Task.Run(() => x.OpenableCellOf(o.Key)).ContinueWith(r => ui.BeginInvoke(() =>
         {
-            if (gen != _pickGeneration || SceneDirector.Intent != mine) return;
+            if (gen != _pickGeneration || !mine.IsCurrent) return;
             Say(() =>
             {
                 if (r.IsFaulted) throw new InvalidOperationException($"{o.Key} could not be read: {r.Exception!.GetBaseException().Message}");
                 var cell = r.Result ?? throw new InvalidOperationException($"{o.Key} is filed in a persistent cell and its position falls in no cell of its worldspace, so there is no cell to open for it.");
-                return OpenCell(cell, o.Key);
-            });
+                return OpenCell(cell, o.Key, mine);
+            }, mine);
         }), TaskScheduler.Default);
         return $"finding the cell {o.Key} stands in";
     }
@@ -550,15 +552,16 @@ internal static class WorldView
     /// <summary>Open whatever a FormKey names in the browsed load order: a cell, or the cell of a record with the camera on it.</summary>
     internal static string PickKey(string key)
     {
+        var mine = SceneDirector.BeginOpen();
         var (x, _) = Need();
         var at = x.Locate(key) ?? throw new InvalidOperationException($"{key} is not a record of this load order.");
-        if (at.IsCell) { Reveal(at.Key); return OpenCell(at.Key, null); }
+        if (at.IsCell) { Reveal(at.Key); return OpenCell(at.Key, null, mine); }
         if (at.Cell is null) throw new InvalidOperationException($"{key} is a {at.RecordType} record, which is not in any cell, so there is nothing to show.");
         _revealObject = at.Key;
         Reveal(at.Cell);
-        if (at.RecordType is "NAVM" or "LAND") return OpenCell(at.Cell, null);
+        if (at.RecordType is "NAVM" or "LAND") return OpenCell(at.Cell, null, mine);
         var open = x.OpenableCellOf(at.Key) ?? throw new InvalidOperationException($"{key} is filed in a persistent cell and its position falls in no cell of its worldspace, so there is no cell to open for it.");
-        return OpenCell(open, at.Key);
+        return OpenCell(open, at.Key, mine);
     }
 
     // ---- search -------------------------------------------------------------------------------------------------------
