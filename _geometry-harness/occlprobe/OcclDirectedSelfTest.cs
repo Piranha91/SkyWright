@@ -169,6 +169,47 @@ static class OcclDirectedSelfTest
         var boxChains = new OcclusionChains();
         boxChains.Add(plane, P(primitive with { Kind = OcclusionPrimitiveKind.Box, Bounds = new(2000, 2000, 1000) })); boxChains.Add(content, c);
         check("DV12 Box search is bounded at twenty-four proposals", Run(input: boxChains).Proposed == 24, "two axes, not a world fill");
+        // Gaze order (O2-1). Plane: 2000 wide PortalBox at (0, 1000), face normal +Y; eyes on the -Y side
+        // (bearings 135, 180, 225) see through it to y = 2000. Expected gaze, worked by hand: the sphere nearest the
+        // eye in plan among those inside the shadow; with none inside (the +Y eyes), the plane centre.
+        var left = new SphereBound(new(-300, 2000, 0), 20); var right = new SphereBound(new(500, 2000, 0), 20);
+        var leftFirst = Run(shapes: _ => new[] { left, right });
+        var rightFirst = Run(shapes: _ => new[] { right, left });
+        Vector3 Expected(float? bearing) => bearing switch
+        {
+            135f => new(500, 2000, StationRule.EyeHeight),
+            180f or 225f => new(-300, 2000, StationRule.EyeHeight),
+            _ => new(0, 1000, StationRule.EyeHeight),
+        };
+        string Gazes(OcclDirectedPair pair) => string.Join(" ", pair.Views.Select(v => $"{v.Pose.RingBearingDeg}:{v.Pose.LookAt.X},{v.Pose.LookAt.Y}"));
+        check("DV13 gaze does not depend on the order the shapes are listed", leftFirst.Proposed == 12
+            && leftFirst.Views.All(v => v.Pose.LookAt == Expected(v.Pose.RingBearingDeg))
+            && rightFirst.Views.All(v => v.Pose.LookAt == Expected(v.Pose.RingBearingDeg))
+            && leftFirst.Views.Select(v => (v.Id, v.Pose.Eye, v.Pose.LookAt)).SequenceEqual(rightFirst.Views.Select(v => (v.Id, v.Pose.Eye, v.Pose.LookAt))),
+            $"listed left first: {Gazes(leftFirst)} | right first: {Gazes(rightFirst)}");
+        // A tie: plane moved to x = 4096, where the face-on (bearing 180) eye's x is exactly 4096 in float, so the
+        // spheres at x = 3796 and 4396 are exactly 300 away in plan; the tie goes to the smaller x, then the smaller y.
+        var tieChains = new OcclusionChains();
+        tieChains.Add(plane, P(primitive with { Position = new(4096, 1000, 0) })); tieChains.Add(content, c);
+        var tieLow = new SphereBound(new(3796, 2000, 0), 20); var tieHigh = new SphereBound(new(4396, 2000, 0), 20);
+        var lowFirst = Run(input: tieChains, shapes: _ => new[] { tieLow, tieHigh }).Views.Where(v => v.Pose.RingBearingDeg == 180f).ToArray();
+        var highFirst = Run(input: tieChains, shapes: _ => new[] { tieHigh, tieLow }).Views.Where(v => v.Pose.RingBearingDeg == 180f).ToArray();
+        var tieGaze = new Vector3(3796, 2000, StationRule.EyeHeight);
+        check("DV14 a tie in plan distance goes to (3796, 2000) in either order", lowFirst.Length == 2 && highFirst.Length == 2
+            && lowFirst.Concat(highFirst).All(v => v.Pose.Eye.X == 4096f && v.Pose.LookAt == tieGaze),
+            $"low first: {string.Join(" ", lowFirst.Select(v => v.Pose.LookAt))} | high first: {string.Join(" ", highFirst.Select(v => v.Pose.LookAt))}");
+        // Control: a caller that asks for no directed target keeps its gaze (the plane centre, or the gaze it gives).
+        var legacyGeometry = OcclDirectedViews.Geometry(plane, primitive, "world", "cell");
+        var legacyBounds = new[] { new ContentBound(content.ToString(), left), new ContentBound(content.ToString(), right) };
+        float[] legacyK = { 0.5f, 1f }, legacyLaterals = { 0f }, legacyBearings = { 0f, 45f, 135f, 180f, 225f, 315f };
+        var centred = StationRule.ComposeObserving(legacyGeometry, "legacy", (_, _) => env, legacyBounds,
+            kValues: legacyK, laterals: legacyLaterals, bearingsDeg: legacyBearings);
+        var given = StationRule.ComposeObserving(legacyGeometry, "legacy", (_, _) => env, legacyBounds,
+            kValues: legacyK, laterals: legacyLaterals, bearingsDeg: legacyBearings, gazeAt: new Vector2(123.25f, 4567.5f));
+        check("DV15 control: a caller without a directed target keeps its gaze", centred.Poses.Count == 12 && given.Poses.Count == 12
+            && centred.Poses.All(p => p.LookAt == new Vector3(0, 1000, StationRule.EyeHeight))
+            && given.Poses.All(p => p.LookAt == new Vector3(123.25f, 4567.5f, StationRule.EyeHeight)),
+            $"centred {string.Join(" ", centred.Poses.Select(p => p.LookAt).Distinct())}; given {string.Join(" ", given.Poses.Select(p => p.LookAt).Distinct())}");
 
         var worldKey = FormKey.Factory("000900:Graph.esm");
         var nearKey = FormKey.Factory("000901:Graph.esm");

@@ -51,10 +51,13 @@ an explicit deletion still establishes absence. A deleted enable parent cannot i
 `--audit-records keys.txt` exports only the bounded record/parent chains and needs no rule or models. Both audit modes
 share the same record reader. `--self-test` checks parsing and refusals without game data; engine tests own the rule.
 
-The directed-view provider uses policy `occlusion-directed-observing/1`: k = [0.5, 1], lateral = [0], and bearings =
+The directed-view provider uses policy `occlusion-directed-observing/2`: k = [0.5, 1], lateral = [0], and bearings =
 [0, 45, 135, 180, 225, 315] degrees. That gives twelve PortalBox or twenty-four Box proposals per pair. The existing
-observing composer supplies physical floor, water, eye height and level gaze; the optional target XY changes where
-the camera looks while preserving its height. Each proposal keeps a stable id and its composition, station or
+observing composer supplies physical floor, water, eye height and level gaze; the target XY changes where
+the camera looks while preserving its height. At each eye the camera looks at the content shape inside the plane's
+shadow that is nearest in plan (a tie goes to the smaller x, then the smaller y), so the order the model lists its
+shapes in cannot change a view; with none inside, a one-shape content keeps that shape as its target and a
+many-shape content looks at the plane's centre. Policy `/1` aimed at the first listed shape; its checkpoints refuse. Each proposal keeps a stable id and its composition, station or
 attribution outcome. A finite search without a witness is not evidence that every possible view is clear.
 
 `--directed request.json --occlusion-rule rule.json --out result.json` connects this provider to live prepared inputs.

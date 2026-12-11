@@ -18,7 +18,8 @@ sealed record OcclDirectedPair(string Policy, string? FactsRefusal, IReadOnlyLis
 /// not visibility findings or exhaustive negatives. One pair is bounded before looking at held-out cases.</summary>
 static class OcclDirectedViews
 {
-    internal const string Policy = "occlusion-directed-observing/1";
+    // /2: with two or more shapes the camera looks at the nearest shape in the shadow, not at the first listed.
+    internal const string Policy = "occlusion-directed-observing/2";
     internal const int MaximumProposals = 24;
     static readonly float[] K = { 0.5f, 1f }, Laterals = { 0f }, Bearings = { 0f, 45f, 135f, 180f, 225f, 315f };
 
@@ -61,7 +62,6 @@ static class OcclDirectedViews
             return new(Policy, OcclusionAttribution.ModelUnread, Array.Empty<OcclDirectedView>());
         var geometry = Geometry(plane, primitive, worldspace, cell);
         var bounds = spheres.Select(s => new ContentBound(content.ToString(), s)).ToArray();
-        var aim = new Vector2(spheres[0].Center.X, spheres[0].Center.Y);
         var unread = new Dictionary<int, string>();
         int environmentReads = 0;
         StationEnvironment Read(float x, float y)
@@ -78,7 +78,8 @@ static class OcclDirectedViews
             }
         }
         var composed = StationRule.ComposeObserving(geometry, Policy, Read, bounds,
-            kValues: K, laterals: Laterals, bearingsDeg: Bearings, gazeAt: aim);
+            kValues: K, laterals: Laterals, bearingsDeg: Bearings,
+            gazeAt: spheres.Count == 1 ? new Vector2(spheres[0].Center.X, spheres[0].Center.Y) : null, directedTarget: true);
         if (!composed.Closes || composed.Poses.Count != composed.Composed || environmentReads != composed.Composed)
             throw new InvalidDataException("The directed station accounting does not close; inspect the station rule before continuing.");
         var rows = new List<OcclDirectedView>(composed.Composed);
