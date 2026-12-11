@@ -168,6 +168,120 @@ internal static class SelfTestOcclusion
             return BundleControl(f, ledger, receipt);
         });
         ContinuationCases(Case);
+        BesideCases(Case);
+    }
+
+    /// <summary>What a continued occlusion check did when it ran beside another check (O4-2).</summary>
+    sealed class Beside
+    {
+        internal int Runs;
+        internal bool MetEarlierFiles;
+        internal readonly List<string> Outs = [];
+        internal PyDict? Receipt;
+    }
+
+    /// <summary>Continues the fixture's check through the executor's own RunChild while another check's child runs beside
+    /// it (GroupRun, as `run --together` does). No probe runs. The stand-in child does what occlprobe does with its files:
+    /// it makes OUT.rule.json and OUT.scope.json as new files, and when either is already there it fails with exit 2 and
+    /// occlprobe's sentence for that; otherwise <paramref name="act"/> (the run's number, its --out) writes what the case
+    /// says and gives the exit code and the line of the log.</summary>
+    static Beside RunBeside(Fixture f, Ledger ledger, Func<int, string, (int Exit, string Said)> act)
+    {
+        var b = new Beside();
+        Revalidate.Run(f.Root, f.Plan, ledger);
+        var ex = new Executor(f.Root, f.Plan, ledger, true);
+        List<string>? args = null, outputs = null;
+        GenericRows.Build(ex, f.Check, f.Arm, (a, o, _) => { args = a; outputs = o; }, null);
+        if (args is null || outputs is null) throw new InvalidOperationException("the continuation was not planned");
+        ex.RunJob = job =>
+        {
+            if (job.Id == "other") { Thread.Sleep(600); return new ChildResult(job.Id, 0, 0.6, null, 1); }
+            int run = Interlocked.Increment(ref b.Runs);
+            string @out = job.Argv[job.Argv.ToList().IndexOf("--out") + 1];
+            lock (b.Outs) b.Outs.Add(@out);
+            Thread.Sleep(150);
+            int exit; string said; bool made = true;
+            try
+            {
+                foreach (string file in new[] { @out + ".rule.json", @out + ".scope.json" })
+                    using (new FileStream(file, FileMode.CreateNew)) { }
+            }
+            catch (IOException error)
+            {
+                made = false; b.MetEarlierFiles = true;
+                Console.Out.WriteLine("   stand-in: " + error.Message);
+            }
+            (exit, said) = made ? act(run, @out) : (2, "occlprobe: the check failed; correct the inputs and retry: a file of this check already exists.");
+            Directory.CreateDirectory(ex.Logs);
+            File.WriteAllText(Path.Combine(ex.Logs, job.Id + ".txt"), said + Environment.NewLine);
+            return new ChildResult(job.Id, exit, 0.15, null, run);
+        };
+        var other = new PyDict { ["checkId"] = "other", ["adapter"] = new PyDict { ["kind"] = "probe-emit", ["exe"] = "otherprobe" } };
+        var saved = GroupRun.FreeGB;
+        GroupRun.FreeGB = () => 1000;
+        try
+        {
+            GroupRun.Run(ex, [[f.Check, other]], check =>
+            {
+                if (ReferenceEquals(check, other)) ex.Launch(new ChildJob("other", ["stand-in", "other"]));
+                else b.Receipt = ex.RunChild(f.Check, f.Arm, null, args, outputs);
+            }, _ => 1);
+        }
+        finally { GroupRun.FreeGB = saved; }
+        return b;
+    }
+
+    static string RecordedLog(Fixture f, PyDict? receipt) =>
+        receipt?.Get("log") is string log && File.Exists(PyPath.Join(f.Root, log)) ? File.ReadAllText(PyPath.Join(f.Root, log)).Trim() : "(no log recorded)";
+
+    static void BesideCases(Action<string, Func<string?>> Case)
+    {
+        // the two lines are occlprobe's own (OcclCheck.cs): the stand-in prints them, the executor never reads them
+        const string OutOfTime = "occlprobe: The time allowed ran out before the check could pick up its earlier results again; those results are kept, so run the check again or give it more time.";
+        Case("occlusion beside others: a continuation stopped with its earlier results kept is not run again on its own", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            var marker = first.Get(OcclusionRun.ContinuationKey);
+            string checkpoint = OcclusionCheckReport.ResolveArtifact(f.Primary, f.Report.Checkpoint!);
+            byte[] before = File.ReadAllBytes(checkpoint);
+            // exit 4: occlprobe's code for such a stop (DS48 to DS54 show the probe gives it)
+            var b = RunBeside(f, ledger, (_, _) => (4, OutOfTime));
+            var entry = ledger.Entry(OcclusionRun.Id, "baseline", null)!;
+            string status = Ev.Str(entry.Get("status")), recorded = RecordedLog(f, b.Receipt);
+            bool markerKept = marker is not null && Ev.Eq(entry.Get(OcclusionRun.ContinuationKey), marker);
+            bool checkpointKept = before.SequenceEqual(File.ReadAllBytes(checkpoint));
+            return b.Runs == 1 && recorded == OutOfTime && markerKept && checkpointKept ? null
+                : $"ran {b.Runs} time(s), is {status}, marker kept {markerKept}, checkpoint kept {checkpointKept}, recorded log: {recorded}";
+        });
+        Case("occlusion beside others: a continuation whose program failed runs again on its own, in a place of its own", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, _) = f.Start();
+            var done = f.Report with { SearchFinished = true, Stop = "finite search completed", Coverage = new(true, 2, 2, 1, 0, true, 0, 0, 0, 0, 0) };
+            var b = RunBeside(f, ledger, (run, @out) =>
+            {
+                if (run == 1) return (2, "occlprobe: the check failed; correct the inputs and retry: a fixture fault while another check ran.");
+                File.WriteAllText(@out, JsonSerializer.Serialize(done, OcclusionCheckReport.Json));
+                return (0, "occlprobe: finite search completed");
+            });
+            string status = Ev.Str(ledger.Entry(OcclusionRun.Id, "baseline", null)!.Get("status"));
+            bool firstFilesKept = b.Outs.Count > 0 && File.Exists(b.Outs[0] + ".rule.json") && File.Exists(b.Outs[0] + ".scope.json");
+            string result = b.Receipt is null ? "(no receipt)" : Ev.Str(Ev.Items(b.Receipt.Get("outputs")).Select(PyValue.Dict).Select(o => o.Get("path")).FirstOrDefault());
+            return b.Runs == 2 && !b.MetEarlierFiles && status == "completed" && firstFilesKept
+                && b.Outs[0] != b.Outs[1] && result == PyPath.RelTo(f.Root, b.Outs[1]) ? null
+                : $"ran {b.Runs} time(s), the second met the first's files {b.MetEarlierFiles}, is {status}, the first's files kept {firstFilesKept}, result {result}, recorded log: {RecordedLog(f, b.Receipt)}";
+        });
+        Case("occlusion beside others, control: a continuation that ends well beside another check runs once", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, _) = f.Start();
+            var done = f.Report with { SearchFinished = true, Stop = "finite search completed", Coverage = new(true, 2, 2, 1, 0, true, 0, 0, 0, 0, 0) };
+            var b = RunBeside(f, ledger, (_, @out) =>
+            {
+                File.WriteAllText(@out, JsonSerializer.Serialize(done, OcclusionCheckReport.Json));
+                return (0, "occlprobe: finite search completed");
+            });
+            string status = Ev.Str(ledger.Entry(OcclusionRun.Id, "baseline", null)!.Get("status"));
+            return b.Runs == 1 && status == "completed" ? null : $"ran {b.Runs} time(s), is {status}, recorded log: {RecordedLog(f, b.Receipt)}";
+        });
     }
 
     static void ContinuationCases(Action<string, Func<string?>> Case)

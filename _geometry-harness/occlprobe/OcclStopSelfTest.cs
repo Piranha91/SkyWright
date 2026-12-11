@@ -27,14 +27,14 @@ static class OcclStopSelfTest
         string earlier = Path.Combine(dir, "normal-check.json");
         string checkpoint = OcclusionCheckReport.ResolveArtifact(earlier, OcclusionCheckReport.Read(earlier).Checkpoint!);
         byte[] before = File.ReadAllBytes(checkpoint);
-        void Case(string name, string file, string resume, byte[] resumeBytes, string line, Action arm)
+        void Case(string name, string file, string resume, byte[] resumeBytes, int exit, string line, Action arm, double allowance = 120)
         {
             string output = Path.Combine(dir, file);
             (int Exit, string Said) got;
             try
             {
                 arm();
-                got = Reported("the check", () => OcclCheck.Write(cfg, mods, assets, rule, output, new[] { "Search.esp" }, 120, resume,
+                got = Reported("the check", () => OcclCheck.Write(cfg, mods, assets, rule, output, new[] { "Search.esp" }, allowance, resume,
                     Stopwatch.StartNew(), options));
             }
             finally
@@ -43,28 +43,32 @@ static class OcclStopSelfTest
                 OcclDirectedSearch.MemoryLimitForTest = null;
             }
             bool kept = resumeBytes.SequenceEqual(File.ReadAllBytes(resume));
-            check(name, got == (2, line) && !File.Exists(output) && kept,
+            check(name, got == (exit, line) && !File.Exists(output) && kept,
                 $"exit {got.Exit}, report written {File.Exists(output)}, earlier checkpoint unchanged {kept}, said: {got.Said}");
         }
+        // Exit 4 (O4-2): a stop that kept the earlier results, which the controller tells from a failure by that code.
         // The stop: the search's own stop is requested after the first of two saved pairs, as its timer does when the
         // allowance ends (neither the cancel key nor the memory check asked for it).
         Case("DS48 a continuation out of time inside the search says so plainly and keeps the earlier checkpoint", "stop-time.json",
-            checkpoint, before, OutOfTime,
+            checkpoint, before, 4, OutOfTime,
             () => OcclDirectedSearch.AfterReplayedPairForTest = (count, stop) => { if (count == 1) stop.Cancel(); });
         // The stop: the real memory check against a limit of zero bytes, at the search's first look.
         Case("DS49 a continuation over its memory limit says so plainly and keeps the earlier checkpoint", "stop-memory.json",
-            checkpoint, before,
+            checkpoint, before, 4,
             "occlprobe: The check reached its memory limit before it could pick up its earlier results again; those results are kept, so run the check again.",
             () => OcclDirectedSearch.MemoryLimitForTest = 0);
         // The stop: the search's own cancel-key action, called after the first of two saved pairs in place of Ctrl+C.
         Case("DS50 a cancelled continuation says nothing was lost and keeps the earlier checkpoint", "stop-cancel.json",
-            checkpoint, before,
+            checkpoint, before, 4,
             "occlprobe: The check was stopped before it could pick up its earlier results again; nothing was lost, so run the check again to continue.",
             () => OcclDirectedSearch.CancelKeyAfterReplayedPairForTest = (count, press) => { if (count == 1) press(); });
+        // No stand-in: the allowance itself is spent before the check has rebuilt what it searches (O1's stop).
+        Case("DS54 a continuation out of time before the search starts ends with the same sentence and exit code", "stop-early.json",
+            checkpoint, before, 4, OutOfTime, () => { }, allowance: double.Epsilon);
         // Control: a checkpoint of other inputs (the geometry search's, from another configuration) is an input fault.
         string foreign = Path.Combine(dir, "interrupted.jsonl");
         Case("DS52 control: a checkpoint of other inputs keeps the correct-the-inputs wording", "stop-foreign.json",
-            foreign, File.ReadAllBytes(foreign),
+            foreign, File.ReadAllBytes(foreign), 2,
             "occlprobe: the check failed; correct the inputs and retry: The directed checkpoint belongs to different inputs or code; start a new search.",
             () => { });
     }
@@ -80,7 +84,7 @@ static class OcclStopSelfTest
             Array.Empty<string>(), double.Epsilon, interrupted, Stopwatch.StartNew()));
         bool kept = before.SequenceEqual(File.ReadAllBytes(interrupted));
         check("DS53 a continuation whose allowance is spent says so plainly through the search's own entry",
-            timed == (2, OutOfTime) && !File.Exists(expired) && kept,
+            timed == (4, OutOfTime) && !File.Exists(expired) && kept,
             $"exit {timed.Exit}, summary written {File.Exists(expired)}, earlier checkpoint unchanged {kept}, said: {timed.Said}");
 
         // The restore guard. Stand-in: a hand-written checkpoint under the geometry search's own binding whose first pair

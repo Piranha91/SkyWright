@@ -392,7 +392,15 @@ public sealed class Executor
             () => FailedByExit(Validator.Validate(check, arm, part, adapter, res.ExitCodeUnsigned, Ev.Exists(log) ? Ev.ReadText(log) : "",
                 Ev.Eq(PyValue.Truthy(adapter.Get("output")) ? adapter["output"] : "conflict-file", "text") && Ev.Exists(log) ? [log, .. outputs] : outputs,
                 pre, started, remember: false)),
-            () => { startedIso = EvalStore.UtcNow(); started = (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds; });
+            () =>
+            {
+                startedIso = EvalStore.UtcNow(); started = (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds;
+                // an occlusion check makes its files as new ones, so its run on its own gets a place of its own (the job
+                // runs this same command line): the failed run's files stay, and are not in its way
+                if (!OcclusionRun.Applies(check, adapter)) return;
+                OcclusionRun.OwnSegment(argv, outputs);
+                foreach (string p in outputs) pre.TryAdd(p, Hashing.Sha256FileOrNull(p));
+            });
         if (StoppedNow(res)) return null;   // stopped during its run on its own
         if (!string.IsNullOrEmpty(res.Stopped))
         {

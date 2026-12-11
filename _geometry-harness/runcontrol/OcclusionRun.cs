@@ -84,9 +84,30 @@ internal static class OcclusionRun
         }
         // A failed child may have left a checkpoint or render directory before publishing its primary result.
         // Every invocation uses a fresh segment path, so neither an accepted nor interrupted segment is overwritten.
-        string original = Path.GetFullPath(argv[at]);
-        argv[at] = Path.Combine(Path.GetDirectoryName(original)!, Path.GetFileNameWithoutExtension(original) + ".segment-" + Guid.NewGuid().ToString("N") + ".json");
+        argv[at] = Segment(argv[at]);
         return null;
+    }
+
+    static readonly System.Text.RegularExpressions.Regex SegmentSuffix = new(@"\.segment-[0-9a-f]{32}$");
+
+    // a segment path of its own beside `path`, which may itself be a segment's
+    static string Segment(string path)
+    {
+        string original = Path.GetFullPath(path);
+        return Path.Combine(Path.GetDirectoryName(original)!,
+            SegmentSuffix.Replace(Path.GetFileNameWithoutExtension(original), "") + ".segment-" + Guid.NewGuid().ToString("N") + ".json");
+    }
+
+    /// <summary>The place of a run on its own after a failure beside other checks: a new segment path in the command line
+    /// and in the outputs, so what the failed run left (its rule and scope files, a checkpoint) stays as it is and is not in
+    /// the new run's way. Nothing is deleted, and the checkpoint the run continues from is unchanged.</summary>
+    internal static void OwnSegment(List<string> argv, List<string> outputs)
+    {
+        int at = argv.IndexOf("--out") + 1;
+        string was = argv[at], now = Segment(was);
+        argv[at] = now;
+        for (int i = 0; i < outputs.Count; i++)
+            if (string.Equals(outputs[i], was, StringComparison.OrdinalIgnoreCase)) outputs[i] = now;
     }
 
     internal static List<string>? Outputs(PyDict plan, PyDict check, List<string> argv, string outDir)

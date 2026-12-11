@@ -296,6 +296,9 @@ public sealed class Validator
                 rej.Add(Rejection("occlusion-exit", "the exit code does not match the occlusion search completion"));
         }
         bool legalPartial = occlusionReport is { SearchFinished: false } && exitCode == 3;
+        // a continued occlusion check that stopped before it had its earlier results back says so by its exit code: its
+        // program did not fail, so it is not run again on its own, and the earlier results stay the ones to continue from
+        bool stoppedKept = occlusion && !produced && exitCode == OcclusionCheckReport.StoppedKeptExit;
 
         if (exitCode == 2 && refused && !produced && orderKind)
         {
@@ -310,6 +313,8 @@ public sealed class Validator
             if (failedExit) rej.Add(Rejection("exit-nonzero", $"exit code {exitCode}"));
         }
         else if (legalOmission || legalPartial) { }
+        else if (stoppedKept)
+            rej.Add(Rejection("occlusion-stopped-kept", "the check stopped before it had its earlier results back; they are kept, and continuing the check picks them up"));
         else if (failedExit)
             rej.Add(Rejection("exit-nonzero", $"exit code {exitCode}" + (omission != null ? $": {Ev.Str(omission["why"])}" : "")));
 

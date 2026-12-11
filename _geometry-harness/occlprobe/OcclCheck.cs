@@ -17,6 +17,9 @@ sealed class OcclContinuationOutOfTime() : IOException(Sentence)
 sealed class OcclContinuationStopped(string message, string sentence) : IOException(message)
 {
     internal string Sentence { get; } = sentence;
+    /// <summary>A stop (time, memory, the keyboard) ends with the code that says the earlier results are kept; results that
+    /// could not all be read back are a failure.</summary>
+    internal int ExitCode => Sentence == NotAllReadBack ? 2 : OcclusionCheckReport.StoppedKeptExit;
     internal const string OutOfMemory = "The check reached its memory limit before it could pick up its earlier results again; those results are kept, so run the check again.";
     internal const string Cancelled = "The check was stopped before it could pick up its earlier results again; nothing was lost, so run the check again to continue.";
     internal const string NotAllReadBack = "The check could not read back all of its earlier results; they are kept, so run the check again, and start a new check if it stops here again.";
@@ -38,8 +41,9 @@ static class OcclCheck
     internal static int Report(string what, Func<int> run, TextWriter error)
     {
         try { return run(); }
-        catch (OcclContinuationOutOfTime ex) { error.WriteLine("occlprobe: " + ex.Message); return 2; } // the inputs are not at fault
-        catch (OcclContinuationStopped ex) { error.WriteLine("occlprobe: " + ex.Sentence); return 2; }  // nor here
+        // the inputs are not at fault in these two; a stop that kept the earlier results says so by its exit code
+        catch (OcclContinuationOutOfTime ex) { error.WriteLine("occlprobe: " + ex.Message); return OcclusionCheckReport.StoppedKeptExit; }
+        catch (OcclContinuationStopped ex) { error.WriteLine("occlprobe: " + ex.Sentence); return ex.ExitCode; }
         catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or InvalidOperationException or WorldReadException)
         { error.WriteLine($"occlprobe: {what} failed; correct the inputs and retry: " + ex.Message); return 2; }
     }

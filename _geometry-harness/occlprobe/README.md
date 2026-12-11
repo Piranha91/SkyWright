@@ -94,7 +94,9 @@ of prior pairs or cache history; an unproved connection remains unassessed. No r
 
 The default `--allowance-seconds 120` includes setup. Cancellation and the 6 GiB process-memory allowance are cooperative:
 an in-flight decode or cold prepared read may finish before stopping. Mandatory final plugin/provider/byte verification
-also contributes to the reported total. Exit 3 means partial work; exit 130 means a handled user cancellation. A finite
+also contributes to the reported total. Exit 3 means partial work; exit 130 means a handled user cancellation; exit 4
+means a continued check stopped (time, memory, a stop from the keyboard) before it had its earlier results back, wrote no
+result and left those results as they were, to be continued again. A finite
 completed geometry search exits 0 even when individual pairs remain unassessed; the coverage block preserves those cases.
 None of these statuses establishes general game visibility or an exhaustive negative.
 

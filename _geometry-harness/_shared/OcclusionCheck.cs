@@ -35,6 +35,10 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
     };
     public bool CanContinue => Checkpoint is not null && !SearchFinished;
     public int ExitCode => SearchFinished ? 0 : 3;
+    /// <summary>occlprobe's exit code for a continued check that stopped (its time, its memory limit, a stop from the
+    /// keyboard) before it had its earlier results back: it wrote no result, and the earlier results stay the ones to
+    /// continue from. The controller reads it to tell such a stop from a failure of the program.</summary>
+    internal const int StoppedKeptExit = 4;
 
     internal static string ResolveArtifact(string report, string relative)
     {

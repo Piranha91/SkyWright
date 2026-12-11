@@ -209,6 +209,8 @@ internal static class CheckEnds
         ["rejected(refused)"] = "refused", ["rejected(illegal-configuration)"] = "load-order",
         ["rejected(wrong-targets)"] = "error", ["rejected(wrong-check)"] = "error", ["rejected(duplicate-receipt)"] = "error",
         ["rejected(occlusion-contract)"] = "error", ["rejected(occlusion-exit)"] = "error",
+        // a continued search that stopped before it had its earlier results back (Validator.cs, occlprobe's exit 4)
+        ["rejected(occlusion-stopped-kept)"] = "error",
         [Crashed] = Crashed,
         // the scan itself ended around it
         ["interrupted"] = ScanEnded, ["running"] = ScanEnded, [ScanEnded] = ScanEnded, ["planned"] = NotReached, [NotReached] = NotReached,
