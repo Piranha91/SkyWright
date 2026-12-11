@@ -179,5 +179,20 @@ public sealed class LoadOrderIndexesTests : IDisposable
         }
     }
 
+    /// <summary>M3d test 1 (RM3c-2): the first lookup of a candidate order hashes no plugin on the calling thread
+    /// (<see cref="HarnessOrderCli.HashesHere"/>, the count of plugin files the order reader hashed on this thread, does not
+    /// move across the call; the three plugins are new files, so the reader's store holds none of them), and the index it
+    /// hands back is the same answer as before: C.esp wins the contested static.</summary>
+    [Fact]
+    public async Task M3d_1_a_first_candidate_lookup_hashes_nothing_on_the_calling_thread()
+    {
+        var spec = Spec(Candidate("Base.esm", "A.esp", "C.esp"));
+        int before = HarnessOrderCli.HashesHere;
+        var first = LoadOrderIndexes.For(spec);
+        int hashed = HarnessOrderCli.HashesHere - before;
+        Assert.Equal(0, hashed);
+        Assert.Equal("C.esp", Winner(await first));
+    }
+
     public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 }

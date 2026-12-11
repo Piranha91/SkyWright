@@ -38,20 +38,20 @@ internal static class LoadOrderIndexes
         return files;
     }
 
-    /// <summary>M3c, a test seam: how many times <see cref="For"/> has read a load order (<see cref="PathsOf"/>) on this
+    /// <summary>M3c, a test seam: how many times <see cref="For"/> has read a load order (<see cref="ListedPathsOf"/>) on this
     /// thread. Per thread, so a test reads only its own calls.</summary>
     [ThreadStatic] static int _orderReadsHere;
     internal static int OrderReadsHere => _orderReadsHere;
 
     /// <summary>The load order's plugin files, winner last, read by the owner viewprobe reads them with: the profile's
     /// own lists, or the candidate order file resolved through that profile. Refused in one sentence.</summary>
-    internal static IReadOnlyList<string> PathsOf(LoadOrderSpec o)
+    internal static IReadOnlyList<string> PathsOf(LoadOrderSpec o) => PathsOf(o, null);
+
+    /// <summary><see cref="PathsOf(LoadOrderSpec)"/>; for a candidate, <paramref name="read"/> is the order file as a caller
+    /// already read it, resolved in place of the file as it is now.</summary>
+    static IReadOnlyList<string> PathsOf(LoadOrderSpec o, HarnessShared.CandidateFile? read)
     {
-        var mo2Folders = SkyWright.Core.Mo2Instance.Folders(o.Instance);
-        string profileDir = Path.Combine(mo2Folders.ProfilesDir, o.Profile), mods = mo2Folders.ModsDir,
-               overwrite = mo2Folders.OverwriteDir, data = Path.Combine(o.Game, "Data");
-        if (!Directory.Exists(profileDir)) throw new InvalidOperationException($"the profile folder '{profileDir}' does not exist, so its load order cannot be read.");
-        if (!Directory.Exists(data)) throw new InvalidOperationException($"'{o.Game}' has no Data folder, so the load order's plugins cannot be found.");
+        var (profileDir, mods, data, overwrite) = FoldersOf(o);
         if (o.OrderFile is null)
         {
             var r = Mo2LoadOrder.Build(profileDir, mods, data, overwrite);
@@ -59,10 +59,37 @@ internal static class LoadOrderIndexes
                 throw new InvalidOperationException($"the load order of {o.Label} is empty ({string.Join("; ", r.Warnings.DefaultIfEmpty("its plugins.txt and loadorder.txt list nothing"))}).");
             return r.OrderedPaths;
         }
-        if (!File.Exists(o.OrderFile)) throw new InvalidOperationException($"the order file '{o.OrderFile}' does not exist, so {o.Label} cannot be read.");
-        var cfg = HarnessShared.HarnessOrderCli.Resolve(o.Profile, profileDir, mods, data, overwrite, o.Game, o.OrderFile, null, null);
+        var cfg = read is null
+            ? HarnessShared.HarnessOrderCli.Resolve(o.Profile, profileDir, mods, data, overwrite, o.Game, o.OrderFile, null, null)
+            : HarnessShared.HarnessOrderCli.Resolve(o.Profile, profileDir, mods, data, overwrite, o.Game, o.OrderFile, read);
         if (cfg.Refused) throw new InvalidOperationException(cfg.RefusedReason ?? $"the order file '{o.OrderFile}' was refused.");
         return cfg.OrderedPaths;
+    }
+
+    /// <summary>The order's folders (profile, mods, Data, overwrite), refused in one sentence when the profile folder, the
+    /// game's Data folder or the candidate's order file is missing.</summary>
+    static (string ProfileDir, string Mods, string Data, string Overwrite) FoldersOf(LoadOrderSpec o)
+    {
+        var mo2Folders = SkyWright.Core.Mo2Instance.Folders(o.Instance);
+        string profileDir = Path.Combine(mo2Folders.ProfilesDir, o.Profile), data = Path.Combine(o.Game, "Data");
+        if (!Directory.Exists(profileDir)) throw new InvalidOperationException($"the profile folder '{profileDir}' does not exist, so its load order cannot be read.");
+        if (!Directory.Exists(data)) throw new InvalidOperationException($"'{o.Game}' has no Data folder, so the load order's plugins cannot be found.");
+        if (o.OrderFile is not null && !File.Exists(o.OrderFile)) throw new InvalidOperationException($"the order file '{o.OrderFile}' does not exist, so {o.Label} cannot be read.");
+        return (profileDir, mo2Folders.ModsDir, data, mo2Folders.OverwriteDir);
+    }
+
+    /// <summary>M3d (RM3c-2): what a lookup reads on the caller's thread. A profile's order is read as <see cref="PathsOf(LoadOrderSpec)"/>
+    /// reads it (no plugin is hashed there); a candidate's names are only mapped to their files through the profile's lists
+    /// (<see cref="HarnessShared.HarnessOrderCli.CandidatePaths"/>), and the candidate as read here is handed back for the build
+    /// task's full resolve (legality and hashing).</summary>
+    static IReadOnlyList<string> ListedPathsOf(LoadOrderSpec o, out HarnessShared.CandidateFile? read)
+    {
+        read = null;
+        if (o.OrderFile is null) return PathsOf(o, null);
+        var (profileDir, mods, data, overwrite) = FoldersOf(o);
+        try { read = HarnessShared.CandidateFile.Read(o.OrderFile); }
+        catch (Exception ex) { throw new InvalidOperationException(ex.Message, ex); }   // the sentence the full resolve refuses with
+        return HarnessShared.HarnessOrderCli.CandidatePaths(read, profileDir, mods, data, overwrite);
     }
 
     /// <summary>The index of a load order: the one already built or being built, else a new build. A build that failed
@@ -72,8 +99,9 @@ internal static class LoadOrderIndexes
     /// built from exactly those paths; a reader holding the old index keeps it.
     /// M3c: a lookup first re-reads only the sizes and write times of the files the newest kept index of this load order
     /// was decided by (plugins.txt, loadorder.txt, modlist.txt, the order file if any, and the plugin paths it was built
-    /// from); if none changed it returns that index without reading the order. Otherwise it reads the order (PathsOf, on
-    /// the caller's thread, so the order a caller asked for is the one built) and keys it as M3b does. The limit: a plugin
+    /// from); if none changed it returns that index without reading the order. Otherwise it reads the order on the caller's
+    /// thread, so the order a caller asked for is the one built, and keys it as M3b does. M3d: for a candidate that read only
+    /// maps its names to files through the profile's lists, hashing nothing; its full resolve runs in the build task. The limit: a plugin
     /// copy that appears in a higher MO2 layer (for example the overwrite folder) with no list file changing is not seen
     /// until one of those files or one of the kept paths changes.</summary>
     internal static Task<WorldIndex> For(LoadOrderSpec o, IProgress<string>? say = null)
@@ -93,13 +121,14 @@ internal static class LoadOrderIndexes
             }
 
         IReadOnlyList<string> lists, paths;
+        HarnessShared.CandidateFile? read;
         string listsSaid;
         try
         {
             lists = ListFiles(o);
             listsSaid = MapTileCache.IdentityText(lists);   // read before the order, so a list changed while it is read misses next time
             _orderReadsHere++;
-            paths = PathsOf(o);
+            paths = ListedPathsOf(o, out read);
         }
         catch (Exception ex) { return Task.FromException<WorldIndex>(ex); }   // as before: the order's refusal is the task's
         var pathsSaid = MapTileCache.IdentityText(paths);
@@ -112,6 +141,11 @@ internal static class LoadOrderIndexes
             if (at >= 0) { var hit = Built[at]; Built.RemoveAt(at); hit.Stamp = stamp; Built.Add(hit); return hit.Index; }
             var task = Task.Run(async () =>
             {
+                // M3d: a candidate's full resolve (its legality, and the hashing that needs) runs here, off the caller's thread,
+                // on the candidate as the caller read it; a refusal is the task's, and so is an order whose files changed
+                // between the caller's mapping and this read
+                if (read is not null && !PathsOf(o, read).SequenceEqual(paths, StringComparer.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"the files of {o.Label} changed on disk while it was read, so open it again.");
                 WorldReadPrepare.Start(o, WorldReadPrepare.SettingsFor(Array.Empty<string>(), Shell.Launcher.WorkFolder));   // its world-read files, beside the index (WorldReadPrepare.cs)
                 say?.Report($"reading {paths.Count} plugin(s) of {o.Label}");
                 var corpus = Program.Corpus();
