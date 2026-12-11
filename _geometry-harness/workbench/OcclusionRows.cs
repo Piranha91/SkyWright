@@ -54,14 +54,14 @@ internal static class OcclusionRows
     internal static string ReachLine(long? left)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        string reach = "Scope limit: the search looks only at objects within "
-            + OcclusionCheckReport.ContentReach.ToString("N0", inv) + " units of a plane, measured across the ground; ";
+        string reach = "Scope limit: the search can leave out objects more than "
+            + OcclusionCheckReport.ContentReach.ToString("N0", inv) + " units across the ground from a plane's viewing places; ";
         return left switch
         {
-            null => reach + "a plane can hide an object farther away, and the search would not find it",
-            0 => reach + "no plane and object pair was left out by this limit",
-            1 => reach + "1 plane and object pair farther apart was left out, and the search would not find a hiding in it",
-            { } n => reach + n.ToString("N0", inv) + " plane and object pairs farther apart were left out, and the search would not find a hiding among them",
+            null => reach + "a plane can hide such an object, and the search might not find it",
+            0 => reach + "no plane and object pair was left out this way",
+            1 => reach + "1 plane and object pair was left out this way, and a hiding in it would not be found",
+            { } n => reach + n.ToString("N0", inv) + " plane and object pairs were left out this way, and a hiding among them would not be found",
         };
     }
 

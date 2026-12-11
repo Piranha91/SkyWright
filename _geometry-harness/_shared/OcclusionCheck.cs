@@ -21,9 +21,11 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
     IReadOnlyList<OcclusionArtifact> Artifacts, long? PairsBeyondReach = null)
 {
     internal const string CurrentSchema = "skywright.occlusion-check/1";
-    /// <summary>The search looks only at content within this many units, in plan, of the ground squares a plane is
-    /// viewed from; a hiding farther away is not found. <see cref="PairsBeyondReach"/> counts the plane and content pairs
-    /// this limit left out, when the search got far enough to count them (absent in reports written before it).</summary>
+    /// <summary>The search pads the ground squares a plane is viewed from by this many units, in plan, and leaves out
+    /// content wholly beyond that padding, so it can leave out content farther than this from the plane's viewing places
+    /// (and may still look at some farther content inside the padded squares). <see cref="PairsBeyondReach"/> counts the
+    /// plane and content pairs this limit left out, when the search got far enough to count them (absent in reports
+    /// written before it).</summary>
     internal const float ContentReach = 6144;
     internal const string FinishedWithUnknownInventory = "available pair worklist completed; record inventory remains incomplete";
     internal static readonly JsonSerializerOptions Json = new()

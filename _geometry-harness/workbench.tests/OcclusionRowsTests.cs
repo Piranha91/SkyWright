@@ -109,8 +109,8 @@ public sealed class OcclusionRowsTests
     {
         using var f = new Fixture(); SetReportField(f.Primary, "pairsBeyondReach", 37);
         var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
-        Assert.Contains("Scope limit: the search looks only at objects within 6,144 units of a plane, measured across the ground; "
-            + "37 plane and object pairs farther apart were left out, and the search would not find a hiding among them", lines);
+        Assert.Contains("Scope limit: the search can leave out objects more than 6,144 units across the ground from a plane's viewing places; "
+            + "37 plane and object pairs were left out this way, and a hiding among them would not be found", lines);
     }
 
     [Fact]
@@ -118,8 +118,8 @@ public sealed class OcclusionRowsTests
     {
         using var f = new Fixture(); SetReportField(f.Primary, "pairsBeyondReach", null);
         var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
-        Assert.Contains("Scope limit: the search looks only at objects within 6,144 units of a plane, measured across the ground; "
-            + "a plane can hide an object farther away, and the search would not find it", lines);
+        Assert.Contains("Scope limit: the search can leave out objects more than 6,144 units across the ground from a plane's viewing places; "
+            + "a plane can hide such an object, and the search might not find it", lines);
     }
 
     [Fact]
