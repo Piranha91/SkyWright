@@ -4,6 +4,13 @@ using HarnessShared;
 using SkyWright.Core;
 using SkyWright.Engine;
 
+/// <summary>A continuation whose time ran out before it could pick up its earlier results. The message is the whole
+/// line the modder reads; the earlier checkpoint stays the continuation.</summary>
+sealed class OcclContinuationOutOfTime() : IOException(Sentence)
+{
+    internal const string Sentence = "The time allowed ran out before the check could pick up its earlier results again; those results are kept, so run the check again or give it more time.";
+}
+
 /// <summary>One selected-mod command and allowance. The directed search, pixel scorer and checkpoint
 /// remain their existing owners; this class supplies scope and projects their facts into the app contract.</summary>
 static class OcclCheck
@@ -66,6 +73,9 @@ static class OcclCheck
         }
         else
         {
+            // A continuation that ran out of time before its scope was rebuilt has nothing to replace the previous
+            // checkpoint with; failing keeps that checkpoint as the continuation (exit 3 would let runcontrol move past it).
+            if (resume is not null && scope is null && !cancelled) throw new OcclContinuationOutOfTime();
             // Scope preparation is bounded too. An unconstructed worklist is unknown, never zero pairs.
             source?.Read.ConfirmUnchanged(); OcclAudit.ConfirmUnchanged(cfg);
             result = new(OcclusionCheckReport.CurrentSchema, "held", cfg.Identity("load-time", EnablePopulation.BaselineStateName),

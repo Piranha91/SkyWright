@@ -23,6 +23,12 @@ sealed class OcclDirectedCheckpoint : IDisposable
     internal sealed record Saved(OcclDirectedInventory? Inventory, IReadOnlyList<OcclModelSources.Identity> Assets, long PairCount,
         IReadOnlyDictionary<string, OcclDirectedMeasurement> Measurements, string Path, string Sha256)
     {
+        internal void RequireRestoredMeasurements(Func<string, bool>? restored)
+        {
+            if (Measurements.Count > 0 && (restored is null || !Measurements.Keys.All(restored)))
+                throw new IOException("The continuation could not restore every saved measurement; keep the previous checkpoint.");
+        }
+
         internal IEnumerable<OcclDirectedPairResult> Pairs => EnumeratePairs();
         internal IEnumerable<OcclDirectedPairResult> EnumeratePairs(CancellationToken cancel = default)
             => ReadPairs(Path, Sha256, cancel);

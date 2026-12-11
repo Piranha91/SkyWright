@@ -17,6 +17,9 @@ static class OcclDirectedSearch
     internal const float ContentReach = 6144;
     const long MemoryLimit = 6L * 1024 * 1024 * 1024;
     const string BaseGame = "base game";
+    /// <summary>Self-test seam only: called after each saved pair is copied with the copied count and the search's
+    /// own stop, so a test can stop a continuation at an exact point. Null outside the self-test.</summary>
+    internal static Action<long, CancellationTokenSource>? AfterReplayedPairForTest;
 
     internal static int Write(ResolvedConfiguration cfg, string modsDir, AssetResolver assets, string requestPath,
         byte[] ruleBytes, string outputPath, IReadOnlyList<string> targets, double allowanceSeconds,
@@ -239,8 +242,22 @@ static class OcclDirectedSearch
                     var previous = previousPairs.Current;
                     if (previous.Id != work.Id || previous.Plane != work.Plane.Key.ToString() || previous.Content != work.Content.ToString())
                         throw new InvalidDataException("The checkpoint's pair inventory changed; start a new search.");
-                    completed.Add(previous); checkpoint.Pair(previous); savedPrefixCopied = completed.Count == saved.PairCount;
-                    Measure(previous); continue;
+                    completed.Add(previous); checkpoint.Pair(previous);
+                    // Saved measurements are restored and journalled at once, never left in the render batch: the
+                    // prefix counts as copied only when every old pair and every old measurement is in this checkpoint.
+                    if (renderer is not null && previous.Views.Any(v => saved.Measurements.ContainsKey(v.Id)))
+                        renderer.Measure([previous], renderCells!, snapshot, modelSources, checkpoint, saved, 0,
+                            cancel.Token, restoreOnly: true);
+                    if (completed.Count == saved.PairCount)
+                    {
+                        saved.RequireRestoredMeasurements(renderer is null ? null : renderer.HasMeasurement);
+                        savedPrefixCopied = true;
+                        // Old candidates without a measurement still go to the render batch.
+                        if (renderer is not null && completed.CandidateViews > renderer.Results.Count)
+                            foreach (var prior in saved.EnumeratePairs(cancel.Token)) Measure(prior);
+                    }
+                    AfterReplayedPairForTest?.Invoke(completed.Count, cancel);
+                    continue;
                 }
                 OcclDirectedPairResult Result(string status, string? refusal = null, IReadOnlyList<OcclDirectedViewResult>? views = null)
                     => new(work.Ordinal, work.Id, work.Plane.Key.ToString(), work.Content.ToString(), status, refusal,

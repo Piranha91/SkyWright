@@ -154,6 +154,7 @@ if (checkMode)
 {
     try { return OcclCheck.Write(cfg, modsDir, assets, ruleBytes, outPath, targets, allowanceSeconds, resumePath, sw,
         new OcclRenderOptions(Instance, GamePath, profileName, orderFile)); }
+    catch (OcclContinuationOutOfTime ex) { Console.Error.WriteLine("occlprobe: " + ex.Message); return 2; } // the inputs are not at fault
     catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or InvalidOperationException or WorldReadException)
     { Console.Error.WriteLine("occlprobe: the check failed; correct the inputs and retry: " + ex.Message); return 2; }
 }

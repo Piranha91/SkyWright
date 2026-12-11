@@ -284,6 +284,138 @@ static class OcclDirectedSearchSelfTest
         try { changed.ConfirmUnchanged(); } catch (IOException) { refuses = true; }
         check("DR5 changed rule bytes invalidate the driver before publication", refuses, "mandatory final revalidation");
         OcclCheckSelfTest.Run(dir, cfg, mods, assets, options, check);
+        InterruptedReplay(dir, check);
+    }
+
+    /// <summary>A measured continuation stopped after its last saved pair is copied and before the render batch has
+    /// handed the saved measurements back. Real entry (OcclDirectedSearch.Write with the real renderer package and the
+    /// real report reader); the stop itself is the test-only seam AfterReplayedPairForTest.</summary>
+    static void InterruptedReplay(string root, Action<string, bool, string> check)
+    {
+        const SkyrimRelease release = SkyrimRelease.SkyrimSE;
+        string dir = Path.Combine(root, "interrupted-replay");
+        string instance = Path.Combine(dir, "instance"), game = Path.Combine(dir, "game"), data = Path.Combine(game, "Data");
+        string profile = Path.Combine(instance, "profiles", "fixture"), mods = Path.Combine(instance, "mods"), overwrite = Path.Combine(instance, "overwrite");
+        foreach (string folder in new[] { profile, mods, overwrite, Path.Combine(data, "meshes", "replay") }) Directory.CreateDirectory(folder);
+        var master = new SkyrimMod(new ModKey("Skyrim", ModType.Master), release);
+        master.Statics.Add(new Static(OcclusionVersion.PlaneMarker, release));
+        master.BeginWrite.ToPath(Path.Combine(data, "Skyrim.esm")).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).NoCheckIfLowerRangeDisallowed().Write();
+        var mod = new SkyrimMod(new ModKey("Replay", ModType.Plugin), release);
+        FormKey K(uint key) => new(mod.ModKey, key);
+        var ground = new Cell(K(0x801), release) { Grid = new CellGrid { Point = new(0, 0) } };
+        var plane = new PlacedObject(K(0x810), release) { Placement = new Placement { Position = new(1000, 1000, 500) },
+            Primitive = new PlacedPrimitive { Type = PlacedPrimitive.TypeEnum.Box, Bounds = new(2000, 2, 1000) } };
+        plane.Base.SetTo(OcclusionVersion.PlaneMarker); ground.Temporary.Add(plane);
+        foreach (uint number in new uint[] { 0x900, 0x901, 0x902 })
+        {
+            mod.Statics.Add(new Static(K(number + 0x100), release) { Model = new Model { File = $"meshes\\replay\\{number}.nif" } });
+            var content = new PlacedObject(K(number), release) { Placement = new Placement { Position = new(1000, 2000, 0) } };
+            content.Base.SetTo(K(number + 0x100)); ground.Temporary.Add(content);
+            // Undecodable bytes: every pair stays geometry-unassessed, so nothing here starts a render.
+            File.WriteAllBytes(Path.Combine(data, "meshes", "replay", $"{number}.nif"), new byte[] { 1, (byte)number });
+        }
+        mod.Worldspaces.Add(MovedRefFixture.World(K(0x800), null, ground));
+        mod.BeginWrite.ToPath(Path.Combine(data, "Replay.esp")).WithLoadOrder(new ISkyrimModGetter[] { master }).Write();
+        File.WriteAllText(Path.Combine(profile, "modlist.txt"), "# synthetic fixture\n");
+        File.WriteAllText(Path.Combine(profile, "plugins.txt"), "*Skyrim.esm\n*Replay.esp\n");
+        File.WriteAllText(Path.Combine(profile, "loadorder.txt"), "Skyrim.esm\nReplay.esp\n");
+        var cfg = HarnessOrderCli.Resolve("fixture", profile, mods, data, overwrite, game, null, null, null);
+        if (cfg.Refused) throw new InvalidDataException(cfg.RefusedReason);
+        using var assets = AssetResolver.Build(overwrite, mods, data, cfg.EnabledMods, cfg.Archives.Archives);
+        var rule = Encoding.UTF8.GetBytes("""
+            {"identity":"replay-fixture","minimumEyeDistance":42,"maximumAbsNormalZ":0.001,
+             "frozen":false,"boxSilhouette":true,"evidence":["synthetic"]}
+            """);
+        string request = Path.Combine(dir, "request.json");
+        File.WriteAllBytes(request, JsonSerializer.SerializeToUtf8Bytes(new { schema = "occlprobe/directed-request/1", state = "load-time",
+            worlds = new[] { new { worldspace = K(0x800).ToString(), cells = new[] { K(0x801).ToString() }, childWorldspaces = Array.Empty<string>() } } }));
+        var options = new OcclRenderOptions(instance, game, "fixture", null);
+        string freshPath = Path.Combine(dir, "fresh.json");
+        int freshExit = OcclDirectedSearch.Write(cfg, mods, assets, request, rule, freshPath, Array.Empty<string>(), 120, null, Stopwatch.StartNew(), options);
+        using var fresh = JsonDocument.Parse(File.ReadAllBytes(freshPath));
+        var binding = fresh.RootElement.GetProperty("binding").Deserialize<OcclDirectedBinding>()!;
+        var geometry = OcclDirectedCheckpoint.Read(freshPath + ".work.jsonl", binding);
+        var pairs = geometry.Pairs.ToArray();
+
+        // The earlier segment: pairs 0 and 1 are measured candidates, pair 2 is still to do. Each report is a complete
+        // planes file for exactly the request the renderer derives for that view.
+        var read = WorldRead.Open(cfg.OrderedPaths, Path.Combine(dir, "read-cache"));
+        var snapshot = OcclusionSnapshot.Read(read, new[] { K(0x801) }, Array.Empty<FormKey>(), read.PluginNames,
+            new IReadOnlyCollection<string>[] { Array.Empty<string>(), new[] { read.PluginNames[0] } });
+        var cells = new OcclRenderCells(read.AllCells.Where(c => c.Worldspace == K(0x800)));
+        var primitive = snapshot.Chains.Version(K(0x810), null)!.Primitive!.Value;
+        string rendererDir = Path.GetDirectoryName(CheckoutLayout.ProgramExe(CheckoutLayout.Resolve(CheckoutLayout.Piece.Harness, "build folder"), "viewprobe"))!;
+        var inputs = new AssetInputSnapshot(assets);
+        string Lower(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+        float[] Xyz(System.Numerics.Vector3 v) => new[] { v.X, v.Y, v.Z };
+        string savedPath = Path.Combine(dir, "earlier.jsonl");
+        var viewIds = new List<string>();
+        using (var writer = new OcclDirectedCheckpoint(savedPath, binding))
+        {
+            writer.Inventory(geometry.Inventory!);
+            foreach (var asset in geometry.Assets) writer.Asset(asset);
+            for (int i = 0; i < 2; i++)
+            {
+                var view = new OcclDirectedViewResult(binding.CameraPolicy + "/" + pairs[i].Id + "/0", "Candidate", "exact eye", K(0x801).ToString(),
+                    K(0x800).ToString(), new[] { 1000f, 1500, 100 }, new[] { 1000f, 2000, 0 }, 65, "Replay.esp", "Replay.esp", false);
+                var pair = pairs[i] with { Status = "render-candidate", Refusal = null, Views = new[] { view } };
+                writer.Pair(pair);
+                var plan = OcclRenderPlan.Create(pair, view, cells);
+                var content = snapshot.Chains.Version(FormKey.Factory(pair.Content), null)!;
+                var asset = inputs.Read(OcclModelSources.PathOf(snapshot.Bases[content.Base!.Value]!.Model!)).Identity;
+                string selection = Lower(JsonSerializer.SerializeToUtf8Bytes(new { schema = "occlusion-report-selection/1",
+                    planes = new[] { pair.Plane }, subjects = new[] { pair.Content } }));
+                string report = Path.Combine(dir, $"earlier-{i}-planes.json");
+                File.WriteAllBytes(report, JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    schema = OcclusionReport.Schema, cellFormKey = plan.Cell, worldspace = plan.Worldspace, viewLabel = plan.ViewId,
+                    eye = Xyz(plan.Eye), look = Xyz(plan.Look), fov = plan.Shot.Fov, aspect = 1, rasterSize = 1200, rasterHeight = 1200, nearClip = 15, farClip = 131072,
+                    configurationFingerprint = cfg.Identity("load-time", EnablePopulation.BaselineStateName).Fingerprint, ruleSha256 = Lower(rule),
+                    state = "load-time", stateView = "on", bosMode = "on", control = false,
+                    plugins = cfg.Plugins.Select(p => new { file = p.Name, sha256 = p.Sha256 }).ToArray(),
+                    assemblies = new[] { "viewprobe.dll", "SkyWright.Engine.dll", "SkyRender.dll" }.Select(name =>
+                        new { file = name, sha256 = ConfigurationIdentity.Sha256File(Path.Combine(rendererDir, name)) }).ToArray(),
+                    reportSelection = new { schema = "occlusion-report-selection/1", sha256 = selection, requestedPlanes = new[] { plan.Plane }, requestedSubjects = new[] { plan.Subject } },
+                    appearance = new { measurementMode = new { name = "depth-measurement",
+                        visibleBand = new { policy = OcclusionPixelScore.Policy, width = 1200, height = 1200, firstRow = OcclusionPixelScore.FirstRow, endRow = OcclusionPixelScore.EndRow },
+                        measurementSelection = new { schema = "occlusion-measurement-selection/1", selectionSha256 = selection, planes = new[] { plan.Plane }, subjects = new[] { plan.Subject } },
+                        depthInputs = new { schema = "occlusion-depth-inputs/1", verified = true, complete = true, assets = new[] { asset }, issues = Array.Empty<string>() } } },
+                    sceneScope = new { edgeRadius = 2, largeRadius = 5 },
+                    depthScene = new { schema = "occlusion-depth-scene/2", policy = "authored-static-loaded-grid/2", complete = true, issues = Array.Empty<string>(), unreadBase = 0 },
+                    unreadableAssets = (object?)null, terrainLayersUnreadable = (object?)null, sceneDepthSha256 = new string('2', 64), inputSha256 = new string('3', 64),
+                    candidateBodies = Array.Empty<object>(),
+                    planes = new[] { new { formKey = plan.Plane, kind = primitive.Kind.ToString(), bounds = Xyz(primitive.Bounds), position = Xyz(primitive.Position),
+                        rotationDeg = new[] { float.RadiansToDegrees(primitive.Rotation.X), float.RadiansToDegrees(primitive.Rotation.Y), float.RadiansToDegrees(primitive.Rotation.Z) },
+                        scale = primitive.Scale, candidates = Array.Empty<object>() } }
+                }));
+                writer.Measurement(new(view.Id, report, OcclRenderEvidence.ReadFile(report, null).Sha256));
+                viewIds.Add(view.Id);
+            }
+        }
+        byte[] earlier = File.ReadAllBytes(savedPath);
+        int SavedViews(string checkpoint) => OcclDirectedCheckpoint.Read(checkpoint, binding).Measurements.Keys.Count(viewIds.Contains);
+
+        // Stop once the second (last) saved pair is copied; the next pair's first check sees the stop.
+        string stoppedPath = Path.Combine(dir, "stopped.json"); int? stoppedExit = null; string? stoppedMessage = null;
+        OcclDirectedSearch.AfterReplayedPairForTest = (count, stop) => { if (count == 2) stop.Cancel(); };
+        try { stoppedExit = OcclDirectedSearch.Write(cfg, mods, assets, request, rule, stoppedPath, Array.Empty<string>(), 120, savedPath, Stopwatch.StartNew(), options); }
+        catch (IOException ex) { stoppedMessage = ex.Message; }
+        finally { OcclDirectedSearch.AfterReplayedPairForTest = null; }
+        int? publishedViews = File.Exists(stoppedPath) ? SavedViews(stoppedPath + ".work.jsonl") : null;
+        check("DS46 a measured continuation stopped after its last saved pair publishes both saved measurements",
+            freshExit == 0 && pairs.Length == 3 && stoppedExit == 3 && publishedViews == 2 && earlier.SequenceEqual(File.ReadAllBytes(savedPath)),
+            $"exit {stoppedExit?.ToString() ?? "none"}, saved views in the published checkpoint {publishedViews?.ToString() ?? "none"} of 2 {stoppedMessage}");
+        // Control: the same continuation without a stop.
+        string resumedPath = Path.Combine(dir, "resumed.json");
+        int resumedExit = OcclDirectedSearch.Write(cfg, mods, assets, request, rule, resumedPath, Array.Empty<string>(), 120, savedPath, Stopwatch.StartNew(), options);
+        using var resumed = JsonDocument.Parse(File.ReadAllBytes(resumedPath));
+        var resumedCosts = resumed.RootElement.GetProperty("costs");
+        check("DS47 control: an uninterrupted measured continuation keeps every saved pair and measurement", resumedExit == 0
+            && SavedViews(resumedPath + ".work.jsonl") == 2 && resumedCosts.GetProperty("resumedPairs").GetInt32() == 2
+            && resumedCosts.GetProperty("freshPairs").GetInt32() == 1
+            && resumed.RootElement.GetProperty("coverage").GetProperty("pendingViews").GetInt32() == 0
+            && resumed.RootElement.GetProperty("measurement").GetProperty("ChildJobs").GetInt32() == 0,
+            $"exit {resumedExit}, two copied pairs with their two measurements, one fresh pair, no render");
     }
 
     static void Live(string dir, Action<string, bool, string> check)
@@ -403,6 +535,15 @@ static class OcclDirectedSearchSelfTest
                 ConfigurationIdentity.Sha256File(typeof(OcclusionRule).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(NiflySharp.NifFile).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(AssetResolver).Assembly.Location) })), "formula repeated, labelled as such");
+        // A continuation whose time runs out before its automatic scope is rebuilt: the actual outer check.
+        string expiredCheck = Path.Combine(dir, "expired-check.json"); string? expiredMessage = null; int? expiredExit = null;
+        try { expiredExit = OcclCheck.Write(cfg, modsDir, assets, rule, expiredCheck, new[] { "Search.esp" }, double.Epsilon, interrupted,
+            Stopwatch.StartNew(), new("", "", "", null)); }
+        catch (IOException ex) { expiredMessage = ex.Message; }
+        check("DS45 a continuation out of time before its scope fails plainly and keeps the previous checkpoint", expiredMessage ==
+            "The time allowed ran out before the check could pick up its earlier results again; those results are kept, so run the check again or give it more time."
+            && !File.Exists(expiredCheck) && originalPrefix.SequenceEqual(File.ReadAllBytes(interrupted)),
+            $"exit {expiredExit?.ToString() ?? "none"}, report written {File.Exists(expiredCheck)}, {expiredMessage ?? "no failure"}");
         check("DS31 search summaries do not duplicate the completed pair history", !fresh.RootElement.TryGetProperty("pairs", out _)
             && fresh.RootElement.GetProperty("pairDetails").GetString()!.Contains("checkpoint"), "full negative and unknown details stay in the journal");
         string? oldSelector = Environment.GetEnvironmentVariable("WB_OCCL_PAIR_INDEX");
