@@ -40,6 +40,7 @@ internal static class W1gStandIns
             case "q26-hosts": Q26Hosts(dir); break;
             case "q26-unplaced": Q26Unplaced(dir); break;
             case "q26-folded": Q26Folded(dir); break;
+            case "k1-two-outside": K1TwoOutside(dir); break;
             default: throw new ArgumentException($"no stand-in '{name}'");
         }
     }
@@ -81,6 +82,16 @@ internal static class W1gStandIns
         refs.Add(("000851:S.esp", "S.esp", Breezehome));
         AddNames(dir, refs);
         SwitchOn(dir, rows);
+    }
+
+    /// <summary>K1 (RW1i-2): the only clash is a switch-on row whose two sides are both outside S and its masters (Third.esp
+    /// and C.esp) while its objects are S.esp's 000801 and Skyrim.esm's 012345 in the Sleeping Giant Inn: a line that names
+    /// neither side; the object overlap check found nothing.</summary>
+    static void K1TwoOutside(string dir)
+    {
+        AddNames(dir, new[] { ("012345:Skyrim.esm", "Skyrim.esm", SleepingGiant) });
+        OverlapRows(dir, Array.Empty<Row>());
+        SwitchOn(dir, new[] { new Row(Kind, "Third.esp", "C.esp", "000801:S.esp", "012345:Skyrim.esm", "RiverwoodSleepingGiantInn (int)") });
     }
 
     /// <summary>Codex Q23 case 1: the only clash is a judged switch-on row new with S between two unticked mods' plugins

@@ -204,6 +204,74 @@ public sealed class W1iDisplayTests
         Assert.True(wrong.Count == 0, "W1i rule 2, the owner's run copy:\n  " + string.Join("\n  ", wrong));
     }
 
+    /// <summary>The words " · clashes with …" a line carries, up to the next " · " tag or the line's end; null with none.</summary>
+    static string? ClashWords(string line)
+    {
+        int i = line.IndexOf(With, StringComparison.Ordinal);
+        if (i < 0) return null;
+        int end = line.IndexOf(" · ", i + With.Length, StringComparison.Ordinal);
+        return end < 0 ? line[i..] : line[i..end];
+    }
+
+    /// <summary>Each other issue's line on the Other issues tab, by identity: the row's words as drawn (its label, not the
+    /// details under its toggle).</summary>
+    static Dictionary<string, string> OtherIssueLines()
+    {
+        var got = new Dictionary<string, string>();
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            Shell.FillFindings();
+            foreach (var i in ListOf("FindingList").Items.OfType<ListBoxItem>())
+                if (i.Tag is RankedFinding f && i.Content is StackPanel body && body.Children.OfType<DockPanel>().FirstOrDefault() is { } head
+                    && head.Children.OfType<TextBlock>().FirstOrDefault() is { } label)
+                    got[FindingId(f.Row)] = label.Text;
+        });
+        return got;
+    }
+
+    /// <summary>RW1i-4 and RW1i-2 on a stand-in: every other issue drawn on both tabs carries the same clash words on each (the
+    /// one owner, <see cref="Shell.ClashWith(RankedFinding, string)"/>), and the lines in <paramref name="want"/> carry those
+    /// words (written out by hand); every other line carries none.</summary>
+    void BothTabs(string scan, ReportMode mode, Dictionary<string, string> want)
+    {
+        var wrong = new List<string>();
+        OnScan(scan, mode, (_, _) =>
+        {
+            var world = Draw(false, false, true).Tagged.GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First().Line.Split('\n')[0]);
+            var other = OtherIssueLines();
+            _out.WriteLine($"{scan} {mode}, Other issues:\n  " + string.Join("\n  ", other.Select(kv => $"{kv.Key}: {kv.Value}")));
+            _out.WriteLine($"{scan} {mode}, In the world:\n  " + string.Join("\n  ", world.Select(kv => $"{kv.Key}: {kv.Value.Trim()}")));
+            if (other.Count == 0) wrong.Add("the fixture: no other issue is drawn on Other issues");
+            foreach (var (id, line) in other)
+            {
+                var said = ClashWords(line);
+                if (want.TryGetValue(id, out var w) ? said != w : said is not null) wrong.Add($"Other issues, {id}: \"{line}\" carries \"{said}\", expected \"{(want.TryGetValue(id, out var x) ? x : null)}\"");
+                if (world.TryGetValue(id, out var wl) && ClashWords(wl) != said) wrong.Add($"{id}: In the world \"{wl.Trim()}\", Other issues \"{line}\": the words differ");
+            }
+            foreach (var id in want.Keys.Where(k => !other.ContainsKey(k))) wrong.Add($"{id} is not drawn on Other issues");
+        });
+        Assert.True(wrong.Count == 0, $"RW1i-4, {scan}, {mode}:\n  " + string.Join("\n  ", wrong));
+    }
+
+    /// <summary>RW1i-4, the owner's example (<c>q23-mixed</c>), both choices: the clash after a switch reads " · clashes with
+    /// Third.esp" on Other issues as In the world.</summary>
+    [Fact]
+    public void RW1i_4_the_clash_words_are_the_same_on_both_tabs()
+    {
+        var want = new Dictionary<string, string> { [F + "000801:s.esp|012345:skyrim.esm"] = With + "Third.esp" };
+        BothTabs("standin:q23-mixed", ReportMode.Everything, want);
+        BothTabs("standin:q23-mixed", ReportMode.LoadOrder, want);
+        // a clash whose line names both its plugins: no words on either tab
+        BothTabs("standin:q23-standalone", ReportMode.LoadOrder, new());
+    }
+
+    /// <summary>RW1i-2, two plugins outside the mod (<c>k1-two-outside</c>): the switch-on row's sides are Third.esp and C.esp,
+    /// its objects S.esp's and Skyrim.esm's; both tabs say " · clashes with Third.esp and C.esp", in the row's order.</summary>
+    [Fact]
+    public void RW1i_2_two_plugins_outside_the_mod_are_both_named_on_both_tabs()
+        => BothTabs("standin:k1-two-outside", ReportMode.LoadOrder,
+                    new() { [F + "000801:s.esp|012345:skyrim.esm"] = With + "Third.esp and C.esp" });
+
     /// <summary>The In the world list's place headings as drawn: the heading's whole text (its runs; TextBlock.Text keeps
     /// only the first), the grey words beside it (the runs
     /// after the first, each checked to be drawn grey, not bold), its tooltip, and whether a row, other issue or fold is drawn

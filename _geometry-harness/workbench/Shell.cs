@@ -232,6 +232,10 @@ internal static class Shell
         return unnamed.Count == 0 ? "" : " · clashes with " + (unnamed.Count == 1 ? unnamed[0] : string.Join(", ", unnamed.Take(unnamed.Count - 1)) + " and " + unnamed[^1]);
     }
 
+    /// <summary>RW1i-4: <see cref="ClashWith(RowScope, IEnumerable{string?}, string)"/> for an other issue, the one call both
+    /// tabs that draw it make (In the world through <see cref="ReviewList.Items"/>, Other issues through <see cref="FindingItem"/>).</summary>
+    internal static string ClashWith(RankedFinding f, string line) => ClashWith(f.Row.Standing, ScanScope.Parties(f.Row), line);
+
     /// <summary>Whether a line names a plugin (or mod folder): its name, not as part of a longer name.</summary>
     static bool Names(string line, string name) =>
         System.Text.RegularExpressions.Regex.IsMatch(line, $@"(?<![\w.\-]){System.Text.RegularExpressions.Regex.Escape(name)}(?![\w])",
@@ -1103,7 +1107,9 @@ internal static class Shell
     {
         // the row names only what takes part; its toggle shows the whole sentence under it (item 28). Both wrap at the list's
         // width (the list scrolls only up and down). The toggle is a button, so a click on it does not open the row.
-        var label = new TextBlock { Text = $"{number}. {shown ?? FindingWords.Participants(f.Row)}{AppearsWith(f)}", TextWrapping = TextWrapping.Wrap };
+        // RW1i-4: the plugin the clash rests on, when the line does not name it, as In the world says it
+        var names = shown ?? FindingWords.Participants(f.Row);
+        var label = new TextBlock { Text = $"{number}. {names}{ClashWith(f, names)}{AppearsWith(f)}", TextWrapping = TextWrapping.Wrap };
         var detail = new TextBlock { Text = FindingWords.Line(f, manual), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
                                      Margin = new Thickness(22, 2, 0, 4), Foreground = Theme.Brush(Theme.Dim), FontWeight = FontWeights.Normal };
         var toggle = new Button { Content = "\u25B8", Width = 20, Padding = new Thickness(0), Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Top,

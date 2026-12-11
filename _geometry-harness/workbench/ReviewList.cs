@@ -157,7 +157,7 @@ internal static class ReviewList
                 items.Add(new ListItem("section", $"{ProbeNames.Of(g.Key)} ({perCheck.GetValueOrDefault(g.Key)}){NotValidated(g.Key)}", null, PipelineView.HeldNote(g.Key)));
                 var fs = g.ToList();
                 var lines = FindingWords.Lines(fs, (f, ids) => FindingWords.Participants(f.Row, ids));
-                for (int i = 0; i < fs.Count; i++) items.Add(new ListItem("finding", $"   {i + 1}. {lines[i]}{Shell.ClashWith(fs[i].Row.Standing, ScanScope.Parties(fs[i].Row), lines[i])}", fs[i], FindingWords.Line(fs[i], manual)));
+                for (int i = 0; i < fs.Count; i++) items.Add(new ListItem("finding", $"   {i + 1}. {lines[i]}{Shell.ClashWith(fs[i], lines[i])}", fs[i], FindingWords.Line(fs[i], manual)));
             }
             if (show < fr.Count)
                 items.Add(new ListItem("fold", $"   {fr.Count - show} more other issues in this place (click to show them)", new FoldTag(sv.Scene.Number)));
