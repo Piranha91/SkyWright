@@ -43,7 +43,19 @@ public static partial class NifMotion
         return true;
     }
 
-    public static (IReadOnlyList<(Matrix4x4 R, float S, Vector3 T)> Xf, double Widen, double SpeedEstimate)? NodeSweep(byte[] nif, MotionModel model, Func<string, byte[]?>? read, string nodeName, double radius)
+    /// <summary>The names of the nodes the motion reader's sources drive for this reading (the NIF's own sequences and controllers, or
+    /// the behaviour graph's clips, sequences and reference poses): the one answer to "does a motion source drive this node". Null when
+    /// the reading is refused (nothing is known).</summary>
+    public static IReadOnlySet<string>? DrivenNodes(byte[] nif, MotionModel model, Func<string, byte[]?>? read)
+    {
+        if (model.Status == "refused") return null;
+        return new HashSet<string>(RigOf(nif, model, read).Sources.Values.SelectMany(s => s.Nodes), StringComparer.Ordinal);
+    }
+
+    /// <summary>NodeSweep (described at the top of this class); <c>Scale</c> bounds the size of the node's model scale over every source and every blend of them: the
+    /// product over the chain's links of each link's largest scale (LinkReach S, which adds a reference pose's axis spread), or the
+    /// stored scale where nothing moves the chain (review RS6c-1).</summary>
+    public static (IReadOnlyList<(Matrix4x4 R, float S, Vector3 T)> Xf, double Widen, double SpeedEstimate, double Scale)? NodeSweep(byte[] nif, MotionModel model, Func<string, byte[]?>? read, string nodeName, double radius)
     {
         if (model.Status == "refused") return null;
         var rig = RigOf(nif, model, read);
@@ -56,7 +68,7 @@ public static partial class NifMotion
         {
             // no source with keys drives the chain (a pose-only interpolator names it): the reader holds it at its stored pose
             var m0 = rig.Model(node, null, 0, false);
-            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0);
+            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S));
         }
         if (srcs.All(src => ChainHoldsStored(rig, src, links)))
         {
@@ -64,8 +76,12 @@ public static partial class NifMotion
             // uniform sample, with no certified motion between them: the chain does not move under any source or any blend of them
             // (a blend of equal poses is that pose)
             var m0 = rig.Model(node, null, 0, false);
-            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0);
+            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S));
         }
+        var reach = links.Select(l => LinkReach(rig, l)).ToList();
+        // the node's model scale under any source or blend: a blend's scale on a link lies between its leaves', so at most the link's
+        // largest over every source (LinkReach S, the axis spread included); the model scale is the product over the links
+        double scaleBound = reach.Aggregate(1.0, (p, x) => p * x.S);
         if (rig.BlendActive && srcs.Count > 1)
         {
             // the graph blends the sources: the node's origin over every blend is the blend envelope of the points within radius of
@@ -77,9 +93,8 @@ public static partial class NifMotion
             if (why is not null || ob.IsEmpty) return null;
             var list = Enumerable.Range(0, 8).Select(k => (Matrix4x4.Identity, 1f, new Vector3((k & 1) == 0 ? ob.Min.X : ob.Max.X, (k & 2) == 0 ? ob.Min.Y : ob.Max.Y, (k & 4) == 0 ? ob.Min.Z : ob.Max.Z))).ToList();
             list.Add((Matrix4x4.CreateRotationZ(MathF.PI / 2), 1f, list[0].Item3));
-            return (list, 2 * radius, double.PositiveInfinity);
+            return (list, 2 * radius, double.PositiveInfinity, scaleBound);
         }
-        var reach = links.Select(l => LinkReach(rig, l)).ToList();
         var rho = new double[links.Count];
         double acc = radius;
         for (int i = 0; i < links.Count; i++) { rho[i] = acc; acc = reach[i].T + reach[i].S * acc; }   // links[0] = the node itself
@@ -129,6 +144,6 @@ public static partial class NifMotion
                 }
             }
         }
-        return (xfs, widen, speed);
+        return (xfs, widen, speed, scaleBound);
     }
 }

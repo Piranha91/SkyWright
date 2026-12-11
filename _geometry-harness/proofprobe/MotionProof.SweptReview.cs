@@ -1390,6 +1390,156 @@ static partial class MotionProof
             return (kind == "chord" && box.Min.X <= -111, detail);
         });
 
+        // Review RS6c-1 (chunk S12, 2026-12-11): the particle model decided which nodes move from the NIF's own controllers only, so a
+        // particle system on a bone a behaviour graph moves (a Havok clip, a reference pose) was bounded at its stored pose: a false
+        // never. Entered through MeshReach.OfModel under the reach rules the detectors pass (graph, particles, emitter, clip names,
+        // blend; placed at the origin, scale 1) and MeshReach.Meets, the test a detector reads as "no relation". Fixture: ChainNif's
+        // root -> N1 -> N2 with a small quad "Part" on N1 (the plane x = 0, y and z -0.5..0.5); a particle system "Sparks" under the
+        // bone named, its sphere emitter (radius 1) on that same node, Speed 10, no variation, Life Span 1, Initial Radius 1, no
+        // acceleration. The model's growth per axis is v T + r = 10 + sqrt 2 = 11.41421 in the system's frame, times its scale; the
+        // emitter's extent is its cube of half 1 times the node's scale. Each partner is a solid box the particles reach only in the
+        // moved pose; "never" (Meets false) is the false answer, a met box ("uncertified", Meets true) the right one.
+        static string S12B(Aabb b) => $"({F(b.Min.X)}, {F(b.Min.Y)}, {F(b.Min.Z)})..({F(b.Max.X)}, {F(b.Max.Y)}, {F(b.Max.Z)})";
+        static Aabb S12Cube(float x, float y, float z, float h) => new(new Vec3(x - h, y - h, z - h), new Vec3(x + h, y + h, z + h), false);
+        static byte[] S12Sparks(byte[] nif, string? bone)
+        {
+            var f = Load(nif);
+            NiNode node = bone is null ? (NiNode)f.GetRootNodes().First() : f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == bone);
+            int ni = f.Blocks.IndexOf(node);
+            var psys = new NiParticleSystem { Name = new NiStringRef("Sparks"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), WorldSpace = true };
+            int pi = f.AddBlock(psys); node.Children.AddBlockRef(pi);
+            psys.Data_NiBlockRef_NPSD = new(f.AddBlock(new NiPSysData { NumParticles = 0 }));
+            psys.Modifiers ??= new();
+            void Add(NiPSysModifier m) { m.Target = new(pi); m.Active = true; psys.Modifiers.AddBlockRef(f.AddBlock(m)); }
+            Add(new NiPSysAgeDeathModifier { Name = new NiStringRef("Age") });
+            Add(new NiPSysSphereEmitter { Name = new NiStringRef("Emitter"), Radius = 1f, Speed = 10f, SpeedVariation = 0f, LifeSpan = 1f, LifeSpanVariation = 0f,
+                                          InitialRadius = 1f, EmitterObject = new(ni) });
+            Add(new NiPSysPositionModifier { Name = new NiStringRef("Position") });
+            psys.NumModifiers = (uint)psys.Modifiers.Count;
+            return Save(f, "S12 sparks");
+        }
+        static TriangleSoup S12Quad() => MrQuadX(0, -0.5f, 0.5f, -0.5f, 0.5f);
+        (bool Meets, ReachRegion Region, string Detail) S12Reach(byte[] nif, Func<string, byte[]?>? read, Aabb partner, bool graph = true)
+        {
+            var rules = graph ? new ReachRules(Graph: true, Particles: true, Emitter: true, ClipNames: true, Blend: true) : new ReachRules(Particles: true, Emitter: true);
+            var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, read, new ReachOptions(0.5, 4096, rules));
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            bool meets = MeshReach.Meets(r, partner);
+            return (meets, r, $"meets={meets}, status={r.Status}, reason={r.Reason}, region={S12B(r.Box)}, particle part={(part is null ? "none" : S12B(part.Box))}, partner={S12B(partner)}");
+        }
+        // the graph files of one clip state playing meshes\Lab\{name}Anim.hkx on the skeleton's one bone N1
+        Func<string, byte[]?> S12Clip(string name, byte[] clip)
+        {
+            var files = GraphFiles(name, [new FxState("Play", "clip", [$"{name}Anim.hkx"])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]);
+            files[$@"meshes\Lab\{name}Anim.hkx"] = clip;
+            return Files(files);
+        }
+        // 1a translated: the clip moves N1 x 0 -> 100 (ClipBlock: translation x 0 -> 100, y 0). Sparks on N1. In the moved pose the emitter
+        // sits at x 100 and the particles reach x 101 + 11.41421 = 112.41421; the partner, a cube of half 0.5 at (110, 0, 0), lies inside
+        // that. The quad's swept box stops at x 100 (plus its 0.5 delta); the stored-pose particle box at x 12.41421. Expected, literally:
+        // met, uncertified. Unfixed: never (Meets false).
+        Case(check, "S12-1a particles on a bone a Havok clip translates 100 u: the partner at (110, 0, 0) in the moved pose is met, not never", () =>
+        {
+            const string name = "S12Move";
+            var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1");
+            var (meets, r, detail) = S12Reach(nif, S12Clip(name, SplineClip(ClipBlock())), S12Cube(110, 0, 0, 0.5f));
+            return (meets && r.Status == "uncertified", detail);
+        });
+        // 1b rotated: the clip turns N1 0 -> 90 deg about Z (RotationBlock, knots 0 0 1 1); Sparks on N2, which sits at (50, 0, 0) in N1's
+        // frame. At 90 deg the emitter is at (0, 50, 0); the partner, a cube of half 0.5 there, is inside the particles. The stored-pose
+        // particle box is x 37.59..62.41, y -12.41..12.41. Expected, literally: met, uncertified. Unfixed: never.
+        Case(check, "S12-1b particles under a bone a Havok clip turns 90 deg: the emitter swings to the partner at (0, 50, 0), met, not never", () =>
+        {
+            const string name = "S12Turn";
+            var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], [], n2Translation: new Vector3(50, 0, 0)), "N2");
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
+            var (meets, r, detail) = S12Reach(nif, S12Clip(name, SplineClip(RotationBlock([0, 0, 1, 1], [Quaternion.Identity, turn]))), S12Cube(0, 50, 0, 0.5f));
+            return (meets && r.Status == "uncertified", detail);
+        });
+        // 1c scaled: the clip translates N1 x 0 -> 100 at scale 2 on every axis (ScaleBlock, static words 2, 2, 2). Sparks on N1: the
+        // emitter cube is half 2 and the particle travel doubles, 2 x 11.41421 = 22.82843, so the particles reach y 24.82843 at every
+        // x on the sweep. The partner, a cube of half 0.5 at (50, 20, 0) (y 19.5..20.5), is reached only with the doubled travel (the
+        // travel at scale 1 reaches y 12.41421). Expected, literally: met, uncertified. Unfixed: never.
+        Case(check, "S12-1c particles on a bone a Havok clip scales 2x: the doubled travel reaches the partner at (50, 20, 0), met, not never", () =>
+        {
+            const string name = "S12Scale";
+            var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1");
+            var (meets, r, detail) = S12Reach(nif, S12Clip(name, SplineClip(ScaleBlock(1, 0x07, [2f, 2f, 2f]))), S12Cube(50, 20, 0, 0.5f));
+            return (meets && r.Status == "uncertified", detail);
+        });
+        // 1d reference pose (1, 2, 1): one behaviour state, the reference pose of the skeleton's one bone N1 at that per-axis scale;
+        // Sparks on N2, stored at (0, 10, 0) in N1's frame. The file's pose puts the emitter at y 20, its cube y 18..22 (Y scale 2), and
+        // the particles' y travel at 2 x 11.41421: they reach y 22 + 22.82843 = 44.82843. The partner, a cube of half 0.25 at
+        // (0, 44.5, 0), lies inside that. The stored pose reaches y 22.41421. Expected, literally: met, uncertified. Unfixed: never.
+        Case(check, "S12-1d particles under a reference pose scaled (1, 2, 1): the file pose reaches the partner at (0, 44.5, 0), met, not never", () =>
+        {
+            const string name = "S12Ref";
+            var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], [], n2Translation: new Vector3(0, 10, 0)), "N2");
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)],
+                                        referenceScaleAxes: new Vector3(1, 2, 1)));
+            var (meets, r, detail) = S12Reach(nif, read, S12Cube(0, 44.5f, 0, 0.25f));
+            return (meets && r.Status == "uncertified", detail);
+        });
+        // 1e blend: two states, a sequence "Turn" holding N1 at its stored pose (scale 1) and the reference pose at scale 3 on every axis;
+        // the graph blends them, so NodeSweep takes its blend branch, whose transforms all carry scale 1. Sparks on N1. At full weight
+        // on the reference pose the emitter cube is half 3 and the travel 3 x 11.41421 = 34.24264: the particles reach y 37.24264. The
+        // partner, a cube of half 0.5 at (0, 33, 0), lies inside that. At scale 1 the blend reach is the blended emitter box (half at
+        // most 3 + 2 sqrt 3 = 6.46) grown by the sphere of the offset corner, sqrt 3 x 11.41421 = 19.77: y 26.23, short of 32.5.
+        // Expected, literally: met, uncertified. Unfixed: never.
+        Case(check, "S12-1e particles on a bone the graph blends with a reference pose at scale 3: the partner at (0, 33, 0) is met, not never", () =>
+        {
+            const string name = "S12Blend";
+            var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)]), "N1");
+            var read = Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"]), new FxState("Idle", "reference", [])],
+                                        skeleton: [("N1", Quaternion.Identity, Vector3.Zero)], referenceScaleAxes: new Vector3(3, 3, 3)));
+            var (meets, r, detail) = S12Reach(nif, read, S12Cube(0, 33, 0, 0.5f));
+            return (meets && r.Status == "uncertified", detail);
+        });
+        // 1f reference pose at scale 2 on every axis, alone: one transform (the pose at scale 2) with no widen, which is not the stored
+        // pose (scale 1). Sparks on N1: the emitter cube is half 2 and the travel 22.82843, so the particles reach y 24.82843; the partner,
+        // a cube of half 0.5 at (0, 20, 0), lies inside that (the stored pose reaches y 12.41421). Expected, literally: met, uncertified.
+        // Unfixed: never; with the motion sources read but one unwidened transform taken as the stored pose: never.
+        Case(check, "S12-1f particles under a reference pose at scale 2 on every axis (one transform, no widen): the partner at (0, 20, 0) is met, not never", () =>
+        {
+            const string name = "S12RefUni";
+            var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1");
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)],
+                                        referenceScaleAxes: new Vector3(2, 2, 2)));
+            var (meets, r, detail) = S12Reach(nif, read, S12Cube(0, 20, 0, 0.5f));
+            return (meets && r.Status == "uncertified", detail);
+        });
+        // Controls, green before and after with the same digits.
+        // 2a: 1a's graph and clip with Sparks on the root (no source drives it). The particle part is the cube of half 1 grown by
+        // 11.41421: every face at +-12.4142136 (1e-5).
+        Case(check, "S12-2a control: particles on the root of 1a's graph mesh (nothing drives it): the particle part is +-12.41421 on every axis", () =>
+        {
+            const string name = "S12Root";
+            var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), null);
+            var (_, r, detail) = S12Reach(nif, S12Clip(name, SplineClip(ClipBlock())), S12Cube(110, 0, 0, 0.5f));
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            double e = 1 + 10 + Math.Sqrt(2);
+            bool ok = part is not null && new[] { -part.Box.Min.X, -part.Box.Min.Y, -part.Box.Min.Z, part.Box.Max.X, part.Box.Max.Y, part.Box.Max.Z }.All(x => Math.Abs(x - e) <= 1e-5);
+            return (r.Status == "uncertified" && ok, detail + $"; expected +-{F(e)}");
+        });
+        // 2b: no graph, the system under a node the NIF's own sequence translates x 0 -> 100 (Part 3b's W7 fixture, rules particles and
+        // emitter): today's path. The particle part's digits are the same before and after.
+        Case(check, "S12-2b control: particles under a node the NIF's own sequence moves (no graph): the particle part's digits unchanged", () =>
+        {
+            var (_, r, detail) = S12Reach(MovingParticleNif(false), null, S12Cube(0, 0, 0, 0.5f), graph: false);
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            return (r.Status == "uncertified" && part is not null
+                    && S12B(part.Box) == "(-70.4768295288086, -70.4768295288086, -70.4768295288086)..(170.47683715820312, 70.4768295288086, 70.4768295288086)", detail);
+        });
+        // 2c: 1a's graph and clip with no particle system: the region's digits are the same before and after.
+        Case(check, "S12-2c control: 1a's graph mesh with no particle system: the region's digits unchanged", () =>
+        {
+            const string name = "S12None";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []);
+            var (_, r, detail) = S12Reach(nif, S12Clip(name, SplineClip(ClipBlock())), S12Cube(110, 0, 0, 0.5f));
+            return (r.Status == "certified"
+                    && S12B(r.Box) == "(-0.3907499611377716, -0.8912473320960999, -0.8912473320960999)..(100.00062561035156, 0.8912473320960999, 0.8912473320960999)", detail);
+        });
+
         RunSweptComponents(check);
 
         static NiTransformData Quats(params QuatKey<Quaternion>[] keys) => new()

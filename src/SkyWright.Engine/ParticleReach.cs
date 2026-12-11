@@ -37,8 +37,8 @@ public sealed record SettledFold(Vector3 DownModel, double V, double T, double R
 
 /// <summary>Part 3b (reach rule `emitter`): a named node's model transforms over the model's motion (every source's sample times)
 /// and a distance bounding how far a point within <c>radius</c> of the node origin moves between samples; null = the node does not
-/// move or cannot be sampled.</summary>
-public delegate (IReadOnlyList<(System.Numerics.Matrix4x4 R, float S, System.Numerics.Vector3 T)> Xf, double Widen, double SpeedEstimate)? NodeSweeper(string node, double radius);
+/// move or cannot be sampled. <c>Scale</c> bounds the size of the node's model scale over the motion and every blend (S12).</summary>
+public delegate (IReadOnlyList<(System.Numerics.Matrix4x4 R, float S, System.Numerics.Vector3 T)> Xf, double Widen, double SpeedEstimate, double Scale)? NodeSweeper(string node, double radius);
 
 /// <summary>One particle system's emitter extent (lane A, 2026-10-13): where particles are born, in the model frame at the stored pose.
 /// Refusal is set (and Box empty) only when the emitter cannot be read; Moving says a transform block drives its chain.</summary>
@@ -83,6 +83,9 @@ public static class ParticleReach
         return list;
     }
 
+    /// <summary>S12: the refusal when a moving particle frame's scale cannot be bounded.</summary>
+    public const string ScaleUnknown = "the scale of a moving particle system or emitter cannot be bounded over its animation, so how far its particles travel is not known; check the scale keys of the animation that moves it";
+
     public const string PolicyVersion = "particle_model_v1";
     public const string PolicyVersion2 = "particle_model_v2";
 
@@ -120,16 +123,28 @@ public static class ParticleReach
     /// not settled). A settled system's planar gravity acts along that direction only: where it lies on a model axis the axis bound is
     /// one-sided (ParticleMotionReach.SettledAxis) and both World Aligned readings are dropped; otherwise the fold is not applied.</summary>
     public static IReadOnlyList<ParticleBound> BoundsFromModifiers(byte[] nif, NodeSweeper? sweep, Func<string, Vector3?>? settledDown)
+        => BoundsFromModifiers(nif, sweep, settledDown, null);
+
+    /// <summary>As above; <paramref name="driven"/> names the nodes the motion reader's sources drive (NifMotion.DrivenNodes: a behaviour
+    /// graph's clips, sequences and reference poses as well as the NIF's own controllers). A node it names, or one below it, moves
+    /// (review RS6c-1: a bone a graph moves was read at its stored pose). Null: only the NIF's own transform blocks are read, as before.</summary>
+    public static IReadOnlyList<ParticleBound> BoundsFromModifiers(byte[] nif, NodeSweeper? sweep, Func<string, Vector3?>? settledDown, IReadOnlySet<string>? driven)
     {
         var f = new NifFile();
         using (var ms = new MemoryStream(nif, writable: false))
             if (f.Load(ms) != 0) return new[] { new ParticleBound("refused", "the NIF could not be read", "", Aabb.Empty, 0, 0, Assumed2) };
         var rig = new MotionRig { Nif = f, Bytes = nif, Shapes = new(), NodeByName = new(StringComparer.Ordinal), Sources = new(StringComparer.Ordinal), Poses = new() };
         var animated = AnimatedNodes(f, transformOnly: true);
+        if (driven is not null)
+            foreach (var n in f.Blocks.OfType<NiAVObject>())
+                if (n.Name?.String is { Length: > 0 } dn && driven.Contains(dn)) animated.Add(n);
         // Part 3b round 2: with the motion reader's sweep, a node a transform block names but whose chain never leaves its stored pose
-        // (every source holds it: NifMotion.NodeSweep returns the stored transform alone) is not moving
+        // (every source holds it: NifMotion.NodeSweep returns the stored transform alone) is not moving. One transform that is not the
+        // stored one, or a scale bound above the stored scale (a reference pose, posed once by X where its axes differ), moves the node
+        // and every node below it (S12).
         if (sweep is not null)
-            animated.RemoveWhere(n => n is NiAVObject o && o.Name?.String is { Length: > 0 } nm && sweep(nm, 0) is { } q && q.Xf.Count == 1 && q.Widen == 0);
+            animated.RemoveWhere(n => n is NiAVObject o && o.Name?.String is { Length: > 0 } nm && sweep(nm, 0) is { } q && q.Xf.Count == 1 && q.Widen == 0
+                                      && IsStored(q.Xf[0], q.Scale, rig.Model(o, null, 0, false)));
         var list = new List<ParticleBound>();
         foreach (var ps in f.Blocks.OfType<NiParticleSystem>())
             list.Add(One2(f, rig, ps, animated, sweep, settledDown));
@@ -242,6 +257,9 @@ public static class ParticleReach
         return (vals, unknown);
     }
 
+    static bool IsStored((System.Numerics.Matrix4x4 R, float S, Vector3 T) x, double scaleBound, NodeXf stored) =>
+        x.S == stored.S && x.T == stored.T && x.R == stored.R && scaleBound == Math.Abs(stored.S);
+
     static bool Turns(IReadOnlyList<(System.Numerics.Matrix4x4 R, float S, Vector3 T)> xf)
     {
         if (xf.Count == 0) return false;
@@ -255,7 +273,7 @@ public static class ParticleReach
         string name = ps.Name?.String ?? $"#{f.Blocks.IndexOf(ps)}";
         ParticleBound Refuse(string why) => new("refused", why, name, Aabb.Empty, 0, 0, Assumed2);
         bool chainMoves = rig.Chain(ps).Any(animated.Contains), moving = false, turns = false;
-        double inheritSpeed = 0;
+        double inheritSpeed = 0, sysScaleMoving = double.NaN;
         var sysDisp = Aabb.Empty.Add(Vector3.Zero);
         if (chainMoves && sweep is null) return Refuse("the particle system's node chain is animated (a moving emitter is not bounded)");
         if (chainMoves)
@@ -263,6 +281,10 @@ public static class ParticleReach
             // the system node moves: local-space particles move with it (its displacement from the stored pose is added to the
             // origins) and turn with it
             if (sweep(ps.Name?.String ?? "", 0) is not { } sw) return Refuse("moving emitter: the particle system node's motion cannot be sampled");
+            // S12: the particles' frame scale over the motion is the chain's scale bound (every source and blend, the axis spread of a
+            // reference pose included), not its stored scale
+            if (!double.IsFinite(sw.Scale)) return Refuse(ScaleUnknown);
+            sysScaleMoving = sw.Scale;
             var st = rig.Model(ps, null, 0, false).T;
             foreach (var x in sw.Xf) sysDisp = sysDisp.Add(x.T - st);
             sysDisp = new Aabb(new Vec3(sysDisp.Min.X - (float)sw.Widen, sysDisp.Min.Y - (float)sw.Widen, sysDisp.Min.Z - (float)sw.Widen),
@@ -414,7 +436,7 @@ public static class ParticleReach
         double T = life0 + gens * spawnLife, v = v0 + gens * spawnVar, half = T * T / 2;
         if (collider) { foreach (var p in planar) aIso += p.A; planar.Clear(); aIso += bombSum; bombAxis = Vector3.Zero; bombSum = 0; }
         double r = radius * scaleMax * lodSize * growFade * Math.Sqrt(2);
-        double sysScale = Math.Abs(rig.Model(ps, null, 0, false).S);
+        double sysScale = chainMoves ? sysScaleMoving : Math.Abs(rig.Model(ps, null, 0, false).S);
         double s = Math.Max(1, Math.Max(chainScale, double.IsFinite(sysScale) ? sysScale : double.PositiveInfinity));
         // drag per model axis, read per second (k = Percentage): only along a model axis a drag axis lies on, and not with a collider
         // (a bounce turns undamped speed onto the axis) or spawn generations (a spawned particle's speed restarts)
@@ -630,6 +652,9 @@ static float Down(double x) { float g = (float)x; return g > x ? MathF.BitDecrem
         {
             double rad = local.Count == 0 ? 0 : local.Max(p => (double)p.Length());
             if (sweep(obj.Name?.String ?? "", rad) is not { } sw || sw.Xf.Count == 0) return $"moving emitter: the {what} motion cannot be sampled";
+            // S12: the frame's scale over the motion and its blends (the sampled transforms carry one scale each, 1 under blends)
+            if (!double.IsFinite(sw.Scale)) return ScaleUnknown;
+            sc = Math.Max(sc, sw.Scale);
             turns |= Turns(sw.Xf);
             var b = Aabb.Empty;
             foreach (var x in sw.Xf)

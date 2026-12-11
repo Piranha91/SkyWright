@@ -100,10 +100,13 @@ public static class MeshReach
     // reach_region_v12 (2026-12-11): the path and emitter reach (NifMotion.LinkReach, NodeSweep) carry the same bound for a node a
     // reference pose drives: the link's scale bound adds the axes' spread, such a chain never holds its stored pose, and every emitter
     // sample carries AxisScaleBound (review RS6b-1).
-    public const string PolicyVersion = "reach_region_v12";
+    // reach_region_v13 (2026-12-11): the particle model (reach rule `particles`) counts as moving every node a motion source drives, a
+    // behaviour graph's clips and reference poses included, and bounds a moving particle frame's scale by the chain's scale bound over
+    // every source and blend (NodeSweep Scale; review RS6c-1, chunk S12).
+    public const string PolicyVersion = "reach_region_v13";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
-    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v4: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
+    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v5: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
     public const string SettledGravityLabelPrefix = "uncertified: gravity frame and sign settled by in-game observation";
     public const string BookClosedLabel = "rest: closed (modelling rule)";
     /// <summary>The rest rule's tilt margin on a landed body (the drop translates rigidly; a body that tilts or turns on landing
@@ -276,8 +279,11 @@ public static class MeshReach
             var dn = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Transform(-System.Numerics.Vector3.UnitZ, System.Numerics.Matrix4x4.Transpose(rot)));
             settled = name => sg.Systems.Count == 0 || sg.Systems.Contains(name, StringComparer.Ordinal) ? dn : null;
         }
+        // S12 (review RS6c-1): the particle model counts as moving every node the motion reader's sources drive, a behaviour graph's
+        // included (a refused reading refuses the region below)
+        var driven = rules.Particles && motion.Status != "refused" ? NifMotion.DrivenNodes(nif, motion, read) : null;
         foreach (var p0 in options.ParticlesAside ? Array.Empty<ParticleBound>()
-                           : rules.Particles ? ParticleReach.BoundsFromModifiers(nif, sweeper, settled) : ParticleReach.Bounds(nif, false))
+                           : rules.Particles ? ParticleReach.BoundsFromModifiers(nif, sweeper, settled, driven) : ParticleReach.Bounds(nif, false))
         {
             var p = p0;
             if (p.Status != "modelled") return Refuse($"particles '{p.SystemName}': {p.Reason}");
