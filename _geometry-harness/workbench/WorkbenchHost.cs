@@ -756,6 +756,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         EventHandler tick = (_, _) => { TickStamps?.Add(Clock.Elapsed.TotalMilliseconds); if (_loop == "wpf-tick" && _alive) Frame(); };
         System.Windows.Media.CompositionTarget.Rendering += tick;
         _alive = true;
+        long shownFor = SceneDirector.Intent;   // Codex Q38: the open this scene was shown for, before Start is queued
         void Start()
         {
             _window.Activate(); _window.Topmost = true; _window.Topmost = false; _window.Focus();
@@ -769,7 +770,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             ShowFps(ViewChoices.FrameRate);
             if (!Frames.Logging && !_launchLogStarted && Environment.GetEnvironmentVariable("WB_FPS_LOG") is { Length: > 0 } fl)
             { _launchLogStarted = true; Say(Frames.StartLog(fl, Now)); }
-            if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
+            if (SceneDirector.Intent != shownFor) Shell.PendingLand = null;   // Codex Q38: a row opened since the scene was shown keeps its camera
+            else if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
             else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; }
             else if (ViewLayers.TakePose(SceneDirector.Showing?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);   // the same cell again, for a layer
             else if (SceneDirector.Showing is not null) FrameScene();   // a cell asked for with no reference to land on
@@ -819,7 +821,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>Item 48, Codex Q9: at this scene's landing, draw the comparison asked with the very request it answers; one
     /// asked with another request (another cell opened before it landed) is dropped. RC1d-1: anything opened after the
     /// landing (a row or pick in this cell) stands. The drawing, or null when none.</summary>
-    internal Task<string>? LandNav() => Shell.TakeNav(SceneDirector.Showing) is { } pn ? Shell.ShowNav(this, pn, SceneDirector.Intent) : null;
+    internal Task<string>? LandNav() => Shell.TakeNav(SceneDirector.Showing) is { } pn ? Shell.ShowNav(this, pn, pn.Intent) : null;
 
     /// <summary>End this scene's frame loop (the window closed, or a cell switch was asked for).</summary>
     internal void StopFrame() { if (_frameLoop is { } f) f.Continue = false; }

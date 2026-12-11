@@ -1437,8 +1437,9 @@ internal static class Shell
     /// <summary>A second place to mark when the next landing happens (a lighting row's gone fixture), and what it marks.</summary>
     internal static (System.Numerics.Vector3 At, string What)? PendingPoint;
     /// <summary>Item 48: a navmesh comparison asked for, and the scene request it was asked with (RU1-1, Codex Q9): it is
-    /// drawn only in the scene that answers that very request. <paramref name="Second"/> null or the first: one version.</summary>
-    internal sealed record NavAsk(FormKey Nav, string First, string? Second, bool StandIn, SceneRequest? For);
+    /// drawn only in the scene that answers that very request. <paramref name="Second"/> null or the first: one version.
+    /// Codex Q38: <paramref name="Intent"/> is the open number its own click ended with, so a later landing never borrows a newer one.</summary>
+    internal sealed record NavAsk(FormKey Nav, string First, string? Second, bool StandIn, SceneRequest? For, long? Intent = null);
     /// <summary>Item 48: the comparison the next scene draws, when a navmesh row asked for another cell.</summary>
     internal static NavAsk? PendingNav;
 
@@ -1482,12 +1483,13 @@ internal static class Shell
         if (Current is { } h && !h.ReadOnly && SceneDirector.Order?.Key == bo.Key && string.Equals(h.SceneCell, cell, StringComparison.OrdinalIgnoreCase))
             return await ShowNav(h, new NavAsk(nav, first, second, standIn, SceneDirector.Showing), mine);
         var req = new SceneRequest(bo, cell, null, $"to show navmesh {nav}", ReadOnly: false);
-        PendingNav = new NavAsk(nav, first, second, standIn, req);
+        // Codex Q38: the number Request takes next (its first count, after any refusal) is this click's, kept with the ask
+        PendingNav = new NavAsk(nav, first, second, standIn, req, SceneDirector.Intent + 1);
         string said;
         try { said = SceneDirector.Request(req); }
         catch (InvalidOperationException ex) { PendingNav = null; return Refuse($"Navmesh {nav} is in cell {cell}, which was not opened: {ex.Message}"); }
         // the open scene answered the request itself (the cell drawn beside it, or recentred on): draw here, now
-        if (ReferenceEquals(SceneDirector.Showing, req) && Current is { } hr && TakeNav(req) is { } here) return await ShowNav(hr, here, SceneDirector.Intent);
+        if (ReferenceEquals(SceneDirector.Showing, req) && Current is { } hr && TakeNav(req) is { } here) return await ShowNav(hr, here, here.Intent);
         return said;
     }
 
