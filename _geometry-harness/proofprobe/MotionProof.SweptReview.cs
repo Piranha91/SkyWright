@@ -1224,6 +1224,99 @@ static partial class MotionProof
                     $"point cell delta={F(point[0].Delta)} (oracle {F(want)}), cell [0.5, 1] delta={F(span[0].Delta)} (needs 12)");
         });
 
+        // Codex batch 2, CB2-4 (chunk S13, 2026-12-11): a reference pose whose scale differs by axis is posed by its X scale, so the
+        // posed sample is not a pose the game is known to take: it bounds where the part can be and may not certify a meeting.
+        // Codex's fixture, through the readers: the quad "Part" on N1 (x = 0, y 10..12, z -1..1); one behaviour state, a
+        // reference-pose generator posing N1 from the skeleton's one bone (identity rotation, translation (100, 0, 0)) at the per-axis
+        // scale given. Three routes against a solid cube of half 0.5: A = MemberMotion.Read, MemberMotion.Region (default 0.5 u
+        // target), SweptGeometry.Contact; B = SweptGeometry.Build over the member's motion model, SweptGeometry.Contact; C =
+        // MemberPredicates.Contact, MemberMotion.Decide (placed at the origin, scale 1).
+        const string AxesSentence = "the skeleton's rest pose is scaled differently along its axes, so SkyWright cannot place this part exactly and cannot say whether the two meet; re-export the skeleton with one scale on all three axes of each bone, or check the pair in game";
+        (SweptDecision? A, SweptDecision? B, MemberDecision? C, double? CrossC, double RefDelta, string Detail) S13Routes(string name, Vector3 scale, TriangleSoup partner)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], []);
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, new Vector3(100, 0, 0))],
+                                        referenceScaleAxes: scale));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (null, null, null, null, double.NaN, $"model {model.Status}: {model.Reason}");
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (null, null, null, null, double.NaN, $"region {region.Status}: {region.Reason}");
+            double refDelta = region.Samples.Where(s => s.Origin == MemberMotion.OriginReference).Select(s => s.Delta).DefaultIfEmpty(double.NaN).Max();
+            var a = SweptGeometry.Contact(region, partner, null, true);
+            var b = SweptGeometry.Contact(SweptGeometry.Build(nif, model.Motion, null, render, null, read), partner, null, true);
+            var capture = new MemberCapture();
+            var pred = MemberPredicates.Contact(partner, null, true, render, capture);
+            if (pred.Predicate is null) return (a, b, null, null, refDelta, $"predicate refused: {pred.Refusal}");
+            var c = MemberMotion.Decide(nif, model, render, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, new MemberSweep(), pred.Predicate, read);
+            static string N(double? v) => v is { } x ? F(x) : "none";
+            string Show(SweptDecision d) => $"{d.Decision} at {d.AnimationId}@{d.Time} crossing {N(d.WitnessCrossingLower)} width {F(d.Width)} reason [{d.Reason}]";
+            return (a, b, c, capture.CrossingLower, refDelta,
+                    $"reference delta={F(refDelta)}; A {Show(a)}; B {Show(b)}; C {c.Decision} origin {c.Origin} at {c.AnimationId}@{c.Time} crossing {N(capture.CrossingLower)} width {F(c.Width)} reason [{c.Reason}]");
+        }
+        // 1: Codex's case, scale (1, 2, 1), cube at (100, 11, 0). Posed by X the quad sits at x 100, y 10..12 and cuts the cube; posed
+        // per axis it is at y 20..24, at least 8.5 u away. Expected, literally, on each route: cannot_tell with AxesSentence. On the
+        // tree before: witness (the reference sample, crossing lower bound 4).
+        Case(check, "S13-1a (CB2-4) reference pose (1, 2, 1) whose X pose cuts the cube at (100, 11, 0), Region + Contact: cannot_tell with the axes sentence, not a witness", () =>
+        {
+            var r = S13Routes("S13AxesA", new Vector3(1, 2, 1), Cube(100, 11, 0, 0.5f));
+            return (r.A is { Decision: "cannot_tell", Reason: AxesSentence }, r.Detail);
+        });
+        Case(check, "S13-1b (CB2-4) the same pair, Build + Contact: cannot_tell with the axes sentence, not a witness", () =>
+        {
+            var r = S13Routes("S13AxesB", new Vector3(1, 2, 1), Cube(100, 11, 0, 0.5f));
+            return (r.B is { Decision: "cannot_tell", Reason: AxesSentence }, r.Detail);
+        });
+        Case(check, "S13-1c (CB2-4) the same pair, MemberPredicates.Contact + Decide: cannot_tell with the axes sentence, not a witness", () =>
+        {
+            var r = S13Routes("S13AxesC", new Vector3(1, 2, 1), Cube(100, 11, 0, 0.5f));
+            return (r.C is { Decision: "cannot_tell", Reason: AxesSentence }, r.Detail);
+        });
+        // 2 (control, green before and after): the cube moved to (100, 22, 0), which the per-axis pose (y 20..24) cuts and the X pose
+        // (y 10..12) misses by 9.5 u. The reference sample's margin, (2 - 1) x |(0, 12, 1)| = sqrt(145) = 12.04 u, holds it.
+        // Expected, literally, on all three routes: cannot_tell.
+        Case(check, "S13-2 control: the cube at (100, 22, 0), cut by the per-axis pose and missed by the X pose: cannot_tell on all three routes", () =>
+        {
+            var r = S13Routes("S13AxesFile", new Vector3(1, 2, 1), Cube(100, 22, 0, 0.5f));
+            return (r.A?.Decision == "cannot_tell" && r.B?.Decision == "cannot_tell" && r.C?.Decision == "cannot_tell", r.Detail);
+        });
+        // 3 (control, the same before and after): scale 2 on every axis, the cube at (100, 22, 0). The pose is exact: the quad at
+        // x 100, y 20..24, z -2..2 cuts the cube through its middle, a square of side 1. Expected, literally, on all three routes:
+        // witness at ref:RefPose0@0, crossing lower bound 4, reference delta 0; route C's origin is reference.
+        Case(check, "S13-3 control: reference scale 2 on every axis, the cube at (100, 22, 0): witness at ref:RefPose0@0, crossing 4, on all three routes", () =>
+        {
+            var r = S13Routes("S13Uniform", new Vector3(2, 2, 2), Cube(100, 22, 0, 0.5f));
+            bool ok = r.A is { Decision: "witness", AnimationId: "ref:RefPose0", Time: 0f, WitnessCrossingLower: 4.0 }
+                      && r.B is { Decision: "witness", AnimationId: "ref:RefPose0", Time: 0f, WitnessCrossingLower: 4.0 }
+                      && r.C is { Decision: "witness", Origin: MemberMotion.OriginReference, AnimationId: "ref:RefPose0", Time: 0f } && r.CrossC == 4.0 && r.RefDelta == 0;
+            return (ok, r.Detail);
+        });
+        // 4 (control, the same before and after): scale (1, 2, 1), the cube at (300, 0, 0), 199.5 u beyond the X pose and far outside
+        // any margin. Expected, literally, on all three routes: never.
+        Case(check, "S13-4 control: reference pose (1, 2, 1), the cube far away at (300, 0, 0): never on all three routes", () =>
+        {
+            var r = S13Routes("S13AxesFar", new Vector3(1, 2, 1), Cube(300, 0, 0, 0.5f));
+            return (r.A?.Decision == "never" && r.B?.Decision == "never" && r.C?.Decision == "never", r.Detail);
+        });
+        // 5: the inner volume. A solid cube "Part" of side 2 on N1 (x -1..1, y 10..12, z -1..1; volume 8); the reference pose at
+        // translation (3, 0, 0), scale (1, 1.01, 1). The region holds the stored pose (the cube at x -1..1) and the reference pose
+        // posed by X (the cube at x 2..4, margin 0.01 x |(1, 12, 1)| = 0.12 u). Only the stored cube is a pose the game is known to
+        // take, so the swept volume's lower bound may hold it alone. Expected, literally: measured, 0 < lower <= 8, upper >= 16.08
+        // (the stored cube and the per-axis cube 2 x 2.02 x 2). On the tree before: lower > 8 (the X-posed cube counted as inner).
+        Case(check, "S13-5 (CB2-4) swept volume of a stored cube and a reference pose (1, 1.01, 1) of it: the X-posed cube is not inner volume (lower <= 8)", () =>
+        {
+            const string name = "S13AxesVolume";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", Cube(0, 11, 0, 1f), false)], []);
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, new Vector3(3, 0, 0))],
+                                        referenceScaleAxes: new Vector3(1, 1.01f, 1)));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, $"model {model.Status}: {model.Reason}");
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (false, $"region {region.Status}: {region.Reason}");
+            var v = SweptGeometry.Volume(region, null);
+            string detail = $"status={v.Status}, solid={region.Solid}, samples={region.Samples.Count}, max delta={F(region.MaxDelta)}, swept=[{(v.Swept is { } iv ? F(iv.Lower) + ", " + F(iv.Upper) : "none")}], reason={v.Reason}";
+            return (v.Status == "measured" && v.Swept is { Lower: > 0 and <= 8, Upper: >= 16.08 }, detail);
+        });
+
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
         // mesh (a zero quaternion key in sequence 'Turn'); a hand-made unsupported_pose outcome stands in for the render measurement

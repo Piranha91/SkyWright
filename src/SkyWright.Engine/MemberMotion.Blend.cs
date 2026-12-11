@@ -229,7 +229,7 @@ internal sealed class MixCell : MemberCell
     readonly MixSource src;
     MixSource rep;
     readonly double[] repAt;
-    readonly bool realized;
+    readonly bool realized, boundOnly;
     const int MaxBranches = 4;
 
     MixCell(MemberCtx ctx, MixFamily fam, double[] lo, double[] hi, IReadOnlyDictionary<(int, string), int> branches)
@@ -237,6 +237,7 @@ internal sealed class MixCell : MemberCell
         this.fam = fam; this.lo = lo; this.hi = hi; this.branches = branches;
         var anim = new MotionAnimation("blend:" + fam.Name, "member-blend", fam.Name, fam.Interp, 0, 0, null, fam.Label);
         src = new MixSource(fam, lo, hi, branches) { Animation = anim };
+        boundOnly = SweptGeometry.AxesDiffer(src, ctx.Pieces);   // a leaf posed by X where the skeleton's scale differs by axis
         bool point = true;
         for (int i = 0; i < lo.Length; i++) if (hi[i] > lo[i]) point = false;
         Delta = SweptGeometry.DeltaBound(ctx.Reading.Rig, src, ctx.Pieces, 0, 1, ctx.Collision);
@@ -272,6 +273,7 @@ internal sealed class MixCell : MemberCell
 
     public override string Origin => MemberMotion.OriginBlend;
     public override bool RepRealized => realized;
+    public override bool BoundOnly => boundOnly;
     public override bool Splittable => Delta > 0 && Enumerable.Range(0, lo.Length).Any(i => hi[i] - lo[i] > 1e-6);
     public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, rep, rep.Animation.Id, 0, ctx.Geometry);
 
