@@ -944,7 +944,7 @@ internal static class Shell
             foreach (var it in ReviewList.Items(view, byRank, ReviewList.FindingsFoldAt, ExpandedScenes, Bundle?.Manual == true, ScenePolicy))
                 ConflictList.Items.Add(it.Kind switch
                 {
-                    "header" => new ListBoxItem { Content = Line(it.Text), Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
+                    "header" => new ListBoxItem { Content = Heading(it), Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
                     "section" => SectionItem(it.Text, it.Tip),
                     "row" => RowItem((ReviewEntry)it.Tag!, it.Text + (it.Tag is ReviewEntry re ? AppearsWith(re.Row.Row) : ""), it.Tip),
                     "finding" => WorldFindingItem((RankedFinding)it.Tag!, it.Text.TrimStart() + AppearsWith((RankedFinding)it.Tag!), it.Tip),
@@ -958,6 +958,15 @@ internal static class Shell
         foreach (var e in ReviewList.For(live, Visible, Standings, ShowDecided)) ConflictList.Items.Add(RowItem(e));
         AddOthers(live);
         ConflictsEmpty();
+    }
+
+    /// <summary>A place's heading, with its note (W1i-3: why nothing is drawn under it) beside it in the list's grey note style.</summary>
+    static TextBlock Heading(ListItem it)
+    {
+        var t = Line(it.Text);
+        if (it.Note is { } note)
+            t.Inlines.Add(new System.Windows.Documents.Run(" · " + note) { FontWeight = FontWeights.Normal, FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray });
+        return t;
     }
 
     static void ConflictsEmpty()

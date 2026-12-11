@@ -203,4 +203,82 @@ public sealed class W1iDisplayTests
             });
         Assert.True(wrong.Count == 0, "W1i rule 2, the owner's run copy:\n  " + string.Join("\n  ", wrong));
     }
+
+    /// <summary>The In the world list's place headings as drawn: the heading's whole text (its runs; TextBlock.Text keeps
+    /// only the first), the grey words beside it (the runs
+    /// after the first, each checked to be drawn grey, not bold), its tooltip, and whether a row, other issue or fold is drawn
+    /// under it before the next heading.</summary>
+    static List<(string Text, string? Grey, string Tip, bool Under)> Headings(bool decided, bool places)
+    {
+        var got = new List<(string, string?, string, bool)>();
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            Shell.ShowAll = false; Shell.ShowDecided = decided; Shell.ShowFindingsOnly = places;
+            Shell.FillConflicts();
+            var items = ListOf("ConflictList").Items.OfType<ListBoxItem>().ToList();
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i].Tag is not Scene) continue;
+                var t = (TextBlock)items[i].Content;
+                var runs = t.Inlines.OfType<System.Windows.Documents.Run>().ToList();
+                string? grey = null;
+                foreach (var r in runs.Skip(1))
+                {
+                    Assert.True(ReferenceEquals(r.Foreground, Brushes.DarkGray) && r.FontWeight == FontWeights.Normal, $"the words beside {runs[0].Text} are not drawn grey and plain");
+                    grey += r.Text;
+                }
+                bool under = false;
+                for (int j = i + 1; j < items.Count && items[j].Tag is not Scene; j++) under |= items[j].Tag is RankedRow or RankedFinding or FoldTag;
+                got.Add((string.Concat(runs.Select(r => r.Text)), grey, items[i].ToolTip as string ?? "", under));
+            }
+        });
+        return got;
+    }
+
+    /// <summary>W1i-3 on a stand-in: with the rows <paramref name="mark"/> picks marked intended and hidden, the place
+    /// <paramref name="place"/> keeps its heading and its tooltip; when nothing is drawn under it (<paramref name="empty"/>) the
+    /// heading has, beside it in grey, <paramref name="note"/>, and when lines are still drawn under it, no words; with places
+    /// with only other issues hidden and shown. With the marked rows shown again, no heading has the words.</summary>
+    void HiddenWords(string scan, string place, Func<RankedRow, bool> mark, bool empty, string note, string tipHidden)
+    {
+        var wrong = new List<string>();
+        OnScan(scan, ReportMode.LoadOrder, (work, _) =>
+        {
+            var marked = Shell.Ranked.Where(mark).ToList();
+            if (marked.Count == 0) wrong.Add("the fixture: no row to mark");
+            MarkIntended(work, marked);
+            foreach (bool places in new[] { false, true })
+            {
+                var hs = Headings(false, places);
+                _out.WriteLine($"{scan}, places {(places ? "shown" : "hidden")}:\n  " + string.Join("\n  ", hs.Select(h => $"{h.Text} | grey: {h.Grey} | under: {h.Under} | tip: {h.Tip}")));
+                var at = hs.Where(h => h.Text.StartsWith(place, StringComparison.Ordinal)).ToList();
+                if (at.Count != 1) { wrong.Add($"places {(places ? "shown" : "hidden")}: {place} is drawn {at.Count} times"); continue; }
+                var h = at[0];
+                if (!h.Tip.Contains(tipHidden, StringComparison.Ordinal)) wrong.Add($"{place}'s tooltip lost \"{tipHidden}\": {h.Tip}");
+                if (h.Under == empty) wrong.Add($"the fixture: {place} has {(h.Under ? "a line" : "no line")} under it");
+                string? want = empty ? " · " + note : null;
+                if (h.Grey != want) wrong.Add($"places {(places ? "shown" : "hidden")}: {place} has beside it \"{h.Grey}\", expected \"{want}\"");
+                if (h.Text != place + (want ?? "")) wrong.Add($"the heading reads \"{h.Text}\"");
+                foreach (var other in hs.Where(x => x.Grey is not null && !x.Text.StartsWith(place, StringComparison.Ordinal)))
+                    if (other.Under) wrong.Add($"{other.Text} has the words with a line under it");
+            }
+            foreach (var h in Headings(true, true).Where(h => h.Grey is not null)) wrong.Add($"intended shown: {h.Text} still has the words");
+        });
+        Assert.True(wrong.Count == 0, $"W1i-3, {scan}:\n  " + string.Join("\n  ", wrong));
+    }
+
+    /// <summary>W1i-3, the case of the pictures (W1g, <c>merged</c>, on w1d-scan): C.esp x D.esp, the only row in
+    /// WhiterunBreezehome under "Only conflicts with my load order", marked intended: the heading stays, its tooltip still says
+    /// "1 hidden (decided intentional)", and beside it in grey: "· 1 clash marked as intended, hidden".</summary>
+    [Fact]
+    public void W1i_3_a_place_whose_rows_are_all_marked_intended_says_so_beside_its_heading()
+        => HiddenWords("standin:merged", "WhiterunBreezehome", r => RowId(r.Row) == "row overlap|000800:c.esp|000800:d.esp",
+                       empty: true, "1 clash marked as intended, hidden", "1 hidden (decided intentional)");
+
+    /// <summary>W1i-3, W1h (<c>q26-hosts</c>): one of the Sleeping Giant Inn's two clash rows marked intended: a line is still
+    /// drawn under the place, so its heading has no words beside it (its tooltip says 1 hidden).</summary>
+    [Fact]
+    public void W1i_3_a_place_with_lines_and_hidden_rows_is_unchanged()
+        => HiddenWords("standin:q26-hosts", "RiverwoodSleepingGiantInn", r => r.Row.Standing == RowScope.Conflict && r.Rank == Shell.Ranked.Where(x => x.Row.Standing == RowScope.Conflict).Min(x => x.Rank),
+                       empty: false, "", "1 hidden (decided intentional)");
 }

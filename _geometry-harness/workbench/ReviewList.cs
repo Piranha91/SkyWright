@@ -24,7 +24,12 @@ internal sealed record ScenesView(IReadOnlyList<SceneView> Scenes, int FindingsO
 
 /// <summary>One line of the Conflicts tab: a scene header, a section (one kind of clash or one check), a Conflicts row, a
 /// Findings row, a fold ("show K more") or a count; <paramref name="Tip"/> is its tooltip.</summary>
-internal sealed record ListItem(string Kind, string Text, object? Tag, string? Tip = null);
+internal sealed record ListItem(string Kind, string Text, object? Tag, string? Tip = null)
+{
+    /// <summary>W1i-3: a few grey words the window draws beside a place's heading (<see cref="ReviewList.HiddenNote"/>); not
+    /// part of <see cref="Text"/>, which the state tools write.</summary>
+    internal string? Note { get; init; }
+}
 
 /// <summary>A folded Findings run's line: clicking it shows the scene's whole run.</summary>
 internal sealed record FoldTag(int Scene);
@@ -127,6 +132,7 @@ internal static class ReviewList
         foreach (var sv in v.Scenes)
         {
             // the heading names the scene only; its counts are its tooltip (item 22)
+            int at = items.Count;
             items.Add(new ListItem("header", sv.Title, sv.Scene, sv.Header));
             // one section per kind of clash, each row naming only what takes part (item 26), numbered within its section
             // (correction 13: both lists number their rows the same way)
@@ -155,6 +161,9 @@ internal static class ReviewList
             }
             if (show < fr.Count)
                 items.Add(new ListItem("fold", $"   {fr.Count - show} more other issues in this place (click to show them)", new FoldTag(sv.Scene.Number)));
+            // W1i-3: a place with no line under it because its rows are hidden as marked intended says so beside its heading
+            // (the heading, its tooltip and every count stay as they are)
+            if (items.Count == at + 1 && sv.Hidden > 0) items[at] = items[at] with { Note = HiddenNote(sv.Hidden) };
         }
         if (v.FindingsOnlyCells > 0)
             items.Add(new ListItem("count", $"{v.FindingsOnlyCells} more {S(v.FindingsOnlyCells, "place has", "places have")} only other issues ({v.FindingsOnlyRows} {S(v.FindingsOnlyRows, "row", "rows")}).", null,
@@ -164,6 +173,10 @@ internal static class ReviewList
                                    $"{S(v.Unplaced, "It names", "They name")} no cell or no reference; the Other issues tab lists {S(v.Unplaced, "it", "them")}."));
         return items;
     }
+
+    /// <summary>W1i-3: the words beside a place's heading when every row of it is hidden as marked intended, in the words of
+    /// the box above the list ("show clashes marked as intended").</summary>
+    internal static string HiddenNote(int hidden) => $"{hidden} {(hidden == 1 ? "clash" : "clashes")} marked as intended, hidden";
 
     /// <summary>The short mark a held-back check's rows carry in the results (item 33); its reason is the section's tooltip.</summary>
     internal static string NotValidated(string checkId) => PipelineView.HeldNote(checkId) is null ? "" : " · " + NotValidatedMark;
