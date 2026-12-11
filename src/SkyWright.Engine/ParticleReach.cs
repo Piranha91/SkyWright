@@ -308,6 +308,9 @@ public static class ParticleReach
         var planar = new List<(double A, Vector3 ModelAxis, Vector3? WorldAxis)>();
         var drags = new List<(double P, Vector3 ModelAxis)>();
         var extent = Aabb.Empty; double chainScale = 1;
+        // S12b (review RS12-3): every emitter's volume at the stored pose. A moving branch holds it as well as the swept volume: a Static
+        // base may never run its graph (MeshReach holds its stored pose), and a missing sequence may play nothing.
+        var storedExtent = Aabb.Empty; var stillNodes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         foreach (var m in mods)
         {
             string type = m.GetType().Name;
@@ -320,6 +323,9 @@ public static class ParticleReach
                     v0 = Math.Max(v0, KeyMax("NiPSysEmitterSpeedCtlr", emName, em.Speed) + Math.Abs(em.SpeedVariation));
                     life0 = Math.Max(life0, KeyMax("NiPSysEmitterLifeSpanCtlr", emName, em.LifeSpan) + Math.Abs(em.LifeSpanVariation));
                     radius = Math.Max(radius, KeyMax("NiPSysEmitterInitialRadiusCtlr", emName, em.InitialRadius) + Math.Abs(em.RadiusVariation));
+                    var (sbox0, _, swhy) = Extent(f, rig, em, stillNodes);
+                    if (swhy is not null) return Refuse(swhy);
+                    storedExtent = storedExtent.Union(sbox0);
                     var (ebox, es, why) = Extent(f, rig, em, animated);
                     if (why is not null && sweep is not null && why.Contains("moves"))
                     {
@@ -497,7 +503,9 @@ public static class ParticleReach
         if (moving)
         {
             // Part 3b moving emitter: swept origins (emitter volume over the motion, plus the system node's displacement) grown by the
-            // offset box, rotation-invariant when a chain turns
+            // offset box, rotation-invariant when a chain turns. S12b (RS12-3): the stored-pose emitter volume is held as well, before the
+            // displacement is added (conservative: it is also carried by every displacement)
+            extent = extent.Union(storedExtent);
             var origins = new Aabb(new Vec3(extent.Min.X + sysDisp.Min.X, extent.Min.Y + sysDisp.Min.Y, extent.Min.Z + sysDisp.Min.Z),
                                    new Vec3(extent.Max.X + sysDisp.Max.X, extent.Max.Y + sysDisp.Max.Y, extent.Max.Z + sysDisp.Max.Z), false);
             Aabb Off(double gx, double gy, double gz) => new(new Vec3(-Up(gx * s), -Up(gy * s), -Up(gz * s)), new Vec3(Up(gx * s), Up(gy * s), Up(gz * s)), false);

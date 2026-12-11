@@ -103,10 +103,12 @@ public static class MeshReach
     // reach_region_v13 (2026-12-11): the particle model (reach rule `particles`) counts as moving every node a motion source drives, a
     // behaviour graph's clips and reference poses included, and bounds a moving particle frame's scale by the chain's scale bound over
     // every source and blend (NodeSweep Scale; review RS6c-1, chunk S12).
-    public const string PolicyVersion = "reach_region_v13";
+    // reach_region_v14 (2026-12-11): a moving particle system's origins hold its emitters' stored-pose volume as well as the swept one
+    // (particle_model_v6; review RS12-3, chunk S12b).
+    public const string PolicyVersion = "reach_region_v14";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
-    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v5: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
+    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v6: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
     public const string SettledGravityLabelPrefix = "uncertified: gravity frame and sign settled by in-game observation";
     public const string BookClosedLabel = "rest: closed (modelling rule)";
     /// <summary>The rest rule's tilt margin on a landed body (the drop translates rigidly; a body that tilts or turns on landing

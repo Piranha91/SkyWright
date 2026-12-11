@@ -1419,9 +1419,9 @@ static partial class MotionProof
             return Save(f, "S12 sparks");
         }
         static TriangleSoup S12Quad() => MrQuadX(0, -0.5f, 0.5f, -0.5f, 0.5f);
-        (bool Meets, ReachRegion Region, string Detail) S12Reach(byte[] nif, Func<string, byte[]?>? read, Aabb partner, bool graph = true)
+        (bool Meets, ReachRegion Region, string Detail) S12Reach(byte[] nif, Func<string, byte[]?>? read, Aabb partner, bool graph = true, string? baseType = null)
         {
-            var rules = graph ? new ReachRules(Graph: true, Particles: true, Emitter: true, ClipNames: true, Blend: true) : new ReachRules(Particles: true, Emitter: true);
+            var rules = graph ? new ReachRules(Graph: true, Particles: true, Emitter: true, ClipNames: true, Blend: true, BaseRecordType: baseType) : new ReachRules(Particles: true, Emitter: true);
             var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, read, new ReachOptions(0.5, 4096, rules));
             var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
             bool meets = MeshReach.Meets(r, partner);
@@ -1508,6 +1508,37 @@ static partial class MotionProof
             var (meets, r, detail) = S12Reach(nif, read, S12Cube(0, 20, 0, 0.5f));
             return (meets && r.Status == "uncertified", detail);
         });
+        // Review RS12-3 (chunk S12b, 2026-12-11): a Static base may never run its graph, so its region holds the stored pose as well as
+        // every graph pose (StaticGraphLabel); the particle part must hold the stored pose too. Fixture: 1a's mesh and Sparks on N1 (stored
+        // at x 0); the clip holds N1 at x 100 over its whole span (ClipBlock's x spline with both control points 255: x 100 at every
+        // time); base record type STAT. At the stored pose the particles reach x -1 - 11.41421 = -12.41421; at the clip pose x 99 -
+        // 11.41421 = 87.58579 upward. Partner a cube of half 0.5.
+        static byte[] S12HoldBlock()
+        {
+            var b = new List<byte>(ClipBlock());
+            int cp = b.Count - 4;
+            if (!(b[cp] == 0 && b[cp + 1] == 0 && b[cp + 2] == 255 && b[cp + 3] == 255)) throw new InvalidOperationException("ClipBlock's control points moved");
+            b[cp] = 255; b[cp + 1] = 0; b[cp + 2] = 255; b[cp + 3] = 0;   // (x, y) = (100, 0) then (100, 0)
+            return b.ToArray();
+        }
+        // b1: partner at (-11, 0, 0), reached only by the particles at the stored pose. Expected, literally: met, uncertified. Before
+        // S12b-1: never (the particle part starts at x 87.58579, the render region at the quad's stored x 0).
+        Case(check, "S12b-1a Static base, clip holds the bone at x 100: the particles at the stored pose reach the partner at (-11, 0, 0), met, not never", () =>
+        {
+            const string name = "S12bHold";
+            var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1");
+            var (meets, r, detail) = S12Reach(nif, S12Clip(name, SplineClip(S12HoldBlock())), S12Cube(-11, 0, 0, 0.5f), baseType: "STAT");
+            return (meets && r.Status == "uncertified", detail);
+        });
+        // b2 (control): the same partner offset at the clip pose, (89, 0, 0): met before and after.
+        Case(check, "S12b-1b control: Static base, clip holds the bone at x 100: the partner at (89, 0, 0) by the clip pose is met", () =>
+        {
+            const string name = "S12bHoldC";
+            var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1");
+            var (meets, r, detail) = S12Reach(nif, S12Clip(name, SplineClip(S12HoldBlock())), S12Cube(89, 0, 0, 0.5f), baseType: "STAT");
+            return (meets && r.Status == "uncertified", detail);
+        });
+
         // Controls, green before and after with the same digits.
         // 2a: 1a's graph and clip with Sparks on the root (no source drives it). The particle part is the cube of half 1 grown by
         // 11.41421: every face at +-12.4142136 (1e-5).
