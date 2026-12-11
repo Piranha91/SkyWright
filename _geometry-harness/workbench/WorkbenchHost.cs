@@ -824,15 +824,18 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal ShownMark MarkShown() => new(SceneDirector.Intent, _eye, _yaw, _pitch, Shell.PendingLand);
 
     /// <summary>Start's camera: the observer pose, the landing queued, the kept layer pose, or the cell framed. Codex Q38,
-    /// RC1f-1: skipped only when an open newer than <paramref name="shown"/> took the camera meanwhile (its landing moved
-    /// it, or it queued a landing of its own); a newer open that was refused or set no camera leaves this landing as before.</summary>
+    /// RC1f-1: skipped when an open newer than <paramref name="shown"/> took the camera meanwhile (its landing moved it, or
+    /// it queued a landing of its own). RC1g-1: after any newer open this scene's own landing never runs; when nothing took
+    /// the camera, only the camera is set (the observer pose, the kept layer pose, or the cell framed).</summary>
     internal void LandShown(ShownMark shown)
     {
         bool queued = !ReferenceEquals(Shell.PendingLand, shown.Land);   // a newer open's landing, left for the scene it asked for
-        bool took = SceneDirector.Intent != shown.Intent && (queued || _eye != shown.Eye || _yaw != shown.Yaw || _pitch != shown.Pitch);
-        if (took) { if (!queued) Shell.PendingLand = null; }   // Codex Q38: a row opened since the scene was shown keeps its camera
-        else if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
-        else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; }
+        bool newer = SceneDirector.Intent != shown.Intent;
+        bool took = newer && (queued || _eye != shown.Eye || _yaw != shown.Yaw || _pitch != shown.Pitch);
+        if (newer && !queued) Shell.PendingLand = null;   // RC1g-1: this scene's own landing belongs to the open it was shown for
+        if (took) return;   // Codex Q38: a row opened since the scene was shown keeps its camera
+        if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
+        else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; _landFor = (shown.Intent, _eye, _yaw, _pitch); }
         else if (ViewLayers.TakePose(SceneDirector.Showing?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);   // the same cell again, for a layer
         else if (SceneDirector.Showing is not null) FrameScene();   // a cell asked for with no reference to land on
     }
@@ -1111,12 +1114,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         (_fbW, _fbH) = _view.ClientSize();
         Fly();
         FitGizmo();                                                     // a resized view keeps the handle's share of its height
-        if (_landOnFirstFrame is { } land)
-        {
-            _landOnFirstFrame = null;
-            // a reference this scene does not draw has nothing to land on: say so, and show the cell instead of the placeholder pose
-            if (!Land(FormKey.Factory(land)) && !_session.IsDrawn(FormKey.Factory(land)) && SceneDirector.Showing is not null) FrameScene();
-        }
+        if (_landOnFirstFrame is not null) LandFirstFrame();
         else FollowCamera();   // after the first frame's landing, so the placeholder pose never moves the square
         if (_lod is not null && ViewLayers.LodOn && _lod.Update(_eye)) Invalidate("lod");   // more blocks to stream: draw on
         if (_landOnFirstFrame is null && _queue.Count > 0 && (_opt.PrefetchCell is null || _prefetched.ContainsKey(_queue.Peek())))   // (cell, kind)
@@ -1158,6 +1156,25 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     // ---- the shell's side of a scene: the Records tree, landing on a reference, the state dump ----------------------
     string? _landOnFirstFrame;
+
+    /// <summary>RC1g-1: the open number the queued landing belongs to, and the camera as <see cref="LandShown"/> left it.</summary>
+    (long Intent, Vector3 Eye, float Yaw, float Pitch) _landFor;
+
+    /// <summary>The first frame's landing, queued by <see cref="LandShown"/>. RC1g-1: landed only while the open number is
+    /// still the one the scene was shown for; after a newer open it is dropped, and the cell is framed (camera only) when
+    /// nothing has moved the camera since Start, else the camera is left alone.</summary>
+    internal void LandFirstFrame()
+    {
+        if (_landOnFirstFrame is not { } land) return;
+        _landOnFirstFrame = null;
+        var f = _landFor;
+        if (SceneDirector.Intent == f.Intent)
+        {
+            // a reference this scene does not draw has nothing to land on: say so, and show the cell instead of the placeholder pose
+            if (!Land(FormKey.Factory(land)) && !_session.IsDrawn(FormKey.Factory(land)) && SceneDirector.Showing is not null) FrameScene();
+        }
+        else if (_eye == f.Eye && _yaw == f.Yaw && _pitch == f.Pitch && SceneDirector.Showing is not null) FrameScene();
+    }
 
     /// <summary>The cell this scene was built for, as the bundle names cells (a FormKey string).</summary>
     internal string? SceneCell => _opt.CellKey?.ToString();
