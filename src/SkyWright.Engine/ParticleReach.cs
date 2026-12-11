@@ -296,8 +296,11 @@ public static class ParticleReach
             moving = true; turns |= Turns(sw.Xf);
             // S12b (review RS12-7), S12c (RS12b-1): a born particle's offset from the system origin moves with the system's frame (a turn,
             // a scale change, or a translation back after the birth: the displacement then ranges over the difference of the travel with
-            // itself); the model holds that only for an emitter fixed in that frame, so any moving frame checks the emitter objects
-            sysFrameChanges = true;
+            // itself); the model holds that only for an emitter fixed in that frame, so any moving frame checks the emitter objects.
+            // S12d (review RS12c-1): only in a local-space system; a world-space particle stays where it was born (the emitter's world
+            // point, which the origins hold) plus its travel, whatever the system's node does after; a flag the file does not carry
+            // reads as local space (the refusal stands)
+            sysFrameChanges = ps.WorldSpace != true;
         }
         // S12b (RS12-7): whether an emitter object keeps one place in the system's frame: below the two chains' common node, neither
         // chain holds a node that moves

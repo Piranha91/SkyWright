@@ -115,10 +115,12 @@ public static class MeshReach
     // (particle_model_v8; review RS12b-1, chunk S12c).
     // reach_region_v19 (2026-12-11): a graph-played keyed interpolator whose own value holds an unkeyed channel away from the stored
     // local refuses the reading (nif_motion_v8; review RS12b-2, chunk S12c).
-    public const string PolicyVersion = "reach_region_v19";
+    // reach_region_v20 (2026-12-11): the not-fixed-emitter refusal applies to local-space particle systems only; a world-space system is
+    // bounded as before S12b-5 (particle_model_v9; review RS12c-1, chunk S12d).
+    public const string PolicyVersion = "reach_region_v20";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
-    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v8: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
+    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v9: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
     public const string SettledGravityLabelPrefix = "uncertified: gravity frame and sign settled by in-game observation";
     public const string BookClosedLabel = "rest: closed (modelling rule)";
     /// <summary>The rest rule's tilt margin on a landed body (the drop translates rigidly; a body that tilts or turns on landing

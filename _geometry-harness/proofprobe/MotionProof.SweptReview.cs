@@ -1674,9 +1674,12 @@ static partial class MotionProof
         // parameters: v 10, T 1, sphere radius 1) with its emitter object a still node "E" under the root at (50, 0, 0). A particle born
         // at t 0 at (50, 0, 0) sits at (0, 50, 0) at t 1 before any travel; the model reached y 1 + sqrt 3 x 11.41421 = 20.77. Partner
         // a cube of half 0.5 at (0, 50, 0). Rules particles and emitter.
-        byte[] S12bSiblingNif(bool emitterOnSystemNode, FxKeys? keys = null, CycleType cycle = CycleType.CYCLE_CLAMP, Vector3? ePos = null)
+        // S12d (review RS12c-1): worldSpace sets the system's World Space flag (S12Sparks sets it true); the not-fixed-emitter fault is a
+        // local-space one, so 5a and 5c are local space.
+        byte[] S12bSiblingNif(bool emitterOnSystemNode, FxKeys? keys = null, CycleType cycle = CycleType.CYCLE_CLAMP, Vector3? ePos = null, bool worldSpace = true)
         {
             var f = Load(S12Sparks(ChainNif(null, [("Part", "N1", S12Quad(), false)], [("Turn", [keys ?? new FxKeys("N1", 0, 90)], cycle)]), "N1"));
+            f.Blocks.OfType<NiParticleSystem>().Single().WorldSpace = worldSpace;
             if (emitterOnSystemNode) return Save(f, "S12b rigid emitter");
             var root = f.GetRootNodes().First();
             var e = new NiNode { Name = new NiStringRef("E"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), Translation = ePos ?? new Vector3(50, 0, 0) };
@@ -1686,19 +1689,33 @@ static partial class MotionProof
         }
         // 5a: refused with the sentence. Before S12b-5: never (y to 20.77). The sentence is S12c's (review RS12b-1/-3).
         const string S12cNotFixed = "particles 'Sparks': the emitter object 'E' does not move with the particle system's node, which an animation moves, so SkyWright cannot bound where its particles go; parent the emitter object under the particle system's node or keep that node still";
-        Case(check, "S12b-5a a turning system whose emitter object is a still sibling: refused, not never", () =>
+        // S12d (review RS12c-1): 5a and 5c are local space (World Space off), where born particles ride the system's frame.
+        Case(check, "S12b-5a a turning local-space system whose emitter object is a still sibling: refused, not never", () =>
         {
-            var (_, r, detail) = S12Reach(S12bSiblingNif(false), null, S12Cube(0, 50, 0, 0.5f), graph: false);
+            var (_, r, detail) = S12Reach(S12bSiblingNif(false, worldSpace: false), null, S12Cube(0, 50, 0, 0.5f), graph: false);
             return (r.Status == "refused" && r.Reason == S12cNotFixed, detail);
         });
         // 5c (review RS12b-1, chunk S12c): a frame that only translates. N1 translates x 0 -> 100 over 1 s, looping; E a still sibling at
         // the origin. A particle born at t ~ 1 sits at local x ~ -100, after the wrap at world x ~ -99, and travels to x -112.31; the
         // model's part started at x -13.98. Partner a cube of half 0.5 at (-50, 0, 0). Before S12c-1: never; after: refused.
-        Case(check, "S12c-5c a translating, looping system whose emitter object is a still sibling: refused, not never", () =>
+        Case(check, "S12c-5c a translating, looping local-space system whose emitter object is a still sibling: refused, not never", () =>
         {
-            var nif = S12bSiblingNif(false, new FxKeys("N1", X0: 0, X1: 100), CycleType.CYCLE_LOOP, Vector3.Zero);
+            var nif = S12bSiblingNif(false, new FxKeys("N1", X0: 0, X1: 100), CycleType.CYCLE_LOOP, Vector3.Zero, worldSpace: false);
             var (_, r, detail) = S12Reach(nif, null, S12Cube(-50, 0, 0, 0.5f), graph: false);
             return (r.Status == "refused" && r.Reason == S12cNotFixed, detail);
+        });
+        // 5d (control, chunk S12d, review RS12c-1): 5c's fixture in WORLD space. A world-space particle stays where it was born (E's
+        // world point, the cube of half 1 at the origin) plus its travel, so the old bound is sound and the partner at (-50, 0, 0) is
+        // never met. Expected part, derived: x from -1 - 1.5625 (sysDisp min 0 less the widen) - 11.41421 = -13.97671 to
+        // 1 + 100 + 1.5625 + 11.41421 = 113.97671, y and z +-13.97671; the literal digits are those of S12c's red log for 5c (the same
+        // world-space fixture before the refusal), written here before this test's first run.
+        Case(check, "S12d-5d control: 5c's fixture in world space: modelled, the partner at (-50, 0, 0) never met, digits as before S12c", () =>
+        {
+            var nif = S12bSiblingNif(false, new FxKeys("N1", X0: 0, X1: 100), CycleType.CYCLE_LOOP, Vector3.Zero, worldSpace: true);
+            var (meets, r, detail) = S12Reach(nif, null, S12Cube(-50, 0, 0, 0.5f), graph: false);
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            return (!meets && r.Status == "uncertified" && part is not null
+                    && S12B(part.Box) == "(-13.976821899414062, -13.976821899414062, -13.976821899414062)..(113.9768295288086, 13.976821899414062, 13.976821899414062)", detail);
         });
         // 5b (control): the same turn with the emitter object on N1 itself (fixed in the system's frame): modelled, digits unchanged.
         Case(check, "S12b-5b control: a turning system whose emitter object is its own node: modelled, digits unchanged", () =>
@@ -1733,14 +1750,13 @@ static partial class MotionProof
             return (r.Status == "uncertified" && ok, detail + $"; expected +-{F(e)}");
         });
         // 2b: no graph, the system under a node the NIF's own sequence translates x 0 -> 100 (Part 3b's W7 fixture, rules particles and
-        // emitter): today's path. The particle part's digits were (-70.4768295288086 ..170.47683715820312, +-70.4768295288086) through
-        // S12b. Chunk S12c (review RS12b-1): its emitter object is the still root while the system's node moves, so the emitter is not
-        // fixed in the moving frame and the system is refused (the model's displacement set misses a particle born at one end and carried
-        // back). Changed expectation, not a control any more; 2d keeps the displacement with a fixed emitter (part to x 215.54).
-        Case(check, "S12-2b particles under a node the NIF's own sequence moves (no graph), emitter object the still root: refused (S12c)", () =>
+        // emitter): today's path. The particle part's digits are the same before and after.
+        Case(check, "S12-2b control: particles under a node the NIF's own sequence moves (no graph): the particle part's digits unchanged", () =>
         {
             var (_, r, detail) = S12Reach(MovingParticleNif(false), null, S12Cube(0, 0, 0, 0.5f), graph: false);
-            return (r.Status == "refused" && r.Reason == "particles 'Sparks': the emitter object 'Scene Root' does not move with the particle system's node, which an animation moves, so SkyWright cannot bound where its particles go; parent the emitter object under the particle system's node or keep that node still", detail);
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            return (r.Status == "uncertified" && part is not null
+                    && S12B(part.Box) == "(-70.4768295288086, -70.4768295288086, -70.4768295288086)..(170.47683715820312, 70.4768295288086, 70.4768295288086)", detail);
         });
         // 2c: 1a's graph and clip with no particle system: the region's digits are the same before and after.
         Case(check, "S12-2c control: 1a's graph mesh with no particle system: the region's digits unchanged", () =>
