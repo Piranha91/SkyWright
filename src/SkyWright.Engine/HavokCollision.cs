@@ -484,8 +484,8 @@ public static class HavokCollision
                     {
                         // the shape IS the hull of its vertices: a dropped face is a hole, so the faces are rebuilt from them
                         s.Stats.ConvexShapesWithDroppedPlanes++;
-                        float ext = pts.Count == 0 ? 0 : pts.Max(p => MathF.Max(MathF.Abs(p.X), MathF.Max(MathF.Abs(p.Y), MathF.Abs(p.Z))));
-                        var (hull, degenerate) = ConvexHull.FromVertices(pts, 1e-5f * MathF.Max(ext, 1e-3f));
+                        // A2-1: the tolerance scales with the shape's size, not with how far it sits from the model's origin
+                        var (hull, degenerate) = ConvexHull.FromVertices(pts, 1e-5f * MathF.Max(ConvexHull.Extent(pts), 1e-3f));
                         if (degenerate)
                         {
                             s.Add(frame, pts, Array.Empty<int>());
