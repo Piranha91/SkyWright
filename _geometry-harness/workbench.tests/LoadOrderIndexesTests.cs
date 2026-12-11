@@ -237,5 +237,39 @@ public sealed class LoadOrderIndexesTests : IDisposable
         Assert.Equal("A.esp", Winner(await second));
     }
 
+    /// <summary>M3d test 3a (RM3c-3): C.esp switched off in MO2, which rewrites only plugins.txt: a miss, and the rebuilt index
+    /// holds Base.esm and A.esp, so A.esp wins.</summary>
+    [Fact]
+    public async Task M3d_3a_a_plugin_switched_off_in_plugins_txt_alone_is_a_new_index_without_it()
+    {
+        var spec = Spec(null);
+        var first = LoadOrderIndexes.For(spec);
+        Assert.Equal("C.esp", Winner(await first));
+
+        Retry(() => File.WriteAllLines(ProfileFile("plugins.txt"), new[] { "*Base.esm", "*A.esp", "C.esp" }));
+        var second = LoadOrderIndexes.For(spec);
+        Assert.NotSame(first, second);
+        var index = await second;
+        Assert.Equal(new[] { "Base.esm", "A.esp" }, index.Plugins);
+        Assert.Equal("A.esp", Winner(index));
+    }
+
+    /// <summary>M3d test 3b (RM3c-3): the plugins reordered in loadorder.txt alone (plugins.txt unchanged): a miss, and the
+    /// rebuilt index holds Base.esm, C.esp, A.esp, so A.esp wins.</summary>
+    [Fact]
+    public async Task M3d_3b_a_reorder_in_loadorder_txt_alone_is_a_new_index_in_the_new_order()
+    {
+        var spec = Spec(null);
+        var first = LoadOrderIndexes.For(spec);
+        Assert.Equal("C.esp", Winner(await first));
+
+        Retry(() => File.WriteAllLines(ProfileFile("loadorder.txt"), new[] { "Base.esm", "C.esp", "A.esp" }));
+        var second = LoadOrderIndexes.For(spec);
+        Assert.NotSame(first, second);
+        var index = await second;
+        Assert.Equal(new[] { "Base.esm", "C.esp", "A.esp" }, index.Plugins);
+        Assert.Equal("A.esp", Winner(index));
+    }
+
     public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 }
