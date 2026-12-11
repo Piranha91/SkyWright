@@ -145,6 +145,19 @@ if (args.Length >= 2 && args[0] == "--only" && args[1] == "particles")
     return fail == 0 ? 0 : 1;
 }
 
+// --only reach (2026-12-11, chunk S12b): the reach rules, the overlap surface's stage A7 and the reach memory suites alone, in the
+// whole run's order, for a change to MeshReach.
+if (args.Length >= 2 && args[0] == "--only" && args[1] == "reach")
+{
+    MotionProof.RunReachRules(Check);
+    OverlapSurfaceProof.RunStageA7(Check);
+    MotionProof.RunReachMemory(Check);
+    Console.WriteLine();
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    if (fail > 0) Console.WriteLine("   failed: " + string.Join(", ", failures));
+    return fail == 0 ? 0 : 1;
+}
+
 // --only samplingloop (2026-11-05): the shared sampling loop's known answers (SL-1..SL-4) alone, for red runs and sabotage arms.
 if (args.Length >= 2 && args[0] == "--only" && args[1] == "samplingloop")
 {
