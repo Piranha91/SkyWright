@@ -237,9 +237,9 @@ static partial class MotionProof
         // {0, 1}. Same entry points as S4 (MemberMotion.Read, Region at the default 0.5 u target, SweptGeometry.Contact); the quad
         // in y = 0 from x 99 to 101, z -1..1 on "Mover"; the partner a cube of half-width 0.5. Unfixed, the bound of the cell [0, 1]
         // is the margin alone, so only the poses at 0 and 1 are sampled (both the key-0 pose) and the partner reads never.
-        (string Decision, string Detail) KeyContact(NiTransformData data, Vector3 partner)
+        (string Decision, string Detail) KeyContact(NiTransformData data, Vector3 partner, float stop = 1)
         {
-            var nif = MultiClipRig(MrQuadY0(99, 101, -1, 1), Vector3.Zero, [("Turn", data)], 1);
+            var nif = MultiClipRig(MrQuadY0(99, 101, -1, 1), Vector3.Zero, [("Turn", data)], stop);
             var model = MemberMotion.Read(nif, null, null);
             if (model.Status != "moving") return (model.Status, model.Reason ?? model.Status);
             var region = MemberMotion.Region(nif, model, render, new MemberSweep());
@@ -330,6 +330,47 @@ static partial class MotionProof
             var part = r.UncertifiedParts.FirstOrDefault(x => x.Label == MeshReach.WindLabel);
             return (r.Status == "uncertified" && r.Labels.SequenceEqual(new[] { MeshReach.WindLabel }) && part is not null && BoxIs(part.Box, 100, 0, 0, 110, 10, 10)
                     && BoxIs(r.Box, 100, 0, 0, 110, 10, 10), SayA7(r));
+        });
+
+        // Review RS4-9 (chunk S4b, 2026-12-11): one case for each S4 check no case reached, each red with that check removed.
+        // 3a/3b: a jump at an interval's END inside the clip (clip [0, 2], keys at 0, 1, 1, 2), which only the BeforeJump clause of
+        // VectorRange (3a) or FloatRange (3b) takes: without it the cell [0, 1] is bounded 0 (its ends both give the later key).
+        // 3c/3d: a zero quaternion key read by a direct controller (3c) and by a behaviour graph's sequence generator (3d), which
+        // only those readers' KeyRefusal calls refuse.
+        Case(check, "S4b-3a translation jump at an interval's end (y = 100 t before t 1, 0 from t 1), partner at y 50: witness", () =>
+        {
+            // y = 100 t on [0, 1): the quad crosses the cube y 49.5..50.5 for t in [0.495, 0.505]
+            var data = Quats();
+            data.Translations = VG(KeyType.LINEAR_KEY, (0f, Vector3.Zero), (1f, new Vector3(0, 100, 0)), (1f, Vector3.Zero), (2f, Vector3.Zero));
+            var (decision, detail) = KeyContact(data, new(100, 50, 0), 2);
+            return (decision == "witness", detail);
+        });
+        Case(check, "S4b-3b scale jump at an interval's end (s = 1 + 2t before t 1, 1 from t 1), partner at x 200: witness", () =>
+        {
+            // s = 1 + 2t on [0, 1): the quad x 99s..101s crosses the cube x 199.5..200.5 for s in [1.9752, 2.0253], t in [0.4876, 0.5126]
+            var data = Quats();
+            data.Scales = FG(KeyType.LINEAR_KEY, FK(0, 1), FK(1, 3), FK(1, 1), FK(2, 1));
+            var (decision, detail) = KeyContact(data, new(200, 0, 0), 2);
+            return (decision == "witness", detail);
+        });
+        Case(check, "S4b-3c a zero quaternion key on a direct controller: refused, naming the key and '(direct controller)'", () =>
+        {
+            var nif = Rig(MrQuadY0(99, 101, -1, 1), Vector3.Zero, Quats(QK(0, Z(0)), QK(0.5f, new Quaternion(0, 0, 0, 0)), QK(1, Z(90))), direct: true);
+            var m = NifMotion.Read(nif, null);
+            return (m.Status == "refused" && m.Reason == "quaternion key 2 (time 0.5) on 'Mover' (direct controller) has zero length" + Cannot, $"{m.Status}: {m.Reason}");
+        });
+        Case(check, "S4b-3d a zero quaternion key in a behaviour graph's sequence: refused, naming the key", () =>
+        {
+            // the fixture of S1b-2 with one state (a sequence state playing "Turn" on N1; the reader alone refuses S1b-2's
+            // reference-pose state), with Turn's keys replaced
+            var f = Load(ChainNif(@"Lab\S4bKeys.hkx", [("Part", "N1", MrQuadY0(99, 101, -1, 1), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)]));
+            var data = f.Blocks.OfType<NiTransformData>().Single();
+            data.QuaternionKeys = new List<QuatKey<Quaternion>> { QK(0, Z(0)), QK(0.5f, new Quaternion(0, 0, 0, 0)), QK(1, Z(90)) };
+            data.NumRotationKeys = 3;
+            var nif = Save(f, "S4b graph zero key");
+            var read = Files(GraphFiles("S4bKeys", [new FxState("Play", "sequence", ["Turn"])]));
+            var m = NifMotion.Read(nif, read);
+            return (m.Status == "refused" && m.Reason == "quaternion key 2 (time 0.5) on 'N1' (sequence 'Turn') has zero length" + Cannot, $"{m.Status}: {m.Reason}");
         });
 
         // Review RS1-6 (chunk S1b, 2026-12-11): the blend slerp arm's angle (MemberMotion.Blend.cs, MixSource) and a several-key clip
