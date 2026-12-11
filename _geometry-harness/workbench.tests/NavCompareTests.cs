@@ -199,6 +199,17 @@ public sealed class NavCompareTests
         Assert.Equal("Navmesh 105319:Skyrim.esm: A.esp's version and B.esp's; 0 triangle(s) only in the first, 0 only in the second, 2 of the first's and 1 of the second's in both.", twoToOne.Said);
     }
 
+    /// <summary>RU1-6: while a comparison is shown the key carries a note worded by the Navmesh layer's state: paused when the
+    /// layer is on, off and not part of the comparison when it is off; no note with no comparison.</summary>
+    [Fact]
+    public void RU1_6_the_keys_note_says_the_navmesh_layers_state_while_a_comparison_is_shown()
+    {
+        Assert.Equal("Navmesh layer paused while the versions are shown", WorkbenchHost.NavLayerNote(true, true)?.Text);
+        Assert.Equal("Navmesh layer off; not part of this comparison", WorkbenchHost.NavLayerNote(false, true)?.Text);
+        Assert.Null(WorkbenchHost.NavLayerNote(true, false));
+        Assert.Null(WorkbenchHost.NavLayerNote(false, false));
+    }
+
     [Fact]
     public void ThePresetsAreSavedByNameAndTheDefaultWritesNothing()
     {

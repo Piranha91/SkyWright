@@ -323,8 +323,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // item 63 (b): one entry for the overlap, the solid inside both and its edge
         if (_marks.Enabled && _marks.OverlapKey() is { } ov) _key.Children.Add(Item(C(ConflictMarks.OverlapColour), false, ov.Words, ov.Tip));
         foreach (var ne in _navCompare.KeyEntries()) _key.Children.Add(Item(C(ne.Colour), false, ne.Words, ne.Tip));
-        if (NavLayerPaused)   // P4: a note, not a mark: no swatch (an empty square read as an unticked box)
-            _key.Children.Add(new TextBlock { Text = "Navmesh layer paused while the versions are shown", ToolTip = NavPausedWhy, FontStyle = FontStyles.Italic,
+        if (NavLayerNote(_navLayerOn, _navCompare.Shown) is { } nn)   // P4: a note, not a mark: no swatch (an empty square read as an unticked box)
+            _key.Children.Add(new TextBlock { Text = nn.Text, ToolTip = nn.Tip, FontStyle = FontStyles.Italic,
                                               Margin = new Thickness(0, 0, 14, 2), VerticalAlignment = VerticalAlignment.Center });
         // item 47: the Markers layer's collision and navcut boxes, told apart by colour
         // C13: one entry for each colour the Markers layer draws, its swatch the colour drawn (a box's solid edges)
@@ -478,6 +478,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _layerBar?.Refresh();
         UpdateKey();
     }
+
+    /// <summary>RU1-6: the key's note while a comparison is shown, worded by the Navmesh layer's own state (the Show row's
+    /// Navmesh button keeps showing that state): paused while the versions are shown, or off and not part of the
+    /// comparison. Null with no comparison shown.</summary>
+    internal static (string Text, string Tip)? NavLayerNote(bool layerOn, bool compareShown) =>
+        !compareShown ? null
+        : layerOn ? ("Navmesh layer paused while the versions are shown", NavPausedWhy)
+        : ("Navmesh layer off; not part of this comparison", "the triangles drawn are the two versions of one navmesh, not the Navmesh layer; the layer stays off until it is switched on in Show");
 
     /// <summary>Whether the Navmesh layer is on but paused for a comparison (C9).</summary>
     internal bool NavLayerPaused => _navLayerOn && _navCompare.Shown;
