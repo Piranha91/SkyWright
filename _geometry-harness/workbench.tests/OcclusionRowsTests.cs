@@ -80,6 +80,23 @@ public sealed class OcclusionRowsTests
     }
 
     [Fact]
+    public void A_stop_while_listing_pairs_says_so_in_one_sentence()
+    {
+        using var f = new Fixture(); f.Report = f.Report with { Checkpoint = null, Witnesses = [], UnassessedViews = [], Artifacts = [],
+            Coverage = new(true, null, 0, 0, null, false, 0, 0, 0, 0, 0) }; f.Write();
+        var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Contains("Pairs: the search stopped while it was still listing which plane and object pairs to look at, so no pair has been looked at yet", lines);
+        Assert.DoesNotContain(lines, x => x.Contains("of  visited") || x.Contains(",  not attempted"));
+    }
+
+    [Fact]
+    public void Control_a_finished_inventory_keeps_its_pair_line()
+    {
+        using var f = new Fixture(); var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Contains("Pairs: 4 of 10 visited, 1 unassessed, 6 not attempted", lines);
+    }
+
+    [Fact]
     public void Finite_completion_keeps_the_held_limit()
     {
         using var f = new Fixture(); f.Report = f.Report with { SearchFinished = true, Stop = "finite search completed", Coverage = new(true, 10, 10, 1, 0, true, 2, 0, 2, 2, 1) }; f.Write();

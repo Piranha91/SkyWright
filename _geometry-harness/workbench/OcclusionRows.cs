@@ -17,9 +17,11 @@ internal static class OcclusionRows
             $"Experimental: {report.Witnesses.Count} possible visible witness(es); game behavior is not confirmed",
             report.SearchFinished ? "The finite search finished; this does not establish that the world is clear"
                 : SearchLeft(report.Stop, report.Checkpoint is not null),
-            c.RecordInventoryKnown
-                ? $"Pairs: {c.CompletedPairs} of {c.PotentialPairs} visited, {c.UnassessedPairs} unassessed, {c.NotAttempted} not attempted"
-                : "Pair inventory is unknown; an empty result supplies no visibility conclusion",
+            !c.RecordInventoryKnown ? "Pair inventory is unknown; an empty result supplies no visibility conclusion"
+                : c.PotentialPairs is { } total
+                    ? $"Pairs: {c.CompletedPairs} of {total} visited, {c.UnassessedPairs} unassessed, {c.NotAttempted} not attempted"
+                    // The records were read but the stop came while the search was still listing its pairs.
+                    : "Pairs: the search stopped while it was still listing which plane and object pairs to look at, so no pair has been looked at yet",
             $"Views: {c.MeasuredViews} returned, {c.PendingViews} pending, {report.UnassessedViews.Count} unassessed",
             $"Unread records: {c.UnknownRecords}; missing dependencies: {c.MissingDependencies}",
             "Scope: " + report.ScopePolicy,
