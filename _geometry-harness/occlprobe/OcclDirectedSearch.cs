@@ -38,10 +38,12 @@ static class OcclDirectedSearch
         if (targets.Any(t => !modOf.ContainsKey(t))) throw new ArgumentException("A directed target plugin is absent; name plugins in the selected order.");
         var targetMods = targets.Select(t => modOf[t]).ToHashSet(StringComparer.Ordinal);
         var binding = new OcclDirectedBinding("occlprobe/directed-checkpoint/2", configuration.Fingerprint,
-            Hash(JsonSerializer.SerializeToUtf8Bytes(new { request = Hash(requestBytes), targets = targetMods.OrderBy(m => m, StringComparer.Ordinal).ToArray(), pairPolicy = OcclDirectedShortlist.Policy })),
+            // Which plugin belongs to which owner, the world reader and the NIF decoder all decide a replayed pair.
+            Hash(JsonSerializer.SerializeToUtf8Bytes(new { request = Hash(requestBytes), owners, reader = WorldRead.ReaderVersion, targets = targetMods.OrderBy(m => m, StringComparer.Ordinal).ToArray(), pairPolicy = OcclDirectedShortlist.Policy })),
             Hash(ruleBytes), Hash(JsonSerializer.SerializeToUtf8Bytes(new[] {
                 ConfigurationIdentity.Sha256File(typeof(OcclDirectedSearch).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(OcclusionRule).Assembly.Location),
+                ConfigurationIdentity.Sha256File(typeof(NiflySharp.NifFile).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(AssetResolver).Assembly.Location) })),
             OcclDirectedViews.Policy, "load-time", renderer?.Identity ?? "none: geometry candidates only");
         OcclDirectedCheckpoint.Saved? saved = null;
@@ -192,7 +194,11 @@ static class OcclDirectedSearch
                 planes = shortlist.Planes.ToList(); excludedBoundsPairs = shortlist.ExcludedPairs;
                 shortlistSeconds = indexing.Elapsed.TotalSeconds;
             }
-            checkpoint.Inventory(new(planes), cancel.Token);
+            var inventory = new OcclDirectedInventory(planes);
+            // The whole rebuilt worklist, not only the visited prefix, must be the saved one before any pair is copied.
+            if (saved?.Inventory is { } priorInventory && !inventory.SameWork(priorInventory, cancel.Token))
+                throw new InvalidDataException(OcclDirectedCheckpoint.OtherInputs);
+            checkpoint.Inventory(inventory, cancel.Token);
             total = planes.Sum(p => (long)p.Content.Count); // publish a known count only after the complete inventory
             var renderCells = renderer is null ? null : new OcclRenderCells(read.AllCells.Where(c => c.Worldspace is { } w && worlds.Contains(w)));
             var renderBatch = new OcclRenderBatch();

@@ -15,6 +15,7 @@ sealed record OcclDirectedMeasurement(string ViewId, string ReportPath, string R
 /// Every invocation writes a new file; it never mutates or truncates the checkpoint supplied for continuation.</summary>
 sealed class OcclDirectedCheckpoint : IDisposable
 {
+    internal const string OtherInputs = "The directed checkpoint belongs to different inputs or code; start a new search.";
     static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
     readonly FileStream _stream;
@@ -159,7 +160,7 @@ sealed class OcclDirectedCheckpoint : IDisposable
             if (!bound)
             {
                 if (entry.Kind != "binding" || entry.Value.Deserialize<OcclDirectedBinding>(Json) != expected)
-                    throw new InvalidDataException("The directed checkpoint belongs to different inputs or code; start a new search.");
+                    throw new InvalidDataException(OtherInputs);
                 bound = true; continue;
             }
             if (inventory.Take(entry.Kind, entry.Value, Json)) continue;

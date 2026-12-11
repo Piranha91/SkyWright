@@ -352,6 +352,57 @@ static class OcclDirectedSearchSelfTest
         catch (IOException ex) { prefixRefused = ex.Message.Contains("keep the previous checkpoint", StringComparison.Ordinal); }
         check("DS30 an expired continuation cannot replace its previous completed prefix", prefixRefused
             && !File.Exists(stoppedResume) && originalPrefix.SequenceEqual(File.ReadAllBytes(interrupted)), "old work stays reusable after an early stop");
+        const string otherInputs = "The directed checkpoint belongs to different inputs or code; start a new search.";
+        bool NoPairCopied(string summary) => !File.Exists(summary)
+            && !File.ReadLines(summary + ".work.jsonl").Any(l => l.StartsWith("{\"kind\":\"pair\"", StringComparison.Ordinal));
+        // A byte-identical plugin moved into an MO2 mod folder changes its owner; no target is selected, so the
+        // selected owners are the same empty set.
+        string ownerFolder = Path.Combine(modsDir, "Different owner");
+        Directory.CreateDirectory(ownerFolder);
+        string relocated = Path.Combine(ownerFolder, "Search.esp");
+        File.Copy(path, relocated);
+        string ownerOutput = Path.Combine(dir, "other-owner.json"); string? ownerMessage = null;
+        try { OcclDirectedSearch.Write(cfg with { OrderedPaths = new[] { masterPath, relocated } }, modsDir, assets, request, rule, ownerOutput,
+            Array.Empty<string>(), 120, interrupted, Stopwatch.StartNew()); }
+        catch (InvalidDataException ex) { ownerMessage = ex.Message; }
+        check("DS41 a plugin moved to another owner refuses the checkpoint before any pair is copied",
+            ownerMessage == otherInputs && NoPairCopied(ownerOutput), "selected owners unchanged; got " + (ownerMessage ?? "a published resume"));
+        // The saved worklist agrees with today's on the visited pair and differs after it.
+        var freshBinding = fresh.RootElement.GetProperty("binding").Deserialize<OcclDirectedBinding>()!;
+        var freshSaved = OcclDirectedCheckpoint.Read(output + ".work.jsonl", freshBinding);
+        var savedPlane = freshSaved.Inventory!.Planes.Single();
+        string changedSuffix = Path.Combine(dir, "changed-suffix.jsonl");
+        using (var writer = new OcclDirectedCheckpoint(changedSuffix, freshBinding))
+        {
+            writer.Inventory(new(new[] { savedPlane with { Content = new[] { savedPlane.Content[0], K(0x9FF) } } }));
+            foreach (var asset in freshSaved.Assets) writer.Asset(asset);
+            writer.Pair(freshSaved.Pairs.First());
+        }
+        string suffixOutput = Path.Combine(dir, "changed-suffix.json"); string? suffixMessage = null;
+        try { OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, suffixOutput, Array.Empty<string>(), 120, changedSuffix, Stopwatch.StartNew()); }
+        catch (InvalidDataException ex) { suffixMessage = ex.Message; }
+        check("DS42 a changed unvisited suffix refuses the resume through the search", suffixMessage == otherInputs && NoPairCopied(suffixOutput),
+            "same visited pair, different second content; got " + (suffixMessage ?? "a published resume"));
+        // Control: the same inputs replay every saved pair and compute nothing new.
+        string replayedPath = Path.Combine(dir, "replayed.json");
+        int replayedExit = OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, replayedPath, Array.Empty<string>(), 120,
+            output + ".work.jsonl", Stopwatch.StartNew());
+        using (var replayed = JsonDocument.Parse(File.ReadAllBytes(replayedPath)))
+            check("DS43 control: unchanged inputs replay every saved pair", replayedExit == 0
+                && PairFacts(replayed.RootElement) == PairFacts(fresh.RootElement)
+                && replayed.RootElement.GetProperty("costs").GetProperty("freshPairs").GetInt32() == 0
+                && replayed.RootElement.GetProperty("costs").GetProperty("resumedPairs").GetInt32() == 2, "two of two pairs copied");
+        // Binding-string check, not independent: the reader identity and the NIF decoder cannot be varied through
+        // the real entry without a stand-in, so this repeats the binding's formula and shows both are in it.
+        string H(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        check("DS44 binding unit check: the reader identity and the NIF decoder are bound", freshBinding.Request == H(JsonSerializer.SerializeToUtf8Bytes(new {
+                request = H(File.ReadAllBytes(request)), owners = new[] { "base game", "Search.esp" }, reader = WorldRead.ReaderVersion,
+                targets = Array.Empty<string>(), pairPolicy = OcclDirectedShortlist.Policy }))
+            && freshBinding.Build == H(JsonSerializer.SerializeToUtf8Bytes(new[] {
+                ConfigurationIdentity.Sha256File(typeof(OcclDirectedSearch).Assembly.Location),
+                ConfigurationIdentity.Sha256File(typeof(OcclusionRule).Assembly.Location),
+                ConfigurationIdentity.Sha256File(typeof(NiflySharp.NifFile).Assembly.Location),
+                ConfigurationIdentity.Sha256File(typeof(AssetResolver).Assembly.Location) })), "formula repeated, labelled as such");
         check("DS31 search summaries do not duplicate the completed pair history", !fresh.RootElement.TryGetProperty("pairs", out _)
             && fresh.RootElement.GetProperty("pairDetails").GetString()!.Contains("checkpoint"), "full negative and unknown details stay in the journal");
         string? oldSelector = Environment.GetEnvironmentVariable("WB_OCCL_PAIR_INDEX");
