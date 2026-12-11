@@ -197,10 +197,8 @@ internal sealed class ServerContextSource : IContextSource
         };
     }
 
-    (IReadOnlyList<(string Path, DateTime Stamp)> Plugins, BuildingMeshes Assets)? _meshes;
-
-    /// <summary>How many times this source has asked whether a base's model is a marker model (each ask builds or reuses
-    /// the asset view and reads the mesh); counted for the tests that show which presses ask it.</summary>
+    /// <summary>How many times this source has asked whether a base's model is a marker model (each ask builds the asset view
+    /// and reads the mesh); counted for the tests that show which presses ask it.</summary>
     internal int MarkerModelReads;
 
     /// <summary>The write target's asset view, as <see cref="BuildingMeshes.For(WriteTarget)"/> builds it; a test stands a
@@ -208,25 +206,19 @@ internal sealed class ServerContextSource : IContextSource
     internal Func<WriteTarget, BuildingMeshes> AssetView { get; init; } = BuildingMeshes.For;
 
     /// <summary>Whether a model is a marker model (<see cref="BuildingMeshes.MarkerModelOf"/>), over the write target's asset
-    /// view (its profile's enabled mods and active archives), built once and again when a plugin or the order changes. Null
-    /// (not known, so the name decides) when the asset view cannot be built; never an exception. Runs on the caller's thread:
-    /// the nudge asks it on the pool (<see cref="NudgeRule.ReadAsync"/>).</summary>
+    /// view (its profile's enabled mods and active archives) as it is NOW: CB1-3, the view is built afresh for every ask and
+    /// the mesh read again, so a mesh replaced at the same path, an asset-only mod switched on, off or moved, an archive
+    /// setting changed, or a mesh that could not be read before and can now, is what the answer rests on. Nothing is kept
+    /// between asks (a view kept until a PLUGIN changed answered from a mesh no longer there). Null (not known, so the name
+    /// decides) when the asset view cannot be built; never an exception. Runs on the caller's thread: the nudge asks it on
+    /// the pool, once per press (<see cref="NudgeRule.ReadAsync"/>).</summary>
     bool? MarkerModel(WriteTarget t, string model)
     {
         Interlocked.Increment(ref MarkerModelReads);
         try
         {
-            var stamps = t.LoadOrder().OrderedPaths.Select(p => (p, File.GetLastWriteTimeUtc(p))).ToList();
-            lock (this)   // held while the model is read, so an asset view replaced by another read is never disposed under this one
-            {
-                if (_meshes is not { } c || !c.Plugins.SequenceEqual(stamps))
-                {
-                    _meshes?.Assets.Dispose();
-                    _meshes = null;   // a build that fails leaves no disposed view behind, and the next ask builds again
-                    _meshes = c = (stamps, AssetView(t));
-                }
-                return c.Assets.MarkerModelOf(model);
-            }
+            using var assets = AssetView(t);
+            return assets.MarkerModelOf(model);
         }
         catch (Exception) { return null; }   // an asset view that cannot be built leaves the model unknown (M4d)
     }
