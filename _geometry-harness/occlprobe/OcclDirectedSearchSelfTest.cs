@@ -284,6 +284,7 @@ static class OcclDirectedSearchSelfTest
         try { changed.ConfirmUnchanged(); } catch (IOException) { refuses = true; }
         check("DR5 changed rule bytes invalidate the driver before publication", refuses, "mandatory final revalidation");
         OcclCheckSelfTest.Run(dir, cfg, mods, assets, options, check);
+        OcclStopSelfTest.Check(dir, cfg, mods, assets, options, check);
         InterruptedReplay(dir, check);
     }
 
@@ -544,6 +545,7 @@ static class OcclDirectedSearchSelfTest
             "The time allowed ran out before the check could pick up its earlier results again; those results are kept, so run the check again or give it more time."
             && !File.Exists(expiredCheck) && originalPrefix.SequenceEqual(File.ReadAllBytes(interrupted)),
             $"exit {expiredExit?.ToString() ?? "none"}, report written {File.Exists(expiredCheck)}, {expiredMessage ?? "no failure"}");
+        OcclStopSelfTest.Directed(dir, cfg, modsDir, assets, request, rule, output, interrupted, check);
         check("DS31 search summaries do not duplicate the completed pair history", !fresh.RootElement.TryGetProperty("pairs", out _)
             && fresh.RootElement.GetProperty("pairDetails").GetString()!.Contains("checkpoint"), "full negative and unknown details stay in the journal");
         string? oldSelector = Environment.GetEnvironmentVariable("WB_OCCL_PAIR_INDEX");

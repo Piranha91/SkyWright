@@ -26,7 +26,8 @@ sealed class OcclDirectedCheckpoint : IDisposable
         internal void RequireRestoredMeasurements(Func<string, bool>? restored)
         {
             if (Measurements.Count > 0 && (restored is null || !Measurements.Keys.All(restored)))
-                throw new IOException("The continuation could not restore every saved measurement; keep the previous checkpoint.");
+                throw new OcclContinuationStopped("The continuation could not restore every saved measurement; keep the previous checkpoint.",
+                    OcclContinuationStopped.NotAllReadBack);
         }
 
         internal IEnumerable<OcclDirectedPairResult> Pairs => EnumeratePairs();

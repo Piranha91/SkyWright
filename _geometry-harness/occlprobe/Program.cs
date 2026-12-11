@@ -152,18 +152,15 @@ if (auditRecordsPath is not null)
 using var assets = AssetResolver.Build(overwriteDir, modsDir, dataDir, cfg.EnabledMods, cfg.Archives.Archives);
 if (checkMode)
 {
-    try { return OcclCheck.Write(cfg, modsDir, assets, ruleBytes, outPath, targets, allowanceSeconds, resumePath, sw,
-        new OcclRenderOptions(Instance, GamePath, profileName, orderFile)); }
-    catch (OcclContinuationOutOfTime ex) { Console.Error.WriteLine("occlprobe: " + ex.Message); return 2; } // the inputs are not at fault
-    catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or InvalidOperationException or WorldReadException)
-    { Console.Error.WriteLine("occlprobe: the check failed; correct the inputs and retry: " + ex.Message); return 2; }
+    string output = outPath;
+    return OcclCheck.Report("the check", () => OcclCheck.Write(cfg, modsDir, assets, ruleBytes, output, targets, allowanceSeconds, resumePath, sw,
+        new OcclRenderOptions(Instance, GamePath, profileName, orderFile)), Console.Error);
 }
-if (directedPath is not null)
+if (directedPath is { } directed)
 {
-    try { return OcclDirectedSearch.Write(cfg, modsDir, assets, directedPath, ruleBytes, outPath, targets, allowanceSeconds, resumePath, sw,
-        measureDirected ? new OcclRenderOptions(Instance, GamePath, profileName, orderFile) : null); }
-    catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or InvalidOperationException or WorldReadException)
-    { Console.Error.WriteLine("occlprobe: the directed search failed; correct the inputs and retry: " + ex.Message); return 2; }
+    string output = outPath;
+    return OcclCheck.Report("the directed search", () => OcclDirectedSearch.Write(cfg, modsDir, assets, directed, ruleBytes, output, targets, allowanceSeconds, resumePath, sw,
+        measureDirected ? new OcclRenderOptions(Instance, GamePath, profileName, orderFile) : null), Console.Error);
 }
 if (auditViewsPath is not null)
 {

@@ -20,6 +20,12 @@ static class OcclDirectedSearch
     /// <summary>Self-test seam only: called after each saved pair is copied with the copied count and the search's
     /// own stop, so a test can stop a continuation at an exact point. Null outside the self-test.</summary>
     internal static Action<long, CancellationTokenSource>? AfterReplayedPairForTest;
+    /// <summary>Self-test seam only: stands in for the modder's Ctrl+C. Called after each saved pair is copied with the
+    /// copied count and the search's own cancel-key action. Null outside the self-test.</summary>
+    internal static Action<long, Action>? CancelKeyAfterReplayedPairForTest;
+    /// <summary>Self-test seam only: a lower memory limit, so the real memory check stops the search. Null outside
+    /// the self-test.</summary>
+    internal static long? MemoryLimitForTest;
 
     internal static int Write(ResolvedConfiguration cfg, string modsDir, AssetResolver assets, string requestPath,
         byte[] ruleBytes, string outputPath, IReadOnlyList<string> targets, double allowanceSeconds,
@@ -66,7 +72,8 @@ static class OcclDirectedSearch
                 gc.HeapSizeBytes, gc.TotalCommittedBytes, gc.FragmentedBytes, allocatedBytes = GC.GetTotalAllocatedBytes(),
                 gen2Collections = GC.CollectionCount(2), serverGc = System.Runtime.GCSettings.IsServerGC };
         }
-        ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; userCancelled = true; cancel.Cancel(); };
+        void CancelKey() { userCancelled = true; cancel.Cancel(); }
+        ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; CancelKey(); };
         Console.CancelKeyPress += onCancel;
         if (elapsed.Elapsed.TotalSeconds >= allowanceSeconds) cancel.Cancel();
         else cancel.CancelAfter(TimeSpan.FromSeconds(allowanceSeconds - elapsed.Elapsed.TotalSeconds));
@@ -77,7 +84,7 @@ static class OcclDirectedSearch
             if (elapsed.ElapsedTicks >= memoryCheckAt)
             {
                 process.Refresh(); memoryCheckAt = elapsed.ElapsedTicks + Stopwatch.Frequency / 4;
-                if (process.PrivateMemorySize64 > MemoryLimit)
+                if (process.PrivateMemorySize64 > (MemoryLimitForTest ?? MemoryLimit))
                 {
                     memoryStop = Memory();
                     memoryExceeded = true; cancel.Cancel();
@@ -266,6 +273,7 @@ static class OcclDirectedSearch
                             foreach (var prior in saved.EnumeratePairs(cancel.Token)) Measure(prior);
                     }
                     AfterReplayedPairForTest?.Invoke(completed.Count, cancel);
+                    CancelKeyAfterReplayedPairForTest?.Invoke(completed.Count, CancelKey);
                     continue;
                 }
                 OcclDirectedPairResult Result(string status, string? refusal = null, IReadOnlyList<OcclDirectedViewResult>? views = null)
@@ -330,7 +338,8 @@ static class OcclDirectedSearch
             if (!savedPrefixCopied)
             {
                 checkpoint.Invalidate(stop);
-                throw new IOException("The continuation stopped before its saved work was revalidated; keep the previous checkpoint and retry.");
+                throw new OcclContinuationStopped("The continuation stopped before its saved work was revalidated; keep the previous checkpoint and retry.",
+                    userCancelled ? OcclContinuationStopped.Cancelled : memoryExceeded ? OcclContinuationStopped.OutOfMemory : OcclContinuationOutOfTime.Sentence);
             }
         }
         catch (Exception ex)

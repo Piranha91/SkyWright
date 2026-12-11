@@ -11,6 +11,17 @@ sealed class OcclContinuationOutOfTime() : IOException(Sentence)
     internal const string Sentence = "The time allowed ran out before the check could pick up its earlier results again; those results are kept, so run the check again or give it more time.";
 }
 
+/// <summary>A continuation that stopped inside the search before it had its earlier results back, or could not read
+/// them all back. <see cref="Sentence"/> is the whole line the modder reads; the message is the search's own record of
+/// the stop and is not printed. The earlier checkpoint stays the continuation.</summary>
+sealed class OcclContinuationStopped(string message, string sentence) : IOException(message)
+{
+    internal string Sentence { get; } = sentence;
+    internal const string OutOfMemory = "The check reached its memory limit before it could pick up its earlier results again; those results are kept, so run the check again.";
+    internal const string Cancelled = "The check was stopped before it could pick up its earlier results again; nothing was lost, so run the check again to continue.";
+    internal const string NotAllReadBack = "The check could not read back all of its earlier results; they are kept, so run the check again, and start a new check if it stops here again.";
+}
+
 /// <summary>One selected-mod command and allowance. The directed search, pixel scorer and checkpoint
 /// remain their existing owners; this class supplies scope and projects their facts into the app contract.</summary>
 static class OcclCheck
@@ -20,6 +31,17 @@ static class OcclCheck
         using var stream = typeof(OcclCheck).Assembly.GetManifestResourceStream("occlprobe.held-rule.json")
             ?? throw new InvalidDataException("The packaged occlusion rule is missing; rebuild the probe.");
         using var bytes = new MemoryStream(); stream.CopyTo(bytes); return bytes.ToArray();
+    }
+
+    /// <summary>The one place a check or search that failed becomes the line the modder reads and the exit code.
+    /// <paramref name="what"/> names the command in the line for a fault in what it was given.</summary>
+    internal static int Report(string what, Func<int> run, TextWriter error)
+    {
+        try { return run(); }
+        catch (OcclContinuationOutOfTime ex) { error.WriteLine("occlprobe: " + ex.Message); return 2; } // the inputs are not at fault
+        catch (OcclContinuationStopped ex) { error.WriteLine("occlprobe: " + ex.Sentence); return 2; }  // nor here
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or InvalidOperationException or WorldReadException)
+        { error.WriteLine($"occlprobe: {what} failed; correct the inputs and retry: " + ex.Message); return 2; }
     }
 
     internal static int Write(ResolvedConfiguration cfg, string modsDir, AssetResolver assets, byte[] ruleBytes,
