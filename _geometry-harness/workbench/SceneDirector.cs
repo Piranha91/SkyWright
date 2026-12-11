@@ -87,7 +87,8 @@ internal static class SceneDirector
 
     /// <summary>RC1-3: the modder's open intents, counted: every scene request and every row opened takes the next number.
     /// Work that waits before it requests (a navmesh row's cell lookup) keeps its number and goes ahead only while it is
-    /// still the latest, so a newer row or cell asked for meanwhile is never replaced by it.</summary>
+    /// still the latest, so a newer row or cell asked for meanwhile is never replaced by it. RC1c-1: work that reads before it
+    /// requests (a World-tab cell or object, a Results row) takes its number when the modder asks, not when its read ends.</summary>
     internal static long Intent { get; private set; }
     internal static long NewIntent() => ++Intent;
 

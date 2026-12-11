@@ -499,11 +499,12 @@ internal static class WorldView
         if (x.Cells.FirstOrDefault(c => string.Equals(c.Key, cellKey, StringComparison.OrdinalIgnoreCase)) is { Worldspace: { } world, GridX: { } gx, GridY: { } gy })
             ShowMap(world, (gx, gy));
         int gen = ++_pickGeneration;
+        long mine = SceneDirector.NewIntent();   // RC1c-1: numbered when asked; anything opened during the read stands
         var ui = Dispatcher.CurrentDispatcher;
         // that the cell reads on this load order is checked from its records (a moment), off the window's thread
         x.ObjectsOfAsync(cellKey, CancellationToken.None).ContinueWith(r => ui.BeginInvoke(() =>
         {
-            if (gen != _pickGeneration) return;
+            if (gen != _pickGeneration || SceneDirector.Intent != mine) return;
             Say(() =>
             {
                 if (r.IsFaulted) throw new InvalidOperationException($"cell {cellKey} could not be read: {r.Exception!.GetBaseException().Message}");
@@ -527,10 +528,11 @@ internal static class WorldView
         }
         if (o.Deleted) throw new InvalidOperationException($"{o.Key} is deleted by {o.Winner}, so no scene draws it.");
         int gen = ++_pickGeneration;
+        long mine = SceneDirector.NewIntent();   // RC1c-1: numbered when asked; anything opened during the read stands
         var ui = Dispatcher.CurrentDispatcher;
         Task.Run(() => x.OpenableCellOf(o.Key)).ContinueWith(r => ui.BeginInvoke(() =>
         {
-            if (gen != _pickGeneration) return;
+            if (gen != _pickGeneration || SceneDirector.Intent != mine) return;
             Say(() =>
             {
                 if (r.IsFaulted) throw new InvalidOperationException($"{o.Key} could not be read: {r.Exception!.GetBaseException().Message}");
