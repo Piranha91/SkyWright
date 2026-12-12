@@ -87,7 +87,7 @@ public sealed class LightBundleTests
         var status = Assert.Single(b.Checks, c => c.CheckId == LightRows.CheckId);
         Assert.Equal("ran", status.State);
         Assert.Equal(light.Count, status.Rows);
-        Assert.Contains(status.Lines, l => l.StartsWith($"{counted.Count} light(s) that now reach nothing were left out"));
+        Assert.Contains(status.Lines, l => l.StartsWith($"Other issues lists {counted.Count} lights with no measured surface in reach."));
         Assert.Single(b.EmitsRead, e => e.Receipt == "environment.lighting__candidate-01");
         // the Group 6 known answer at the registry's default (the fixture is the end-to-end scan's output, gate-c/e2e5): 15 stranded lights
         // listed, 39 that reach nothing counted (30 of them with the fixture fact), 2 behind a wall, 19 not judged, 2 over-limit counts

@@ -49,9 +49,9 @@ public sealed class Round7LinesTests : IDisposable
             Launcher.StoppedSentence(new InvalidOperationException("the scan's program ended with exit code 1, and the last thing it said was \"evaluate: refused\""), "C:\\w\\pipeline.log"));
         Assert.Equal("SkyWright could not keep the scan going (Access is denied). Check again; if it stops again, send the scan's log (C:\\w\\pipeline.log).",
             Launcher.StoppedSentence(new IOException("Access is denied."), "C:\\w\\pipeline.log"));
-        Assert.Equal("The search stopped before it had searched everywhere: it used up its allowance of views; Continue searches with one more allowance",
+        Assert.Equal("The check reached its limit for viewpoints. Choose Continue to check more viewpoints.",
             OcclusionRows.SearchLeft("render allowance exhausted", true));
-        Assert.Equal("The search stopped before it had searched everywhere: it stopped early (its own words: odd); Continue prepares the search again", OcclusionRows.SearchLeft("odd", false));
+        Assert.Equal("The check stopped early (odd). Choose Continue to find the outdoor areas to check again.", OcclusionRows.SearchLeft("odd", false));
     }
 
     /// <summary>Should-fix 7: run.tally held the disposition's own count ("ended without a result", "with a part missing"),

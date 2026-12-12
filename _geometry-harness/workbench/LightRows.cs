@@ -97,6 +97,12 @@ internal static class LightRows
                 if (Rd(r).TryGetProperty("strandedOtherMods", out var so) && so.ValueKind == JsonValueKind.Array)
                     others = others.Concat(so.EnumerateArray().Select(Mod)).DistinctBy(m => m.Plugin).ToList();
             }
+            // Older reports ended this visual observation with an unconditional editing recommendation.
+            if (cls == Nothing && summary is not null)
+                summary = summary.Replace("lights nothing with ", "reaches no measured surface with ", StringComparison.Ordinal)
+                                 .Replace("it lights nothing: no surface is in its reach.", "the light reaches no measured surface.", StringComparison.Ordinal)
+                                 .Replace(": no surface is in its reach.", ".", StringComparison.Ordinal)
+                                 .Replace(" Harmless to look at; safe to disable.", "", StringComparison.Ordinal);
             string subject = S(r, "subject") ?? "";
             string sceneId = S(r, "sceneId")!;
             var detail = new LightDetail(cls, sceneRow ? "A scene not judged" : rule[cls].Title, verdict, S(r, "scene") ?? sceneId, S(r, "kind") ?? "interior",
@@ -115,10 +121,10 @@ internal static class LightRows
                    .Select(p => p.x).ToList();
         var lines = new List<string>();
         if (countOnly && counted.Count > 0)
-            lines.Add($"{counted.Count} light(s) that now reach nothing were left out: they reach no surface, so no player can see them"
-                      + (mergedInto > 0 ? $" ({mergedInto} of them also left with no fixture)" : "") + "; they are on the Findings tab to tidy");
+            lines.Add($"Other issues lists {counted.Count} {(counted.Count == 1 ? "light" : "lights")} with no measured surface in reach."
+                      + (mergedInto > 0 ? $" Missing fixtures: {mergedInto}." : ""));
         else if (mergedInto > 0)
-            lines.Add($"{mergedInto} light(s) left with no fixture also light nothing, so each is listed once, under a light that lights nothing");
+            lines.Add($"Lights without fixtures ({mergedInto}) also reach no measured surface. Each light appears once.");
         foreach (var c in classes.Where(c => held.ContainsKey(c.Id)))
             lines.Add($"held: {c.Title.ToLowerInvariant()} ({held[c.Id]}), not shown as clashes; it waits on: {c.Held}");
         if (overLimit > 0)

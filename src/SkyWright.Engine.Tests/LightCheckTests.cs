@@ -201,8 +201,8 @@ public sealed class LightCheckTests
         Assert.Equal(At0, nothing.FixtureAt);
         var merged = Assert.IsType<string>(nothing.Readings.GetValueOrDefault("strandedSummary"));
         Assert.Contains("CandleHornTable01, which Rest Mod B removes", merged);
-        Assert.Contains("lights nothing", merged);
-        Assert.Contains("safe to disable", merged);
+        Assert.Contains("reaches no measured surface", merged);
+        Assert.DoesNotContain("safe to disable", merged);
         Assert.Equal(1, res.Counts[LightCheck.LightNoFixture].Listed);
         Assert.Equal(1, res.Counts[LightCheck.LightNoFixture].AlsoLightsNothing);
     }
@@ -371,7 +371,8 @@ public sealed class LightCheckTests
         var row = Assert.Single(Rows(res, LightCheck.LightLightsNothing));
         Assert.Equal("listed", row.Verdict);
         Assert.Equal(RestB, Assert.Single(row.OtherMods).Plugin);
-        Assert.Contains("safe to disable", row.Summary);
+        Assert.Contains("reaches no measured surface", row.Summary);
+        Assert.DoesNotContain("safe to disable", row.Summary);
         Assert.Empty(Rows(res, LightCheck.LightBehindWall));
     }
 

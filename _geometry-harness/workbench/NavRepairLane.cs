@@ -468,7 +468,7 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
     /// <summary>What the last write made, until it is taken back; a later preview does not forget it.</summary>
     RepairWriteRecord? _made;
     internal RepairWriteRecord? Made => _made;
-    /// <summary>Raised when a write is made or taken back (the window's Take back button follows it).</summary>
+    /// <summary>Raised when the available repair actions change.</summary>
     internal event Action? Changed;
     internal RepairPreview? Preview => _state.Preview;
 
@@ -477,9 +477,11 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
     internal (WriteTarget Target, string Plugin, IReadOnlyList<OpenParent> Open)? OpenParents { get; private set; }
     internal RepairWritten? Written => _state.Written;
 
+    internal static bool CanPreview(RankedFinding f) => f.Row.RefKey is not null && NavRepairLane.Kinds.Contains(f.Row.Kind);
+
     static void Check(RankedFinding f)
     {
-        if (f.Row.RefKey is null || !NavRepairLane.Kinds.Contains(f.Row.Kind))
+        if (!CanPreview(f))
             throw new InvalidOperationException($"finding {f.Rank} ({f.Row.CheckId}, {f.Row.Kind}) is not a navmesh row; a repair is planned only for an EDGE-IDX, EDGE-NAV, EDGE-NOMATCH, EDGE-ONEWAY or NAV-GROUND row.");
     }
 
@@ -488,7 +490,9 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         Check(f);
         var (cand, t, probe, work) = inputs();
         var dir = Path.Combine(work, "repair-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
-        return _state.Previewed(await Task.Run(() => NavRepairLane.Preview(probe, cand, f.Row.Identity, f.Row.Kind, f.Row.RefKey!, t.Instance, t.Profile, t.Game, dir)));
+        var preview = _state.Previewed(await Task.Run(() => NavRepairLane.Preview(probe, cand, f.Row.Identity, f.Row.Kind, f.Row.RefKey!, t.Instance, t.Profile, t.Game, dir)));
+        Changed?.Invoke();
+        return preview;
     }
 
     /// <summary>Write the open row's previewed repair. The patch is recorded the moment it is in the Output Folder and again

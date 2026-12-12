@@ -481,7 +481,7 @@ public static class LightCheck
                     foreach (var (owner, _) in lOwnRead.LitByRef.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal))
                         if (ChangedBy(c.Refs.GetValueOrDefault(owner), own) is { } p) { other = Mod(p); break; }
                 other ??= ModOrNull(ChangedBy(c.Refs.GetValueOrDefault(k), own));
-                string summary = $"{who} lights nothing with {Name(other)} installed: no surface is in its reach. Harmless to look at; safe to disable.";
+                string summary = $"{who} reaches no measured surface with {Name(other)} installed.";
                 var nothingReadings = new Dictionary<string, object?> { ["attribution"] = attV, ["facing"] = facing, ["lit"] = lc.Lit, ["leak"] = lc.Leak };
                 // finding 4: the same light listed as left with no fixture: its stranded row is marked, counted, and this row carries the
                 // fixture fact, so the app can list the light once (the registry's class entry says whether it does)
@@ -491,7 +491,7 @@ public static class LightCheck
                 {
                     rows[ix] = strandedRow with { Readings = new Dictionary<string, object?>(strandedRow.Readings) { ["alsoLightsNothing"] = true } };
                     counts[LightNoFixture].AlsoLightsNothing++;
-                    nothingReadings["strandedSummary"] = $"{strandedRow.Readings.GetValueOrDefault("fixtureClause")}; with {Name(other)} installed it lights nothing: no surface is in its reach. Harmless to look at; safe to disable.";
+                    nothingReadings["strandedSummary"] = $"{strandedRow.Readings.GetValueOrDefault("fixtureClause")}. With {Name(other)} installed, the light reaches no measured surface.";
                     nothingReadings["strandedOtherMods"] = strandedRow.OtherMods;
                 }
                 rows.Add(new LightCheckRow(LightLightsNothing, "listed", scene, k)

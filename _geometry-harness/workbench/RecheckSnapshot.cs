@@ -97,10 +97,17 @@ internal static class RecheckSnapshot
     /// lost judgeability. A count that grows under the patch means part of what the patch changed was not measured.</summary>
     /// <summary>R126: an <see cref="UnjudgedBy"/> key ("population: CoverageKey") in the modder's words: the population, then
     /// the key's own words (<see cref="CheckCoverage.KeyWords"/>), never the probe's counter name.</summary>
-    internal static string Said(string key)
+    static string UncheckedGroup(string key, long count)
     {
         int at = key.LastIndexOf(": ", StringComparison.Ordinal);
-        return at < 0 ? CheckCoverage.KeyWords(key) : $"{key[..at]} ({CheckCoverage.KeyWords(key[(at + 2)..])})";
+        if (at < 0) return $"{count} ({CheckCoverage.KeyWords(key)})";
+        string group = key[..at] switch
+        {
+            "candidate refs" => count == 1 ? "placed object" : "placed objects",
+            "contact pairs" => count == 1 ? "object pair" : "object pairs",
+            var population => population,
+        };
+        return $"{count} {group} ({CheckCoverage.KeyWords(key[(at + 2)..])})";
     }
 
     internal static IReadOnlyList<string> Lost(IReadOnlyList<ArmReceipt> arms)
@@ -110,8 +117,10 @@ internal static class RecheckSnapshot
         {
             if (g.FirstOrDefault(a => a.Label.EndsWith("unpatched", StringComparison.Ordinal)) is not { } u
                 || g.FirstOrDefault(a => a.Label.EndsWith("patched", StringComparison.Ordinal) && !a.Label.EndsWith("unpatched", StringComparison.Ordinal)) is not { } p) continue;
-            var grew = p.UnjudgedBy.Where(kv => kv.Value > u.UnjudgedBy.GetValueOrDefault(kv.Key)).Select(kv => $"{kv.Value - u.UnjudgedBy.GetValueOrDefault(kv.Key)} more {Said(kv.Key)}").ToList();
-            if (grew.Count > 0) lost.Add($"{g.Key} could not judge under the patch {string.Join(", ", grew)}");
+            var grew = p.UnjudgedBy.Select(kv => (kv.Key, Extra: kv.Value - u.UnjudgedBy.GetValueOrDefault(kv.Key)))
+                .Where(gap => gap.Extra > 0).Select(gap => UncheckedGroup(gap.Key, gap.Extra)).ToList();
+            string check = g.Key switch { "contactprobe" => "Object support", "overlapprobe" => "Object overlap", _ => "Recheck" };
+            if (grew.Count > 0) lost.Add($"{check} left more unchecked with the patch: {string.Join(", ", grew)}");
         }
         return lost;
     }

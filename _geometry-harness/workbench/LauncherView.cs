@@ -1115,7 +1115,7 @@ internal static class StartPage
     {
         var list = mods.Where(m => !m.Separator).ToList();
         int enabled = list.Count(m => m.Enabled || m.Unmanaged);
-        return $"\u2714 Profile {profile} loaded: {list.Count:N0} mods, {enabled:N0} enabled.";
+        return $"\u2714 Profile {profile} loaded: {list.Count:N0} {(list.Count == 1 ? "mod" : "mods")}, {enabled:N0} enabled.";
     }
 
     /// <summary>Whether the main button can start a scan: a profile is open and at least one mod is ticked. Every ticked mod

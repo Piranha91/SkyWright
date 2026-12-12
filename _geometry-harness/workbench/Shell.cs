@@ -124,7 +124,12 @@ internal static class Shell
     internal static int ExpectFailures;
     internal static bool Closed;
     internal static string? LastLanding;
-    internal static RankedRow? CurrentRow;          // the open conflict row: its other reference is marked beside the selected one            // the last landing's one-line account, for the dump
+    static RankedRow? _currentRow;
+    internal static RankedRow? CurrentRow
+    {
+        get => _currentRow;
+        set { _currentRow = value; Current?.ShowReviewAvailability(); }
+    }
 
     static Application? _app;
     internal static Window? Window;
@@ -462,8 +467,8 @@ internal static class Shell
         DockPanel.SetDock(AllRows, Dock.Top); DockPanel.SetDock(DecidedRows, Dock.Top); DockPanel.SetDock(FindingsOnlyRows, Dock.Top);
         conflictsTab.Children.Add(AllRows); conflictsTab.Children.Add(DecidedRows); conflictsTab.Children.Add(FindingsOnlyRows); conflictsTab.Children.Add(ConflictList);
         // a navmesh Findings row's repair (RepairDesk): previewed, then written to a new patch, read back and re-checked
-        var repairPreview = new Button { Content = "Preview repair", Margin = new Thickness(4), ToolTip = "plan the selected navmesh row's repair: relink a border, or follow moved ground; nothing is written" };
-        var repairWrite = new Button { Content = "Write repair", Margin = new Thickness(4), ToolTip = "write the previewed repair to a new patch under the Output Folder, read it back and re-check it" };
+        var repairPreview = new Button { Content = "Preview repair", Margin = new Thickness(4), ToolTip = "Preview how the repair would reconnect a navmesh border or follow moved ground." };
+        var repairWrite = new Button { Content = "Write repair", Margin = new Thickness(4), ToolTip = "Preview this repair first. Writing creates a new patch in the Output Folder and checks the result." };
         RankedFinding? Selected() => FindingList.SelectedItem is ListBoxItem { Tag: RankedFinding f } ? f : null;
         repairPreview.Click += async (_, _) =>
         {
@@ -480,21 +485,16 @@ internal static class Shell
             catch (Exception ex) { SetBanner("repair write refused: " + ex.Message); }
         };
         // the last written repair, taken back: the file its write made (and the folder, if it made it), unless changed or enabled
-        var repairTakeBack = new Button { Content = "Take back repair", Margin = new Thickness(4), IsEnabled = false,
-                                          ToolTip = "remove the last written repair's patch from the Output Folder; refused if it changed since, or is enabled in Mod Organizer 2" };
+        var repairTakeBack = new Button { Content = "Take back repair", Margin = new Thickness(4),
+                                          ToolTip = "Remove the last repair patch from the Output Folder. Available only if the patch is unmodified and disabled in MO2." };
         repairTakeBack.Click += async (_, _) =>
         {
             try { SetBanner(await Repair.TakeBackAsync()); }
             catch (Exception ex) { SetBanner("take back refused: " + ex.Message); }
-            repairTakeBack.IsEnabled = Repair.Made is not null;
         };
-        Repair.Changed += () => repairTakeBack.Dispatcher.BeginInvoke(() => repairTakeBack.IsEnabled = Repair.Made is not null);
-        repairPreview.IsEnabled = repairWrite.IsEnabled = false;
-        ToolTipService.SetShowOnDisabled(repairPreview, true); ToolTipService.SetShowOnDisabled(repairWrite, true); ToolTipService.SetShowOnDisabled(repairTakeBack, true);
-        FindingList.SelectionChanged += (_, _) => repairPreview.IsEnabled = repairWrite.IsEnabled = Selected() is not null;
         // the parent values a refused repair left open, in the record conflict view planned in the repair's patch
-        var repairParents = new Button { Content = "Parent records", Margin = new Thickness(4), IsEnabled = false,
-                                         ToolTip = "choose, value by value, what the repair's patch writes into the cells it carries; enabled when a repair was refused for them" };
+        var repairParents = new Button { Content = "Parent records", Margin = new Thickness(4),
+                                         ToolTip = "Choose cell record values when a repair needs your decision." };
         repairParents.Click += async (_, _) =>
         {
             if (Repair.OpenParents is not { } o) return;
@@ -513,9 +513,20 @@ internal static class Shell
             }
             menu.PlacementTarget = repairParents; menu.IsOpen = true;
         };
-        Repair.Changed += () => repairParents.Dispatcher.BeginInvoke(() => repairParents.IsEnabled = Repair.OpenParents is not null);
-        ToolTipService.SetShowOnDisabled(repairParents, true);
-        var repairBar = new StackPanel { Orientation = Orientation.Horizontal };
+        void UpdateRepairActions()
+        {
+            var selected = Selected();
+            bool eligible = selected is not null && RepairDesk.CanPreview(selected);
+            repairPreview.Visibility = repairWrite.Visibility = eligible ? Visibility.Visible : Visibility.Collapsed;
+            repairWrite.IsEnabled = eligible && Repair.Preview?.RowId == selected!.Row.Identity;
+            repairParents.Visibility = Repair.OpenParents is null ? Visibility.Collapsed : Visibility.Visible;
+            repairTakeBack.Visibility = Repair.Made is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+        ToolTipService.SetShowOnDisabled(repairWrite, true);
+        Repair.Changed += () => repairPreview.Dispatcher.BeginInvoke(UpdateRepairActions);
+        FindingList.SelectionChanged += (_, _) => UpdateRepairActions();
+        UpdateRepairActions();
+        var repairBar = new WrapPanel();
         repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite); repairBar.Children.Add(repairParents); repairBar.Children.Add(repairTakeBack);
         var findingsTab = new DockPanel();
         DockPanel.SetDock(FindingsChoice, Dock.Top); findingsTab.Children.Add(FindingsChoice);
@@ -541,7 +552,8 @@ internal static class Shell
         tabs.Items.Add(Group("Conflicts", "what the checks found",
             ("Conflicts", "In the world", "clashes between mods at a place in the world; pick one to see it in the view", conflictsTab),
             ("Findings", "Other issues", "what the checks found that is not a clash at one place: missing masters, navmesh, patch advice", findingsTab),
-            ("Results", "Earlier results", "an earlier evaluation's results, pair by pair", ResultsView.Build())));
+            ("Results", "Patch comparisons", "Compare pairs of objects from a saved evaluation.", ResultsView.Build())));
+        Views["Earlier results"] = Views["Results"];   // scripts may pass the previous tab header
         tabs.Items.Add(Group("Explore", "the load order as it is, without a check",
             ("Records", "Records", "the cells and references of the scene shown, by worldspace", recordsTab),
             ("World", "World", "the map and cells of the loaded Data folder or profile", WorldView.Build())));
@@ -550,7 +562,7 @@ internal static class Shell
         tabs.Items.Add(settingsTab);
         tabs.SelectedIndex = Bundle is null ? 0 : 1;           // the Start tab until a bundle is open
         ViewSlot.Content ??= EmptyView;
-        if (Records.Items.Count == 0) Records.Items.Add(new TreeViewItem { Header = "Open a clash or a place to list its cells and references here.", IsEnabled = false, FontStyle = FontStyles.Italic });
+        if (Records.Items.Count == 0) Records.Items.Add(new TreeViewItem { Header = "Open a clash or a cell to see its records.", IsEnabled = false, FontStyle = FontStyles.Italic });
         var root = new DockPanel();
         // one Open control for anything the window opens; each kind is a reader (InputReaders)
         InputReaders.Register(new ClashListReader());
@@ -591,7 +603,7 @@ internal static class Shell
         GridLength tableHeight = body.RowDefinitions[2].Height;
         void PlaceTable()
         {
-            bool show = Views.TryGetValue("Results", out var r) && Tabs.SelectedItem == r.Group && r.Inner is { Parent: TabControl inner } && inner.SelectedItem == r.Inner;
+            bool show = ResultsView.Results is not null && Views.TryGetValue("Results", out var r) && Tabs.SelectedItem == r.Group && r.Inner is { Parent: TabControl inner } && inner.SelectedItem == r.Inner;
             if (show == (table.Visibility == Visibility.Visible)) return;
             if (!show) tableHeight = body.RowDefinitions[2].Height;           // kept for the next time the tab comes to the front
             table.Visibility = tableSplit.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -605,6 +617,7 @@ internal static class Shell
             PlaceTable();
             if (Views.TryGetValue("Explore", out var ex) && Tabs.SelectedItem == ex.Group) FollowScene();
         }));
+        ResultsView.EvaluationOpened += PlaceTable;
         table.Visibility = tableSplit.Visibility = Visibility.Collapsed;
         body.RowDefinitions[2].Height = new GridLength(0); body.RowDefinitions[2].MinHeight = 0;
         PlaceTable();
@@ -619,7 +632,7 @@ internal static class Shell
                               Background = Theme.Brush(Theme.Back), Foreground = Theme.Brush(Theme.Text),
                               Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/SkyWright;component/SkyWright.ico")) };
         // a closed window ends the scene's frame loop, or the idle wait when no scene is open (Program's loop then ends)
-        Window.Closed += (_, _) => { Closed = true; Current?.StopFrame(); SceneDirector.Wake(); };
+        Window.Closed += (_, _) => { ResultsView.EvaluationOpened -= PlaceTable; Closed = true; Current?.StopFrame(); SceneDirector.Wake(); };
         // a close while a scan runs asks first, after any other question on the same close (a write's comes first)
         Window.Closing += ScanClosing;
         FillConflicts();
@@ -707,9 +720,9 @@ internal static class Shell
     /// promise that it is.</summary>
     internal static string ScanCloseQuestion(string? folder, bool untied = false) =>
         (untied
-            ? $"A scan is running. Closing SkyWright now tells it and every check it started to stop, and the scan gives no result; SkyWright could not tie this scan to itself (Details says why), so a check still running {Launcher.CloseWait.TotalSeconds:0} seconds later may go on after SkyWright closes. The files it has written so far stay"
-            : "A scan is running. Closing SkyWright now stops it and every check it started, and the scan gives no result; the files it has written so far stay")
-        + (folder is null ? "." : $" in {folder}.") + " Keep scanning, or stop the scan and close?";
+            ? $"Closing now asks the scan and its checks to stop. A check still running after {Launcher.CloseWait.TotalSeconds:0} seconds may continue after SkyWright closes. You won't get a final result. Files already written stay"
+            : "Closing now stops the scan and its checks. You won't get a final result. Files already written stay")
+        + (folder is null ? "." : $" in {folder}.");
 
     /// <summary>Each decided row's standing as last compared, shared by the window's decision buttons and the state tools.</summary>
     internal static readonly Dictionary<string, DecisionMatch> Standings = new(StringComparer.OrdinalIgnoreCase);
@@ -872,8 +885,11 @@ internal static class Shell
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim),
     };
 
-    /// <summary>A list's empty state: one line, not selectable.</summary>
-    static ListBoxItem EmptyItem(string text) => new() { Content = text, IsEnabled = false, FontStyle = FontStyles.Italic, Foreground = Theme.Brush(Theme.Dim), Padding = new Thickness(6, 8, 6, 8) };
+    static ListBoxItem EmptyItem(string text) => new()
+    {
+        Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        Focusable = false, IsHitTestVisible = false, Foreground = Theme.Brush(Theme.Dim), Padding = new Thickness(6, 8, 6, 8),
+    };
 
     /// <summary>Let WPF draw what was just set (the loading banner) before the thread goes to rebuild the scene.</summary>
     internal static void Flush()

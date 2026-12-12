@@ -510,7 +510,7 @@ internal sealed class RecordConflictView
             one.Click += (_, _) => _ = Take(property, plugin);
             head.Items.Add(one);
         }
-        var all = new MenuItem { Header = "All properties in this record", ToolTip = "Includes hidden rows. Undo all clears your choices for this record." };
+        var all = new MenuItem { Header = "All properties in this record", ToolTip = "Includes hidden rows. Use Reset record choices to undo all choices for this record." };
         all.Click += (_, _) => _ = TakeAll(plugin);
         head.Items.Add(all);
         menu.Items.Add(head);

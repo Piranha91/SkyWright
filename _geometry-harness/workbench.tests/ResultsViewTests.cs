@@ -34,10 +34,10 @@ public sealed class ResultsViewTests
     [Fact]
     public void A_rows_line_names_its_group_in_a_shape_and_words_and_says_why_it_has_no_view()
     {
-        Assert.StartsWith("■ addressed", ResultRules.Line(Rows[0]));
-        Assert.StartsWith("□ not addressed", ResultRules.Line(Rows[1]));
-        Assert.StartsWith("◆ patch change (3: a new value)", ResultRules.Line(Rows[2]));
-        Assert.StartsWith("○ overlap, not scored", ResultRules.Line(Rows[4]));
+        Assert.StartsWith("■ Matching patch edit", ResultRules.Line(Rows[0]));
+        Assert.StartsWith("□ No matching edit", ResultRules.Line(Rows[1]));
+        Assert.StartsWith("◆ other patch edit (new value)", ResultRules.Line(Rows[2]));
+        Assert.StartsWith("○ Overlap not scored", ResultRules.Line(Rows[4]));
         var navi = Row(7, ResultGroup.PatchChange, category: 3, cell: null) with { RecordType = "NAVI" };
         Assert.EndsWith("(no view: a NAVI record belongs to no cell, so there is nothing to show)", ResultRules.Line(navi));
         // a reference filed in a persistent cell, or a navmesh, is placed through the load order when opened, and says so instead

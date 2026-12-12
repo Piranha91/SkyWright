@@ -57,7 +57,7 @@ internal static partial class OverlapWords
         "needs-some" => (mod is null ? "It needs the mod checked" : $"It needs {mod}") + " together with other plugins of the load order, not with the other mod.",
         "not-separable" => "The checks could not tell which mod causes it.",
         null or "" or "(none)" => "The checks did not say which mod causes it.",
-        _ => $"The checks' attribution: {attribution}.",
+        _ => "The report does not identify which mod causes the overlap.",
     };
 
     /// <summary>An overlap row's values as they are shown: the physical state and the attribution in words, the mod named in
