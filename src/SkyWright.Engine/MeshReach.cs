@@ -136,7 +136,9 @@ public static class MeshReach
     // the product box grows by that (a pose 0.00008 rad off a "fixed" family was lost); a family over a full turn with any such
     // slack is "any rotation"; a node scale that is not exactly one number takes the chord bound with its range (Codex batch
     // 3, C18 (a); chunk S15-2b).
-    public const string PolicyVersion = "reach_region_v28";
+    // reach_region_v29 (2026-12-12): direct controllers that overlap and share one clock are one source, swept together
+    // (nif_motion_v13).
+    public const string PolicyVersion = "reach_region_v29";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

@@ -82,7 +82,9 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v12 (2026-12-11): a node scale within float rounding of 1 is not refused (nif_motion_v11).
     // swept_sampled_certified_v13 (2026-12-11): Havok scales within 1e-5 of each other are one scale, and a graph that can blend
     // sources holding one bone at different scales is refused (nif_motion_v12).
-    public const string PolicyVersion = "swept_sampled_certified_v13";
+    // swept_sampled_certified_v14 (2026-12-12): direct controllers that overlap and share one clock are one source, sampled
+    // together (nif_motion_v13).
+    public const string PolicyVersion = "swept_sampled_certified_v14";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology

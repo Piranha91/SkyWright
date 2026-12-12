@@ -18,7 +18,8 @@ namespace SkyWright.Engine;
 // STATUS: API frozen at the Gate B red gate; implemented.
 
 /// <summary>One animation the files can play. Id: <c>seq:&lt;name&gt;</c> (NIF sequence), <c>ctl:&lt;node&gt;</c> (direct
-/// controller), <c>clip:&lt;generator&gt;</c> (behaviour clip), <c>gseq:&lt;generator&gt;</c> (behaviour-selected NIF
+/// controller; <c>ctl:&lt;node&gt;+&lt;node&gt;</c> for direct controllers that overlap and share one clock, which are one
+/// animation), <c>clip:&lt;generator&gt;</c> (behaviour clip), <c>gseq:&lt;generator&gt;</c> (behaviour-selected NIF
 /// sequence). Source: <c>nif-sequence</c>, <c>nif-controller</c>, <c>behaviour-clip</c>, <c>behaviour-sequence</c>. Start
 /// and End are the span the animation covers in its own time; Trigger states what the files settle about playing it.</summary>
 public sealed record MotionAnimation(string Id, string Source, string Name, string Cycle, float Start, float End,
@@ -342,6 +343,43 @@ internal sealed class MotionRig
     }
 }
 
+/// <summary>WHETHER TWO NODES' MOTIONS OVERLAP, the one owner of the test (swept finding 4, chunk S8b). Two motions overlap when
+/// some triangle's pose depends on both: one node is above the other in the node tree (the parts under the lower node are posed by
+/// both), or both are on the chains of bones of one skinned shape (a vertex weighted to both bones is posed by both). The skin
+/// test is by shape, not by vertex: two bones that weight separate parts of one shape still count. Motions that do not overlap
+/// pose disjoint sets of points. A node counts as under the NIF's root like any other, though the root's own transform is left
+/// out of the model.</summary>
+internal sealed class MotionOverlap(MotionRig rig)
+{
+    List<(string Shape, HashSet<NiAVObject> Nodes)>? skins;
+
+    /// <summary>Null when the two do not overlap; else the one of the two that is under the other (Skin null), or the name of a
+    /// skinned shape both move bones of (Lower null).</summary>
+    public (NiAVObject? Lower, string? Skin)? Between(NiAVObject a, NiAVObject b)
+    {
+        if (rig.Chain(a).Any(n => ReferenceEquals(n, b))) return (a, null);
+        if (rig.Chain(b).Any(n => ReferenceEquals(n, a))) return (b, null);
+        skins ??= Skins();
+        foreach (var (shape, nodes) in skins) if (nodes.Contains(a) && nodes.Contains(b)) return (null, shape);
+        return null;
+    }
+
+    /// <summary>For each shape with a skin instance: the nodes on its bones' chains, the root left out.</summary>
+    List<(string, HashSet<NiAVObject>)> Skins()
+    {
+        var list = new List<(string, HashSet<NiAVObject>)>();
+        foreach (var rs in rig.Shapes)
+        {
+            if (NifMotion.SkinInstanceOf(rig.Nif, rs.Shape) is not { Bones.References: not null } si) continue;
+            var nodes = new HashSet<NiAVObject>(ReferenceEqualityComparer.Instance);
+            foreach (var bone in NifMotion.SkinBoneNodes(rig.Nif, si))
+                if (bone is not null) { var chain = rig.Chain(bone); nodes.UnionWith(chain.Take(chain.Count - 1)); }
+            list.Add((rs.Name, nodes));
+        }
+        return list;
+    }
+}
+
 internal sealed class RigShape
 {
     public int Index;
@@ -398,7 +436,11 @@ public static partial class NifMotion
     // (HavokClip.SameScale, float rounding), so a clip whose scale only wobbles by rounding is no longer refused; and a graph that
     // can blend two sources holding one bone at different constant scales is refused, like a clip whose scale changes (Codex
     // batch 3, C18; chunk S15-3). The vanilla dwarven crossbow is refused by it.
-    public const string PolicyVersion = "nif_motion_v12";
+    // nif_motion_v13 (2026-12-12): direct controllers whose motions overlap (one node under the other, or two bones of one skinned
+    // shape) and that run on one clock are ONE source that poses their nodes at the same key time; each was swept alone with the
+    // other at its stored pose, which missed the poses they reach together and kept poses that never occur (swept finding 4;
+    // chunk S8-1).
+    public const string PolicyVersion = "nif_motion_v13";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -702,34 +744,38 @@ public static partial class NifMotion
             }
             if (src.Data.Count > 0) rig.Sources[src.Animation.Id] = src;
         }
-        foreach (var n in blocks.OfType<NiAVObject>())
+        // the direct controllers, in file order; the ones read before a refusal still become sources, as they did
+        var direct = new List<DirectController>();
+        string? DirectControllers()
         {
-            int ci = n.Controller?.Index ?? -1, guard = 0;
-            while (ci >= 0 && ci < blocks.Count && guard++ < 64)
+            foreach (var n in blocks.OfType<NiAVObject>())
             {
-                var c = blocks[ci];
-                if (c is NiTransformController tc && !seqNodes.Contains(tc) && tc.Flags?.ManagerControlled != true)
+                int ci = n.Controller?.Index ?? -1, guard = 0;
+                while (ci >= 0 && ci < blocks.Count && guard++ < 64)
                 {
-                    string node = n.Name?.String ?? "";
-                    int ii = tc.Interpolator?.Index ?? -1;
-                    var interp = ii >= 0 && ii < blocks.Count ? blocks[ii] : null;
-                    if (pathHull && interp is NiPathInterpolator dpi) { if (!rig.PathNodes.Any(x => x.Node == n)) rig.PathNodes.Add((n, dpi)); ci = tc.NextController?.Index ?? -1; continue; }
-                    if (interp is not null && interp is not NiTransformInterpolator) return $"{interp.GetType().Name} on '{node}' is not supported";
-                    if (interp is NiTransformInterpolator ti && ti.Data?.Index is int di && di >= 0 && blocks[di] is NiKeyframeData kd && kd != null)
+                    var c = blocks[ci];
+                    if (c is NiTransformController tc && !seqNodes.Contains(tc) && tc.Flags?.ManagerControlled != true)
                     {
-                        if (tc.Flags?.Active != true) return $"controller inactive: the transform controller on '{node}' is started at runtime";
-                        if (KeyRefusal(kd, node, "direct controller") is { } bad) return bad;
-                        var src = new NifKeySource
+                        string node = n.Name?.String ?? "";
+                        int ii = tc.Interpolator?.Index ?? -1;
+                        var interp = ii >= 0 && ii < blocks.Count ? blocks[ii] : null;
+                        if (pathHull && interp is NiPathInterpolator dpi) { if (!rig.PathNodes.Any(x => x.Node == n)) rig.PathNodes.Add((n, dpi)); ci = tc.NextController?.Index ?? -1; continue; }
+                        if (interp is not null && interp is not NiTransformInterpolator) return $"{interp.GetType().Name} on '{node}' is not supported";
+                        if (interp is NiTransformInterpolator ti && ti.Data?.Index is int di && di >= 0 && blocks[di] is NiKeyframeData kd && kd != null)
                         {
-                            Animation = new MotionAnimation($"ctl:{node}", "nif-controller", node, tc.Flags.CycleType.ToString(), tc.StartTime, tc.StopTime, null, trigger),
-                        };
-                        src.Data[node] = kd;
-                        rig.Sources[src.Animation.Id] = src;
+                            if (tc.Flags?.Active != true) return $"controller inactive: the transform controller on '{node}' is started at runtime";
+                            if (KeyRefusal(kd, node, "direct controller") is { } bad) return bad;
+                            direct.Add(new(n, node, kd, tc));
+                        }
                     }
+                    ci = c is NiTimeController t2 ? (t2.NextController?.Index ?? -1) : -1;
                 }
-                ci = c is NiTimeController t2 ? (t2.NextController?.Index ?? -1) : -1;
             }
+            return null;
         }
+        var directRefusal = DirectControllers();
+        AddDirectSources(rig, direct, trigger);
+        if (directRefusal is not null) return directRefusal;
         // poses
         foreach (var s in rig.Sources.Values)
         {
@@ -749,6 +795,48 @@ public static partial class NifMotion
                 rig.Poses.Add(new MotionPose("after-close", close.Animation.Id, close.Animation.End, false, "after Close (Close at end differs from Open at start)"));
         }
         return null;
+    }
+
+    /// <summary>A direct controller the reader keeps: its node, the node's name, its key data and the controller block.</summary>
+    internal sealed record DirectController(NiAVObject Node, string Name, NiKeyframeData Data, NiTransformController Controller);
+
+    /// <summary>Whether two direct controllers run on one clock: the same start, stop, frequency, phase, cycle type and direction.
+    /// Both run from load, so they then pose their nodes at the same key time at every moment.</summary>
+    static bool SameClock(NiTransformController a, NiTransformController b) =>
+        a.StartTime == b.StartTime && a.StopTime == b.StopTime && a.Frequency == b.Frequency && a.Phase == b.Phase
+        && a.Flags.CycleType == b.Flags.CycleType && a.Flags.PlayBackwards == b.Flags.PlayBackwards;
+
+    /// <summary>DIRECT CONTROLLERS BECOME SOURCES (swept finding 4, chunk S8b). A direct controller runs from load, so two whose
+    /// motions overlap (<see cref="MotionOverlap"/>) pose their parts together, and sweeping each with the other held at its stored
+    /// pose misses the poses they reach together. The controllers are grouped by overlap. A group whose controllers all run on one
+    /// clock (<see cref="SameClock"/>) is ONE source, <c>ctl:&lt;node&gt;+&lt;node&gt;</c> in file order at its first node's
+    /// place, that poses every node of the group at the same key time: exact, because they share the key time at every moment.
+    /// Every other controller is its own source, <c>ctl:&lt;node&gt;</c>, swept alone as before: one that overlaps no other (its
+    /// parts are posed by it alone), and one of a group that runs on more than one clock.</summary>
+    static void AddDirectSources(MotionRig rig, List<DirectController> direct, string trigger)
+    {
+        var overlap = new MotionOverlap(rig);
+        var group = Enumerable.Range(0, direct.Count).ToArray();
+        int Find(int i) { while (group[i] != i) i = group[i]; return i; }
+        for (int i = 0; i < direct.Count; i++)
+            for (int j = i + 1; j < direct.Count; j++)
+                if (overlap.Between(direct[i].Node, direct[j].Node) is not null) group[Find(j)] = Find(i);
+        var groups = Enumerable.Range(0, direct.Count).GroupBy(Find).ToDictionary(g => g.Key, g => g.Select(i => direct[i]).ToList());
+        for (int i = 0; i < direct.Count; i++)
+        {
+            var members = groups[Find(i)];
+            bool oneClock = members.All(m => SameClock(m.Controller, members[0].Controller));
+            if (oneClock && !ReferenceEquals(members[0], direct[i])) continue;   // posed by its group's source, made at the group's first node
+            var part = oneClock ? members : new List<DirectController> { direct[i] };
+            var tc = direct[i].Controller;
+            string nodes = string.Join("+", part.Select(m => m.Name));
+            var src = new NifKeySource
+            {
+                Animation = new MotionAnimation($"ctl:{nodes}", "nif-controller", nodes, tc.Flags.CycleType.ToString(), tc.StartTime, tc.StopTime, null, trigger),
+            };
+            foreach (var m in part) src.Data[m.Name] = m.Data;
+            rig.Sources[src.Animation.Id] = src;
+        }
     }
 
     static bool DiffersAtEnd(MotionRig rig, MotionSource open, MotionSource close)
@@ -982,13 +1070,24 @@ public static partial class NifMotion
     }
 
     // ---------------- skinning ----------------
+    /// <summary>A shape's NiSkinInstance, or null when it names none that can be read. The one lookup: the skin reader and the
+    /// overlap test (<see cref="MotionOverlap"/>) both read a skin through it.</summary>
+    internal static NiSkinInstance? SkinInstanceOf(NifFile f, INiShape shape)
+    {
+        int skRef = (shape.GetType().GetProperty("SkinInstanceRef")?.GetValue(shape) as INiRef)?.Index ?? -1;
+        return skRef >= 0 && skRef < f.Blocks.Count ? f.Blocks[skRef] as NiSkinInstance : null;
+    }
+
+    /// <summary>The nodes a skin instance lists as its bones, in its order; null where a reference names no node.</summary>
+    internal static List<NiAVObject?> SkinBoneNodes(NifFile f, NiSkinInstance si) =>
+        si.Bones.References.Select(r => r.Index >= 0 && r.Index < f.Blocks.Count ? f.Blocks[r.Index] as NiAVObject : null).ToList();
+
     static MotionSkin? ReadSkin(MotionRig rig, RigShape rs, bool union = false)
     {
         var b = rig.Nif.Blocks;
-        int skRef = (rs.Shape.GetType().GetProperty("SkinInstanceRef")?.GetValue(rs.Shape) as INiRef)?.Index ?? -1;
-        if (skRef < 0 || skRef >= b.Count || b[skRef] is not NiSkinInstance si) { rs.Refusal = "skinned shape without a readable NiSkinInstance"; return null; }
+        if (SkinInstanceOf(rig.Nif, rs.Shape) is not { } si) { rs.Refusal = "skinned shape without a readable NiSkinInstance"; return null; }
         if (si.Data?.Index is not int di || di < 0 || b[di] is not NiSkinData sd) { rs.Refusal = "skinned shape without NiSkinData"; return null; }
-        var bones = si.Bones.References.Select(r => r.Index >= 0 && r.Index < b.Count ? b[r.Index] as NiAVObject : null).ToList();
+        var bones = SkinBoneNodes(rig.Nif, si);
         if (bones.Any(x => x is null) || bones.Count != sd.BoneList.Count) { rs.Refusal = "skin bone list does not match its data"; return null; }
         int n = rs.Vertices.Count;
         var skin = sd.BoneList.Select(x => new NodeXf(MotionRig.Rows(x.SkinTransform.Rotation), x.SkinTransform.Scale == 0 ? 1 : x.SkinTransform.Scale, x.SkinTransform.Translation)).ToList();

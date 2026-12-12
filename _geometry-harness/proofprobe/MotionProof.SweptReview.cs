@@ -2252,6 +2252,7 @@ static partial class MotionProof
                     && S12B(r.Box) == "(-0.3907499611377716, -0.8912473320960999, -0.8912473320960999)..(100.00062561035156, 0.8912473320960999, 0.8912473320960999)", detail);
         });
 
+        RunSweptOverlap(check);
         RunSweptComponents(check);
 
         static NiTransformData Quats(params QuatKey<Quaternion>[] keys) => new()
@@ -2273,6 +2274,128 @@ static partial class MotionProof
                 Translations = NoVKeys(), Scales = NoKeys(),
             };
         }
+    }
+
+    // Swept finding 4 (chunk S8b, 2026-12-12): direct controllers whose motions overlap. A direct NiTransformController runs from
+    // load, so two of them on one chain, or on two bones of one skin, pose their parts TOGETHER; the reader made one source per
+    // controller and swept each with every other node at its stored pose. Every case is entered as the earlier swept-review cases
+    // are (and as contactprobe reads a member): MemberMotion.Read, MemberMotion.Region at the default 0.5 u target, then
+    // SweptGeometry.Contact against a solid cube, on bytes made by the fixture writers (a made mesh, not a game file).
+    //
+    // Chain fixture: ChainNif's root -> N1 -> N2, the shape "Part" on N2 a cube of half 1 at N2's origin. N1's controller slides
+    // it (0, 0, 0) -> (100, 0, 0) and N2's slides it (0, 0, 0) -> (0, 100, 0), both LINEAR over key time 0..1, both CYCLE_CLAMP,
+    // frequency 1, phase 0: one clock. At key time t the cube's centre is (100t, 100t, 0); it spans 99..101 in x and y at t = 1.
+    // Each controller alone reaches (100t, 0, 0) or (0, 100t, 0).
+    //
+    // Skin fixture: root -> BoneA and root -> BoneB (siblings), a pre-SSE skinned quad "Skin" under the root, x -1..1, y -1..1,
+    // z 0, every vertex weighted 0.5 to each bone, skin transforms identity. BoneA's controller slides it to (100, 0, 0) and
+    // BoneB's to (0, 100, 0) on the same clock, so at key time t the quad's centre is 0.5 (100t, 0, 0) + 0.5 (0, 100t, 0) =
+    // (50t, 50t, 0); it spans 49..51 in x and y at t = 1. Each controller alone reaches (50t, 0, 0) or (0, 50t, 0).
+    static void RunSweptOverlap(Action<string, bool, string> check)
+    {
+        const VolumeGeometry render = VolumeGeometry.Render;
+        static string F(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        static NiTransformData SlideOver(float stop, Vector3 to) =>
+            Xyz(NoKeys(), NoKeys(), NoKeys(), VG(KeyType.LINEAR_KEY, (0f, Vector3.Zero), (stop, to)));
+        // a direct NiTransformController on the named node: active, not manager-controlled, so it runs from load
+        static void Direct(NifFile f, string node, NiTransformData data, float stop = 1f)
+        {
+            var n = f.Blocks.OfType<NiNode>().Single(x => x.Name?.String == node);
+            int interp = f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(data)) });
+            var ctl = new NiTransformController { Interpolator = new(interp), StartTime = 0, StopTime = stop, Frequency = 1 };
+            ctl.Flags.Active = true;
+            ctl.Flags.CycleType = CycleType.CYCLE_CLAMP;
+            ctl.Target = new(f.Blocks.IndexOf(n));
+            n.Controller = new(f.AddBlock(ctl));
+        }
+        static byte[] ChainPair(float childStop = 1f)
+        {
+            var f = Load(ChainNif(null, [("Part", "N2", Cube(0, 0, 0, 1), false)], []));
+            Direct(f, "N1", SlideOver(1, new(100, 0, 0)));
+            Direct(f, "N2", SlideOver(childStop, new(0, 100, 0)), childStop);
+            return Save(f, "S8 chain pair");
+        }
+        static byte[] SkinPair(float bStop = 1f)
+        {
+            var f = new NifFile(); f.Create(Ver, withRootNode: true);
+            var root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
+            int ai = f.AddBlock(new NiNode { Name = new NiStringRef("BoneA"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33() });
+            int bi = f.AddBlock(new NiNode { Name = new NiStringRef("BoneB"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33() });
+            root.Children.AddBlockRef(ai); root.Children.AddBlockRef(bi);
+            var verts = new List<Vector3> { new(-1, -1, 0), new(-1, 1, 0), new(1, -1, 0), new(1, 1, 0) };
+            var quad = new NiTriShape { Name = new NiStringRef("Skin"), Flags_ui = 0xE, Scale = 1f };
+            quad.DataRef = new(f.AddBlock(new NiTriShapeData { Vertices = verts, HasVertices = true, Triangles = new List<Triangle> { new(0, 2, 1), new(1, 2, 3) } }));
+            root.Children.AddBlockRef(f.AddBlock(quad));
+            static BoneData Half() => new()
+            {
+                SkinTransform = new NiTransform { Rotation = Identity33(), Scale = 1, Translation = Vector3.Zero },
+                VertexWeights = new List<BoneVertData> { new() { Index = 0, Weight = 0.5f }, new() { Index = 1, Weight = 0.5f }, new() { Index = 2, Weight = 0.5f }, new() { Index = 3, Weight = 0.5f } },
+                NumVertices = 4,
+            };
+            var data = new NiSkinData
+            {
+                SkinTransform = new NiTransform { Rotation = Identity33(), Scale = 1, Translation = Vector3.Zero }, HasVertexWeights = true, NumBones = 2,
+                BoneList = new List<BoneData> { Half(), Half() },
+            };
+            var inst = new NiSkinInstance { Data = new(f.AddBlock(data)), SkeletonRoot = new(f.Blocks.IndexOf(root)), NumBones = 2 };
+            inst.Bones ??= new();
+            inst.Bones.AddBlockRef(ai); inst.Bones.AddBlockRef(bi);
+            quad.SkinInstanceRef = new(f.AddBlock(inst));
+            Direct(f, "BoneA", SlideOver(1, new(100, 0, 0)));
+            Direct(f, "BoneB", SlideOver(bStop, new(0, 100, 0)), bStop);
+            return Save(f, "S8 skin pair");
+        }
+        // the member read, its region and the contact decision against a solid partner; the bounds of the region's last pose
+        (SweptDecision Decision, string Detail) Meet(byte[] nif, TriangleSoup partner, Func<string, byte[]?>? read = null)
+        {
+            var model = MemberMotion.Read(nif, read, null);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            var d = SweptGeometry.Contact(region, partner, null, true);
+            string last = "none";
+            if (region.Samples.Count > 0)
+            {
+                var v = region.Samples[^1].Soup.Vertices;
+                var lo = v.Aggregate(Vector3.Min); var hi = v.Aggregate(Vector3.Max);
+                last = $"({F(lo.X)}, {F(lo.Y)}, {F(lo.Z)})..({F(hi.X)}, {F(hi.Y)}, {F(hi.Z)}) at {region.Samples[^1].AnimationId}@{F(region.Samples[^1].Time)}";
+            }
+            return (d, $"model={model.Status}, sources=[{string.Join(", ", model.Motion?.Animations.Select(a => a.Id) ?? [])}], verdict={d.Decision}, "
+                     + $"witness={d.AnimationId}@{(d.Time is { } t ? F(t) : "-")}, samples={region.Samples.Count}, last pose={last}, reason={d.Reason ?? model.Reason}");
+        }
+
+        // 1a. The partner, a cube of half 0.5 at (100, 100, 0), spans 99.5..100.5: the moving cube's faces cross it from key time
+        // 0.985 (100t + 1 = 99.5) and it lies inside the moving cube from 0.995 to 1. Each controller alone leaves a gap of
+        // 99.5 - 1 = 98.5 u (the answer before: never). Expected, literally: one source "ctl:N1+N2", a witness at a key time in
+        // 0.985..1, and the last pose spanning (99, 99, -1)..(101, 101, 1).
+        Case(check, "S8-1a parent +X 100 and child +Y 100 on one clock: the cube at (100, 100, 0) is a witness, last pose (99, 99, -1)..(101, 101, 1)", () =>
+        {
+            var (d, detail) = Meet(ChainPair(), Cube(100, 100, 0, 0.5f));
+            return (d.Decision == "witness" && d.AnimationId == "ctl:N1+N2" && d.Time is >= 0.985f and <= 1f
+                    && detail.Contains("last pose=(99, 99, -1)..(101, 101, 1) at ctl:N1+N2@1,"), detail);
+        });
+        // 1b (control, green before and after): a cube of half 0.5 at (200, 200, 0) is 199.5 - 101 = 98.5 u beyond the last pose.
+        Case(check, "S8-1b control: the same pair, a cube at (200, 200, 0): never", () =>
+        {
+            var (d, detail) = Meet(ChainPair(), Cube(200, 200, 0, 0.5f));
+            return (d.Decision == "never", detail);
+        });
+        // 1c. The other side of posing both at one key time: the pose "parent at its end, child at its stored place" never occurs,
+        // because the two share the clock. A cube of half 0.5 at (100, 0, 0) is no nearer than 100t - 1 >= 0.5 in y from the
+        // moving cube while t >= 0.015, and no nearer than 99.5 - 100t - 1 >= 97 in x before that. Before: a witness (the parent
+        // swept with the child held at its stored pose). Expected, literally: never.
+        Case(check, "S8-1c the same pair, a cube at (100, 0, 0), where the parent alone would be: never", () =>
+        {
+            var (d, detail) = Meet(ChainPair(), Cube(100, 0, 0, 0.5f));
+            return (d.Decision == "never", detail);
+        });
+        // 1d. Two bones of one skin. The partner, a cube of half 0.5 at (50, 50, 0), is cut by the quad from key time 0.97
+        // (50t + 1 = 49.5) to 1. Each controller alone leaves a gap of 49.5 - 1 = 48.5 u (before: never). Expected, literally: one
+        // source "ctl:BoneA+BoneB", a witness at a key time in 0.97..1, and the last pose spanning (49, 49, 0)..(51, 51, 0).
+        Case(check, "S8-1d two bones of one skin, +X 100 and +Y 100 on one clock: the cube at (50, 50, 0) is a witness, last pose (49, 49, 0)..(51, 51, 0)", () =>
+        {
+            var (d, detail) = Meet(SkinPair(), Cube(50, 50, 0, 0.5f));
+            return (d.Decision == "witness" && d.AnimationId == "ctl:BoneA+BoneB" && d.Time is >= 0.97f and <= 1f
+                    && detail.Contains("last pose=(49, 49, 0)..(51, 51, 0) at ctl:BoneA+BoneB@1,"), detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

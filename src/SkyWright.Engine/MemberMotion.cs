@@ -117,7 +117,9 @@ public static partial class MemberMotion
     // member_motion_v12 (2026-12-11): a node scale within float rounding of 1 is not refused (nif_motion_v11).
     // member_motion_v13 (2026-12-11): Havok scales within 1e-5 of each other are one scale, and a graph that can blend sources
     // holding one bone at different scales is refused (nif_motion_v12).
-    public const string PolicyVersion = "member_motion_v13";
+    // member_motion_v14 (2026-12-12): direct controllers that overlap and share one clock are one source, posed together
+    // (nif_motion_v13).
+    public const string PolicyVersion = "member_motion_v14";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
