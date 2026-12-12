@@ -110,7 +110,10 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v20 (2026-12-12): the stored pose of a direct controller's region is left out of the volume's
     // inner bound (it stays in the outer one), so a lower bound no longer counts a pose that may never occur; and a visible
     // witness at that pose carries its label (Codex batch 5, C42; chunk B5-3).
-    public const string PolicyVersion = "swept_sampled_certified_v20";
+    // swept_sampled_certified_v21 (2026-12-12): a witness the anchor check, the box check or the two-member check finds at the
+    // stored pose of a direct controller's region says in its reason that the pose is not established (review RB5-5; chunk
+    // B5b-1). contactprobe's anchor, box and two-member policy strings all hold this one.
+    public const string PolicyVersion = "swept_sampled_certified_v21";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology
@@ -377,6 +380,14 @@ public static partial class SweptGeometry
     /// first key-time sample, and a contact it alone supports is the witness that carries this label (Contact, Decide,
     /// ContactVisible's labels), not a contact at a pose of the animation.</summary>
     internal static bool Conditional(SweptSample s) => s.Label == ControllerRestLabel;
+
+    /// <summary>THE NOTE OF A WITNESS FOUND AT A SAMPLE (review RB5-5; chunk B5b-1): the check's own note and, where the sample
+    /// is possible but not established (<see cref="Conditional"/>), the sample's label after it, so the contact is not read as
+    /// a certain one. One owner for the checks whose result has a free-text reason and no label field
+    /// (AnchorMotion.TestSwept, MeshSurfaceBox.BoxContactSwept, <see cref="ContactBoth"/>); Contact, ContactVisible and
+    /// MemberMotion.Decide carry the label in their own label fields.</summary>
+    internal static string? WitnessNote(SweptSample s, string? note) =>
+        !Conditional(s) ? note : note is null ? s.Label : note + "; " + s.Label;
 
     /// <summary>The region placed by its reference's transform (the production placement, SpatialOverlap.TransformSoup);
     /// deltas scale with the reference scale.</summary>

@@ -172,6 +172,9 @@ public static partial class SweptGeometry
         // 2. witness: only with no coupling, and only where one side rests at a held pose against any time of the other
         if (coupling is null)
         {
+            // the witness's reason; a playing sample that is not established says so after it (WitnessNote)
+            string Resting(string held, HeldSoup h, string playing, SweptSample s) =>
+                WitnessNote(s, $"{IndependentClocks}; {held} rests at its held pose '{h.Pose}' while {playing} plays {s.AnimationId}")!;
             foreach (var h in heldB)
                 foreach (var s in a.Samples)
                 {
@@ -179,8 +182,7 @@ public static partial class SweptGeometry
                     if (!Overlap(Box(s.Soup), Box(h.Soup), 0)) continue;
                     if (!Take()) goto afterWitness;
                     if (X(s.Soup, s.Tags, a.Solid, h.Soup, h.Tags, b.Solid))
-                        return new("witness", $"{IndependentClocks}; B rests at its held pose '{h.Pose}' while A plays {s.AnimationId}",
-                                   s.AnimationId, s.Time, null, h.AnimationId, h.Time, h.Pose, 0, converged, null, examined);
+                        return new("witness", Resting("B", h, "A", s), s.AnimationId, s.Time, null, h.AnimationId, h.Time, h.Pose, 0, converged, null, examined);
                 }
             foreach (var h in heldA)
                 foreach (var s in b.Samples)
@@ -189,8 +191,7 @@ public static partial class SweptGeometry
                     if (!Overlap(Box(s.Soup), Box(h.Soup), 0)) continue;
                     if (!Take()) goto afterWitness;
                     if (X(h.Soup, h.Tags, a.Solid, s.Soup, s.Tags, b.Solid))
-                        return new("witness", $"{IndependentClocks}; A rests at its held pose '{h.Pose}' while B plays {s.AnimationId}",
-                                   h.AnimationId, h.Time, h.Pose, s.AnimationId, s.Time, null, 0, converged, null, examined);
+                        return new("witness", Resting("A", h, "B", s), h.AnimationId, h.Time, h.Pose, s.AnimationId, s.Time, null, 0, converged, null, examined);
                 }
         }
         afterWitness:

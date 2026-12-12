@@ -32,8 +32,8 @@ public static class AnchorMotion
         foreach (var s in placed.Samples)
         {
             var r = MeshAnchor.Test(s.Soup, s.Tags, anchor, body, exclude);
-            if (r.Decision == "meets")
-                return new("witness", r.Reason, s.AnimationId, s.Time, null, placed.Converged, placed.Samples.Count);
+            if (r.Decision == "meets")   // a witness at a pose that is not established says so (SweptGeometry.WitnessNote)
+                return new("witness", SweptGeometry.WitnessNote(s, r.Reason), s.AnimationId, s.Time, null, placed.Converged, placed.Samples.Count);
             if (r.Decision == "undecided") { openWhy ??= $"{s.AnimationId}@{s.Time}: {r.Reason}"; continue; }
             // clear: the sample is clear of every opaque surface by r.BodyClearance (null = no opaque surface at all)
             double margin = (r.BodyClearance ?? double.MaxValue) - s.Delta - tol;

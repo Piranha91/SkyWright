@@ -3309,6 +3309,110 @@ static partial class MotionProof
                     && r.Shared.Status == "measured" && r.Shared.WithPartner is { } w && w.Lower > 0 && w.Lower <= 8 && w.Upper >= 8
                     && r.Alone.Status == "measured" && r.Alone.Swept is { } a && a.Lower > 0 && a.Lower <= 8 && a.Upper >= 8, r.Detail);
         });
+
+        // ---- chunk B5b (the review of B5 parts 1 to 3: RB5-1 to RB5-5) ----
+        // The reviewer's fixtures, made here with this file's helpers. Their key data is a linear slide from a at key time 0 to b
+        // at key time 1, whatever the controller's stop time: a controller that stops at 2 is on another clock, has keys at 0
+        // and 1, and is sampled at 0, 1 and 2.
+        static NiTransformData Keys01(Vector3 a, Vector3 b) => Xyz(NoKeys(), NoKeys(), NoKeys(), VG(KeyType.LINEAR_KEY, (0f, a), (1f, b)));
+        static string T(float? t) => t is { } x ? F(x) : "-";
+        // C42's mesh: "Box", a cube of half 10, on node C. C is stored at the origin and its direct controller HOLDS it at
+        // (100, 0, 0) on clock 0..1, so the cube spans x 90..110 at every key time and x -10..10 at the stored pose only. With
+        // far: also "Far", a cube of half 1 at (0, 300, 0), on node D, which slides 10 u up over key time 0..1 on clock 0..2.
+        static byte[] StoredCube(bool far = false)
+        {
+            var f = Bare(out var root);
+            var c = Under(f, root, "C");
+            c.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 10))));
+            DirectOn(f, c, Keys01(new(100, 0, 0), new(100, 0, 0)));
+            if (far)
+            {
+                var d = Under(f, root, "D");
+                d.Children.AddBlockRef(f.AddBlock(Shape("Far", Cube(0, 300, 0, 1))));
+                DirectOn(f, d, Keys01(default, new(0, 0, 10)), 2);
+            }
+            return Save(f, "B5b stored cube");
+        }
+        // the member's region through the real path (MemberMotion.Read, then Region at the default target)
+        SweptRegion RegionOf(byte[] nif) => MemberMotion.Region(nif, MemberMotion.Read(nif, null, null), render, new MemberSweep());
+
+        // ---- B5b-1 (review RB5-5): a contact found only at the stored pose says so in the anchor, box and two-member checks ----
+        // The stored pose of a direct controller's region is possible, not established (S8-4, B5-3). Contact and Decide label a
+        // witness found there. The anchor check, the box check and the two-member check named it "stored" at time 0 and said
+        // nothing more: a certain contact to a reader. Expected: each one's Reason carries the rest label, after its own note.
+        // The body: 12 u tall, radius 2, so its axis runs 2..10 u above the anchor.
+        var tallBody = new BodyExtent(0, 12, 2);
+        // 1a. An anchor at (0, 0, -6): the axis runs z -4..4 on the line x = y = 0, wholly inside the stored cube (-10..10) and
+        // 90 - 2 = 88 u from every key-time pose (x 90..110). Before: a witness on "stored" at 0 with the reason "the body lies
+        // inside a closed component". Expected, literally: the same witness, its reason that note, then "; " and the rest label.
+        Case(check, "B5b-1a an anchor inside the stored pose only: the witness's reason carries the rest label after the anchor's own note", () =>
+        {
+            var r = AnchorMotion.TestSwept(RegionOf(StoredCube()), new Vector3(0, 0, -6), tallBody);
+            return (r.Decision == "witness" && r.AnimationId == "stored" && r.Time == 0f && r.Reason == "the body lies inside a closed component; " + restLabel,
+                    $"verdict={r.Decision}, witness={r.AnimationId}@{T(r.Time)}, reason=[{r.Reason}]");
+        });
+        // 1b (control, green before and after): the same body at (100, 0, -6), inside the cube where its controller holds it.
+        // Expected, unchanged: a witness on ctl:C at key time 0, its reason the anchor's note alone.
+        Case(check, "B5b-1b control: an anchor inside a key-time pose: a witness on ctl:C, its reason the anchor's note alone", () =>
+        {
+            var r = AnchorMotion.TestSwept(RegionOf(StoredCube()), new Vector3(100, 0, -6), tallBody);
+            return (r.Decision == "witness" && r.AnimationId == "ctl:C" && r.Time == 0f && r.Reason == "the body lies inside a closed component",
+                    $"verdict={r.Decision}, witness={r.AnimationId}@{T(r.Time)}, reason=[{r.Reason}]");
+        });
+        // 1c. A box x 9..11, y -1..1, z -1..1: the stored cube's face x = 10 cuts it, and no key-time pose comes within 79 u.
+        // Before: a witness on "stored" at 0 with no reason. Expected, literally: the same witness, its reason the rest label.
+        Case(check, "B5b-1c a box that only the stored pose crosses: the witness's reason is the rest label", () =>
+        {
+            var r = MeshSurfaceBox.BoxContactSwept(RegionOf(StoredCube()), new Aabb(new Vec3(9, -1, -1), new Vec3(11, 1, 1), false));
+            return (r.Decision == "witness" && r.AnimationId == "stored" && r.Time == 0f && r.Reason == restLabel,
+                    $"verdict={r.Decision}, witness={r.AnimationId}@{T(r.Time)}, reason=[{r.Reason}]");
+        });
+        // 1d (control, green before and after): the same box at x 109..111, cut by the face x = 110 of the held cube. Expected,
+        // unchanged: a witness on ctl:C at key time 0 with no reason.
+        Case(check, "B5b-1d control: a box that a key-time pose crosses: a witness on ctl:C with no reason", () =>
+        {
+            var r = MeshSurfaceBox.BoxContactSwept(RegionOf(StoredCube()), new Aabb(new Vec3(109, -1, -1), new Vec3(111, 1, 1), false));
+            return (r.Decision == "witness" && r.AnimationId == "ctl:C" && r.Time == 0f && r.Reason is null,
+                    $"verdict={r.Decision}, witness={r.AnimationId}@{T(r.Time)}, reason=[{r.Reason}]");
+        });
+        // The two-member check, as contactprobe enters it (each member's Region and HeldSoups, then ContactBoth with no link in
+        // the files). Member A is the stored cube. Member B is "Small", a cube of half 1 on node N, stored where its direct
+        // controller (CYCLE_CLAMP, clock 0..1) holds it, so B's one held pose is the end of that animation, "ctl:N@end".
+        static byte[] HeldSmall(Vector3 at)
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N", at);
+            n.Children.AddBlockRef(f.AddBlock(Shape("Small", Cube(0, 0, 0, 1))));
+            DirectOn(f, n, HoldAt(1, at));
+            return Save(f, "B5b held small cube");
+        }
+        (SweptPairDecision Decision, string Detail) Both(Vector3 at)
+        {
+            var nifA = StoredCube(); var nifB = HeldSmall(at);
+            var ma = MemberMotion.Read(nifA, null, null); var mb = MemberMotion.Read(nifB, null, null);
+            var d = SweptGeometry.ContactBoth(MemberMotion.Region(nifA, ma, render, new MemberSweep()), SweptGeometry.HeldSoups(nifA, ma.Motion, render, V0, V0, 1),
+                                              MemberMotion.Region(nifB, mb, render, new MemberSweep()), SweptGeometry.HeldSoups(nifB, mb.Motion, render, V0, V0, 1), null);
+            return (d, $"verdict={d.Decision}, A={d.AnimationA}@{T(d.TimeA)} pose {d.PoseA ?? "-"}, B={d.AnimationB}@{T(d.TimeB)} pose {d.PoseB ?? "-"}, reason=[{d.Reason}]");
+        }
+        const string independent = "independent clocks: the files do not link the two references; a script or trigger can still couple them";
+        // 1e. B held at the origin: it lies wholly inside A's stored cube (1 against 10) and 90 - 1 = 89 u from A's key-time
+        // poses. Before: a witness, "B rests at its held pose 'ctl:N@end' while A plays stored", and nothing more. Expected,
+        // literally: the same witness (A on "stored" at 0, B at its held pose "ctl:N@end"), its reason that sentence, then "; "
+        // and the rest label.
+        Case(check, "B5b-1e two moving members that meet only at one's stored pose: the witness's reason carries the rest label", () =>
+        {
+            var (d, detail) = Both(Vector3.Zero);
+            return (d.Decision == "witness" && d.AnimationA == "stored" && d.TimeA == 0f && d.PoseB == "ctl:N@end"
+                    && d.Reason == independent + "; B rests at its held pose 'ctl:N@end' while A plays stored; " + restLabel, detail);
+        });
+        // 1f (control, green before and after): B stored and held at (100, 0, 0), inside A's cube where A's controller holds it.
+        // Expected, unchanged: a witness with A on ctl:C at key time 0, its reason the two-member sentence alone.
+        Case(check, "B5b-1f control: two moving members that meet at a key-time pose: a witness on ctl:C, its reason the two-member sentence alone", () =>
+        {
+            var (d, detail) = Both(new(100, 0, 0));
+            return (d.Decision == "witness" && d.AnimationA == "ctl:C" && d.TimeA == 0f && d.PoseB == "ctl:N@end"
+                    && d.Reason == independent + "; B rests at its held pose 'ctl:N@end' while A plays ctl:C", detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
