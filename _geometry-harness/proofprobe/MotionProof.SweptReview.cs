@@ -2638,9 +2638,10 @@ static partial class MotionProof
         // must lie inside the particle bound. It does, and this control pins it. What keeps it true is ParticleReach.One2: it
         // adds every emitter's volume at the stored pose to a moving emitter's swept volume (its stored extent, chunk S12b,
         // review RS12-3), and it starts the particle system node's displacement from zero, the stored place. NifMotion.NodeSweep,
-        // which gives One2 the node's transforms over the motion, lists key times only, by design: the stored place is added in
-        // One2, so adding it to that list as well would only widen the bound (tried in S8-4b: this mesh's lowest y went to
-        // -15.54 and no census line changed).
+        // which gives One2 the node's transforms over the motion, lists key times only: One2 adds the stored place itself, and
+        // since S8-5 it also counts the stored ROTATION in the system node's turn test (a node held at one rotation other than
+        // the stored one was bounded short without it), so the stored pose need not be in that list (adding it there was tried
+        // in S8-4b: this mesh's lowest y went to -15.54 and no census line changed).
         // Fixture: StoredOff with a particle system "Sparks" under N1 and its sphere emitter (radius 1) on N1: Speed 10, no
         // variation, Life Span 1, Initial Radius 1, world space, no force (the system S12Sparks makes in RunSweptReview). N1 is
         // stored at the origin and keyed y 100 -> 200, so a particle born at the stored place starts within 1 u of the origin and
@@ -2690,9 +2691,12 @@ static partial class MotionProof
         // game file). Every literal was derived by hand arithmetic in single precision and typed before the first run.
         // storedAtHeld: N1 is STORED at the held rotation too. sequence: the NIF's own sequence "Hold" holds N1 at 45 deg
         // (rotation keys only); otherwise a direct controller holds it at 45 deg at both keys and slides it y 100 -> 200.
-        static byte[] HeldTurnSparks(bool storedAtHeld, bool sequence)
+        // S8-5b: hold is the rotation the direct controller holds N1 at (45 deg about z when not given); extra adds one modifier
+        // whose object is the NIF's root, which nothing moves, along model x: "drag" (Percentage 1, Range unlimited), "gravity"
+        // (planar, Strength 625, not world aligned, no turbulence of its own) or "bomb" (planar, Delta V 1000).
+        static byte[] HeldTurnSparks(bool storedAtHeld, bool sequence, Quaternion? hold = null, string? extra = null)
         {
-            var held = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
+            var held = hold ?? Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
             (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences = sequence ? [("Hold", [new FxKeys("N1", 45, 45)], CycleType.CYCLE_CLAMP)] : [];
             var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], sequences, n1Stored: storedAtHeld ? held : Quaternion.Identity));
             if (!sequence)
@@ -2714,15 +2718,24 @@ static partial class MotionProof
                                           InitialRadius = 0f, EmitterObject = new(ni) });
             Add(new NiPSysGravityModifier { Name = new NiStringRef("Gravity"), ForceType = NiflySharp.Enums.ForceType.FORCE_SPHERICAL, Strength = 0f,
                                             Turbulence = 1f, TurbulenceScale = 1f, GravityObject = new(ni) });
+            int ri = f.Blocks.IndexOf(f.GetRootNodes().First());
+            if (extra == "drag")
+                Add(new NiPSysDragModifier { Name = new NiStringRef("Drag"), DragObject = new(ri), DragAxis = Vector3.UnitX, Percentage = 1f, Range = float.MaxValue, RangeFalloff = float.MaxValue });
+            if (extra == "gravity")
+                Add(new NiPSysGravityModifier { Name = new NiStringRef("Pull"), ForceType = NiflySharp.Enums.ForceType.FORCE_PLANAR, GravityObject = new(ri),
+                                                GravityAxis = Vector3.UnitX, Strength = 625f, Turbulence = 0f, TurbulenceScale = 1f, WorldAligned = false });
+            if (extra == "bomb")
+                Add(new NiPSysBombModifier { Name = new NiStringRef("Bomb"), BombObject = new(ri), BombAxis = Vector3.UnitX, Decay = 0f, DeltaV = 1000f,
+                                             DecayType = DecayType.DECAY_NONE, SymmetryType = SymmetryType.PLANAR_SYMMETRY, Order = NiPSysModifierOrder.ORDER_FORCE });
             Add(new NiPSysPositionModifier { Name = new NiStringRef("Position") });
             psys.NumModifiers = (uint)psys.Modifiers.Count;
             return Save(f, "S8-5 a system held at a turn");
         }
-        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) HeldTurnReach(byte[] nif, float px, float py)
+        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) HeldTurnReach(byte[] nif, float px, float py, float pz = 0)
         {
             var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, null, new ReachOptions(0.5, 4096, new ReachRules(Particles: true, Emitter: true)));
             var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
-            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, -0.5f), new Vec3(px + 0.5f, py + 0.5f, 0.5f), false));
+            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, pz - 0.5f), new Vec3(px + 0.5f, py + 0.5f, pz + 0.5f), false));
             return (meets, r, part?.Box, $"meets={meets}, status={r.Status}, reason={r.Reason}, particle part={(part is null ? "none" : HeldTurnBox(part.Box))}");
         }
         static string HeldTurnBox(Aabb b) => $"({F(b.Min.X)}, {F(b.Min.Y)}, {F(b.Min.Z)})..({F(b.Max.X)}, {F(b.Max.Y)}, {F(b.Max.Z)})";
@@ -2757,6 +2770,59 @@ static partial class MotionProof
         {
             var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, true), 300, 0);
             return (meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "447.4465026855469", detail);
+        });
+
+        // ---- chunk S8-5b (review RS8-5-1): a term laid along a STILL object's axis beside the turned turbulence ----
+        // Since S8-5 a turned system's offset box is the sphere of the corner of the box laid along the STORED axes. That holds
+        // the turbulence alone. A drag, a planar gravity or a planar bomb whose object is still keeps its own model axis while
+        // the turbulence cube turns with the system, so a corner of the held cube can point along an axis the drag does not
+        // damp, or along the gravity, beyond that sphere: a false never. Fixture: 5a's system (the direct controller, the
+        // y 100 -> 200 slide, N1 stored at identity, origins to 3.12542724609375 on x and z) with one more modifier along model
+        // x whose object is the NIF's root, and N1 HELD at the rotation that takes the diagonal (1, 1, 1)/sqrt 3 of the system's
+        // frame to one model axis. Along that axis the turbulence pushes 500 sqrt 3 one way, so the held cube reaches
+        // e sqrt 3 = 447.4465 there. The bound is now at least the drag-free length of any offset: speed x life, plus every
+        // acceleration at its full size one way x (1/2 + 1/60), plus the particle's size (drag only slows). Entered as 5a. Every
+        // literal was derived by hand arithmetic in single precision and typed before the first run.
+        static Quaternion CornerAlong(Vector3 axis)
+        {
+            var diagonal = Vector3.Normalize(Vector3.One);
+            return Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(diagonal, axis)), MathF.Acos(Vector3.Dot(diagonal, axis)));
+        }
+        // the hold does what the comment says: the system's diagonal lands on the model axis (within float rounding)
+        static bool CornerLands(Vector3 axis) => Vector3.Distance(Vector3.Transform(Vector3.Normalize(Vector3.One), CornerAlong(axis)), axis) <= 1e-6f;
+        // 5d: a drag, Percentage 1, along model x: it takes 30 per second off the motion along x, so the turbulence reaches
+        // 500 x (1/30 - (1 - e^-30)/900 + 1/60) = 24.4444 on x and the undamped 258.3333 on y and z. The corner of that box is
+        // sqrt(24.4444^2 + 2 x 258.3333^2) = 366.1554. Held with the cube's corner along model z, the particles reach 447.4465
+        // along z, which the drag does not damp: 81.3 u beyond. The partner, a cube of half 0.5 at (0, 150, 420), is reached
+        // under the model's own reading: with N1 at y 150 it is 420 u along model z, 242.49 on each axis of the system's frame,
+        // inside the cube of 258.33. Before: the part's highest z is 3.1254 + 366.1554 = 369.2809 and the partner (from z 419.5)
+        // is never met. Expected, literally: met, and the highest z is the origins' plus the drag-free length
+        // 500 sqrt 3 x (1/2 + 1/60) = 447.44647216796875, one float step up: 450.5719299316406.
+        Case(check, "S8-5d the held system with a drag along a still x axis, a corner of its turbulence along z: the bound holds the undamped reach (highest z 450.5719), a cube at (0, 150, 420) met, not never", () =>
+        {
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false, CornerAlong(Vector3.UnitZ), "drag"), 0, 150, 420);
+            return (CornerLands(Vector3.UnitZ) && meets && r.Status == "uncertified" && part is { } p && F(p.Max.Z) == "450.5719299316406", detail);
+        });
+        // 5e: a planar gravity, Strength 625, along model x: 1.6 x 625 = 1000 u/s^2 on x, so the box laid along the stored axes
+        // is (1000 + 500) x (1/2 + 1/60) = 775 on x and 258.3333 on y and z, corner sqrt(775^2 + 2 x 258.3333^2) = 856.7948.
+        // Held with the cube's corner along model x, the gravity and the turbulence push the same way: the particles reach
+        // (1000 + 500 sqrt 3) x (1/2 + 1/60) = 964.1131 along x, 107.3 u beyond. The partner, a cube of half 0.5 at
+        // (920, 150, 0), is reached: the gravity gives 516.67 of the 920 and the turbulence the other 403.33, 232.86 on each axis
+        // of the system's frame. Before: the part's highest x is 3.1254 + 856.7948 = 859.9203 and the partner (from x 919.5) is
+        // never met. Expected, literally: met, and the highest x is the origins' plus the drag-free length 964.1131591796875,
+        // one float step up: 967.2386474609375.
+        Case(check, "S8-5e the held system with a planar gravity along a still x axis, a corner of its turbulence along x: the bound holds both pushing one way (highest x 967.2386), a cube at (920, 150, 0) met, not never", () =>
+        {
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false, CornerAlong(Vector3.UnitX), "gravity"), 920, 150);
+            return (CornerLands(Vector3.UnitX) && meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "967.2386474609375", detail);
+        });
+        // 5f: 5e with a planar bomb of Delta V 1000 along model x in place of the gravity. The model takes a planar bomb's push
+        // beside the turbulence on its axis, so the figures are 5e's by another road: before, highest x 859.9203, never.
+        // Expected, literally: met, and the highest x 967.2386474609375.
+        Case(check, "S8-5f the held system with a planar bomb along a still x axis, a corner of its turbulence along x: the bound holds both pushing one way (highest x 967.2386), a cube at (920, 150, 0) met, not never", () =>
+        {
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false, CornerAlong(Vector3.UnitX), "bomb"), 920, 150);
+            return (CornerLands(Vector3.UnitX) && meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "967.2386474609375", detail);
         });
     }
 

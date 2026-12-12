@@ -546,12 +546,22 @@ public static class ParticleReach
                                    new Vec3(extent.Max.X + sysDisp.Max.X, extent.Max.Y + sysDisp.Max.Y, extent.Max.Z + sysDisp.Max.Z), false);
             Aabb Off(double gx, double gy, double gz) => new(new Vec3(-Up(gx * s), -Up(gy * s), -Up(gz * s)), new Vec3(Up(gx * s), Up(gy * s), Up(gz * s)), false);
             float inh = Up(inheritSpeed * T * s);
-            var mboxA = ParticleMotionReach.MovingEmitterBox(origins, Off(ex, ey, ez), turns, Quaternion.Identity, inh);
+            // S8-5b (review RS8-5-1): where a frame turns, the offset box becomes the sphere of its corner. That holds any rotation of
+            // the whole box, but the box mixes the turbulence, laid along the system's STORED axes, with terms laid along a STILL
+            // object's axis (a drag's damping, a planar gravity, a planar bomb): at another rotation of the system the turbulence
+            // cube turns and those axes stay, so a corner of the cube can point along an axis the drag does not damp, or along the
+            // gravity, beyond that sphere (81 u and 107 u in the cases S8-5d to 5f). The sphere is therefore never smaller than the
+            // drag-free length of any offset, s x (D + r): the speed x the life, every acceleration at its full length one way,
+            // the particle's size. Lengths do not depend on a frame, and a drag only slows
+            var mboxA = ParticleMotionReach.MovingEmitterBox(origins, Off(ex, ey, ez), turns, Quaternion.Identity, inh, Up(s * (D + r)));
             if (!planar.Any(p => p.WorldAxis is not null)) return new ParticleBound("modelled", null, name, mboxA, D, r, Assumed2, MovingEmitter: true, InheritedTravel: inh);
             double wx2 = 0, wy2 = 0, wz2 = 0;
             foreach (var p in planar)
                 if (p.WorldAxis is { } w) { double hw = half + T * EulerStep / 2; wx2 += p.A * hw * Math.Abs(w.X) * s; wy2 += p.A * hw * Math.Abs(w.Y) * s; wz2 += p.A * hw * Math.Abs(w.Z) * s; }
-            var mboxB = ParticleMotionReach.MovingEmitterBox(origins, Off(Axis(kx, Ax(a => a.X, false), turbAxis.X), Axis(ky, Ax(a => a.Y, false), turbAxis.Y), Axis(kz, Ax(a => a.Z, false), turbAxis.Z)), turns, Quaternion.Identity, inh);
+            // S8-5b: the same floor for the World Aligned reading, whose box leaves the world-aligned gravities out (the caller adds
+            // them per world axis after placement, WorldGrow): the drag-free length of everything else
+            double dB = v * T + (aIso + planar.Where(p => p.WorldAxis is null).Sum(p => p.A) + Math.Sqrt(3) * turbA + bombSum) * (half + T * EulerStep / 2);
+            var mboxB = ParticleMotionReach.MovingEmitterBox(origins, Off(Axis(kx, Ax(a => a.X, false), turbAxis.X), Axis(ky, Ax(a => a.Y, false), turbAxis.Y), Axis(kz, Ax(a => a.Z, false), turbAxis.Z)), turns, Quaternion.Identity, inh, Up(s * (dB + r)));
             return new ParticleBound("modelled", null, name, mboxA, D, r, Assumed2, mboxB, new Vec3(Up(wx2), Up(wy2), Up(wz2)), MovingEmitter: true, InheritedTravel: inh);
         }
         // reading A: every planar axis in its gravity object's frame (model space)
