@@ -100,7 +100,8 @@ static class OcclViewAudit
                 .Select(k => k.ToString()).OrderBy(k => k, StringComparer.Ordinal).ToArray();
             // The rule's old version type has no unknown-placement state. Do not manufacture a zero-origin negative.
             Attribution? answer = missing.Length > 0 || unplaced.Length > 0 ? null
-                : OcclusionAttribution.Attribute(view.Plane, view.Content, view.Eye, rule, chains, Spheres, "base game", trace.Add);
+                : shapes.Explain(s => OcclusionAttribution.Attribute(view.Plane, view.Content, view.Eye, rule, chains, s, "base game", trace.Add),
+                    Spheres, v => v.Base is { } b ? models.GetValueOrDefault(b) : null);
             rows.Add(new
             {
                 id = view.Id, plane = view.Plane.ToString(), content = view.Content.ToString(), eye = Xyz(view.Eye),

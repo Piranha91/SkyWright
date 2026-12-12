@@ -81,6 +81,7 @@ static class OcclShapesSelfTest
             ["glow"] = Nif(new Part("Glow", InShadow, Effect: true)),
             ["marker"] = Nif(new Part(ShapeDrawing.EditorMarkerName, InShadow), new Part("Rock", Aside)),
             ["nominee"] = Nif(new Part("Rock", InShadow), new Part("Door", AsideToo, Controlled: true)),
+            ["nothing"] = Nif(new Part("Ghost", InShadow, Hidden: true), new Part(ShapeDrawing.EditorMarkerName, InShadow)),
         };
         string dir = Path.Combine(Path.GetTempPath(), "occl-shapes-" + Guid.NewGuid().ToString("N"));
         string data = Path.Combine(dir, "data");
@@ -163,6 +164,29 @@ static class OcclShapesSelfTest
                 && partial is { Disposition: OcclDirectedDisposition.AttributionUnassessed, Reason: Reason },
                 $"complete {complete?.Disposition.ToString() ?? "no face-on view"} {complete?.Attribution?.PlaneMod}/{complete?.Attribution?.ContentMod}; "
                 + $"partial {partial?.Disposition.ToString() ?? "no face-on view"} {partial?.Reason}");
+
+            // O8-5 (RO3-5): each refusal says what happened. The survey and view-audit routes attribute with proof bounds
+            // (OcclShapes.Place, null for these meshes) through OcclShapes.Explain, as Program.cs and OcclViewAudit do; the
+            // eye is the complete rigid model's face-on eye (control 5), whose shadow holds (200, 2000, 0).
+            const string nothingDrawn = "cannot tell: the object's model was read, but every shape in it is hidden or an editor marker, so no view can show it; check the mesh in NifSkope";
+            const string unreadable = "cannot tell: the object's model could not be read";
+            var eye = FaceOn(Pair("rigid"))!.Pose.Eye;
+            var (shadow, _) = rule.Shadow(primitive, eye);
+            Attribution? Survey(string name) => shapes.Explain(s => OcclCandidates.Evaluate(plane, content, eye, shadow, rule, chains, s, "base game"),
+                v => shapes.Place(Mesh(name), v), _ => Mesh(name));
+            // 10: read whole, but its only shapes are hidden or an editor marker. Before: "the object's model could not be read".
+            check("O8-5a a mesh that draws nothing is refused as drawing nothing, not as unread",
+                shapes.Nominate(Mesh("nothing"), placed) is null && shapes.UnreadReason(Mesh("nothing")) == nothingDrawn
+                && Survey("nothing")?.Reason == nothingDrawn,
+                $"directed refusal: {shapes.UnreadReason(Mesh("nothing"))} | survey: {Survey("nothing")?.Reason ?? "no answer"}");
+            // 11: read only in part (a posed shape), on the survey and audit routes. Before: "the object's model could not be read".
+            check("O8-5b a partial mesh on the survey and audit routes is refused as read only in part, not as unread",
+                Survey("posed")?.Reason == Reason && shapes.UnreadReason(Mesh("posed")) == Reason,
+                $"survey: {Survey("posed")?.Reason ?? "no answer"} | owner: {shapes.UnreadReason(Mesh("posed"))}");
+            // 12 (control): a mesh that is not there is still "could not be read", on both routes.
+            check("O8-5c control: a missing mesh is still refused as unread",
+                Survey("absent")?.Reason == unreadable && shapes.UnreadReason(Mesh("absent")) == unreadable,
+                $"survey: {Survey("absent")?.Reason ?? "no answer"} | owner: {shapes.UnreadReason(Mesh("absent"))}");
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }

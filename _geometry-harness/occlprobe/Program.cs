@@ -286,7 +286,8 @@ Parallel.ForEach(wantPlanes, new ParallelOptions { MaxDegreeOfParallelism = Math
         queries++;
         foreach (var c in contentIndex.Query(pl.Ws, eye.Pos, Reach * 1.5f, shortlistCost))
         {
-            var at = OcclCandidates.Evaluate(pl.Key, c.Key, eye.Pos, shadow, rule, chains, Spheres, BaseGame);
+            var at = shapeReader.Explain(s => OcclCandidates.Evaluate(pl.Key, c.Key, eye.Pos, shadow, rule, chains, s, BaseGame),
+                Spheres, v => v.Base is { } b ? baseModel.GetValueOrDefault(b) : null);
             if (at is null) continue;
             if (at.Kind == AttributionKind.NotHidden) continue;
             bool kept = at.Kind == AttributionKind.Candidate && (targetMods.Count == 0 || targetMods.Contains(at.PlaneMod!) || targetMods.Contains(at.ContentMod!));

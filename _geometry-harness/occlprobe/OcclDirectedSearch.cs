@@ -303,7 +303,9 @@ static class OcclDirectedSearch
                     if (!OcclusionPairIndex.MayOverlap(new(work.Content, work.Plane.Worldspace,
                         new(win.Position.X, win.Position.Y, win.Position.Z), spheres), region))
                         result = Result("excluded-bounds", "complete winning bounds outside all proposed station squares and content reach");
-                    else if (Nominees(win) is not { Count: > 0 }) result = Result("unassessed", OcclDirectedViews.ModelRefusal(Partial(win)));
+                    else if (Nominees(win) is not { Count: > 0 })
+                        result = Result("unassessed", win.Base is { } wb && snapshot.Bases.GetValueOrDefault(wb)?.Model is { } winMesh
+                            ? shapes.UnreadReason(winMesh) : OcclusionAttribution.ModelUnread);
                     else
                     {
                         if (!stationFacts.TryGetValue(plan.Plane, out var memo))
