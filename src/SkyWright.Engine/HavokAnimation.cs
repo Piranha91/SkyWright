@@ -148,16 +148,32 @@ public sealed class HavokClip
         return (float)(2 * Math.Atan2(Math.Sqrt(x * x + y * y + z * z), Math.Abs(w)));
     }
 
+    /// <summary>How far two Havok scale values may be apart and still be one scale: 1e-5 of the larger of the two, on each axis.
+    /// A float-rounding allowance, not a measured threshold: exported clips repeat one scale to within a few float steps (the
+    /// largest such difference counted in the vanilla game's graph meshes on 2026-12-11 is 2.5e-6 of the value; the smallest
+    /// real one is 4.4e-3). It can never move a placed part: a Havok bone's scale is not applied to placement at all
+    /// (HavokBonePose), so this number only decides between refusing a mesh and placing it.</summary>
+    internal const double ScaleRounding = 1e-5;
+
+    /// <summary>IS THIS HAVOK SCALE THE SAME: the one test, for one axis, behind <see cref="ScaleChange"/> and
+    /// <see cref="BlendScaleChange"/>. Two values at most <see cref="ScaleRounding"/> in size are the same (nothing is relative
+    /// to zero); a value that is not a number is the same as nothing.</summary>
+    internal static bool SameScale(float a, float b)
+    {
+        double m = Math.Max(Math.Abs((double)a), Math.Abs((double)b));
+        return m <= ScaleRounding || Math.Abs((double)a - b) <= ScaleRounding * m;
+    }
+
     /// <summary>A BONE SCALE THAT CHANGES WHILE THE CLIP PLAYS: the one owner of the test and of its sentence. The frames of the
-    /// first scale value of a track (a block's constant or a spline's control point) that is not exactly the track's first value
-    /// on some axis; null when the track's scale is one value through the whole clip. The game was measured with constant bone
-    /// scales only (HavokBonePose); what it does with one that changes has not been checked, so a clip that has one is refused by
-    /// the reader, with no placement and no bound. A spline whose control points are all equal is constant, whatever its
-    /// degree.</summary>
+    /// first scale value of a track (a block's constant or a spline's control point) that is not the track's first value on some
+    /// axis (<see cref="SameScale"/>); null when the track's scale is one value through the whole clip. The game was measured with
+    /// constant bone scales only (HavokBonePose); what it does with one that changes has not been checked, so a clip that has one
+    /// is refused by the reader, with no placement and no bound. A spline whose control points are all equal is constant,
+    /// whatever its degree.</summary>
     internal (int First, int Last)? ScaleChange(int track)
     {
         Vector4? first = null;
-        bool Differs(Vector4 v) { first ??= v; var f = first.Value; return v.X != f.X || v.Y != f.Y || v.Z != f.Z; }
+        bool Differs(Vector4 v) { first ??= v; var f = first.Value; return !SameScale(v.X, f.X) || !SameScale(v.Y, f.Y) || !SameScale(v.Z, f.Z); }
         for (int b = 0; b < Data.Length; b++)
         {
             var ch = Data[b][track].Scale; int f0 = b * FramesPerBlock;
@@ -172,11 +188,48 @@ public sealed class HavokClip
         return null;
     }
 
+    // what both refusals say after naming their case
+    const string ScaleChangeUnchecked = "and what Skyrim does with a bone's size that changes during an animation has not been checked in game, "
+                                      + "so SkyWright cannot tell where the parts on that bone go; check the object in game, or ";
+
     /// <summary>The refusal for <see cref="ScaleChange"/>, naming the clip file and the bone.</summary>
     internal static string ScaleChangeSentence(string clip, string bone, (int First, int Last) frames) =>
         $"The animation '{clip}' changes the size of bone '{bone}' while it plays ({(frames.First == frames.Last ? $"frame {frames.First}" : $"frames {frames.First} to {frames.Last}")}), "
-        + "and what Skyrim does with a bone's size that changes during an animation has not been checked in game, so SkyWright cannot tell where the parts on that bone go; "
-        + "check the object in game, or re-export the animation with that bone's scale constant";
+        + ScaleChangeUnchecked + "re-export the animation with that bone's scale constant";
+
+    /// <summary>The scale a track holds through the clip where <see cref="ScaleChange"/> is null: its first value.</summary>
+    internal Vector3 ConstantScale(int track)
+    {
+        if (Data.Length == 0) return Vector3.One;
+        var ch = Data[0][track].Scale;
+        var v = ch.IsSpline ? (ch.Cps.Length > 0 ? ch.Cps[0] : new Vector4(1)) : ch.Constant;
+        return new Vector3(v.X, v.Y, v.Z);
+    }
+
+    /// <summary>THE SAME CHANGE, MADE BY A BLEND: sources a behaviour graph can blend (clips, by file; the skeleton's reference
+    /// pose, a null <c>Clip</c>) that hold one bone at different constant scales change its scale while the blend plays, which the
+    /// game was not measured with either. The refusal sentence when, on some axis, the smallest and the largest of the scales
+    /// <paramref name="held"/> are not the same (<see cref="SameScale"/>), naming the two sources that hold them; null when the
+    /// bone has one scale in every source.</summary>
+    internal static string? BlendScaleChange(string bone, IReadOnlyList<(string? Clip, Vector3 Scale)> held)
+    {
+        static string Name(string? clip) => clip is null ? "the skeleton's reference pose" : $"animation '{clip}'";
+        for (int axis = 0; axis < 3; axis++)
+        {
+            int lo = 0, hi = 0;
+            for (int i = 1; i < held.Count; i++)
+            {
+                if (held[i].Scale[axis] < held[lo].Scale[axis]) lo = i;
+                if (held[i].Scale[axis] > held[hi].Scale[axis]) hi = i;
+            }
+            float a = held[lo].Scale[axis], b = held[hi].Scale[axis];
+            if (held.Count < 2 || SameScale(a, b)) continue;
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"The behaviour graph can blend {Name(held[lo].Clip)} with {Name(held[hi].Clip)}, which hold bone '{bone}' at different sizes ({a:R} and {b:R}), ")
+                + ScaleChangeUnchecked + "give that bone the same scale in both";
+        }
+        return null;
+    }
 
     /// <summary>Knot times (seconds) of every spline track, the times a sampler must include.</summary>
     public IReadOnlyList<float> KnotTimes()

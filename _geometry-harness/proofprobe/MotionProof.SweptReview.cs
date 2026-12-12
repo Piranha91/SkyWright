@@ -1500,6 +1500,66 @@ static partial class MotionProof
             return (xf.Scale == 0.99999976f && Math.Abs(maxX - 1000000.76) <= 0.07, $"N1's posed scale {F(xf.Scale)}, largest x {F(maxX)}; expected 0.99999976 and 1000000.76");
         });
 
+        // Chunk S15-3 (Codex batch 3, C18; review RS14-4; 2026-12-11): one test for "is this Havok scale the same", used in two
+        // places. (1) A behaviour graph that can blend two sources holding one bone at different constant scales changes that bone's
+        // scale during the blend, which the in-game run did not show: refused, like a clip whose scale changes. (2) Two scale values
+        // are the same when they differ by at most 1e-5 of the larger one, on every axis (HavokClip.ScaleRounding, float rounding;
+        // two values both at most 1e-5 in size are the same), so float noise in a clip or between two clips no longer refuses.
+        // Fixture: S6's quad on N1, the skeleton's one bone; two behaviour states, so the graph can blend them. Both readings are
+        // entered (S14Refused: NifMotion.Read as the reach rules read it, and MemberMotion.Read).
+        (byte[] Nif, Func<string, byte[]?> Read) S15Mix(string name, Vector3? clipA, Vector3 clipB)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], []);
+            var first = clipA is null ? new FxState("Idle", "reference", []) : new FxState("Open", "clip", [$"{name}A.hkx"]);
+            var files = GraphFiles(name, [first, new FxState("Close", "clip", [$"{name}B.hkx"])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]);
+            if (clipA is { } a) files[$@"meshes\Lab\{name}A.hkx"] = SplineClip(ScaleBlock(1, 0x07, [a.X, a.Y, a.Z]));
+            files[$@"meshes\Lab\{name}B.hkx"] = SplineClip(ScaleBlock(1, 0x07, [clipB.X, clipB.Y, clipB.Z]));
+            return (nif, Files(files));
+        }
+        // a: clip A holds N1 at scale 1, clip B at scale 2. Expected, literally: refused with the sentence below. On the tree
+        // before: both readings moving.
+        Case(check, "S15-3a two states whose clips hold N1 at scales 1 and 2: refused with the blended-size sentence", () =>
+        {
+            var (nif, read) = S15Mix("S15Mix", Vector3.One, new Vector3(2, 2, 2));
+            return S14Refused(nif, read, @"The behaviour graph can blend animation 'meshes\Lab\S15MixA.hkx' with animation 'meshes\Lab\S15MixB.hkx', which hold bone 'N1' at different sizes (1 and 2), and what Skyrim does with a bone's size that changes during an animation has not been checked in game, so SkyWright cannot tell where the parts on that bone go; check the object in game, or give that bone the same scale in both");
+        });
+        // b (control, green before and after): the vanilla fire pillar's two values on one bone, 4.6659985 and 4.666002 (7.5e-7
+        // of the value apart). Expected, literally: both readings moving.
+        Case(check, "S15-3b control: two states whose clips hold N1 at scales 4.6659985 and 4.666002, float rounding apart: both readings moving", () =>
+        {
+            var (nif, read) = S15Mix("S15Near", new Vector3(4.6659985f), new Vector3(4.666002f));
+            var reach = S6cRead(nif, read, false); var member = MemberMotion.Read(nif, read, null);
+            return (reach.Status == "moving" && member.Status == "moving", $"reach reading {reach.Status}: {reach.Reason}; member reading {member.Status}: {member.Reason}");
+        });
+        // c: the skeleton's reference pose (scale 1) in one state and a clip holding N1 at scale 2 in the other. Expected, literally:
+        // refused with the sentence below. On the tree before: both readings moving.
+        Case(check, "S15-3c a reference-pose state (scale 1) and a clip holding N1 at scale 2: refused with the blended-size sentence", () =>
+        {
+            var (nif, read) = S15Mix("S15MixRef", null, new Vector3(2, 2, 2));
+            return S14Refused(nif, read, @"The behaviour graph can blend the skeleton's reference pose with animation 'meshes\Lab\S15MixRefB.hkx', which hold bone 'N1' at different sizes (1 and 2), and what Skyrim does with a bone's size that changes during an animation has not been checked in game, so SkyWright cannot tell where the parts on that bone go; check the object in game, or give that bone the same scale in both");
+        });
+        // d: one clip (S14-4a's, one state) whose scale Y is a spline over control points 1 and 1.0000002, two float steps apart.
+        // Expected, literally: posed, vertex 0 at (0, 10, -1). On the tree before: refused with the changing-size sentence.
+        Case(check, "S15-3d a clip whose scale on N1 runs 1 to 1.0000002, float rounding: posed, vertex 0 at (0, 10, -1)", () =>
+        {
+            var (status, detail) = ScalePose("S15Noise", SplineClip(ScaleBlock(1, 0x25, [1f, 1f, 1.0000002f, 1f], [0, 0, 1, 1], [0, 255])));
+            return (status == "posed" && detail == "sample 0 at t 0: vertex 0 at (0, 10, -1)", $"{status}: {detail}");
+        });
+        // e (control, green before and after): the same clip running 1 to 1.0001, ten times the allowance. Expected, literally:
+        // refused with the changing-size sentence, frames 0 to 1.
+        Case(check, "S15-3e control: a clip whose scale on N1 runs 1 to 1.0001: still refused with the changing-size sentence", () =>
+        {
+            var (status, detail) = ScalePose("S15Real", SplineClip(ScaleBlock(1, 0x25, [1f, 1f, 1.0001f, 1f], [0, 0, 1, 1], [0, 255])));
+            return (status == "refused" && detail == @"The animation 'meshes\Lab\S15RealAnim.hkx' changes the size of bone 'N1' while it plays (frames 0 to 1), and what Skyrim does with a bone's size that changes during an animation has not been checked in game, so SkyWright cannot tell where the parts on that bone go; check the object in game, or re-export the animation with that bone's scale constant", $"{status}: {detail}");
+        });
+        // f: the rule at zero. The same clip running 0 to 0.000005: both values are at most 1e-5 in size, so they are one scale.
+        // Expected, literally: posed, vertex 0 at (0, 10, -1). On the tree before: refused with the changing-size sentence.
+        Case(check, "S15-3f a clip whose scale on N1 runs 0 to 0.000005, both under the allowance: posed, vertex 0 at (0, 10, -1)", () =>
+        {
+            var (status, detail) = ScalePose("S15Zero", SplineClip(ScaleBlock(1, 0x25, [1f, 0f, 0.000005f, 1f], [0, 0, 1, 1], [0, 255])));
+            return (status == "posed" && detail == "sample 0 at t 0: vertex 0 at (0, 10, -1)", $"{status}: {detail}");
+        });
+
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
         // mesh (a zero quaternion key in sequence 'Turn'); a hand-made unsupported_pose outcome stands in for the render measurement

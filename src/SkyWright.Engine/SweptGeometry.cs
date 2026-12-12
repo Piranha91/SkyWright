@@ -80,7 +80,9 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v11 (2026-12-11): a clip whose scale on a bone changes while it plays, and a graph-driven bone whose
     // NIF node has its own scale other than 1, are refused (nif_motion_v10).
     // swept_sampled_certified_v12 (2026-12-11): a node scale within float rounding of 1 is not refused (nif_motion_v11).
-    public const string PolicyVersion = "swept_sampled_certified_v12";
+    // swept_sampled_certified_v13 (2026-12-11): Havok scales within 1e-5 of each other are one scale, and a graph that can blend
+    // sources holding one bone at different scales is refused (nif_motion_v12).
+    public const string PolicyVersion = "swept_sampled_certified_v13";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology

@@ -228,8 +228,9 @@ internal sealed class NifKeySource : MotionSource
 /// a parent's bone scale multiplies neither the child's offset nor its part, and collision on the node moves with it unscaled.
 /// Shown for constant scales, on an animated activator's rigid parts and on one actor's bone nodes. Placed by the same rule and
 /// not separately measured: a scale on the root bone, a negative z, a negative number inside a chain. Not shown, and refused
-/// by the reader instead of placed: a bone scale that changes while a clip plays (HavokClip.ScaleChange) and a driven node whose
-/// own scale in the NIF is not 1 (OwnScaleRefusal). The record of the measurement is docs/architecture/havok-bone-pose.md.</summary>
+/// by the reader instead of placed: a bone scale that changes while a clip plays (HavokClip.ScaleChange) or while the graph blends
+/// two sources that hold it at different scales (HavokClip.BlendScaleChange), and a driven node whose own scale in the NIF is not
+/// 1 (OwnScaleRefusal). The record of the measurement is docs/architecture/havok-bone-pose.md.</summary>
 internal static class HavokBonePose
 {
     public static NodeXf Local(HavokTrackSample pose, NodeXf stored) => new(NifMotionKeys.QuaternionRows(pose.Rotation), stored.S, pose.Translation);
@@ -393,7 +394,11 @@ public static partial class NifMotion
     // measured.
     // nif_motion_v11 (2026-12-11): a driven node's own scale within float rounding of 1 (HavokBonePose.OwnScaleRounding, 1e-6) is
     // posed with the NIF's number, not refused; the vanilla Dwemer lexicon stands are answered again.
-    public const string PolicyVersion = "nif_motion_v11";
+    // nif_motion_v12 (2026-12-11): two Havok scale values are one scale when they are within 1e-5 of the larger, on each axis
+    // (HavokClip.SameScale, float rounding), so a clip whose scale only wobbles by rounding is no longer refused; and a graph that
+    // can blend two sources holding one bone at different constant scales is refused, like a clip whose scale changes (Codex
+    // batch 3, C18; chunk S15-3). The vanilla dwarven crossbow is refused by it.
+    public const string PolicyVersion = "nif_motion_v12";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -788,6 +793,14 @@ public static partial class NifMotion
             sk = HavokAnimation.ReadSkeleton(skb);
         }
         var clipCache = new Dictionary<string, HavokClip>(StringComparer.OrdinalIgnoreCase);
+        // bone -> the constant Havok scale each source holds it at (a clip by its file; the reference pose, a null clip), for the
+        // blend question below
+        var heldScale = new Dictionary<string, List<(string? Clip, Vector3 Scale)>>(StringComparer.Ordinal);
+        void Holds(string bone, string? clipPath, Vector3 scale)
+        {
+            if (!heldScale.TryGetValue(bone, out var l)) heldScale[bone] = l = new();
+            l.Add((clipPath, scale));
+        }
         if (labels is not null && g.ClipLabels is { } cl)
             foreach (var l in cl) { string lab = "uncertified: " + l; if (!labels.Contains(lab)) labels.Add(lab); }
         foreach (var c in g.Clips)
@@ -829,6 +842,7 @@ public static partial class NifMotion
                 if (clip.ScaleChange(k) is { } changing) return HavokClip.ScaleChangeSentence(path, bone, changing);
                 if (HavokBonePose.OwnScaleRefusal(rig, bone) is { } own) return own;
                 src.Track[bone] = k;
+                Holds(bone, path, clip.ConstantScale(k));
             }
             rig.Sources[src.Animation.Id] = src;
         }
@@ -852,6 +866,7 @@ public static partial class NifMotion
                              + "so SkyWright cannot tell where the node moves; fix or re-export the skeleton";
                     if (HavokBonePose.OwnScaleRefusal(rig, sk.Bones[k]) is { } own) return own;
                     src.Pose[sk.Bones[k]] = p;
+                    Holds(sk.Bones[k], null, p.Scale);
                 }
             rig.Sources[src.Animation.Id] = src;
             if (labels is not null && !labels.Contains(MeshReach.ReferencePoseLabel)) labels.Add(MeshReach.ReferencePoseLabel);
@@ -927,6 +942,11 @@ public static partial class NifMotion
         }
         // Part 3b blend rule: transitions and blender children are bounded by the blend envelope (NifMotion.BlendBox), not refused
         bool blends = g.States.Count > 1 || g.Classes.Contains("hkbBlenderGenerator");
+        // a blend between sources that hold one bone at different constant Havok scales changes that scale while it plays: the
+        // case the in-game measurement did not show, refused by its one owner (HavokClip), with or without the blend rule
+        if (blends && sk is not null)
+            foreach (var bone in sk.Bones)
+                if (heldScale.TryGetValue(bone, out var held) && HavokClip.BlendScaleChange(bone, held) is { } mixed) return mixed;
         if (go?.Blend == true && blends) rig.BlendActive = true;
         // 1-DOF blend rule, per driven node, over the poses every animation reaches (key/knot times and span ends)
         else if (g.States.Count > 1)

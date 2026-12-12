@@ -29,8 +29,11 @@ Constant scales, on an animated activator's rigid parts and on one actor's bone 
 | Case | What SkyWright does |
 |---|---|
 | A clip whose scale on a bone changes while it plays | The reader refuses the mesh with one sentence naming the animation and the bone (`HavokClip.ScaleChange`). No placement and no bound is given. |
+| A behaviour graph that can blend two sources (clips, or the skeleton's reference pose) holding one bone at different constant scales | The bone's scale changes during the blend, so it is the same case: the reader refuses the mesh with one sentence naming the two sources and the bone (`HavokClip.BlendScaleChange`). A graph can blend when it has more than one state or a blender. |
 | A bone the behaviour graph drives whose NIF node has its own scale other than 1 | The reader refuses the mesh with one sentence naming the node and its scale (`HavokBonePose.OwnScaleRefusal`). No placement and no bound is given. A scale within 1e-6 of 1 (`HavokBonePose.OwnScaleRounding`, a float-rounding allowance, not a measured threshold) counts as 1 and is posed with the NIF's number. |
 | A constant scale on the root bone, a negative z, a negative number inside a chain | Placed by the rule above. Not separately measured. |
+
+Both scale-change rows use one test for "the same scale" (`HavokClip.SameScale`): two values within 1e-5 of the larger one, on each axis (`HavokClip.ScaleRounding`). It is a float-rounding allowance, not a measured threshold. It cannot move a placed part, because a Havok scale is not applied to placement at all; it only decides between refusing a mesh and placing it. In the vanilla game's graph meshes the largest rounding-level difference is 2.5e-6 of the value and the smallest real one is 4.4e-3.
 
 **Skinned meshes are placed by this rule without having been observed.** The measurement read bone nodes, rigid shapes and one collision box. The drawn vertices of a skinned mesh were not observed. SkyWright poses a skinned vertex from the same bone transforms (`NifMotion.Skinned`), so a skinned mesh on a scaled Havok bone is placed by the rule above, with no observation behind that step.
 
@@ -38,4 +41,4 @@ Also outside the measurement: which parent a bone follows when the skeleton and 
 
 ## Tests
 
-`proofprobe --only swept-review` holds the measured numbers and the two refusals, entered through the real readers: cases S14-1a to S14-1k (one bone), S14-2a to S14-2d (parent and child), S14-4a to S14-4e and S6-1c (the refusals, each sentence word for word).
+`proofprobe --only swept-review` holds the measured numbers and the two refusals, entered through the real readers: cases S14-1a to S14-1k (one bone), S14-2a to S14-2d (parent and child), S14-4a to S14-4e and S6-1c (the refusals, each sentence word for word), S15-3a to S15-3f (the blend refusal and the same-scale allowance).
