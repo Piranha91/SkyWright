@@ -146,7 +146,9 @@ public static class MeshReach
     // node at one rotation other than the stored one (the turbulence box was laid along the stored axes; review RS8-7-1, chunk S8-5).
     // reach_region_v34 (2026-12-12): that rotation-proof box is never smaller than the drag-free length of an offset (a drag, a planar
     // gravity or a planar bomb along a still object's axis beside the turned turbulence; review RS8-5-1, chunk S8-5b).
-    public const string PolicyVersion = "reach_region_v34";
+    // reach_region_v35 (2026-12-12): beside a drag that lies on no model axis, the model axes it mixes take the drag-free length
+    // (such a drag turns speed from one model axis onto another; review RS8-5b-1, chunk S8-6a).
+    public const string PolicyVersion = "reach_region_v35";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

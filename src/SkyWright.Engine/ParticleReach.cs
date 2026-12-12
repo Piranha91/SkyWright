@@ -336,6 +336,7 @@ public static class ParticleReach
         var bombAxis = Vector3.Zero; double bombSum = 0;   // v4: planar bombs, per model axis (|component| x DeltaV), and their total
         var planar = new List<(double A, Vector3 ModelAxis, Vector3? WorldAxis)>();
         var drags = new List<(double P, Vector3 ModelAxis)>();
+        bool mixX = false, mixY = false, mixZ = false;     // S8-6a: the model axes a drag that lies on none of them mixes
         var extent = Aabb.Empty; double chainScale = 1;
         // S12b (review RS12-3): every emitter's volume at the stored pose. A moving branch holds it as well as the swept volume: a Static
         // base may never run its graph (MeshReach holds its stored pose), and a missing sequence may play nothing.
@@ -418,14 +419,27 @@ public static class ParticleReach
                 case NiPSysDragModifier d:
                 {
                     if (d.Percentage < 0 || d.Percentage > 1) return Refuse($"drag modifier '{d.Name?.String}': percentage {d.Percentage} outside [0, 1]");
-                    if (mayBeOff.Contains(d.Name?.String ?? "")) break;   // a drag that can be switched off cannot be relied on (round 2)
-                    // used only at full strength everywhere (Range unlimited), on a still frame with a stated axis
+                    // the drag's axis in the model frame, where the model can fix one: an object, a stated axis, a still frame
                     int oi = d.DragObject?.Index ?? -1;
                     var axis = d.DragAxis;
-                    if (!(d.Range >= float.MaxValue) || oi < 0 || oi >= f.Blocks.Count || f.Blocks[oi] is not NiAVObject dobj
-                        || !(axis.Length() > 0) || !float.IsFinite(axis.Length()) || rig.Chain(dobj).Any(animated.Contains)) break;
-                    var model = Vector3.Transform(Vector3.Normalize(axis), rig.Model(dobj, null, 0, false).R);
-                    if (model.Length() > 0) drags.Add((d.Percentage, Vector3.Normalize(model)));
+                    Vector3? fixedAxis = null;
+                    if (oi >= 0 && oi < f.Blocks.Count && f.Blocks[oi] is NiAVObject dobj && axis.Length() > 0 && float.IsFinite(axis.Length())
+                        && !rig.Chain(dobj).Any(animated.Contains))
+                    {
+                        var model = Vector3.Transform(Vector3.Normalize(axis), rig.Model(dobj, null, 0, false).R);
+                        if (model.Length() > 0) fixedAxis = Vector3.Normalize(model);
+                    }
+                    // S8-6a (review RS8-5b-1): a drag takes speed off ALONG its axis, so one that lies on no model axis turns speed
+                    // from one model axis onto another (a gravity's along x onto y). It mixes every model axis its own axis has a part
+                    // on; one with no axis the model can fix mixes all three. Its strength, range and switch do not matter here
+                    if (d.Percentage > 0 && !(fixedAxis is { } on && (Along(on, Vector3.UnitX) || Along(on, Vector3.UnitY) || Along(on, Vector3.UnitZ))))
+                    {
+                        var fa = fixedAxis ?? Vector3.One;
+                        mixX |= fa.X != 0; mixY |= fa.Y != 0; mixZ |= fa.Z != 0;
+                    }
+                    if (mayBeOff.Contains(d.Name?.String ?? "")) break;   // a drag that can be switched off cannot be relied on (round 2)
+                    // used only at full strength everywhere (Range unlimited), on a still frame with a stated axis
+                    if (d.Range >= float.MaxValue && fixedAxis is { } use) drags.Add((d.Percentage, use));
                     break;
                 }
                 case NiPSysSpawnModifier:
@@ -482,7 +496,7 @@ public static class ParticleReach
         double s = Math.Max(1, Math.Max(chainScale, double.IsFinite(sysScale) ? sysScale : double.PositiveInfinity));
         // drag per model axis, read per second (k = Percentage): only along a model axis a drag axis lies on, and not with a collider
         // (a bounce turns undamped speed onto the axis) or spawn generations (a spawned particle's speed restarts)
-        double K(Vector3 e) => collider || gens > 0 ? 0 : drags.Where(d => Math.Abs(Vector3.Dot(d.ModelAxis, e)) >= 1 - 1e-6).Select(d => d.P / DragSampleTime).DefaultIfEmpty(0).Max();
+        double K(Vector3 e) => collider || gens > 0 ? 0 : drags.Where(d => Along(d.ModelAxis, e)).Select(d => d.P / DragSampleTime).DefaultIfEmpty(0).Max();
         double kx = K(Vector3.UnitX), ky = K(Vector3.UnitY), kz = K(Vector3.UnitZ);
         double Phi1(double k) => k > 0 ? (1 - Math.Exp(-k * T)) / k : T;
         double Phi2(double k) => k > 0 ? T / k - (1 - Math.Exp(-k * T)) / (k * k) : half;
@@ -501,10 +515,32 @@ public static class ParticleReach
         double ex = Axis(kx, Ax(a => a.X, true), turbAxis.X), ey = Axis(ky, Ax(a => a.Y, true), turbAxis.Y), ez = Axis(kz, Ax(a => a.Z, true), turbAxis.Z);
         if (!double.IsFinite(D) || !double.IsFinite(r) || !double.IsFinite(s) || !double.IsFinite(ex) || !double.IsFinite(ey) || !double.IsFinite(ez))
             return Refuse("non-finite particle bound");
+        // the World Aligned reading's box leaves the world-aligned gravities out (the caller adds them per world axis, WorldGrow)
+        double bx = Axis(kx, Ax(a => a.X, false), turbAxis.X), by = Axis(ky, Ax(a => a.Y, false), turbAxis.Y), bz = Axis(kz, Ax(a => a.Z, false), turbAxis.Z);
+        if (mixX || mixY || mixZ)
+        {
+            // S8-6a (review RS8-5b-1): the per-axis laying does not hold on the axes a drag off the model axes mixes: speed laid
+            // on one of them (a planar gravity's, a planar bomb's, a corner of the turbulence, or what another axis' drag leaves
+            // undamped) is turned onto another, 258 u in the case S8-6a. Such a drag takes speed off along a direction that lies
+            // IN the span of the mixed axes, so the part of the velocity in that span is only ever shortened by it, and the part
+            // outside is not touched. The offset's part in the span is therefore no longer than the drag-free length there: the
+            // speed x the life, plus every acceleration's part in the span at its full length one way, plus the particle's size.
+            // Each mixed axis takes at least that (no drag is counted on it); the other axes keep their own laying
+            double Part(double x, double y, double z) => Math.Sqrt((mixX ? x * x : 0) + (mixY ? y * y : 0) + (mixZ ? z * z : 0));
+            double shake = Math.Min(Math.Sqrt(3) * turbA + bombSum, Part(turbAxis.X, turbAxis.Y, turbAxis.Z));
+            double Free(bool worldToo) => v * T + (aIso + planar.Where(p => worldToo || p.WorldAxis is null).Sum(p => p.A * Part(p.ModelAxis.X, p.ModelAxis.Y, p.ModelAxis.Z)) + shake)
+                                          * (half + T * EulerStep / 2) + r;
+            double freeA = Free(true), freeB = Free(false);
+            if (!double.IsFinite(freeA) || !double.IsFinite(freeB)) return Refuse("non-finite particle bound");
+            if (mixX) { ex = Math.Max(ex, freeA); bx = Math.Max(bx, freeB); }
+            if (mixY) { ey = Math.Max(ey, freeA); by = Math.Max(by, freeB); }
+            if (mixZ) { ez = Math.Max(ez, freeA); bz = Math.Max(bz, freeB); }
+        }
         Aabb Grown(double gx, double gy, double gz) => new(
             new Vec3(Down(extent.Min.X - gx * s), Down(extent.Min.Y - gy * s), Down(extent.Min.Z - gz * s)),
             new Vec3(Up(extent.Max.X + gx * s), Up(extent.Max.Y + gy * s), Up(extent.Max.Z + gz * s)), false);
-        if (!moving && !collider && planar.Count > 0 && settledDown?.Invoke(name) is { } dn && double.IsFinite(climbG))
+        // S8-6a: the settled fold is laid per axis too, so it is not applied beside a drag off the model axes
+        if (!moving && !collider && !(mixX || mixY || mixZ) && planar.Count > 0 && settledDown?.Invoke(name) is { } dn && double.IsFinite(climbG))
         {
             int ax = Math.Abs(dn.X) >= 1 - 1e-6 ? 0 : Math.Abs(dn.Y) >= 1 - 1e-6 ? 1 : Math.Abs(dn.Z) >= 1 - 1e-6 ? 2 : -1;
             if (ax >= 0)
@@ -561,7 +597,7 @@ public static class ParticleReach
             // S8-5b: the same floor for the World Aligned reading, whose box leaves the world-aligned gravities out (the caller adds
             // them per world axis after placement, WorldGrow): the drag-free length of everything else
             double dB = v * T + (aIso + planar.Where(p => p.WorldAxis is null).Sum(p => p.A) + Math.Sqrt(3) * turbA + bombSum) * (half + T * EulerStep / 2);
-            var mboxB = ParticleMotionReach.MovingEmitterBox(origins, Off(Axis(kx, Ax(a => a.X, false), turbAxis.X), Axis(ky, Ax(a => a.Y, false), turbAxis.Y), Axis(kz, Ax(a => a.Z, false), turbAxis.Z)), turns, Quaternion.Identity, inh, Up(s * (dB + r)));
+            var mboxB = ParticleMotionReach.MovingEmitterBox(origins, Off(bx, by, bz), turns, Quaternion.Identity, inh, Up(s * (dB + r)));
             return new ParticleBound("modelled", null, name, mboxA, D, r, Assumed2, mboxB, new Vec3(Up(wx2), Up(wy2), Up(wz2)), MovingEmitter: true, InheritedTravel: inh);
         }
         // reading A: every planar axis in its gravity object's frame (model space)
@@ -571,9 +607,13 @@ public static class ParticleReach
         double wx = 0, wy = 0, wz = 0;
         foreach (var p in planar)
             if (p.WorldAxis is { } w) { double hw = half + T * EulerStep / 2; wx += p.A * hw * Math.Abs(w.X) * s; wy += p.A * hw * Math.Abs(w.Y) * s; wz += p.A * hw * Math.Abs(w.Z) * s; }
-        var boxB = Grown(Axis(kx, Ax(a => a.X, false), turbAxis.X), Axis(ky, Ax(a => a.Y, false), turbAxis.Y), Axis(kz, Ax(a => a.Z, false), turbAxis.Z));
+        var boxB = Grown(bx, by, bz);
         return new ParticleBound("modelled", null, name, box, D, r, Assumed2, boxB, new Vec3(Up(wx), Up(wy), Up(wz)));
     }
+
+    /// <summary>Whether a unit vector lies on the model axis <paramref name="e"/>: the test of the per-axis drag (K) and of a drag
+    /// that lies on no model axis (S8-6a).</summary>
+    static bool Along(Vector3 a, Vector3 e) => Math.Abs(Vector3.Dot(a, e)) >= 1 - 1e-6;
 
 static float Down(double x) { float g = (float)x; return g > x ? MathF.BitDecrement(g) : g; }
     static float Up(double x) { float g = (float)x; return g < x ? MathF.BitIncrement(g) : g; }

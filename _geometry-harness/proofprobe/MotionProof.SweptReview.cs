@@ -2824,6 +2824,77 @@ static partial class MotionProof
             var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false, CornerAlong(Vector3.UnitX), "bomb"), 920, 150);
             return (CornerLands(Vector3.UnitX) && meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "967.2386474609375", detail);
         });
+
+        // ---- chunk S8-6 (review RS8-5b-1 to -3): three older faults of the per-axis box of a system that does NOT turn ----
+        // Fixture: ChainNif's root -> N1 -> N2 with "Part", a cube of half 1, on N1, nothing animated; a particle system "Sparks"
+        // under N1, its sphere emitter on N1 with Radius 0 (a point at the origin), Speed 0, Life Span 1, Initial Radius 0, so
+        // every growth is one modifier's and plain arithmetic: an acceleration a carries a x (1/2 + 1/60) in the 1 s (the
+        // 1/30 s drift included). pull: a planar gravity, Strength 625 (1.6 x 625 = 1000 u/s^2: 516.6667 u), along that axis of
+        // the NIF's root, World Aligned or not. drag: a drag, Percentage 1, Range unlimited, along that axis of the root.
+        // turbulence: a spherical gravity of Strength 0 with that Turbulence (x 500 u/s^2 on each axis of the system's frame).
+        // collider: a spherical collider of bounce 1 and radius 100 on N2, which is stored at that place. Entered as S8-5a:
+        // MeshReach.OfModel under the reach rules particles and emitter, at the origin at scale 1, turned about z by the angle
+        // given, and MeshReach.Meets, on bytes made by the fixture writers (a made mesh, not a game file; the partner a typed
+        // box). "Reached" is under the model's own reading, not seen in game. Every literal was derived by independent
+        // arithmetic in single precision and typed before the first run.
+        static byte[] StillSparks(Vector3? pull = null, bool worldAligned = false, Vector3? drag = null, float turbulence = 0f, Vector3? collider = null)
+        {
+            var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], [], n2Translation: collider));
+            var node = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N1");
+            int ni = f.Blocks.IndexOf(node), ri = f.Blocks.IndexOf(f.GetRootNodes().First());
+            var psys = new NiParticleSystem { Name = new NiStringRef("Sparks"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), WorldSpace = false };
+            int pi = f.AddBlock(psys); node.Children.AddBlockRef(pi);
+            psys.Data_NiBlockRef_NPSD = new(f.AddBlock(new NiPSysData { NumParticles = 0 }));
+            psys.Modifiers ??= new();
+            void Add(NiPSysModifier m) { m.Target = new(pi); m.Active = true; psys.Modifiers.AddBlockRef(f.AddBlock(m)); }
+            Add(new NiPSysAgeDeathModifier { Name = new NiStringRef("Age") });
+            Add(new NiPSysSphereEmitter { Name = new NiStringRef("Emitter"), Radius = 0f, Speed = 0f, SpeedVariation = 0f, LifeSpan = 1f, LifeSpanVariation = 0f,
+                                          InitialRadius = 0f, EmitterObject = new(ni) });
+            if (pull is { } pa)
+                Add(new NiPSysGravityModifier { Name = new NiStringRef("Pull"), ForceType = NiflySharp.Enums.ForceType.FORCE_PLANAR, GravityObject = new(ri),
+                                                GravityAxis = pa, Strength = 625f, Turbulence = 0f, TurbulenceScale = 1f, WorldAligned = worldAligned });
+            if (turbulence > 0)
+                Add(new NiPSysGravityModifier { Name = new NiStringRef("Gravity"), ForceType = NiflySharp.Enums.ForceType.FORCE_SPHERICAL, Strength = 0f,
+                                                Turbulence = turbulence, TurbulenceScale = 1f, GravityObject = new(ni) });
+            if (drag is { } da)
+                Add(new NiPSysDragModifier { Name = new NiStringRef("Drag"), DragObject = new(ri), DragAxis = da, Percentage = 1f, Range = float.MaxValue, RangeFalloff = float.MaxValue });
+            if (collider is not null)
+            {
+                int n2 = f.Blocks.IndexOf(f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N2"));
+                int ci = f.AddBlock(new NiPSysSphericalCollider { Radius = 100f, Bounce = 1f, NextCollider = new(-1), SpawnModifier = new(-1), ColliderObject = new(n2) });
+                Add(new NiPSysColliderManager { Name = new NiStringRef("Colliders"), Collider = new(ci) });
+            }
+            Add(new NiPSysPositionModifier { Name = new NiStringRef("Position") });
+            psys.NumModifiers = (uint)psys.Modifiers.Count;
+            return Save(f, "S8-6 a still system");
+        }
+        static (bool Meets, Aabb? Part, string Detail) StillReach(byte[] nif, float px, float py, float turnZ = 0f)
+        {
+            var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, 0, turnZ), 1f, null, new ReachOptions(0.5, 4096, new ReachRules(Particles: true, Emitter: true)));
+            var part = r.UncertifiedParts?.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, -0.5f), new Vec3(px + 0.5f, py + 0.5f, 0.5f), false));
+            return (meets, part?.Box, $"meets={meets}, status={r.Status}, reason={r.Reason}, particle part={(part is null ? "none" : HeldTurnBox(part.Box))}");
+        }
+        // 6a (RS8-5b-1): a planar gravity along model x and a drag along (1, -1, 0)/sqrt 2, an axis that is no model axis. The
+        // model damps the speed ALONG the drag's axis; what is left of the speed the gravity gives along x then points along
+        // (1, 1, 0), so the particle moves along y too. With the SDK's per-step factor (1 - 30 x Percentage x dt = 0 at 1/30 s:
+        // the whole component, each step) it is at 250 x n(n + 1)/900 on x and on y after n steps: (210, 210, 0) at age
+        // 27/30 s, 258.33 at 1 s (248.82 on y under the weaker reading e^-1 per step). The bound read a drag off the model axes
+        // as absent and laid the gravity on x alone: 516.6667 on x, 0 on y and z, so the partner, a cube of half 0.5 at
+        // (210, 210, 0), was never met. Now every axis is at least the drag-free length of any offset, 1000 x (1/2 + 1/60):
+        // a drag only shortens the speed, whatever its axis. Expected, literally: met, and the highest y 516.6666870117188.
+        Case(check, "S8-6a a still system with a planar gravity along x and a drag along (1, -1, 0): the drag turns speed onto y, the bound holds it (highest y 516.6667), a cube at (210, 210, 0) met, not never", () =>
+        {
+            var (meets, part, detail) = StillReach(StillSparks(pull: Vector3.UnitX, drag: new Vector3(1, -1, 0)), 210, 210);
+            return (meets && part is { } p && F(p.Max.Y) == "516.6666870117188", detail);
+        });
+        // 6a control (green before and after): the same with the drag ON model x. It damps the gravity's own axis and turns
+        // nothing: the box stays per axis, 1000 x (1/30 - (1 - e^-30)/900 + 1/60) = 48.8889 on x and 0 on y and z.
+        Case(check, "S8-6a control: the same with the drag ON model x: the box stays per axis, x 48.8889, y and z 0, digits unchanged", () =>
+        {
+            var (_, part, detail) = StillReach(StillSparks(pull: Vector3.UnitX, drag: Vector3.UnitX), 210, 210);
+            return (part is { } p && F(p.Max.X) == "48.88888931274414" && p.Max.Y == 0f && p.Min.Y == 0f && p.Max.Z == 0f && p.Min.Z == 0f, detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
