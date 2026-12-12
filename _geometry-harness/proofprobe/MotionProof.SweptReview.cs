@@ -1559,6 +1559,23 @@ static partial class MotionProof
             var (status, detail) = ScalePose("S15Zero", SplineClip(ScaleBlock(1, 0x25, [1f, 0f, 0.000005f, 1f], [0, 0, 1, 1], [0, 255])));
             return (status == "posed" && detail == "sample 0 at t 0: vertex 0 at (0, 10, -1)", $"{status}: {detail}");
         });
+        // Review RS15-10 (chunk S15-3b, 2026-12-11): pins, not a fix. The allowance is RELATIVE, 1e-5 of the larger value; cases a
+        // to f above pass unchanged under an absolute 1e-5. These two do not: each sits on the other side of an absolute rule.
+        // g: clips holding N1 at 10 and 10.00005: 5e-6 of the value apart (the same), 5e-5 apart in absolute terms (different under
+        // an absolute rule). Expected, literally: both readings moving.
+        Case(check, "S15-3g two states whose clips hold N1 at scales 10 and 10.00005, 5e-6 of the value apart: the same, both readings moving", () =>
+        {
+            var (nif, read) = S15Mix("S15RelBig", new Vector3(10f), new Vector3(10.00005f));
+            var reach = S6cRead(nif, read, false); var member = MemberMotion.Read(nif, read, null);
+            return (reach.Status == "moving" && member.Status == "moving", $"reach reading {reach.Status}: {reach.Reason}; member reading {member.Status}: {member.Reason}");
+        });
+        // h: clips holding N1 at 0.1 and 0.100002: 2e-5 of the value apart (different), 2e-6 apart in absolute terms (the same under
+        // an absolute rule). Expected, literally: refused with the sentence below.
+        Case(check, "S15-3h two states whose clips hold N1 at scales 0.1 and 0.100002, 2e-5 of the value apart: refused with the blended-size sentence", () =>
+        {
+            var (nif, read) = S15Mix("S15RelSmall", new Vector3(0.1f), new Vector3(0.100002f));
+            return S14Refused(nif, read, @"The behaviour graph can blend animation 'meshes\Lab\S15RelSmallA.hkx' with animation 'meshes\Lab\S15RelSmallB.hkx', which hold bone 'N1' at different sizes (0.1 and 0.100002), and what Skyrim does with a bone's size that changes during an animation has not been checked in game, so SkyWright cannot tell where the parts on that bone go; check the object in game, or give that bone the same scale in both");
+        });
 
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
