@@ -30,7 +30,7 @@
 " }}
 ![{{ m.caption or (m.subject or {}).description or "Evidence image" }}]({{ m.reportPath }})
 
-*{{ m.caption or "Evidence image." }}* [Image provenance](evidence-index.md#{{ m.id }}).
+*{{ m.caption or "Evidence image." }}* [Image source](evidence-index.md#{{ m.id }}).
 {% endif %}{% endfor %}{% endfor %}
 
 {% endfor %}{% for o in pred.get("onceLines") or [] %}{% if loop.first %}{{ "
@@ -98,7 +98,7 @@
 " }}
 ![{{ m.caption or (m.subject or {}).description or "Evidence image" }}]({{ m.reportPath }})
 
-*{{ m.caption or "Evidence image." }}* [Image provenance](evidence-index.md#{{ m.id }}).
+*{{ m.caption or "Evidence image." }}* [Image source](evidence-index.md#{{ m.id }}).
 {% endif %}{% endfor %}{% endfor %}{% endfor %}{% endif %}
 {% for s in val.get("itemLines") or [] %}{% if loop.first %}
 {% endif %}- {{ s }}
@@ -154,7 +154,7 @@ Coverage: {{ "all contributors to the listed locations identified." if a.locatio
 
 {% for m in f.figures %}{% if m.reportPath and m.id not in figshown.ids %}{% set figshown.ids = figshown.ids + [m.id] %}![{{ m.caption or (m.subject or {}).description or "Evidence image" }}]({{ m.reportPath }})
 
-*{{ m.caption or "Evidence image." }}* [Image provenance](evidence-index.md#{{ m.id }}).
+*{{ m.caption or "Evidence image." }}* [Image source](evidence-index.md#{{ m.id }}).
 {% endif %}{% endfor %}{% endfor %}{% else %}{{ val.get("noRegressionLine") }}{% for x in p.reader.get('refusedSummary') or [] %} {{ x }}{% endfor %}
 {% endif %}
 
@@ -171,11 +171,11 @@ Coverage: {{ "all contributors to the listed locations identified." if a.locatio
 {% endfor %}{% for f in part.groups if f.readerRelevant %}{% for m in f.figures %}{% if m.reportPath and m.id not in figshown.ids %}{% set figshown.ids = figshown.ids + [m.id] %}
 ![{{ m.caption or (m.subject or {}).description or "Evidence image" }}]({{ m.reportPath }})
 
-*{{ m.caption or "Evidence image." }}* [Image provenance](evidence-index.md#{{ m.id }}).
+*{{ m.caption or "Evidence image." }}* [Image source](evidence-index.md#{{ m.id }}).
 {% endif %}{% endfor %}{% endfor %}{% set shown = namespace(ids=[]) %}{% for f in part.groups if f.readerRelevant %}{% set shown.ids = shown.ids + [f.id] %}{% endfor %}{% for c in part.get("compact") or [] %}{% set cids = namespace(v=(c.get("ids") or []) + [c.get("id")]) %}{% for e in c.get("entries") or [] %}{% set cids.v = cids.v + [e.get("id")] + (e.get("more") or []) %}{% endfor %}{% for fid in cids.v if fid %}{% if fid not in shown.ids %}{% set shown.ids = shown.ids + [fid] %}{% for m in (p.get("figuresByFinding") or {}).get(fid) or [] %}{% if m.reportPath and m.id not in figshown.ids %}{% set figshown.ids = figshown.ids + [m.id] %}
 ![{{ m.caption or (m.subject or {}).description or "Evidence image" }}]({{ m.reportPath }})
 
-*{{ m.caption or "Evidence image." }}* [Image provenance](evidence-index.md#{{ m.id }}).
+*{{ m.caption or "Evidence image." }}* [Image source](evidence-index.md#{{ m.id }}).
 {% endif %}{% endfor %}{% endif %}{% endfor %}{% endfor %}{% endfor %}{% endfor %}
 {% if "aside" in (p.layout or "").split() and (p.reader.get("detailAsideLine") or p.reader.get("detailSingleModLine")) %}
 {{ p.reader.get("detailAsideShort") or "Further results set aside from this list, with their counts:" }} [in the evidence index](evidence-index.md#detail-set-aside).
