@@ -1306,10 +1306,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     /// <summary>Select <paramref name="key"/> and frame the camera on it: the eye looks at the reference's box centre
     /// from a distance that fits the box, trying a few headings and pitches until a pick at the screen centre names the
-    /// reference (other geometry can stand in front). Says which pose it kept and whether the centre pick named it.</summary>
-    internal bool Land(FormKey key, OpenTicket? ticket = null)
+    /// reference (other geometry can stand in front). Says which pose it kept and whether the centre pick named it.
+    /// T4-4 (Codex C19): <paramref name="ticket"/> is the open that asked for this landing and has no default, so a delayed
+    /// callback of an earlier click cannot land on a newer click's ticket and take its route.</summary>
+    internal bool Land(FormKey key, OpenTicket ticket)
     {
-        ticket ??= SceneDirector.CurrentTicket;
         if (!ticket.IsCurrent || _stopping || SceneDirector.Waiting) return false;
         ticket.Land = null;
         bool landed = LandOn(key);
