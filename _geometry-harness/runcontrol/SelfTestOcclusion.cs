@@ -4,7 +4,7 @@ using SkyWright.Engine;
 
 namespace RunControl;
 
-internal static class SelfTestOcclusion
+internal static partial class SelfTestOcclusion
 {
     sealed class Fixture : IDisposable
     {
@@ -172,6 +172,7 @@ internal static class SelfTestOcclusion
         StoppedCases(Case);
         BundleCases(Case);
         NowhereCases(Case);
+        RealCases(Case);
     }
 
     /// <summary>What the scan records of a search that ended accepted and not finished (O6-4): whether it was accepted;
