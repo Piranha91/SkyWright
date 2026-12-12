@@ -2837,7 +2837,9 @@ static partial class MotionProof
         // given, and MeshReach.Meets, on bytes made by the fixture writers (a made mesh, not a game file; the partner a typed
         // box). "Reached" is under the model's own reading, not seen in game. Every literal was derived by independent
         // arithmetic in single precision and typed before the first run.
-        static byte[] StillSparks(Vector3? pull = null, bool worldAligned = false, Vector3? drag = null, float turbulence = 0f, Vector3? collider = null)
+        // dragRange (S8-6a-2): the drag's Range, its Range Falloff twice that; unlimited where not given
+        static byte[] StillSparks(Vector3? pull = null, bool worldAligned = false, Vector3? drag = null, float turbulence = 0f, Vector3? collider = null,
+                                  float dragRange = float.MaxValue)
         {
             var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], [], n2Translation: collider));
             var node = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N1");
@@ -2857,7 +2859,8 @@ static partial class MotionProof
                 Add(new NiPSysGravityModifier { Name = new NiStringRef("Gravity"), ForceType = NiflySharp.Enums.ForceType.FORCE_SPHERICAL, Strength = 0f,
                                                 Turbulence = turbulence, TurbulenceScale = 1f, GravityObject = new(ni) });
             if (drag is { } da)
-                Add(new NiPSysDragModifier { Name = new NiStringRef("Drag"), DragObject = new(ri), DragAxis = da, Percentage = 1f, Range = float.MaxValue, RangeFalloff = float.MaxValue });
+                Add(new NiPSysDragModifier { Name = new NiStringRef("Drag"), DragObject = new(ri), DragAxis = da, Percentage = 1f, Range = dragRange,
+                                             RangeFalloff = dragRange < float.MaxValue ? 2 * dragRange : float.MaxValue });
             if (collider is not null)
             {
                 int n2 = f.Blocks.IndexOf(f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N2"));
@@ -2868,11 +2871,11 @@ static partial class MotionProof
             psys.NumModifiers = (uint)psys.Modifiers.Count;
             return Save(f, "S8-6 a still system");
         }
-        static (bool Meets, Aabb? Part, string Detail) StillReach(byte[] nif, float px, float py, float turnZ = 0f)
+        static (bool Meets, Aabb? Part, string Detail) StillReach(byte[] nif, float px, float py, float turnZ = 0f, float turnY = 0f, float pz = 0f)
         {
-            var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, 0, turnZ), 1f, null, new ReachOptions(0.5, 4096, new ReachRules(Particles: true, Emitter: true)));
+            var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, turnY, turnZ), 1f, null, new ReachOptions(0.5, 4096, new ReachRules(Particles: true, Emitter: true)));
             var part = r.UncertifiedParts?.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
-            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, -0.5f), new Vec3(px + 0.5f, py + 0.5f, 0.5f), false));
+            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, pz - 0.5f), new Vec3(px + 0.5f, py + 0.5f, pz + 0.5f), false));
             return (meets, part?.Box, $"meets={meets}, status={r.Status}, reason={r.Reason}, particle part={(part is null ? "none" : HeldTurnBox(part.Box))}");
         }
         // 6a (RS8-5b-1): a planar gravity along model x and a drag along (1, -1, 0)/sqrt 2, an axis that is no model axis. The
@@ -2935,6 +2938,16 @@ static partial class MotionProof
         {
             var (_, part, detail) = StillReach(StillSparks(turbulence: 1f), 300, 0);
             return (part is { } p && F(p.Max.X) == "258.3333435058594" && F(p.Max.Y) == "258.3333435058594" && F(p.Max.Z) == "258.3333435058594", detail);
+        });
+        // ---- the rows an outside review (Codex batch 5, section C46) added to the three faults; literals from s8\6\derive2.py,
+        // independent arithmetic, typed before the first run ----
+        // 6b-2: the S8-6b fault on the other axes: a World Aligned gravity along z, a drag along model z, placed turned 45 deg
+        // about y. The drag bends the pull off world z: (210, 0, 210) at age 27/30 s. Expected, literally: met, and the
+        // highest world x 516.6666870117188.
+        Case(check, "S8-6b-2 a still system with a World Aligned gravity along z and a drag along model z, placed turned 45 deg about y: the bound holds what the drag bends onto world x (highest 516.6667), a cube at (210, 0, 210) met, not never", () =>
+        {
+            var (meets, part, detail) = StillReach(StillSparks(pull: Vector3.UnitZ, worldAligned: true, drag: Vector3.UnitZ), 210, 0, turnY: MathF.PI / 4, pz: 210);
+            return (meets && part is { } p && F(p.Max.X) == "516.6666870117188", detail);
         });
     }
 
