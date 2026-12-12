@@ -195,6 +195,9 @@ internal static class SceneDirector
                 if (mine.IsCurrent) Shell.SetBanner($"Loading cell {req.Cell} instead.", said);
                 return Answer(said);
             }
+            // T6-1 (review T5, RT5-1): nothing shown and no build running (a row's build ended with no scene): the open
+            // Conflicts row closes unless this request is that row's own open, as in the two branches above
+            if (Shell.CurrentRow?.Row.Identity != mine.Row) Shell.CurrentRow = null;
             _pending = req;
             mine.Land = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
             var s = $"loading cell {req.Cell} on {req.Order.Label} ({req.Why}); picking another cell stops this load.";
