@@ -265,7 +265,9 @@ static partial class MotionProof
         });
         // BE9 to BE11 (S15-2b, Codex batch 3 C18 (a) and the design note's two directed cases): Family accepts poses that are
         // only near a family, so the product box must hold what such a pose, or a blend of such poses, reaches. Each case gives
-        // Family its poses and ProductBox the family it returns (no reader stands before them).
+        // Family its poses and ProductBox the family it returns (no reader stands before them). Each lower limit is the smallest
+        // float at or above the exact reachable coordinate (review RS15-26, chunk S15-2e): 0.79999997851 -> 0.8f,
+        // 82.00205096 -> 82.002052f (82.0020523), 345.52520843 -> 345.52524f (345.5252380); the figures in the names are rounded.
         static string R3b(float v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
         // BE9: identity and a turn of 0.00008 rad about Z (under the 1e-4 rad that Family takes as one rotation); the point
         // (10000, 0, 0) under the second pose is at Y = 10000 sin 0.00008 = 0.79999995 in single precision. Rejects a fixed
@@ -276,7 +278,7 @@ static partial class MotionProof
             var f = BlendEnvelope.Family(poses, out var why);
             if (f is null) return (false, why ?? "null");
             var b = BlendEnvelope.ProductBox(new[] { f }, new Vector3(10000, 0, 0), 0.5f);
-            return (b.Max.Y >= 0.79999995f && b.Max.Y <= 0.81f, $"{f.Kind} family, box max y {R3b(b.Max.Y)}");
+            return (b.Max.Y >= 0.8f && b.Max.Y <= 0.81f, $"{f.Kind} family, box max y {R3b(b.Max.Y)}");
         });
         // A unit quaternion 3e-4 off the circle of turns about Z (toward x), whose turn about Z is a.
         static Quaternion OffArc3b(double a) => new((float)Math.Sin(3e-4), 0, (float)(Math.Cos(3e-4) * Math.Sin(a / 2)), (float)(Math.Cos(3e-4) * Math.Cos(a / 2)));
@@ -292,7 +294,7 @@ static partial class MotionProof
             var f = BlendEnvelope.Family(poses, out var why);
             if (f is null) return (false, why ?? "null");
             var b = BlendEnvelope.ProductBox(new[] { f }, new Vector3(0, 100000, 0), 0.5f);
-            return (f.Kind == "rotation" && b.Max.Z >= 82.002f && b.Max.Z <= 86f, $"{f.Kind} family [{R3b(f.Min)}, {R3b(f.Max)}], box max z {R3b(b.Max.Z)}");
+            return (f.Kind == "rotation" && b.Max.Z >= 82.002052f && b.Max.Z <= 86f, $"{f.Kind} family [{R3b(f.Min)}, {R3b(f.Max)}], box max z {R3b(b.Max.Z)}");
         });
         // BE11: poses identity, 0.5 rad about Z, and +160 and -160 degrees each 3e-4 off the circle the same way: Family takes
         // the span of 320 degrees as the full turn. With every pose aligned to the node's first pose the half-and-half blend of
@@ -306,7 +308,7 @@ static partial class MotionProof
             var f = BlendEnvelope.Family(poses, out var why);
             if (f is null) return (false, why ?? "null");
             var b = BlendEnvelope.ProductBox(new[] { f }, new Vector3(0, 100000, 0), 0.5f);
-            return (f.Kind == "rotation" && b.Max.Z >= 345.525f && b.Max.Z <= 200001f, $"{f.Kind} family [{R3b(f.Min)}, {R3b(f.Max)}], box max z {R3b(b.Max.Z)}");
+            return (f.Kind == "rotation" && b.Max.Z >= 345.52524f && b.Max.Z <= 200001f, $"{f.Kind} family [{R3b(f.Min)}, {R3b(f.Max)}], box max z {R3b(b.Max.Z)}");
         });
 
         // ================= PR: path hulls =================
