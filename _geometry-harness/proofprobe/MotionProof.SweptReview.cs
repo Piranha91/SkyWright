@@ -2093,12 +2093,16 @@ static partial class MotionProof
         // NifMotion.Read and NifMotion.NodeLocal (the posed birth centre) and MeshReach.OfModel and MeshReach.Meets under the reach
         // rules the detectors pass (the detector's answer). The particle part's half per axis is the emitter's 0.001 plus the travel
         // 0.001 x 1 + 0.001 sqrt 2 = 0.002414214, 0.003414214 in all.
-        (byte[] Nif, Func<string, byte[]?> Read) S15Arm(string name, float angle)
+        // heldSequence (S15-2c): a second state whose sequence "Turn" keys N1 at exactly its stored pose, so the graph blends the
+        // turned reference pose with a held one.
+        (byte[] Nif, Func<string, byte[]?> Read) S15Arm(string name, float angle, bool heldSequence = false)
         {
-            var file = Load(S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", MrQuadX(0, -0.001f, 0.001f, -0.001f, 0.001f), false)], [], n2Translation: new Vector3(4096, 0, 0)), "N2"));
+            (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences = heldSequence ? [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)] : [];
+            var file = Load(S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", MrQuadX(0, -0.001f, 0.001f, -0.001f, 0.001f), false)], sequences, n2Translation: new Vector3(4096, 0, 0)), "N2"));
             var emitter = file.Blocks.OfType<NiPSysSphereEmitter>().Single();
             emitter.Speed = emitter.InitialRadius = emitter.Radius = 0.001f;
-            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle), Vector3.Zero)]));
+            FxState[] states = heldSequence ? [new FxState("Play", "sequence", ["Turn"]), new FxState("Idle", "reference", [])] : [new FxState("Idle", "reference", [])];
+            var read = Files(GraphFiles(name, states, skeleton: [("N1", Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle), Vector3.Zero)]));
             return (Save(file, "S15 small world-space emitter"), read);
         }
         // 1a: the turn 0.000008 rad. The posed birth centre is (4096, 4096 x 0.000008, 0) = (4096, 0.032768, 0); the partner, a cube
@@ -2142,6 +2146,29 @@ static partial class MotionProof
             var (_, r, detail) = S12Reach(S12bSiblingNif(true, worldSpace: false), null, S12Cube(0, 50, 0, 0.5f), graph: false);
             var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
             return (r.Status == "uncertified" && part is not null && S12B(part.Box) == "(-21.226726531982422, -21.226726531982422, -20.812511444091797)..(21.226726531982422, 21.226726531982422, 20.812511444091797)", detail);
+        });
+        // Review RS15-2 (chunk S15-2c, 2026-12-12): 1a's fixture on a BLENDED chain. A second state plays a sequence that keys N1 at
+        // exactly its stored pose, so N1 is driven by two sources, the graph blends them, and the emitter's node goes through the
+        // blend envelope (NifMotion.BlendPointBox) instead of the single-source sweep. The envelope took N1's poses (stored, held,
+        // and turned 0.000008 rad) as a "fixed" family with no allowance, so the birth centre (4096, 0.032768, 0), which the
+        // reference-pose state alone reaches, lay outside the part. Entered as 1a: MeshReach.OfModel and MeshReach.Meets under the
+        // reach rules the detectors pass, on bytes made by the fixture writers (a made mesh and graph, not a game file).
+        // 2c: the partner of 1a, a cube of half 0.001 at (4096, 0.032768, 0) (y 0.031768..0.033768). Expected, literally: met,
+        // uncertified.
+        Case(check, "S15-2c the turned reference pose blended with a sequence holding the stored pose: the partner at y 0.032768 is met", () =>
+        {
+            var (nif, read) = S15Arm("S15BlendTurn", 0.000008f, heldSequence: true);
+            var (meets, r, detail) = S12Reach(nif, read, S12Cube(4096f, 0.032768f, 0, 0.001f));
+            return (meets && r.Status == "uncertified", detail);
+        });
+        // 2d (control, green before and after): the same fixture and a partner at y 0.5, fifteen times the turn's reach away:
+        // the allowance for the turn is the turn's chord at the arm's length, not a box that is wide everywhere. Expected,
+        // literally: not met, uncertified.
+        Case(check, "S15-2d control: the same blended fixture, a partner at y 0.5: not met", () =>
+        {
+            var (nif, read) = S15Arm("S15BlendTurnFar", 0.000008f, heldSequence: true);
+            var (meets, r, detail) = S12Reach(nif, read, S12Cube(4096f, 0.5f, 0, 0.001f));
+            return (!meets && r.Status == "uncertified", detail);
         });
 
         // Review RS12-6 (chunk S12b, 2026-12-11): ParticleReach.ScaleUnknown is reached when the moving chain's scale bound is not finite.
