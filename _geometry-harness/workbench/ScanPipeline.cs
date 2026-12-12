@@ -320,6 +320,8 @@ internal static class ScanPipeline
             var counted = state == "done" ? Result(rows, r => r.ReceiptPath is null ? CheckCoverage.NoReceipt : Cached(Path.Combine(runDir, "evaluation", r.ReceiptPath), CheckCoverage.FromReceipt)) : default;
             string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here", "done" => counted.Word, _ => null };
             if (counted.Unread is { } unreadWhy) why = unreadWhy;   // R35: said in the tube's tooltip
+            // continued, and the continuation stopped with the earlier results kept: they are the result, and the row says so
+            else if (state == "done" && rows.Any(r => r.StoppedKept)) why = OcclusionRows.StoppedKept(p.Name);
             // ready, and waiting for memory beside the checks of its group that run (item 35): said, never a silent wait
             bool memoryWait = state == "waiting" && memoryWaits.ContainsKey(p.Id);
             if (memoryWait) why = memoryWaits[p.Id];
@@ -417,7 +419,9 @@ internal static class ScanPipeline
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return ""; }
     }
 
-    sealed record Row(string Check, string Arm, string? Part, string Status, string? Detector, string? ReceiptPath = null, string? Detail = null);
+    /// <summary>StoppedKept: the scan recorded that this row's check was continued and the continuation stopped before it
+    /// had its earlier results back, which are still the row's result (runcontrol's <c>occlusionStopped</c>, Executor.Finish).</summary>
+    sealed record Row(string Check, string Arm, string? Part, string Status, string? Detector, string? ReceiptPath = null, string? Detail = null, bool StoppedKept = false);
 
     static List<Row> Ledger(string path)
     {
@@ -432,7 +436,8 @@ internal static class ScanPipeline
             static string? S(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             foreach (var p in e.EnumerateObject())
                 if (p.Value.ValueKind == JsonValueKind.Object && S(p.Value, "checkId") is { } c && S(p.Value, "armId") is { } a)
-                    rows.Add(new Row(c, a, S(p.Value, "part"), S(p.Value, "status") ?? "", S(p.Value, "detector"), S(p.Value, "receiptPath"), S(p.Value, "detail")));
+                    rows.Add(new Row(c, a, S(p.Value, "part"), S(p.Value, "status") ?? "", S(p.Value, "detector"), S(p.Value, "receiptPath"), S(p.Value, "detail"),
+                        p.Value.TryGetProperty("occlusionStopped", out var stop) && stop.ValueKind == JsonValueKind.Object));
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }   // being rewritten: read next tick
         return rows;

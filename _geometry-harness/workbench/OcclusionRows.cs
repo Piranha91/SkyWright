@@ -8,6 +8,11 @@ internal static class OcclusionRows
 {
     internal const string CheckId = "environment.occlusion";
 
+    /// <summary>The check's row on the Start tab after it was continued and the continuation stopped (time, memory, a
+    /// stop) before it had its earlier results back: the scan kept those results as the check's own
+    /// (<see cref="ScanPipeline"/> reads its record of the stop), so they are shown and Continue is offered again.</summary>
+    internal static string StoppedKept(string title) => $"\"{title}\" stopped before it finished, so its earlier results are kept and still shown; Continue searches further.";
+
     internal static (List<ConflictRow> Rows, List<string> Lines, bool Pending) Read(string path, string strength)
     {
         var report = OcclusionCheckReport.Read(path);

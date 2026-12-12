@@ -169,6 +169,48 @@ internal static class SelfTestOcclusion
         });
         ContinuationCases(Case);
         BesideCases(Case);
+        StoppedCases(Case);
+    }
+
+    static void StoppedCases(Action<string, Func<string?>> Case)
+    {
+        // O4-3. The executor's own RunChild on the fixture's run; the stand-in child only writes its log and ends with
+        // exit 4, occlprobe's code for a continuation that stopped before it had its earlier results back.
+        Case("occlusion continuation: a continuation stopped with its earlier results kept leaves them the check's result", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            string key = Ledger.Key(OcclusionRun.Id, "baseline", null);
+            Revalidate.Run(f.Root, f.Plan, ledger);
+            var ex = new Executor(f.Root, f.Plan, ledger, true);
+            ex.RunJob = job =>
+            {
+                Directory.CreateDirectory(ex.Logs);
+                File.WriteAllText(Path.Combine(ex.Logs, job.Id + ".txt"), "occlprobe: stand-in for a stop that kept the earlier results" + Environment.NewLine);
+                return new ChildResult(job.Id, 4, 0.0, null, 1);
+            };
+            ex.RunChild(f.Check, f.Arm, null, new List<string> { Checkout.Program("occlprobe"), "--check" },
+                new List<string> { Path.Combine(Path.GetDirectoryName(f.Primary)!, "stopped-segment.json") });
+            var entry = ledger.Entry(OcclusionRun.Id, "baseline", null)!;
+            var own = PyJson.LoadEvalFile(Path.Combine(f.Root, "receipts", key + ".json")) as PyDict ?? new PyDict();
+            bool resultKept = Ev.Eq(own.Get("receiptId"), first.Get("receiptId")) && PyValue.Truthy(Ev.OrEmpty(own.Get("validation")).Get("accepted"))
+                && Ev.Eq(entry.Get("receiptId"), first.Get("receiptId"));
+            string status = Ev.Str(entry.Get("status"));
+            bool pending = first.Get(OcclusionRun.ContinuationKey) is PyDict && Ev.Eq(entry.Get(OcclusionRun.ContinuationKey), first.Get(OcclusionRun.ContinuationKey));
+            bool stopRecorded = entry.Get("occlusionStopped") is PyDict stop && Ev.Eq(stop.Get("exitCode"), 4L)
+                && stop.Get("log") is string log && File.Exists(PyPath.Join(f.Root, log))
+                && stop.Get("receipt") is string beside && beside.StartsWith("occlusion-stopped/", StringComparison.Ordinal) && File.Exists(PyPath.Join(f.Root, beside));
+            if (!(resultKept && status == "reused" && pending && stopRecorded))
+                return $"the earlier result is still the check's own {resultKept}, the check is {status}, its continuation is kept {pending}, the stop is recorded {stopRecorded}";
+            // a bundle of the run as it stands carries the earlier report and its checkpoint, and verifies
+            if (BundleControl(f, ledger, own) is { } refused) return refused;
+            // the journal alone gives the same entry back
+            ledger.Rebuild();
+            var rebuilt = ledger.Entry(OcclusionRun.Id, "baseline", null)!;
+            if (!Ev.Eq(rebuilt.Get("status"), "reused") || rebuilt.Get("occlusionStopped") is not PyDict) return "rebuilding the ledger from its journal lost the stop";
+            // and the next Continue plans one more search from the same earlier results
+            Revalidate.Run(f.Root, f.Plan, ledger);
+            return Ev.Eq(ledger.Entry(OcclusionRun.Id, "baseline", null)!.Get("status"), "planned") ? null : "the next Continue did not plan a further search";
+        });
     }
 
     /// <summary>What a continued occlusion check did when it ran beside another check (O4-2).</summary>

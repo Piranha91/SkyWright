@@ -116,6 +116,20 @@ internal static class OcclusionRun
     internal static bool Pending(PyDict receipt) => Applies(receipt, Ev.OrEmpty(receipt.Get("adapter")))
         && receipt.Get(ContinuationKey) is PyDict;
 
+    /// <summary>The ledger entry's record of a continuation that stopped with the earlier results kept, and the folder
+    /// (beside <c>receipts</c>, which holds each check's own receipt) the stopped run's receipt is written in.</summary>
+    internal const string StoppedKey = "occlusionStopped", StoppedFolder = "occlusion-stopped";
+
+    /// <summary>Whether a run of the check stopped before it had its earlier results back: occlprobe's exit code for
+    /// that, and no result written.</summary>
+    internal static bool StoppedKept(long? exitCode, bool produced) => !produced && exitCode == OcclusionCheckReport.StoppedKeptExit;
+
+    /// <summary>The accepted receipt of the earlier results such a stop kept: the receipt on disk under the entry's key,
+    /// accepted, whose continuation marker is the entry's. Null when there is none.</summary>
+    internal static PyDict? EarlierReceipt(string run, string key, PyDict? entry) =>
+        entry?.Get(ContinuationKey) is PyDict marker && PyJson.LoadEvalFile(PyPath.Join(run, "receipts", $"{key}.json")) is PyDict receipt
+        && PyValue.Truthy(Ev.OrEmpty(receipt.Get("validation")).Get("accepted")) && Ev.Eq(receipt.Get(ContinuationKey), marker) ? receipt : null;
+
     /// <summary>Verify transitive artifact membership in the receipt. The calling integrity owner hashes
     /// every receipted file once; this walk never adopts freshly computed hashes for missing receipt entries.</summary>
     internal static string? ReceiptClosure(string evidenceRoot, PyDict receipt)

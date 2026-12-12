@@ -70,11 +70,12 @@ public static class Receipts
     }
 
     /// <summary>Builds a receipt and writes it to receipts/KEY.json. keepSame: an accounting receipt equal to the one
-    /// on disk but for the invocation fields is not rewritten, and the one on disk is returned.</summary>
+    /// on disk but for the invocation fields is not rewritten, and the one on disk is returned. <paramref name="folder"/>:
+    /// another folder of the run for a receipt that is not the check's own (a stopped continuation's, beside the kept one).</summary>
     public static PyDict WriteReceipt(string run, PyDict plan, PyDict check, PyDict arm, string? part, object? adapter,
         IReadOnlyList<string>? argv, string? runId, string? parentRunId, string? started, string? ended, object? exitCode,
         IEnumerable<string> outputs, string? log, object? consumed, PyDict validation, object? result,
-        PyDict? extra = null, bool keepSame = false)
+        PyDict? extra = null, bool keepSame = false, string folder = "receipts")
     {
         string key = Ledger.Key(check["checkId"], arm["armId"], part);
         var rows = new List<object?>();
@@ -115,7 +116,7 @@ public static class Receipts
             ["result"] = result,
         };
         if (extra != null) receipt.Update(extra);
-        string path = PyPath.Join(run, "receipts", $"{key}.json");
+        string path = PyPath.Join(run, folder, $"{key}.json");
         if (keepSame)
         {
             object? prev = Ev.Exists(path) ? PyJson.LoadEvalFile(path) : null;

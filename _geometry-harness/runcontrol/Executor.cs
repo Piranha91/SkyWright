@@ -493,12 +493,35 @@ public sealed class Executor
                 ? PyValue.Truthy(v.Get("occlusionPending")) ? OcclusionRun.Marker(Run, outputs.First()) : null
                 : Ledger.Entry(check["checkId"], arm["armId"], part)?.Get(OcclusionRun.ContinuationKey);
         }
+        var first = rej.Count > 0 ? PyValue.Dict(rej[0]) : null;
+        // a continued occlusion check that stopped before it had its earlier results back wrote nothing, and those results
+        // are still the check's own: their receipt stays where it is, this run's receipt goes beside it, and the entry goes
+        // back to the earlier result with the stop named, so the results are still shown and can be continued again
+        string ledgerKey = Ledger.Key(check["checkId"], arm["armId"], part);
+        PyDict? earlier = occlusion && first != null && PyValue.Truthy(v.Get(OcclusionRun.StoppedKey))
+            ? OcclusionRun.EarlierReceipt(Run, ledgerKey, Ledger.Entry(check["checkId"], arm["armId"], part)) : null;
+        if (earlier != null) Directory.CreateDirectory(PyPath.Join(Run, OcclusionRun.StoppedFolder));
         var receipt = Receipts.WriteReceipt(Run, Plan, check, arm, part, adapter, argv, res?.RunId, ParentRunId, startedIso, endedIso,
             res?.ExitCodeUnsigned, outputs, log,
             ConsumedFor(arm, adapter, baseEmit: baseEmit, identity: v.Get("identity") as PyDict, inputs: inputs, programs: Bind(roles),
                 tool: launches ? PlanIdentity.ToolRecord(ProbeHarness, Ev.Str(adapter["exe"])) : null),
-            v, result, extra);
-        var first = rej.Count > 0 ? PyValue.Dict(rej[0]) : null;
+            v, result, extra, folder: earlier != null ? OcclusionRun.StoppedFolder : "receipts");
+        if (earlier != null)
+        {
+            Ledger.Transition(Ev.Str(check["checkId"]), Ev.Str(arm["armId"]), part, "reused",
+                receiptId: Ev.Str(earlier["receiptId"]), detector: Ev.OrEmpty(earlier.Get("result")).Get("detector") as string,
+                detail: Ev.Str(first!["detail"]), nextAction: "continue this check to search further from its earlier results",
+                extra: new PyDict
+                {
+                    ["reusedFromRunId"] = earlier.Get("runId"), [OcclusionRun.ContinuationKey] = earlier.Get(OcclusionRun.ContinuationKey),
+                    [OcclusionRun.StoppedKey] = new PyDict
+                    {
+                        ["cause"] = first!["cause"], ["exitCode"] = receipt.Get("exitCode"), ["runId"] = receipt.Get("runId"),
+                        ["endedUtc"] = endedIso, ["log"] = receipt.Get("log"), ["receipt"] = $"{OcclusionRun.StoppedFolder}/{ledgerKey}.json",
+                    },
+                });
+            return receipt;
+        }
         var carried = new PyDict { ["derivedFrom"] = extra?.Get("derivedFrom") };
         if (occlusion) carried[OcclusionRun.ContinuationKey] = extra?.Get(OcclusionRun.ContinuationKey);
         Ledger.Transition(Ev.Str(check["checkId"]), Ev.Str(arm["armId"]), part, status,
