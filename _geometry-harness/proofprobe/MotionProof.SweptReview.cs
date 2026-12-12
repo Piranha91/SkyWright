@@ -2674,6 +2674,90 @@ static partial class MotionProof
             string box = part is null ? "none" : $"({F(part.Box.Min.X)}, {F(part.Box.Min.Y)}, {F(part.Box.Min.Z)})..({F(part.Box.Max.X)}, {F(part.Box.Max.Y)}, {F(part.Box.Max.Z)})";
             return (meets && part is not null && F(part.Box.Min.Y) == "-13.9769287109375", $"meets={meets}, status={r.Status}, reason={r.Reason}, particle part={box}");
         });
+
+        // ---- chunk S8-5 (review RS8-7-1): the turbulence box of a system held at a rotation other than the stored one ----
+        // ParticleReach.One2 lays a system's turbulence box along the system node's STORED rotation, and made it rotation-proof
+        // only where the node's sampled transforms turn among themselves. A source that holds the node at ONE rotation other
+        // than the stored one (every sample alike) left the box along the stored axes, where the system never is: a false never.
+        // Fixture: ChainNif's root -> N1 -> N2 with "Part", a cube of half 1, on N1; a particle system "Sparks" under N1 in LOCAL
+        // space, its sphere emitter on N1 with Radius 0 (a point), Speed 0, Life Span 1, Initial Radius 0, and one gravity
+        // modifier with Strength 0, Turbulence 1, Turbulence Scale 1 (spherical: no axis). The only growth is the turbulence,
+        // 500 u/s^2 on each axis of the SYSTEM's frame over 1 s with the 1/30 s drift: e = 500 x (1/2 + 1/60) = 258.3333 u per
+        // axis of that frame. Held at 45 deg about z, that cube reaches model x = e sqrt 2 = 365.34; a box along identity stops
+        // at 258.33, 107.0 u short; made rotation-proof it is the sphere of the cube's corner, e sqrt 3 = 447.4465 on each axis.
+        // Entered as S8-4f: MeshReach.OfModel under the reach rules particles and emitter, at the origin at scale 1, and
+        // MeshReach.Meets (the test a detector reads as "no relation"), on bytes made by the fixture writers (a made mesh, not a
+        // game file). Every literal was derived by hand arithmetic in single precision and typed before the first run.
+        // storedAtHeld: N1 is STORED at the held rotation too. sequence: the NIF's own sequence "Hold" holds N1 at 45 deg
+        // (rotation keys only); otherwise a direct controller holds it at 45 deg at both keys and slides it y 100 -> 200.
+        static byte[] HeldTurnSparks(bool storedAtHeld, bool sequence)
+        {
+            var held = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
+            (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences = sequence ? [("Hold", [new FxKeys("N1", 45, 45)], CycleType.CYCLE_CLAMP)] : [];
+            var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], sequences, n1Stored: storedAtHeld ? held : Quaternion.Identity));
+            if (!sequence)
+                Direct(f, "N1", new NiTransformData
+                {
+                    RotationType = KeyType.LINEAR_KEY, NumRotationKeys = 2,
+                    QuaternionKeys = new List<QuatKey<Quaternion>> { new() { Time = 0, Value = Raw(held) }, new() { Time = 1, Value = Raw(held) } },
+                    Translations = VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 100, 0)), (1f, new Vector3(0, 200, 0))), Scales = NoKeys(),
+                });
+            var node = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N1");
+            int ni = f.Blocks.IndexOf(node);
+            var psys = new NiParticleSystem { Name = new NiStringRef("Sparks"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), WorldSpace = false };
+            int pi = f.AddBlock(psys); node.Children.AddBlockRef(pi);
+            psys.Data_NiBlockRef_NPSD = new(f.AddBlock(new NiPSysData { NumParticles = 0 }));
+            psys.Modifiers ??= new();
+            void Add(NiPSysModifier m) { m.Target = new(pi); m.Active = true; psys.Modifiers.AddBlockRef(f.AddBlock(m)); }
+            Add(new NiPSysAgeDeathModifier { Name = new NiStringRef("Age") });
+            Add(new NiPSysSphereEmitter { Name = new NiStringRef("Emitter"), Radius = 0f, Speed = 0f, SpeedVariation = 0f, LifeSpan = 1f, LifeSpanVariation = 0f,
+                                          InitialRadius = 0f, EmitterObject = new(ni) });
+            Add(new NiPSysGravityModifier { Name = new NiStringRef("Gravity"), ForceType = NiflySharp.Enums.ForceType.FORCE_SPHERICAL, Strength = 0f,
+                                            Turbulence = 1f, TurbulenceScale = 1f, GravityObject = new(ni) });
+            Add(new NiPSysPositionModifier { Name = new NiStringRef("Position") });
+            psys.NumModifiers = (uint)psys.Modifiers.Count;
+            return Save(f, "S8-5 a system held at a turn");
+        }
+        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) HeldTurnReach(byte[] nif, float px, float py)
+        {
+            var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, null, new ReachOptions(0.5, 4096, new ReachRules(Particles: true, Emitter: true)));
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, -0.5f), new Vec3(px + 0.5f, py + 0.5f, 0.5f), false));
+            return (meets, r, part?.Box, $"meets={meets}, status={r.Status}, reason={r.Reason}, particle part={(part is null ? "none" : HeldTurnBox(part.Box))}");
+        }
+        static string HeldTurnBox(Aabb b) => $"({F(b.Min.X)}, {F(b.Min.Y)}, {F(b.Min.Z)})..({F(b.Max.X)}, {F(b.Max.Y)}, {F(b.Max.Z)})";
+        // 5a (the reviewer's fixture): N1 stored at identity, the direct controller. The slide's between-sample bound is
+        // 1.562713623046875 (100 u over 64 steps and the key reader's margin; S8-4f's keys), taken once for the point emitter's
+        // sweep and once for the system node's displacement: the origins reach x 3.12542724609375. The partner, a cube of half
+        // 0.5 at (300, 150, 0), is reached under the model's own reading: with N1 at y 150 it is 300 u along model x, which is
+        // (212.1, -212.1, 0) in the system's frame, inside the cube of 258.33. Before: the part's highest x is
+        // 3.12542724609375 + 258.3333435 = 261.4588 and the partner (from x 299.5) is never met. Expected, literally: met, and
+        // the highest x is the origins' plus the corner sphere 447.44647216796875, one float step up: 450.5719299316406.
+        Case(check, "S8-5a a local-space system stored at identity and held at 45 deg by a direct controller: the turbulence box is rotation-proof (highest x 450.5719), a cube at (300, 150, 0) met, not never", () =>
+        {
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false), 300, 150);
+            return (meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "450.5719299316406", detail);
+        });
+        // 5b (control, green before and after): the same system with N1 STORED at the held 45 deg, so the stored axes are the
+        // system's own and the box is rightly laid along them: (|cos| + |sin|) x 500 = 707.10675 u/s^2 on model x and y, 500 on
+        // z, so 365.3385 on x and y and 258.3333 on z. Expected, literally: met, and the part's digits below, the same before
+        // and after (the fix must not make this box rotation-proof: its x would go to 3.1254 + sqrt(2 x 365.3385^2 + 258.3333^2)).
+        Case(check, "S8-5b control: the same system stored at the held 45 deg: the box stays along the stored axes, digits unchanged, the cube at (300, 150, 0) met", () =>
+        {
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(true, false), 300, 150);
+            return (meets && r.Status == "uncertified" && part is { } p
+                    && HeldTurnBox(p) == "(-368.4639587402344, -366.9012451171875, -261.45880126953125)..(368.4639587402344, 768.4639892578125, 261.45880126953125)", detail);
+        });
+        // 5c: 5a with the NIF's own sequence in place of the direct controller (NifMotion.NodeSweep lists the key-time poses of
+        // every kind of source alike, so a sequence reaches the same line of One2). The sequence keys the rotation only, so
+        // nothing slides: the origins are the point (0, 0, 0). The partner, a cube of half 0.5 at (300, 0, 0), is
+        // (212.1, -212.1, 0) in the system's frame: reached. Before: the part's highest x is 258.3333740234375, never.
+        // Expected, literally: met, and the highest x is the corner sphere, one float step up: 447.4465026855469.
+        Case(check, "S8-5c the same system held at 45 deg by the NIF's own sequence: the turbulence box is rotation-proof (highest x 447.4465), a cube at (300, 0, 0) met, not never", () =>
+        {
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, true), 300, 0);
+            return (meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "447.4465026855469", detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

@@ -142,7 +142,9 @@ public static class MeshReach
     // reach_region_v31 (2026-12-12): one clock also means one time base and one "compute scaled time" flag (nif_motion_v15).
     // reach_region_v32 (2026-12-12): a mesh with a direct controller also holds the pose the file stores
     // (swept_sampled_certified_v17).
-    public const string PolicyVersion = "reach_region_v32";
+    // reach_region_v33 (2026-12-12): a moving particle system's offset box is rotation-proof also where a source holds the system's
+    // node at one rotation other than the stored one (the turbulence box was laid along the stored axes; review RS8-7-1, chunk S8-5).
+    public const string PolicyVersion = "reach_region_v33";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

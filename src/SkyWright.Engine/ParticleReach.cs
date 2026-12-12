@@ -288,11 +288,16 @@ public static class ParticleReach
             // reference pose included), not its stored scale
             if (!double.IsFinite(sw.Scale)) return Refuse(ScaleUnknown);
             sysScaleMoving = sw.Scale;
-            var st = rig.Model(ps, null, 0, false).T;
+            var stored = rig.Model(ps, null, 0, false); var st = stored.T;
             foreach (var x in sw.Xf) sysDisp = sysDisp.Add(x.T - st);
             sysDisp = new Aabb(new Vec3(sysDisp.Min.X - (float)sw.Widen, sysDisp.Min.Y - (float)sw.Widen, sysDisp.Min.Z - (float)sw.Widen),
                                new Vec3(sysDisp.Max.X + (float)sw.Widen, sysDisp.Max.Y + (float)sw.Widen, sysDisp.Max.Z + (float)sw.Widen), false);
-            moving = true; turns |= Turns(sw.Xf);
+            // S8-5 (review RS8-7-1): the stored rotation counts in the turn test. The turbulence box below is laid along the node's
+            // STORED rotation (psR), and the sweep lists the poses a source gives only: a source of any kind (a controller, a
+            // sequence, a clip, a reference pose) that holds the node at ONE rotation other than the stored one turned nothing
+            // in that list, and the box stayed along axes the system never has (258 u where 365 u is reached). The stored pose is
+            // listed last, so every pose is still compared with the first sampled one, as before, and the stored one as well
+            moving = true; turns |= Turns([.. sw.Xf, (stored.R, stored.S, stored.T)]);
             // S12b (review RS12-7), S12c (RS12b-1): a born particle's offset from the system origin moves with the system's frame (a turn,
             // a scale change, or a translation back after the birth: the displacement then ranges over the difference of the travel with
             // itself); the model holds that only for an emitter fixed in that frame, so any moving frame checks the emitter objects.
