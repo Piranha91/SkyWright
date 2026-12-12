@@ -2530,14 +2530,18 @@ static partial class MotionProof
                               + "last pose=(85.73651123046875, 49.50000762939453, -1)..(87.46856689453125, 50.50000762939453, 1) at gseq:GenSeqA@1, reason=", detail);
         });
 
-        // Brief test 7, rule 3's question: can an answer rest on a pose that never occurs, because a branch is held at its STORED
-        // pose while another is swept? Yes, when the stored pose is not one its own controller ever takes. The branch fixture with
-        // B stored at (0, 50, 0): B's controller runs from load and keeps it at y 100..200, so PartB is never at y 50. A cube of
-        // half 0.5 at (0, 50, 0) is 99 - 50.5 = 48.5 u from every pose of PartB and 49.5 - 1 = 48.5 u from every pose of PartA: the
-        // true answer is never. Every sample of A's sweep still poses PartB at its stored place, around the cube.
-        // 7a PINS WHAT THE CODE DOES TODAY, WHICH IS WRONG: a witness at ctl:A@0. It is a record of a known fault, not a wanted
-        // answer; whoever fixes it changes this expectation to never. The same holds on 947eac87: S8 did not introduce it.
-        Case(check, "S8-7a PIN OF A KNOWN FAULT: a branch held at a stored pose its controller never takes gives a witness there (the true answer is never)", () =>
+        // Brief test 7, rule 3's question: can an answer rest on a pose a branch's own controller never takes, because the branch
+        // is held at its STORED pose while another is swept? The branch fixture with B stored at (0, 50, 0): B's controller keeps
+        // it at y 100..200 at every key time, so PartB is at y 50 only in the stored pose. A cube of half 0.5 at (0, 50, 0) is
+        // 99 - 50.5 = 48.5 u from every key-time pose of PartB and 49.5 - 1 = 48.5 u from every pose of PartA. Every sample of
+        // A's sweep still poses PartB at its stored place, around the cube.
+        // Under S8-4 the stored pose is held as a rest pose until the game is measured, so `witness` is the intended answer. What
+        // is wrong is its label: the crossing is PartB at its stored place, which every sample of A's sweep holds, and it is
+        // reported as `ctl:A@0`, a key time. 7a PINS THAT LABEL AS THE CODE GIVES IT TODAY; THE LABEL IS THE KNOWN FAULT, the
+        // witness is not. Whoever fixes the attribution changes this expectation to a witness on `stored` at time 0 with
+        // SweptGeometry.ControllerRestLabel, never to `never` while the in-game question is open. The label was the same on
+        // 947eac87: S8 did not introduce it.
+        Case(check, "S8-7a PIN OF A KNOWN FAULT (label only): a crossing at a branch's stored place is reported as a key time of the other branch", () =>
         {
             var (d, detail) = Meet(BranchPair(new(0, 50, 0)), Cube(0, 50, 0, 0.5f));
             return (d.Decision == "witness" && d.AnimationId == "ctl:A" && d.Time == 0f, detail);
