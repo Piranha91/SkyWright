@@ -2396,6 +2396,40 @@ static partial class MotionProof
             return (d.Decision == "witness" && d.AnimationId == "ctl:BoneA+BoneB" && d.Time is >= 0.97f and <= 1f
                     && detail.Contains("last pose=(49, 49, 0)..(51, 51, 0) at ctl:BoneA+BoneB@1,"), detail);
         });
+
+        // ---- chunk S8-2: overlapping controllers on different clocks are refused ----
+        // The same two fixtures with the second controller running over key time 0..2 instead of 0..1 (its keys at 0 and 2, its
+        // stop time 2): the two loops have different lengths, the phase between them is free, and the files do not say which pose
+        // of one occurs with which pose of the other. Before S8-2 each was swept alone and the partner of 1a and 1d, which the two
+        // can reach together, read never. Expected, literally: refused, with the sentence a modder reads.
+        const string tail = " and each has its own animation, and the two animations have different lengths or timing, so SkyWright cannot tell "
+                          + "which of their poses occur together; check the object in game";
+        Case(check, "S8-2a parent and child with animations of different lengths: refused with the sentence naming both nodes, not never", () =>
+        {
+            var (d, detail) = Meet(ChainPair(childStop: 2), Cube(100, 100, 0, 0.5f));
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        Case(check, "S8-2b two bones of one skin with animations of different lengths: refused with the sentence naming the shape, not never", () =>
+        {
+            var (d, detail) = Meet(SkinPair(bStop: 2), Cube(50, 50, 0, 0.5f));
+            return (d.Decision == "refused" && d.Reason == "Nodes 'BoneA' and 'BoneB' both move the skinned shape 'Skin'" + tail, detail);
+        });
+        // 2c. A controller on the NIF's own root (review RS8-1-6). The model leaves the root's transform out (MotionRig.Model), so
+        // the root's controller poses no triangle and overlaps nothing; with rule 2 as first written it refused every keyed node
+        // of the file (two vanilla meshes the count did not predict). The chain fixture with the root, named "Top", sliding to
+        // (100, 0, 0) over 0..1 and N2 sliding to (0, 100, 0) over 0..2: the cube is at (0, 50t, 0), the root's slide not in the
+        // model. A cube of half 0.5 at (0, 100, 0) is cut from key time 1.97 (50t + 1 = 99.5). Expected, literally: two sources
+        // "ctl:Top" and "ctl:N2", not refused, a witness on ctl:N2 at a key time in 1.97..2.
+        Case(check, "S8-2c a controller on the NIF's root with another length than a child's: not refused (the root's motion is not in the model)", () =>
+        {
+            var f = Load(ChainNif(null, [("Part", "N2", Cube(0, 0, 0, 1), false)], []));
+            f.GetRootNodes().First().Name = new NiStringRef("Top");
+            Direct(f, "Top", SlideOver(1, new(100, 0, 0)));
+            Direct(f, "N2", SlideOver(2, new(0, 100, 0)), 2);
+            var (d, detail) = Meet(Save(f, "S8 root controller"), Cube(0, 100, 0, 0.5f));
+            return (d.Decision == "witness" && d.AnimationId == "ctl:N2" && d.Time is >= 1.97f and <= 2f
+                    && detail.Contains("sources=[ctl:Top, ctl:N2],"), detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

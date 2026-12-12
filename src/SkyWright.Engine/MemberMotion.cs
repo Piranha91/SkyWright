@@ -119,7 +119,8 @@ public static partial class MemberMotion
     // holding one bone at different scales is refused (nif_motion_v12).
     // member_motion_v14 (2026-12-12): direct controllers that overlap and share one clock are one source, posed together
     // (nif_motion_v13).
-    public const string PolicyVersion = "member_motion_v14";
+    // member_motion_v15 (2026-12-12): direct controllers that overlap and run on different clocks are refused (nif_motion_v14).
+    public const string PolicyVersion = "member_motion_v15";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

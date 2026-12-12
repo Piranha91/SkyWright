@@ -347,8 +347,8 @@ internal sealed class MotionRig
 /// some triangle's pose depends on both: one node is above the other in the node tree (the parts under the lower node are posed by
 /// both), or both are on the chains of bones of one skinned shape (a vertex weighted to both bones is posed by both). The skin
 /// test is by shape, not by vertex: two bones that weight separate parts of one shape still count. Motions that do not overlap
-/// pose disjoint sets of points. A node counts as under the NIF's root like any other, though the root's own transform is left
-/// out of the model.</summary>
+/// pose disjoint sets of points. A node with no parent (the NIF's root) overlaps nothing: its own transform is left out of the
+/// model (<see cref="MotionRig.Model"/>), so a controller on it poses no triangle (review RS8-1-6).</summary>
 internal sealed class MotionOverlap(MotionRig rig)
 {
     List<(string Shape, HashSet<NiAVObject> Nodes)>? skins;
@@ -357,6 +357,7 @@ internal sealed class MotionOverlap(MotionRig rig)
     /// skinned shape both move bones of (Lower null).</summary>
     public (NiAVObject? Lower, string? Skin)? Between(NiAVObject a, NiAVObject b)
     {
+        if (rig.Nif.GetParentNode(a) is null || rig.Nif.GetParentNode(b) is null) return null;   // the root's motion is not in the model
         if (rig.Chain(a).Any(n => ReferenceEquals(n, b))) return (a, null);
         if (rig.Chain(b).Any(n => ReferenceEquals(n, a))) return (b, null);
         skins ??= Skins();
@@ -440,7 +441,12 @@ public static partial class NifMotion
     // shape) and that run on one clock are ONE source that poses their nodes at the same key time; each was swept alone with the
     // other at its stored pose, which missed the poses they reach together and kept poses that never occur (swept finding 4;
     // chunk S8-1).
-    public const string PolicyVersion = "nif_motion_v13";
+    // nif_motion_v14 (2026-12-12): direct controllers whose motions overlap and that do NOT run on one clock are refused with a
+    // sentence naming the two nodes; each was swept alone with the other at its stored pose, and a place the two reach together
+    // read as never reached. No product of the two sweeps is taken. A controller on the NIF's root overlaps nothing, since the
+    // root's transform is not in the model, so it is neither merged (v13 merged it) nor a cause to refuse (swept finding 4;
+    // chunk S8-2, review RS8-1-6).
+    public const string PolicyVersion = "nif_motion_v14";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -774,8 +780,8 @@ public static partial class NifMotion
             return null;
         }
         var directRefusal = DirectControllers();
-        AddDirectSources(rig, direct, trigger);
-        if (directRefusal is not null) return directRefusal;
+        var clash = AddDirectSources(rig, direct, trigger);
+        if ((directRefusal ?? clash) is { } refusal) return refusal;   // a refusal the controllers' own reading gave comes first
         // poses
         foreach (var s in rig.Sources.Values)
         {
@@ -811,10 +817,14 @@ public static partial class NifMotion
     /// pose misses the poses they reach together. The controllers are grouped by overlap. A group whose controllers all run on one
     /// clock (<see cref="SameClock"/>) is ONE source, <c>ctl:&lt;node&gt;+&lt;node&gt;</c> in file order at its first node's
     /// place, that poses every node of the group at the same key time: exact, because they share the key time at every moment.
-    /// Every other controller is its own source, <c>ctl:&lt;node&gt;</c>, swept alone as before: one that overlaps no other (its
-    /// parts are posed by it alone), and one of a group that runs on more than one clock.</summary>
-    static void AddDirectSources(MotionRig rig, List<DirectController> direct, string trigger)
+    /// Every other controller is its own source, <c>ctl:&lt;node&gt;</c>: one that overlaps no other (its parts are posed by it
+    /// alone, so it is swept alone as before), and one of a group that runs on more than one clock. Such a group is REFUSED: the
+    /// phase between two clocks is free, the files do not say which pose of one occurs with which pose of the other, and no
+    /// product of the two sweeps is taken. Returns the refusal of the first such group in file order (<see cref="OverlapClash"/>),
+    /// or null; the group's controllers stay single sources, so the key evaluator stays inspectable.</summary>
+    static string? AddDirectSources(MotionRig rig, List<DirectController> direct, string trigger)
     {
+        string? clash = null;
         var overlap = new MotionOverlap(rig);
         var group = Enumerable.Range(0, direct.Count).ToArray();
         int Find(int i) { while (group[i] != i) i = group[i]; return i; }
@@ -826,6 +836,7 @@ public static partial class NifMotion
         {
             var members = groups[Find(i)];
             bool oneClock = members.All(m => SameClock(m.Controller, members[0].Controller));
+            if (clash is null && !oneClock) clash = OverlapClash(overlap, members);
             if (oneClock && !ReferenceEquals(members[0], direct[i])) continue;   // posed by its group's source, made at the group's first node
             var part = oneClock ? members : new List<DirectController> { direct[i] };
             var tc = direct[i].Controller;
@@ -837,6 +848,26 @@ public static partial class NifMotion
             foreach (var m in part) src.Data[m.Name] = m.Data;
             rig.Sources[src.Animation.Id] = src;
         }
+        return clash;
+    }
+
+    /// <summary>The refusal for a group of overlapping direct controllers that runs on more than one clock: one sentence naming
+    /// the first two of them, in file order, that overlap (<see cref="MotionOverlap.Between"/>) and are not on one clock
+    /// (<see cref="SameClock"/>). A group joined by overlap that is not on one clock always holds such a pair.</summary>
+    static string? OverlapClash(MotionOverlap overlap, List<DirectController> members)
+    {
+        const string tail = " and each has its own animation, and the two animations have different lengths or timing, so SkyWright cannot tell "
+                          + "which of their poses occur together; check the object in game";
+        for (int i = 0; i < members.Count; i++)
+            for (int j = i + 1; j < members.Count; j++)
+            {
+                var (a, b) = (members[i], members[j]);
+                if (SameClock(a.Controller, b.Controller) || overlap.Between(a.Node, b.Node) is not { } how) continue;
+                if (how.Skin is not null) return $"Nodes '{a.Name}' and '{b.Name}' both move the skinned shape '{how.Skin}'" + tail;
+                var (lower, upper) = ReferenceEquals(how.Lower, a.Node) ? (a, b) : (b, a);
+                return $"Node '{lower.Name}' sits under node '{upper.Name}' in the mesh" + tail;
+            }
+        return null;
     }
 
     static bool DiffersAtEnd(MotionRig rig, MotionSource open, MotionSource close)

@@ -84,7 +84,9 @@ public static partial class SweptGeometry
     // sources holding one bone at different scales is refused (nif_motion_v12).
     // swept_sampled_certified_v14 (2026-12-12): direct controllers that overlap and share one clock are one source, sampled
     // together (nif_motion_v13).
-    public const string PolicyVersion = "swept_sampled_certified_v14";
+    // swept_sampled_certified_v15 (2026-12-12): direct controllers that overlap and run on different clocks are refused
+    // (nif_motion_v14).
+    public const string PolicyVersion = "swept_sampled_certified_v15";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology
