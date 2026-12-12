@@ -18,7 +18,20 @@ public sealed record AnchorMotionResult(string Decision, string? Reason, string?
 
 public static class AnchorMotion
 {
-    public const string PolicyVersion = "anchor_body_swept_v1";
+    // anchor_body_swept_v2 (2026-12-12, review RB5-1; chunk B5b-2): where every sample is clear but the region's solidity
+    // cannot be told (parts swept apart, SweptGeometry.SolidUnknown) and the body's box meets the box of all the poses, the
+    // answer is cannot_tell with the region's sentence, not never: the parts may close around the body in a pose no sample
+    // holds. Both anchor routes (TestSwept, and MemberMotion.Decide with MemberPredicates.Anchor).
+    public const string PolicyVersion = "anchor_body_swept_v2";
+
+    /// <summary>The body's box when standing inside a closed shape counts as meeting it (MeshAnchor's rule: the middle of the
+    /// body's axis inside a closed component, and no half-space excluded): anchor ± radius in x and y, bottom to top in z.
+    /// Null when a half-space is excluded: MeshAnchor then never counts the body as inside, so no closed shape, in any
+    /// pose, changes the answer.</summary>
+    internal static MeshIntersection.SweptBox? InsideBox(Vector3 anchor, BodyExtent body, HalfSpace? exclude) =>
+        exclude is not null ? null
+        : new MeshIntersection.SweptBox((double)anchor.X - body.Radius, (double)anchor.Y - body.Radius, (double)anchor.Z + body.Bottom,
+              (double)anchor.X + body.Radius, (double)anchor.Y + body.Radius, (double)anchor.Z + body.Top);
 
     /// <summary>Test an anchor's body against a placed swept region.</summary>
     public static AnchorMotionResult TestSwept(SweptRegion placed, Vector3 anchor, BodyExtent body, HalfSpace? exclude = null)
@@ -40,6 +53,10 @@ public static class AnchorMotion
             if (margin <= 0) openWhy ??= $"{s.AnimationId}@{s.Time}: clearance {r.BodyClearance} not above the sample's displacement bound {s.Delta}";
             minMargin = Math.Min(minMargin, margin);
         }
+        // every sample is clear by its surfaces; but parts swept apart whose solidity cannot be told may close around the body
+        // in a pose no sample holds (SweptGeometry.SolidUnknown, ApartAt's box test): not a never
+        if (openWhy is null && InsideBox(anchor, body, exclude) is { } box && SweptGeometry.ApartAt(placed, box) is { } apart)
+            return new("cannot_tell", apart, null, null, minMargin == double.MaxValue ? null : minMargin, placed.Converged, placed.Samples.Count);
         if (openWhy is null)
             return new("never", null, null, null, minMargin == double.MaxValue ? null : minMargin, placed.Converged, placed.Samples.Count);
         return new("cannot_tell", openWhy, null, null, minMargin == double.MaxValue ? null : minMargin, placed.Converged, placed.Samples.Count);

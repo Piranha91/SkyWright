@@ -49,14 +49,9 @@ public static class MemberPredicates
         var probes = new SweptGeometry.ComponentProbes();
         int[]? partnerProbes = null;
         // the box of every pose given so far, each grown by its bound; a clearance says whether the partner's box meets it
-        // (MemberTest.Clear's reached: MemberMotion.Decide's rule for a member whose solidity cannot be told)
-        double lx = double.MaxValue, ly = double.MaxValue, lz = double.MaxValue, hx = double.MinValue, hy = double.MinValue, hz = double.MinValue;
-        bool Reached(Aabb s, double d)
-        {
-            lx = Math.Min(lx, s.Min.X - d); ly = Math.Min(ly, s.Min.Y - d); lz = Math.Min(lz, s.Min.Z - d);
-            hx = Math.Max(hx, s.Max.X + d); hy = Math.Max(hy, s.Max.Y + d); hz = Math.Max(hz, s.Max.Z + d);
-            return lx <= pBox.Max.X && pBox.Min.X <= hx && ly <= pBox.Max.Y && pBox.Min.Y <= hy && lz <= pBox.Max.Z && pBox.Min.Z <= hz;
-        }
+        // (SweptGeometry.PosesBox; MemberTest.Clear's reached: MemberMotion.Decide's rule for a member whose solidity cannot be told)
+        var all = new SweptGeometry.PosesBox();
+        var partnerBox = SweptGeometry.Box(pBox);
         return ((soup, tags, delta) =>
         {
             // the member's solidity is read once, from the first pose (every pose has the same triangles), as the swept region does
@@ -65,7 +60,7 @@ public static class MemberPredicates
             var (sd, _) = MeshSurface.Drawn(soup, tags);
             if (sd.TriangleCount == 0) return MemberTest.Clear(double.PositiveInfinity);
             var sBox = SpatialOverlap.SoupBounds(sd);
-            bool reached = Reached(SpatialOverlap.SoupBounds(soup), delta);
+            bool reached = all.Add(SweptGeometry.Box(SpatialOverlap.SoupBounds(soup)), delta).Meets(partnerBox);
             if (!Overlap(sBox, pBox, delta)) return MemberTest.Clear(Above(delta), reached);
             var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
             if (sMesh is not null && !MeshIntersection.MeshesWithin(sMesh, pMesh, delta))
@@ -97,19 +92,25 @@ public static class MemberPredicates
     }
 
     /// <summary>An actor's body at an anchor against a posed member (MeshAnchor's body reading): crosses when an opaque surface
-    /// meets the body, clear by the body's clearance less a rounding allowance, open when the reading is undecided.</summary>
+    /// meets the body, clear by the body's clearance less a rounding allowance, open when the reading is undecided. A
+    /// clearance says whether the body could stand inside a solid the member's parts close into in a pose not given
+    /// (AnchorMotion.InsideBox against SweptGeometry.PosesBox; MemberTest.Clear's reached).</summary>
     public static MemberPredicate Anchor(Vector3 anchor, BodyExtent body, HalfSpace? exclude, MemberCapture capture)
     {
         double tol = 1e-6 * (1 + Math.Abs(anchor.X) + Math.Abs(anchor.Y) + Math.Abs(anchor.Z));
+        var all = new SweptGeometry.PosesBox();
+        var inside = AnchorMotion.InsideBox(anchor, body, exclude);
         return (soup, tags, delta) =>
         {
+            all.Add(SweptGeometry.Box(soup), delta);
             var r = MeshAnchor.Test(soup, tags, anchor, body, exclude);
             if (r.Decision == "meets") { capture.WitnessReason = r.Reason; return MemberTest.Crosses(); }
             if (r.Decision == "undecided") return MemberTest.Open;
-            if (r.BodyClearance is not { } cl) return MemberTest.Clear(double.PositiveInfinity);   // no opaque surface at all
+            bool reached = inside is { } box && all.Meets(box);
+            if (r.BodyClearance is not { } cl) return MemberTest.Clear(double.PositiveInfinity, reached);   // no opaque surface at all
             double margin = cl - delta - tol;
             if (margin > 0) capture.MinMargin = capture.MinMargin is { } m ? Math.Min(m, margin) : margin;   // a pose cleared by its bound
-            return MemberTest.Clear(cl - tol);
+            return MemberTest.Clear(cl - tol, reached);
         };
     }
 

@@ -3413,6 +3413,85 @@ static partial class MotionProof
             return (d.Decision == "witness" && d.AnimationA == "ctl:C" && d.TimeA == 0f && d.PoseB == "ctl:N@end"
                     && d.Reason == independent + "; B rests at its held pose 'ctl:N@end' while A plays ctl:C", detail);
         });
+
+        // ---- B5b-2 (review RB5-1): an anchor inside a shape split across clocks is "cannot tell", not never ----
+        // The reviewer's fixture FA: a cube of half 10 in two shapes, "Walls" (five faces) on node A and "Lid" (the sixth) on
+        // node B. Both nodes are stored at x = 40 and both direct controllers hold them at the origin; A's runs on clock 0..1,
+        // B's on clock 0..2 (joint: both shapes on one node J, stored at x = 40, one controller). In game both controllers hold
+        // their parts at the origin, so the closed cube stands there. The body (12 u tall, radius 2) stands at (0, 0, -6): its
+        // axis runs z -4..4 on the line x = y = 0, wholly inside the cube and 6 u or more from every face. Swept apart, no
+        // sample holds the cube closed: A's samples hold the lid at x = 40, B's the walls at x = 40, and neither part is closed
+        // alone, so no sample counts the body as inside, and each sample's surfaces are 4 u or more from it.
+        // faces first..first+count-1 of a Box soup (six faces of two triangles each), on their own vertices
+        static TriangleSoup Faces(TriangleSoup c, int first, int count)
+        {
+            var idx = c.Indices.Skip(first * 6).Take(count * 6).ToArray();
+            var used = idx.Distinct().OrderBy(i => i).ToList();
+            return new TriangleSoup(used.Select(i => c.Vertices[i]).ToArray(), idx.Select(i => used.IndexOf(i)).ToArray());
+        }
+        static byte[] SplitCube(bool joint)
+        {
+            var f = Bare(out var root);
+            var cube = Cube(0, 0, 0, 10);
+            var walls = Shape("Walls", Faces(cube, 1, 5)); var lid = Shape("Lid", Faces(cube, 0, 1));
+            if (joint)
+            {
+                var j = Under(f, root, "J", new(40, 0, 0));
+                j.Children.AddBlockRef(f.AddBlock(walls)); j.Children.AddBlockRef(f.AddBlock(lid));
+                DirectOn(f, j, Keys01(default, default));
+            }
+            else
+            {
+                var a = Under(f, root, "A", new(40, 0, 0)); var b = Under(f, root, "B", new(40, 0, 0));
+                a.Children.AddBlockRef(f.AddBlock(walls)); b.Children.AddBlockRef(f.AddBlock(lid));
+                DirectOn(f, a, Keys01(default, default));
+                DirectOn(f, b, Keys01(default, default), 2);
+            }
+            return Save(f, "B5b split cube");
+        }
+        // the two anchor routes contactprobe uses, through the real path: the member's Region then AnchorMotion.TestSwept (a
+        // clip-only member), and MemberMotion.Decide with MemberPredicates.Anchor (the member decision)
+        (AnchorMotionResult Swept, MemberDecision Decide, string Detail) AnchorBoth(byte[] nif, Vector3 anchor)
+        {
+            var model = MemberMotion.Read(nif, null, null);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep());
+            var a = AnchorMotion.TestSwept(region, anchor, tallBody);
+            var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), MemberPredicates.Anchor(anchor, tallBody, null, new MemberCapture()));
+            return (a, d, $"sources=[{string.Join(", ", model.Motion?.Animations.Select(x => x.Id) ?? [])}], solidUnknown={(region.SolidUnknown is null ? "no" : "yes")}, "
+                          + $"anchorSwept={a.Decision} {a.AnimationId}@{T(a.Time)} margin={(a.Margin is { } m ? F(m) : "-")} reason=[{a.Reason}], "
+                          + $"decide={d.Decision} {d.AnimationId}@{T(d.Time)} reason=[{d.Reason}]");
+        }
+        // 2a. The split cube on two clocks, the body inside. Expected, literally: AnchorMotion.TestSwept answers cannot_tell
+        // and its reason is the sentence. Before: never (margin 3.9998...).
+        Case(check, "B5b-2a an anchor inside a cube split across two clocks, by the region: cannot tell, with the sentence; not never", () =>
+        {
+            var r = AnchorBoth(SplitCube(false), new Vector3(0, 0, -6));
+            return (r.Swept.Decision == "cannot_tell" && r.Swept.Reason == apartSentence, r.Detail);
+        });
+        // 2b. The same through MemberMotion.Decide. Expected, literally: cannot_tell and the sentence. Before: never.
+        Case(check, "B5b-2b an anchor inside a cube split across two clocks, by the member decision: cannot tell, with the sentence; not never", () =>
+        {
+            var r = AnchorBoth(SplitCube(false), new Vector3(0, 0, -6));
+            return (r.Decide.Decision == "cannot_tell" && r.Decide.Reason == apartSentence, r.Detail);
+        });
+        // 2c (control, green before and after, the same digits in the detail): the same cube on ONE node with one controller:
+        // every key-time sample is the closed cube at the origin. Expected, unchanged: a witness on ctl:J at key time 0 on both
+        // routes, the region's reason "the body lies inside a closed component".
+        Case(check, "B5b-2c control: an anchor inside the same cube on one node: a witness on ctl:J on both routes, unchanged", () =>
+        {
+            var r = AnchorBoth(SplitCube(true), new Vector3(0, 0, -6));
+            return (r.Swept.Decision == "witness" && r.Swept.AnimationId == "ctl:J" && r.Swept.Time == 0f && r.Swept.Reason == "the body lies inside a closed component"
+                    && r.Decide.Decision == "witness" && r.Decide.AnimationId == "ctl:J" && r.Decide.Time == 0f, r.Detail);
+        });
+        // 2d (control, green before and after, the same digits in the detail): the split cube on two clocks, the body at
+        // (500, 0, -6). No pose of either part comes within 440 u of it (the parts stay within x -10..50), so it is outside any
+        // solid they close into. Expected, unchanged: never on both routes. What cannot be told is confined to a body whose
+        // box meets the box of the poses.
+        Case(check, "B5b-2d control: an anchor far from the cube split across two clocks: never on both routes, unchanged", () =>
+        {
+            var r = AnchorBoth(SplitCube(false), new Vector3(500, 0, -6));
+            return (r.Swept.Decision == "never" && r.Decide.Decision == "never", r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

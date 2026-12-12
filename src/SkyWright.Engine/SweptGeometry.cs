@@ -269,20 +269,34 @@ public static partial class SweptGeometry
         return null;
     }
 
+    /// <summary>THE BOX OF ALL POSES (review RB5-9; chunk B5b-2): the one owner of "the partner's box meets the box of all the
+    /// poses, each grown by its bound". Parts swept apart, wherever they are together, lie inside that box, so a partner
+    /// outside it is outside any solid they close into. <see cref="ApartAt"/> asks it of a region's samples;
+    /// MemberPredicates.Contact and MemberPredicates.Anchor of the poses MemberMotion.Decide has given so far.</summary>
+    internal sealed class PosesBox
+    {
+        double lx = double.MaxValue, ly = double.MaxValue, lz = double.MaxValue, hx = double.MinValue, hy = double.MinValue, hz = double.MinValue;
+
+        /// <summary>Take in a pose's box, grown by the pose's bound.</summary>
+        public PosesBox Add(MeshIntersection.SweptBox pose, double delta)
+        {
+            lx = Math.Min(lx, pose.MinX - delta); ly = Math.Min(ly, pose.MinY - delta); lz = Math.Min(lz, pose.MinZ - delta);
+            hx = Math.Max(hx, pose.MaxX + delta); hy = Math.Max(hy, pose.MaxY + delta); hz = Math.Max(hz, pose.MaxZ + delta);
+            return this;
+        }
+
+        /// <summary>Whether the partner's box, grown by <paramref name="grow"/>, meets the box of the poses taken in.</summary>
+        public bool Meets(MeshIntersection.SweptBox partner, double grow = 0) => Overlap(new MeshIntersection.SweptBox(lx, ly, lz, hx, hy, hz), partner, grow);
+    }
+
     /// <summary>The sentence when the region's solidity cannot be told (<see cref="SolidUnknown"/>) and the partner's box meets
-    /// the box of all the region's samples, each grown by its bound: the parts, wherever they are together, lie inside that
-    /// box, so a partner outside it is outside any solid they close into. Null otherwise.</summary>
-    static string? ApartAt(SweptRegion moving, MeshIntersection.SweptBox partner, double grow = 0)
+    /// the box of all the region's samples, each grown by its bound (<see cref="PosesBox"/>). Null otherwise.</summary>
+    internal static string? ApartAt(SweptRegion moving, MeshIntersection.SweptBox partner, double grow = 0)
     {
         if (moving.SolidUnknown is null || moving.Samples.Count == 0) return null;
-        double lx = double.MaxValue, ly = double.MaxValue, lz = double.MaxValue, hx = double.MinValue, hy = double.MinValue, hz = double.MinValue;
-        foreach (var s in moving.Samples)
-        {
-            var b = Box(s.Soup);
-            lx = Math.Min(lx, b.MinX - s.Delta); ly = Math.Min(ly, b.MinY - s.Delta); lz = Math.Min(lz, b.MinZ - s.Delta);
-            hx = Math.Max(hx, b.MaxX + s.Delta); hy = Math.Max(hy, b.MaxY + s.Delta); hz = Math.Max(hz, b.MaxZ + s.Delta);
-        }
-        return Overlap(new MeshIntersection.SweptBox(lx, ly, lz, hx, hy, hz), partner, grow) ? moving.SolidUnknown : null;
+        var all = new PosesBox();
+        foreach (var s in moving.Samples) all.Add(Box(s.Soup), s.Delta);
+        return all.Meets(partner, grow) ? moving.SolidUnknown : null;
     }
 
     /// <summary>Each sample of <see cref="Build"/>, placed as <see cref="Place"/> places it, reduced to its bounds and its scaled
@@ -401,12 +415,13 @@ public static partial class SweptGeometry
     static string Label(SweptRegion r, string id) =>
         r.Animations.FirstOrDefault(a => a.Id == id) is { } a ? $"{a.Id} {a.Cycle} {a.Trigger}" : id;
 
-    static MeshIntersection.SweptBox Box(TriangleSoup s)
+    internal static MeshIntersection.SweptBox Box(TriangleSoup s)
     {
         var lo = s.Vertices.Aggregate(new Vector3(float.MaxValue), Vector3.Min);
         var hi = s.Vertices.Aggregate(new Vector3(float.MinValue), Vector3.Max);
         return new(lo.X, lo.Y, lo.Z, hi.X, hi.Y, hi.Z);
     }
+    internal static MeshIntersection.SweptBox Box(Aabb b) => new(b.Min.X, b.Min.Y, b.Min.Z, b.Max.X, b.Max.Y, b.Max.Z);
     static bool Overlap(MeshIntersection.SweptBox a, MeshIntersection.SweptBox b, double grow) =>
         a.MinX - grow <= b.MaxX && b.MinX <= a.MaxX + grow && a.MinY - grow <= b.MaxY && b.MinY <= a.MaxY + grow && a.MinZ - grow <= b.MaxZ && b.MinZ <= a.MaxZ + grow;
 
