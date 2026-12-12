@@ -17,8 +17,10 @@ namespace RunControl;
 /// added to the command line the controller built (the app passes neither; its allowance is occlprobe's default 120 s);
 /// and the app's Stop (workbench ProbeRuns.Abort) is stood in for by the app's own mark (StopMarks.Write) followed by
 /// Process.Kill on the whole tree of the running occlprobe, found by its program path, as the app does by its run record.
-/// Not reachable here: a first search stopped by its time allowance after its scope (a checkpoint of saved work), so a
-/// continuation that ends with exit 4 and one that refuses changed inputs with exit 6 are not exercised.</summary>
+/// A first search stopped by its time allowance after its scope cannot be timed reliably on this fixture, so saved work
+/// comes from occlprobe's test aid --stop-after-pairs (O7b-1), also added to the controller's command line: with it, a
+/// continuation that ends with exit 4 (its earlier results kept) and one that refuses changed inputs with exit 6 (a
+/// plugin's bytes, a saved mesh added) are exercised (O7b-2).</summary>
 internal static partial class SelfTestOcclusion
 {
     sealed class RealRun : IDisposable
@@ -88,16 +90,19 @@ internal static partial class SelfTestOcclusion
 
         /// <summary>The world of occlprobe's directed self-test (OcclDirectedSearchSelfTest.Live): a master holding the
         /// occlusion plane marker, and Search.esp with one exterior cell holding a box plane and two objects whose meshes
-        /// (meshes\search\2304.nif and 2305.nif) are not there. Written into the game's Data folder; the paths in load order.</summary>
-        static string[] WriteWorld(string data)
+        /// (meshes\search\2304.nif and 2305.nif) are not there. Written into the game's Data folder; the paths in load order.
+        /// With <paramref name="author"/>, only Search.esp is written again, the same world under that author: a valid
+        /// plugin whose bytes differ.</summary>
+        static string[] WriteWorld(string data, string? author = null)
         {
             Directory.CreateDirectory(data);
             const Sk.SkyrimRelease release = Sk.SkyrimRelease.SkyrimSE;
             var master = new Sk.SkyrimMod(new ModKey("Skyrim", ModType.Master), release);
             master.Statics.Add(new Sk.Static(OcclusionVersion.PlaneMarker, release));
             string masterPath = Path.Combine(data, "Skyrim.esm");
-            master.BeginWrite.ToPath(masterPath).WithLoadOrder(Array.Empty<Sk.ISkyrimModGetter>()).NoCheckIfLowerRangeDisallowed().Write();
+            if (author is null) master.BeginWrite.ToPath(masterPath).WithLoadOrder(Array.Empty<Sk.ISkyrimModGetter>()).NoCheckIfLowerRangeDisallowed().Write();
             var mod = new Sk.SkyrimMod(new ModKey("Search", ModType.Plugin), release);
+            if (author is not null) mod.ModHeader.Author = author;
             FormKey K(uint key) => new(mod.ModKey, key);
             var ground = new Sk.Cell(K(0x801), release) { Grid = new Sk.CellGrid { Point = new(0, 0) } };
             var plane = new Sk.PlacedObject(K(0x810), release) { Placement = new Sk.Placement { Position = new(1000, 1000, 500) },
@@ -126,8 +131,8 @@ internal static partial class SelfTestOcclusion
         /// (seconds) when given and this fixture's world-read folder added, launched by the executor's own RunChild through
         /// the real child runner. With <paramref name="stop"/>, the app's Stop is made while the program runs: the mark,
         /// then the program's whole tree killed. <paramref name="killed"/>: whether the program was found running and killed; false when
-        /// it was not found running.</summary>
-        internal PyDict? Segment(bool resume, string? allowance, bool stop, out bool killed)
+        /// it was not found running. <paramref name="more"/>: further test-aid arguments added to the command line.</summary>
+        internal PyDict? Segment(bool resume, string? allowance, bool stop, out bool killed, params string[] more)
         {
             var ex = new Executor(Run, Plan, Ledger, resume);
             List<string>? args = null, outputs = null;
@@ -136,6 +141,7 @@ internal static partial class SelfTestOcclusion
                 throw new InvalidOperationException("the controller launched nothing: " + PyJson.Dumps(Ledger.Entry(OcclusionRun.Id, "baseline", null)));
             args.AddRange(["--world-read-cache", Cache]);
             if (allowance is not null) args.AddRange(["--allowance-seconds", allowance]);
+            args.AddRange(more);
             using var done = new CancellationTokenSource();
             var killer = stop ? Task.Run(() => StopWhileRunning(Checkout.Program("occlprobe"), Store, DateTime.Now.AddSeconds(-1), done.Token)) : null;
             try { return ex.RunChild(Check, Arm, null, args, outputs); }
@@ -168,7 +174,10 @@ internal static partial class SelfTestOcclusion
             return false;
         }
 
-        internal PyDict Entry() => Ledger.Entry(OcclusionRun.Id, "baseline", null)!;
+        /// <summary>Search.esp written again as a valid plugin whose bytes differ (another author).</summary>
+        internal void RewritePlugin() => WriteWorld(Path.Combine(Root, "game", "Data"), "changed after the first search");
+
+        internal PyDict Entry() =>Ledger.Entry(OcclusionRun.Id, "baseline", null)!;
         internal PyDict Own() => PyJson.LoadEvalFile(Path.Combine(Run, "receipts", RealKey + ".json")) as PyDict ?? new PyDict();
         internal string Masked(string text) => text.Replace(Root, "<fixture>");
 
@@ -223,6 +232,46 @@ internal static partial class SelfTestOcclusion
         return receipt!;
     }
 
+    const string StoppedAfterOne = "stopped after 1 pair(s) because --stop-after-pairs asked it to (a test aid; no allowance was spent)";
+    const string OtherInputsSentence = "the load order, the mods or SkyWright itself changed since the check's earlier results, so it cannot go on from them; a new search is needed";
+
+    /// <summary>The checkpoint file a receipt's result names.</summary>
+    static string CheckpointOf(RealRun r, PyDict receipt)
+    {
+        string primary = PyPath.Join(r.Run, Ev.Str(PyValue.Dict(Ev.Items(receipt.Get("outputs")).First())["path"]));
+        return OcclusionCheckReport.Read(primary).Checkpoint is { } c ? OcclusionCheckReport.ResolveArtifact(primary, c) : "";
+    }
+
+    /// <summary>A first search stopped by occlprobe's test aid after one of the fixture's two pairs (exit 3, accepted, one
+    /// pair saved to continue from), checked against its literal record; the receipt of it.</summary>
+    static PyDict FirstOnePair(RealRun r, out string? unmet)
+    {
+        var receipt = r.Segment(false, null, false, out _, "--stop-after-pairs", "1");
+        var s = Seen(r, receipt);
+        var got = (Exit: s.Exit, s.Accepted, s.Status, s.Continues, s.Stop, Finished: s.Coverage.GeometrySearchFinished,
+            Completed: s.Coverage.CompletedPairs, Potential: s.Coverage.PotentialPairs, Cause: r.Entry().Get("cause") as string ?? "(none)",
+            Saved: PairLines(r, receipt!).Length);
+        var want = (Exit: (long?)3, Accepted: true, Status: "completed", Continues: true, Stop: StoppedAfterOne, Finished: false,
+            Completed: 1L, Potential: (long?)2, Cause: "(none)", Saved: 1);
+        unmet = got == want ? null : $"the first search stopped after one pair: got {got}, expected {want}";
+        return receipt!;
+    }
+
+    /// <summary>A continuation that refused its earlier results as made from other inputs (occlprobe's exit 6): its record,
+    /// against the first search's receipt.</summary>
+    static string? RefusedOtherInputs(RealRun r, PyDict first, PyDict? refused)
+    {
+        var entry = r.Entry(); var own = r.Own();
+        var got = (Exit: refused?.Get("exitCode") as long?, Status: Ev.Str(entry.Get("status")),
+            OwnReceipt: Ev.Eq(own.Get("receiptId"), first.Get("receiptId")), OwnAccepted: PyValue.Truthy(Ev.OrEmpty(own.Get("validation")).Get("accepted")),
+            EntryIsThisRun: refused is not null && Ev.Eq(entry.Get("receiptId"), refused.Get("receiptId")), Stop: entry.Get(OcclusionRun.StoppedKey) is PyDict,
+            Cause: entry.Get("cause") as string ?? "(none)", Detail: entry.Get("detail") as string ?? "(none)");
+        var want = (Exit: (long?)6, Status: "rejected(occlusion-inputs-changed)", OwnReceipt: false, OwnAccepted: false, EntryIsThisRun: true, Stop: false,
+            Cause: "occlusion-inputs-changed", Detail: OtherInputsSentence);
+        string said = refused?.Get("log") is string log && File.Exists(PyPath.Join(r.Run, log)) ? r.Masked(File.ReadAllText(PyPath.Join(r.Run, log)).Trim()) : "(no log)";
+        return got == want ? null : $"got {got}, expected {want}; occlprobe said: {said}";
+    }
+
     static void RealCases(Action<string, Func<string?>> Case)
     {
         string probe = Checkout.Program("occlprobe");
@@ -246,6 +295,80 @@ internal static partial class SelfTestOcclusion
             string[] mine = PairLines(r, last!), theirs = PairLines(whole, oracle!);
             return mine.Length == 2 && mine.SequenceEqual(theirs) ? null
                 : $"the continued search committed {mine.Length} pair(s), the uninterrupted one {theirs.Length}; they differ: {string.Join(" | ", mine)} vs {string.Join(" | ", theirs)}";
+        });
+
+        // O7b-2: saved work from the test aid --stop-after-pairs 1 (exit 3, one of two pairs saved)
+        Case("occlusion, real occlprobe: a check stopped with saved work, continued once to a stop that keeps it (exit 4), then to the end, is accepted and equals an uninterrupted search", () =>
+        {
+            if (!File.Exists(probe)) return missing;
+            using var whole = new RealRun();
+            var oracle = whole.Segment(false, null, false, out _);
+            var wantWhole = new RealSegment(0, true, "completed", false, "finite search completed", "directed pairs", Searched);
+            if (Seen(whole, oracle) is var w && w != wantWhole) return $"the uninterrupted search: got {w}, expected {wantWhole}";
+            using var r = new RealRun();
+            var first = FirstOnePair(r, out string? unmet);
+            if (unmet is not null) return unmet;
+            string checkpoint = CheckpointOf(r, first);
+            byte[] before = File.ReadAllBytes(checkpoint);
+            Revalidate.Run(r.Run, r.Plan, r.Ledger);
+            if (Ev.Str(r.Entry().Get("status")) is var planned && planned != "planned") return $"the first resume left the entry {planned}, not planned";
+            // the continuation stopped before it had its one saved pair back
+            var attempt = r.Segment(true, null, false, out _, "--stop-after-pairs", "0");
+            var entry = r.Entry(); var own = r.Own(); var stop = entry.Get(OcclusionRun.StoppedKey) as PyDict;
+            var got = (Exit: attempt?.Get("exitCode") as long?, Attempt: Ev.OrEmpty(attempt?.Get("result")).Get("execution") as string ?? "(none)",
+                Status: Ev.Str(entry.Get("status")), EntryReceipt: Ev.Eq(entry.Get("receiptId"), first.Get("receiptId")),
+                OwnReceipt: Ev.Eq(own.Get("receiptId"), first.Get("receiptId")), OwnAccepted: PyValue.Truthy(Ev.OrEmpty(own.Get("validation")).Get("accepted")),
+                Marker: Ev.Eq(entry.Get(OcclusionRun.ContinuationKey), first.Get(OcclusionRun.ContinuationKey)),
+                Cause: entry.Get("cause") as string ?? "(none)", StopCause: stop?.Get("cause") as string ?? "(none)",
+                Detail: entry.Get("detail") as string ?? "(none)", Unchanged: before.SequenceEqual(File.ReadAllBytes(checkpoint)));
+            var want = (Exit: (long?)4, Attempt: "rejected(occlusion-stopped-kept)", Status: "reused", EntryReceipt: true, OwnReceipt: true, OwnAccepted: true,
+                Marker: true, Cause: "(none)", StopCause: "occlusion-stopped-kept",
+                Detail: "the check stopped before it had its earlier results back; they are kept, and continuing the check picks them up", Unchanged: true);
+            if (got != want) return $"the continuation that stopped: got {got}, expected {want}";
+            Revalidate.Run(r.Run, r.Plan, r.Ledger);
+            if (Ev.Str(r.Entry().Get("status")) is var again && again != "planned") return $"the second resume left the entry {again}, not planned";
+            var last = r.Segment(true, null, false, out _);
+            var end = Seen(r, last);
+            string endCause = r.Entry().Get("cause") as string ?? "(none)";
+            if (end != wantWhole || endCause != "(none)") return $"the search continued to the end: got {end} with cause {endCause}, expected {wantWhole} with cause (none)";
+            string[] mine = PairLines(r, last!), theirs = PairLines(whole, oracle!);
+            return mine.Length == 2 && mine.SequenceEqual(theirs) ? null
+                : $"the continued search committed {mine.Length} pair(s), the uninterrupted one {theirs.Length}; they differ: {string.Join(" | ", mine)} vs {string.Join(" | ", theirs)}";
+        });
+        Case("occlusion, real occlprobe: a check stopped with saved work, continued after its plugin was rewritten as a valid plugin with other bytes, keeps nothing and says the inputs changed", () =>
+        {
+            if (!File.Exists(probe)) return missing;
+            using var r = new RealRun();
+            var first = FirstOnePair(r, out string? unmet);
+            if (unmet is not null) return unmet;
+            string was = ConfigurationIdentity.Sha256File(r.Plugin);
+            r.RewritePlugin();
+            if (ConfigurationIdentity.Sha256File(r.Plugin) == was) return "rewriting Search.esp under another author left its bytes the same";
+            Revalidate.Run(r.Run, r.Plan, r.Ledger);
+            string revalidated = r.Masked(Ev.Str(r.Entry().Get("status")));
+            const string invalidated = "invalidated(plugin Search.esp changed on disk at <fixture>\\game\\Data\\Search.esp)";
+            if (revalidated != invalidated) return $"the resume's own re-check left the entry {revalidated}, not {invalidated}";
+            return RefusedOtherInputs(r, first, r.Segment(true, null, false, out _));
+        });
+        Case("occlusion, real occlprobe: a check stopped with saved work, continued after a mesh it read was added, keeps nothing and says the inputs changed", () =>
+        {
+            if (!File.Exists(probe)) return missing;
+            using var r = new RealRun();
+            var first = FirstOnePair(r, out string? unmet);
+            if (unmet is not null) return unmet;
+            // the premise: the saved work records the fixture's missing mesh as an input it read
+            const string mesh = "meshes\\search\\2304.nif";
+            var assets = File.ReadLines(CheckpointOf(r, first)).Select(l => System.Text.Json.JsonDocument.Parse(l).RootElement)
+                .Where(e => e.GetProperty("kind").GetString() == "asset").Select(e => e.GetProperty("value").GetRawText()).ToArray();
+            if (!assets.Any(a => System.Text.Json.JsonDocument.Parse(a).RootElement.TryGetProperty("mesh", out var m)
+                    && string.Equals(m.GetString()?.Replace('/', '\\'), mesh, StringComparison.OrdinalIgnoreCase)))
+                return $"premise not met: the one-pair checkpoint records no asset {mesh}; its asset lines: {(assets.Length == 0 ? "(none)" : string.Join(" | ", assets))}";
+            string added = Path.Combine(r.Root, "game", "Data", mesh);
+            Directory.CreateDirectory(Path.GetDirectoryName(added)!);
+            File.WriteAllText(added, "a mesh added after the first search");
+            Revalidate.Run(r.Run, r.Plan, r.Ledger);
+            if (Ev.Str(r.Entry().Get("status")) is var planned && planned != "planned") return $"the resume's own re-check left the entry {planned}, not planned";
+            return RefusedOtherInputs(r, first, r.Segment(true, null, false, out _));
         });
 
         // cases 3 and 5 share one run: the bundle is made from the folder the Stop left
