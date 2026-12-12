@@ -273,10 +273,10 @@ internal sealed class RecordConflictState
             int taken = total - notTaken.Count - left.Count;
             var leftNames = left.Distinct().Select(p => "the " + RecordConflictNames.Name(p).ToLowerInvariant()).ToList();
             bool one = leftNames.Count == 1;
-            return $"Made {plugin} the winner for {taken} of {total} {(total == 1 ? "property" : "properties")}"
+            return $"Chose {plugin} for {taken} of {total} {(total == 1 ? "property" : "properties")}"
                    + (notTaken.Count == 0 ? "" : $"; not taken: {string.Join("; ", notTaken)}")
-                   + (leftNames.Count == 0 ? "" : $"; {Join(leftNames)} {(one ? "was" : "were")} left as the game shows {(one ? "it" : "them")}: "
-                                                  + $"take {(one ? "it" : "each")} on {(one ? "its" : "their")} own row if you mean to")
+                   + (leftNames.Count == 0 ? "" : $". Kept {Join(leftNames)} at the pre-patch {(one ? "value" : "values")}. To change {(one ? "it" : "them")}, "
+                                                  + $"choose the value on {(one ? "its row" : "each row")}")
                    + ".";
         }
     }
@@ -378,7 +378,7 @@ internal sealed class RecordConflictState
         {
             if (ReadOnlyWhy is { } ro) return ro;   // nothing here is written: never "can be written with these values"
             int c = Rows.Count(r => r.Conflict), u = Rows.Count(r => r.Undecided && !r.Conflict), w = CannotWriteRows, n = OpenValues;
-            if (n == 0) return "No conflicts are open: the patch can be written with these values.";
+            if (n == 0) return "No unresolved values in this record.";
             var parts = new List<string>();
             if (c > 0) parts.Add(c == 1 ? "1 conflict is open" : $"{c} conflicts are open");
             if (u > 0) parts.Add(u == 1 ? "1 value could not be read" : $"{u} values could not be read");

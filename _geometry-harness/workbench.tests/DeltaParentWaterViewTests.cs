@@ -70,7 +70,7 @@ public sealed partial class DeltaParentTests
         var said = s.TakeAll("WaterMod.esp");
         Assert.DoesNotContain(s.Takes, t => t.Property == "WaterHeight");
         Assert.Equal((PatchFrom.Change, "Fix.esp"), (Water(s).Patch.From, Water(s).Patch.Plugin));
-        Assert.Contains("the water height was left as the game shows it: take it on its own row if you mean to", said);
+        Assert.Contains("Kept the water height at the pre-patch value. To change it, choose the value on its row.", said);
     }
 
     /// <summary>The final contract, mixed: Other's change is live, WaterMod's was replaced by Fix knowing it. The row is held
@@ -103,7 +103,7 @@ public sealed partial class DeltaParentTests
         var texts = Texts(s);
         Assert.DoesNotContain("Unaware.esp's change", texts);
         Assert.Single(texts, t => t == RecordConflictView.HeldBackTag);   // the legend's only: no row is tagged
-        Assert.Contains("as the game shows it: Unaware.esp", texts);
+        Assert.Contains("Keeps the value from Unaware.esp", texts);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed partial class DeltaParentTests
         Assert.Contains(s.Shown, r => r.Property == "WaterHeight");   // under "Rows that differ"
         Assert.Equal(0, s.OpenValues);                                 // the count beside Write patch and the badge: nothing to choose
         Assert.Equal(0, s.OpenConflicts);
-        Assert.Contains("No conflicts are open", s.OpenSentence);
+        Assert.Contains("No unresolved values in this record.", s.OpenSentence);
     }
 
     [Fact]
@@ -168,11 +168,20 @@ public sealed partial class DeltaParentTests
             host.Measure(new System.Windows.Size(width, 1400)); host.Arrange(new System.Windows.Rect(0, 0, width, 1400)); host.UpdateLayout();
             int patchCol = s.Plugins.Count + 1;
             var grid = All(host).OfType<System.Windows.Controls.Grid>().First(g => g.ColumnDefinitions.Count == patchCol + 1);
+            var scroll = All(host).OfType<System.Windows.Controls.ScrollViewer>().Single(v => ReferenceEquals(v.Content, grid));
+            if (grid.MinWidth > width)
+            {
+                Assert.True(scroll.ScrollableWidth > 0);
+                scroll.ScrollToRightEnd();
+                host.UpdateLayout();
+                Assert.True(scroll.HorizontalOffset > 0);
+                Assert.InRange(grid.TranslatePoint(new System.Windows.Point(grid.ActualWidth, 0), scroll).X, 0, scroll.ActualWidth + 1);
+            }
             foreach (var cell in grid.Children.OfType<System.Windows.FrameworkElement>()
-                                     .Where(e => System.Windows.Controls.Grid.GetColumn(e) == patchCol && System.Windows.Controls.Grid.GetColumnSpan(e) == 1))
+                                     .Where(e => System.Windows.Controls.Grid.GetColumn(e) > 0 && System.Windows.Controls.Grid.GetColumnSpan(e) == 1))
                 foreach (var t in All(cell).OfType<System.Windows.Controls.TextBlock>())
                 {
-                    words.Add(t.Text);
+                    if (System.Windows.Controls.Grid.GetColumn(cell) == patchCol) words.Add(t.Text);
                     double right = t.TranslatePoint(new System.Windows.Point(t.ActualWidth, 0), cell).X;
                     if (right > cell.ActualWidth + 0.5) cut.Add($"{t.Text} (ends at {right:0}, the cell is {cell.ActualWidth:0} wide)");
                 }
@@ -190,7 +199,7 @@ public sealed partial class DeltaParentTests
     {
         var held = WaterView();                                               // three plugins, the view 900 wide
         var (cut, words) = PatchColumnAt(held, 900);
-        Assert.Contains("held back, as the game shows it: Unaware.esp", words);
+        Assert.Contains("Held back. Keeps the value from Unaware.esp", words);
         Assert.Contains("the worldspace's default", words);
         Assert.Empty(cut);
         Assert.Null(held.Take("WaterHeight", "WaterMod.esp"));                // a choice, with its Undo beside the words
@@ -204,8 +213,8 @@ public sealed partial class DeltaParentTests
     {
         var plural = WaterView(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised, ["Fix"] = -13900, ["Other"] = -13000 },
                                "DeltaMaster.esm", "WaterMod.esp", "Other.esp", "Fix.esp", "Unaware.esp");
-        var (cut, words) = PatchColumnAt(plural, 1180);
-        Assert.Contains("held back, as the game shows it: Unaware.esp", words);
+        var (cut, words) = PatchColumnAt(plural, 780);
+        Assert.Contains("Held back. Keeps the value from Unaware.esp", words);
         Assert.Empty(cut);
     }
 
@@ -217,7 +226,7 @@ public sealed partial class DeltaParentTests
         Assert.Equal(PatchFrom.HeldBack, Water(s).Patch.From);
         Assert.DoesNotContain(s.Takes, t => t.Property == "WaterHeight");
         Assert.NotEmpty(s.Takes);   // the other rows were taken
-        Assert.Contains("; the water height was left as the game shows it: take it on its own row if you mean to.", said);
+        Assert.Contains("Kept the water height at the pre-patch value. To change it, choose the value on its row.", said);
         int holding = s.Rows.Count(r => r.Cells.Any(c => c.Plugin == "WaterMod.esp" && c.Value is not null));
         Assert.Contains($"for {holding - 1} of {holding} properties", said);
         Assert.DoesNotContain("\n", said);
