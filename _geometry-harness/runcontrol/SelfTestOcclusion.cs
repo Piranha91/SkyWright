@@ -445,6 +445,82 @@ internal static class SelfTestOcclusion
             return got == new Outside("blocked(occlusion-continuation)", false, "(none)", "(none)", 1, "(not asked)") && note.StartsWith(Damaged, StringComparison.Ordinal)
                 ? null : $"got {got}, recorded: {note}";
         });
+        // O6b (RO6-1). Earlier results are kept only when they are today's: the resume's own re-check (Revalidate) would
+        // reuse their receipt. A plugin they were made from changes after the first search (bytes appended), the resume's
+        // re-check invalidates the entry, and the check is continued all the same (the entry still holds what a
+        // continuation starts from). However that continuation then ends without a result, nothing is kept, the earlier
+        // receipt is not the check's own any more, and the record says the inputs changed.
+        var nothingKept = new Outside("rejected(occlusion-inputs-changed)", false, "(none)", "(none)", 1, "(not asked)");
+        const string ChangedSince = "the check's earlier results were made from files that have changed since "
+            + "(plugin Selected.esp changed on disk at <run>\\Selected.esp), so it cannot go on from them; a new search is needed. ";
+        string? Invalidated(Fixture f, Ledger ledger)
+        {
+            File.AppendAllText(Path.Combine(f.Root, "Selected.esp"), " changed after the first search");
+            Revalidate.Run(f.Root, f.Plan, ledger);
+            string status = Ev.Str(ledger.Entry(OcclusionRun.Id, "baseline", null)!.Get("status")).Replace(f.Root, "<run>");
+            return status == "invalidated(plugin Selected.esp changed on disk at <run>\\Selected.esp)" ? null : $"the resume's own re-check left the entry {status}";
+        }
+        string? Records(Fixture f, Outside got, Outside want, string note, string wantNote) =>
+            got == want && note.Replace(f.Root, "<run>") == wantNote ? null : $"got {got}, recorded: {note.Replace(f.Root, "<run>")}; expected {want}, recorded: {wantNote}";
+        Case("occlusion continuation: a Stop while a check ran on over earlier results whose plugin has changed keeps nothing and says the inputs changed", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            if (Invalidated(f, ledger) is { } unmet) return unmet;
+            var got = StoppedOutside(f, ledger, first, (job, store) => StopNow(job, store, 1), out string note, revalidate: false);
+            return Records(f, got, nothingKept, note, ChangedSince
+                + "The stop itself: check environment.occlusion [baseline] was stopped by you in SkyWright while it ran (exit 1); nothing it wrote is used");
+        });
+        Case("occlusion continuation: a Stop before a check goes on over earlier results whose plugin has changed keeps nothing and says the inputs changed", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            if (Invalidated(f, ledger) is { } unmet) return unmet;
+            var got = StoppedOutside(f, ledger, first, (job, _) => new ChildResult(job.Id, 0, 0.0, null, 1), out string note, markBeforeLaunch: true, revalidate: false);
+            return Records(f, got, nothingKept with { Runs = 0 }, note, ChangedSince
+                + "The stop itself: check environment.occlusion [baseline] was not started: you stopped this check in SkyWright");
+        });
+        Case("occlusion continuation: a continued check that stopped itself over earlier results whose plugin has changed keeps nothing and says the inputs changed", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            if (Invalidated(f, ledger) is { } unmet) return unmet;
+            var got = StoppedOutside(f, ledger, first, (job, _) => new ChildResult(job.Id, 4, 0.0, null, 1), out string note, revalidate: false);
+            return Records(f, got, nothingKept, note, ChangedSince + "The check had stopped itself before it had them back.");
+        });
+        // The receipt of the earlier results cannot be re-checked (it states no hash for its plugin): the resume's own
+        // re-check refuses to reuse it, so a stop keeps nothing. Nothing proves a change, so the stop is recorded as a stop.
+        Case("occlusion continuation: a Stop over earlier results whose inputs cannot be re-checked keeps nothing and ends stopped by you", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            string path = Path.Combine(f.Root, "receipts", Ledger.Key(OcclusionRun.Id, "baseline", null) + ".json");
+            var receipt = PyValue.Dict(PyJson.LoadEvalFile(path));
+            var plugins = Ev.Items(Ev.OrEmpty(Ev.OrEmpty(receipt.Get("consumed")).Get("configuration")).Get("plugins")).Select(PyValue.Dict).ToList();
+            if (plugins.Count != 1) return $"the fixture's receipt states {plugins.Count} plugins, not the 1 this case blanks";
+            plugins[0]["sha256"] = null;
+            File.WriteAllText(path, PyJson.Dumps(receipt));
+            Revalidate.Run(f.Root, f.Plan, ledger);
+            string status = Ev.Str(ledger.Entry(OcclusionRun.Id, "baseline", null)!.Get("status"));
+            if (status != "refused-reuse(consumed plugin Selected.esp has no 64-hex sha256)") return $"the resume's own re-check left the entry {status}";
+            return Differs(StoppedOutside(f, ledger, first, (job, store) => StopNow(job, store, 1), out _, revalidate: false),
+                new Outside("rejected(stopped-by-you)", false, "(none)", "(none)", 1, "(not asked)"));
+        });
+        // The continued check itself refused its earlier results (occlprobe's exit code for other inputs: for example a
+        // mesh changed, which the resume's own re-check does not read), and a stop is seen on that same run. Its own
+        // answer is the record; nothing of the earlier results is kept.
+        const string Refused = "the load order, the mods or SkyWright itself changed since the check's earlier results, so it cannot go on from them; a new search is needed";
+        Case("occlusion continuation: a Stop seen on a continued check that had refused its earlier results keeps nothing and records the refusal", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            var got = StoppedOutside(f, ledger, first, (job, store) => StopNow(job, store, 6), out _);
+            var own = PyJson.LoadEvalFile(Path.Combine(f.Root, "receipts", Ledger.Key(OcclusionRun.Id, "baseline", null) + ".json")) as PyDict ?? new PyDict();
+            string detail = Ev.Items(Ev.OrEmpty(own.Get("validation")).Get("rejections")).Select(PyValue.Dict).Select(r => r.Get("detail") as string).FirstOrDefault() ?? "(none)";
+            bool markUsed = !StopMarks.Has(OcclusionRun.Id, Path.Combine(f.Root, "runlog"));
+            return got == nothingKept && detail == Refused && markUsed ? null : $"got {got}, recorded: {detail}, the Stop mark was used up {markUsed}; expected {nothingKept}, recorded: {Refused}";
+        });
+        Case("occlusion continuation: the scan's time limit on a continued check that had refused its earlier results keeps nothing", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            return Differs(StoppedOutside(f, ledger, first, (job, _) => new ChildResult(job.Id, null, 1.0, null, 1, "deadline", true, 6), out _),
+                new Outside("stopped(deadline)", false, "(none)", "(none)", 1, "(not asked)"));
+        });
     }
 
     /// <summary>What a continued check left when it stopped (O6-2): the entry's status; whether the earlier accepted

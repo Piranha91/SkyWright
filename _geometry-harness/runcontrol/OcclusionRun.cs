@@ -152,16 +152,37 @@ internal static class OcclusionRun
     /// time limit, before the check started or while it ran. Such a stop says nothing about the check's earlier results.</summary>
     internal static bool StoppedFromOutside(string status) => status is "rejected(stopped-by-you)" or "stopped(deadline)" or "skipped-budget";
 
+    /// <summary>The status and cause of a continuation that cannot go on because its earlier results belong to other
+    /// inputs. The validator records them from occlprobe's own refusal (<see cref="InputsChanged"/>); the executor records
+    /// them when a continuation ends without a result over earlier results that are not today's (<see cref="Earlier"/>).</summary>
+    internal const string OtherInputs = "rejected(occlusion-inputs-changed)", OtherInputsCause = "occlusion-inputs-changed";
+
+    /// <summary>What runcontrol records when its own re-check finds the earlier results stale: what changed
+    /// (<see cref="Revalidate.ChangedInput"/>'s words, each file named with its path) and what to do.</summary>
+    internal static string ChangedSince(string changed) =>
+        $"the check's earlier results were made from files that have changed since ({changed}), so it cannot go on from them; a new search is needed";
+
+    /// <summary>Whether a run of the check ended, by its own exit code, refusing its earlier results as made from other
+    /// inputs: whatever is seen on that run afterwards (a Stop, the time limit), nothing of those results is kept.</summary>
+    internal static bool RefusedOtherInputs(PyDict check, PyDict adapter, long? exitCode) =>
+        Applies(check, adapter) && exitCode == OcclusionCheckReport.InputsChangedExit;
+
     /// <summary>The earlier results a stopped continuation leaves as the check's own, checked: the accepted receipt
     /// (<see cref="EarlierReceipt"/>) when the result its marker names and every file that result lists still hash to what
-    /// was recorded and the receipt holds them all; else no receipt, and for results that were there but are damaged the
-    /// sentence that says so (the continuation's own, <see cref="ReadContinuation"/>).</summary>
-    internal static (PyDict? Receipt, string? Damage) Earlier(string run, string key, PyDict? entry)
+    /// was recorded, the receipt holds them all, and the results are today's: a resume's own re-check would reuse the
+    /// receipt (<see cref="Revalidate.ReuseGap"/> and <see cref="Revalidate.ChangedInput"/>, the same two it asks; a
+    /// resume invalidates such an entry and continues it all the same, since the entry still holds what a continuation
+    /// starts from). Else no receipt: for results that were there but are damaged, with the sentence that says so (the
+    /// continuation's own, <see cref="ReadContinuation"/>); for results made from inputs that have changed since, with
+    /// what changed; for a receipt whose inputs cannot be re-checked at all, with neither, as when there is none.</summary>
+    internal static (PyDict? Receipt, string? Damage, string? Changed) Earlier(string run, string key, PyDict? entry)
     {
-        if (EarlierReceipt(run, key, entry) is not { } receipt) return (null, null);
+        if (EarlierReceipt(run, key, entry) is not { } receipt) return (null, null, null);
         try { ReadContinuation(run, PyValue.Dict(entry![ContinuationKey]), out _); }
-        catch (Exception error) when (error is IOException or InvalidDataException or JsonException or ArgumentException) { return (null, error.Message); }
-        return ReceiptClosure(run, receipt) is { } broken ? (null, broken) : (receipt, null);
+        catch (Exception error) when (error is IOException or InvalidDataException or JsonException or ArgumentException) { return (null, error.Message, null); }
+        if (ReceiptClosure(run, receipt) is { } broken) return (null, broken, null);
+        if (Revalidate.ReuseGap(receipt) is not null) return (null, null, null);
+        return Revalidate.ChangedInput(run, receipt) is { } changed ? (null, null, changed) : (receipt, null, null);
     }
 
     /// <summary>Verify transitive artifact membership in the receipt. The calling integrity owner hashes

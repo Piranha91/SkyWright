@@ -396,12 +396,17 @@ matching `Configuration.Source`, is not agreement with the request. Each of thes
 and not finished, and a later invocation continues it from that result. When the continuation ends without a result
 of its own because it was stopped (exit 4, `occlusion-stopped-kept`; the modder's Stop, `stopped-by-you`; or the
 deadline, `budget-exhausted`; before its child started or while it ran), and the earlier result's files still hash
-to what its receipt recorded, the earlier receipt stays at `receipts/<key>.json`, the stopped attempt's own receipt
-is written to `occlusion-stopped/<key>.json`, and the ledger entry goes back to `reused` with
+to what its receipt recorded, and that receipt is one a resume would reuse (every input it states can be re-checked
+and still hashes to its recorded value), the earlier receipt stays at `receipts/<key>.json`, the stopped attempt's
+own receipt is written to `occlusion-stopped/<key>.json`, and the ledger entry goes back to `reused` with
 `occlusionStopped: {cause, exitCode, runId, endedUtc, log, receipt}`, where `receipt` is that path. When the earlier
 result's files are missing or changed, nothing is kept: the entry is `blocked(occlusion-continuation)`, and its
-receipt's note says so. Any other ending of a continuation (a failure of its program,
-`occlusion-inputs-changed`) is accounted as for any check, in place of the earlier receipt.
+receipt's note says so. When an input the earlier receipt states has changed since, nothing is kept: the entry is
+`rejected(occlusion-inputs-changed)`, and its receipt's note names what changed. When the earlier receipt's inputs
+cannot be re-checked, or the stopped child's own program had ended with exit 6, nothing is kept and the ending is
+accounted as for any check (a Stop seen on a child that had ended with exit 6 is recorded as that refusal). Any other
+ending of a continuation (a failure of its program, `occlusion-inputs-changed`) is accounted as for any check, in
+place of the earlier receipt.
 
 **An occlusion search with nowhere to look has nothing to continue.** When the selected mods place nothing outdoors,
 the search ends accepted and not finished (exit 3) with the stop `no exterior footprint`. Searching again finds the
