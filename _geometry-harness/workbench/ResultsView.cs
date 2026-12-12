@@ -89,8 +89,8 @@ internal static class ResultsView
     static readonly Dictionary<int, CheckBox> CategoryBoxes = new();
     static readonly ComboBox SetupBox = new()
     {
-        ItemsSource = ResultRules.Setups.Select((value, i) => new KeyValuePair<string, string>(value, i == 0 ? "Saved setup for each result" : value)).ToList(),
-        DisplayMemberPath = "Value", SelectedValuePath = "Key", SelectedIndex = 0, Width = 190, Margin = new Thickness(0, 0, 8, 0),
+        ItemsSource = ResultRules.Setups.Select((key, i) => new ComboBoxItem { Tag = key, Content = i == 0 ? "Result’s saved setup" : key }).ToList(),
+        SelectedValuePath = "Tag", SelectedIndex = 0, Width = 190, Margin = new Thickness(0, 0, 8, 0),
     };
     static readonly TextBox FilterBox = new() { MinWidth = 180, ToolTip = "Search result text or FormID." };
     static readonly TextBlock CountLine = new() { Margin = new Thickness(6, 2, 6, 2), Foreground = Theme.Brush(Theme.Dim) };
