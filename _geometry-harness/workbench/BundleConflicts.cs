@@ -82,6 +82,9 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     internal bool ComparedNothing { get; init; }
     /// <summary>R32: why it compared nothing, from its own coverage counts (<see cref="CheckCoverage.NothingComparedReason(JsonElement)"/>).</summary>
     internal string? ComparedNothingWhy { get; init; }
+    /// <summary>O4b-2: its search stopped before it had searched everywhere (the search for wrongly hidden objects, whose
+    /// result says so): with no row it says "nothing found so far, search not finished", never "nothing found".</summary>
+    internal bool Unfinished { get; init; }
 }
 
 /// <summary>A check's rows in words: in a manual run, how many are new with the selected mods and how many were there before.</summary>
@@ -96,13 +99,20 @@ internal static class CheckStatusWords
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
     internal static string Short(CheckStatus c, int held = 0) =>
         Word(Math.Max(0, (c.Rows ?? 0) - c.OwnShown - (c.UnsortedListed ? c.Unsorted : 0)), c.Own, c.Unsorted, held,
-             c.Before is not null, c.ComparedNothing) + string.Concat(c.Lines.Select(l => "; " + l));
+             c.Before is not null, c.ComparedNothing, unfinished: c.Unfinished) + string.Concat(c.Lines.Select(l => "; " + l));
+
+    /// <summary>O4b-2: a search that stopped before it had searched everywhere never reads as a whole answer. With no row
+    /// of any kind it says <see cref="NothingSoFar"/>; where no count is known (a scan whose results are not open) only
+    /// <see cref="SearchNotFinished"/>. Neither names Continue: the word is said wherever the check is listed, also where
+    /// Continue is not offered; the check's own lines and the line under the buttons say what Continue does.</summary>
+    internal const string SearchNotFinished = "search not finished", NothingSoFar = "nothing found so far, " + SearchNotFinished;
 
     /// <summary>R64: the one word for a finished check, on its tube (<see cref="ScanPipeline.DoneWord"/>), its Other issues
     /// line (<see cref="Short"/>) and in the tally: every row it holds, of any standing, said by what it is: clashes to
     /// review (new, in a manual run), rows in the mod itself, rows that could not be sorted, rows held in a row on In the
-    /// world. Only a check with no row at all says it found nothing, compared nothing, or could not read its counts.</summary>
-    internal static string Word(int found, int own, int unsorted, int held, bool before, bool comparedNothing, bool countsUnread = false)
+    /// world. Only a check with no row at all says it found nothing, compared nothing, or could not read its counts; and one
+    /// whose search is <paramref name="unfinished"/> says nothing was found so far, never that nothing was found.</summary>
+    internal static string Word(int found, int own, int unsorted, int held, bool before, bool comparedNothing, bool countsUnread = false, bool unfinished = false)
     {
         static string N(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
         var parts = new List<string>();
@@ -111,9 +121,10 @@ internal static class CheckStatusWords
         if (unsorted > 0) parts.Add($"{N(unsorted)} {UnsortedWords}");
         if (held > 0) parts.Add($"{N(held)} {HeldWords}");
         if (parts.Count > 0) return string.Join(", ", parts);
-        return Class(found, own, unsorted, held, comparedNothing, countsUnread) switch
+        return Class(found, own, unsorted, held, comparedNothing, countsUnread, unfinished) switch
         {
             CheckClass.Unread => CheckCoverage.CountsUnread,
+            CheckClass.Unfinished => NothingSoFar,
             CheckClass.ComparedNothing => CheckCoverage.NothingCompared,
             _ => before ? "nothing new" : "nothing found",
         };
@@ -122,12 +133,13 @@ internal static class CheckStatusWords
     /// <summary>V3-1: what a finished check found, the one rule the tube and the Other issues line (<see cref="Word"/>), the
     /// tally and the finished line (<see cref="StartPage.TallyLine"/>, <see cref="StartPage.WithClashes"/>) all sort it by:
     /// clashes to review; no clash but rows of another kind (the mod's own, not sortable, or held in another check's row);
-    /// nothing; nothing compared; or counts that could not be read.</summary>
-    internal enum CheckClass { Clashes, OtherRows, Nothing, ComparedNothing, Unread }
+    /// nothing; nothing compared; counts that could not be read; or (O4b-2) no row so far from a search that is not
+    /// finished, which is never counted as nothing.</summary>
+    internal enum CheckClass { Clashes, OtherRows, Nothing, ComparedNothing, Unread, Unfinished }
 
-    internal static CheckClass Class(int found, int own, int unsorted, int held, bool comparedNothing, bool countsUnread) =>
+    internal static CheckClass Class(int found, int own, int unsorted, int held, bool comparedNothing, bool countsUnread, bool unfinished = false) =>
         found > 0 ? CheckClass.Clashes : own > 0 || unsorted > 0 || held > 0 ? CheckClass.OtherRows
-        : countsUnread ? CheckClass.Unread : comparedNothing ? CheckClass.ComparedNothing : CheckClass.Nothing;
+        : countsUnread ? CheckClass.Unread : comparedNothing ? CheckClass.ComparedNothing : unfinished ? CheckClass.Unfinished : CheckClass.Nothing;
 
     const string OwnWords = "in the mod itself", UnsortedWords = "could not be sorted", HeldWords = "held in a row on In the world";
 
@@ -562,7 +574,8 @@ internal sealed class BundleConflicts
             string? nothingWhy = state == "ran" && res.ValueKind == JsonValueKind.Object && res.TryGetProperty("coverage", out var cov) ? CheckCoverage.NothingComparedReason(cov) : null;
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, state == "ran" && manual && compared && !checkLines.ContainsKey(check) ? before : null)
                        { Lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? new List<string>() : new List<string>(), Execution = exec,
-                         ComparedNothing = nothingWhy is not null, ComparedNothingWhy = nothingWhy });
+                         ComparedNothing = nothingWhy is not null, ComparedNothingWhy = nothingWhy,
+                         Unfinished = state == "ran" && check == OcclusionRows.CheckId && occlusionPending });
         }
         // a reference filed in its worldspace's persistent cell has no cell of its own to build; a Findings row names one
         // reference, so it says so instead of handing the viewer a cell it cannot open

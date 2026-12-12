@@ -1163,7 +1163,7 @@ internal static class StartPage
     internal static string FinishedLine(string mod, PipeModel m, int? withClashes, int? clashes, int? own = null)
     {
         int refused = m.Checks.Count(c => c.State == "blocked"), unfinished = m.Checks.Count(c => c.State == "failed"), stopped = m.Checks.Count(c => c.State == "stopped");
-        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes ?? 0, cl, own, m.Checks.Sum(c => c.Unsorted), Unread(m))
+        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes ?? 0, cl, own, m.Checks.Sum(c => c.Unsorted), Unread(m), UnfinishedSearches(m))
             : withClashes == 0 ? $"No check found anything between {mod} and your load order." : UncountedLine(mod);
         int not = refused + unfinished + stopped;
         if (not == 0) return found;
@@ -1191,6 +1191,10 @@ internal static class StartPage
     /// finished line and the tally.</summary>
     internal static int Unread(PipeModel m) => m.Checks.Count(c => c.State == "done" && ScanPipeline.ClassOf(c) == CheckStatusWords.CheckClass.Unread);
 
+    /// <summary>O4b-2: the done checks whose search is not finished and that hold no row (so far), counted one way for the
+    /// finished line and the tally: never among the checks that found nothing.</summary>
+    internal static int UnfinishedSearches(PipeModel m) => m.Checks.Count(c => c.State == "done" && ScanPipeline.ClassOf(c) == CheckStatusWords.CheckClass.Unfinished);
+
     static string And(IReadOnlyList<string> parts) => parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
 
     /// <summary>Details' count of what every check of a finished scan did, from the same model and the same count of checks
@@ -1201,7 +1205,9 @@ internal static class StartPage
         var parts = new List<string>();
         // R35: a check whose receipt could not be read is counted apart, never as finished with nothing found
         int unread = Unread(m);
-        if (withClashes is null) { if (done - unread > 0) parts.Add($"{done - unread} finished"); }
+        // O4b-2: a check whose search is not finished and has no row is counted apart, never as finished or as found nothing
+        int unfinished = UnfinishedSearches(m);
+        if (withClashes is null) { if (done - unread - unfinished > 0) parts.Add($"{done - unread - unfinished} finished"); }
         else if (withClashes > 0) parts.Add($"{withClashes} found clashes");
         int comparedNothing = m.Checks.Count(c => c.State == "done" && c.Result == CheckCoverage.NothingCompared);   // B21: never counted as found nothing
         // R3, V3-1: a check whose rows are all the mod's own, could not be sorted or are held in another check's row found
@@ -1209,9 +1215,10 @@ internal static class StartPage
         var other = withClashes is null ? [] : m.Checks.Where(c => c.State == "done" && ScanPipeline.ClassOf(c) == CheckStatusWords.CheckClass.OtherRows).ToList();
         int noClash = other.Count;
         if (noClash > 0) parts.Add($"{noClash} " + CheckStatusWords.OtherRowsWords(other.Any(c => c.Own > 0), other.Any(c => c.Unsorted > 0), other.Any(c => c.Held > 0)));
-        if (done - withClashes - comparedNothing - noClash - unread > 0) parts.Add($"{done - withClashes - comparedNothing - noClash - unread} found nothing");
+        if (done - withClashes - comparedNothing - noClash - unread - unfinished > 0) parts.Add($"{done - withClashes - comparedNothing - noClash - unread - unfinished} found nothing");
         if (comparedNothing > 0) parts.Add($"{comparedNothing} compared nothing");
         if (unread > 0) parts.Add($"{unread} whose counts could not be read");
+        if (unfinished > 0) parts.Add($"{unfinished} whose search is not finished");
         parts.AddRange(Others(m));
         return parts.Count == 0 ? $"None of the {m.Planned} checks has a result." : $"Of the {m.Planned} check{(m.Planned == 1 ? "" : "s")}, {And(parts)}.";
     }

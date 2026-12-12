@@ -38,6 +38,9 @@ internal sealed record PipeCheck(string Id, string Name, bool Sweep, string Stat
     /// <summary>Item 35: the check is ready but waits for memory beside the checks of its group that run (runcontrol's
     /// waiting.json); Why then says how much it needs and what was free.</summary>
     internal bool WaitsForMemory { get; init; }
+    /// <summary>O4b-2: the check is done and its search is not finished (the scan's record of it holds what a continuation
+    /// starts from): its word never says that nothing was found (<see cref="CheckStatusWords.NothingSoFar"/>).</summary>
+    internal bool Unfinished { get; init; }
 }
 
 /// <summary>The whole scan as the channel draws it. Phase: ready, preparing, checking, collecting, done, stopped or failed.
@@ -318,7 +321,10 @@ internal static class ScanPipeline
             }
             // the result says what the tube says: a refusal reads "could not run here" also beside a setup that completed
             var counted = state == "done" ? Result(rows, r => r.ReceiptPath is null ? CheckCoverage.NoReceipt : Cached(Path.Combine(runDir, "evaluation", r.ReceiptPath), CheckCoverage.FromReceipt)) : default;
-            string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here", "done" => counted.Word, _ => null };
+            // done, with a search that is not finished: without the open results' count the run's word claims nothing found
+            bool unfinished = state == "done" && rows.Any(r => r.Unfinished);
+            string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here",
+                "done" => unfinished && counted.Word == "nothing found" ? CheckStatusWords.SearchNotFinished : counted.Word, _ => null };
             if (counted.Unread is { } unreadWhy) why = unreadWhy;   // R35: said in the tube's tooltip
             // continued, and the continuation stopped with the earlier results kept: they are the result, and the row says so
             else if (state == "done" && rows.Any(r => r.StoppedKept)) why = OcclusionRows.StoppedKept(p.Name);
@@ -326,7 +332,7 @@ internal static class ScanPipeline
             bool memoryWait = state == "waiting" && memoryWaits.ContainsKey(p.Id);
             if (memoryWait) why = memoryWaits[p.Id];
             checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null, why, end)
-                { WaitsForMemory = memoryWait });
+                { WaitsForMemory = memoryWait, Unfinished = unfinished });
         }
         // a check blocked on an earlier one: its sentence says how that one ended here (switched off, stopped, without a
         // result), read from the earlier check's own state once every check has one
@@ -420,8 +426,11 @@ internal static class ScanPipeline
     }
 
     /// <summary>StoppedKept: the scan recorded that this row's check was continued and the continuation stopped before it
-    /// had its earlier results back, which are still the row's result (runcontrol's <c>occlusionStopped</c>, Executor.Finish).</summary>
-    sealed record Row(string Check, string Arm, string? Part, string Status, string? Detector, string? ReceiptPath = null, string? Detail = null, bool StoppedKept = false);
+    /// had its earlier results back, which are still the row's result (runcontrol's <c>occlusionStopped</c>, Executor.Finish).
+    /// Unfinished: the scan recorded what a continuation of this row's search starts from (runcontrol's
+    /// <c>occlusionContinuation</c>, which it writes only for a search that is not finished).</summary>
+    sealed record Row(string Check, string Arm, string? Part, string Status, string? Detector, string? ReceiptPath = null, string? Detail = null, bool StoppedKept = false,
+        bool Unfinished = false);
 
     static List<Row> Ledger(string path)
     {
@@ -437,7 +446,8 @@ internal static class ScanPipeline
             foreach (var p in e.EnumerateObject())
                 if (p.Value.ValueKind == JsonValueKind.Object && S(p.Value, "checkId") is { } c && S(p.Value, "armId") is { } a)
                     rows.Add(new Row(c, a, S(p.Value, "part"), S(p.Value, "status") ?? "", S(p.Value, "detector"), S(p.Value, "receiptPath"), S(p.Value, "detail"),
-                        p.Value.TryGetProperty("occlusionStopped", out var stop) && stop.ValueKind == JsonValueKind.Object));
+                        p.Value.TryGetProperty("occlusionStopped", out var stop) && stop.ValueKind == JsonValueKind.Object,
+                        p.Value.TryGetProperty("occlusionContinuation", out var go) && go.ValueKind == JsonValueKind.Object));
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }   // being rewritten: read next tick
         return rows;
@@ -573,15 +583,16 @@ internal static class ScanPipeline
 
     /// <summary>A finished check's word on its tube once the scan is done, and whether it shows as a pill: the clashes to
     /// review from the open results (Found, sorted by the report's choice); without them, "nothing found" only when the run
-    /// has no row at all, else plain "done", since a row may be the mod's own or one that cannot be sorted (B2).</summary>
+    /// has no row at all, else plain "done", since a row may be the mod's own or one that cannot be sorted (B2). O4b-2: a
+    /// check whose search is not finished says so in both cases, never "nothing found".</summary>
     internal static (string Word, bool Pill) DoneWord(PipeCheck c) => c.Found is { } n
-        ? (CheckStatusWords.Word(n, c.Own, c.Unsorted, c.Held, false, c.Result == CheckCoverage.NothingCompared, c.Result == CheckCoverage.CountsUnread), n > 0)   // R64: one word source
-        : (c.Result is "nothing found" or CheckCoverage.NothingCompared or CheckCoverage.CountsUnread ? c.Result! : "done", false);
+        ? (CheckStatusWords.Word(n, c.Own, c.Unsorted, c.Held, false, c.Result == CheckCoverage.NothingCompared, c.Result == CheckCoverage.CountsUnread, c.Unfinished), n > 0)   // R64: one word source
+        : (c.Result is "nothing found" or CheckCoverage.NothingCompared or CheckCoverage.CountsUnread or CheckStatusWords.SearchNotFinished ? c.Result! : "done", false);
 
     /// <summary>V3-1: a finished check's class (<see cref="CheckStatusWords.Class"/>) from the same fields its tube's word is
     /// made of, for the tally and the finished line.</summary>
     internal static CheckStatusWords.CheckClass ClassOf(PipeCheck c) => CheckStatusWords.Class(c.Found ?? 0, c.Own, c.Unsorted, c.Held,
-        c.Result == CheckCoverage.NothingCompared, c.Result == CheckCoverage.CountsUnread);
+        c.Result == CheckCoverage.NothingCompared, c.Result == CheckCoverage.CountsUnread, c.Unfinished);
 
     /// <summary>R1: the finished channel with each check's own, unsorted and held rows of the open results
     /// (<see cref="Launcher.RestCounts"/>), so its word says what it found when nothing is a clash to review.</summary>
@@ -591,7 +602,9 @@ internal static class ScanPipeline
     /// <summary>The line under the buttons when a scan has finished: how many checks found clashes, and how many; under
     /// "Everything", the mod's own issues (<paramref name="own"/>) counted apart, in their own words (items 61 (a) and 49);
     /// and the rows that could not be sorted (<paramref name="unsorted"/>, R3), so every row the results hold is counted.</summary>
-    internal static string DoneLine(string mod, int checksWithClashes, int clashes, int? own = null, int unsorted = 0, int unread = 0)
+    /// O4b-2: a check whose search is not finished and has no row (<paramref name="unfinished"/>) is said beside it, so
+    /// "No check found a clash" never stands alone over a search that has not looked everywhere.
+    internal static string DoneLine(string mod, int checksWithClashes, int clashes, int? own = null, int unsorted = 0, int unread = 0, int unfinished = 0)
     {
         var line = clashes == 0
             ? $"No check found a clash between {mod} and your load order"
@@ -601,7 +614,8 @@ internal static class ScanPipeline
         if (unsorted > 0) more.Add($"{Plural(unsorted, "row", "rows")} that could not be sorted");
         var said = more.Count switch { 0 => line + ".", 1 => $"{line}, and {more[0]}.", _ => $"{line}, {more[0]} and {more[1]}." };
         // R69: a check whose receipt could not be read is said beside it, as the tally says it
-        return unread > 0 ? $"{said} {Plural(unread, "check's", "checks'")} counts could not be read." : said;
+        if (unread > 0) said = $"{said} {Plural(unread, "check's", "checks'")} counts could not be read.";
+        return unfinished > 0 ? $"{said} {Plural(unfinished, "check's search is", "checks' searches are")} not finished." : said;
     }
 
     /// <summary>The top strip's bar: the scan's steps done of its steps, a step being each planned check and, last,
