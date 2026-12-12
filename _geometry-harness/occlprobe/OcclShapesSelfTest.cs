@@ -15,7 +15,7 @@ using SkyWright.Engine;
 /// version names its mesh directly instead of through the snapshot's base record.</summary>
 static class OcclShapesSelfTest
 {
-    const string Reason = "the mesh could not be read completely, so SkyWright cannot tell whether a plane hides part of it";
+    const string Reason = "the mesh could not be read completely, so SkyWright cannot tell whether a plane hides part of it; look at the object in the game to check";
     // The DV cases' plane: a PortalBox 2000 wide, 1000 high, centred (0, 1000, 0), facing +Y. A sphere at (200, 2000, 0)
     // is behind it from the -Y eyes (DV3); a sphere centred in the plane's own plane (y = 1000) is never strictly inside
     // a shadow, which lies wholly behind the plane.

@@ -46,7 +46,7 @@ sealed class OcclShapes(OcclModelSources sources)
     }
 
     /// <summary>A pair's reason when its object's mesh was read only in part (<see cref="Subjects"/>).</summary>
-    internal const string PartialModel = "the mesh could not be read completely, so SkyWright cannot tell whether a plane hides part of it";
+    internal const string PartialModel = "the mesh could not be read completely, so SkyWright cannot tell whether a plane hides part of it; look at the object in the game to check";
 
     /// <summary>A pair's reason when its object's mesh was read but draws nothing a view could show.</summary>
     internal const string NothingDrawn = "cannot tell: the object's model was read, but every shape in it is hidden or an editor marker, so no view can show it; check the mesh in NifSkope";

@@ -62,7 +62,7 @@ The subjects are the model's drawn shapes: a hidden shape is not one, nor is a s
 `ShapeDrawing` rule; policy `/3` kept it), and an effect-shader shape is. A model read only in
 part (a shape block the reader did not enumerate, or any shape posed at run time) cannot prove that nothing is hidden:
 its pair is unassessed with the reason "the mesh could not be read completely, so SkyWright cannot tell whether a plane
-hides part of it". Its drawn rigid shapes with a stored sphere still nominate views, and a view keeps its witness, but
+hides part of it; look at the object in the game to check". Its drawn rigid shapes with a stored sphere still nominate views, and a view keeps its witness, but
 an eye whose verdict rests on one of its versions being outside a shadow cannot tell (policy `/5`; `/3` and `/4` made
 no views for it). Policy `/2` took every listed shape, hidden or posed, at its stored sphere; its checkpoints refuse.
 Each proposal keeps a stable id and its composition, station or
