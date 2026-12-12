@@ -150,7 +150,9 @@ public static class MeshReach
     // (such a drag turns speed from one model axis onto another; review RS8-5b-1, chunk S8-6a).
     // reach_region_v36 (2026-12-12): a World Aligned gravity beside a drag grows every world axis by its length (the drag bends the
     // pull's speed off its world axis under a turned placement; review RS8-5b-2, chunk S8-6b).
-    public const string PolicyVersion = "reach_region_v36";
+    // reach_region_v37 (2026-12-12): with a collider the turbulence's whole length, sqrt(3) x its per-axis bound, is on every axis
+    // (a bounce turns the diagonal speed onto one axis; review RS8-5b-3, chunk S8-6c).
+    public const string PolicyVersion = "reach_region_v37";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

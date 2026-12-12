@@ -498,6 +498,11 @@ public static class ParticleReach
         if (spawns.Any(s => s.WorldShiftSpawnSpeedAddition != 0)) return Refuse("spawn modifier: world-shift speed addition");
         double T = life0 + gens * spawnLife, v = v0 + gens * spawnVar, half = T * T / 2;
         if (collider) { foreach (var p in planar) aIso += p.A; planar.Clear(); aIso += bombSum; bombAxis = Vector3.Zero; bombSum = 0; }
+        // S8-6c (review RS8-5b-3): the turbulence too. Its push is at most A on each axis of the system's frame, so sqrt(3) A long
+        // along a diagonal, and a bounce (of at most 1, so it never lengthens) turns that whole speed onto one axis: a still system
+        // of Turbulence 1 with a wall met at the 14th step reaches 349 u along x, where the per-axis laying had 258. With a collider
+        // every axis takes the turbulence's whole length (a turbulence that is not finite is left for its own refusal below)
+        if (collider && double.IsFinite(turbA)) { aIso += Math.Sqrt(3) * turbA; turbA = 0; }
         double r = radius * scaleMax * lodSize * growFade * Math.Sqrt(2);
         double sysScale = chainMoves ? sysScaleMoving : Math.Abs(rig.Model(ps, null, 0, false).S);
         double s = Math.Max(1, Math.Max(chainScale, double.IsFinite(sysScale) ? sysScale : double.PositiveInfinity));

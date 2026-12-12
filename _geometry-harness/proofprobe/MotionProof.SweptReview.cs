@@ -2915,6 +2915,27 @@ static partial class MotionProof
             var (_, part, detail) = StillReach(StillSparks(pull: Vector3.UnitY, worldAligned: true), 210, -210);
             return (part is { } p && F(p.Max.Y) == "516.6666870117188" && p.Max.X == 0f && p.Min.X == 0f && p.Max.Z == 0f && p.Min.Z == 0f, detail);
         });
+        // 6c (RS8-5b-3): turbulence 1 (500 u/s^2 on each axis of the system's frame) beside a collider of bounce 1. With a
+        // collider the model lays every other acceleration on every axis, because a bounce turns speed onto another axis; the
+        // turbulence stayed per axis, 500 x (1/2 + 1/60) = 258.3333. But pushed along the diagonal the particle gains
+        // 500 sqrt 3 of speed a second, and a bounce may turn all of it onto x: pushed 14 steps, it is at 58.33 on each axis
+        // with 404.15 u/s; turned onto +x there (the fixture's sphere, radius 100, centre (12.3632, 121.1296, 121.1296), has
+        // that point on its surface with the normal that does so), 16 more steps carry it to x 349.43 at the most, and to
+        // (300, 0, 0) with a turbulence of (172.87, -386.03, -386.03), inside the cube. Before: highest x 258.3333, so the
+        // partner, a cube of half 0.5 at (300, 0, 0), was never met. Now, with a collider, the turbulence counts at its full
+        // length, 500 sqrt 3, on every axis. Expected, literally: met, and the highest x 447.44647216796875.
+        Case(check, "S8-6c a still system with turbulence beside a collider of bounce 1: a bounce turns the diagonal speed onto one axis, the bound holds it (highest x 447.4465), a cube at (300, 0, 0) met, not never", () =>
+        {
+            var (meets, part, detail) = StillReach(StillSparks(turbulence: 1f, collider: new Vector3(12.3632f, 121.1296f, 121.1296f)), 300, 0);
+            return (meets && part is { } p && F(p.Max.X) == "447.44647216796875", detail);
+        });
+        // 6c control (green before and after): the same turbulence with NO collider: nothing turns the speed, the box stays
+        // per axis of the system's frame, 258.3333 on each.
+        Case(check, "S8-6c control: the same turbulence with no collider: the box stays per axis at 258.3333, digits unchanged", () =>
+        {
+            var (_, part, detail) = StillReach(StillSparks(turbulence: 1f), 300, 0);
+            return (part is { } p && F(p.Max.X) == "258.3333435058594" && F(p.Max.Y) == "258.3333435058594" && F(p.Max.Z) == "258.3333435058594", detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
