@@ -156,7 +156,11 @@ internal static class SceneDirector
                            + (req.LandOn is null ? "" : $"; {Shell.BannerText}"));
                 }
                 mine.Land = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
-                Shell.CurrentRow = null; Shell.ReadOnlyScene = req.ReadOnly;
+                // T3: the scene closes for another cell, and the open Conflicts row closes with it, unless this request is
+                // that row's own open (its ticket names the row): then the row stays open through the rebuild, as it does when
+                // nothing is shown yet, so its landing in the new scene marks the clash's other object
+                if (Shell.CurrentRow?.Row.Identity != mine.Row) Shell.CurrentRow = null;
+                Shell.ReadOnlyScene = req.ReadOnly;
                 string said;
                 // Codex Q35: one destination, as in the running-build branch below; a request admitted before the frame stops
                 // (Shell.Flush) replaces the other slot, so nothing older is left waiting under the scene that lands
