@@ -154,7 +154,9 @@ public static class MeshReach
     // (a bounce turns the diagonal speed onto one axis; review RS8-5b-3, chunk S8-6c).
     // reach_region_v38 (2026-12-12): a drag taken as on a model axis but a little off it adds, on every axis, the acceleration it
     // can turn (30 x Percentage x its part off the axis x the highest speed; Codex batch 5 C46, chunk S8-6a-2).
-    public const string PolicyVersion = "reach_region_v38";
+    // reach_region_v39 (2026-12-12): a node named like a merged direct source no longer takes its place, and two direct
+    // controllers on one node name are refused (nif_motion_v16).
+    public const string PolicyVersion = "reach_region_v39";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

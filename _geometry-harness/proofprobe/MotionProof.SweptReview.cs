@@ -2968,6 +2968,99 @@ static partial class MotionProof
             var (meets, part, detail) = StillReach(StillSparks(pull: Vector3.UnitZ, worldAligned: true, drag: Vector3.UnitZ), 210, 0, turnY: MathF.PI / 4, pz: 210);
             return (meets && part is { } p && F(p.Max.X) == "516.6666870117188", detail);
         });
+
+        // ---- chunk B5 (an outside review, Codex batch 5): faults reproduced in the direct-controller work ----
+        // a made node under a parent, and a direct controller on a node given itself (two nodes may share a name here; a second
+        // controller on one node is chained after the first, as a NIF holds them)
+        static NiNode Under(NifFile f, NiNode parent, string name, Vector3 stored = default)
+        {
+            var n = new NiNode { Name = new NiStringRef(name), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), Translation = stored };
+            parent.Children.AddBlockRef(f.AddBlock(n));
+            return n;
+        }
+        static void DirectOn(NifFile f, NiNode n, NiTransformData data, float stop = 1f)
+        {
+            int interp = f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(data)) });
+            var ctl = new NiTransformController { Interpolator = new(interp), StartTime = 0, StopTime = stop, Frequency = 1, NextController = new(-1) };
+            ctl.Flags.Active = true;
+            ctl.Flags.CycleType = CycleType.CYCLE_CLAMP;
+            ctl.Target = new(f.Blocks.IndexOf(n));
+            int ci = f.AddBlock(ctl);
+            if (n.Controller is { Index: >= 0 } first) ((NiTransformController)f.Blocks[first.Index]).NextController = new(ci);
+            else n.Controller = new(ci);
+        }
+        static NifFile Bare(out NiNode root)
+        {
+            var f = new NifFile(); f.Create(Ver, withRootNode: true);
+            root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
+            return f;
+        }
+
+        // ---- B5-1 (review C41): a merged source's identity must not collide with a node's name ----
+        // Root -> A -> B with "Tip", a cube of half 1, on B; A slides to (100, 0, 0) and B to (0, 100, 0) over key time 0..1 on one
+        // clock, so they are one source and Tip's centre is (100t, 100t, 0) (S8-1a's motion). A third node under the root, with
+        // "Side" (a cube of half 1 at (-40, 0, 0)), slides 1 u up over key time 0..2: another clock and no shared triangle, so it is
+        // a source of its own. The merged source was named by joining "A" and "B" with a plus, so when the third node is itself
+        // named "A+B" its source took the merged one's place in the table: one source, and the cube at (100, 100, 0) read never.
+        // The partner, a cube of half 0.5 at (100, 100, 0), is first cut when 100t + 1 > 99.5, t > 0.985; the merged source is
+        // sampled every 1/512 of key time (S8-1a: 513 poses over 0..1), and the first such time past 0.985 is 505/512 =
+        // 0.986328125 (504/512 = 0.984375 is short of it).
+        static byte[] TipAndThird(string third)
+        {
+            var f = Bare(out var root);
+            var a = Under(f, root, "A"); var b = Under(f, a, "B"); var side = Under(f, root, third);
+            b.Children.AddBlockRef(f.AddBlock(Shape("Tip", Cube(0, 0, 0, 1))));
+            side.Children.AddBlockRef(f.AddBlock(Shape("Side", Cube(-40, 0, 0, 1))));
+            DirectOn(f, a, SlideOver(1, new(100, 0, 0)));
+            DirectOn(f, b, SlideOver(1, new(0, 100, 0)));
+            DirectOn(f, side, SlideOver(2, new(0, 0, 1)), 2);
+            return Save(f, "B5 tip and a third node");
+        }
+        // 1a. Expected, literally: two sources, the merged "ctl:A+B" and the node's own "ctl:A\+B" (a plus inside a name is
+        // written with a backslash before it), and a witness on the merged one at key time 0.986328125. Before: one source, never.
+        Case(check, "B5-1a a node named 'A+B' beside the merged controllers of A and B: two sources, and the cube at (100, 100, 0) is a witness at 0.986328125, not never", () =>
+        {
+            var (_, detail) = Meet(TipAndThird("A+B"), Cube(100, 100, 0, 0.5f));
+            return (detail.StartsWith(@"model=moving, sources=[ctl:A+B, ctl:A\+B], verdict=witness, witness=ctl:A+B@0.986328125, ", StringComparison.Ordinal), detail);
+        });
+        // 1b (control, green before and after, the same digits): the third node named "C".
+        Case(check, "B5-1b control: the same mesh with the third node named 'C': two sources, a witness at 0.986328125, digits unchanged", () =>
+        {
+            var (_, detail) = Meet(TipAndThird("C"), Cube(100, 100, 0, 0.5f));
+            return (detail.StartsWith("model=moving, sources=[ctl:A+B, ctl:C], verdict=witness, witness=ctl:A+B@0.986328125, ", StringComparison.Ordinal), detail);
+        });
+        // 1c. Two nodes with ONE name, each with a controller of its own: siblings under the root, both named "A", each with a cube
+        // of half 1; the first slides to (100, 0, 0) over 0..1, the second to (0, 100, 0) over 0..2. Both sources would be
+        // "ctl:A"; the second took the first's place and the first's slide was lost (the cube at (100, 0, 0) read never).
+        // Expected, literally: refused, with the sentence.
+        Case(check, "B5-1c two nodes of one name, each with its own controller: refused with the sentence, not never", () =>
+        {
+            var f = Bare(out var root);
+            var a1 = Under(f, root, "A"); var a2 = Under(f, root, "A");
+            a1.Children.AddBlockRef(f.AddBlock(Shape("Part1", Cube(0, 0, 0, 1))));
+            a2.Children.AddBlockRef(f.AddBlock(Shape("Part2", Cube(0, 0, 0, 1))));
+            DirectOn(f, a1, SlideOver(1, new(100, 0, 0)));
+            DirectOn(f, a2, SlideOver(2, new(0, 100, 0)), 2);
+            var (d, detail) = Meet(Save(f, "B5 two nodes of one name"), Cube(100, 0, 0, 0.5f));
+            return (d.Decision == "refused"
+                    && d.Reason == "Two nodes are both named 'A' and each has a transform controller of its own, and SkyWright tells a node's animation "
+                                 + "by the node's name, so it cannot tell which animation moves which node; give one of the two another name in NifSkope", detail);
+        });
+        // 1d. ONE node with two controllers of its own on one clock: "A" with a cube of half 1; its first controller slides it to
+        // (100, 0, 0), its second to (0, 100, 0), both over 0..1. The two were merged into "ctl:A+A", the second's keys took the
+        // first's place and the first's slide was lost (the cube at (100, 0, 0) read never). Expected, literally: refused, with
+        // the sentence.
+        Case(check, "B5-1d one node with two controllers of its own: refused with the sentence, not never", () =>
+        {
+            var f = Bare(out var root);
+            var a = Under(f, root, "A");
+            a.Children.AddBlockRef(f.AddBlock(Shape("Part", Cube(0, 0, 0, 1))));
+            DirectOn(f, a, SlideOver(1, new(100, 0, 0)));
+            DirectOn(f, a, SlideOver(1, new(0, 100, 0)));
+            var (d, detail) = Meet(Save(f, "B5 one node, two controllers"), Cube(100, 0, 0, 0.5f));
+            return (d.Decision == "refused"
+                    && d.Reason == "Node 'A' has two transform controllers of its own, so SkyWright cannot tell which of them moves it; remove one of the two in NifSkope", detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

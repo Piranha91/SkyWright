@@ -123,7 +123,9 @@ public static partial class MemberMotion
     // member_motion_v16 (2026-12-12): one clock also means one time base and one "compute scaled time" flag (nif_motion_v15).
     // member_motion_v17 (2026-12-12): a member with a direct controller also holds the pose the file stores, as a rest pose
     // tried after every key-time pose (swept_sampled_certified_v17).
-    public const string PolicyVersion = "member_motion_v17";
+    // member_motion_v18 (2026-12-12): a node named like a merged direct source no longer takes its place, and two direct
+    // controllers on one node name are refused (nif_motion_v16).
+    public const string PolicyVersion = "member_motion_v18";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

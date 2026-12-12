@@ -93,7 +93,9 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v17 (2026-12-12): a region with a direct controller also holds the pose the file stores, as one
     // isolated rest sample (id "stored", origin rest, delta 0) after the key-time samples: whether such a controller shows the
     // stored pose before its first key is not established in game (review RS8-1-3; chunk S8-4).
-    public const string PolicyVersion = "swept_sampled_certified_v17";
+    // swept_sampled_certified_v18 (2026-12-12): a node named like a merged direct source no longer takes its place, and two
+    // direct controllers on one node name are refused (nif_motion_v16).
+    public const string PolicyVersion = "swept_sampled_certified_v18";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology

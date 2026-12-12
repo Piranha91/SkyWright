@@ -19,7 +19,8 @@ namespace SkyWright.Engine;
 
 /// <summary>One animation the files can play. Id: <c>seq:&lt;name&gt;</c> (NIF sequence), <c>ctl:&lt;node&gt;</c> (direct
 /// controller; <c>ctl:&lt;node&gt;+&lt;node&gt;</c> for direct controllers that overlap and share one clock, which are one
-/// animation), <c>clip:&lt;generator&gt;</c> (behaviour clip), <c>gseq:&lt;generator&gt;</c> (behaviour-selected NIF
+/// animation; a plus or a backslash inside a node's name has a backslash before it, <c>NifMotion.DirectId</c>; Name is the
+/// plain join, for people), <c>clip:&lt;generator&gt;</c> (behaviour clip), <c>gseq:&lt;generator&gt;</c> (behaviour-selected NIF
 /// sequence). Source: <c>nif-sequence</c>, <c>nif-controller</c>, <c>behaviour-clip</c>, <c>behaviour-sequence</c>. Start
 /// and End are the span the animation covers in its own time; Trigger states what the files settle about playing it.</summary>
 public sealed record MotionAnimation(string Id, string Source, string Name, string Cycle, float Start, float End,
@@ -449,7 +450,12 @@ public static partial class NifMotion
     // nif_motion_v15 (2026-12-12): two direct controllers are on one clock only when their time base (APP_TIME / APP_INIT) and
     // their "compute scaled time" flag also agree; a pair that differs only there is no longer merged, and is refused when it
     // overlaps (review RS8-1-1; chunk S8-1b).
-    public const string PolicyVersion = "nif_motion_v15";
+    // nif_motion_v16 (2026-12-12): a direct source's id writes a plus or a backslash inside a node's name with a backslash before
+    // it (DirectId), so a node named like a merged source ("A+B") no longer takes that source's place (the merged motion was
+    // lost and a place it reaches read as never reached); and a mesh with two direct controllers on one node name (one node with
+    // two, or two nodes of one name) is refused, where one's keys silently took the other's place (Codex batch 5, C41; chunk
+    // B5-1).
+    public const string PolicyVersion = "nif_motion_v16";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -827,9 +833,14 @@ public static partial class NifMotion
     /// alone, so it is swept alone as before), and one of a group that runs on more than one clock. Such a group is REFUSED: the
     /// phase between two clocks is free, the files do not say which pose of one occurs with which pose of the other, and no
     /// product of the two sweeps is taken. Returns the refusal of the first such group in file order (<see cref="OverlapClash"/>),
-    /// or null; the group's controllers stay single sources, so the key evaluator stays inspectable.</summary>
+    /// or null; the group's controllers stay single sources, so the key evaluator stays inspectable. A source's id is
+    /// <see cref="DirectId"/> of its nodes' names, which no other list of names gives; its Name is the plain join, for people. Two
+    /// controllers on one node name are refused before any source is made (<see cref="SharedName"/>), so no source takes another's
+    /// place in the table and no node's keys take another's; the table and each source's keys are filled by adding only, and an
+    /// entry that is already there refuses the mesh.</summary>
     static string? AddDirectSources(MotionRig rig, List<DirectController> direct, string trigger)
     {
+        if (SharedName(direct) is { } shared) return shared;
         string? clash = null;
         var overlap = new MotionOverlap(rig);
         var group = Enumerable.Range(0, direct.Count).ToArray();
@@ -849,12 +860,44 @@ public static partial class NifMotion
             string nodes = string.Join("+", part.Select(m => m.Name));
             var src = new NifKeySource
             {
-                Animation = new MotionAnimation($"ctl:{nodes}", "nif-controller", nodes, tc.Flags.CycleType.ToString(), tc.StartTime, tc.StopTime, null, trigger),
+                Animation = new MotionAnimation(DirectId(part.Select(m => m.Name)), "nif-controller", nodes, tc.Flags.CycleType.ToString(), tc.StartTime, tc.StopTime, null, trigger),
             };
-            foreach (var m in part) src.Data[m.Name] = m.Data;
-            rig.Sources[src.Animation.Id] = src;
+            // never one entry over another: with SharedName passed and DirectId as it is, each of these is new; were one not,
+            // the mesh is refused, not read with a motion lost
+            bool taken = false;
+            foreach (var m in part) taken |= !src.Data.TryAdd(m.Name, m.Data);
+            if (taken || !rig.Sources.TryAdd(src.Animation.Id, src))
+                return $"Two of this mesh's animations would both be listed as '{src.Animation.Id}', so SkyWright cannot keep them apart; give each node with a transform controller its own name in NifSkope";
         }
         return clash;
+    }
+
+    /// <summary>THE ID OF A DIRECT SOURCE, the one owner of its form (Codex batch 5, C41; chunk B5-1): <c>ctl:</c>, then its nodes'
+    /// names in file order with a plus between them, each name written with a backslash before every backslash and every plus of
+    /// its own. A plus without a backslash before it is therefore always a join, never part of a name, so the id reads back as
+    /// one list of names only: a node named <c>A+B</c> is <c>ctl:A\+B</c> and can no longer take the id <c>ctl:A+B</c> of the
+    /// merged controllers of A and B (it did, and the merged source was lost from the table). A name with neither character is
+    /// written as it is, so every such id is what it was. No reader takes an id apart.</summary>
+    internal static string DirectId(IEnumerable<string> names) =>
+        "ctl:" + string.Join("+", names.Select(n => n.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("+", "\\+", StringComparison.Ordinal)));
+
+    /// <summary>The refusal when two direct controllers sit on one node name, or null: the first such pair in file order. Sources
+    /// hold their keys by node name and pose every node of that name (<see cref="MotionRig.Model"/>), so two controllers on one
+    /// name cannot both be read: as two sources they would share one id, and inside one merged source one's keys would take the
+    /// other's place. Either way a motion was silently lost; the mesh is refused instead. With no name on two controllers, two
+    /// direct sources never share an id (<see cref="DirectId"/>).</summary>
+    static string? SharedName(List<DirectController> direct)
+    {
+        for (int i = 0; i < direct.Count; i++)
+            for (int j = i + 1; j < direct.Count; j++)
+            {
+                if (!string.Equals(direct[i].Name, direct[j].Name, StringComparison.Ordinal)) continue;
+                return ReferenceEquals(direct[i].Node, direct[j].Node)
+                    ? $"Node '{direct[i].Name}' has two transform controllers of its own, so SkyWright cannot tell which of them moves it; remove one of the two in NifSkope"
+                    : $"Two nodes are both named '{direct[i].Name}' and each has a transform controller of its own, and SkyWright tells a node's animation "
+                    + "by the node's name, so it cannot tell which animation moves which node; give one of the two another name in NifSkope";
+            }
+        return null;
     }
 
     /// <summary>The refusal for a group of overlapping direct controllers that runs on more than one clock: one sentence naming
