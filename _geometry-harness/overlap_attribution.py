@@ -5,6 +5,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -25,9 +26,22 @@ def _aggregate_status(statuses: list[str]) -> str:
 
 
 def _motion_identity(manifest: dict[str, Any]) -> dict[str, Any] | None:
-    """The capture's motion setting (scope.motion) when usable: a mapping naming its mode; None when absent or unusable."""
+    """The capture's motion setting (scope.motion) when usable, None when absent or unusable. Usable is what overlapprobe writes
+    (Program.cs, the manifest's scope.motion): mode "off" (its delta and policy are null), or mode "swept" with its delta (the
+    positive, finite --motion-delta) and its policy string (the motion policies it was measured under). A mode alone, a swept
+    setting missing either field and any other mode are not an identity (CB2-2)."""
     motion = (manifest.get("scope") or {}).get("motion")
-    return motion if isinstance(motion, dict) and isinstance(motion.get("mode"), str) and motion["mode"] else None
+    if not isinstance(motion, dict):
+        return None
+    mode = motion.get("mode")
+    if mode == "off":
+        return motion
+    if mode == "swept":
+        delta, policy = motion.get("delta"), motion.get("policyVersion")
+        if (isinstance(delta, (int, float)) and not isinstance(delta, bool) and math.isfinite(delta) and delta > 0
+                and isinstance(policy, str) and policy.strip()):
+            return motion
+    return None
 
 
 def _motion_unknown_reason(lacking: list[str]) -> str:

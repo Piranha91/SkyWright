@@ -667,5 +667,26 @@ class MotionIdentityTests(unittest.TestCase):
         c = self._cmp(self.OFF, self.SWEPT)
         self.assertEqual(("unresolved", AttributionContractTests.MOTION_REASON), (c["status"], c["reason"]))
 
+    # CB2-2 (Codex batch-2 review, chunk S13): a mode alone is not a motion identity. overlapprobe writes
+    # {"mode": "off", "delta": null, "policyVersion": null} or {"mode": "swept", "delta": <the positive --motion-delta>,
+    # "policyVersion": "<member>|<swept>|<nif>"} (Program.cs, the manifest's scope.motion). A swept setting without its delta or
+    # its policy string, an unrecognised mode and a blank mode are not usable, so two captures that both carry one are two
+    # unknowns, never the same policy. Codex's four matching malformed rows; expected, literally: unresolved with BOTH.
+    def _both_malformed(self, motion):
+        c = self._cmp(motion, motion)
+        self.assertEqual(("unresolved", self.BOTH), (c["status"], c["reason"]))
+
+    def test_cb2_2a_swept_mode_alone_is_unresolved(self):
+        self._both_malformed({"mode": "swept"})
+
+    def test_cb2_2b_swept_null_policy_is_unresolved(self):
+        self._both_malformed({"mode": "swept", "delta": 0.5, "policyVersion": None})
+
+    def test_cb2_2c_unknown_mode_is_unresolved(self):
+        self._both_malformed({"mode": "future_mode"})
+
+    def test_cb2_2d_blank_mode_is_unresolved(self):
+        self._both_malformed({"mode": " "})
+
 
 if __name__ == "__main__": unittest.main()
