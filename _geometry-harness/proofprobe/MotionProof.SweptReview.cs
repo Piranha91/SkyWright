@@ -2537,14 +2537,14 @@ static partial class MotionProof
         // A's sweep still poses PartB at its stored place, around the cube.
         // Under S8-4 the stored pose is held as a rest pose until the game is measured, so `witness` is the intended answer. What
         // is wrong is its label: the crossing is PartB at its stored place, which every sample of A's sweep holds, and it is
-        // reported as `ctl:A@0`, a key time. 7a PINS THAT LABEL AS THE CODE GIVES IT TODAY; THE LABEL IS THE KNOWN FAULT, the
-        // witness is not. Whoever fixes the attribution changes this expectation to a witness on `stored` at time 0 with
-        // SweptGeometry.ControllerRestLabel, never to `never` while the in-game question is open. The label was the same on
-        // 947eac87: S8 did not introduce it.
-        Case(check, "S8-7a PIN OF A KNOWN FAULT (label only): a crossing at a branch's stored place is reported as a key time of the other branch", () =>
+        // reported as `ctl:A@0`, a key time. 7a pinned that label as a known fault until chunk B5b-5 fixed the attribution: a
+        // direct controller's samples now hold its own part only (SweptGeometry.OwnParts), so A's sweep no longer holds PartB.
+        // The expectation is the one the pin asked for: a witness on `stored` at time 0 with SweptGeometry.ControllerRestLabel,
+        // never `never` while the in-game question is open. The old label was the same on 947eac87: S8 did not introduce it.
+        Case(check, "S8-7a a crossing at a branch's stored place is the rest witness with its label, not a key time of the other branch", () =>
         {
             var (d, detail) = Meet(BranchPair(new(0, 50, 0)), Cube(0, 50, 0, 0.5f));
-            return (d.Decision == "witness" && d.AnimationId == "ctl:A" && d.Time == 0f, detail);
+            return (d.Decision == "witness" && d.AnimationId == "stored" && d.Time == 0f && d.Label == SweptGeometry.ControllerRestLabel, detail);
         });
         // 7b (control): the same keys and the same partner with B stored at its first key, (0, 100, 0): never.
         Case(check, "S8-7b control: the same partner when the branch's stored pose is its controller's first key: never", () =>
@@ -3590,24 +3590,29 @@ static partial class MotionProof
                                    + "parts where the file stores them the mesh is not a valid closed shape, so SkyWright cannot tell whether it is solid as it "
                                    + "moves; check the object in game";
         var inQ = Cube(100, 0, 0, 1);
-        // 4a. Two clocks. Expected, literally: sources [ctl:P, ctl:Q], not solid, and Contact, ContactVisible and the volume
-        // each answer cannot_tell with the sentence above. Before: never, never, a measured [0, 0].
-        Case(check, "B5b-4a two closed cubes on two clocks, one stored inside the other: Contact, ContactVisible and the volume each cannot tell, with the sentence; not never, not [0, 0]", () =>
+        // 4a. Two clocks. B5b-4 (the interim) answered cannot_tell with the sentence above, where the product before it
+        // answered never, never, a measured [0, 0]. B5b-5 (the root fix, named in its brief) changes the expectation: a
+        // controller's samples hold its own part only, so ctl:P's hold P's cube alone and ctl:Q's hold Q's cube alone at
+        // (100, 0, 0), each a valid solid; only the stored sample holds the two cutting each other. Expected, literally:
+        // sources [ctl:P, ctl:Q], 6 samples, solid, a witness on ctl:Q at key time 0 (the partner is buried in Q's cube at
+        // every key time), "no visible crossing at the samples" from ContactVisible, and the volume refused (the stored
+        // sample's cubes cut each other), exactly as the one-clock control 4c answers but for the witness's source.
+        Case(check, "B5b-4a two closed cubes on two clocks, one stored inside the other: solid, a witness on ctl:Q, no visible crossing; not cannot tell (B5b-5)", () =>
         {
             var r = Four(StoredInside(2), inQ);
-            return (r.Sources == "ctl:P, ctl:Q" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == mixedSentence
-                    && r.Visible.Decision == "cannot_tell" && r.Visible.Reason == mixedSentence
-                    && r.Volume.Status == "cannot_tell" && r.Volume.Reason == mixedSentence && r.Volume.WithPartner is null, r.Detail);
+            return (r.Sources == "ctl:P, ctl:Q" && r.Samples == 6 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:Q" && r.Contact.Time == 0f
+                    && r.Visible.Decision == "no_visible_at_samples" && r.Volume.Status == "refused", r.Detail);
         });
-        // 4b. 4a's mesh through MemberPredicates.Contact and MemberMotion.Decide. Expected, literally: cannot_tell with the
-        // sentence. Before: never.
-        Case(check, "B5b-4b the two closed cubes on two clocks, through MemberMotion.Decide: cannot tell, with the sentence; not never", () =>
+        // 4b. 4a's mesh through MemberPredicates.Contact and MemberMotion.Decide. B5b-4: cannot_tell with the sentence.
+        // Expected under B5b-5, literally: a witness of origin clip on ctl:Q at key time 0.
+        Case(check, "B5b-4b the two closed cubes on two clocks, through MemberMotion.Decide: a witness on ctl:Q; not cannot tell (B5b-5)", () =>
         {
             var nif = StoredInside(2);
             var (predicate, why) = MemberPredicates.Contact(inQ, null, true, render, new MemberCapture());
             if (predicate is null) return (false, "predicate: " + why);
             var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
-            return (d.Decision == "cannot_tell" && d.Reason == mixedSentence, $"verdict={d.Decision}, reason={d.Reason}");
+            return (d.Decision == "witness" && d.Origin == "clip" && d.AnimationId == "ctl:Q" && d.Time == 0f,
+                    $"verdict={d.Decision}, origin={d.Origin}, witness={d.AnimationId}@{T(d.Time)}, reason={d.Reason}");
         });
         // 4c (control, green before and after, the same digits in the detail): one clock, so the two are posed together: every
         // key-time sample holds P at the origin and Q at (100, 0, 0), a valid solid. Expected, unchanged: sources [ctl:P+Q], 3
@@ -3618,6 +3623,97 @@ static partial class MotionProof
             var r = Four(StoredInside(1), inQ);
             return (r.Sources == "ctl:P+Q" && r.Samples == 3 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:P+Q" && r.Contact.Time == 0f
                     && r.Visible.Decision == "no_visible_at_samples" && r.Volume.Status == "refused", r.Detail);
+        });
+
+        // ---- B5b-5 (reviews RB5-3 and RB5-4, the root fix): a direct controller's samples hold its own part only ----
+        // Direct controllers swept apart were each sampled with the whole mesh, the other controllers' parts where the file
+        // stores them. That pose need not occur beside this animation, yet it was read as one of its poses: a definite
+        // witness, a certified lower bound. Now a controller's samples hold the shapes it moves and the shapes nothing
+        // moves; another controller's shape is in its own samples and in the stored sample, which is labelled "possible,
+        // not established". Each case enters the real path: a made NIF, MemberMotion.Read and Region (or Decide), then the
+        // consumer; no placement stands in for contactprobe's. The partner at the origin is B5b-3's atOrigin, [-1, 1]^3.
+        // 5a. The reviewer's fixture FC: C42's cube (stored at the origin, held at (100, 0, 0) on clock 0..1) and the far
+        // cube on D on clock 0..2; the partner is [-1, 1]^3, volume 8, inside the cube where it is STORED only. Before: every
+        // ctl:D sample held C's cube at the origin, so the witness was ctl:D at 0 with D's animation label and the shared
+        // volume [8, 8]. Expected, literally: sources [ctl:C, ctl:D], solid, a witness "stored" at time 0 with the rest
+        // label, a shared volume with lower bound exactly 0 and upper bound holding 8; and the witness, its label and the
+        // interval are those of the cube alone (StoredCube without the far cube), to the digit.
+        Case(check, "B5b-5a a stored cube beside a far cube on another clock: the labelled rest witness and a shared volume [0, 8], as the cube alone answers", () =>
+        {
+            var r = Four(StoredCube(far: true), atOrigin);
+            var alone = Four(StoredCube(), atOrigin);
+            bool own = r.Sources == "ctl:C, ctl:D" && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "stored" && r.Contact.Time == 0f
+                       && r.Contact.Label == restLabel && r.Volume.Status == "measured" && r.Volume.WithPartner is { } w && w.Lower == 0 && w.Upper >= 8 && w.Upper < 8.001;
+            bool same = alone.Contact.Decision == r.Contact.Decision && alone.Contact.AnimationId == r.Contact.AnimationId && alone.Contact.Label == r.Contact.Label
+                        && alone.Volume.WithPartner == r.Volume.WithPartner;
+            return (own && same, r.Detail + $", label=[{r.Contact.Label}] || alone: " + alone.Detail + $", label=[{alone.Contact.Label}]");
+        });
+        // 5b. FC through MemberPredicates.Contact and MemberMotion.Decide. Before: a witness of origin clip on ctl:D at 0.
+        // Expected, literally: a witness of origin rest on "stored" at 0 with the rest label.
+        Case(check, "B5b-5b the stored cube beside a far cube, through MemberMotion.Decide: the rest witness with its label; not a pose of ctl:D", () =>
+        {
+            var nif = StoredCube(far: true);
+            var (predicate, why) = MemberPredicates.Contact(atOrigin, null, true, render, new MemberCapture());
+            if (predicate is null) return (false, "predicate: " + why);
+            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
+            return (d.Decision == "witness" && d.Origin == "rest" && d.AnimationId == "stored" && d.Time == 0f && d.Label == restLabel,
+                    $"verdict={d.Decision}, origin={d.Origin}, witness={d.AnimationId}@{T(d.Time)}, label=[{d.Label}]");
+        });
+        // 5c. FC through ContactVisible WITH texture coordinates (one row per triangle of the whole mesh: 12 of Box, then 12
+        // of Far; an opaque rule). The partner, a cube of half 0.5 at (1, 300, 0), is cut by the face x = 1 of the far cube
+        // at D's key time 0, which is also where the file stores it. Before: the first sample, ctl:C at 0, held the far cube
+        // where it is stored, so the visible witness was named ctl:C at 0: C's animation, which never comes near. Expected,
+        // literally: a visible witness on ctl:D at key time 0. It also shows the rows are still lined up: ctl:D's sample has
+        // 12 triangles against 24 rows, which the count check would refuse if the sample did not take its own rows.
+        Case(check, "B5b-5c the far cube cut at its own key time, with texture coordinates: a visible witness on ctl:D, not on ctl:C, and not refused", () =>
+        {
+            var region = RegionOf(StoredCube(far: true));
+            var rule = new ShapeAlphaRule(0, "Fixture", SurfaceMaterial.Opaque, false, false, 128, 4, 1f, false, 1, 1, 0, 0, TextureWrap.Repeat, TextureWrap.Repeat,
+                                          "textures\\fixture\\a.dds", false, null);
+            var rows = Enumerable.Range(0, 24).Select(_ => new TriangleTexcoords(0, 0, 0, 1, 0, 0, 1, 1, 1, 1)).ToList();
+            var alpha = new MemberAlpha(new SurfaceTexcoordSet("measured", null, rows, new[] { rule }), _ => (new AlphaPlane(1, 1, new byte[] { 255 }, "fixture"), null));
+            var d = SweptGeometry.ContactVisible(region, alpha, Cube(1, 300, 0, 0.5f), null, null, true);
+            return (d.Decision == "visible_witness" && d.AnimationId == "ctl:D" && d.Time == 0f, $"visible={d.Decision} {d.AnimationId}@{T(d.Time)}, reason={d.Reason}");
+        });
+        // 5d. A controller that moves nothing (the reviewer's fixture FD): "Box", a cube of half 2 on node A, stored at the
+        // origin and held at (10, 0, 0) on clock 0..1; node E carries no shape and slides on clock 0..2. Every sample of
+        // ctl:E was the whole mesh where the file stores it, so the partner at the origin had a witness on ctl:E at 0 and a
+        // shared volume [8, 8]. ctl:E's own part is no triangle, so it now gives no sample: the stored sample holds that
+        // pose. Expected, literally: sources [ctl:A, ctl:E], 3 samples (ctl:A at 0 and 1, stored), solid, a witness "stored"
+        // at 0 with the rest label, a shared volume with lower bound exactly 0 and upper bound holding 8; and through
+        // MemberMotion.Decide a witness of origin rest on "stored" with the rest label.
+        Case(check, "B5b-5d a controller that moves nothing beside one that holds a cube away: 3 samples, the labelled rest witness, [0, 8], by the region and by the member decision", () =>
+        {
+            var f = Bare(out var root);
+            var a = Under(f, root, "A"); var e = Under(f, root, "E");
+            a.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 2))));
+            DirectOn(f, a, Keys01(new(10, 0, 0), new(10, 0, 0)));
+            DirectOn(f, e, Keys01(default, new(0, 0, 5)), 2);
+            var nif = Save(f, "B5b-5 moves nothing");
+            var r = Four(nif, atOrigin);
+            var (predicate, why) = MemberPredicates.Contact(atOrigin, null, true, render, new MemberCapture());
+            if (predicate is null) return (false, "predicate: " + why);
+            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
+            bool region = r.Sources == "ctl:A, ctl:E" && r.Samples == 3 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "stored" && r.Contact.Time == 0f
+                          && r.Contact.Label == restLabel && r.Volume.Status == "measured" && r.Volume.WithPartner is { } w && w.Lower == 0 && w.Upper >= 8 && w.Upper < 8.001;
+            bool decide = d.Decision == "witness" && d.Origin == "rest" && d.AnimationId == "stored" && d.Label == restLabel;
+            return (region && decide, r.Detail + $", label=[{r.Contact.Label}], decide={d.Decision} {d.Origin} {d.AnimationId} [{d.Label}]");
+        });
+        // 5e (control, green before and after): what is left of B5b-4's rule. FG with Q stored far away, at (200, 0, 0), and a
+        // third cube "Still" of half 5 at (3, 0, 0) that nothing moves: it cuts P's cube at every pose of P. ctl:P's first
+        // sample (P and Still) is not a valid solid, before (the whole mesh) and after (P's own part and the still part), and
+        // the region's solidity is read from it, so the partner buried in Q's cube would read never. Expected, unchanged:
+        // sources [ctl:P, ctl:Q], not solid, Contact cannot_tell with B5b-4's sentence. This is why the rule stays.
+        Case(check, "B5b-5e control: a controller's cube cut by a still cube, the partner buried in another controller's cube: cannot tell with B5b-4's sentence, unchanged", () =>
+        {
+            var f = Bare(out var root);
+            var p = Under(f, root, "P"); var q = Under(f, root, "Q", new(200, 0, 0));
+            p.Children.AddBlockRef(f.AddBlock(Shape("PBox", Cube(0, 0, 0, 5)))); q.Children.AddBlockRef(f.AddBlock(Shape("QBox", Cube(0, 0, 0, 5))));
+            root.Children.AddBlockRef(f.AddBlock(Shape("Still", Cube(3, 0, 0, 5))));
+            DirectOn(f, p, Keys01(default, default));
+            DirectOn(f, q, Keys01(new(100, 0, 0), new(100, 0, 0)), 2);
+            var r = Four(Save(f, "B5b-5 cut by a still cube"), inQ);
+            return (r.Sources == "ctl:P, ctl:Q" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == mixedSentence, r.Detail);
         });
     }
 

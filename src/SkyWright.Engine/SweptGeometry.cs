@@ -28,10 +28,17 @@ public sealed record MotionOptions(double DeltaTarget = 0.5, int SampleBudget = 
 /// next sample of the same animation. Index and tag arrays may be shared across samples; clone them before mutation.
 /// Origin (MemberMotion): <c>rest</c>, <c>blend</c>, <c>swing</c> or <c>reference</c>; null for a clip sample, so a clip-only
 /// region writes exactly what it wrote before. Label, when set, is the witness label of this sample in place of its animation's
-/// (the stored pose of a direct controller's region: <see cref="SweptGeometry.ControllerRestLabel"/>).</summary>
+/// (the stored pose of a direct controller's region: <see cref="SweptGeometry.ControllerRestLabel"/>). Triangles, when set,
+/// says the sample holds only its own source's part and the parts nothing moves (<see cref="SweptGeometry.OwnParts"/>),
+/// and which of the whole mesh's triangles those are (MotionPoseSoup.Triangles). Its vertices are the whole pose's all the
+/// same, so a box of the vertices is as wide as it ever was.</summary>
 public sealed record SweptSample(string AnimationId, float Time, TriangleSoup Soup, string[]? Tags, double Delta,
                                  [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Origin = null,
-                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Label = null);
+                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Label = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HeldTriangles? Triangles { get; init; }
+}
 
 /// <summary>Per-sample placed bounds and scaled deltas of a sweep, in Build's sample order (<see cref="SweptGeometry.PlacedSampleBounds"/>).</summary>
 public sealed record SweptBounds(string Status, string? Reason, IReadOnlyList<(Aabb Bounds, double Delta)> Samples);
@@ -119,16 +126,25 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v23 (2026-12-12): sources swept apart whose parts are each closed, but whose mixed pose (one
     // source at its start, the others' parts where the file stores them) is not a valid solid, also read "solidity cannot be
     // told" (MixedSentence), so they answer cannot_tell where they answered never (review RB5-3; chunk B5b-4, the interim).
-    public const string PolicyVersion = "swept_sampled_certified_v23";
+    // swept_sampled_certified_v24 (2026-12-12): where the sources swept apart are all direct controllers, a source's samples
+    // hold its own part and the parts nothing moves; the other sources' parts are in their own samples and in the stored
+    // pose (OwnParts). So a contact with another controller's part where the file stores it is the labelled rest witness,
+    // not a pose of this animation; the volume's inner bound no longer counts it; and the mixed-pose rule of v23 reads the
+    // samples as they now are, so two closed parts, one stored inside the other, are solid again (reviews RB5-3 and RB5-4;
+    // chunk B5b-5).
+    public const string PolicyVersion = "swept_sampled_certified_v24";
 
-    // One first-sample template per Build. Array consumers must clone before mutation.
+    // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
+    // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
     internal sealed class SampleTopology
     {
+        const int MaxOwn = 16;
         bool initialized;
         int[]? indices;
         string[]? tags;
+        readonly List<(int[] Indices, string[]? Tags)> own = new();
 
-        internal (TriangleSoup Soup, string[]? Tags) Share(TriangleSoup soup, string[]? sampleTags)
+        internal (TriangleSoup Soup, string[]? Tags) Share(TriangleSoup soup, string[]? sampleTags, bool ownPart = false)
         {
             if (!initialized)
             {
@@ -143,6 +159,13 @@ public static partial class SweptGeometry
             if (tags is not null && sampleTags is not null
                 && !ReferenceEquals(sampleTags, tags) && sampleTags.AsSpan().SequenceEqual(tags))
                 sampleTags = tags;
+            if (!ownPart || soup.Indices is not { } mine || ReferenceEquals(mine, indices)) return (soup, sampleTags);
+            // a source's own part: its samples share the arrays of the first one that held that triangle list
+            foreach (var (i, t) in own)
+                if (i.AsSpan().SequenceEqual(mine))
+                    return (soup with { Indices = i },
+                            t is not null && sampleTags is not null && sampleTags.AsSpan().SequenceEqual(t) ? t : sampleTags);
+            if (own.Count < MaxOwn) own.Add((mine, sampleTags));
             return (soup, sampleTags);
         }
     }
@@ -230,11 +253,11 @@ public static partial class SweptGeometry
         SweptRegion Refuse(string why) => new("refused", why, geometry, model.Animations, Array.Empty<SweptSample>(), 0, false, false);
         var samples = new List<SweptSample>();
         var topology = new SampleTopology();
-        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (id, t, soup, tg, d) =>
+        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (id, t, soup, tg, d, own) =>
         {
-            var canonical = topology.Share(soup, tg);
+            var canonical = topology.Share(soup, tg, own is not null);
             samples.Add(id == StoredId ? new SweptSample(id, t, canonical.Soup, canonical.Tags, d, MemberMotion.OriginRest, ControllerRestLabel)
-                                       : new SweptSample(id, t, canonical.Soup, canonical.Tags, d));
+                                       : new SweptSample(id, t, canonical.Soup, canonical.Tags, d) { Triangles = own });
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         if (samples.Count == 0) return Refuse("no animation to sweep");
@@ -258,14 +281,14 @@ public static partial class SweptGeometry
     /// (<see cref="SweptRegion.SolidUnknown"/>), and a consumer answers cannot_tell wherever a never or a volume would rest on
     /// it (<see cref="Contact"/>, <see cref="ContactVisible"/>, <see cref="ContactBoth"/>, <see cref="Volume"/>,
     /// MemberMotion.Decide). Null when solidity can be told: no sources swept apart (<see cref="SweptApart"/>); each one's part
-    /// (NifMotion.PoseWith's partOf, posed at the source's start) a closed solid or empty, and each one's start pose of the
-    /// whole mesh a valid solid when two or more move something (else <see cref="MixedSentence"/>); or, in the render
-    /// geometry, a shape that is not opaque, which is never read as a solid (Build's rule on the first sample's tags).</summary>
+    /// (NifMotion.PoseWith's partOf, posed at the source's start) a closed solid or empty, and each one's first sample
+    /// (<see cref="OwnParts"/>) a valid solid when two or more move something (else <see cref="MixedSentence"/>); or, in the
+    /// render geometry, a shape that is not opaque, which is never read as a solid (Build's rule on the first sample's tags).</summary>
     internal static string? SolidUnknown(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry, CancellationToken cancellationToken)
     {
         var apart = SweptApart(rig, swept, geometry);
         if (apart.Count == 0) return null;
-        if (geometry == VolumeGeometry.Render && rig.Shapes.Any(rs => !rs.Hidden && !rs.Particle && rs.Triangles.Count > 0 && rs.Tag != SurfaceMaterial.Opaque)) return null;
+        if (NeverSolid(rig, geometry)) return null;
         int moving = 0;
         foreach (var src in apart)
         {
@@ -274,20 +297,49 @@ public static partial class SweptGeometry
             moving++;
             if (MeshIntersection.PrepareVolumeSolid(part.Soup!, 50_000_000, cancellationToken).Solid is null) return ApartSentence;
         }
-        // EACH PART CLOSED, YET A MIXED POSE IS NOT A VALID SOLID (review RB5-3; chunk B5b-4, the interim). A source's samples
-        // hold the other sources' parts where the file stores them, and the region's solidity is read from such a sample
-        // (Build, MemberMotion.Region, MemberPredicates.Contact's first pose). Where that mixed pose is not a valid solid (a
-        // part stored inside another), the region would read "not solid" and containment would never be asked, though each
-        // part is a solid where it really is. So when two or more of the sources move something and any one's start pose of
-        // the whole mesh is not a valid solid, solidity cannot be told either.
-        if (moving >= 2)
+        // EACH PART CLOSED, YET A SOURCE'S FIRST SAMPLE IS NOT A VALID SOLID (review RB5-3; chunk B5b-4, narrowed by B5b-5).
+        // The region's solidity is read once, from the first sample (Build, MemberMotion.Region, MemberPredicates.Contact's
+        // first pose), and that is one source's. Where one source's first sample is not a valid solid, the region would
+        // read "not solid" by the order of its sources and containment would never be asked, though each part is a solid
+        // where it really is. So when two or more of the sources move something and any one's first sample is not a valid
+        // solid, solidity cannot be told either. The sample is the one the region holds (OwnParts): with a sequence among
+        // the sources it still has the others' parts where the file stores them (a part stored inside another spoils it);
+        // with direct controllers alone it is the source's own part and the parts nothing moves (a part that cuts a still
+        // part spoils it; a part stored inside another no longer does). There the first sample may be that of a source that
+        // moves nothing (the still parts alone), so the rule is asked even when only one source moves something.
+        var own = OwnParts(rig, apart, geometry);
+        if (moving >= 2 || own.Count > 0)
+        {
             foreach (var src in apart)
             {
-                var whole = NifMotion.PoseWith(rig, src, src.Animation.Id, src.Animation.Start, geometry);
-                if (whole.Status == "posed" && MeshIntersection.PrepareVolumeSolid(whole.Soup!, 50_000_000, cancellationToken).Solid is null) return MixedSentence;
+                var first = NifMotion.PoseWith(rig, src, src.Animation.Id, src.Animation.Start, geometry, null, own);
+                if (first.Status == "posed" && MeshIntersection.PrepareVolumeSolid(first.Soup!, 50_000_000, cancellationToken).Solid is null) return MixedSentence;
             }
+        }
         return null;
     }
+
+    /// <summary>Whether the geometry is never read as a solid: the render geometry of a mesh with a drawn shape that is not
+    /// opaque (Build's rule on a sample's tags, asked of the mesh).</summary>
+    internal static bool NeverSolid(MotionRig rig, VolumeGeometry geometry) =>
+        geometry == VolumeGeometry.Render && rig.Shapes.Any(rs => !rs.Hidden && !rs.Particle && rs.Triangles.Count > 0 && rs.Tag != SurfaceMaterial.Opaque);
+
+    /// <summary>THE SOURCES WHOSE SAMPLES HOLD THEIR OWN PART ONLY (reviews RB5-3 and RB5-4; chunk B5b-5): the sources swept
+    /// apart (<paramref name="apart"/>, from <see cref="SweptApart"/>) when every one of them is a direct controller and
+    /// the geometry can be read as a solid; empty otherwise. A sample of one of them used to hold the whole mesh, the other
+    /// controllers' parts where the file stores them: a pose the game need not show beside it, read as a pose of this
+    /// animation (a definite witness, a certified volume, the region's solidity). Now it holds the triangles of the shapes
+    /// this source moves and of the shapes none of them moves (NifMotion.PoseWith's own; every vertex is still posed, so
+    /// boxes of vertices are unchanged). Nothing leaves the outer set: a shape another controller moves stands still under
+    /// this one, exactly where the file stores it, and the stored pose is a sample of every region with a direct controller
+    /// (<see cref="Sample"/>, MemberMotion's rest cells); at its own poses it is in its own controller's samples. That
+    /// stored sample is possible, not established (<see cref="Conditional"/>), which is what the left-out pose is.
+    /// NOT COVERED, so those samples stay whole, as they were: a sequence among the sources (the stored pose is not always
+    /// a sample, sequences add none, and its label speaks of direct controllers only); and a mesh never read as a solid
+    /// (<see cref="NeverSolid"/>: solidity is read from the first sample's tags, and a sample without another source's
+    /// shape would hide a shape that is not opaque from it).</summary>
+    internal static IReadOnlyList<MotionSource> OwnParts(MotionRig rig, IReadOnlyList<MotionSource> apart, VolumeGeometry geometry) =>
+        apart.Count > 0 && apart.All(s => s.Animation.Source == "nif-controller") && !NeverSolid(rig, geometry) ? apart : Array.Empty<MotionSource>();
 
     /// <summary>The second sentence of <see cref="SolidUnknown"/>: every part is closed, but a pose that mixes one source's
     /// keys with the others' stored parts is not a valid solid.</summary>
@@ -350,7 +402,7 @@ public static partial class SweptGeometry
     {
         options ??= new MotionOptions();
         var bounds = new List<(Aabb Bounds, double Delta)>();
-        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (_, _, soup, _, d) =>
+        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (_, _, soup, _, d, _) =>
             bounds.Add((SpatialOverlap.SoupBounds(SpatialOverlap.TransformSoup(soup, position, rotation, scale)), d * Math.Abs(scale))),
             out _, out _);
         if (why is not null) return new("refused", why, Array.Empty<(Aabb, double)>());
@@ -360,10 +412,12 @@ public static partial class SweptGeometry
 
     /// <summary>The sampling loop of <see cref="Build"/>, <see cref="PlacedSampleBounds"/> and MemberMotion's clip-only regions: per animation, intervals refined by
     /// largest bound first until every bound meets the target or the budget is spent, then each sample posed and handed to
-    /// <paramref name="sink"/> (animation id, time, posed soup, tags, delta). Returns the refusal, or null.</summary>
+    /// <paramref name="sink"/> (animation id, time, posed soup, tags, delta, and the triangles it holds when it is a
+    /// source's own part: <see cref="OwnParts"/>, MotionPoseSoup.Triangles). A source whose own part is no triangle at all
+    /// gives no sample. Returns the refusal, or null.</summary>
     internal static string? Sample(byte[] nif, MotionModel model, IEnumerable<string>? animationIds, VolumeGeometry geometry, MotionOptions options,
                           Func<string, byte[]?>? read, CancellationToken cancellationToken,
-                          Action<string, float, TriangleSoup, string[]?, double> sink,
+                          Action<string, float, TriangleSoup, string[]?, double, HeldTriangles?> sink,
                           out List<MotionAnimation> anims, out bool converged)
     {
         anims = new List<MotionAnimation>();
@@ -373,6 +427,8 @@ public static partial class SweptGeometry
         var ids = animationIds?.ToList() ?? rig.Sources.Keys.ToList();
         bool collision = geometry == VolumeGeometry.Collision;
         var pieces = Pieces(rig, geometry);
+        // the sources whose samples hold their own part only (an id that names no animation is refused in the loop below)
+        var own = OwnParts(rig, SweptApart(rig, ids.Where(rig.Sources.ContainsKey).Select(id => rig.Sources[id].Animation), geometry), geometry);
         bool rest = false;   // a sampled source is a direct controller
         foreach (var id in ids)
         {
@@ -402,9 +458,10 @@ public static partial class SweptGeometry
             if (intervals.Count == 0) sampleTimes = new() { (t0, 0.0) };
             foreach (var (t, d) in sampleTimes)
             {
-                var p = NifMotion.PoseWith(rig, src, id, t, geometry);
+                var p = NifMotion.PoseWith(rig, src, id, t, geometry, null, own);
+                if (p.Status == "nothing") break;   // its own part is no triangle: the stored pose and the others' samples hold the mesh
                 if (p.Status != "posed") return $"{id}@{t}: {p.Reason}";
-                sink(id, t, p.Soup!, p.Tags, d);
+                sink(id, t, p.Soup!, p.Tags, d, p.Triangles);
             }
         }
         // THE STORED POSE OF A DIRECT CONTROLLER (review RS8-1-3, chunk S8-4). An active direct controller is taken to pose its node
@@ -417,7 +474,7 @@ public static partial class SweptGeometry
         {
             var p = NifMotion.PoseWith(rig, null, StoredId, 0, geometry);
             if (p.Status != "posed") return $"{StoredId}: {p.Reason}";
-            sink(StoredId, 0, p.Soup!, p.Tags, 0.0);
+            sink(StoredId, 0, p.Soup!, p.Tags, 0.0, null);
         }
         return null;
     }
