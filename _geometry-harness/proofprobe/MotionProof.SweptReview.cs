@@ -2631,6 +2631,49 @@ static partial class MotionProof
             return (refusal is null && box.Min.Y == -1,
                     $"box=({F(box.Min.X)}, {F(box.Min.Y)}, {F(box.Min.Z)})..({F(box.Max.X)}, {F(box.Max.Y)}, {F(box.Max.Z)}), label={label}, refusal={refusal}");
         });
+
+        // ---- chunk S8-4b (review RS8-4-1): the moving-emitter particle bound already holds the stored place (a control) ----
+        // S8-4 keeps the stored pose of a direct controller's node because it is not established in game whether the node shows
+        // it before its first key. The same must hold for particles: one born while an emitter's node is at its stored place
+        // must lie inside the particle bound. It does, and this control pins it. What keeps it true is ParticleReach.One2: it
+        // adds every emitter's volume at the stored pose to a moving emitter's swept volume (its stored extent, chunk S12b,
+        // review RS12-3), and it starts the particle system node's displacement from zero, the stored place. NifMotion.NodeSweep,
+        // which gives One2 the node's transforms over the motion, lists key times only, by design: the stored place is added in
+        // One2, so adding it to that list as well would only widen the bound (tried in S8-4b: this mesh's lowest y went to
+        // -15.54 and no census line changed).
+        // Fixture: StoredOff with a particle system "Sparks" under N1 and its sphere emitter (radius 1) on N1: Speed 10, no
+        // variation, Life Span 1, Initial Radius 1, world space, no force (the system S12Sparks makes in RunSweptReview). N1 is
+        // stored at the origin and keyed y 100 -> 200, so a particle born at the stored place starts within 1 u of the origin and
+        // travels 10 u: it reaches y -11. From the keyed track the lowest emitter point is y 99, 99 - 10 = 89 after the travel.
+        static byte[] StoredOffSparks()
+        {
+            var f = Load(StoredOff());
+            var node = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N1");
+            var psys = new NiParticleSystem { Name = new NiStringRef("Sparks"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), WorldSpace = true };
+            int pi = f.AddBlock(psys); node.Children.AddBlockRef(pi);
+            psys.Data_NiBlockRef_NPSD = new(f.AddBlock(new NiPSysData { NumParticles = 0 }));
+            psys.Modifiers ??= new();
+            void Add(NiPSysModifier m) { m.Target = new(pi); m.Active = true; psys.Modifiers.AddBlockRef(f.AddBlock(m)); }
+            Add(new NiPSysAgeDeathModifier { Name = new NiStringRef("Age") });
+            Add(new NiPSysSphereEmitter { Name = new NiStringRef("Emitter"), Radius = 1f, Speed = 10f, SpeedVariation = 0f, LifeSpan = 1f, LifeSpanVariation = 0f,
+                                          InitialRadius = 1f, EmitterObject = new(f.Blocks.IndexOf(node)) });
+            Add(new NiPSysPositionModifier { Name = new NiStringRef("Position") });
+            psys.NumModifiers = (uint)psys.Modifiers.Count;
+            return Save(f, "S8 stored pose off the track, sparks");
+        }
+        // 4f (control, green before and after S8-4b; red when One2's stored extent is taken out). The reach region with the
+        // particles and emitter rules. The partner, a cube of half 0.5 at (0, -10, 0), is reached only by a particle born at the
+        // stored place. The particle part's lowest y is the stored emitter cube's -1, less the system node's between-sample
+        // bound 1.5627 (100 u over 64 steps), less the model's growth 10 + sqrt 2 = 11.4142: -13.9769. Expected, literally: the
+        // partner is met and the particle part's lowest y is -13.9769287109375 (so below the -11 a stored-place particle reaches).
+        Case(check, "S8-4f control: a particle born at the stored place of a direct controller's node is inside the particle bound (ParticleReach.One2's stored extent): lowest y -13.9769, a cube at (0, -10, 0) met", () =>
+        {
+            var r = MeshReach.OfModel(StoredOffSparks(), new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, null, new ReachOptions(0.5, 4096, new ReachRules(Particles: true, Emitter: true)));
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(-0.5f, -10.5f, -0.5f), new Vec3(0.5f, -9.5f, 0.5f), false));
+            string box = part is null ? "none" : $"({F(part.Box.Min.X)}, {F(part.Box.Min.Y)}, {F(part.Box.Min.Z)})..({F(part.Box.Max.X)}, {F(part.Box.Max.Y)}, {F(part.Box.Max.Z)})";
+            return (meets && part is not null && F(part.Box.Min.Y) == "-13.9769287109375", $"meets={meets}, status={r.Status}, reason={r.Reason}, particle part={box}");
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
