@@ -156,7 +156,9 @@ public static class MeshReach
     // can turn (30 x Percentage x its part off the axis x the highest speed; Codex batch 5 C46, chunk S8-6a-2).
     // reach_region_v39 (2026-12-12): a node named like a merged direct source no longer takes its place, and two direct
     // controllers on one node name are refused (nif_motion_v16).
-    public const string PolicyVersion = "reach_region_v39";
+    // reach_region_v40 (2026-12-12): direct controllers on one clock are one source mesh-wide (nif_motion_v17), so a mesh with
+    // same-clock controllers on separate branches is sampled with them posed together.
+    public const string PolicyVersion = "reach_region_v40";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

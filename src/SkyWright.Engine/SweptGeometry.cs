@@ -37,9 +37,15 @@ public sealed record SweptSample(string AnimationId, float Time, TriangleSoup So
 public sealed record SweptBounds(string Status, string? Reason, IReadOnlyList<(Aabb Bounds, double Delta)> Samples);
 
 /// <summary>Status <c>built</c>, <c>refused</c> or <c>unknown</c>. Converged is false when the sample budget ran out
-/// before every Delta met the target; MaxDelta is then the width a decision inherits.</summary>
+/// before every Delta met the target; MaxDelta is then the width a decision inherits. SolidUnknown, when set, is the sentence
+/// saying why the region's solidity cannot be told from its samples (<see cref="SweptGeometry.SolidUnknown"/>); Solid is then
+/// false, and no never and no volume may rest on it.</summary>
 public sealed record SweptRegion(string Status, string? Reason, VolumeGeometry Geometry, IReadOnlyList<MotionAnimation> Animations,
-                                 IReadOnlyList<SweptSample> Samples, double MaxDelta, bool Converged, bool Solid);
+                                 IReadOnlyList<SweptSample> Samples, double MaxDelta, bool Converged, bool Solid)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SolidUnknown { get; init; }
+}
 
 /// <summary>Decision <c>witness</c>, <c>never</c>, <c>cannot_tell</c> or <c>refused</c>. A witness names the animation, the
 /// time and the label (animation, cycle, base record type, trigger); Width is the delta a cannot_tell leaves.</summary>
@@ -59,7 +65,9 @@ public sealed class SweptVolumeRun
     public int ThreadsUsed { get; internal set; }
 }
 
-/// <summary>[inner, outer] volume of the swept region and, with a partner solid, of its intersection with the partner.</summary>
+/// <summary>[inner, outer] volume of the swept region and, with a partner solid, of its intersection with the partner. Status
+/// <c>measured</c>, <c>refused</c>, or <c>cannot_tell</c> with the sentence when the region's solidity cannot be told
+/// (<see cref="SweptRegion.SolidUnknown"/>): no interval is given.</summary>
 public sealed record SweptVolume(string Status, string? Reason, VolumeInterval? Swept, VolumeInterval? WithPartner, bool Converged);
 
 public static partial class SweptGeometry
@@ -95,7 +103,11 @@ public static partial class SweptGeometry
     // stored pose before its first key is not established in game (review RS8-1-3; chunk S8-4).
     // swept_sampled_certified_v18 (2026-12-12): a node named like a merged direct source no longer takes its place, and two
     // direct controllers on one node name are refused (nif_motion_v16).
-    public const string PolicyVersion = "swept_sampled_certified_v18";
+    // swept_sampled_certified_v19 (2026-12-12): reads nif_motion_v17 (controllers on one clock are posed together mesh-wide);
+    // and a region whose parts are swept apart on different clocks, with a part that is open on its own, reads "solidity
+    // cannot be told": Contact, ContactVisible and ContactBoth answer cannot_tell where they answered never, and Volume gives
+    // no interval where it gave one (Codex batch 5, C45; chunk B5-2).
+    public const string PolicyVersion = "swept_sampled_certified_v19";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology
@@ -214,9 +226,57 @@ public static partial class SweptGeometry
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         if (samples.Count == 0) return Refuse("no animation to sweep");
-        bool solid = MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
+        string? apart = SolidUnknown(NifMotion.RigOf(nif, model, read), anims, geometry, cancellationToken);
+        bool solid = apart is null && MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
         if (geometry == VolumeGeometry.Render && solid && samples[0].Tags is { } tags && tags.Any(x => x != SurfaceMaterial.Opaque)) solid = false;
-        return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid);
+        return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid) { SolidUnknown = apart };
+    }
+
+    /// <summary>The sentence of <see cref="SolidUnknown"/>.</summary>
+    public const string ApartSentence = "This mesh's parts are moved by animations that do not keep step with each other, and a part one of them moves is not a "
+                                      + "closed shape on its own, so SkyWright cannot tell whether the parts close into a solid as they move; check the object in game";
+
+    /// <summary>WHAT SEPARATE SWEEPS CAN SAY ABOUT A CLOSED SOLID (Codex batch 5, C45; chunk B5-2). Direct controllers on
+    /// different clocks whose motions do not overlap are separate sources, each swept with the other's part at its stored pose:
+    /// no sample shows the parts where they are together. That is sound for where surfaces go (every position a part takes is
+    /// in some sample). For a conclusion that needs a closed solid (the region's solidity, a partner held inside it, a volume)
+    /// it is sound only when each separately swept part is closed on its own: a point inside the mesh is then inside one part,
+    /// and that part is whole in its own sweep. A part that is open alone may close with another only in poses no sample
+    /// holds, so nothing can be said: this returns <see cref="ApartSentence"/>, the region reads not solid with the sentence
+    /// (<see cref="SweptRegion.SolidUnknown"/>), and a consumer answers cannot_tell wherever a never or a volume would rest on
+    /// it (<see cref="Contact"/>, <see cref="ContactVisible"/>, <see cref="ContactBoth"/>, <see cref="Volume"/>,
+    /// MemberMotion.Decide). Null when solidity can be told: fewer than two direct sources swept; each one's part
+    /// (NifMotion.PoseWith's partOf, posed at the source's start) a closed solid or empty; or, in the render geometry, a shape
+    /// that is not opaque, which is never read as a solid (Build's rule on the first sample's tags).</summary>
+    internal static string? SolidUnknown(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry, CancellationToken cancellationToken)
+    {
+        var direct = swept.Where(a => a.Source == "nif-controller").ToList();
+        if (direct.Count < 2) return null;
+        if (geometry == VolumeGeometry.Render && rig.Shapes.Any(rs => !rs.Hidden && !rs.Particle && rs.Triangles.Count > 0 && rs.Tag != SurfaceMaterial.Opaque)) return null;
+        foreach (var a in direct)
+        {
+            if (!rig.Sources.TryGetValue(a.Id, out var src)) continue;
+            var part = NifMotion.PoseWith(rig, src, a.Id, a.Start, geometry, src);
+            if (part.Status != "posed") continue;   // it moves nothing that is posed
+            if (MeshIntersection.PrepareVolumeSolid(part.Soup!, 50_000_000, cancellationToken).Solid is null) return ApartSentence;
+        }
+        return null;
+    }
+
+    /// <summary>The sentence when the region's solidity cannot be told (<see cref="SolidUnknown"/>) and the partner's box meets
+    /// the box of all the region's samples, each grown by its bound: the parts, wherever they are together, lie inside that
+    /// box, so a partner outside it is outside any solid they close into. Null otherwise.</summary>
+    static string? ApartAt(SweptRegion moving, MeshIntersection.SweptBox partner, double grow = 0)
+    {
+        if (moving.SolidUnknown is null || moving.Samples.Count == 0) return null;
+        double lx = double.MaxValue, ly = double.MaxValue, lz = double.MaxValue, hx = double.MinValue, hy = double.MinValue, hz = double.MinValue;
+        foreach (var s in moving.Samples)
+        {
+            var b = Box(s.Soup);
+            lx = Math.Min(lx, b.MinX - s.Delta); ly = Math.Min(ly, b.MinY - s.Delta); lz = Math.Min(lz, b.MinZ - s.Delta);
+            hx = Math.Max(hx, b.MaxX + s.Delta); hy = Math.Max(hy, b.MaxY + s.Delta); hz = Math.Max(hz, b.MaxZ + s.Delta);
+        }
+        return Overlap(new MeshIntersection.SweptBox(lx, ly, lz, hx, hy, hz), partner, grow) ? moving.SolidUnknown : null;
     }
 
     /// <summary>Each sample of <see cref="Build"/>, placed as <see cref="Place"/> places it, reduced to its bounds and its scaled
@@ -474,7 +534,9 @@ public static partial class SweptGeometry
                 contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= PiecesOf(pd).For(pd.Vertices));
             if (contained) unclear.Add(s);
         }
-        if (unclear.Count == 0) return new("never", null, null, null, null, 0, moving.Converged, null, null);
+        if (unclear.Count == 0)
+            return ApartAt(moving, pBox) is { } apart ? new("cannot_tell", apart, null, null, null, moving.MaxDelta, moving.Converged, null, null)
+                                                      : new("never", null, null, null, null, 0, moving.Converged, null, null);
         // 2. witness search among the unclear samples, nearest first (overlapping boxes before grown-box overlaps)
         foreach (var s in unclear.OrderBy(s => Overlap(Box(MeshSurface.Drawn(s.Soup, s.Tags).Soup), pBox, 0) ? 0 : 1))
         {
@@ -585,6 +647,9 @@ public static partial class SweptGeometry
         if (pBox is { } pb) { lx = Math.Max(lx, pb.MinX); ly = Math.Max(ly, pb.MinY); lz = Math.Max(lz, pb.MinZ); hx = Math.Min(hx, pb.MaxX); hy = Math.Min(hy, pb.MaxY); hz = Math.Min(hz, pb.MaxZ); }
         if (!(hx > lx && hy > ly && hz > lz))
             return new("measured", null, partner is null ? new VolumeInterval(0, 0) : null, partner is null ? null : new VolumeInterval(0, 0), true);
+        // parts swept apart that may close into a solid no sample holds (SolidUnknown): no volume is certified. A partner whose
+        // box lies outside every grown sample's was answered above: it shares nothing with them wherever they are.
+        if (moving.SolidUnknown is { } apart) return new("cannot_tell", apart, null, null, false);
         double lower = 0, upper = 0, pending = 0;
         long cells = 0;
         var queue = new Queue<(MeshIntersection.SweptBox B, int Depth, long Hint)>();

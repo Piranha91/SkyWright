@@ -67,10 +67,13 @@ public sealed record MemberModel(string Status, string? Reason, IReadOnlyList<Me
 
 /// <summary>A predicate's answer for one posed sample: <c>crosses</c> (Note may say how, e.g. alpha-only), <c>clear</c>
 /// with a certified margin (the posed soup lies at least Margin from the partner), or <c>open</c>.</summary>
-public sealed record MemberTest(string Kind, double Margin = 0, string? Note = null)
+public sealed record MemberTest(string Kind, double Margin = 0, string? Note = null, bool Reached = false)
 {
     public static MemberTest Crosses(string? note = null) => new("crosses", 0, note);
-    public static MemberTest Clear(double margin) => new("clear", margin);
+    /// <summary>Clear by the pose's surfaces. <paramref name="reached"/>: the partner's box meets the box of the poses the
+    /// predicate has been given so far, so a solid the member's parts may close into, in a pose no sample holds, could hold
+    /// the partner (MemberMotion.Decide then answers cannot_tell where the member's solidity cannot be told).</summary>
+    public static MemberTest Clear(double margin, bool reached = false) => new("clear", margin, null, reached);
     public static readonly MemberTest Open = new("open");
 }
 
@@ -125,7 +128,11 @@ public static partial class MemberMotion
     // tried after every key-time pose (swept_sampled_certified_v17).
     // member_motion_v18 (2026-12-12): a node named like a merged direct source no longer takes its place, and two direct
     // controllers on one node name are refused (nif_motion_v16).
-    public const string PolicyVersion = "member_motion_v18";
+    // member_motion_v19 (2026-12-12): reads nif_motion_v17 and swept_sampled_certified_v19: controllers on one clock are posed
+    // together mesh-wide, and a member whose parts are swept apart on different clocks, one of them open on its own, is not
+    // solid with the sentence (Region) and answers cannot_tell where Decide answered never with the partner inside the box of
+    // the poses tested (Codex batch 5, C45; chunk B5-2).
+    public const string PolicyVersion = "member_motion_v19";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -344,9 +351,11 @@ public static partial class MemberMotion
                                         clipOnly && origin == OriginRest && id == SweptGeometry.StoredId ? SweptGeometry.ControllerRestLabel : null));
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
-        bool solid = MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
+        // parts swept apart on different clocks, one of them open on its own: solidity cannot be told (SweptGeometry.SolidUnknown)
+        string? apart = SweptGeometry.SolidUnknown(NifMotion.RigOf(nif, model.Motion, read), anims, geometry, cancellationToken);
+        bool solid = apart is null && MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
         if (geometry == VolumeGeometry.Render && solid && samples[0].Tags is { } tags && tags.Any(x => x != SurfaceMaterial.Opaque)) solid = false;
-        return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid);
+        return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid) { SolidUnknown = apart };
     }
 
     /// <summary>The sampling loop of <see cref="Region"/> and <see cref="DiscoveryProxy"/>: a clip-only member through SweptGeometry's
@@ -464,6 +473,7 @@ public static partial class MemberMotion
         var unresolved = new List<MemberCell>();
         bool budgetOut = false;
         string? poseRefusal = null;
+        bool reached = false;   // a pose was cleared by its surfaces with the partner inside the box of the poses tested
 
         void Test(MemberCell c)
         {
@@ -476,7 +486,7 @@ public static partial class MemberMotion
             double d = c.Delta * s;
             var t = predicate(SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale), p.Tags, d);
             if (t.Kind == "crosses" && c.RepRealized) { best = c; bestT = t; return; }
-            if (t.Kind == "clear" && t.Margin > d) return;
+            if (t.Kind == "clear" && t.Margin > d) { reached |= t.Reached; return; }
             if (c.Splittable) open.Enqueue(c, -c.Delta); else unresolved.Add(c);
         }
 
@@ -497,6 +507,11 @@ public static partial class MemberMotion
                 n = (n is null ? "" : n + "; ") + $"not resolved in budget: a {string.Join("/", left.Select(c => c.Origin).Distinct())} pose may also cross";
             return best.Witness(ctx, n, evals);
         }
+        // every pose cleared by its surfaces; but parts swept apart on different clocks, one of them open on its own, may close
+        // into a solid around the partner in a pose no cell holds (SweptGeometry.SolidUnknown): not a never
+        if (left.Count == 0 && reached
+            && SweptGeometry.SolidUnknown(NifMotion.RigOf(nif, model.Motion, read), model.Motion.Animations, geometry, cancellationToken) is { } apart)
+            return new("cannot_tell", apart, null, null, null, null, null, null, null, null, null, 0, evals, false);
         if (left.Count == 0) return new("never", null, null, null, null, null, null, null, null, null, null, 0, evals, true);
         double width = left.Max(c => c.Delta) * s;
         string reason = budgetOut

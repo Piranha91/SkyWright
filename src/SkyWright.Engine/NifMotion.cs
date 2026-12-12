@@ -455,7 +455,11 @@ public static partial class NifMotion
     // lost and a place it reaches read as never reached); and a mesh with two direct controllers on one node name (one node with
     // two, or two nodes of one name) is refused, where one's keys silently took the other's place (Codex batch 5, C41; chunk
     // B5-1).
-    public const string PolicyVersion = "nif_motion_v16";
+    // nif_motion_v17 (2026-12-12): direct controllers on one clock are one source mesh-wide, whether or not their motions
+    // overlap (they were merged only where they overlap), so a shape that is closed only with both of its halves where they
+    // are is read closed, and a mesh's sources and samples change wherever two same-clock controllers sat on separate branches
+    // (Codex batch 5, C45; chunk B5-2). Overlapping controllers on different clocks are refused as before.
+    public const string PolicyVersion = "nif_motion_v17";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -824,16 +828,18 @@ public static partial class NifMotion
         && a.Flags.CycleType == b.Flags.CycleType && a.Flags.PlayBackwards == b.Flags.PlayBackwards
         && a.Flags.AnimType == b.Flags.AnimType && a.Flags.ComputeScaledTime == b.Flags.ComputeScaledTime;
 
-    /// <summary>DIRECT CONTROLLERS BECOME SOURCES (swept finding 4, chunk S8b). A direct controller runs from load, so two whose
-    /// motions overlap (<see cref="MotionOverlap"/>) pose their parts together, and sweeping each with the other held at its stored
-    /// pose misses the poses they reach together. The controllers are grouped by overlap. A group whose controllers all run on one
-    /// clock (<see cref="SameClock"/>) is ONE source, <c>ctl:&lt;node&gt;+&lt;node&gt;</c> in file order at its first node's
-    /// place, that poses every node of the group at the same key time: exact, because they share the key time at every moment.
-    /// Every other controller is its own source, <c>ctl:&lt;node&gt;</c>: one that overlaps no other (its parts are posed by it
-    /// alone, so it is swept alone as before), and one of a group that runs on more than one clock. Such a group is REFUSED: the
-    /// phase between two clocks is free, the files do not say which pose of one occurs with which pose of the other, and no
-    /// product of the two sweeps is taken. Returns the refusal of the first such group in file order (<see cref="OverlapClash"/>),
-    /// or null; the group's controllers stay single sources, so the key evaluator stays inspectable. A source's id is
+    /// <summary>DIRECT CONTROLLERS BECOME SOURCES (swept finding 4, chunk S8b; Codex batch 5, C45, chunk B5-2). A direct
+    /// controller runs from load, so two on one clock (<see cref="SameClock"/>) pose their parts at the same key time at every
+    /// moment, and sweeping each with the other held at its stored pose shows poses that never occur and misses the ones that
+    /// do: a reach of two that overlap, a shape that is closed only with both halves where they are. All the controllers on one
+    /// clock, mesh-wide, whether or not their motions overlap (<see cref="MotionOverlap"/>), are therefore ONE source,
+    /// <c>ctl:&lt;node&gt;+&lt;node&gt;</c> in file order at its first node's place, that poses every one of its nodes at the
+    /// same key time: exact. A controller alone on its clock is its own source, <c>ctl:&lt;node&gt;</c>. Two controllers on
+    /// different clocks whose motions overlap are REFUSED: the phase between two clocks is free, the files do not say which
+    /// pose of one occurs with which pose of the other, and no product of the two sweeps is taken. Returns the refusal of the
+    /// first overlap group in file order that runs on more than one clock (<see cref="OverlapClash"/>), or null. Controllers on
+    /// different clocks that do not overlap stay separate sources, swept apart: sound for where their surfaces go, and for a
+    /// closed solid only as <see cref="SweptGeometry.SolidUnknown"/> allows. A source's id is
     /// <see cref="DirectId"/> of its nodes' names, which no other list of names gives; its Name is the plain join, for people. Two
     /// controllers on one node name are refused before any source is made (<see cref="SharedName"/>), so no source takes another's
     /// place in the table and no node's keys take another's; the table and each source's keys are filled by adding only, and an
@@ -852,10 +858,10 @@ public static partial class NifMotion
         for (int i = 0; i < direct.Count; i++)
         {
             var members = groups[Find(i)];
-            bool oneClock = members.All(m => SameClock(m.Controller, members[0].Controller));
-            if (clash is null && !oneClock) clash = OverlapClash(overlap, members);
-            if (oneClock && !ReferenceEquals(members[0], direct[i])) continue;   // posed by its group's source, made at the group's first node
-            var part = oneClock ? members : new List<DirectController> { direct[i] };
+            if (clash is null && !members.All(m => SameClock(m.Controller, members[0].Controller))) clash = OverlapClash(overlap, members);
+            // every controller on this one's clock, mesh-wide, in file order (itself always among them)
+            var part = direct.Where(m => ReferenceEquals(m, direct[i]) || SameClock(m.Controller, direct[i].Controller)).ToList();
+            if (!ReferenceEquals(part[0], direct[i])) continue;   // posed by its clock's source, made at the clock's first node
             var tc = direct[i].Controller;
             string nodes = string.Join("+", part.Select(m => m.Name));
             var src = new NifKeySource
@@ -1311,14 +1317,31 @@ public static partial class NifMotion
         return PoseWith(rig, src, animationId, time, geometry);
     }
 
-    internal static MotionPoseSoup PoseWith(MotionRig rig, MotionSource? src, string animationId, float time, VolumeGeometry geometry)
+    /// <summary>Whether a source moves a node: the node, or one above it, is one the source poses (the root left out, as
+    /// <see cref="MotionRig.Model"/> leaves it out).</summary>
+    internal static bool Moves(MotionRig rig, MotionSource src, NiAVObject n)
     {
-        if (geometry == VolumeGeometry.Collision) return PoseCollision(rig, src, animationId, time);
+        var chain = rig.Chain(n);
+        for (int i = 0; i + 1 < chain.Count; i++) if (chain[i].Name?.String is { } nm && src.Nodes.Contains(nm)) return true;
+        return false;
+    }
+
+    /// <summary>Whether a source moves a shape: a rigid shape by its own node chain, a skinned one by any of its bones' chains.</summary>
+    static bool MovesShape(MotionRig rig, MotionSource src, RigShape rs) =>
+        rs.Bones is not null && (rs.Weights is not null || rs.WeightsAlt is not null) ? rs.Bones.Any(b => b is not null && Moves(rig, src, b))
+                                                                                      : Moves(rig, src, (NiAVObject)rs.Shape);
+
+    /// <summary>The posed soup. With <paramref name="partOf"/>, only the part that source moves (<see cref="Moves"/>): the shapes,
+    /// or collision bodies, it carries; the rest of the mesh is left out.</summary>
+    internal static MotionPoseSoup PoseWith(MotionRig rig, MotionSource? src, string animationId, float time, VolumeGeometry geometry, MotionSource? partOf = null)
+    {
+        if (geometry == VolumeGeometry.Collision) return PoseCollision(rig, src, animationId, time, partOf);
         var v = new List<Vector3>(); var idx = new List<int>(); var tags = new List<string>();
         var boneCache = new Dictionary<NiAVObject, NodeXf>(ReferenceEqualityComparer.Instance);
         foreach (var rs in rig.Shapes)
         {
             if (rs.Hidden || rs.Particle) continue;
+            if (partOf is not null && !MovesShape(rig, partOf, rs)) continue;
             if (rs.Refusal is not null) return new("refused", $"shape '{rs.Name}': {rs.Refusal}", null, null, animationId, time);
             if (rs.DrawnOnly)
             {
@@ -1367,7 +1390,7 @@ public static partial class NifMotion
         return new("posed", null, new TriangleSoup(v.ToArray(), idx.ToArray()), tags.ToArray(), animationId, time);
     }
 
-    static MotionPoseSoup PoseCollision(MotionRig rig, MotionSource? src, string animationId, float time)
+    static MotionPoseSoup PoseCollision(MotionRig rig, MotionSource? src, string animationId, float time, MotionSource? partOf = null)
     {
         rig.Collision ??= HavokCollision.Decode(rig.Nif, includeTriangles: true);
         var c = rig.Collision;
@@ -1375,6 +1398,7 @@ public static partial class NifMotion
         var v = new List<Vector3>(); var idx = new List<int>();
         foreach (var body in c.Bodies.Where(b => b.Solid))
         {
+            if (partOf is not null && (body.Node is null || !Moves(rig, partOf, body.Node))) continue;
             if (body.Unread.Count > 0) return new("refused", "collision_incomplete: a solid body has an unread shape", null, null, animationId, time);
             var xf = body.Node is null ? NodeXf.Identity : rig.Model(body.Node, src, time, true);
             int baseIdx = v.Count;

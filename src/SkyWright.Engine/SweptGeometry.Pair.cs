@@ -152,7 +152,14 @@ public static partial class SweptGeometry
             return new("cannot_tell", $"containment budget reached: {containmentBudget} point-in-solid tests made before the never test finished",
                        null, null, null, null, null, null, maxDa + maxDb, converged, coupling, 0, containTests);
         if (unclearA.Count == 0 && !bInsideA)
+        {
+            // a member whose parts are swept apart and may close into a solid no sample holds (SolidUnknown) may hold the other
+            // inside it wherever the two members' boxes meet: not a never
+            // (ApartAt's box test, A's samples against B's whole box, whichever member carries the sentence)
+            if ((a.SolidUnknown ?? b.SolidUnknown) is { } apart && ApartAt(a with { SolidUnknown = apart }, boxB, maxDb) is not null)
+                return new("cannot_tell", apart, null, null, null, null, null, null, maxDa + maxDb, converged, coupling, 0, containTests);
             return new("never", null, null, null, null, null, null, null, 0, converged, coupling, 0, containTests);
+        }
 
         long examined = 0; bool budgetHit = false;
         var meshCache = new Dictionary<TriangleSoup, object?>(ReferenceEqualityComparer.Instance);

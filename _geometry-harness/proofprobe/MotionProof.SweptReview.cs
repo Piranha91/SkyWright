@@ -3061,6 +3061,134 @@ static partial class MotionProof
             return (d.Decision == "refused"
                     && d.Reason == "Node 'A' has two transform controllers of its own, so SkyWright cannot tell which of them moves it; remove one of the two in NifSkope", detail);
         });
+
+        // ---- B5-2 (review C45): a closed shape split across two branches ----
+        // A cube of half 2 is cut into two open sheets: "Low", its three faces at the low corner (z = -2, y = -2, x = -2), and
+        // "High", the three at the high corner. Together (the same corner positions) they are the closed cube; alone each is open.
+        // Low is on node A and High on node B, two branches under the root, both stored at the origin, and each node's direct
+        // controller HOLDS its node at (10, 0, 0) for all of its key time, so in game the closed cube sits at (10, 0, 0). The
+        // partner is a cube of half 1 at (10, 0, 0): wholly inside, its faces 1 u from the cube's, its volume 2 x 2 x 2 = 8, so the
+        // truth is a contact by containment and a shared volume of 8.
+        // Read as two sources, each sample has one sheet at 10 and the other at the stored origin: no sample is closed, the region
+        // read "not a solid", and the three answers were a certified never, never and a volume of [0, 0].
+        static NiTransformData HoldAt(float stop, Vector3 at) => Xyz(NoKeys(), NoKeys(), NoKeys(), VG(KeyType.LINEAR_KEY, (0f, at), (stop, at)));
+        static TriangleSoup Sheet(bool high)
+        {
+            var c = Cube(0, 0, 0, 2);   // Box's faces in order: z low, z high, y low, x high, y high, x low; two triangles each
+            int[] faces = high ? [1, 3, 4] : [0, 2, 5];
+            var idx = faces.SelectMany(k => c.Indices.Skip(k * 6).Take(6)).ToArray();
+            var used = idx.Distinct().OrderBy(i => i).ToList();
+            return new TriangleSoup(used.Select(i => c.Vertices[i]).ToArray(), idx.Select(i => used.IndexOf(i)).ToArray());
+        }
+        // split: the two sheets; not split: two whole cubes of half 2, Low at the origin and High at (0, 20, 0). stopB is the
+        // stop time of B's controller: 1 is A's clock, 2 another clock. joint: both shapes on one node J with one controller.
+        static byte[] TwoParts(bool split, float stopB, bool joint = false)
+        {
+            var f = Bare(out var root);
+            var low = Shape("Low", split ? Sheet(false) : Cube(0, 0, 0, 2));
+            var high = Shape("High", split ? Sheet(true) : Cube(0, 20, 0, 2));
+            if (joint)
+            {
+                var j = Under(f, root, "J");
+                j.Children.AddBlockRef(f.AddBlock(low)); j.Children.AddBlockRef(f.AddBlock(high));
+                DirectOn(f, j, HoldAt(1, new(10, 0, 0)));
+            }
+            else
+            {
+                var a = Under(f, root, "A"); var b = Under(f, root, "B");
+                a.Children.AddBlockRef(f.AddBlock(low)); b.Children.AddBlockRef(f.AddBlock(high));
+                DirectOn(f, a, HoldAt(1, new(10, 0, 0)));
+                DirectOn(f, b, HoldAt(stopB, new(10, 0, 0)), stopB);
+            }
+            return Save(f, "B5 two parts");
+        }
+        const string apartSentence = "This mesh's parts are moved by animations that do not keep step with each other, and a part one of them moves is not a "
+                                   + "closed shape on its own, so SkyWright cannot tell whether the parts close into a solid as they move; check the object in game";
+        // the four outputs of a mesh against a partner: the region's solidity, Contact, ContactVisible and the volume shared with
+        // the partner, through the real path (MemberMotion.Read and Region, then the three consumers)
+        (string Sources, int Samples, bool Solid, SweptDecision Contact, SweptVisibleDecision Visible, SweptVolume Volume, string Detail) Four(byte[] nif, TriangleSoup partner)
+        {
+            var model = MemberMotion.Read(nif, null, null);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), null);
+            var c = SweptGeometry.Contact(region, partner, null, true);
+            var vis = SweptGeometry.ContactVisible(region, null, partner, null, null, true);
+            var vol = SweptGeometry.Volume(region, partner);
+            string sources = string.Join(", ", model.Motion?.Animations.Select(a => a.Id) ?? []);
+            string shared = vol.WithPartner is { } w ? $"[{F(w.Lower)}, {F(w.Upper)}]" : "-";
+            return (sources, region.Samples.Count, region.Solid, c, vis, vol,
+                    $"sources=[{sources}], samples={region.Samples.Count}, solid={region.Solid}, contact={c.Decision} {c.AnimationId}@{(c.Time is { } t ? F(t) : "-")}, "
+                    + $"visible={vis.Decision}, volume={vol.Status} {shared}, reasons={c.Reason}|{vis.Reason}|{vol.Reason}");
+        }
+        // the shared volume holds the true 8 and is narrower than 1
+        static bool Holds8(SweptVolume v) => v.Status == "measured" && v.WithPartner is { } w && w.Lower > 7 && w.Lower <= 8 && w.Upper >= 8 && w.Upper < 8.001;
+        var inside = Cube(10, 0, 0, 1);
+        // 2a. The two controllers share one clock, so they are posed together, mesh-wide: one source, every sample the closed
+        // cube at 10 (two key-time samples and the stored pose). Expected, literally: sources [ctl:A+B], 3 samples, solid, a
+        // witness on ctl:A+B at key time 0, "no visible crossing at the samples" from ContactVisible (the partner is buried,
+        // no surface crosses), and a shared volume holding 8. Before: [ctl:A, ctl:B], 5 samples, not solid, never, never, [0, 0].
+        Case(check, "B5-2a a cube split across two branches on one clock: one source, solid, a witness, no visible crossing, shared volume 8", () =>
+        {
+            var r = Four(TwoParts(true, 1), inside);
+            return (r.Sources == "ctl:A+B" && r.Samples == 3 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:A+B" && r.Contact.Time == 0f
+                    && r.Visible.Decision == "no_visible_at_samples" && Holds8(r.Volume), r.Detail);
+        });
+        // 2b (control, green before and after): the two sheets on ONE node with one controller. Expected: [ctl:J], 3 samples,
+        // solid, a witness on ctl:J at key time 0, no visible crossing, a shared volume holding 8; and 2a's three answers are
+        // this row's to the digit (the same closed cube at the same place).
+        Case(check, "B5-2b control: the same cube on one node: one source, solid, a witness, no visible crossing, shared volume 8; 2a's volume is this one's to the digit", () =>
+        {
+            var r = Four(TwoParts(true, 1, joint: true), inside);
+            var a = Four(TwoParts(true, 1), inside);
+            bool own = r.Sources == "ctl:J" && r.Samples == 3 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:J" && r.Contact.Time == 0f
+                       && r.Visible.Decision == "no_visible_at_samples" && Holds8(r.Volume);
+            // the comparison with 2a is asserted only once 2a is posed together (before the fix 2a has no volume to compare)
+            bool same = !a.Solid || (a.Volume.WithPartner == r.Volume.WithPartner && a.Contact.WitnessVolumeLower == r.Contact.WitnessVolumeLower);
+            return (own && same, r.Detail + " || 2a: " + a.Detail);
+        });
+        // 2c. B's controller stops at 2: another clock, so the two are swept apart (they share no triangle, so rule 2 does not
+        // refuse them) and no sample shows them together. Neither sheet is closed on its own, so whether they close into a solid
+        // cannot be told from the separate sweeps. Expected, literally: [ctl:A, ctl:B], not solid, and Contact, ContactVisible and
+        // the volume each answer cannot_tell with the sentence. Before: never, never, a measured [0, 0].
+        Case(check, "B5-2c the same cube split across two clocks: Contact, ContactVisible and the volume each cannot tell, with the sentence; not never, not [0, 0]", () =>
+        {
+            var r = Four(TwoParts(true, 2), inside);
+            return (r.Sources == "ctl:A, ctl:B" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == apartSentence
+                    && r.Visible.Decision == "cannot_tell" && r.Visible.Reason == apartSentence
+                    && r.Volume.Status == "cannot_tell" && r.Volume.Reason == apartSentence && r.Volume.WithPartner is null && r.Volume.Swept is null, r.Detail);
+        });
+        // 2d (control, green before and after): two whole cubes, each closed on its own, on the two branches and two clocks: Low
+        // held at (10, 0, 0), High at (10, 20, 0). Separate sweeps are sound for closed parts. Expected, unchanged:
+        // [ctl:A, ctl:B], 5 samples, solid, a witness on ctl:A at key time 0, no visible crossing, a shared volume holding 8.
+        Case(check, "B5-2d control: two cubes, each closed, on two branches and two clocks: solid, a witness on ctl:A, shared volume 8, unchanged", () =>
+        {
+            var r = Four(TwoParts(false, 2), inside);
+            return (r.Sources == "ctl:A, ctl:B" && r.Samples == 5 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:A" && r.Contact.Time == 0f
+                    && r.Visible.Decision == "no_visible_at_samples" && Holds8(r.Volume), r.Detail);
+        });
+        // 2e. 2c's mesh through MemberPredicates.Contact and MemberMotion.Decide (the member decision). Expected, literally:
+        // cannot_tell with the sentence. Before: never.
+        Case(check, "B5-2e the cube split across two clocks, through MemberMotion.Decide: cannot tell, with the sentence; not never", () =>
+        {
+            var nif = TwoParts(true, 2);
+            var model = MemberMotion.Read(nif, null, null);
+            var (predicate, why) = MemberPredicates.Contact(inside, null, true, render, new MemberCapture());
+            if (predicate is null) return (false, "predicate: " + why);
+            var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), predicate);
+            return (d.Decision == "cannot_tell" && d.Reason == apartSentence, $"verdict={d.Decision}, reason={d.Reason}");
+        });
+        // 2f (control, green before and after): 2c's mesh against a cube of half 1 at (500, 0, 0), which no pose of either sheet
+        // comes near (the sheets stay within x -2..12): never by the region and by Decide. What cannot be told is confined to a
+        // partner that some sampled pose's box reaches.
+        Case(check, "B5-2f control: the cube split across two clocks against a far partner: never, by the region and by Decide", () =>
+        {
+            var nif = TwoParts(true, 2);
+            var far = Cube(500, 0, 0, 1);
+            var r = Four(nif, far);
+            var (predicate, why) = MemberPredicates.Contact(far, null, true, render, new MemberCapture());
+            if (predicate is null) return (false, "predicate: " + why);
+            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
+            return (r.Contact.Decision == "never" && r.Visible.Decision == "never" && d.Decision == "never", r.Detail + $", decide={d.Decision}");
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

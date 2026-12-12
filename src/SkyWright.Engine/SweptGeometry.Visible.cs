@@ -11,7 +11,8 @@ namespace SkyWright.Engine;
 // STATUS: API frozen at the lane D Gate B red gate; implemented at Gate C.
 
 /// <summary>Decision <c>visible_witness</c>, <c>no_visible_at_samples</c>, <c>never</c> (the unchanged swept never),
-/// <c>refused</c>. SampledPoses: how many unclear poses were measured; Spacing: the largest sample delta among them.</summary>
+/// <c>cannot_tell</c> (where the swept never would rest on a solidity the samples cannot tell, with the sentence:
+/// <see cref="SweptRegion.SolidUnknown"/>), <c>refused</c>. SampledPoses: how many unclear poses were measured; Spacing: the largest sample delta among them.</summary>
 public sealed record SweptVisibleDecision(string Decision, string? Reason, string? AnimationId, float? Time, double? VisibleLower,
                                           int SampledPoses, double Spacing, IReadOnlyList<string> Labels);
 
@@ -50,7 +51,8 @@ public static partial class SweptGeometry
                 contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= PiecesOf(pd).For(pd.Vertices));
             if (contained) unclear.Add(s);
         }
-        if (unclear.Count == 0) return new("never", null, null, null, null, 0, 0, none);
+        // parts swept apart that may close into a solid around the partner in a pose no sample holds (SolidUnknown): not a never
+        if (unclear.Count == 0) return ApartAt(moving, pBox) is { } apart ? new("cannot_tell", apart, null, null, null, 0, moving.MaxDelta, none) : new("never", null, null, null, null, 0, 0, none);
         // 2. the visible crossing at every unclear pose whose box meets the partner's (the others cannot cross at the sample)
         var labels = new SortedSet<string>(StringComparer.Ordinal);
         int measured = 0;

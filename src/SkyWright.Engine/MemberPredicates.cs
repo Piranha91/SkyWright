@@ -48,6 +48,15 @@ public static class MemberPredicates
         // one containment probe per connected piece (SweptGeometry.ComponentProbes), each member's pieces found once per predicate
         var probes = new SweptGeometry.ComponentProbes();
         int[]? partnerProbes = null;
+        // the box of every pose given so far, each grown by its bound; a clearance says whether the partner's box meets it
+        // (MemberTest.Clear's reached: MemberMotion.Decide's rule for a member whose solidity cannot be told)
+        double lx = double.MaxValue, ly = double.MaxValue, lz = double.MaxValue, hx = double.MinValue, hy = double.MinValue, hz = double.MinValue;
+        bool Reached(Aabb s, double d)
+        {
+            lx = Math.Min(lx, s.Min.X - d); ly = Math.Min(ly, s.Min.Y - d); lz = Math.Min(lz, s.Min.Z - d);
+            hx = Math.Max(hx, s.Max.X + d); hy = Math.Max(hy, s.Max.Y + d); hz = Math.Max(hz, s.Max.Z + d);
+            return lx <= pBox.Max.X && pBox.Min.X <= hx && ly <= pBox.Max.Y && pBox.Min.Y <= hy && lz <= pBox.Max.Z && pBox.Min.Z <= hz;
+        }
         return ((soup, tags, delta) =>
         {
             // the member's solidity is read once, from the first pose (every pose has the same triangles), as the swept region does
@@ -56,7 +65,8 @@ public static class MemberPredicates
             var (sd, _) = MeshSurface.Drawn(soup, tags);
             if (sd.TriangleCount == 0) return MemberTest.Clear(double.PositiveInfinity);
             var sBox = SpatialOverlap.SoupBounds(sd);
-            if (!Overlap(sBox, pBox, delta)) return MemberTest.Clear(Above(delta));
+            bool reached = Reached(SpatialOverlap.SoupBounds(soup), delta);
+            if (!Overlap(sBox, pBox, delta)) return MemberTest.Clear(Above(delta), reached);
             var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
             if (sMesh is not null && !MeshIntersection.MeshesWithin(sMesh, pMesh, delta))
             {
@@ -64,7 +74,7 @@ public static class MemberPredicates
                 bool contained = partnerIsSolid && sd.Vertices.Length > 0 && SweptGeometry.MayContain(pMesh, soup.Vertices, probes.Of(soup, tags));
                 if (!contained && movingSolid == true && pd.Vertices.Length > 0)
                     contained = SweptGeometry.MayContain(sMesh, pd.Vertices, partnerProbes ??= SweptGeometry.PiecesOf(pd).For(pd.Vertices));
-                if (!contained) return MemberTest.Clear(Above(delta));
+                if (!contained) return MemberTest.Clear(Above(delta), reached);
             }
             if (!Overlap(sBox, pBox, 0)) return MemberTest.Open;
             if (movingSolid == true && partnerIsSolid)
