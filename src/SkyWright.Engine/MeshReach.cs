@@ -129,7 +129,10 @@ public static class MeshReach
     // (it was taken as stored within 1e-4 u, 1e-5 rad and 1e-6 scale) is swept at its real pose.
     // reach_region_v26 (2026-12-11): Havok scales within 1e-5 of each other are one scale, and a graph that can blend sources
     // holding one bone at different scales refuses the reading (nif_motion_v12).
-    public const string PolicyVersion = "reach_region_v26";
+    // reach_region_v27 (2026-12-12): the blend envelope's boxes are also evaluated in double and rounded outward (a growth
+    // rounded to the nearest float, a float difference or a float chain could leave a reachable point outside); each box is the
+    // union with the box as before, so a region only widens (Codex batch 3, C18; chunk S15-2a).
+    public const string PolicyVersion = "reach_region_v27";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

@@ -16,13 +16,29 @@ namespace SkyWright.Engine;
 // Constant node scales are folded into the translations and the point (product or chord box); a node whose scale changes between
 // poses takes the chord bound extended by its scale range (|s - s_ref| |x_ref| added, lower links' deviation scaled by the largest
 // s), composed down the chain by the triangle inequality.
+//
+// NO REACHABLE POINT LOST TO ROUNDING (Codex batch 3, C18; chunk S15-2a, 2026-12-12; the bounds and their rounding are
+// BlendEnvelope's). A node's angle, distance and scale range are also taken in double and rounded outward, and every box is the
+// union of the bound evaluated in double (which folds the constant scales itself) and the box computed as before, so none shrinks.
 
 public static partial class NifMotion
 {
     public const string BlendProductLabel = "uncertified: blend envelope (product of per-node 1-DOF intervals over the graph's blended poses)";
     public const string BlendChordLabel = "uncertified: blend envelope (chord bound: each blended node within its poses' angle and distance of its stored local; an outer bound)";
 
-    sealed record NodeEnvelope(BlendFamily? Family, ChordLink Chord, float Scale, string? Why, float ScaleMin = float.NaN, float ScaleMax = float.NaN);
+    /// <summary>One node's envelope. The positional fields are the float figures the boxes were computed from before S15-2 (kept:
+    /// the box computed as before is part of every result); <c>Angle</c>, <c>Translation</c>, <c>ScaleLo</c> and <c>ScaleHi</c> are
+    /// the same bounds taken in double and rounded outward, for the bound in double (null: the float fields as given).</summary>
+    internal sealed record NodeEnvelope(BlendFamily? Family, ChordLink Chord, float Scale, string? Why, float ScaleMin = float.NaN, float ScaleMax = float.NaN)
+    {
+        public double? Angle { get; init; }
+        public double? Translation { get; init; }
+        public double? ScaleLo { get; init; }
+        public double? ScaleHi { get; init; }
+        /// <summary>The link as the chord bound in double reads it.</summary>
+        public ChordStep Step => new(Chord.QRef, Chord.TRef, Angle ?? Chord.MaxAngle, Translation ?? Chord.MaxTranslation, Scale,
+                                     ScaleLo ?? (float.IsFinite(ScaleMin) ? ScaleMin : Scale), ScaleHi ?? (float.IsFinite(ScaleMax) ? ScaleMax : Scale));
+    }
 
     /// <summary>The model-space box of every blend the graph can produce over the model's visible shapes (null box = nothing to add),
     /// the label naming the bound used, or a refusal naming the cause.</summary>
@@ -99,6 +115,8 @@ public static partial class NifMotion
         var qs = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(st.R));
         poses.Add((qs, st.T));
         float widenA = 0, widenT = 0, widenS = 0, maxAng = 0, maxTr = 0, sMin = st.S, sMax = st.S;
+        // the largest angle and distance from the stored local again, in double (a float angle or distance is rounded to nearest)
+        var storedQ = Qd.Unit(qs); var storedT = new V3d(st.T); double angle = 0, distance = 0;
         foreach (var s in rig.Sources.Values.Where(s => s.Nodes.Contains(node)))
         {
             float a = s.Animation.Start, b = s.Animation.End;
@@ -113,6 +131,7 @@ public static partial class NifMotion
                 var q = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(l.R));
                 poses.Add((q, l.T));
                 maxAng = MathF.Max(maxAng, HavokClip.AngleBetween(q, qs)); maxTr = MathF.Max(maxTr, Vector3.Distance(l.T, st.T));
+                angle = Math.Max(angle, Qd.Angle(Qd.Unit(q), storedQ)); distance = Math.Max(distance, (new V3d(l.T) - storedT).Length);
                 if (k + 1 < ts.Count)
                 {
                     var bd = s.Bound(node, st, ts[k], ts[k + 1]);
@@ -125,20 +144,35 @@ public static partial class NifMotion
         // is then the whole sphere
         float cap = maxAng + widenA;
         var chord = new ChordLink(qs, st.T, cap >= MathF.PI / 2 ? MathF.PI : cap, maxTr + widenT);
-        if (sMax - sMin > 1e-4f * MathF.Max(1, MathF.Abs(st.S)) || widenS > 1e-6f)
-            return new(null, chord, st.S, null, sMin - widenS, sMax + widenS);   // the scale changes: chord bound with the scale range
+        // the same figures for the bound in double (S15-2a): the cap and the distance summed in double and rounded up, the cap
+        // tested against a quarter turn after that; a scale that changes as its range rounded outward
+        double capUp = Outward.PadLength(Outward.PadAngle(angle) + widenA);
+        bool changes = sMax - sMin > 1e-4f * MathF.Max(1, MathF.Abs(st.S)) || widenS > 1e-6f;
+        NodeEnvelope InDouble(NodeEnvelope e) => e with
+        {
+            Angle = capUp >= Math.PI / 2 ? Math.PI : capUp, Translation = Outward.PadLength(Outward.PadLength(distance) + widenT),
+            ScaleLo = changes ? Math.BitDecrement((double)sMin - widenS) : st.S, ScaleHi = changes ? Math.BitIncrement((double)sMax + widenS) : st.S,
+        };
+        if (changes)
+            return InDouble(new(null, chord, st.S, null, sMin - widenS, sMax + widenS));   // the scale changes: chord bound with the scale range
         var fam = BlendEnvelope.Family(poses, out _);
         if (fam is { Kind: "rotation" }) fam = BlendEnvelope.RotationFamily(fam.Q0, fam.T0, fam.Axis, fam.Min - widenA, fam.Max + widenA);
         else if (fam is { Kind: "translation" }) fam = fam with { Min = fam.Min - widenT, Max = fam.Max + widenT };
         else if (fam is { Kind: "fixed" } && (widenA > 1e-6f || widenT > 1e-6f)) fam = null;   // motion between samples: not provably fixed
-        return new(fam, chord, st.S, null);
+        return InDouble(new(fam, chord, st.S, null));
     }
 
     /// <summary>Chord bound with scale: link i (root first) deviates from its reference (QRef, TRef, Scale) by angle <= MaxAngle,
     /// translation <= MaxTranslation, and its scale lies in [ScaleMin, ScaleMax] (a constant-scale link: both = Scale). From the
     /// leaf up: d_i <= tau_i + S_i d_(i+1) + |s - s_i|max |x_ref| + s_i 2 sin(theta_i / 2) |x_ref|, x_ref the reference position of
-    /// the point in link i's frame before link i acts. The box is the reference world position grown by d_0.</summary>
-    static Aabb ScaledChordBox(IReadOnlyList<NodeEnvelope> chain, Vector3 point)
+    /// the point in link i's frame before link i acts. The box is the reference world position grown by d_0: the union of the
+    /// same recursion in double, rounded outward (BlendEnvelope.ChordBoxSound), and the float box (never smaller than before).</summary>
+    internal static Aabb ScaledChordBox(IReadOnlyList<NodeEnvelope> chain, Vector3 point) =>
+        ScaledChordBoxFloat(chain, point).Union(BlendEnvelope.ChordBoxSound(chain.Select(e => e.Step).ToList(), point));
+
+    /// <summary>The scaled chord box as it was computed before S15-2, in float: kept so that no box shrinks. Not a sound bound on
+    /// its own (a float subtraction rounds the scale's departure before it is promoted, and the reference point is a float chain).</summary>
+    static Aabb ScaledChordBoxFloat(IReadOnlyList<NodeEnvelope> chain, Vector3 point)
     {
         int n = chain.Count; var x = point; double d = 0;
         for (int i = n - 1; i >= 0; i--)
@@ -189,10 +223,18 @@ public static partial class NifMotion
         }
         var box = Aabb.Empty;
         bool product = fams.All(f => f is not null);
+        // each point's box is the box as before S15-2 (the float fold above, the float functions) united with the same bound in
+        // double, which folds the scales itself from the links as they are (S15-2a)
+        var folded = product ? fams.Select(f => f!).ToList() : null;
+        var families = product ? links.Select(l => l.E.Family!).ToList() : null;
+        var scales = links.Select(l => l.E.Scale).ToList();
+        var steps = links.Select(l => l.E.Step).ToList();
         foreach (var p in points)
         {
             var pp = p * c;
-            box = box.Union(product ? BlendEnvelope.ProductBox(fams.Select(f => f!).ToList(), pp, delta) : BlendEnvelope.ChordBox(chords, pp));
+            box = box.Union(folded is not null
+                ? BlendEnvelope.ProductBoxFloat(folded, pp, delta).Union(BlendEnvelope.ProductBoxSound(families!, scales, p, delta))
+                : BlendEnvelope.ChordBoxFloat(chords, pp).Union(BlendEnvelope.ChordBoxSound(steps, p)));
         }
         return (box, !product, null);
     }

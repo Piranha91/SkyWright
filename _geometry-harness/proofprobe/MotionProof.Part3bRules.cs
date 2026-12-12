@@ -226,6 +226,34 @@ static partial class MotionProof
             var b = BlendEnvelope.ChordBox(new[] { new ChordLink(Quaternion.Identity, Vector3.Zero, 4f, 0) }, new Vector3(15, 0, 0));
             return (Near3b(b.Max.X, 45, 1e-2) && Near3b(b.Min.X, -15, 1e-2) && Near3b(b.Max.Y, 30, 1e-2), B3b(b));
         });
+        // BE6 to BE8 (S15-2a, Codex batch 3 C18): a bound must hold the reachable point after its own rounding. Each case builds
+        // the primitive's inputs directly (no reader stands before them); the expected coordinate is exact arithmetic on them.
+        // BE6: one link, reference scale 1, scale range [-2^-24, 1], point (1, 0, 0). At scale -2^-24 the point is at
+        // X = -2^-24 = -5.9604645e-8. Rejects taking the scale's departure 1 + 2^-24 in float (it rounds to 1: the box stops at 0).
+        Case(check, "part3b K-BE6: scaled chord box, scale range [-2^-24, 1] about 1: holds X -5.9604645e-8", () =>
+        {
+            var link = new NifMotion.NodeEnvelope(null, new ChordLink(Quaternion.Identity, Vector3.Zero, 0, 0), 1f, null, -5.9604645e-8f, 1f);
+            var b = NifMotion.ScaledChordBox(new[] { link }, new Vector3(1, 0, 0));
+            return (b.Min.X <= -5.9604645e-8f && b.Min.X >= -1e-6f, B3b(b));
+        });
+        // BE7: child reference translation (2^24, 0, 0), any pose within 2^24 of it (so at 0); root reference 0, any pose within 1
+        // (so at -1); point at the child's origin: X = 0 + -1 = -1 is reachable. Rejects a growth of 2^24 + 1 rounded to the
+        // nearest float (2^24: the box stops at 0).
+        Case(check, "part3b K-BE7: chord box, child 2^24 to 0 and root 0 to -1: holds X -1", () =>
+        {
+            var chain = new[] { new ChordLink(Quaternion.Identity, Vector3.Zero, 0, 1f), new ChordLink(Quaternion.Identity, new Vector3(16777216f, 0, 0), 0, 16777216f) };
+            var b = BlendEnvelope.ChordBox(chain, Vector3.Zero);
+            return (b.Min.X <= -1f && b.Min.X >= -1.001f, B3b(b));
+        });
+        // BE8: two fixed links, the child at +2^24 and the root at -2^24, point (1.5, 0, 0): the one position is
+        // 1.5 + 16777216 - 16777216 = 1.5. Rejects the float chain (1.5 + 2^24 rounds to 2^24 + 2: a box around 2).
+        Case(check, "part3b K-BE8: product box, fixed links +2^24 then -2^24: holds X 1.5", () =>
+        {
+            var chain = new[] { new BlendFamily("fixed", Quaternion.Identity, new Vector3(-16777216f, 0, 0), Vector3.UnitZ, 0, 0),
+                                new BlendFamily("fixed", Quaternion.Identity, new Vector3(16777216f, 0, 0), Vector3.UnitZ, 0, 0) };
+            var b = BlendEnvelope.ProductBox(chain, new Vector3(1.5f, 0, 0), 0.5f);
+            return (b.Min.X <= 1.5f && b.Max.X <= 2.000001f, B3b(b));
+        });
 
         // ================= PR: path hulls =================
         // PR1: quadratic keys (0,0,0)@0 -> (10,0,0)@2, tangents F0 = (0,30,0), B1 = (0,-30,0). Per segment the curve bulges to y 7.5
