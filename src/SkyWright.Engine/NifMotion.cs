@@ -131,6 +131,58 @@ internal sealed class NifKeySource : MotionSource
 
     public override NodeXf Local(string node, NodeXf stored, float t) => Data.TryGetValue(node, out var kd) ? Eval(kd, stored, t) : stored;
 
+    // The two-endpoint test is restricted to continuous channels, split at every key.
+    // Equal-time jumps and stepped channels retain ordinary one-sided displacement tests.
+    internal bool CanBoundTravel()
+    {
+        static bool Increasing(IEnumerable<float> times)
+        {
+            float last = float.NegativeInfinity;
+            foreach (var t in times)
+            {
+                if (!float.IsFinite(t) || t <= last) return false;
+                last = t;
+            }
+            return true;
+        }
+        static bool Smooth(KeyGroup<float> g) => !Has(g) ||
+            (g.Interpolation is KeyType.LINEAR_KEY or KeyType.QUADRATIC_KEY && Increasing(g.Keys!.Select(k => k.Time)));
+        foreach (var kd in Data.Values)
+        {
+            if (!Smooth(kd.Scales)) return false;
+            if (Has(kd.Translations) && (kd.Translations.Interpolation != KeyType.LINEAR_KEY ||
+                !Increasing(kd.Translations.Keys!.Select(k => k.Time)))) return false;
+            if (kd.RotationType == KeyType.XYZ_ROTATION_KEY && kd.XYZRotations is { } xyz)
+            {
+                foreach (var axis in xyz) if (axis is KeyGroup<float> g && !Smooth(g)) return false;
+            }
+            else if (kd.QuaternionKeys is { Count: > 0 } q &&
+                     (kd.RotationType != KeyType.LINEAR_KEY || !Increasing(q.Select(k => k.Time)))) return false;
+        }
+        return true;
+    }
+
+    // Only on a single interval between successive keys of every channel. Translation is
+    // straight, SLERP follows one shortest arc. A scalar Hermite cubic has at most two
+    // turning points, hence total variation <= 3 times its range. Add Euler axes' travel.
+    internal (float T, float A, float S) Travel(string node, NodeXf stored, float a, float b)
+    {
+        var kd = Data[node];
+        var (t, angle, scale) = Bound(node, stored, a, b);
+        float Variation(KeyGroup<float> g)
+        {
+            var range = NifMotionKeys.FloatRange(g, a, b);
+            return (g.Interpolation == KeyType.QUADRATIC_KEY ? 3 : 1) * (range.Max - range.Min);
+        }
+        if (Has(kd.Scales) && kd.Scales.Interpolation == KeyType.QUADRATIC_KEY) scale = Variation(kd.Scales);
+        if (kd.RotationType == KeyType.XYZ_ROTATION_KEY && kd.XYZRotations is { } xyz)
+        {
+            angle = 1e-6f;
+            foreach (var axis in xyz) if (axis is KeyGroup<float> g && Has(g)) angle += Variation(g);
+        }
+        return (t, angle, scale);
+    }
+
     /// <summary>Each channel, as Eval reads it, has no key (Eval returns the stored component itself) or only keys of one value,
     /// interpolated LINEAR or CONST (any value between equal keys is that value), and that value is the stored component.</summary>
     public override bool HoldsExactly(string node, NodeXf stored)
@@ -1284,10 +1336,11 @@ public static partial class NifMotion
         return new MotionSkin(rs.Index, spread, bind, diff, authority, reason);
     }
 
-    internal static Vector3 Skinned(MotionRig rig, RigShape rs, int v, MotionSource? src, float t, Dictionary<NiAVObject, NodeXf>? cache = null)
+    internal static Vector3 Skinned(MotionRig rig, RigShape rs, int v, MotionSource? src, float t,
+                                    Dictionary<NiAVObject, NodeXf>? cache = null, List<(int Bone, float W)>[]? weights = null)
     {
         var acc = Vector3.Zero; float ws = 0;
-        foreach (var (bi, w) in rs.Weights![v])
+        foreach (var (bi, w) in (weights ?? rs.Weights!)[v])
         {
             var bone = rs.Bones![bi];
             NodeXf bm;
@@ -1360,25 +1413,28 @@ public static partial class NifMotion
                 foreach (var t in rs.Triangles)
                     if (t.V1 >= rs.Vertices.Count || t.V2 >= rs.Vertices.Count || t.V3 >= rs.Vertices.Count)
                         return new("refused", $"shape '{rs.Name}': a triangle indexes outside its vertices", null, null, animationId, time);
-                var keepW = rs.Weights;
-                var sources = rs.WeightsAlt is null ? new[] { rs.Weights } : new[] { rs.Weights, rs.WeightsAlt };
-                foreach (var w in sources)
+                // Triangle indices are bounded above. Zero means unseen. Keep the original
+                // first-use order, without allocating an index array for each triangle or
+                // temporarily replacing the shared rig's weight source.
+                void Draw(List<(int Bone, float W)>[]? weights)
                 {
-                    rs.Weights = w;
-                    var map = new Dictionary<int, int>();
+                    var map = new int[rs.Vertices.Count];
+                    var rigid = weights is null ? rig.Model((NiAVObject)rs.Shape, src, time, false) : default;
+                    int Vertex(int vi)
+                    {
+                        if (map[vi] != 0) return map[vi] - 1;
+                        v.Add(weights is null ? rigid.Apply(rs.Vertices[vi]) : Skinned(rig, rs, vi, src, time, boneCache, weights));
+                        map[vi] = v.Count;
+                        return v.Count - 1;
+                    }
                     foreach (var t in rs.Triangles)
                     {
-                        foreach (int vi in new[] { (int)t.V1, (int)t.V2, (int)t.V3 })
-                            if (!map.ContainsKey(vi))
-                            {
-                                map[vi] = v.Count;
-                                v.Add(w is not null ? Skinned(rig, rs, vi, src, time, boneCache) : rig.Model((NiAVObject)rs.Shape, src, time, false).Apply(rs.Vertices[vi]));
-                            }
-                        idx.Add(map[t.V1]); idx.Add(map[t.V2]); idx.Add(map[t.V3]);
+                        idx.Add(Vertex(t.V1)); idx.Add(Vertex(t.V2)); idx.Add(Vertex(t.V3));
                         tags.Add(rs.Tag);
                     }
                 }
-                rs.Weights = keepW;
+                Draw(rs.Weights);
+                if (rs.WeightsAlt is not null) Draw(rs.WeightsAlt);
                 continue;
             }
             int baseIdx = v.Count;

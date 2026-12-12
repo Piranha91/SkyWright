@@ -14,7 +14,12 @@ using Mutagen.Bethesda.Plugins;
 /// measured like a static one. A motion that cannot be read refuses with its reason. Without --motion nothing here runs.</summary>
 static class MotionReview
 {
-    public sealed record Options(string Mode, string? PoseName, MotionOptions Sweep);
+    public sealed record Options(string Mode, string? PoseName, MotionOptions Sweep)
+    {
+        public string Search { get; init; } = "sampled";
+        [System.Text.Json.Serialization.JsonIgnore]
+        public MotionDiskCache? Disk { get; init; }
+    }
 
     public const string Policy = SweptGeometry.PolicyVersion + "|" + NifMotion.PolicyVersion;
 
@@ -44,6 +49,10 @@ static class MotionReview
     {
         public OverlapIndex Index => index;
         readonly Dictionary<string, MemberModel> models = new();
+        readonly Dictionary<string, string> inputs = new();
+        readonly System.Runtime.CompilerServices.ConditionalWeakTable<TriangleSoup, string> shapes = new();
+        public string ShapeHash(TriangleSoup soup) => shapes.GetValue(soup, PairResultCache.ContentHash);
+        public string Inputs(string form) => inputs[form];
         readonly Dictionary<(string, VolumeGeometry), SweptRegion> regions = new();
         public Options Options => options;
         /// <summary>The shared reader's sweep (the --motion-delta target and the --motion-budget evaluations).</summary>
@@ -66,7 +75,13 @@ static class MotionReview
         {
             if (models.TryGetValue(formKey, out var m)) return m;
             var placement = FormKey.TryFactory(formKey, out var key) ? MotionPlacements.Of(index, key) : null;
-            m = MemberMotion.Read(bytes, Read, placement);
+            if (options.Disk is null) m = MemberMotion.Read(bytes, Read, placement);
+            else
+            {
+                var tracked = new MotionInputs(Read);
+                m = MemberMotion.Read(bytes, tracked.Read, placement);
+                inputs[formKey] = tracked.Fingerprint();
+            }
             models[formKey] = m;
             return m;
         }
@@ -129,7 +144,9 @@ static class MotionReview
             return new { geometry = gname, status = "refused", reason = pwhy!.StartsWith("partner: ", StringComparison.Ordinal) ? $"{(movA ? "B" : "A")}: {pwhy[9..]}" : $"{member}: {pwhy}",
                          motion = new { mode = "swept", policy, solidPolicy = SolidPolicy(true), member, refusal = pwhy } };
         var at = PairFrame.Shift(mPose.Pos, so);
-        var d = MemberMotion.Decide(mBytes, mModel, g, at, mPose.Rot, mPose.Scale, cache.Sweep, pred, cache.Read);
+        var stats = !volume && cache.Options.Search == "bisection" ? new MotionSearchStats() : null;
+        var sweep = cache.Sweep with { EndpointBisection = stats != null };
+        var d = MemberMotion.Decide(mBytes, mModel, g, at, mPose.Rot, mPose.Scale, sweep, pred, cache.Read, stats: stats);
         if (d.Decision == "refused") return Refuse(d.Reason ?? "refused", true);
         // the swept volume and the visible part of an alpha crossing are measured over the member's region, as for a clip-only member
         SweptRegion? placed = null;
@@ -165,7 +182,8 @@ static class MotionReview
                 crossingByTags = d.Decision == "witness" ? capture.CrossingByTags : null, partnerSolid,
                 volume = v is null ? null : new { v.Status, v.Reason, intersection = v.WithPartner, v.Converged },
             },
-        }, ContactNotes.Options, ("pairFrame", ContactNotes.Frame(so)), ("visibleMotion", visibleMotion));
+        }, ContactNotes.Options, ("pairFrame", ContactNotes.Frame(so)), ("visibleMotion", visibleMotion),
+           ("motionSearch", volume || cache.Options.Search == "sampled" ? null : cache.Options.Search), ("endpointStats", stats));
     }
 
     /// <summary>The motion record for one pair and geometry, or null when neither member moves (the caller keeps its own
@@ -330,16 +348,40 @@ static class MotionReview
             }
             return ContactNotes.Attach(new { geometry = gname, result = s, motion }, ContactNotes.Options, ("pairFrame", ContactNotes.Frame(po)), ("visibility", poseVisibility));
         }
-        // lane M: a member with a mechanism beyond clips (blend, blender, reference pose, hinge, book) is decided by the shared loop
-        if (!MemberMotion.IsClipOnly(mBytes, mModel, cache.Read))
+        object Compute() => OneMover(cache, g, gname, member, movA, mForm, mBytes, mPose, mModel, oForm, oBytes, oPose, other, volume, alpha);
+        // Alpha visibility reads extra texture state. Two moving members have already
+        // taken their own path above, including the record-dependent coupling test.
+        if (cache.Options.Disk is not { } disk || volume || alpha is not null) return Compute();
+        var parameters = new
+        {
+            g, member, cache.Options.Search, cache.Options.Sweep, mModel.Placement, mModel.Rules,
+            moving = new { mPose.Pos, mPose.Rot, mPose.Scale, files = cache.Inputs(mForm) },
+            partner = new { oPose.Pos, oPose.Rot, oPose.Scale, files = cache.Inputs(oForm),
+                hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oBytes)), other.Tags, shape = cache.ShapeHash(other.Soup) }
+        };
+        return disk.GetOrCompute("surface-pair", mBytes, parameters, null,
+            _ => JsonSerializer.SerializeToElement(Compute(), ContactNotes.Options),
+            e => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("motion", out var m)
+                 && m.TryGetProperty("decision", out var d) && d.GetString() is "never" or "witness");
+    }
+
+    static object OneMover(Cache cache, VolumeGeometry g, string gname, string member, bool movA, string mForm, byte[] mBytes, Snap mPose, MemberModel mModel,
+                           string oForm, byte[] oBytes, Snap oPose, (TriangleSoup? Soup, string[]? Tags, string? Refusal) other, bool volume, AlphaVisibility? alpha)
+    {
+        if ((!volume && cache.Options.Search != "sampled") || !MemberMotion.IsClipOnly(mBytes, mModel, cache.Read))
             return Decided(cache, g, gname, member, movA, mForm, mBytes, mPose, mModel, oForm, oBytes, oPose, other, volume, alpha);
         var region = cache.Region(mForm, mBytes, g);
         if (region.Status != "built" && (region.Reason ?? "").EndsWith("no_solid_collision", StringComparison.Ordinal))
             return new { geometry = gname, status = "refused", reason = $"{member}: no_solid_collision" };   // not a pose question
-        if (region.Status != "built") return Refuse(member, region.Reason ?? "swept region refused");
+        if (region.Status != "built")
+        {
+            string why = region.Reason ?? "swept region refused";
+            return new { geometry = gname, status = "refused", reason = $"{member}: live pose: {why}",
+                motion = new { mode = cache.Options.Mode, policy = Policy, solidPolicy = SolidPolicy(false), member, refusal = why } };
+        }
         // lane 3b: a pair whose world placement collapses a triangle is measured in the static member's frame (PairFrame)
-        var so = PairFrame.Origin(region.Samples[0].Soup, mPose.Pos, mPose.Rot, mPose.Scale, other.Soup, oPose.Pos, oPose.Rot, oPose.Scale);
-        var partner = SpatialOverlap.TransformSoup(other.Soup, PairFrame.Shift(oPose.Pos, so), oPose.Rot, oPose.Scale);
+        var so = PairFrame.Origin(region.Samples[0].Soup, mPose.Pos, mPose.Rot, mPose.Scale, other.Soup!, oPose.Pos, oPose.Rot, oPose.Scale);
+        var partner = SpatialOverlap.TransformSoup(other.Soup!, PairFrame.Shift(oPose.Pos, so), oPose.Rot, oPose.Scale);
         var placed = SweptGeometry.Place(region, PairFrame.Shift(mPose.Pos, so), mPose.Rot, mPose.Scale);
         bool partnerSolid = MeshVolume.Solid(partner).Status == "solid";
         var d = SweptGeometry.Contact(placed, partner, other.Tags, partnerSolid, cache.Options.Sweep);
@@ -353,7 +395,7 @@ static class MotionReview
             && !(d.WitnessCrossingByTags?.GetValueOrDefault(SurfaceMaterial.Pair(SurfaceMaterial.Opaque, SurfaceMaterial.Opaque)) > 0)
             && AlphaVisibility.HasAlphaCrossing(d.WitnessCrossingByTags))
         {
-            var vd = SweptGeometry.ContactVisible(placed, alpha.MovingSource(mForm, mBytes)(), partner, other.Tags, alpha.Source(oForm, oBytes, other.Soup)(),
+            var vd = SweptGeometry.ContactVisible(placed, alpha.MovingSource(mForm, mBytes)(), partner, other.Tags, alpha.Source(oForm, oBytes, other.Soup!)(),
                                                   partnerSolid, alpha.Options);
             visibleMotion = alpha.MotionBlock(vd, mForm, oForm);
         }

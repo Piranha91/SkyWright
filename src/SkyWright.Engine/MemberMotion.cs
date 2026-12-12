@@ -83,7 +83,20 @@ public delegate MemberTest MemberPredicate(TriangleSoup posedWorldSoup, string[]
 
 /// <summary>DeltaTarget: the initial sampling's target bound; the decision loop refines below it wherever the partner keeps a
 /// cell open, until Budget posed evaluations are spent.</summary>
-public sealed record MemberSweep(double DeltaTarget = 0.5, int Budget = 4096);
+public sealed record MemberSweep(double DeltaTarget = 0.5, int Budget = 4096)
+{
+    /// <summary>Decide only. Try the two-endpoint path-length test on eligible NIF clips.</summary>
+    public bool EndpointBisection { get; init; }
+}
+
+/// <summary>Optional per-decision counters. Supply a fresh instance for each measured query.</summary>
+public sealed class MotionSearchStats
+{
+    public int EligibleIntervals { get; internal set; }
+    public int EndpointTests { get; internal set; }
+    public int EndpointClears { get; internal set; }
+    public int FallbackClips { get; internal set; }
+}
 
 /// <summary>A discovery proxy (<see cref="MemberMotion.DiscoveryProxy"/>): status <c>built</c> with the closed per-sample boxes as one
 /// soup and their union, or the region's refusal.</summary>
@@ -462,7 +475,7 @@ public static partial class MemberMotion
     /// <summary>Witness / never / cannot_tell of the member, placed, against the consumer's predicate.</summary>
     public static MemberDecision Decide(byte[] nif, MemberModel model, VolumeGeometry geometry, Vec3 position, Vec3 rotation, float scale,
                                         MemberSweep? sweep, MemberPredicate predicate, Func<string, byte[]?>? read = null,
-                                        CancellationToken cancellationToken = default)
+                                        CancellationToken cancellationToken = default, MotionSearchStats? stats = null)
     {
         sweep ??= new MemberSweep();
         static MemberDecision Refuse(string? why, int evals = 0) => new("refused", why, null, null, null, null, null, null, null, null, null, 0, evals, false);
@@ -479,22 +492,49 @@ public static partial class MemberMotion
         string? poseRefusal = null;
         bool reached = false;   // a pose was cleared by its surfaces with the partner inside the box of the poses tested
 
+        MemberTest? Evaluate(MemberCell c, double d)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var p = c.Pose(ctx);
+            if (p.Status != "posed") { poseRefusal = $"{c.Describe()}: {p.Reason}"; return null; }
+            evals++;
+            var t = predicate(SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale), p.Tags, d);
+            if (t.Kind == "crosses" && c.RepRealized) { best = c; bestT = t; return null; }
+            return t;
+        }
+
         void Test(MemberCell c)
         {
             if (poseRefusal is not null || (best is not null && c.Precedence >= best.Precedence)) return;
             if (evals >= budget) { budgetOut = true; unresolved.Add(c); return; }
-            cancellationToken.ThrowIfCancellationRequested();
-            var p = c.Pose(ctx);
-            if (p.Status != "posed") { poseRefusal = $"{c.Describe()}: {p.Reason}"; return; }
-            evals++;
-            double d = c.Delta * s;
-            var t = predicate(SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale), p.Tags, d);
-            if (t.Kind == "crosses" && c.RepRealized) { best = c; bestT = t; return; }
-            if (t.Kind == "clear" && t.Margin > d) { reached |= t.Reached; return; }
+            // Schwarzer, Saha & Latombe (2005), Lemma 1, equal clearance allocation.
+            // Any point at any intermediate time is within half its total travel of
+            // at least one endpoint. BOTH clearances must strictly exceed that half.
+            var two = c as ClipCell;
+            bool endpoints = two?.UseTravel == true && double.IsFinite(c.Delta);
+            if (endpoints && stats != null) stats.EligibleIntervals++;
+            double d = c.Delta * s * (endpoints ? 0.5 : 1);
+            var t = Evaluate(c, d);
+            if (t is null) return;
+            if (t.Kind == "clear" && t.Margin > d)
+            {
+                reached |= t.Reached;
+                if (!endpoints) return;
+                if (evals >= budget) { budgetOut = true; unresolved.Add(c); return; }
+                if (stats != null) stats.EndpointTests++;
+                var end = Evaluate(two!.Endpoint(ctx), d);
+                if (end is null) return;
+                if (end.Kind == "clear" && end.Margin > d)
+                {
+                    if (stats != null) stats.EndpointClears++;
+                    reached |= end.Reached;
+                    return;
+                }
+            }
             if (c.Splittable) open.Enqueue(c, -c.Delta); else unresolved.Add(c);
         }
 
-        foreach (var c in InitialCells(ctx).OrderBy(c => c.Precedence)) Test(c);
+        foreach (var c in InitialCells(ctx, sweep.EndpointBisection, stats).OrderBy(c => c.Precedence)) Test(c);
         while (open.Count > 0 && poseRefusal is null)
         {
             var c = open.Dequeue();
@@ -537,7 +577,7 @@ public static partial class MemberMotion
     }
 
     // ---------------- cells ----------------
-    static List<MemberCell> InitialCells(MemberCtx ctx)
+    static List<MemberCell> InitialCells(MemberCtx ctx, bool endpoints = false, MotionSearchStats? stats = null)
     {
         var r = ctx.Reading;
         var cells = new List<MemberCell>();
@@ -546,8 +586,21 @@ public static partial class MemberMotion
         foreach (var id in r.ClipIds)
         {
             var a = r.Rig.Sources[id].Animation;
-            if (a.End > a.Start) cells.Add(new ClipCell(ctx, id, a.Start, a.End, OriginClip));
-            cells.Add(new ClipCell(ctx, id, a.End, a.End, OriginClip));
+            if (endpoints && a.End > a.Start && r.Rig.Sources[id] is NifKeySource keys && keys.CanBoundTravel())
+            {
+                float start = a.Start;
+                foreach (var stop in keys.KeyTimes().Where(t => t > a.Start && t < a.End).Distinct().Order().Append(a.End))
+                {
+                    cells.Add(new ClipCell(ctx, id, start, stop, OriginClip, true));
+                    start = stop;
+                }
+            }
+            else
+            {
+                if (endpoints && stats != null) stats.FallbackClips++;
+                if (a.End > a.Start) cells.Add(new ClipCell(ctx, id, a.Start, a.End, OriginClip));
+                cells.Add(new ClipCell(ctx, id, a.End, a.End, OriginClip));
+            }
         }
         // the stored pose of a direct controller's region (SweptGeometry.Sample holds the rule), tried after every clip pose, so
         // a key-time witness still outranks it; a member with a rest pose of its own (a hinge island) already has the stored pose
@@ -634,18 +687,21 @@ internal sealed class RestCell(string label, bool afterClips = false) : MemberCe
 internal sealed class ClipCell : MemberCell
 {
     readonly string id; readonly float a, b; readonly string origin;
-    public ClipCell(MemberCtx ctx, string id, float a, float b, string origin)
+    public bool UseTravel { get; }
+    public ClipCell Endpoint(MemberCtx ctx) => new(ctx, id, b, b, origin);
+    public ClipCell(MemberCtx ctx, string id, float a, float b, string origin, bool useTravel = false)
     {
         this.id = id; this.a = a; this.b = b; this.origin = origin;
-        Delta = b > a ? SweptGeometry.DeltaBound(ctx.Reading.Rig, ctx.Reading.Rig.Sources[id], ctx.Pieces, a, b, ctx.Collision) : 0;
+        UseTravel = useTravel;
+        Delta = b > a ? SweptGeometry.DeltaBound(ctx.Reading.Rig, ctx.Reading.Rig.Sources[id], ctx.Pieces, a, b, ctx.Collision, useTravel) : 0;
     }
     public override string Origin => origin;
-    public override bool Splittable => b - a > 1e-6f && Delta > 0;
+    public override bool Splittable => b - a > 1e-6f && Delta > 0 && (a + b) / 2 > a && (a + b) / 2 < b;
     public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, ctx.Reading.Rig.Sources[id], id, a, ctx.Geometry);
     public override IEnumerable<MemberCell> Split(MemberCtx ctx)
     {
         float m = (a + b) / 2;
-        return new[] { new ClipCell(ctx, id, a, m, origin), new ClipCell(ctx, id, m, b, origin) };
+        return new[] { new ClipCell(ctx, id, a, m, origin, UseTravel), new ClipCell(ctx, id, m, b, origin, UseTravel) };
     }
     public override MemberDecision Witness(MemberCtx ctx, string? note, int evals)
     {

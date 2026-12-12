@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Numerics;
 
 
@@ -148,7 +149,10 @@ public static partial class SweptGeometry
     }
 
     // ---------------- displacement bound ----------------
-    internal sealed record ChainPiece(List<RigNodeRef> Nodes, List<Vector3> Points);   // nodes leaf-first (root excluded), points in the leaf frame
+    internal sealed record ChainPiece(List<RigNodeRef> Nodes, List<Vector3> Points)
+    {
+        public double Radius { get; } = Points.Count == 0 ? 0 : Points.Max(p => (double)p.Length());
+    }
     internal readonly record struct RigNodeRef(NiflySharp.Blocks.NiAVObject Node, string? Name);
 
     static List<RigNodeRef> ChainBelowRoot(MotionRig rig, NiflySharp.Blocks.NiAVObject n)
@@ -174,51 +178,106 @@ public static partial class SweptGeometry
             if (rs.Hidden || rs.Particle) continue;
             if (rs.Weights is not null)
             {
-                for (int bi = 0; bi < rs.Bones!.Count; bi++)
+                // Visit each influence once instead of searching every vertex for each bone.
+                // Preserve bone order and include each vertex once across both sources.
+                var byBone = new List<Vector3>?[rs.Bones!.Count];
+                var last = new int[byBone.Length];
+                void Add(int v, List<(int Bone, float W)> weights)
                 {
-                    var pts = new List<Vector3>();
-                    for (int v = 0; v < rs.Vertices.Count; v++)
-                        if (rs.Weights[v].Any(x => x.Bone == bi) || (rs.WeightsAlt is not null && rs.WeightsAlt[v].Any(x => x.Bone == bi)))
-                            pts.Add(rs.Skin![bi].Apply(rs.Vertices[v]));   // the skin rule's second source moves vertices with its bones too
-                    if (pts.Count > 0) pieces.Add(new ChainPiece(ChainBelowRoot(rig, rs.Bones[bi]), pts));
+                    foreach (var (bi, _) in weights)
+                    {
+                        if ((uint)bi >= (uint)byBone.Length || last[bi] == v + 1) continue;
+                        last[bi] = v + 1;
+                        (byBone[bi] ??= new()).Add(rs.Skin![bi].Apply(rs.Vertices[v]));
+                    }
                 }
+                for (int v = 0; v < rs.Vertices.Count; v++)
+                {
+                    Add(v, rs.Weights[v]);
+                    if (rs.WeightsAlt is not null) Add(v, rs.WeightsAlt[v]);
+                }
+                for (int bi = 0; bi < byBone.Length; bi++)
+                    if (byBone[bi] is { } pts) pieces.Add(new ChainPiece(ChainBelowRoot(rig, rs.Bones[bi]), pts));
             }
             else pieces.Add(new ChainPiece(ChainBelowRoot(rig, (NiflySharp.Blocks.NiAVObject)rs.Shape), rs.Vertices));
         }
         return pieces;
     }
 
-    internal static double DeltaBound(MotionRig rig, MotionSource src, List<ChainPiece> pieces, float a, float b, bool collision)
+    // The links below the first driven node are constant for every interval of
+    // this clip. Apply them once, in precisely the same float order. Entirely
+    // static pieces still contribute their final radius to the rounding bound.
+    static List<ChainPiece> PrepareClip(MotionRig rig, MotionSource src, List<ChainPiece> pieces, bool collision)
     {
-        double worst = 0, mag = 0;
+        var result = new List<ChainPiece>(pieces.Count);
         foreach (var piece in pieces)
         {
-            // positions of the piece's points in each node's frame at time a, walking leaf to root
-            var pts = piece.Points;
-            double r = pts.Count == 0 ? 0 : pts.Max(p => (double)p.Length());
-            double D = 0;
-            var cur = pts;
-            foreach (var nr in piece.Nodes)
+            int first = 0;
+            List<Vector3>? local = null;
+            foreach (var node in piece.Nodes)
             {
-                var stored = rig.Stored(nr.Node, collision);
-                bool driven = nr.Name is not null && src.Nodes.Contains(nr.Name);
-                var local = driven ? src.Local(nr.Name!, stored, a) : stored;
-                double s = Math.Abs(local.S);
-                if (driven)
-                {
-                    var (dT, th, dS) = src.Bound(nr.Name!, stored, a, b);
-                    if (float.IsInfinity(dT) || float.IsInfinity(dS)) return double.PositiveInfinity;
-                    double sMax = s + dS;
-                    D = sMax * D + dT + th * sMax * r + dS * r;
-                }
-                else D = s * D;
-                cur = cur.Select(local.Apply).ToList();
-                r = cur.Count == 0 ? 0 : cur.Max(p => (double)p.Length());
+                if (node.Name != null && src.Nodes.Contains(node.Name)) break;
+                local ??= new(piece.Points);
+                var xf = rig.Stored(node.Node, collision);
+                for (int i = 0; i < local.Count; i++) local[i] = xf.Apply(local[i]);
+                ++first;
             }
-            worst = Math.Max(worst, D);
-            mag = Math.Max(mag, r);
+            result.Add(local is null ? piece : new ChainPiece(piece.Nodes.GetRange(first, piece.Nodes.Count - first), local));
         }
-        return worst + 1e-4 + 1e-6 * mag;
+        return result;
+    }
+
+    internal static double DeltaBound(MotionRig rig, MotionSource src, List<ChainPiece> pieces, float a, float b, bool collision,
+                                      bool pathLength = false)
+    {
+        double worst = 0, mag = 0;
+        // A single query owns its scratch. Never write through to the model's shared vertices.
+        int capacity = 0;
+        foreach (var piece in pieces) if (piece.Nodes.Count > 0) capacity = Math.Max(capacity, piece.Points.Count);
+        var scratch = ArrayPool<Vector3>.Shared.Rent(capacity);
+        try
+        {
+            foreach (var piece in pieces)
+            {
+                var pts = piece.Points;
+                double r = piece.Radius, D = 0;
+                bool first = true;
+                foreach (var nr in piece.Nodes)
+                {
+                    var stored = rig.Stored(nr.Node, collision);
+                    bool driven = nr.Name is not null && src.Nodes.Contains(nr.Name);
+                    var local = driven ? src.Local(nr.Name!, stored, a) : stored;
+                    double s = Math.Abs(local.S);
+                    if (driven)
+                    {
+                        var (dT, th, dS) = pathLength
+                            ? ((NifKeySource)src).Travel(nr.Name!, stored, a, b)
+                            : src.Bound(nr.Name!, stored, a, b);
+                        if (!float.IsFinite(dT) || !float.IsFinite(dS) || !float.IsFinite(th)) return double.PositiveInfinity;
+                        double sMax = s + dS;
+                        // For arc length the radius must hold throughout the interval. A child's
+                        // entire path lies within its travel D of its starting position.
+                        double radius = pathLength ? r + D : r;
+                        D = sMax * D + dT + th * sMax * radius + dS * radius;
+                    }
+                    else D = s * D;
+                    float maxSquared = 0;
+                    for (int i = 0; i < pts.Count; ++i)
+                    {
+                        var v = local.Apply(first ? pts[i] : scratch[i]);
+                        scratch[i] = v;
+                        maxSquared = MathF.Max(maxSquared, v.LengthSquared());
+                    }
+                    first = false;
+                    r = MathF.Sqrt(maxSquared);
+                }
+                worst = Math.Max(worst, D);
+                mag = Math.Max(mag, r);
+            }
+            // Two endpoint tests each get the full ordinary rounding allowance.
+            return pathLength ? worst + 2 * (1e-4 + 1e-6 * mag) : worst + 1e-4 + 1e-6 * mag;
+        }
+        finally { ArrayPool<Vector3>.Shared.Return(scratch); }
     }
 
     /// <summary>Build the swept region of a mesh over the given animations (all of the model's when null).</summary>
@@ -382,21 +441,30 @@ public static partial class SweptGeometry
             rest |= src.Animation.Source == "nif-controller";
             float t0 = src.Animation.Start, t1 = src.Animation.End;
             var times = src.KeyTimes().Where(t => t > t0 && t < t1).Append(t0).Append(t1).Distinct().OrderBy(t => t).ToList();
-            // intervals refined by largest bound first until every bound meets the target or the budget is spent
+            var clipPieces = times.Count > 1 ? PrepareClip(rig, src, pieces, collision) : pieces;
+            // Break ties by earliest start, as in a chronological scan. Keep terminal intervals
+            // out of the heap and restore time order once, before emitting any poses.
             var intervals = new List<(float A, float B, double D)>();
-            for (int i = 0; i + 1 < times.Count; i++) intervals.Add((times[i], times[i + 1], DeltaBound(rig, src, pieces, times[i], times[i + 1], collision)));
-            while (true)
+            var pending = new PriorityQueue<(float A, float B, double D), (double, float)>();
+            void Add(float a, float b)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                int worst = -1; double wd = options.DeltaTarget;
-                for (int i = 0; i < intervals.Count; i++) if (intervals[i].D > wd && intervals[i].B - intervals[i].A > 1e-6f) { wd = intervals[i].D; worst = i; }
-                if (worst < 0) break;
-                if (intervals.Count + 1 >= options.SampleBudget) { converged = false; break; }
-                var (a, b, _) = intervals[worst];
+                double d = DeltaBound(rig, src, clipPieces, a, b, collision);
                 float m = (a + b) / 2;
-                intervals[worst] = (a, m, DeltaBound(rig, src, pieces, a, m, collision));
-                intervals.Insert(worst + 1, (m, b, DeltaBound(rig, src, pieces, m, b, collision)));
+                if (d > options.DeltaTarget && b - a > 1e-6f && m > a && m < b)
+                    pending.Enqueue((a, b, d), (-d, a));
+                else intervals.Add((a, b, d));
             }
+            for (int i = 1; i < times.Count; ++i) Add(times[i - 1], times[i]);
+            while (pending.Count > 0 && intervals.Count + pending.Count + 1 < options.SampleBudget)
+            {
+                var (a, b, _) = pending.Dequeue();
+                float m = (a + b) / 2;
+                Add(a, m);
+                Add(m, b);
+            }
+            foreach (var item in pending.UnorderedItems) intervals.Add(item.Element);
+            intervals.Sort((x, y) => x.A.CompareTo(y.A));
             if (intervals.Any(x => x.D > options.DeltaTarget)) converged = false;
             var sampleTimes = intervals.Select(x => (x.A, x.D)).Append((t1, 0.0)).ToList();
             if (intervals.Count == 0) sampleTimes = new() { (t0, 0.0) };

@@ -76,7 +76,11 @@ public sealed record PoseLocal(System.Numerics.Vector3 T, System.Numerics.Matrix
 
 /// <summary><c>ParticlesAside</c>: the region of the render shapes alone. Particle systems and their measured approximations are
 /// left out and named by <see cref="MeshReach.ParticlesAsideLabel"/>: they are runtime state, not a body anything rests on or meets.</summary>
-public sealed record ReachOptions(double MotionDelta = 0.5, int MotionBudget = 4096, ReachRules? Rules = null, bool ParticlesAside = false);
+public sealed record ReachOptions(double MotionDelta = 0.5, int MotionBudget = 4096, ReachRules? Rules = null, bool ParticlesAside = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public MotionDiskCache? DiskCache { get; init; }
+}
 
 public static class MeshReach
 {
@@ -224,6 +228,8 @@ public static class MeshReach
                        new ReachDrop("mounted", 0, mbox, mbox, rk.Trigger, Mount: rk));
         }
         if (options.Rules is not null) return OfModelRules(nif, position, rotation, scale, read, options, options.Rules);
+        MotionInputs? inputs = null;
+        if (read != null && options.DiskCache != null) { inputs = new(read); read = inputs.Read; }
         MotionModel motion;
         try { motion = NifMotion.Read(nif, read); }
         catch (Exception ex) { return Refuse("unreadable mesh: " + ex.Message); }
@@ -248,11 +254,9 @@ public static class MeshReach
 
         if (motion.Status == "moving")
         {
-            // each sample's placed bounds as it is posed; no posed sample is kept, so memory does not grow with the sample count
-            var region = SweptGeometry.PlacedSampleBounds(nif, motion, null, VolumeGeometry.Render, position, rotation, scale,
-                                                          new MotionOptions(options.MotionDelta, options.MotionBudget), read);
-            if (region.Status != "built") return Refuse("motion: " + region.Reason);
-            foreach (var (bounds, delta) in region.Samples) box = box.Union(Grow(bounds, delta));
+            var swept = SweptBox(nif, motion, read, position, rotation, scale, options, null, inputs);
+            if (swept.Refusal is not null) return Refuse(swept.Refusal);
+            box = box.Union(swept.Box);
         }
         else if (motion.Status == "static")
         {
@@ -299,6 +303,8 @@ public static class MeshReach
         bool isStatic = rules.BaseRecordType is "STAT" or "Static";
         PhysicsModel? phys = rules.Physics ? PhysicsReach.Classify(nif) : null;
         if (phys is { Kind: "refused" }) return Refuse(phys.Refusal ?? "physics refused");
+        MotionInputs? inputs = null;
+        if (read != null && (options.DiskCache != null || rules.Blend)) { inputs = new(read); read = inputs.Read; }
         var mopts = new MotionReadOptions(IgnorePhysics: rules.Physics, IgnoreAnimation: rules.BookArt, SwitchUnion: rules.SwitchMotion,
                                           WindAsStatic: rules.SwitchMotion, Graph: rules.Graph ? new GraphOptions(true, true, true, ClipNames: rules.ClipNames, Blend: rules.Blend, MissingSequenceUnion: rules.MissingSequence) : null,
                                           SkinUnion: rules.Skin, PathHull: rules.PathHull);
@@ -458,15 +464,14 @@ public static class MeshReach
         {
             if (motion.Status == "moving" && motion.Animations.Count > 0)
             {
-                // each sample's placed bounds as it is posed; no posed sample is kept, so memory does not grow with the sample count
-                var region = SweptGeometry.PlacedSampleBounds(nif, motion, null, VolumeGeometry.Render, position, rotation, scale,
-                                                              new MotionOptions(options.MotionDelta, options.MotionBudget), read);
-                if (region.Status != "built") return Refuse("motion: " + region.Reason);
-                foreach (var (bounds, delta) in region.Samples) box = box.Union(Grow(bounds, delta));
+                var sweepOptions = conf?.Clip is { } selected ? mopts with { OnlyClip = new ClipChoice(selected, conf.Sweep) } : mopts;
+                var swept = SweptBox(nif, motion, read, position, rotation, scale, options, sweepOptions, inputs);
+                if (swept.Refusal is not null) return Refuse(swept.Refusal);
+                box = box.Union(swept.Box);
                 if (rules.Blend && !confirmed)   // a confirmed clip or pose is what the look showed: no blend is added to it
                 {
                     // Part 3b: the blends between the graph's generator outputs (the sweep holds each animation's own poses only)
-                    var (bb, blab, bwhy) = BlendCached(nif, motion, read, (float)options.MotionDelta);
+                    var (bb, blab, bwhy) = BlendCached(nif, motion, read, (float)options.MotionDelta, mopts, inputs, options.DiskCache);
                     if (bwhy is not null) return Refuse(bwhy);
                     if (!bb.IsEmpty) { box = box.Union(BoxWorld(bb, position, rotation, scale)); if (blab is not null && !labels.Contains(blab)) labels.Add(blab); }
                 }
@@ -665,16 +670,49 @@ public static class MeshReach
 
     sealed class ReachRefusal(string message) : Exception(message);
 
-    static readonly Dictionary<string, (Aabb, string?, string?)> BlendMemo = new();
-    /// <summary>The blend box of a model, memoized per exact bytes, sampling delta and animation set (G1 places one model many times).</summary>
-    static (Aabb Box, string? Label, string? Refusal) BlendCached(byte[] nif, MotionModel motion, Func<string, byte[]?>? read, float delta)
+    // Cache only the pure motion contributions. Supports, drops, particle terms and
+    // measured corrections are still evaluated against the current surroundings.
+    sealed record MotionBox(Aabb Box, string? Label, string? Refusal);
+    static MotionBox SweptBox(byte[] nif, MotionModel motion, Func<string, byte[]?>? read, Vec3 position, Vec3 rotation,
+                               float scale, ReachOptions options, MotionReadOptions? reading, MotionInputs? inputs)
     {
-        string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(nif)) + "|" + delta.ToString("R") + "|" + string.Join(",", motion.Animations.Select(a => a.Id + "@" + a.ClipPath));
+        var sweep = new MotionOptions(options.MotionDelta, options.MotionBudget);
+        MotionBox Compute(Func<string, byte[]?>? resolve)
+        {
+            var region = SweptGeometry.PlacedSampleBounds(nif, motion, null, VolumeGeometry.Render, position, rotation, scale, sweep, resolve);
+            if (region.Status != "built") return new(Aabb.Empty, null, "motion: " + region.Reason);
+            var total = Aabb.Empty;
+            foreach (var (bounds, delta) in region.Samples) total = total.Union(Grow(bounds, delta));
+            return new(total, null, null);
+        }
+        return options.DiskCache?.GetOrCompute("reach-sweep", nif,
+            new { reading, sweep, position, rotation, scale, files = inputs?.Fingerprint(), motion.Animations },
+            read, Compute, x => x.Refusal is null && !x.Box.IsEmpty && Finite(x.Box)) ?? Compute(read);
+    }
+
+    static readonly Dictionary<string, MotionBox> BlendMemo = new();
+    static MotionBox BlendCached(byte[] nif, MotionModel motion, Func<string, byte[]?>? read, float delta,
+                                  MotionReadOptions reading, MotionInputs? inputs, MotionDiskCache? disk)
+    {
+        var parameters = new { delta, reading, files = inputs?.Fingerprint(), motion.Animations };
+        MotionBox Compute(Func<string, byte[]?>? resolve)
+        {
+            var (box, label, refusal) = NifMotion.BlendBox(nif, motion, resolve, delta);
+            return new(box, label, refusal);
+        }
+        // Model-space blends are common to all placements. A clip replacement at the
+        // same path must invalidate the in-process memo as well as the disk entry.
+        if (disk is not null) return disk.GetOrCompute("reach-blend", nif, parameters, read, Compute,
+            x => x.Refusal is null && (x.Box.IsEmpty || Finite(x.Box)));
+        string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(nif)) + System.Text.Json.JsonSerializer.Serialize(parameters);
+        lock (BlendMemo) if (BlendMemo.TryGetValue(key, out var hit)) return hit;
+        var result = Compute(read);
         lock (BlendMemo)
-            if (BlendMemo.TryGetValue(key, out var hit)) return hit;
-        var r = NifMotion.BlendBox(nif, motion, read, delta);
-        lock (BlendMemo) BlendMemo[key] = r;
-        return r;
+        {
+            if (BlendMemo.Count >= 4096) BlendMemo.Clear();
+            BlendMemo[key] = result;
+        }
+        return result;
     }
 
     /// <summary>The load-settle decision: the caller's, or decided here from its facts, the exemption list and the model's own
