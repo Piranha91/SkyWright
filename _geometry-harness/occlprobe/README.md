@@ -104,6 +104,12 @@ on from them, and says to start a new search), or a mesh that cannot be read, st
 completed geometry search exits 0 even when individual pairs remain unassessed; the coverage block preserves those cases.
 None of these statuses establishes general game visibility or an exhaustive negative.
 
+`--stop-after-pairs N` is a test aid, never an option for a real check. With `--check` or `--directed`, the search stops itself
+once N pairs are done (pairs copied from earlier results count), through the same stop as a spent allowance: the same
+checkpoint, exit code (3 for a first search; 4 for a continuation stopped before its earlier pairs are all copied) and
+sentence. The result's `stop` and a `stopped` event in the checkpoint name the request, so such a result never reads as an
+allowance that ran out. It makes a stop with saved work repeatable on a small fixture (runcontrol's real-occlprobe cases).
+
 Add `--measure-directed` to measure proven candidates during the search, under the same allowance. This emits
 `occlprobe/directed-measured/1`: selected subjects receive isolated draws against the unchanged full renderer blocker
 population. Worklists use the camera's own unique winning cell and exact reconstructed yaw/pitch camera. Reports must

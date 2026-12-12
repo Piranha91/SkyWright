@@ -45,6 +45,8 @@ using SkyWright.Engine;
 //   --directed   finite live pair/view geometry search; explicit cells/worlds, lazy physical models, no route survey
 //   --allowance-seconds  cooperative directed allowance including setup, default 120; verification cleanup is reported
 //   --resume     a directed .work.jsonl checkpoint; inputs/code must match and assets are revalidated
+//   --stop-after-pairs N  a TEST AID, never for a real check: the search stops itself once N pairs are done, as when its
+//                allowance runs out there (same checkpoint, exit code and sentence), and records the stop as this request
 //   --measure-directed  render exact proven candidates under the same allowance; held static-scene evidence, not game admission
 //   --check     automatic selected-mod exterior scope, exact-eye rendering and portable partial results; held admission
 
@@ -61,6 +63,7 @@ string? orderFile = null, rulePath = null, outPath = null, onlyPlanesPath = null
 string? directedPath = null, resumePath = null;
 double allowanceSeconds = 120;
 bool hasAllowance = false;
+long? stopAfterPairs = null;
 bool measureDirected = false;
 bool checkMode = false;
 var stationFiles = new List<string>();
@@ -93,6 +96,10 @@ for (int i = 0; i < args.Length; i++)
                 if (!double.TryParse(Next(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out allowanceSeconds))
                     throw new ArgumentException("--allowance-seconds needs a number");
                 hasAllowance = true; break;
+            case "--stop-after-pairs":
+                if (!long.TryParse(Next(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long pairs))
+                    throw new ArgumentException("--stop-after-pairs needs a whole number of pairs, 0 or more");
+                stopAfterPairs = pairs; break;
             case "--world-read-cache": WorldReadSwitch.CacheOption = Next(); break;
             case "--out": outPath = Next(); break;
             default: Console.Error.WriteLine($"occlprobe: unknown argument {a}; see the usage at the top of Program.cs."); return 2;
@@ -103,7 +110,7 @@ for (int i = 0; i < args.Length; i++)
 if (outPath is null) { Console.Error.WriteLine("occlprobe: no --out OUT.json was given, so the result would go nowhere; name the file to write."); return 2; }
 if (new[] { auditRecordsPath, auditViewsPath, directedPath }.Count(p => p is not null) + (checkMode ? 1 : 0) > 1)
 { Console.Error.WriteLine("occlprobe: incompatible modes were given; choose one audit or directed mode."); return 2; }
-if (directedPath is null && !checkMode && (resumePath is not null || hasAllowance || measureDirected))
+if (directedPath is null && !checkMode && (resumePath is not null || hasAllowance || measureDirected || stopAfterPairs is not null))
 { Console.Error.WriteLine("occlprobe: continuation options need a search; supply --check or --directed REQUEST.json."); return 2; }
 if ((directedPath is not null || checkMode) && (stationFiles.Count > 0 || onlyPlanesPath is not null || officialAsMods))
 { Console.Error.WriteLine("occlprobe: directed and survey options were mixed; give the directed request without survey filters."); return 2; }
@@ -141,6 +148,7 @@ string profileDir = Path.Combine(mo2Folders.ProfilesDir, profileName), modsDir =
 string overwriteDir = mo2Folders.OverwriteDir, dataDir = Path.Combine(GamePath, "Data");
 
 var sw = Stopwatch.StartNew();
+OcclDirectedSearch.StopAfterPairs = stopAfterPairs;
 var cfg = HarnessOrderCli.Resolve(profileName, profileDir, modsDir, dataDir, overwriteDir, GamePath, orderFile, null, null);
 if (cfg.Refused) { Console.Error.WriteLine(cfg.RefusedReason); return 2; }
 if (auditRecordsPath is not null)

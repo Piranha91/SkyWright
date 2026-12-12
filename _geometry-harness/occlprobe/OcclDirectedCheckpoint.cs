@@ -21,7 +21,7 @@ sealed class OcclDirectedCheckpoint : IDisposable
     readonly FileStream _stream;
     sealed record Event(string Kind, JsonElement Value);
     internal sealed record Saved(OcclDirectedInventory? Inventory, IReadOnlyList<OcclModelSources.Identity> Assets, long PairCount,
-        IReadOnlyDictionary<string, OcclDirectedMeasurement> Measurements, string Path, string Sha256)
+        IReadOnlyDictionary<string, OcclDirectedMeasurement> Measurements, string Path, string Sha256, string? Stopped = null)
     {
         internal void RequireRestoredMeasurements(Func<string, bool>? restored)
         {
@@ -54,6 +54,9 @@ sealed class OcclDirectedCheckpoint : IDisposable
     internal void Pair(OcclDirectedPairResult pair) => Append("pair", pair);
     internal void Measurement(OcclDirectedMeasurement view) => Append("view", view);
     internal void Invalidate(string reason) => Append("invalidated", reason);
+    /// <summary>The stop a test aid asked for (OcclDirectedSearch.StopAfterPairs), recorded after the work it kept: the
+    /// checkpoint stays one to continue from, and says why it ended there.</summary>
+    internal void Stopped(string reason) => Append("stopped", reason);
     public void Dispose() => _stream.Dispose();
 
     /// <summary>A portable committed checkpoint plus the exact completed reports it consumes.
@@ -90,6 +93,7 @@ sealed class OcclDirectedCheckpoint : IDisposable
                 }
                 writer.Measurement(measured with { ReportPath = Path.GetRelativePath(Path.GetDirectoryName(target)!, path) });
             }
+            if (saved.Stopped is { } stopped) writer.Stopped(stopped);
             cancel.ThrowIfCancellationRequested();
             return files.AsReadOnly();
         }
@@ -154,7 +158,7 @@ sealed class OcclDirectedCheckpoint : IDisposable
     {
         cancel.ThrowIfCancellationRequested();
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        bool bound = false; long pairCount = 0;
+        bool bound = false; long pairCount = 0; string? stoppedBy = null;
         var inventory = new OcclDirectedInventory.Builder();
         IEnumerator<OcclDirectedWork>? work = null;
         var assets = new Dictionary<string, OcclModelSources.Identity>(StringComparer.OrdinalIgnoreCase);
@@ -209,6 +213,10 @@ sealed class OcclDirectedCheckpoint : IDisposable
                         || !measurements.TryAdd(measured.ViewId, measured with { ReportPath = ReportPath(path, measured.ReportPath) }))
                         throw new InvalidDataException("The checkpoint measurement has no unique completed candidate or report identity; start a new search.");
                     break;
+                case "stopped":
+                    if (stoppedBy is not null || entry.Value.ValueKind != JsonValueKind.String)
+                        throw new InvalidDataException("The checkpoint records its stop twice or without words; start a new search.");
+                    stoppedBy = entry.Value.GetString(); break;
                 case "invalidated": throw new InvalidDataException("The checkpoint was invalidated by changed inputs; start a new search.");
                 default: throw new InvalidDataException("The checkpoint has an unknown event; use a compatible checkpoint.");
             }
@@ -216,6 +224,6 @@ sealed class OcclDirectedCheckpoint : IDisposable
         }
         finally { work?.Dispose(); }
         if (!bound) throw new InvalidDataException("The checkpoint has no complete identity; start a new search.");
-        return new(inventory.Complete, assets.Values.ToArray(), pairCount, measurements, System.IO.Path.GetFullPath(path), Hash(stream, cancel));
+        return new(inventory.Complete, assets.Values.ToArray(), pairCount, measurements, System.IO.Path.GetFullPath(path), Hash(stream, cancel), stoppedBy);
     }
 }

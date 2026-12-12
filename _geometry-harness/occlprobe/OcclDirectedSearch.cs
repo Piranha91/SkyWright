@@ -26,6 +26,14 @@ static class OcclDirectedSearch
     /// <summary>Self-test seam only: a lower memory limit, so the real memory check stops the search. Null outside
     /// the self-test.</summary>
     internal static long? MemoryLimitForTest;
+    /// <summary>--stop-after-pairs N, a test aid: the search's own stop is requested once N pairs are done (copied from
+    /// the earlier results or searched), and it then ends exactly as when its time allowance runs out there (the same
+    /// checkpoint, exit code and sentence), except that the stop is recorded as this request (<see cref="RequestedStop"/>),
+    /// in the result and in the checkpoint, so it never reads as an allowance spent. Null (the default): no such stop.</summary>
+    internal static long? StopAfterPairs;
+    /// <summary>The stop recorded for <see cref="StopAfterPairs"/>.</summary>
+    internal static string RequestedStop(long pairs) =>
+        $"stopped after {pairs} pair(s) because --stop-after-pairs asked it to (a test aid; no allowance was spent)";
 
     internal static int Write(ResolvedConfiguration cfg, string modsDir, AssetResolver assets, string requestPath,
         byte[] ruleBytes, string outputPath, IReadOnlyList<string> targets, double allowanceSeconds,
@@ -63,7 +71,7 @@ static class OcclDirectedSearch
         var shapes = new OcclShapes(modelSources); var floorModels = new StationFloorModels(modelSources.Inputs);
         using var cancel = new CancellationTokenSource();
         using var process = Process.GetCurrentProcess();
-        bool userCancelled = false, memoryExceeded = false;
+        bool userCancelled = false, memoryExceeded = false, stopRequested = false;
         object? memoryStop = null;
         object Memory()
         {
@@ -255,6 +263,8 @@ static class OcclDirectedSearch
             using var previousPairs = saved?.EnumeratePairs(cancel.Token).GetEnumerator();
             foreach (var work in OcclDirectedOrder.Enumerate(planes))
             {
+                // --stop-after-pairs: the search's own stop, requested as its timer requests it when the allowance ends
+                if (StopAfterPairs is { } stopAt && completed.Count >= stopAt && !cancel.IsCancellationRequested) { stopRequested = true; cancel.Cancel(); }
                 Tick();
                 if (saved is not null && work.Ordinal < saved.PairCount)
                 {
@@ -336,7 +346,8 @@ static class OcclDirectedSearch
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
-            stop = userCancelled ? "cancelled" : memoryExceeded ? "memory allowance reached" : "time allowance reached";
+            stop = userCancelled ? "cancelled" : memoryExceeded ? "memory allowance reached"
+                : stopRequested ? RequestedStop(StopAfterPairs!.Value) : "time allowance reached";
             // Publishing a shorter continuation would replace the last accepted prefix with less work.
             // The controller keeps its previous accepted checkpoint when this segment cannot validate/copy it.
             if (!savedPrefixCopied)
@@ -345,6 +356,7 @@ static class OcclDirectedSearch
                 throw new OcclContinuationStopped("The continuation stopped before its saved work was revalidated; keep the previous checkpoint and retry.",
                     userCancelled ? OcclContinuationStopped.Cancelled : memoryExceeded ? OcclContinuationStopped.OutOfMemory : OcclContinuationOutOfTime.Sentence);
             }
+            if (stopRequested) checkpoint.Stopped(stop);
         }
         catch (Exception ex)
         { checkpoint.Invalidate(ex.Message); throw; }
