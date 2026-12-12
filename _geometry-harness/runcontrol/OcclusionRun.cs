@@ -80,7 +80,7 @@ internal static class OcclusionRun
                 if (previous.Checkpoint is not null) argv.AddRange(["--resume", OcclusionCheckReport.ResolveArtifact(primary, previous.Checkpoint)]);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or JsonException or ArgumentException)
-            { return ("blocked(occlusion-continuation)", error.Message); }
+            { return (Damaged, error.Message); }
         }
         // A failed child may have left a checkpoint or render directory before publishing its primary result.
         // Every invocation uses a fresh segment path, so neither an accepted nor interrupted segment is overwritten.
@@ -133,6 +133,26 @@ internal static class OcclusionRun
     internal static PyDict? EarlierReceipt(string run, string key, PyDict? entry) =>
         entry?.Get(ContinuationKey) is PyDict marker && PyJson.LoadEvalFile(PyPath.Join(run, "receipts", $"{key}.json")) is PyDict receipt
         && PyValue.Truthy(Ev.OrEmpty(receipt.Get("validation")).Get("accepted")) && Ev.Eq(receipt.Get(ContinuationKey), marker) ? receipt : null;
+
+    /// <summary>The status of a continuation that cannot go on because the files of its earlier results are missing or
+    /// not what they were: before it is launched (<see cref="Arguments"/>), and when it stopped over such files.</summary>
+    internal const string Damaged = "blocked(occlusion-continuation)";
+
+    /// <summary>Whether <paramref name="status"/> is a stop of a check from outside it: the modder's Stop, or the scan's
+    /// time limit, before the check started or while it ran. Such a stop says nothing about the check's earlier results.</summary>
+    internal static bool StoppedFromOutside(string status) => status is "rejected(stopped-by-you)" or "stopped(deadline)" or "skipped-budget";
+
+    /// <summary>The earlier results a stopped continuation leaves as the check's own, checked: the accepted receipt
+    /// (<see cref="EarlierReceipt"/>) when the result its marker names and every file that result lists still hash to what
+    /// was recorded and the receipt holds them all; else no receipt, and for results that were there but are damaged the
+    /// sentence that says so (the continuation's own, <see cref="ReadContinuation"/>).</summary>
+    internal static (PyDict? Receipt, string? Damage) Earlier(string run, string key, PyDict? entry)
+    {
+        if (EarlierReceipt(run, key, entry) is not { } receipt) return (null, null);
+        try { ReadContinuation(run, PyValue.Dict(entry![ContinuationKey]), out _); }
+        catch (Exception error) when (error is IOException or InvalidDataException or JsonException or ArgumentException) { return (null, error.Message); }
+        return ReceiptClosure(run, receipt) is { } broken ? (null, broken) : (receipt, null);
+    }
 
     /// <summary>Verify transitive artifact membership in the receipt. The calling integrity owner hashes
     /// every receipted file once; this walk never adopts freshly computed hashes for missing receipt entries.</summary>

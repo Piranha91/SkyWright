@@ -99,7 +99,8 @@ means a continued check stopped (time, memory, a stop from the keyboard) before 
 result and left those results as they were, to be continued again; exit 6 means a continued check refused its earlier
 results because they belong to other inputs (the load order, the mods or SkyWright itself changed since they were made,
 which includes a mesh they were made from that provably differs now: other bytes, another winning mod, added or removed),
-wrote no result, and needs a new search; earlier results that are damaged, or a mesh that cannot be read, stay exit 2. A finite
+wrote no result, and needs a new search; earlier results that are damaged or cannot all be read back (the check cannot go
+on from them, and says to start a new search), or a mesh that cannot be read, stay exit 2. A finite
 completed geometry search exits 0 even when individual pairs remain unassessed; the coverage block preserves those cases.
 None of these statuses establishes general game visibility or an exhaustive negative.
 

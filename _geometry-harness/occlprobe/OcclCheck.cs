@@ -13,16 +13,17 @@ sealed class OcclContinuationOutOfTime() : IOException(Sentence)
 
 /// <summary>A continuation that stopped inside the search before it had its earlier results back, or could not read
 /// them all back. <see cref="Sentence"/> is the whole line the modder reads; the message is the search's own record of
-/// the stop and is not printed. The earlier checkpoint stays the continuation.</summary>
+/// the stop and is not printed. The earlier checkpoint is left as it was.</summary>
 sealed class OcclContinuationStopped(string message, string sentence) : IOException(message)
 {
     internal string Sentence { get; } = sentence;
     /// <summary>A stop (time, memory, the keyboard) ends with the code that says the earlier results are kept; results that
-    /// could not all be read back are a failure.</summary>
+    /// could not all be read back are a failure (exit 2), which the scan records as the check's own result in place of
+    /// the earlier one, so that sentence promises nothing about them and sends the modder to a new search.</summary>
     internal int ExitCode => Sentence == NotAllReadBack ? 2 : OcclusionCheckReport.StoppedKeptExit;
     internal const string OutOfMemory = "The check reached its memory limit before it could pick up its earlier results again; those results are kept, so run the check again.";
     internal const string Cancelled = "The check was stopped before it could pick up its earlier results again; nothing was lost, so run the check again to continue.";
-    internal const string NotAllReadBack = "The check could not read back all of its earlier results; they are kept, so run the check again, and start a new check if it stops here again.";
+    internal const string NotAllReadBack = "The check could not read back all of its earlier results, so it cannot go on from them; start a new search.";
 }
 
 /// <summary>A continuation refused because its earlier results belong to other inputs: their binding, the worklist

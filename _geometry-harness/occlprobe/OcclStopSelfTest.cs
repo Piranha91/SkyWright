@@ -131,8 +131,10 @@ static class OcclStopSelfTest
         var guard = Reported("the directed search", () => OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, guarded,
             Array.Empty<string>(), 120, unreadable, Stopwatch.StartNew()));
         bool guardKept = unreadableBefore.SequenceEqual(File.ReadAllBytes(unreadable));
-        check("DS51 earlier results that cannot all be read back are said plainly and kept",
-            pairs.Length == 2 && guard == (2, "occlprobe: The check could not read back all of its earlier results; they are kept, so run the check again, and start a new check if it stops here again.")
+        // O6-2 (RO4-3): this ends with exit 2, a failure, so the scan does not keep the earlier results as the check's own
+        // and the line must not say they are kept; the file itself is still left as it was.
+        check("DS51 earlier results that cannot all be read back are said plainly, with no promise that they are kept",
+            pairs.Length == 2 && guard == (2, "occlprobe: The check could not read back all of its earlier results, so it cannot go on from them; start a new search.")
             && !File.Exists(guarded) && guardKept,
             $"exit {guard.Exit}, summary written {File.Exists(guarded)}, earlier checkpoint unchanged {guardKept}, said: {guard.Said}");
     }

@@ -211,6 +211,122 @@ internal static class SelfTestOcclusion
             Revalidate.Run(f.Root, f.Plan, ledger);
             return Ev.Eq(ledger.Entry(OcclusionRun.Id, "baseline", null)!.Get("status"), "planned") ? null : "the next Continue did not plan a further search";
         });
+        // O6-2. A continued check stopped from outside (the modder's Stop, the scan's time limit), before it started or
+        // while it ran: its earlier results stay the check's own, the stopped attempt is recorded beside them, and Continue
+        // goes on from them again. Only results whose files are what they were are kept.
+        Outside Kept(string cause, string attempt, int runs) => new("reused", true, cause, attempt, runs, "planned");
+        string? Differs(Outside got, Outside want) => got == want ? null : $"got {got}, expected {want}";
+        ChildResult StopNow(ChildJob job, string store, int exit) { StopMarks.Write(store, OcclusionRun.Id); return new ChildResult(job.Id, exit, 0.0, null, 1); }
+        // Codex's reproduction: the mark arrives after the check before the launch, and the continuation itself ends with exit 4
+        Case("occlusion continuation: a Stop seen while a continued check ran keeps its earlier results (the check had ended itself, exit 4)", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            return Differs(StoppedOutside(f, ledger, first, (job, store) => StopNow(job, store, 4), out _), Kept("stopped-by-you", "rejected(stopped-by-you)", 1));
+        });
+        Case("occlusion continuation: a Stop seen while a continued check ran keeps its earlier results (its program was ended from outside)", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            return Differs(StoppedOutside(f, ledger, first, (job, store) => StopNow(job, store, 1), out _), Kept("stopped-by-you", "rejected(stopped-by-you)", 1));
+        });
+        Case("occlusion continuation: a Stop that lands before a continued check starts keeps its earlier results, and nothing is started", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            return Differs(StoppedOutside(f, ledger, first, (job, _) => new ChildResult(job.Id, 0, 0.0, null, 1), out _, markBeforeLaunch: true),
+                Kept("stopped-by-you", "rejected(stopped-by-you)", 0));
+        });
+        Case("occlusion continuation: the scan's time limit reached while a continued check ran keeps its earlier results", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            return Differs(StoppedOutside(f, ledger, first, (job, _) => new ChildResult(job.Id, null, 1.0, null, 1, "deadline", true), out _),
+                Kept("budget-exhausted", "stopped(deadline)", 1));
+        });
+        Case("occlusion continuation: the scan's time limit reached before a continued check started keeps its earlier results", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            return Differs(StoppedOutside(f, ledger, first, (job, _) => new ChildResult(job.Id, null, 0.0, null, 0, "before-launch"), out _),
+                Kept("budget-exhausted", "skipped-budget", 1));
+        });
+        // Control: no accepted earlier result to keep (a continuation's program failed first, and that failure is the
+        // check's own record), so a Stop still ends as stopped by you, with no result.
+        Case("occlusion continuation, control: a Stop with no accepted earlier result to keep still ends stopped by you", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            var failing = new Executor(f.Root, f.Plan, ledger, true) { RunJob = job => new ChildResult(job.Id, 1, 0.0, null, 1) };
+            failing.RunChild(f.Check, f.Arm, null, new List<string> { Checkout.Program("occlprobe"), "--check" },
+                new List<string> { Path.Combine(Path.GetDirectoryName(f.Primary)!, "failed-segment.json") });
+            return Differs(StoppedOutside(f, ledger, first, (job, store) => StopNow(job, store, 1), out _, revalidate: false),
+                new Outside("rejected(stopped-by-you)", false, "(none)", "(none)", 1, "(not asked)"));
+        });
+        // Damage: the earlier result's file is changed while the continuation runs (one byte appended). Nothing is kept,
+        // Continue is not offered, and the record says the damage, in the words of the check that reads those files.
+        const string Damaged = "The previous occlusion result changed or is missing; restore it or start a new scan.";
+        Case("occlusion continuation: a Stop over earlier results damaged meanwhile keeps nothing and says the damage", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            var got = StoppedOutside(f, ledger, first, (job, store) => { File.AppendAllText(f.Primary, " "); return StopNow(job, store, 1); }, out string note);
+            return got == new Outside("blocked(occlusion-continuation)", false, "(none)", "(none)", 1, "(not asked)") && note.StartsWith(Damaged, StringComparison.Ordinal)
+                ? null : $"got {got}, recorded: {note}";
+        });
+        Case("occlusion continuation: a continued check that stopped itself over earlier results damaged meanwhile keeps nothing and says the damage", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, first) = f.Start();
+            var got = StoppedOutside(f, ledger, first, (job, _) => { File.AppendAllText(f.Primary, " "); return new ChildResult(job.Id, 4, 0.0, null, 1); }, out string note);
+            return got == new Outside("blocked(occlusion-continuation)", false, "(none)", "(none)", 1, "(not asked)") && note.StartsWith(Damaged, StringComparison.Ordinal)
+                ? null : $"got {got}, recorded: {note}";
+        });
+    }
+
+    /// <summary>What a continued check left when it stopped (O6-2): the entry's status; whether the earlier accepted
+    /// receipt is still the check's own on disk and in the ledger, with its continuation marker; the cause recorded for the
+    /// stop and the status in the stopped attempt's own receipt (kept beside); how many times a child was started; and
+    /// the status the next Continue gives the entry (asked only when the result was kept).</summary>
+    sealed record Outside(string Status, bool ResultKept, string StopCause, string Attempt, int Runs, string Next);
+
+    /// <summary>Continues the fixture's check through the executor's own RunChild on a resume, as Continue does, and reads
+    /// what its stop left. No probe runs: <paramref name="child"/> stands in for the runner's result of the child (the
+    /// executor's test seam) and is given the folder the app's Stop mark goes in; the mark itself is the app's own
+    /// (StopMarks), read by the executor as in a scan. <paramref name="note"/>: the note of the check's own receipt.</summary>
+    static Outside StoppedOutside(Fixture f, Ledger ledger, PyDict first, Func<ChildJob, string, ChildResult> child, out string note,
+        bool markBeforeLaunch = false, bool revalidate = true)
+    {
+        string store = Path.Combine(f.Root, "runlog"), key = Ledger.Key(OcclusionRun.Id, "baseline", null);
+        string? was = Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR");
+        Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", store);
+        try
+        {
+            if (revalidate) Revalidate.Run(f.Root, f.Plan, ledger);
+            var ex = new Executor(f.Root, f.Plan, ledger, true);
+            int runs = 0;
+            ex.RunJob = job =>
+            {
+                runs++;
+                Directory.CreateDirectory(ex.Logs);
+                File.WriteAllText(Path.Combine(ex.Logs, job.Id + ".txt"), "stand-in for a continuation stopped from outside" + Environment.NewLine);
+                return child(job, store);
+            };
+            if (markBeforeLaunch) StopMarks.Write(store, OcclusionRun.Id);
+            ex.RunChild(f.Check, f.Arm, null, new List<string> { Checkout.Program("occlprobe"), "--check" },
+                new List<string> { Path.Combine(Path.GetDirectoryName(f.Primary)!, "outside-segment.json") });
+            PyDict Entry() => ledger.Entry(OcclusionRun.Id, "baseline", null)!;
+            var entry = Entry();
+            var own = PyJson.LoadEvalFile(Path.Combine(f.Root, "receipts", key + ".json")) as PyDict ?? new PyDict();
+            bool resultKept = Ev.Eq(own.Get("receiptId"), first.Get("receiptId")) && PyValue.Truthy(Ev.OrEmpty(own.Get("validation")).Get("accepted"))
+                && Ev.Eq(entry.Get("receiptId"), first.Get("receiptId")) && first.Get(OcclusionRun.ContinuationKey) is PyDict
+                && Ev.Eq(entry.Get(OcclusionRun.ContinuationKey), first.Get(OcclusionRun.ContinuationKey));
+            var stop = entry.Get(OcclusionRun.StoppedKey) as PyDict;
+            string cause = stop?.Get("cause") as string ?? "(none)";
+            string attempt = stop?.Get("receipt") is string beside && PyJson.LoadEvalFile(PyPath.Join(f.Root, beside)) is PyDict stopped
+                ? Ev.OrEmpty(stopped.Get("result")).Get("execution") as string ?? "(no status)" : "(none)";
+            string status = entry.Get("status") as string ?? "(none)";
+            note = Ev.OrEmpty(own.Get("result")).Get("note") as string ?? "";
+            // the journal alone gives the same entry back
+            ledger.Rebuild();
+            if (!Ev.Eq(Entry().Get("status"), status) || (stop is null) != (Entry().Get(OcclusionRun.StoppedKey) is not PyDict)) status += " (not what the journal rebuilds)";
+            string next = "(not asked)";
+            if (resultKept) { Revalidate.Run(f.Root, f.Plan, ledger); next = Entry().Get("status") as string ?? "(none)"; }
+            return new(status, resultKept, cause, attempt, runs, next);
+        }
+        finally { Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", was); }
     }
 
     /// <summary>What a continued occlusion check did when it ran beside another check (O4-2).</summary>
