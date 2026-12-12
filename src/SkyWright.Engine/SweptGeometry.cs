@@ -77,7 +77,9 @@ public static partial class SweptGeometry
     // a skeleton's reference pose stores on it is not applied (nif_motion_v9, measured in game). A clip scaled by axis is sampled,
     // not refused (v5), and a reference-pose sample is an exact pose again: no bound for a scale by axis, a witness where it
     // crosses, inner volume where it is solid.
-    public const string PolicyVersion = "swept_sampled_certified_v10";
+    // swept_sampled_certified_v11 (2026-12-11): a clip whose scale on a bone changes while it plays, and a graph-driven bone whose
+    // NIF node has its own scale other than 1, are refused (nif_motion_v10).
+    public const string PolicyVersion = "swept_sampled_certified_v11";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology

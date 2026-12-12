@@ -947,13 +947,14 @@ static partial class MotionProof
         });
         // 6c: scale 1 at frames 0 and 2 and (1, 2, 1) at control point 1. Three frames (frame duration 1 s, duration 2 s); scale X and
         // Z static 1 (mask bits 0 and 2), Y a degree-1 spline over control points 1, 2, 1 (bytes 0, 255, 0 between 1 and 2; knots 0 0
-        // 1 2 2): control point 1 acts on frames 0 to 2 (knots 1 to 3). Expected, literally: posed, vertex 0 at (0, 10, -1) (S6 to
-        // S13: refused for a scale by axis).
-        Case(check, "S6-1c a Havok clip whose scale becomes (1, 2, 1) at one control point mid-clip: posed unscaled, vertex 0 at (0, 10, -1)", () =>
+        // 1 2 2): control point 1 acts on frames 0 to 2 (knots 1 to 3). The scale changes while the clip plays, which the in-game
+        // run did not show. Expected, literally: refused with the sentence below (S6 to S13: refused for a scale by axis; S14-2
+        // and S14-3: posed, vertex 0 at (0, 10, -1)).
+        Case(check, "S6-1c a Havok clip whose scale becomes (1, 2, 1) at one control point mid-clip: refused with the changing-size sentence", () =>
         {
             var block = ScaleBlock(2, 0x25, [1f, 1f, 2f, 1f], [0, 0, 1, 2, 2], [0, 255, 0]);
             var (status, detail) = ScalePose("S6Mid", SplineClip(block, 3, 2f, 1f));
-            return (status == "posed" && detail == "sample 0 at t 0: vertex 0 at (0, 10, -1)", $"{status}: {detail}");
+            return (status == "refused" && detail == @"The animation 'meshes\Lab\S6MidAnim.hkx' changes the size of bone 'N1' while it plays (frames 0 to 2), and what Skyrim does with a bone's size that changes during an animation has not been checked in game, so SkyWright cannot tell where the parts on that bone go; check the object in game, or re-export the animation with that bone's scale constant", $"{status}: {detail}");
         });
         // 6d, 6e: the pair. The quad sweeps x 0 -> 100 at y 10..12 (z -1..1) whatever the clip's scale; the cube of half 0.5 at
         // (50, 22, 0) has its near face at y 21.5, 9.5 u above the quad's top edge all along the sweep. Expected, literally: never,
@@ -1369,6 +1370,76 @@ static partial class MotionProof
         // C1U: parent 2 on every axis. Measured: child at (60, 0, 0), not (120, 0, 0); slab x 91..107 (not 183.4..214.4).
         Case(check, "S14-2d (C1U) parent scale 2 on every axis, child offset (60, 0, 0) turned 90 degrees: child at (60, 0, 0), not (120, 0, 0)", () =>
             S14Chain("S14ChainC1u", new Vector3(2, 2, 2), new Vector3(60, 0, 0), 90, 91.7, 107.18, -34.035, 34.035));
+
+        // Chunk S14, item 4 (2026-12-11): the two cases the in-game run did not show are refused, each with one sentence and no
+        // placement or bound. The reading is entered twice, as the reach rules read it (NifMotion.Read, S6cRead) and as the member
+        // predicates do (MemberMotion.Read); both must carry the sentence word for word.
+        (bool Ok, string Detail) S14Refused(byte[] nif, Func<string, byte[]?> read, string want)
+        {
+            var reach = S6cRead(nif, read, false);
+            var member = MemberMotion.Read(nif, read, null);
+            return (reach.Status == "refused" && reach.Reason == want && member.Status == "refused" && member.Reason == want,
+                    $"reach reading {reach.Status}: {reach.Reason}; member reading {member.Status}: {member.Reason}");
+        }
+        // 4-1: a clip whose scale on a bone changes while it plays (the run measured constant scales only). S6's quad on N1; the
+        // clip's scale X and Z static 1, Y a degree-1 spline over two control points, 1 then 2 (bytes 0, 255 between 1 and 2; knots
+        // 0 0 1 1): control point 1 acts on frames 0 to 1. Expected, literally: refused with the sentence below. S6-1c above is the
+        // same refusal on a three-frame clip. On the tree before: posed, the quad unscaled.
+        Case(check, "S14-4a a clip whose scale on N1 runs (1, 1, 1) to (1, 2, 1) while it plays: refused with the changing-size sentence", () =>
+        {
+            const string name = "S14Chg";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], []);
+            var files = GraphFiles(name, [new FxState("Play", "clip", [$"{name}Anim.hkx"])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]);
+            files[$@"meshes\Lab\{name}Anim.hkx"] = SplineClip(ScaleBlock(1, 0x25, [1f, 1f, 2f, 1f], [0, 0, 1, 1], [0, 255]));
+            return S14Refused(nif, Files(files), @"The animation 'meshes\Lab\S14ChgAnim.hkx' changes the size of bone 'N1' while it plays (frames 0 to 1), and what Skyrim does with a bone's size that changes during an animation has not been checked in game, so SkyWright cannot tell where the parts on that bone go; check the object in game, or re-export the animation with that bone's scale constant");
+        });
+        // 4-1 control (green before and after): the same spline with both control points at 1 (bytes 0, 0): the scale is stored as
+        // a spline and never changes. Expected, literally: posed, vertex 0 at (0, 10, -1).
+        Case(check, "S14-4b control: a clip whose scale is a spline of equal control points (1, 1, 1): posed, vertex 0 at (0, 10, -1)", () =>
+        {
+            var (status, detail) = ScalePose("S14Flat", SplineClip(ScaleBlock(1, 0x25, [1f, 1f, 2f, 1f], [0, 0, 1, 1], [0, 0])));
+            return (status == "posed" && detail == "sample 0 at t 0: vertex 0 at (0, 10, -1)", $"{status}: {detail}");
+        });
+        // 4-2: a bone the behaviour graph drives whose NIF node has its own scale (the run's nodes all had scale 1). The slab on N1,
+        // N1's own scale 2 in the NIF (ChainNif n1Scale), N1 the skeleton's one bone, driven by the reference pose (4c) or by a clip
+        // whose scale is the constant 1 (4d). Expected, literally: refused with the sentence below. On the tree before: posed, the
+        // slab at the node's own scale.
+        const string S14OwnScale = "Node 'N1' has its own scale 2 in the mesh and the behaviour graph moves it as a bone, and whether Skyrim keeps a node's own scale on a bone its behaviour graph moves has not been checked in game, so SkyWright cannot tell where the parts on that node go; check the object in game, or set the node's scale to 1 in NifSkope and resize its shapes instead";
+        Case(check, "S14-4c a reference pose on a bone whose NIF node has its own scale 2: refused with the own-scale sentence", () =>
+        {
+            const string name = "S14OwnRef";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S14Slab(), false)], [], n1Scale: 2f);
+            return S14Refused(nif, Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)])), S14OwnScale);
+        });
+        Case(check, "S14-4d a clip on a bone whose NIF node has its own scale 2: refused with the own-scale sentence", () =>
+        {
+            const string name = "S14OwnClip";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S14Slab(), false)], [], n1Scale: 2f);
+            var files = GraphFiles(name, [new FxState("Play", "clip", [$"{name}Anim.hkx"])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]);
+            files[$@"meshes\Lab\{name}Anim.hkx"] = SplineClip(ScaleBlock(1, 0x07, [1f, 1f, 1f]));
+            return S14Refused(nif, Files(files), S14OwnScale);
+        });
+        // 4-2 control (green before and after): N1 keeps its own scale 2 and is not a bone; the skeleton's one bone is N2 (scale 1
+        // in the NIF, identity, zero translation), with the slab on it. Nothing the graph drives has a scale of its own, so the
+        // reading stands, and the slab is drawn at twice its size by N1's ordinary NIF scale. Expected, literally: the reference
+        // sample at x -68.07..68.07, y -94.36..-63.4, z -4.07..4.07, delta 0.
+        Case(check, "S14-4e control: the scaled node is the bone's parent, not a bone: posed, the slab at x -68.07..68.07, y -94.36..-63.4", () =>
+        {
+            const string name = "S14OwnParent";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N2", S14Slab(), false)], [], n1Scale: 2f);
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N2", Quaternion.Identity, Vector3.Zero)]));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, $"model {model.Status}: {model.Reason}");
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (false, $"region {region.Status}: {region.Reason}");
+            var s = region.Samples.FirstOrDefault(x => x.Origin == MemberMotion.OriginReference);
+            if (s is null) return (false, "no reference sample among " + string.Join(",", region.Samples.Select(x => x.Origin ?? "clip")));
+            var v = s.Soup.Vertices;
+            double[] got = [v.Min(p => p.X), v.Max(p => p.X), v.Min(p => p.Y), v.Max(p => p.Y), v.Min(p => p.Z), v.Max(p => p.Z)];
+            double[] want = [-68.07, 68.07, -94.36, -63.4, -4.07, 4.07];
+            return (Enumerable.Range(0, 6).All(i => Math.Abs(got[i] - want[i]) <= 1e-3) && s.Delta == 0,
+                    $"delta {F(s.Delta)}: x {F(got[0])}..{F(got[1])}, y {F(got[2])}..{F(got[3])}, z {F(got[4])}..{F(got[5])}; expected x -68.07..68.07, y -94.36..-63.4, z -4.07..4.07");
+        });
 
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's

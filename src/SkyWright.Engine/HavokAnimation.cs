@@ -148,6 +148,36 @@ public sealed class HavokClip
         return (float)(2 * Math.Atan2(Math.Sqrt(x * x + y * y + z * z), Math.Abs(w)));
     }
 
+    /// <summary>A BONE SCALE THAT CHANGES WHILE THE CLIP PLAYS: the one owner of the test and of its sentence. The frames of the
+    /// first scale value of a track (a block's constant or a spline's control point) that is not exactly the track's first value
+    /// on some axis; null when the track's scale is one value through the whole clip. The game was measured with constant bone
+    /// scales only (HavokBonePose); what it does with one that changes has not been checked, so a clip that has one is refused by
+    /// the reader, with no placement and no bound. A spline whose control points are all equal is constant, whatever its
+    /// degree.</summary>
+    internal (int First, int Last)? ScaleChange(int track)
+    {
+        Vector4? first = null;
+        bool Differs(Vector4 v) { first ??= v; var f = first.Value; return v.X != f.X || v.Y != f.Y || v.Z != f.Z; }
+        for (int b = 0; b < Data.Length; b++)
+        {
+            var ch = Data[b][track].Scale; int f0 = b * FramesPerBlock;
+            if (!ch.IsSpline)
+            {
+                if (Differs(ch.Constant)) return (f0, f0 + FramesPerBlock);
+                continue;
+            }
+            for (int i = 0; i < ch.Cps.Length; i++)
+                if (Differs(ch.Cps[i])) { var (a, z) = ch.ControlFrames(i); return (f0 + a, f0 + z); }
+        }
+        return null;
+    }
+
+    /// <summary>The refusal for <see cref="ScaleChange"/>, naming the clip file and the bone.</summary>
+    internal static string ScaleChangeSentence(string clip, string bone, (int First, int Last) frames) =>
+        $"The animation '{clip}' changes the size of bone '{bone}' while it plays ({(frames.First == frames.Last ? $"frame {frames.First}" : $"frames {frames.First} to {frames.Last}")}), "
+        + "and what Skyrim does with a bone's size that changes during an animation has not been checked in game, so SkyWright cannot tell where the parts on that bone go; "
+        + "check the object in game, or re-export the animation with that bone's scale constant";
+
     /// <summary>Knot times (seconds) of every spline track, the times a sampler must include.</summary>
     public IReadOnlyList<float> KnotTimes()
     {

@@ -191,10 +191,25 @@ internal sealed class NifKeySource : MotionSource
 /// takes the pose's translation and rotation and keeps the NIF node's own scale; nodes then compose as ordinary NIF transforms, so
 /// a parent's bone scale multiplies neither the child's offset nor its part, and collision on the node moves with it unscaled.
 /// Shown for constant scales, on an animated activator's rigid parts and on one actor's bone nodes. Placed by the same rule and
-/// not separately measured: a scale on the root bone, a negative z, a negative number inside a chain.</summary>
+/// not separately measured: a scale on the root bone, a negative z, a negative number inside a chain. Not shown, and refused
+/// by the reader instead of placed: a bone scale that changes while a clip plays (HavokClip.ScaleChange) and a driven node whose
+/// own scale in the NIF is not 1 (OwnScaleRefusal).</summary>
 internal static class HavokBonePose
 {
     public static NodeXf Local(HavokTrackSample pose, NodeXf stored) => new(NifMotionKeys.QuaternionRows(pose.Rotation), stored.S, pose.Translation);
+
+    /// <summary>A HAVOK-DRIVEN BONE WHOSE NIF NODE HAS ITS OWN SCALE: the one owner of the test and of its sentence. The rule above
+    /// was measured on nodes whose own scale is 1; whether the game keeps another scale on a node its behaviour graph moves has not
+    /// been checked, so the reader refuses such a mesh, with no placement and no bound. Null when the node's own scale is exactly
+    /// 1, or the node is the NIF's root (its transform is the placement's and is left out of the model). A scale that is not a
+    /// finite number is a malformed file, not this question: it is left to the checks that meet it (ParticleReach.ScaleUnknown).</summary>
+    public static string? OwnScaleRefusal(MotionRig rig, string bone)
+    {
+        var node = rig.NodeByName[bone];
+        if (node.Scale == 1f || !float.IsFinite(node.Scale) || rig.Nif.GetParentNode(node) is null) return null;
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"Node '{bone}' has its own scale {node.Scale:R} in the mesh and the behaviour graph moves it as a bone, and whether Skyrim keeps a node's own scale on a bone its behaviour graph moves has not been checked in game, so SkyWright cannot tell where the parts on that node go; check the object in game, or set the node's scale to 1 in NifSkope and resize its shapes instead");
+    }
 }
 
 /// <summary>A decoded Havok clip driving NIF nodes by the skeleton's bone names.</summary>
@@ -328,7 +343,11 @@ public static partial class NifMotion
     // nif_motion_v9 (2026-12-11): a bone a behaviour graph drives (a clip or a skeleton's reference pose) is posed by the pose's
     // translation and rotation and keeps the NIF node's own scale: the game does not apply a Havok bone's scale (HavokBonePose,
     // measured in game). A clip whose scale differs by axis is posed, no longer refused (v4's refusal is gone).
-    public const string PolicyVersion = "nif_motion_v9";
+    // nif_motion_v10 (2026-12-11): the two cases that measurement did not show are refused by name: a clip whose scale on a bone
+    // changes while it plays, and a bone a clip or a reference pose drives whose NIF node has its own scale other than 1. A
+    // constant scale on the root bone, a negative z and a negative number inside a chain are placed by v9's rule: not separately
+    // measured.
+    public const string PolicyVersion = "nif_motion_v10";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -760,6 +779,9 @@ public static partial class NifMotion
                 if (sk is null || bi < 0 || bi >= sk.Bones.Count) return $"clip '{path}' track {k} maps to no skeleton bone";
                 string bone = sk.Bones[bi];
                 if (!rig.NodeByName.ContainsKey(bone)) return $"clip track bone '{bone}' has no NIF node";
+                // the two cases the in-game measurement of a Havok bone's pose did not show: refused, not placed (HavokBonePose)
+                if (clip.ScaleChange(k) is { } changing) return HavokClip.ScaleChangeSentence(path, bone, changing);
+                if (HavokBonePose.OwnScaleRefusal(rig, bone) is { } own) return own;
                 src.Track[bone] = k;
             }
             rig.Sources[src.Animation.Id] = src;
@@ -782,6 +804,7 @@ public static partial class NifMotion
                     if (fault is not null)
                         return $"{channel} of the reference pose of bone '{sk.Bones[k]}' in skeleton '{g.SkeletonPath}' {fault}, "
                              + "so SkyWright cannot tell where the node moves; fix or re-export the skeleton";
+                    if (HavokBonePose.OwnScaleRefusal(rig, sk.Bones[k]) is { } own) return own;
                     src.Pose[sk.Bones[k]] = p;
                 }
             rig.Sources[src.Animation.Id] = src;

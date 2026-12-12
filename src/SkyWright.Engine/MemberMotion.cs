@@ -112,7 +112,9 @@ public static partial class MemberMotion
     // skeleton's reference pose stores on it is not applied (nif_motion_v9, measured in game). A clip scaled by axis is read, not
     // refused (v5), and a reference-pose cell or a blend with a reference-pose leaf is exact again: no bound for a scale by axis,
     // a witness where its pose crosses.
-    public const string PolicyVersion = "member_motion_v10";
+    // member_motion_v11 (2026-12-11): a clip whose scale on a bone changes while it plays, and a graph-driven bone whose NIF node
+    // has its own scale other than 1, are refused (nif_motion_v10).
+    public const string PolicyVersion = "member_motion_v11";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
