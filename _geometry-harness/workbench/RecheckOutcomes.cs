@@ -214,14 +214,14 @@ internal sealed class RecheckOutcomes
                     return $"The re-check of {of} run earlier is out of date: the patch file is still there but its contents changed since it started; scan again to confirm.";
                 // nothing certain about the file: no verdict and no advice to write
                 case PatchNow.Unknown:
-                    return $"The re-check of {of} run earlier is not shown: SkyWright could not tell whether the patch file changed since it started; scan again to confirm.";
+                    return $"The re-check of {of} run earlier is not shown: SkyWright could not tell whether the patch file changed since it started; scan again to see whether this conflict is still there.";
                 // M5f (RM5e-1): only a patch known to be gone means the fix is gone, so only then is the modder told to make
                 // it again (RM5d-12: by the button's own label), whatever else changed with it, and (T4-1) only while a
                 // new patch would be written for the same MO2 instance, profile and game into the same Output Folder
                 case PatchNow.Gone:
                     return SameDestination(o.Stamp.Target, now.Target)
                         ? $"The re-check of {of} run earlier is out of date: the patch file changed since it started; to re-check it, make the fix again and press {WorkbenchHost.WritePatchLabel}."
-                        : $"The re-check of {of} run earlier is out of date: the patch file is gone and {TargetChange(o.Stamp.Target, now.Target)} changed since it started; scan again to see whether this conflict is still there.";
+                        : $"The re-check of {of} run earlier is out of date: the patch file is no longer where it was written and {TargetChange(o.Stamp.Target, now.Target)} changed since it started; scan again to see whether this conflict is still there.";
             }
         // T4-3 (Codex C20): the read of the plugin files started with the re-check is resolved before anything of the earlier
         // outcome is said (a row opened within ms of an early refusal finds it still running); null when it cannot be

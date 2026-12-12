@@ -408,7 +408,7 @@ public sealed class RecheckEvidenceTests
     }
 
     const string PatchContentsChanged = "The re-check of conflict 1 run earlier is out of date: the patch file is still there but its contents changed since it started; scan again to confirm.";
-    const string PatchUnknown = "The re-check of conflict 1 run earlier is not shown: SkyWright could not tell whether the patch file changed since it started; scan again to confirm.";
+    const string PatchUnknown = "The re-check of conflict 1 run earlier is not shown: SkyWright could not tell whether the patch file changed since it started; scan again to see whether this conflict is still there.";
 
     /// <summary>T4-1: the patch holds 01 02 03 04 when A's re-check starts; it ends resolved while B is shown; then
     /// <paramref name="change"/> (given the lab, the patch's path and its write time as it was); then A is opened while
@@ -477,7 +477,7 @@ public sealed class RecheckEvidenceTests
             WorkbenchHost.ManualTarget = new WriteTarget(inst2, t.Profile, t.DataDir, t.Output);
             return null;
         });
-        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file is gone and the MO2 instance changed since it started; scan again to see whether this conflict is still there.", a);
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file is no longer where it was written and the MO2 instance changed since it started; scan again to see whether this conflict is still there.", a);
     }
 
     /// <summary>T4-1d (red before: the file's size and write time could still be read, so the earlier verdict was said): after
@@ -587,7 +587,7 @@ public sealed class RecheckEvidenceTests
             return (meanwhile, Shell.BannerText);
         });
         Assert.StartsWith("000999:HcWiBase.esm is not drawn here.", meanwhile);
-        Assert.Equal("The re-check of conflict 1 run earlier is not shown: SkyWright could not tell whether the patch file changed since it started; scan again to confirm.", a);
+        Assert.Equal("The re-check of conflict 1 run earlier is not shown: SkyWright could not tell whether the patch file changed since it started; scan again to see whether this conflict is still there.", a);
     }
 
     /// <summary>M5e-1c (control, green before and after): nothing changed after A's re-check ended off-screen, so A's next
