@@ -101,15 +101,17 @@ internal sealed class RecheckOutcomes
     {
         if (Of(row) is not { Shown: false } o) return null;
         _byRow[row] = o with { Shown = true };
-        // RM5f-1: the patch file stamped at the start, re-read at its own path; another Output Folder or instance since then is
-        // the "profile, Output Folder or open results" reason below, not a changed patch. With no patch stamped at the start,
+        // RM5f-1: the patch file stamped at the start, re-read at its own path; another Output Folder, profile or instance since
+        // then is the target's reason below (TargetChange), not a changed patch. With no patch stamped at the start,
         // there is no file to re-read, and the stamp's comparison decides as before.
         var patchChanged = o.Stamp.Patch is null ? !o.Stamp.SamePatch(now) : !o.Stamp.PatchStillAsStamped();
         var what = patchChanged ? "the patch file"
                  // not compared when the start's read found no load order, or has not finished (the row opened within ms of it)
                  : o.Plugins is { IsCompletedSuccessfully: true, Result: { } p } && p.Changed() ? "a plugin file of the load order"
-                 : !o.Stamp.SameModlist(now) ? "the MO2 mod list"
-                 : o.Stamp != now ? "the profile, the Output Folder or the open results" : null;
+                 // T2b (RT2-1): the mod list only when it is the same file (the same instance and profile) and it changed;
+                 // another instance or profile has another mod list, and is named as itself below
+                 : SameProfile(o.Stamp.Target, now.Target) && !o.Stamp.SameModlist(now) ? "the MO2 mod list"
+                 : o.Stamp != now ? TargetChange(o.Stamp.Target, now.Target) : null;
         if (what is null) return $"This is the result of the re-check of {of} run earlier: {o.Text}";
         // M5f (RM5e-1): only a changed patch file may mean the fix is gone, so only then is the modder told to make it again
         // (RM5d-12: by the button's own label); whatever else changed with it. Otherwise the fix is still in the patch on disk,
@@ -118,4 +120,20 @@ internal sealed class RecheckOutcomes
             return $"The re-check of {of} run earlier is out of date: {what} changed since it started; to re-check it, make the fix again and press {WorkbenchHost.WritePatchLabel}.";
         return $"The re-check of {of} run earlier is out of date: {what} changed since it started; scan again to confirm.";
     }
+
+    static bool Same(string? a, string? b) =>
+        string.Equals(a?.TrimEnd('\\', '/'), b?.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether two write targets are the same MO2 instance and profile (so the same mod list file); two with no
+    /// target are.</summary>
+    static bool SameProfile(WriteTarget? a, WriteTarget? b) =>
+        a is null || b is null ? a is null && b is null : Same(a.Instance, b.Instance) && Same(a.Profile, b.Profile);
+
+    /// <summary>T2b (RT2-1): what of the target or results changed, in the modder's words: the MO2 instance, else the profile,
+    /// when the code can tell; otherwise (the Output Folder, the open results, a target appeared or went, or more than the
+    /// stamp's fields can say) the general wording.</summary>
+    static string TargetChange(WriteTarget? was, WriteTarget? now) =>
+        was is not null && now is not null && !Same(was.Instance, now.Instance) ? "the MO2 instance"
+        : was is not null && now is not null && !Same(was.Profile, now.Profile) ? "the profile"
+        : "the profile, the Output Folder or the open results";
 }

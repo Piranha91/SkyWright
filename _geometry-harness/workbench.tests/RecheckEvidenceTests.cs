@@ -237,6 +237,40 @@ public sealed class RecheckEvidenceTests
         Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file changed since it started; to re-check it, make the fix again and press Write patch.", a);
     }
 
+    /// <summary>T2b-1a (RT2-1, red before: another profile's mod list is another file, so the banner said "the MO2 mod list
+    /// changed"): after A's resolved re-check ended off-screen, the modder switches to profile P2 of the same instance (a copy
+    /// of P's lists), with the patch intact where it was written. A's next open names the profile, with the scan ending.</summary>
+    [Fact]
+    public async Task T2b_1a_another_profile_names_the_profile_not_the_mod_list()
+    {
+        var a = await AfterAChange("t2b1a", l =>
+        {
+            var t = WorkbenchHost.ManualTarget!;
+            var from = Path.Combine(t.Instance, "profiles", t.Profile); var to = Path.Combine(t.Instance, "profiles", "P2");
+            Directory.CreateDirectory(to);
+            foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+            WorkbenchHost.ManualTarget = new WriteTarget(t.Instance, "P2", t.DataDir, t.Output);
+        });
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the profile changed since it started; scan again to confirm.", a);
+    }
+
+    /// <summary>T2b-1b (RT2-1, red before as T2b-1a): after A's resolved re-check ended off-screen, the modder switches to
+    /// another MO2 instance holding a profile of the same name, with the patch intact where it was written. A's next open
+    /// names the MO2 instance, with the scan ending.</summary>
+    [Fact]
+    public async Task T2b_1b_another_instance_names_the_instance_not_the_mod_list()
+    {
+        var a = await AfterAChange("t2b1b", l =>
+        {
+            var t = WorkbenchHost.ManualTarget!;
+            var inst2 = Path.Combine(l.Root, "inst-2"); var to = Path.Combine(inst2, "profiles", t.Profile);
+            Directory.CreateDirectory(to); Directory.CreateDirectory(Path.Combine(inst2, "mods")); Directory.CreateDirectory(Path.Combine(inst2, "overwrite"));
+            foreach (var f in Directory.GetFiles(Path.Combine(t.Instance, "profiles", t.Profile))) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+            WorkbenchHost.ManualTarget = new WriteTarget(inst2, t.Profile, t.DataDir, t.Output);
+        });
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the MO2 instance changed since it started; scan again to confirm.", a);
+    }
+
     /// <summary>M5e-1c (control, green before and after): nothing changed after A's re-check ended off-screen, so A's next
     /// open says the earlier result.</summary>
     [Fact]
