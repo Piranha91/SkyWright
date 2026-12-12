@@ -77,7 +77,10 @@ public static partial class SweptGeometry
     // file's scale differs by axis (AxisScaleBound; review RS6-1).
     // swept_sampled_certified_v8 (2026-12-11): such a sample bounds the region only; where it crosses the partner the answer is
     // cannot_tell, not a witness, and it adds no inner volume (SweptSample.BoundOnly; Codex batch 2, CB2-4).
-    public const string PolicyVersion = "swept_sampled_certified_v8";
+    // swept_sampled_certified_v9 (2026-12-11): that bound holds either way a scale by axis can compose down a chain, each bone's in
+    // its own frame or Havok's product by component in model axes; which of the two Skyrim draws is not established, so the bound is
+    // the larger of the two (AxisScaleBound, ModelAxesBound; Codex batch 2, CB2-3).
+    public const string PolicyVersion = "swept_sampled_certified_v9";
 
     /// <summary>Why a pair is cannot_tell when the only pose that crosses the partner is one posed by X where the skeleton's
     /// scale differs by axis (the one sentence, for SweptGeometry.Contact and MemberMotion.Decide).</summary>
@@ -188,6 +191,8 @@ public static partial class SweptGeometry
     // below: the gap R (diag(s) (q' - q) + (diag(s) - s_x) q) is at most (|s_x| + a) |q' - q| + a |q|, with a = largest axis scale
     // - smallest (so |s_i - s_x| <= a for every axis). Walking leaf to root, D = (|s_x| + a) D + a r (r: the posed points' largest
     // distance from the node's pivot) bounds that gap at every vertex of the node and its descendants; 0 when no axes differ.
+    // That is one of two ways the scale can compose, and which one Skyrim draws is not established (Codex batch 2, CB2-3): the
+    // result is the larger of it and ModelAxesBound, the one owner of the rule for every site that poses by X.
     internal static double AxisScaleBound(MotionRig rig, MotionSource src, List<ChainPiece> pieces, float t, bool collision)
     {
         if (!src.Nodes.Any(n => src.AxisSpread(n) > 0)) return 0;
@@ -206,9 +211,34 @@ public static partial class SweptGeometry
                 cur = cur.Select(local.Apply).ToList();
                 r = cur.Count == 0 ? 0 : cur.Max(p => (double)p.Length());
             }
-            worst = Math.Max(worst, D);
+            worst = Math.Max(worst, Math.Max(D, ModelAxesBound(rig, src, piece, t, t, collision)));
         }
         return worst;
+    }
+
+    // THE OTHER WAY A SCALE BY AXIS CAN COMPOSE (Codex batch 2, CB2-3): Havok's transform product (hkQsTransform::setMul, as Codex
+    // reads it) is (t1, r1, s1)(t2, r2, s2) = (t1 + r1 (s1 * t2), r1 r2, s1 * s2), * by component, so the scales multiply down the
+    // chain by component in model axes. Root's child first, with Q_i = R_1 .. R_i, S_i = s_1 * .. * s_i and x_i the product of the
+    // X scales, that product puts a point v of leaf k at sum_i Q_(i-1) (S_(i-1) * T_i) + Q_k (S_k * v); posing by X puts it at the
+    // same sum with x in place of S. The gap is at most sum_i E_(i-1) |T_i| + E_k |v|, E_i bounding every |component of S_i - x_i|:
+    // E_i = P_(i-1) a_i + E_(i-1) |s_ix|, P_i = P_(i-1) (|s_ix| + a_i), E_0 = 0, P_0 = 1 (a_i: bone i's largest axis scale -
+    // smallest; P_i bounds every component of S_i). Over a cell (b > a) each |s_ix| and |T_i| takes its largest value in the cell,
+    // so the result bounds the gap at every pose of the cell; 0 when no axes differ.
+    internal static double ModelAxesBound(MotionRig rig, MotionSource src, ChainPiece piece, float a, float b, bool collision)
+    {
+        double P = 1, E = 0, sum = 0;
+        for (int i = piece.Nodes.Count - 1; i >= 0; i--)
+        {
+            var nr = piece.Nodes[i];
+            var stored = rig.Stored(nr.Node, collision);
+            bool driven = nr.Name is not null && src.Nodes.Contains(nr.Name);
+            var local = driven ? src.Local(nr.Name!, stored, a) : stored;
+            double x = Math.Abs(local.S), tl = local.T.Length(), spread = driven ? src.AxisSpread(nr.Name!) : 0;
+            if (driven && b > a) { var (dT, _, dS) = src.Bound(nr.Name!, stored, a, b); x += Math.Abs(dS); tl += dT; }
+            if (!double.IsFinite(x) || !double.IsFinite(tl)) return double.PositiveInfinity;
+            sum += E * tl; E = P * spread + E * x; P *= x + spread;
+        }
+        return sum + E * (piece.Points.Count == 0 ? 0 : piece.Points.Max(p => (double)p.Length()));
     }
 
     /// <summary>True when a pose of the source rests on a node it poses by one scale where the file's scale differs by axis: some

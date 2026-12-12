@@ -117,10 +117,15 @@ public static class MeshReach
     // local refuses the reading (nif_motion_v8; review RS12b-2, chunk S12c).
     // reach_region_v20 (2026-12-11): the not-fixed-emitter refusal applies to local-space particle systems only; a world-space system is
     // bounded as before S12b-5 (particle_model_v9; review RS12c-1, chunk S12d).
-    public const string PolicyVersion = "reach_region_v20";
+    // reach_region_v21 (2026-12-11): the bound of posing a reference pose by X holds either way a scale by axis can compose down a
+    // chain: each bone's scale in its own frame, or Havok's transform product by component in model axes. Which of the two Skyrim
+    // draws is not established, so every site carries the larger bound: the reference-pose samples and the emitter samples
+    // (SweptGeometry.AxisScaleBound, with ModelAxesBound) and the blend envelope (NifMotion's ScaledChordBox); the path and emitter
+    // scale bounds (LinkReach) already hold both (particle_model_v10; Codex batch 2, CB2-3).
+    public const string PolicyVersion = "reach_region_v21";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
-    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v9: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
+    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v10: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
     public const string SettledGravityLabelPrefix = "uncertified: gravity frame and sign settled by in-game observation";
     public const string BookClosedLabel = "rest: closed (modelling rule)";
     /// <summary>The rest rule's tilt margin on a landed body (the drop translates rigidly; a body that tilts or turns on landing

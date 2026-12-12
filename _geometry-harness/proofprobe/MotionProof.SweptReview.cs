@@ -1317,6 +1317,121 @@ static partial class MotionProof
             return (v.Status == "measured" && v.Swept is { Lower: > 0 and <= 8, Upper: >= 16.08 }, detail);
         });
 
+        // Codex batch 2, CB2-3 (chunk S13, 2026-12-11): the margin of a reference pose posed by X assumed each bone's three scales act
+        // in that bone's own frame. Havok's transform product, as Codex reads hkQsTransform::setMul, multiplies the scales by
+        // component down the chain in model axes: (t1, r1, s1)(t2, r2, s2) = (t1 + r1 (s1 * t2), r1 r2, s1 * s2). Which of the two
+        // Skyrim draws is not established, so the margin must hold either. Codex's two-link case through the readers: the skeleton's
+        // bone N1 (identity rotation, zero translation, scale (1, 1 + e, 1)) and its child N2 (a quarter turn about z, translation
+        // (L, 0, 0), scale 1); the quad "Part" on N2 in the plane x = 0, y L-1..L+1, z -1..1 (one vertex has no surface to test;
+        // Codex's vertex (0, L, 0) is the quad's middle). Posed by X, and posed per bone, the quad lies in the plane y = 0 at
+        // x -1..1; under the model-axes product its vertex (0, y, z) lands at (L - (1 + e) y, 0, z). The three routes of S13Routes.
+        // The margin's oracle is s13\oracle\axis_margin_oracle.py (its own arithmetic, "fixture quad"): e x (L + |(0, L + 1, 1)|).
+        (SweptDecision? A, SweptDecision? B, MemberDecision? C, double RefDelta, string Detail) S13TwoLink(string name, float e, float L, TriangleSoup partner)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N2", MrQuadX(0, L - 1, L + 1, -1, 1), false)], []);
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])],
+                                        skeleton: [("N1", Quaternion.Identity, Vector3.Zero), ("N2", Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2), new Vector3(L, 0, 0))],
+                                        referenceScaleByBone: [new Vector3(1, 1 + e, 1), Vector3.One]));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (null, null, null, double.NaN, $"model {model.Status}: {model.Reason}");
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (null, null, null, double.NaN, $"region {region.Status}: {region.Reason}");
+            double refDelta = region.Samples.Where(s => s.Origin == MemberMotion.OriginReference).Select(s => s.Delta).DefaultIfEmpty(double.NaN).Max();
+            var a = SweptGeometry.Contact(region, partner, null, true);
+            var b = SweptGeometry.Contact(SweptGeometry.Build(nif, model.Motion, null, render, null, read), partner, null, true);
+            var pred = MemberPredicates.Contact(partner, null, true, render, new MemberCapture());
+            if (pred.Predicate is null) return (a, b, null, refDelta, $"predicate refused: {pred.Refusal}");
+            var c = MemberMotion.Decide(nif, model, render, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, new MemberSweep(), pred.Predicate, read);
+            return (a, b, c, refDelta, $"reference delta={F(refDelta)}; A {a.Decision} width {F(a.Width)} reason [{a.Reason}]; B {b.Decision} width {F(b.Width)} reason [{b.Reason}]; "
+                                       + $"C {c.Decision} width {F(c.Width)} reason [{c.Reason}]");
+        }
+        // 6: e = 1, L = 10. The X pose is the quad x -1..1 in the plane y = 0; the model-axes pose is x -12..-8. The cube of half 0.5
+        // at (-10, 0, 0) sits in the middle of the model-axes pose, 8.5 u from the X pose. On the tree before: the margin is the
+        // per-bone bound alone, 1 x |(1, 0, 1)| = 1.4142 u, so never. Expected, literally, on all three routes: cannot_tell, the
+        // reference delta 1 x (10 + sqrt(122)) = 21.04536101718726 (the oracle's figure; 1e-6 relative for the float radius).
+        Case(check, "S13-6 (CB2-3) Codex's two-link case, e = 1, L = 10, the cube at (-10, 0, 0) only the model-axes pose reaches: cannot_tell, margin 21.0454, not never", () =>
+        {
+            var r = S13TwoLink("S13TwoLink", 1f, 10f, Cube(-10, 0, 0, 0.5f));
+            const double want = 21.04536101718726;
+            return (r.A?.Decision == "cannot_tell" && r.B?.Decision == "cannot_tell" && r.C?.Decision == "cannot_tell" && Math.Abs(r.RefDelta - want) <= 1e-6 * want,
+                    r.Detail + $"; oracle {F(want)}");
+        });
+        // 7: e = 2^-20, L = 1024. The X pose's low edge is at x -1; the model-axes pose's is at 1024 - (1 + 2^-20) x 1025 = -1.0009775.
+        // The partner, a solid box x -2..-1.0005, y and z -0.5..0.5, holds that edge by 0.00048 u (within 0.0009 u of the model-axes
+        // pose) and stops 0.0005 u short of the X pose. On the tree before: the margin is 2^-20 x sqrt(2) = 0.0000013 u, so never.
+        // Expected, literally, on all three routes: cannot_tell, the reference delta 2^-20 x (1024 + sqrt(1025^2 + 1)) =
+        // 0.0019540791395232793 (the oracle's figure; 1e-6 relative).
+        Case(check, "S13-7 (CB2-3) the two-link case at e = 2^-20, L = 1024, a box 0.0005 u short of the X pose that the model-axes pose enters: cannot_tell, margin 0.0019541, not never", () =>
+        {
+            var r = S13TwoLink("S13TwoLinkTiny", 9.5367431640625e-07f, 1024f, Box(-2f, -0.5f, -0.5f, -1.0005f, 0.5f, 0.5f));
+            const double want = 0.0019540791395232793;
+            return (r.A?.Decision == "cannot_tell" && r.B?.Decision == "cannot_tell" && r.C?.Decision == "cannot_tell" && Math.Abs(r.RefDelta - want) <= 1e-6 * want,
+                    r.Detail + $"; oracle {F(want)}");
+        });
+        // 8 (control, the same before and after): 6's fixture, the cube at (-40, 0, 0), 38.5 u from the X pose and beyond either
+        // margin (1.4142 before, 21.0454 after). Expected, literally, on all three routes: never.
+        Case(check, "S13-8 control: the two-link case, e = 1, L = 10, the cube far away at (-40, 0, 0): never on all three routes", () =>
+        {
+            var r = S13TwoLink("S13TwoLinkFar", 1f, 10f, Cube(-40, 0, 0, 0.5f));
+            return (r.A?.Decision == "never" && r.B?.Decision == "never" && r.C?.Decision == "never", r.Detail);
+        });
+        // The two blend sites, on 6's chain with N2 stored where the skeleton poses it (a quarter turn about z at (10, 0, 0)), so
+        // the stored pose of the quad is the X pose (x -1..1 in the plane y = 0); a sequence "Turn" holds N1 at its stored pose and
+        // the graph blends it with the reference pose (S6b-1e's and S6c-2b's graph). At full weight on the reference pose the
+        // model-axes reading puts the quad at x -12..-8.
+        (byte[] Nif, Func<string, byte[]?> Read) S13TwoLinkBlend(string name)
+        {
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N2", MrQuadX(0, 9, 11, -1, 1), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)],
+                               n2Translation: new Vector3(10, 0, 0), n2Stored: turn);
+            var read = Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"]), new FxState("Idle", "reference", [])],
+                                        skeleton: [("N1", Quaternion.Identity, Vector3.Zero), ("N2", turn, new Vector3(10, 0, 0))],
+                                        referenceScaleByBone: [new Vector3(1, 2, 1), Vector3.One]));
+            return (nif, read);
+        }
+        // 9: the blend box (NifMotion.BlendBox, the reach region's blend envelope). On the tree before it grows the stored quad by
+        // the per-bone bound alone, 1 x |(1, 0, 1)| = 1.4142: least x about -2.41. Expected, literally: box min x <= -12.
+        Case(check, "S13-9 (CB2-3) the blend box of the two-link chain's stored pose and its reference pose (1, 2, 1): reaches the model-axes pose's x -12", () =>
+        {
+            var (nif, read) = S13TwoLinkBlend("S13TwoLinkBox");
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, $"{model.Status}: {model.Reason}");
+            var (box, label, why) = NifMotion.BlendBox(nif, model.Motion, read, 0.5f);
+            string kind = label == NifMotion.BlendChordLabel ? "chord" : label == NifMotion.BlendProductLabel ? "product" : "none";
+            return (why is null && !box.IsEmpty && box.Min.X <= -12,
+                    $"{kind} box min ({F(box.Min.X)}, {F(box.Min.Y)}, {F(box.Min.Z)}) max ({F(box.Max.X)}, {F(box.Max.Y)}, {F(box.Max.Z)}), refusal={why}");
+        });
+        // 10: the member blend cells (MixCell), entered as S6c-2b. The point cell at weight 1 is the reference pose posed by X: its
+        // delta must be the margin of 6, 21.04536101718726 (before: 1.4142). The cell over weights [0.5, 1] is posed at 0.5, where
+        // posing by X leaves the quad at x -1..1, while the model-axes reading at weight 1 moves its vertex (0, 11, z) by 11 u to
+        // x -12: its delta must reach 11 (before: about 1.41). Expected, literally: point delta >= 21.04536101718726 (1e-6 relative),
+        // cell delta >= 11.
+        Case(check, "S13-10 (CB2-3) member blend of the two-link chain with its reference leaf (1, 2, 1): point cell at weight 1 delta 21.0454; cell [0.5, 1] delta >= 11", () =>
+        {
+            var (nif, read) = S13TwoLinkBlend("S13TwoLinkMix");
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, ShowMM(model));
+            var r = MemberMotion.ReadingOf(nif, model, read);
+            var fam = r.Blends.FirstOrDefault(f => f.Interp == "nlerp" && f.Kind == MemberMotion.KindBlend);
+            if (fam is null) return (false, "no nlerp transition family");
+            var leaves = fam.Leaves;
+            if (fam.Root is not MixMix mix || leaves.Count != 2 || fam.Dims.Count != 2 || leaves[0].Dim != 0 || leaves[1].Dim != -1 || mix.WDim != 1
+                || leaves[1].Source?.Animation.Id.StartsWith("ref:", StringComparison.Ordinal) != true)
+                return (false, $"family layout differs from the fixture's: dims={fam.Dims.Count}, leaves={leaves.Count}, second leaf={leaves.ElementAtOrDefault(1)?.Source?.Animation.Id}");
+            MixFamily Narrow(double wLo, double wHi) => new()
+            {
+                Root = fam.Root, Dims = [(true, 0, 0), (false, wLo, wHi)], Interp = fam.Interp, Kind = fam.Kind, Label = fam.Label,
+                Name = fam.Name, Blender = fam.Blender, Leaves = fam.Leaves, Nodes = fam.Nodes,
+            };
+            var ctx = MemberCtx.Of(model, r, render);
+            var point = MixCell.Initial(ctx, Narrow(1, 1)).ToList();
+            var span = MixCell.Initial(ctx, Narrow(0.5, 1)).ToList();
+            if (point.Count != 1 || span.Count != 1) return (false, $"cells: point {point.Count}, span {span.Count}");
+            const double want = 21.04536101718726;
+            return (point[0].Delta >= want * (1 - 1e-6) && span[0].Delta >= 11,
+                    $"point cell delta={F(point[0].Delta)} (oracle {F(want)}), cell [0.5, 1] delta={F(span[0].Delta)} (needs 11)");
+        });
+
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
         // mesh (a zero quaternion key in sequence 'Turn'); a hand-made unsupported_pose outcome stands in for the render measurement

@@ -109,7 +109,10 @@ public static partial class MemberMotion
     // where the skeleton's scale differs by axis (review RS6-1).
     // member_motion_v8 (2026-12-11): such a cell bounds the region only; where its pose crosses the partner the answer is
     // cannot_tell, not a witness (MemberCell.BoundOnly; Codex batch 2, CB2-4).
-    public const string PolicyVersion = "member_motion_v8";
+    // member_motion_v9 (2026-12-11): the bound of posing by X holds either way a scale by axis can compose down a chain (each bone's
+    // in its own frame, or Havok's product by component in model axes; which one Skyrim draws is not established): a reference-pose
+    // cell and a blend cell with a reference-pose leaf carry the larger of the two (SweptGeometry.ModelAxesBound; CB2-3).
+    public const string PolicyVersion = "member_motion_v9";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

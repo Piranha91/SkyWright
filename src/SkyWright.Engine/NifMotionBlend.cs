@@ -22,7 +22,10 @@ public static partial class NifMotion
     public const string BlendProductLabel = "uncertified: blend envelope (product of per-node 1-DOF intervals over the graph's blended poses)";
     public const string BlendChordLabel = "uncertified: blend envelope (chord bound: each blended node within its poses' angle and distance of its stored local; an outer bound)";
 
-    sealed record NodeEnvelope(BlendFamily? Family, ChordLink Chord, float Scale, string? Why, float ScaleMin = float.NaN, float ScaleMax = float.NaN);
+    // Axes: the largest axis spread of a source that poses the node by X (0: none); XMin..XMax: the range of the X scale alone, the
+    // spread left out (the model-axes reading of ScaledChordBox; CB2-3)
+    sealed record NodeEnvelope(BlendFamily? Family, ChordLink Chord, float Scale, string? Why, float ScaleMin = float.NaN, float ScaleMax = float.NaN,
+                               double Axes = 0, float XMin = float.NaN, float XMax = float.NaN);
 
     /// <summary>The model-space box of every blend the graph can produce over the model's visible shapes (null box = nothing to add),
     /// the label naming the bound used, or a refusal naming the cause.</summary>
@@ -98,8 +101,8 @@ public static partial class NifMotion
         var poses = new List<(Quaternion R, Vector3 T)>();
         var qs = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(st.R));
         poses.Add((qs, st.T));
-        float widenA = 0, widenT = 0, widenS = 0, maxAng = 0, maxTr = 0, sMin = st.S, sMax = st.S;
-        bool axes = false;
+        float widenA = 0, widenT = 0, widenS = 0, moveS = 0, maxAng = 0, maxTr = 0, sMin = st.S, sMax = st.S;
+        bool axes = false; double axesMax = 0;
         foreach (var s in rig.Sources.Values.Where(s => s.Nodes.Contains(node)))
         {
             // a source posed by X where the file's scale differs by axis (a reference pose): every axis is within the spread of the
@@ -108,7 +111,7 @@ public static partial class NifMotion
             if (spread > 0)
             {
                 float w = (float)spread; if (w < spread) w = MathF.BitIncrement(w);
-                widenS = MathF.Max(widenS, w); axes = true;
+                widenS = MathF.Max(widenS, w); axes = true; axesMax = Math.Max(axesMax, spread);
             }
             float a = s.Animation.Start, b = s.Animation.End;
             var times = s.KeyTimes().Where(t => t >= a && t <= b).Append(a).Append(b);
@@ -126,6 +129,7 @@ public static partial class NifMotion
                 {
                     var bd = s.Bound(node, st, ts[k], ts[k + 1]);
                     widenA = MathF.Max(widenA, bd.A); widenT = MathF.Max(widenT, bd.T); widenS = MathF.Max(widenS, MathF.Abs(bd.S));
+                    moveS = MathF.Max(moveS, MathF.Abs(bd.S));
                 }
             }
         }
@@ -135,7 +139,7 @@ public static partial class NifMotion
         float cap = maxAng + widenA;
         var chord = new ChordLink(qs, st.T, cap >= MathF.PI / 2 ? MathF.PI : cap, maxTr + widenT);
         if (axes || sMax - sMin > 1e-4f * MathF.Max(1, MathF.Abs(st.S)) || widenS > 1e-6f)
-            return new(null, chord, st.S, null, sMin - widenS, sMax + widenS);   // the scale changes: chord bound with the scale range
+            return new(null, chord, st.S, null, sMin - widenS, sMax + widenS, axesMax, sMin - moveS, sMax + moveS);   // the scale changes: chord bound with the scale range
         var fam = BlendEnvelope.Family(poses, out _);
         if (fam is { Kind: "rotation" }) fam = BlendEnvelope.RotationFamily(fam.Q0, fam.T0, fam.Axis, fam.Min - widenA, fam.Max + widenA);
         else if (fam is { Kind: "translation" }) fam = fam with { Min = fam.Min - widenT, Max = fam.Max + widenT };
@@ -146,19 +150,37 @@ public static partial class NifMotion
     /// <summary>Chord bound with scale: link i (root first) deviates from its reference (QRef, TRef, Scale) by angle <= MaxAngle,
     /// translation <= MaxTranslation, and its scale lies in [ScaleMin, ScaleMax] (a constant-scale link: both = Scale). From the
     /// leaf up: d_i <= tau_i + S_i d_(i+1) + |s - s_i|max |x_ref| + s_i 2 sin(theta_i / 2) |x_ref|, x_ref the reference position of
-    /// the point in link i's frame before link i acts. The box is the reference world position grown by d_0.</summary>
+    /// the point in link i's frame before link i acts. The box is the reference world position grown by d_0. Where a link is posed
+    /// by X with a scale that differs by axis (Axes above 0), [ScaleMin, ScaleMax] holds every axis, each acting in the link's own
+    /// frame; the other reading, Havok's product by component in model axes (SweptGeometry.ModelAxesBound, the same recurrence here
+    /// over the links' largest X scale and translation), is within its own bound of the pose by X, which is within the same d
+    /// taken over the X scale's range alone: d_0 is the larger of the two (CB2-3).</summary>
     static Aabb ScaledChordBox(IReadOnlyList<NodeEnvelope> chain, Vector3 point)
     {
-        int n = chain.Count; var x = point; double d = 0;
+        int n = chain.Count; var x = point; double d = 0, dX = 0;
+        static (double MaxAbs, double Dev) Range(float lo, float hi, float s0) => (Math.Max(Math.Abs(lo), Math.Abs(hi)), Math.Max(Math.Abs(hi - s0), Math.Abs(lo - s0)));
         for (int i = n - 1; i >= 0; i--)
         {
             var e = chain[i]; float s0 = e.Scale;
             float lo = float.IsFinite(e.ScaleMin) ? e.ScaleMin : s0, hi = float.IsFinite(e.ScaleMax) ? e.ScaleMax : s0;
             double rho = x.Length();
-            double sMaxAbs = Math.Max(Math.Abs(lo), Math.Abs(hi)), sDev = Math.Max(Math.Abs(hi - s0), Math.Abs(lo - s0));
+            var (sMaxAbs, sDev) = Range(lo, hi, s0);
+            var (xMaxAbs, xDev) = Range(float.IsFinite(e.XMin) ? e.XMin : lo, float.IsFinite(e.XMax) ? e.XMax : hi, s0);
             double c = 2 * Math.Sin(Math.Min(Math.Abs(e.Chord.MaxAngle), Math.PI) / 2);
             d = e.Chord.MaxTranslation + sMaxAbs * d + sDev * rho + Math.Abs(s0) * c * rho;
+            dX = e.Chord.MaxTranslation + xMaxAbs * dX + xDev * rho + Math.Abs(s0) * c * rho;
             x = Vector3.Transform(x * s0, Quaternion.Normalize(e.Chord.QRef)) + e.Chord.TRef;
+        }
+        if (chain.Any(e => e.Axes > 0))
+        {
+            double P = 1, E = 0, sum = 0;
+            foreach (var e in chain)   // root's child first
+            {
+                double xs = Range(float.IsFinite(e.XMin) ? e.XMin : e.Scale, float.IsFinite(e.XMax) ? e.XMax : e.Scale, e.Scale).MaxAbs;
+                sum += E * (e.Chord.TRef.Length() + e.Chord.MaxTranslation); E = P * e.Axes + E * xs; P *= xs + e.Axes;
+            }
+            double either = dX + sum + E * point.Length();
+            d = double.IsNaN(either) ? double.PositiveInfinity : Math.Max(d, either);
         }
         float g = (float)d; g = g < d ? MathF.BitIncrement(g) : g;
         return new Aabb(new Vec3(MathF.BitDecrement(x.X - g), MathF.BitDecrement(x.Y - g), MathF.BitDecrement(x.Z - g)),

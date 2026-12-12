@@ -134,11 +134,13 @@ static partial class MotionProof
     /// <summary>The files a NIF naming <c>Lab\{name}.hkx</c> reads: project, character, behaviour and (with bones) skeleton, keyed by
     /// their Data-relative paths. Every graph carries a transition effect (duration <paramref name="duration"/>) as its class list;
     /// <paramref name="boneWeights"/> adds an hkbBoneWeightArray object; <paramref name="referenceScale"/> is every bone's reference
-    /// pose scale; <paramref name="referenceScaleAxes"/>, when given, is every bone's reference pose scale by axis (X, Y, Z) instead.</summary>
+    /// pose scale; <paramref name="referenceScaleAxes"/>, when given, is every bone's reference pose scale by axis (X, Y, Z) instead;
+    /// <paramref name="referenceScaleByBone"/>, when given, is each bone's own scale by axis, in the skeleton's order.</summary>
     internal static Dictionary<string, byte[]> GraphFiles(string name, IReadOnlyList<FxState> states, float duration = 0.25f,
                                                          (string Bone, Quaternion R, Vector3 T)[]? skeleton = null, bool boneWeights = false,
                                                          string transitionClass = "hkbBlendingTransitionEffect", FxBlender? blender = null,
-                                                         float referenceScale = 1f, Vector3? referenceScaleAxes = null)
+                                                         float referenceScale = 1f, Vector3? referenceScaleAxes = null,
+                                                         Vector3[]? referenceScaleByBone = null)
     {
         var rs = referenceScaleAxes ?? new Vector3(referenceScale);
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -205,7 +207,8 @@ static partial class MotionProof
             for (int i = 0; i < n; i++)
             {
                 var (_, r, t) = skeleton[i];
-                float[] v = { t.X, t.Y, t.Z, 0, r.X, r.Y, r.Z, r.W, rs.X, rs.Y, rs.Z, 0 };
+                var bs = referenceScaleByBone is null ? rs : referenceScaleByBone[i];
+                float[] v = { t.X, t.Y, t.Z, 0, r.X, r.Y, r.Z, r.W, bs.X, bs.Y, bs.Z, 0 };
                 for (int k = 0; k < 12; k++) BinaryPrimitives.WriteSingleLittleEndian(pose.AsSpan(48 * i + 4 * k), v[k]);
             }
             sk.Str(o, 16, name + "Skeleton").StructArray(o, 24, 2, n, parents)
@@ -261,17 +264,20 @@ static partial class MotionProof
     /// alpha-blended). Sequences: name -> key sources (NiControllerSequence blocks under a manager). <paramref name="graph"/>: the
     /// BSBehaviorGraphExtraData path (null = none; the sequences then play as tier-1 animations). <paramref name="n1Scale"/>: N1's
     /// stored scale. <paramref name="n2Translation"/>: N2's stored translation (zero when not given). <paramref name="pathOnRoot"/>:
-    /// a node "P" between the root and N1, driven by a path interpolator (position keys (0, 0, 0) -> (1, 0, 0) over [0, 1]).</summary>
+    /// a node "P" between the root and N1, driven by a path interpolator (position keys (0, 0, 0) -> (1, 0, 0) over [0, 1]).
+    /// <paramref name="n2Stored"/>: N2's stored rotation (identity when not given).</summary>
     internal static byte[] ChainNif(string? graph, (string Name, string Parent, TriangleSoup Soup, bool Alpha)[] shapes,
                                     (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences, Quaternion? n1Stored = null, float n1Scale = 1f,
-                                    Vector3? n2Translation = null, bool pathOnRoot = false)
+                                    Vector3? n2Translation = null, bool pathOnRoot = false, Quaternion? n2Stored = null)
     {
         var f = new NifFile(); f.Create(Ver, withRootNode: true);
         var root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
         var r1 = n1Stored is { } q ? Matrix4x4.CreateFromQuaternion(q) : Matrix4x4.Identity;
         var n1 = new NiNode { Name = new NiStringRef("N1"), Flags_ui = 0xE, Scale = n1Scale,
                               Rotation = new Matrix33 { M11 = r1.M11, M12 = r1.M12, M13 = r1.M13, M21 = r1.M21, M22 = r1.M22, M23 = r1.M23, M31 = r1.M31, M32 = r1.M32, M33 = r1.M33 } };
-        var n2 = new NiNode { Name = new NiStringRef("N2"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33() };
+        var r2 = n2Stored is { } q2 ? Matrix4x4.CreateFromQuaternion(q2) : Matrix4x4.Identity;
+        var n2 = new NiNode { Name = new NiStringRef("N2"), Flags_ui = 0xE, Scale = 1f,
+                              Rotation = n2Stored is null ? Identity33() : new Matrix33 { M11 = r2.M11, M12 = r2.M12, M13 = r2.M13, M21 = r2.M21, M22 = r2.M22, M23 = r2.M23, M31 = r2.M31, M32 = r2.M32, M33 = r2.M33 } };
         if (n2Translation is { } t2) n2.Translation = t2;
         if (pathOnRoot)
         {
