@@ -170,6 +170,146 @@ internal static class SelfTestOcclusion
         ContinuationCases(Case);
         BesideCases(Case);
         StoppedCases(Case);
+        BundleCases(Case);
+    }
+
+    /// <summary>What the real bundle of the fixture's run is (O6-3): the exit codes of `finalize`, `bundle` and
+    /// `verify-bundle` (-1: not reached); the file the bundle's own ledger names as the receipt of a stopped continuation
+    /// ("(none)" when it records no such stop); and whether the bundle holds that file, its manifest requires it, and its
+    /// manifest lists it at the hash the file has.</summary>
+    sealed record Bundled(int Finalize, int Bundle, int Verify, string LedgerNames, bool Held, bool Required, bool Listed);
+
+    static readonly string StopReceipt = $"occlusion-stopped/{Ledger.Key(OcclusionRun.Id, "baseline", null)}.json";
+
+    /// <summary>Runs the fixture's check once (accepted, not finished) and, for <paramref name="stopped"/>, continues it
+    /// through the executor's own RunChild with a stand-in child that ends with exit 4 (occlprobe's code for a continuation
+    /// that stopped with its earlier results kept); then makes the run's bundle for real, with the commands' own code in
+    /// this process: `finalize --run`, `bundle --run … --out … --no-names`, `verify-bundle`. No probe runs. The plan is
+    /// the fixture's, with the fields `finalize` and `bundle` read and the executor does not, written as `plan` leaves it
+    /// (plan.json and its hash). <paramref name="said"/>: what the commands printed.</summary>
+    static Bundled RealBundle(Fixture f, bool stopped, out string dir, out string said)
+    {
+        f.Check["required"] = true; f.Check["applicability"] = "yes"; f.Check["family"] = "environment";
+        f.Check["arms"] = new List<object?> { f.Arm };
+        f.Arm["loadedInGameNote"] = "Synthetic fixture input"; f.Arm["payload"] = new PyDict();
+        f.Plan["schemaVersion"] = (long)EvalStore.SchemaVersion;
+        f.Plan["explicitDecisions"] = new PyDict { ["select"] = null, ["exclude"] = null };
+        f.Plan["states"] = new PyDict { ["selected"] = new List<object?>(), ["notExplored"] = new List<object?>() };
+        PyValue.Dict(f.Plan["budgets"])["candidatesHeldBack"] = new List<object?>();
+        f.Plan["search"] = new PyDict { ["absent"] = "synthetic fixture" };
+        dir = Path.Combine(f.Root, "portable");
+        string key = Ledger.Key(OcclusionRun.Id, "baseline", null);
+        string? was = Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR");
+        var (o, e) = (Console.Out, Console.Error);
+        var printed = new StringWriter();
+        Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", Path.Combine(f.Root, "runlog"));
+        Console.SetOut(printed); Console.SetError(printed);
+        try
+        {
+            var (_, ledger, _) = f.Start();
+            PyJson.WriteEvalFile(Path.Combine(f.Root, "plan.json"), f.Plan);
+            File.WriteAllText(Path.Combine(f.Root, "plan.sha256"), Hashing.Sha256File(Path.Combine(f.Root, "plan.json")));
+            if (stopped)
+            {
+                Revalidate.Run(f.Root, f.Plan, ledger);
+                var ex = new Executor(f.Root, f.Plan, ledger, true);
+                ex.RunJob = job =>
+                {
+                    Directory.CreateDirectory(ex.Logs);
+                    File.WriteAllText(Path.Combine(ex.Logs, job.Id + ".txt"), "occlprobe: stand-in for a stop that kept the earlier results" + Environment.NewLine);
+                    return new ChildResult(job.Id, 4, 0.0, null, 1);
+                };
+                ex.RunChild(f.Check, f.Arm, null, new List<string> { Checkout.Program("occlprobe"), "--check" },
+                    new List<string> { Path.Combine(Path.GetDirectoryName(f.Primary)!, "stopped-segment.json") });
+            }
+            int finalize = EvalCommands.Run(["finalize", "--run", f.Root]);
+            int bundle = finalize == 0 ? EvalCommands.Run(["bundle", "--run", f.Root, "--out", dir, "--no-names"]) : -1;
+            int verify = bundle == 0 ? VerifyBundle.Run(dir, quiet: true) : -1;
+            var entry = Ev.OrEmpty(Ev.OrEmpty(Ev.OrEmpty(PyJson.LoadEvalFile(Path.Combine(dir, "ledger.json"))).Get("entries")).Get(key));
+            string names = (entry.Get(OcclusionRun.StoppedKey) as PyDict)?.Get("receipt") as string ?? "(none)";
+            var manifest = Ev.OrEmpty(PyJson.LoadEvalFile(Path.Combine(dir, "manifest.json")));
+            string held = Path.Combine(dir, StopReceipt);
+            bool isHeld = File.Exists(held);
+            return new(finalize, bundle, verify, names, isHeld, Ev.Items(manifest.Get("required")).Any(r => Ev.Eq(r, StopReceipt)),
+                isHeld && Ev.Items(manifest.Get("evidence")).Any(row => Ev.Eq(Ev.G(row, "path"), StopReceipt) && Ev.Eq(Ev.G(row, "sha256"), Hashing.Sha256File(held))));
+        }
+        finally
+        {
+            Console.SetOut(o); Console.SetError(e);
+            Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", was);
+            said = printed.ToString();
+        }
+    }
+
+    /// <summary>Takes <paramref name="rel"/> out of the bundle's manifest (its required paths and its evidence rows), and
+    /// for <paramref name="listed"/> puts it back at the hash the file has now: every other claim of the manifest stays true.</summary>
+    static void Relist(string dir, string rel, bool listed)
+    {
+        string path = Path.Combine(dir, "manifest.json");
+        var manifest = PyValue.Dict(PyJson.LoadEvalFile(path));
+        var required = Ev.Items(manifest.Get("required")).Where(r => !Ev.Eq(r, rel)).ToList();
+        var evidence = Ev.Items(manifest.Get("evidence")).Where(row => !Ev.Eq(Ev.G(row, "path"), rel)).ToList();
+        if (listed)
+        {
+            required.Add(rel);
+            evidence.Add(new PyDict { ["path"] = rel, ["sha256"] = Hashing.Sha256File(Path.Combine(dir, rel)) });
+        }
+        manifest["required"] = required; manifest["evidence"] = evidence;
+        PyJson.WriteEvalFile(path, manifest);
+    }
+
+    /// <summary>verify-bundle on <paramref name="dir"/>: its exit code and every defect it names, as "kind path".</summary>
+    static (int Exit, string Defects) Verified(string dir)
+    {
+        int exit = VerifyBundle.Run(dir, quiet: true);
+        var verify = Ev.OrEmpty(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json")));
+        return (exit, string.Join("; ", Ev.Items(Ev.OrEmpty(verify.Get("bundle")).Get("defects")).Select(d => $"{Ev.Str(Ev.G(d, "kind"))} {Ev.Str(Ev.G(d, "path"))}")));
+    }
+
+    static void BundleCases(Action<string, Func<string?>> Case)
+    {
+        // O6-3. After a continuation stopped with its earlier results kept, the run's ledger names the stopped attempt's
+        // own receipt (occlusion-stopped/KEY.json). The bundle carries that ledger, so it carries the receipt, requires
+        // it and lists it; and verify-bundle refuses a bundle whose ledger names a stop receipt it does not hold, does
+        // not list, or holds as some other file.
+        Case("occlusion bundle: the real bundle of a continuation that stopped with its earlier results kept holds the stop's receipt its ledger names, and verifies", () =>
+        {
+            using var f = new Fixture(false);
+            var got = RealBundle(f, stopped: true, out _, out string said);
+            var want = new Bundled(0, 0, 0, StopReceipt, Held: true, Required: true, Listed: true);
+            return got == want ? null : $"got {got}, expected {want}; the commands said: {said}";
+        });
+        Case("occlusion bundle, control: the real bundle of a first search names no stop, holds no stop receipt, and verifies", () =>
+        {
+            using var f = new Fixture(false);
+            var got = RealBundle(f, stopped: false, out _, out string said);
+            var want = new Bundled(0, 0, 0, "(none)", Held: false, Required: false, Listed: false);
+            return got == want ? null : $"got {got}, expected {want}; the commands said: {said}";
+        });
+        // The three refusals start from the same real bundle. Each changes only the stop's receipt and the manifest's own
+        // rows for it, so every other claim the manifest makes is still true and only the ledger's reference is left open.
+        string? Refused(Action<Fixture, string, string> change, string defect)
+        {
+            using var f = new Fixture(false);
+            var made = RealBundle(f, stopped: true, out string dir, out string said);
+            if ((made.Finalize, made.Bundle, made.LedgerNames) != (0, 0, StopReceipt)) return $"no bundle to check: {made}; the commands said: {said}";
+            string held = Path.Combine(dir, StopReceipt);
+            Directory.CreateDirectory(Path.GetDirectoryName(held)!);
+            change(f, dir, held);
+            var got = Verified(dir); var want = (3, $"{defect} {StopReceipt}");
+            return got == want ? null : $"got {got}, expected {want}";
+        }
+        Case("occlusion bundle: verify-bundle refuses a bundle whose ledger names a stop receipt that it does not hold", () =>
+            Refused((_, dir, held) => { File.Delete(held); Relist(dir, StopReceipt, listed: false); }, "stop-receipt-missing"));
+        Case("occlusion bundle: verify-bundle refuses a stop receipt that is in the bundle and not in its manifest", () =>
+            Refused((f, dir, held) => { File.Copy(Path.Combine(f.Root, StopReceipt), held, overwrite: true); Relist(dir, StopReceipt, listed: false); }, "manifest-omits-required"));
+        Case("occlusion bundle: verify-bundle refuses another receipt put where the stop's receipt belongs", () =>
+            Refused((_, dir, held) =>
+            {
+                // the check's own accepted receipt under the stop receipt's name, listed at its true hash
+                File.Copy(Path.Combine(dir, "receipts", Ledger.Key(OcclusionRun.Id, "baseline", null) + ".json"), held, overwrite: true);
+                Relist(dir, StopReceipt, listed: true);
+            }, "stop-receipt-mismatch"));
     }
 
     static void StoppedCases(Action<string, Func<string?>> Case)
@@ -201,8 +341,7 @@ internal static class SelfTestOcclusion
                 && stop.Get("receipt") is string beside && beside.StartsWith("occlusion-stopped/", StringComparison.Ordinal) && File.Exists(PyPath.Join(f.Root, beside));
             if (!(resultKept && status == "reused" && pending && stopRecorded))
                 return $"the earlier result is still the check's own {resultKept}, the check is {status}, its continuation is kept {pending}, the stop is recorded {stopRecorded}";
-            // a bundle of the run as it stands carries the earlier report and its checkpoint, and verifies
-            if (BundleControl(f, ledger, own) is { } refused) return refused;
+            // (the bundle of the run as it stands is made for real, and verified, in the bundle cases below: O6-3)
             // the journal alone gives the same entry back
             ledger.Rebuild();
             var rebuilt = ledger.Entry(OcclusionRun.Id, "baseline", null)!;

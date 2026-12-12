@@ -120,6 +120,12 @@ internal static class OcclusionRun
     /// (beside <c>receipts</c>, which holds each check's own receipt) the stopped run's receipt is written in.</summary>
     internal const string StoppedKey = "occlusionStopped", StoppedFolder = "occlusion-stopped";
 
+    /// <summary>Where the stopped run's receipt is for a ledger entry that records such a stop (the entry's key gives it:
+    /// the executor writes no other path, and the entry's own <c>receipt</c> names the same one), relative to the run
+    /// and, the same, to a bundle of it. Null for an entry that records no stop.</summary>
+    internal static string? StopReceipt(string key, object? entry) =>
+        (entry as PyDict)?.Get(StoppedKey) is PyDict ? $"{StoppedFolder}/{key}.json" : null;
+
     /// <summary>Whether a run of the check stopped before it had its earlier results back: occlprobe's exit code for
     /// that, and no result written.</summary>
     internal static bool StoppedKept(long? exitCode, bool produced) => !produced && exitCode == OcclusionCheckReport.StoppedKeptExit;

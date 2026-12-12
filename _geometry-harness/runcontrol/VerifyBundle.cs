@@ -205,6 +205,26 @@ public static class VerifyBundle
                             "a receipt's required output is present but not listed in the manifest, so the manifest cannot prove the bundle complete");
                 }
             }
+            // a continued occlusion check that stopped with its earlier results kept: the ledger entry names the stopped
+            // attempt's own receipt, beside the kept one. The bundle carries the ledger, so it holds what the ledger
+            // names: that receipt, listed at its hash (checked above with every listed file), and no other file under its name
+            foreach (var (k, eRaw) in entries)
+            {
+                if (OcclusionRun.StopReceipt(k, eRaw) is not { } rel) continue;
+                object? named = PyValue.Dict(PyValue.Dict(eRaw)[OcclusionRun.StoppedKey]).Get("receipt");
+                if (!Ev.Eq(named, rel))
+                    Defect("stop-receipt-missing", rel,
+                        $"the ledger records that {k} stopped with its earlier results kept and names {PyText.Repr(named)} as the receipt of that stop, which is not this path");
+                else if (PyJson.LoadEvalFile(At(rel)) is not PyDict attempt)
+                    Defect("stop-receipt-missing", rel, $"the ledger names this file as the receipt of the stop of {k} and the bundle does not hold it");
+                else if (!listed.Contains(PyValue.Hash(rel)))
+                    Defect("manifest-omits-required", rel,
+                        "the receipt of a stop the ledger names is present but not listed in the manifest, so the manifest cannot prove the bundle complete");
+                else if (Ledger.Key(attempt.Get("checkId"), attempt.Get("armId"), attempt.Get("part")) != k
+                    || PyValue.Truthy(Ev.OrEmpty(attempt.Get("validation")).Get("accepted")))
+                    Defect("stop-receipt-mismatch", rel,
+                        $"the ledger names this file as the receipt of the stop of {k}; the file is an accepted receipt, or one of another check, setup or part");
+            }
             foreach (var row in Ev.Items(disp.Get("manualDecisions")).Select(PyValue.Dict))
             {
                 if (!PyValue.Truthy(row.Get("accepted"))) continue;
