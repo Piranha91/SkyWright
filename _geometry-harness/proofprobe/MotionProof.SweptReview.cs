@@ -3492,6 +3492,83 @@ static partial class MotionProof
             var r = AnchorBoth(SplitCube(false), new Vector3(500, 0, -6));
             return (r.Swept.Decision == "never" && r.Decide.Decision == "never", r.Detail);
         });
+
+        // ---- B5b-3 (review RB5-2): a NIF sequence is a source swept apart too ----
+        // The reviewer's fixture FB: the split cube of B5b-2 (walls on A, lid on B, both stored at x = 40, both held at the
+        // origin), the walls moved by a NIF sequence "Idle" (a manager on the root) and the lid by a direct controller (lidBy
+        // "direct"), or by a second sequence "Other" of the same manager (lidBy "sequence"). Each source is swept with the
+        // other's part at x = 40, so no sample holds the cube closed, and neither part is closed alone. Whenever "Idle" plays,
+        // the lid's controller already holds it at the origin: the closed cube stands around the partner, a cube of half 1 at
+        // the origin. The guard counted direct controllers only, so one sequence beside one direct controller, or two
+        // sequences, were "fewer than two" and the region read not solid with no sentence.
+        static byte[] SequencedCube(string lidBy)
+        {
+            var f = Bare(out var root);
+            var cube = Cube(0, 0, 0, 10);
+            var a = Under(f, root, "A", new(40, 0, 0)); var b = Under(f, root, "B", new(40, 0, 0));
+            a.Children.AddBlockRef(f.AddBlock(Shape("Walls", Faces(cube, 1, 5)))); b.Children.AddBlockRef(f.AddBlock(Shape("Lid", Faces(cube, 0, 1))));
+            int mtcIndex = f.AddBlock(new NiMultiTargetTransformController());
+            var mgr = new NiControllerManager();
+            int mgrIndex = f.AddBlock(mgr);
+            mgr.ControllerSequences ??= new();
+            void Sequence(string name, string node)
+            {
+                int interp = f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(Keys01(default, default))) });
+                var seq = new NiControllerSequence { Name = new NiStringRef(name), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
+                seq.ControlledBlocks = new List<ControlledBlock>
+                {
+                    new() { NodeName = new NiStringRef(node), ControllerType = new NiStringRef("NiTransformController"), Interpolator = new(interp), Controller = new(mtcIndex) }
+                };
+                seq.NumControlledBlocks = 1;
+                mgr.ControllerSequences.AddBlockRef(f.AddBlock(seq));
+            }
+            Sequence("Idle", "A");
+            if (lidBy == "direct") DirectOn(f, b, Keys01(default, default)); else Sequence("Other", "B");
+            mgr.NumControllerSequences = (uint)mgr.ControllerSequences.Count;
+            mgr.NextController = new(mtcIndex);
+            root.Controller = new(mgrIndex);
+            return Save(f, "B5b sequenced cube");
+        }
+        var atOrigin = Cube(0, 0, 0, 1);
+        // 3a. Walls by the sequence, lid by a direct controller. Expected, literally: sources [seq:Idle, ctl:B], not solid, and
+        // Contact, ContactVisible and the volume each answer cannot_tell with the sentence. Before: never, never, a measured [0, 0].
+        Case(check, "B5b-3a a cube split between a sequence and a direct controller: Contact, ContactVisible and the volume each cannot tell, with the sentence; not never, not [0, 0]", () =>
+        {
+            var r = Four(SequencedCube("direct"), atOrigin);
+            return (r.Sources == "seq:Idle, ctl:B" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == apartSentence
+                    && r.Visible.Decision == "cannot_tell" && r.Visible.Reason == apartSentence
+                    && r.Volume.Status == "cannot_tell" && r.Volume.Reason == apartSentence && r.Volume.WithPartner is null && r.Volume.Swept is null, r.Detail);
+        });
+        // 3b. 3a's mesh through MemberPredicates.Contact and MemberMotion.Decide. Expected, literally: cannot_tell with the
+        // sentence. Before: never.
+        Case(check, "B5b-3b the cube split between a sequence and a direct controller, through MemberMotion.Decide: cannot tell, with the sentence; not never", () =>
+        {
+            var nif = SequencedCube("direct");
+            var (predicate, why) = MemberPredicates.Contact(atOrigin, null, true, render, new MemberCapture());
+            if (predicate is null) return (false, "predicate: " + why);
+            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
+            return (d.Decision == "cannot_tell" && d.Reason == apartSentence, $"verdict={d.Decision}, reason={d.Reason}");
+        });
+        // 3c. Walls by the sequence "Idle", lid by a second sequence "Other": two sequences whose parts differ. The files do
+        // not say that one of them stops before the other plays, and a part a stopped sequence moved is not put back at the
+        // stored pose, so each one's samples hold the other's part at a pose the game need not show. Expected, literally:
+        // sources [seq:Idle, seq:Other], not solid, Contact and the volume cannot_tell with the sentence. Before: never, [0, 0].
+        Case(check, "B5b-3c a cube split between two sequences that move different parts: Contact and the volume cannot tell, with the sentence; not never, not [0, 0]", () =>
+        {
+            var r = Four(SequencedCube("sequence"), atOrigin);
+            return (r.Sources == "seq:Idle, seq:Other" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == apartSentence
+                    && r.Volume.Status == "cannot_tell" && r.Volume.Reason == apartSentence && r.Volume.WithPartner is null, r.Detail);
+        });
+        // 3d (control, green before and after, the same digits in the detail): the whole cube on ONE node "Mover" (stored at
+        // x = 40) that two sequences each hold at the origin (MultiClipRig). The two move the same part, so each sample poses
+        // everything that moves: alternatives, with no guard between them. Expected, unchanged: sources [seq:One, seq:Two],
+        // solid, a witness on seq:One at key time 0, no visible crossing, a shared volume holding 8.
+        Case(check, "B5b-3d control: two sequences that move the same closed cube: solid, a witness on seq:One, shared volume 8, unchanged", () =>
+        {
+            var r = Four(MultiClipRig(Cube(0, 0, 0, 10), new(40, 0, 0), [("One", Keys01(default, default)), ("Two", Keys01(default, default))]), atOrigin);
+            return (r.Sources == "seq:One, seq:Two" && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "seq:One" && r.Contact.Time == 0f
+                    && r.Visible.Decision == "no_visible_at_samples" && Holds8(r.Volume), r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

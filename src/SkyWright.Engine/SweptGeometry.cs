@@ -113,7 +113,10 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v21 (2026-12-12): a witness the anchor check, the box check or the two-member check finds at the
     // stored pose of a direct controller's region says in its reason that the pose is not established (review RB5-5; chunk
     // B5b-1). contactprobe's anchor, box and two-member policy strings all hold this one.
-    public const string PolicyVersion = "swept_sampled_certified_v21";
+    // swept_sampled_certified_v22 (2026-12-12): the "solidity cannot be told" rule counts every source swept apart whose
+    // parts differ, NIF sequences as well as direct controllers (SweptApart), so a shape split between a sequence and a
+    // direct controller, or between two sequences, answers cannot_tell where it answered never (review RB5-2; chunk B5b-3).
+    public const string PolicyVersion = "swept_sampled_certified_v22";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology
@@ -251,22 +254,37 @@ public static partial class SweptGeometry
     /// holds, so nothing can be said: this returns <see cref="ApartSentence"/>, the region reads not solid with the sentence
     /// (<see cref="SweptRegion.SolidUnknown"/>), and a consumer answers cannot_tell wherever a never or a volume would rest on
     /// it (<see cref="Contact"/>, <see cref="ContactVisible"/>, <see cref="ContactBoth"/>, <see cref="Volume"/>,
-    /// MemberMotion.Decide). Null when solidity can be told: fewer than two direct sources swept; each one's part
+    /// MemberMotion.Decide). Null when solidity can be told: no sources swept apart (<see cref="SweptApart"/>); each one's part
     /// (NifMotion.PoseWith's partOf, posed at the source's start) a closed solid or empty; or, in the render geometry, a shape
     /// that is not opaque, which is never read as a solid (Build's rule on the first sample's tags).</summary>
     internal static string? SolidUnknown(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry, CancellationToken cancellationToken)
     {
-        var direct = swept.Where(a => a.Source == "nif-controller").ToList();
-        if (direct.Count < 2) return null;
+        var apart = SweptApart(rig, swept, geometry);
+        if (apart.Count == 0) return null;
         if (geometry == VolumeGeometry.Render && rig.Shapes.Any(rs => !rs.Hidden && !rs.Particle && rs.Triangles.Count > 0 && rs.Tag != SurfaceMaterial.Opaque)) return null;
-        foreach (var a in direct)
+        foreach (var src in apart)
         {
-            if (!rig.Sources.TryGetValue(a.Id, out var src)) continue;
-            var part = NifMotion.PoseWith(rig, src, a.Id, a.Start, geometry, src);
+            var part = NifMotion.PoseWith(rig, src, src.Animation.Id, src.Animation.Start, geometry, src);
             if (part.Status != "posed") continue;   // it moves nothing that is posed
             if (MeshIntersection.PrepareVolumeSolid(part.Soup!, 50_000_000, cancellationToken).Solid is null) return ApartSentence;
         }
         return null;
+    }
+
+    /// <summary>THE SOURCES SWEPT APART (review RB5-2; chunk B5b-3): the NIF's own sources among those swept, sequences and
+    /// direct controllers alike, when there are two or more and they do not all move the same part (NifMotion.SamePart).
+    /// Every source is sampled alone, with each node it does not drive at its stored transform (<see cref="Sample"/>), and
+    /// nothing in the files says a sequence's part is back at the stored pose while another source plays, or that two
+    /// sequences never play together. So where parts differ, one source's samples hold another's part at a pose the game
+    /// need not show beside it, and no sample holds the parts where they are together. Sources that all move the same part
+    /// are alternatives: each sample poses everything that moves, so none is listed. A behaviour graph's sources are one
+    /// graph's states, posed by MemberMotion's cells, and are not listed. Empty when nothing is swept apart.</summary>
+    internal static IReadOnlyList<MotionSource> SweptApart(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry)
+    {
+        var own = new List<MotionSource>();
+        foreach (var a in swept)
+            if (a.Source is "nif-controller" or "nif-sequence" && rig.Sources.TryGetValue(a.Id, out var src)) own.Add(src);
+        return own.Count < 2 || own.All(s => NifMotion.SamePart(rig, own[0], s, geometry)) ? Array.Empty<MotionSource>() : own;
     }
 
     /// <summary>THE BOX OF ALL POSES (review RB5-9; chunk B5b-2): the one owner of "the partner's box meets the box of all the

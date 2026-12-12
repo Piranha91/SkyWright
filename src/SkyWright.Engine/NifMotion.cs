@@ -1331,6 +1331,17 @@ public static partial class NifMotion
         rs.Bones is not null && (rs.Weights is not null || rs.WeightsAlt is not null) ? rs.Bones.Any(b => b is not null && Moves(rig, src, b))
                                                                                       : Moves(rig, src, (NiAVObject)rs.Shape);
 
+    /// <summary>Whether two sources move the same part (<see cref="PoseWith"/>'s partOf): the same shapes, or in the collision
+    /// geometry the same solid bodies. Two sources that move nothing move the same part.</summary>
+    internal static bool SamePart(MotionRig rig, MotionSource a, MotionSource b, VolumeGeometry geometry)
+    {
+        if (geometry != VolumeGeometry.Collision)
+            return rig.Shapes.Where(rs => !rs.Hidden && !rs.Particle).All(rs => MovesShape(rig, a, rs) == MovesShape(rig, b, rs));
+        rig.Collision ??= HavokCollision.Decode(rig.Nif, includeTriangles: true);
+        return rig.Collision.Bodies.Where(body => body.Solid)
+                  .All(body => (body.Node is not null && Moves(rig, a, body.Node)) == (body.Node is not null && Moves(rig, b, body.Node)));
+    }
+
     /// <summary>The posed soup. With <paramref name="partOf"/>, only the part that source moves (<see cref="Moves"/>): the shapes,
     /// or collision bodies, it carries; the rest of the mesh is left out.</summary>
     internal static MotionPoseSoup PoseWith(MotionRig rig, MotionSource? src, string animationId, float time, VolumeGeometry geometry, MotionSource? partOf = null)
