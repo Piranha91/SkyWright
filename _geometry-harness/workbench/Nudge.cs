@@ -65,7 +65,11 @@ internal static class NudgeRule
     /// <summary>A batch nudge's refusals, read once per object, one object after another (the one-object nudge's rule and its
     /// one-fix rule, <paramref name="oneFix"/>); and one sentence when the objects' meshes could not be read for the marker
     /// check (null otherwise). RCB1-1: the batch's marker reads share ONE asset view, opened here and disposed when the loop
-    /// ends (<see cref="ServerContextSource.OpenMarkerView"/>, where its lifetime and limits are stated).</summary>
+    /// ends (<see cref="ServerContextSource.OpenMarkerView"/>, where its lifetime and limits are stated). Limit (RT2-5): within
+    /// one batch nudge, which mod's copy of a mesh wins is decided once, from the mods and archives as they stood when the
+    /// batch's first object was checked, and each model is read once per batch; a mod's archive or loose mesh changed while
+    /// the batch's objects are being checked (a second or two) may be answered as it was at the batch's start, or left
+    /// unknown if it cannot be read; the next press reads them again.</summary>
     internal static async Task<(Dictionary<FormKey, string?> Refused, string? Unread)> BatchRefusalsAsync(IContextSource src, IReadOnlyList<FormKey> keys,
         NudgeKinds kinds, Func<FormKey, string?> oneFix)
     {
