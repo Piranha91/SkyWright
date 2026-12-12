@@ -2895,6 +2895,26 @@ static partial class MotionProof
             var (_, part, detail) = StillReach(StillSparks(pull: Vector3.UnitX, drag: Vector3.UnitX), 210, 210);
             return (part is { } p && F(p.Max.X) == "48.88888931274414" && p.Max.Y == 0f && p.Min.Y == 0f && p.Max.Z == 0f && p.Min.Z == 0f, detail);
         });
+        // 6b (RS8-5b-2): a World Aligned gravity, file axis (0, 1, 0), and a drag along model y, the mesh placed turned 45 deg
+        // about z. World Aligned's second reading pulls along WORLD y, and the bound grew world y alone by the pull's
+        // 516.6667 with no drag. The drag, though, damps the speed along MODEL y, which the placement turns to (1, 1, 0)/sqrt 2
+        // of the world: what is left of the pull's speed points along (1, -1, 0), so the particle moves along world x too. With
+        // the SDK's per-step factor it is at (210, -210, 0) at age 27/30 s for a pull toward -y (the model holds both signs),
+        // 258.33 on x at 1 s. Before: world x held only the first reading's box, the damped 48.8889 on model y turned 45 deg,
+        // 34.5697, so the partner, a cube of half 0.5 at (210, -210, 0), was never met. Now a World Aligned gravity beside a
+        // drag grows EVERY world axis by its length. Expected, literally: met, and the highest world x 516.6666870117188.
+        Case(check, "S8-6b a still system with a World Aligned gravity along y and a drag along model y, placed turned 45 deg about z: the drag bends the pull off world y, the bound holds it (highest world x 516.6667), a cube at (210, -210, 0) met, not never", () =>
+        {
+            var (meets, part, detail) = StillReach(StillSparks(pull: Vector3.UnitY, worldAligned: true, drag: Vector3.UnitY), 210, -210, MathF.PI / 4);
+            return (meets && part is { } p && F(p.Max.X) == "516.6666870117188", detail);
+        });
+        // 6b control (green before and after): the World Aligned gravity with NO drag, placed at no rotation. Nothing bends the
+        // pull: both readings lie along y, 516.6667, and nothing grows on x or z.
+        Case(check, "S8-6b control: the World Aligned gravity with no drag, placed at no rotation: y 516.6667, nothing on x or z, digits unchanged", () =>
+        {
+            var (_, part, detail) = StillReach(StillSparks(pull: Vector3.UnitY, worldAligned: true), 210, -210);
+            return (part is { } p && F(p.Max.Y) == "516.6666870117188" && p.Max.X == 0f && p.Min.X == 0f && p.Max.Z == 0f && p.Min.Z == 0f, detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

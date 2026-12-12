@@ -148,7 +148,9 @@ public static class MeshReach
     // gravity or a planar bomb along a still object's axis beside the turned turbulence; review RS8-5-1, chunk S8-5b).
     // reach_region_v35 (2026-12-12): beside a drag that lies on no model axis, the model axes it mixes take the drag-free length
     // (such a drag turns speed from one model axis onto another; review RS8-5b-1, chunk S8-6a).
-    public const string PolicyVersion = "reach_region_v35";
+    // reach_region_v36 (2026-12-12): a World Aligned gravity beside a drag grows every world axis by its length (the drag bends the
+    // pull's speed off its world axis under a turned placement; review RS8-5b-2, chunk S8-6b).
+    public const string PolicyVersion = "reach_region_v36";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

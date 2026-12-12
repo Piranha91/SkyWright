@@ -337,6 +337,12 @@ public static class ParticleReach
         var planar = new List<(double A, Vector3 ModelAxis, Vector3? WorldAxis)>();
         var drags = new List<(double P, Vector3 ModelAxis)>();
         bool mixX = false, mixY = false, mixZ = false;     // S8-6a: the model axes a drag that lies on none of them mixes
+        // S8-6b (review RS8-5b-2): whether any drag acts at all, whatever its axis, range or switch. World Aligned's second reading
+        // pulls along a WORLD axis, and the caller grows that world axis by the pull's length with no drag. A drag takes speed off
+        // along ITS axis, which a placement turns off the world axes: what is left of the pull's speed then leaves the pull's own
+        // axis (258 u onto world x in the case S8-6b). The pull's share of the offset is never longer than its drag-free length
+        // (the motion is linear in the forces here, and a drag only shortens), so beside a drag every world axis grows by that length
+        bool anyDrag = false;
         var extent = Aabb.Empty; double chainScale = 1;
         // S12b (review RS12-3): every emitter's volume at the stored pose. A moving branch holds it as well as the swept volume: a Static
         // base may never run its graph (MeshReach holds its stored pose), and a missing sequence may play nothing.
@@ -419,6 +425,7 @@ public static class ParticleReach
                 case NiPSysDragModifier d:
                 {
                     if (d.Percentage < 0 || d.Percentage > 1) return Refuse($"drag modifier '{d.Name?.String}': percentage {d.Percentage} outside [0, 1]");
+                    if (d.Percentage > 0) anyDrag = true;
                     // the drag's axis in the model frame, where the model can fix one: an object, a stated axis, a still frame
                     int oi = d.DragObject?.Index ?? -1;
                     var axis = d.DragAxis;
@@ -593,7 +600,7 @@ public static class ParticleReach
             if (!planar.Any(p => p.WorldAxis is not null)) return new ParticleBound("modelled", null, name, mboxA, D, r, Assumed2, MovingEmitter: true, InheritedTravel: inh);
             double wx2 = 0, wy2 = 0, wz2 = 0;
             foreach (var p in planar)
-                if (p.WorldAxis is { } w) { double hw = half + T * EulerStep / 2; wx2 += p.A * hw * Math.Abs(w.X) * s; wy2 += p.A * hw * Math.Abs(w.Y) * s; wz2 += p.A * hw * Math.Abs(w.Z) * s; }
+                if (p.WorldAxis is { } w) { double hw = half + T * EulerStep / 2; wx2 += p.A * hw * (anyDrag ? 1 : Math.Abs(w.X)) * s; wy2 += p.A * hw * (anyDrag ? 1 : Math.Abs(w.Y)) * s; wz2 += p.A * hw * (anyDrag ? 1 : Math.Abs(w.Z)) * s; }
             // S8-5b: the same floor for the World Aligned reading, whose box leaves the world-aligned gravities out (the caller adds
             // them per world axis after placement, WorldGrow): the drag-free length of everything else
             double dB = v * T + (aIso + planar.Where(p => p.WorldAxis is null).Sum(p => p.A) + Math.Sqrt(3) * turbA + bombSum) * (half + T * EulerStep / 2);
@@ -603,10 +610,11 @@ public static class ParticleReach
         // reading A: every planar axis in its gravity object's frame (model space)
         var box = Grown(ex, ey, ez);
         if (!planar.Any(p => p.WorldAxis is not null)) return new ParticleBound("modelled", null, name, box, D, r, Assumed2);
-        // reading B: the world-aligned axes in the world frame, applied by the caller after placement, with no drag
+        // reading B: the world-aligned axes in the world frame, applied by the caller after placement, with no drag (beside a drag:
+        // on every world axis, S8-6b)
         double wx = 0, wy = 0, wz = 0;
         foreach (var p in planar)
-            if (p.WorldAxis is { } w) { double hw = half + T * EulerStep / 2; wx += p.A * hw * Math.Abs(w.X) * s; wy += p.A * hw * Math.Abs(w.Y) * s; wz += p.A * hw * Math.Abs(w.Z) * s; }
+            if (p.WorldAxis is { } w) { double hw = half + T * EulerStep / 2; wx += p.A * hw * (anyDrag ? 1 : Math.Abs(w.X)) * s; wy += p.A * hw * (anyDrag ? 1 : Math.Abs(w.Y)) * s; wz += p.A * hw * (anyDrag ? 1 : Math.Abs(w.Z)) * s; }
         var boxB = Grown(bx, by, bz);
         return new ParticleBound("modelled", null, name, box, D, r, Assumed2, boxB, new Vec3(Up(wx), Up(wy), Up(wz)));
     }
