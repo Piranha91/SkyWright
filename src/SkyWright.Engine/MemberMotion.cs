@@ -105,17 +105,13 @@ public static partial class MemberMotion
     // (swept_sampled_certified_v4).
     // member_motion_v5 (2026-12-11): a clip whose Havok scale differs by axis is refused (nif_motion_v4).
     // member_motion_v6 (2026-12-11): Havok splines are evaluated inside their knot domain only (nif_motion_v5).
-    // member_motion_v7 (2026-12-11): a reference-pose cell, and a blend with a reference-pose leaf, carry the bound of posing by X
-    // where the skeleton's scale differs by axis (review RS6-1).
-    // member_motion_v8 (2026-12-11): such a cell bounds the region only; where its pose crosses the partner the answer is
-    // cannot_tell, not a witness (MemberCell.BoundOnly; Codex batch 2, CB2-4).
-    // member_motion_v9 (2026-12-11): the bound of posing by X holds either way a scale by axis can compose down a chain (each bone's
-    // in its own frame, or Havok's product by component in model axes; which one Skyrim draws is not established): a reference-pose
-    // cell and a blend cell with a reference-pose leaf carry the larger of the two (SweptGeometry.ModelAxesBound; CB2-3).
+    // member_motion_v7 to v9 (2026-12-11): a reference-pose cell and a blend with a reference-pose leaf, then drawn by the X number
+    // of the bone's scale, carried a margin for a scale that differs by axis (v7, v9) and were a bound only, never a witness (v8).
+    // Replaced by v10; the code is gone.
     // member_motion_v10 (2026-12-11): a bone a behaviour graph drives keeps the NIF node's own scale; the scale a clip or a
     // skeleton's reference pose stores on it is not applied (nif_motion_v9, measured in game). A clip scaled by axis is read, not
     // refused (v5), and a reference-pose cell or a blend with a reference-pose leaf is exact again: no bound for a scale by axis,
-    // a witness where its pose crosses (v7 to v9 are gone).
+    // a witness where its pose crosses.
     public const string PolicyVersion = "member_motion_v10";
 
     // ---- origins and mechanism kinds ----
@@ -326,10 +322,10 @@ public static partial class MemberMotion
         if (model.Status == "refused") return Refuse(model.Reason);
         var samples = new List<SweptSample>();
         var topology = new SweptGeometry.SampleTopology();
-        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (id, t, soup, tags, d, origin, boundOnly) =>
+        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (id, t, soup, tags, d, origin) =>
         {
             var shared = topology.Share(soup, tags);
-            samples.Add(new SweptSample(id, t, shared.Soup, shared.Tags, d, origin, boundOnly));
+            samples.Add(new SweptSample(id, t, shared.Soup, shared.Tags, d, origin));
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         bool solid = MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
@@ -339,9 +335,9 @@ public static partial class MemberMotion
 
     /// <summary>The sampling loop of <see cref="Region"/> and <see cref="DiscoveryProxy"/>: a clip-only member through SweptGeometry's
     /// loop (Build's samples), any other member's cells refined largest bound first and posed in precedence order. Each posed sample
-    /// goes to <paramref name="sink"/> (id, time, soup, tags, delta, origin, bound only) and is not kept here. Returns the refusal, or null.</summary>
+    /// goes to <paramref name="sink"/> (id, time, soup, tags, delta, origin) and is not kept here. Returns the refusal, or null.</summary>
     static string? SampleRegion(byte[] nif, MemberModel model, VolumeGeometry geometry, MemberSweep sweep, Func<string, byte[]?>? read,
-                                CancellationToken cancellationToken, Action<string, float, TriangleSoup, string[]?, double, string?, bool> sink,
+                                CancellationToken cancellationToken, Action<string, float, TriangleSoup, string[]?, double, string?> sink,
                                 out IReadOnlyList<MotionAnimation> anims, out bool converged)
     {
         anims = model.Motion.Animations;
@@ -351,7 +347,7 @@ public static partial class MemberMotion
         if (ClipOnly(r))
         {
             var clipWhy = SweptGeometry.Sample(nif, model.Motion, null, geometry, new MotionOptions(sweep.DeltaTarget, sweep.Budget), read,
-                                               cancellationToken, (id, t, soup, tg, d, boundOnly) => { count++; sink(id, t, soup, tg, d, null, boundOnly); },
+                                               cancellationToken, (id, t, soup, tg, d) => { count++; sink(id, t, soup, tg, d, null); },
                                                out var clipAnims, out converged);
             if (clipWhy is not null) return clipWhy;
             anims = clipAnims;
@@ -383,7 +379,7 @@ public static partial class MemberMotion
             var p = c.Pose(ctx);
             if (p.Status != "posed") return $"{c.Describe()}: {p.Reason}";
             count++;
-            sink(c.SampleId, c.SampleTime, p.Soup!, p.Tags, c.Delta, c.Origin == OriginClip ? null : c.Origin, c.BoundOnly);
+            sink(c.SampleId, c.SampleTime, p.Soup!, p.Tags, c.Delta, c.Origin == OriginClip ? null : c.Origin);
         }
         return count == 0 ? "no pose to sample" : null;
     }
@@ -414,7 +410,7 @@ public static partial class MemberMotion
         if (model.Status == "refused") return Refuse(model.Reason);
         var v = new List<Vector3>(); var idx = new List<int>(); var deltas = new List<double>();
         var total = Aabb.Empty;
-        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (_, _, soup, _, d, _, _) =>
+        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (_, _, soup, _, d, _) =>
         {
             var lo = soup.Vertices.Aggregate(new Vector3(float.MaxValue), Vector3.Min) - new Vector3((float)d);
             var hi = soup.Vertices.Aggregate(new Vector3(float.MinValue), Vector3.Max) + new Vector3((float)d);
@@ -450,7 +446,7 @@ public static partial class MemberMotion
         MemberCell? best = null; MemberTest? bestT = null;
         var open = new PriorityQueue<MemberCell, double>();
         var unresolved = new List<MemberCell>();
-        bool budgetOut = false, axesCross = false;
+        bool budgetOut = false;
         string? poseRefusal = null;
 
         void Test(MemberCell c)
@@ -463,8 +459,6 @@ public static partial class MemberMotion
             evals++;
             double d = c.Delta * s;
             var t = predicate(SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale), p.Tags, d);
-            // a bound-only cell whose pose crosses is no witness, and no split of it can clear or witness that pose: it stays open (CB2-4)
-            if (t.Kind == "crosses" && c.BoundOnly) { axesCross = true; unresolved.Add(c); return; }
             if (t.Kind == "crosses" && c.RepRealized) { best = c; bestT = t; return; }
             if (t.Kind == "clear" && t.Margin > d) return;
             if (c.Splittable) open.Enqueue(c, -c.Delta); else unresolved.Add(c);
@@ -489,7 +483,7 @@ public static partial class MemberMotion
         }
         if (left.Count == 0) return new("never", null, null, null, null, null, null, null, null, null, null, 0, evals, true);
         double width = left.Max(c => c.Delta) * s;
-        string reason = axesCross ? SweptGeometry.AxesDifferReason : budgetOut
+        string reason = budgetOut
             ? $"budget exhausted: {budget} posed evaluations spent with {left.Count} cells open (largest bound {width.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} u)"
             : "a pose lies within the rounding bound of the partner and no pose crosses it";
         return new("cannot_tell", reason, null, null, null, null, null, null, null, null, null, width, evals, false);
@@ -574,9 +568,6 @@ internal abstract class MemberCell
     /// <summary>False when the representative pose is not one the engine takes (a sign branch whose choice differs there): it bounds
     /// the cell but is never a witness.</summary>
     public virtual bool RepRealized => true;
-    /// <summary>True when the cell's poses rest on a node posed by one scale where the skeleton's scale differs by axis
-    /// (SweptGeometry.AxesDiffer): the cell bounds the region and is never a witness (CB2-4).</summary>
-    public virtual bool BoundOnly => false;
     public abstract MotionPoseSoup Pose(MemberCtx ctx);
     public abstract IEnumerable<MemberCell> Split(MemberCtx ctx);
     public abstract MemberDecision Witness(MemberCtx ctx, string? note, int evals);
@@ -600,18 +591,13 @@ internal sealed class RestCell(string label) : MemberCell
 /// <summary>A clip's time interval [A, B] (A = B: one pose), posed at A; the bound is SweptGeometry's per-interval bound.</summary>
 internal sealed class ClipCell : MemberCell
 {
-    readonly string id; readonly float a, b; readonly string origin; readonly bool boundOnly;
+    readonly string id; readonly float a, b; readonly string origin;
     public ClipCell(MemberCtx ctx, string id, float a, float b, string origin)
     {
         this.id = id; this.a = a; this.b = b; this.origin = origin;
-        var src = ctx.Reading.Rig.Sources[id];
-        boundOnly = SweptGeometry.AxesDiffer(src, ctx.Pieces);
-        // plus a reference pose's bound for posing by X where the file's scale differs by axis (0 otherwise; review RS6-1)
-        Delta = (b > a ? SweptGeometry.DeltaBound(ctx.Reading.Rig, src, ctx.Pieces, a, b, ctx.Collision) : 0)
-              + SweptGeometry.AxisScaleBound(ctx.Reading.Rig, src, ctx.Pieces, a, ctx.Collision);
+        Delta = b > a ? SweptGeometry.DeltaBound(ctx.Reading.Rig, ctx.Reading.Rig.Sources[id], ctx.Pieces, a, b, ctx.Collision) : 0;
     }
     public override string Origin => origin;
-    public override bool BoundOnly => boundOnly;
     public override bool Splittable => b - a > 1e-6f && Delta > 0;
     public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, ctx.Reading.Rig.Sources[id], id, a, ctx.Geometry);
     public override IEnumerable<MemberCell> Split(MemberCtx ctx)

@@ -95,11 +95,9 @@ public static class MeshReach
     // reach_region_v9 (2026-12-11): a blend chord link's translation length under a negative parent scale is folded by the
     // scale's size, not its sign.
     // reach_region_v10 (2026-12-11): behaviour-graph Havok splines are evaluated inside their knot domain only (nif_motion_v5).
-    // reach_region_v11 (2026-12-11): a reference-pose sample and the blend envelope of a node a reference pose drives carry the bound
-    // of posing by X where the skeleton's scale differs by axis (review RS6-1).
-    // reach_region_v12 (2026-12-11): the path and emitter reach (NifMotion.LinkReach, NodeSweep) carry the same bound for a node a
-    // reference pose drives: the link's scale bound adds the axes' spread, such a chain never holds its stored pose, and every emitter
-    // sample carries AxisScaleBound (review RS6b-1).
+    // reach_region_v11, v12 (2026-12-11): a reference pose, then drawn by the X number of the bone's scale, carried a margin for a
+    // scale that differs by axis on its samples and blend envelope (v11) and on the path and emitter reach (v12). Replaced by v22;
+    // the code is gone.
     // reach_region_v13 (2026-12-11): the particle model (reach rule `particles`) counts as moving every node a motion source drives, a
     // behaviour graph's clips and reference poses included, and bounds a moving particle frame's scale by the chain's scale bound over
     // every source and blend (NodeSweep Scale; review RS6c-1, chunk S12).
@@ -117,15 +115,12 @@ public static class MeshReach
     // local refuses the reading (nif_motion_v8; review RS12b-2, chunk S12c).
     // reach_region_v20 (2026-12-11): the not-fixed-emitter refusal applies to local-space particle systems only; a world-space system is
     // bounded as before S12b-5 (particle_model_v9; review RS12c-1, chunk S12d).
-    // reach_region_v21 (2026-12-11): the bound of posing a reference pose by X holds either way a scale by axis can compose down a
-    // chain: each bone's scale in its own frame, or Havok's transform product by component in model axes. Which of the two Skyrim
-    // draws is not established, so every site carries the larger bound: the reference-pose samples and the emitter samples
-    // (SweptGeometry.AxisScaleBound, with ModelAxesBound) and the blend envelope (NifMotion's ScaledChordBox); the path and emitter
-    // scale bounds (LinkReach) already hold both (particle_model_v10; Codex batch 2, CB2-3).
+    // reach_region_v21 (2026-12-11): that margin widened for a second way a scale by axis might compose down a chain
+    // (particle_model_v10; Codex batch 2, CB2-3). Replaced by v22; the code is gone.
     // reach_region_v22 (2026-12-11): a bone a behaviour graph drives keeps the NIF node's own scale; the scale a clip or a
     // skeleton's reference pose stores on it is not applied (nif_motion_v9, measured in game). A clip scaled by axis is read, not
     // refused (v7); the reference-pose samples, the blend envelope, the path and emitter reach and a particle system's frame carry
-    // no Havok scale and no bound for one (v11, v12, v21 and the Havok share of v13 are gone; particle_model_v11).
+    // no Havok scale and no margin for one (particle_model_v11).
     public const string PolicyVersion = "reach_region_v22";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";

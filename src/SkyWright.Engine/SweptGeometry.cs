@@ -27,12 +27,9 @@ public sealed record MotionOptions(double DeltaTarget = 0.5, int SampleBudget = 
 /// <summary>One sample: the posed soup at Time and the certified bound Delta on how far any point of it moves before the
 /// next sample of the same animation. Index and tag arrays may be shared across samples; clone them before mutation.
 /// Origin (MemberMotion): <c>rest</c>, <c>blend</c>, <c>swing</c> or <c>reference</c>; null for a clip sample, so a clip-only
-/// region writes exactly what it wrote before. BoundOnly: the posed soup is not a pose the game is known to take (a skeleton's
-/// reference pose posed by one scale where the skeleton's scale differs by axis, <see cref="SweptGeometry.AxesDiffer"/>): with
-/// its Delta it bounds where the part can be, and it is never a witness or inner volume (Codex batch 2, CB2-4).</summary>
+/// region writes exactly what it wrote before.</summary>
 public sealed record SweptSample(string AnimationId, float Time, TriangleSoup Soup, string[]? Tags, double Delta,
-                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Origin = null,
-                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool BoundOnly = false);
+                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Origin = null);
 
 /// <summary>Per-sample placed bounds and scaled deltas of a sweep, in Build's sample order (<see cref="SweptGeometry.PlacedSampleBounds"/>).</summary>
 public sealed record SweptBounds(string Status, string? Reason, IReadOnlyList<(Aabb Bounds, double Delta)> Samples);
@@ -73,22 +70,14 @@ public static partial class SweptGeometry
     // at the probed pose count as one piece.
     // swept_sampled_certified_v5 (2026-12-11): a clip whose Havok scale differs by axis is refused (nif_motion_v4).
     // swept_sampled_certified_v6 (2026-12-11): Havok splines are evaluated inside their knot domain only (nif_motion_v5).
-    // swept_sampled_certified_v7 (2026-12-11): a sample of a skeleton's reference pose carries the bound of posing by X where the
-    // file's scale differs by axis (AxisScaleBound; review RS6-1).
-    // swept_sampled_certified_v8 (2026-12-11): such a sample bounds the region only; where it crosses the partner the answer is
-    // cannot_tell, not a witness, and it adds no inner volume (SweptSample.BoundOnly; Codex batch 2, CB2-4).
-    // swept_sampled_certified_v9 (2026-12-11): that bound holds either way a scale by axis can compose down a chain, each bone's in
-    // its own frame or Havok's product by component in model axes; which of the two Skyrim draws is not established, so the bound is
-    // the larger of the two (AxisScaleBound, ModelAxesBound; Codex batch 2, CB2-3).
+    // swept_sampled_certified_v7 to v9 (2026-12-11): a sample of a skeleton's reference pose, then drawn by the X number of the
+    // bone's scale, carried a margin for a scale that differs by axis (v7, v9) and was a bound only, never a witness (v8).
+    // Replaced by v10; the code is gone.
     // swept_sampled_certified_v10 (2026-12-11): a bone a behaviour graph drives keeps the NIF node's own scale; the scale a clip or
     // a skeleton's reference pose stores on it is not applied (nif_motion_v9, measured in game). A clip scaled by axis is sampled,
     // not refused (v5), and a reference-pose sample is an exact pose again: no bound for a scale by axis, a witness where it
-    // crosses, inner volume where it is solid (v7 to v9 are gone).
+    // crosses, inner volume where it is solid.
     public const string PolicyVersion = "swept_sampled_certified_v10";
-
-    /// <summary>Why a pair is cannot_tell when the only pose that crosses the partner is one posed by X where the skeleton's
-    /// scale differs by axis (the one sentence, for SweptGeometry.Contact and MemberMotion.Decide).</summary>
-    public const string AxesDifferReason = "the skeleton's rest pose is scaled differently along its axes, so SkyWright cannot place this part exactly and cannot say whether the two meet; re-export the skeleton with one scale on all three axes of each bone, or check the pair in game";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology
@@ -190,67 +179,6 @@ public static partial class SweptGeometry
         return worst + 1e-4 + 1e-6 * mag;
     }
 
-    // REFERENCE-POSE SCALE BY AXIS (review RS6-1). A source that poses a node by one scale where the file gives three (a reference
-    // pose, by X) puts a point q of the node's frame at R s_x q + T where the file says R diag(s) q' + T, q' the file's own point
-    // below: the gap R (diag(s) (q' - q) + (diag(s) - s_x) q) is at most (|s_x| + a) |q' - q| + a |q|, with a = largest axis scale
-    // - smallest (so |s_i - s_x| <= a for every axis). Walking leaf to root, D = (|s_x| + a) D + a r (r: the posed points' largest
-    // distance from the node's pivot) bounds that gap at every vertex of the node and its descendants; 0 when no axes differ.
-    // That is one of two ways the scale can compose, and which one Skyrim draws is not established (Codex batch 2, CB2-3): the
-    // result is the larger of it and ModelAxesBound, the one owner of the rule for every site that poses by X.
-    internal static double AxisScaleBound(MotionRig rig, MotionSource src, List<ChainPiece> pieces, float t, bool collision)
-    {
-        if (!src.Nodes.Any(n => src.AxisSpread(n) > 0)) return 0;
-        double worst = 0;
-        foreach (var piece in pieces)
-        {
-            var cur = piece.Points;
-            double r = cur.Count == 0 ? 0 : cur.Max(p => (double)p.Length()), D = 0;
-            foreach (var nr in piece.Nodes)
-            {
-                var stored = rig.Stored(nr.Node, collision);
-                bool driven = nr.Name is not null && src.Nodes.Contains(nr.Name);
-                var local = driven ? src.Local(nr.Name!, stored, t) : stored;
-                double a = driven ? src.AxisSpread(nr.Name!) : 0;
-                D = (Math.Abs(local.S) + a) * D + a * r;
-                cur = cur.Select(local.Apply).ToList();
-                r = cur.Count == 0 ? 0 : cur.Max(p => (double)p.Length());
-            }
-            worst = Math.Max(worst, Math.Max(D, ModelAxesBound(rig, src, piece, t, t, collision)));
-        }
-        return worst;
-    }
-
-    // THE OTHER WAY A SCALE BY AXIS CAN COMPOSE (Codex batch 2, CB2-3): Havok's transform product (hkQsTransform::setMul, as Codex
-    // reads it) is (t1, r1, s1)(t2, r2, s2) = (t1 + r1 (s1 * t2), r1 r2, s1 * s2), * by component, so the scales multiply down the
-    // chain by component in model axes. Root's child first, with Q_i = R_1 .. R_i, S_i = s_1 * .. * s_i and x_i the product of the
-    // X scales, that product puts a point v of leaf k at sum_i Q_(i-1) (S_(i-1) * T_i) + Q_k (S_k * v); posing by X puts it at the
-    // same sum with x in place of S. The gap is at most sum_i E_(i-1) |T_i| + E_k |v|, E_i bounding every |component of S_i - x_i|:
-    // E_i = P_(i-1) a_i + E_(i-1) |s_ix|, P_i = P_(i-1) (|s_ix| + a_i), E_0 = 0, P_0 = 1 (a_i: bone i's largest axis scale -
-    // smallest; P_i bounds every component of S_i). Over a cell (b > a) each |s_ix| and |T_i| takes its largest value in the cell,
-    // so the result bounds the gap at every pose of the cell; 0 when no axes differ.
-    internal static double ModelAxesBound(MotionRig rig, MotionSource src, ChainPiece piece, float a, float b, bool collision)
-    {
-        double P = 1, E = 0, sum = 0;
-        for (int i = piece.Nodes.Count - 1; i >= 0; i--)
-        {
-            var nr = piece.Nodes[i];
-            var stored = rig.Stored(nr.Node, collision);
-            bool driven = nr.Name is not null && src.Nodes.Contains(nr.Name);
-            var local = driven ? src.Local(nr.Name!, stored, a) : stored;
-            double x = Math.Abs(local.S), tl = local.T.Length(), spread = driven ? src.AxisSpread(nr.Name!) : 0;
-            if (driven && b > a) { var (dT, _, dS) = src.Bound(nr.Name!, stored, a, b); x += Math.Abs(dS); tl += dT; }
-            if (!double.IsFinite(x) || !double.IsFinite(tl)) return double.PositiveInfinity;
-            sum += E * tl; E = P * spread + E * x; P *= x + spread;
-        }
-        return sum + E * (piece.Points.Count == 0 ? 0 : piece.Points.Max(p => (double)p.Length()));
-    }
-
-    /// <summary>True when a pose of the source rests on a node it poses by one scale where the file's scale differs by axis: some
-    /// node on a chain that carries the geometry has a spread above 0. Such a pose is posed by X and is a bound only
-    /// (<see cref="SweptSample.BoundOnly"/>).</summary>
-    internal static bool AxesDiffer(MotionSource src, List<ChainPiece> pieces) =>
-        pieces.Any(p => p.Nodes.Any(n => n.Name is not null && src.Nodes.Contains(n.Name) && src.AxisSpread(n.Name) > 0));
-
     /// <summary>Build the swept region of a mesh over the given animations (all of the model's when null).</summary>
     public static SweptRegion Build(byte[] nif, MotionModel model, IEnumerable<string>? animationIds, VolumeGeometry geometry,
                                     MotionOptions? options = null, Func<string, byte[]?>? read = null,
@@ -260,10 +188,10 @@ public static partial class SweptGeometry
         SweptRegion Refuse(string why) => new("refused", why, geometry, model.Animations, Array.Empty<SweptSample>(), 0, false, false);
         var samples = new List<SweptSample>();
         var topology = new SampleTopology();
-        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (id, t, soup, tg, d, boundOnly) =>
+        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (id, t, soup, tg, d) =>
         {
             var canonical = topology.Share(soup, tg);
-            samples.Add(new SweptSample(id, t, canonical.Soup, canonical.Tags, d, BoundOnly: boundOnly));
+            samples.Add(new SweptSample(id, t, canonical.Soup, canonical.Tags, d));
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         if (samples.Count == 0) return Refuse("no animation to sweep");
@@ -281,7 +209,7 @@ public static partial class SweptGeometry
     {
         options ??= new MotionOptions();
         var bounds = new List<(Aabb Bounds, double Delta)>();
-        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (_, _, soup, _, d, _) =>
+        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (_, _, soup, _, d) =>
             bounds.Add((SpatialOverlap.SoupBounds(SpatialOverlap.TransformSoup(soup, position, rotation, scale)), d * Math.Abs(scale))),
             out _, out _);
         if (why is not null) return new("refused", why, Array.Empty<(Aabb, double)>());
@@ -291,10 +219,10 @@ public static partial class SweptGeometry
 
     /// <summary>The sampling loop of <see cref="Build"/>, <see cref="PlacedSampleBounds"/> and MemberMotion's clip-only regions: per animation, intervals refined by
     /// largest bound first until every bound meets the target or the budget is spent, then each sample posed and handed to
-    /// <paramref name="sink"/> (animation id, time, posed soup, tags, delta, bound only). Returns the refusal, or null.</summary>
+    /// <paramref name="sink"/> (animation id, time, posed soup, tags, delta). Returns the refusal, or null.</summary>
     internal static string? Sample(byte[] nif, MotionModel model, IEnumerable<string>? animationIds, VolumeGeometry geometry, MotionOptions options,
                           Func<string, byte[]?>? read, CancellationToken cancellationToken,
-                          Action<string, float, TriangleSoup, string[]?, double, bool> sink,
+                          Action<string, float, TriangleSoup, string[]?, double> sink,
                           out List<MotionAnimation> anims, out bool converged)
     {
         anims = new List<MotionAnimation>();
@@ -329,12 +257,11 @@ public static partial class SweptGeometry
             if (intervals.Any(x => x.D > options.DeltaTarget)) converged = false;
             var sampleTimes = intervals.Select(x => (x.A, x.D)).Append((t1, 0.0)).ToList();
             if (intervals.Count == 0) sampleTimes = new() { (t0, 0.0) };
-            bool boundOnly = AxesDiffer(src, pieces);
             foreach (var (t, d) in sampleTimes)
             {
                 var p = NifMotion.PoseWith(rig, src, id, t, geometry);
                 if (p.Status != "posed") return $"{id}@{t}: {p.Reason}";
-                sink(id, t, p.Soup!, p.Tags, d + AxisScaleBound(rig, src, pieces, t, collision), boundOnly);
+                sink(id, t, p.Soup!, p.Tags, d);
             }
         }
         return null;
@@ -509,10 +436,7 @@ public static partial class SweptGeometry
             if (contained) unclear.Add(s);
         }
         if (unclear.Count == 0) return new("never", null, null, null, null, 0, moving.Converged, null, null);
-        // 2. witness search among the unclear samples, nearest first (overlapping boxes before grown-box overlaps). A bound-only
-        // sample that crosses is no witness (its pose is not one the game is known to take): the search goes on, and with no other
-        // witness the answer is cannot_tell for that reason (CB2-4)
-        bool axesCross = false;
+        // 2. witness search among the unclear samples, nearest first (overlapping boxes before grown-box overlaps)
         foreach (var s in unclear.OrderBy(s => Overlap(Box(MeshSurface.Drawn(s.Soup, s.Tags).Soup), pBox, 0) ? 0 : 1))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -521,10 +445,7 @@ public static partial class SweptGeometry
             {
                 var v = MeshVolume.Measure(s.Soup, pd, moving.Geometry, cancellationToken: cancellationToken);
                 if (v.Status == "measured" && v.Intersection is { Lower: > 0 } iv)
-                {
-                    if (s.BoundOnly) { axesCross = true; continue; }
                     return new("witness", null, s.AnimationId, s.Time, Label(moving, s.AnimationId), 0, moving.Converged, null, iv.Lower);
-                }
             }
             var c = MeshSurface.Measure(s.Soup, s.Tags, partner, partnerTags, moving.Geometry, cancellationToken: cancellationToken);
             if (c.Status == "measured")
@@ -532,13 +453,10 @@ public static partial class SweptGeometry
                 double cross = c.CrossingLength?.Lower ?? 0;
                 double buried = Math.Max(c.AInB?.Inside?.Lower ?? 0, c.BInA?.Inside?.Lower ?? 0);
                 if (cross > c.RoundingBound || buried > 0)
-                {
-                    if (s.BoundOnly) { axesCross = true; continue; }
                     return new("witness", null, s.AnimationId, s.Time, Label(moving, s.AnimationId), 0, moving.Converged, cross, null, c.CrossingLengthByTags);
-                }
             }
         }
-        return new("cannot_tell", axesCross ? AxesDifferReason : "the partner lies within the swept region's outer bound and no sampled pose crosses it",
+        return new("cannot_tell", "the partner lies within the swept region's outer bound and no sampled pose crosses it",
                    null, null, null, unclear.Max(s => s.Delta), moving.Converged, null, null);
     }
 
@@ -668,9 +586,8 @@ public static partial class SweptGeometry
                     if (nearAny && finest && ++tried > 6) break;
                     if (nearAny && MeshIntersection.MeshMeetsBox(m.Mesh!, c, 0)) continue;   // this sample's surface crosses the cell
                     int inside = MeshIntersection.PointInSolid(m.Solid!, cx, cy, cz);
-                    // a bound-only sample holds the cell in the outer region and adds no inner volume (CB2-4)
-                    if (inside == 1 && !m.Sample.BoundOnly) { inInner = true; outOuter = false; break; }
-                    if (inside != 0) outOuter = false;
+                    if (inside == 1) { inInner = true; outOuter = false; break; }
+                    if (inside == -1) outOuter = false;
                 }
                 // with no surface within delta, a cell inside no candidate sample is outside every sample: out stays true
             }

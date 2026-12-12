@@ -75,11 +75,6 @@ internal sealed class MixSource : MotionSource
     public override NodeXf Local(string node, NodeXf stored, float t) => Get(node, stored).Rep;
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1) { var g = Get(node, stored); return (g.T, g.A, g.S); }
     public override IEnumerable<float> KeyTimes() => new[] { 0f };
-    public override double AxisSpread(string node) =>
-        fam.Leaves.Where(l => l.Source is not null && l.Source.Nodes.Contains(node)).Select(l => l.Source!.AxisSpread(node)).DefaultIfEmpty(0).Max();
-    /// <summary>False leaves a leaf's axis spread out of its scale bound: the bound is then of the poses by X alone (the part
-    /// SweptGeometry.ModelAxesBound's reading adds its own bound to; CB2-3).</summary>
-    public bool SpreadInBound { get; init; } = true;
     /// <summary>True when every branched (mix, node) takes, at the representative parameters, the sign its branch assumes.</summary>
     public bool RepRealized => branches.All(kv => !NaturalSign.TryGetValue(kv.Key, out int s) || s == 0 || s == kv.Value);
     /// <summary>A product this close to 0 is the engine's own float arithmetic's to sign (Havok's, not ours): both branches are taken.</summary>
@@ -115,10 +110,7 @@ internal sealed class MixSource : MotionSource
                 double ch = float.IsFinite(bd.Item2) ? 2 * Math.Sin(Math.Min(bd.Item2, Math.PI) / 4) : 2;
                 ClockChord[leaf.Dim] = Math.Max(ClockChord.GetValueOrDefault(leaf.Dim), ch);
             }
-            // a leaf posed by X where the file's scale differs by axis (a reference pose) is that far from every axis: the scale bound
-            // carries it, and a mix's weights (summing to 1) keep the blended axes within the largest leaf's spread (review RS6-1)
-            return new(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(x.R)), x.T, x.S, bd.Item2, bd.Item1,
-                       Math.Abs(bd.Item3) + (SpreadInBound ? leaf.Source.AxisSpread(node) : 0), nonFinite);
+            return new(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(x.R)), x.T, x.S, bd.Item2, bd.Item1, Math.Abs(bd.Item3), nonFinite);
         }
         var mix = (MixMix)n;
         int k = mix.Children.Count;
@@ -232,7 +224,7 @@ internal sealed class MixCell : MemberCell
     readonly MixSource src;
     MixSource rep;
     readonly double[] repAt;
-    readonly bool realized, boundOnly;
+    readonly bool realized;
     const int MaxBranches = 4;
 
     MixCell(MemberCtx ctx, MixFamily fam, double[] lo, double[] hi, IReadOnlyDictionary<(int, string), int> branches)
@@ -240,19 +232,10 @@ internal sealed class MixCell : MemberCell
         this.fam = fam; this.lo = lo; this.hi = hi; this.branches = branches;
         var anim = new MotionAnimation("blend:" + fam.Name, "member-blend", fam.Name, fam.Interp, 0, 0, null, fam.Label);
         src = new MixSource(fam, lo, hi, branches) { Animation = anim };
-        boundOnly = SweptGeometry.AxesDiffer(src, ctx.Pieces);   // a leaf posed by X where the skeleton's scale differs by axis
         bool point = true;
         for (int i = 0; i < lo.Length; i++) if (hi[i] > lo[i]) point = false;
         Delta = SweptGeometry.DeltaBound(ctx.Reading.Rig, src, ctx.Pieces, 0, 1, ctx.Collision);
-        if (point && src.Unassigned.Count == 0) Delta = SweptGeometry.AxisScaleBound(ctx.Reading.Rig, src, ctx.Pieces, 0, ctx.Collision);
-        else if (boundOnly)
-        {
-            // the model-axes reading of a scale by axis (SweptGeometry.ModelAxesBound, CB2-3): a pose of the cell under it is within
-            // that bound, taken over the cell, of the same pose by X, which is within the cell's bound by X alone of the cell's pose
-            var byX = new MixSource(fam, lo, hi, branches) { Animation = anim, SpreadInBound = false };
-            Delta = Math.Max(Delta, SweptGeometry.DeltaBound(ctx.Reading.Rig, byX, ctx.Pieces, 0, 1, ctx.Collision)
-                                    + ctx.Pieces.Max(p => SweptGeometry.ModelAxesBound(ctx.Reading.Rig, byX, p, 0, 1, ctx.Collision)));
-        }
+        if (point && src.Unassigned.Count == 0) Delta = 0;
         rep = src; repAt = lo; realized = src.RepRealized;
         if (!realized)
         {
@@ -284,7 +267,6 @@ internal sealed class MixCell : MemberCell
 
     public override string Origin => MemberMotion.OriginBlend;
     public override bool RepRealized => realized;
-    public override bool BoundOnly => boundOnly;
     public override bool Splittable => Delta > 0 && Enumerable.Range(0, lo.Length).Any(i => hi[i] - lo[i] > 1e-6);
     public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, rep, rep.Animation.Id, 0, ctx.Geometry);
 

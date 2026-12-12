@@ -87,9 +87,7 @@ public static partial class NifMotion
     }
 
     /// <summary>A link's largest translation length and scale over every source that drives it (sampled, widened by the certified
-    /// motion between samples); a link no source drives keeps its stored values. A source that poses the link by one scale where the
-    /// file gives three (a reference pose, by X) adds the axes' spread: every axis scale is within it of the posed one (review
-    /// RS6b-1).</summary>
+    /// motion between samples); a link no source drives keeps its stored values.</summary>
     static (double T, double S) LinkReach(MotionRig rig, NiAVObject link)
     {
         var st = rig.Stored(link, false);
@@ -98,7 +96,6 @@ public static partial class NifMotion
         if (nm is null) return (t, s);
         foreach (var src in rig.Sources.Values.Where(x => x.Nodes.Contains(nm)))
         {
-            double spread = src.AxisSpread(nm);
             float a = src.Animation.Start, b = src.Animation.End;
             var ts = src.KeyTimes().Where(x => x >= a && x <= b).Append(a).Append(b).Concat(b > a ? Enumerable.Range(1, 63).Select(k => a + (b - a) * k / 64f) : Array.Empty<float>()).Distinct().OrderBy(x => x).ToList();
             for (int k = 0; k < ts.Count; k++)
@@ -106,7 +103,7 @@ public static partial class NifMotion
                 var l = src.Local(nm, st, ts[k]);
                 double wT = 0, wS = 0;
                 if (k + 1 < ts.Count) { var bd = src.Bound(nm, st, ts[k], ts[k + 1]); wT = bd.T; wS = Math.Abs(bd.S); }
-                t = Math.Max(t, l.T.Length() + wT); s = Math.Max(s, Math.Abs(l.S) + wS + spread);
+                t = Math.Max(t, l.T.Length() + wT); s = Math.Max(s, Math.Abs(l.S) + wS);
             }
         }
         return (t, s);

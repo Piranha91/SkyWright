@@ -84,7 +84,6 @@ internal sealed class WindowSource(MotionSource inner, float t0, float t1) : Mot
     public override NodeXf Local(string node, NodeXf stored, float t) => inner.Local(node, stored, t);
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float a, float b) => inner.Bound(node, stored, a, b);
     public override IEnumerable<float> KeyTimes() => inner.KeyTimes().Where(t => t >= t0 && t <= t1);
-    public override double AxisSpread(string node) => inner.AxisSpread(node);
 }
 
 internal abstract class MotionSource
@@ -96,9 +95,6 @@ internal abstract class MotionSource
     public abstract (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1);
     /// <summary>Times a sampler must include (keys / knots) inside the animation's span.</summary>
     public abstract IEnumerable<float> KeyTimes();
-    /// <summary>The file's largest axis scale minus its smallest on a node that <see cref="Local"/> poses by one scale (a skeleton's
-    /// reference pose, posed by X); 0 when the source poses the file's own scale (review RS6-1).</summary>
-    public virtual double AxisSpread(string node) => 0;
 }
 
 /// <summary>NIF keyframe data driving nodes (a sequence's controlled blocks or one direct controller).</summary>

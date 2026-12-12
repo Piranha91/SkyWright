@@ -144,8 +144,7 @@ public static class ParticleReach
                 if (n.Name?.String is { Length: > 0 } dn && driven.Contains(dn)) animated.Add(n);
         // Part 3b round 2: with the motion reader's sweep, a node a transform block names but whose chain never leaves its stored pose
         // (every source holds it: NifMotion.NodeSweep returns the stored transform alone) is not moving. One transform that is not the
-        // stored one, or a scale bound above the stored scale (a reference pose, posed once by X where its axes differ), moves the node
-        // and every node below it (S12).
+        // stored one, or a scale bound above the stored scale, moves the node and every node below it (S12).
         if (sweep is not null)
             animated.RemoveWhere(n => n is NiAVObject o && o.Name?.String is { Length: > 0 } nm && sweep(nm, 0) is { } q && q.Xf.Count == 1 && q.Widen == 0
                                       && IsStored(q.Xf[0], q.Scale, rig.Model(o, null, 0, false)));
