@@ -186,6 +186,10 @@ internal static class SceneDirector
                 if (same) { InteractiveViewer.CellRequest = req.Cell; InteractiveViewer.CellRequestNav = ViewLayers.NavFor(req.Order); _next = req; _pending = null; }
                 else { InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null; _next = null; _pending = req; }
                 _abandon = true; Shell.ReadOnlyScene = req.ReadOnly;
+                // T3b (review T3, RT3-1): the build is given up for another cell, and the open Conflicts row closes with it,
+                // unless this request is that row's own open, exactly as when a shown scene closes (T3, above): a row whose
+                // cell was still building does not stay open over the scene another list asked for
+                if (Shell.CurrentRow?.Row.Identity != mine.Row) Shell.CurrentRow = null;
                 mine.Land = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
                 var said = $"stopping the load of cell {BuildingCell} to open cell {req.Cell} ({req.Why}).";
                 if (mine.IsCurrent) Shell.SetBanner($"Loading cell {req.Cell} instead.", said);
