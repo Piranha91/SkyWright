@@ -12,7 +12,7 @@ The comparison table used color alone for the result. Its details described an u
 
 ## Changes and examples
 
-- Patch comparisons opens with a file picker and a brief description of the saved evaluation it accepts. Loading an evaluation reveals the mod-pair chooser, result filters and table. Each result names its relationship to a patch edit alongside its colour. A matching edit still needs checking in game.
+- The empty Patch comparisons tab names the saved evaluation it accepts and offers Open saved results. Loading an evaluation reveals the mod-pair chooser, result filters and table. Each result names its relationship to a patch edit alongside its colour. A matching edit still needs checking in game.
 - “Not addressed” became “No matching edit”. “Patch change (3: a new value)” became “Other patch edit (new value)”. The detail view distinguishes a patch edit to the same object from evidence that the problem has cleared. A later plugin can still override the patch.
 - An older report could say a light was “safe to disable”. New reports describe the measured reach. The workbench also removes that reassurance when displaying a saved report from an older version.
 - Experimental occlusion findings name the plane, the object it may hide and the viewpoint. The coverage panel reports unchecked pairs and viewpoints. Continue explains whether more viewpoints can be checked or whether the outdoor search area must be identified again.
