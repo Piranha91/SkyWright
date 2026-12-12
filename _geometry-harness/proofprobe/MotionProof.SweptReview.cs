@@ -3715,6 +3715,96 @@ static partial class MotionProof
             var r = Four(Save(f, "B5b-5 cut by a still cube"), inQ);
             return (r.Sources == "ctl:P, ctl:Q" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == mixedSentence, r.Detail);
         });
+
+        // ---- B5c-2 (review RB5b-1): a sequence beside a direct controller on overlapping nodes is refused ----
+        // The reviewer's fixture H1: a cube of half 2 on node N2, which sits under N1; both nodes stored at the origin. One
+        // source holds N1 at (50, 0, 0) and another holds N2 at (0, 50, 0). A direct controller runs from load, so whenever a
+        // sequence plays both act and the cube stands at (50, 50, 0): the partner, a cube of half 1 there, is buried in it.
+        // Each source was swept with the other's node where the file stores it (the cube at (50, 0, 0) or at (0, 50, 0)), so
+        // the joint pose was in no sample. Rule 2 refused that pair only when both sources were direct controllers.
+        // Entered as the cases above: the made NIF through MemberMotion.Read and Region, then SweptGeometry.Contact (Meet), or
+        // the four consumers (Four); nothing stands in for the reader.
+        static void Manager(NifFile f, NiNode root, params (string Name, (string Node, NiTransformData Keys)[] Drives)[] seqs)
+        {
+            int mtcIndex = f.AddBlock(new NiMultiTargetTransformController());
+            var mgr = new NiControllerManager();
+            int mgrIndex = f.AddBlock(mgr);
+            mgr.ControllerSequences ??= new();
+            foreach (var (name, drives) in seqs)
+            {
+                var seq = new NiControllerSequence { Name = new NiStringRef(name), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
+                seq.ControlledBlocks = drives.Select(d => new ControlledBlock
+                {
+                    NodeName = new NiStringRef(d.Node), ControllerType = new NiStringRef("NiTransformController"),
+                    Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(d.Keys)) })), Controller = new(mtcIndex),
+                }).ToList();
+                seq.NumControlledBlocks = (uint)seq.ControlledBlocks.Count;
+                mgr.ControllerSequences.AddBlockRef(f.AddBlock(seq));
+            }
+            mgr.NumControllerSequences = (uint)mgr.ControllerSequences.Count;
+            mgr.NextController = new(mtcIndex);
+            root.Controller = new(mgrIndex);
+        }
+        static NiTransformData HoldN1() => Keys01(new(50, 0, 0), new(50, 0, 0));
+        static NiTransformData HoldN2() => Keys01(new(0, 50, 0), new(0, 50, 0));
+        // n1By, n2By: "seq" (a sequence of one manager, "Move" on N1, "Lift" on N2) or a direct controller's stop time ("1", "2")
+        static byte[] ChainOfTwo(string n1By, string n2By)
+        {
+            var f = Bare(out var root);
+            var n1 = Under(f, root, "N1"); var n2 = Under(f, n1, "N2");
+            n2.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 2))));
+            var seqs = new List<(string, (string, NiTransformData)[])>();
+            if (n1By == "seq") seqs.Add(("Move", [("N1", HoldN1())])); else DirectOn(f, n1, HoldN1(), float.Parse(n1By, System.Globalization.CultureInfo.InvariantCulture));
+            if (n2By == "seq") seqs.Add(("Lift", [("N2", HoldN2())])); else DirectOn(f, n2, HoldN2(), float.Parse(n2By, System.Globalization.CultureInfo.InvariantCulture));
+            if (seqs.Count > 0) Manager(f, root, seqs.ToArray());
+            return Save(f, "B5c chain of two");
+        }
+        var atBoth = Cube(50, 50, 0, 1);
+        // 2a. N1 by the sequence "Move", N2 by a direct controller. Expected, literally: refused, with rule 2's sentence naming
+        // N2 under N1. Before: sources [seq:Move, ctl:N2], never.
+        Case(check, "B5c-2a a sequence on a node and a direct controller on a node under it: refused with the sentence naming both nodes, not never", () =>
+        {
+            var (d, detail) = Meet(ChainOfTwo("seq", "2"), atBoth);
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        // 2b. The other order: N1 by a direct controller, N2 by the sequence "Lift". Expected, literally: the same sentence.
+        // Before: sources [seq:Lift, ctl:N1], never.
+        Case(check, "B5c-2b a direct controller on a node and a sequence on a node under it: refused with the same sentence, not never", () =>
+        {
+            var (d, detail) = Meet(ChainOfTwo("2", "seq"), atBoth);
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        // 2c. The reviewer's fixture H3: ONE node N with a cube of half 2 at its local (20, 0, 0); a sequence "Turn" holds N
+        // turned 90 degrees about z, and a direct controller of N's own holds it moved to (0, 50, 0). The turn alone puts the
+        // cube at (0, 20, 0), the move alone at (20, 50, 0), both together at (0, 70, 0), where the partner (half 1) is: a pose
+        // in no sample. Whether the game applies both at once is not established, so the mesh is refused. Expected, literally:
+        // refused, "Node 'N' has two animations of its own, and the two animations do not keep step with each other, so
+        // SkyWright cannot tell which of their poses occur together; check the object in game". Before: never.
+        Case(check, "B5c-2c one node moved by a sequence and by a direct controller of its own: refused with the sentence naming the node, not never", () =>
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(20, 0, 0, 2))));
+            Manager(f, root, ("Turn", [("N", Xyz(NoKeys(), NoKeys(), FG(KeyType.LINEAR_KEY, FK(0, Pi / 2), FK(1, Pi / 2))))]));
+            DirectOn(f, n, Keys01(new(0, 50, 0), new(0, 50, 0)), 2);
+            var (d, detail) = Meet(Save(f, "B5c one node, two sources"), Cube(0, 70, 0, 1));
+            return (d.Decision == "refused" && d.Reason == "Node 'N' has two animations of its own, and the two animations do not keep step with each other, "
+                                                         + "so SkyWright cannot tell which of their poses occur together; check the object in game", detail);
+        });
+        // 2d (control, green before and after): both nodes by direct controllers on two clocks (0..1 and 0..2). Expected,
+        // unchanged: refused with the same sentence as 2a.
+        Case(check, "B5c-2d control: direct controllers on the two nodes with different lengths: refused with the sentence, unchanged", () =>
+        {
+            var (d, detail) = Meet(ChainOfTwo("1", "2"), atBoth);
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        // 2e (control, green before and after): both nodes by direct controllers on one clock. Expected, unchanged: one source
+        // "ctl:N1+N2", a witness on it at key time 0, and a shared volume holding 8 (the partner whole inside the cube).
+        Case(check, "B5c-2e control: direct controllers on the two nodes on one clock: one source, a witness, shared volume 8, unchanged", () =>
+        {
+            var r = Four(ChainOfTwo("1", "1"), atBoth);
+            return (r.Sources == "ctl:N1+N2" && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:N1+N2" && r.Contact.Time == 0f && Holds8(r.Volume), r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

@@ -471,7 +471,10 @@ public static partial class NifMotion
     // overlap (they were merged only where they overlap), so a shape that is closed only with both of its halves where they
     // are is read closed, and a mesh's sources and samples change wherever two same-clock controllers sat on separate branches
     // (Codex batch 5, C45; chunk B5-2). Overlapping controllers on different clocks are refused as before.
-    public const string PolicyVersion = "nif_motion_v17";
+    // nif_motion_v18 (2026-12-12): a sequence beside a direct controller whose nodes' motions overlap (one node under the
+    // other, the same node, or bones of one skinned shape) is refused with rule 2's sentence; the two were swept apart and a
+    // place they reach together read as never reached (review RB5b-1; chunk B5c-2).
+    public const string PolicyVersion = "nif_motion_v18";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -807,6 +810,7 @@ public static partial class NifMotion
         var directRefusal = DirectControllers();
         var clash = AddDirectSources(rig, direct, trigger);
         if ((directRefusal ?? clash) is { } refusal) return refusal;   // a refusal the controllers' own reading gave comes first
+        if (SequenceClash(rig, direct) is { } mixed) return mixed;
         // poses
         foreach (var s in rig.Sources.Values)
         {
@@ -923,16 +927,48 @@ public static partial class NifMotion
     /// (<see cref="SameClock"/>). A group joined by overlap that is not on one clock always holds such a pair.</summary>
     static string? OverlapClash(MotionOverlap overlap, List<DirectController> members)
     {
-        const string tail = " and each has its own animation, and the two animations do not keep step with each other, so SkyWright cannot tell "
-                          + "which of their poses occur together; check the object in game";
         for (int i = 0; i < members.Count; i++)
             for (int j = i + 1; j < members.Count; j++)
             {
                 var (a, b) = (members[i], members[j]);
                 if (SameClock(a.Controller, b.Controller) || overlap.Between(a.Node, b.Node) is not { } how) continue;
-                if (how.Skin is not null) return $"Nodes '{a.Name}' and '{b.Name}' both move the skinned shape '{how.Skin}'" + tail;
-                var (lower, upper) = ReferenceEquals(how.Lower, a.Node) ? (a, b) : (b, a);
-                return $"Node '{lower.Name}' sits under node '{upper.Name}' in the mesh" + tail;
+                return ClashSentence(how, a.Node, a.Name, b.Node, b.Name);
+            }
+        return null;
+    }
+
+    /// <summary>RULE 2'S SENTENCE, the one owner of its words: two nodes whose motions overlap (<paramref name="how"/>, from
+    /// <see cref="MotionOverlap.Between"/>) are moved by animations that are not posed together. One node under the other, or
+    /// bones of one skinned shape, read as they always did; one node with two animations of its own (a sequence and a direct
+    /// controller on the same node, chunk B5c-2) has its own opening and the same ending.</summary>
+    static string ClashSentence((NiAVObject? Lower, string? Skin) how, NiAVObject a, string aName, NiAVObject b, string bName)
+    {
+        const string each = " and each has its own animation";
+        const string end = ", and the two animations do not keep step with each other, so SkyWright cannot tell which of their poses occur together; "
+                         + "check the object in game";
+        if (how.Skin is not null) return $"Nodes '{aName}' and '{bName}' both move the skinned shape '{how.Skin}'" + each + end;
+        if (ReferenceEquals(a, b)) return $"Node '{aName}' has two animations of its own" + end;
+        var (lower, upper) = ReferenceEquals(how.Lower, a) ? (aName, bName) : (bName, aName);
+        return $"Node '{lower}' sits under node '{upper}' in the mesh" + each + end;
+    }
+
+    /// <summary>RULE 2 FOR A SEQUENCE BESIDE A DIRECT CONTROLLER (review RB5b-1; chunk B5c-2): the refusal, or null. A direct
+    /// controller runs from load, so whenever a sequence plays both act. Each source is sampled alone, with every node it does
+    /// not drive at its stored transform, so where a node the sequence drives overlaps the controller's node
+    /// (<see cref="MotionOverlap.Between"/>: one under the other, the same node, or bones of one skinned shape) the poses the
+    /// two give together are in no sample, and a place they reach together read as never reached. The files do not say which
+    /// pose of one occurs with which pose of the other, so the mesh is refused with rule 2's sentence
+    /// (<see cref="ClashSentence"/>): the first such pair, sequences in file order, each one's nodes in its own order, the
+    /// controllers in file order. A sequence and a controller whose nodes do not overlap stay separate sources, swept apart.</summary>
+    static string? SequenceClash(MotionRig rig, List<DirectController> direct)
+    {
+        var overlap = new MotionOverlap(rig);
+        foreach (var seq in rig.Sources.Values.Where(s => s.Animation.Source == "nif-sequence"))
+            foreach (var name in seq.Nodes)
+            {
+                if (!rig.NodeByName.TryGetValue(name, out var node)) continue;
+                foreach (var d in direct)
+                    if (overlap.Between(node, d.Node) is { } how) return ClashSentence(how, node, name, d.Node, d.Name);
             }
         return null;
     }

@@ -357,8 +357,13 @@ public static partial class SweptGeometry
     /// nothing in the files says a sequence's part is back at the stored pose while another source plays, or that two
     /// sequences never play together. So where parts differ, one source's samples hold another's part at a pose the game
     /// need not show beside it, and no sample holds the parts where they are together. Sources that all move the same part
-    /// are alternatives: each sample poses everything that moves, so none is listed. A behaviour graph's sources are one
-    /// graph's states, posed by MemberMotion's cells, and are not listed. Empty when nothing is swept apart.</summary>
+    /// are not listed: this guard is about a part another source leaves where the file stores it, and there is none. That
+    /// does not make them alternatives. They are alternatives only where each of them alone poses the part at every moment
+    /// (two sequences that drive the same nodes). A sequence beside a direct controller on overlapping nodes is not: both
+    /// act at once, their joint pose is in no sample, and the reader refuses the mesh before any region is built
+    /// (NifMotion.SequenceClash, rule 2; review RB5b-1, chunk B5c-2). Two sequences that move the same part through
+    /// different nodes of one chain are neither listed here nor refused yet. A behaviour graph's sources are one graph's
+    /// states, posed by MemberMotion's cells, and are not listed. Empty when nothing is swept apart.</summary>
     internal static IReadOnlyList<MotionSource> SweptApart(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry)
     {
         var own = new List<MotionSource>();
