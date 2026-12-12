@@ -116,7 +116,10 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v22 (2026-12-12): the "solidity cannot be told" rule counts every source swept apart whose
     // parts differ, NIF sequences as well as direct controllers (SweptApart), so a shape split between a sequence and a
     // direct controller, or between two sequences, answers cannot_tell where it answered never (review RB5-2; chunk B5b-3).
-    public const string PolicyVersion = "swept_sampled_certified_v22";
+    // swept_sampled_certified_v23 (2026-12-12): sources swept apart whose parts are each closed, but whose mixed pose (one
+    // source at its start, the others' parts where the file stores them) is not a valid solid, also read "solidity cannot be
+    // told" (MixedSentence), so they answer cannot_tell where they answered never (review RB5-3; chunk B5b-4, the interim).
+    public const string PolicyVersion = "swept_sampled_certified_v23";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology
@@ -255,21 +258,42 @@ public static partial class SweptGeometry
     /// (<see cref="SweptRegion.SolidUnknown"/>), and a consumer answers cannot_tell wherever a never or a volume would rest on
     /// it (<see cref="Contact"/>, <see cref="ContactVisible"/>, <see cref="ContactBoth"/>, <see cref="Volume"/>,
     /// MemberMotion.Decide). Null when solidity can be told: no sources swept apart (<see cref="SweptApart"/>); each one's part
-    /// (NifMotion.PoseWith's partOf, posed at the source's start) a closed solid or empty; or, in the render geometry, a shape
-    /// that is not opaque, which is never read as a solid (Build's rule on the first sample's tags).</summary>
+    /// (NifMotion.PoseWith's partOf, posed at the source's start) a closed solid or empty, and each one's start pose of the
+    /// whole mesh a valid solid when two or more move something (else <see cref="MixedSentence"/>); or, in the render
+    /// geometry, a shape that is not opaque, which is never read as a solid (Build's rule on the first sample's tags).</summary>
     internal static string? SolidUnknown(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry, CancellationToken cancellationToken)
     {
         var apart = SweptApart(rig, swept, geometry);
         if (apart.Count == 0) return null;
         if (geometry == VolumeGeometry.Render && rig.Shapes.Any(rs => !rs.Hidden && !rs.Particle && rs.Triangles.Count > 0 && rs.Tag != SurfaceMaterial.Opaque)) return null;
+        int moving = 0;
         foreach (var src in apart)
         {
             var part = NifMotion.PoseWith(rig, src, src.Animation.Id, src.Animation.Start, geometry, src);
             if (part.Status != "posed") continue;   // it moves nothing that is posed
+            moving++;
             if (MeshIntersection.PrepareVolumeSolid(part.Soup!, 50_000_000, cancellationToken).Solid is null) return ApartSentence;
         }
+        // EACH PART CLOSED, YET A MIXED POSE IS NOT A VALID SOLID (review RB5-3; chunk B5b-4, the interim). A source's samples
+        // hold the other sources' parts where the file stores them, and the region's solidity is read from such a sample
+        // (Build, MemberMotion.Region, MemberPredicates.Contact's first pose). Where that mixed pose is not a valid solid (a
+        // part stored inside another), the region would read "not solid" and containment would never be asked, though each
+        // part is a solid where it really is. So when two or more of the sources move something and any one's start pose of
+        // the whole mesh is not a valid solid, solidity cannot be told either.
+        if (moving >= 2)
+            foreach (var src in apart)
+            {
+                var whole = NifMotion.PoseWith(rig, src, src.Animation.Id, src.Animation.Start, geometry);
+                if (whole.Status == "posed" && MeshIntersection.PrepareVolumeSolid(whole.Soup!, 50_000_000, cancellationToken).Solid is null) return MixedSentence;
+            }
         return null;
     }
+
+    /// <summary>The second sentence of <see cref="SolidUnknown"/>: every part is closed, but a pose that mixes one source's
+    /// keys with the others' stored parts is not a valid solid.</summary>
+    public const string MixedSentence = "This mesh's parts are moved by animations that do not keep step with each other, and with one of them posed and the others' "
+                                      + "parts where the file stores them the mesh is not a valid closed shape, so SkyWright cannot tell whether it is solid as it "
+                                      + "moves; check the object in game";
 
     /// <summary>THE SOURCES SWEPT APART (review RB5-2; chunk B5b-3): the NIF's own sources among those swept, sequences and
     /// direct controllers alike, when there are two or more and they do not all move the same part (NifMotion.SamePart).

@@ -3569,6 +3569,56 @@ static partial class MotionProof
             return (r.Sources == "seq:One, seq:Two" && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "seq:One" && r.Contact.Time == 0f
                     && r.Visible.Decision == "no_visible_at_samples" && Holds8(r.Volume), r.Detail);
         });
+
+        // ---- B5b-4 (review RB5-3, the interim): parts each closed, but a sample that mixes them is not a valid solid ----
+        // The reviewer's fixture FG: "PBox", a cube of half 5, on node P, which its direct controller holds at the origin on
+        // clock 0..1; "QBox", a cube of half 5, on node Q, stored at x = 3 (inside P's cube) and held at (100, 0, 0) by its
+        // controller on clock 0..2 (one clock: 0..1). The partner is a cube of half 1 at (100, 0, 0): buried in Q's cube at
+        // every key time. Each part is closed, so the open-part rule is silent; but the region's solidity is read from the
+        // first sample, ctl:P at 0, which holds Q where the file stores it, cutting through P: not a valid solid, so the
+        // region read not solid, containment was never asked, and every answer was never.
+        static byte[] StoredInside(float stopQ)
+        {
+            var f = Bare(out var root);
+            var p = Under(f, root, "P"); var q = Under(f, root, "Q", new(3, 0, 0));
+            p.Children.AddBlockRef(f.AddBlock(Shape("PBox", Cube(0, 0, 0, 5)))); q.Children.AddBlockRef(f.AddBlock(Shape("QBox", Cube(0, 0, 0, 5))));
+            DirectOn(f, p, Keys01(default, default));
+            DirectOn(f, q, Keys01(new(100, 0, 0), new(100, 0, 0)), stopQ);
+            return Save(f, "B5b stored inside");
+        }
+        const string mixedSentence = "This mesh's parts are moved by animations that do not keep step with each other, and with one of them posed and the others' "
+                                   + "parts where the file stores them the mesh is not a valid closed shape, so SkyWright cannot tell whether it is solid as it "
+                                   + "moves; check the object in game";
+        var inQ = Cube(100, 0, 0, 1);
+        // 4a. Two clocks. Expected, literally: sources [ctl:P, ctl:Q], not solid, and Contact, ContactVisible and the volume
+        // each answer cannot_tell with the sentence above. Before: never, never, a measured [0, 0].
+        Case(check, "B5b-4a two closed cubes on two clocks, one stored inside the other: Contact, ContactVisible and the volume each cannot tell, with the sentence; not never, not [0, 0]", () =>
+        {
+            var r = Four(StoredInside(2), inQ);
+            return (r.Sources == "ctl:P, ctl:Q" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == mixedSentence
+                    && r.Visible.Decision == "cannot_tell" && r.Visible.Reason == mixedSentence
+                    && r.Volume.Status == "cannot_tell" && r.Volume.Reason == mixedSentence && r.Volume.WithPartner is null, r.Detail);
+        });
+        // 4b. 4a's mesh through MemberPredicates.Contact and MemberMotion.Decide. Expected, literally: cannot_tell with the
+        // sentence. Before: never.
+        Case(check, "B5b-4b the two closed cubes on two clocks, through MemberMotion.Decide: cannot tell, with the sentence; not never", () =>
+        {
+            var nif = StoredInside(2);
+            var (predicate, why) = MemberPredicates.Contact(inQ, null, true, render, new MemberCapture());
+            if (predicate is null) return (false, "predicate: " + why);
+            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
+            return (d.Decision == "cannot_tell" && d.Reason == mixedSentence, $"verdict={d.Decision}, reason={d.Reason}");
+        });
+        // 4c (control, green before and after, the same digits in the detail): one clock, so the two are posed together: every
+        // key-time sample holds P at the origin and Q at (100, 0, 0), a valid solid. Expected, unchanged: sources [ctl:P+Q], 3
+        // samples, solid, a witness on ctl:P+Q at key time 0, no visible crossing; the volume is refused as before (the stored
+        // sample's cubes cut each other).
+        Case(check, "B5b-4c control: the same two cubes on one clock: solid, a witness on ctl:P+Q, unchanged", () =>
+        {
+            var r = Four(StoredInside(1), inQ);
+            return (r.Sources == "ctl:P+Q" && r.Samples == 3 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:P+Q" && r.Contact.Time == 0f
+                    && r.Visible.Decision == "no_visible_at_samples" && r.Volume.Status == "refused", r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
