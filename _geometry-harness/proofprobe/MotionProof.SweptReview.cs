@@ -890,9 +890,9 @@ static partial class MotionProof
             return (outside.Count == 0, $"outside {outside.Count} of 4096" + string.Concat(outside.Take(6).Select(r => $"; N {r.N}: y {F(r.Y)}")));
         });
 
-        // Swept finding 6 (chunk S6, 2026-12-11): a Havok scale that differs by axis. The clip source posed a node with Scale.X only,
-        // so a node scaled (1, 2, 1) put a point at y 10 where the file says 20. How the game applies a per-axis Havok scale is not
-        // known, so such a clip is refused, naming the clip, the node and the three values. Fixture: ClipContact's graph (one clip
+        // Swept finding 6 (chunk S6, 2026-12-11): a Havok clip that stores a scale on a bone. S6 refused a scale that differed by axis
+        // because how the game applies one was not known; the game was then measured (chunk S14) and applies none of it, so these
+        // cases now pin the unscaled pose. Fixture: ClipContact's graph (one clip
         // state, the skeleton's one bone N1) with "Part" on N1 a quad in the plane x = 0, y 10..12, z -1..1 (vertex 0 at (0, 10, -1)).
         // ScaleBlock: translation x a degree-1 spline 0 -> 100 over frames 0..last (knots 0 0 last last, 1-byte control points 0
         // and 255), no rotation, and the scale channel as given: static words (mask bits 0..2) and, for a spline, Y only (mask bit 5)
@@ -930,33 +930,34 @@ static partial class MotionProof
             var s = region.Samples[0]; var v = s.Soup.Vertices[0];
             return ("posed", $"sample 0 at t {F(s.Time)}: vertex 0 at ({F(v.X)}, {F(v.Y)}, {F(v.Z)})");
         }
-        // 6a: scale (1, 2, 1) on all frames (static words 1, 2, 1). Expected, literally: refused with the sentence below.
-        // Unfixed: posed with Scale.X = 1, vertex 0 at y 10.
-        Case(check, "S6-1a a Havok clip whose scale is (1, 2, 1): refused, naming the clip, the node and the three values", () =>
+        // Corrected in chunk S14 (2026-12-11) to the rule measured in game: a Havok bone's scale is not applied (HavokBonePose), so
+        // every case below poses the quad at the NIF node's own scale, 1: vertex 0 stays at (0, 10, -1) whatever the clip's scale.
+        // 6a: scale (1, 2, 1) on all frames (static words 1, 2, 1). Expected, literally: posed, vertex 0 at (0, 10, -1) (S6 to S13:
+        // refused, "... is (1, 2, 1), not one scale on all three axes ...").
+        Case(check, "S6-1a a Havok clip whose scale is (1, 2, 1): posed unscaled, vertex 0 at (0, 10, -1)", () =>
         {
             var (status, detail) = ScalePose("S6Aniso", SplineClip(ScaleBlock(1, 0x07, [1f, 2f, 1f])));
-            return (status == "refused" && detail == @"Scale of node 'N1' in clip 'meshes\Lab\S6AnisoAnim.hkx' (frames 0 to 1) is (1, 2, 1), not one scale on all three axes" + ClipCannot, $"{status}: {detail}");
+            return (status == "posed" && detail == "sample 0 at t 0: vertex 0 at (0, 10, -1)", $"{status}: {detail}");
         });
-        // 6b (control): scale 2 on every axis. Vertex 0 (0, 10, -1) scaled by 2 at t 0 (translation 0): (0, 20, -2). Posed before
-        // and after.
-        Case(check, "S6-1b control: a Havok clip whose scale is 2 on every axis: posed, vertex 0 at (0, 20, -2)", () =>
+        // 6b: scale 2 on every axis. Expected, literally: posed, vertex 0 at (0, 10, -1) (S6 to S13: (0, 20, -2), the vertex times 2).
+        Case(check, "S6-1b a Havok clip whose scale is 2 on every axis: posed unscaled, vertex 0 at (0, 10, -1)", () =>
         {
             var (status, detail) = ScalePose("S6Uni", SplineClip(ScaleBlock(1, 0x07, [2f, 2f, 2f])));
-            return (status == "posed" && detail == "sample 0 at t 0: vertex 0 at (0, 20, -2)", $"{status}: {detail}");
+            return (status == "posed" && detail == "sample 0 at t 0: vertex 0 at (0, 10, -1)", $"{status}: {detail}");
         });
         // 6c: scale 1 at frames 0 and 2 and (1, 2, 1) at control point 1. Three frames (frame duration 1 s, duration 2 s); scale X and
         // Z static 1 (mask bits 0 and 2), Y a degree-1 spline over control points 1, 2, 1 (bytes 0, 255, 0 between 1 and 2; knots 0 0
-        // 1 2 2): control point 1 acts on frames 0 to 2 (knots 1 to 3). Expected, literally: refused with the sentence below.
-        Case(check, "S6-1c a Havok clip whose scale becomes (1, 2, 1) at one control point mid-clip: refused", () =>
+        // 1 2 2): control point 1 acts on frames 0 to 2 (knots 1 to 3). Expected, literally: posed, vertex 0 at (0, 10, -1) (S6 to
+        // S13: refused for a scale by axis).
+        Case(check, "S6-1c a Havok clip whose scale becomes (1, 2, 1) at one control point mid-clip: posed unscaled, vertex 0 at (0, 10, -1)", () =>
         {
             var block = ScaleBlock(2, 0x25, [1f, 1f, 2f, 1f], [0, 0, 1, 2, 2], [0, 255, 0]);
             var (status, detail) = ScalePose("S6Mid", SplineClip(block, 3, 2f, 1f));
-            return (status == "refused" && detail == @"Scale of node 'N1' in clip 'meshes\Lab\S6MidAnim.hkx' (frames 0 to 2) is (1, 2, 1), not one scale on all three axes" + ClipCannot, $"{status}: {detail}");
+            return (status == "posed" && detail == "sample 0 at t 0: vertex 0 at (0, 10, -1)", $"{status}: {detail}");
         });
-        // 6d: the pair. With scale (1, 2, 1) the file puts the quad at y 20..24 (z -1..1) as it sweeps x 0 -> 100; the cube of half
-        // 0.5 at (50, 22, 0) lies on that sweep at t 0.5. Posed by Scale.X the quad sweeps y 10..12, 9.5 u below the cube: never,
-        // a false never. Expected, literally: refused with 6a's sentence. 6e (control) poses the same pair at scale 2 on every axis
-        // (quad y 20..24, z -2..2): the sweep crosses the cube: witness, before and after.
+        // 6d, 6e: the pair. The quad sweeps x 0 -> 100 at y 10..12 (z -1..1) whatever the clip's scale; the cube of half 0.5 at
+        // (50, 22, 0) has its near face at y 21.5, 9.5 u above the quad's top edge all along the sweep. Expected, literally: never,
+        // for scale (1, 2, 1) (S6 to S13: refused) and for scale 2 on every axis (S6 to S13: witness, the quad drawn at y 20..24).
         (string Decision, string Detail) ScaleContact(string name, byte[] block)
         {
             var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], []);
@@ -970,15 +971,15 @@ static partial class MotionProof
             var d = SweptGeometry.Contact(region, Cube(50, 22, 0, 0.5f), null, true);
             return (d.Decision, $"verdict={d.Decision}, time={d.Time}, samples={region.Samples.Count}, max delta={F(region.MaxDelta)}, width={F(d.Width)}, reason={d.Reason}");
         }
-        Case(check, "S6-1d a pair whose true reach (scale (1, 2, 1)) touches the cube at (50, 22, 0): refused, not never", () =>
+        Case(check, "S6-1d a clip scaled (1, 2, 1) sweeping the quad 9.5 u under the cube at (50, 22, 0): never", () =>
         {
             var (decision, detail) = ScaleContact("S6Pair", ScaleBlock(1, 0x07, [1f, 2f, 1f]));
-            return (decision == "refused" && detail == @"Scale of node 'N1' in clip 'meshes\Lab\S6PairAnim.hkx' (frames 0 to 1) is (1, 2, 1), not one scale on all three axes" + ClipCannot, detail);
+            return (decision == "never", detail);
         });
-        Case(check, "S6-1e control: the same pair at scale 2 on every axis: witness", () =>
+        Case(check, "S6-1e the same pair at clip scale 2 on every axis: never", () =>
         {
             var (decision, detail) = ScaleContact("S6PairUni", ScaleBlock(1, 0x07, [2f, 2f, 2f]));
-            return (decision == "witness", detail);
+            return (decision == "never", detail);
         });
 
         // Review RS4c-2 (chunk S4d, 2026-12-11): a skeleton's reference pose enters the bound of a reference-pose state unchecked.
@@ -1023,13 +1024,12 @@ static partial class MotionProof
             return (decision == "never", detail);
         });
 
-        // Review RS6-1 (chunk S6b, 2026-12-11): a skeleton's reference pose is posed by its X scale, and the file's scale may differ by
-        // axis (by rounding on 13 of the 20 census skeletons); the reference-pose sample had a delta of 0, so a partner the file's own
-        // pose touches could read never. Fixture: a quad "Part" on N1 in the plane x = 0; one behaviour state, a reference-pose
-        // generator posing N1 from the skeleton's one bone (identity rotation, zero translation) at the per-axis scale given. Entered
-        // as S4d-2's cases: MemberMotion.Read, MemberMotion.Region at the default 0.5 u target (the stored-pose sample and the
-        // reference-pose sample) and SweptGeometry.Contact against a solid box. The oracle for the reference-pose delta is the bound's
-        // own arithmetic done here by hand: (largest axis scale - smallest) x the distance of the quad's farthest vertex from N1's pivot.
+        // Chunk S6b's cases (review RS6-1), corrected in chunk S14 (2026-12-11) to the rule measured in game: the scale a skeleton's
+        // reference pose stores on a bone is not applied (HavokBonePose), so the reference-pose sample is the quad at the NIF node's
+        // own scale, 1, placed exactly (delta 0), whatever the per-axis scale. Fixture: a quad "Part" on N1 in the plane x = 0; one
+        // behaviour state, a reference-pose generator posing N1 from the skeleton's one bone (identity rotation, zero translation)
+        // at the per-axis scale given. Entered as S4d-2's cases: MemberMotion.Read, MemberMotion.Region at the default 0.5 u target
+        // (the stored-pose sample and the reference-pose sample) and SweptGeometry.Contact against a solid box.
         (string Decision, string Detail, double RefDelta) RefAxisContact(string name, TriangleSoup quad, Vector3 scale, TriangleSoup partner)
         {
             var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", quad, false)], []);
@@ -1044,48 +1044,42 @@ static partial class MotionProof
             return (d.Decision, $"verdict={d.Decision}, samples={region.Samples.Count} [{string.Join(",", region.Samples.Select(s => s.Origin ?? "clip"))}], "
                               + $"reference delta={F(refDelta)}, max delta={F(region.MaxDelta)}, width={F(d.Width)}, reason={d.Reason}", refDelta);
         }
-        // 1a: scale (1, 2, 1). The file puts the quad (y 10..12, z -1..1 in N1's frame) at y 20..24; the cube of half 0.5 at (0, 22, 0)
-        // sits on it. Posed by X the quad stays at y 10..12, 9.5 u below the cube: never on the tree before. The bound: (2 - 1) x
-        // |(0, 12, 1)| = sqrt(145) = 12.0416 u > 9.5 u, so the sample is within its bound of the cube and no pose crosses it.
-        // Expected, literally: cannot_tell, reference delta sqrt(145) (to float rounding of the radius, 1e-6 relative).
-        Case(check, "S6b-1a a reference pose scaled (1, 2, 1) whose file pose touches the cube at (0, 22, 0): cannot_tell, reference delta sqrt(145), not never", () =>
+        // 1a: scale (1, 2, 1). The quad stays at y 10..12, z -1..1; the cube of half 0.5 at (0, 22, 0) has its near face at y 21.5,
+        // 9.5 u away. Expected, literally: never, reference delta 0 (S6b to S13: cannot_tell, reference delta sqrt(145) = 12.0416, the
+        // margin for a quad drawn at y 20..24).
+        Case(check, "S6b-1a a reference pose scaled (1, 2, 1), the cube at (0, 22, 0) 9.5 u from the unscaled quad: never, reference delta 0", () =>
         {
             var (decision, detail, refDelta) = RefAxisContact("S6bAniso", ScaleQuad(), new Vector3(1, 2, 1), Cube(0, 22, 0, 0.5f));
-            double want = Math.Sqrt(145);
-            return (decision == "cannot_tell" && Math.Abs(refDelta - want) <= 1e-6 * want, detail + $"; oracle {F(want)}");
+            return (decision == "never" && refDelta == 0, detail);
         });
-        // 1b: the rounding case, the census's worst bone (BucketRot of the sharpening wheel): scale (0.99999946, 0.9999977,
-        // 0.99999994), Y 38 float steps below Z. The quad in the plane x = 0 at y 1480..1481, z -1..1. Posed by X its low edge is at
-        // y 1480 x 0.99999946 = 1479.9991; the file's Y puts it at 1480 x 0.9999977 = 1479.9966. The partner, a solid box x -0.5..0.5,
-        // y 1479..1479.998, z -0.5..0.5, holds the file's low edge (1479.9966 < 1479.998) and is 0.0011 u below the posed one (and
-        // 0.002 u below the stored pose's, scale 1): never on the tree before. The bound: (0.99999994 - 0.9999977) x |(0, 1481, 1)| =
-        // 2.2649765e-6 x 1481.0003 = 0.0033544 u. Expected, literally: cannot_tell, reference delta that figure (1e-6 relative).
-        Case(check, "S6b-1b a reference pose 38 float steps from uniform (the census's BucketRot), partner inside the 0.0034 u band at 1,480 u: cannot_tell, not never", () =>
+        // 1b: the sharpening wheel's BucketRot scale, (0.99999946, 0.9999977, 0.99999994). The quad in the plane x = 0 at y 1480..1481,
+        // z -1..1 stays there; the partner, a solid box x -0.5..0.5, y 1479..1479.998, z -0.5..0.5, stops 0.002 u under its low edge.
+        // Expected, literally: never, reference delta 0 (S6b to S13: cannot_tell, reference delta 0.0033544).
+        Case(check, "S6b-1b a reference pose scaled as the sharpening wheel's BucketRot, partner 0.002 u under the unscaled quad at 1,480 u: never, reference delta 0", () =>
         {
             var scale = new Vector3(0.99999946f, 0.9999977f, 0.99999994f);
             var (decision, detail, refDelta) = RefAxisContact("S6bRound", MrQuadX(0, 1480, 1481, -1, 1), scale, Box(-0.5f, 1479f, -0.5f, 0.5f, 1479.998f, 0.5f));
-            double want = ((double)scale.Z - scale.Y) * Math.Sqrt(1481.0 * 1481.0 + 1);
-            return (decision == "cannot_tell" && Math.Abs(refDelta - want) <= 1e-6 * want, detail + $"; oracle {F(want)}");
+            return (decision == "never" && refDelta == 0, detail);
         });
-        // 1c (control): scale 2 on every axis. The quad at y 20..24, z -2..2 holds the cube at (0, 22, 0): witness, reference delta 0,
-        // the same before and after.
-        Case(check, "S6b-1c control: the same pair at reference scale 2 on every axis: witness, reference delta 0", () =>
+        // 1c: scale 2 on every axis, 1a's pair. Expected, literally: never, reference delta 0 (S6b to S13: witness, the quad drawn at
+        // y 20..24).
+        Case(check, "S6b-1c the same pair at reference scale 2 on every axis: never, reference delta 0", () =>
         {
             var (decision, detail, refDelta) = RefAxisContact("S6bUni", ScaleQuad(), new Vector3(2, 2, 2), Cube(0, 22, 0, 0.5f));
-            return (decision == "witness" && refDelta == 0, detail);
+            return (decision == "never" && refDelta == 0, detail);
         });
-        // 1d (control): the rounding fixture at 0.99999946 on every axis (exactly uniform): the posed low edge 1479.9991 is 0.0011 u
-        // above the box: never, reference delta 0, the same before and after.
-        Case(check, "S6b-1d control: the rounding fixture exactly uniform (0.99999946 on every axis): never, reference delta 0", () =>
+        // 1d: 1b's fixture at 0.99999946 on every axis: the same never, reference delta 0 (the literal is S6b's own; the low edge is
+        // now at 1480, 0.002 u above the box, where S6b drew it at 1479.9991).
+        Case(check, "S6b-1d the BucketRot fixture at 0.99999946 on every axis: never, reference delta 0", () =>
         {
             var (decision, detail, refDelta) = RefAxisContact("S6bRoundUni", MrQuadX(0, 1480, 1481, -1, 1), new Vector3(0.99999946f), Box(-0.5f, 1479f, -0.5f, 0.5f, 1479.998f, 0.5f));
             return (decision == "never" && refDelta == 0, detail);
         });
-        // 1e: the blend widen. Two states, a sequence "Turn" holding N1 at its stored pose (0 degrees, scale 1) and the reference pose
-        // scaled (1, 2, 1): the graph blends them (a transition), so NifMotion.BlendBox bounds the blends. A blend at full weight on the
-        // reference pose is the file's reference pose, whose quad top edge is at y 2 x 12 = 24. Posed by X the box reached y 12 (plus
-        // the key bound's widening). Expected, literally: box max y >= 24.
-        Case(check, "S6b-1e the blend box of a stored pose and a reference pose scaled (1, 2, 1) reaches the file's y 24", () =>
+        // 1e: the blend box. Two states, a sequence "Turn" holding N1 at its stored pose (0 degrees, scale 1) and the reference pose
+        // scaled (1, 2, 1): the graph blends them (a transition), so NifMotion.BlendBox bounds the blends. Both leaves pose the quad
+        // alike (top edge y 12), so the box holds y 12 and stays within 1 u of it. Expected, literally: 12 <= box max y < 13 (S6b to
+        // S13: box max y >= 24, the top edge of a quad drawn at twice its height).
+        Case(check, "S6b-1e the blend box of a stored pose and a reference pose scaled (1, 2, 1): max y in [12, 13), the unscaled quad's top", () =>
         {
             const string name = "S6bBlend";
             var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)]);
@@ -1095,19 +1089,20 @@ static partial class MotionProof
             if (model.Status != "moving") return (false, $"{model.Status}: {model.Reason}");
             var (box, label, why) = NifMotion.BlendBox(nif, model.Motion, read, 0.5f);
             string kind = label == NifMotion.BlendChordLabel ? "chord" : label == NifMotion.BlendProductLabel ? "product" : "none";
-            return (why is null && !box.IsEmpty && box.Max.Y >= 24,
+            return (why is null && !box.IsEmpty && box.Max.Y >= 12 && box.Max.Y < 13,
                     $"{kind} box min ({F(box.Min.X)}, {F(box.Min.Y)}, {F(box.Min.Z)}) max ({F(box.Max.X)}, {F(box.Max.Y)}, {F(box.Max.Z)}), refusal={why}");
         });
 
-        // Review RS6b-1 (chunk S6c, 2026-12-11): the emitter reach (NifMotion.NodeSweep) and the path reach (NifMotion.PathBox, through
-        // LinkReach) took a reference-pose node at its X scale with no margin. Both entered with the motion read as the reach rules read
+        // Chunk S6c's cases (review RS6b-1), corrected in chunk S14 (2026-12-11) to the rule measured in game: the emitter reach
+        // (NifMotion.NodeSweep) and the path reach (NifMotion.PathSubtreeRadius, through LinkReach) take a reference-pose node at
+        // the NIF node's own scale, 1, whatever scale the pose stores. Both entered with the motion read as the reach rules read
         // it (NifMotion.Read with the graph options; PathHull for the path), the skeleton's one bone N1 at identity rotation and zero
         // translation, its reference pose at the per-axis scale given, one behaviour state (the reference pose).
         static MotionModel S6cRead(byte[] nif, Func<string, byte[]?> read, bool path) =>
             NifMotion.Read(nif, read, null, new MotionReadOptions(Graph: new GraphOptions(true, true, true, ClipNames: true, Blend: true), PathHull: path));
-        // Emitter: node N2 under bone N1, N2's stored translation (0, 10, 0); radius 0 about N2's origin. The file's reference pose
-        // (1, 2, 1) puts N2's origin at y 20. On the tree before, ChainHoldsStored read N1 as holding its stored pose (X scale 1), so
-        // the origin was y 10 with widen 0. Expected: the largest origin y plus the widen reaches 20.
+        // Emitter: node N2 under bone N1, N2's stored translation (0, 10, 0); radius 0 about N2's origin. A parent's bone scale does
+        // not multiply the child's offset, so N2's origin is at y 10 with widen 0 for every scale (S6c to S13: origins plus widen
+        // reaching y 20 for (1, 2, 1); origin y 20 for 2 on every axis).
         (double Top, double Widen, string Detail) EmitterTop(string name, Vector3 scale)
         {
             var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N2", MrQuadX(0, -1, 1, -1, 1), false)], [], n2Translation: new Vector3(0, 10, 0));
@@ -1120,15 +1115,15 @@ static partial class MotionProof
             double top = sweep.Value.Xf.Max(x => (double)x.T.Y);
             return (top, sweep.Value.Widen, $"origins={sweep.Value.Xf.Count}, largest origin y={F(top)}, widen={F(sweep.Value.Widen)}, reaches y={F(top + sweep.Value.Widen)}");
         }
-        Case(check, "S6c-1a emitter under a reference pose scaled (1, 2, 1), stored at y 10: origins plus widen reach the file's y 20", () =>
+        Case(check, "S6c-1a emitter under a reference pose scaled (1, 2, 1), stored at y 10: origin y 10, widen 0", () =>
         {
             var (top, widen, detail) = EmitterTop("S6cEmit", new Vector3(1, 2, 1));
-            return (top + widen >= 20, detail);
+            return (top == 10 && widen == 0, detail);
         });
-        Case(check, "S6c-1b control: the emitter at reference scale 2 on every axis: origin y 20, widen 0", () =>
+        Case(check, "S6c-1b the emitter at reference scale 2 on every axis: origin y 10, widen 0", () =>
         {
             var (top, widen, detail) = EmitterTop("S6cEmitUni2", new Vector3(2, 2, 2));
-            return (top == 20 && widen == 0, detail);
+            return (top == 10 && widen == 0, detail);
         });
         Case(check, "S6c-1c control: the emitter at reference scale 1 on every axis: origin y 10, widen 0", () =>
         {
@@ -1136,8 +1131,8 @@ static partial class MotionProof
             return (top == 10 && widen == 0, detail);
         });
         // Path: node P (a path, keys (0, 0, 0) -> (1, 0, 0)) over bone N1, the quad of 1a on N1 (farthest vertex (0, 12, 1), |.| =
-        // sqrt(145) = 12.0416). The subtree radius under the reference pose (1, 2, 1) must hold (0, 24, 1), |.| = 24.02. On the tree
-        // before, N1 counted scale 1: the radius was 12.04. Entered at NifMotion.PathSubtreeRadius (the radius PathBox and PathTube grow
+        // sqrt(145) = 12.0416). The quad is not scaled, so the subtree radius is sqrt(145) for every reference scale (S6c to S13: at
+        // least 24.02 for (1, 2, 1), 2 sqrt(145) = 24.0832 for 2 on every axis). Entered at NifMotion.PathSubtreeRadius (the radius PathBox and PathTube grow
         // the path hull by; it reads each link through LinkReach), on the rig of the motion the reach rules read. PathBox itself never
         // meets a reference pose: a NIF with a behaviour graph has its own controllers (the path interpolator) left unread (NifMotion.Read
         // calls ReadNifAnimations only when graphFile is null), so the detail also records the rig's path node count (0).
@@ -1153,15 +1148,15 @@ static partial class MotionProof
             double r = NifMotion.PathSubtreeRadius(rig, p, out var why);
             return (why is null ? r : double.NaN, $"subtree radius={F(r)}, refusal={why}, sources=[{string.Join(",", rig.Sources.Keys)}], path nodes in the rig={rig.PathNodes.Count}");
         }
-        Case(check, "S6c-1d path subtree radius over a reference pose scaled (1, 2, 1): holds the file's (0, 24, 1), radius >= 24.02", () =>
+        Case(check, "S6c-1d path subtree radius over a reference pose scaled (1, 2, 1): sqrt(145) = 12.0416", () =>
         {
             var (r, detail) = PathRadiusOf("S6cPath", new Vector3(1, 2, 1));
-            return (r >= Math.Sqrt(24 * 24 + 1), detail);
+            return (Math.Abs(r - Math.Sqrt(145)) <= 1e-4, detail);
         });
-        Case(check, "S6c-1e control: the path subtree radius at reference scale 2 on every axis: 2 sqrt(145) = 24.0832", () =>
+        Case(check, "S6c-1e the path subtree radius at reference scale 2 on every axis: sqrt(145) = 12.0416", () =>
         {
             var (r, detail) = PathRadiusOf("S6cPathUni2", new Vector3(2, 2, 2));
-            return (Math.Abs(r - 2 * Math.Sqrt(145)) <= 1e-4, detail);
+            return (Math.Abs(r - Math.Sqrt(145)) <= 1e-4, detail);
         });
         Case(check, "S6c-1f control: the path subtree radius at reference scale 1 on every axis: sqrt(145) = 12.0416", () =>
         {
@@ -1169,11 +1164,11 @@ static partial class MotionProof
             return (Math.Abs(r - Math.Sqrt(145)) <= 1e-4, detail);
         });
 
-        // Review RS6b-2 (chunk S6c, 2026-12-11): the two sites of the reference-pose margin that had no test of their own.
+        // Chunk S6c's two other sites (review RS6b-2), corrected in chunk S14 to the measured rule.
         // 2a: SweptGeometry.Build (the sampling loop Build and MeshReach's PlacedSampleBounds share, SweptGeometry.Sample) and Contact
-        // on 1a's fixture, the motion read as the reach rules read it: the reference-pose sample's delta is (2 - 1) x sqrt(145) and the
-        // cube at (0, 22, 0), which the file's pose touches, reads cannot_tell, not never.
-        Case(check, "S6c-2a SweptGeometry.Build + Contact on 1a's fixture (reference pose (1, 2, 1)): delta sqrt(145), cannot_tell, not never", () =>
+        // on S6b-1a's fixture, the motion read as the reach rules read it: every sample is the unscaled quad placed exactly, and the
+        // cube at (0, 22, 0) is 9.5 u away. Expected, literally: never, max delta 0 (S6c to S13: cannot_tell, max delta sqrt(145)).
+        Case(check, "S6c-2a SweptGeometry.Build + Contact on S6b-1a's fixture (reference pose (1, 2, 1)): never, max delta 0", () =>
         {
             const string name = "S6c2a";
             var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], []);
@@ -1184,18 +1179,16 @@ static partial class MotionProof
             var region = SweptGeometry.Build(nif, model, null, render, null, read);
             if (region.Status != "built") return (false, region.Reason ?? region.Status);
             var d = SweptGeometry.Contact(region, Cube(0, 22, 0, 0.5f), null, true);
-            double want = Math.Sqrt(145);
-            return (d.Decision == "cannot_tell" && Math.Abs(region.MaxDelta - want) <= 1e-6 * want,
-                    $"verdict={d.Decision}, samples={region.Samples.Count} [{string.Join(",", region.Samples.Select(s => s.AnimationId))}], max delta={F(region.MaxDelta)}, oracle {F(want)}, reason={d.Reason}");
+            return (d.Decision == "never" && region.MaxDelta == 0,
+                    $"verdict={d.Decision}, samples={region.Samples.Count} [{string.Join(",", region.Samples.Select(s => s.AnimationId))}], max delta={F(region.MaxDelta)}, reason={d.Reason}");
         });
-        // 2b: a two-leaf member blend (1e's fixture: a sequence "Turn" holding N1 at its stored pose, and the reference pose (1, 2, 1))
-        // through the reading's own transition family and MixCell.Initial, with the family's dimensions narrowed to the cells under
-        // test (the loop's own refinement never reaches a point: every family has a weight dimension over [0, 1]). The point cell at
-        // weight 1 (the reference leaf alone, the clock at 0) is the reference pose posed by X: its delta must be AxisScaleBound,
-        // sqrt(145) (MixCell; it was 0). The cell over weights [0.5, 1] is posed at 0.5 (both leaves scale 1 by X: the quad's top at
-        // y 12) while the file's pose at weight 1 puts it at y 24: its delta must reach 12 (MixSource's leaf scale bound carries the
-        // reference leaf's spread).
-        Case(check, "S6c-2b member blend with a reference leaf (1, 2, 1): point cell at weight 1 delta sqrt(145); cell [0.5, 1] delta >= 12", () =>
+        // 2b: a two-leaf member blend (S6b-1e's fixture: a sequence "Turn" holding N1 at its stored pose, and the reference pose
+        // (1, 2, 1)) through the reading's own transition family and MixCell.Initial, with the family's dimensions narrowed to the
+        // cells under test (the loop's own refinement never reaches a point: every family has a weight dimension over [0, 1]). Both
+        // leaves pose the quad alike, so the point cell at weight 1 (the reference leaf alone, the clock at 0) is placed exactly and
+        // nothing moves across the cell over weights [0.5, 1]. Expected, literally: point cell delta 0; cell [0.5, 1] delta at most
+        // 0.001 (the cell's own rounding allowance) (S6c to S13: point delta sqrt(145), cell delta at least 12).
+        Case(check, "S6c-2b member blend with a reference leaf (1, 2, 1): point cell at weight 1 delta 0; cell [0.5, 1] delta <= 0.001", () =>
         {
             const string name = "S6c2b";
             var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)]);
@@ -1219,19 +1212,19 @@ static partial class MotionProof
             var point = MixCell.Initial(ctx, Narrow(1, 1)).ToList();
             var span = MixCell.Initial(ctx, Narrow(0.5, 1)).ToList();
             if (point.Count != 1 || span.Count != 1) return (false, $"cells: point {point.Count}, span {span.Count}");
-            double want = Math.Sqrt(145);
-            return (point[0].Delta >= want * (1 - 1e-6) && span[0].Delta >= 12,
-                    $"point cell delta={F(point[0].Delta)} (oracle {F(want)}), cell [0.5, 1] delta={F(span[0].Delta)} (needs 12)");
+            return (point[0].Delta == 0 && span[0].Delta <= 0.001,
+                    $"point cell delta={F(point[0].Delta)}, cell [0.5, 1] delta={F(span[0].Delta)}");
         });
 
-        // Codex batch 2, CB2-4 (chunk S13, 2026-12-11): a reference pose whose scale differs by axis is posed by its X scale, so the
-        // posed sample is not a pose the game is known to take: it bounds where the part can be and may not certify a meeting.
-        // Codex's fixture, through the readers: the quad "Part" on N1 (x = 0, y 10..12, z -1..1); one behaviour state, a
-        // reference-pose generator posing N1 from the skeleton's one bone (identity rotation, translation (100, 0, 0)) at the per-axis
-        // scale given. Three routes against a solid cube of half 0.5: A = MemberMotion.Read, MemberMotion.Region (default 0.5 u
+        // Chunk S13's three-route cases (Codex batch 2, CB2-4), corrected in chunk S14 (2026-12-11) to the rule measured in game: the
+        // scale a skeleton's reference pose stores on a bone is not applied (HavokBonePose), so the reference-pose sample is the
+        // unscaled quad, placed exactly, and it is a witness where it cuts the partner. Fixture, through the readers: the quad
+        // "Part" on N1 (x = 0, y 10..12, z -1..1); one behaviour state, a reference-pose generator posing N1 from the skeleton's one
+        // bone (identity rotation, translation (100, 0, 0)) at the per-axis scale given: the quad at x 100, y 10..12, z -1..1 for
+        // every scale. Three routes against a solid cube of half 0.5: A = MemberMotion.Read, MemberMotion.Region (default 0.5 u
         // target), SweptGeometry.Contact; B = SweptGeometry.Build over the member's motion model, SweptGeometry.Contact; C =
-        // MemberPredicates.Contact, MemberMotion.Decide (placed at the origin, scale 1).
-        const string AxesSentence = "the skeleton's rest pose is scaled differently along its axes, so SkyWright cannot place this part exactly and cannot say whether the two meet; re-export the skeleton with one scale on all three axes of each bone, or check the pair in game";
+        // MemberPredicates.Contact, MemberMotion.Decide (placed at the origin, scale 1). S13's other cases (S13-5 to S13-10) pinned
+        // the margin and the bound-only sample of a pose drawn by one of three scales; the rule leaves neither, and they are gone.
         (SweptDecision? A, SweptDecision? B, MemberDecision? C, double? CrossC, double RefDelta, string Detail) S13Routes(string name, Vector3 scale, TriangleSoup partner)
         {
             var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", ScaleQuad(), false)], []);
@@ -1253,184 +1246,129 @@ static partial class MotionProof
             return (a, b, c, capture.CrossingLower, refDelta,
                     $"reference delta={F(refDelta)}; A {Show(a)}; B {Show(b)}; C {c.Decision} origin {c.Origin} at {c.AnimationId}@{c.Time} crossing {N(capture.CrossingLower)} width {F(c.Width)} reason [{c.Reason}]");
         }
-        // 1: Codex's case, scale (1, 2, 1), cube at (100, 11, 0). Posed by X the quad sits at x 100, y 10..12 and cuts the cube; posed
-        // per axis it is at y 20..24, at least 8.5 u away. Expected, literally, on each route: cannot_tell with AxesSentence. On the
-        // tree before: witness (the reference sample, crossing lower bound 4).
-        Case(check, "S13-1a (CB2-4) reference pose (1, 2, 1) whose X pose cuts the cube at (100, 11, 0), Region + Contact: cannot_tell with the axes sentence, not a witness", () =>
+        // 1: scale (1, 2, 1), cube at (100, 11, 0). The quad at x 100, y 10..12, z -1..1 cuts the cube through its middle, a square
+        // of side 1 (perimeter 4). Expected, literally, on each route: witness at ref:RefPose0@0, crossing lower bound 4 (S13:
+        // cannot_tell with the sentence about a skeleton scaled differently along its axes).
+        Case(check, "S13-1a reference pose (1, 2, 1) whose unscaled quad cuts the cube at (100, 11, 0), Region + Contact: witness at ref:RefPose0@0, crossing 4", () =>
         {
             var r = S13Routes("S13AxesA", new Vector3(1, 2, 1), Cube(100, 11, 0, 0.5f));
-            return (r.A is { Decision: "cannot_tell", Reason: AxesSentence }, r.Detail);
+            return (r.A is { Decision: "witness", AnimationId: "ref:RefPose0", Time: 0f, WitnessCrossingLower: 4.0 } && r.RefDelta == 0, r.Detail);
         });
-        Case(check, "S13-1b (CB2-4) the same pair, Build + Contact: cannot_tell with the axes sentence, not a witness", () =>
+        Case(check, "S13-1b the same pair, Build + Contact: witness at ref:RefPose0@0, crossing 4", () =>
         {
             var r = S13Routes("S13AxesB", new Vector3(1, 2, 1), Cube(100, 11, 0, 0.5f));
-            return (r.B is { Decision: "cannot_tell", Reason: AxesSentence }, r.Detail);
+            return (r.B is { Decision: "witness", AnimationId: "ref:RefPose0", Time: 0f, WitnessCrossingLower: 4.0 }, r.Detail);
         });
-        Case(check, "S13-1c (CB2-4) the same pair, MemberPredicates.Contact + Decide: cannot_tell with the axes sentence, not a witness", () =>
+        Case(check, "S13-1c the same pair, MemberPredicates.Contact + Decide: witness at ref:RefPose0@0, origin reference, crossing 4", () =>
         {
             var r = S13Routes("S13AxesC", new Vector3(1, 2, 1), Cube(100, 11, 0, 0.5f));
-            return (r.C is { Decision: "cannot_tell", Reason: AxesSentence }, r.Detail);
+            return (r.C is { Decision: "witness", Origin: MemberMotion.OriginReference, AnimationId: "ref:RefPose0", Time: 0f } && r.CrossC == 4.0, r.Detail);
         });
-        // 2 (control, green before and after): the cube moved to (100, 22, 0), which the per-axis pose (y 20..24) cuts and the X pose
-        // (y 10..12) misses by 9.5 u. The reference sample's margin, (2 - 1) x |(0, 12, 1)| = sqrt(145) = 12.04 u, holds it.
-        // Expected, literally, on all three routes: cannot_tell.
-        Case(check, "S13-2 control: the cube at (100, 22, 0), cut by the per-axis pose and missed by the X pose: cannot_tell on all three routes", () =>
+        // 2: the cube moved to (100, 22, 0), its near face at y 21.5, 9.5 u above the quad. Expected, literally, on all three routes:
+        // never, reference delta 0 (S13: cannot_tell, inside the 12.04 u margin).
+        Case(check, "S13-2 reference pose (1, 2, 1), the cube at (100, 22, 0) 9.5 u above the unscaled quad: never on all three routes, reference delta 0", () =>
         {
             var r = S13Routes("S13AxesFile", new Vector3(1, 2, 1), Cube(100, 22, 0, 0.5f));
-            return (r.A?.Decision == "cannot_tell" && r.B?.Decision == "cannot_tell" && r.C?.Decision == "cannot_tell", r.Detail);
+            return (r.A?.Decision == "never" && r.B?.Decision == "never" && r.C?.Decision == "never" && r.RefDelta == 0, r.Detail);
         });
-        // 3 (control, the same before and after): scale 2 on every axis, the cube at (100, 22, 0). The pose is exact: the quad at
-        // x 100, y 20..24, z -2..2 cuts the cube through its middle, a square of side 1. Expected, literally, on all three routes:
-        // witness at ref:RefPose0@0, crossing lower bound 4, reference delta 0; route C's origin is reference.
-        Case(check, "S13-3 control: reference scale 2 on every axis, the cube at (100, 22, 0): witness at ref:RefPose0@0, crossing 4, on all three routes", () =>
+        // 3: scale 2 on every axis, the cube at (100, 22, 0): the same never, reference delta 0 (S13: witness, the quad drawn at
+        // y 20..24).
+        Case(check, "S13-3 reference scale 2 on every axis, the cube at (100, 22, 0): never on all three routes, reference delta 0", () =>
         {
             var r = S13Routes("S13Uniform", new Vector3(2, 2, 2), Cube(100, 22, 0, 0.5f));
-            bool ok = r.A is { Decision: "witness", AnimationId: "ref:RefPose0", Time: 0f, WitnessCrossingLower: 4.0 }
-                      && r.B is { Decision: "witness", AnimationId: "ref:RefPose0", Time: 0f, WitnessCrossingLower: 4.0 }
-                      && r.C is { Decision: "witness", Origin: MemberMotion.OriginReference, AnimationId: "ref:RefPose0", Time: 0f } && r.CrossC == 4.0 && r.RefDelta == 0;
-            return (ok, r.Detail);
+            return (r.A?.Decision == "never" && r.B?.Decision == "never" && r.C?.Decision == "never" && r.RefDelta == 0, r.Detail);
         });
-        // 4 (control, the same before and after): scale (1, 2, 1), the cube at (300, 0, 0), 199.5 u beyond the X pose and far outside
-        // any margin. Expected, literally, on all three routes: never.
+        // 4 (control, unchanged): scale (1, 2, 1), the cube at (300, 0, 0), 199.5 u beyond the quad. Expected, literally, on all three
+        // routes: never.
         Case(check, "S13-4 control: reference pose (1, 2, 1), the cube far away at (300, 0, 0): never on all three routes", () =>
         {
             var r = S13Routes("S13AxesFar", new Vector3(1, 2, 1), Cube(300, 0, 0, 0.5f));
             return (r.A?.Decision == "never" && r.B?.Decision == "never" && r.C?.Decision == "never", r.Detail);
         });
-        // 5: the inner volume. A solid cube "Part" of side 2 on N1 (x -1..1, y 10..12, z -1..1; volume 8); the reference pose at
-        // translation (3, 0, 0), scale (1, 1.01, 1). The region holds the stored pose (the cube at x -1..1) and the reference pose
-        // posed by X (the cube at x 2..4, margin 0.01 x |(1, 12, 1)| = 0.12 u). Only the stored cube is a pose the game is known to
-        // take, so the swept volume's lower bound may hold it alone. Expected, literally: measured, 0 < lower <= 8, upper >= 16.08
-        // (the stored cube and the per-axis cube 2 x 2.02 x 2). On the tree before: lower > 8 (the X-posed cube counted as inner).
-        Case(check, "S13-5 (CB2-4) swept volume of a stored cube and a reference pose (1, 1.01, 1) of it: the X-posed cube is not inner volume (lower <= 8)", () =>
+
+        // Chunk S14 (2026-12-11): the measured rule. In the running game (SkyrimSE 1.7.104; run folder 2026-12-11-bone-scale-rule)
+        // the scale a Havok skeleton or clip stores on a bone is not applied: the node takes the pose's translation and rotation and
+        // keeps the NIF node's own scale, and a parent's bone scale multiplies neither the child's offset nor its part. The numbers
+        // below are that run's, typed before the red run. Fixture: the fire pillar's hatch slab, 68.07 x 15.48 x 4.07 (x -34.035..
+        // 34.035, y -47.18..-31.7, z -2.035..2.035 in its bone's frame) on N1 or N2; one behaviour state. Entered through
+        // MemberMotion.Read and MemberMotion.Region: the pose read is the reference-origin sample's (a reference-pose state, whose
+        // delta must be 0: the placement is exact) or the first clip sample's (a clip state at t 0, where ScaleBlock's translation is 0).
+        static TriangleSoup S14Slab() => Box(-34.035f, -47.18f, -2.035f, 34.035f, -31.7f, 2.035f);
+        (bool Ok, string Detail) S14Pose(byte[] nif, Func<string, byte[]?> read, bool reference, double x0, double x1, double y0, double y1)
         {
-            const string name = "S13AxesVolume";
-            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", Cube(0, 11, 0, 1f), false)], []);
-            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, new Vector3(3, 0, 0))],
-                                        referenceScaleAxes: new Vector3(1, 1.01f, 1)));
             var model = MemberMotion.Read(nif, read, null);
             if (model.Status != "moving") return (false, $"model {model.Status}: {model.Reason}");
             var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
             if (region.Status != "built") return (false, $"region {region.Status}: {region.Reason}");
-            var v = SweptGeometry.Volume(region, null);
-            string detail = $"status={v.Status}, solid={region.Solid}, samples={region.Samples.Count}, max delta={F(region.MaxDelta)}, swept=[{(v.Swept is { } iv ? F(iv.Lower) + ", " + F(iv.Upper) : "none")}], reason={v.Reason}";
-            return (v.Status == "measured" && v.Swept is { Lower: > 0 and <= 8, Upper: >= 16.08 }, detail);
-        });
-
-        // Codex batch 2, CB2-3 (chunk S13, 2026-12-11): the margin of a reference pose posed by X assumed each bone's three scales act
-        // in that bone's own frame. Havok's transform product, as Codex reads hkQsTransform::setMul, multiplies the scales by
-        // component down the chain in model axes: (t1, r1, s1)(t2, r2, s2) = (t1 + r1 (s1 * t2), r1 r2, s1 * s2). Which of the two
-        // Skyrim draws is not established, so the margin must hold either. Codex's two-link case through the readers: the skeleton's
-        // bone N1 (identity rotation, zero translation, scale (1, 1 + e, 1)) and its child N2 (a quarter turn about z, translation
-        // (L, 0, 0), scale 1); the quad "Part" on N2 in the plane x = 0, y L-1..L+1, z -1..1 (one vertex has no surface to test;
-        // Codex's vertex (0, L, 0) is the quad's middle). Posed by X, and posed per bone, the quad lies in the plane y = 0 at
-        // x -1..1; under the model-axes product its vertex (0, y, z) lands at (L - (1 + e) y, 0, z). The three routes of S13Routes.
-        // The margin's oracle is s13\oracle\axis_margin_oracle.py (its own arithmetic, "fixture quad"): e x (L + |(0, L + 1, 1)|).
-        (SweptDecision? A, SweptDecision? B, MemberDecision? C, double RefDelta, string Detail) S13TwoLink(string name, float e, float L, TriangleSoup partner)
+            var s = region.Samples.FirstOrDefault(x => reference ? x.Origin == MemberMotion.OriginReference : x.Origin is null);
+            if (s is null) return (false, "no such sample among " + string.Join(",", region.Samples.Select(x => x.Origin ?? "clip")));
+            var v = s.Soup.Vertices;
+            double[] got = [v.Min(p => p.X), v.Max(p => p.X), v.Min(p => p.Y), v.Max(p => p.Y), v.Min(p => p.Z), v.Max(p => p.Z)];
+            double[] want = [x0, x1, y0, y1, -2.035, 2.035];
+            bool ok = Enumerable.Range(0, 6).All(i => Math.Abs(got[i] - want[i]) <= 1e-3) && (!reference || s.Delta == 0);
+            return (ok, $"{s.AnimationId}@{F(s.Time)} delta {F(s.Delta)}: x {F(got[0])}..{F(got[1])}, y {F(got[2])}..{F(got[3])}, z {F(got[4])}..{F(got[5])}; "
+                      + $"expected x {F(x0)}..{F(x1)}, y {F(y0)}..{F(y1)}, z -2.035..2.035");
+        }
+        // one bone N1 (identity, zero translation), the slab on it; the scale in the skeleton's reference pose or in a clip
+        (bool Ok, string Detail) S14One(string name, Vector3 scale, bool clip)
         {
-            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N2", MrQuadX(0, L - 1, L + 1, -1, 1), false)], []);
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S14Slab(), false)], []);
+            if (!clip)
+                return S14Pose(nif, Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)], referenceScaleAxes: scale)),
+                               true, -34.035, 34.035, -47.18, -31.7);
+            var files = GraphFiles(name, [new FxState("Play", "clip", [$"{name}Anim.hkx"])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]);
+            files[$@"meshes\Lab\{name}Anim.hkx"] = SplineClip(ScaleBlock(1, 0x07, [scale.X, scale.Y, scale.Z]));
+            return S14Pose(nif, Files(files), false, -34.035, 34.035, -47.18, -31.7);
+        }
+        // 1 (controls, scale 1 everywhere, green before and after): the slab where the NIF puts it, x -34.035..34.035 (68.07 long),
+        // y -47.18..-31.7 (15.48).
+        Case(check, "S14-1a control: reference pose scale 1 on the slab's bone: the slab at x -34.035..34.035, y -47.18..-31.7", () => S14One("S14RefOne", Vector3.One, false));
+        Case(check, "S14-1b control: clip scale 1 on the slab's bone: the slab at x -34.035..34.035, y -47.18..-31.7", () => S14One("S14ClipOne", Vector3.One, true));
+        // 2: bone scale (2.4, 1.2, 3.0), in the skeleton (the run's SKL) and in the clip (CLP). Measured: the slab stays 68.07 long
+        // and 15.48 wide where the NIF puts it. Posed by the X number it would be 163.4 long (x -81.684..81.684, y -113.232..-76.08).
+        // Expected, literally: the control's box. On the tree before: the reference pose posed by X; the clip refused.
+        Case(check, "S14-1c reference pose scale (2.4, 1.2, 3.0): the slab stays 68.07 long at x -34.035..34.035, y -47.18..-31.7", () => S14One("S14RefBth", new Vector3(2.4f, 1.2f, 3f), false));
+        Case(check, "S14-1d clip scale (2.4, 1.2, 3.0), constant: the slab stays 68.07 long at x -34.035..34.035, y -47.18..-31.7", () => S14One("S14ClipBth", new Vector3(2.4f, 1.2f, 3f), true));
+        // 3: the vanilla fire pillar's own scale (1.5, 1.5, 2.0). Measured: 68.07 long (the X number gives 102.1).
+        Case(check, "S14-1e reference pose scale (1.5, 1.5, 2.0), the vanilla fire pillar's: the slab stays 68.07 long", () => S14One("S14RefVan", new Vector3(1.5f, 1.5f, 2f), false));
+        Case(check, "S14-1f clip scale (1.5, 1.5, 2.0), constant: the slab stays 68.07 long", () => S14One("S14ClipVan", new Vector3(1.5f, 1.5f, 2f), true));
+        // 4: mirrors (the run's NGX and NGY). Measured: nothing mirrored, nothing scaled; the slab stays on the -y side.
+        Case(check, "S14-1g reference pose scale (-2.4, 1.2, 3.0): nothing mirrored, nothing scaled", () => S14One("S14RefNgx", new Vector3(-2.4f, 1.2f, 3f), false));
+        Case(check, "S14-1h reference pose scale (2.4, -1.2, 3.0): nothing mirrored, nothing scaled", () => S14One("S14RefNgy", new Vector3(2.4f, -1.2f, 3f), false));
+        Case(check, "S14-1i clip scale (-2.4, 1.2, 3.0), constant: nothing mirrored, nothing scaled", () => S14One("S14ClipNgx", new Vector3(-2.4f, 1.2f, 3f), true));
+        // 5: an even scale on the slab's own bone (2 on every axis; the run's spout bone carries an even 0.2143 and its node reads 1).
+        Case(check, "S14-1j reference pose scale 2 on every axis: the slab stays 68.07 long", () => S14One("S14RefUni", new Vector3(2, 2, 2), false));
+        Case(check, "S14-1k clip scale 2 on every axis, constant: the slab stays 68.07 long", () => S14One("S14ClipUni", new Vector3(2, 2, 2), true));
+        // The chain: the skeleton's N1 (identity, zero translation, the parent scale given) and its child N2 (the offset and turn about
+        // z given, scale 1); the slab on N2; the NIF stores N2 at zero translation and no turn, so the child's place comes from the
+        // skeleton alone. Measured: the child node sits at its offset, unscaled, and its slab is 68.07 long: for the offset (60, 0, 0)
+        // turned 90 degrees the slab's y -47.18..-31.7 lands on x 60 + 31.7..60 + 47.18 = 91.7..107.18 with y -34.035..34.035. The node
+        // itself is read through NifMotion.NodeSweep at radius 0 (the reach rules' reading): its one transform's origin and scale.
+        (bool Ok, string Detail) S14Chain(string name, Vector3 parentScale, Vector3 offset, float degrees, double x0, double x1, double y0, double y1)
+        {
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N2", S14Slab(), false)], []);
             var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])],
-                                        skeleton: [("N1", Quaternion.Identity, Vector3.Zero), ("N2", Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2), new Vector3(L, 0, 0))],
-                                        referenceScaleByBone: [new Vector3(1, 1 + e, 1), Vector3.One]));
-            var model = MemberMotion.Read(nif, read, null);
-            if (model.Status != "moving") return (null, null, null, double.NaN, $"model {model.Status}: {model.Reason}");
-            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
-            if (region.Status != "built") return (null, null, null, double.NaN, $"region {region.Status}: {region.Reason}");
-            double refDelta = region.Samples.Where(s => s.Origin == MemberMotion.OriginReference).Select(s => s.Delta).DefaultIfEmpty(double.NaN).Max();
-            var a = SweptGeometry.Contact(region, partner, null, true);
-            var b = SweptGeometry.Contact(SweptGeometry.Build(nif, model.Motion, null, render, null, read), partner, null, true);
-            var pred = MemberPredicates.Contact(partner, null, true, render, new MemberCapture());
-            if (pred.Predicate is null) return (a, b, null, refDelta, $"predicate refused: {pred.Refusal}");
-            var c = MemberMotion.Decide(nif, model, render, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, new MemberSweep(), pred.Predicate, read);
-            return (a, b, c, refDelta, $"reference delta={F(refDelta)}; A {a.Decision} width {F(a.Width)} reason [{a.Reason}]; B {b.Decision} width {F(b.Width)} reason [{b.Reason}]; "
-                                       + $"C {c.Decision} width {F(c.Width)} reason [{c.Reason}]");
+                                        skeleton: [("N1", Quaternion.Identity, Vector3.Zero), ("N2", Quaternion.CreateFromAxisAngle(Vector3.UnitZ, degrees * MathF.PI / 180), offset)],
+                                        referenceScaleByBone: [parentScale, Vector3.One]));
+            var (ok, detail) = S14Pose(nif, read, true, x0, x1, y0, y1);
+            var sweep = NifMotion.NodeSweep(nif, S6cRead(nif, read, false), read, "N2", 0);
+            if (sweep is null) return (false, detail + "; NodeSweep returned null");
+            bool node = sweep.Value.Xf.Count > 0 && sweep.Value.Xf.All(x => Vector3.Distance(x.T, offset) <= 1e-4f && x.S == 1f);
+            return (ok && node, detail + $"; child node at {string.Join(" ", sweep.Value.Xf.Select(x => $"({F(x.T.X)}, {F(x.T.Y)}, {F(x.T.Z)}) scale {F(x.S)}"))}, expected ({F(offset.X)}, {F(offset.Y)}, {F(offset.Z)}) scale 1");
         }
-        // 6: e = 1, L = 10. The X pose is the quad x -1..1 in the plane y = 0; the model-axes pose is x -12..-8. The cube of half 0.5
-        // at (-10, 0, 0) sits in the middle of the model-axes pose, 8.5 u from the X pose. On the tree before: the margin is the
-        // per-bone bound alone, 1 x |(1, 0, 1)| = 1.4142 u, so never. Expected, literally, on all three routes: cannot_tell, the
-        // reference delta 1 x (10 + sqrt(122)) = 21.04536101718726 (the oracle's figure; 1e-6 relative for the float radius).
-        Case(check, "S13-6 (CB2-3) Codex's two-link case, e = 1, L = 10, the cube at (-10, 0, 0) only the model-axes pose reaches: cannot_tell, margin 21.0454, not never", () =>
-        {
-            var r = S13TwoLink("S13TwoLink", 1f, 10f, Cube(-10, 0, 0, 0.5f));
-            const double want = 21.04536101718726;
-            return (r.A?.Decision == "cannot_tell" && r.B?.Decision == "cannot_tell" && r.C?.Decision == "cannot_tell" && Math.Abs(r.RefDelta - want) <= 1e-6 * want,
-                    r.Detail + $"; oracle {F(want)}");
-        });
-        // 7: e = 2^-20, L = 1024. The X pose's low edge is at x -1; the model-axes pose's is at 1024 - (1 + 2^-20) x 1025 = -1.0009775.
-        // The partner, a solid box x -2..-1.0005, y and z -0.5..0.5, holds that edge by 0.00048 u (within 0.0009 u of the model-axes
-        // pose) and stops 0.0005 u short of the X pose. On the tree before: the margin is 2^-20 x sqrt(2) = 0.0000013 u, so never.
-        // Expected, literally, on all three routes: cannot_tell, the reference delta 2^-20 x (1024 + sqrt(1025^2 + 1)) =
-        // 0.0019540791395232793 (the oracle's figure; 1e-6 relative).
-        Case(check, "S13-7 (CB2-3) the two-link case at e = 2^-20, L = 1024, a box 0.0005 u short of the X pose that the model-axes pose enters: cannot_tell, margin 0.0019541, not never", () =>
-        {
-            var r = S13TwoLink("S13TwoLinkTiny", 9.5367431640625e-07f, 1024f, Box(-2f, -0.5f, -0.5f, -1.0005f, 0.5f, 0.5f));
-            const double want = 0.0019540791395232793;
-            return (r.A?.Decision == "cannot_tell" && r.B?.Decision == "cannot_tell" && r.C?.Decision == "cannot_tell" && Math.Abs(r.RefDelta - want) <= 1e-6 * want,
-                    r.Detail + $"; oracle {F(want)}");
-        });
-        // 8 (control, the same before and after): 6's fixture, the cube at (-40, 0, 0), 38.5 u from the X pose and beyond either
-        // margin (1.4142 before, 21.0454 after). Expected, literally, on all three routes: never.
-        Case(check, "S13-8 control: the two-link case, e = 1, L = 10, the cube far away at (-40, 0, 0): never on all three routes", () =>
-        {
-            var r = S13TwoLink("S13TwoLinkFar", 1f, 10f, Cube(-40, 0, 0, 0.5f));
-            return (r.A?.Decision == "never" && r.B?.Decision == "never" && r.C?.Decision == "never", r.Detail);
-        });
-        // The two blend sites, on 6's chain with N2 stored where the skeleton poses it (a quarter turn about z at (10, 0, 0)), so
-        // the stored pose of the quad is the X pose (x -1..1 in the plane y = 0); a sequence "Turn" holds N1 at its stored pose and
-        // the graph blends it with the reference pose (S6b-1e's and S6c-2b's graph). At full weight on the reference pose the
-        // model-axes reading puts the quad at x -12..-8.
-        (byte[] Nif, Func<string, byte[]?> Read) S13TwoLinkBlend(string name)
-        {
-            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
-            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N2", MrQuadX(0, 9, 11, -1, 1), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)],
-                               n2Translation: new Vector3(10, 0, 0), n2Stored: turn);
-            var read = Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"]), new FxState("Idle", "reference", [])],
-                                        skeleton: [("N1", Quaternion.Identity, Vector3.Zero), ("N2", turn, new Vector3(10, 0, 0))],
-                                        referenceScaleByBone: [new Vector3(1, 2, 1), Vector3.One]));
-            return (nif, read);
-        }
-        // 9: the blend box (NifMotion.BlendBox, the reach region's blend envelope). On the tree before it grows the stored quad by
-        // the per-bone bound alone, 1 x |(1, 0, 1)| = 1.4142: least x about -2.41. Expected, literally: box min x <= -12.
-        Case(check, "S13-9 (CB2-3) the blend box of the two-link chain's stored pose and its reference pose (1, 2, 1): reaches the model-axes pose's x -12", () =>
-        {
-            var (nif, read) = S13TwoLinkBlend("S13TwoLinkBox");
-            var model = MemberMotion.Read(nif, read, null);
-            if (model.Status != "moving") return (false, $"{model.Status}: {model.Reason}");
-            var (box, label, why) = NifMotion.BlendBox(nif, model.Motion, read, 0.5f);
-            string kind = label == NifMotion.BlendChordLabel ? "chord" : label == NifMotion.BlendProductLabel ? "product" : "none";
-            return (why is null && !box.IsEmpty && box.Min.X <= -12,
-                    $"{kind} box min ({F(box.Min.X)}, {F(box.Min.Y)}, {F(box.Min.Z)}) max ({F(box.Max.X)}, {F(box.Max.Y)}, {F(box.Max.Z)}), refusal={why}");
-        });
-        // 10: the member blend cells (MixCell), entered as S6c-2b. The point cell at weight 1 is the reference pose posed by X: its
-        // delta must be the margin of 6, 21.04536101718726 (before: 1.4142). The cell over weights [0.5, 1] is posed at 0.5, where
-        // posing by X leaves the quad at x -1..1, while the model-axes reading at weight 1 moves its vertex (0, 11, z) by 11 u to
-        // x -12: its delta must reach 11 (before: about 1.41). Expected, literally: point delta >= 21.04536101718726 (1e-6 relative),
-        // cell delta >= 11.
-        Case(check, "S13-10 (CB2-3) member blend of the two-link chain with its reference leaf (1, 2, 1): point cell at weight 1 delta 21.0454; cell [0.5, 1] delta >= 11", () =>
-        {
-            var (nif, read) = S13TwoLinkBlend("S13TwoLinkMix");
-            var model = MemberMotion.Read(nif, read, null);
-            if (model.Status != "moving") return (false, ShowMM(model));
-            var r = MemberMotion.ReadingOf(nif, model, read);
-            var fam = r.Blends.FirstOrDefault(f => f.Interp == "nlerp" && f.Kind == MemberMotion.KindBlend);
-            if (fam is null) return (false, "no nlerp transition family");
-            var leaves = fam.Leaves;
-            if (fam.Root is not MixMix mix || leaves.Count != 2 || fam.Dims.Count != 2 || leaves[0].Dim != 0 || leaves[1].Dim != -1 || mix.WDim != 1
-                || leaves[1].Source?.Animation.Id.StartsWith("ref:", StringComparison.Ordinal) != true)
-                return (false, $"family layout differs from the fixture's: dims={fam.Dims.Count}, leaves={leaves.Count}, second leaf={leaves.ElementAtOrDefault(1)?.Source?.Animation.Id}");
-            MixFamily Narrow(double wLo, double wHi) => new()
-            {
-                Root = fam.Root, Dims = [(true, 0, 0), (false, wLo, wHi)], Interp = fam.Interp, Kind = fam.Kind, Label = fam.Label,
-                Name = fam.Name, Blender = fam.Blender, Leaves = fam.Leaves, Nodes = fam.Nodes,
-            };
-            var ctx = MemberCtx.Of(model, r, render);
-            var point = MixCell.Initial(ctx, Narrow(1, 1)).ToList();
-            var span = MixCell.Initial(ctx, Narrow(0.5, 1)).ToList();
-            if (point.Count != 1 || span.Count != 1) return (false, $"cells: point {point.Count}, span {span.Count}");
-            const double want = 21.04536101718726;
-            return (point[0].Delta >= want * (1 - 1e-6) && span[0].Delta >= 11,
-                    $"point cell delta={F(point[0].Delta)} (oracle {F(want)}), cell [0.5, 1] delta={F(span[0].Delta)} (needs 11)");
-        });
+        Case(check, "S14-2a control: parent scale 1, child offset (60, 0, 0) turned 90 degrees: child at (60, 0, 0), slab at x 91.7..107.18", () =>
+            S14Chain("S14ChainOne", Vector3.One, new Vector3(60, 0, 0), 90, 91.7, 107.18, -34.035, 34.035));
+        // CH1: parent (1.5, 2.5, 0.75). Measured: child at (60, 0, 0), slab x 91..107, 68 long (the X number, matrix composition and
+        // both Havok readings put the child at 90 or more and the slab at x 137.6 or beyond).
+        Case(check, "S14-2b (CH1) parent scale (1.5, 2.5, 0.75), child offset (60, 0, 0) turned 90 degrees: child at (60, 0, 0), slab at x 91.7..107.18, 68.07 long", () =>
+            S14Chain("S14ChainCh1", new Vector3(1.5f, 2.5f, 0.75f), new Vector3(60, 0, 0), 90, 91.7, 107.18, -34.035, 34.035));
+        // CH2: the same parent, child offset (0, 60, 0) turned 180 degrees. Measured: child at (0, 60, 0), slab y 92..107: the slab's
+        // y -47.18..-31.7 lands on y 60 + 31.7..60 + 47.18 with x -34.035..34.035.
+        Case(check, "S14-2c (CH2) parent scale (1.5, 2.5, 0.75), child offset (0, 60, 0) turned 180 degrees: child at (0, 60, 0), slab at y 91.7..107.18", () =>
+            S14Chain("S14ChainCh2", new Vector3(1.5f, 2.5f, 0.75f), new Vector3(0, 60, 0), 180, -34.035, 34.035, 91.7, 107.18));
+        // C1U: parent 2 on every axis. Measured: child at (60, 0, 0), not (120, 0, 0); slab x 91..107 (not 183.4..214.4).
+        Case(check, "S14-2d (C1U) parent scale 2 on every axis, child offset (60, 0, 0) turned 90 degrees: child at (60, 0, 0), not (120, 0, 0)", () =>
+            S14Chain("S14ChainC1u", new Vector3(2, 2, 2), new Vector3(60, 0, 0), 90, 91.7, 107.18, -34.035, 34.035));
 
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
@@ -1664,59 +1602,64 @@ static partial class MotionProof
             var (meets, r, detail) = S12Reach(nif, S12Clip(name, SplineClip(RotationBlock([0, 0, 1, 1], [Quaternion.Identity, turn]))), S12Cube(0, 50, 0, 0.5f));
             return (meets && r.Status == "uncertified", detail);
         });
-        // 1c scaled: the clip translates N1 x 0 -> 100 at scale 2 on every axis (ScaleBlock, static words 2, 2, 2). Sparks on N1: the
-        // emitter cube is half 2 and the particle travel doubles, 2 x 11.41421 = 22.82843, so the particles reach y 24.82843 at every
-        // x on the sweep. The partner, a cube of half 0.5 at (50, 20, 0) (y 19.5..20.5), is reached only with the doubled travel (the
-        // travel at scale 1 reaches y 12.41421). Expected, literally: met, uncertified. Unfixed: never.
-        Case(check, "S12-1c particles on a bone a Havok clip scales 2x: the doubled travel reaches the partner at (50, 20, 0), met, not never", () =>
+        // 1c to 1f were written for a bone's Havok scale multiplying the emitter and the particle travel. Corrected in chunk S14
+        // (2026-12-11) to the rule measured in game: the scale a clip or a reference pose stores on a bone is not applied
+        // (HavokBonePose), so the system keeps the NIF node's own scale, 1: the emitter cube is half 1 and the travel 11.41421, and
+        // the particles reach 12.41421 from the emitter's node along each axis. Each case reads two partners: one the unscaled
+        // particles hold (met) and the old one, which only a scaled system reached (now not met).
+        // 1c: the clip translates N1 x 0 -> 100 at scale 2 on every axis (ScaleBlock, static words 2, 2, 2). Sparks on N1: the
+        // particles reach y 12.41421 at every x on the sweep. Expected, literally: the cube of half 0.5 at (50, 11, 0) (y 10.5..11.5)
+        // met, uncertified; the cube at (50, 20, 0) (y 19.5..20.5, 7.08 u beyond) not met (S12 to S13: met, by a travel of 22.82843).
+        Case(check, "S12-1c particles on a bone a Havok clip scales 2x: the travel is not doubled, (50, 11, 0) met, (50, 20, 0) not met", () =>
         {
             const string name = "S12Scale";
             var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1");
-            var (meets, r, detail) = S12Reach(nif, S12Clip(name, SplineClip(ScaleBlock(1, 0x07, [2f, 2f, 2f]))), S12Cube(50, 20, 0, 0.5f));
-            return (meets && r.Status == "uncertified", detail);
+            var read = S12Clip(name, SplineClip(ScaleBlock(1, 0x07, [2f, 2f, 2f])));
+            var (near, r, detail) = S12Reach(nif, read, S12Cube(50, 11, 0, 0.5f));
+            var (far, _, farDetail) = S12Reach(nif, read, S12Cube(50, 20, 0, 0.5f));
+            return (near && !far && r.Status == "uncertified", detail + "; " + farDetail);
         });
-        // 1d reference pose (1, 2, 1): one behaviour state, the reference pose of the skeleton's one bone N1 at that per-axis scale;
-        // Sparks on N2, stored at (0, 10, 0) in N1's frame. The file's pose puts the emitter at y 20, its cube y 18..22 (Y scale 2), and
-        // the particles' y travel at 2 x 11.41421: they reach y 22 + 22.82843 = 44.82843. The partner, a cube of half 0.1 at
-        // (0, 44.6, 0) (y 44.5..44.7; review RS12-4, chunk S12b: at (0, 44.5, 0) half 0.25 the frame scale held at 1 still reached it,
-        // y 44.40, so the axis spread went untested), lies inside that. The stored pose reaches y 22.41421; the frame scale held at 1
-        // (S12's "scale" arm) y 44.40. Expected, literally: met, uncertified. Unfixed: never.
-        Case(check, "S12-1d particles under a reference pose scaled (1, 2, 1): the file pose reaches the partner at (0, 44.6, 0), met, not never", () =>
+        // 1d: one behaviour state, the reference pose of the skeleton's one bone N1 at scale (1, 2, 1); Sparks on N2, stored at
+        // (0, 10, 0) in N1's frame. The emitter stays at y 10, its cube y 9..11, and the particles reach y 22.41421. Expected,
+        // literally: the cube of half 0.1 at (0, 22, 0) (y 21.9..22.1) met, uncertified; the cube of half 0.1 at (0, 44.6, 0)
+        // (y 44.5..44.7, 22.09 u beyond) not met (S12 to S13: met, the emitter drawn at y 20 with twice the travel).
+        Case(check, "S12-1d particles under a reference pose scaled (1, 2, 1): the emitter stays at y 10, (0, 22, 0) met, (0, 44.6, 0) not met", () =>
         {
             const string name = "S12Ref";
             var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], [], n2Translation: new Vector3(0, 10, 0)), "N2");
             var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)],
                                         referenceScaleAxes: new Vector3(1, 2, 1)));
-            var (meets, r, detail) = S12Reach(nif, read, S12Cube(0, 44.6f, 0, 0.1f));
-            return (meets && r.Status == "uncertified", detail);
+            var (near, r, detail) = S12Reach(nif, read, S12Cube(0, 22, 0, 0.1f));
+            var (far, _, farDetail) = S12Reach(nif, read, S12Cube(0, 44.6f, 0, 0.1f));
+            return (near && !far && r.Status == "uncertified", detail + "; " + farDetail);
         });
-        // 1e blend: two states, a sequence "Turn" holding N1 at its stored pose (scale 1) and the reference pose at scale 3 on every axis;
-        // the graph blends them, so NodeSweep takes its blend branch, whose transforms all carry scale 1. Sparks on N1. At full weight
-        // on the reference pose the emitter cube is half 3 and the travel 3 x 11.41421 = 34.24264: the particles reach y 37.24264. The
-        // partner, a cube of half 0.5 at (0, 33, 0), lies inside that. At scale 1 the blend reach is the blended emitter box (half at
-        // most 3 + 2 sqrt 3 = 6.46) grown by the sphere of the offset corner, sqrt 3 x 11.41421 = 19.77: y 26.23, short of 32.5.
-        // Expected, literally: met, uncertified. Unfixed: never.
-        Case(check, "S12-1e particles on a bone the graph blends with a reference pose at scale 3: the partner at (0, 33, 0) is met, not never", () =>
+        // 1e: two states, a sequence "Turn" holding N1 at its stored pose and the reference pose at scale 3 on every axis; the graph
+        // blends them, so NodeSweep takes its blend branch. Sparks on N1. Both leaves pose the bone alike at scale 1: the emitter cube
+        // is half 1, and the blend reach grows it by the sphere of the offset corner, sqrt 3 x 11.41421 = 19.77, to y 20.77.
+        // Expected, literally: the cube of half 0.5 at (0, 11, 0) met, uncertified; the cube of half 0.5 at (0, 33, 0) (y 32.5..33.5,
+        // 11.73 u beyond) not met (S12 to S13: met, the emitter cube drawn at half 3 with three times the travel).
+        Case(check, "S12-1e particles on a bone the graph blends with a reference pose at scale 3: (0, 11, 0) met, (0, 33, 0) not met", () =>
         {
             const string name = "S12Blend";
             var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], [("Turn", [new FxKeys("N1", 0, 0)], CycleType.CYCLE_CLAMP)]), "N1");
             var read = Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"]), new FxState("Idle", "reference", [])],
                                         skeleton: [("N1", Quaternion.Identity, Vector3.Zero)], referenceScaleAxes: new Vector3(3, 3, 3)));
-            var (meets, r, detail) = S12Reach(nif, read, S12Cube(0, 33, 0, 0.5f));
-            return (meets && r.Status == "uncertified", detail);
+            var (near, r, detail) = S12Reach(nif, read, S12Cube(0, 11, 0, 0.5f));
+            var (far, _, farDetail) = S12Reach(nif, read, S12Cube(0, 33, 0, 0.5f));
+            return (near && !far && r.Status == "uncertified", detail + "; " + farDetail);
         });
-        // 1f reference pose at scale 2 on every axis, alone: one transform (the pose at scale 2) with no widen, which is not the stored
-        // pose (scale 1). Sparks on N1: the emitter cube is half 2 and the travel 22.82843, so the particles reach y 24.82843; the partner,
-        // a cube of half 0.5 at (0, 20, 0), lies inside that (the stored pose reaches y 12.41421). Expected, literally: met, uncertified.
-        // Unfixed: never; with the motion sources read but one unwidened transform taken as the stored pose: never.
-        Case(check, "S12-1f particles under a reference pose at scale 2 on every axis (one transform, no widen): the partner at (0, 20, 0) is met, not never", () =>
+        // 1f: the reference pose at scale 2 on every axis, alone. Sparks on N1: the particles reach y 12.41421. Expected, literally:
+        // the cube of half 0.5 at (0, 11, 0) met, uncertified; the cube of half 0.5 at (0, 20, 0) (y 19.5..20.5, 7.08 u beyond) not
+        // met (S12 to S13: met, by a travel of 22.82843).
+        Case(check, "S12-1f particles under a reference pose at scale 2 on every axis: (0, 11, 0) met, (0, 20, 0) not met", () =>
         {
             const string name = "S12RefUni";
             var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1");
             var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)],
                                         referenceScaleAxes: new Vector3(2, 2, 2)));
-            var (meets, r, detail) = S12Reach(nif, read, S12Cube(0, 20, 0, 0.5f));
-            return (meets && r.Status == "uncertified", detail);
+            var (near, r, detail) = S12Reach(nif, read, S12Cube(0, 11, 0, 0.5f));
+            var (far, _, farDetail) = S12Reach(nif, read, S12Cube(0, 20, 0, 0.5f));
+            return (near && !far && r.Status == "uncertified", detail + "; " + farDetail);
         });
         // Review RS12-3 (chunk S12b, 2026-12-11): a Static base may never run its graph, so its region holds the stored pose as well as
         // every graph pose (StaticGraphLabel); the particle part must hold the stored pose too. Fixture: 1a's mesh and Sparks on N1 (stored

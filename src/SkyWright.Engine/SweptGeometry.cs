@@ -80,7 +80,11 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v9 (2026-12-11): that bound holds either way a scale by axis can compose down a chain, each bone's in
     // its own frame or Havok's product by component in model axes; which of the two Skyrim draws is not established, so the bound is
     // the larger of the two (AxisScaleBound, ModelAxesBound; Codex batch 2, CB2-3).
-    public const string PolicyVersion = "swept_sampled_certified_v9";
+    // swept_sampled_certified_v10 (2026-12-11): a bone a behaviour graph drives keeps the NIF node's own scale; the scale a clip or
+    // a skeleton's reference pose stores on it is not applied (nif_motion_v9, measured in game). A clip scaled by axis is sampled,
+    // not refused (v5), and a reference-pose sample is an exact pose again: no bound for a scale by axis, a witness where it
+    // crosses, inner volume where it is solid (v7 to v9 are gone).
+    public const string PolicyVersion = "swept_sampled_certified_v10";
 
     /// <summary>Why a pair is cannot_tell when the only pose that crosses the partner is one posed by X where the skeleton's
     /// scale differs by axis (the one sentence, for SweptGeometry.Contact and MemberMotion.Decide).</summary>

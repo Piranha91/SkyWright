@@ -112,7 +112,11 @@ public static partial class MemberMotion
     // member_motion_v9 (2026-12-11): the bound of posing by X holds either way a scale by axis can compose down a chain (each bone's
     // in its own frame, or Havok's product by component in model axes; which one Skyrim draws is not established): a reference-pose
     // cell and a blend cell with a reference-pose leaf carry the larger of the two (SweptGeometry.ModelAxesBound; CB2-3).
-    public const string PolicyVersion = "member_motion_v9";
+    // member_motion_v10 (2026-12-11): a bone a behaviour graph drives keeps the NIF node's own scale; the scale a clip or a
+    // skeleton's reference pose stores on it is not applied (nif_motion_v9, measured in game). A clip scaled by axis is read, not
+    // refused (v5), and a reference-pose cell or a blend with a reference-pose leaf is exact again: no bound for a scale by axis,
+    // a witness where its pose crosses (v7 to v9 are gone).
+    public const string PolicyVersion = "member_motion_v10";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

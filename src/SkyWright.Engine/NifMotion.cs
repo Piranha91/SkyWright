@@ -189,6 +189,18 @@ internal sealed class NifKeySource : MotionSource
     }
 }
 
+/// <summary>THE POSE OF A HAVOK-DRIVEN BONE, the one owner of the rule for clips, reference poses and every blend of them.
+/// Measured in the running game (SkyrimSE 1.7.104, 2026-12-11, run folder 2026-12-11-bone-scale-rule):
+/// the scale a skeleton's reference pose or a clip stores on a bone is not applied, even or uneven, positive or negative. The node
+/// takes the pose's translation and rotation and keeps the NIF node's own scale; nodes then compose as ordinary NIF transforms, so
+/// a parent's bone scale multiplies neither the child's offset nor its part, and collision on the node moves with it unscaled.
+/// Shown for constant scales, on an animated activator's rigid parts and on one actor's bone nodes. Placed by the same rule and
+/// not separately measured: a scale on the root bone, a negative z, a negative number inside a chain.</summary>
+internal static class HavokBonePose
+{
+    public static NodeXf Local(HavokTrackSample pose, NodeXf stored) => new(NifMotionKeys.QuaternionRows(pose.Rotation), stored.S, pose.Translation);
+}
+
 /// <summary>A decoded Havok clip driving NIF nodes by the skeleton's bone names.</summary>
 internal sealed class ClipSource : MotionSource
 {
@@ -196,17 +208,17 @@ internal sealed class ClipSource : MotionSource
     public readonly Dictionary<string, int> Track = new(StringComparer.Ordinal);   // NIF node name -> track
     public override IReadOnlyCollection<string> Nodes => Track.Keys;
 
-    public override NodeXf Local(string node, NodeXf stored, float t)
-    {
-        if (!Track.TryGetValue(node, out int k)) return stored;
-        var s = Clip.Sample(k, t);
-        return new NodeXf(NifMotionKeys.QuaternionRows(s.Rotation), s.Scale.X, s.Translation);
-    }
+    public override NodeXf Local(string node, NodeXf stored, float t) =>
+        Track.TryGetValue(node, out int k) ? HavokBonePose.Local(Clip.Sample(k, t), stored) : stored;
 
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1)
     {
         if (!Track.TryGetValue(node, out int k)) return (0, 0, 0);
         var b = Clip.Bound(k, t0, t1);
+        // The scale term is slack, not motion: the track's scale is not applied (HavokBonePose). For a constant scale it is the
+        // track's evaluation margin alone (7.9e-6 at scale 1). It stays because the blend envelope picks its bound by it
+        // (NifMotionBlend.Envelope takes the chord bound with a scale range for every node a clip drives); dropping it moves those
+        // nodes to the other bound, which is a change of its own.
         return (b.Translation, b.Angle, b.Scale);
     }
 
@@ -219,12 +231,9 @@ internal sealed class RefPoseSource : MotionSource
     public readonly Dictionary<string, HavokTrackSample> Pose = new(StringComparer.Ordinal);
     public override IReadOnlyCollection<string> Nodes => Pose.Keys;
     public override NodeXf Local(string node, NodeXf stored, float t) =>
-        Pose.TryGetValue(node, out var s) ? new NodeXf(NifMotionKeys.QuaternionRows(s.Rotation), s.Scale.X, s.Translation) : stored;
+        Pose.TryGetValue(node, out var s) ? HavokBonePose.Local(s, stored) : stored;
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1) => (0, 0, 0);
     public override IEnumerable<float> KeyTimes() => new[] { 0f };
-    // posed by Scale.X; the file's other axes may differ (by rounding on 13 of the 20 census skeletons): the bounds carry the spread
-    public override double AxisSpread(string node) =>
-        Pose.TryGetValue(node, out var s) ? (double)MathF.Max(s.Scale.X, MathF.Max(s.Scale.Y, s.Scale.Z)) - MathF.Min(s.Scale.X, MathF.Min(s.Scale.Y, s.Scale.Z)) : 0;
 }
 
 /// <summary>Everything parsed once per mesh: shapes, vertices, triangles, materials, skins, and the animation sources.</summary>
@@ -320,7 +329,10 @@ public static partial class NifMotion
     // instead of skipped (review RS12-1, RS6c-4; chunk S12b).
     // nif_motion_v8 (2026-12-11): a keyed NiTransformInterpolator a behaviour graph plays whose own value sets a channel it has no keys
     // for away from the node's stored local is refused by name (review RS12b-2, chunk S12c).
-    public const string PolicyVersion = "nif_motion_v8";
+    // nif_motion_v9 (2026-12-11): a bone a behaviour graph drives (a clip or a skeleton's reference pose) is posed by the pose's
+    // translation and rotation and keeps the NIF node's own scale: the game does not apply a Havok bone's scale (HavokBonePose,
+    // measured in game). A clip whose scale differs by axis is posed, no longer refused (v4's refusal is gone).
+    public const string PolicyVersion = "nif_motion_v9";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -752,8 +764,6 @@ public static partial class NifMotion
                 if (sk is null || bi < 0 || bi >= sk.Bones.Count) return $"clip '{path}' track {k} maps to no skeleton bone";
                 string bone = sk.Bones[bi];
                 if (!rig.NodeByName.ContainsKey(bone)) return $"clip track bone '{bone}' has no NIF node";
-                // ClipSource poses one scale per node (Scale.X): a scale that differs by axis is refused, not posed (swept finding 6)
-                if (clip.NonUniformScale(k) is { } aniso) return aniso.Sentence(path, bone);
                 src.Track[bone] = k;
             }
             rig.Sources[src.Animation.Id] = src;
