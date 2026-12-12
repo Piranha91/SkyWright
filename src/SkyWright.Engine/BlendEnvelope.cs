@@ -296,6 +296,8 @@ public static class BlendEnvelope
     internal static Aabb ProductBoxSound(IReadOnlyList<BlendFamily> chain, IReadOnlyList<float>? scales, Vector3 point, float delta)
     {
         int n = chain.Count;
+        // an empty chain (the leaf is the NIF root) moves nothing: the point's own box, as the float box gives (S15-2d)
+        if (n == 0) return Aabb.Empty.Add(point);
         var q0 = new Qd[n]; var t0 = new V3d[n]; var axis = new V3d[n]; var lo = new double[n]; var hi = new double[n];
         var kind = new int[n]; var slack = new double[n]; var chord = new double[n];   // kind: 0 fixed, 1 rotation, 2 translation
         double c = 1;

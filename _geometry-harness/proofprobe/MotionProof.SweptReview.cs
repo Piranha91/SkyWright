@@ -2171,6 +2171,44 @@ static partial class MotionProof
             return (!meets && r.Status == "uncertified", detail);
         });
 
+        // Review RS15-20 (chunk S15-2d, 2026-12-12): a skin bone that names the NIF root. NifMotion.ChainBox's chain from the root's
+        // child down to the root is empty, and since S15-2a it called the product box in double with no guard for that, which
+        // indexed its per-link arrays with n = 0 and threw past MeshReach (it catches only its own refusals). Fixture: 7a's blended
+        // chain (ChainNif's root -> N1 -> N2, "Part" on N1 the quad in y = 0 from x 99 to 101, two sequence states holding N1 at +30
+        // and -30 degrees about Z, so the graph blends: a product box), plus a pre-SSE skinned quad "Hull" under the root, x -50 to
+        // -40, y -1 to 1, z 0, every vertex weighted 1 to one skin bone, the root, skin transform identity. Hull never moves.
+        // Entered as S15-2c: MeshReach.OfModel and MeshReach.Meets under the reach rules the detectors pass, on bytes made by the
+        // fixture writers (a made mesh and graph, not a game file). Expected, literally: the partner, a cube of half 0.5 at
+        // (-45, 0, 0) on the hull, is met; the region is uncertified and labelled with the product blend label.
+        Case(check, "S15-2e a skin bone that is the NIF root under a blended graph: no exception, the hull's partner at (-45, 0, 0) is met", () =>
+        {
+            const string name = "S15RootBone";
+            var f = Load(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", MrQuadY0(99, 101, -1, 1), false)],
+                                  [("SeqA", [new FxKeys("N1", 30, 30)], CycleType.CYCLE_CLAMP), ("SeqB", [new FxKeys("N1", -30, -30)], CycleType.CYCLE_CLAMP)]));
+            var root = f.GetRootNodes().First();
+            var verts = new List<Vector3> { new(-50, -1, 0), new(-50, 1, 0), new(-40, -1, 0), new(-40, 1, 0) };
+            var hull = new NiTriShape { Name = new NiStringRef("Hull"), Flags_ui = 0xE, Scale = 1f };
+            hull.DataRef = new(f.AddBlock(new NiTriShapeData { Vertices = verts, HasVertices = true, Triangles = new List<Triangle> { new(0, 2, 1), new(1, 2, 3) } }));
+            root.Children.AddBlockRef(f.AddBlock(hull));
+            var data = new NiSkinData
+            {
+                SkinTransform = new NiTransform { Rotation = Identity33(), Scale = 1, Translation = Vector3.Zero }, HasVertexWeights = true, NumBones = 1,
+                BoneList = new List<BoneData>
+                {
+                    new() { SkinTransform = new NiTransform { Rotation = Identity33(), Scale = 1, Translation = Vector3.Zero },
+                            VertexWeights = new List<BoneVertData> { new() { Index = 0, Weight = 1 }, new() { Index = 1, Weight = 1 }, new() { Index = 2, Weight = 1 }, new() { Index = 3, Weight = 1 } }, NumVertices = 4 },
+                },
+            };
+            var inst = new NiSkinInstance { Data = new(f.AddBlock(data)), SkeletonRoot = new(f.Blocks.IndexOf(root)), NumBones = 1 };
+            inst.Bones ??= new();
+            inst.Bones.AddBlockRef(f.Blocks.IndexOf(root));
+            hull.SkinInstanceRef = new(f.AddBlock(inst));
+            var nif = Save(f, "S15-2e root skin bone");
+            var read = Files(GraphFiles(name, [new FxState("A", "sequence", ["SeqA"]), new FxState("B", "sequence", ["SeqB"])]));
+            var (meets, r, detail) = S12Reach(nif, read, S12Cube(-45, 0, 0, 0.5f));
+            return (meets && r.Status == "uncertified" && r.Labels.Contains(NifMotion.BlendProductLabel), detail + "; labels [" + string.Join(" | ", r.Labels) + "]");
+        });
+
         // Review RS12-6 (chunk S12b, 2026-12-11): ParticleReach.ScaleUnknown is reached when the moving chain's scale bound is not finite.
         // Fixture: 1a's mesh, graph and clip with N1's stored scale NaN (a malformed file; the key readers refuse a non-finite key, but
         // the stored scale is not checked before the particle model reads it). Expected, literally: refused with that sentence.

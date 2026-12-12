@@ -254,6 +254,15 @@ static partial class MotionProof
             var b = BlendEnvelope.ProductBox(chain, new Vector3(1.5f, 0, 0), 0.5f);
             return (b.Min.X <= 1.5f && b.Max.X <= 2.000001f, B3b(b));
         });
+        // BE12 (S15-2d, review RS15-20): an empty chain, as NifMotion.ChainBox passes when the leaf is the NIF root (a shape that
+        // is the root, or a skin bone that names it): no link moves the point. ChainBox calls the product box in double directly,
+        // with an empty scale list. Expected, literally: the point's own box (1.5, -2, 3)..(1.5, -2, 3), what ProductBox gave such
+        // a chain before S15-2. Rejects indexing the per-link arrays with n = 0 (an exception) and any growth of the point.
+        Case(check, "part3b K-BE12: product box in double on an empty chain: the point's own box (1.5, -2, 3)", () =>
+        {
+            var b = BlendEnvelope.ProductBoxSound(Array.Empty<BlendFamily>(), Array.Empty<float>(), new Vector3(1.5f, -2f, 3f), 0.5f);
+            return (b.Min.X == 1.5f && b.Min.Y == -2f && b.Min.Z == 3f && b.Max.X == 1.5f && b.Max.Y == -2f && b.Max.Z == 3f, B3b(b));
+        });
         // BE9 to BE11 (S15-2b, Codex batch 3 C18 (a) and the design note's two directed cases): Family accepts poses that are
         // only near a family, so the product box must hold what such a pose, or a blend of such poses, reaches. Each case gives
         // Family its poses and ProductBox the family it returns (no reader stands before them).
