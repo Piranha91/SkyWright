@@ -198,15 +198,21 @@ internal static class HavokBonePose
 {
     public static NodeXf Local(HavokTrackSample pose, NodeXf stored) => new(NifMotionKeys.QuaternionRows(pose.Rotation), stored.S, pose.Translation);
 
+    /// <summary>How far a driven node's own scale may sit from 1 and still count as 1 for <see cref="OwnScaleRefusal"/>: float
+    /// rounding of 1 (about 8 float steps; vanilla Dwemer lexicon stands store 1 to 4 steps from 1, which NifSkope shows as 1). At
+    /// 100 units it moves a part 1e-4 units. A rounding allowance, not a measured threshold: no scale near 1 was tested in game.</summary>
+    public const double OwnScaleRounding = 1e-6;
+
     /// <summary>A HAVOK-DRIVEN BONE WHOSE NIF NODE HAS ITS OWN SCALE: the one owner of the test and of its sentence. The rule above
     /// was measured on nodes whose own scale is 1; whether the game keeps another scale on a node its behaviour graph moves has not
-    /// been checked, so the reader refuses such a mesh, with no placement and no bound. Null when the node's own scale is exactly
-    /// 1, or the node is the NIF's root (its transform is the placement's and is left out of the model). A scale that is not a
-    /// finite number is a malformed file, not this question: it is left to the checks that meet it (ParticleReach.ScaleUnknown).</summary>
+    /// been checked, so the reader refuses such a mesh, with no placement and no bound. Null when the node's own scale is 1 within
+    /// <see cref="OwnScaleRounding"/> (the node is then posed with the NIF's own number, unchanged), or the node is the NIF's root
+    /// (its transform is the placement's and is left out of the model). A scale that is not a finite number is a malformed file,
+    /// not this question: it is left to the checks that meet it (ParticleReach.ScaleUnknown).</summary>
     public static string? OwnScaleRefusal(MotionRig rig, string bone)
     {
         var node = rig.NodeByName[bone];
-        if (node.Scale == 1f || !float.IsFinite(node.Scale) || rig.Nif.GetParentNode(node) is null) return null;
+        if (!float.IsFinite(node.Scale) || Math.Abs(node.Scale - 1.0) <= OwnScaleRounding || rig.Nif.GetParentNode(node) is null) return null;
         return string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"Node '{bone}' has its own scale {node.Scale:R} in the mesh and the behaviour graph moves it as a bone, and whether Skyrim keeps a node's own scale on a bone its behaviour graph moves has not been checked in game, so SkyWright cannot tell where the parts on that node go; check the object in game, or set the node's scale to 1 in NifSkope and resize its shapes instead");
     }
@@ -347,7 +353,9 @@ public static partial class NifMotion
     // changes while it plays, and a bone a clip or a reference pose drives whose NIF node has its own scale other than 1. A
     // constant scale on the root bone, a negative z and a negative number inside a chain are placed by v9's rule: not separately
     // measured.
-    public const string PolicyVersion = "nif_motion_v10";
+    // nif_motion_v11 (2026-12-11): a driven node's own scale within float rounding of 1 (HavokBonePose.OwnScaleRounding, 1e-6) is
+    // posed with the NIF's number, not refused; the vanilla Dwemer lexicon stands are answered again.
+    public const string PolicyVersion = "nif_motion_v11";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>

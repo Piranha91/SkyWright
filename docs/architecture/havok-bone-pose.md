@@ -29,7 +29,7 @@ Constant scales, on an animated activator's rigid parts and on one actor's bone 
 | Case | What SkyWright does |
 |---|---|
 | A clip whose scale on a bone changes while it plays | The reader refuses the mesh with one sentence naming the animation and the bone (`HavokClip.ScaleChange`). No placement and no bound is given. |
-| A bone the behaviour graph drives whose NIF node has its own scale other than 1 | The reader refuses the mesh with one sentence naming the node and its scale (`HavokBonePose.OwnScaleRefusal`). No placement and no bound is given. |
+| A bone the behaviour graph drives whose NIF node has its own scale other than 1 | The reader refuses the mesh with one sentence naming the node and its scale (`HavokBonePose.OwnScaleRefusal`). No placement and no bound is given. A scale within 1e-6 of 1 (`HavokBonePose.OwnScaleRounding`, a float-rounding allowance, not a measured threshold) counts as 1 and is posed with the NIF's number. |
 | A constant scale on the root bone, a negative z, a negative number inside a chain | Placed by the rule above. Not separately measured. |
 
 Also outside the measurement: the drawn skin of a skinned mesh, which parent a bone follows when the skeleton and the NIF disagree, NIF controller sequences (a separate system that can carry node scale), ragdoll poses and actor collision, and game versions other than 1.7.104, Skyrim VR included.

@@ -1441,6 +1441,40 @@ static partial class MotionProof
                     $"delta {F(s.Delta)}: x {F(got[0])}..{F(got[1])}, y {F(got[2])}..{F(got[3])}, z {F(got[4])}..{F(got[5])}; expected x -68.07..68.07, y -94.36..-63.4, z -4.07..4.07");
         });
 
+        // Review RS14-1 (chunk S14b, 2026-12-11): the own-scale refusal allows float rounding of 1. The vanilla lexicon stands'
+        // driven nodes have scales 1 to 4 float steps from 1 (SmallGear02a 0.99999976); NifSkope shows them as 1. 4c's setup (the
+        // slab on N1, N1 the skeleton's one bone, driven by the reference pose) with N1's own scale 0.99999976. Expected, literally:
+        // posed, the reference sample at the slab's own box x -34.035..34.035, y -47.18..-31.7, z -2.035..2.035 (the NIF's number
+        // moves it by under 1e-5), delta 0. On the tree before: refused with the own-scale sentence.
+        Case(check, "S14b-1a a reference pose on a bone whose NIF node has its own scale 0.99999976 (a lexicon stand's): posed, the slab at x -34.035..34.035", () =>
+        {
+            const string name = "S14bRound";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S14Slab(), false)], [], n1Scale: 0.99999976f);
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, $"model {model.Status}: {model.Reason}");
+            var reach = S6cRead(nif, read, false);
+            if (reach.Status == "refused") return (false, $"reach reading refused: {reach.Reason}");
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (false, $"region {region.Status}: {region.Reason}");
+            var s = region.Samples.FirstOrDefault(x => x.Origin == MemberMotion.OriginReference);
+            if (s is null) return (false, "no reference sample among " + string.Join(",", region.Samples.Select(x => x.Origin ?? "clip")));
+            var v = s.Soup.Vertices;
+            double[] got = [v.Min(p => p.X), v.Max(p => p.X), v.Min(p => p.Y), v.Max(p => p.Y), v.Min(p => p.Z), v.Max(p => p.Z)];
+            double[] want = [-34.035, 34.035, -47.18, -31.7, -2.035, 2.035];
+            return (Enumerable.Range(0, 6).All(i => Math.Abs(got[i] - want[i]) <= 1e-3) && s.Delta == 0,
+                    $"delta {F(s.Delta)}: x {F(got[0])}..{F(got[1])}, y {F(got[2])}..{F(got[3])}, z {F(got[4])}..{F(got[5])}; expected x -34.035..34.035, y -47.18..-31.7, z -2.035..2.035");
+        });
+        // Just outside the allowance: N1's own scale 1.00001 (about 84 float steps from 1). Expected, literally: refused with the
+        // own-scale sentence, word for word, on both readings. Green before and after.
+        Case(check, "S14b-1b a reference pose on a bone whose NIF node has its own scale 1.00001: still refused with the own-scale sentence", () =>
+        {
+            const string name = "S14bOutside";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S14Slab(), false)], [], n1Scale: 1.00001f);
+            return S14Refused(nif, Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)])),
+                "Node 'N1' has its own scale 1.00001 in the mesh and the behaviour graph moves it as a bone, and whether Skyrim keeps a node's own scale on a bone its behaviour graph moves has not been checked in game, so SkyWright cannot tell where the parts on that node go; check the object in game, or set the node's scale to 1 in NifSkope and resize its shapes instead");
+        });
+
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
         // mesh (a zero quaternion key in sequence 'Turn'); a hand-made unsupported_pose outcome stands in for the render measurement
