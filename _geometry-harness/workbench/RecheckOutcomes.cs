@@ -30,9 +30,6 @@ internal sealed record RecheckStamp(WriteTarget? Target, string? Results, string
         return (null, -1, default);
     }
 
-    internal bool SamePatch(RecheckStamp other) =>
-        string.Equals(Patch, other.Patch, StringComparison.OrdinalIgnoreCase) && Length == other.Length && WrittenUtc == other.WrittenUtc;
-
     /// <summary>RM5f-1: whether the patch file this stamp names is still at its own path with the same length and last write
     /// time, re-read there (not looked up again under the Output Folder as it is now, which another Output Folder or MO2
     /// instance would not hold). False when it is gone or cannot be read.</summary>
@@ -101,18 +98,28 @@ internal sealed class RecheckOutcomes
     {
         if (Of(row) is not { Shown: false } o) return null;
         _byRow[row] = o with { Shown = true };
+        // T4-2 (Codex C20): the re-check found no single patch file when it started (none, several, or a folder it could not
+        // read: the stamp cannot tell which), so no patch is known to be gone, and one found now may already hold the fix.
+        // Nothing here says the fix must be made again: the sentence asks for a scan.
+        if (o.Stamp.Patch is null && now.Patch is not null)
+            return $"The re-check of {of} run earlier is out of date: it found no single patch file to read when it started, and there is one now; scan again to confirm.";
         // RM5f-1: the patch file stamped at the start, re-read at its own path; another Output Folder, profile or instance since
         // then is the target's reason below (TargetChange), not a changed patch. With no patch stamped at the start,
-        // there is no file to re-read, and the stamp's comparison decides as before.
-        var patchChanged = o.Stamp.Patch is null ? !o.Stamp.SamePatch(now) : !o.Stamp.PatchStillAsStamped();
+        // there is no file to re-read (and none is found now: see above).
+        var patchChanged = o.Stamp.Patch is not null && !o.Stamp.PatchStillAsStamped();
+        bool moved = false;
         var what = patchChanged ? "the patch file"
                  // not compared when the start's read found no load order, or has not finished (the row opened within ms of it)
                  : o.Plugins is { IsCompletedSuccessfully: true, Result: { } p } && p.Changed() ? "a plugin file of the load order"
                  // T2b (RT2-1): the mod list only when it is the same file (the same instance and profile) and it changed;
                  // another instance or profile has another mod list, and is named as itself below
                  : SameProfile(o.Stamp.Target, now.Target) && !o.Stamp.SameModlist(now) ? "the MO2 mod list"
-                 : o.Stamp != now ? TargetChange(o.Stamp.Target, now.Target) : null;
+                 : (moved = o.Stamp != now) ? TargetChange(o.Stamp.Target, now.Target) : null;
         if (what is null) return $"This is the result of the re-check of {of} run earlier: {o.Text}";
+        // T4-2: no single patch file then or now, and the target or the results moved: there is no fix on disk for a scan to
+        // confirm, so the sentence says what is known and what a scan will show
+        if (moved && o.Stamp.Patch is null)
+            return $"The re-check of {of} run earlier is out of date: {what} changed since it started, and it found no single patch file to read then or now; scan again to see whether this conflict is still there.";
         // M5f (RM5e-1): only a changed patch file may mean the fix is gone, so only then is the modder told to make it again
         // (RM5d-12: by the button's own label); whatever else changed with it. Otherwise the fix is still in the patch on disk,
         // and Write patch would write a second patch with the same edit, so the sentence asks for a scan, in Scenes' words.

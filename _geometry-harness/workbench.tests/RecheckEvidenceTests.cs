@@ -271,6 +271,68 @@ public sealed class RecheckEvidenceTests
         Assert.Equal("The re-check of conflict 1 run earlier is out of date: the MO2 instance changed since it started; scan again to confirm.", a);
     }
 
+    /// <summary>T4-2: a re-check of A that finds no patch file when it starts, and whose refusal is not said at once. The patch
+    /// is deleted first; A is opened; another scene is made the shown one (M5d-3's stand-in for a rebuild); the re-check is
+    /// started on the first host, which is no longer the shown scene (as a write that ends after a rebuild starts it), so
+    /// its refusal is kept for A's next open. Then <paramref name="change"/> happens and A is opened on the shown scene.
+    /// Returns the kept refusal's own words, the Output Folder, and A's banner.</summary>
+    static Task<(string? Refused, string Output, string Banner)> AfterARecheckThatFoundNoPatch(string tag, Action<Lab, string> change) => InLab(tag, OpenCell, async l =>
+    {
+        var patch = Path.Combine(l.Root, "out", "SkyWright - WbM5", "WbM5.esp");
+        Assert.True(File.Exists(patch), $"{patch} is not the test's patch");
+        File.Delete(patch);
+        Open(l.A);
+        SceneDirector.Began(SceneDirector.Order!, new SceneRequest(SceneDirector.Order!, OpenCell, null, "rebuilt", ReadOnly: false), Array.Empty<string>());
+        l.NewHost(OpenCell);
+        Assert.Null(await l.H.StartRecheck("WbM5"));
+        change(l, patch);
+        return (l.H.RecheckRefusal, Path.Combine(l.Root, "out"), Open(l.A));
+    });
+
+    static string NoPatchRefusal(string output) =>
+        $"0 folders in '{output}' hold WbM5.esp, so the re-check cannot tell which one the write made; it needs exactly one.";
+
+    /// <summary>T4-2a (Codex C20, red before: the banner said the patch file changed and asked to make the fix again and press
+    /// Write patch): the re-check found no patch file when it started; a four-byte patch stands in the Output Folder when A
+    /// is next opened. Nothing is known to be gone, and the patch there now may hold the fix, so the banner asks for a
+    /// scan.</summary>
+    [Fact]
+    public async Task T4_2a_no_patch_at_the_start_and_one_at_the_landing_says_scan_again()
+    {
+        var (refused, output, a) = await AfterARecheckThatFoundNoPatch("t42a", (_, patch) => File.WriteAllBytes(patch, new byte[] { 1, 2, 3, 4 }));
+        Assert.Equal(NoPatchRefusal(output), refused);
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: it found no single patch file to read when it started, and there is one now; scan again to confirm.", a);
+    }
+
+    /// <summary>T4-2b (Codex C20, red before: "the MO2 instance changed since it started; scan again to confirm.", which
+    /// promises a fix to confirm): the re-check found no patch file when it started, none is there when A is next opened,
+    /// and the modder switched to another MO2 instance meanwhile. What is known is said: the instance changed and no patch
+    /// file was found either time.</summary>
+    [Fact]
+    public async Task T4_2b_no_patch_then_or_now_and_another_instance_says_what_is_known()
+    {
+        var (refused, output, a) = await AfterARecheckThatFoundNoPatch("t42b", (l, _) =>
+        {
+            var t = WorkbenchHost.ManualTarget!;
+            var inst2 = Path.Combine(l.Root, "inst-2"); var to = Path.Combine(inst2, "profiles", t.Profile);
+            Directory.CreateDirectory(to); Directory.CreateDirectory(Path.Combine(inst2, "mods")); Directory.CreateDirectory(Path.Combine(inst2, "overwrite"));
+            foreach (var f in Directory.GetFiles(Path.Combine(t.Instance, "profiles", t.Profile))) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+            WorkbenchHost.ManualTarget = new WriteTarget(inst2, t.Profile, t.DataDir, t.Output);
+        });
+        Assert.Equal(NoPatchRefusal(output), refused);
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the MO2 instance changed since it started, and it found no single patch file to read then or now; scan again to see whether this conflict is still there.", a);
+    }
+
+    /// <summary>T4-2c (control, green before and after): the re-check found no patch file when it started, and nothing
+    /// changed before A's next open, so the earlier refusal is said.</summary>
+    [Fact]
+    public async Task T4_2c_control_no_patch_then_or_now_and_nothing_changed_says_the_earlier_refusal()
+    {
+        var (refused, output, a) = await AfterARecheckThatFoundNoPatch("t42c", (_, _) => { });
+        Assert.Equal(NoPatchRefusal(output), refused);
+        Assert.Equal("This is the result of the re-check of conflict 1 run earlier: re-check refused: " + NoPatchRefusal(output), a);
+    }
+
     /// <summary>M5e-1c (control, green before and after): nothing changed after A's re-check ended off-screen, so A's next
     /// open says the earlier result.</summary>
     [Fact]
