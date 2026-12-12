@@ -7,7 +7,7 @@ In the app, choose **Dragon landing spots** on the Start page. **Read profile lo
 The separate `dragonlandingprobe` program accepts:
 
 ```text
-dragonlandingprobe --instance DIR --profile NAME --game DIR --output DIR --cache DIR [--order FILE]
+dragonlandingprobe --instance DIR --profile NAME --game DIR --output DIR --cache DIR [--order FILE] [--wing-site FORMKEY --roof FORMKEY]
 ```
 
 Resolve the executable through `CheckoutLayout.ProgramExe` or the Python `buildlayout` helper. The output and cache must be outside the game and mod instance. The command writes `dragon-landings.json` and `dragon-landings.md`; it never writes a plugin or changes the MO2 profile. `--order` uses the existing candidate-load-order reader, including its master/order validation.
@@ -51,6 +51,14 @@ Moving the same reference in two unsaved games redirected the dragon. Both trial
 At tower `10D8CA:Skyrim.esm`, the dragon reached the roof and flew away. During that approach, landing and departure the furniture reported no use or reservation, and the actor's sit state stayed zero. At an authored Skuldafn word-wall perch, the placed frost dragon's package, linked reference, occupied furniture, sit state 3 and flight state 5 agreed. CommonLib names flight state 5 "perching". A dragon arriving at a perch's coordinates is insufficient evidence for a furniture-based permission check. [ActorState.h](https://ng.commonlib.dev/_actor_state_8h.html)
 
 The controlled runs assigned a target to a dragon already airborne in combat. In an unsteered baseline run, a dragon with its forced target unset grounded 1.1 horizontal units from the same marker, about 134 seconds after sampling began. It later died in combat before a departure could be measured. Separate observations of ordinary combat and authored packages, trial counts, refusals and actual game footage are recorded in the [DevBench results](C:/hc-runs/2026-12-11-dragon-landing-e4/E4-RESULTS.md).
+
+## Folded wing and roof
+
+The normal scan checks the ordinary fire dragon (`01CA03:Skyrim.esm`) at Whiterun's ground marker (`10D8C4:Skyrim.esm`) against the Capital Whiterun shack (`00FCDC:SurWR.esp`). The two command-line options select another placed ground marker or roof. This first check recognizes the reviewed Whiterun shack mesh. The saved report and the app identify the selected pair.
+
+SkyWright poses the winning dragon skin on its external skeleton at the first frame of the ground combat idle. It places that preview upright at the marker's position and heading, using the actor's nominal scale. The check selects triangles weighted to the same wing in both skin weight sources. Each source is posed and checked independently. It compares them with the opaque pitched sheathing on the shack's two gables. For the unchanged Whiterun marker and stock-scale actor, it also replays the three grounded positions recorded in the Whiterun trial. These are sample positions from a past landing. The footage supplied no per-frame bone transforms or grounded heading. Each comparison uses the stated preview orientation and animation. Only crossings reproduced under both skin weight sources produce a warning. The JSON gives the number of crossings and the world-space envelope of the contacting triangle pairs.
+
+An absent, deleted, disabled or other-worldspace roof clears this particular warning. An unavailable pose, changed mesh or unreadable enable parent yields **not measured**. A measured absence of crossings applies only to these surfaces in this pose. The full landing fit still requires the approach, motion, other body parts, support and other obstacles. Existing reports without the check remain readable.
 
 ## Remaining gates
 

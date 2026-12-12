@@ -19,7 +19,7 @@ public sealed record DragonPlacedActor(string Reference, string Actor, float Ref
 public sealed record DragonLandingReport(int Schema, string Rule, DateTimeOffset Created, string Instance, string Profile,
     string Configuration, IReadOnlyList<DragonSite> Sites, IReadOnlyList<DragonType> Dragons,
     IReadOnlyList<DragonPlacedActor> PlacedActors, IReadOnlyList<DragonAsset> Assets, IReadOnlyList<DragonPreview> Previews,
-    IReadOnlyList<DragonFitReading> RequiredMeasurements, IReadOnlyList<string> Limits)
+    IReadOnlyList<DragonFitReading> RequiredMeasurements, IReadOnlyList<string> Limits, WingRoofReading? WingRoof = null)
 {
     public const int CurrentSchema = 1;
     public long PairCount => (long)Sites.Count * Dragons.Count;
@@ -36,17 +36,25 @@ public static class DragonLandingScan
 {
     public static DragonLandingReport Read(IReadOnlyList<string> plugins, string cacheFolder, AssetResolver.AssetView assets,
         string instance, string profile, string configuration, IReadOnlyList<string>? configurationLimits = null,
-        Action<string>? progress = null, CancellationToken cancellationToken = default)
+        Action<string>? progress = null, CancellationToken cancellationToken = default,
+        string wingSite = DragonWingRoof.DefaultSite, string roofReference = DragonWingRoof.DefaultRoof)
     {
         if (plugins.Count == 0) throw new InvalidDataException("The load order is empty; choose a load order before checking landing spots.");
         progress?.Invoke("Reading placed objects in the load order");
         var world = WorldRead.Open(plugins, cacheFolder);
+        var selectedRoofBase = world.Lookup(FormKey.Factory(roofReference))?.Ref?.Base;
+        bool roofIsStatic = false;
         var bases = new DragonLandingCatalog(); var types = new DragonTypeCatalog();
         foreach (var path in plugins)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var mod = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
-            foreach (var rec in WorldRead.TopLevelRecords(mod)) { bases.Note(rec, Path.GetFileName(path)); types.Note(rec, Path.GetFileName(path)); }
+            foreach (var rec in WorldRead.TopLevelRecords(mod))
+            {
+                bases.Note(rec, Path.GetFileName(path));
+                types.Note(rec, Path.GetFileName(path));
+                if (rec.FormKey == selectedRoofBase) roofIsStatic = rec is IStaticGetter && !rec.IsDeleted;
+            }
         }
         var cells = world.AllCells.ToDictionary(c => c.Cell);
         var rows = new List<DragonSite>();
@@ -131,6 +139,13 @@ public static class DragonLandingScan
             foreach (var tri in shapes.Triangles) { bound = bound.Add(tri.A); bound = bound.Add(tri.B); bound = bound.Add(tri.C); }
             previews.Add(new("Editor preview only; not a live dragon envelope", path, bound.IsEmpty ? null : bound, shapes.Triangles.Count, shapes.Why));
         }
+        progress?.Invoke("Checking the folded wing against the selected roof");
+        var wingRoof = DragonWingRoof.Read(wingSite, roofReference, world, rows, dragons, roofIsStatic,
+            key => EnableState.Resolve(key, Enabled, memo), path =>
+            {
+                ReadAsset(path);
+                return (data.GetValueOrDefault(path), assetRows[path]);
+            }, cancellationToken);
         progress?.Invoke("Confirming the plugins and measured assets have not changed");
         world.ConfirmUnchanged();
         foreach (var (path, source) in sources)
@@ -148,7 +163,7 @@ public static class DragonLandingScan
              "Preview bounds describe editor meshes and must not be used as fit limits."]).ToArray();
         return new(DragonLandingReport.CurrentSchema, DragonLandingFit.Version, DateTimeOffset.UtcNow, instance, profile, configuration,
             rows, dragons, placed.OrderBy(p => p.Reference, StringComparer.Ordinal).ToArray(), assetRows.Values.OrderBy(a => a.Path, StringComparer.Ordinal).ToArray(), previews,
-            DragonLandingFit.UnmeasuredLanding(), limits);
+            DragonLandingFit.UnmeasuredLanding(), limits, wingRoof);
     }
 
     public static string MeshPath(string model)

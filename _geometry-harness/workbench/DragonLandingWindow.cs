@@ -71,7 +71,8 @@ internal sealed class DragonLandingWindow : Window
                     + $"Plugin history: {string.Join(" → ", site.Providers)}\nCell: {site.Cell}\nPosition: {site.Position}\n"
                     + $"Enable parent: {site.EnableParent ?? "none recorded"}\nLinked references: {string.Join(", ", site.LinkedReferences)}\n"
                     + $"Reference scripts: {string.Join(", ", site.Scripts)}\nBase scripts: {(site.BaseScripts is null ? "not read" : string.Join(", ", site.BaseScripts))}\n"
-                    + string.Join("\n", site.Reasons);
+                    + string.Join("\n", site.Reasons)
+                    + (_report?.WingRoof is { } w && w.Site == site.Reference ? "\n" + w.Summary + " " + w.Reason : "");
         };
         _dragons.SelectionChanged += (_, _) =>
         {
@@ -114,7 +115,8 @@ internal sealed class DragonLandingWindow : Window
         _sites.ItemsSource = report.Sites; _dragons.ItemsSource = report.Dragons;
         _status.Text = $"Saved load order: {report.Profile} in {report.Instance}, checked {report.Created.LocalDateTime:g}. "
             + $"{report.Sites.Count} landing spots; {report.Dragons.Count} dragon configurations. All {report.PairCount:N0} pairs: not measured. "
-            + "This report does not recheck the current load order.";
+            + "This report does not recheck the current load order."
+            + (report.WingRoof is { } w ? "\n" + w.Summary + " " + w.Reason : "");
         _details.Text = string.Join("\n", report.RequiredMeasurements.Select(r => r.Component + ": " + r.Reason))
             + "\n\n" + string.Join("\n", report.Limits);
     }

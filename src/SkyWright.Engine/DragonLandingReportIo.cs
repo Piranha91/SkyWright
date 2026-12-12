@@ -42,6 +42,20 @@ public static class DragonLandingReportIo
         if (string.IsNullOrWhiteSpace(report.Configuration) || report.Sites is null || report.Dragons is null || report.Assets is null
             || report.Previews is null || report.PlacedActors is null || report.Limits is null || report.RequiredMeasurements is null)
             throw new InvalidDataException("This landing report is missing its load order or measurements; run the check again.");
+        if (report.WingRoof is { } wing)
+        {
+            var measured = wing.State is WingRoofState.Crossing or WingRoofState.NoCrossing;
+            if (!Enum.IsDefined(wing.State) || string.IsNullOrWhiteSpace(wing.Reason) || string.IsNullOrWhiteSpace(wing.Site)
+                || string.IsNullOrWhiteSpace(wing.Roof) || wing.Actor != DragonWingRoof.Actor
+                || measured != (wing.Contact is not null) || measured && (wing.WingTriangles <= 0 || wing.RoofTriangles <= 0
+                    || !report.Sites.Any(s => s.Reference == wing.Site) || !report.Dragons.Any(d => d.Actor.ToString() == wing.Actor)
+                    || DragonWingRoof.Reviewed.Any(pair => !report.Assets.Any(a => a.Path.Equals(pair.Key, StringComparison.OrdinalIgnoreCase) && a.Sha256 == pair.Value)))
+                || measured && (wing.AlternateCrossingPairs is null or < 0 || (wing.State == WingRoofState.Crossing) != (wing.AlternateCrossingPairs > 0)
+                    || wing.Samples is not { Count: > 0 } samples || !samples.Any(s => s.State == wing.State
+                        && s.CrossingPairs == wing.Contact?.CrossingPairs && s.AlternateCrossingPairs == wing.AlternateCrossingPairs))
+                || wing.Contact is { } c && (c.CrossingPairs < 0 || (wing.State == WingRoofState.Crossing) != (c.CrossingPairs > 0)))
+                throw new InvalidDataException("The wing and roof reading is incomplete. Run the landing check again.");
+        }
         // Schema 1 is deliberately a catalog. A hand-edited/stale artifact cannot manufacture fit proof.
         var expected = DragonLandingFit.UnmeasuredLanding().Select(r => r.Component).ToArray();
         if (!report.RequiredMeasurements.Select(r => r.Component).SequenceEqual(expected)
@@ -59,6 +73,17 @@ public static class DragonLandingReportIo
         b.AppendLine($"Load order: {T(report.Profile)} in {T(report.Instance)}. Checked {report.Created:u}.");
         b.AppendLine($"\n{report.Sites.Count} placed interactions; {report.Dragons.Count} dragon configurations; {report.PairCount} site/type pairs. **Landing fit: not measured for every pair.**");
         b.AppendLine("\nThe files identify the sites, actors and assets. Editor previews are not measured live dragon envelopes. No patch was written.\n");
+        if (report.WingRoof is { } check)
+        {
+            b.AppendLine("\n## Folded wing and roof\n");
+            b.AppendLine($"**{T(check.Summary)}** {T(check.Reason)}");
+            b.AppendLine($"\nGround marker {T(check.Site)}, dragon {T(check.Actor)}, roof {T(check.Roof)}.");
+            if (check.Contact is { } c) b.AppendLine($"The check found {c.CrossingPairs} crossing triangle pairs across {check.WingTriangles} wing triangles and {check.RoofTriangles} roof triangles.");
+            if (check.Samples is { Count: > 0 } samples)
+                foreach (var sample in samples)
+                    b.AppendLine($"- {T(sample.Placement)} at {sample.Origin}: {sample.CrossingPairs?.ToString() ?? "not measured"} crossing pairs with the primary skin weights, {sample.AlternateCrossingPairs?.ToString() ?? "not measured"} with the alternate weights.");
+            b.AppendLine();
+        }
         foreach (var limit in report.Limits) b.AppendLine("- " + T(limit));
         b.AppendLine("\n## Required measurements\n");
         foreach (var part in report.RequiredMeasurements) b.AppendLine($"- {part.Component}: **{part.Words}** — {part.Reason}");

@@ -45,11 +45,11 @@
       "adapter": "csharp",
       "stageSource": "single-stage",
       "answers": ["Which dragon landing interactions, dragon configurations and winning assets does this load order contain?"],
-      "useWhen": "Inventory landing sites and dragon size inputs before investigating modded dragon clearance. The report is read-only.",
+      "useWhen": "Inventory landing sites and dragon size inputs, or check the ordinary fire dragon's folded wing against a Whiterun shack.",
       "limits": ["Landing fit is not measured: actual actor assembly, support, animation sweep and approach remain unvalidated. No move, disable or per-dragon restriction is authorized by this catalog."],
       "evidence": [{"path": "src/SkyWright.Engine.Tests/DragonLandingTests.cs", "anchor": "public sealed class DragonLandingTests"}],
       "inputs": ["Explicit mod instance, profile, game, output and cache folders; optionally a candidate load order."],
-      "outputs": ["dragon-landings.json and dragon-landings.md: sites, dependencies, dragon size inputs, asset hashes, editor-preview bounds and not-measured reasons."],
+      "outputs": ["dragon-landings.json and dragon-landings.md: sites, dependencies, dragon size inputs, asset hashes, editor-preview bounds, sampled wing and roof crossings, and reasons for missing measurements."],
       "flagCoverage": {"parser": "csharp-args", "path": "_geometry-harness/dragonlandingprobe/Program.cs"},
       "modifiers": {
         "--help": "Show supported options.",
@@ -58,7 +58,9 @@
         "--game": "Skyrim game folder, read only.",
         "--output": "Work folder for the JSON and Markdown reports; must be outside the instance and game.",
         "--cache": "Work folder for the existing world reader's cache; must be outside the instance and game.",
-        "--order": "Optional candidate load order, resolved by the shared load-order reader."
+        "--order": "Optional candidate load order, resolved by the shared load-order reader.",
+        "--wing-site": "Ground marker reference to use for the upright dragon preview. Defaults to the recorded Whiterun site.",
+        "--roof": "Placed roof reference to check. Defaults to the Capital Whiterun shack."
       }
     },
     {

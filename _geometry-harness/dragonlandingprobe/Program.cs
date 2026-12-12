@@ -8,8 +8,10 @@ using var run = RunLog.BeginProcess("dragonlandingprobe", args);
 if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
 {
     Console.WriteLine("""
-        dragonlandingprobe --instance DIR --profile NAME --game DIR --output DIR --cache DIR [--order FILE]
+        dragonlandingprobe --instance DIR --profile NAME --game DIR --output DIR --cache DIR [--order FILE] [--wing-site FORMKEY --roof FORMKEY]
         Catalog dragon landing spots, dragon configurations and winning assets in a load order.
+        Checks the ordinary fire dragon at a ground marker against a selected Whiterun shack.
+        Defaults to Whiterun marker 10D8C4:Skyrim.esm and the Capital Whiterun shack 00FCDC:SurWR.esp.
         Writes dragon-landings.json and dragon-landings.md in the explicit output folder.
         Fit remains not measured until actor poses, support, motion and approach are validated.
         No plugin, profile, game file or in-game state is changed. Output/cache must be outside the instance and game.
@@ -22,7 +24,7 @@ try
     for (int i = 0; i < args.Length; i++)
     {
         string flag = args[i];
-        if (flag is not ("--instance" or "--profile" or "--game" or "--output" or "--cache" or "--order")
+        if (flag is not ("--instance" or "--profile" or "--game" or "--output" or "--cache" or "--order" or "--wing-site" or "--roof")
             || i + 1 >= args.Length || args[i + 1].StartsWith("--") || !values.TryAdd(flag, args[++i]))
             throw new InvalidDataException($"The option {flag} is missing, repeated or unknown; use --help for the supported options.");
     }
@@ -43,13 +45,16 @@ try
     var identity = cfg.Identity("dragon-landing-sites-and-record-defined-dragons", "load-time-records");
     using var resolver = AssetResolver.Build(folders.OverwriteDir, folders.ModsDir, Path.Combine(game, "Data"), cfg.EnabledMods, cfg.Archives.Archives);
     var report = DragonLandingScan.Read(cfg.OrderedPaths, cache, resolver.Capture(), instance, profile,
-        JsonSerializer.Serialize(identity), cfg.Limits, Console.WriteLine);
+        JsonSerializer.Serialize(identity), cfg.Limits, Console.WriteLine,
+        wingSite: values.GetValueOrDefault("--wing-site", DragonWingRoof.DefaultSite),
+        roofReference: values.GetValueOrDefault("--roof", DragonWingRoof.DefaultRoof));
     var after = Resolve();
     if (after.Refused || after.Identity("dragon-landing-sites-and-record-defined-dragons", "load-time-records").Fingerprint != identity.Fingerprint
         || resolver.RefreshIfStale())
         throw new InvalidDataException("The load order or asset providers changed during the check; run it again");
     DragonLandingReportIo.Write(output, report);
     Console.WriteLine($"{report.Sites.Count} landing interactions; {report.Dragons.Count} dragon configurations; {report.PairCount} pairs not measured.");
+    Console.WriteLine(report.WingRoof?.Summary);
     Console.WriteLine($"Report: {Path.Combine(output, "dragon-landings.md")}");
     return 0;
 }

@@ -35,6 +35,8 @@ public sealed class DragonLandingWindowTests
                 host.Measure(new Size(width, height)); host.Arrange(new Rect(0, 0, width, height)); host.UpdateLayout();
                 var text = Descendants(host).OfType<TextBlock>().Select(t => t.Text).ToArray();
                 Assert.Contains(text, t => t.Contains("pairs: not measured"));
+                if (report.WingRoof is { } wing)
+                    Assert.Contains(text, t => t.Contains(wing.Summary) && t.Contains(wing.Reason));
                 Assert.DoesNotContain(Descendants(host).OfType<Button>(), b => Equals(b.Content, "Restrict") || Equals(b.Content, "Disable"));
                 if (Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } folder)
                 {

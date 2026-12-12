@@ -2587,11 +2587,11 @@ Modifiers (do not select a separate mode):
 
 **Which dragon landing interactions, dragon configurations and winning assets does this load order contain?**
 
-Inventory landing sites and dragon size inputs before investigating modded dragon clearance. The report is read-only.
+Inventory landing sites and dragon size inputs, or check the ordinary fire dragon's folded wing against a Whiterun shack.
 
 Inputs: Explicit mod instance, profile, game, output and cache folders; optionally a candidate load order.
 
-Outputs: dragon-landings.json and dragon-landings.md: sites, dependencies, dragon size inputs, asset hashes, editor-preview bounds and not-measured reasons.
+Outputs: dragon-landings.json and dragon-landings.md: sites, dependencies, dragon size inputs, asset hashes, editor-preview bounds, sampled wing and roof crossings, and reasons for missing measurements.
 
 Limit: Landing fit is not measured: actual actor assembly, support, animation sweep and approach remain unvalidated. No move, disable or per-dragon restriction is authorized by this catalog.
 
@@ -2607,6 +2607,8 @@ Modifiers (do not select a separate mode):
 - `--order` — Optional candidate load order, resolved by the shared load-order reader.
 - `--output` — Work folder for the JSON and Markdown reports; must be outside the instance and game.
 - `--profile` — Profile name in that instance, read only.
+- `--roof` — Placed roof reference to check. Defaults to the Capital Whiterun shack.
+- `--wing-site` — Ground marker reference to use for the upright dragon preview. Defaults to the recorded Whiterun site.
 
 <a id="tool-driftprobe"></a>
 
