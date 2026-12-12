@@ -431,7 +431,9 @@ internal static partial class SelfTestOcclusion
             using var r = new RealRun();
             var first = FirstStopped(r, out string? unmet);
             if (unmet is not null) return unmet;
-            File.AppendAllText(r.Plugin, " changed after the first search");
+            string was = ConfigurationIdentity.Sha256File(r.Plugin);
+            r.RewritePlugin();
+            if (ConfigurationIdentity.Sha256File(r.Plugin) == was) return "rewriting Search.esp under another author left its bytes the same";
             Revalidate.Run(r.Run, r.Plan, r.Ledger);
             string revalidated = r.Masked(Ev.Str(r.Entry().Get("status")));
             const string invalidated = "invalidated(plugin Search.esp changed on disk at <fixture>\\game\\Data\\Search.esp)";
