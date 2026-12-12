@@ -688,5 +688,15 @@ class MotionIdentityTests(unittest.TestCase):
     def test_cb2_2d_blank_mode_is_unresolved(self):
         self._both_malformed({"mode": " "})
 
+    # Codex batch 3 (chunk S15-4): a swept delta of 10^400 is a valid JSON integer too large for a float; math.isfinite raised
+    # OverflowError on it and aborted attribution. It is one more unusable setting. Expected, literally: unresolved with BOTH.
+    def test_s15_4a_swept_delta_too_large_for_a_float_is_unresolved(self):
+        self._both_malformed({"mode": "swept", "delta": 10 ** 400, "policyVersion": "p"})
+
+    # control (green before and after): the same setting with a usable delta is an identity, and two of them match
+    def test_s15_4b_control_swept_usable_delta_is_inherited(self):
+        usable = {"mode": "swept", "delta": 0.5, "policyVersion": "p"}
+        self.assertEqual("inherited", self._cmp(usable, usable)["status"])
+
 
 if __name__ == "__main__": unittest.main()

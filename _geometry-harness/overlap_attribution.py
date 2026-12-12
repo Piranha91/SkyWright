@@ -29,7 +29,8 @@ def _motion_identity(manifest: dict[str, Any]) -> dict[str, Any] | None:
     """The capture's motion setting (scope.motion) when usable, None when absent or unusable. Usable is what overlapprobe writes
     (Program.cs, the manifest's scope.motion): mode "off" (its delta and policy are null), or mode "swept" with its delta (the
     positive, finite --motion-delta) and its policy string (the motion policies it was measured under). A mode alone, a swept
-    setting missing either field and any other mode are not an identity (CB2-2)."""
+    setting missing either field and any other mode are not an identity (CB2-2). A delta that is an integer too large for a
+    float (JSON allows 10^400) is not finite for this purpose: unusable, not an error."""
     motion = (manifest.get("scope") or {}).get("motion")
     if not isinstance(motion, dict):
         return None
@@ -38,8 +39,11 @@ def _motion_identity(manifest: dict[str, Any]) -> dict[str, Any] | None:
         return motion
     if mode == "swept":
         delta, policy = motion.get("delta"), motion.get("policyVersion")
-        if (isinstance(delta, (int, float)) and not isinstance(delta, bool) and math.isfinite(delta) and delta > 0
-                and isinstance(policy, str) and policy.strip()):
+        try:
+            finite = isinstance(delta, (int, float)) and not isinstance(delta, bool) and math.isfinite(delta)
+        except OverflowError:
+            finite = False
+        if finite and delta > 0 and isinstance(policy, str) and policy.strip():
             return motion
     return None
 
