@@ -333,6 +333,75 @@ public sealed class RecheckEvidenceTests
         Assert.Equal("This is the result of the re-check of conflict 1 run earlier: re-check refused: " + NoPatchRefusal(output), a);
     }
 
+    const string KeptRefusal = "the t4-3 run refused.";
+    const string PluginsUnknown = "The re-check of conflict 1 run earlier is not shown: SkyWright could not tell whether a plugin file of the load order changed since it started; scan again to confirm.";
+
+    /// <summary>T4-3: an outcome of A kept as <c>RecheckAsync</c> keeps an early refusal (under A's identity, with the stamp as
+    /// things are, not yet said), but made by the test, so that the read of the load order's plugin files that starts with
+    /// a re-check is the test's own <paramref name="plugins"/>: nothing in the app can hold that read back. B is the row
+    /// shown; then A is opened through the real landing. Returns A's banner.</summary>
+    static Task<string> AfterAKeptRefusal(string tag, Func<Lab, Task<RecheckPlugins?>> plugins) => InLab(tag, OpenCell, l =>
+    {
+        Open(l.A); Open(l.B);
+        Shell.Rechecks.Keep(new RecheckOutcome(l.A.Row.Identity, "conflict 1", "WbM5.esp", null, KeptRefusal, "re-check refused: " + KeptRefusal,
+                                               l.H.RecheckStampNow("WbM5.esp"), plugins(l), false));
+        return Task.FromResult(Open(l.A));
+    });
+
+    static RecheckPlugins PluginsNow()
+    {
+        var p = RecheckPlugins.Of(Shell.BundleOrder);
+        Assert.True(p is not null, "the test's load order could not be read");
+        return p!;
+    }
+
+    /// <summary>T4-3a (Codex C20, red before: the read was not ended when A landed, so the plugin files were not compared and
+    /// the earlier refusal was said): the plugin files are read as they are, a plugin of the load order is then written
+    /// again, and that read's answer arrives 100 ms after A is opened. The landing has the read's answer before it says
+    /// anything of the earlier outcome, so the changed plugin file is named.</summary>
+    [Fact]
+    public async Task T4_3a_a_plugin_read_still_running_at_the_landing_is_resolved_before_the_result_is_said()
+    {
+        var a = await AfterAKeptRefusal("t43a", l =>
+        {
+            var read = PluginsNow();
+            var plugin = Path.Combine(l.Order.Order.Game, "Data", "HcWiBase.esm");
+            Assert.True(File.Exists(plugin), $"{plugin} is not in the test's load order");
+            File.WriteAllBytes(plugin, File.ReadAllBytes(plugin).Concat(new byte[] { 0 }).ToArray());
+            var later = new TaskCompletionSource<RecheckPlugins?>();
+            new Thread(() => { Thread.Sleep(100); later.SetResult(read); }) { IsBackground = true }.Start();
+            return later.Task;
+        });
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: a plugin file of the load order changed since it started; scan again to confirm.", a);
+    }
+
+    /// <summary>T4-3b (Codex C20, red before: the earlier refusal was said): the read of the plugin files never ends. The
+    /// landing cannot tell whether a plugin file changed, so it does not say the earlier outcome and asks for a scan.</summary>
+    [Fact]
+    public async Task T4_3b_a_plugin_read_that_does_not_end_says_scan_again_not_the_earlier_result()
+    {
+        var a = await AfterAKeptRefusal("t43b", _ => new TaskCompletionSource<RecheckPlugins?>().Task);
+        Assert.Equal(PluginsUnknown, a);
+    }
+
+    /// <summary>T4-3c (red before: the earlier refusal was said): the read of the plugin files ended with nothing (no load
+    /// order it could read). The same: no earlier outcome, a scan.</summary>
+    [Fact]
+    public async Task T4_3c_a_plugin_read_that_found_no_load_order_says_scan_again_not_the_earlier_result()
+    {
+        var a = await AfterAKeptRefusal("t43c", _ => Task.FromResult<RecheckPlugins?>(null));
+        Assert.Equal(PluginsUnknown, a);
+    }
+
+    /// <summary>T4-3d (control, green before and after): the read of the plugin files had ended when A landed and nothing
+    /// changed, so the kept refusal is said: an outcome kept by the test lands as one kept by a re-check does.</summary>
+    [Fact]
+    public async Task T4_3d_control_a_plugin_read_that_ended_with_nothing_changed_says_the_earlier_result()
+    {
+        var a = await AfterAKeptRefusal("t43d", _ => Task.FromResult<RecheckPlugins?>(PluginsNow()));
+        Assert.Equal("This is the result of the re-check of conflict 1 run earlier: re-check refused: " + KeptRefusal, a);
+    }
+
     /// <summary>M5e-1c (control, green before and after): nothing changed after A's re-check ended off-screen, so A's next
     /// open says the earlier result.</summary>
     [Fact]

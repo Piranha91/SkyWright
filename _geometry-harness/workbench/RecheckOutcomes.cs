@@ -57,7 +57,8 @@ internal sealed record RecheckStamp(WriteTarget? Target, string? Results, string
 internal sealed record RecheckPlugins(IReadOnlyList<string> Paths, string Identity)
 {
     /// <summary>The plugin files of <paramref name="order"/> now; null when no load order is known for the results or it
-    /// cannot be read (then the plugin files are not compared, and only the rest of the stamp is).</summary>
+    /// cannot be read (then a landing cannot tell whether a plugin file changed: T4-3, it asks for a scan and does not say
+    /// the earlier outcome, <see cref="RecheckOutcomes.Landed"/>).</summary>
     internal static RecheckPlugins? Of(LoadOrderSpec? order)
     {
         if (order is null) return null;
@@ -107,14 +108,21 @@ internal sealed class RecheckOutcomes
         // then is the target's reason below (TargetChange), not a changed patch. With no patch stamped at the start,
         // there is no file to re-read (and none is found now: see above).
         var patchChanged = o.Stamp.Patch is not null && !o.Stamp.PatchStillAsStamped();
+        // T4-3 (Codex C20): the read of the plugin files started with the re-check is resolved before anything of the earlier
+        // outcome is said (a row opened within ms of an early refusal finds it still running); null when it cannot be
+        // (Resolved). Not needed when the patch file is the reason already.
+        var plugins = patchChanged ? null : Resolved(o.Plugins);
         bool moved = false;
         var what = patchChanged ? "the patch file"
-                 // not compared when the start's read found no load order, or has not finished (the row opened within ms of it)
-                 : o.Plugins is { IsCompletedSuccessfully: true, Result: { } p } && p.Changed() ? "a plugin file of the load order"
+                 : plugins is { } p && p.Changed() ? "a plugin file of the load order"
                  // T2b (RT2-1): the mod list only when it is the same file (the same instance and profile) and it changed;
                  // another instance or profile has another mod list, and is named as itself below
                  : SameProfile(o.Stamp.Target, now.Target) && !o.Stamp.SameModlist(now) ? "the MO2 mod list"
                  : (moved = o.Stamp != now) ? TargetChange(o.Stamp.Target, now.Target) : null;
+        // T4-3: with nothing known to have changed, the earlier outcome is said only when the plugin files were compared;
+        // otherwise one of them may have changed unseen, so the sentence asks for a scan and says no verdict
+        if (what is null && plugins is null)
+            return $"The re-check of {of} run earlier is not shown: SkyWright could not tell whether a plugin file of the load order changed since it started; scan again to confirm.";
         if (what is null) return $"This is the result of the re-check of {of} run earlier: {o.Text}";
         // T4-2: no single patch file then or now, and the target or the results moved: there is no fix on disk for a scan to
         // confirm, so the sentence says what is known and what a scan will show
@@ -126,6 +134,19 @@ internal sealed class RecheckOutcomes
         if (patchChanged)
             return $"The re-check of {of} run earlier is out of date: {what} changed since it started; to re-check it, make the fix again and press {WorkbenchHost.WritePatchLabel}.";
         return $"The re-check of {of} run earlier is out of date: {what} changed since it started; scan again to confirm.";
+    }
+
+    /// <summary>T4-3: how long a landing waits, on the window's thread, for the read of the load order's plugin files that
+    /// started with the re-check (it runs on the pool, and has almost always ended long before a row is opened again).</summary>
+    internal static readonly TimeSpan PluginsWait = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>T4-3: the plugin files as the re-check's start read them, waited for at most <see cref="PluginsWait"/>; null
+    /// when that read has not ended by then, failed, or found no load order it could read. The wait has a limit, so the
+    /// window never hangs on a read that does not end.</summary>
+    static RecheckPlugins? Resolved(Task<RecheckPlugins?> read)
+    {
+        try { return read.Wait(PluginsWait) ? read.Result : null; }
+        catch (AggregateException) { return null; }
     }
 
     static bool Same(string? a, string? b) =>
