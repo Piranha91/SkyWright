@@ -136,4 +136,47 @@ static class OcclStopSelfTest
             && !File.Exists(guarded) && guardKept,
             $"exit {guard.Exit}, summary written {File.Exists(guarded)}, earlier checkpoint unchanged {guardKept}, said: {guard.Said}");
     }
+
+    /// <summary>O6-1, the --directed route on the live geometry fixture, called once the mesh the earlier results found
+    /// missing (meshes/search/2304.nif) has been added: a saved asset that provably differs today is a changed input
+    /// (exit 6); a read fault and a damaged checkpoint each keep their own outcome (exit 2, their own words).</summary>
+    internal static void ChangedAsset(string dir, ResolvedConfiguration cfg, string modsDir, AssetResolver assets, string request, byte[] rule,
+        string freshSummary, string interrupted, Action<string, bool, string> check)
+    {
+        const string Failed = "occlprobe: the directed search failed; correct the inputs and retry: ";
+        void Case(string name, string file, string resume, int exit, string line, Func<IDisposable?>? hold = null)
+        {
+            string output = Path.Combine(dir, file); byte[] before = File.ReadAllBytes(resume);
+            (int Exit, string Said) got;
+            using (hold?.Invoke())
+                got = Reported("the directed search", () => OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, output,
+                    Array.Empty<string>(), 120, resume, Stopwatch.StartNew()));
+            bool kept = before.SequenceEqual(File.ReadAllBytes(resume));
+            check(name, got == (exit, line) && !File.Exists(output) && kept,
+                $"exit {got.Exit}, summary written {File.Exists(output)}, earlier checkpoint unchanged {kept}, said: {got.Said}");
+        }
+        // No stand-in: the earlier results recorded the mesh as missing, and it is there now (DS16's change).
+        Case("DS57 earlier results made without a mesh that is there now are refused as changed inputs, with their own exit code",
+            "asset-added.json", interrupted, 6, InputsChanged);
+        // Control, a read fault: a search made with the mesh present, continued while another program holds the mesh
+        // open so that it cannot be read. Nothing proves the mesh changed, so this is not the changed-input outcome.
+        string mesh = Path.Combine(dir, "meshes", "search", "2304.nif"), present = Path.Combine(dir, "asset-present.json");
+        OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, present, Array.Empty<string>(), 120, null, Stopwatch.StartNew());
+        Case("DS58 control: a saved mesh that cannot be read today keeps the correct-the-inputs wording and exit 2",
+            "asset-locked.json", present + ".work.jsonl", 2,
+            Failed + @"The saved asset meshes\search\2304.nif or its provider changed; start a new measurement.",
+            () => new FileStream(mesh, FileMode.Open, FileAccess.Read, FileShare.None));
+        // A damaged checkpoint: its first line is not its identity (the first two lines of a whole one, swapped). That
+        // is damage, not a change of the load order, and is not said as one.
+        var lines = File.ReadAllLines(freshSummary + ".work.jsonl");
+        string swapped = Path.Combine(dir, "asset-swapped.jsonl");
+        File.WriteAllText(swapped, string.Join('\n', new[] { lines[1], lines[0] }.Concat(lines[2..])) + "\n");
+        Case("DS59 earlier results whose first line is not their identity are damage, not changed inputs",
+            "asset-swapped.json", swapped, 2, Failed + "The checkpoint does not begin with its identity; start a new search.");
+        // Control, a damaged checkpoint of another kind: its last pair written twice.
+        string repeated = Path.Combine(dir, "asset-repeated.jsonl");
+        File.WriteAllText(repeated, string.Join('\n', lines.Append(lines[^1])) + "\n");
+        Case("DS60 control: earlier results with a repeated pair keep the correct-the-inputs wording and exit 2",
+            "asset-repeated.json", repeated, 2, Failed + "The checkpoint pair order is incomplete or repeated; start a new search.");
+    }
 }

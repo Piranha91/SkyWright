@@ -25,22 +25,24 @@ sealed class OcclContinuationStopped(string message, string sentence) : IOExcept
     internal const string NotAllReadBack = "The check could not read back all of its earlier results; they are kept, so run the check again, and start a new check if it stops here again.";
 }
 
-/// <summary>A continuation refused because its earlier results belong to other inputs: their binding, or the worklist
-/// rebuilt today, is not the saved one. <see cref="Sentence"/> is the whole line the modder reads, and the refusal ends
-/// with an exit code of its own, which the controller reads. The exception stays the search's own (its type is sealed,
-/// and its message is the search's record, not printed); the mark put on it where it is thrown tells
-/// <see cref="OcclCheck.Report"/>, which never reads the message.</summary>
+/// <summary>A continuation refused because its earlier results belong to other inputs: their binding, the worklist
+/// rebuilt today, or a mesh or texture they were made from, is provably not the saved one. <see cref="Sentence"/> is the
+/// whole line the modder reads, and the refusal ends with an exit code of its own, which the controller reads. The
+/// exception stays its thrower's own (its type, and its message, which is a record and is not printed); the mark put on
+/// it tells <see cref="OcclCheck.Report"/>, which never reads the message. Earlier results that are damaged, or that
+/// could not be read, are not marked: nothing proves a change.</summary>
 static class OcclContinuationRefused
 {
     internal const string Sentence = "The load order, the mods or SkyWright itself changed since this check's earlier results, so it cannot go on from them; start a new search.";
     const string Mark = "occlprobe.continuation-refused";
-    internal static InvalidDataException Refusal()
+    internal static InvalidDataException Refusal() => Marked(new InvalidDataException(OcclDirectedCheckpoint.OtherInputs));
+    /// <summary>The same exception, marked as this refusal.</summary>
+    internal static T Marked<T>(T refusal) where T : Exception
     {
-        var refusal = new InvalidDataException(OcclDirectedCheckpoint.OtherInputs);
         refusal.Data[Mark] = true;
         return refusal;
     }
-    internal static bool Is(Exception ex) => ex is InvalidDataException && ex.Data.Contains(Mark);
+    internal static bool Is(Exception ex) => ex.Data.Contains(Mark);
 }
 
 /// <summary>One selected-mod command and allowance. The directed search, pixel scorer and checkpoint
@@ -63,7 +65,7 @@ static class OcclCheck
         catch (OcclContinuationOutOfTime ex) { error.WriteLine("occlprobe: " + ex.Message); return OcclusionCheckReport.StoppedKeptExit; }
         catch (OcclContinuationStopped ex) { error.WriteLine("occlprobe: " + ex.Sentence); return ex.ExitCode; }
         // not a fault to correct and retry: the earlier results are of other inputs, said by an exit code of its own
-        catch (InvalidDataException ex) when (OcclContinuationRefused.Is(ex)) { error.WriteLine("occlprobe: " + OcclContinuationRefused.Sentence); return OcclusionCheckReport.InputsChangedExit; }
+        catch (Exception ex) when (OcclContinuationRefused.Is(ex)) { error.WriteLine("occlprobe: " + OcclContinuationRefused.Sentence); return OcclusionCheckReport.InputsChangedExit; }
         catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or InvalidOperationException or WorldReadException)
         { error.WriteLine($"occlprobe: {what} failed; correct the inputs and retry: " + ex.Message); return 2; }
     }

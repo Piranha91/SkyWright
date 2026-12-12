@@ -173,7 +173,11 @@ static class OcclDirectedSearch
                 excludedTargetPairs = selectedWork.ExcludedPairs; targetOwnerQueries = selectedWork.OwnerQueries;
             }
             phase = "resume validation";
-            if (saved is not null) modelSources.Restore(saved.Assets, cancel.Token);
+            // A saved mesh that provably differs today makes the earlier results those of other inputs, as a changed
+            // binding does; one that could not be read today, or was not read then, stays the read fault it is.
+            if (saved is not null)
+                try { modelSources.Restore(saved.Assets, cancel.Token); }
+                catch (IOException changed) when (AssetInputSnapshot.SavedAssetChanged(changed)) { OcclContinuationRefused.Marked(changed); throw; }
             // Spheres are proof bounds (null for a model read only in part), used to exclude pairs; Nominees may also come
             // from a partial model and only nominate views.
             IReadOnlyList<SphereBound>? Spheres(OcclusionVersion version)

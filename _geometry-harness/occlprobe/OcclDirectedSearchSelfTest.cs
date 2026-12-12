@@ -585,6 +585,7 @@ static class OcclDirectedSearchSelfTest
         try { OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, Path.Combine(dir, "stale.json"), Array.Empty<string>(), 120, interrupted, Stopwatch.StartNew()); }
         catch (IOException) { changed = true; }
         check("DS16 resumed work revalidates previously missing winning assets", changed && !File.Exists(Path.Combine(dir, "stale.json")), "changed input refuses publication");
+        OcclStopSelfTest.ChangedAsset(dir, cfg, modsDir, assets, request, rule, output, interrupted, check);
 
         var unread = new PlacedObject(K(0x902), release); // nondeleted header without a readable placement
         unread.Base.SetTo(K(0xA00)); ground.Temporary.Add(unread);
