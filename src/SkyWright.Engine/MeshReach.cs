@@ -158,7 +158,11 @@ public static class MeshReach
     // controllers on one node name are refused (nif_motion_v16).
     // reach_region_v40 (2026-12-12): direct controllers on one clock are one source mesh-wide (nif_motion_v17), so a mesh with
     // same-clock controllers on separate branches is sampled with them posed together.
-    public const string PolicyVersion = "reach_region_v40";
+    // reach_region_v41 (2026-12-12): a settled gravity composed in the world frame (the placement puts world -z off the model
+    // axes) beside a drag also holds the fall's length on world x and y, by the share the placement can turn onto each, and its top
+    // is not capped at the apex beside another acceleration; the support-plane term is not applied beside a drag (review RS8-6-1,
+    // chunk S8-6d).
+    public const string PolicyVersion = "reach_region_v41";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
@@ -380,6 +384,7 @@ public static class MeshReach
             // displacement only (its gravity is composed unscaled below)
             double comp = p.Fold is { Axis: < 0 } && sg is not null ? p.Fold.Lateral : p.Displacement + p.ParticleRadius;
             if (Math.Abs(scale) < 1) w = Grow(w, comp * (1 - Math.Abs(scale)));
+            bool bent = false;   // S8-6d: a world-composed fold beside a drag (said in the label)
             if (p.Fold is { Axis: < 0 } wf && sg is not null)
             {
                 // Part 3b round 2: world -z off the model axes: the gravity-free box is placed, then the settled gravity is composed in
@@ -391,13 +396,39 @@ public static class MeshReach
                 double climb = ParticleMotionReach.SettledAxis(wf.V * ks, wf.T, wf.R * ks, wf.AIso * ks, 0, wf.GWith * ks, wf.GClimb * kg, true).Max
                                + wf.AIso * ks * wf.T * ParticleReach.EulerStep / 2;
                 double fall = wf.GWith * ks * (wf.T * wf.T / 2 + wf.T * ParticleReach.EulerStep / 2);
-                float top = MathF.Min(w.Max.Z, Up(ew.Max.Z + climb)), bottom = Down(w.Min.Z - fall);
-                w = new Aabb(new Vec3(w.Min.X, w.Min.Y, bottom), new Vec3(w.Max.X, w.Max.Y, MathF.Max(top, MathF.Max(ew.Max.Z, bottom))), false);
+                // S8-6d (review RS8-6-1): beside a drag the pull's speed does not stay on world z. A drag takes speed off along ITS
+                // axis, here a model axis (beside a drag off the model axes the fold is not taken, S8-6a), and the placement tilts
+                // that axis against world z: under a drag on model x and a 45 deg tilt about y the fall runs along model z alone,
+                // 258 u onto world x. Each such drag scales one model component of the velocity by a factor in [0, 1], so the
+                // pull's share of the offset on model axis i keeps the sign of the pull's own component d_i there and is at most
+                // |d_i| x the fall length. World axis j then holds at most the fall length x the sum over i of |R_ji| |d_i| (R the
+                // placement's rotation; at most 1), nothing where the placement turns none of the pull onto it. R is single
+                // precision, so a share above 0 is taken 1e-6 larger. On world z that share of the offset never rises (the same
+                // sum, every term down), so the bottom stands. The top's apex cap does not: it sets the whole pull against every
+                // other acceleration, and a drag takes the pull's part along its own axis out of play (58 u/s^2 left upward in
+                // the case S8-6d top), so beside a drag and another acceleration the top is the pull-free box's own
+                double sideX = 0, sideY = 0; bool capped = true;
+                if (wf.Drag)
+                {
+                    var toModel = System.Numerics.Matrix4x4.Transpose(SpatialOverlap.RefrRotation(rotation));
+                    double Share(System.Numerics.Vector3 worldAxis)
+                    {
+                        var m = System.Numerics.Vector3.Transform(worldAxis, toModel);
+                        double share = Math.Abs((double)m.X * wf.DownModel.X) + Math.Abs((double)m.Y * wf.DownModel.Y) + Math.Abs((double)m.Z * wf.DownModel.Z);
+                        return share > 0 ? Math.Min(1, share + 1e-6) : 0;
+                    }
+                    sideX = fall * Share(System.Numerics.Vector3.UnitX); sideY = fall * Share(System.Numerics.Vector3.UnitY);
+                    capped = !(wf.AIso > 0);
+                    bent = true;
+                }
+                float top = capped ? MathF.Min(w.Max.Z, Up(ew.Max.Z + climb)) : w.Max.Z, bottom = Down(w.Min.Z - fall);
+                w = new Aabb(new Vec3(Down(w.Min.X - sideX), Down(w.Min.Y - sideY), bottom), new Vec3(Up(w.Max.X + sideX), Up(w.Max.Y + sideY), MathF.Max(top, MathF.Max(ew.Max.Z, bottom))), false);
                 p = p with { Fold = wf with { Axis = 2 } };   // world-composed: the support-plane term below works in the world frame
             }
             if (p.Fold is { } fd && sg is not null)
             {
-                string slab = $"{SettledGravityLabelPrefix} ({sg.Evidence}): the planar gravity acts toward world -z only; the climb against it is the ballistic apex";
+                string slab = $"{SettledGravityLabelPrefix} ({sg.Evidence}): the planar gravity acts toward world -z only; the climb against it is the ballistic apex"
+                              + (bent ? "; a drag acts under a turned placement, so the fall's length is also held on world x and y by the share the placement can turn onto each, and beside another acceleration the top is not capped at the apex" : "");
                 if (!labels.Contains(slab)) labels.Add(slab);
                 if (rules.Supports is not null)
                 {

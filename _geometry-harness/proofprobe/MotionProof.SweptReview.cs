@@ -2838,8 +2838,9 @@ static partial class MotionProof
         // box). "Reached" is under the model's own reading, not seen in game. Every literal was derived by independent
         // arithmetic in single precision and typed before the first run.
         // dragRange (S8-6a-2): the drag's Range, its Range Falloff twice that; unlimited where not given
+        // pullTurbulence (S8-6d): the Turbulence of the planar pull's own modifier (x 500 u/s^2 on each axis of the system's frame)
         static byte[] StillSparks(Vector3? pull = null, bool worldAligned = false, Vector3? drag = null, float turbulence = 0f, Vector3? collider = null,
-                                  float dragRange = float.MaxValue)
+                                  float dragRange = float.MaxValue, float pullTurbulence = 0f)
         {
             var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], [], n2Translation: collider));
             var node = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N1");
@@ -2854,7 +2855,7 @@ static partial class MotionProof
                                           InitialRadius = 0f, EmitterObject = new(ni) });
             if (pull is { } pa)
                 Add(new NiPSysGravityModifier { Name = new NiStringRef("Pull"), ForceType = NiflySharp.Enums.ForceType.FORCE_PLANAR, GravityObject = new(ri),
-                                                GravityAxis = pa, Strength = 625f, Turbulence = 0f, TurbulenceScale = 1f, WorldAligned = worldAligned });
+                                                GravityAxis = pa, Strength = 625f, Turbulence = pullTurbulence, TurbulenceScale = 1f, WorldAligned = worldAligned });
             if (turbulence > 0)
                 Add(new NiPSysGravityModifier { Name = new NiStringRef("Gravity"), ForceType = NiflySharp.Enums.ForceType.FORCE_SPHERICAL, Strength = 0f,
                                                 Turbulence = turbulence, TurbulenceScale = 1f, GravityObject = new(ni) });
@@ -2967,6 +2968,79 @@ static partial class MotionProof
         {
             var (meets, part, detail) = StillReach(StillSparks(pull: Vector3.UnitZ, worldAligned: true, drag: Vector3.UnitZ), 210, 0, turnY: MathF.PI / 4, pz: 210);
             return (meets && part is { } p && F(p.Max.X) == "516.6666870117188", detail);
+        });
+
+        // ---- chunk S8-6d (review RS8-6-1): the settled-gravity fold beside a drag, world -z off the model axes ----
+        // An in-game observation settles that a system's particles fall toward world -z. Where the placement puts world -z off
+        // the model axes, ParticleReach.One2 returns the box WITHOUT the planar gravity and MeshReach composes the pull along
+        // world z after placement: the bottom is lowered by the fall length and the top capped at the ballistic apex. Nothing
+        // grew on world x or y. A drag on a model axis takes speed off along THAT axis, which the placement tilts against
+        // world z, so what is left of the pull's speed leaves world z. Fixture: StillSparks with a planar pull (Strength 625:
+        // 1000 u/s^2, fall length 1000 x (1/2 + 1/60) = 516.6667; not World Aligned) and a drag of Percentage 1 on a model
+        // axis, the mesh placed turned 45 deg about y, and a settled-gravity observation for these exact bytes (every system,
+        // toward world -z). Entered as the particle suite's K-SF3 to SF6 enter it: MeshReach.OfModel with the reach rules
+        // particles and emitter and ReachRules.Gravity holding the observation (what overlapprobe's --settled-gravity FILE
+        // becomes; the flag and its file reader are not run), and MeshReach.Meets; a made mesh, a typed box for the partner.
+        // "Reached" is under the model's own reading, not seen in game. Literals: s8\6d\derive.py, independent arithmetic,
+        // typed before the first run.
+        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) SettledReach(byte[] nif, float px, float py, float pz, Func<Aabb, IEnumerable<DropSupport>>? supports = null)
+        {
+            string sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(nif)).ToLowerInvariant();
+            var rules = new ReachRules(Particles: true, Emitter: true, ModelPath: "meshes\\t\\s86d.nif", Supports: supports,
+                                       Gravity: new[] { new SettledGravity("meshes/t/s86d.nif", sha, Array.Empty<string>(), true, "S8-6d fixture") });
+            var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, MathF.PI / 4, 0), 1f, null, new ReachOptions(0.5, 4096, rules));
+            var part = r.UncertifiedParts?.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, pz - 0.5f), new Vec3(px + 0.5f, py + 0.5f, pz + 0.5f), false));
+            string settled = r.Labels.Any(l => l.StartsWith(MeshReach.SettledGravityLabelPrefix, StringComparison.Ordinal)) ? "settled" : "NOT settled";
+            string plane = string.Join(" / ", r.Labels.Where(l => l.Contains("support-plane", StringComparison.Ordinal)));
+            return (meets, r, part?.Box, $"meets={meets}, status={r.Status}, reason={r.Reason}, {settled}, particle part={(part is null ? "none" : HeldTurnBox(part.Box))}, support-plane labels=[{plane}]");
+        }
+        static bool Settled(ReachRegion r) => r.Labels.Any(l => l.StartsWith(MeshReach.SettledGravityLabelPrefix, StringComparison.Ordinal));
+        // 6d (the reviewer's fixture): the pull, a drag on model x. World -z is (-0.7071, 0, -0.7071) in the model frame. The
+        // drag takes all the speed along model x each step, so the particle falls along model -z alone: (0, 0, -296.98) at
+        // age 27/30 s, which is world (210, 0, -210), and world (258.33, 0, -258.33) at 1 s. Before: the particle part held
+        // world x 0 (the emitter's point) and z down to -516.6667, so the partner, a cube of half 0.5 at (210, 0, -210), was
+        // never met. Now, beside a drag, each of world x and y grows by the fall length times the share of the pull the
+        // placement can turn onto it (here c s + s c = 1). Expected, literally: met, and the highest world x 516.6666870117188.
+        Case(check, "S8-6d a settled pull beside a drag on model x, placed turned 45 deg about y: the drag bends the fall off world z, the bound holds it (highest world x 516.6667), a cube at (210, 0, -210) met, not never", () =>
+        {
+            var (meets, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, drag: Vector3.UnitX), 210, 0, -210);
+            return (meets && Settled(r) && part is { } p && F(p.Max.X) == "516.6666870117188", detail);
+        });
+        // 6d control (green before and after): the same with NO drag. Nothing bends the pull: the particle falls straight down
+        // world z to -516.67. Expected, literally: the part is x 0, y 0, z -516.6666870117188 .. 0, the same before and after.
+        Case(check, "S8-6d control: the same settled pull with no drag: the fall stays on world z, the part x 0, y 0, z -516.6667 .. 0, digits unchanged", () =>
+        {
+            var (_, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ), 210, 0, -210);
+            return (Settled(r) && part is { } p && p.Min.X == 0f && p.Max.X == 0f && p.Min.Y == 0f && p.Max.Y == 0f && F(p.Min.Z) == "-516.6666870117188" && p.Max.Z == 0f, detail);
+        });
+        // 6d top: the top of that composed box is capped at the ballistic apex against the pull less every other acceleration
+        // (here 625 - 500 = 125 u/s^2 net down, so from rest: no climb, 8.3333 with the drift term). That holds with no drag.
+        // A drag on a model axis takes the pull's part along THAT axis out of play while another acceleration still pushes
+        // along the other axes. Fixture: the pull carries Turbulence 1 itself (500 u/s^2 on each axis of the system's frame),
+        // the drag is on model z. Read as a climb reads it (the pull at 1.0 x 625 toward world -z, the turbulence +500 along
+        // model x): the drag holds model z at rest, and along model x the particle gains 500 - 625 x 0.7071 = 58.06 u/s^2:
+        // model (28.06, 0, 0) at age 29/30 s, which is world (19.84, 0, 19.84). Before: the part's top was 8.333333969116211,
+        // so the partner, a cube of half 0.5 at (20, 0, 20), was never met. Now, beside a drag and another acceleration, the
+        // top is the pull-free box's own (the pull's own share never rises): (258.3333 + 24.4444) x sin 45 = 199.954.
+        // Expected, literally: met, and the part's top within 0.02 of 199.954 (the placement's single-precision trig moves the
+        // last digits, as in K-SF4).
+        Case(check, "S8-6d top: a settled pull with turbulence beside a drag on model z, placed turned 45 deg about y: the apex cap does not hold, the top is the pull-free box's (199.954), a cube at (20, 0, 20) met, not never", () =>
+        {
+            var (meets, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, drag: Vector3.UnitZ, pullTurbulence: 1f), 20, 0, 20);
+            return (meets && Settled(r) && part is { } p && Math.Abs(p.Max.Z - 199.954) < 0.02, detail);
+        });
+        // 6d support: 6d's system over landscape at z -600 (the scene's supports, as overlapprobe gives them with a scene).
+        // The support-plane term bounds the drawn particles' distance from the emitter by the drag-free projectile range, 0 u
+        // for a launch at rest; the particle of 6d is 210 u from it at world z -210, above the landscape. Before: world x 0,
+        // never. Now the term is not applied beside a drag, and says so. Expected, literally: met, the highest world x
+        // 516.6666870117188, and a label holding "support-plane term not applied" and "a drag".
+        Case(check, "S8-6d support: 6d over landscape at z -600: the support-plane term's range law does not hold beside a drag and is not applied (highest world x 516.6667), a cube at (210, 0, -210) met, not never", () =>
+        {
+            var (meets, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, drag: Vector3.UnitX), 210, 0, -210,
+                                                        _ => new[] { new DropSupport("LAND w 0,0", 1, true, false, Plate(2000, -600)) });
+            return (meets && Settled(r) && part is { } p && F(p.Max.X) == "516.6666870117188"
+                    && r.Labels.Any(l => l.Contains("support-plane term not applied", StringComparison.Ordinal) && l.Contains("a drag", StringComparison.Ordinal)), detail);
         });
 
         // ---- chunk B5 (an outside review, Codex batch 5): faults reproduced in the direct-controller work ----

@@ -31,9 +31,10 @@ public sealed record ParticleBound(string Status, string? Reason, string SystemN
 /// <summary>Part 3b round 2: what a settled system's region was built from, for the caller's support-plane term after placement:
 /// the model-frame direction of world -z, the speed bound, lifetime, half-size, the largest isotropic acceleration on an axis, gravity
 /// moving with it (x 1.6) and for a climb (x 1.0), the emitter volume (model frame), the lateral half-extent without the emitter, and
-/// the settled model axis (all lengths times the system's growth scale).</summary>
+/// the settled model axis (all lengths times the system's growth scale). <c>Drag</c> (S8-6d): a drag of Percentage above 0 acts on
+/// the system, whatever its range or switch; the caller's world-frame composition and the support-plane term read it.</summary>
 public sealed record SettledFold(Vector3 DownModel, double V, double T, double R, double AIso, double GWith, double GClimb, Aabb Emitter,
-                                 double Lateral, int Axis);
+                                 double Lateral, int Axis, bool Drag = false);
 
 /// <summary>Part 3b (reach rule `emitter`): a named node's model transforms over the model's motion (every source's sample times)
 /// and a distance bounding how far a point within <c>radius</c> of the node origin moves between samples; null = the node does not
@@ -590,15 +591,16 @@ public static class ParticleReach
                 var sbox = new Aabb(new Vec3(Down(extent.Min.X + lo[0] * s), Down(extent.Min.Y + lo[1] * s), Down(extent.Min.Z + lo[2] * s)),
                                     new Vec3(Up(extent.Max.X + hi[0] * s), Up(extent.Max.Y + hi[1] * s), Up(extent.Max.Z + hi[2] * s)), false);
                 double lat = Math.Max(Axis(ks[(ax + 1) % 3], 0, tb[(ax + 1) % 3]), Axis(ks[(ax + 2) % 3], 0, tb[(ax + 2) % 3]));
-                var fold = new SettledFold(dn, v * s, T, r * s, (aIso + Math.Max(tb[0], Math.Max(tb[1], tb[2]))) * s, gWith * s, climbG * s, extent, lat * s, ax);
+                var fold = new SettledFold(dn, v * s, T, r * s, (aIso + Math.Max(tb[0], Math.Max(tb[1], tb[2]))) * s, gWith * s, climbG * s, extent, lat * s, ax, anyDrag);
                 return new ParticleBound("modelled", null, name, sbox, D, r, Assumed2, Fold: fold);
             }
             // world -z off the model axes (a turned placement): the model box WITHOUT the planar gravity (Axis = -1); the caller
-            // composes the settled gravity in the world frame after placement (MeshReach)
+            // composes the settled gravity in the world frame after placement (MeshReach), and beside a drag holds what the drag
+            // bends off world z there (S8-6d: every drag here lies on a model axis, which the placement tilts against world z)
             double gx = Axis(kx, 0, turbAxis.X), gy = Axis(ky, 0, turbAxis.Y), gz = Axis(kz, 0, turbAxis.Z);
             double gW = planar.Sum(p => p.A);
             // Lateral here: the largest gravity-free growth on any axis (drag-reduced; the caller's small-scale compensation)
-            var gfold = new SettledFold(dn, v * s, T, r * s, (aIso + Math.Max(turbAxis.X, Math.Max(turbAxis.Y, turbAxis.Z))) * s, gW * s, climbG * s, extent, Math.Max(gx, Math.Max(gy, gz)) * s, -1);
+            var gfold = new SettledFold(dn, v * s, T, r * s, (aIso + Math.Max(turbAxis.X, Math.Max(turbAxis.Y, turbAxis.Z))) * s, gW * s, climbG * s, extent, Math.Max(gx, Math.Max(gy, gz)) * s, -1, anyDrag);
             return new ParticleBound("modelled", null, name, Grown(gx, gy, gz), D, r, Assumed2, Fold: gfold);
         }
         if (moving)
