@@ -161,5 +161,31 @@ static class OcclCheckSelfTest
         check("OC24 continued to the end, it is finished and its pairs are the uninterrupted check's",
             third.ExitCode == 0 && File.Exists(end) && OcclusionCheckReport.Read(end).SearchFinished && mine.Length == 2 && mine.SequenceEqual(theirs),
             $"exit {third.ExitCode}, {mine.Length} pair(s) against {theirs.Length}");
+
+        // O8-3 (RO7-5): N = 0 on a first search stops before any pair, with the request recorded
+        const string none = "stopped after 0 pair(s) because --stop-after-pairs asked it to (a test aid; no allowance was spent)";
+        string zero = Path.Combine(dir, "stop-after-0-first.json");
+        var fourth = runner.Run(new ChildJob("stop-after-0-first", Command(zero, "--stop-after-pairs", "0")));
+        var zeroReport = File.Exists(zero) ? OcclusionCheckReport.Read(zero) : null;
+        int zeroKept = zeroReport is null ? -1 : PairLines(zero).Length;
+        check("OC25 a first search with --stop-after-pairs 0 ends with exit 3 before any pair, two pairs known, the request recorded",
+            fourth.ExitCode == 3 && zeroReport is { SearchFinished: false, Coverage.CompletedPairs: 0, Coverage.PotentialPairs: 2 }
+            && zeroReport.Stop == none && zeroKept == 0,
+            $"exit {fourth.ExitCode}, stop {zeroReport?.Stop ?? "(no result)"}, completed {zeroReport?.Coverage.CompletedPairs}, "
+            + $"potential {zeroReport?.Coverage.PotentialPairs}, pairs kept {zeroKept}");
+
+        // O8-3 (RO7-5): a negative or non-numeric N is refused with exit 2, nothing written, and exactly this sentence
+        const string refusal = "occlprobe: --stop-after-pairs needs a whole number of pairs, 0 or more.";
+        foreach (var (name, value) in new[] { ("stop-after-negative", "-1"), ("stop-after-word", "one") })
+        {
+            string refused = Path.Combine(dir, name + ".json");
+            var child = runner.Run(new ChildJob(name, Command(refused, "--stop-after-pairs", value)));
+            var parts = File.ReadAllText(Path.Combine(logs, name + ".txt")).Split("\r\n---- stderr ----\r\n");
+            bool quietOut = parts.Length == 2 && parts[0].Split("\r\n").Skip(2).All(l => l.Length == 0);
+            string sentence = parts.Length == 2 ? parts[1].Trim() : "(no stderr part)";
+            check($"OC26 --stop-after-pairs {value} is refused with exit 2 and the one sentence",
+                child.ExitCode == 2 && child.Stopped is null && !File.Exists(refused) && quietOut && sentence == refusal,
+                $"exit {child.ExitCode}, result written {File.Exists(refused)}, stdout empty {quietOut}, said: {sentence}");
+        }
     }
 }
