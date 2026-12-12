@@ -24,14 +24,14 @@ sealed class OcclShapes(OcclModelSources sources)
     }
 
     /// <summary>The stored spheres of the shapes a view can show. A hidden shape (bit zero on it or an ancestor) is not
-    /// drawn, so it is not a subject, nor is an editor marker (<see cref="ShapeDrawing.IsEditorMarker"/>); an effect-shader
+    /// drawn, so it is not a subject, nor is an editor marker (the owner: <see cref="ShapeDrawing.Drawn"/>); an effect-shader
     /// shape is one (the renderer reports its material as unsupported, not absent). A model read only in part cannot prove
     /// that nothing is hidden: a shape block the reader did not enumerate, or any shape, hidden ones too, posed at run time
     /// (controller, skin, switch or behaviour graph). Then Partial is set and Bounds is null, and its Nominees are the drawn
     /// shapes that are rigid and have a stored sphere: they may still find a hiding, never prove there is none.</summary>
     internal static (NifShapeBound[]? Bounds, bool Partial, NifShapeBound[]? Nominees) Subjects(NifGeometryModel model)
     {
-        var drawn = model.Shapes.Where(s => !s.Hidden && !ShapeDrawing.IsEditorMarker(s.Name)).ToArray();
+        var drawn = model.Shapes.Where(s => ShapeDrawing.Drawn(s.Name, s.Hidden, particle: false, unread: false)).ToArray();
         if (!model.RenderComplete || model.Shapes.Any(s => s.PoseIssue is not null))
         {
             var rigid = drawn.Where(s => s.PoseIssue is null && s.StoredBound is not null).Select(s => s.StoredBound!).ToArray();
