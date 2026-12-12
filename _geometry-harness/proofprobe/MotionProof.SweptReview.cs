@@ -1475,6 +1475,31 @@ static partial class MotionProof
                 "Node 'N1' has its own scale 1.00001 in the mesh and the behaviour graph moves it as a bone, and whether Skyrim keeps a node's own scale on a bone its behaviour graph moves has not been checked in game, so SkyWright cannot tell where the parts on that node go; check the object in game, or set the node's scale to 1 in NifSkope and resize its shapes instead");
         });
 
+        // Review RS14b-1 (chunk S15-5, 2026-12-11): a pin, not a fix. A driven node whose own scale is admitted inside the 1e-6
+        // allowance keeps the NIF's number; it is not replaced by 1. S14b-1a's setup (N1 the skeleton's one bone, its own scale
+        // 0.99999976 = 1 - 4 x 2^-24, driven by the reference pose) with a part far enough out for the number to show: a box x
+        // 999999..1000001 on N1. Read twice: the evaluator's local for N1 (NifMotion.NodeLocal, exactly the NIF's number) and the
+        // posed reference sample of MemberMotion.Region, whose largest x is 1000001 x 0.99999976 = 1000000.7616 (a float step is
+        // 0.0625 there). With the scale replaced by 1 the first reads 1 and the second 1000001, 0.238 away. Expected, literally:
+        // scale 0.99999976 and largest x within 0.07 of 1000000.76.
+        Case(check, "S15-5a an admitted node scale 0.99999976 is kept, not replaced by 1: a part out to x 1000001 is posed to x 1000000.76", () =>
+        {
+            const string name = "S15Kept";
+            var nif = ChainNif($@"Lab\{name}.hkx", [("Part", "N1", Box(999999f, -1, -1, 1000001f, 1, 1), false)], [], n1Scale: 0.99999976f);
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.Identity, Vector3.Zero)]));
+            var model = MemberMotion.Read(nif, read, null);
+            if (model.Status != "moving") return (false, $"model {model.Status}: {model.Reason}");
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep(), read);
+            if (region.Status != "built") return (false, $"region {region.Status}: {region.Reason}");
+            var s = region.Samples.FirstOrDefault(x => x.Origin == MemberMotion.OriginReference);
+            if (s is null) return (false, "no reference sample among " + string.Join(",", region.Samples.Select(x => x.Origin ?? "clip")));
+            double maxX = s.Soup.Vertices.Max(p => p.X);
+            var reach = S6cRead(nif, read, false);
+            if (reach.Status == "refused") return (false, $"reach reading refused: {reach.Reason}");
+            var xf = NifMotion.NodeLocal(nif, reach, reach.Animations.First().Id, "N1", 0, read);
+            return (xf.Scale == 0.99999976f && Math.Abs(maxX - 1000000.76) <= 0.07, $"N1's posed scale {F(xf.Scale)}, largest x {F(maxX)}; expected 0.99999976 and 1000000.76");
+        });
+
         // Review RS4-4 (chunk S4c, 2026-12-11): overlapprobe --motion swept keeps a mesh's unsupported_pose outcome when its motion
         // is refused, and that outcome must say why. Entered at SweptProxyMotion.Of, overlapprobe's own code (linked here), with S4-2's
         // mesh (a zero quaternion key in sequence 'Turn'); a hand-made unsupported_pose outcome stands in for the render measurement
