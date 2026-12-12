@@ -193,7 +193,7 @@ internal sealed class NifKeySource : MotionSource
 /// Shown for constant scales, on an animated activator's rigid parts and on one actor's bone nodes. Placed by the same rule and
 /// not separately measured: a scale on the root bone, a negative z, a negative number inside a chain. Not shown, and refused
 /// by the reader instead of placed: a bone scale that changes while a clip plays (HavokClip.ScaleChange) and a driven node whose
-/// own scale in the NIF is not 1 (OwnScaleRefusal).</summary>
+/// own scale in the NIF is not 1 (OwnScaleRefusal). The record of the measurement is docs/architecture/havok-bone-pose.md.</summary>
 internal static class HavokBonePose
 {
     public static NodeXf Local(HavokTrackSample pose, NodeXf stored) => new(NifMotionKeys.QuaternionRows(pose.Rotation), stored.S, pose.Translation);
