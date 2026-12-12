@@ -292,7 +292,9 @@ internal static class SelfTestOcclusion
             string status = Ev.Str(entry.Get("status")), recorded = RecordedLog(f, b.Receipt);
             bool markerKept = marker is not null && Ev.Eq(entry.Get(OcclusionRun.ContinuationKey), marker);
             bool checkpointKept = before.SequenceEqual(File.ReadAllBytes(checkpoint));
-            return b.Runs == 1 && recorded == OutOfTime && markerKept && checkpointKept ? null
+            // the status is pinned: the kept earlier result is the check's own, so it ends "reused" beside others as it does
+            // alone (the continuation case above); without this the case passed on any status that kept the marker
+            return b.Runs == 1 && status == "reused" && recorded == OutOfTime && markerKept && checkpointKept ? null
                 : $"ran {b.Runs} time(s), is {status}, marker kept {markerKept}, checkpoint kept {checkpointKept}, recorded log: {recorded}";
         });
         Case("occlusion beside others: a continuation whose program failed runs again on its own, in a place of its own", () =>
