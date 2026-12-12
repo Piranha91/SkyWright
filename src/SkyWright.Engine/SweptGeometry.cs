@@ -132,7 +132,11 @@ public static partial class SweptGeometry
     // not a pose of this animation; the volume's inner bound no longer counts it; and the mixed-pose rule of v23 reads the
     // samples as they now are, so two closed parts, one stored inside the other, are solid again (reviews RB5-3 and RB5-4;
     // chunk B5b-5).
-    public const string PolicyVersion = "swept_sampled_certified_v24";
+    // swept_sampled_certified_v25 (2026-12-12): no answer of the engine changes; contactprobe's record of a moving member
+    // against a still one (MotionReview, whose policy holds this string) now carries the witness's label, so a contact found
+    // only at a direct controller's stored pose no longer reads as a plain certain contact; a stored record without the
+    // field is not to be reused (review RB5b-2; chunk B5c-1).
+    public const string PolicyVersion = "swept_sampled_certified_v25";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
