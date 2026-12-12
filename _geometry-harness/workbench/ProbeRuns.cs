@@ -74,34 +74,12 @@ internal static class ProbeNames
     };
 
     /// <summary>What a probe looks for, in game terms, for the Start tab's tiles; empty when none is written.</summary>
-    internal static string Says(string id) => id switch
+    internal static string Says(string id) => ProbeHelp.Of(id)?.What ?? (id switch
     {
-        "loadability.masters-and-order" => "Every master is present and the load order is one the game will load.",
-        "loadability.dangling-references" => "Records that use a record of another mod which the installed version of that mod does not have.",
-        "loadability.missing-assets" => "Files a mod's records use that the game cannot find because another mod's archive of the same name wins.",
-        "records.contested-fields" => "Changes one mod made to a record that a later mod, not made with it, puts back or changes again.",
-        "records.registration-and-dialogue" => "Items one mod added to a form list, and quest, dialogue, location and package changes, that a later mod, not made with it, undoes.",
-        "records.cell-attributes" => "Cell settings one mod changed, such as lighting or water height, that a later mod, not made with it, puts back or changes again.",
-        "geometry.navmesh-ownership" => "Navmesh edits a later plugin throws away, and broken links in the navmesh that wins.",
-        "geometry.object-overlap" => "Objects one mod placed or moved into another mod's objects.",
-        "geometry.placement-contact" => "Objects left floating, or sunk, after a later plugin moved what they sat on.",
-        "environment.lighting" => "Lights left glowing where the lamp or torch they belong to is gone, shut behind another mod's wall, or lighting nothing.",
-        "environment.occlusion" => "An experimental search for objects that occlusion planes may hide while they should be visible; game behavior is not confirmed.",
-        "geometry.fixture-empty-space" => "Objects left hanging in empty air after another mod removed the room around them.",
-        "geometry.stranded-object" => "Objects left out of reach after another mod moved the walkable ground away from them.",
-        "geometry.load-door" => "Load doors whose partner no longer leads back as it did before; arrival safety and characters walking on remain unconfirmed.",
-        "geometry.declared-dependencies" => "Objects tied to another object (enable parent, linked reference, activate parent) that a later plugin moved apart.",
-        "geometry.bos-overlay" => "Which objects the game really shows once Base Object Swapper's _SWAP.ini files apply.",
-        "geometry.route-cut" => "Objects placed across a path NPCs walk.",
-        "functional.quest-alias-split" => "Quest characters and objects meant to be together that the winning load order puts apart.",
-        "functional.linked-dependencies" => "Where the mod leads outside its own cells: door destinations, neighbouring cells and links out.",
+        "functional.linked-dependencies" => "Door destinations, neighbouring cells and other links beyond the mod's cells.",
         "geometry.terrain-support" => "Objects left floating or buried after another mod reshaped the ground under them.",
-        "state.switch-census" => "Enable markers that switch groups of objects on and off: what they switch and what flips them.",
-        "state.conditional-geometry" => "Overlaps, gaps and blocked paths that appear only once an enable marker switches objects on or off.",
-        "environment.water-boundaries" => "Neighbouring cells whose water heights or types disagree.",
-        "environment.land-seams" => "Neighbouring cells whose landscape edges no longer meet.",
         _ => "",
-    };
+    });
 
     /// <summary>What a check could not judge, in the modder's words: one of the scan's unjudged populations (the
     /// disposition's <c>unjudgeablePopulations</c>, each check's own name for what it counts) as a plural noun and what could

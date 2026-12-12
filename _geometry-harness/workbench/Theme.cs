@@ -26,6 +26,11 @@ internal static class Theme
   <SolidColorBrush x:Key="{x:Static SystemColors.GrayTextBrushKey}" Color="#8A8A8A"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#264F78"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFFFFF"/>
+  <Style x:Key="{x:Static SystemParameters.FocusVisualStyleKey}" TargetType="Control">
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Rectangle Margin="1" Stroke="#F4F4F4" StrokeThickness="1" StrokeDashArray="2 2" IsHitTestVisible="False" SnapsToDevicePixels="True"/>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="Window"><Setter Property="Background" Value="#1E1E1E"/><Setter Property="Foreground" Value="#E6E6E6"/></Style>
   <Style TargetType="TabControl"><Setter Property="Background" Value="#252526"/><Setter Property="BorderBrush" Value="#3F3F46"/></Style>
   <Style TargetType="ListBox"><Setter Property="Background" Value="#1E1E1E"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#3F3F46"/></Style>
@@ -64,6 +69,7 @@ internal static class Theme
       </Setter.Value>
     </Setter>
   </Style>
+  <Style TargetType="Label"><Setter Property="Foreground" Value="#E6E6E6"/></Style>
   <Style TargetType="TreeView"><Setter Property="Background" Value="#1E1E1E"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#3F3F46"/></Style>
   <Style TargetType="TreeViewItem"><Setter Property="Foreground" Value="#E6E6E6"/></Style>
   <Style TargetType="TextBox"><Setter Property="Background" Value="#2D2D30"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/><Setter Property="CaretBrush" Value="#E6E6E6"/></Style>
@@ -107,7 +113,7 @@ internal static class Theme
   </Style>
   <Style TargetType="ComboBox">
     <Setter Property="Foreground" Value="#E6E6E6"/>
-    <Setter Property="MinHeight" Value="22"/>
+    <Setter Property="MinHeight" Value="28"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ComboBox">
@@ -191,6 +197,7 @@ internal static class Theme
     </Style.Triggers>
   </Style>
   <Style TargetType="Button">
+    <Setter Property="MinHeight" Value="28"/><Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Background" Value="#3A3A40"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/><Setter Property="Padding" Value="8,2"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -208,6 +215,7 @@ internal static class Theme
     </Setter>
   </Style>
   <Style TargetType="ToggleButton">
+    <Setter Property="MinHeight" Value="28"/>
     <Setter Property="Background" Value="#3A3A40"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/><Setter Property="Padding" Value="8,2"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -341,7 +349,7 @@ internal static class Theme
       <Setter.Value>
         <ControlTemplate TargetType="Expander">
           <DockPanel>
-            <ToggleButton DockPanel.Dock="Top" IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Cursor="Hand">
+            <ToggleButton DockPanel.Dock="Top" AutomationProperties.Name="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}" IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Cursor="Hand">
               <ToggleButton.Template>
                 <ControlTemplate TargetType="ToggleButton">
                   <StackPanel Orientation="Horizontal" Background="Transparent" Margin="0,2">
@@ -364,7 +372,7 @@ internal static class Theme
     </Setter>
   </Style>
   <Style TargetType="ProgressBar"><Setter Property="Foreground" Value="#3D8BFD"/><Setter Property="Background" Value="#3A3A40"/><Setter Property="BorderBrush" Value="#3A3A40"/></Style>
-  <Style x:Key="Danger" TargetType="Button">
+  <Style x:Key="Danger" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
     <Setter Property="Background" Value="{{{DangerFill}}}"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="BorderBrush" Value="#E5534B"/><Setter Property="Padding" Value="8,2"/>
     <Setter Property="Template">
       <Setter.Value>

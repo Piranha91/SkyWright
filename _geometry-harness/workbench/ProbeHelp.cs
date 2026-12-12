@@ -25,7 +25,7 @@ internal static class ProbeHelp
     static readonly Dictionary<string, ProbeHelpText> Table = new(StringComparer.OrdinalIgnoreCase)
     {
         ["loadability.masters-and-order"] = new(
-            "Checks that every file the ticked mods need is present, and that the load order is one the game will actually start with.",
+            "Checks for missing masters and plugins that load before their masters. Either can prevent Skyrim from loading.",
             """
             Every plugin lists the other plugins it was built on top of, called its masters. The game will not load properly if a master is missing or loads after a plugin that needs it.
 
@@ -33,11 +33,11 @@ internal static class ProbeHelp
 
             While it reads the order it also takes stock of what the ticked mods contain: which kinds of game data they change, which areas of the world they place things in, where their doors lead, and which scripts and models they use. The other checks use that stock-take to decide where to look.
 
-            A pass here only means the order will load. It says nothing about whether the mods get along once loaded.
+            A clear result means the plugin order passed these checks. Skyrim can still fail to load for other reasons.
             """),
 
         ["geometry.navmesh-ownership"] = new(
-            "Finds places where a later mod throws away another mod's changes to the walkable-floor map the game's characters use to find their way (the navmesh), and broken links in the navmesh that wins.",
+            "Looks for lost walkable ground used by NPCs and broken links between navmeshes. Check the route in game to see whether an NPC can still use it.",
             """
             Each area's navmesh is one record, so when two mods edit the same record, only the later one in the load order counts. If the later mod was not built with the earlier one as a master, the earlier mod's work is lost: a mod that cut a walkway around its new market stall loses it when another mod's navmesh for that street wins.
 
@@ -49,7 +49,7 @@ internal static class ProbeHelp
             """),
 
         ["geometry.object-overlap"] = new(
-            "Finds objects that one mod placed or moved so that they pass through an object placed by another mod, such as a barrel standing inside a wall that a different mod built.",
+            "Finds objects one mod placed or moved into another mod's objects. Inspect the overlap to see whether it is visible or intentional.",
             """
             The unmodded game is full of deliberate overlaps, like a rock sunk into a hillside, so the check looks only for overlaps between objects from different mods that were not made with each other in view.
 
@@ -61,7 +61,7 @@ internal static class ProbeHelp
             """),
 
         ["geometry.placement-contact"] = new(
-            "Finds objects left floating in the air after a later mod moved or removed the thing they rested on or hung from, such as plates left hovering when another mod moves the table.",
+            "Looks for objects left floating or sunken when another mod moves or removes their support.",
             """
             Nothing in the game's data says that a plate sits on a table or a lantern hangs on a wall, so the check works it out from the shapes.
 
@@ -73,27 +73,27 @@ internal static class ProbeHelp
             """),
 
         ["loadability.dangling-references"] = new(
-            "Finds records that use a record of another mod which the version of that mod you have installed does not have, such as a patch made for an older version of the mod it patches.",
+            "Finds links to records missing from the installed version of another mod, such as a patch that expects an older version.",
             $"""
             A record often uses records of other plugins: a character's race, an item in a container, a door's destination. When a patch or an add-on was made for another version of the mod it uses, a record it relies on can be gone from the version you have, and the game then finds nothing where the patch expects something.
 
             The check reads the links of every record in your load order and lists a record only when it is in one mod's plugin, the record it uses belongs to another mod's plugin that is loaded but does not have it, and one of the two is in a mod you ticked. A plugin in the game's Data folder or in MO2's overwrite counts as a mod of its own.
 
-            It does not list links in or into the game's own files (Bethesda's and Creation Club's), links within one plugin or one mod, or links into a plugin missing from the load order, which the {Named("loadability.masters-and-order")} check reports. It has not yet found a real clash between two mods, so a scan does not run it.
+            It does not list links in or into the game's own files (Bethesda's and Creation Club's), links within one plugin or one mod, or links into a plugin missing from the load order, which the {Named("loadability.masters-and-order")} check reports. This check is off by default because it has yet to find a confirmed conflict between mods.
             """),
 
         ["loadability.missing-assets"] = new(
-            "Finds meshes, textures and other files a mod's records use that the game cannot find because another mod's archive of the same name replaces the archive that has them.",
+            "Finds missing meshes, textures and other files hidden by another mod's archive of the same name.",
             """
             The game loads only one archive of each name: when two mods ship an archive with the same name, the copy from the mod with the higher priority is the one used, and every file in the other copy is gone in game. A record that uses one of those files then finds nothing.
 
             The check reads each record a mod you ticked changes, as the winning plugin has it, and the files it uses, and asks whether the game finds each file. For a file it does not find, it asks again with only that plugin's own mod and the mods it was made with enabled. If none of them has the file, the mod simply does not ship it (or a mod it needs is not installed), which is counted, not listed. If one of them has it in an archive, the file is listed with the mod whose archive of that name wins.
 
-            Files the game finds, records of the game's own files, and archives that could not all be read are not listed. It has not yet found a real clash between two mods, so a scan does not run it.
+            Files the game finds, records of the game's own files, and archives that could not all be read are not listed. This check is off by default because it has yet to find a confirmed conflict between mods.
             """),
 
         ["records.contested-fields"] = new(
-            "Finds changes one mod made to a record, such as an object's position or a character's outfit, that a later mod in your load order puts back or changes again without having been made with the first mod.",
+            "Finds record changes lost when a later plugin overrides an earlier plugin without listing it as a master.",
             $"""
             When two mods change the same record, the game uses only the version of the mod with the higher priority, every field of it: a mod made without the other carries the values it was made with, and the other mod's change is gone in game.
 
@@ -103,7 +103,7 @@ internal static class ProbeHelp
             """),
 
         ["records.cell-attributes"] = new(
-            "Finds cell settings one mod changed, such as lighting, water height, music or encounter zone, that a later mod in your load order puts back or changes again without having been made with the first mod.",
+            "Finds changes to cell settings such as lighting and water height lost when a later plugin overrides an earlier plugin without listing it as a master.",
             $"""
             A cell's own record holds its lighting, water, music, flags and encounter zone. When two mods change the same cell, the game uses only the version of the mod lower in the load order, so a mod made without the other carries the cell's settings it was made with and undoes the other mod's.
 
@@ -111,27 +111,27 @@ internal static class ProbeHelp
             """),
 
         ["records.registration-and-dialogue"] = new(
-            "Finds items one mod added to a form list that a later mod's list does not hold, and quest, dialogue, location and package changes a later mod undoes without having been made with the first mod.",
+            "Looks for form list entries and changes to quests, dialogue, locations or packages that a later plugin undoes.",
             $"""
             A form list is a list of items that scripts and conditions check, such as the keys a lock accepts or the ingredients a recipe takes. When two mods change the same list, the game uses only the copy of the mod with the higher priority, so an item the other mod added is gone in game unless the winning copy holds it too.
 
             The check reads every quest, topic, scene, form list, location, story-manager node and package a mod you ticked changes that another mod's plugin also changes, with the same rule as the {Named("records.contested-fields")} check: a change is listed when the two plugins are in different mods and the winning plugin was not made with the other one. A form list is read item by item: each item one mod added that the winning list lacks, or removed that it still holds, is its own row.
 
-            Script properties left unfilled and dialogue lines with text the game cannot show are one mod's own, so they are counted, not listed. The order of a topic's lines between mods is not checked. It has not yet found a real clash between two mods, so a scan does not run it.
+            Script properties left unfilled and dialogue lines with text the game cannot show are one mod's own, so they are counted, not listed. The order of a topic's lines between mods is not checked. This check is off by default because it has yet to find a confirmed conflict between mods.
             """),
 
         ["geometry.stranded-object"] = new(
-            "Finds objects left out of reach after another mod moved the walkable ground away from them, such as lights and decorations left behind when a mod rebuilds a room somewhere else.",
+            "Flags objects that a change to the navmesh may have left out of reach.",
             """
-            Characters and the player walk on the navmesh, the invisible floor plan the game uses for walking. When a later mod replaces or moves the navmesh of a room, objects another mod placed for the old room can end up far from anywhere a character can walk.
+            NPCs use the navmesh to plan where to walk. When a later mod replaces or moves the navmesh of a room, objects another mod placed for the old room can end up far from anywhere a character can walk.
 
             For each object indoors, the check measures how far it lies from the walkable ground that wins in your load order, and how far it lay from the walkable ground its own mod was made with. An object more than 150 units away now (the distance at which the player can use something) but within that distance before is reported, unless it touches a solid object of another mod, which suggests it still stands in that mod's room. Distances within 12 units of the limit are not judged, because the walkable ground and the real floor can differ by that much. Triggers are judged by whether a standing person could still step into them.
 
-            It does not report objects when the mod that changed the walkable ground was made with the object's mod loaded, or when both are the game's own files. Editor markers are left out. No result of this check has yet been confirmed in the game, so a scan does not run it until one has.
+            It does not report objects when the mod that changed the walkable ground was made with the object's mod loaded, or when both are the game's own files. Editor markers are left out. No result of this check has yet been confirmed in the game, so this check is off by default.
             """),
 
         ["geometry.load-door"] = new(
-            "Reports load doors whose partner no longer leads back as it did with the door's own mod; arrival safety and characters walking on remain unconfirmed.",
+            "Finds load doors whose return link changed. Safe arrival and NPC movement after arrival are unconfirmed.",
             """
             A load door records an arrival point and a partner door. The normal comparison checks whether the partner still leads back, leads somewhere else, has no return link, or was removed. It compares your load order with the door's own mod and the files that mod needs. A changed return link is a record fact; it does not show whether a character can arrive or leave safely.
 
@@ -141,17 +141,17 @@ internal static class ProbeHelp
             """),
 
         ["environment.occlusion"] = new(
-            "An experimental search for objects that occlusion planes may hide while they should be visible; every result remains a possible witness until confirmed in the game.",
+            "Looks for outdoor objects an occlusion plane may hide from view. Confirm each result in game.",
             """
-            The search starts with the ticked mods' exterior cells and follows where their objects were moved. It considers relevant planes and objects before rendering a finite set of observer views. It keeps every positive pixel measurement under its stated visibility rule, including a one-pixel result.
+            The search checks outdoor cells changed by the ticked mods, including cells where they moved objects. It shows camera angles where an occlusion plane may hide part of an object. Even a difference of one pixel can appear in the results.
 
-            One search has a two-minute allowance, including preparation and rendering. It reports what it visited, what it could not judge, and what remains. Continue adds one further allowance using the same saved inputs. An unfinished inventory is unknown, and finishing the sampled views does not establish that the world is clear.
+            The search runs for up to two minutes at a time. Choose Continue occlusion search to keep searching the same load order. The report lists what it checked, what it couldn't check, and what remains. Locations and camera angles outside those views may still have problems.
 
-            Opening a possible witness shows its saved observer camera in a read-only scene preview. That preview is not an in-game confirmation. Interiors, changing objects and saved-game state are outside this search; its static scene and culling assumptions remain experimental. A scan leaves this check out; try it on its own from Details.
+            Open a result to preview the camera angle where the object disappeared. You can inspect this view without editing the scene. The preview shows fixed outdoor objects. It cannot reproduce changes from a quest or saved game. To try the check on its own, open scan Details.
             """),
 
         ["environment.lighting"] = new(
-            "Finds lights, and the lamps and fires they belong to, that the ticked mods and the rest of your load order leave broken together: a light left glowing where its candle or fire is gone, a light shut behind another mod's wall, a light that no longer reaches any surface.",
+            "Looks for lights left without a visible source, blocked by a wall or no longer reaching a surface when mods are used together.",
             """
             The check reads your load order four ways: the files the ticked mods need, the ticked mods on those files, the rest of your load order on those files, and everything together. A row is listed only when everything together shows the problem and none of the other three does, so each row is something the two sides make together.
 
@@ -161,7 +161,7 @@ internal static class ProbeHelp
             """),
 
         ["geometry.fixture-empty-space"] = new(
-            "Finds objects fixed in place, such as weapon racks, shelves and wall decorations, left hanging in empty space after another mod removed or moved the room around them.",
+            "Looks for racks, shelves and other fixed indoor objects left unsupported when another mod moves or removes the room around them.",
             $"""
             The {Named("geometry.placement-contact")} check asks whether the one thing an object rests on was moved. That misses a weapon rack still held up by its neighbours when the whole room around it has gone. This check follows the contacts instead.
 
@@ -173,7 +173,7 @@ internal static class ProbeHelp
             """),
 
         ["geometry.declared-dependencies"] = new(
-            "Lists objects whose own data says they belong with another object, and reports any that a later mod pulled apart.",
+            "Finds linked objects that a later mod moved apart or removed from the pair.",
             $"""
             A few placed objects carry a written link to another one: an object that appears and disappears together with a marker (its enable parent), an object linked to another for the game's scripts or characters, or an object that sets off another when it is used (its activate parent). Those links are the author's own statement that two things belong together.
 
@@ -183,17 +183,17 @@ internal static class ProbeHelp
             """),
 
         ["geometry.bos-overlay"] = new(
-            "Works out which objects the game really shows once Base Object Swapper, a framework that swaps objects as the game loads, has applied its settings.",
+            "Shows how Base Object Swapper rules can change which objects appear and where. Random swaps are shown as one possible choice.",
             """
             Base Object Swapper lets a mod replace or adjust objects without editing the game data. A short settings file says, for example, "show this tree instead of that one" or "move this lamp a little". So the game data alone no longer tells you what stands in the world.
 
             This check finds every swap settings file the game would read in your load order, in the order the game reads them, and reads each line the way the framework does. It then works out, for every placed object, which object the game will finally show and where it will stand, and reports which settings files were read and how much they change. Where a line picks at random between several options, the first is used and the choice is counted. Lines it cannot read as written are reported, never silently skipped.
 
-            The other checks of placed objects use the same reading, so they judge the objects the game actually shows. On its own this check judges nothing as a conflict, and what the framework does beyond its written settings is not measured. It runs only when some mod in your load order has swap settings.
+            Checks that support swaps use these same rules. On its own this check judges nothing as a conflict, and what the framework does beyond its written settings is not measured. It runs only when some mod in your load order has swap settings.
             """),
 
         ["geometry.route-cut"] = new(
-            "Finds objects the ticked mods place so that they stand across a path characters walk, such as a crate dropped in the middle of a narrow corridor.",
+            "Flags objects that may block an NPC's path. Check the route in game.",
             """
             The check looks at the areas the ticked mods place objects in, and at the walkable-floor map the game's characters use to find their way (the navmesh). Around each solid object the mods place, it works out the natural line a character would walk along that stretch of the navmesh, and the width and height of a character's body.
 
@@ -203,7 +203,7 @@ internal static class ProbeHelp
             """),
 
         ["functional.quest-alias-split"] = new(
-            "Finds quest characters and objects that the quest expects to be together, such as two people who must meet in a scene, that the winning load order has put far apart.",
+            "Looks for quest characters or objects moved apart when a scene or daily routine expects them together.",
             """
             A quest refers to its characters and objects through named roles, and the quest marker follows whoever fills a role, so moving one character on their own breaks nothing. What can break is an arrangement: two characters who share a scene, or a character whose routine sends them to another of the quest's objects.
 
@@ -215,7 +215,7 @@ internal static class ProbeHelp
             """),
 
         ["state.switch-census"] = new(
-            "Lists the hidden switches in the load order: markers that turn whole groups of objects on or off at once, what each one switches, and what in the game flips it.",
+            "Lists enable markers, the objects they switch on or off, and any scripts or quest stages found to control them.",
             $"""
             Many places change during play. A quest finishes and a burnt-out house is replaced by a rebuilt one, or a camp appears after a certain conversation. The game does this with a marker object: every object tied to the marker (its enable parent) appears or disappears when the marker is switched, and some are tied the other way round, so that as one group arrives another leaves.
 
@@ -225,7 +225,7 @@ internal static class ProbeHelp
             """),
 
         ["state.conditional-geometry"] = new(
-            "Finds problems that appear only after one of the hidden switches has been flipped, such as a rebuilt house that, once it appears, leaves another mod's objects floating or blocks a path.",
+            "Looks for floating objects, lost supports and blocked paths after a quest or script switches objects on or off.",
             $"""
             The other checks of placed objects look at the world as it is when an area first loads, so objects a quest or script switches on later are invisible to them. This check takes the list from the {Named("state.switch-census")} check and, for each switch, builds the world as it would be with that switch flipped. Then it runs the checks on the objects that arrive or leave.
 
@@ -235,7 +235,7 @@ internal static class ProbeHelp
             """),
 
         ["environment.water-boundaries"] = new(
-            "Finds neighbouring outdoor areas whose water disagrees at the edge between them, such as a river that changes height or look where one area meets the next, and water that has gone missing.",
+            "Flags missing water or changes in water height or type at cell borders. Check the river or shoreline in game.",
             """
             The outdoor world is divided into square cells, and each cell's data says what water it has: its height, its type and how it flows. A mod that changes a cell for some other reason, such as adding a lamp, carries its own copy of that water data. If the copy is old, it can quietly put back outdated or default water.
 
@@ -245,7 +245,7 @@ internal static class ProbeHelp
             """),
 
         ["environment.land-seams"] = new(
-            "Finds neighbouring outdoor areas whose ground no longer meets at the edge, leaving a step or a gap in the landscape.",
+            "Flags height differences at cell borders where you might see a step or crack in the ground.",
             """
             The game stores each outdoor cell's ground as a grid of heights, and the last row of one cell is meant to match the first row of the next. When two mods reshape neighbouring cells differently, or one mod reshapes a cell without matching its neighbour, the two disagree and the ground shows a step or a crack.
 

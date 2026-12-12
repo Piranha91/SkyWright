@@ -13,7 +13,15 @@ namespace Workbench;
 /// bar). The settings are on the Settings tab.</summary>
 internal static class LauncherView
 {
-    static readonly ComboBox Mode = new() { ItemsSource = new[] { "free", "housecarl" }, SelectedIndex = 0, Width = 110, HorizontalAlignment = HorizontalAlignment.Left };
+    static readonly ComboBox Mode = new()
+    {
+        ItemsSource = new[]
+        {
+            new ComboBoxItem { Content = "MO2 instance folder", Tag = "free" },
+            new ComboBoxItem { Content = "Connected houseCARL instance", Tag = "housecarl" },
+        },
+        SelectedValuePath = "Tag", SelectedIndex = 0, MinWidth = 132, HorizontalAlignment = HorizontalAlignment.Left,
+    };
     static readonly TextBox Instance = new(), Output = new(), Work = new();
     static readonly ComboBox Profile = new() { IsEditable = true };
     static readonly StackPanel ModList = new();
@@ -23,7 +31,7 @@ internal static class LauncherView
     static readonly Dictionary<string, CheckBox> ModBoxes = new(StringComparer.OrdinalIgnoreCase);
     // item 59: each plugin's own box under a mod with more than one, and each such mod's plugin list with its arrow
     static readonly Dictionary<(string Mod, string Plugin), CheckBox> PluginBoxes = new();
-    static readonly Dictionary<string, (TextBlock Arrow, FrameworkElement List)> Expanders = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, (System.Windows.Controls.Primitives.ToggleButton Arrow, FrameworkElement List)> Expanders = new(StringComparer.OrdinalIgnoreCase);
     static string? _modsShown;
     static readonly TextBlock Status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
     static readonly TextBlock Settings = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4), Foreground = Brushes.Salmon };
@@ -42,7 +50,7 @@ internal static class LauncherView
             .ContinueWith(t => ui.BeginInvoke(() =>
             {
                 _diskReading = false;
-                DiskLine.Text = t.IsCompletedSuccessfully ? t.Result : $"Disk: the folders' size could not be read ({t.Exception?.InnerException?.Message}).";
+                DiskLine.Text = t.IsCompletedSuccessfully ? t.Result : $"Couldn't read the folder sizes ({t.Exception?.InnerException?.Message}).";
                 DiskLine.Visibility = DiskLine.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             }));
     }
@@ -50,22 +58,22 @@ internal static class LauncherView
     // holds the window (Launcher.CanContinueHere)
     internal static readonly Button ContinueRun = new()
     {
-        Content = new TextBlock { Text = "Continue the search for wrongly hidden objects", TextWrapping = TextWrapping.Wrap },
+        Content = new TextBlock { Text = "Continue occlusion search", TextWrapping = TextWrapping.Wrap },
         FontSize = 14, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(10, 10, 0, 4), HorizontalAlignment = HorizontalAlignment.Left,
         Visibility = Visibility.Collapsed,
-        ToolTip = "The last scan's search for wrongly hidden objects stopped at its allowance; this checks the saved inputs and continues it with one more allowance. Earlier results are kept.",
+        ToolTip = "Resume the search for objects that may disappear from view. Earlier results are kept.",
     };
     // the one check a modder runs: always shown once a profile is loaded, greyed out with the reason in its tooltip
     internal static readonly Button FullCheck = new()
     {
-        Content = new TextBlock { Text = "Check compatibility with my load order", TextWrapping = TextWrapping.Wrap },
+        Content = new TextBlock { Text = "Check load order", TextWrapping = TextWrapping.Wrap },
         FontWeight = FontWeights.SemiBold, FontSize = 14, Padding = new Thickness(16, 8, 16, 8),
         Margin = new Thickness(0, 10, 0, 4), Background = Theme.Brush(Theme.AccentFill), Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left,
     };
     // what a scan reports (items 61 (a) and 49), beside the scan button; with results open it lists them in the choice at once
     internal static readonly ComboBox ReportBox = new()
     {
-        Margin = new Thickness(0, 10, 0, 4), VerticalAlignment = VerticalAlignment.Center, MinWidth = 260,
+        Margin = new Thickness(0, 10, 0, 4), VerticalAlignment = VerticalAlignment.Center, MinWidth = 230,
         ItemsSource = new[] { ReportMode.LoadOrder, ReportMode.Everything }.Select(m => new ComboBoxItem { Content = ReportChoice.Words(m), Tag = m, ToolTip = ReportChoice.Tip(m) }).ToList(),
     };
     static readonly TextBlock FullCheckReason = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Visibility = Visibility.Collapsed };
@@ -91,13 +99,15 @@ internal static class LauncherView
     static int _pressCount;
     static readonly StackPanel ModsSection = new() { Margin = new Thickness(0, 20, 0, 0), Visibility = Visibility.Collapsed };
     static readonly TextBlock ModsHeading = new() { FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 0, 0, 8),
-        ToolTip = "Tick the mod to check, and any disabled mods to check together with it. As in MO2, the mod at the bottom wins. A disabled mod you tick is checked as if enabled; its plugins load last, where MO2 puts a newly enabled plugin." };
+        ToolTip = "The scan treats ticked, disabled mods as enabled and loads their plugins last. Your MO2 profile stays as it is." };
     // what was loaded, kept in view while the profile is open (the modder's proof that Load did something)
     static readonly TextBlock ProfileLine = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), Foreground = Theme.Brush("#7BC47F") };
-    static readonly CheckBox EnabledOnly = new() { Content = "enabled only", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), ToolTip = "hide the mods MO2 has switched off" };
+    static readonly CheckBox EnabledOnly = new() { Content = "Enabled only", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), ToolTip = "Show only mods enabled in MO2" };
+    static readonly TextBlock EmptyProfile = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
     static readonly StackPanel RecentList = new();
+    static readonly Expander LoadSources = new() { Header = "Load", IsExpanded = true, Foreground = Theme.Brush(Theme.Text) };
     /// <summary>The channel's heading (the owner's words), in the page's heading style; shown with the channel.</summary>
-    internal const string ChannelTitle = "Conflict Detection Workflow";
+    internal const string ChannelTitle = "Scan checks";
     static readonly TextBlock ChannelHeading = new() { Text = ChannelTitle, FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 20, 0, 0) };
     static bool _filling;
     static bool _syncingReport;   // the page setting the report choice to the launcher's (not the modder choosing)
@@ -185,9 +195,10 @@ internal static class LauncherView
     internal static UIElement Build()
     {
         if (_built is not null) return _built;
-        Button Browse(TextBox box, Action? after = null)
+        Button Browse(string folder, TextBox box, Action? after = null)
         {
             var b = new Button { Content = "Browse", Margin = new Thickness(4, 0, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(b, "Browse for " + folder);
             b.Click += (_, _) =>
             {
                 var d = new Microsoft.Win32.OpenFolderDialog { InitialDirectory = Directory.Exists(box.Text) ? box.Text : null };
@@ -201,7 +212,7 @@ internal static class LauncherView
         {
             try
             {
-                var said = Callout.Sentence(await L.OpenProfileAsync((string)Mode.SelectedItem, Instance.Text, Profile.Text.Length > 0 ? Profile.Text : null, null));
+                var said = Callout.Sentence(await L.OpenProfileAsync((string)Mode.SelectedValue, Instance.Text, Profile.Text.Length > 0 ? Profile.Text : null, null));
                 // SC-7, RS1c-2: no tick for a profile choice not kept; the line follows the settings save's one fact
                 PathBox.Live(ProfileSays, () => L.KeptFor("profile") is { } k
                     ? (ProfileOpen + " " + Callout.Sentence(k.Line), Theme.HeldBack, said + "\n\n" + k.More)
@@ -244,7 +255,7 @@ internal static class LauncherView
             r.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             r.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             r.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
-            var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+            var caption = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
             r.Children.Add(caption);
             for (int i = 0; i < els.Length; i++)
             {
@@ -269,15 +280,21 @@ internal static class LauncherView
         var panel = new StackPanel { Background = Theme.Brush(Theme.Panel), Margin = new Thickness(16, 12, 16, 12) };
         panel.SetValue(TextElement.ForegroundProperty, Theme.Brush(Theme.Text));
         panel.Children.Add(Settings);
-        panel.Children.Add(Heading("Load"));
+        var sources = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var moreSources = new StackPanel { Margin = new Thickness(12, 4, 0, 0) };
+        var otherSources = new Expander { Header = "More sources", Content = moreSources, Foreground = Theme.Brush(Theme.Text) };
         foreach (var c in LoadMenu.Choices)
         {
             var button = LoadMenu.Button(c, 280);
-            button.SetBinding(FrameworkElement.MaxWidthProperty, new System.Windows.Data.Binding(nameof(FrameworkElement.ActualWidth)) { Source = panel });
-            panel.Children.Add(button);
+            button.SetBinding(FrameworkElement.MaxWidthProperty, new System.Windows.Data.Binding(nameof(FrameworkElement.ActualWidth)) { Source = c.Secondary ? moreSources : sources });
+            (c.Secondary ? moreSources : sources).Children.Add(button);
         }
+        sources.Children.Add(otherSources);
         RecentList.Margin = new Thickness(0, 4, 0, 0);
-        panel.Children.Add(RecentList);
+        sources.Children.Add(RecentList);
+        LoadSources.Content = sources;
+        panel.Children.Add(LoadSources);
+        panel.Children.Add(EmptyProfile);
         // the mods of the loaded profile and the one check a modder runs
         ModsSection.Children.Add(ModsHeading);
         ModsSection.Children.Add(ProfileLine);
@@ -294,17 +311,17 @@ internal static class LauncherView
         ModsSection.Children.Add(find);
         var columns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 2) };
         columns.Children.Add(new TextBlock { Text = "Loaded", Width = LoadedColumn + 8, Padding = new Thickness(8, 0, 0, 0), Foreground = Theme.Brush(Theme.Dim), FontSize = 11,
-                                             ToolTip = "whether the load order has the mod: MO2's own setting, shown here and not changed" });
-        columns.Children.Add(new TextBlock { Text = "Check", Foreground = Theme.Brush(Theme.Dim), FontSize = 11, ToolTip = "tick the mod or mods to check against the rest of the load order" });
+                                             ToolTip = "Whether MO2 has enabled this mod" });
+        columns.Children.Add(new TextBlock { Text = "Check", Foreground = Theme.Brush(Theme.Dim), FontSize = 11, ToolTip = "Compare these mods with your load order" });
         ModsSection.Children.Add(columns);
         ModsSection.Children.Add(new Border { BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = ModScroll });
         var mainButtons = new WrapPanel();
         // the choice box with its two-word label in front (B9), kept together when the buttons wrap; in a narrow pane the box
         // goes under its label rather than past the pane's edge
         var report = new WrapPanel();
-        report.Children.Add(new TextBlock { Text = ReportChoice.Label, Margin = new Thickness(12, 10, 6, 4), VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) });
+        report.Children.Add(new TextBlock { Text = ReportChoice.Label, Margin = new Thickness(0, 10, 6, 4), VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) });
         report.Children.Add(ReportBox);
-        mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun); mainButtons.Children.Add(report);
+        mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun);
         System.Windows.Automation.AutomationProperties.SetName(ReportBox, "What a scan reports");   // screen readers and UI Automation
         ReportBox.SelectionChanged += (_, _) =>
         {
@@ -316,6 +333,7 @@ internal static class LauncherView
             else if (kept is { Held: false }) Say(Callout.Sentence(kept.Line), kept.More);   // SC-1: a refusal is on the settings line
             Refresh();
         };
+        ModsSection.Children.Add(report);
         ModsSection.Children.Add(mainButtons);
         ModsSection.Children.Add(FullCheckReason);
         ModsSection.Children.Add(BlockedNote);
@@ -330,18 +348,18 @@ internal static class LauncherView
         // the settings are a tab of their own (Settings, right of Explore), not a section of this page
         var settings = new StackPanel { Background = Theme.Brush(Theme.Panel), Margin = new Thickness(16, 12, 16, 12) };
         settings.SetValue(TextElement.ForegroundProperty, Theme.Brush(Theme.Text));
-        settings.Children.Add(Heading("Mod Organizer 2", "the instance and profile the Start page's Load > MO2 Profile opens; Open profile opens them from here"));
-        settings.Children.Add(Row("Mode", Mode));
-        settings.Children.Add(Row("Instance", Instance, Browse(Instance, () => FillProfiles())));
+        settings.Children.Add(Heading("Mod Organizer 2"));
+        settings.Children.Add(Row("Profile source", Mode));
+        settings.Children.Add(Row("Instance folder", Instance, Browse("MO2 instance", Instance, () => FillProfiles())));
         settings.Children.Add(Row("Profile", Profile, open));
         settings.Children.Add(ProfileSays);
         var folders = Heading("Folders"); folders.Margin = new Thickness(0, 16, 0, 8);
         settings.Children.Add(folders);
-        settings.Children.Add(Row("Output", Output, Browse(Output, () => ApplyOutput())));
+        settings.Children.Add(Row("Patch output folder", Output, Browse("output folder", Output, () => ApplyOutput())));
         settings.Children.Add(OutputSays);
-        settings.Children.Add(Row("Work folder", PathBox.WithHint(Work, WorkHint), Browse(Work, () => ApplyWork())));
-        System.Windows.Automation.AutomationProperties.SetName(Work, "Work folder");
-        System.Windows.Automation.AutomationProperties.SetName(Output, "Output");
+        settings.Children.Add(Row("Scan work folder", PathBox.WithHint(Work, WorkHint), Browse("work folder", Work, () => ApplyWork())));
+        System.Windows.Automation.AutomationProperties.SetName(Work, "Scan work folder");
+        System.Windows.Automation.AutomationProperties.SetName(Output, "Patch output folder");
         settings.Children.Add(WorkSays);
         settings.Children.Add(DiskLine);
         var editing = Heading("Editing"); editing.Margin = new Thickness(0, 16, 0, 8);
@@ -352,8 +370,7 @@ internal static class LauncherView
         var view = Heading("3D view"); view.Margin = new Thickness(0, 16, 0, 8);
         settings.Children.Add(view);
         foreach (var (label, _) in DragonLandingChoice.Items) DragonBox.Items.Add(label);
-        DragonBox.ToolTip = "The dragon model (the default) shows a dragon standing on that place, at its own size. "
-                          + "The landing pad is what the Creation Kit shows: the flat area a dragon lands on.";
+        DragonBox.ToolTip = "Show a dragon at its usual size or the flat landing pad from the Creation Kit.";
         DragonBox.DropDownOpened += (_, _) => ShowDragonChoice();       // a restored choice shows when the list is opened
         DragonBox.SelectionChanged += (_, _) =>
         {
@@ -370,7 +387,7 @@ internal static class LauncherView
         DragonSays.Margin = new Thickness(174, 0, 4, 6);
         settings.Children.Add(DragonSays);
         foreach (var p in NavColours.Presets) NavBox.Items.Add(p.Label);
-        NavBox.ToolTip = "The colours a navmesh row draws each plugin's version in: the first for the checked mod's, the second for the other plugin's.";
+        NavBox.ToolTip = "The first colour marks the checked mod's navmesh. The second marks the other plugin's.";
         NavBox.DropDownOpened += (_, _) => ShowNavChoice();
         NavBox.SelectionChanged += (_, _) =>
         {
@@ -386,12 +403,16 @@ internal static class LauncherView
         settings.Children.Add(navRow);
         NavSays.Margin = new Thickness(174, 0, 4, 6);
         settings.Children.Add(NavSays);
-        settings.Children.Add(ColoursSettings.Section());   // item 64
-        settings.Children.Add(ControlsSettings.Section());  // item 62
+        Expander ViewOptions(string header, UIElement content) => new()
+        {
+            Header = header, Content = content, Foreground = Theme.Brush(Theme.Text), Margin = new Thickness(0, 8, 0, 0),
+        };
+        settings.Children.Add(ViewOptions("3D view colours", ColoursSettings.Section()));
+        settings.Children.Add(ViewOptions("Keyboard and mouse controls", ControlsSettings.Section()));
         _settings = new ScrollViewer { Content = settings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = Theme.Brush(Theme.Panel) };
-        Mode.ToolTip = "free: open any MO2 instance; housecarl: the instance your houseCARL server manages";
-        Output.ToolTip = "where SkyWright writes patch plugins; press Enter or leave the box to use what you typed";
-        Work.ToolTip = "where SkyWright keeps its working files and run records; press Enter or leave the box to use what you typed";
+        Mode.ToolTip = "Open an MO2 instance directly or use the instance managed by houseCARL.";
+        Output.ToolTip = "Where SkyWright writes patch plugins";
+        Work.ToolTip = "Where SkyWright keeps temporary files and scan records";
         // the run read again every second: each probe's progress from its own run record, and the whole run's line
         var tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         tick.Tick += (_, _) =>
@@ -475,6 +496,8 @@ internal static class LauncherView
             if (shown != _modsShown)
             {
                 _modsShown = shown;
+                LoadSources.IsExpanded = L.Instance is null || L.Mods.Count == 0;
+                LoadSources.Header = LoadSources.IsExpanded ? "Load" : "Open another source";
                 ModList.Children.Clear(); ModBoxes.Clear(); PluginBoxes.Clear(); Expanders.Clear();
                 // shown as MO2 shows it, lowest priority first and the winning mod last; each box selects by name, not position
                 bool anyList = L.Mods.Any(x => x.HasPluginList);   // item 59: then every box sits after the arrows' column
@@ -504,7 +527,9 @@ internal static class LauncherView
             foreach (var ((mod, plugin), pb) in PluginBoxes)
                 pb.IsChecked = L.Mods.FirstOrDefault(x => x.Name == mod) is { } pm && pm.TickedPlugins.Contains(plugin, StringComparer.OrdinalIgnoreCase);
             ModsSection.Visibility = L.Instance is not null && L.Mods.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            ModsHeading.Text = L.Profile is { } pn ? $"Mods in {pn}" : "Mods";
+            EmptyProfile.Visibility = L.Profile is not null && L.Mods.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            EmptyProfile.Text = $"Profile ‘{L.Profile}’ has no mods to check.";
+            ModsHeading.Text = "Mods to check";
             ProfileLine.Text = L.Profile is { } lp ? StartPage.ProfileLine(lp, L.Mods) : "";
             ProfileLine.ToolTip = L.Instance is { } li ? $"MO2 instance: {li}" : null;
             FillRecent();
@@ -564,6 +589,7 @@ internal static class LauncherView
         DockPanel.SetDock(mark, Dock.Left); DockPanel.SetDock(cb, Dock.Left);
         row.Children.Add(mark); row.Children.Add(cb); row.Children.Add(label);
         // a click on the name ticks the box, as a checkbox's own label would
+        System.Windows.Automation.AutomationProperties.SetLabeledBy(cb, label);
         var box = cb;
         if (!m.Unmanaged) label.MouseLeftButtonUp += (_, _) => { box.IsChecked = box.IsChecked != true; box.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); };
         return row;
@@ -572,14 +598,15 @@ internal static class LauncherView
     /// <summary>Item 59: a mod with more than one plugin: its row gets an arrow before the name, and under it a list (collapsed
     /// until the arrow is clicked) of its plugins, each with its own box. Nothing more shows for a mixed choice than the mod's
     /// three-state box.</summary>
-    const double ArrowColumn = 14;
+    const double ArrowColumn = 24;
     static FrameworkElement WithPlugins(LauncherMod m, FrameworkElement row)
     {
-        var arrow = new TextBlock
+        var arrow = new System.Windows.Controls.Primitives.ToggleButton
         {
-            Text = "▸", Width = ArrowColumn, VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand,
-            Foreground = Theme.Brush(Theme.Dim), ToolTip = $"show the {m.Plugins.Count} plugins of {m.Name}, each with its own tick",
+            Content = "▸", Width = ArrowColumn, MinHeight = 20, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = $"Choose which plugins to check in {m.Name}",
         };
+        System.Windows.Automation.AutomationProperties.SetName(arrow, $"Plugins in {m.Name}");
         if (row is DockPanel dp)
         {
             // the arrow sits just before the box, after the load-order mark
@@ -600,6 +627,7 @@ internal static class LauncherView
             var name = m.Name; var plugin = p;
             pb.Click += (_, _) => { if (_filling) return; Try(() => L.SelectPlugins(name, new[] { plugin }, pb.IsChecked == true ? "add" : "remove")); };
             var label = new TextBlock { Text = off ? $"{p}  (off in MO2)" : always ? $"{p}  (always loaded)" : p, VerticalAlignment = VerticalAlignment.Center, ToolTip = pb.ToolTip };
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(pb, label);
             if (always) ToolTipService.SetShowOnDisabled(pb, true);
             label.MouseLeftButtonUp += (_, _) => { pb.IsChecked = pb.IsChecked != true; pb.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); };
             var prow = new DockPanel { Margin = new Thickness(0, 0, 4, 0), Background = Brushes.Transparent };
@@ -610,7 +638,7 @@ internal static class LauncherView
         }
         Expanders[m.Name] = (arrow, list);
         var mod = m.Name;
-        arrow.MouseLeftButtonUp += (_, _) => Expand(mod, list.Visibility != Visibility.Visible);
+        arrow.Click += (_, _) => Expand(mod, arrow.IsChecked == true);
         var whole = new StackPanel { Tag = m.Name };
         whole.Children.Add(row); whole.Children.Add(list);
         return whole;
@@ -625,7 +653,8 @@ internal static class LauncherView
                 // B-14, V4-6: why it has no list, from the mod's one sentence (a folder that cannot be read says R94's)
                 : found.NoListWhy ?? $"'{found.Name}' has no plugin list to open.");
         e.List.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        e.Arrow.Text = open ? "▾" : "▸";
+        e.Arrow.IsChecked = open;
+        e.Arrow.Content = open ? "▾" : "▸";
         return $"{mod}: plugin list {(open ? "shown" : "hidden")}";
     }
 
@@ -782,6 +811,7 @@ internal static class LauncherView
         else { FullCheck.ClearValue(FrameworkElement.StyleProperty); FullCheck.Background = Theme.Brush(Theme.AccentFill); }
         FullCheck.IsEnabled = b.MainEnabled;
         if (b.Tip is not null) FullCheck.ToolTip = b.Tip;
+        else if (done && (clashes?.Total > 0 || own > 0)) FullCheck.ToolTip = "Open the results in Conflicts.";
         CheckAgain.Visibility = b.CheckAgain ? Visibility.Visible : Visibility.Collapsed;
         BlockedNote.Text = b.Note ?? "";
         BlockedNote.Visibility = b.Note is null ? Visibility.Collapsed : Visibility.Visible;
@@ -826,7 +856,7 @@ internal static class LauncherView
             if (second is not null)
             {
                 Line2.Inlines.Add(new Run(second));
-                if (include) { Line2.Inlines.Add(new Run("  ")); Line2.Inlines.Add(Link("Include some", IncludeSome)); }
+                if (include) { Line2.Inlines.Add(new Run("  ")); Line2.Inlines.Add(Link("Choose disabled mods", IncludeSome)); }
             }
         }
         Line1.Visibility = first is null ? Visibility.Collapsed : Visibility.Visible;
@@ -838,7 +868,7 @@ internal static class LauncherView
         if (running) said.Add("Now: " + ScanPipeline.TopLine(m) + ".");
         // the start sentence only for the scan the main button started (not one started from Advanced)
         if (_started is { } st && _startedFolder == L.RunFolder) said.Add(st);
-        if (!running && L.RunState == "refused" && !L.RunRefusedByScan && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
+        if (!running && L.RunState == "refused" && !L.RunRefusedByScan && L.RunRefusal is { } why) said.Add("Scan error: " + why);
         else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
         // a program the scan left running when it ended: whether SkyWright could make sure it was stopped (Launcher.WaitAndSettle)
         if (!running && L.AfterScanNote is { } after && !(L.RunState == "refused" && L.RunRefusal == after)) said.Add(after);
@@ -948,8 +978,8 @@ internal static class LauncherView
             FullCheck.IsEnabled = one || running;
             ToolTipService.SetShowOnDisabled(FullCheck, true);
             int off = ticked.Count(t => !t.Enabled);
-            FullCheck.ToolTip = running ? "Abort the scan: every check it started is stopped"
-                : ticked.Count == 0 ? "tick the mod you want to check"
+            FullCheck.ToolTip = running ? "Stop all checks in this scan"
+                : ticked.Count == 0 ? "Tick at least one mod to scan."
                 : $"checks {Launcher.Phrase(ticked.OrderBy(t => t.TickOrder).Select(t => t.Name).ToList())}{(off == 0 ? "" : ticked.Count == 1 ? " (disabled in MO2, checked as if enabled)" : $" together ({off} disabled in MO2, checked as if enabled)")} against every mod enabled in this profile, with every check switched on below";
             FullCheckReason.Text = one || running ? "" : (string)FullCheck.ToolTip;
             FullCheckReason.Visibility = one || running ? Visibility.Collapsed : Visibility.Visible;
@@ -1062,16 +1092,16 @@ internal static class StartPage
     internal const string AgainNote = "Check again once the write or re-check in the 3D view has finished.";
     internal const string ScanNote = "A scan can start once the write or re-check in the 3D view has finished.";
     /// <summary>The failed state's one sentence; what the scan itself said is behind Details with its log.</summary>
-    internal const string FailedLine = "The scan ended with an error; Details has what it said and its log, and the button starts a new scan.";
+    internal const string FailedLine = "Open Details for the scan error and log.";
 
     /// <summary>What Include some says: tick the disabled mods to check together with the scan's mod, and the main button
     /// checks every ticked mod together; the disabled mods the scan named are listed. <paramref name="review"/>: the main
     /// button reads "Review N clashes" (a finished scan with clashes), so the sentence names "Check again", which starts it.</summary>
     internal static string IncludeLine(string mod, IReadOnlyList<string> named, bool review = false)
     {
-        var how = review ? "\"Check again\" checks every ticked mod together." : "the main button checks every ticked mod together.";
-        return named.Count == 0 ? $"Tick the disabled mods to check together with {mod}; {how}"
-            : $"Tick {string.Join(", ", named)} to check {(named.Count == 1 ? "it" : "them")} together with {mod}; {how}";
+        var how = review ? "Check again" : "Check load order";
+        var mods = named.Count == 0 ? "the disabled mods" : string.Join(", ", named);
+        return $"Tick {mods} to include {(named.Count == 1 ? "it" : "them")} with {mod}, then choose {how}.";
     }
 
     /// <summary>Whether "Include some" is offered: the last scan named disabled mods that also edit its cells, and the modder
@@ -1094,8 +1124,8 @@ internal static class StartPage
 
     /// <summary>The line under the main button before a scan.</summary>
     internal static string ReadyLine(int ticked) => ticked > 1
-        ? $"Every check runs on the {ticked} ticked mods unless you switch it off below."
-        : "Every check runs unless you switch it off below.";
+        ? $"The scan checks these {ticked} mods together."
+        : "Ready to scan.";
 
     /// <summary>Details' line on a check runcontrol refused to start here: its title and runcontrol's own sentence (from the
     /// check's receipt), or the title alone when the receipt gives none.</summary>
@@ -1109,13 +1139,13 @@ internal static class StartPage
 
     /// <summary>Details' sentence on the scan the main button started.</summary>
     internal static string StartedLine(int checks, string mod, string folder) =>
-        $"This scan runs {checks} check{(checks == 1 ? "" : "s")} on {mod}; its files are in {folder}.";
+        $"Running {checks} check{(checks == 1 ? "" : "s")} on {mod}. Scan folder: {folder}";
 
     /// <summary>The line under the buttons after the modder stopped the scan.</summary>
-    internal static string StoppedLine(int done, int planned) => $"You stopped the scan after {done} of {planned} checks; the button starts a new one.";
+    internal static string StoppedLine(int done, int planned) => $"You stopped the scan after {done} of {planned} checks.";
 
     /// <summary>"Stop this check" on a check that is not running now (its menu opened while it ran): nothing is stopped.</summary>
-    internal static string NotRunningLine(string title) => $"\"{title}\" is not running now, so there was nothing to stop.";
+    internal static string NotRunningLine(string title) => $"\"{title}\" is no longer running.";
 
     /// <summary>"Stop this check" pressed again on a check already stopped.</summary>
     internal static string AlreadyStoppedLine(string title) => $"\"{title}\" is already stopped.";
@@ -1258,7 +1288,7 @@ internal static class StartPage
         bool review = done && (clashes > 0 || own > 0);
         static string N(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
         string main = running ? "Abort" : review ? (clashes > 0 ? $"Review {N(clashes)} clash{(clashes == 1 ? "" : "es")}" : $"Review {N(own)} issue{(own == 1 ? "" : "s")} in the mod")
-                    : "Check compatibility with my load order";
+                    : "Check load order";
         // while a write or re-check runs in the 3D view, no button offers a scan (it would be refused until it ends)
         if (!running && blocked is not null)
             return review ? new Buttons(main, true, null, false, done ? AgainNote : ScanNote)

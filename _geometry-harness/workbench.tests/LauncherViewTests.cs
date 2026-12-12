@@ -61,8 +61,8 @@ public sealed class LauncherViewTests
                     // and its bounds instead; the screenshots still need human review for visual quality.
                     var controls = Descendants(host).OfType<Control>().Where(c => Drawn(c) && c is Button or TextBox or ComboBox or CheckBox).ToList();
                     Assert.Contains(controls.OfType<CheckBox>(), c => Equals(c.Tag, "OnMod") && c.IsChecked == (selected > 0));
-                    var scan = controls.OfType<Button>().Single(b => b.Content is TextBlock { Text: "Check compatibility with my load order" });
-                    Assert.Equal("Check compatibility with my load order", new System.Windows.Automation.Peers.ButtonAutomationPeer(scan).GetName());
+                    var scan = controls.OfType<Button>().Single(b => b.Content is TextBlock { Text: "Check load order" });
+                    Assert.Equal("Check load order", new System.Windows.Automation.Peers.ButtonAutomationPeer(scan).GetName());
                     Assert.Equal(selected >= 1, scan.IsEnabled);              // every ticked mod is checked together
                     if (!scan.IsEnabled)
                         Assert.Contains(Descendants(host).OfType<TextBlock>(), t => Drawn(t) && t.Text == (string)scan.ToolTip);

@@ -95,7 +95,7 @@ public sealed class ProbeHelpTests
         if (ProbeHelp.Missing.Contains("tooltip", StringComparison.OrdinalIgnoreCase)) bad.Add("Missing points to the tooltip");
         Assert.True(bad.Count == 0, string.Join("; ", bad));
         Assert.Contains("Objects fixed in place that appear only after a quest", ProbeHelp.Of("geometry.fixture-empty-space")!.How);
-        Assert.Contains("so a scan does not run it.", ProbeHelp.Of("loadability.missing-assets")!.How);
+        Assert.Contains("off by default", ProbeHelp.Of("loadability.missing-assets")!.How);
         Assert.Contains("any object with such a part", ProbeHelp.Of("environment.lighting")!.How);
     }
 
@@ -113,7 +113,7 @@ public sealed class ProbeHelpTests
                 foreach (var p in plan)
                 {
                     var menu = PipelineView.MenuOf(p.Id);
-                    var help = menu?.Items.OfType<MenuItem>().FirstOrDefault(i => i.Header as string == "What this check does and how it works");
+                    var help = menu?.Items.OfType<MenuItem>().FirstOrDefault(i => i.Header as string == "About this check");
                     if (help is null) { without.Add(p.Id); continue; }
                     PipelineView.Prepare(menu!);
                     if (!help.IsEnabled) without.Add(p.Id);
@@ -312,6 +312,9 @@ public sealed class ProbeHelpTests
                 foreach (var c in Probes())
                 {
                     var face = ProbeHelpPopup.Content(c.Id);
+                    var method = Assert.Single(Descendants(face).OfType<Expander>());
+                    Assert.False(method.IsExpanded);
+                    method.IsExpanded = true;
                     var host = new Border { Background = Theme.Brush(Theme.Back), Padding = new Thickness(10), Child = face };
                     host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                     var size = host.DesiredSize;

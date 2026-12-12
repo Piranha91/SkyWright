@@ -244,8 +244,8 @@ internal static class ReportChoice
 
     /// <summary>The tooltip of each choice, in the modder's sense.</summary>
     internal static string Tip(ReportMode m) => m == ReportMode.Everything
-        ? "Also lists what is wrong inside the mod itself and its masters (for example where its own objects block its own paths). Those are its author's to fix; they are counted apart from the conflicts."
-        : "Lists only where the mod clashes with the rest of your load order. You trust the mod's author with the mod itself and its masters, so issues inside them are left out.";
+        ? "Include issues within the checked mod and its masters. These have their own count."
+        : "Show conflicts between the checked mod and the rest of your load order.";
 
     /// <summary>A few words near the results' headline saying which choice they were made with.</summary>
     /// P13: it names its own axis (the mod's own issues), apart from the list's box for other mods' clashes (Shell.AllRowsWords).

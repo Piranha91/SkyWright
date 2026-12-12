@@ -100,9 +100,9 @@ internal static class PipelineView
         var run = new MenuItem { Header = "Run only this check" };
         run.Click += (_, _) => RunAlone?.Invoke(id);
         ToolTipService.SetShowOnDisabled(run, true);
-        var help = new MenuItem { Header = "What this check does and how it works" };
+        var help = new MenuItem { Header = "About this check" };
         help.Click += (_, _) => ProbeHelpPopup.Show(id, on);
-        var stop = new MenuItem { Header = "Stop this check", Visibility = Visibility.Collapsed, ToolTip = "stop this check now; the rest of the scan goes on" };
+        var stop = new MenuItem { Header = "Stop this check", Visibility = Visibility.Collapsed, ToolTip = "Continue the rest of the scan" };
         stop.Click += (_, _) => StopAlone?.Invoke(id, RunningNow.Contains(id));        // re-checked at the click, not when the menu opened
         var menu = new ContextMenu { Tag = id, Items = { run, help, stop } };
         menu.Opened += (_, _) => Prepare(menu);
@@ -125,8 +125,8 @@ internal static class PipelineView
             var also = stop.Visibility == Visibility.Visible ? SharesWith?.Invoke(id) ?? Array.Empty<string>() : Array.Empty<string>();
             string named = string.Join(" and ", also.Select(t => $"\"{t}\""));
             stop.Header = also.Count == 0 ? "Stop this check" : $"Stop this check and {named}";
-            stop.ToolTip = also.Count == 0 ? "stop this check now; the rest of the scan goes on"
-                : $"stop this check now, and {named} with it (the same program does both); the rest of the scan goes on";
+            stop.ToolTip = also.Count == 0 ? "Continue the rest of the scan"
+                : $"Also stops {named}. Other checks continue.";
         }
     }
 
@@ -226,7 +226,7 @@ internal static class PipelineView
     static string? Finished(PipeCheck c, string? tip) => ScanPipeline.FinishedTip(c) is not { } f ? tip : tip is null ? f : f + Environment.NewLine + Environment.NewLine + tip;
 
     /// <summary>A sweep check's tooltip line: why its bar waits half full while the other checks of its group run.</summary>
-    internal const string SweepNote = "One of a group of checks that each run without the mod first, then each again with it. The left half of its bar is the run without the mod, the right half the run with it; the bar waits half full in between.";
+    internal const string SweepNote = "The left half shows progress without the mod and the right half with it. This check waits halfway while the others finish their first pass.";
 
     /// <summary>A held-back check's tooltip ends with why it is held back (item 33), in the page's one plain reason.</summary>
     static string? WithHeld(string id, string? tip) => HeldNote(id) is not { } held ? tip : tip is null ? held : tip + Environment.NewLine + Environment.NewLine + held;
@@ -356,7 +356,7 @@ internal static class PipelineView
     internal const string RestPrep = "Preparation", RestCollect = "Results";
 
     /// <summary>A group's tooltip on the spine.</summary>
-    internal const string GroupTip = "These checks need nothing from one another, so they can run at the same time.";
+    internal const string GroupTip = "These checks can run at the same time.";
 
     /// <summary>The spine's parts, for the state tools and tests: how many there are and which are lit now.</summary>
     internal static (int Parts, int Lit) SpineState() => (Spine.Count, Spine.Count(p => p.Part.Background is SolidColorBrush b && b.Color == (Color)ColorConverter.ConvertFromString(Blue)));
@@ -388,7 +388,7 @@ internal static class PipelineView
         {
             Style = (Style)Theme.Dark["Pill"], HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, lane ? 6 : 10, 0), LayoutTransform = lane ? new ScaleTransform(0.7, 0.7) : new ScaleTransform(0.85, 0.85),
-            ToolTip = "run this check when you check your load order",
+            ToolTip = "Include in the next scan",
         };
         // a held-back check's switch: off at every start, its tooltip why it is held back; greyed with the reason when a scan
         // cannot run it at all (item 33: no switch that does nothing)

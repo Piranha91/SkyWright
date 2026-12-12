@@ -14,7 +14,7 @@ internal static class OpenBar
     const int MaxRecent = 12;
 
     static readonly TextBox PathBox = new() { MinWidth = 260, Margin = new Thickness(4, 2, 4, 2), VerticalContentAlignment = VerticalAlignment.Center,
-        ToolTip = "what is open; type or paste a folder here and press Enter to open it" };
+        ToolTip = "Enter a file or folder path and press Enter to open it." };
 
     /// <summary>Where the recent list is kept: beside the settings file.</summary>
     internal static string RecentPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(LauncherSettings.DefaultPath))!, RecentFile);
@@ -23,6 +23,7 @@ internal static class OpenBar
     {
         // the top bar: Load (the same choices as the Start tab, from any tab), the path that is open (type or paste one
         // and press Enter to open it), and the session's log
+        System.Windows.Automation.AutomationProperties.SetName(PathBox, "File or folder path");
         PathBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; _ = LoadMenu.OpenAsync(PathBox.Text); } };
         var log = new Button { Content = "Log", Margin = new Thickness(0, 2, 4, 2), Padding = new Thickness(8, 2, 8, 2), ToolTip = "open this session's log file" };
         log.Click += (_, _) => { try { Shell.SetBanner(SessionLog.Open()); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); } };
@@ -30,6 +31,9 @@ internal static class OpenBar
         var load = LoadMenu.TopButton();
         DockPanel.SetDock(load, Dock.Left); DockPanel.SetDock(log, Dock.Right);
         bar.Children.Add(load); bar.Children.Add(log);
+        var pathLabel = new Label { Content = "_Path", Target = PathBox, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(pathLabel, Dock.Left);
+        bar.Children.Add(pathLabel);
         bar.Children.Add(PathBox);
         return bar;
     }

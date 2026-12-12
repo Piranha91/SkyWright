@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Input;
 
 namespace Workbench;
 
@@ -10,16 +9,16 @@ namespace Workbench;
 /// a path is); an MO2 profile also opens in the Start tab's mod list, so the mods can be checked.</summary>
 internal static class LoadMenu
 {
-    internal sealed record Choice(string Label, string Tip, Action Act);
+    internal sealed record Choice(string Label, string Tip, Action Act, bool Secondary = false);
 
     /// <summary>The choices, in the order shown.</summary>
     internal static IReadOnlyList<Choice> Choices { get; } = new Choice[]
     {
-        new("Current Data Folder", "The game's Data folder as it is now: as Mod Organizer 2 shows it when MO2 started SkyWright, else the installed game's.", CurrentDataFolder),
-        new("MO2 Profile", "A Mod Organizer 2 profile: its mods can then be checked against its load order, and its world explored.", Mo2Profile),
-        new("Previous Results", "The folder of an earlier check: a run's results or an evaluation's results.", PreviousResults),
-        new("Clash List", "A list of clashes written by an AI, a script or by hand (a .clashes.json file; docs/clash-list-format.md describes it).", ClashListFile),
-        new("Other folder or file", "Any folder or file SkyWright reads; it works out what it is.", OtherFolder),
+        new("MO2 profile", "Choose the profile whose mods you want to check or explore.", Mo2Profile),
+        new("Game Data folder", "Open Skyrim’s installed Data folder. When launched through MO2, SkyWright sees the files in that profile.", CurrentDataFolder),
+        new("Previous results", "Open results from an earlier scan or evaluation.", PreviousResults),
+        new("Clash list", "Open a .clashes.json file to review its listed objects.", ClashListFile, Secondary: true),
+        new("Browse for a folder…", "Choose a game, profile, or results folder.", OtherFolder, Secondary: true),
     };
 
     static void Say(string s) { Shell.SetBanner(s); LauncherView.Say(s); }
@@ -33,12 +32,12 @@ internal static class LoadMenu
     static void CurrentDataFolder()
     {
         if (DataFolderOrder.CurrentGame() is { } game) { Try(() => OpenBar.Open(game)); return; }
-        var d = new Microsoft.Win32.OpenFolderDialog { Title = "No installed Skyrim was found: choose the game folder or its Data folder" };
+        var d = new Microsoft.Win32.OpenFolderDialog { Title = "Choose your Skyrim installation or Data folder" };
         if (d.ShowDialog() != true) return;
         Try(() => OpenBar.Open(d.FolderName));
     }
 
-    static void Mo2Profile()
+    internal static void Mo2Profile()
     {
         string? profiles = null;
         try
@@ -47,14 +46,14 @@ internal static class LoadMenu
                 profiles = SkyWright.Core.Mo2Instance.Folders(instance).ProfilesDir;
         }
         catch (Exception ex) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); Say(ex.Message); return; }
-        var d = new Microsoft.Win32.OpenFolderDialog { Title = "Choose an MO2 profile folder (profiles\\<name>), or an MO2 instance folder for its selected profile",
+        var d = new Microsoft.Win32.OpenFolderDialog { Title = "Choose an MO2 profile folder or an instance to open its selected profile",
                                                        InitialDirectory = Directory.Exists(profiles) ? profiles : null };
         if (d.ShowDialog() == true) _ = OpenAsync(d.FolderName);
     }
 
-    static void PreviousResults()
+    internal static void PreviousResults()
     {
-        var d = new Microsoft.Win32.OpenFolderDialog { Title = "Choose the folder of an earlier check's results" };
+        var d = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a folder containing a saved scan or patch evaluation" };
         if (d.ShowDialog() == true) _ = OpenAsync(d.FolderName);
     }
 
@@ -66,7 +65,7 @@ internal static class LoadMenu
 
     static void OtherFolder()
     {
-        var d = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a folder SkyWright reads" };
+        var d = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a game, profile, or results folder" };
         if (d.ShowDialog() == true) _ = OpenAsync(d.FolderName);
     }
 
@@ -96,31 +95,36 @@ internal static class LoadMenu
     /// <summary>The top bar's Load button: the same choices and the recent list, in a drop-down.</summary>
     internal static UIElement TopButton()
     {
-        var open = new ToggleButton { Content = "Load ▾", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(4, 2, 4, 2), FontWeight = FontWeights.SemiBold,
-                                      ToolTip = "load a Data folder, an MO2 profile or earlier results" };
-        var list = new StackPanel { Margin = new Thickness(8) };
-        var pop = new Popup { PlacementTarget = open, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true,
-                              Child = new Border { Background = Theme.Brush(Theme.Panel), BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = list } };
-        void Fill()
+        var open = new Button { Content = "Load \u25BE", Margin = new Thickness(4, 2, 4, 2), FontWeight = FontWeights.SemiBold };
+        AutomationPropertiesName(open, "Load");
+        var menu = new ContextMenu { PlacementTarget = open, Placement = PlacementMode.Bottom };
+        open.ContextMenu = menu;
+        foreach (var choice in Choices)
         {
-            list.Children.Clear();
-            foreach (var c in Choices) list.Children.Add(Button(c, 240, () => pop.IsOpen = false));
-            var recent = OpenBar.ReadRecent(OpenBar.RecentPath).Take(6).ToList();
-            if (recent.Count == 0) return;
-            list.Children.Add(new TextBlock { Text = "Recent", Foreground = Theme.Brush(Theme.Dim), Margin = new Thickness(2, 6, 0, 4) });
-            foreach (var r in recent) list.Children.Add(RecentButton(r, 240, () => pop.IsOpen = false));
+            var item = new MenuItem { Header = choice.Label, ToolTip = choice.Tip };
+            item.Click += (_, _) => choice.Act();
+            menu.Items.Add(item);
         }
-        open.Checked += (_, _) => { Fill(); pop.IsOpen = true; };
-        pop.Closed += (_, _) => open.IsChecked = false;
-        pop.KeyDown += (_, e) => { if (e.Key == Key.Escape) pop.IsOpen = false; };
-        var host = new Grid();
-        host.Children.Add(open); host.Children.Add(pop);
-        return host;
+        var recent = new MenuItem { Header = "Recent" };
+        menu.Items.Add(recent);
+        menu.Opened += (_, _) =>
+        {
+            recent.Items.Clear();
+            foreach (var path in OpenBar.ReadRecent(OpenBar.RecentPath).Take(6))
+            {
+                var item = new MenuItem { Header = RecentFace(path), ToolTip = path };
+                item.Click += async (_, _) => await OpenAsync(path);
+                recent.Items.Add(item);
+            }
+            recent.Visibility = recent.HasItems ? Visibility.Visible : Visibility.Collapsed;
+        };
+        open.Click += (_, _) => menu.IsOpen = true;
+        return open;
     }
 
     /// <summary>A recent path as a button: its last folder name, under it what the scan reported when its folder records
     /// it (items 61 (a) and 49), the full path in the tooltip.</summary>
-    internal static Button RecentButton(string path, double width, Action? after = null)
+    static TextBlock RecentFace(string path)
     {
         var name = Path.GetFileName(path.TrimEnd('\\', '/'));
         var face = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -130,7 +134,12 @@ internal static class LoadMenu
             face.Inlines.Add(new System.Windows.Documents.LineBreak());
             face.Inlines.Add(new System.Windows.Documents.Run(ReportChoice.Words(chosen)) { FontSize = 11, Foreground = Theme.Brush(Theme.Dim) });
         }
-        var b = new Button { Content = face, ToolTip = path, Width = width,
+        return face;
+    }
+
+    internal static Button RecentButton(string path, double width, Action? after = null)
+    {
+        var b = new Button { Content = RecentFace(path), ToolTip = path, Width = width,
                              HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 0, 4) };
         b.Click += (_, _) => { after?.Invoke(); _ = OpenAsync(path); };
         return b;

@@ -36,16 +36,18 @@ internal static class DiskUse
     /// <summary>The launcher's line: what each folder holds, and that SkyWright removes neither.</summary>
     internal static string Sentence(string? work, Reading? w, string? output, Reading? o)
     {
-        var parts = new List<string>();
+        static string Count(int n, string singular, string plural) => $"{n:N0} {(n == 1 ? singular : plural)}";
+
+        var lines = new List<string>();
         if (work is not null && w is not null)
         {
-            var what = new List<string> { $"{w.Scans} scan(s)" };
-            if (w.TrialAsks > 0) what.Add($"{w.TrialAsks} trial ask(s)");
-            if (w.Nudges > 0) what.Add($"{w.Nudges} nudge(s)");
-            parts.Add($"the Work Folder ({work}) holds {Size(w.Bytes)}: {string.Join(", ", what)}");
+            var counts = new List<string> { Count(w.Scans, "scan", "scans") };
+            if (w.TrialAsks > 0) counts.Add(Count(w.TrialAsks, "trial run", "trial runs"));
+            if (w.Nudges > 0) counts.Add(Count(w.Nudges, "nudge", "nudges"));
+            lines.Add($"Work folder uses {Size(w.Bytes)} ({string.Join(", ", counts)}).");
         }
-        if (output is not null && o is not null) parts.Add($"the Output Folder ({output}) holds {Size(o.Bytes)}");
-        if (parts.Count == 0) return "";
-        return "Disk: " + string.Join("; ", parts) + ". SkyWright removes neither; delete old scan folders in the Work Folder yourself when you no longer need their results.";
+        if (output is not null && o is not null) lines.Add($"Output folder uses {Size(o.Bytes)}.");
+        if (lines.Count > 0) lines.Add("Files are kept until you remove them.");
+        return string.Join(" ", lines);
     }
 }
