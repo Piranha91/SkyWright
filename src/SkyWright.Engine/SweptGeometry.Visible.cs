@@ -71,7 +71,10 @@ public static partial class SweptGeometry
             foreach (var l in r.Labels) labels.Add(l);
             if (r.ThresholdSensitive) labels.Add($"pose {s.AnimationId}@{s.Time}: threshold-sensitive");
             if (vc.Lower > (r.Contact?.RoundingBound ?? 0))
+            {
+                if (s.Label is not null) labels.Add(s.Label);   // a witness at the stored pose says so (SweptGeometry.Conditional)
                 return new("visible_witness", null, s.AnimationId, s.Time, vc.Lower, measured, unclear.Max(x => x.Delta), labels.ToList());
+            }
         }
         double spacing = unclear.Max(x => x.Delta);
         labels.Add($"no visible crossing at {measured} sampled pose(s) (spacing {spacing:0.###} u); not a never: the drawn texel region is not geometry");

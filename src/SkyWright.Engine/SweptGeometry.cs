@@ -107,7 +107,10 @@ public static partial class SweptGeometry
     // and a region whose parts are swept apart on different clocks, with a part that is open on its own, reads "solidity
     // cannot be told": Contact, ContactVisible and ContactBoth answer cannot_tell where they answered never, and Volume gives
     // no interval where it gave one (Codex batch 5, C45; chunk B5-2).
-    public const string PolicyVersion = "swept_sampled_certified_v19";
+    // swept_sampled_certified_v20 (2026-12-12): the stored pose of a direct controller's region is left out of the volume's
+    // inner bound (it stays in the outer one), so a lower bound no longer counts a pose that may never occur; and a visible
+    // witness at that pose carries its label (Codex batch 5, C42; chunk B5-3).
+    public const string PolicyVersion = "swept_sampled_certified_v20";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology
@@ -365,6 +368,15 @@ public static partial class SweptGeometry
 
     /// <summary>The witness label of the stored pose a direct controller's region holds (chunk S8-4).</summary>
     public const string ControllerRestLabel = "rest: stored pose (whether a direct controller shows the file's stored pose before its first key is not established in game)";
+
+    /// <summary>WHETHER A SAMPLE IS POSSIBLE, NOT ESTABLISHED (Codex batch 5, C42; chunk B5-3): the stored pose a direct
+    /// controller's region holds, known by its label. Such a pose may occur, so it is on the OUTER side of every answer: it is in
+    /// the sampled region and the reach box, it must be clear for any never (Contact, ContactVisible, ContactBoth, AnchorMotion,
+    /// BoxContactMotion, MemberMotion.Decide), and it is in the volume's outer bound. It may not occur, so it is never on the
+    /// INNER side: it is left out of the volume's inner bound (<see cref="Volume"/>), the region's solidity is read from the
+    /// first key-time sample, and a contact it alone supports is the witness that carries this label (Contact, Decide,
+    /// ContactVisible's labels), not a contact at a pose of the animation.</summary>
+    internal static bool Conditional(SweptSample s) => s.Label == ControllerRestLabel;
 
     /// <summary>The region placed by its reference's transform (the production placement, SpatialOverlap.TransformSoup);
     /// deltas scale with the reference scale.</summary>
@@ -668,14 +680,14 @@ public static partial class SweptGeometry
         // E2: the near test stops at the first triangle that may meet, trying the parent cell's meeting triangle first
         // (MeshMeetsBoxFirst: MeshMeetsBox's answer, found sooner). Cells are classified in parallel (the eight children of
         // one parent at a time) and placed in their fixed order, so every count, sum and budget decision is the serial one.
-        (bool InInner, bool OutOuter, bool InPartner, bool OutPartner, long Witness, long Tested) Classify(MeshIntersection.SweptBox c, long hint)
+        (bool InInner, bool OutOuter, bool InPartner, bool OutPartner, long Witness, long Tested, bool Possible) Classify(MeshIntersection.SweptBox c, long hint)
         {
             double cx = (c.MinX + c.MaxX) / 2, cy = (c.MinY + c.MaxY) / 2, cz = (c.MinZ + c.MaxZ) / 2;
             bool finest = Math.Max(c.MaxX - c.MinX, Math.Max(c.MaxY - c.MinY, c.MaxZ - c.MinZ)) <= minCell;
             long tested = 0;
             long witness = MeshIntersection.NearFirst(near, c, maxDelta, hint, ref tested);
             bool nearAny = witness >= 0;
-            bool inInner = false, outOuter = !nearAny;
+            bool inInner = false, possible = false, outOuter = !nearAny;
             if (moving.Solid)
             {
                 // candidates whose box contains the cell, nearest box centre first
@@ -690,7 +702,14 @@ public static partial class SweptGeometry
                     if (nearAny && finest && ++tried > 6) break;
                     if (nearAny && MeshIntersection.MeshMeetsBox(m.Mesh!, c, 0)) continue;   // this sample's surface crosses the cell
                     int inside = MeshIntersection.PointInSolid(m.Solid!, cx, cy, cz);
-                    if (inside == 1) { inInner = true; outOuter = false; break; }
+                    if (inside == 1)
+                    {
+                        outOuter = false;
+                        // THE STORED POSE CERTIFIES NO VOLUME (Codex batch 5, C42; chunk B5-3). It is possible, not established
+                        // (Conditional): a cell inside it is in the outer bound and never, by it, in the inner one
+                        if (Conditional(m.Sample)) { possible = true; continue; }
+                        inInner = true; break;
+                    }
                     if (inside == -1) outOuter = false;
                 }
                 // with no surface within delta, a cell inside no candidate sample is outside every sample: out stays true
@@ -702,23 +721,26 @@ public static partial class SweptGeometry
                 int inside = meets ? -1 : MeshIntersection.PointInSolid(partner, cx, cy, cz);
                 inP = inside == 1; outP = inside == 0;
             }
-            return (inInner, outOuter, inP, outP, witness, tested);
+            // possible: with no surface near, the cell lies wholly inside the stored pose and wholly outside every established
+            // sample (the search above is then exhaustive), so it is settled: outer, not inner
+            return (inInner, outOuter, inP, outP, witness, tested, possible && !inInner && !nearAny);
         }
         static double Vol(MeshIntersection.SweptBox b) => (b.MaxX - b.MinX) * (b.MaxY - b.MinY) * (b.MaxZ - b.MinZ);
         long nearTests = 0, triangleTests = 0;
-        void Place(MeshIntersection.SweptBox b, int depth, (bool InInner, bool OutOuter, bool InPartner, bool OutPartner, long Witness, long Tested) k)
+        void Place(MeshIntersection.SweptBox b, int depth, (bool InInner, bool OutOuter, bool InPartner, bool OutPartner, long Witness, long Tested, bool Possible) k)
         {
             cells++; nearTests++; triangleTests += k.Tested;
-            var (inI, outO, inP, outP, w, _) = k;
+            var (inI, outO, inP, outP, w, _, possible) = k;
             if (outO || outP) return;
             if (inI && inP) { lower += Vol(b); upper += Vol(b); return; }
+            if (possible && inP) { upper += Vol(b); return; }   // inside the stored pose only: counted in the outer bound alone
             pending += Vol(b);
             queue.Enqueue((b, depth, w));
         }
         var rootBox = new MeshIntersection.SweptBox(lx, ly, lz, hx, hy, hz);
         Place(rootBox, 0, Classify(rootBox, -1));
         var children = new MeshIntersection.SweptBox[8];
-        var classes = new (bool, bool, bool, bool, long, long)[8];
+        var classes = new (bool, bool, bool, bool, long, long, bool)[8];
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = cancellationToken };
         bool budgetHit = false;
         // the outer bound is grown by the samples' deltas, so refining cells below that scale cannot narrow it: stop there

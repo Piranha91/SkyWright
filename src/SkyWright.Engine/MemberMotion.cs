@@ -132,7 +132,10 @@ public static partial class MemberMotion
     // together mesh-wide, and a member whose parts are swept apart on different clocks, one of them open on its own, is not
     // solid with the sentence (Region) and answers cannot_tell where Decide answered never with the partner inside the box of
     // the poses tested (Codex batch 5, C45; chunk B5-2).
-    public const string PolicyVersion = "member_motion_v19";
+    // member_motion_v20 (2026-12-12): reads swept_sampled_certified_v20 (the stored pose of a direct controller's region
+    // certifies no volume), and the region's stored-pose sample carries its label for every member without a rest pose of its
+    // own, not only a clip-only one (Codex batch 5, C42; chunk B5-3).
+    public const string PolicyVersion = "member_motion_v20";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -343,12 +346,13 @@ public static partial class MemberMotion
         var samples = new List<SweptSample>();
         var topology = new SweptGeometry.SampleTopology();
         // a clip-only member's rest sample is the stored pose of a direct controller's region (SweptGeometry.Sample), with its label
-        bool clipOnly = ClipOnly(ReadingOf(nif, model, read));
+        // (so is that of any member with no rest pose of its own: its only rest cell is the controller's, InitialCells; chunk B5-3)
+        bool ownRest = ReadingOf(nif, model, read).Rest;
         var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (id, t, soup, tags, d, origin) =>
         {
             var shared = topology.Share(soup, tags);
             samples.Add(new SweptSample(id, t, shared.Soup, shared.Tags, d, origin,
-                                        clipOnly && origin == OriginRest && id == SweptGeometry.StoredId ? SweptGeometry.ControllerRestLabel : null));
+                                        !ownRest && origin == OriginRest && id == SweptGeometry.StoredId ? SweptGeometry.ControllerRestLabel : null));
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         // parts swept apart on different clocks, one of them open on its own: solidity cannot be told (SweptGeometry.SolidUnknown)

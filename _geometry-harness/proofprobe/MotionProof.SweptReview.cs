@@ -3189,6 +3189,52 @@ static partial class MotionProof
             var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
             return (r.Contact.Decision == "never" && r.Visible.Decision == "never" && d.Decision == "never", r.Detail + $", decide={d.Decision}");
         });
+
+        // ---- B5-3 (review C42): the stored pose is possible, not established: it certifies no volume ----
+        // S8-4's mesh (StoredOff): a cube of half 1 stored at the origin, its node slid (0, 100, 0) -> (0, 200, 0) by a direct
+        // controller. The stored pose is in the region because it is not established in game that the node never shows it; it is
+        // not established that it does, either. The partner is a solid cube of half 2 at the origin: it holds the whole stored
+        // cube (volume 2 x 2 x 2 = 8) and is 99 - 2 = 97 u from every key-time pose. So the volume shared with the partner is 8 if
+        // the stored pose shows and 0 if it does not: a certified interval must hold both, [0, 8] or wider. The stored pose was
+        // counted in the inner bound, so the lower bound was above 0: a volume certified from a pose that may never occur.
+        (SweptDecision Contact, SweptVolume Shared, SweptVolume Alone, string Detail) StoredVolume(byte[] nif)
+        {
+            var partner = Cube(0, 0, 0, 2);
+            var model = MemberMotion.Read(nif, null, null);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep());
+            var c = SweptGeometry.Contact(region, partner, null, true);
+            var shared = SweptGeometry.Volume(region, partner);
+            var alone = SweptGeometry.Volume(region, null);
+            static string I(VolumeInterval? v) => v is { } w ? $"[{F(w.Lower)}, {F(w.Upper)}]" : "-";
+            return (c, shared, alone, $"contact={c.Decision} {c.AnimationId}@{(c.Time is { } t ? F(t) : "-")} label={c.Label}, shared={shared.Status} {I(shared.WithPartner)}, "
+                                      + $"alone={alone.Status} {I(alone.Swept)}, samples={region.Samples.Count}");
+        }
+        // 3a. Expected, literally: the shared volume's lower bound is exactly 0 and its upper bound is at least 8 (the outer
+        // bound is cut to cells of the sampling bound's size, so it is wider than 8, never narrower); the contact is still the
+        // witness "stored" at time 0 with the rest label. The mesh's own swept volume: the keyed track sweeps a 2 x 2 section over
+        // y 99..201, 2 x 2 x 102 = 408, and the stored cube adds 8 only if it shows, so its lower bound is at most 408 (and above
+        // 0) and its upper bound at least 416. Before: a shared lower bound above 0 and an own lower bound above 408, each
+        // counting cells of the stored cube.
+        Case(check, "B5-3a the stored pose inside a partner: the shared volume's lower bound is 0 and its upper holds 8; the mesh's own lower bound leaves the stored cube out; the witness is still the labelled rest witness", () =>
+        {
+            var r = StoredVolume(StoredOff());
+            return (r.Contact.Decision == "witness" && r.Contact.AnimationId == "stored" && r.Contact.Time == 0f && r.Contact.Label == restLabel
+                    && r.Shared.Status == "measured" && r.Shared.WithPartner is { } w && w.Lower == 0 && w.Upper >= 8
+                    && r.Alone.Status == "measured" && r.Alone.Swept is { } a && a.Lower > 0 && a.Lower <= 408 && a.Upper >= 416, r.Detail);
+        });
+        // 3b (control, green before and after, the same digits in the detail): the same cube HELD where it is stored (its
+        // controller keeps the node at the origin). The key-time poses are established and hold the partner's 8, so leaving the
+        // stored pose out of the inner bound changes nothing: a witness on ctl:N1 at key time 0, and a shared volume and an own
+        // volume that each hold 8 with a lower bound above 0.
+        Case(check, "B5-3b control: a cube held where it is stored: a witness on ctl:N1, shared volume 8, its own volume 8, unchanged", () =>
+        {
+            var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], []));
+            Direct(f, "N1", HoldAt(1, Vector3.Zero));
+            var r = StoredVolume(Save(f, "B5 held where it is stored"));
+            return (r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:N1" && r.Contact.Time == 0f
+                    && r.Shared.Status == "measured" && r.Shared.WithPartner is { } w && w.Lower > 0 && w.Lower <= 8 && w.Upper >= 8
+                    && r.Alone.Status == "measured" && r.Alone.Swept is { } a && a.Lower > 0 && a.Lower <= 8 && a.Upper >= 8, r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
