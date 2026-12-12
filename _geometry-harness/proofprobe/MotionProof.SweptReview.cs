@@ -2457,6 +2457,96 @@ static partial class MotionProof
             return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail
                     && detail.Contains("sources=[ctl:N1, ctl:N2],"), detail);
         });
+
+        // ---- chunk S8-3: controls and the pin for rule 3 (test code only; no product change rides with these) ----
+        // Branch fixture: root -> A -> "PartA" and root -> B -> "PartB" (siblings, no skin), each part a cube of half 1 at its node's
+        // origin. A's controller slides it (0, 0, 0) -> (10, 0, 0) over key time 0..1; B's slides it (0, 100, 0) -> (0, 200, 0) over
+        // key time 0..2: different clocks, and no triangle is posed by both, so the two do not overlap and each is swept alone
+        // (rule 3). B's STORED place is the argument. At the 0.5 u target A's 10 u take 32 steps (33 poses) and B's 100 u take 256
+        // (257 poses): 290 samples.
+        static byte[] BranchPair(Vector3 bStored)
+        {
+            var f = new NifFile(); f.Create(Ver, withRootNode: true);
+            var root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
+            var a = new NiNode { Name = new NiStringRef("A"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33() };
+            var b = new NiNode { Name = new NiStringRef("B"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), Translation = bStored };
+            root.Children.AddBlockRef(f.AddBlock(a)); root.Children.AddBlockRef(f.AddBlock(b));
+            a.Children.AddBlockRef(f.AddBlock(Shape("PartA", Cube(0, 0, 0, 1))));
+            b.Children.AddBlockRef(f.AddBlock(Shape("PartB", Cube(0, 0, 0, 1))));
+            Direct(f, "A", SlideOver(1, new(10, 0, 0)));
+            Direct(f, "B", Xyz(NoKeys(), NoKeys(), NoKeys(), VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 100, 0)), (2f, new Vector3(0, 200, 0)))), 2);
+            return Save(f, "S8 branch pair");
+        }
+        const string branchLast = "samples=290, last pose=(-1, -1, -1)..(1, 201, 1) at ctl:B@2, reason=";
+
+        // 3a (control, the same digits on 947eac87 and after S8-1 and S8-2; Codex's rule would refuse this file, rule 3 must not).
+        // B stored at its first key, (0, 100, 0). A cube of half 0.5 at (5, 0, 0) is first cut by PartA at the first sampled time
+        // with 10t + 1 >= 4.5: 0.375 (steps of 1/32). One at (0, 150, 0) is first cut by PartB at the first sampled time with
+        // 100 + 50t + 1 >= 149.5: 0.9765625 (steps of 1/128). One at (50, 50, 0) is never met.
+        Case(check, "S8-3a control: two controllers on separate branches with different clocks are not refused; the three answers as before, to the digit", () =>
+        {
+            var nif = BranchPair(new(0, 100, 0));
+            var (_, onA) = Meet(nif, Cube(5, 0, 0, 0.5f));
+            var (_, onB) = Meet(nif, Cube(0, 150, 0, 0.5f));
+            var (_, far) = Meet(nif, Cube(50, 50, 0, 0.5f));
+            return (onA == "model=moving, sources=[ctl:A, ctl:B], verdict=witness, witness=ctl:A@0.375, " + branchLast
+                    && onB == "model=moving, sources=[ctl:A, ctl:B], verdict=witness, witness=ctl:B@0.9765625, " + branchLast
+                    && far == "model=moving, sources=[ctl:A, ctl:B], verdict=never, witness=@-, " + branchLast, $"[A] {onA} [B] {onB} [far] {far}");
+        });
+        // 3b (control, brief test 5): a sequence and a direct controller on another branch. ChainNif's "Part" on N1, the NIF's own
+        // sequence "Open" sliding N1 x 0 -> 10 over 0..1, and a node "Side" under the root, stored at (0, 100, 0), with "SidePart"
+        // and a direct controller sliding it (0, 100, 0) -> (0, 200, 0) over 0..2. The same two partners, the same digits.
+        Case(check, "S8-3b control: a sequence and a direct controller on another branch: both read, the two answers as before, to the digit", () =>
+        {
+            var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], [("Open", [new FxKeys("N1", X0: 0, X1: 10)], CycleType.CYCLE_CLAMP)]));
+            var side = new NiNode { Name = new NiStringRef("Side"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), Translation = new(0, 100, 0) };
+            f.GetRootNodes().First().Children.AddBlockRef(f.AddBlock(side));
+            side.Children.AddBlockRef(f.AddBlock(Shape("SidePart", Cube(0, 0, 0, 1))));
+            Direct(f, "Side", Xyz(NoKeys(), NoKeys(), NoKeys(), VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 100, 0)), (2f, new Vector3(0, 200, 0)))), 2);
+            var nif = Save(f, "S8 sequence and controller");
+            var (_, onSeq) = Meet(nif, Cube(5, 0, 0, 0.5f));
+            var (_, onCtl) = Meet(nif, Cube(0, 150, 0, 0.5f));
+            const string last = "samples=290, last pose=(-1, -1, -1)..(1, 201, 1) at ctl:Side@2, reason=";
+            return (onSeq == "model=moving, sources=[seq:Open, ctl:Side], verdict=witness, witness=seq:Open@0.375, " + last
+                    && onCtl == "model=moving, sources=[seq:Open, ctl:Side], verdict=witness, witness=ctl:Side@0.9765625, " + last, $"[seq] {onSeq} [ctl] {onCtl}");
+        });
+        // 3c (control, brief test 6): a behaviour-graph file with an active controller of its own that has no key data, on N2. The
+        // graph's one state plays "SeqA" (N1 turned 0 -> 30 degrees about Z); "Part" on N1 is the quad in y = 0 from x 99 to 101.
+        // The file is read from the graph alone: one source, 129 poses, the last with the quad at 30 degrees (x 99 cos 30 =
+        // 85.7365 to 101 cos 30 = 87.4686, y 49.5 to 50.5); the cube at (100, 0, 0) is cut at key time 0.
+        Case(check, "S8-3c control: a graph file with a key-less controller of its own is read from the graph, not refused, digits as before", () =>
+        {
+            const string name = "S8Keyless";
+            var f = Load(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", MrQuadY0(99, 101, -1, 1), false)], [("SeqA", [new FxKeys("N1", 0, 30)], CycleType.CYCLE_CLAMP)]));
+            var n2 = f.Blocks.OfType<NiNode>().Single(x => x.Name?.String == "N2");
+            var ctl = new NiTransformController { Interpolator = new(f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform() })), StartTime = 0, StopTime = 1, Frequency = 1 };
+            ctl.Flags.Active = true;
+            ctl.Target = new(f.Blocks.IndexOf(n2));
+            n2.Controller = new(f.AddBlock(ctl));
+            var nif = Save(f, "S8 key-less controller in a graph file");
+            var (_, detail) = Meet(nif, Cube(100, 0, 0, 0.5f), Files(GraphFiles(name, [new FxState("A", "sequence", ["SeqA"])])));
+            return (detail == "model=moving, sources=[gseq:GenSeqA], verdict=witness, witness=gseq:GenSeqA@0, samples=129, "
+                              + "last pose=(85.73651123046875, 49.50000762939453, -1)..(87.46856689453125, 50.50000762939453, 1) at gseq:GenSeqA@1, reason=", detail);
+        });
+
+        // Brief test 7, rule 3's question: can an answer rest on a pose that never occurs, because a branch is held at its STORED
+        // pose while another is swept? Yes, when the stored pose is not one its own controller ever takes. The branch fixture with
+        // B stored at (0, 50, 0): B's controller runs from load and keeps it at y 100..200, so PartB is never at y 50. A cube of
+        // half 0.5 at (0, 50, 0) is 99 - 50.5 = 48.5 u from every pose of PartB and 49.5 - 1 = 48.5 u from every pose of PartA: the
+        // true answer is never. Every sample of A's sweep still poses PartB at its stored place, around the cube.
+        // 7a PINS WHAT THE CODE DOES TODAY, WHICH IS WRONG: a witness at ctl:A@0. It is a record of a known fault, not a wanted
+        // answer; whoever fixes it changes this expectation to never. The same holds on 947eac87: S8 did not introduce it.
+        Case(check, "S8-7a PIN OF A KNOWN FAULT: a branch held at a stored pose its controller never takes gives a witness there (the true answer is never)", () =>
+        {
+            var (d, detail) = Meet(BranchPair(new(0, 50, 0)), Cube(0, 50, 0, 0.5f));
+            return (d.Decision == "witness" && d.AnimationId == "ctl:A" && d.Time == 0f, detail);
+        });
+        // 7b (control): the same keys and the same partner with B stored at its first key, (0, 100, 0): never.
+        Case(check, "S8-7b control: the same partner when the branch's stored pose is its controller's first key: never", () =>
+        {
+            var (d, detail) = Meet(BranchPair(new(0, 100, 0)), Cube(0, 50, 0, 0.5f));
+            return (d.Decision == "never", detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
