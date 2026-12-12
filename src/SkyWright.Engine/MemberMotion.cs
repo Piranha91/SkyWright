@@ -361,11 +361,11 @@ public static partial class MemberMotion
         // a clip-only member's rest sample is the stored pose of a direct controller's region (SweptGeometry.Sample), with its label
         // (so is that of any member with no rest pose of its own: its only rest cell is the controller's, InitialCells; chunk B5-3)
         bool ownRest = ReadingOf(nif, model, read).Rest;
-        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (id, t, soup, tags, d, origin) =>
+        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (id, t, soup, tags, d, origin, own) =>
         {
-            var shared = topology.Share(soup, tags);
+            var shared = topology.Share(soup, tags, own is not null);
             samples.Add(new SweptSample(id, t, shared.Soup, shared.Tags, d, origin,
-                                        !ownRest && origin == OriginRest && id == SweptGeometry.StoredId ? SweptGeometry.ControllerRestLabel : null));
+                                        !ownRest && origin == OriginRest && id == SweptGeometry.StoredId ? SweptGeometry.ControllerRestLabel : null) { Triangles = own });
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         // parts swept apart on different clocks, one of them open on its own: solidity cannot be told (SweptGeometry.SolidUnknown)
@@ -377,9 +377,10 @@ public static partial class MemberMotion
 
     /// <summary>The sampling loop of <see cref="Region"/> and <see cref="DiscoveryProxy"/>: a clip-only member through SweptGeometry's
     /// loop (Build's samples), any other member's cells refined largest bound first and posed in precedence order. Each posed sample
-    /// goes to <paramref name="sink"/> (id, time, soup, tags, delta, origin) and is not kept here. Returns the refusal, or null.</summary>
+    /// goes to <paramref name="sink"/> (id, time, soup, tags, delta, origin, and the triangles it holds when it is a source's own
+    /// part: SweptGeometry.OwnParts) and is not kept here. Returns the refusal, or null.</summary>
     static string? SampleRegion(byte[] nif, MemberModel model, VolumeGeometry geometry, MemberSweep sweep, Func<string, byte[]?>? read,
-                                CancellationToken cancellationToken, Action<string, float, TriangleSoup, string[]?, double, string?> sink,
+                                CancellationToken cancellationToken, Action<string, float, TriangleSoup, string[]?, double, string?, HeldTriangles?> sink,
                                 out IReadOnlyList<MotionAnimation> anims, out bool converged)
     {
         anims = model.Motion.Animations;
@@ -389,7 +390,7 @@ public static partial class MemberMotion
         if (ClipOnly(r))
         {
             var clipWhy = SweptGeometry.Sample(nif, model.Motion, null, geometry, new MotionOptions(sweep.DeltaTarget, sweep.Budget), read,
-                                               cancellationToken, (id, t, soup, tg, d) => { count++; sink(id, t, soup, tg, d, id == SweptGeometry.StoredId ? OriginRest : null); },
+                                               cancellationToken, (id, t, soup, tg, d, own) => { count++; sink(id, t, soup, tg, d, id == SweptGeometry.StoredId ? OriginRest : null, own); },
                                                out var clipAnims, out converged);
             if (clipWhy is not null) return clipWhy;
             anims = clipAnims;
@@ -419,9 +420,10 @@ public static partial class MemberMotion
         {
             cancellationToken.ThrowIfCancellationRequested();
             var p = c.Pose(ctx);
+            if (p.Status == "nothing") continue;   // a source's own part that is no triangle (SweptGeometry.OwnParts): no sample
             if (p.Status != "posed") return $"{c.Describe()}: {p.Reason}";
             count++;
-            sink(c.SampleId, c.SampleTime, p.Soup!, p.Tags, c.Delta, c.Origin == OriginClip ? null : c.Origin);
+            sink(c.SampleId, c.SampleTime, p.Soup!, p.Tags, c.Delta, c.Origin == OriginClip ? null : c.Origin, p.Triangles);
         }
         return count == 0 ? "no pose to sample" : null;
     }
@@ -452,7 +454,7 @@ public static partial class MemberMotion
         if (model.Status == "refused") return Refuse(model.Reason);
         var v = new List<Vector3>(); var idx = new List<int>(); var deltas = new List<double>();
         var total = Aabb.Empty;
-        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (_, _, soup, _, d, _) =>
+        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (_, _, soup, _, d, _, _) =>
         {
             var lo = soup.Vertices.Aggregate(new Vector3(float.MaxValue), Vector3.Min) - new Vector3((float)d);
             var hi = soup.Vertices.Aggregate(new Vector3(float.MinValue), Vector3.Max) + new Vector3((float)d);
@@ -496,6 +498,7 @@ public static partial class MemberMotion
         {
             cancellationToken.ThrowIfCancellationRequested();
             var p = c.Pose(ctx);
+            if (p.Status == "nothing") return null;   // OwnParts found no triangle on this clock.
             if (p.Status != "posed") { poseRefusal = $"{c.Describe()}: {p.Reason}"; return null; }
             evals++;
             var t = predicate(SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale), p.Tags, d);
@@ -638,13 +641,17 @@ internal sealed class MemberCtx
     public bool Collision => Geometry == VolumeGeometry.Collision;
     public HingeLayout? Hinge { get; init; }
     public string? Refusal { get; init; }
+    /// <summary>The clip sources whose poses hold their own part only (SweptGeometry.OwnParts, of the sources the cells pose);
+    /// the stored pose is a cell whenever one of them is a direct controller (InitialCells).</summary>
+    public required IReadOnlyList<MotionSource> Own { get; init; }
 
     public static MemberCtx Of(MemberModel model, MemberReading r, VolumeGeometry g)
     {
         var pieces = SweptGeometry.Pieces(r.Rig, g);
         HingeLayout? hl = null; string? why = null;
         if (r.Tree is not null) (hl, why) = HingeLayout.Of(r.Tree, r.Rig, g);
-        return new MemberCtx { Model = model, Reading = r, Geometry = g, Pieces = pieces, Hinge = hl, Refusal = why };
+        var own = SweptGeometry.OwnParts(r.Rig, SweptGeometry.SweptApart(r.Rig, r.ClipIds.Select(id => r.Rig.Sources[id].Animation), g), g);
+        return new MemberCtx { Model = model, Reading = r, Geometry = g, Pieces = pieces, Hinge = hl, Refusal = why, Own = own };
     }
 }
 
@@ -697,7 +704,7 @@ internal sealed class ClipCell : MemberCell
     }
     public override string Origin => origin;
     public override bool Splittable => b - a > 1e-6f && Delta > 0 && (a + b) / 2 > a && (a + b) / 2 < b;
-    public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, ctx.Reading.Rig.Sources[id], id, a, ctx.Geometry);
+    public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, ctx.Reading.Rig.Sources[id], id, a, ctx.Geometry, null, ctx.Own);
     public override IEnumerable<MemberCell> Split(MemberCtx ctx)
     {
         float m = (a + b) / 2;

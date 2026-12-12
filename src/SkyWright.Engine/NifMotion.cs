@@ -65,8 +65,20 @@ public sealed record MotionReadOptions(bool IgnorePhysics = false, bool IgnoreAn
 /// given window [t0, t1]: the graph's other clips and its transitions are not read (they were not what the in-game look confirmed).</summary>
 public sealed record ClipChoice(string ClipPath, float[]? Window = null);
 
-/// <summary>A posed model-space soup (visible render, per-triangle material tags; or solid collision), or a refusal.</summary>
-public sealed record MotionPoseSoup(string Status, string? Reason, TriangleSoup? Soup, string[]? Tags, string AnimationId, float Time);
+/// <summary>A posed model-space soup (visible render, per-triangle material tags; or solid collision), or a refusal. Status
+/// <c>posed</c>, <c>refused</c>, or <c>nothing</c> when the pose was asked for one source's own part (SweptGeometry.OwnParts)
+/// and every triangle of the mesh is another source's: there is no sample to take, and nothing is refused. Triangles, when
+/// set, says the soup holds only some of the mesh's triangles (the vertices are always the whole pose's, so vertex numbers
+/// are the same in every pose).</summary>
+public sealed record MotionPoseSoup(string Status, string? Reason, TriangleSoup? Soup, string[]? Tags, string AnimationId, float Time)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HeldTriangles? Triangles { get; init; }
+}
+
+/// <summary>The triangles a posed soup holds when it holds only some of the mesh's: the number of each one in the whole
+/// pose's list, in the soup's own order, and how many triangles the whole pose has.</summary>
+public sealed record HeldTriangles(int[] Numbers, int Of);
 
 /// <summary>A node's local transform: rows act on a row vector (NifGeometry's sense).</summary>
 internal readonly record struct NodeXf(Matrix4x4 R, float S, Vector3 T)
@@ -1395,18 +1407,42 @@ public static partial class NifMotion
                   .All(body => (body.Node is not null && Moves(rig, a, body.Node)) == (body.Node is not null && Moves(rig, b, body.Node)));
     }
 
-    /// <summary>The posed soup. With <paramref name="partOf"/>, only the part that source moves (<see cref="Moves"/>): the shapes,
-    /// or collision bodies, it carries; the rest of the mesh is left out.</summary>
-    internal static MotionPoseSoup PoseWith(MotionRig rig, MotionSource? src, string animationId, float time, VolumeGeometry geometry, MotionSource? partOf = null)
+    /// <summary>Whether a source's own sample leaves a shape (or a collision body, by its node) out: the source is one of
+    /// <paramref name="own"/> (SweptGeometry.OwnParts), it does not move the shape, and another of them does. A shape the
+    /// source moves, alone or with another, and a shape none of them moves, stay.</summary>
+    static bool LeftOut(MotionRig rig, MotionSource? src, IReadOnlyList<MotionSource>? own, RigShape? rs, NiAVObject? bodyNode)
     {
-        if (geometry == VolumeGeometry.Collision) return PoseCollision(rig, src, animationId, time, partOf);
+        if (src is null || own is null || own.Count == 0) return false;
+        bool Moved(MotionSource s) => rs is not null ? MovesShape(rig, s, rs) : bodyNode is not null && Moves(rig, s, bodyNode);
+        bool one = false, another = false;
+        foreach (var o in own)
+        {
+            if (ReferenceEquals(o, src)) one = true;
+            else another |= Moved(o);
+        }
+        return one && another && !Moved(src);
+    }
+
+    /// <summary>The posed soup. With <paramref name="partOf"/>, only the part that source moves (<see cref="Moves"/>): the shapes,
+    /// or collision bodies, it carries; the rest of the mesh is left out. With <paramref name="own"/> (SweptGeometry.OwnParts)
+    /// the soup is the source's own sample: every vertex is posed as always, and the triangles of a shape or body that another
+    /// of those sources moves and this one does not are left out (<see cref="LeftOut"/>); the result says which triangles it
+    /// holds (<see cref="MotionPoseSoup.Triangles"/>), or has status <c>nothing</c> when it holds none.</summary>
+    internal static MotionPoseSoup PoseWith(MotionRig rig, MotionSource? src, string animationId, float time, VolumeGeometry geometry, MotionSource? partOf = null,
+                                            IReadOnlyList<MotionSource>? own = null)
+    {
+        if (geometry == VolumeGeometry.Collision) return PoseCollision(rig, src, animationId, time, partOf, own);
         var v = new List<Vector3>(); var idx = new List<int>(); var tags = new List<string>();
         var boneCache = new Dictionary<NiAVObject, NodeXf>(ReferenceEqualityComparer.Instance);
+        var kept = own is { Count: > 0 } ? new List<int>() : null;   // the triangles kept, by their number in the whole pose
+        int tri = 0; bool cut = false;
         foreach (var rs in rig.Shapes)
         {
             if (rs.Hidden || rs.Particle) continue;
             if (partOf is not null && !MovesShape(rig, partOf, rs)) continue;
             if (rs.Refusal is not null) return new("refused", $"shape '{rs.Name}': {rs.Refusal}", null, null, animationId, time);
+            bool keep = !LeftOut(rig, src, own, rs, null);
+            cut |= !keep;
             if (rs.DrawnOnly)
             {
                 // skin rule: only the vertices a triangle references, posed under every weight source the rule keeps
@@ -1429,8 +1465,11 @@ public static partial class NifMotion
                     }
                     foreach (var t in rs.Triangles)
                     {
-                        idx.Add(Vertex(t.V1)); idx.Add(Vertex(t.V2)); idx.Add(Vertex(t.V3));
-                        tags.Add(rs.Tag);
+                        // All vertices still contribute to the bounds. Only triangles owned
+                        // by this animation clock can contribute a crossing.
+                        int a = Vertex(t.V1), b = Vertex(t.V2), c = Vertex(t.V3);
+                        if (keep) { idx.Add(a); idx.Add(b); idx.Add(c); tags.Add(rs.Tag); kept?.Add(tri); }
+                        tri++;
                     }
                 }
                 Draw(rs.Weights);
@@ -1449,31 +1488,38 @@ public static partial class NifMotion
             {
                 if (t.V1 >= rs.Vertices.Count || t.V2 >= rs.Vertices.Count || t.V3 >= rs.Vertices.Count)
                     return new("refused", $"shape '{rs.Name}': a triangle indexes outside its vertices", null, null, animationId, time);
-                idx.Add(baseIdx + t.V1); idx.Add(baseIdx + t.V2); idx.Add(baseIdx + t.V3);
-                tags.Add(rs.Tag);
+                if (keep) { idx.Add(baseIdx + t.V1); idx.Add(baseIdx + t.V2); idx.Add(baseIdx + t.V3); tags.Add(rs.Tag); kept?.Add(tri); }
+                tri++;
             }
         }
-        if (idx.Count == 0) return new("refused", "render: no visible triangles", null, null, animationId, time);
-        return new("posed", null, new TriangleSoup(v.ToArray(), idx.ToArray()), tags.ToArray(), animationId, time);
+        if (idx.Count == 0) return tri > 0 ? new("nothing", null, null, null, animationId, time) : new("refused", "render: no visible triangles", null, null, animationId, time);
+        return new("posed", null, new TriangleSoup(v.ToArray(), idx.ToArray()), tags.ToArray(), animationId, time) { Triangles = cut && kept!.Count < tri ? new HeldTriangles(kept.ToArray(), tri) : null };
     }
 
-    static MotionPoseSoup PoseCollision(MotionRig rig, MotionSource? src, string animationId, float time, MotionSource? partOf = null)
+    static MotionPoseSoup PoseCollision(MotionRig rig, MotionSource? src, string animationId, float time, MotionSource? partOf = null,
+                                        IReadOnlyList<MotionSource>? own = null)
     {
         rig.Collision ??= HavokCollision.Decode(rig.Nif, includeTriangles: true);
         var c = rig.Collision;
         float unit = HavokCollision.UnitScaleFor(c.StreamVersion);
         var v = new List<Vector3>(); var idx = new List<int>();
+        var kept = own is { Count: > 0 } ? new List<int>() : null;   // as PoseWith: the triangles kept, by their number in the whole pose
+        int tri = 0; bool cut = false;
         foreach (var body in c.Bodies.Where(b => b.Solid))
         {
             if (partOf is not null && (body.Node is null || !Moves(rig, partOf, body.Node))) continue;
             if (body.Unread.Count > 0) return new("refused", "collision_incomplete: a solid body has an unread shape", null, null, animationId, time);
+            bool keep = !LeftOut(rig, src, own, null, body.Node);
+            cut |= !keep;
             var xf = body.Node is null ? NodeXf.Identity : rig.Model(body.Node, src, time, true);
-            int baseIdx = v.Count;
+            int baseIdx = v.Count, corners = 0;
             foreach (var p in body.Vertices) v.Add(xf.Apply(p * unit));
-            foreach (var k in body.Indices) idx.Add(baseIdx + k);
+            foreach (var k in body.Indices) { if (keep) idx.Add(baseIdx + k); corners++; }
+            for (int t = 0; t < corners / 3; t++, tri++) if (keep) kept?.Add(tri);
         }
-        if (idx.Count == 0) return new("refused", "no_solid_collision", null, null, animationId, time);
-        return new("posed", null, new TriangleSoup(v.ToArray(), idx.ToArray()), Enumerable.Repeat(SurfaceMaterial.Collision, idx.Count / 3).ToArray(), animationId, time);
+        if (idx.Count == 0) return tri > 0 ? new("nothing", null, null, null, animationId, time) : new("refused", "no_solid_collision", null, null, animationId, time);
+        return new("posed", null, new TriangleSoup(v.ToArray(), idx.ToArray()), Enumerable.Repeat(SurfaceMaterial.Collision, idx.Count / 3).ToArray(), animationId, time)
+               { Triangles = cut && kept!.Count < tri ? new HeldTriangles(kept.ToArray(), tri) : null };
     }
 
     /// <summary>Part 3b (reach rule `transfer`): a graph model's transfer facts - every graph file it reads (project, character,

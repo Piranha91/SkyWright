@@ -61,10 +61,12 @@ public static partial class SweptGeometry
             cancellationToken.ThrowIfCancellationRequested();
             if (!Overlap(Box(MeshSurface.Drawn(s.Soup, s.Tags).Soup), pBox, 0)) continue;
             // the moving member's texture coordinates are its static soup's: a sample with another triangle count cannot use them
-            if (movingAlpha?.Texcoords.Triangles is { } tc && tc.Count != s.Soup.TriangleCount)
+            // (a sample that holds its own source's part only takes the coordinates of the triangles it holds: AlphaOf)
+            var sampleAlpha = AlphaOf(s, movingAlpha);
+            if (sampleAlpha?.Texcoords.Triangles is { } tc && tc.Count != s.Soup.TriangleCount)
                 return new("refused", $"pose {s.AnimationId}@{s.Time}: the posed soup has {s.Soup.TriangleCount} triangles, the texture coordinates {tc.Count}",
                            s.AnimationId, s.Time, null, measured, unclear.Max(x => x.Delta), labels.ToList());
-            var r =SurfaceVisibility.Measure(s.Soup, s.Tags, movingAlpha, partner, partnerTags, partnerAlpha, options, cancellationToken: cancellationToken);
+            var r =SurfaceVisibility.Measure(s.Soup, s.Tags, sampleAlpha, partner, partnerTags, partnerAlpha, options, cancellationToken: cancellationToken);
             if (r.Status != "measured" || r.VisibleCrossing is not { } vc)
                 return new("refused", $"pose {s.AnimationId}@{s.Time}: {r.Reason ?? r.Status}", s.AnimationId, s.Time, null, measured, unclear.Max(x => x.Delta), labels.ToList());
             measured++;
@@ -80,4 +82,13 @@ public static partial class SweptGeometry
         labels.Add($"no visible crossing at {measured} sampled pose(s) (spacing {spacing:0.###} u); not a never: the drawn texel region is not geometry");
         return new("no_visible_at_samples", null, null, null, null, measured, spacing, labels.ToList());
     }
+
+    /// <summary>The member's texture coordinates as a sample's triangles need them (chunk B5b-5). The coordinates are listed
+    /// one per triangle of the whole mesh; a sample that holds only some of the triangles (<see cref="SweptSample.Triangles"/>)
+    /// takes theirs, in its own order. A whole sample, or a list that is not one row per triangle of the whole mesh, leaves
+    /// them as they are (the caller's count check then refuses a list that does not fit).</summary>
+    static MemberAlpha? AlphaOf(SweptSample s, MemberAlpha? alpha) =>
+        alpha?.Texcoords.Triangles is { } tc && s.Triangles is { } held && tc.Count == held.Of
+            ? alpha with { Texcoords = alpha.Texcoords with { Triangles = held.Numbers.Select(i => tc[i]).ToList() } }
+            : alpha;
 }

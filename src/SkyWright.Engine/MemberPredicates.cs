@@ -54,7 +54,8 @@ public static class MemberPredicates
         var partnerBox = SweptGeometry.Box(pBox);
         return ((soup, tags, delta) =>
         {
-            // the member's solidity is read once, from the first pose (every pose has the same triangles), as the swept region does
+            // the member's solidity is read once, from the first pose, as the swept region does (every pose has the same triangles,
+            // or is one source's own part of a mesh that is opaque throughout: SweptGeometry.OwnParts, SolidUnknown)
             movingSolid ??= MeshIntersection.PrepareVolumeSolid(soup, 50_000_000, default).Solid is not null
                             && !(geometry == VolumeGeometry.Render && tags is not null && tags.Any(x => x != SurfaceMaterial.Opaque));
             var (sd, _) = MeshSurface.Drawn(soup, tags);
