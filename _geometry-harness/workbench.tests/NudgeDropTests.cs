@@ -75,7 +75,7 @@ public sealed class NudgeDropTests
         foreach (var k in new[] { R2, R3, R4, R5 })
             Assert.True(s.Pending.Last(e => e.Ref == k).Nudge is { } n && NudgeRule.Unproven(n), $"{k} must be not yet proven after the drop: {s.Pending.Last(e => e.Ref == k).Nudge}");
         var refusal = NudgeRule.CommitRefusal(s.Net(), _ => false);
-        Assert.True(refusal is not null && refusal.Contains("not yet proven", StringComparison.Ordinal), $"a commit with places to prove again must be refused: {refusal ?? "allowed"}");
+        Assert.True(refusal is not null && refusal.Contains("changed after it was checked", StringComparison.Ordinal), $"a commit with places to prove again must be refused: {refusal ?? "allowed"}");
     }
 
     static string L(FormKey k) => k.ToString().ToLowerInvariant();

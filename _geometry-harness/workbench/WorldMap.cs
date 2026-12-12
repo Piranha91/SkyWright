@@ -14,7 +14,8 @@ namespace Workbench;
 /// still, a caption giving way to a more important one it would cover. North is up. Nothing here edits.</summary>
 internal sealed class WorldMap
 {
-    readonly Border _frame = new() { ClipToBounds = true, Background = Theme.Brush("#101214"), MinHeight = 120, Cursor = Cursors.Cross };
+    readonly Border _frame = new() { ClipToBounds = true, Background = Theme.Brush("#101214"), MinHeight = 120, Cursor = Cursors.Cross, Focusable = true,
+        BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent, ToolTip = "Arrow keys pan. + and − zoom. Home fits the map." };
     readonly Canvas _sheet = new();                         // bitmap pixels; the pan and zoom transform is on it
     readonly Image _image = new();
     readonly Rectangle _hover = Box("#FFFFFF"), _chosen = Box("#00E5FF");
@@ -67,9 +68,13 @@ internal sealed class WorldMap
         var layers = new Grid();
         layers.Children.Add(_sheet); layers.Children.Add(_captions);
         _frame.Child = layers;
+        System.Windows.Automation.AutomationProperties.SetName(_frame, "World map");
+        _frame.GotKeyboardFocus += (_, _) => _frame.BorderBrush = Theme.Brush(Theme.Accent);
+        _frame.LostKeyboardFocus += (_, _) => _frame.BorderBrush = Brushes.Transparent;
+        _frame.KeyDown += MapKey;
         _frame.SizeChanged += (_, e) => { if (e.PreviousSize.Width < 1 || e.PreviousSize.Height < 1) Fit(); else Viewed(); };
         _frame.MouseWheel += (_, e) => Zoom(e.GetPosition(_frame), e.Delta > 0 ? 1.25 : 0.8);
-        _frame.MouseLeftButtonDown += (_, e) => { _down = e.GetPosition(_frame); _pressed = true; _dragged = false; _frame.CaptureMouse(); };
+        _frame.MouseLeftButtonDown += (_, e) => { _frame.Focus(); _down = e.GetPosition(_frame); _pressed = true; _dragged = false; _frame.CaptureMouse(); };
         _frame.MouseMove += (_, e) => Moved(e.GetPosition(_frame));
         _frame.MouseLeftButtonUp += (_, e) =>
         {
@@ -304,14 +309,38 @@ internal sealed class WorldMap
         Viewed();
     }
 
+    void MapKey(object sender, KeyEventArgs e)
+    {
+        if (_terrain is null || Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) return;
+        var centre = new Point(_frame.ActualWidth / 2, _frame.ActualHeight / 2);
+        switch (e.Key)
+        {
+            case Key.Add: case Key.OemPlus: Zoom(centre, 1.25); break;
+            case Key.Subtract: case Key.OemMinus: Zoom(centre, 0.8); break;
+            case Key.Home: Fit(); break;
+            case Key.Left: Pan(48, 0); break;
+            case Key.Right: Pan(-48, 0); break;
+            case Key.Up: Pan(0, 48); break;
+            case Key.Down: Pan(0, -48); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    void Pan(double x, double y)
+    {
+        var m = _view.Matrix;
+        m.Translate(x, y);
+        _view.Matrix = m;
+        Viewed();
+    }
+
     void Moved(Point p)
     {
         if (_pressed && (_dragged || Math.Abs(p.X - _down.X) + Math.Abs(p.Y - _down.Y) > 4))
         {
-            var m = _view.Matrix;
-            m.Translate(p.X - _down.X, p.Y - _down.Y);
-            _view.Matrix = m; _down = p; _dragged = true;
-            Viewed();
+            Pan(p.X - _down.X, p.Y - _down.Y);
+            _down = p; _dragged = true;
             return;
         }
         var at = SquareAt(p);

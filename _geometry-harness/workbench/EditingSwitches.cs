@@ -9,12 +9,12 @@ internal static class EditingSwitches
 {
     /// <summary>The Allow editing switch (off by default).</summary>
     internal static UIElement AllowEditing() => Make("Allow editing", EditingSettings.Current.AllowEditing,
-        "let Write to write into a mod's own plugin instead of a new patch; the game's own files stay refused",
+        "Allow changes to an existing mod plugin. Skyrim’s own plugins are protected.",
         on => EditingSettings.Set(allowEditing: on), EditingSettings.TakeNote());
 
     /// <summary>The Auto backups switch (on by default).</summary>
     internal static UIElement AutoBackups() => Make("Auto backups", EditingSettings.Current.AutoBackups,
-        "before writing into a mod's own plugin, save a copy of it in the backup folder below; backups are never deleted by SkyWright",
+        "Keep a backup before changing an existing plugin. SkyWright keeps these copies until you remove them.",
         on => EditingSettings.Set(autoBackups: on));
 
     internal const string DefaultFolderText = "the instance's own SkyWright Backups folder";
@@ -26,9 +26,9 @@ internal static class EditingSwitches
     internal static UIElement BackupFolder(Func<string?> instance)
     {
         var box = new TextBox { Text = EditingSettings.Current.BackupFolder ?? "", MinWidth = 60, Margin = new Thickness(4, 0, 4, 0),
-                                ToolTip = "where SkyWright keeps the backups of plugins it writes into; empty: " + DefaultFolderText };
+                                ToolTip = "Leave blank to use " + DefaultFolderText };
         var note = PathBox.Note();
-        var reset = new Button { Content = "Default", Margin = new Thickness(2, 0, 2, 0), Padding = new Thickness(8, 1, 8, 1),
+        var reset = new Button { Content = "Use default", Margin = new Thickness(2, 0, 2, 0), Padding = new Thickness(8, 1, 8, 1),
                                  ToolTip = "keep backups in " + DefaultFolderText };
         // item 41: applied on Enter and on leaving the box (no Set button), the result said under it
         // Choose's sentence is a refusal, or (set, not checked against the instance's folders) the success said with its caveat
@@ -59,7 +59,7 @@ internal static class EditingSwitches
         if (no is not null) return no;
         if (EditingSettings.Set(backupFolder: folder) is { } unsaved) return char.ToUpperInvariant(unsaved[0]) + unsaved[1..];
         return notChecked is null ? null
-            : $"The backup folder is set to {folder}, but {notChecked}, so it was not checked against those folders here; every write checks it again before anything is written.";
+            : $"The backup folder is set to {folder}. SkyWright will check it before writing because {notChecked}.";
     }
 
     /// <summary>The row's check of <paramref name="folder"/>: the refusal (<see cref="ExistingPlugin.BackupFolderRefusal"/>

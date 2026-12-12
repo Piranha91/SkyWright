@@ -290,7 +290,7 @@ internal static class NudgeOthers
     {
         var by = owners.GroupBy(o => o, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
                        .Select(g => $"{g.Count()} of {g.Key}").ToList();
-        return $"The nudge of {label} would also move {owners.Count} object(s) of other mods ({string.Join(", ", by)}) where {plugin}'s own object cannot move or has no clear place: answer Yes to move them too, or No to leave those overlaps alone, each with the reason, and stage only {plugin}'s own objects?";
+        return $"For {label}, move {owners.Count} {(owners.Count == 1 ? "object" : "objects")} from other mods ({string.Join(", ", by)}) too, or leave those overlaps alone and move only objects from {plugin}?";
     }
 
     internal static string LeftWhy(string owner, string plugin) =>
@@ -321,7 +321,7 @@ internal static class NudgeMasters
     internal static string? Refusal(IReadOnlyList<string> masters, string scope, Func<int?>? limit = null)
     {
         if ((limit ?? Limit)() is not { } l)
-            return $"the game's master limit could not be read from Mutagen (Mutagen.Bethesda.Plugins.Internals.Constants.PluginMasterLimit), so the nudge of {scope} is not staged; rebuild SkyWright, or nudge one object at a time.";
+            return $"The plugin master limit could not be read for {scope}, so try nudging one object at a time.";
         if (masters.Count > l)
             return $"the nudge of {scope} would give the patch {masters.Count} masters, more than the {l} a plugin can have, so nothing is staged; nudge one cell at a time, or commit what is staged and nudge the rest into a second patch.";
         return null;
@@ -578,10 +578,10 @@ internal sealed class NudgeBatchLane
         _log?.Invoke(FormattableString.Invariant($"nudge of {label}: the proof of the batch ({edits.Count} objects), {clock.Elapsed.TotalSeconds:0.0} s: {word}{(failure is null ? "" : ": " + failure)}"));
         if (proved is not null) foreach (var (k, p) in proved) _log?.Invoke($"nudge of {label}: proof of {_nameOf(k.ToString())}: {p.V.Sentence}");
         string banner = failure is not null
-            ? $"The proof of the nudge of {label} could not finish ({failure}), so all {edits.Count} places stay staged and not yet proven; press the same Nudge button to prove them again, or Undo."
+            ? $"Couldn’t finish checking moves for {label} ({failure}). All {edits.Count} moves are still staged. Repeat the same Nudge command to check again, or choose Undo."
             : rejected > 0
-                ? $"The probes rejected {rejected} of the {edits.Count} places of the nudge of {label}: {string.Join(", ", proved!.Where(p => p.Value.V.Word is not ("clear" or "resolved here, but")).Select(p => _nameOf(p.Key.ToString())).Take(5))}. Drop the rejected objects to put them back where the load order places them and keep the rest proven where the proof shows they cannot reach it, or undo the whole nudge; nothing is written until you commit."
-                : $"The probes proved all {edits.Count} places of the nudge of {label}; each line says what was checked. Nothing is written until you commit.";
+                ? $"Rejected {rejected} of {edits.Count} moves for {label}: {string.Join(", ", proved!.Where(p => p.Value.V.Word is not ("clear" or "resolved here, but")).Select(p => _nameOf(p.Key.ToString())).Take(5))}. Choose Drop rejected moves under Nudge options to return those objects to their original positions. Undo discards the group."
+                : $"All {edits.Count} moves for {label} passed their checks and are still staged. See Edits for what was checked.";
         Phase = "done";
         return new NudgeBatchProved(batch, notes, poses, confirmed, word, banner, evidence);
     }

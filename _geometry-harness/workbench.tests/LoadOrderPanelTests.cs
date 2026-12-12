@@ -100,7 +100,8 @@ public sealed class LoadOrderPanelTests : IDisposable
         Assert.Contains("Town - Patch.esp", kept);
         var marked = LoadOrderRules.LooksLikePatches(list, off, also);
         Assert.Equal(new[] { "Town - Patch.esp" }, marked.Keys);
-        Assert.Contains("does not list Town.esp as a master", marked["Town - Patch.esp"]);
+        Assert.Contains("patch for Town.esp", marked["Town - Patch.esp"]);
+        Assert.Contains("does not require that master", marked["Town - Patch.esp"]);
         // a name that does not hold the switched-off plugin's name is not marked, and nothing is marked when nothing is off
         Assert.Empty(LoadOrderRules.LooksLikePatches(list, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "A.esp" }, Array.Empty<string>()));
     }

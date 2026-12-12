@@ -148,13 +148,13 @@ public sealed class NudgeBatchTests
         var s = Session(A, B, C);
         s.StageBatch(Moves(s, Unproven, A, B, C), "batch-1");
         var running = NudgeRule.CommitRefusal(s.Net(), _ => true);
-        Assert.True(running is not null && OneSentence(running) && running.Contains("none of it is written", StringComparison.Ordinal) && running.Contains("3 objects", StringComparison.Ordinal),
+        Assert.True(running is not null && running.Contains("Wait for the checks", StringComparison.Ordinal) && running.Contains("Write patch", StringComparison.Ordinal) && running.Contains("3 objects", StringComparison.Ordinal),
             $"a batch of 3 not yet proven was refused as: {running ?? "allowed"}; one sentence naming the batch (3 objects) and that none of it is written");
         var rejected = Session(A, B, C);
         var notes = new[] { "moved; " + NudgeRule.Words(true), "moved; " + NudgeRule.RejectedNote("it would block a walking route"), "moved; " + NudgeRule.Words(true) };
         rejected.StageBatch(new[] { A, B, C }.Select((k, i) => (k, P(i * 100 - 8, 0, 0), notes[i])).ToList(), "batch-2");
         var r = NudgeRule.CommitRefusal(rejected.Net(), _ => false);
-        Assert.True(r is not null && OneSentence(r) && r.Contains("1 of the 3", StringComparison.Ordinal) && r.Contains("none of it is written", StringComparison.Ordinal),
+        Assert.True(r is not null && r.Contains("1 of the 3", StringComparison.Ordinal) && r.Contains("Write patch stopped", StringComparison.Ordinal) && r.Contains("Drop rejected moves", StringComparison.Ordinal),
             $"a batch with one rejected place was refused as: {r ?? "allowed"}; one sentence saying 1 of the 3 places was rejected and none of it is written");
         // a proven batch one of whose objects is reverted: the rest were judged against its batch place, so they are unproven again
         var changed = Session(A, B, C);
@@ -162,7 +162,7 @@ public sealed class NudgeBatchTests
         Assert.Null(NudgeRule.CommitRefusal(changed.Net(), _ => false));
         changed.Revert(B);
         var c = NudgeRule.CommitRefusal(changed.Net(), _ => false);
-        Assert.True(c is not null && OneSentence(c) && c.Contains("none of it is written", StringComparison.Ordinal),
+        Assert.True(c is not null && c.Contains("Write patch stopped", StringComparison.Ordinal) && c.Contains("changed after it was checked", StringComparison.Ordinal),
             $"a proven batch one of whose objects was reverted was refused as: {c ?? "allowed"}; the rest must be proved again");
     }
 

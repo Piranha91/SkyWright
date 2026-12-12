@@ -61,10 +61,10 @@ internal static class NudgeRule
         int nudged = written.Count(e => e.Nudge is not null), disabled = written.Count(e => e.Disable && e.Nudge is null);
         int moved = written.Count - nudged - disabled;
         var parts = new List<string>();
-        if (nudged > 0) parts.Add($"{nudged} nudged object(s) at the places the probes proved");
-        if (disabled > 0) parts.Add($"{disabled} disabled object(s)");
-        if (moved > 0) parts.Add($"{moved} object(s) moved by hand");
-        return $"Wrote {written.Count} edit(s) to {plugin}: {string.Join(", ", parts)}. The Edits list marks each one written. The patch is not enabled yet: enable {plugin} in your mod manager to play with it.";
+        if (nudged > 0) parts.Add($"{nudged} nudged");
+        if (disabled > 0) parts.Add($"{disabled} disabled");
+        if (moved > 0) parts.Add($"{moved} moved by hand");
+        return $"Wrote {written.Count} {(written.Count == 1 ? "edit" : "edits")} to {plugin} ({string.Join(", ", parts)}). Enable the patch in your mod manager to use it in game.";
     }
 
     /// <summary>Gate F: a place the quick judge chose and the probes have not proven. Nothing beside it says "resolved", "clear of"
@@ -86,13 +86,13 @@ internal static class NudgeRule
     /// <summary>While the proof runs: which of the three arms have reported and which are still to report.</summary>
     internal static string ProofProgress(IReadOnlyCollection<string> reported)
     {
-        var arms = new[] { ("probe", "the conflict's own probe"), ("contact", "placement contact"), ("route", "walking routes") };
+        var arms = new[] { ("probe", "overlap"), ("contact", "object support"), ("route", "walking routes") };
         var done = arms.Where(a => reported.Contains(a.Item1)).Select(a => a.Item2).ToList();
         var left = arms.Where(a => !reported.Contains(a.Item1)).Select(a => a.Item2).ToList();
         string Join(List<string> l) => l.Count <= 1 ? string.Concat(l) : string.Join(", ", l.Take(l.Count - 1)) + " and " + l[^1];
-        if (done.Count == 0) return $"the probes are checking it: {Join(left)} still to report";
-        if (left.Count == 0) return $"the probes are checking it: {Join(done)} have reported, the proof's word comes next";
-        return $"the probes are checking it: {Join(done)} {(done.Count == 1 ? "has" : "have")} reported, {Join(left)} still to report";
+        if (done.Count == 0) return $"Checking {Join(left)}";
+        if (left.Count == 0) return $"Checked {Join(done)}. Waiting for the result";
+        return $"Checked {Join(done)}. Checking {Join(left)}";
     }
 
     /// <summary>Gate F's commit rule: a nudge not yet proven, or one the proof rejected, is refused at commit in one sentence;
@@ -107,24 +107,24 @@ internal static class NudgeRule
             string what = $"the staged nudge of {BatchLabel(g.Key)} ({members.Count} objects)";
             var rejected = members.Where(e => Rejected(e.Nudge!)).ToList();
             if (rejected.Count > 0)
-                return $"the probes rejected {rejected.Count} of the {members.Count} places of {what}, so none of it is written; revert {(rejected.Count == 1 ? "that object" : "those objects")} and press Nudge again to prove the rest, or undo the whole nudge, then commit.";
+                return $"Write patch stopped because {rejected.Count} of the {members.Count} moves in {BatchLabel(g.Key)} failed their checks. Choose Drop rejected moves in Nudge options and check the remaining moves, or choose Undo.";
             var unproven = members.Where(e => Unproven(e.Nudge!)).ToList();
             if (unproven.Count == 0) continue;
             if (unproven.Any(e => e.Nudge!.Contains(BatchChanged, StringComparison.Ordinal)))
-                return $"{what} is not yet proven ({BatchChanged}), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
+                return $"Write patch stopped because {what} changed after it was checked. Repeat the same Nudge command to check the remaining moves, or choose Undo.";
             return unproven.Any(e => proving(e.Ref))
-                ? $"{what} is not yet proven (its proof is running), so none of it is written; wait for the proof, or undo it, then commit."
-                : $"{what} is not yet proven (its proof has not confirmed these places), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
+                ? $"Wait for the checks on {what} to finish before choosing Write patch, or choose Undo to discard the group."
+                : $"Write patch stopped because {what} still needs checking. Repeat the same Nudge command or choose Undo.";
         }
         foreach (var e in all)
         {
             if (e.Batch is not null) continue;
             if (e.Nudge is not { } note) continue;
-            if (Rejected(note)) return $"the probes rejected the staged nudge of {e.Ref}, so it is not written; press Nudge for the next place, or undo it, then commit.";
+            if (Rejected(note)) return $"Write patch stopped because the move for {e.Ref} failed its checks. Choose Nudge to try another position or Discard edit to remove the move.";
             if (Unproven(note))
                 return proving(e.Ref)
-                    ? $"the staged nudge of {e.Ref} is not yet proven (its proof is running), so it is not written; wait for the proof, or undo it, then commit."
-                    : $"the staged nudge of {e.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
+                    ? $"Wait for the checks on {e.Ref} to finish before choosing Write patch, or choose Discard edit to remove the move."
+                    : $"Write patch stopped because the move for {e.Ref} still needs checking. Choose Nudge to check it or Discard edit to remove it.";
         }
         return null;
     }
@@ -149,8 +149,15 @@ internal static class NudgeRule
     /// not yet proven, the rejection and what to try when the proof rejected it, else the proof's words.</summary>
     internal static string WordsOf(string note)
     {
-        if (Rejected(note)) { int i = note.IndexOf(RejectedMark, StringComparison.Ordinal); return note[i..]; }
-        if (Unproven(note)) return QuickChosen;
+        if (Rejected(note))
+        {
+            var reason = note[(note.IndexOf(RejectedMark, StringComparison.Ordinal) + RejectedMark.Length)..];
+            if (reason.EndsWith(BatchNextOrRevert, StringComparison.Ordinal))
+                return "Move rejected: " + reason[..^BatchNextOrRevert.Length] + ". Use Drop rejected moves to remove it and recheck the group.";
+            if (reason.EndsWith(NextOrRevert, StringComparison.Ordinal)) reason = reason[..^NextOrRevert.Length];
+            return "Move rejected: " + reason + ". Choose Nudge for the next place or Discard edit to remove this move.";
+        }
+        if (Unproven(note)) return "awaiting checks";
         return Words(note.Contains(CheckedAll, StringComparison.Ordinal));
     }
     const string Try = "try moving the other object of the conflict, or move this one by hand";
@@ -165,7 +172,7 @@ internal static class NudgeRule
         if (f.Deleted || (f.RawFlags & DisableRule.DeletedBit) != 0)
             return ($"{f.Key} is deleted in the load order, so there is nothing to nudge; try reopening the scene, as it may be out of date.", null);
         if ((f.RawFlags & DisableRule.InitiallyDisabled) != 0)
-            return ($"{f.Key} is initially disabled in the load order, so a nudge changes nothing in game; try reopening the scene, as it may be out of date.", null);
+            return ($"Nudge skips initially disabled objects, including {f.Key}. Try moving the other object.", null);
         string What(string phrase) => $"{f.Key} is {phrase}{(f.BaseEditorId is { } e ? $" ({e})" : "")}, which the game, its actors or its scripts use where it stands, so a nudge does not move it; {Try}.";
         bool marker = f.BaseMarkerFlag || HarnessShared.DetectorModel.ClassifyHost(f.BaseType, f.BaseEditorId) == HarnessShared.HostClass.Marker;
         foreach (var (fact, holds) in new[] { ("leadsSomewhere", f.LeadsTo is not null), ("largeReference", f.LargeIn is not null), ("mapMarker", f.MapMarker),
@@ -187,7 +194,7 @@ internal static class NudgeRule
         var weighed = named.Select(n => (n.Key, n.Field, Act: Action(Kind(n.Field)))).Where(n => n.Act != "allow").ToList();
         bool carryable = f.BaseType is { } cb && kinds.Carryable.Contains(cb);
         if (weighed.Count > 0 && carryable && weighed.All(n => n.Act == "refuse-unless-carryable") && f.NamedNotListed == 0)
-            return (null, $"{f.Key} is named only by {DisableRule.List(weighed.Select(n => $"{n.Key} ({DisableRule.How(n.Field)})").ToList(), 0)}, and it is an item the player can pick up, so it is moved like any item; the quest finds it wherever it lies.");
+            return (null, $"The player can pick up {f.Key}. Referenced by {DisableRule.List(weighed.Select(n => $"{n.Key} ({DisableRule.How(n.Field)})").ToList(), 0)}. Check in game that the quest still works at the new position.");
         if (weighed.Count > 0 || f.NamedNotListed > 0)
             return ($"{f.Key} is named by {DisableRule.List(weighed.Select(n => $"{n.Key} ({DisableRule.How(n.Field)})").ToList(), f.NamedNotListed)}, which depends on where it stands, so a nudge does not move it; {Try}.", null);
         return (null, null);
@@ -216,7 +223,7 @@ internal static class NudgeRule
         if (mine.Count > 0 && mine.All(e => e.Nudge is not null && !e.Disable) && !s.Written.ContainsKey(key))
         {
             var note = mine[^1].Nudge!;
-            if (s.Proving(key)) return ("refused", $"the staged nudge of {key} is being proved now; wait for its proof, or abort it.");
+            if (s.Proving(key)) return ("refused", $"The move for {key} is being checked. Wait for the result or choose Stop nudge check.");
             if (again) return ("next", null);
             if (Rejected(note)) return ("next", null);
             if (Unproven(note)) return ("prove", null);
@@ -572,7 +579,7 @@ internal sealed class NudgeLane
     /// <summary>The measured cost of one proof with its three arms (RESULT-E.md: proof 251.4 s), and of a nudge's re-check.</summary>
     internal const int ProofSecondsLow = 190, ProofSecondsHigh = 270, RecheckSeconds = 245;
     /// <summary>The same in words, for the state tools' description (an attribute, so a constant; kept beside the numbers).</summary>
-    internal const string CostWords = "the place is staged within a few seconds (the first nudge in an area first reads its neighbourhood, about 25 s), then the probes prove it in the background, 190-270 s";
+    internal const string CostWords = "Finding a position usually takes a few seconds, plus about 25 seconds in a new area. Checking a staged move usually takes 3–5 minutes";
 
     readonly Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> _settle;
     readonly Judge _judge;
@@ -641,7 +648,7 @@ internal sealed class NudgeLane
         _log?.Invoke(FormattableString.Invariant($"nudge {what}: staged {StagedSeconds:0.00} s after the press ({search.Settled} place(s) settled, {search.Judged} judged, {search.Clear} acceptable): {staged}"));
         Proof = Task.Run(() => ProveAsync(key, name, home, best.Pose, best.Candidate.N, otherKey, ct), CancellationToken.None);
         Phase = "proving";
-        return Done($"Staged a nudge of {me}: {move} from where the load order places it. The app's quick check chose this place, and it is not yet proven: the probes are checking it now (the conflict's own probe, placement contact and walking routes, about {ProofSecondsLow}-{ProofSecondsHigh} s). Nothing is written until you commit.",
+        return Done($"Staged a move for {me} ({move}), awaiting checks. Checking the overlap, object support and walking routes usually takes {ProofSecondsLow}–{ProofSecondsHigh} seconds.",
                     $"nudge {what}: {staged}");
     }
 
@@ -666,7 +673,7 @@ internal sealed class NudgeLane
         {
             Phase = "done";
             return new NudgeProved(key, pose, false, "stopped", FormattableString.Invariant($"moved {move} from where the load order places it; {NudgeRule.QuickChosen}; its proof was stopped"),
-                $"The proof of the nudge of {me} was stopped, so the place stays staged and not yet proven; press Nudge to prove it, or Revert to put it back.");
+                $"Check stopped. The move for {me} is still staged. Choose Nudge to check it or Discard edit to remove it.");
         }
         catch (Exception ex) { v = new TrialVerdict("not checked", "not checked: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message, Array.Empty<string>()); }
         lock (_lock) _proofs.Add(new NudgeProofRun(n, v.Word, v.Sentence, clock.Elapsed.TotalSeconds));
@@ -686,11 +693,11 @@ internal sealed class NudgeLane
             {
                 "new conflict" => "it would make a new clash or leave something in the air",
                 "route cut" => "it would block a walking route",
-                "not confirmed" or "unmeasured" or "not checked" => "the probes could not measure all of it",
+                "not confirmed" or "unmeasured" or "not checked" => "SkyWright could not check the whole move",
                 _ => $"it did not clear {them}",
             };
             return new NudgeProved(key, pose, false, v.Word, FormattableString.Invariant($"moved {move} from where the load order places it; {NudgeRule.RejectedNote(why)}"),
-                $"The probes rejected the staged nudge of {me}: {why}. Press Nudge for the next place, or Revert to put it back.");
+                $"SkyWright rejected the move for {me} because {why}. Choose Nudge to try the next place or Discard edit to remove it.");
         }
         var stillKeys = (rc.OthersOfRef.Where(o => o.Word != "resolved").Select(o => o.Id).Concat(rc.StillHolding))
             .Select(NudgeProofRule.PairOf).Where(p => p is not null).SelectMany(p => p!.Split('|'))
@@ -703,8 +710,8 @@ internal sealed class NudgeLane
         var touches = stillKeys.Count == 0 ? "" : $", and it still touches {string.Join(" and ", stillKeys.Select(_nameOf))}, as it did before the move";
         var oldCut = route is { Remains.Count: > 0 } ? $"; {string.Join(" and ", route.Remains.Select(_nameOf))} already blocked a walking route before the move and still {(route.Remains.Count == 1 ? "does" : "do")}" : "";
         var banner = routesHeld
-            ? $"The probes proved the staged nudge of {me} ({move}): it is clear of {them}, nothing is left in the air and no walking route is cut{touches}{oldCut}. Nothing is written until you commit."
-            : $"The probes proved the staged nudge of {me} ({move}): it is clear of {them} and nothing is left in the air{touches}. Walking routes were not checked ({route?.Sentence ?? "the route-cut arm did not run"}), and nothing is written until you commit.";
+            ? $"Staged move for {me} ({move}): it clears {them}, nothing is left in the air and no new walking route is cut{touches}{oldCut}."
+            : $"Staged move for {me} ({move}): it clears {them} and nothing is left in the air{touches}. Walking routes were not checked{(route is null ? "" : $" ({route.Sentence})")}.";
         return new NudgeProved(key, pose, true, v.Word, note, banner);
     }
 

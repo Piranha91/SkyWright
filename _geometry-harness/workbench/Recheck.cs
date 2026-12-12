@@ -548,11 +548,10 @@ internal static class Recheck
     /// <summary>The banner while a re-check runs: what runs, in the modder's words; for a nudge, all three of its arms (the
     /// conflict's own probe, placement contact and walking routes when the scan included the route-cut check).</summary>
     internal static string RunningBanner(string kind, string plugin, bool disabled, bool nudged, bool routeInScan)
-        => $"re-checking the open clash ({kind}) with {plugin}: the detector runs on the patch's cell, unpatched and patched"
-           + (disabled ? ", and placement contact for what rested on the disabled object"
-              : nudged ? ", placement contact for what the nudge may leave in the air" + (routeInScan ? ", and walking routes (route cut) near the nudged object" : ", and not walking routes, which this scan did not check")
-              : "")
-           + "; the window stays usable.";
+        => $"Rechecking {FindingWords.KindTitle(kind)} in this cell with and without {plugin}."
+           + (disabled ? " Checking support for objects that rested on the disabled object."
+              : nudged ? " Checking object support" + (routeInScan ? " and nearby walking routes." : ". The original scan did not check walking routes.")
+              : "");
 
     /// <summary>Which clash a re-check was of, by its two objects: the banner can come after the modder has opened another
     /// row, and a row's number is its place in its section, which no banner repeats (correction 7).</summary>

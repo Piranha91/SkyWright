@@ -221,7 +221,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         var moved = ContextRead.StaysBehind(a, Array.Empty<string>());
         var nudged = ContextRead.StaysBehind(a, Array.Empty<string>(), nudged: true);
         Assert.Contains("stays in the air", moved);
-        Assert.True(!nudged.Contains("stays in the air") && nudged.Contains("judged by the nudge's proof"), $"a nudged object's line still says it stays in the air: {nudged}");
+        Assert.True(!nudged.Contains("stays in the air") && nudged.Contains("Review the nudge's collision check"), $"a nudged object's line still says it stays in the air: {nudged}");
     }
 
     /// <summary>Gate F replaces Gate C's "at most three proofs": each press proves the one place it staged.</summary>
@@ -231,7 +231,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         var f = new Fakes { ProofOf = _ => Proof("still there") };
         var (said, proved) = await RunAndProve(f.Lane());
         Assert.True(f.Proved.Count == 1 && f.Staged.Count == 1, $"the probes ran {f.Proved.Count} time(s) and {f.Staged.Count} place(s) were staged; a press stages one and proves it ({said})");
-        Assert.True(proved is { Confirmed: false } && proved.Banner.Contains("Revert", StringComparison.Ordinal), $"the rejection does not say what to try: {proved?.Banner}");
+        Assert.True(proved is { Confirmed: false } && proved.Banner.Contains("Discard edit", StringComparison.Ordinal), $"the rejection does not say what to try: {proved?.Banner}");
     }
 
     [Fact]
@@ -326,7 +326,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         Assert.True(plain is null && plainNote is null, $"a plain object was refused or noted: {plain ?? plainNote}");
         var (item, note) = await Judge(DisableWorld.CarryAlias);
         Assert.True(item is null, $"a loose item only a quest alias names was refused: {item}");
-        Assert.True(note is not null && note.Contains("quest", StringComparison.OrdinalIgnoreCase) && note.Contains("pick", StringComparison.OrdinalIgnoreCase),
+        Assert.True(note is not null && note.Contains("quest", StringComparison.OrdinalIgnoreCase) && note.Contains("pick", StringComparison.OrdinalIgnoreCase) && note.Contains("Check in game", StringComparison.Ordinal),
             $"no note says the quest's item is moved like any item the player can pick up: {note ?? "none"}");
     }
 

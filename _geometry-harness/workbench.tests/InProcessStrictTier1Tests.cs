@@ -167,7 +167,7 @@ public sealed partial class InProcessStrictTests
             Assert.False(proof.Confirmed);
             var net = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after, Nudge: proof.Note) };
             var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CommitStagedAsync(net, "WbT1Blocked", dryRun: false, _ => false));
-            Assert.StartsWith("the probes rejected the staged nudge of ", refused.Message);
+            Assert.StartsWith("Write patch stopped because the move for ", refused.Message);
             Assert.Empty(Diff(before, Contents(w.Instance, game, o)));
         }
         var held = Proof("clear", rc);

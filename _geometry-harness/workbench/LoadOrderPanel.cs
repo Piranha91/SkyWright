@@ -75,7 +75,7 @@ internal static class LoadOrderRules
                 if (gone.Contains(p.Name) || found.ContainsKey(p.Name)) continue;
                 if (!Path.GetFileNameWithoutExtension(p.Name).Contains(stem, StringComparison.OrdinalIgnoreCase)) continue;
                 if (p.Masters?.Contains(order[i].Name, StringComparer.OrdinalIgnoreCase) == true) continue;
-                found[p.Name] = $"Its name holds '{stem}', so it may be a patch for {order[i].Name}, but it does not list {order[i].Name} as a master, so it stays loaded. Untick it too to see the cell without it.";
+                found[p.Name] = $"The name suggests a patch for {order[i].Name}. It stays in this preview because it does not require that master. Untick it to compare.";
             }
         }
         return found;
@@ -108,12 +108,12 @@ internal static class LoadOrderPanel
     static TextBlock? _said;
     static TextBlock Said => _said ??= new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 2, 6, 2), Foreground = Theme.Brush(Theme.Dim) };
     static TextBox? _find;
-    static TextBox Find => _find ??= new() { MinWidth = 120, ToolTip = "list only plugins whose name holds this (any case)" };
+    static TextBox Find => _find ??= new() { MinWidth = 120, ToolTip = "Filter plugins by name." };
     static CheckBox? _onlyediting;
-    static CheckBox OnlyEditing => _onlyediting ??= new() { Content = "only plugins that edit the selection", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+    static CheckBox OnlyEditing => _onlyediting ??= new() { Content = "Only plugins that edit the selection", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
     static Button? _allback;
-    static Button AllBack => _allback ??= new() { Content = "Switch all back on", Margin = new Thickness(6, 2, 6, 2), HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = false,
-                                             ToolTip = "show the scene on the whole load order again" };
+    static Button AllBack => _allback ??= new() { Content = "Restore full load order", Margin = new Thickness(6, 2, 6, 2), HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = false,
+                                             ToolTip = "Show the cell with all its plugins again." };
     static ListBox? _list;
     static ListBox List => _list ??= new() { BorderThickness = new Thickness(0), Margin = new Thickness(2, 2, 2, 2) };
     // the controls are made when first used, by Build on the window's thread: a static field made at the class's first
@@ -158,7 +158,8 @@ internal static class LoadOrderPanel
     {
         if (_built is not null) return _built;
         var bar = new DockPanel { Margin = new Thickness(6, 2, 6, 2) };
-        bar.Children.Add(new TextBlock { Text = "Find ", VerticalAlignment = VerticalAlignment.Center });
+        bar.Children.Add(new Label { Content = "_Find", Target = Find });
+        System.Windows.Automation.AutomationProperties.SetName(Find, "Find a plugin");
         DockPanel.SetDock(OnlyEditing, Dock.Right);
         bar.Children.Add(OnlyEditing);
         bar.Children.Add(Find);
@@ -168,7 +169,7 @@ internal static class LoadOrderPanel
         VirtualizingPanel.SetIsVirtualizing(List, true);
         ScrollViewer.SetHorizontalScrollBarVisibility(List, ScrollBarVisibility.Disabled);   // names wrap, never clip
         Title.Text = "Load order";
-        Said.Text = "Open a row or a cell to list the load order its scene is built on. A tag marks the plugins that edit the selected object (cyan), the clash's other object (magenta) or both.";
+        Said.Text = "Open a cell or clash to see its plugins. Tags identify plugins that edit either selected object.";
         var panel = new DockPanel();
         // what the panel says (how to use it, what the scene is built on) is the title's tooltip, not a line of grey text
         Title.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding(nameof(TextBlock.Text)) { Source = Said });
@@ -347,9 +348,9 @@ internal static class LoadOrderPanel
             : $"Build the cell again without {plugin}" + (LoadOrderRules.Without(_entries, new HashSet<string>(Off.Append(plugin), StringComparer.OrdinalIgnoreCase)).AlsoOff is { Count: > 0 } also
                 ? $" and the {also.Count} plugin(s) that need it as a master" : "") + "?";
         text += Environment.NewLine + Environment.NewLine + (_selected is null
-                  ? "Nothing is selected, so the whole cell is built again on that load order (about 20 seconds). To compare one object instead, select it first: the plugin is then switched for that object only."
-                  : "The cell was built without this plugin, so it is switched back for the whole cell, which builds it again (about 20 seconds).") + Environment.NewLine
-              + "Ctrl+click a plugin to build the cell again without this question.";
+                  ? "Reloading the cell takes about 20 seconds. To compare just one object, cancel and select it first."
+                  : "Restoring this plugin reloads the whole cell (about 20 seconds).") + Environment.NewLine
+              + "Your profile stays unchanged. Ctrl+click skips this confirmation.";
         return MessageBox.Show(text, "Build the cell again?", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.OK) == MessageBoxResult.OK;
     }
 
@@ -431,7 +432,7 @@ internal static class LoadOrderPanel
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException)
         {
-            Shell.SetBanner($"the scene without those plugins could not be asked for: {ex.Message}");
+            Shell.SetBanner($"Could not preview this load order. {ex.Message}");
         }
         SayOrder(); Fill();
     }

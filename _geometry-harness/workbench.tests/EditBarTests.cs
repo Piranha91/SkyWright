@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Mutagen.Bethesda.Plugins;
 using Workbench;
 using Xunit;
 
@@ -15,14 +16,14 @@ public sealed class EditBarTests
 {
     const double ViewWidth = 960;   // the 3D view's column at the default 1440 px window
 
-    /// <summary>The bar as RunWindow docks it: layer toggles on top, the key, the status line, the view tools at the bottom,
+    /// <summary>The bar as RunWindow docks it: layer toggles, edit tools, the key and status,
     /// the lists last; each row a block of a known height.</summary>
     static (EditBar Bar, Border Tools, ScrollViewer Edits, ScrollViewer Context) Bar(double key, double status)
     {
         var bar = new EditBar();
         Border Block(double h) => new() { Height = h, Background = Brushes.DimGray };
         var top = Block(30); DockPanel.SetDock(top, Dock.Top);
-        var tools = Block(64); DockPanel.SetDock(tools, Dock.Bottom);
+        var tools = Block(64); DockPanel.SetDock(tools, Dock.Top);
         var keyRow = Block(key); DockPanel.SetDock(keyRow, Dock.Top);
         var statusRow = Block(status); DockPanel.SetDock(statusRow, Dock.Top);
         bar.Children.Add(top); bar.Children.Add(tools); bar.Children.Add(keyRow); bar.Children.Add(statusRow);
@@ -75,12 +76,12 @@ public sealed class EditBarTests
             // the C15 pictures' bar: key 3 lines (60 px), status 4 lines (72 px); the rows take 30 + 64 + 60 + 72 = 226
             var (bar, tools, edits, context) = Bar(key: 60, status: 72);
             Draw(bar, "P3-long-key-and-status.png");
-            Assert.Equal(226 + 112, bar.ActualHeight, 3);                     // the bar grows past 270 by what the lists need
-            Assert.Equal(112, ((FrameworkElement)bar.Lists!).ActualHeight, 3);
+            Assert.Equal(226 + EditBar.ListsMinHeight, bar.ActualHeight, 3);                     // the bar grows past 270 by what the lists need
+            Assert.Equal(EditBar.ListsMinHeight, ((FrameworkElement)bar.Lists!).ActualHeight, 3);
             foreach (var list in new[] { edits, context })
                 Assert.True(list.ViewportHeight >= list.ExtentHeight - 0.5, $"a list shows {list.ViewportHeight:0.#} px of its three rows' {list.ExtentHeight:0.#} px");
-            // the view tools stay at the bar's foot, under the lists
-            Assert.Equal(bar.ActualHeight - 64, tools.TranslatePoint(new Point(0, 0), bar).Y, 3);
+            // The commands remain immediately after the overlays even when the status wraps.
+            Assert.Equal(30, tools.TranslatePoint(new Point(0, 0), bar).Y, 3);
         });
     }
 
@@ -93,7 +94,7 @@ public sealed class EditBarTests
             Draw(bar, "P3-short-key-and-status.png");
             Assert.Equal(270, bar.ActualHeight, 3);
             Assert.Equal(136, ((FrameworkElement)bar.Lists!).ActualHeight, 3);
-            Assert.Equal(206, tools.TranslatePoint(new Point(0, 0), bar).Y, 3);
+            Assert.Equal(30, tools.TranslatePoint(new Point(0, 0), bar).Y, 3);
         });
     }
 
@@ -120,5 +121,33 @@ public sealed class EditBarTests
     /// <summary>P15: the Context panel's placeholder said "reference"; the app's word is "object".</summary>
     [Fact]
     public void The_context_placeholder_says_object()
-        => Assert.Equal("Select an object to see its doors, what names it, what rests on it and the navmesh under it.", WorkbenchHost.ContextPlaceholder);
+        => Assert.Equal("Select an object to see nearby doors, linked records and objects resting on it.", WorkbenchHost.ContextPlaceholder);
+
+    [Fact]
+    public void Restoring_a_plugin_names_every_affected_object_and_defaults_to_cancel()
+    {
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var a = FormKey.Factory("000800:Example.esp");
+            var b = FormKey.Factory("000801:Example.esp");
+            var write = new PluginEditWrite("Example.esp", "Example.esp", "Example.bak", "before", "after",
+                new DateTime(2026, 1, 2, 12, 0, 0), [a, b]);
+            var dialog = WorkbenchHost.RestorePluginDialog(write, key => key == a ? "Barrel" : key.ToString());
+            try
+            {
+                var content = Assert.IsType<StackPanel>(dialog.Content);
+                var summary = content.Children.OfType<TextBlock>().Single().Text;
+                Assert.Contains("Replace Example.esp", summary);
+                Assert.Contains("2 objects", summary);
+                var references = content.Children.OfType<ListBox>().Single().Items.Cast<string>().ToArray();
+                Assert.Equal(new[] { $"Barrel ({a})", b.ToString() }, references);
+                var buttons = content.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().ToList();
+                var cancel = Assert.Single(buttons, button => button.IsDefault);
+                Assert.True(cancel.IsCancel);
+                Assert.Equal("Cancel", cancel.Content);
+                Assert.Contains(buttons, button => Equals(button.Content, "Restore backup") && !button.IsDefault);
+            }
+            finally { dialog.Close(); }
+        });
+    }
 }

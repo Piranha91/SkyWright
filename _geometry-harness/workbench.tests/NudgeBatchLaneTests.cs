@@ -133,8 +133,8 @@ public sealed class NudgeBatchLaneTests
         var said = await Run(lane, s, CancellationToken.None);
         Assert.True(asked.Count == 1, $"the nudge asked {asked.Count} time(s) before staging another mod's object; it must ask once ({said})");
         var q = asked[0];
-        Assert.True(q.Contains("1 object(s) of other mods", StringComparison.Ordinal) && q.Contains("1 of OtherMod.esp", StringComparison.Ordinal)
-                    && q.Contains("No to leave those overlaps alone", StringComparison.Ordinal) && q.TrimEnd().EndsWith('?') && System.Text.RegularExpressions.Regex.Matches(q, @"[.?!]\s").Count == 0,
+        Assert.True(q.Contains("1 object from other mods", StringComparison.Ordinal) && q.Contains("1 of OtherMod.esp", StringComparison.Ordinal)
+                    && q.Contains("leave those overlaps alone", StringComparison.Ordinal) && q.TrimEnd().EndsWith('?') && System.Text.RegularExpressions.Regex.Matches(q, @"[.?!]\s").Count == 0,
             $"the question must be one sentence naming how many objects, which mods own them and what No does: {q}");
         Assert.True(!s.Pending.Any(e => e.Ref == B) && s.Pending.Any(e => e.Ref == A),
             $"on No another mod's object was staged, or the plugin's own was not: staged [{string.Join(", ", s.Pending.Select(e => e.Ref))}]");

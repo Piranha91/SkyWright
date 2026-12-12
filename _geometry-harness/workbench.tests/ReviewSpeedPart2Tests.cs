@@ -315,6 +315,7 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
         var thrown = await Record.ExceptionAsync(async () => got = await ContextRead.ReadAsync(src, Town(), K(Building), NoNav, _ => null));
         Assert.True(thrown is null, "one failed read failed the whole panel: " + thrown?.Message);
         var a = got!;
+        Assert.True(a.Incomplete);
         Assert.True(a.Sections.TryGetValue("names", out var why), "the names section said nothing about its failure");
         Assert.Contains("the server closed the pipe", why);
         Assert.Equal(2, a.Doors.Count);
@@ -327,8 +328,8 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
         Assert.True(a.Sections.TryGetValue("doors", out var doors), "the doors section said nothing");
         Assert.Contains("within 256 units", doors);
         Assert.True(a.Sections.TryGetValue("names", out var names), "the names section said nothing");
-        Assert.Contains("nothing names it", names);
-        Assert.Contains("does not move with its host", a.Statement);
+        Assert.Contains("No referencing records found", names);
+        Assert.Contains("do not include a check for declared dependencies", a.Statement);
     }
 
     /// <summary>A building-sized reference (20,000 vertices) with <paramref name="n"/> small boxes along its roof edge, each
@@ -782,11 +783,11 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
     public async Task C5o_the_dependency_statement_says_the_check_was_not_run_or_names_the_bundles_rows()
     {
         var none = await ContextRead.ReadAsync(TownSource(), Town(), K(Building), NoNav, _ => null);
-        Assert.Contains("the declared-dependencies check was not run on this bundle", none.Statement);
+        Assert.Contains("do not include a check for declared dependencies", none.Statement);
         var some = await ContextRead.ReadAsync(TownSource(), Town(), K(Building), NoNav, _ => null,
                                                dependencyRows: new[] { "LeftBehind: 000C01:HcWbTest.esp names it as its enable parent" });
         Assert.Contains("000C01:HcWbTest.esp", some.Statement);
-        Assert.DoesNotContain("was not run", some.Statement);
+        Assert.DoesNotContain("do not include", some.Statement);
     }
 
     [Fact]
@@ -810,8 +811,8 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
     {
         var a = await ContextRead.ReadAsync(TownSource(), Town(), K(Building), NoNav, _ => null);
         Assert.True(a.Sections.TryGetValue("navmesh", out var nav), "the navmesh section said nothing");
-        Assert.Contains("under its axis-aligned bounds, any height", nav);
-        Assert.Contains("shown, not judged", nav);
+        Assert.Contains("within the object's footprint, at any height", nav);
+        Assert.Contains("highlight shows their location", nav);
     }
 
     // ---------------------------------------------------------------- Gate C round 2: C2

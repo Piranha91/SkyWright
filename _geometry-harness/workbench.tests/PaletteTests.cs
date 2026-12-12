@@ -51,7 +51,7 @@ public class PaletteTests
         try
         {
             var said = Palette.FromSettings(new Dictionary<string, string> { ["Candidate1"] = "#123456", ["Sparkle"] = "#FFFFFF", ["RowBox"] = "green" });
-            Assert.Equal("the settings file's colours could not all be used ('Sparkle' names no colour; Row boxes (Earlier results) is 'green', "
+            Assert.Equal("the settings file's colours could not all be used ('Sparkle' names no colour; Object boxes (Patch comparisons) is 'green', "
                        + "not a colour), so those keep their default.", said);
             Assert.Equal("#123456", Palette.Hex(Palette.Role.Candidate1));
             Assert.Equal("#FFFFFF", Palette.Hex(Palette.Role.RowBox));

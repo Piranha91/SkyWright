@@ -19,14 +19,14 @@ internal static class WorldView
 {
     static readonly TextBlock Header = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 4, 6, 2) };
     static readonly TextBlock Notes = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 2), Foreground = Theme.Brush(Theme.Dim), FontSize = 11 };
-    static readonly TextBox SearchBox = new() { MinWidth = 240, Margin = new Thickness(0, 0, 8, 0), ToolTip = "part of a cell's EditorID or name, a FormKey of any record (such as 0165A8:Skyrim.esm), or a grid such as 5,-3" };
+    static readonly TextBox SearchBox = new() { MinWidth = 112, Margin = new Thickness(0, 0, 8, 0), ToolTip = "Find a cell by name, EditorID, grid coordinates (5,-3), or a record ID with its plugin (0165A8:Skyrim.esm)." };
     static readonly TextBlock SearchCount = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) };
     static readonly ListBox Hits = new() { MaxHeight = 200, Margin = new Thickness(6, 2, 6, 2), Visibility = Visibility.Collapsed };
     static readonly TreeView Tree = new();
-    static readonly Button BrowseProfile = new() { Content = "Show the loaded profile's world", Margin = new Thickness(6, 2, 6, 2), Padding = new Thickness(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Left };
+    static readonly Button BrowseProfile = new() { Content = "Explore current profile", Margin = new Thickness(6, 2, 6, 2), Padding = new Thickness(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Left };
 
     static readonly WorldMap Map = new();
-    static readonly ComboBox MapWorld = new() { MinWidth = 220, Margin = new Thickness(0, 0, 8, 0), ToolTip = "the worldspace the map shows" };
+    static readonly ComboBox MapWorld = new() { MinWidth = 100, Margin = new Thickness(0, 0, 8, 0), ToolTip = "the worldspace the map shows" };
     // the line above the map holds two lines of room whatever it says, so the map under it never moves as the pointer
     // crosses cells with long and short names; what does not fit ends in "..." and the whole line is its tooltip
     static readonly TextBlock MapSays = new()
@@ -35,7 +35,7 @@ internal static class WorldView
         TextTrimming = TextTrimming.CharacterEllipsis, LineHeight = 16, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Height = 32,
     };
     static readonly CheckBox MapTextured = new() { Content = "Textured", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
-        ToolTip = "zoomed in, draw the cells as the game draws them from straight above (the renderer's pictures, kept on disk per load order); off shows the shaded shapes" };
+        ToolTip = "Zoom in to see textures on the map. Turn off for shaded terrain." };
     static readonly System.Windows.Controls.ProgressBar TileBar = new() { Width = 120, Height = 6, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Hidden };
     // the tiles' line keeps one line of room whatever it says (correction 2): it is never folded away and never wraps, so
     // the map under it does not move as the tiles arrive; what does not fit ends in "..." and the whole line is its tooltip
@@ -55,7 +55,7 @@ internal static class WorldView
     internal static WorldIndex? Index => _index;
     internal static LoadOrderSpec? Order => _order;
     /// <summary>What the header says now: reading, the load order's counts, or why it could not be read.</summary>
-    internal static string Status { get; private set; } = "no load order is open: use Open above, or the button below.";
+    internal static string Status { get; private set; } = "Choose Load to open a profile or game folder.";
     internal static double? IndexSeconds { get; private set; }
     internal static IReadOnlyList<CellRow> LastHits { get; private set; } = Array.Empty<CellRow>();
     internal static string? LastSearch { get; private set; }
@@ -66,11 +66,28 @@ internal static class WorldView
         VirtualizingPanel.SetVirtualizationMode(Tree, VirtualizationMode.Recycling);
         ScrollViewer.SetHorizontalScrollBarVisibility(Hits, ScrollBarVisibility.Auto);
         SayWithMore(Header, Status, null);
-        BrowseProfile.ToolTip = "open the profile chosen on the Start tab as a world to browse";
-        BrowseProfile.Click += (_, _) => Say(() => OpenLauncherProfile());
-        var find = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 2, 6, 2) };
-        find.Children.Add(new TextBlock { Text = "Search", Width = 60, VerticalAlignment = VerticalAlignment.Center });
-        find.Children.Add(SearchBox); find.Children.Add(SearchCount);
+        bool HasProfile() => Shell.Launcher.Instance is not null && Shell.Launcher.Profile is not null && Shell.Launcher.Game is not null;
+        void ShowSource()
+        {
+            bool loaded = HasProfile();
+            BrowseProfile.Content = loaded ? "Explore current profile" : "Open MO2 profile…";
+            BrowseProfile.ToolTip = loaded ? "Show cells and worldspaces from the profile on Start." : "Choose the profile to explore.";
+        }
+        BrowseProfile.IsVisibleChanged += (_, _) => ShowSource();
+        ShowSource();
+        BrowseProfile.Click += (_, _) =>
+        {
+            if (!HasProfile()) LoadMenu.Mo2Profile();
+            else Say(() => OpenLauncherProfile());
+        };
+        SetExplorerEnabled(_index is not null);
+        var find = new DockPanel { Margin = new Thickness(6, 2, 6, 2) };
+        var searchLabel = new Label { Content = "_Find", Target = SearchBox, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(SearchCount, Dock.Bottom);
+        find.Children.Add(SearchCount);
+        find.Children.Add(searchLabel);
+        find.Children.Add(SearchBox);
+        System.Windows.Automation.AutomationProperties.SetName(SearchBox, "Find a cell or record");
         SearchBox.TextChanged += (_, _) =>
         {
             _searchTimer ??= NewTimer(180, () => Search(SearchBox.Text));
@@ -86,9 +103,10 @@ internal static class WorldView
             _pickTimer.Stop(); _pickTimer.Start();
         };
         var mapBar = new DockPanel { Margin = new Thickness(6, 2, 6, 2) };
-        var mapLabel = new TextBlock { Text = "Map", Width = 60, VerticalAlignment = VerticalAlignment.Center };
-        DockPanel.SetDock(mapLabel, Dock.Left); DockPanel.SetDock(MapWorld, Dock.Left); DockPanel.SetDock(MapTextured, Dock.Left);
-        mapBar.Children.Add(mapLabel); mapBar.Children.Add(MapWorld); mapBar.Children.Add(MapTextured);
+        var mapLabel = new Label { Content = "_Map", Target = MapWorld, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(MapTextured, Dock.Right);
+        mapBar.Children.Add(mapLabel); mapBar.Children.Add(MapTextured); mapBar.Children.Add(MapWorld);
+        System.Windows.Automation.AutomationProperties.SetName(MapWorld, "Map worldspace");
         // the map's own line on a row of its own, so it wraps across the pane's width instead of being cut
         MapSays.Margin = new Thickness(66, 0, 6, 2);
         // the tiles' own line under the bar, so the pointer's cell name does not hide it
@@ -300,12 +318,17 @@ internal static class WorldView
         tb.ToolTip = more is { Length: > 0 } ? char.ToUpperInvariant(more[0]) + more[1..] : null;
     }
 
+    static void SetExplorerEnabled(bool ready)
+    {
+        SearchBox.IsEnabled = MapWorld.IsEnabled = MapTextured.IsEnabled = Map.View.IsEnabled = ready;
+    }
+
     /// <summary>The profile the Start tab has open, as a world to browse.</summary>
     internal static string OpenLauncherProfile()
     {
         var l = Shell.Launcher;
         if (l.Instance is null || l.Profile is null || l.Game is null)
-            throw new InvalidOperationException("no profile is open on the Start tab; open one there, or use Open above with an MO2 instance, a profile folder or a game folder.");
+            throw new InvalidOperationException("Choose Load → MO2 profile to explore a profile, or Load → Game Data folder to explore your installation.");
         return Open(new LoadOrderSpec(l.Instance, l.Profile, l.Game, null, $"profile '{l.Profile}'") { Navmesh = false }, Array.Empty<string>());
     }
 
@@ -314,6 +337,7 @@ internal static class WorldView
     {
         int gen = ++_generation;
         _order = order; _index = null; IndexSeconds = null;
+        SetExplorerEnabled(false);
         _mapWorld = null; _pendingMark = null; MapSeconds = null; MapWorld.Items.Clear(); Map.Show(null, null); SetMapStatus("");
         Map.Meshes = null;
         // the load order's meshes, for the buildings' real shapes; without them the map draws boxes
@@ -348,6 +372,7 @@ internal static class WorldView
                 return;
             }
             _index = t.Result; IndexSeconds = sw.Elapsed.TotalSeconds;
+            SetExplorerEnabled(true);
             Fill();
             if (_followCell is { } follow) { _followCell = null; Reveal(follow); }
             FillMapWorlds();
@@ -545,7 +570,7 @@ internal static class WorldView
 
     static (WorldIndex Index, LoadOrderSpec Order) Need() =>
         _index is { } x && _order is { } o ? (x, o)
-        : throw new InvalidOperationException(_order is null ? "no load order is open in the World tab; open one with Open above." : "the load order is still being read; try again in a moment.");
+        : throw new InvalidOperationException(_order is null ? "no load order is open in the World tab; choose Load to open one." : "the load order is still being read; try again in a moment.");
 
     /// <summary>Open whatever a FormKey names in the browsed load order: a cell, or the cell of a record with the camera on it.</summary>
     internal static string PickKey(string key)
@@ -575,8 +600,8 @@ internal static class WorldView
         LastHits = hits;
         foreach (var c in hits) Hits.Items.Add(new ListBoxItem { Content = (c.Interior || c.Worldspace is null ? "interior  " : "exterior  ") + CellLabel(c), Tag = c.Key });
         Hits.Visibility = hits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        SearchCount.Text = hits.Count == 0 ? "no cell matches" : hits.Count >= max ? $"the first {max} of more" : $"{hits.Count} of {x.Cells.Count:N0} cells";
-        return hits.Count == 0 ? $"no cell matches '{text}'" : $"{hits.Count} cell(s) match '{text}'";
+        SearchCount.Text = hits.Count == 0 ? "No matching cells" : hits.Count >= max ? $"First {max} matches" : $"{hits.Count} of {x.Cells.Count:N0} cells";
+        return hits.Count == 0 ? $"No matching cells '{text}'" : $"{hits.Count} cell(s) match '{text}'";
     }
 
     static string? _followCell;

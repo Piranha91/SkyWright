@@ -47,7 +47,10 @@ internal sealed record NavFact(string Navmesh, int Triangles);
 /// <see cref="Sections"/>.</summary>
 internal sealed record ContextAnswer(string Key, IReadOnlyList<DoorFact> Doors, IReadOnlyList<NameFact> Names, string? EnableParent,
                                      IReadOnlyList<string> Touches, IReadOnlyList<RestFact> Resting, IReadOnlyList<NavFact> Navmesh,
-                                     IReadOnlyDictionary<string, string> Sections, string Statement, Aabb? Box = null);
+                                     IReadOnlyDictionary<string, string> Sections, string Statement, Aabb? Box = null)
+{
+    internal bool Incomplete { get; init; }
+}
 
 /// <summary>Item 5: the context of a selected reference, composed from the server, the live scene's contact owner, the motion
 /// rule and the scene's navmesh triangles. Read off the UI thread; shown, never judged.</summary>
@@ -56,9 +59,7 @@ internal static class ContextRead
     /// <summary>The search radius for doors; contact decides the label.</summary>
     internal const double DoorRadius = 256;
 
-    internal const string NavRule = "navmesh triangles under its axis-aligned bounds, any height: shown, not judged here; a navmesh row's repair "
-                                    + "(relink a broken border, or move vertices in height to follow ground a later plugin moved) is previewed and written "
-                                    + "to a new patch from the row; navmesh is never moved sideways, re-cut or generated";
+    internal const string NavRule = "navmesh triangles within the object's footprint, at any height. The highlight shows their location. Review pathing issues under Other issues.";
 
     /// <summary>The sections a read fills, said "reading…" while it runs.</summary>
     internal static readonly string[] SectionNames = { "doors", "names", "enableParent", "touches", "resting", "navmesh" };
@@ -86,10 +87,12 @@ internal static class ContextRead
             sections["touches"] = cr == "absent" ? $"{key} is not drawn in this scene, so what touches or rests on it is not assessed" : $"what touches it is not assessed: {cr}";
         bool Drawn(string k) => g.Refs.TryGetValue(k, out var r) && r.I.Count > 0;
 
+        bool incomplete = contacts.Refusal is not null;
         var doors = new List<DoorFact>();
         try
         {
             var (near, doorsNotListed, unread) = await src.DoorsNearReadAsync(fk, DoorRadius).ConfigureAwait(false);
+            incomplete |= doorsNotListed > 0 || unread is not null;
             foreach (var d in near)
             {
                 if (string.Equals(d, key, StringComparison.OrdinalIgnoreCase)) continue;
@@ -98,30 +101,31 @@ internal static class ContextRead
                 var (far, farCell, arrival) = await src.DestinationAsync(d).ConfigureAwait(false);
                 doors.Add(new DoorFact(d, label, far, farCell, arrival));
             }
-            sections["doors"] = (doors.Count == 0 ? $"no door within {DoorRadius:0} units"
-                : $"{doors.Count} door(s) within {DoorRadius:0} units, nearest first; \"touches it\" is the contact read's, not the distance's") + More(doorsNotListed)
+            sections["doors"] = (doors.Count == 0 ? $"No doors found within {DoorRadius:0} units"
+                : $"Nearby doors within {DoorRadius:0} units: {doors.Count}, nearest first") + More(doorsNotListed)
                 + (unread is null ? "" : "; " + unread);
         }
-        catch (Exception ex) { sections["doors"] = $"the doors within {DoorRadius:0} units could not be read: {Msg(ex)}"; }
+        catch (Exception ex) { incomplete = true; sections["doors"] = $"the doors within {DoorRadius:0} units could not be read: {Msg(ex)}"; }
 
         var names = new List<NameFact>();
         try
         {
             var (named, namesNotListed) = await src.NamesCountedAsync(fk).ConfigureAwait(false);
+            incomplete |= namesNotListed > 0;
             names.AddRange(named.Select(n => new NameFact(n.Key, n.Field)));
-            sections["names"] = (names.Count == 0 ? "nothing names it" : $"{names.Count} record(s) name it") + More(namesNotListed);
+            sections["names"] = (names.Count == 0 ? "No referencing records found" : $"Referencing records: {names.Count}") + More(namesNotListed);
         }
-        catch (Exception ex) { sections["names"] = $"what names it could not be read: {Msg(ex)}"; }
+        catch (Exception ex) { incomplete = true; sections["names"] = $"Couldn’t read referencing records: {Msg(ex)}"; }
 
         string? parent = null;
         try { parent = await src.EnableParentAsync(fk).ConfigureAwait(false); sections["enableParent"] = parent is null ? "it has no enable parent" : $"its enable parent is {parent}"; }
-        catch (Exception ex) { sections["enableParent"] = $"its enable parent could not be read: {Msg(ex)}"; }
+        catch (Exception ex) { incomplete = true; sections["enableParent"] = $"its enable parent could not be read: {Msg(ex)}"; }
 
         var resting = new List<RestFact>();
         foreach (var r in restingOn)
         {
             string? type = null;
-            try { type = await src.BaseTypeAsync(r).ConfigureAwait(false); } catch (Exception ex) { sections["resting"] = $"a resting object's record type could not be read: {Msg(ex)}"; }
+            try { type = await src.BaseTypeAsync(r).ConfigureAwait(false); } catch (Exception ex) { incomplete = true; sections["resting"] = $"a resting object's record type could not be read: {Msg(ex)}"; }
             var motion = DetectorModel.ClassifyMotion(type, bodiesOf(r));
             string name = g.Refs.TryGetValue(r, out var gr) ? gr.Name : r;
             resting.Add(new RestFact(r, motion, motion switch
@@ -137,12 +141,12 @@ internal static class ContextRead
         var nav = box.IsEmpty ? (IReadOnlyList<NavFact>)Array.Empty<NavFact>() : NavUnder(navTris, box);
         sections["navmesh"] = (nav.Count == 0 ? "no " : $"{nav.Sum(n => n.Triangles)} ") + NavRule;
 
-        var statement = "A dependent does not move with its host: nothing listed here moves when this moves unless it is ticked to move with it; "
-            + (dependencyRows is null ? "the declared-dependencies check was not run on this bundle."
-               : dependencyRows.Count == 0 ? "the bundle's declared-dependencies check names no row for it."
-               : "the bundle's declared-dependencies check names: " + string.Join("; ", dependencyRows) + ".");
+        var statement = "Choose which related objects to move. "
+            + (dependencyRows is null ? "These results do not include a check for declared dependencies."
+               : dependencyRows.Count == 0 ? "No declared dependency issue was listed for this object."
+               : "Declared dependencies found: " + string.Join("; ", dependencyRows) + ".");
         return new ContextAnswer(key, doors, names, parent, contacts.Touches.OrderBy(t => t, StringComparer.Ordinal).ToList(), resting, nav, sections, statement,
-                                 box.IsEmpty ? null : box);
+                                 box.IsEmpty ? null : box) { Incomplete = incomplete };
     }
 
     /// <summary>The navmesh triangles under the reference's axis-aligned bounds (XY, any height), counted by navmesh.</summary>
@@ -167,7 +171,7 @@ internal static class ContextRead
     /// <summary>For a nudged object (Gate C): what the drawn shapes show resting on it was judged by the nudge's proof with
     /// placement contact (collision), which left nothing in the air; it is not said to stay in the air.</summary>
     internal static string NudgedResting(IEnumerable<string> keys) =>
-        $"What the drawn shapes show resting on it ({string.Join(", ", keys)}) was judged by the nudge's proof with placement contact, which found nothing left in the air.";
+        $"Objects on this surface: {string.Join(", ", keys)}. Review the nudge's collision check for their support.";
 
     /// <summary>The commit's sentence: what moves with the reference and what stays behind.</summary>
     internal static string StaysBehind(ContextAnswer a, IReadOnlyCollection<string> movingWith, bool nudged = false)
@@ -181,12 +185,12 @@ internal static class ContextRead
         if (!nudged) foreach (var r in resting) stay.Add(r.Sentence);
         var said = new List<string>();
         said.Add(moving.Count == 0 ? "Nothing moves with it on its own." : $"Moving with it by the same move: {string.Join(", ", moving.OrderBy(x => x, StringComparer.Ordinal))}.");
-        said.Add(stay.Count == 0 ? "Nothing near it, naming it or resting on it stays behind." : "These stay behind: " + string.Join("; ", stay) + ".");
+        if (stay.Count > 0) said.Add("These stay behind: " + string.Join("; ", stay) + ".");
         if (nudged && resting.Count > 0) said.Add(NudgedResting(resting.Select(r => r.Key)));
         foreach (var d in a.Doors.Where(d => moving.Contains(d.Key) && d.FarDoor is not null))
             said.Add($"Door {d.Key} moves with it, but its far side {d.FarDoor} in cell {d.FarCell ?? "unknown"} still holds the old arrival point "
                      + (d.Arrival is { } p ? P(p) : "(not read)") + ", so a player coming through it arrives at the old doorstep; this write does not carry the far door's TeleportDestination.");
-        said.Add("Navmesh is read and shown only: the navmesh under it, and any door's navmesh door triangle, stay as they are.");
+        said.Add("Moving these objects leaves the navmesh and door triangles in place.");
         return string.Join(" ", said);
     }
 }

@@ -11,8 +11,8 @@ namespace Workbench;
 internal sealed class EditBar : Panel
 {
     internal const double BaseHeight = 270;
-    /// <summary>An expander's header (about 24 px) and three rows of the Edits list, each a line with its Revert button (28 px).</summary>
-    internal const double ListsMinHeight = 112;
+    /// <summary>An expander header (28 px) and three edit rows (28 px button + 6 px margins).</summary>
+    internal const double ListsMinHeight = 130;
 
     UIElement? _lists;
 
