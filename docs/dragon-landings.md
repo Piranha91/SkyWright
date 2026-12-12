@@ -40,6 +40,18 @@ The implementation reads record fields through Mutagen 0.54.4 and the existing w
 
 The reference comparison uses a separately written raw-plugin census retained with the research report. It checks reference identities and placements, not just aggregate counts. None of these sources establishes native landing selection, a general per-type landing filter, or the consequences of a failed clearance test in the game.
 
+## What happened in the game
+
+At the Whiterun ground marker `10D8C4:Skyrim.esm`, an ordinary fire dragon passed through a solid floor tile during descent in three fresh games. In all three it reached the grounded state and flew away again. A separate player drop confirmed the tile supported the player about 480 units above the marker. The dragon's first grounded position was below that surface in every trial. A future clearance warning can describe that visible intersection. Predicting a failed landing would require different evidence.
+
+With Capital Whiterun Expansion active and its shack `00FCDC:SurWR.esp` loaded, all three directed dragons reached the original marker and departed. An overhead capture shows a folded wing protruding through the thatch. [Before and after landing](C:/hc-runs/2026-12-11-dragon-landing-e4/whiterun-roof.jpg)
+
+Moving the same reference in two unsaved games redirected the dragon. Both trials ended in departure. A third game exited during approach with the same crash signature seen during two control setups. The 1.5× dragon lost its loaded 3D before a landing could be verified. Verifying a fix for a load order still requires clearance from the surrounding geometry, local ground support and patch readback.
+
+At tower `10D8CA:Skyrim.esm`, the dragon reached the roof and flew away. During that approach, landing and departure the furniture reported no use or reservation, and the actor's sit state stayed zero. At an authored Skuldafn word-wall perch, the placed frost dragon's package, linked reference, occupied furniture, sit state 3 and flight state 5 agreed. CommonLib names flight state 5 "perching". A dragon arriving at a perch's coordinates is insufficient evidence for a furniture-based permission check. [ActorState.h](https://ng.commonlib.dev/_actor_state_8h.html)
+
+The controlled runs assigned a target to a dragon already airborne in combat. In an unsteered baseline run, a dragon with its forced target unset grounded 1.1 horizontal units from the same marker, about 134 seconds after sampling began. It later died in combat before a departure could be measured. Separate observations of ordinary combat and authored packages, trial counts, refusals and actual game footage are recorded in the [DevBench results](C:/hc-runs/2026-12-11-dragon-landing-e4/E4-RESULTS.md).
+
 ## Remaining gates
 
 The catalog is stage 1 of the researched plan; the perch display and report window provide the report-only portion of stage 3. The static-surface primitive is an instrument, not a completed stage 2 landing detector.
@@ -50,4 +62,4 @@ Stage 4 must compose existing Nudge, proof and patch/undo owners only after a me
 
 Stage 5 needs supported animation sweeps and an established approach model. Stage 6 additionally needs a complete dragon population and reviewed script/package/quest dependencies before disabling a site. Stage 7 is a research gate: no general per-spot dragon-type filter has been established, and furniture cloning can break exact-base animation conditions. No restriction control is exposed.
 
-The original research and unrun DevBench experiment are retained at `C:/hc-runs/2026-12-11-dragon-landing-research/REPORT.md`. Game calibration, installing test mods and changing the lab profile were not performed as part of this offline implementation.
+The [research report](C:/hc-runs/2026-12-11-dragon-landing-research/REPORT.md) contains the original experiment design and the sources for the remaining gates.
