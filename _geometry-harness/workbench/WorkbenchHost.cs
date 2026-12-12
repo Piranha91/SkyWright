@@ -4390,6 +4390,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var plugin0 = PluginName(patchName); var stamp = RecheckStampNow(plugin0); var key = rowId ?? "";
         // M5e (RM5d-1): the load order's plugin files, read on the pool (a candidate order resolves, which can hash a plugin)
         var order0 = Shell.BundleOrder; var pluginsAt = Task.Run(() => RecheckPlugins.Of(order0));
+        // T4-1 (Codex C20): the patch file's bytes, bound by a digest read on the pool now; a landing compares the file by it
+        var patchAt = RecheckPatch.Start(stamp);
         bool Shown() => ReferenceEquals(Shell.Current, me) && Shell.CurrentRow?.Row.Identity == rowId && opened.IsCurrent;
         bool Banner(string text, string? more = null, string? ended = null)
         {
@@ -4450,7 +4452,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 r = r with { Row = r.Row with { Word = word }, Held = held, Own = ProbeNames.Of(open.Row.CheckId).ToLowerInvariant() };
             }
             var verdict = Recheck.Banner(r, NameOf);
-            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, r, null, verdict, stamp, pluginsAt, Banner(verdict, ended: $"{r.Row.Word}: {r.Row.Sentence}")));
+            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, r, null, verdict, stamp, pluginsAt, Banner(verdict, ended: $"{r.Row.Word}: {r.Row.Sentence}")) { PatchAt = patchAt });
             _verdictRow = key;
             // the Edits line of each nudged object says this re-check's short words (review E2)
             foreach (var nk in nudged ?? Array.Empty<string>())
@@ -4469,7 +4471,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             var why = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
             var refused = "re-check refused: " + why;
-            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, null, why, refused, stamp, pluginsAt, Banner(refused, ended: refused)));
+            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, null, why, refused, stamp, pluginsAt, Banner(refused, ended: refused)) { PatchAt = patchAt });
             _refusedRow = key;
             return null;
         }

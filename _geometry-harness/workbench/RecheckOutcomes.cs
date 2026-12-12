@@ -1,11 +1,12 @@
 namespace Workbench;
 
 /// <summary>M5d (RM5-2): what a re-check's answer rests on, taken when it starts: the patch file it re-checks (its full path,
-/// length and last write time), the write target whose profile and game it runs on, the results it re-runs (the bundle's
-/// folder and arm), and (M5e, RM5d-1) the target profile's MO2 mod list (modlist.txt's length and last write time), which
-/// decides which mod's copy of a plugin wins. The load order's plugin files are the other part (<see cref="RecheckPlugins"/>).
-/// While these are unchanged its answer still stands. Not part of it: the scene's load order key (its navmesh part changes
-/// on a layer reload without changing the answer), loose files such as meshes, and the probes' own builds.</summary>
+/// length and last write time; T4-1: its bytes are bound by a digest read beside this, <see cref="RecheckPatch"/>), the write
+/// target whose profile and game it runs on, the results it re-runs (the bundle's folder and arm), and (M5e, RM5d-1) the
+/// target profile's MO2 mod list (modlist.txt's length and last write time), which decides which mod's copy of a plugin
+/// wins. The load order's plugin files are the other part (<see cref="RecheckPlugins"/>). While these are unchanged its
+/// answer still stands. Not part of it: the scene's load order key (its navmesh part changes on a layer reload without
+/// changing the answer), loose files such as meshes, and the probes' own builds.</summary>
 internal sealed record RecheckStamp(WriteTarget? Target, string? Results, string? Arm, string? Patch, long Length, DateTime WrittenUtc,
                                     string? Modlist, long ModlistLength, DateTime ModlistWrittenUtc)
 {
@@ -32,7 +33,9 @@ internal sealed record RecheckStamp(WriteTarget? Target, string? Results, string
 
     /// <summary>RM5f-1: whether the patch file this stamp names is still at its own path with the same length and last write
     /// time, re-read there (not looked up again under the Output Folder as it is now, which another Output Folder or MO2
-    /// instance would not hold). False when it is gone or cannot be read.</summary>
+    /// instance would not hold). False when it is gone or cannot be read. T4-1: a landing no longer decides by this (it
+    /// compares the file's bytes, <see cref="RecheckPatch.Now"/>); the digest read at the start uses it to make sure the
+    /// bytes it hashed are those of the file the stamp names.</summary>
     internal bool PatchStillAsStamped()
     {
         if (Patch is null) return false;
@@ -46,6 +49,80 @@ internal sealed record RecheckStamp(WriteTarget? Target, string? Results, string
 
     internal bool SameModlist(RecheckStamp other) =>
         string.Equals(Modlist, other.Modlist, StringComparison.OrdinalIgnoreCase) && ModlistLength == other.ModlistLength && ModlistWrittenUtc == other.ModlistWrittenUtc;
+}
+
+/// <summary>T4-1 (Codex C20): what a landing finds of the patch file at the path stamped when its re-check started.</summary>
+internal enum PatchNow
+{
+    /// <summary>The file opens and its bytes have the digest read when the re-check started.</summary>
+    Same,
+    /// <summary>The file opens and its bytes have another digest.</summary>
+    Changed,
+    /// <summary>Known to be gone: no file is at the path, and the folder the patch's own folder was made in (the Output
+    /// Folder then) can be listed, as can each folder in it, and none holds a file of that name.</summary>
+    Gone,
+    /// <summary>Nothing certain: the file is there but cannot be opened, its bytes were not read when the re-check started,
+    /// no file is at the path while that Output Folder cannot be listed or another folder in it holds a file of that name,
+    /// or the read did not end in time.</summary>
+    Unknown,
+}
+
+/// <summary>T4-1 (Codex C20): the patch file's identity by its contents. What is hashed: all the bytes of the patch file at
+/// the stamped path (<see cref="RecheckStamp.Patch"/>), with SHA-256. When: once when a re-check starts
+/// (<see cref="Start"/>) and once at each landing of a row whose outcome the banner has not said (<see cref="Now"/>); both
+/// on the pool, never on the window's thread, which only waits for the second, with a limit
+/// (<see cref="RecheckOutcomes.EvidenceWait"/>). A size and a write time cannot tell other bytes written with the time put
+/// back from the same file, nor the same bytes with another time from a changed file; the digest can.</summary>
+internal static class RecheckPatch
+{
+    /// <summary>The read, started on the pool, of the digest of the patch file <paramref name="stamp"/> names: null when the
+    /// stamp names none, the file cannot be read, or it no longer has the stamp's length and write time once read (then
+    /// the bytes hashed may not be those the stamp names, so no digest is bound).</summary>
+    internal static Task<string?> Start(RecheckStamp stamp) => Task.Run(() =>
+    {
+        if (stamp.Patch is null) return null;
+        try { var digest = Digest(stamp.Patch); return stamp.PatchStillAsStamped() ? digest : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    });
+
+    /// <summary>The patch file <paramref name="stamp"/> names as it is now, against the digest <paramref name="at"/> read
+    /// when the re-check started; read on the pool (the caller waits for it with a limit).</summary>
+    internal static Task<PatchNow> Now(RecheckStamp stamp, Task<string?>? at) => Task.Run(async () =>
+    {
+        if (stamp.Patch is not { } path) return PatchNow.Unknown;
+        string? was = null;
+        if (at is not null) try { was = await at.ConfigureAwait(false); } catch (Exception) { }
+        string digest;
+        try { digest = Digest(path); }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return KnownGone(path) ? PatchNow.Gone : PatchNow.Unknown; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return PatchNow.Unknown; }
+        return was is null ? PatchNow.Unknown : string.Equals(was, digest, StringComparison.Ordinal) ? PatchNow.Same : PatchNow.Changed;
+    });
+
+    /// <summary>SHA-256 of the file's bytes. Opened so that a program writing or deleting the file meanwhile is not held up;
+    /// a file another program lets no one read throws, as does a missing one.</summary>
+    static string Digest(string path)
+    {
+        using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f));
+    }
+
+    /// <summary>With no file at <paramref name="path"/>: whether the patch is known to be gone from where it was written.
+    /// The patch's own folder sat directly in the Output Folder of then (<see cref="Recheck.PatchFolder"/>); that folder must
+    /// be there and list, and so must each folder in it, with no file of the patch's name in any. A folder that cannot be
+    /// listed, or the file in another folder (its folder renamed), is not a known deletion.</summary>
+    static bool KnownGone(string path)
+    {
+        var name = Path.GetFileName(path);
+        try
+        {
+            if (Path.GetDirectoryName(Path.GetDirectoryName(path)) is not { } root || !Directory.Exists(root)) return false;
+            foreach (var folder in Directory.EnumerateDirectories(root))
+                if (Directory.EnumerateFiles(folder, name).Any()) return false;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
 }
 
 /// <summary>M5e (RM5d-1): the load order's plugin files when a re-check started (<see cref="LoadOrderIndexes.PathsOf"/> of the
@@ -77,7 +154,13 @@ internal sealed record RecheckPlugins(IReadOnlyList<string> Paths, string Identi
 /// plugin files started with it (<see cref="RecheckPlugins"/>; held as its task, so a refusal before the first await is
 /// still said at once), and whether the banner has shown it since it was made.</summary>
 internal sealed record RecheckOutcome(string Row, string? Of, string Plugin, RecheckResult? Result, string? Refusal, string Text,
-                                      RecheckStamp Stamp, Task<RecheckPlugins?> Plugins, bool Shown);
+                                      RecheckStamp Stamp, Task<RecheckPlugins?> Plugins, bool Shown)
+{
+    /// <summary>T4-1: the read of the patch file's digest that started with the re-check (<see cref="RecheckPatch.Start"/>),
+    /// held as its task like <see cref="Plugins"/>. A re-check gives its own, started with its stamp; an outcome kept
+    /// without one gets a read of the patch as it is when it is kept (<see cref="RecheckOutcomes.Keep"/>).</summary>
+    internal Task<string?>? PatchAt { get; init; }
+}
 
 /// <summary>M5d (RM5-2): the one owner of each row's last re-check outcome, keyed by the row's identity, for the session
 /// only (nothing is written to disk; a restart forgets them). A re-check that ends writes its outcome under its own row, so
@@ -90,7 +173,10 @@ internal sealed class RecheckOutcomes
 
     internal RecheckOutcome? Of(string? row) => row is not null && _byRow.TryGetValue(row, out var o) ? o : null;
 
-    internal void Keep(RecheckOutcome outcome) => _byRow[outcome.Row] = outcome;
+    /// <summary>Keeps <paramref name="outcome"/> under its row. T4-1: every kept outcome has a digest read of its patch
+    /// (<see cref="RecheckOutcome.PatchAt"/>); one given none is bound to the patch as it is now.</summary>
+    internal void Keep(RecheckOutcome outcome) =>
+        _byRow[outcome.Row] = outcome.PatchAt is null ? outcome with { PatchAt = RecheckPatch.Start(outcome.Stamp) } : outcome;
 
     /// <summary>What the banner says when <paramref name="row"/> lands as <paramref name="of"/> ("conflict 3"), with
     /// <paramref name="now"/> the stamp as things are now: null when there is no outcome the banner has not shown. The
@@ -104,21 +190,42 @@ internal sealed class RecheckOutcomes
         // Nothing here says the fix must be made again: the sentence asks for a scan.
         if (o.Stamp.Patch is null && now.Patch is not null)
             return $"The re-check of {of} run earlier is out of date: it found no single patch file to read when it started, and there is one now; scan again to confirm.";
-        // RM5f-1: the patch file stamped at the start, re-read at its own path; another Output Folder, profile or instance since
-        // then is the target's reason below (TargetChange), not a changed patch. With no patch stamped at the start,
-        // there is no file to re-read (and none is found now: see above).
-        var patchChanged = o.Stamp.Patch is not null && !o.Stamp.PatchStillAsStamped();
+        // one limit for both reads this landing waits for (T4-3)
+        long until = Environment.TickCount64 + (long)EvidenceWait.TotalMilliseconds;
+        // RM5f-1, T4-1 (Codex C20): the patch file stamped at the start comes first, re-read at its own path (another Output
+        // Folder, profile or instance since then is the target's reason below, not a changed patch), and by its bytes, not
+        // its size and write time. With no patch stamped at the start there is no file to re-read (and none is found now:
+        // see above).
+        if (o.Stamp.Patch is not null)
+            switch (Resolved(RecheckPatch.Now(o.Stamp, o.PatchAt), until, PatchNow.Unknown))
+            {
+                // the file is there with other contents: whether the fix is still in it is not known, and Write patch is
+                // not the way to find out
+                case PatchNow.Changed:
+                    return $"The re-check of {of} run earlier is out of date: the patch file is still there but its contents changed since it started; scan again to confirm.";
+                // nothing certain about the file: no verdict and no advice to write
+                case PatchNow.Unknown:
+                    return $"The re-check of {of} run earlier is not shown: SkyWright could not tell whether the patch file changed since it started; scan again to confirm.";
+                // M5f (RM5e-1): only a patch known to be gone means the fix is gone, so only then is the modder told to make
+                // it again (RM5d-12: by the button's own label), whatever else changed with it, and (T4-1) only while a
+                // new patch would be written for the same MO2 instance, profile and game into the same Output Folder
+                case PatchNow.Gone:
+                    return SameDestination(o.Stamp.Target, now.Target)
+                        ? $"The re-check of {of} run earlier is out of date: the patch file changed since it started; to re-check it, make the fix again and press {WorkbenchHost.WritePatchLabel}."
+                        : $"The re-check of {of} run earlier is out of date: the patch file is gone and {TargetChange(o.Stamp.Target, now.Target)} changed since it started; scan again to see whether this conflict is still there.";
+            }
         // T4-3 (Codex C20): the read of the plugin files started with the re-check is resolved before anything of the earlier
         // outcome is said (a row opened within ms of an early refusal finds it still running); null when it cannot be
-        // (Resolved). Not needed when the patch file is the reason already.
-        var plugins = patchChanged ? null : Resolved(o.Plugins);
+        // (Resolved).
+        var plugins = Resolved(o.Plugins, until, null);
         bool moved = false;
-        var what = patchChanged ? "the patch file"
-                 : plugins is { } p && p.Changed() ? "a plugin file of the load order"
+        var what = plugins is { } p && p.Changed() ? "a plugin file of the load order"
                  // T2b (RT2-1): the mod list only when it is the same file (the same instance and profile) and it changed;
                  // another instance or profile has another mod list, and is named as itself below
                  : SameProfile(o.Stamp.Target, now.Target) && !o.Stamp.SameModlist(now) ? "the MO2 mod list"
-                 : (moved = o.Stamp != now) ? TargetChange(o.Stamp.Target, now.Target) : null;
+                 // T4-1: the patch file's size and write time are no part of this: its bytes were compared above, and a
+                 // write time moved on over the same bytes is no change
+                 : (moved = o.Stamp with { Length = now.Length, WrittenUtc = now.WrittenUtc } != now) ? TargetChange(o.Stamp.Target, now.Target) : null;
         // T4-3: with nothing known to have changed, the earlier outcome is said only when the plugin files were compared;
         // otherwise one of them may have changed unseen, so the sentence asks for a scan and says no verdict
         if (what is null && plugins is null)
@@ -128,25 +235,26 @@ internal sealed class RecheckOutcomes
         // confirm, so the sentence says what is known and what a scan will show
         if (moved && o.Stamp.Patch is null)
             return $"The re-check of {of} run earlier is out of date: {what} changed since it started, and it found no single patch file to read then or now; scan again to see whether this conflict is still there.";
-        // M5f (RM5e-1): only a changed patch file may mean the fix is gone, so only then is the modder told to make it again
-        // (RM5d-12: by the button's own label); whatever else changed with it. Otherwise the fix is still in the patch on disk,
-        // and Write patch would write a second patch with the same edit, so the sentence asks for a scan, in Scenes' words.
-        if (patchChanged)
-            return $"The re-check of {of} run earlier is out of date: {what} changed since it started; to re-check it, make the fix again and press {WorkbenchHost.WritePatchLabel}.";
+        // M5f (RM5e-1): the fix is still in the patch on disk, and Write patch would write a second patch with the same edit,
+        // so the sentence asks for a scan, in Scenes' words
         return $"The re-check of {of} run earlier is out of date: {what} changed since it started; scan again to confirm.";
     }
 
-    /// <summary>T4-3: how long a landing waits, on the window's thread, for the read of the load order's plugin files that
-    /// started with the re-check (it runs on the pool, and has almost always ended long before a row is opened again).</summary>
-    internal static readonly TimeSpan PluginsWait = TimeSpan.FromMilliseconds(500);
+    /// <summary>T4-3, T4-1: how long a landing waits, on the window's thread, for what it must know before it says an
+    /// earlier outcome: the read of the patch file's bytes it starts on the pool, then the read of the load order's plugin
+    /// files that started with the re-check (also on the pool, and almost always ended long before a row is opened again).
+    /// One limit for both.</summary>
+    internal static readonly TimeSpan EvidenceWait = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>T4-3: the plugin files as the re-check's start read them, waited for at most <see cref="PluginsWait"/>; null
-    /// when that read has not ended by then, failed, or found no load order it could read. The wait has a limit, so the
-    /// window never hangs on a read that does not end.</summary>
-    static RecheckPlugins? Resolved(Task<RecheckPlugins?> read)
+    /// <summary>T4-3: what <paramref name="read"/> answers, waited for until <paramref name="until"/>
+    /// (<see cref="Environment.TickCount64"/>) at most; <paramref name="otherwise"/> when it has not ended by then or
+    /// failed. The wait has a limit, so the window never hangs on a read that does not end, and a wait with a limit never
+    /// runs the read on the waiting thread.</summary>
+    static T Resolved<T>(Task<T> read, long until, T otherwise)
     {
-        try { return read.Wait(PluginsWait) ? read.Result : null; }
-        catch (AggregateException) { return null; }
+        var left = TimeSpan.FromMilliseconds(Math.Max(0, until - Environment.TickCount64));
+        try { return read.Wait(left) ? read.Result : otherwise; }
+        catch (AggregateException) { return otherwise; }
     }
 
     static bool Same(string? a, string? b) =>
@@ -156,6 +264,11 @@ internal sealed class RecheckOutcomes
     /// target are.</summary>
     static bool SameProfile(WriteTarget? a, WriteTarget? b) =>
         a is null || b is null ? a is null && b is null : Same(a.Instance, b.Instance) && Same(a.Profile, b.Profile);
+
+    /// <summary>T4-1: whether a patch written now would go where the re-checked one was written, for the same load order: both
+    /// targets are set, and are the same MO2 instance, profile and game Data folder with the same Output Folder.</summary>
+    static bool SameDestination(WriteTarget? was, WriteTarget? now) =>
+        was is not null && now is not null && SameProfile(was, now) && Same(was.DataDir, now.DataDir) && Same(was.PatchRoot, now.PatchRoot);
 
     /// <summary>T2b (RT2-1): what of the target or results changed, in the modder's words: the MO2 instance, else the profile,
     /// when the code can tell; otherwise (the Output Folder, the open results, a target appeared or went, or more than the

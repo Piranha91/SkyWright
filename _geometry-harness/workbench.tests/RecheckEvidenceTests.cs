@@ -191,7 +191,7 @@ public sealed class RecheckEvidenceTests
             Assert.True(File.Exists(modlist), $"{modlist} is not the test profile's mod list");
             File.WriteAllText(modlist, "+M5fMod\r\n");
         });
-        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file changed since it started; to re-check it, make the fix again and press Write patch.", a);
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file is still there but its contents changed since it started; scan again to confirm.", a);
     }
 
     /// <summary>T2-1a (RM5f-1, red before: the patch was looked up under the new Output Folder, not found there, and the banner
@@ -400,6 +400,108 @@ public sealed class RecheckEvidenceTests
     {
         var a = await AfterAKeptRefusal("t43d", _ => Task.FromResult<RecheckPlugins?>(PluginsNow()));
         Assert.Equal("This is the result of the re-check of conflict 1 run earlier: re-check refused: " + KeptRefusal, a);
+    }
+
+    const string PatchContentsChanged = "The re-check of conflict 1 run earlier is out of date: the patch file is still there but its contents changed since it started; scan again to confirm.";
+    const string PatchUnknown = "The re-check of conflict 1 run earlier is not shown: SkyWright could not tell whether the patch file changed since it started; scan again to confirm.";
+
+    /// <summary>T4-1: the patch holds 01 02 03 04 when A's re-check starts; it ends resolved while B is shown; then
+    /// <paramref name="change"/> (given the lab, the patch's path and its write time as it was); then A is opened while
+    /// whatever <paramref name="change"/> returned is still held, and that is disposed. Returns A's banner.</summary>
+    static Task<string> AfterAPatchChange(string tag, Func<Lab, string, DateTime, IDisposable?> change) => InLab(tag, OpenCell, async l =>
+    {
+        var patch = Path.Combine(l.Root, "out", "SkyWright - WbM5", "WbM5.esp");
+        Assert.True(File.Exists(patch), $"{patch} is not the test's patch");
+        File.WriteAllBytes(patch, new byte[] { 1, 2, 3, 4 });
+        Open(l.A);
+        var t = l.H.StartRecheck("WbM5");
+        Open(l.B);
+        l.Let(l.A); Assert.Equal("resolved", await t);
+        using var held = change(l, patch, File.GetLastWriteTimeUtc(patch));
+        return Open(l.A);
+    });
+
+    /// <summary>T4-1a (Codex C20, red before: the patch had its size and write time, so the earlier verdict was said): after
+    /// A's resolved re-check ended off-screen, the patch's four bytes are written in reverse order and its write time is put
+    /// back. The file is there with other contents, so the earlier verdict is not said, and nothing says to write a patch:
+    /// the banner asks for a scan.</summary>
+    [Fact]
+    public async Task T4_1a_other_bytes_with_the_write_time_restored_say_contents_changed_and_scan_again()
+    {
+        var a = await AfterAPatchChange("t41a", (_, patch, written) =>
+        {
+            File.WriteAllBytes(patch, new byte[] { 4, 3, 2, 1 });
+            File.SetLastWriteTimeUtc(patch, written);
+            Assert.Equal(written, File.GetLastWriteTimeUtc(patch));
+            Assert.Equal(4, new FileInfo(patch).Length);
+            return null;
+        });
+        Assert.Equal(PatchContentsChanged, a);
+    }
+
+    /// <summary>T4-1b (Codex C20, red before: another write time read as a changed patch, and the banner asked to make the fix
+    /// again and press Write patch): after A's resolved re-check ended off-screen, only the patch's write time is moved on a
+    /// minute. Its bytes are the ones the re-check read, so the earlier verdict still stands and is said.</summary>
+    [Fact]
+    public async Task T4_1b_a_touch_of_the_write_time_alone_says_the_earlier_result()
+    {
+        var a = await AfterAPatchChange("t41b", (_, patch, written) =>
+        {
+            File.SetLastWriteTimeUtc(patch, written.AddMinutes(1));
+            Assert.Equal(written.AddMinutes(1), File.GetLastWriteTimeUtc(patch));
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(patch));
+            return null;
+        });
+        Assert.Equal("This is the result of the re-check of conflict 1 run earlier: " + Resolved, a);
+    }
+
+    /// <summary>T4-1c (red before: "make the fix again and press Write patch", which would write the fix for another MO2
+    /// instance): after A's resolved re-check ended off-screen, the patch is deleted where it was written and the modder
+    /// switches to another MO2 instance (T2b-1b's). The patch is known to be gone, but the place a new patch would be written
+    /// for is no longer the one re-checked, so the banner says both and asks for a scan.</summary>
+    [Fact]
+    public async Task T4_1c_the_patch_deleted_and_another_instance_says_scan_again_not_write_patch()
+    {
+        var a = await AfterAPatchChange("t41c", (l, patch, _) =>
+        {
+            File.Delete(patch);
+            var t = WorkbenchHost.ManualTarget!;
+            var inst2 = Path.Combine(l.Root, "inst-2"); var to = Path.Combine(inst2, "profiles", t.Profile);
+            Directory.CreateDirectory(to); Directory.CreateDirectory(Path.Combine(inst2, "mods")); Directory.CreateDirectory(Path.Combine(inst2, "overwrite"));
+            foreach (var f in Directory.GetFiles(Path.Combine(t.Instance, "profiles", t.Profile))) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+            WorkbenchHost.ManualTarget = new WriteTarget(inst2, t.Profile, t.DataDir, t.Output);
+            return null;
+        });
+        Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file is gone and the MO2 instance changed since it started; scan again to see whether this conflict is still there.", a);
+    }
+
+    /// <summary>T4-1d (red before: the file's size and write time could still be read, so the earlier verdict was said): after
+    /// A's resolved re-check ended off-screen, another program holds the patch open and lets no one else read it (as an
+    /// editor saving it does) while A is opened. Its contents cannot be compared, so the earlier verdict is not said and
+    /// nothing says to write a patch: the banner asks for a scan.</summary>
+    [Fact]
+    public async Task T4_1d_a_patch_that_cannot_be_read_says_scan_again_not_the_earlier_result()
+    {
+        var a = await AfterAPatchChange("t41d", (_, patch, _) => new FileStream(patch, FileMode.Open, FileAccess.Read, FileShare.None));
+        Assert.Equal(PatchUnknown, a);
+    }
+
+    /// <summary>T4-1e (red before: "make the fix again and press Write patch", though the patch and its fix are still in the
+    /// Output Folder): after A's resolved re-check ended off-screen, the patch's folder is renamed inside the Output Folder,
+    /// so no file is at the path the re-check read and a file of that name is in another folder. It is not known to be gone
+    /// and its contents were not compared, so the banner asks for a scan.</summary>
+    [Fact]
+    public async Task T4_1e_the_patch_folder_renamed_says_scan_again_not_write_patch()
+    {
+        var a = await AfterAPatchChange("t41e", (l, patch, _) =>
+        {
+            var renamed = Path.Combine(l.Root, "out", "SkyWright - WbM5 renamed");
+            Directory.Move(Path.GetDirectoryName(patch)!, renamed);
+            Assert.False(File.Exists(patch), $"{patch} is still there");
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(Path.Combine(renamed, "WbM5.esp")));
+            return null;
+        });
+        Assert.Equal(PatchUnknown, a);
     }
 
     /// <summary>M5e-1c (control, green before and after): nothing changed after A's re-check ended off-screen, so A's next
