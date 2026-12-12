@@ -24,11 +24,18 @@ namespace SkyWright.Engine;
 // centre's own evaluation error added, and rounded outward once (Outward). NEVER SMALLER: each box is the union of that box
 // and the float box the code returned before (the *Float functions, their bodies unchanged), so no figure shrinks.
 //
+// POSES ONLY NEAR A FAMILY (C18 (a); chunk S15-2b, 2026-12-12). Family accepts poses within 1e-4 rad and 1e-3 u of a family, and
+// motion between samples is bounded, not on the family. Each family carries its SLACK, measured in double against the family
+// member at the pose's own parameter (Measured), and the product box in double grows per link by the translation slack plus
+// a chord of the angle slack times the distance to the link's pivot (SlackChord gives the chord under blends).
+//
 // STATUS: implemented (red at fb6de1ba).
 
 /// <summary>A node's 1-DOF family. <c>rotation</c>: R(a) = CreateFromAxisAngle(Axis, a) * Q0, T = T0, a in [Min, Max] radians;
-/// <c>translation</c>: R = Q0, T = T0 + s·Axis, s in [Min, Max]; <c>fixed</c>: R = Q0, T = T0.</summary>
-public sealed record BlendFamily(string Kind, Quaternion Q0, Vector3 T0, Vector3 Axis, float Min, float Max);
+/// <c>translation</c>: R = Q0, T = T0 + s·Axis, s in [Min, Max]; <c>fixed</c>: R = Q0, T = T0. <c>AngleSlack</c> (radians) and
+/// <c>TranslationSlack</c>: every pose of the node is within that rotation angle and that distance of a family member whose
+/// parameter is inside [Min, Max] (0: the poses are on the family exactly).</summary>
+public sealed record BlendFamily(string Kind, Quaternion Q0, Vector3 T0, Vector3 Axis, float Min, float Max, double AngleSlack = 0, double TranslationSlack = 0);
 
 /// <summary>A node's reference local transform and the largest rotation angle (radians) and translation distance of any pose
 /// from it.</summary>
@@ -122,7 +129,7 @@ public static class BlendEnvelope
         var q0 = Quaternion.Normalize(poses[0].Rotation); var t0 = poses[0].Translation;
         bool sameRot = poses.All(p => HavokClip.AngleBetween(Quaternion.Normalize(p.Rotation), q0) < 1e-4f);
         bool sameT = poses.All(p => Vector3.Distance(p.Translation, t0) < 1e-3f);
-        if (sameRot && sameT) return new BlendFamily("fixed", q0, t0, Vector3.UnitZ, 0, 0);
+        if (sameRot && sameT) return Measured(new BlendFamily("fixed", q0, t0, Vector3.UnitZ, 0, 0), poses);
         if (sameRot)
         {
             var far = poses.OrderByDescending(p => Vector3.Distance(p.Translation, t0)).First().Translation;
@@ -134,7 +141,7 @@ public static class BlendEnvelope
                 if ((d - sv * dir).Length() > 1e-3f) { why = "translations do not lie on one line"; return null; }
                 lo = MathF.Min(lo, sv); hi = MathF.Max(hi, sv);
             }
-            return new BlendFamily("translation", q0, t0, dir, lo, hi);
+            return Measured(new BlendFamily("translation", q0, t0, dir, lo, hi), poses);
         }
         if (sameT)
         {
@@ -156,10 +163,62 @@ public static class BlendEnvelope
                 float a = 2 * MathF.Atan2(Vector3.Dot(new Vector3(rel.X, rel.Y, rel.Z), ax), rel.W);
                 lo = MathF.Min(lo, a); hi = MathF.Max(hi, a);
             }
-            return RotationFamily(q0, t0, ax, lo, hi);
+            return Measured(RotationFamily(q0, t0, ax, lo, hi), poses);
         }
         why = "both rotation and translation change between poses";
         return null;
+    }
+
+    /// <summary>The family with its slack measured from the poses it was made from, in double: the largest rotation angle and the
+    /// largest distance between a pose and the family member at that pose's own parameter, clamped to [Min, Max] (a fixed family:
+    /// from Q0 and T0). Measured against the family as <see cref="ProductBoxSound"/> reads it (Q0 and a rotation axis brought to
+    /// unit length in double). A wider interval of the same family keeps these figures.</summary>
+    internal static BlendFamily Measured(BlendFamily f, IReadOnlyList<(Quaternion Rotation, Vector3 Translation)> poses)
+    {
+        var q0 = Qd.Unit(f.Q0); var t0 = new V3d(f.T0);
+        double angle = 0, distance = 0;
+        foreach (var p in poses)
+        {
+            var q = Qd.Unit(p.Rotation); var t = new V3d(p.Translation);
+            var member = q0; var at = t0; double atError = 0;
+            if (f.Kind == "rotation")
+            {
+                var ax = new V3d(f.Axis).Unit();
+                var rel = q * q0.Conjugate();
+                if (rel.W < 0) rel = new(-rel.X, -rel.Y, -rel.Z, -rel.W);
+                double a = 2 * Math.Atan2(rel.X * ax.X + rel.Y * ax.Y + rel.Z * ax.Z, rel.W);
+                member = Qd.AxisAngle(ax, Math.Min(Math.Max(a, f.Min), f.Max)) * q0;
+            }
+            else if (f.Kind == "translation")
+            {
+                var ax = new V3d(f.Axis);
+                double s = Math.Min(Math.Max((t - t0).Dot(ax) / ax.Dot(ax), f.Min), f.Max);
+                at = t0 + ax * s;
+                atError = 8 * Outward.Eps * (t.Length + t0.Length + Math.Abs(s) * ax.Length);   // the member's own rounding
+            }
+            angle = Math.Max(angle, Qd.Angle(q, member));
+            distance = Math.Max(distance, (t - at).Length + atError);
+        }
+        return f with { AngleSlack = Outward.PadAngle(angle), TranslationSlack = Outward.PadLength(distance) };
+    }
+
+    /// <summary>The chord a link's angle slack is worth under blends, and whether the link's rotation is then "any rotation".
+    /// A fixed rotation (fixed and translation families): 2 sin(slack / 2) while the slack is under a quarter turn (a ball of
+    /// rotations that small is closed under blends), else 2. A rotation family whose span plus twice the slack is under pi:
+    /// 2 tan(slack / 2) / cos(span / 4) (the tube around an arc of a sphere is not convex: a blend of two poses off the arc
+    /// the same way bulges further off it). Any other rotation family, a full turn with any slack included: "any rotation",
+    /// chord 2 (the two-pose shortest-arc premise that would give sqrt 2 there is not proven in the code: a blend of three
+    /// poses under one sign reference can cancel).</summary>
+    static (double Chord, bool AnyRotation) SlackChord(BlendFamily f)
+    {
+        double d = Math.Abs(f.AngleSlack);
+        if (d == 0) return (0, false);
+        if (f.Kind == "rotation")   // a slack that is not a number fails both comparisons below and is "any rotation"
+        {
+            double span = (double)f.Max - f.Min;
+            return span + 2 * d < Math.PI ? (Math.Min(2, 2 * Math.Tan(d / 2) / Math.Cos(span / 4)), false) : (2, true);
+        }
+        return (d < Math.PI / 2 ? 2 * Math.Sin(d / 2) : 2, false);
     }
 
     /// <summary>A rotation family over [lo, hi], or the full turn [-pi, pi] when the span is pi or more: a blend follows the shortest
@@ -228,15 +287,17 @@ public static class BlendEnvelope
     }
 
     /// <summary>THE PRODUCT BOX IN DOUBLE. Link i (root first) maps x -> R (s_i x) + T with s_i its constant scale
-    /// (<paramref name="scales"/>, null: every scale 1) and (R, T) a member of its family. Constant scales are folded exactly
-    /// (T' = (product of the scales above) T, point' = (product of every scale) point), in double. The grid over the family
-    /// intervals is evaluated in double; the box of its points grows by the grid's certified half-step move and by the
-    /// evaluation error of a grid point, then it is rounded outward once.</summary>
+    /// (<paramref name="scales"/>, null: every scale 1) and (R, T) within the family's slack of a family member. Constant scales
+    /// are folded exactly (T' = (product of the scales above) T, point' = (product of every scale) point), in double. The grid over
+    /// the family intervals is evaluated in double; the box of its points grows by the grid's certified half-step move, by each
+    /// link's translation slack and slack chord times rho (the family position's largest distance from the link's pivot), and by
+    /// the evaluation error of a grid point; then it is rounded outward once. A rotation family that is "any rotation"
+    /// (SlackChord) is held at one pose with chord 2: that is the chord bound for that link.</summary>
     internal static Aabb ProductBoxSound(IReadOnlyList<BlendFamily> chain, IReadOnlyList<float>? scales, Vector3 point, float delta)
     {
         int n = chain.Count;
         var q0 = new Qd[n]; var t0 = new V3d[n]; var axis = new V3d[n]; var lo = new double[n]; var hi = new double[n];
-        var kind = new int[n];   // 0 fixed, 1 rotation, 2 translation
+        var kind = new int[n]; var slack = new double[n]; var chord = new double[n];   // kind: 0 fixed, 1 rotation, 2 translation
         double c = 1;
         for (int i = 0; i < n; i++)
         {
@@ -245,6 +306,9 @@ public static class BlendEnvelope
             q0[i] = Qd.Unit(f.Q0); t0[i] = new V3d(f.T0) * c;
             axis[i] = kind[i] == 2 ? new V3d(f.Axis) * c : kind[i] == 1 ? new V3d(f.Axis).Unit() : default;
             lo[i] = f.Min; hi[i] = f.Max;
+            slack[i] = Math.Abs(f.TranslationSlack * c);
+            (chord[i], bool any) = SlackChord(f);
+            if (kind[i] == 1 && any) lo[i] = hi[i] = Math.Min(Math.Max(0, lo[i]), hi[i]);
             if (scales is not null) c *= scales[i];
         }
         var p = new V3d(point) * c;
@@ -289,11 +353,15 @@ public static class BlendEnvelope
             while (k < n && ++idx[k] > steps[k]) { idx[k] = 0; k++; }
             if (k == n) break;
         }
-        // growth: the grid's certified move and the grid point's own evaluation error (each link's rotation, translation and
-        // parameter are within a few 2^-53 relative; the count per link is generous, not tight)
-        double levers = 0;
-        for (int i = 0; i < n; i++) levers += (rho[i] + MaxT(i) + t0[i].Length) * (1 + Math.Max(Math.Abs(lo[i]), Math.Abs(hi[i])));
-        return Outward.Box(min, max, (total + (256 + 8 * n) * Outward.Eps * levers) * Outward.Inflate);
+        // growth: the grid's certified move, each link's slack, and the grid point's own evaluation error (each link's rotation,
+        // translation and parameter are within a few 2^-53 relative; the count per link is generous, not tight)
+        double growth = total, levers = 0;
+        for (int i = 0; i < n; i++)
+        {
+            growth += slack[i] + chord[i] * rho[i];
+            levers += (rho[i] + MaxT(i) + t0[i].Length) * (1 + Math.Max(Math.Abs(lo[i]), Math.Abs(hi[i])));
+        }
+        return Outward.Box(min, max, (growth + (256 + 8 * n) * Outward.Eps * levers) * Outward.Inflate);
     }
 
     static float Dn(float x) => MathF.BitDecrement(x);

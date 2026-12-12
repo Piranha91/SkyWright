@@ -254,6 +254,51 @@ static partial class MotionProof
             var b = BlendEnvelope.ProductBox(chain, new Vector3(1.5f, 0, 0), 0.5f);
             return (b.Min.X <= 1.5f && b.Max.X <= 2.000001f, B3b(b));
         });
+        // BE9 to BE11 (S15-2b, Codex batch 3 C18 (a) and the design note's two directed cases): Family accepts poses that are
+        // only near a family, so the product box must hold what such a pose, or a blend of such poses, reaches. Each case gives
+        // Family its poses and ProductBox the family it returns (no reader stands before them).
+        static string R3b(float v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        // BE9: identity and a turn of 0.00008 rad about Z (under the 1e-4 rad that Family takes as one rotation); the point
+        // (10000, 0, 0) under the second pose is at Y = 10000 sin 0.00008 = 0.79999995 in single precision. Rejects a fixed
+        // family with no allowance (Y stops at 0).
+        Case(check, "part3b K-BE9: a pose 0.00008 rad off a fixed family: the product box holds Y 0.79999995", () =>
+        {
+            var poses = new[] { (Quaternion.Identity, Vector3.Zero), (Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.00008f), Vector3.Zero) };
+            var f = BlendEnvelope.Family(poses, out var why);
+            if (f is null) return (false, why ?? "null");
+            var b = BlendEnvelope.ProductBox(new[] { f }, new Vector3(10000, 0, 0), 0.5f);
+            return (b.Max.Y >= 0.79999995f && b.Max.Y <= 0.81f, $"{f.Kind} family, box max y {R3b(b.Max.Y)}");
+        });
+        // A unit quaternion 3e-4 off the circle of turns about Z (toward x), whose turn about Z is a.
+        static Quaternion OffArc3b(double a) => new((float)Math.Sin(3e-4), 0, (float)(Math.Cos(3e-4) * Math.Sin(a / 2)), (float)(Math.Cos(3e-4) * Math.Cos(a / 2)));
+        // BE10: poses identity, 0.01 rad about Z, and +1.5 and -1.5 rad each 3e-4 off the circle the same way: a rotation family
+        // spanning 3 rad. The half-and-half blend of the last two is (sin 3e-4, 0, 0, cos 3e-4 cos 0.75) brought to unit length:
+        // a turn about X by 2 atan(tan 3e-4 / cos 0.75) = 8.2002e-4 rad, which lifts the point (0, 100000, 0) to
+        // Z = 100000 sin 8.2002e-4 = 82.002. Rejects the slack's chord with no factor for the blend (2 sin 3e-4 x 100000 = 60,
+        // with the grid's half step 60.29 at most) as well as no slack at all; the limit with the factor is 82.002 plus the
+        // grid's half step, under 86.
+        Case(check, "part3b K-BE10: a blend of two poses 3e-4 off a 3 rad rotation family: the product box holds Z 82.002", () =>
+        {
+            var poses = new[] { (Quaternion.Identity, Vector3.Zero), (Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.01f), Vector3.Zero), (OffArc3b(1.5), Vector3.Zero), (OffArc3b(-1.5), Vector3.Zero) };
+            var f = BlendEnvelope.Family(poses, out var why);
+            if (f is null) return (false, why ?? "null");
+            var b = BlendEnvelope.ProductBox(new[] { f }, new Vector3(0, 100000, 0), 0.5f);
+            return (f.Kind == "rotation" && b.Max.Z >= 82.002f && b.Max.Z <= 86f, $"{f.Kind} family [{R3b(f.Min)}, {R3b(f.Max)}], box max z {R3b(b.Max.Z)}");
+        });
+        // BE11: poses identity, 0.5 rad about Z, and +160 and -160 degrees each 3e-4 off the circle the same way: Family takes
+        // the span of 320 degrees as the full turn. With every pose aligned to the node's first pose the half-and-half blend of
+        // the last two is (sin 3e-4, 0, 0, cos 3e-4 cos 80 deg): a turn about X by 2 atan(tan 3e-4 / cos 80 deg) = 3.45526e-3 rad,
+        // Z = 100000 sin 3.45526e-3 = 345.525. Rejects sqrt 2 times the slack's chord on a full turn (238.3). Expected: the box
+        // holds Z 345.525 and is no wider than "any rotation" about the pivot (Z 200000).
+        Case(check, "part3b K-BE11: the same on a full-turn family: the product box holds Z 345.525", () =>
+        {
+            double a = 160 * Math.PI / 180;
+            var poses = new[] { (Quaternion.Identity, Vector3.Zero), (Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.5f), Vector3.Zero), (OffArc3b(a), Vector3.Zero), (OffArc3b(-a), Vector3.Zero) };
+            var f = BlendEnvelope.Family(poses, out var why);
+            if (f is null) return (false, why ?? "null");
+            var b = BlendEnvelope.ProductBox(new[] { f }, new Vector3(0, 100000, 0), 0.5f);
+            return (f.Kind == "rotation" && b.Max.Z >= 345.525f && b.Max.Z <= 200001f, $"{f.Kind} family [{R3b(f.Min)}, {R3b(f.Max)}], box max z {R3b(b.Max.Z)}");
+        });
 
         // ================= PR: path hulls =================
         // PR1: quadratic keys (0,0,0)@0 -> (10,0,0)@2, tangents F0 = (0,30,0), B1 = (0,-30,0). Per segment the curve bulges to y 7.5
