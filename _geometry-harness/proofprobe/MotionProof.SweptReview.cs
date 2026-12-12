@@ -2403,7 +2403,7 @@ static partial class MotionProof
         // stop time 2): the two loops have different lengths, the phase between them is free, and the files do not say which pose
         // of one occurs with which pose of the other. Before S8-2 each was swept alone and the partner of 1a and 1d, which the two
         // can reach together, read never. Expected, literally: refused, with the sentence a modder reads.
-        const string tail = " and each has its own animation, and the two animations have different lengths or timing, so SkyWright cannot tell "
+        const string tail = " and each has its own animation, and the two animations do not keep step with each other, so SkyWright cannot tell "
                           + "which of their poses occur together; check the object in game";
         Case(check, "S8-2a parent and child with animations of different lengths: refused with the sentence naming both nodes, not never", () =>
         {

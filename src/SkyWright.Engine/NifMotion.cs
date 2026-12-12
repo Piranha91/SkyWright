@@ -862,7 +862,7 @@ public static partial class NifMotion
     /// (<see cref="SameClock"/>). A group joined by overlap that is not on one clock always holds such a pair.</summary>
     static string? OverlapClash(MotionOverlap overlap, List<DirectController> members)
     {
-        const string tail = " and each has its own animation, and the two animations have different lengths or timing, so SkyWright cannot tell "
+        const string tail = " and each has its own animation, and the two animations do not keep step with each other, so SkyWright cannot tell "
                           + "which of their poses occur together; check the object in game";
         for (int i = 0; i < members.Count; i++)
             for (int j = i + 1; j < members.Count; j++)
