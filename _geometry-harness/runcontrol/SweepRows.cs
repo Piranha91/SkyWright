@@ -375,6 +375,12 @@ public static class SweepRows
         foreach (var (name, prefix) in Ev.OrEmpty(ex.Opts.Get("probeCmd"))) args.AddRange(["--probe-cmd", $"{name}={Ev.Str(prefix)}"]);
         foreach (string f in Enumerable.Reverse(earlier))
             if (Ev.Exists(PyPath.Join(f, "cache.json"))) args.AddRange(["--reuse-cache", PyPath.Join(f, "cache.json")]);
+        var evaluation = new DirectoryInfo(run);
+        if (evaluation.Name == "evaluation" && evaluation.Parent is { } parent && probes.Contains("overlapprobe"))
+        {
+            string prior = Path.Combine(parent.FullName, SweepPairResults.PriorFile);
+            if (File.Exists(prior)) args.AddRange(["--prior-pairs", prior]);
+        }
 
         foreach (var check in sweepChecks)
             foreach (var armRow in ArmRows(check))
