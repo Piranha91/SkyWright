@@ -70,7 +70,7 @@ internal enum PatchNow
 /// <summary>T4-1 (Codex C20): the patch file's identity by its contents. What is hashed: all the bytes of the patch file at
 /// the stamped path (<see cref="RecheckStamp.Patch"/>), with SHA-256. When: once when a re-check starts
 /// (<see cref="Start"/>) and once at each landing of a row whose outcome the banner has not said (<see cref="Now"/>); both
-/// on the pool, never on the window's thread, which only waits for the second, with a limit
+/// on the pool, never on the window's thread; a landing awaits the second, with a limit
 /// (<see cref="RecheckOutcomes.EvidenceWait"/>). A size and a write time cannot tell other bytes written with the time put
 /// back from the same file, nor the same bytes with another time from a changed file; the digest can.</summary>
 internal static class RecheckPatch
@@ -135,7 +135,7 @@ internal sealed record RecheckPlugins(IReadOnlyList<string> Paths, string Identi
 {
     /// <summary>The plugin files of <paramref name="order"/> now; null when no load order is known for the results or it
     /// cannot be read (then a landing cannot tell whether a plugin file changed: T4-3, it asks for a scan and does not say
-    /// the earlier outcome, <see cref="RecheckOutcomes.Landed"/>).</summary>
+    /// the earlier outcome, <see cref="RecheckOutcomes.Sentence"/>).</summary>
     internal static RecheckPlugins? Of(LoadOrderSpec? order)
     {
         if (order is null) return null;
@@ -165,7 +165,7 @@ internal sealed record RecheckOutcome(string Row, string? Of, string Plugin, Rec
 /// <summary>M5d (RM5-2): the one owner of each row's last re-check outcome, keyed by the row's identity, for the session
 /// only (nothing is written to disk; a restart forgets them). A re-check that ends writes its outcome under its own row, so
 /// re-checks of different rows never overwrite each other; of two re-checks of the same row, the later to finish wins. A
-/// row's next opening says an outcome the banner has not shown, once (<see cref="Landed"/>). A refusal with no row open is
+/// row's next opening says an outcome the banner has not shown, once (<see cref="Sentence"/>). A refusal with no row open is
 /// kept under the empty key, which no row has.</summary>
 internal sealed class RecheckOutcomes
 {
@@ -178,26 +178,35 @@ internal sealed class RecheckOutcomes
     internal void Keep(RecheckOutcome outcome) =>
         _byRow[outcome.Row] = outcome.PatchAt is null ? outcome with { PatchAt = RecheckPatch.Start(outcome.Stamp) } : outcome;
 
-    /// <summary>What the banner says when <paramref name="row"/> lands as <paramref name="of"/> ("conflict 3"), with
-    /// <paramref name="now"/> the stamp as things are now: null when there is no outcome the banner has not shown. The
-    /// outcome counts as shown afterwards, so a later landing of the row is a normal landing.</summary>
-    internal string? Landed(string row, string of, RecheckStamp now)
+    /// <summary>T5-1: counts <paramref name="o"/> as shown, so a later landing of its row is a normal landing. False, and
+    /// nothing is counted, when it is no longer its row's kept outcome (a re-check of the row ended while the landing
+    /// awaited its reads: the row's words are that one's now).</summary>
+    internal bool Said(RecheckOutcome o)
     {
-        if (Of(row) is not { Shown: false } o) return null;
-        _byRow[row] = o with { Shown = true };
+        if (!ReferenceEquals(Of(o.Row), o)) return false;
+        _byRow[o.Row] = o with { Shown = true };
+        return true;
+    }
+
+    /// <summary>What the banner says when the row of <paramref name="o"/>, an outcome the banner has not shown, lands as
+    /// <paramref name="of"/> ("conflict 3"), with <paramref name="now"/> the stamp as things are now. T5-1: the reads it
+    /// needs first are awaited, so the window's thread is not held while they run. It only words the sentence: the
+    /// landing says it, and counts the outcome as shown (<see cref="Said"/>), only if it is still the one to say it.</summary>
+    internal static async Task<string> Sentence(RecheckOutcome o, string of, RecheckStamp now)
+    {
         // T4-2 (Codex C20): the re-check found no single patch file when it started (none, several, or a folder it could not
         // read: the stamp cannot tell which), so no patch is known to be gone, and one found now may already hold the fix.
         // Nothing here says the fix must be made again: the sentence asks for a scan.
         if (o.Stamp.Patch is null && now.Patch is not null)
             return $"The re-check of {of} run earlier is out of date: it found no single patch file to read when it started, and there is one now; scan again to confirm.";
-        // one limit for both reads this landing waits for (T4-3)
+        // one limit for both reads this landing awaits (T4-3)
         long until = Environment.TickCount64 + (long)EvidenceWait.TotalMilliseconds;
         // RM5f-1, T4-1 (Codex C20): the patch file stamped at the start comes first, re-read at its own path (another Output
         // Folder, profile or instance since then is the target's reason below, not a changed patch), and by its bytes, not
         // its size and write time. With no patch stamped at the start there is no file to re-read (and none is found now:
         // see above).
         if (o.Stamp.Patch is not null)
-            switch (Resolved(RecheckPatch.Now(o.Stamp, o.PatchAt), until, PatchNow.Unknown))
+            switch (await Resolved(RecheckPatch.Now(o.Stamp, o.PatchAt), until, PatchNow.Unknown))
             {
                 // the file is there with other contents: whether the fix is still in it is not known, and Write patch is
                 // not the way to find out
@@ -217,7 +226,7 @@ internal sealed class RecheckOutcomes
         // T4-3 (Codex C20): the read of the plugin files started with the re-check is resolved before anything of the earlier
         // outcome is said (a row opened within ms of an early refusal finds it still running); null when it cannot be
         // (Resolved).
-        var plugins = Resolved(o.Plugins, until, null);
+        var plugins = await Resolved(o.Plugins, until, null);
         bool moved = false;
         var what = plugins is { } p && p.Changed() ? "a plugin file of the load order"
                  // T2b (RT2-1): the mod list only when it is the same file (the same instance and profile) and it changed;
@@ -240,21 +249,20 @@ internal sealed class RecheckOutcomes
         return $"The re-check of {of} run earlier is out of date: {what} changed since it started; scan again to confirm.";
     }
 
-    /// <summary>T4-3, T4-1: how long a landing waits, on the window's thread, for what it must know before it says an
-    /// earlier outcome: the read of the patch file's bytes it starts on the pool, then the read of the load order's plugin
-    /// files that started with the re-check (also on the pool, and almost always ended long before a row is opened again).
-    /// One limit for both.</summary>
+    /// <summary>T4-3, T4-1: how long a landing waits for what it must know before it says an earlier outcome: the read of
+    /// the patch file's bytes it starts on the pool, then the read of the load order's plugin files that started with the
+    /// re-check (also on the pool, and almost always ended long before a row is opened again). One limit for both. T5-1:
+    /// the landing awaits them, so the window's thread is not held meanwhile.</summary>
     internal static readonly TimeSpan EvidenceWait = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>T4-3: what <paramref name="read"/> answers, waited for until <paramref name="until"/>
+    /// <summary>T4-3: what <paramref name="read"/> answers, awaited (T5-1) until <paramref name="until"/>
     /// (<see cref="Environment.TickCount64"/>) at most; <paramref name="otherwise"/> when it has not ended by then or
-    /// failed. The wait has a limit, so the window never hangs on a read that does not end, and a wait with a limit never
-    /// runs the read on the waiting thread.</summary>
-    static T Resolved<T>(Task<T> read, long until, T otherwise)
+    /// failed. The limit keeps a landing from waiting for ever on a read that does not end.</summary>
+    static async Task<T> Resolved<T>(Task<T> read, long until, T otherwise)
     {
         var left = TimeSpan.FromMilliseconds(Math.Max(0, until - Environment.TickCount64));
-        try { return read.Wait(left) ? read.Result : otherwise; }
-        catch (AggregateException) { return otherwise; }
+        try { return await read.WaitAsync(left); }
+        catch (Exception) { return otherwise; }   // past the limit (a TimeoutException), or the read's own failure
     }
 
     static bool Same(string? a, string? b) =>

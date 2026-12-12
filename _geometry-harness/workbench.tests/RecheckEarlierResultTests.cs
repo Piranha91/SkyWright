@@ -82,7 +82,9 @@ public sealed class RecheckEarlierResultTests
         finally { foreach (var e in lab.Release.Values) e.Dispose(); }
     }
 
-    static string Open(RankedRow r) { Shell.OpenRow(r); return Shell.BannerText; }
+    /// <summary>Opens <paramref name="r"/> and returns the banner once its landing has said its re-check words, if any
+    /// (T5-1: the landing says them when its reads have ended, <see cref="Shell.LandingSaid"/>).</summary>
+    static async Task<string> Open(RankedRow r) { Shell.OpenRow(r); await Shell.LandingSaid; return Shell.BannerText; }
 
     /// <summary>Test 1 (red before M5d) and test 5 (shown once): A, B, A again while A's re-check runs, released resolved;
     /// the second landing of A says nothing of it (M5's gate). Then B: nothing of it. Then A: the earlier-result sentence,
@@ -92,12 +94,12 @@ public sealed class RecheckEarlierResultTests
     {
         var (landA, a2, b, a3, a4) = await InLab("m5d1", async l =>
         {
-            var landA = Open(l.A);
+            var landA = await Open(l.A);
             var t = l.H.StartRecheck("WbM5");
-            Open(l.B); var a2 = Open(l.A);
+            await Open(l.B); var a2 = await Open(l.A);
             l.Let(l.A); Assert.Equal("resolved", await t);
-            var b = Open(l.B); var a3 = Open(l.A);
-            Open(l.B); var a4 = Open(l.A);
+            var b = await Open(l.B); var a3 = await Open(l.A);
+            await Open(l.B); var a4 = await Open(l.A);
             return (landA, a2, b, a3, a4);
         });
         Assert.StartsWith(LandA, landA);
@@ -116,12 +118,12 @@ public sealed class RecheckEarlierResultTests
         var (bAfter, b, a) = await InLab("m5d2", async l =>
         {
             l.Refuses.Add(l.A.Row.Identity);
-            Open(l.A);
+            await Open(l.A);
             var t = l.H.StartRecheck("WbM5");
-            Open(l.B);
+            await Open(l.B);
             l.Let(l.A); Assert.Null(await t);
             var bAfter = Shell.BannerText;
-            var b = Open(l.B); var a = Open(l.A);
+            var b = await Open(l.B); var a = await Open(l.A);
             return (bAfter, b, a);
         });
         Assert.StartsWith(LandB, bAfter);
@@ -138,13 +140,13 @@ public sealed class RecheckEarlierResultTests
     {
         var (fresh, a) = await InLab("m5d3", async l =>
         {
-            Open(l.A);
+            await Open(l.A);
             var t = l.H.StartRecheck("WbM5");
-            Open(l.B);
+            await Open(l.B);
             l.Let(l.A); await t;
             SceneDirector.Began(SceneDirector.Order!, new SceneRequest(SceneDirector.Order!, OpenCell, null, "rebuilt", ReadOnly: false), Array.Empty<string>());
             var h2 = l.NewHost();
-            return (!ReferenceEquals(h2, l.H), Open(l.A));
+            return (!ReferenceEquals(h2, l.H), await Open(l.A));
         });
         Assert.True(fresh);
         Assert.Equal("This is the result of the re-check of conflict 1 run earlier: " + Resolved, a);
@@ -157,12 +159,12 @@ public sealed class RecheckEarlierResultTests
     {
         var a = await InLab("m5d4", async l =>
         {
-            Open(l.A);
+            await Open(l.A);
             var t = l.H.StartRecheck("WbM5");
-            Open(l.B);
+            await Open(l.B);
             l.Let(l.A); await t;
             File.WriteAllBytes(l.Patch, new byte[] { 1, 2, 3 });
-            return Open(l.A);
+            return await Open(l.A);
         });
         Assert.Equal("The re-check of conflict 1 run earlier is out of date: the patch file is still there but its contents changed since it started; scan again to confirm.", a);
         Assert.DoesNotContain("resolved", a, StringComparison.Ordinal);
@@ -179,14 +181,14 @@ public sealed class RecheckEarlierResultTests
         var (b, a) = await InLab(bFirst ? "m5d6b" : "m5d6a", async l =>
         {
             l.Refuses.Add(l.B.Row.Identity);
-            Open(l.A);
+            await Open(l.A);
             var ta = l.H.StartRecheck("WbM5");
-            Open(l.B);
+            await Open(l.B);
             var tb = l.H.StartRecheck("WbM5");
-            Open(l.A);
+            await Open(l.A);
             if (bFirst) { l.Let(l.B); Assert.Null(await tb); l.Let(l.A); Assert.Equal("resolved", await ta); }
             else { l.Let(l.A); Assert.Equal("resolved", await ta); l.Let(l.B); Assert.Null(await tb); }
-            return (Open(l.B), Open(l.A));
+            return (await Open(l.B), await Open(l.A));
         });
         Assert.Equal("This is the result of the re-check of conflict 2 run earlier: re-check refused: " + Refusal, b);
         Assert.Equal("This is the result of the re-check of conflict 1 run earlier: " + Resolved, a);
@@ -199,12 +201,12 @@ public sealed class RecheckEarlierResultTests
     {
         var (landA, ended, a) = await InLab("m5d7", async l =>
         {
-            var landA = Open(l.A);
+            var landA = await Open(l.A);
             var t = l.H.StartRecheck("WbM5");
             l.Let(l.A); await t;
             var ended = Shell.BannerText;
-            Open(l.B);
-            return (landA, ended, Open(l.A));
+            await Open(l.B);
+            return (landA, ended, await Open(l.A));
         });
         Assert.Equal(Resolved, ended);
         Assert.StartsWith(LandA, landA);

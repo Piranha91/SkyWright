@@ -115,18 +115,23 @@ public sealed class RecheckEvidenceTests
         finally { foreach (var e in lab.Release.Values) e.Dispose(); }
     }
 
-    static string Open(RankedRow r) { Shell.OpenRow(r); return Shell.BannerText; }
+    /// <summary>T5-1: the landing's re-check words, which it says once its reads have ended (the window's thread does not
+    /// wait for them): ended when the last landing has said them or been dropped.</summary>
+    static Task LandingSaid() => Shell.LandingSaid;
+
+    /// <summary>Opens <paramref name="r"/> and returns the banner once its landing has said its re-check words, if any.</summary>
+    static async Task<string> Open(RankedRow r) { Shell.OpenRow(r); await LandingSaid(); return Shell.BannerText; }
 
     /// <summary>A's re-check ends resolved while B (same cell) is shown; then <paramref name="change"/> happens; then A is
     /// opened. Returns A's banner.</summary>
     static Task<string> AfterAChange(string tag, Action<Lab> change) => InLab(tag, OpenCell, async l =>
     {
-        Open(l.A);
+        await Open(l.A);
         var t = l.H.StartRecheck("WbM5");
-        Open(l.B);
+        await Open(l.B);
         l.Let(l.A); Assert.Equal("resolved", await t);
         change(l);
-        return Open(l.A);
+        return await Open(l.A);
     });
 
     /// <summary>M5e-1a (RM5d-1, red before: the stale verdict is shown): after A's resolved re-check ended off-screen, one
@@ -207,15 +212,15 @@ public sealed class RecheckEvidenceTests
         {
             var patch = Path.Combine(l.Root, "out", "SkyWright - WbM5", "WbM5.esp");
             Assert.True(File.Exists(patch), $"{patch} is not the test's patch");
-            Open(l.A);
+            await Open(l.A);
             var t = l.H.StartRecheck("WbM5");
-            Open(l.B);
+            await Open(l.B);
             l.Let(l.A); Assert.Equal("resolved", await t);
             var before = File.ReadAllBytes(patch);
             var output2 = Path.Combine(l.Root, "out-2"); Directory.CreateDirectory(output2);
             var target = WorkbenchHost.ManualTarget!;
             WorkbenchHost.ManualTarget = new WriteTarget(target.Instance, target.Profile, target.DataDir, output2);
-            var a = Open(l.A);
+            var a = await Open(l.A);
             return (a, before, File.ReadAllBytes(patch), patch, Directory.GetFiles(l.Root, "WbM5.esp", SearchOption.AllDirectories));
         });
         Assert.Equal("The re-check of conflict 1 run earlier is out of date: the profile, the Output Folder or the open results changed since it started; scan again to confirm.", a);
@@ -281,12 +286,12 @@ public sealed class RecheckEvidenceTests
         var patch = Path.Combine(l.Root, "out", "SkyWright - WbM5", "WbM5.esp");
         Assert.True(File.Exists(patch), $"{patch} is not the test's patch");
         File.Delete(patch);
-        Open(l.A);
+        await Open(l.A);
         SceneDirector.Began(SceneDirector.Order!, new SceneRequest(SceneDirector.Order!, OpenCell, null, "rebuilt", ReadOnly: false), Array.Empty<string>());
         l.NewHost(OpenCell);
         Assert.Null(await l.H.StartRecheck("WbM5"));
         change(l, patch);
-        return (l.H.RecheckRefusal, Path.Combine(l.Root, "out"), Open(l.A));
+        return (l.H.RecheckRefusal, Path.Combine(l.Root, "out"), await Open(l.A));
     });
 
     static string NoPatchRefusal(string output) =>
@@ -340,12 +345,12 @@ public sealed class RecheckEvidenceTests
     /// things are, not yet said), but made by the test, so that the read of the load order's plugin files that starts with
     /// a re-check is the test's own <paramref name="plugins"/>: nothing in the app can hold that read back. B is the row
     /// shown; then A is opened through the real landing. Returns A's banner.</summary>
-    static Task<string> AfterAKeptRefusal(string tag, Func<Lab, Task<RecheckPlugins?>> plugins) => InLab(tag, OpenCell, l =>
+    static Task<string> AfterAKeptRefusal(string tag, Func<Lab, Task<RecheckPlugins?>> plugins) => InLab(tag, OpenCell, async l =>
     {
-        Open(l.A); Open(l.B);
+        await Open(l.A); await Open(l.B);
         Shell.Rechecks.Keep(new RecheckOutcome(l.A.Row.Identity, "conflict 1", "WbM5.esp", null, KeptRefusal, "re-check refused: " + KeptRefusal,
                                                l.H.RecheckStampNow("WbM5.esp"), plugins(l), false));
-        return Task.FromResult(Open(l.A));
+        return await Open(l.A);
     });
 
     static RecheckPlugins PluginsNow()
@@ -413,12 +418,12 @@ public sealed class RecheckEvidenceTests
         var patch = Path.Combine(l.Root, "out", "SkyWright - WbM5", "WbM5.esp");
         Assert.True(File.Exists(patch), $"{patch} is not the test's patch");
         File.WriteAllBytes(patch, new byte[] { 1, 2, 3, 4 });
-        Open(l.A);
+        await Open(l.A);
         var t = l.H.StartRecheck("WbM5");
-        Open(l.B);
+        await Open(l.B);
         l.Let(l.A); Assert.Equal("resolved", await t);
         using var held = change(l, patch, File.GetLastWriteTimeUtc(patch));
-        return Open(l.A);
+        return await Open(l.A);
     });
 
     /// <summary>T4-1a (Codex C20, red before: the patch had its size and write time, so the earlier verdict was said): after
@@ -504,6 +509,87 @@ public sealed class RecheckEvidenceTests
         Assert.Equal(PatchUnknown, a);
     }
 
+    /// <summary>T5-1: an outcome of A kept by the test as <see cref="AfterAKeptRefusal"/> keeps it (B is the row shown), with
+    /// <paramref name="plugins"/> as the read of the load order's plugin files and, when given, <paramref name="patchAt"/>
+    /// as the read of the patch's bytes that started with the re-check. The test holds either read open: nothing in the app
+    /// can.</summary>
+    static async Task KeepARefusal(Lab l, Task<RecheckPlugins?> plugins, Task<string?>? patchAt = null)
+    {
+        await Open(l.A); await Open(l.B);
+        Shell.Rechecks.Keep(new RecheckOutcome(l.A.Row.Identity, "conflict 1", "WbM5.esp", null, KeptRefusal, "re-check refused: " + KeptRefusal,
+                                               l.H.RecheckStampNow("WbM5.esp"), plugins, false) { PatchAt = patchAt });
+    }
+
+    /// <summary>T5-1a (red before: the window's thread stood still for the half second, so the other work had not run and
+    /// the read it ends was not ended: "is not shown … could not tell whether a plugin file …"): the read of the plugin
+    /// files is held open, and other work is queued for the window's thread before A is opened; that work is what ends the
+    /// read. The landing waits without holding the window's thread, so the other work runs, the read ends within the
+    /// limit, and the kept refusal is said. What stands in: the kept outcome is the test's (<see cref="KeepARefusal"/>),
+    /// and the other work is a call queued on the thread's dispatcher, where the app's is a repaint or a click.</summary>
+    [Fact]
+    public async Task T5_1a_the_windows_thread_runs_other_work_while_a_landing_waits_for_a_read()
+    {
+        var (ran, a) = await InLab("t51a", OpenCell, async l =>
+        {
+            var read = new TaskCompletionSource<RecheckPlugins?>();
+            await KeepARefusal(l, read.Task);
+            var plugins = PluginsNow();
+            bool ran = false;
+            _ = System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(() => { ran = true; read.SetResult(plugins); });
+            Shell.OpenRow(l.A);
+            await LandingSaid();
+            return (ran, Shell.BannerText);
+        });
+        Assert.Equal((true, "This is the result of the re-check of conflict 1 run earlier: re-check refused: the t4-3 run refused."), (ran, a));
+    }
+
+    /// <summary>T5-1b (red before, at the last line: the landing could not be overtaken, it stood still for the half second,
+    /// said "is not shown …" and so used the outcome up before B was opened): A is opened while the read of the plugin
+    /// files is held open; B is opened while A's landing waits; then the read ends. The newer open keeps the banner: A's
+    /// landing says nothing over B's. Nothing was said of A's outcome, so it is still A's to hear: A's next open says it.</summary>
+    [Fact]
+    public async Task T5_1b_a_newer_open_while_a_landing_waits_keeps_the_banner_and_the_outcome_is_said_at_the_rows_next_open()
+    {
+        var (b, after, a) = await InLab("t51b", OpenCell, async l =>
+        {
+            var read = new TaskCompletionSource<RecheckPlugins?>();
+            await KeepARefusal(l, read.Task);
+            var plugins = PluginsNow();
+            Shell.OpenRow(l.A);                                       // A's landing waits for the read
+            var landingA = LandingSaid();
+            Shell.OpenRow(l.B);                                       // a newer open, while it waits
+            var b = Shell.BannerText;
+            read.SetResult(plugins);                                  // the read ends: A's landing goes on, and finds B opened
+            await landingA;
+            var after = Shell.BannerText;
+            return (b, after, await Open(l.A));
+        });
+        Assert.StartsWith("000997:HcWiBase.esm is not drawn here.", b);
+        Assert.Equal(b, after);
+        Assert.Equal("This is the result of the re-check of conflict 1 run earlier: re-check refused: the t4-3 run refused.", a);
+    }
+
+    /// <summary>T5-1c (red before, at the first line: the window's thread stood still until the sentence was said, so the
+    /// other work had not run; the sentence itself is the same before and after): the read of the patch's bytes that
+    /// started with the re-check never ends, so the landing's own read of the patch does not end within the limit. Other
+    /// work queued for the window's thread before A is opened notes the banner it finds: A's own landing, no verdict.
+    /// After the limit the banner says SkyWright could not tell, and asks for a scan.</summary>
+    [Fact]
+    public async Task T5_1c_a_patch_read_past_the_limit_says_scan_again_and_no_verdict_is_shown_meanwhile()
+    {
+        var (meanwhile, a) = await InLab("t51c", OpenCell, async l =>
+        {
+            await KeepARefusal(l, Task.FromResult<RecheckPlugins?>(PluginsNow()), new TaskCompletionSource<string?>().Task);
+            string? meanwhile = null;
+            _ = System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(() => { meanwhile = Shell.BannerText; });
+            Shell.OpenRow(l.A);
+            await LandingSaid();
+            return (meanwhile, Shell.BannerText);
+        });
+        Assert.StartsWith("000999:HcWiBase.esm is not drawn here.", meanwhile);
+        Assert.Equal("The re-check of conflict 1 run earlier is not shown: SkyWright could not tell whether the patch file changed since it started; scan again to confirm.", a);
+    }
+
     /// <summary>M5e-1c (control, green before and after): nothing changed after A's re-check ended off-screen, so A's next
     /// open says the earlier result.</summary>
     [Fact]
@@ -516,12 +602,13 @@ public sealed class RecheckEvidenceTests
     /// <summary>Opens <paramref name="r"/>, which is in another cell than the scene shown: the real switch route (the scene
     /// is rebuilt, which empties <see cref="Shell.CurrentRow"/>), then the new scene lands it. Returns why the director
     /// rebuilt and the landing's banner.</summary>
-    static (string? Rebuilt, string Banner) OpenAcross(Lab l, RankedRow r)
+    static async Task<(string? Rebuilt, string Banner)> OpenAcross(Lab l, RankedRow r)
     {
         Shell.OpenRow(r);
         var why = SceneDirector.LastRebuildWhy;
         Assert.True(Shell.PendingLand == r.Row.RefKey, $"opening {r.Row.Identity} queued the landing {Shell.PendingLand ?? "nothing"}");
         l.LandScene(r.Row.Cell!);
+        await LandingSaid();
         return (why, Shell.BannerText);
     }
 
@@ -534,11 +621,11 @@ public sealed class RecheckEvidenceTests
     {
         var (toB, bannerB, toA, a) = await InLab("m5e2", OtherCell, async l =>
         {
-            Open(l.A);
+            await Open(l.A);
             var t = l.H.StartRecheck("WbM5");
-            var (toB, bannerB) = OpenAcross(l, l.B);
+            var (toB, bannerB) = await OpenAcross(l, l.B);
             l.Let(l.A); Assert.Equal("resolved", await t);
-            var (toA, a) = OpenAcross(l, l.A);
+            var (toA, a) = await OpenAcross(l, l.A);
             return (toB, bannerB, toA, a);
         });
         Assert.Equal($"cell {OtherCell} is not among the cells this scene drew", toB);
@@ -556,9 +643,9 @@ public sealed class RecheckEvidenceTests
         var (status, rowA) = await InLab("m5e3", OpenCell, async l =>
         {
             l.Refuses.Add(l.A.Row.Identity);
-            Open(l.A);
+            await Open(l.A);
             var ta = l.H.StartRecheck("WbM5");
-            Open(l.B);
+            await Open(l.B);
             var tb = l.H.StartRecheck("WbM5");
             l.Let(l.A); Assert.Null(await ta);
             var status = l.H.StatusText.Split('\n')[0];

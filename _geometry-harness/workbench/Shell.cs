@@ -719,23 +719,39 @@ internal static class Shell
     internal static readonly RecheckOutcomes Rechecks = new();
 
     /// <summary>M5d: a landing ended on <paramref name="h"/>: when it is the landing of a row's own open, say that row's
-    /// re-check outcome the banner has not shown (<see cref="RecheckOutcomes.Landed"/>) on the banner, over the landing's.
+    /// re-check outcome the banner has not shown (<see cref="RecheckOutcomes.Sentence"/>) on the banner, over the landing's.
     /// M5e (RM5d-2): the row is the one the open's own <paramref name="ticket"/> names (T1, RCT-2: carried from the click
     /// through any scene rebuild), not <see cref="CurrentRow"/>, which a scene rebuild (a row in another cell) empties; its
-    /// number is the one the list shows now.</summary>
+    /// number is the one the list shows now. T5-1: the sentence is said once the reads it rests on have ended, and the
+    /// window's thread is not held while they run (<see cref="LandingSaid"/>); the banner shows the landing's own words
+    /// until then.</summary>
     internal static void Landed(WorkbenchHost h, OpenTicket ticket)
     {
         if (ticket.Row is not { } row) return;
         ticket.Row = null;
         if (!ticket.IsCurrent) return;
-        // M5e: the evidence is read (the patch, the mod list, the order's plugin files: a few ms for hundreds of plugins) only
-        // for an outcome not yet said, so a landing of a row said before reads nothing
+        // M5e: the evidence is read (the patch, the mod list, the order's plugin files) only for an outcome not yet said,
+        // so a landing of a row said before reads nothing
         if (Rechecks.Of(row) is not { Shown: false } o) return;
         int? rank = Ranked.FirstOrDefault(r => r.Row.Identity == row)?.Rank
                     ?? (CurrentRow is { } cr && cr.Row.Identity == row ? cr.Rank : null);
         var of = rank is { } n ? $"conflict {n}" : o.Of ?? "this conflict";
-        if (Rechecks.Landed(row, of, h.RecheckStampNow(o.Plugin)) is { } said) SetBanner(said);
+        LandingSaid = SayOnceRead(RecheckOutcomes.Sentence(o, of, h.RecheckStampNow(o.Plugin)));
+
+        async Task SayOnceRead(Task<string> sentence)
+        {
+            var said = await sentence;
+            // T5-1: the window's thread ran other work while the reads were awaited, so the open's own ticket is asked
+            // again before anything is said: a newer open keeps the banner, and so does another scene shown since. Only
+            // a sentence that is said counts the outcome as shown; one not said stays for the row's next opening.
+            if (ticket.IsCurrent && ReferenceEquals(Current, h) && Rechecks.Said(o)) SetBanner(said);
+        }
     }
+
+    /// <summary>T5-1: the last landing's re-check words (<see cref="Landed"/>): ended once that landing has said them on
+    /// the banner or has been dropped for a newer open. Nothing in the window waits for it; a test awaits it before it
+    /// reads the banner.</summary>
+    internal static Task LandingSaid { get; private set; } = Task.CompletedTask;
 
     /// <summary>The MCP state tools' server, when <c>WB_MCP_PORT</c> asks for one (DESIGN.md section 7).</summary>
     internal static StateServer? Server;
