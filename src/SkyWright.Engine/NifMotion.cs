@@ -84,6 +84,7 @@ internal sealed class WindowSource(MotionSource inner, float t0, float t1) : Mot
     public override NodeXf Local(string node, NodeXf stored, float t) => inner.Local(node, stored, t);
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float a, float b) => inner.Bound(node, stored, a, b);
     public override IEnumerable<float> KeyTimes() => inner.KeyTimes().Where(t => t >= t0 && t <= t1);
+    public override bool HoldsExactly(string node, NodeXf stored) => inner.HoldsExactly(node, stored);
 }
 
 internal abstract class MotionSource
@@ -95,6 +96,13 @@ internal abstract class MotionSource
     public abstract (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1);
     /// <summary>Times a sampler must include (keys / knots) inside the animation's span.</summary>
     public abstract IEnumerable<float> KeyTimes();
+    /// <summary>Whether the source's own data proves it keeps <paramref name="node"/> at exactly <paramref name="stored"/> (the same
+    /// translation, scale and rotation matrix, number for number) at every time. Not a tolerance and not a sampled check: a source
+    /// that cannot prove it answers false, and its node is then swept at its real pose. A local that is only near the stored one
+    /// is a different pose: a small turn on a link is a large move at the end of a long arm below it (0.000008 rad is 0.033 u at
+    /// 4,096 u).</summary>
+    public virtual bool HoldsExactly(string node, NodeXf stored) => false;
+    protected static bool Same(NodeXf a, NodeXf b) => a.T == b.T && a.S == b.S && a.R == b.R;
 }
 
 /// <summary>NIF keyframe data driving nodes (a sequence's controlled blocks or one direct controller).</summary>
@@ -120,6 +128,34 @@ internal sealed class NifKeySource : MotionSource
     }
 
     public override NodeXf Local(string node, NodeXf stored, float t) => Data.TryGetValue(node, out var kd) ? Eval(kd, stored, t) : stored;
+
+    /// <summary>Each channel, as Eval reads it, has no key (Eval returns the stored component itself) or only keys of one value,
+    /// interpolated LINEAR or CONST (any value between equal keys is that value), and that value is the stored component.</summary>
+    public override bool HoldsExactly(string node, NodeXf stored)
+    {
+        if (!Data.TryGetValue(node, out var kd)) return true;
+        static bool Flat(KeyType type) => type is KeyType.LINEAR_KEY or KeyType.CONST_KEY;
+        if (kd.RotationType == KeyType.XYZ_ROTATION_KEY && kd.XYZRotations is { } xyz)
+        {
+            var ax = new float[3];
+            for (int i = 0; i < 3; i++)
+                if (xyz.Length > i && xyz[i] is KeyGroup<float> g && Has(g))
+                {
+                    ax[i] = g.Keys![0].Value;
+                    if (!Flat(g.Interpolation) || g.Keys.Any(k => k.Value != ax[i])) return false;
+                }
+            if (NifMotionKeys.XyzRows(ax[0], ax[1], ax[2]) != stored.R) return false;
+        }
+        else if (kd.QuaternionKeys is { Count: > 0 } qk)
+        {
+            var q = qk[0].Value;
+            if (kd.RotationType != KeyType.LINEAR_KEY || qk.Any(k => k.Value != q)) return false;
+            if (NifMotionKeys.QuaternionRows(Quaternion.Normalize(NifMotionKeys.FromNifly(q))) != stored.R) return false;
+        }
+        if (Has(kd.Translations) && (!Flat(kd.Translations.Interpolation) || kd.Translations.Keys!.Any(k => k.Value != stored.T))) return false;
+        if (Has(kd.Scales) && (!Flat(kd.Scales.Interpolation) || kd.Scales.Keys!.Any(k => k.Value != stored.S))) return false;
+        return true;
+    }
 
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1)
     {
@@ -251,6 +287,8 @@ internal sealed class RefPoseSource : MotionSource
         Pose.TryGetValue(node, out var s) ? HavokBonePose.Local(s, stored) : stored;
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1) => (0, 0, 0);
     public override IEnumerable<float> KeyTimes() => new[] { 0f };
+    /// <summary>One pose for all time: held exactly when that pose is the stored local, number for number.</summary>
+    public override bool HoldsExactly(string node, NodeXf stored) => Same(Local(node, stored, 0), stored);
 }
 
 /// <summary>Everything parsed once per mesh: shapes, vertices, triangles, materials, skins, and the animation sources.</summary>

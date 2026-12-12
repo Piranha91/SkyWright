@@ -13,30 +13,16 @@ public static partial class NifMotion
     /// moves between consecutive samples (per link: translation bound plus the chord of the angle bound times the link's largest scale
     /// plus the scale change, each times the largest distance below that link, scaled by the links above). Null when no source moves the chain, when the graph
     /// blends several such sources (single-source samples would miss the blends), or the node is absent.</summary>
-    /// <summary>Whether <paramref name="src"/> holds every link of <paramref name="links"/> it drives at the link's stored local (1e-4 u,
-    /// 1e-5 rad, 1e-6 scale) at every key time, both span ends and 63 uniform samples, with zero certified motion between consecutive
-    /// samples.</summary>
+    /// <summary>Whether <paramref name="src"/> provably holds every link of <paramref name="links"/> it drives at exactly the link's
+    /// stored local at every time (MotionSource.HoldsExactly, each source's own proof; no tolerance). A chain that is only near its
+    /// stored pose is swept at its real pose like any other (Codex batch 3, C17).</summary>
     static bool ChainHoldsStored(MotionRig rig, MotionSource src, IReadOnlyList<NiflySharp.Blocks.NiAVObject> links)
     {
-        float a = src.Animation.Start, b = src.Animation.End;
-        var ts = src.KeyTimes().Where(x => x >= a && x <= b).Append(a).Append(b).Concat(b > a ? Enumerable.Range(1, 63).Select(k => a + (b - a) * k / 64f) : Array.Empty<float>()).Distinct().OrderBy(x => x).ToList();
         foreach (var link in links)
         {
             var nm = link.Name?.String;
             if (nm is null || !src.Nodes.Contains(nm)) continue;
-            var st = rig.Stored(link, false);
-            var q0 = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(st.R));
-            for (int k = 0; k < ts.Count; k++)
-            {
-                var l = src.Local(nm, st, ts[k]);
-                if (Vector3.Distance(l.T, st.T) > 1e-4f || Math.Abs(l.S - st.S) > 1e-6f
-                    || HavokClip.AngleBetween(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(l.R)), q0) > 1e-5f) return false;
-                if (k + 1 < ts.Count)
-                {
-                    var bd = src.Bound(nm, st, ts[k], ts[k + 1]);
-                    if (bd.T > 1e-4f || bd.A > 1e-5f || Math.Abs(bd.S) > 1e-6f) return false;
-                }
-            }
+            if (!src.HoldsExactly(nm, rig.Stored(link, false))) return false;
         }
         return true;
     }
@@ -70,9 +56,8 @@ public static partial class NifMotion
         }
         if (srcs.All(src => ChainHoldsStored(rig, src, links)))
         {
-            // Part 3b round 2: every source driving the chain holds each link at its stored local at every key time, span end and
-            // uniform sample, with no certified motion between them: the chain does not move under any source or any blend of them
-            // (a blend of equal poses is that pose)
+            // Part 3b round 2: every source driving the chain provably holds each link at exactly its stored local: the chain does
+            // not move under any source or any blend of them (a blend of equal poses is that pose)
             var m0 = rig.Model(node, null, 0, false);
             return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S));
         }

@@ -124,7 +124,10 @@ public static class MeshReach
     // reach_region_v23 (2026-12-11): a clip whose scale on a bone changes while it plays, and a graph-driven bone whose NIF node
     // has its own scale other than 1, refuse the reading (nif_motion_v10).
     // reach_region_v24 (2026-12-11): a node scale within float rounding of 1 does not refuse the reading (nif_motion_v11).
-    public const string PolicyVersion = "reach_region_v24";
+    // reach_region_v25 (2026-12-11): a node a source moves counts as still for the particle and emitter rules only when every
+    // source provably holds its chain at exactly the stored pose (MotionSource.HoldsExactly); a chain only near its stored pose
+    // (it was taken as stored within 1e-4 u, 1e-5 rad and 1e-6 scale) is swept at its real pose.
+    public const string PolicyVersion = "reach_region_v25";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
@@ -689,6 +692,7 @@ public static class MeshReach
         public override NodeXf Local(string node, NodeXf stored, float t) => locals.TryGetValue(node, out var l) ? new NodeXf(l.R, l.S, l.T) : stored;
         public override (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1) => (0, 0, 0);
         public override IEnumerable<float> KeyTimes() => Array.Empty<float>();
+        public override bool HoldsExactly(string node, NodeXf stored) => Same(Local(node, stored, 0), stored);
     }
 
     /// <summary>A model-less reference's primitive box (half extents in the reference frame). <paramref name="solidLayer"/>:

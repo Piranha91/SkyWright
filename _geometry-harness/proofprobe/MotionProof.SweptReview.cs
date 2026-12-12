@@ -1982,6 +1982,66 @@ static partial class MotionProof
             return (r.Status == "uncertified" && part is not null && S12B(part.Box) == "(-21.226726531982422, -21.226726531982422, -20.812511444091797)..(21.226726531982422, 21.226726531982422, 20.812511444091797)", detail);
         });
 
+        // Codex batch 3, C17 (chunk S15, 2026-12-11): a particle could be born outside its reported reach. NifMotion.NodeSweep took
+        // a chain every source holds within 1e-4 u, 1e-5 rad and 1e-6 scale of its stored pose as the stored pose with no allowance,
+        // and ParticleReach then dropped the node from the moving set; a turn of 0.000008 rad on a parent is 0.032768 u at the end
+        // of a 4,096 u arm. Fixture (Codex's, exercise4.py): ChainNif's root -> N1 -> N2 with N2 at (4096, 0, 0) in N1; a quad of
+        // half 0.001 on N1; Sparks on N2, world space, its sphere emitter on N2 with emitter radius, initial particle radius and
+        // speed all 0.001 (life span 1); one reference-pose state whose skeleton turns N1 by the angle about Z. Entered through
+        // NifMotion.Read and NifMotion.NodeLocal (the posed birth centre) and MeshReach.OfModel and MeshReach.Meets under the reach
+        // rules the detectors pass (the detector's answer). The particle part's half per axis is the emitter's 0.001 plus the travel
+        // 0.001 x 1 + 0.001 sqrt 2 = 0.002414214, 0.003414214 in all.
+        (byte[] Nif, Func<string, byte[]?> Read) S15Arm(string name, float angle)
+        {
+            var file = Load(S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", MrQuadX(0, -0.001f, 0.001f, -0.001f, 0.001f), false)], [], n2Translation: new Vector3(4096, 0, 0)), "N2"));
+            var emitter = file.Blocks.OfType<NiPSysSphereEmitter>().Single();
+            emitter.Speed = emitter.InitialRadius = emitter.Radius = 0.001f;
+            var read = Files(GraphFiles(name, [new FxState("Idle", "reference", [])], skeleton: [("N1", Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle), Vector3.Zero)]));
+            return (Save(file, "S15 small world-space emitter"), read);
+        }
+        // 1a: the turn 0.000008 rad. The posed birth centre is (4096, 4096 x 0.000008, 0) = (4096, 0.032768, 0); the partner, a cube
+        // of half 0.001 there (y 0.031768..0.033768), holds it. Expected, literally: the centre within 1e-6 of (4096, 0.032768, 0),
+        // and met, uncertified. On the tree before: the centre as expected and "does not meet" (the part ended at y 0.003414214).
+        Case(check, "S15-1a a parent turned 0.000008 rad under a 4,096 u arm: birth centre (4096, 0.032768, 0), the partner there is met", () =>
+        {
+            var (nif, read) = S15Arm("S15SmallTurn", 0.000008f);
+            var model = NifMotion.Read(nif, read, options: new MotionReadOptions(Graph: new GraphOptions(true, true, true, ClipNames: true, Blend: true)));
+            var xf = NifMotion.NodeLocal(nif, model, model.Animations.First().Id, "N1", 0, read);
+            var centre = Vector3.Transform(Vector3.UnitX * 4096f * xf.Scale, xf.Rotation) + xf.Translation;
+            var (meets, r, detail) = S12Reach(nif, read, S12Cube(4096f, 0.032768f, 0, 0.001f));
+            return (Vector3.Distance(centre, new Vector3(4096f, 0.032768f, 0)) <= 1e-6f && meets && r.Status == "uncertified",
+                    $"posed birth centre ({F(centre.X)}, {F(centre.Y)}, {F(centre.Z)}); {detail}");
+        });
+        // 1b (control, green before and after): the same fixture and the mirrored partner at y -0.032768, which no particle reaches
+        // (the part spans y -0.003414214 at the stored pose to 0.032768 + 0.003414214 at the posed one). Expected, literally: not met.
+        Case(check, "S15-1b control: the same turn, the mirrored partner at y -0.032768: not met", () =>
+        {
+            var (nif, read) = S15Arm("S15SmallTurnMirror", 0.000008f);
+            var (meets, r, detail) = S12Reach(nif, read, S12Cube(4096f, -0.032768f, 0, 0.001f));
+            return (!meets && r.Status == "uncertified", detail);
+        });
+        // 1c (control, green before and after): the reference pose is exactly the stored one (no turn). The particle part keeps
+        // today's figures, x 4096 -+ 0.003414214 in single precision and y and z -+ 0.003414214 (Codex's kept output for the stored
+        // transform, swept4.txt), and the partner of 1a is not met. Expected, literally: the part below, not met.
+        Case(check, "S15-1c control: the reference pose exactly stored: the particle part's digits unchanged, the partner of 1a not met", () =>
+        {
+            var (nif, read) = S15Arm("S15NoTurn", 0f);
+            var (meets, r, detail) = S12Reach(nif, read, S12Cube(4096f, 0.032768f, 0, 0.001f));
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            return (!meets && r.Status == "uncertified" && part is not null
+                    && S12B(part.Box) == "(4095.99658203125, -0.003414213890209794, -0.003414213890209794)..(4096.00341796875, 0.003414213890209794, 0.003414213890209794)", detail);
+        });
+        // 1d (the positive control Codex asks for, green before and after): a fixed emitter in a moving LOCAL-space system. 5b's
+        // fixture (N1 turns 0 -> 90 deg, Sparks on N1, its emitter object N1 itself) with the World Space flag off. The emitter is
+        // fixed in the system's frame, so the local-space refusal does not apply and the model is 5b's. Expected, literally:
+        // uncertified with 5b's part.
+        Case(check, "S15-1d control: a turning local-space system whose emitter object is its own node: modelled, 5b's digits", () =>
+        {
+            var (_, r, detail) = S12Reach(S12bSiblingNif(true, worldSpace: false), null, S12Cube(0, 50, 0, 0.5f), graph: false);
+            var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
+            return (r.Status == "uncertified" && part is not null && S12B(part.Box) == "(-21.226726531982422, -21.226726531982422, -20.812511444091797)..(21.226726531982422, 21.226726531982422, 20.812511444091797)", detail);
+        });
+
         // Review RS12-6 (chunk S12b, 2026-12-11): ParticleReach.ScaleUnknown is reached when the moving chain's scale bound is not finite.
         // Fixture: 1a's mesh, graph and clip with N1's stored scale NaN (a malformed file; the key readers refuse a non-finite key, but
         // the stored scale is not checked before the particle model reads it). Expected, literally: refused with that sentence.
