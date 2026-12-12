@@ -24,8 +24,11 @@ internal static class MotionTrials
     sealed record Plan(Setting[] Settings, Subject[] Subjects, int Repeats = 3, int Seed = 1729, bool Warmup = true);
     sealed record Prepared(Target Target, TriangleSoup Shape, string[]? Tags, string Hash, Pose Pose, string? Expected,
                            string Evidence, string? ControlAnimation = null, float? ControlTime = null);
+    // Engine counters are mutable only inside the engine. Freeze values in the
+    // receipt so deserializing a cache hit cannot silently reset them to zero.
+    sealed record Counters(int EligibleIntervals, int EndpointTests, int EndpointClears, int FallbackClips);
     sealed record Answer(string Decision, string? Reason, string? Animation, float? Time, double? Width,
-                         int Evaluations, MotionSearchStats? Stats, double? Crossing, double? Volume);
+                         int Evaluations, Counters? Stats, double? Crossing, double? Volume);
 
     static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
     static (byte[] Data, string Hash) Asset(string path, string? expected, Func<string, byte[]?> read)
@@ -153,7 +156,8 @@ internal static class MotionTrials
         var stats = new MotionSearchStats();
         var result = MemberMotion.Decide(bytes, model, Render, at, pose.Rot, pose.Scale, sweep, pred, read, stats: stats);
         return new(result.Decision, result.Reason, result.AnimationId, result.Time, double.IsFinite(result.Width) ? result.Width : null,
-            result.Evaluations, stats, capture.CrossingLower, capture.VolumeLower);
+            result.Evaluations, new Counters(stats.EligibleIntervals, stats.EndpointTests, stats.EndpointClears, stats.FallbackClips),
+            capture.CrossingLower, capture.VolumeLower);
     }
 
     static Prepared Prepare(Target t, byte[] bytes, MemberModel model, Pose pose, Func<string, byte[]?> read)

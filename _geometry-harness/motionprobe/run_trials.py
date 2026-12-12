@@ -79,7 +79,7 @@ def contact(args):
         raise RuntimeError("Contact answer changed across cache phases")
     completed = sum(a["decision"] in ("witness", "never") for a in reference.values())
     if (cold_report["cache"]["errors"] or warm_report["cache"]["errors"] or
-            warm_report["cache"]["hits"] != completed):
+            warm_report["cache"]["hits"] != completed or warm_report["cache"]["writes"]):
         raise RuntimeError("Some complete answers failed to round-trip through the cache")
     print("Identical uncached, cold and warm decisions and witness measurements.",
           warm_report["cache"], flush=True)
@@ -97,7 +97,7 @@ def reach(args):
             raise RuntimeError(f"Reach changed for {mesh}")
         cold = phases["cold"]["cache"]
         warm = phases["warm"]["cache"]
-        if cold["errors"] or warm["errors"] or warm["hits"] != cold["writes"] or warm["misses"]:
+        if cold["errors"] or warm["errors"] or cold["hits"] or not cold["writes"] or warm["hits"] != cold["writes"] or warm["misses"]:
             raise RuntimeError(f"Reach cache was incomplete for {mesh}")
         result = dict(mesh=mesh, milliseconds={k: v["milliseconds"] for k, v in phases.items()},
                       writes=cold["writes"], hits=warm["hits"], status=phases["warm"]["region"]["status"])

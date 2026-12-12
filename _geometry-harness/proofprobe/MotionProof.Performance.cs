@@ -62,6 +62,20 @@ static partial class MotionProof
             var (d, stats) = Test(arc, Cube(0.15f, 8.2f, 0.1f, 0.45f));
             return (d.Decision == "witness" && d.Time == 0.5f && stats.EligibleIntervals > 0, $"{d.Decision} at {d.Time}");
         });
+        Case(check, "motion performance: split a returning linear track at its interior key", () =>
+        {
+            var path = VG(KeyType.LINEAR_KEY, (0, Vector3.Zero), (0.25f, new Vector3(16, 0, 0)), (1, Vector3.Zero));
+            var outAndBack = Rig(Cube(0, 0, 0, 0.5f), Vector3.Zero, Xyz(NoKeys(), NoKeys(), NoKeys(), path));
+            var (d, stats) = Test(outAndBack, Cube(16.15f, 0.2f, 0.1f, 0.45f));
+            return (d.Decision == "witness" && d.Time == 0.25f && stats.EndpointTests > 0, $"{d.Decision} at {d.Time}");
+        });
+        Case(check, "motion performance: equal-time jump cannot use a continuous endpoint test", () =>
+        {
+            var path = VG(KeyType.LINEAR_KEY, (0, Vector3.Zero), (0.5f, Vector3.Zero), (0.5f, new Vector3(16, 0, 0)), (1, new Vector3(16, 0, 0)));
+            var jump = Rig(Cube(0, 0, 0, 0.5f), Vector3.Zero, Xyz(NoKeys(), NoKeys(), NoKeys(), path));
+            var (d, stats) = Test(jump, Cube(40, 0, 0, 1));
+            return (d.Decision == "never" && stats.FallbackClips == 1 && stats.EndpointTests == 0, $"{d.Decision}, {stats.FallbackClips} fallback");
+        });
         Case(check, "motion performance: full sweep preserves chronological emission and budget", () =>
         {
             var region = MemberMotion.Region(nif, model, VolumeGeometry.Render, new MemberSweep(0.01, 5));
