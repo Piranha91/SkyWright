@@ -171,6 +171,38 @@ internal static class SelfTestOcclusion
         BesideCases(Case);
         StoppedCases(Case);
         BundleCases(Case);
+        NowhereCases(Case);
+    }
+
+    /// <summary>What the scan records of a search that ended accepted and not finished (O6-4): whether it was accepted;
+    /// whether the ledger entry and the receipt hold what a continuation starts from; and whether the receipt says the
+    /// search had nowhere to look.</summary>
+    sealed record Left(bool Accepted, bool EntryContinues, bool ReceiptContinues, bool ReceiptSaysNowhere);
+
+    static void NowhereCases(Action<string, Func<string?>> Case)
+    {
+        // The executor's own RunChild, Validator and Finish on the fixture's run; the stand-in child writes the result
+        // occlprobe writes (exit 3: accepted, not finished). No probe runs.
+        Left Record(Func<OcclusionCheckReport, OcclusionCheckReport> result)
+        {
+            using var f = new Fixture(false);
+            f.Report = result(f.Report);
+            var (_, ledger, receipt) = f.Start();
+            var entry = ledger.Entry(OcclusionRun.Id, "baseline", null)!;
+            var own = PyJson.LoadEvalFile(Path.Combine(f.Root, "receipts", Ledger.Key(OcclusionRun.Id, "baseline", null) + ".json")) as PyDict ?? new PyDict();
+            return new(PyValue.Truthy(Ev.OrEmpty(receipt.Get("validation")).Get("accepted")), entry.Get(OcclusionRun.ContinuationKey) is PyDict,
+                own.Get(OcclusionRun.ContinuationKey) is PyDict, own.Get("occlusionNowhere") is true);
+        }
+        string? Differs(Left got, Left want) => got == want ? null : $"got {got}, expected {want}";
+        // occlprobe's result when the ticked mods place nothing outdoors: no pair listed, nothing saved, its own stop text
+        OcclusionCheckReport NoPairs(OcclusionCheckReport r, string stop) => r with { Stop = stop, Phase = "automatic scope", Checkpoint = null,
+            Coverage = new(false, null, 0, 0, null, false, 0, 0, 0, 0, 0) };
+        Case("occlusion: a search with nowhere to look is ended, so the scan keeps nothing to continue from and its receipt says it had nowhere to look", () =>
+            Differs(Record(r => NoPairs(r, "no exterior footprint")), new Left(true, false, false, true)));
+        Case("occlusion, control: a search that stopped before it knew where to look can be continued", () =>
+            Differs(Record(r => NoPairs(r, "time allowance reached")), new Left(true, true, true, false)));
+        Case("occlusion, control: a search that stopped before it had searched everywhere can be continued", () =>
+            Differs(Record(r => r), new Left(true, true, true, false)));
     }
 
     /// <summary>What the real bundle of the fixture's run is (O6-3): the exit codes of `finalize`, `bundle` and

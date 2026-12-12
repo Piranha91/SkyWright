@@ -403,6 +403,11 @@ result's files are missing or changed, nothing is kept: the entry is `blocked(oc
 receipt's note says so. Any other ending of a continuation (a failure of its program,
 `occlusion-inputs-changed`) is accounted as for any check, in place of the earlier receipt.
 
+**An occlusion search with nowhere to look has nothing to continue.** When the selected mods place nothing outdoors,
+the search ends accepted and not finished (exit 3) with the stop `no exterior footprint`. Searching again finds the
+same, so no `occlusionContinuation` is kept for it, and its receipt carries `occlusionNowhere: true`, which is how a
+reader tells it from a search that stopped before it had searched everywhere.
+
 Execution status (closed): `completed`, `rejected(<cause>)`, `failed`, `refused`, `skipped-user`, `held-back`,
 `skipped-budget`, `stopped(deadline)`, `blocked(<what>)`, `unsupported`, `manual`, `not-applicable`,
 `pending`, `running`, `interrupted`, `invalidated(<what>)`, `refused-reuse(<gap>)`, `reused`.

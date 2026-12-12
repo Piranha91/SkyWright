@@ -479,7 +479,10 @@ public sealed class Validator
         if (occlusionReport is not null)
         {
             validation["artifactOutputs"] = OcclusionRun.ArtifactOutputs(primary!, occlusionReport);
-            validation["occlusionPending"] = !occlusionReport.SearchFinished;
+            // a search with nowhere to look is ended: searching again finds the same, so nothing is kept to continue from,
+            // and the receipt says why its result is not a finished search (OcclusionRun.NowhereKey)
+            validation["occlusionPending"] = !occlusionReport.SearchFinished && !occlusionReport.NowhereToLook;
+            if (occlusionReport.NowhereToLook) validation[OcclusionRun.NowhereKey] = true;
         }
         // the stop is the result's first reason: the executor keeps the earlier results as the check's own (Executor.Finish)
         if (stop != null && ReferenceEquals(rej[0], stop)) validation[OcclusionRun.StoppedKey] = true;

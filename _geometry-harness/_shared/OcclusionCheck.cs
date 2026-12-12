@@ -34,6 +34,13 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
         IgnoreReadOnlyProperties = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
     public bool CanContinue => Checkpoint is not null && !SearchFinished;
+    /// <summary>The stop occlprobe writes when the ticked mods place nothing outdoors, so the search has nowhere to look
+    /// (OcclCheck.cs writes the text itself; a test of the app's finds it there).</summary>
+    internal const string NoFootprint = "no exterior footprint";
+    /// <summary>The search had nowhere to look. Its result is not a finished search, and it is not an unfinished one
+    /// either: searching again finds the same, so the controller keeps nothing to continue from and the app offers no
+    /// Continue for it.</summary>
+    public bool NowhereToLook => !SearchFinished && Stop == NoFootprint;
     public int ExitCode => SearchFinished ? 0 : 3;
     /// <summary>occlprobe's exit code for a continued check that stopped (its time, its memory limit, a stop from the
     /// keyboard) before it had its earlier results back: it wrote no result, and the earlier results stay the ones to

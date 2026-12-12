@@ -34,6 +34,12 @@ public sealed class OcclusionStoppedContinuationTests
         /// <summary>Continued, and the search refused its earlier results because they belong to other inputs (occlprobe's
         /// exit code 6, runcontrol's cause for it): the refusal's record is the check's own and nothing of it is accepted.</summary>
         ContinuationRefusedInputsChanged,
+        /// <summary>O6-4. The first search had nowhere to look (the ticked mods place nothing outdoors): an accepted result
+        /// that is not a finished search, and nothing to continue (the scan keeps no continuation for it).</summary>
+        NowhereToLook,
+        /// <summary>The first search used up its time before it knew where to look: no pair listed and nothing saved, and
+        /// the scan keeps what a continuation starts from.</summary>
+        StoppedBeforeItsScope,
     }
 
     const string InputsChangedDetail = "the load order, the mods or SkyWright itself changed since the check's earlier results, so it cannot go on from them; a new search is needed";
@@ -42,7 +48,15 @@ public sealed class OcclusionStoppedContinuationTests
 
     static async Task<Shown> Read(Left left)
     {
-        using var f = new OcclusionRowsTests.Fixture(); f.Bundle();
+        using var f = new OcclusionRowsTests.Fixture();
+        // no pair was listed and nothing was saved: occlprobe's result for a stop while it prepared, and for a scope with nothing in it
+        if (left is Left.NowhereToLook or Left.StoppedBeforeItsScope)
+        {
+            f.Report = f.Report with { Witnesses = [], UnassessedViews = [], Checkpoint = null, Phase = "automatic scope",
+                Stop = left == Left.NowhereToLook ? "no exterior footprint" : "time allowance reached", Coverage = new(false, null, 0, 0, null, false, 0, 0, 0, 0, 0) };
+            f.Write();
+        }
+        f.Bundle();
         string work = f.Root + "-work", eval = Path.Combine(work, "run", "evaluation");
         Directory.CreateDirectory(eval);
         var oldBundle = ShellCollection.Ui.Value.Invoke(() => Shell.Bundle);
@@ -70,8 +84,11 @@ public sealed class OcclusionStoppedContinuationTests
             }
             object entry = left switch
             {
-                Left.FirstStop => new { checkId = OcclusionRows.CheckId, armId = Arm, part = (string?)null, status = "completed", detector = "inconclusive",
+                Left.FirstStop or Left.StoppedBeforeItsScope => new { checkId = OcclusionRows.CheckId, armId = Arm, part = (string?)null, status = "completed", detector = "inconclusive",
                     receiptPath = $"receipts/{Key}.json", occlusionContinuation = marker },
+                // the scan keeps no continuation for a search with nowhere to look
+                Left.NowhereToLook => new { checkId = OcclusionRows.CheckId, armId = Arm, part = (string?)null, status = "completed", detector = "inconclusive",
+                    receiptPath = $"receipts/{Key}.json", occlusionContinuation = (object?)null },
                 Left.ContinuationStoppedKept => new { checkId = OcclusionRows.CheckId, armId = Arm, part = (string?)null, status = "reused", detector = "inconclusive",
                     receiptPath = $"receipts/{Key}.json", occlusionContinuation = marker,
                     detail = "the check stopped before it had its earlier results back; they are kept, and continuing the check picks them up",
@@ -127,6 +144,18 @@ public sealed class OcclusionStoppedContinuationTests
         Assert.Equal(new Shown(false, 0, "failed", $"\"{Title}\" ended with an error, so it has no result. Its program stopped with an error or left a result the scan could not accept; "
             + "its log (Details says where) holds what it printed: try \"Run only this check\", and if it fails again, send that log.", false),
             await Read(Left.ContinuationFailed));
+
+    /// <summary>O6-4: a search that had nowhere to look is ended. Its results are open with no row, and Continue is not
+    /// offered (the launcher's own <see cref="Launcher.CanContinue"/>, with this scan's results open).</summary>
+    [Fact]
+    public async Task A_search_with_nowhere_to_look_offers_no_Continue() =>
+        Assert.Equal(new Shown(false, 0, "done", null, false), await Read(Left.NowhereToLook));
+
+    /// <summary>Control: a search that used up its time before it knew where to look is not finished, and Continue is
+    /// offered: the same result but for its stop.</summary>
+    [Fact]
+    public async Task Control_a_search_that_stopped_before_it_knew_where_to_look_still_offers_Continue() =>
+        Assert.Equal(new Shown(true, 0, "done", null, true), await Read(Left.StoppedBeforeItsScope));
 
     /// <summary>O4b-1: a continuation the search refused because the load order, the mods or SkyWright changed since its
     /// earlier results says so in one sentence, with what to try; no earlier rows are shown and Continue is not offered.</summary>

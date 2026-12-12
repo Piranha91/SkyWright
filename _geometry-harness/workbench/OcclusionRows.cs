@@ -15,6 +15,15 @@ internal static class OcclusionRows
 
     internal static (List<ConflictRow> Rows, List<string> Lines, bool Pending) Read(string path, string strength)
     {
+        var (rows, lines, pending, _) = ReadSearch(path, strength);
+        return (rows, lines, pending);
+    }
+
+    /// <summary>The check's rows and lines, and how its search stands. Pending: it stopped before it had searched
+    /// everywhere, and Continue searches further. Nowhere (O6-4): it had nowhere to look (the ticked mods place nothing
+    /// outdoors), which is an end: it is not pending, since searching again finds the same.</summary>
+    internal static (List<ConflictRow> Rows, List<string> Lines, bool Pending, bool Nowhere) ReadSearch(string path, string strength)
+    {
         var report = OcclusionCheckReport.Read(path);
         var c = report.Coverage;
         var lines = new List<string>
@@ -40,7 +49,7 @@ internal static class OcclusionRows
             $"Possible visible hiding: {w.PlaneMod}'s plane {w.Plane} hides {w.ContentMod}'s object {w.Content} at saved view {w.ViewId} "
                 + $"({w.InBandPixels} in-band pixels, {w.NativePixels} native pixels); game behavior is not confirmed.",
             w.Content, w.Plane, null, w.Cell, null, null, null, null, strength, null) { Occlusion = w }).ToList();
-        return (rows, lines, !report.SearchFinished);
+        return (rows, lines, !report.SearchFinished && !report.NowhereToLook, report.NowhereToLook);
     }
 
     /// <summary>What an unfinished search says: why it stopped, in words (the probe's own stop text only when it has no plain
@@ -52,7 +61,7 @@ internal static class OcclusionRows
         : "The search stopped before it had searched everywhere: " + (Stops.TryGetValue(stop, out var why) ? why : $"it stopped early (its own words: {stop})")
           + (checkpoint ? "; Continue searches with one more allowance" : "; Continue prepares the search again");
 
-    internal const string NoFootprint = "no exterior footprint";
+    internal const string NoFootprint = OcclusionCheckReport.NoFootprint;
 
     /// <summary>The search's distance limit, with the figure from the report contract and, when the report counted
     /// them, the pairs it left out (finding 8a).</summary>

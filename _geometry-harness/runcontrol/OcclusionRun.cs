@@ -8,6 +8,10 @@ internal static class OcclusionRun
 {
     internal const string Id = "environment.occlusion";
     internal const string ContinuationKey = "occlusionContinuation";
+    /// <summary>On the receipt of a search that had nowhere to look (the ticked mods place nothing outdoors): true. Such a
+    /// result is accepted and not a finished search, and there is nothing to continue: no <see cref="ContinuationKey"/>
+    /// is kept for it, and the app reads this to say so instead of "search not finished".</summary>
+    internal const string NowhereKey = "occlusionNowhere";
     internal static bool Applies(PyDict check, PyDict adapter) => Ev.Eq(check.Get("checkId") ?? check.Get("id"), Id)
         && Ev.Eq(adapter.Get("kind"), "probe-json") && Ev.Eq(adapter.Get("exe"), "occlprobe");
 

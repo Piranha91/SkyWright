@@ -539,6 +539,7 @@ public sealed class Executor
             extra[OcclusionRun.ContinuationKey] = PyValue.Truthy(v["accepted"])
                 ? PyValue.Truthy(v.Get("occlusionPending")) ? OcclusionRun.Marker(Run, outputs.First()) : null
                 : Ledger.Entry(check["checkId"], arm["armId"], part)?.Get(OcclusionRun.ContinuationKey);
+            if (PyValue.Truthy(v["accepted"]) && PyValue.Truthy(v.Get(OcclusionRun.NowhereKey))) extra[OcclusionRun.NowhereKey] = true;
         }
         var first = rej.Count > 0 ? PyValue.Dict(rej[0]) : null;
         // a continued occlusion check that stopped before it had its earlier results back wrote nothing, and those results
