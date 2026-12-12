@@ -3805,6 +3805,60 @@ static partial class MotionProof
             var r = Four(ChainOfTwo("1", "1"), atBoth);
             return (r.Sources == "ctl:N1+N2" && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:N1+N2" && r.Contact.Time == 0f && Holds8(r.Volume), r.Detail);
         });
+
+        // ---- B5c-3 (review RB5b-1, two sequences): sequences that move different nodes of one chain are refused ----
+        // A part a stopped sequence moved is not put back where the file stores it. So when one sequence has moved a node
+        // the next one does not drive, on one chain with a node the next one does move, the two poses stand together, and
+        // no sample holds them: each sequence is swept with every node it does not drive at its stored transform.
+        // 3a. The reviewer's H1 with two sequences: "Move" holds N1 at (50, 0, 0), "Lift" holds N2 (under N1) at (0, 50, 0).
+        // After Move has played, Lift puts the cube at (50, 50, 0), where the partner is. Expected, literally: refused, rule
+        // 2's sentence naming N2 under N1. Before: sources [seq:Move, seq:Lift], never.
+        Case(check, "B5c-3a two sequences, one on a node and one on a node under it: refused with the sentence naming both nodes, not never", () =>
+        {
+            var (d, detail) = Meet(ChainOfTwo("seq", "seq"), atBoth);
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        // nodes N1 and N2 under it with the cube of half 2 on N2, and a manager's sequences
+        static byte[] SequencedChain(params (string Name, (string Node, NiTransformData Keys)[] Drives)[] seqs)
+        {
+            var f = Bare(out var root);
+            var n1 = Under(f, root, "N1"); var n2 = Under(f, n1, "N2");
+            Under(f, root, "Side");
+            n2.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 2))));
+            Manager(f, root, seqs);
+            return Save(f, "B5c sequenced chain");
+        }
+        // 3b. The shape of the vanilla secret doors: "Open" drives N1 and N2 (N1 to (50, 0, 0), N2 to (0, 50, 0)), "Close"
+        // drives N1 only (to (100, 0, 0)). After Open, Close leaves N2 where Open put it: the cube at (100, 50, 0), a pose in
+        // no sample (Open's hold it at (50, 50, 0), Close's at (100, 0, 0)). The partner, half 1, is at (100, 50, 0).
+        // Expected, literally: refused, the same sentence. Before: sources [seq:Open, seq:Close], never.
+        Case(check, "B5c-3b a sequence on two nodes of a chain and one that moves only the upper: refused with the sentence, not never", () =>
+        {
+            var nif = SequencedChain(("Open", [("N1", HoldN1()), ("N2", HoldN2())]), ("Close", [("N1", Keys01(new(100, 0, 0), new(100, 0, 0)))]));
+            var (d, detail) = Meet(nif, Cube(100, 50, 0, 1));
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        // 3c (control, green before and after, the same digits in the detail): two sequences on ONE node set. "Open" holds N1
+        // at (50, 0, 0) and N2 at (0, 50, 0); "Shut" holds both where the file stores them. Each poses both nodes whole, so
+        // each pose the game shows is one sequence's own sample: alternatives. Expected, unchanged: sources [seq:Open,
+        // seq:Shut], 4 samples, solid, a witness on seq:Open at key time 0, no visible crossing, a shared volume [8, 8].
+        Case(check, "B5c-3c control: two sequences that drive the same two nodes: answered, a witness on seq:Open, shared volume [8, 8], unchanged", () =>
+        {
+            var r = Four(SequencedChain(("Open", [("N1", HoldN1()), ("N2", HoldN2())]), ("Shut", [("N1", Keys01(default, default)), ("N2", Keys01(default, default))])), atBoth);
+            return (r.Sources == "seq:Open, seq:Shut" && r.Samples == 4 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "seq:Open" && r.Contact.Time == 0f
+                    && r.Visible.Decision == "no_visible_at_samples" && Holds8(r.Volume) && r.Detail.Contains("volume=measured [8, 8],"), r.Detail);
+        });
+        // 3d (control, green before and after): node sets that differ where nothing overlaps but a node BOTH drive. "One"
+        // drives N1 (to (50, 0, 0)) and the node "Side", which is on no chain with N1 and carries nothing; "Two" drives N1
+        // only (to (0, 50, 0)). The only node one of them alone drives, Side, shares no point with anything the other moves,
+        // and N1 is posed whole by whichever plays. Expected, unchanged: not refused, sources [seq:One, seq:Two], and the
+        // partner at One's own pose of the cube, (50, 0, 0), is a witness on seq:One at key time 0.
+        Case(check, "B5c-3d control: two sequences whose node sets differ only by a node on no chain with the other's: answered, a witness on seq:One, unchanged", () =>
+        {
+            var nif = SequencedChain(("One", [("N1", HoldN1()), ("Side", Keys01(default, default))]), ("Two", [("N1", Keys01(new(0, 50, 0), new(0, 50, 0)))]));
+            var r = Four(nif, Cube(50, 0, 0, 1));
+            return (r.Sources == "seq:One, seq:Two" && r.Contact.Decision == "witness" && r.Contact.AnimationId == "seq:One" && r.Contact.Time == 0f && Holds8(r.Volume), r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

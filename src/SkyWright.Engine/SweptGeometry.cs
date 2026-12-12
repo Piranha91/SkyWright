@@ -361,8 +361,8 @@ public static partial class SweptGeometry
     /// does not make them alternatives. They are alternatives only where each of them alone poses the part at every moment
     /// (two sequences that drive the same nodes). A sequence beside a direct controller on overlapping nodes is not: both
     /// act at once, their joint pose is in no sample, and the reader refuses the mesh before any region is built
-    /// (NifMotion.SequenceClash, rule 2; review RB5b-1, chunk B5c-2). Two sequences that move the same part through
-    /// different nodes of one chain are neither listed here nor refused yet. A behaviour graph's sources are one graph's
+    /// (NifMotion.SequenceClash, rule 2; review RB5b-1, chunk B5c-2). So does it two sequences where a node only one of
+    /// them drives overlaps a node the other drives (chunk B5c-3). A behaviour graph's sources are one graph's
     /// states, posed by MemberMotion's cells, and are not listed. Empty when nothing is swept apart.</summary>
     internal static IReadOnlyList<MotionSource> SweptApart(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry)
     {

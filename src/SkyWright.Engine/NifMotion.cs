@@ -474,7 +474,11 @@ public static partial class NifMotion
     // nif_motion_v18 (2026-12-12): a sequence beside a direct controller whose nodes' motions overlap (one node under the
     // other, the same node, or bones of one skinned shape) is refused with rule 2's sentence; the two were swept apart and a
     // place they reach together read as never reached (review RB5b-1; chunk B5c-2).
-    public const string PolicyVersion = "nif_motion_v18";
+    // nif_motion_v19 (2026-12-12): two sequences are refused with the same sentence when a node only one of them drives
+    // overlaps a node the other drives (a stopped sequence's part is not put back, so the two poses stand together in no
+    // sample); 8 vanilla meshes, two secret doors and the two Volunruud doors among them. Sequences on one node set stay
+    // answered (review RB5b-1; chunk B5c-3; the owner's ruling: refuse for now).
+    public const string PolicyVersion = "nif_motion_v19";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -959,16 +963,38 @@ public static partial class NifMotion
     /// two give together are in no sample, and a place they reach together read as never reached. The files do not say which
     /// pose of one occurs with which pose of the other, so the mesh is refused with rule 2's sentence
     /// (<see cref="ClashSentence"/>): the first such pair, sequences in file order, each one's nodes in its own order, the
-    /// controllers in file order. A sequence and a controller whose nodes do not overlap stay separate sources, swept apart.</summary>
+    /// controllers in file order. A sequence and a controller whose nodes do not overlap stay separate sources, swept apart.
+    /// AND FOR TWO SEQUENCES (chunk B5c-3, the owner's ruling of 2026-12-12: refuse for now). A part a stopped sequence
+    /// moved is not put back where the file stores it. So a node that only ONE of two sequences drives stays where that one
+    /// left it while the other plays, and where it overlaps a node the other drives, the two poses stand together in no
+    /// sample: refused with the same sentence, the first such pair of sequences in file order. Two sequences that drive the
+    /// same nodes are alternatives and stay answered: each poses every one of those nodes whole (by its keys, and for a
+    /// channel without keys by the value the reader gives it), so each pose the game shows is one sequence's own sample.
+    /// So do two whose node sets differ only by nodes that overlap nothing the other drives: the points they pose are then
+    /// disjoint, each point's place is in its own sequence's samples, and solidity across them is
+    /// <see cref="SweptGeometry.SweptApart"/>'s guard.</summary>
     static string? SequenceClash(MotionRig rig, List<DirectController> direct)
     {
         var overlap = new MotionOverlap(rig);
-        foreach (var seq in rig.Sources.Values.Where(s => s.Animation.Source == "nif-sequence"))
+        var seqs = rig.Sources.Values.Where(s => s.Animation.Source == "nif-sequence").ToList();
+        foreach (var seq in seqs)
             foreach (var name in seq.Nodes)
             {
                 if (!rig.NodeByName.TryGetValue(name, out var node)) continue;
                 foreach (var d in direct)
                     if (overlap.Between(node, d.Node) is { } how) return ClashSentence(how, node, name, d.Node, d.Name);
+            }
+        for (int i = 0; i < seqs.Count; i++)
+            for (int j = i + 1; j < seqs.Count; j++)
+            {
+                var (a, b) = (seqs[i], seqs[j]);
+                bool both(string na, string nb) => b.Nodes.Contains(na) && a.Nodes.Contains(nb);   // each of the two sequences poses both nodes
+                foreach (var na in a.Nodes)
+                    foreach (var nb in b.Nodes)
+                    {
+                        if (both(na, nb) || !rig.NodeByName.TryGetValue(na, out var x) || !rig.NodeByName.TryGetValue(nb, out var y)) continue;
+                        if (overlap.Between(x, y) is { } how) return ClashSentence(how, x, na, y, nb);
+                    }
             }
         return null;
     }
