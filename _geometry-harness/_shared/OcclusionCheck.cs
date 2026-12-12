@@ -39,6 +39,11 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
     /// keyboard) before it had its earlier results back: it wrote no result, and the earlier results stay the ones to
     /// continue from. The controller reads it to tell such a stop from a failure of the program.</summary>
     internal const int StoppedKeptExit = 4;
+    /// <summary>occlprobe's exit code for a continued check it refuses because its earlier results belong to other inputs:
+    /// the load order, the mods or SkyWright itself changed since they were made. It wrote no result, and only a new
+    /// search can go on. The controller reads it, for this check only, to tell this refusal from a failure of the
+    /// program.</summary>
+    internal const int InputsChangedExit = 6;
 
     internal static string ResolveArtifact(string report, string relative)
     {

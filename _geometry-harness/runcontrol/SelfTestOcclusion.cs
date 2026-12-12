@@ -324,6 +324,20 @@ internal static class SelfTestOcclusion
             string status = Ev.Str(ledger.Entry(OcclusionRun.Id, "baseline", null)!.Get("status"));
             return b.Runs == 1 && status == "completed" ? null : $"ran {b.Runs} time(s), is {status}, recorded log: {RecordedLog(f, b.Receipt)}";
         });
+        // O4b-1. Exit 6: occlprobe's code for a continuation it refuses because the earlier results belong to other inputs
+        // (DS52 and DS56 show the probe gives it). The line is the probe's own; the stand-in prints it, nothing here reads it.
+        Case("occlusion beside others: a continuation refused because its inputs changed is recorded so, and not run again on its own", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, _) = f.Start();
+            var b = RunBeside(f, ledger, (_, _) => (6, "occlprobe: The load order, the mods or SkyWright itself changed since this check's earlier results, so it cannot go on from them; start a new search."));
+            var entry = ledger.Entry(OcclusionRun.Id, "baseline", null)!;
+            string status = Ev.Str(entry.Get("status")), detail = Ev.Str(entry.Get("detail"));
+            var own = PyJson.LoadEvalFile(Path.Combine(f.Root, "receipts", Ledger.Key(OcclusionRun.Id, "baseline", null) + ".json")) as PyDict ?? new PyDict();
+            bool accepted = PyValue.Truthy(Ev.OrEmpty(own.Get("validation")).Get("accepted"));
+            return b.Runs == 1 && status == "rejected(occlusion-inputs-changed)" && !accepted
+                && detail == "the load order, the mods or SkyWright itself changed since the check's earlier results, so it cannot go on from them; a new search is needed" ? null
+                : $"ran {b.Runs} time(s), is {status}, the check's own record is accepted {accepted}, detail: {detail}";
+        });
     }
 
     static void ContinuationCases(Action<string, Func<string?>> Case)

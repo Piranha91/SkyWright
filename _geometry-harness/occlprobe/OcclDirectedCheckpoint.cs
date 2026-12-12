@@ -167,7 +167,7 @@ sealed class OcclDirectedCheckpoint : IDisposable
             if (!bound)
             {
                 if (entry.Kind != "binding" || entry.Value.Deserialize<OcclDirectedBinding>(Json) != expected)
-                    throw new InvalidDataException(OtherInputs);
+                    throw OcclContinuationRefused.Refusal();
                 bound = true; continue;
             }
             if (inventory.Take(entry.Kind, entry.Value, Json)) continue;

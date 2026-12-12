@@ -316,6 +316,10 @@ public sealed class Validator
         else if (legalOmission || legalPartial) { }
         else if (stoppedKept)
             rej.Add(stop = Rejection("occlusion-stopped-kept", "the check stopped before it had its earlier results back; they are kept, and continuing the check picks them up"));
+        // a continued occlusion check that refuses its earlier results because they belong to other inputs says so by an
+        // exit code of its own: its program did not fail (so it is not run again on its own), and only a new search goes on
+        else if (occlusion && OcclusionRun.InputsChanged(exitCode, produced))
+            rej.Add(Rejection("occlusion-inputs-changed", "the load order, the mods or SkyWright itself changed since the check's earlier results, so it cannot go on from them; a new search is needed"));
         else if (failedExit)
             rej.Add(Rejection("exit-nonzero", $"exit code {exitCode}" + (omission != null ? $": {Ev.Str(omission["why"])}" : "")));
 

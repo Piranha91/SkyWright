@@ -212,6 +212,9 @@ internal static class CheckEnds
         // a continued search that stopped before it had its earlier results back (Validator.cs, occlprobe's exit 4), where
         // the scan had no earlier result of it to keep as the check's own (Executor.Finish keeps one when it has it)
         ["rejected(occlusion-stopped-kept)"] = "occlusion-stopped",
+        // a continued search that refused its earlier results because they belong to other inputs (Validator.cs,
+        // occlprobe's exit 6: the load order, the mods or SkyWright itself changed since they were made)
+        ["rejected(occlusion-inputs-changed)"] = "occlusion-changed",
         [Crashed] = Crashed,
         // the scan itself ended around it
         ["interrupted"] = ScanEnded, ["running"] = ScanEnded, [ScanEnded] = ScanEnded, ["planned"] = NotReached, [NotReached] = NotReached,
@@ -357,6 +360,7 @@ internal static class CheckEnds
                    : "Do it yourself when you change your load order, or switch it off to leave it out of the scan.")),
             "occlusion-finished" => new("occlusion-finished", "had already finished", $"{t} had already finished its search in this scan, so there was nothing to continue. To search again, start a new search from Details."),
             "occlusion-stopped" => new("occlusion-stopped", "stopped early", $"{t} stopped before it could go on from what it had found earlier, so it has no result here. Start a new search from Details."),
+            "occlusion-changed" => new("occlusion-changed", "could not continue after a change", $"{t} cannot go on from its earlier search, because the load order, the mods or SkyWright itself changed since then; start a new search from Details."),
             "occlusion-selection" => new("occlusion-selection", "had other mods ticked", $"{t} cannot continue this search with other mods ticked than the ones it started with. Tick the same mods, or start a new search from Details."),
             // OcclusionRun.cs: options a search cannot be continued from (SkyWright's own call), or saved files it could not read
             "occlusion-continue" => Key(reason) == "blocked(occlusion-options)"

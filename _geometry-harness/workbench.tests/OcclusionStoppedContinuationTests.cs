@@ -31,7 +31,12 @@ public sealed class OcclusionStoppedContinuationTests
         ContinuationFailed,
         /// <summary>As a SkyWright before O4-3 left a stopped continuation: the stop's record took the earlier result's place.</summary>
         StopReplacedTheResult,
+        /// <summary>Continued, and the search refused its earlier results because they belong to other inputs (occlprobe's
+        /// exit code 6, runcontrol's cause for it): the refusal's record is the check's own and nothing of it is accepted.</summary>
+        ContinuationRefusedInputsChanged,
     }
+
+    const string InputsChangedDetail = "the load order, the mods or SkyWright itself changed since the check's earlier results, so it cannot go on from them; a new search is needed";
 
     sealed record Shown(bool Pending, int Rows, string State, string? Row, bool CanContinue);
 
@@ -73,11 +78,14 @@ public sealed class OcclusionStoppedContinuationTests
                     occlusionStopped = new { cause = "occlusion-stopped-kept", exitCode = 4, log = $"logs/{Key}.txt", receipt = $"occlusion-stopped/{Key}.json" } },
                 Left.ContinuationFailed => new { checkId = OcclusionRows.CheckId, armId = Arm, part = (string?)null, status = "rejected(exit-nonzero)", cause = "exit-nonzero",
                     detail = "exit code 2", receiptPath = $"receipts/{Key}.json", occlusionContinuation = marker },
+                Left.ContinuationRefusedInputsChanged => new { checkId = OcclusionRows.CheckId, armId = Arm, part = (string?)null, status = "rejected(occlusion-inputs-changed)",
+                    cause = "occlusion-inputs-changed", detail = InputsChangedDetail, receiptPath = $"receipts/{Key}.json", occlusionContinuation = marker },
                 _ => new { checkId = OcclusionRows.CheckId, armId = Arm, part = (string?)null, status = "rejected(occlusion-stopped-kept)", cause = "occlusion-stopped-kept",
                     detail = "the check stopped before it had its earlier results back; they are kept, and continuing the check picks them up",
                     receiptPath = $"receipts/{Key}.json", occlusionContinuation = marker },
             };
             if (left == Left.ContinuationFailed) RejectedReceipt("exit-nonzero", "exit code 2", 2);
+            if (left == Left.ContinuationRefusedInputsChanged) RejectedReceipt("occlusion-inputs-changed", InputsChangedDetail, 6);
             if (left == Left.StopReplacedTheResult)
                 RejectedReceipt("occlusion-stopped-kept", "the check stopped before it had its earlier results back; they are kept, and continuing the check picks them up", 4);
             Put(Path.Combine(eval, "ledger.json"), new { entries = new Dictionary<string, object> { [Key] = entry } });
@@ -119,6 +127,13 @@ public sealed class OcclusionStoppedContinuationTests
         Assert.Equal(new Shown(false, 0, "failed", $"\"{Title}\" ended with an error, so it has no result. Its program stopped with an error or left a result the scan could not accept; "
             + "its log (Details says where) holds what it printed: try \"Run only this check\", and if it fails again, send that log.", false),
             await Read(Left.ContinuationFailed));
+
+    /// <summary>O4b-1: a continuation the search refused because the load order, the mods or SkyWright changed since its
+    /// earlier results says so in one sentence, with what to try; no earlier rows are shown and Continue is not offered.</summary>
+    [Fact]
+    public async Task A_continuation_refused_for_changed_inputs_says_so_and_offers_no_Continue() =>
+        Assert.Equal(new Shown(false, 0, "failed", $"\"{Title}\" cannot go on from its earlier search, because the load order, the mods or SkyWright itself changed since then; start a new search from Details.", false),
+            await Read(Left.ContinuationRefusedInputsChanged));
 
     /// <summary>Results a SkyWright before O4-3 left after a stopped continuation: the earlier results are not in them, so
     /// none is shown and Continue is not offered; the row says the check stopped, not that its program failed.</summary>

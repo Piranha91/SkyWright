@@ -96,7 +96,9 @@ The default `--allowance-seconds 120` includes setup. Cancellation and the 6 GiB
 an in-flight decode or cold prepared read may finish before stopping. Mandatory final plugin/provider/byte verification
 also contributes to the reported total. Exit 3 means partial work; exit 130 means a handled user cancellation; exit 4
 means a continued check stopped (time, memory, a stop from the keyboard) before it had its earlier results back, wrote no
-result and left those results as they were, to be continued again. A finite
+result and left those results as they were, to be continued again; exit 6 means a continued check refused its earlier
+results because they belong to other inputs (the load order, the mods or SkyWright itself changed since they were made),
+wrote no result, and needs a new search. A finite
 completed geometry search exits 0 even when individual pairs remain unassessed; the coverage block preserves those cases.
 None of these statuses establishes general game visibility or an exhaustive negative.
 

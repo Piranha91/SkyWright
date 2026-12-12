@@ -124,6 +124,10 @@ internal static class OcclusionRun
     /// that, and no result written.</summary>
     internal static bool StoppedKept(long? exitCode, bool produced) => !produced && exitCode == OcclusionCheckReport.StoppedKeptExit;
 
+    /// <summary>Whether a run of the check refused to go on from its earlier results because they belong to other inputs
+    /// (the load order, the mods or SkyWright itself changed): occlprobe's exit code for that, and no result written.</summary>
+    internal static bool InputsChanged(long? exitCode, bool produced) => !produced && exitCode == OcclusionCheckReport.InputsChangedExit;
+
     /// <summary>The accepted receipt of the earlier results such a stop kept: the receipt on disk under the entry's key,
     /// accepted, whose continuation marker is the entry's. Null when there is none.</summary>
     internal static PyDict? EarlierReceipt(string run, string key, PyDict? entry) =>

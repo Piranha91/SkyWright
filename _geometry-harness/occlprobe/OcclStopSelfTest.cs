@@ -12,6 +12,8 @@ static class OcclStopSelfTest
 {
     const string OutOfTime = "occlprobe: The time allowed ran out before the check could pick up its earlier results again; those results are kept, so run the check again or give it more time.";
 
+    const string InputsChanged = "occlprobe: The load order, the mods or SkyWright itself changed since this check's earlier results, so it cannot go on from them; start a new search.";
+
     static (int Exit, string Said) Reported(string what, Func<int> run)
     {
         using var said = new StringWriter();
@@ -65,12 +67,21 @@ static class OcclStopSelfTest
         // No stand-in: the allowance itself is spent before the check has rebuilt what it searches (O1's stop).
         Case("DS54 a continuation out of time before the search starts ends with the same sentence and exit code", "stop-early.json",
             checkpoint, before, 4, OutOfTime, () => { }, allowance: double.Epsilon);
-        // Control: a checkpoint of other inputs (the geometry search's, from another configuration) is an input fault.
+        // Exit 6 (O4b-1): earlier results that belong to other inputs (here the geometry search's checkpoint, from another
+        // configuration) are refused with a sentence and an exit code of their own. No stand-in.
         string foreign = Path.Combine(dir, "interrupted.jsonl");
-        Case("DS52 control: a checkpoint of other inputs keeps the correct-the-inputs wording", "stop-foreign.json",
-            foreign, File.ReadAllBytes(foreign), 2,
-            "occlprobe: the check failed; correct the inputs and retry: The directed checkpoint belongs to different inputs or code; start a new search.",
-            () => { });
+        Case("DS52 earlier results of other inputs are refused with a plain sentence and their own exit code", "stop-foreign.json",
+            foreign, File.ReadAllBytes(foreign), 6, InputsChanged, () => { });
+        // Control: a fault in what the check was given (a target plugin that is not in the load order) keeps the
+        // correct-the-inputs wording and exit 2. No stand-in.
+        string absent = Path.Combine(dir, "stop-absent.json");
+        var fault = Reported("the check", () => OcclCheck.Write(cfg, mods, assets, rule, absent, new[] { "Absent.esp" }, 120, checkpoint,
+            Stopwatch.StartNew(), options));
+        bool faultKept = before.SequenceEqual(File.ReadAllBytes(checkpoint));
+        check("DS55 control: a fault in what the check was given keeps the correct-the-inputs wording and exit 2",
+            fault == (2, "occlprobe: the check failed; correct the inputs and retry: An occlusion target is absent; choose plugins in this load order.")
+            && !File.Exists(absent) && faultKept,
+            $"exit {fault.Exit}, report written {File.Exists(absent)}, earlier checkpoint unchanged {faultKept}, said: {fault.Said}");
     }
 
     /// <summary>The --directed route on the live geometry fixture: the real allowance, and the restore guard.</summary>
@@ -86,6 +97,17 @@ static class OcclStopSelfTest
         check("DS53 a continuation whose allowance is spent says so plainly through the search's own entry",
             timed == (4, OutOfTime) && !File.Exists(expired) && kept,
             $"exit {timed.Exit}, summary written {File.Exists(expired)}, earlier checkpoint unchanged {kept}, said: {timed.Said}");
+
+        // Exit 6 (O4b-1) through the search's own entry: DS42's checkpoint, whose worklist differs from today's after the
+        // visited pair, is refused with the same sentence and exit code. Stand-in: that hand-written checkpoint.
+        string changedSuffix = Path.Combine(dir, "changed-suffix.jsonl"), refusedSuffix = Path.Combine(dir, "stop-suffix.json");
+        byte[] suffixBefore = File.ReadAllBytes(changedSuffix);
+        var refused = Reported("the directed search", () => OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, refusedSuffix,
+            Array.Empty<string>(), 120, changedSuffix, Stopwatch.StartNew()));
+        bool suffixKept = suffixBefore.SequenceEqual(File.ReadAllBytes(changedSuffix));
+        check("DS56 earlier results whose worklist changed are refused with the same sentence and exit code through the search's own entry",
+            refused == (6, InputsChanged) && !File.Exists(refusedSuffix) && suffixKept,
+            $"exit {refused.Exit}, summary written {File.Exists(refusedSuffix)}, earlier checkpoint unchanged {suffixKept}, said: {refused.Said}");
 
         // The restore guard. Stand-in: a hand-written checkpoint under the geometry search's own binding whose first pair
         // is a candidate with a saved measurement; a search without a renderer cannot read that measurement back.

@@ -216,7 +216,7 @@ static class OcclDirectedSearch
             var inventory = new OcclDirectedInventory(planes);
             // The whole rebuilt worklist, not only the visited prefix, must be the saved one before any pair is copied.
             if (saved?.Inventory is { } priorInventory && !inventory.SameWork(priorInventory, cancel.Token))
-                throw new InvalidDataException(OcclDirectedCheckpoint.OtherInputs);
+                throw OcclContinuationRefused.Refusal();
             checkpoint.Inventory(inventory, cancel.Token);
             total = planes.Sum(p => (long)p.Content.Count); // publish a known count only after the complete inventory
             var renderCells = renderer is null ? null : new OcclRenderCells(read.AllCells.Where(c => c.Worldspace is { } w && worlds.Contains(w)));
