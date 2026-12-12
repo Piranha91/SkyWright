@@ -121,7 +121,9 @@ public static partial class MemberMotion
     // (nif_motion_v13).
     // member_motion_v15 (2026-12-12): direct controllers that overlap and run on different clocks are refused (nif_motion_v14).
     // member_motion_v16 (2026-12-12): one clock also means one time base and one "compute scaled time" flag (nif_motion_v15).
-    public const string PolicyVersion = "member_motion_v16";
+    // member_motion_v17 (2026-12-12): a member with a direct controller also holds the pose the file stores, as a rest pose
+    // tried after every key-time pose (swept_sampled_certified_v17).
+    public const string PolicyVersion = "member_motion_v17";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -331,10 +333,13 @@ public static partial class MemberMotion
         if (model.Status == "refused") return Refuse(model.Reason);
         var samples = new List<SweptSample>();
         var topology = new SweptGeometry.SampleTopology();
+        // a clip-only member's rest sample is the stored pose of a direct controller's region (SweptGeometry.Sample), with its label
+        bool clipOnly = ClipOnly(ReadingOf(nif, model, read));
         var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (id, t, soup, tags, d, origin) =>
         {
             var shared = topology.Share(soup, tags);
-            samples.Add(new SweptSample(id, t, shared.Soup, shared.Tags, d, origin));
+            samples.Add(new SweptSample(id, t, shared.Soup, shared.Tags, d, origin,
+                                        clipOnly && origin == OriginRest && id == SweptGeometry.StoredId ? SweptGeometry.ControllerRestLabel : null));
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         bool solid = MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
@@ -356,7 +361,7 @@ public static partial class MemberMotion
         if (ClipOnly(r))
         {
             var clipWhy = SweptGeometry.Sample(nif, model.Motion, null, geometry, new MotionOptions(sweep.DeltaTarget, sweep.Budget), read,
-                                               cancellationToken, (id, t, soup, tg, d) => { count++; sink(id, t, soup, tg, d, null); },
+                                               cancellationToken, (id, t, soup, tg, d) => { count++; sink(id, t, soup, tg, d, id == SweptGeometry.StoredId ? OriginRest : null); },
                                                out var clipAnims, out converged);
             if (clipWhy is not null) return clipWhy;
             anims = clipAnims;
@@ -523,6 +528,10 @@ public static partial class MemberMotion
             if (a.End > a.Start) cells.Add(new ClipCell(ctx, id, a.Start, a.End, OriginClip));
             cells.Add(new ClipCell(ctx, id, a.End, a.End, OriginClip));
         }
+        // the stored pose of a direct controller's region (SweptGeometry.Sample holds the rule), tried after every clip pose, so
+        // a key-time witness still outranks it; a member with a rest pose of its own (a hinge island) already has the stored pose
+        if (!r.Rest && r.ClipIds.Any(id => r.Rig.Sources[id].Animation.Source == "nif-controller"))
+            cells.Add(new RestCell(SweptGeometry.ControllerRestLabel, afterClips: true));
         foreach (var f in r.Blends) cells.AddRange(MixCell.Initial(ctx, f));
         if (r.Tree is not null && ctx.Hinge is { } hl) cells.AddRange(HingeCell.Initial(ctx, hl));
         return cells;
@@ -572,7 +581,7 @@ internal abstract class MemberCell
 {
     public double Delta;
     public abstract string Origin { get; }
-    public int Precedence => Origin switch { MemberMotion.OriginRest => 0, MemberMotion.OriginClip or MemberMotion.OriginReference => 1, MemberMotion.OriginBlend => 2, _ => 3 };
+    public virtual int Precedence => Origin switch { MemberMotion.OriginRest => 0, MemberMotion.OriginClip or MemberMotion.OriginReference => 1, MemberMotion.OriginBlend => 2, _ => 3 };
     public abstract bool Splittable { get; }
     /// <summary>False when the representative pose is not one the engine takes (a sign branch whose choice differs there): it bounds
     /// the cell but is never a witness.</summary>
@@ -585,10 +594,13 @@ internal abstract class MemberCell
     public virtual float SampleTime => 0;
 }
 
-/// <summary>The stored pose (origin rest): a hinge island's, a book's (closed), or a reference-pose graph's.</summary>
-internal sealed class RestCell(string label) : MemberCell
+/// <summary>The stored pose (origin rest): a hinge island's, a book's (closed), or a reference-pose graph's; and, with
+/// <paramref name="afterClips"/>, the stored pose of a direct controller's region, which ranks after every clip pose (chunk S8-4:
+/// whether the game shows it is not established, so a key-time witness outranks it).</summary>
+internal sealed class RestCell(string label, bool afterClips = false) : MemberCell
 {
     public override string Origin => MemberMotion.OriginRest;
+    public override int Precedence => afterClips ? 2 : base.Precedence;
     public override bool Splittable => false;
     public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, null, "stored", 0, ctx.Geometry);
     public override IEnumerable<MemberCell> Split(MemberCtx ctx) => Array.Empty<MemberCell>();

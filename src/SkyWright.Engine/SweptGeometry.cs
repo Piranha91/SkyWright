@@ -27,9 +27,11 @@ public sealed record MotionOptions(double DeltaTarget = 0.5, int SampleBudget = 
 /// <summary>One sample: the posed soup at Time and the certified bound Delta on how far any point of it moves before the
 /// next sample of the same animation. Index and tag arrays may be shared across samples; clone them before mutation.
 /// Origin (MemberMotion): <c>rest</c>, <c>blend</c>, <c>swing</c> or <c>reference</c>; null for a clip sample, so a clip-only
-/// region writes exactly what it wrote before.</summary>
+/// region writes exactly what it wrote before. Label, when set, is the witness label of this sample in place of its animation's
+/// (the stored pose of a direct controller's region: <see cref="SweptGeometry.ControllerRestLabel"/>).</summary>
 public sealed record SweptSample(string AnimationId, float Time, TriangleSoup Soup, string[]? Tags, double Delta,
-                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Origin = null);
+                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Origin = null,
+                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Label = null);
 
 /// <summary>Per-sample placed bounds and scaled deltas of a sweep, in Build's sample order (<see cref="SweptGeometry.PlacedSampleBounds"/>).</summary>
 public sealed record SweptBounds(string Status, string? Reason, IReadOnlyList<(Aabb Bounds, double Delta)> Samples);
@@ -88,7 +90,10 @@ public static partial class SweptGeometry
     // (nif_motion_v14).
     // swept_sampled_certified_v16 (2026-12-12): one clock also means one time base and one "compute scaled time" flag
     // (nif_motion_v15).
-    public const string PolicyVersion = "swept_sampled_certified_v16";
+    // swept_sampled_certified_v17 (2026-12-12): a region with a direct controller also holds the pose the file stores, as one
+    // isolated rest sample (id "stored", origin rest, delta 0) after the key-time samples: whether such a controller shows the
+    // stored pose before its first key is not established in game (review RS8-1-3; chunk S8-4).
+    public const string PolicyVersion = "swept_sampled_certified_v17";
 
     // One first-sample template per Build. Array consumers must clone before mutation.
     internal sealed class SampleTopology
@@ -202,7 +207,8 @@ public static partial class SweptGeometry
         var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (id, t, soup, tg, d) =>
         {
             var canonical = topology.Share(soup, tg);
-            samples.Add(new SweptSample(id, t, canonical.Soup, canonical.Tags, d));
+            samples.Add(id == StoredId ? new SweptSample(id, t, canonical.Soup, canonical.Tags, d, MemberMotion.OriginRest, ControllerRestLabel)
+                                       : new SweptSample(id, t, canonical.Soup, canonical.Tags, d));
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         if (samples.Count == 0) return Refuse("no animation to sweep");
@@ -243,11 +249,13 @@ public static partial class SweptGeometry
         var ids = animationIds?.ToList() ?? rig.Sources.Keys.ToList();
         bool collision = geometry == VolumeGeometry.Collision;
         var pieces = Pieces(rig, geometry);
+        bool rest = false;   // a sampled source is a direct controller
         foreach (var id in ids)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!rig.Sources.TryGetValue(id, out var src)) return $"no animation '{id}'";
             anims.Add(src.Animation);
+            rest |= src.Animation.Source == "nif-controller";
             float t0 = src.Animation.Start, t1 = src.Animation.End;
             var times = src.KeyTimes().Where(t => t > t0 && t < t1).Append(t0).Append(t1).Distinct().OrderBy(t => t).ToList();
             // intervals refined by largest bound first until every bound meets the target or the budget is spent
@@ -275,8 +283,26 @@ public static partial class SweptGeometry
                 sink(id, t, p.Soup!, p.Tags, d);
             }
         }
+        // THE STORED POSE OF A DIRECT CONTROLLER (review RS8-1-3, chunk S8-4). An active direct controller is taken to pose its node
+        // from the first frame, so its samples hold key-time poses only. That is not established in game (the one reading on
+        // record saw such a controller move nothing), so the region also holds the pose the file stores: every node at its
+        // stored transform, once for the region (every direct source leaves the other nodes stored, so it is one pose). It is an
+        // isolated pose, delta 0: nothing joins it to the keyed track. It comes last, so a key-time pose that crosses is still the
+        // witness. Sequences and graph-driven sources add none.
+        if (rest)
+        {
+            var p = NifMotion.PoseWith(rig, null, StoredId, 0, geometry);
+            if (p.Status != "posed") return $"{StoredId}: {p.Reason}";
+            sink(StoredId, 0, p.Soup!, p.Tags, 0.0);
+        }
         return null;
     }
+
+    /// <summary>The sample id of the stored pose (NifMotion.Pose poses it by this id).</summary>
+    public const string StoredId = "stored";
+
+    /// <summary>The witness label of the stored pose a direct controller's region holds (chunk S8-4).</summary>
+    public const string ControllerRestLabel = "rest: stored pose (whether a direct controller shows the file's stored pose before its first key is not established in game)";
 
     /// <summary>The region placed by its reference's transform (the production placement, SpatialOverlap.TransformSoup);
     /// deltas scale with the reference scale.</summary>
@@ -456,7 +482,7 @@ public static partial class SweptGeometry
             {
                 var v = MeshVolume.Measure(s.Soup, pd, moving.Geometry, cancellationToken: cancellationToken);
                 if (v.Status == "measured" && v.Intersection is { Lower: > 0 } iv)
-                    return new("witness", null, s.AnimationId, s.Time, Label(moving, s.AnimationId), 0, moving.Converged, null, iv.Lower);
+                    return new("witness", null, s.AnimationId, s.Time, s.Label ?? Label(moving, s.AnimationId), 0, moving.Converged, null, iv.Lower);
             }
             var c = MeshSurface.Measure(s.Soup, s.Tags, partner, partnerTags, moving.Geometry, cancellationToken: cancellationToken);
             if (c.Status == "measured")
@@ -464,7 +490,7 @@ public static partial class SweptGeometry
                 double cross = c.CrossingLength?.Lower ?? 0;
                 double buried = Math.Max(c.AInB?.Inside?.Lower ?? 0, c.BInA?.Inside?.Lower ?? 0);
                 if (cross > c.RoundingBound || buried > 0)
-                    return new("witness", null, s.AnimationId, s.Time, Label(moving, s.AnimationId), 0, moving.Converged, cross, null, c.CrossingLengthByTags);
+                    return new("witness", null, s.AnimationId, s.Time, s.Label ?? Label(moving, s.AnimationId), 0, moving.Converged, cross, null, c.CrossingLengthByTags);
             }
         }
         return new("cannot_tell", "the partner lies within the swept region's outer bound and no sampled pose crosses it",

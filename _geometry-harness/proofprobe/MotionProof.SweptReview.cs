@@ -2365,12 +2365,12 @@ static partial class MotionProof
         // 1a. The partner, a cube of half 0.5 at (100, 100, 0), spans 99.5..100.5: the moving cube's faces cross it from key time
         // 0.985 (100t + 1 = 99.5) and it lies inside the moving cube from 0.995 to 1. Each controller alone leaves a gap of
         // 99.5 - 1 = 98.5 u (the answer before: never). Expected, literally: one source "ctl:N1+N2", a witness at a key time in
-        // 0.985..1, and the last pose spanning (99, 99, -1)..(101, 101, 1).
-        Case(check, "S8-1a parent +X 100 and child +Y 100 on one clock: the cube at (100, 100, 0) is a witness, last pose (99, 99, -1)..(101, 101, 1)", () =>
+        // 0.985..1, and 514 samples of which the last is the stored pose (S8-4), spanning (-1, -1, -1)..(1, 1, 1).
+        Case(check, "S8-1a parent +X 100 and child +Y 100 on one clock: the cube at (100, 100, 0) is a witness; the last sample is the stored pose (-1, -1, -1)..(1, 1, 1)", () =>
         {
             var (d, detail) = Meet(ChainPair(), Cube(100, 100, 0, 0.5f));
             return (d.Decision == "witness" && d.AnimationId == "ctl:N1+N2" && d.Time is >= 0.985f and <= 1f
-                    && detail.Contains("last pose=(99, 99, -1)..(101, 101, 1) at ctl:N1+N2@1,"), detail);
+                    && detail.Contains("samples=514, last pose=(-1, -1, -1)..(1, 1, 1) at stored@0,"), detail);
         });
         // 1b (control, green before and after): a cube of half 0.5 at (200, 200, 0) is 199.5 - 101 = 98.5 u beyond the last pose.
         Case(check, "S8-1b control: the same pair, a cube at (200, 200, 0): never", () =>
@@ -2389,12 +2389,13 @@ static partial class MotionProof
         });
         // 1d. Two bones of one skin. The partner, a cube of half 0.5 at (50, 50, 0), is cut by the quad from key time 0.97
         // (50t + 1 = 49.5) to 1. Each controller alone leaves a gap of 49.5 - 1 = 48.5 u (before: never). Expected, literally: one
-        // source "ctl:BoneA+BoneB", a witness at a key time in 0.97..1, and the last pose spanning (49, 49, 0)..(51, 51, 0).
-        Case(check, "S8-1d two bones of one skin, +X 100 and +Y 100 on one clock: the cube at (50, 50, 0) is a witness, last pose (49, 49, 0)..(51, 51, 0)", () =>
+        // source "ctl:BoneA+BoneB", a witness at a key time in 0.97..1, and 258 samples of which the last is the stored pose
+        // (S8-4), spanning (-1, -1, 0)..(1, 1, 0).
+        Case(check, "S8-1d two bones of one skin, +X 100 and +Y 100 on one clock: the cube at (50, 50, 0) is a witness; the last sample is the stored pose (-1, -1, 0)..(1, 1, 0)", () =>
         {
             var (d, detail) = Meet(SkinPair(), Cube(50, 50, 0, 0.5f));
             return (d.Decision == "witness" && d.AnimationId == "ctl:BoneA+BoneB" && d.Time is >= 0.97f and <= 1f
-                    && detail.Contains("last pose=(49, 49, 0)..(51, 51, 0) at ctl:BoneA+BoneB@1,"), detail);
+                    && detail.Contains("samples=258, last pose=(-1, -1, 0)..(1, 1, 0) at stored@0,"), detail);
         });
 
         // ---- chunk S8-2: overlapping controllers on different clocks are refused ----
@@ -2463,7 +2464,7 @@ static partial class MotionProof
         // origin. A's controller slides it (0, 0, 0) -> (10, 0, 0) over key time 0..1; B's slides it (0, 100, 0) -> (0, 200, 0) over
         // key time 0..2: different clocks, and no triangle is posed by both, so the two do not overlap and each is swept alone
         // (rule 3). B's STORED place is the argument. At the 0.5 u target A's 10 u take 32 steps (33 poses) and B's 100 u take 256
-        // (257 poses): 290 samples.
+        // (257 poses), and the stored pose is one more (S8-4): 291 samples, the stored pose last.
         static byte[] BranchPair(Vector3 bStored)
         {
             var f = new NifFile(); f.Create(Ver, withRootNode: true);
@@ -2477,7 +2478,7 @@ static partial class MotionProof
             Direct(f, "B", Xyz(NoKeys(), NoKeys(), NoKeys(), VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 100, 0)), (2f, new Vector3(0, 200, 0)))), 2);
             return Save(f, "S8 branch pair");
         }
-        const string branchLast = "samples=290, last pose=(-1, -1, -1)..(1, 201, 1) at ctl:B@2, reason=";
+        const string branchLast = "samples=291, last pose=(-1, -1, -1)..(1, 101, 1) at stored@0, reason=";
 
         // 3a (control, the same digits on 947eac87 and after S8-1 and S8-2; Codex's rule would refuse this file, rule 3 must not).
         // B stored at its first key, (0, 100, 0). A cube of half 0.5 at (5, 0, 0) is first cut by PartA at the first sampled time
@@ -2506,7 +2507,7 @@ static partial class MotionProof
             var nif = Save(f, "S8 sequence and controller");
             var (_, onSeq) = Meet(nif, Cube(5, 0, 0, 0.5f));
             var (_, onCtl) = Meet(nif, Cube(0, 150, 0, 0.5f));
-            const string last = "samples=290, last pose=(-1, -1, -1)..(1, 201, 1) at ctl:Side@2, reason=";
+            const string last = "samples=291, last pose=(-1, -1, -1)..(1, 101, 1) at stored@0, reason=";
             return (onSeq == "model=moving, sources=[seq:Open, ctl:Side], verdict=witness, witness=seq:Open@0.375, " + last
                     && onCtl == "model=moving, sources=[seq:Open, ctl:Side], verdict=witness, witness=ctl:Side@0.9765625, " + last, $"[seq] {onSeq} [ctl] {onCtl}");
         });
@@ -2546,6 +2547,85 @@ static partial class MotionProof
         {
             var (d, detail) = Meet(BranchPair(new(0, 100, 0)), Cube(0, 50, 0, 0.5f));
             return (d.Decision == "never", detail);
+        });
+
+        // ---- chunk S8-4 (review RS8-1-3): a direct controller's region also holds the pose the file stores ----
+        // SkyWright assumed an active direct controller poses its node from the first frame, so a keyed node's stored pose was
+        // never part of its region. Nothing in game establishes that. Until it is measured, the region also holds the all-stored
+        // pose as one rest pose: an isolated pose (delta 0, no growth towards the keyed track), tried after every key-time pose.
+        // Fixture: ChainNif's "Part" on N1, a cube of half 1 at N1's origin; N1 is stored at (0, 0, 0) and its direct controller
+        // slides it (0, 100, 0) -> (0, 200, 0) over key time 0..1, so the stored pose is off the keyed track: at every key time
+        // the cube spans y 99..201, and at the stored pose y -1..1.
+        static byte[] StoredOff()
+        {
+            var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], []));
+            Direct(f, "N1", Xyz(NoKeys(), NoKeys(), NoKeys(), VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 100, 0)), (1f, new Vector3(0, 200, 0)))));
+            return Save(f, "S8 stored pose off the track");
+        }
+        const string restLabel = "rest: stored pose (whether a direct controller shows the file's stored pose before its first key is not established in game)";
+        // 4a. A cube of half 0.5 at (0, 0, 0) touches only the stored pose: it is 99 - 0.5 = 98.5 u from every key-time pose.
+        // Before: never. Expected, literally: a witness with id "stored" at time 0, labelled as the rest pose, and the region's
+        // one rest sample is its last, with delta 0.
+        Case(check, "S8-4a a cube that touches only the stored pose of a direct controller's node: a witness labelled as the rest pose, not never", () =>
+        {
+            var nif = StoredOff();
+            var model = MemberMotion.Read(nif, null, null);
+            var region = MemberMotion.Region(nif, model, render, new MemberSweep());
+            var d = SweptGeometry.Contact(region, Cube(0, 0, 0, 0.5f), null, true);
+            var rest = region.Samples.Where(s => s.Origin == "rest").ToList();
+            string detail = $"verdict={d.Decision}, witness={d.AnimationId}@{(d.Time is { } t ? F(t) : "-")}, label={d.Label}, samples={region.Samples.Count}, "
+                          + $"rest samples=[{string.Join(", ", rest.Select(s => $"{s.AnimationId}@{F(s.Time)} delta {F(s.Delta)}"))}], last={region.Samples[^1].AnimationId}";
+            return (d.Decision == "witness" && d.AnimationId == "stored" && d.Time == 0f && d.Label == restLabel
+                    && rest.Count == 1 && rest[0].AnimationId == "stored" && rest[0].Delta == 0 && ReferenceEquals(rest[0], region.Samples[^1]), detail);
+        });
+        // 4b. The same partner through the member decision contactprobe makes (MemberPredicates.Contact, MemberMotion.Decide).
+        // Before: never. Expected, literally: a witness of origin "rest", id "stored", time 0, with the same label.
+        Case(check, "S8-4b the same cube through MemberMotion.Decide: a witness of origin rest, labelled as the rest pose, not never", () =>
+        {
+            var nif = StoredOff();
+            var model = MemberMotion.Read(nif, null, null);
+            var (predicate, why) = MemberPredicates.Contact(Cube(0, 0, 0, 0.5f), null, true, render, new MemberCapture());
+            if (predicate is null) return (false, "predicate: " + why);
+            var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), predicate);
+            return (d.Decision == "witness" && d.Origin == "rest" && d.AnimationId == "stored" && d.Time == 0f && d.Label == restLabel,
+                    $"verdict={d.Decision}, origin={d.Origin}, witness={d.AnimationId}@{(d.Time is { } t ? F(t) : "-")}, label={d.Label}, reason={d.Reason}");
+        });
+        // 4c (control, green before and after): a cube of half 0.5 at (0, 150, 0) is cut by a key-time pose from key time 0.485
+        // (100 + 100t + 1 = 149.5); the witness stays a key time of the controller, in 0.485..0.5, on both paths.
+        Case(check, "S8-4c control: a cube on the keyed track is still a witness at a key time of ctl:N1, by the region and by Decide", () =>
+        {
+            var nif = StoredOff();
+            var (d, detail) = Meet(nif, Cube(0, 150, 0, 0.5f));
+            var model = MemberMotion.Read(nif, null, null);
+            var (predicate, why) = MemberPredicates.Contact(Cube(0, 150, 0, 0.5f), null, true, render, new MemberCapture());
+            if (predicate is null) return (false, "predicate: " + why);
+            var md = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), predicate);
+            return (d.Decision == "witness" && d.AnimationId == "ctl:N1" && d.Time is >= 0.485f and <= 0.5f
+                    && md.Decision == "witness" && md.Origin == "clip" && md.AnimationId == "ctl:N1",
+                    $"{detail} [decide] verdict={md.Decision}, origin={md.Origin}, witness={md.AnimationId}@{(md.Time is { } t ? F(t) : "-")}");
+        });
+        // 4d (control, green before and after): a cube of half 0.5 at (0, 50, 0) is 50 - 0.5 - 1 = 48.5 u from the stored pose and
+        // 99 - 50.5 = 48.5 u from the keyed track. The rest pose is isolated: nothing joins it to the track. never, on both paths.
+        Case(check, "S8-4d control: a cube between the stored pose and the keyed track: never, by the region and by Decide", () =>
+        {
+            var nif = StoredOff();
+            var (d, detail) = Meet(nif, Cube(0, 50, 0, 0.5f));
+            var model = MemberMotion.Read(nif, null, null);
+            var (predicate, why) = MemberPredicates.Contact(Cube(0, 50, 0, 0.5f), null, true, render, new MemberCapture());
+            if (predicate is null) return (false, "predicate: " + why);
+            var md = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), predicate);
+            return (d.Decision == "never" && md.Decision == "never", $"{detail} [decide] verdict={md.Decision}");
+        });
+        // 4e. The reach box of the same mesh, through MemberMotion.Box (MeshReach.OfModel, which takes its boxes from the same
+        // sampling loop). Before: the box began at the keyed track (y 99 less the sampling bound). The stored pose's cube spans
+        // y -1..1 and is not grown (delta 0). Expected, literally: the box's lowest y is -1.
+        Case(check, "S8-4e the reach box of the same mesh holds the stored pose: its lowest y is -1, not the keyed track's", () =>
+        {
+            var nif = StoredOff();
+            var model = MemberMotion.Read(nif, null, null);
+            var (box, label, refusal) = MemberMotion.Box(nif, model, V0, V0, 1);
+            return (refusal is null && box.Min.Y == -1,
+                    $"box=({F(box.Min.X)}, {F(box.Min.Y)}, {F(box.Min.Z)})..({F(box.Max.X)}, {F(box.Max.Y)}, {F(box.Max.Z)}), label={label}, refusal={refusal}");
         });
     }
 

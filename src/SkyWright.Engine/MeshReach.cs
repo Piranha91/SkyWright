@@ -140,7 +140,9 @@ public static class MeshReach
     // (nif_motion_v13).
     // reach_region_v30 (2026-12-12): direct controllers that overlap and run on different clocks are refused (nif_motion_v14).
     // reach_region_v31 (2026-12-12): one clock also means one time base and one "compute scaled time" flag (nif_motion_v15).
-    public const string PolicyVersion = "reach_region_v31";
+    // reach_region_v32 (2026-12-12): a mesh with a direct controller also holds the pose the file stores
+    // (swept_sampled_certified_v17).
+    public const string PolicyVersion = "reach_region_v32";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
