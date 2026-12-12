@@ -2941,6 +2941,25 @@ static partial class MotionProof
         });
         // ---- the rows an outside review (Codex batch 5, section C46) added to the three faults; literals from s8\6\derive2.py,
         // independent arithmetic, typed before the first run ----
+        // 6a-2 row (a): the S8-6a system with the drag's Range 1000, which holds the whole path (it ends 365 u from the drag's
+        // object). A drag of finite range gives no damping the bound may rely on, but while the particle is inside it it turns
+        // speed all the same: (210, 210, 0) at age 27/30 s. Expected, literally: met, and the highest y 516.6666870117188.
+        Case(check, "S8-6a-2 the S8-6a system with the drag's Range 1000, the whole path inside it: the drag still turns speed onto y, the bound holds it (highest y 516.6667), a cube at (210, 210, 0) met, not never", () =>
+        {
+            var (meets, part, detail) = StillReach(StillSparks(pull: Vector3.UnitX, drag: new Vector3(1, -1, 0), dragRange: 1000f), 210, 210);
+            return (meets && part is { } p && F(p.Max.Y) == "516.6666870117188", detail);
+        });
+        // 6a-2 row (b): a planar gravity along model x and a drag along (1, -0.001, 0), which the 1 - 1e-6 dot threshold takes as
+        // model x. It is 0.001 off: each step it leaves a 0.001 share of the gravity's speed on y, 0.5167 u in the 1 s, where
+        // the per-axis box had y 0. The bound adds, on every axis, the acceleration such a drag can turn: 30 x Percentage x the
+        // axis' part off its model axis (0.0009999995586862612) x the highest speed (1000 u/s) = 29.99998676 u/s^2, x
+        // (1/2 + 1/60) = 15.49999. The partner cannot tell (the mesh's own cube is wider than 0.5167): the box is asserted.
+        // Expected, literally: the highest y 15.499993324279785.
+        Case(check, "S8-6a-2 a planar gravity along x and a drag along (1, -0.001, 0), taken as model x: the drag leaves a share of the speed on y (0.5167 u), the bound holds it (highest y 15.49999), not 0", () =>
+        {
+            var (_, part, detail) = StillReach(StillSparks(pull: Vector3.UnitX, drag: new Vector3(1, -0.001f, 0)), 0, 0);
+            return (part is { } p && F(p.Max.Y) == "15.499993324279785", detail);
+        });
         // 6b-2: the S8-6b fault on the other axes: a World Aligned gravity along z, a drag along model z, placed turned 45 deg
         // about y. The drag bends the pull off world z: (210, 0, 210) at age 27/30 s. Expected, literally: met, and the
         // highest world x 516.6666870117188.

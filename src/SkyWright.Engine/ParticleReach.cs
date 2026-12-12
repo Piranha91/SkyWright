@@ -343,6 +343,12 @@ public static class ParticleReach
         // axis (258 u onto world x in the case S8-6b). The pull's share of the offset is never longer than its drag-free length
         // (the motion is linear in the forces here, and a drag only shortens), so beside a drag every world axis grows by that length
         bool anyDrag = false;
+        // S8-6a-2 (Codex batch 5, C46): what the drags taken as lying on a model axis can still turn, per unit of speed and per
+        // second. The 1 - 1e-6 dot threshold lets such an axis lie up to 0.0014 off its model axis, and a drag 0.001 off model x
+        // leaves a 0.001 share of the speed along x on y each step (0.5167 u in the case S8-6a-2). A step of such a drag differs
+        // from the step of a drag exactly on the model axis by at most Percentage x (dt / DragSampleTime) x eps x the speed, eps
+        // the length of the unit axis' part off the model axis (two projectors differ by the sine of their angle)
+        double dragLeak = 0;
         var extent = Aabb.Empty; double chainScale = 1;
         // S12b (review RS12-3): every emitter's volume at the stored pose. A moving branch holds it as well as the swept volume: a Static
         // base may never run its graph (MeshReach holds its stored pose), and a missing sequence may play nothing.
@@ -444,6 +450,13 @@ public static class ParticleReach
                         var fa = fixedAxis ?? Vector3.One;
                         mixX |= fa.X != 0; mixY |= fa.Y != 0; mixZ |= fa.Z != 0;
                     }
+                    else if (d.Percentage > 0 && fixedAxis is { } near)
+                    {
+                        // S8-6a-2: taken as on a model axis; its part off that axis, 0 where it lies on it exactly. Range and switch
+                        // do not matter here either
+                        double a2 = (double)near.X * near.X, b2 = (double)near.Y * near.Y, c2 = (double)near.Z * near.Z, all = a2 + b2 + c2;
+                        dragLeak += d.Percentage / DragSampleTime * Math.Sqrt((all - Math.Max(a2, Math.Max(b2, c2))) / all);
+                    }
                     if (mayBeOff.Contains(d.Name?.String ?? "")) break;   // a drag that can be switched off cannot be relied on (round 2)
                     // used only at full strength everywhere (Range unlimited), on a still frame with a stated axis
                     if (d.Range >= float.MaxValue && fixedAxis is { } use) drags.Add((d.Percentage, use));
@@ -503,6 +516,10 @@ public static class ParticleReach
         // of Turbulence 1 with a wall met at the 14th step reaches 349 u along x, where the per-axis laying had 258. With a collider
         // every axis takes the turbulence's whole length (a turbulence that is not finite is left for its own refusal below)
         if (collider && double.IsFinite(turbA)) { aIso += Math.Sqrt(3) * turbA; turbA = 0; }
+        // S8-6a-2: the speed never exceeds the launch speed, the emitter's own and every acceleration over the lifetime (a drag
+        // never lengthens it), so the drags a little off their model axes turn at most this much acceleration, in any direction:
+        // on every axis, with the accelerations that have no fixed axis. Not with a collider: every axis is the drag-free total
+        if (!collider && dragLeak > 0) aIso += dragLeak * (v + inheritSpeed + (aIso + planar.Sum(p => p.A) + Math.Sqrt(3) * turbA + bombSum) * T);
         double r = radius * scaleMax * lodSize * growFade * Math.Sqrt(2);
         double sysScale = chainMoves ? sysScaleMoving : Math.Abs(rig.Model(ps, null, 0, false).S);
         double s = Math.Max(1, Math.Max(chainScale, double.IsFinite(sysScale) ? sysScale : double.PositiveInfinity));
