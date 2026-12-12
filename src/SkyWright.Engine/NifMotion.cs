@@ -446,7 +446,10 @@ public static partial class NifMotion
     // read as never reached. No product of the two sweeps is taken. A controller on the NIF's root overlaps nothing, since the
     // root's transform is not in the model, so it is neither merged (v13 merged it) nor a cause to refuse (swept finding 4;
     // chunk S8-2, review RS8-1-6).
-    public const string PolicyVersion = "nif_motion_v14";
+    // nif_motion_v15 (2026-12-12): two direct controllers are on one clock only when their time base (APP_TIME / APP_INIT) and
+    // their "compute scaled time" flag also agree; a pair that differs only there is no longer merged, and is refused when it
+    // overlaps (review RS8-1-1; chunk S8-1b).
+    public const string PolicyVersion = "nif_motion_v15";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -806,11 +809,14 @@ public static partial class NifMotion
     /// <summary>A direct controller the reader keeps: its node, the node's name, its key data and the controller block.</summary>
     internal sealed record DirectController(NiAVObject Node, string Name, NiKeyframeData Data, NiTransformController Controller);
 
-    /// <summary>Whether two direct controllers run on one clock: the same start, stop, frequency, phase, cycle type and direction.
-    /// Both run from load, so they then pose their nodes at the same key time at every moment.</summary>
+    /// <summary>Whether two direct controllers run on one clock: the same start, stop, frequency, phase, cycle type and direction,
+    /// the same time base (the flags' APP_TIME or APP_INIT: the application's time, or time from the controller's own start) and
+    /// the same "compute scaled time" flag (review RS8-1-1). Both run from load, so they then pose their nodes at the same key
+    /// time at every moment.</summary>
     static bool SameClock(NiTransformController a, NiTransformController b) =>
         a.StartTime == b.StartTime && a.StopTime == b.StopTime && a.Frequency == b.Frequency && a.Phase == b.Phase
-        && a.Flags.CycleType == b.Flags.CycleType && a.Flags.PlayBackwards == b.Flags.PlayBackwards;
+        && a.Flags.CycleType == b.Flags.CycleType && a.Flags.PlayBackwards == b.Flags.PlayBackwards
+        && a.Flags.AnimType == b.Flags.AnimType && a.Flags.ComputeScaledTime == b.Flags.ComputeScaledTime;
 
     /// <summary>DIRECT CONTROLLERS BECOME SOURCES (swept finding 4, chunk S8b). A direct controller runs from load, so two whose
     /// motions overlap (<see cref="MotionOverlap"/>) pose their parts together, and sweeping each with the other held at its stored

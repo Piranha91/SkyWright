@@ -120,7 +120,8 @@ public static partial class MemberMotion
     // member_motion_v14 (2026-12-12): direct controllers that overlap and share one clock are one source, posed together
     // (nif_motion_v13).
     // member_motion_v15 (2026-12-12): direct controllers that overlap and run on different clocks are refused (nif_motion_v14).
-    public const string PolicyVersion = "member_motion_v15";
+    // member_motion_v16 (2026-12-12): one clock also means one time base and one "compute scaled time" flag (nif_motion_v15).
+    public const string PolicyVersion = "member_motion_v16";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

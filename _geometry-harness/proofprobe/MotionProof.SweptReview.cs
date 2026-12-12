@@ -2430,6 +2430,33 @@ static partial class MotionProof
             return (d.Decision == "witness" && d.AnimationId == "ctl:N2" && d.Time is >= 1.97f and <= 2f
                     && detail.Contains("sources=[ctl:Top, ctl:N2],"), detail);
         });
+
+        // ---- chunk S8-1b (review RS8-1-1): one clock also means one time base ----
+        // S8-1a's chain pair, equal in start, stop, frequency, phase, cycle type and direction, with one controller flag changed
+        // on N2's controller after the fixture is made: the time base (APP_INIT where N1's is APP_TIME: time counted from the
+        // controller's own start, not the application's), or the "compute scaled time" bit. Two controllers that differ there
+        // do not pose their nodes at one key time at every moment. Before S8-1b they were merged into "ctl:N1+N2" and the cube at
+        // (100, 100, 0) was a witness of a pose the files do not establish. Expected, literally: two sources "ctl:N1" and
+        // "ctl:N2", and rule 2's refusal naming the two nodes.
+        (SweptDecision Decision, string Detail) OneFlagApart(Action<NiTransformController> change)
+        {
+            var f = Load(ChainPair());
+            var n2 = f.Blocks.OfType<NiNode>().Single(x => x.Name?.String == "N2");
+            change((NiTransformController)f.Blocks[n2.Controller.Index]);
+            return Meet(Save(f, "S8 one clock flag apart"), Cube(100, 100, 0, 0.5f));
+        }
+        Case(check, "S8-1b-1 parent and child equal in every clock field but the time base (APP_TIME, APP_INIT): two sources, refused, not merged", () =>
+        {
+            var (d, detail) = OneFlagApart(c => c.Flags.AnimType = AnimType.APP_INIT);
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail
+                    && detail.Contains("sources=[ctl:N1, ctl:N2],"), detail);
+        });
+        Case(check, "S8-1b-2 parent and child equal in every clock field but the compute-scaled-time flag: two sources, refused, not merged", () =>
+        {
+            var (d, detail) = OneFlagApart(c => c.Flags.ComputeScaledTime = !c.Flags.ComputeScaledTime);
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail
+                    && detail.Contains("sources=[ctl:N1, ctl:N2],"), detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
