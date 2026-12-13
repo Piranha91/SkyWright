@@ -69,6 +69,7 @@ public sealed record MemberModel(string Status, string? Reason, IReadOnlyList<Me
 /// with a certified margin (the posed soup lies at least Margin from the partner), or <c>open</c>.</summary>
 public sealed record MemberTest(string Kind, double Margin = 0, string? Note = null, bool Reached = false)
 {
+    internal bool PiecesChecked { get; init; }
     public static MemberTest Crosses(string? note = null) => new("crosses", 0, note);
     /// <summary>Clear by the pose's surfaces. <paramref name="reached"/>: the partner's box meets the box of the poses the
     /// predicate has been given so far, so a solid the member's parts may close into, in a pose no sample holds, could hold
@@ -161,7 +162,8 @@ public static partial class MemberMotion
     // v28: expose clock clearance through render regions even if the pose sampler refuses.
     // v29: plain-language containment reasons.
     // v30: independent clock boxes include raw and normalized skin weights.
-    public const string PolicyVersion = "member_motion_v30";
+    // v31: decide containment per drawn piece on both sides of a contact.
+    public const string PolicyVersion = "member_motion_v31";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -383,8 +385,10 @@ public static partial class MemberMotion
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         // the region's solidity, and the sentence when it cannot be told, from their one owner (SweptGeometry.Solidity)
-        var (solid, apart) = SweptGeometry.Solidity(NifMotion.RigOf(nif, model.Motion, read), anims, geometry, samples[0].Soup, cancellationToken);
-        return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid) { SolidUnknown = apart };
+        var rig = NifMotion.RigOf(nif, model.Motion, read);
+        var (solid, apart) = SweptGeometry.Solidity(rig, anims, geometry, samples[0].Soup, cancellationToken);
+        return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid)
+            { SolidUnknown = apart, SurfaceOnly = SweptGeometry.NeverSolid(rig, geometry) };
     }
 
     /// <summary>The sampling loop of <see cref="Region"/> and <see cref="DiscoveryProxy"/>: a clip-only member through SweptGeometry's
@@ -505,6 +509,7 @@ public static partial class MemberMotion
         bool budgetOut = false;
         string? poseRefusal = null;
         bool reached = false;   // a pose was cleared by its surfaces with the partner inside the box of the poses tested
+        bool piecesChecked = true;
         bool neverSolid = SweptGeometry.NeverSolid(r.Rig, geometry);   // mesh-wide, as Region reads it
         Dictionary<MemberCell, string>? notes = null;
         TriangleSoup? first = null;   // the first pose tested: the one the predicate reads the member's solidity from
@@ -523,7 +528,12 @@ public static partial class MemberMotion
             first ??= placed;
             var t = predicate(placed, p.Tags, d, neverSolid);
             if (t.Kind == "crosses" && c.RepRealized) { best = c; bestT = t; return; }
-            if (t.Kind == "clear" && t.Margin > d) { reached |= t.Reached; return; }
+            if (t.Kind == "clear" && t.Margin > d)
+            {
+                reached |= t.Reached;
+                if (t.Reached) piecesChecked &= t.PiecesChecked;
+                return;
+            }
             if (t.Kind == "open" && t.Note is { } note) (notes ??= new())[c] = note;
             if (c.Splittable) open.Enqueue(c, -c.Delta); else unresolved.Add(c);
         }
@@ -545,11 +555,11 @@ public static partial class MemberMotion
                 n = (n is null ? "" : n + "; ") + $"not resolved in budget: a {string.Join("/", left.Select(c => c.Origin).Distinct())} pose may also cross";
             return best.Witness(ctx, n, evals);
         }
-        // every pose cleared by its surfaces; but parts swept apart on different clocks, one of them open on its own, may close
-        // into a solid around the partner in a pose no cell holds, and a member that is closed all round yet not a valid solid
-        // has an inside no pose's surfaces show (SweptGeometry.Solidity, of the first pose tested): not a never
+        // Per-piece clearance settles a cut first pose for contact. Independently
+        // swept parts can still close around the partner between samples.
         if (left.Count == 0 && reached && first is not null
-            && SweptGeometry.Solidity(NifMotion.RigOf(nif, model.Motion, read), model.Motion.Animations, geometry, first, cancellationToken).Unknown is { } apart)
+            && SweptGeometry.Solidity(NifMotion.RigOf(nif, model.Motion, read), model.Motion.Animations, geometry, first, cancellationToken).Unknown is { } apart
+            && (!piecesChecked || apart != SweptGeometry.CutSentence))
             return new("cannot_tell", apart, null, null, null, null, null, null, null, null, null, 0, evals, false);
         if (left.Count == 0) return new("never", null, null, null, null, null, null, null, null, null, null, 0, evals, true);
         double width = left.Max(c => c.Delta) * s;
@@ -557,6 +567,8 @@ public static partial class MemberMotion
             ? $"budget exhausted: {budget} posed evaluations spent with {left.Count} cells open (largest bound {width.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} u)"
             : "a pose lies within the rounding bound of the partner and no pose crosses it";
         string? openNote = notes is null ? null : left.Select(c => notes.GetValueOrDefault(c)).FirstOrDefault(n => n is not null);
+        if (openNote == SweptGeometry.ContainmentSentence && first is not null)
+            openNote = SweptGeometry.InsideReason(SweptGeometry.Solidity(r.Rig, model.Motion.Animations, geometry, first, cancellationToken).Unknown);
         return new("cannot_tell", openNote ?? reason, null, null, null, null, null, null, null, null, null, width, evals, false);
     }
 

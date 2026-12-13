@@ -110,31 +110,32 @@ public static partial class SweptGeometry
             || b.Samples.All(s => MeshSurface.Drawn(s.Soup, s.Tags).Soup.TriangleCount == 0))
             return new("never", null, null, null, null, null, null, null, 0, converged, coupling, 0);
         var meshB = CombinedMesh(b);
-        if (meshB is null) return Refuse("B: a sampled pose is not a valid mesh");
+        if (meshB.Refusal is not null) return Refuse("B: a sampled pose is not a valid mesh");
         double maxDb = b.Samples.Max(s => s.Delta), maxDa = a.Samples.Max(s => s.Delta);
-        var boxB = MeshIntersection.MeshBounds(meshB);
+        var boxB = meshB.Bounds;
         var unclearA = new List<int>();
         // containment: a sample with no surface near the other region is wholly inside or outside each of its solids;
         // one vertex per connected piece decides (as Contact does; ComponentProbes, one set per member). Prepared solids are
         // cached; the tests are counted against a cap.
-        var solidsA = new object?[a.Samples.Count]; var solidsB = new object?[b.Samples.Count];
+        var solidsA = new ContactShape?[a.Samples.Count]; var solidsB = new ContactShape?[b.Samples.Count];
         var probes = new ComponentProbes();
-        long containTests = 0; bool containCapped = false;
-        bool Contained(System.Numerics.Vector3 p, SweptRegion r, object?[] cache)
+        long containTests = 0; bool containCapped = false, contained = false;
+        bool Contained(System.Numerics.Vector3 p, SweptRegion r, ContactShape?[] cache)
         {
+            if (r.SurfaceOnly) return false;
             for (int k = 0; k < r.Samples.Count; k++)
             {
-                var bx = Box(r.Samples[k].Soup);
-                if (p.X < bx.MinX || p.X > bx.MaxX || p.Y < bx.MinY || p.Y > bx.MaxY || p.Z < bx.MinZ || p.Z > bx.MaxZ) continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                var sample = r.Samples[k];
+                var shape = cache[k] ??= new ContactShape(MeshSurface.Drawn(sample.Soup, sample.Tags).Soup);
+                if (!ContactShape.Includes(shape.Bounds, p)) continue;
                 if (containTests >= containmentBudget) { containCapped = true; return true; }
                 containTests++;
-                cache[k] ??= (object?)MeshIntersection.PrepareVolumeSolid(r.Samples[k].Soup, 50_000_000, CancellationToken.None).Solid ?? NotSolid;
-                if (ReferenceEquals(cache[k], NotSolid)) return true;   // cannot tell: counted as inside, so never stays certified
-                if (MeshIntersection.PointInSolid(cache[k]!, p.X, p.Y, p.Z) != 0) return true;
+                if (shape.Holds(p, cancellationToken)) { contained = true; return true; }
             }
             return false;
         }
-        bool AnyContained(SweptSample s, SweptRegion r, object?[] cache)
+        bool AnyContained(SweptSample s, SweptRegion r, ContactShape?[] cache)
         {
             foreach (int k in probes.Of(s.Soup, s.Tags)) if (Contained(s.Soup.Vertices[k], r, cache)) return true;
             return false;
@@ -146,12 +147,12 @@ public static partial class SweptGeometry
             var (sd, _) = MeshSurface.Drawn(s.Soup, s.Tags);
             if (sd.TriangleCount == 0) continue;
             if (!Overlap(Box(sd), boxB, s.Delta + maxDb)) continue;
-            var ms = MeshIntersection.PrepareSurfaceMesh(sd, out _);
-            if (ms is null || MeshIntersection.MeshesWithin(ms, meshB, s.Delta + maxDb)) { unclearA.Add(i); continue; }
-            if (b.Solid && sd.Vertices.Length > 0 && AnyContained(s, b, solidsB)) unclearA.Add(i);
+            var pose = new ContactShape(sd);
+            if (pose.Surfaces(meshB, s.Delta + maxDb, cancellationToken) != ContactStep.Clear) { unclearA.Add(i); continue; }
+            if (AnyContained(s, b, solidsB)) unclearA.Add(i);
         }
         bool bInsideA = false;
-        if (unclearA.Count == 0 && a.Solid)
+        if (unclearA.Count == 0 && !a.SurfaceOnly)
             foreach (var sb in b.Samples)
             {
                 var (sbd, _) = MeshSurface.Drawn(sb.Soup, sb.Tags);
@@ -165,7 +166,7 @@ public static partial class SweptGeometry
             // a member whose parts are swept apart and may close into a solid no sample holds (SolidUnknown) may hold the other
             // inside it wherever the two members' boxes meet: not a never
             // (ApartAt's box test, A's samples against B's whole box, whichever member carries the sentence)
-            if ((a.SolidUnknown ?? b.SolidUnknown) is { } apart && ApartAt(a with { SolidUnknown = apart }, boxB, maxDb) is not null)
+            if ((PairGuard(a) ?? PairGuard(b)) is { } apart && ApartAt(a with { SolidUnknown = apart }, boxB, maxDb) is not null)
                 return new("cannot_tell", apart, null, null, null, null, null, null, maxDa + maxDb, converged, coupling, 0, containTests);
             return new("never", null, null, null, null, null, null, null, 0, converged, coupling, 0, containTests);
         }
@@ -227,6 +228,7 @@ public static partial class SweptGeometry
             }
         }
         string reason = budgetHit ? $"pair budget reached: {pairBudget} exact sample-pair tests made before a decision"
+                      : contained && (!a.Solid || !b.Solid) ? InsideReason(a.SolidUnknown ?? b.SolidUnknown)
                       : coupling is not null ? $"the two swept regions come within dA + dB and no sampled pair crosses; the files link the two references ({coupling})"
                       : $"the two swept regions come within dA + dB and no sampled pair crosses ({IndependentClocks})";
         return new("cannot_tell", reason, null, null, null, null, null, null, width, converged, coupling, examined);
@@ -241,7 +243,7 @@ public static partial class SweptGeometry
         foreach (var h in heldA) foreach (var sb in b.Samples) yield return (new SweptSample(h.AnimationId, h.Time, h.Soup, h.Tags, 0), h.Pose, sb, null);
     }
 
-    static object? CombinedMesh(SweptRegion r)
+    static ContactShape CombinedMesh(SweptRegion r)
     {
         var v = new List<System.Numerics.Vector3>(); var idx = new List<int>();
         foreach (var s in r.Samples)
@@ -249,10 +251,8 @@ public static partial class SweptGeometry
             var (d, _) = MeshSurface.Drawn(s.Soup, s.Tags);
             int b0 = v.Count; v.AddRange(d.Vertices); idx.AddRange(d.Indices.Select(x => x + b0));
         }
-        return MeshIntersection.PrepareSurfaceMesh(new TriangleSoup(v.ToArray(), idx.ToArray()), out _);
+        return new ContactShape(new TriangleSoup(v.ToArray(), idx.ToArray()));
     }
-
-    static readonly object NotSolid = new();
 }
 
 public static partial class NifMotion

@@ -227,20 +227,44 @@ public static class MeshAnchor
         return res;
     }
 
-    /// <summary>Split a soup into connected components by shared vertex positions.</summary>
-    internal static List<TriangleSoup> Components(TriangleSoup s)
+    /// <summary>Split a soup by shared vertex positions, or by shared geometric edges when deciding solidity.
+    /// A sheet touching a shell at one corner must not give that shell a free border.</summary>
+    internal static List<TriangleSoup> Components(TriangleSoup s, bool sharedEdge = false)
     {
         int n = s.TriangleCount;
         var parent = Enumerable.Range(0, n).ToArray();
         int Find(int x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; }
+        void Join(int t, int o) { int a = Find(o), b = Find(t); if (a != b) parent[a] = b; }
         var owner = new Dictionary<Vector3, int>();
-        for (int t = 0; t < n; t++)
-            for (int k = 0; k < 3; k++)
+        if (sharedEdge)
+        {
+            int Id(Vector3 p)
             {
-                var p = s.Vertices[s.Indices[3 * t + k]];
-                if (owner.TryGetValue(p, out var o)) { int a = Find(o), b = Find(t); if (a != b) parent[a] = b; }
-                else owner[p] = t;
+                if (!owner.TryGetValue(p, out int id)) owner.Add(p, id = owner.Count);
+                return id;
             }
+            var edges = new Dictionary<(int, int), int>();
+            for (int t = 0; t < n; t++)
+            {
+                int i = Id(s.Vertices[s.Indices[3 * t + 2]]);
+                for (int k = 0; k < 3; k++)
+                {
+                    int j = Id(s.Vertices[s.Indices[3 * t + k]]);
+                    var edge = i < j ? (i, j) : (j, i);
+                    if (edges.TryGetValue(edge, out int o)) Join(t, o);
+                    else edges.Add(edge, t);
+                    i = j;
+                }
+            }
+        }
+        else
+            for (int t = 0; t < n; t++)
+                for (int k = 0; k < 3; k++)
+                {
+                    var p = s.Vertices[s.Indices[3 * t + k]];
+                    if (owner.TryGetValue(p, out var o)) Join(t, o);
+                    else owner[p] = t;
+                }
         var groups = new Dictionary<int, List<int>>();
         for (int t = 0; t < n; t++) { int r = Find(t); if (!groups.TryGetValue(r, out var l)) groups[r] = l = new(); l.Add(t); }
         var res = new List<TriangleSoup>();

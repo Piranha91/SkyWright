@@ -20,7 +20,11 @@ public static partial class MeshIntersection
     /// <summary>ClosedNotSolid: the soup was validated and is not a valid solid, yet no edge of it is used by one triangle
     /// only: it is closed all round (closed pieces that cut, touch or lie inside each other, faces wound the wrong way),
     /// so it has an inside that cannot be read, unlike a surface with a free border (SweptGeometry.Solidity).</summary>
-    internal readonly record struct VolumePrep(VolumeSolid? Solid, string? Reason, bool Unknown) { public bool ClosedNotSolid { get; init; } }
+    internal readonly record struct VolumePrep(VolumeSolid? Solid, string? Reason, bool Unknown) {
+        public bool ClosedNotSolid { get; init; }
+        // Only sufficient on a single piece connected by shared edges.
+        public bool OpenSheet { get; init; }
+    }
 
     /// <summary>Validate a soup as a solid (the Query validator: closed, consistently oriented 2-manifold, one fan per
     /// vertex, no self-intersection, no nested shells) and require every component to be positively oriented — an
@@ -34,7 +38,7 @@ public static partial class MeshIntersection
             if (!TryPrepare(soup, "mesh", budget, out var mesh, out var error))
                 return new(null, error!.StartsWith("mesh_", StringComparison.Ordinal) ? error[5..] : error, false);
             var v = ValidateSolid(mesh!, 0, budget);
-            if (v.Kind != SolidKind.Valid) return new(null, v.Reason ?? "solid_validation_failed", false) { ClosedNotSolid = !v.Rim };
+            if (v.Kind != SolidKind.Valid) return new(null, v.Reason ?? "solid_validation_failed", false) { ClosedNotSolid = !v.Rim, OpenSheet = v.OpenSheet };
             double total = 0;
             foreach (int[] component in v.Components!)
             {

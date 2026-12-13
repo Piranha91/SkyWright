@@ -4534,6 +4534,103 @@ static partial class MotionProof
             return (r.Sources == "ctl:P+Q" && r.Solid && r.Contact.Decision == "cannot_tell" && vis.Decision == "no_visible_at_samples" && r.Decide.Decision == "cannot_tell",
                     r.Detail + $", evaluations={r.Decide.Evaluations}");
         });
+
+        // RCX1-7. A closed cube at -5..5 beside a sheet at x=30. The
+        // partner at zero has four units of cover. At x=15 the gaps are
+        // nine and fourteen units despite the overlap of the overall boxes.
+        // Flattening the sheet into a line makes whole-mesh preparation fail.
+        static byte[] PieceFixture(bool flat)
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "Block");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Closed", Cube(0, 0, 0, 5))));
+            var sheet = new TriangleSoup([new(30, 0, 0), new(30, 6, 0), flat ? new(30, 3, 0) : new(30, 0, 6)], [0, 1, 2]);
+            root.Children.AddBlockRef(f.AddBlock(Shape("Sheet", sheet)));
+            DirectOn(f, n, Keys01(default, default));
+            return Save(f, "closed piece and sheet");
+        }
+        static byte[] ProbeCube(float x)
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "Probe");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Small", Cube(x, 0, 0, 1))));
+            DirectOn(f, n, Keys01(default, default));
+            return Save(f, "held probe");
+        }
+        (bool, string) CheckPieces(bool flat, float x, string expected)
+        {
+            var a = PieceFixture(flat); var b = ProbeCube(x);
+            var ma = MemberMotion.Read(a, null, null); var mb = MemberMotion.Read(b, null, null);
+            var ra = MemberMotion.Region(a, ma, render); var rb = MemberMotion.Region(b, mb, render);
+            var ha = SweptGeometry.HeldSoups(a, ma.Motion, render, V0, V0, 1);
+            var hb = SweptGeometry.HeldSoups(b, mb.Motion, render, V0, V0, 1);
+            var first = ra.Samples[0].Soup;
+            var prep = MeshIntersection.PrepareVolumeSolid(first, 50_000_000, default);
+            var got = new List<string>();
+            void ReadBoth(byte[] nif, MemberModel m, SweptRegion r, SweptRegion other)
+            {
+                var p = other.Samples[0];
+                got.Add(SweptGeometry.Contact(r, p.Soup, p.Tags, other.Solid).Decision);
+                got.Add(SweptGeometry.ContactVisible(r, null, p.Soup, p.Tags, null, other.Solid).Decision);
+                var (test, _) = MemberPredicates.Contact(p.Soup, p.Tags, other.Solid, render, new MemberCapture());
+                got.Add(test is null ? "refused" : MemberMotion.Decide(nif, m, render, V0, V0, 1, new MemberSweep(), test).Decision);
+            }
+            ReadBoth(a, ma, ra, rb);
+            ReadBoth(b, mb, rb, ra);
+            got.Add(SweptGeometry.ContactBoth(ra, ha, rb, hb, null).Decision);
+            got.Add(SweptGeometry.ContactBoth(rb, hb, ra, ha, null).Decision);
+            return (first.TriangleCount == 13 && !ra.Solid && rb.Solid
+                    && prep.Reason == (flat ? "degenerate_triangle" : "open_or_nonmanifold_edges")
+                    && got.All(d => d == expected), $"{prep.Reason}, expected {expected}, got {string.Join(",", got)}");
+        }
+        Case(check, "RCX1-7a: cube buried in the closed piece beside an open sheet, both orders", () => CheckPieces(false, 0, "cannot_tell"));
+        Case(check, "RCX1-7b control: gap between the cube and the sheet", () => CheckPieces(false, 15, "never"));
+        Case(check, "RCX1-7c control: beyond the whole mesh", () => CheckPieces(false, 45, "never"));
+        Case(check, "RCX1-7d: the first pose has a degenerate triangle beside the closed piece", () => CheckPieces(true, 0, "cannot_tell"));
+        Case(check, "RCX1-7e: clear of both pieces despite a degenerate triangle", () => CheckPieces(true, 15, "never"));
+        Case(check, "RCX1-7f: at the unreadable piece itself", () => CheckPieces(true, 30, "cannot_tell"));
+        Case(check, "RCX1-7g: first pose validation ran out of work, the probe is buried", () =>
+        {
+            var nif = ProbeCube(0);
+            var r = MemberMotion.Region(nif, MemberMotion.Read(nif, null, null), render);
+            var prep = MeshIntersection.PrepareVolumeSolid(r.Samples[0].Soup, 0, default);
+            // Feed Contact exactly the solid flag left by the exhausted check.
+            var limited = r with { Solid = prep.Solid is not null };
+            var close = SweptGeometry.Contact(limited, Cube(0, 0, 0, .25f), null, true);
+            var far = SweptGeometry.Contact(limited, Cube(5, 0, 0, .25f), null, true);
+            return (r.Solid && prep.Unknown && prep.Reason == "triangle_pair_budget_exhausted"
+                    && close.Decision == "cannot_tell" && far.Decision == "never", $"{prep.Reason}, {close.Decision}, {far.Decision}");
+        });
+        Case(check, "RCX1-7h: two cubes cut each other from the start, the partner clears both", () =>
+        {
+            var nif = CutCubes(default); var partner = Cube(7, -3, 0, .5f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (!r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never", r.Detail);
+        });
+        // A single triangle spanning all three axes has a large box but no
+        // inside. Its plane is z = x + y + 10, at least 7 in z from the probe.
+        Case(check, "RCX1-7i: the probe is inside a sloping open sheet's box only", () =>
+        {
+            var nif = ProbeCube(0);
+            var r = MemberMotion.Region(nif, MemberMotion.Read(nif, null, null), render);
+            var sheet = new TriangleSoup([new(-10, -10, -10), new(10, -10, 10), new(-10, 10, 10)], [0, 1, 2]);
+            var d = SweptGeometry.Contact(r, sheet, null, false);
+            return (d.Decision == "never", d.Decision);
+        });
+        // At one corner or along a whole edge, a flap cannot make the
+        // inside of the closed box disappear. There is no surface at x=0.
+        (bool, string) Flap(bool edge)
+        {
+            var nif = ProbeCube(0);
+            var r = MemberMotion.Region(nif, MemberMotion.Read(nif, null, null), render);
+            var box = Cube(0, 0, 0, 5); int n = box.Vertices.Length;
+            var flap = new TriangleSoup([.. box.Vertices, new(5, 5, 5), new(5, edge ? -5 : 8, 5), new(9, 5, 5)],
+                                        [.. box.Indices, n, n + 1, n + 2]);
+            var d = SweptGeometry.Contact(r, flap, null, false);
+            return (d.Decision == "cannot_tell", d.Decision);
+        }
+        Case(check, "RCX1-7j: a flap touches the closed box at a vertex", () => Flap(false));
+        Case(check, "RCX1-7k: a flap shares an edge with the closed box", () => Flap(true));
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

@@ -41,8 +41,8 @@ public static class MemberPredicates
         var (pd, partnerIsSolidDrawn) = SweptGeometry.DrawnPartner(partner, partnerTags, partnerIsSolid);
         partnerIsSolid = partnerIsSolidDrawn;
         if (pd.TriangleCount == 0) return ((_, _, _, _) => MemberTest.Clear(double.PositiveInfinity), null);
-        var pMesh = MeshIntersection.PrepareSurfaceMesh(pd, out var why);
-        if (pMesh is null) return (null, "partner: " + why);
+        var pMesh = new SweptGeometry.ContactShape(pd);
+        if (pMesh.Refusal is { } why) return (null, "partner: " + why);
         var pBox = SpatialOverlap.SoupBounds(pd);
         bool? movingSolid = null;
         // one containment probe per connected piece (SweptGeometry.ComponentProbes), each member's pieces found once per predicate
@@ -54,26 +54,19 @@ public static class MemberPredicates
         var partnerBox = SweptGeometry.Box(pBox);
         return ((soup, tags, delta, neverSolid) =>
         {
-            // the member's solidity is read once, as the swept region does: never solid when the mesh says so (a drawn shape that
-            // is not opaque: SweptGeometry.NeverSolid, given by MemberMotion.Decide, since a pose that is one source's own part
-            // need not hold that shape), else from the first pose (every pose has the same triangles, or is one source's own
-            // part: SweptGeometry.OwnParts, SolidUnknown)
+            // The first pose controls whole-solid measurement only.
             movingSolid ??= !neverSolid && MeshIntersection.PrepareVolumeSolid(soup, 50_000_000, default).Solid is not null;
             var (sd, _) = MeshSurface.Drawn(soup, tags);
             if (sd.TriangleCount == 0) return MemberTest.Clear(double.PositiveInfinity);
             var sBox = SpatialOverlap.SoupBounds(sd);
             bool reached = all.Add(SweptGeometry.Box(SpatialOverlap.SoupBounds(soup)), delta).Meets(partnerBox);
-            if (!Overlap(sBox, pBox, delta)) return MemberTest.Clear(Above(delta), reached);
-            var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
-            var unresolved = MemberTest.Open;
-            if (sMesh is not null && !MeshIntersection.MeshesWithin(sMesh, pMesh, delta))
-            {
-                // no surface within the bound: each component is wholly inside or outside the other; the containment step is
-                // asked of its one owner (SweptGeometry.PoseHolds): a pose that holds the partner, or cannot be read, is open
-                if (!SweptGeometry.PoseHolds(pMesh, pd, partnerIsSolid, soup, tags, sd, sMesh, SweptGeometry.Box(sBox), movingSolid == true, probes, ref partnerProbes))
-                    return MemberTest.Clear(Above(delta), reached);
-                unresolved = MemberTest.Open with { Note = SweptGeometry.ContainmentSentence };
-            }
+            if (!Overlap(sBox, pBox, delta)) return MemberTest.Clear(Above(delta), reached) with { PiecesChecked = true };
+            var step = SweptGeometry.CheckPose(pMesh, pd, partnerIsSolid, soup, tags, sd, delta,
+                                               movingSolid == true, neverSolid, probes, ref partnerProbes);
+            if (step == SweptGeometry.ContactStep.Clear) return MemberTest.Clear(Above(delta), reached) with { PiecesChecked = true };
+            var unresolved = step == SweptGeometry.ContactStep.Near ? MemberTest.Open
+                : MemberTest.Open with { Note = SweptGeometry.ContainmentSentence };
+            if (step == SweptGeometry.ContactStep.Unknown) return unresolved;
             if (!Overlap(sBox, pBox, 0)) return unresolved;
             if (movingSolid == true && partnerIsSolid)
             {
