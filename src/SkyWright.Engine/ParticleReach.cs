@@ -39,8 +39,11 @@ public sealed record SettledFold(Vector3 DownModel, double V, double T, double R
 
 /// <summary>Part 3b (reach rule `emitter`): a named node's model transforms over the model's motion (every source's sample times)
 /// and a distance bounding how far a point within <c>radius</c> of the node origin moves between samples; null = the node does not
-/// move or cannot be sampled. <c>Scale</c> bounds the size of the node's model scale over the motion and every blend (S12).</summary>
-public delegate (IReadOnlyList<(System.Numerics.Matrix4x4 R, float S, System.Numerics.Vector3 T)> Xf, double Widen, double SpeedEstimate, double Scale)? NodeSweeper(string node, double radius);
+/// move or cannot be sampled. <c>Scale</c> bounds the size of the node's model scale over the motion and every blend (S12).
+/// <c>HoldsRotation</c> (B5-4): the motion's sources prove the node's frame keeps its stored orientation exactly at every time
+/// (NifMotion.NodeSweep); false wherever that is not proven. The one answer to "does this frame turn": the sampled transforms
+/// cannot give it (a turn between two samples is in none of them).</summary>
+public delegate (IReadOnlyList<(System.Numerics.Matrix4x4 R, float S, System.Numerics.Vector3 T)> Xf, double Widen, double SpeedEstimate, double Scale, bool HoldsRotation)? NodeSweeper(string node, double radius);
 
 /// <summary>One particle system's emitter extent (lane A, 2026-10-13): where particles are born, in the model frame at the stored pose.
 /// Refusal is set (and Box empty) only when the emitter cannot be read; Moving says a transform block drives its chain.</summary>
@@ -265,13 +268,6 @@ public static class ParticleReach
     static bool IsStored((System.Numerics.Matrix4x4 R, float S, Vector3 T) x, double scaleBound, NodeXf stored) =>
         x.S == stored.S && x.T == stored.T && x.R == stored.R && scaleBound == Math.Abs(stored.S);
 
-    static bool Turns(IReadOnlyList<(System.Numerics.Matrix4x4 R, float S, Vector3 T)> xf)
-    {
-        if (xf.Count == 0) return false;
-        var q0 = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(xf[0].R));
-        return xf.Any(x => HavokClip.AngleBetween(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(x.R)), q0) > 1e-4f);
-    }
-
     static ParticleBound One2(NifFile f, MotionRig rig, NiParticleSystem ps, HashSet<object> animated, NodeSweeper? sweep = null,
                               Func<string, Vector3?>? settledDown = null)
     {
@@ -297,9 +293,14 @@ public static class ParticleReach
             // S8-5 (review RS8-7-1): the stored rotation counts in the turn test. The turbulence box below is laid along the node's
             // STORED rotation (psR), and the sweep lists the poses a source gives only: a source of any kind (a controller, a
             // sequence, a clip, a reference pose) that holds the node at ONE rotation other than the stored one turned nothing
-            // in that list, and the box stayed along axes the system never has (258 u where 365 u is reached). The stored pose is
-            // listed last, so every pose is still compared with the first sampled one, as before, and the stored one as well
-            moving = true; turns |= Turns([.. sw.Xf, (stored.R, stored.S, stored.T)]);
+            // in that list, and the box stayed along axes the system never has (258 u where 365 u is reached).
+            // B5-4 (Codex batch 5, C43): and the sampled poses cannot show that a frame does NOT turn. A turn between two sample
+            // times is in none of them (quadratic keys of value 0 with tangents of +pi and -pi: 45 deg at 1 s, every sample at
+            // 0), and a compare with a tolerance passes a hold just under it (0.00009 rad: 0.023 u at 258 u). So the box is laid
+            // along the stored axes only where the sources that drive the chain PROVE they hold its stored rotation exactly
+            // (the sweep's HoldsRotation: each source's own key data, no tolerance); in every other case the frame is taken
+            // as turning. The emitter object's and the inherit object's sweeps below are read the same way
+            moving = true; turns |= !sw.HoldsRotation;
             // S12b (review RS12-7), S12c (RS12b-1): a born particle's offset from the system origin moves with the system's frame (a turn,
             // a scale change, or a translation back after the birth: the displacement then ranges over the difference of the travel with
             // itself); the model holds that only for an emitter fixed in that frame, so any moving frame checks the emitter objects.
@@ -497,7 +498,7 @@ public static class ParticleReach
                         if (sweep is null || sweep(o.Name?.String ?? "", 0) is not { } isw) return Refuse("inherit-velocity modifier: the inherit object moves");
                         if (!double.IsFinite(isw.SpeedEstimate)) return Refuse("inherit-velocity modifier: the inherit object moves under graph blends (no speed bound)");
                         inheritSpeed = Math.Max(inheritSpeed, (Math.Abs(iv.VelocityMultiplier) + Math.Abs(iv.VelocityVariation)) * isw.SpeedEstimate);
-                        moving = true; turns |= Turns(isw.Xf);
+                        moving = true; turns |= !isw.HoldsRotation;
                     }
                     break;
                 }
@@ -812,7 +813,7 @@ static float Down(double x) { float g = (float)x; return g > x ? MathF.BitDecrem
             // S12: the frame's scale over the motion and its blends (the sampled transforms carry one scale each, 1 under blends)
             if (!double.IsFinite(sw.Scale)) return ScaleUnknown;
             sc = Math.Max(sc, sw.Scale);
-            turns |= Turns(sw.Xf);
+            turns |= !sw.HoldsRotation;
             var b = Aabb.Empty;
             foreach (var x in sw.Xf)
             {

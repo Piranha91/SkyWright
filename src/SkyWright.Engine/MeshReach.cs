@@ -175,7 +175,11 @@ public static class MeshReach
     // reach_region_v45 (2026-12-12): a settled gravity within 0.081 deg of a model axis (taken as lying on it) also holds the
     // pull's part on each other model axis, that part x the fall length on the side it points to, and a climb along the axis
     // works against the pull's part on the axis (review RS8-6d-2, chunk S8-6f).
-    public const string PolicyVersion = "reach_region_v45";
+    // reach_region_v46 (2026-12-12): a moving particle system's box is laid along its stored axes only where every source that
+    // drives its chain (the system's node, a moving emitter object, a moving inherit object) proves it holds each link's stored
+    // rotation exactly; otherwise it is the rotation-proof sphere. The sampled turn test with its 1e-4 rad tolerance is gone
+    // (a turn between samples, a hold under the tolerance; Codex batch 5 C43, chunk B5-4).
+    public const string PolicyVersion = "reach_region_v46";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
@@ -768,6 +772,7 @@ public static class MeshReach
         public override (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1) => (0, 0, 0);
         public override IEnumerable<float> KeyTimes() => Array.Empty<float>();
         public override bool HoldsExactly(string node, NodeXf stored) => Same(Local(node, stored, 0), stored);
+        public override bool HoldsRotationExactly(string node, NodeXf stored) => Local(node, stored, 0).R == stored.R;
     }
 
     /// <summary>A model-less reference's primitive box (half extents in the reference frame). <paramref name="solidLayer"/>:

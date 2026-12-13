@@ -1817,14 +1817,22 @@ static partial class MotionProof
         // 1c: the clip translates N1 x 0 -> 100 at scale 2 on every axis (ScaleBlock, static words 2, 2, 2). Sparks on N1: the
         // particles reach y 12.41421 at every x on the sweep. Expected, literally: the cube of half 0.5 at (50, 11, 0) (y 10.5..11.5)
         // met, uncertified; the cube at (50, 20, 0) (y 19.5..20.5, 7.08 u beyond) not met (S12 to S13: met, by a travel of 22.82843).
-        Case(check, "S12-1c particles on a bone a Havok clip scales 2x: the travel is not doubled, (50, 11, 0) met, (50, 20, 0) not met", () =>
+        // Changed in chunk B5-4 (2026-12-12, with the coordinator's clearance): a Havok clip cannot prove that it holds a bone's
+        // stored rotation exactly (a decoded track gives no such proof), so the particle box of a system on a clip-driven bone
+        // is no longer laid along the stored axes: it is the rotation-proof sphere, y half 23.89615821838379 where it was
+        // 15.540247917175293. The cube at (50, 20, 0) is therefore met. The case's negative is kept by a third partner just
+        // outside the new box on the same axis: the cube of half 0.5 at (50, 25, 0) (y 24.5..25.5, 0.60 u beyond) not met; a
+        // doubled system would still reach it (an emitter cube of half 2 and a travel of 22.82843: 24.83 before any sphere).
+        // Expected, literally: the region's highest y 23.89615821838379, the first two met, the third not met.
+        Case(check, "S12-1c particles on a bone a Havok clip scales 2x: the travel is not doubled, (50, 11, 0) met, (50, 20, 0) met since B5-4 (the rotation-proof box, y half 23.896), (50, 25, 0) not met", () =>
         {
             const string name = "S12Scale";
             var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1");
             var read = S12Clip(name, SplineClip(ScaleBlock(1, 0x07, [2f, 2f, 2f])));
             var (near, r, detail) = S12Reach(nif, read, S12Cube(50, 11, 0, 0.5f));
             var (far, _, farDetail) = S12Reach(nif, read, S12Cube(50, 20, 0, 0.5f));
-            return (near && !far && r.Status == "uncertified", detail + "; " + farDetail);
+            var (beyond, _, beyondDetail) = S12Reach(nif, read, S12Cube(50, 25, 0, 0.5f));
+            return (near && far && !beyond && r.Box.Max.Y == 23.89615821838379f && r.Status == "uncertified", detail + "; " + farDetail + "; " + beyondDetail);
         });
         // 1d: one behaviour state, the reference pose of the skeleton's one bone N1 at scale (1, 2, 1); Sparks on N2, stored at
         // (0, 10, 0) in N1's frame. The emitter stays at y 10, its cube y 9..11, and the particles reach y 22.41421. Expected,
@@ -2694,18 +2702,19 @@ static partial class MotionProof
         // S8-5b: hold is the rotation the direct controller holds N1 at (45 deg about z when not given); extra adds one modifier
         // whose object is the NIF's root, which nothing moves, along model x: "drag" (Percentage 1, Range unlimited), "gravity"
         // (planar, Strength 625, not world aligned, no turbulence of its own) or "bomb" (planar, Delta V 1000).
-        static byte[] HeldTurnSparks(bool storedAtHeld, bool sequence, Quaternion? hold = null, string? extra = null)
+        // B5-4: direct is the direct controller's own key data in place of that one, stop its stop time
+        static byte[] HeldTurnSparks(bool storedAtHeld, bool sequence, Quaternion? hold = null, string? extra = null, NiTransformData? direct = null, float stop = 1f)
         {
             var held = hold ?? Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
             (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences = sequence ? [("Hold", [new FxKeys("N1", 45, 45)], CycleType.CYCLE_CLAMP)] : [];
             var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], sequences, n1Stored: storedAtHeld ? held : Quaternion.Identity));
             if (!sequence)
-                Direct(f, "N1", new NiTransformData
+                Direct(f, "N1", direct ?? new NiTransformData
                 {
                     RotationType = KeyType.LINEAR_KEY, NumRotationKeys = 2,
                     QuaternionKeys = new List<QuatKey<Quaternion>> { new() { Time = 0, Value = Raw(held) }, new() { Time = 1, Value = Raw(held) } },
                     Translations = VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 100, 0)), (1f, new Vector3(0, 200, 0))), Scales = NoKeys(),
-                });
+                }, stop);
             var node = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N1");
             int ni = f.Blocks.IndexOf(node);
             var psys = new NiParticleSystem { Name = new NiStringRef("Sparks"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), WorldSpace = false };
@@ -2731,11 +2740,11 @@ static partial class MotionProof
             psys.NumModifiers = (uint)psys.Modifiers.Count;
             return Save(f, "S8-5 a system held at a turn");
         }
-        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) HeldTurnReach(byte[] nif, float px, float py, float pz = 0)
+        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) HeldTurnReach(byte[] nif, float px, float py, float pz = 0, float half = 0.5f)
         {
             var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, null, new ReachOptions(0.5, 4096, new ReachRules(Particles: true, Emitter: true)));
             var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
-            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, pz - 0.5f), new Vec3(px + 0.5f, py + 0.5f, pz + 0.5f), false));
+            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - half, py - half, pz - half), new Vec3(px + half, py + half, pz + half), false));
             return (meets, r, part?.Box, $"meets={meets}, status={r.Status}, reason={r.Reason}, particle part={(part is null ? "none" : HeldTurnBox(part.Box))}");
         }
         static string HeldTurnBox(Aabb b) => $"({F(b.Min.X)}, {F(b.Min.Y)}, {F(b.Min.Z)})..({F(b.Max.X)}, {F(b.Max.Y)}, {F(b.Max.Z)})";
@@ -2751,15 +2760,24 @@ static partial class MotionProof
             var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false), 300, 150);
             return (meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "450.5719299316406", detail);
         });
-        // 5b (control, green before and after): the same system with N1 STORED at the held 45 deg, so the stored axes are the
-        // system's own and the box is rightly laid along them: (|cos| + |sin|) x 500 = 707.10675 u/s^2 on model x and y, 500 on
-        // z, so 365.3385 on x and y and 258.3333 on z. Expected, literally: met, and the part's digits below, the same before
-        // and after (the fix must not make this box rotation-proof: its x would go to 3.1254 + sqrt(2 x 365.3385^2 + 258.3333^2)).
-        Case(check, "S8-5b control: the same system stored at the held 45 deg: the box stays along the stored axes, digits unchanged, the cube at (300, 150, 0) met", () =>
+        // 5b (S8-5's control): the same system with N1 STORED at the held 45 deg, so the stored axes are the system's own:
+        // (|cos| + |sin|) x 500 = 707.10675 u/s^2 on model x and y, 500 on z, so 365.3385 on x and y and 258.3333 on z along
+        // them. Until B5-4 the box was laid along them, (-368.4639587402344, -366.9012451171875, -261.45880126953125)..
+        // (368.4639587402344, 768.4639892578125, 261.45880126953125).
+        // Changed in chunk B5-4 (2026-12-12, with the coordinator's clearance): the box is laid along the stored axes only
+        // where the chain is PROVED to hold its stored rotation exactly, and this chain is not. Its direct controller keys
+        // the rotation, and the key reader's matrix for that quaternion is not the stored matrix number for number: the
+        // fixture stores cos 45 as 0.7071067094802856 (Matrix4x4.CreateFromQuaternion, single precision) and the reader
+        // gives 0.7071067690849304 (worked in double, then rounded), 5.960464477539063E-08 apart on the two diagonal
+        // elements (printed in the run s8\6e, diag3). So this system gets the rotation-proof form: the sphere of that box's
+        // corner, sqrt(2 x 365.3385^2 + 258.3333^2) = 577.6509, about the same origins (x to 3.1254: 580.7764).
+        // Expected, literally: met, and the part's digits below. The control "a chain proved held keeps its box along the
+        // stored axes" is now B5-4's (no rotation key), which pins the digits this case pinned.
+        Case(check, "S8-5b control: the same system stored at the held 45 deg: since B5-4 its rotation keys do not prove the stored rotation held, so the rotation-proof box (highest x 580.7764), the cube at (300, 150, 0) met", () =>
         {
             var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(true, false), 300, 150);
             return (meets && r.Status == "uncertified" && part is { } p
-                    && HeldTurnBox(p) == "(-368.4639587402344, -366.9012451171875, -261.45880126953125)..(368.4639587402344, 768.4639892578125, 261.45880126953125)", detail);
+                    && HeldTurnBox(p) == "(-580.7763671875, -579.2136840820312, -580.7763671875)..(580.7763671875, 980.7763671875, 580.7763671875)", detail);
         });
         // 5c: 5a with the NIF's own sequence in place of the direct controller (NifMotion.NodeSweep lists the key-time poses of
         // every kind of source alike, so a sequence reaches the same line of One2). The sequence keys the rotation only, so
@@ -3096,6 +3114,53 @@ static partial class MotionProof
         {
             var (_, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, drag: Vector3.UnitZ, pullStrength: 6250f), -3, 0, 0, turnY: 0f);
             return (Settled(r) && part is { } p && p.Min.X == 0f && p.Max.X == 0f && p.Min.Y == 0f && p.Max.Y == 0f && F(p.Min.Z) == "-488.888916015625" && p.Max.Z == 0f, detail);
+        });
+
+        // ---- chunk B5-4 (an outside review, Codex batch 5, C43): the particle turn test ----
+        // The turbulence box of a system whose node moves is laid along the node's STORED axes unless the frame turns, and
+        // "turns" was read from the sampled rotations with a 1e-4 rad tolerance. Two ways that reads a turning frame as
+        // still, both on S8-5's system (a local-space point emitter at rest under N1, stored at identity, Turbulence 1: at
+        // most 500 x (1/2 + 1/60) = 258.3333 along each axis of the SYSTEM's frame), entered as S8-5 enters it
+        // (MeshReach.OfModel under the rules particles and emitter, and MeshReach.Meets; a made mesh, a typed partner).
+        // The rule now: the box is laid along the stored axes only where every source that drives a link of the chain
+        // PROVES it holds that link's stored rotation exactly (its own key data, number for number, no tolerance, no
+        // sampling); otherwise the rotation-proof form S8-5 and S8-5b built (the corner sphere, at least the drag-free
+        // length): radius 447.44647216796875, highest x one float step up, 447.4465026855469 (S8-5c's figure: the same
+        // system, nothing slides).
+        // 4a: a turn BETWEEN samples. A direct controller on N1 with quadratic Euler z keys (time, value) (0, 0), (2, 0),
+        // (128, 0), the tangent leaving the first +pi and arriving at the second -pi: z = pi u (1 - u), u = t / 2, so 45 deg
+        // at 1 s, and 0 at every sample time (the keys and the 64 steps of the 128 s span are all even). The partner, a cube
+        // of half 0.5 at (300, 0, 0), is (212.13, -212.13, 0) in the system's frame at 1 s: reached. Before: highest x
+        // 258.3333740234375, never. Expected, literally: the key reader gives 45 deg at 1 s, met, and the highest x
+        // 447.4465026855469.
+        Case(check, "B5-4a a system node that turns 45 deg between the sampled times (every sample at 0): the turbulence box is rotation-proof (highest x 447.4465), a cube at (300, 0, 0) met, not never", () =>
+        {
+            var z = FG(KeyType.QUADRATIC_KEY, FK(0, 0, bw: MathF.PI), FK(2, 0, fw: -MathF.PI), FK(128, 0));
+            float at1 = NifMotionKeys.EvalFloat(z, 1f);
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false, direct: Xyz(NoKeys(), NoKeys(), z), stop: 128f), 300, 0);
+            return (Math.Abs(at1 - Math.PI / 4) < 1e-6 && meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "447.4465026855469", $"z at 1 s={F(at1)} rad, {detail}");
+        });
+        // 4b: held 0.00009 rad from the stored rotation (linear Euler z keys of that one value), under the old tolerance.
+        // The partner, a cube of half 0.001 at (258.35, -220, 0), is (258.3302, -220.0233, 0) in the system's frame: reached.
+        // Before: highest x 258.3333740234375, 0.0157 u short of the partner's near face (258.349), never. Expected,
+        // literally: met, and the highest x 447.4465026855469.
+        Case(check, "B5-4b a system node held 0.00009 rad from its stored rotation: not read as holding it, the turbulence box is rotation-proof (highest x 447.4465), a cube of half 0.001 at (258.35, -220, 0) met, not never", () =>
+        {
+            var z = FG(KeyType.LINEAR_KEY, FK(0, 0.00009f), FK(1, 0.00009f));
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false, direct: Xyz(NoKeys(), NoKeys(), z)), 258.35f, -220, half: 0.001f);
+            return (meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "447.4465026855469", detail);
+        });
+        // 4 control (green before and after): N1 STORED at 45 deg about z, and a direct controller with NO rotation key at
+        // all (translation keys only, y 100 -> 200): the chain holds its stored rotation by its own data, so the box stays
+        // along the stored axes. The system, the slide and the origins are S8-5b's control's, so the digits are too.
+        // Expected, literally: met, and the part's digits below, the same before and after.
+        Case(check, "B5-4 control: a system node stored at 45 deg that a controller slides with no rotation key: the box stays along the stored axes, digits unchanged, the cube at (300, 150, 0) met", () =>
+        {
+            var slide = new NiTransformData { RotationType = KeyType.LINEAR_KEY, NumRotationKeys = 0,
+                                              Translations = VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 100, 0)), (1f, new Vector3(0, 200, 0))), Scales = NoKeys() };
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(true, false, direct: slide), 300, 150);
+            return (meets && r.Status == "uncertified" && part is { } p
+                    && HeldTurnBox(p) == "(-368.4639587402344, -366.9012451171875, -261.45880126953125)..(368.4639587402344, 768.4639892578125, 261.45880126953125)", detail);
         });
 
         // ---- chunk B5 (an outside review, Codex batch 5): faults reproduced in the direct-controller work ----
