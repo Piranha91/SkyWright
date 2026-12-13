@@ -265,10 +265,11 @@ static partial class MotionProof
     /// BSBehaviorGraphExtraData path (null = none; the sequences then play as tier-1 animations). <paramref name="n1Scale"/>: N1's
     /// stored scale. <paramref name="n2Translation"/>: N2's stored translation (zero when not given). <paramref name="pathOnRoot"/>:
     /// a node "P" between the root and N1, driven by a path interpolator (position keys (0, 0, 0) -> (1, 0, 0) over [0, 1]).
-    /// <paramref name="n2Stored"/>: N2's stored rotation (identity when not given).</summary>
+    /// <paramref name="n2Stored"/>: N2's stored rotation (identity when not given). <paramref name="n2BesideN1"/>: N2 is a child of
+    /// the root beside N1, not under N1 (root -> "N1", root -> "N2": neither node is on the other's chain).</summary>
     internal static byte[] ChainNif(string? graph, (string Name, string Parent, TriangleSoup Soup, bool Alpha)[] shapes,
                                     (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences, Quaternion? n1Stored = null, float n1Scale = 1f,
-                                    Vector3? n2Translation = null, bool pathOnRoot = false, Quaternion? n2Stored = null)
+                                    Vector3? n2Translation = null, bool pathOnRoot = false, Quaternion? n2Stored = null, bool n2BesideN1 = false)
     {
         var f = new NifFile(); f.Create(Ver, withRootNode: true);
         var root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
@@ -290,7 +291,7 @@ static partial class MotionProof
             p.Children.AddBlockRef(f.AddBlock(n1));
         }
         else root.Children.AddBlockRef(f.AddBlock(n1));
-        n1.Children.AddBlockRef(f.AddBlock(n2));
+        (n2BesideN1 ? root : n1).Children.AddBlockRef(f.AddBlock(n2));
         foreach (var (name, parent, soup, alpha) in shapes)
         {
             var sh = Shape(name, soup);
