@@ -2481,6 +2481,23 @@ static partial class MotionProof
             bool ok = ClockClear(Save(f, "unkeyed parent scale"), new(100, 400, 0), out var detail);
             return (ok, detail);
         });
+        // The same two clocks with and without a real emitter. Setting the
+        // particles aside must say which geometry this clearance covers.
+        Case(check, "RCX2-1: both reach paths label the excluded particles on a clock clash", () =>
+        {
+            var nif = StoredOffSparks(ChainPair(2));
+            ReachRegion Read(byte[] input, ReachRules? rules) =>
+                MeshReach.OfModel(input, default, default, 1, null, new ReachOptions(Rules: rules, ParticlesAside: true));
+            var a = Read(nif, null);
+            var b = Read(nif, new ReachRules(Particles: true, Emitter: true));
+            var plain = Read(ChainPair(2), null);
+            const string label = "particles set aside: the region holds the render shapes only";
+            return (a.Status == "uncertified" && a.Labels.SequenceEqual([label])
+                    && b.Status == "uncertified" && b.Labels.SequenceEqual([label])
+                    && plain.Status == "certified" && plain.Labels.Count == 0,
+                    $"default={a.Status} [{string.Join(",", a.Labels)}] rules={b.Status} [{string.Join(",", b.Labels)}] plain={plain.Status}");
+        });
+
         // ---- chunk S8-2: overlapping controllers on different clocks are refused ----
         // The same two fixtures with the second controller running over key time 0..2 instead of 0..1 (its keys at 0 and 2, its
         // stop time 2): the two loops have different lengths, the phase between them is free, and the files do not say which pose
@@ -2729,9 +2746,9 @@ static partial class MotionProof
         // variation, Life Span 1, Initial Radius 1, world space, no force (the system S12Sparks makes in RunSweptReview). N1 is
         // stored at the origin and keyed y 100 -> 200, so a particle born at the stored place starts within 1 u of the origin and
         // travels 10 u: it reaches y -11. From the keyed track the lowest emitter point is y 99, 99 - 10 = 89 after the travel.
-        static byte[] StoredOffSparks()
+        static byte[] StoredOffSparks(byte[]? basis = null)
         {
-            var f = Load(StoredOff());
+            var f = Load(basis ?? StoredOff());
             var node = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N1");
             var psys = new NiParticleSystem { Name = new NiStringRef("Sparks"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), WorldSpace = true };
             int pi = f.AddBlock(psys); node.Children.AddBlockRef(pi);

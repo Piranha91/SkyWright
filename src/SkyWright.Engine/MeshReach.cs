@@ -181,7 +181,8 @@ public static class MeshReach
     // (a turn between samples, a hold under the tolerance; Codex batch 5 C43, chunk B5-4).
     // v47: an unkeyed or pose-only interpolator can rule out fixed particle axes even at a single stored sample.
     // v48: the clock product can certify render clearance without a synchronized witness.
-    public const string PolicyVersion = "reach_region_v48";
+    // v49: name omitted particles on clock clearance as on sampled reach.
+    public const string PolicyVersion = "reach_region_v49";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
@@ -234,8 +235,14 @@ public static class MeshReach
         return Outward.Box(D(b.Min), D(b.Max), 1e-4 + 2e-6 * mag);
     }
 
-    static ReachRegion ClockReach(Aabb model, Vec3 position, Vec3 rotation, float scale, IReadOnlyList<string> labels)
+    static void NoteParticlesAside(byte[] nif, ReachOptions options, List<string> labels)
     {
+        if (options.ParticlesAside && ParticleReach.Bounds(nif, false).Count > 0) labels.Add(ParticlesAsideLabel);
+    }
+
+    static ReachRegion ClockReach(byte[] nif, ReachOptions options, Aabb model, Vec3 position, Vec3 rotation, float scale, List<string> labels)
+    {
+        NoteParticlesAside(nif, options, labels);
         var box = ClockWorld(model, position, rotation, scale);
         if (box.IsEmpty || !Finite(box)) return Refuse("non-finite reach box");
         return new(labels.Count == 0 ? "certified" : "uncertified", null, box, PolicyVersion, labels, []);
@@ -271,7 +278,7 @@ public static class MeshReach
         // S12c (review RS12b-3): a refused motion reading is shown before any particle refusal (the region is refused either way), except
         // the switch/wind case below, which reads the file geometry
         if (motion.ClockBox is { } product && (options.ParticlesAside || !MayHoldParticles(nif)))
-            return ClockReach(product, position, rotation, scale, labels);
+            return ClockReach(nif, options, product, position, rotation, scale, labels);
         if (motion.Status != "moving" && motion.Status != "static" && !OnlySwitchWind(motion)) return Refuse(motion.Reason ?? "motion refused");
         var drivenV1 = options.ParticlesAside || motion.Status == "refused" || !MayHoldParticles(nif) ? null : NifMotion.DrivenNodes(nif, motion, read);
         foreach (var p in options.ParticlesAside ? Array.Empty<ParticleBound>() : ParticleReach.Bounds(nif, false, drivenV1))
@@ -282,7 +289,7 @@ public static class MeshReach
             box = box.Union(w); parts.Add(new ReachPart(ParticleLabel, w));
             if (!labels.Contains(ParticleLabel)) labels.Add(ParticleLabel);
         }
-        if (options.ParticlesAside && ParticleReach.Bounds(nif).Count > 0) labels.Add(ParticlesAsideLabel);
+        NoteParticlesAside(nif, options, labels);
 
         if (motion.Status == "moving")
         {
@@ -402,7 +409,7 @@ public static class MeshReach
         // S12c (review RS12b-3): a refused reading is shown before any particle refusal (the region is refused either way)
         if (motion.ClockBox is { } product && (phys is null || phys.Kind is "none" or "fixed")
             && (options.ParticlesAside || (!MayHoldParticles(nif) && ApproximationOf(nif, rules) is null)))
-            return ClockReach(product, position, rotation, scale, labels);
+            return ClockReach(nif, options, product, position, rotation, scale, labels);
         if (motion.Status == "refused") return Refuse(motion.Reason ?? "motion refused");
         var driven = !options.ParticlesAside && motion.Status != "refused" && MayHoldParticles(nif) ? NifMotion.DrivenNodes(nif, motion, read) : null;
         foreach (var p0 in options.ParticlesAside ? Array.Empty<ParticleBound>()
@@ -485,7 +492,7 @@ public static class MeshReach
             box = box.Union(w); parts.Add(new ReachPart(plabel, w));
             if (!labels.Contains(plabel)) labels.Add(plabel);
         }
-        if (options.ParticlesAside && ParticleReach.Bounds(nif, false).Count > 0) labels.Add(ParticlesAsideLabel);
+        NoteParticlesAside(nif, options, labels);
         if (motion.Status == "refused") return Refuse(motion.Reason ?? "motion refused");
         Aabb Stored()
         {
