@@ -168,7 +168,8 @@ public static partial class MemberMotion
     // v34: test opacity on each piece on both sides of contact.
     // v35: apply unkeyed interpolator values outside behaviour graphs.
     // v36: use measured load poses on doors and label other possible rest poses.
-    public const string PolicyVersion = "member_motion_v36";
+    // v37: exclude the one-frame file pose of running loops.
+    public const string PolicyVersion = "member_motion_v37";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -677,7 +678,9 @@ internal sealed class RestCell(string label, bool afterClips = false) : MemberCe
     public override string Origin => MemberMotion.OriginRest;
     public override int Precedence => afterClips ? 2 : base.Precedence;
     public override bool Splittable => false;
-    public override MotionPoseSoup Pose(MemberCtx ctx) => SweptGeometry.RestPose(ctx.Reading.Rig, ctx.Geometry);
+    // Controllers replaced by a hinge's swing do not own its rest pose.
+    public override MotionPoseSoup Pose(MemberCtx ctx) =>
+        SweptGeometry.RestPose(ctx.Reading.Rig, ctx.Geometry, ctx.Reading.ClipIds);
     public override IEnumerable<MemberCell> Split(MemberCtx ctx) => Array.Empty<MemberCell>();
     public override MemberDecision Witness(MemberCtx ctx, string? note, int evals) =>
         new("witness", null, MemberMotion.OriginRest, "stored", 0, null, null, null, null, label, note, 0, evals, true);

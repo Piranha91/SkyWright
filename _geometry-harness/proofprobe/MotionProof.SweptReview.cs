@@ -4244,6 +4244,66 @@ static partial class MotionProof
         Case(check, "B5d-2b the same against the cube alone: cannot tell, identifying the unconfirmed stored pose", () =>
             StoredPairOnly(MeetsLeaving(StoredCube())));
 
+        // T2. The raw file pose at the origin lasts for one rebuild
+        // frame. Only C loops here. D, when present, remains clamped.
+        static byte[] FromLoad(bool sibling = false, bool late = false, bool active = true)
+        {
+            var f = Load(StoredCube(sibling));
+            var c = f.Blocks.OfType<NiTransformController>().First();
+            c.Flags.CycleType = CycleType.CYCLE_LOOP;
+            c.Flags.Active = active;
+            if (late) { c.StartTime = 5; c.StopTime = 6; }
+            return Save(f, "T2 running from load");
+        }
+        foreach (bool sibling in new[] { false, true })
+            Case(check, $"M3 no one-frame contact or caution at the origin, clamped sibling={sibling}", () =>
+            {
+                var nif = FromLoad(sibling);
+                var r = RegionAndDecide(nif, atOrigin);
+                var pair = MeetsLeaving(nif);
+                var region = SweptGeometry.Build(nif, NifMotion.Read(nif, null), null, render);
+                bool excludes = region.Samples.All(p => p.Soup.Vertices.All(v => v.X > 85 || v.Y > 290));
+                return (r.Contact.Decision == "never" && r.Decide.Decision == "never" && pair.Decision == "never"
+                        && r.Detail.Contains("volume=measured [0, 0],") && excludes
+                        && region.Samples.Count(s => s.AnimationId == "stored") == (sibling ? 1 : 0),
+                        $"{r.Detail} pair={pair.Decision} bounds clear={excludes}");
+            });
+        Case(check, "M3 unkeyed position set by the block, with stored scale left alone", () =>
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Scale = 2;
+            n.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(20, 0, 0, 2))));
+            DirectOn(f, n, KeyData(new FxKeys("N", 90, 90)));
+            f.Blocks.OfType<NiTransformController>().Single().Flags.CycleType = CycleType.CYCLE_LOOP;
+            f.Blocks.OfType<NiTransformInterpolator>().Single().Transform = OwnValue(t: new(0, 50, 0));
+            var bytes = Save(f, "M3 own and unset");
+            var (home, old) = Meet(bytes, Cube(40, 0, 0, 1));
+            var (live, now) = Meet(bytes, Cube(0, 90, 0, 1));
+            return (home.Decision == "never" && live.Decision == "witness" && live.AnimationId == "ctl:N", old + " " + now);
+        });
+        Case(check, "M3 control untouched translation stays at its stored position throughout the loop", () =>
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N", new(0, 50, 0));
+            n.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(20, 0, 0, 2))));
+            DirectOn(f, n, KeyData(new FxKeys("N", 90, 90)));
+            f.Blocks.OfType<NiTransformController>().Single().Flags.CycleType = CycleType.CYCLE_LOOP;
+            var (d, detail) = Meet(Save(f, "M3 untouched position"), Cube(0, 70, 0, 1));
+            return (d.Decision == "witness" && d.AnimationId == "ctl:N", detail);
+        });
+        Case(check, "M3 control a later loop keeps the conditional stored candidate", () =>
+        {
+            var r = RegionAndDecide(FromLoad(late: true), atOrigin);
+            return (r.Contact.Decision == "witness" && r.Contact.Label == restLabel &&
+                    r.Decide.Origin == "rest" && r.Decide.Label == restLabel, r.Detail);
+        });
+        Case(check, "M3 control an inactive loop still needs its runtime start", () =>
+        {
+            var (d, detail) = Meet(FromLoad(active: false), atOrigin);
+            return (d.Decision == "refused" && d.Reason == "controller inactive: the transform controller on 'C' is started at runtime", detail);
+        });
+
         // ---- B5d-3 (review RB5b5-3): solidity is read mesh-wide, so a mesh with a see-through shape gets the root fix too ----
         // The reviewer's fixture ALPHA: 5a's mesh with the far cube drawn through an alpha property (blend and test on), so
         // the render geometry is never read as a solid. The partner, a cube of half 1 at (10, 0, 0), crosses the face

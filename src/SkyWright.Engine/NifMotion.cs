@@ -570,7 +570,8 @@ public static partial class NifMotion
     // v23: reject invalid skin weights in independent clock bounds.
     // v24: apply unkeyed interpolator values outside behaviour graphs.
     // v25: use measured load poses on doors and label other possible rest poses.
-    public const string PolicyVersion = "nif_motion_v25";
+    // v26: exclude the one-frame file pose of running loops.
+    public const string PolicyVersion = "nif_motion_v26";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -999,6 +1000,14 @@ public static partial class NifMotion
         && a.Flags.CycleType == b.Flags.CycleType && a.Flags.PlayBackwards == b.Flags.PlayBackwards
         && a.Flags.AnimType == b.Flags.AnimType && a.Flags.ComputeScaledTime == b.Flags.ComputeScaledTime;
 
+    // T2. A running loop shows the stored pose for just one rebuild
+    // frame. That frame does not count as contact. A positive start or
+    // delayed phase cannot be resolved from the shared clock's unknown
+    // origin. Keep the conditional pose for those controllers.
+    static bool RunningFromLoad(NiTransformController tc) =>
+        tc.Flags.Active && tc.Flags.CycleType == CycleType.CYCLE_LOOP &&
+        tc.StartTime <= 0 && tc.StopTime > tc.StartTime && tc.Frequency > 0 && tc.Phase >= 0;
+
     /// <summary>DIRECT CONTROLLERS BECOME SOURCES (swept finding 4, chunk S8b; Codex batch 5, C45, chunk B5-2). A direct
     /// controller runs from load, so two on one clock (<see cref="SameClock"/>) pose their parts at the same key time at every
     /// moment, and sweeping each with the other held at its stored pose shows poses that never occur and misses the ones that
@@ -1038,7 +1047,8 @@ public static partial class NifMotion
             var src = new NifKeySource
             {
                 ApplyOwn = true,
-                Animation = new MotionAnimation(DirectId(part.Select(m => m.Name)), "nif-controller", nodes, tc.Flags.CycleType.ToString(), tc.StartTime, tc.StopTime, null, trigger),
+                Animation = new MotionAnimation(DirectId(part.Select(m => m.Name)), "nif-controller", nodes, tc.Flags.CycleType.ToString(), tc.StartTime, tc.StopTime, null, trigger)
+                    { ExcludesStored = RunningFromLoad(tc) },
             };
             // never one entry over another: with SharedName passed and DirectId as it is, each of these is new; were one not,
             // the mesh is refused, not read with a motion lost

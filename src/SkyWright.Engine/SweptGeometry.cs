@@ -178,7 +178,8 @@ public static partial class SweptGeometry
     // v40: test opacity on each piece on both sides of contact.
     // v41: apply unkeyed interpolator values outside behaviour graphs.
     // v42: use measured load poses on doors and label other possible rest poses.
-    public const string PolicyVersion = "swept_sampled_certified_v42";
+    // v43: exclude the one-frame file pose of running loops.
+    public const string PolicyVersion = "swept_sampled_certified_v43";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -536,8 +537,8 @@ public static partial class SweptGeometry
         return label;
     }
 
-    internal static MotionPoseSoup RestPose(MotionRig rig, VolumeGeometry geometry) =>
-        NifMotion.PoseWith(rig, null, StoredId, 0, geometry, null, rig.Sources.Values.ToList());
+    internal static MotionPoseSoup RestPose(MotionRig rig, VolumeGeometry geometry, IEnumerable<string>? clips = null) =>
+        NifMotion.PoseWith(rig, null, StoredId, 0, geometry, null, (clips ?? rig.Sources.Keys).Select(id => rig.Sources[id]).ToList());
 
     internal static bool Conditional(SweptSample s) => s.Label is ControllerRestLabel or SequenceRestLabel;
 

@@ -24,7 +24,8 @@ public static class AnchorMotion
     // holds. Both anchor routes (TestSwept, and MemberMotion.Decide with MemberPredicates.Anchor).
     // v3: apply unkeyed interpolator values outside behaviour graphs.
     // v4: use measured load poses on doors and label other possible rest poses.
-    public const string PolicyVersion = "anchor_body_swept_v4";
+    // v5: exclude the one-frame file pose of running loops.
+    public const string PolicyVersion = "anchor_body_swept_v5";
 
     /// <summary>The body's box when standing inside a closed shape counts as meeting it (MeshAnchor's rule: the middle of the
     /// body's axis inside a closed component, and no half-space excluded): anchor ± radius in x and y, bottom to top in z.
