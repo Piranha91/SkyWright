@@ -136,7 +136,10 @@ public static partial class SweptGeometry
     // against a still one (MotionReview, whose policy holds this string) now carries the witness's label, so a contact found
     // only at a direct controller's stored pose no longer reads as a plain certain contact; a stored record without the
     // field is not to be reused (review RB5b-2; chunk B5c-1).
-    public const string PolicyVersion = "swept_sampled_certified_v25";
+    // swept_sampled_certified_v26 (2026-12-12): in Contact's containment step a pose that is not a valid solid, with the
+    // partner in its box, is unclear instead of "outside" (ParityUnreadable): two closed parts that overlap where the file
+    // stores them, with the partner inside both, answer cannot_tell where they answered never (review RB5b5-1; chunk B5d-1).
+    public const string PolicyVersion = "swept_sampled_certified_v26";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -648,6 +651,28 @@ public static partial class SweptGeometry
         return false;
     }
 
+    /// <summary>WHETHER A POSE CANNOT BE READ BY RAY PARITY (review RB5b5-1; chunk B5d-1): the containment step's last
+    /// question, asked when no probe of the partner read inside the pose's surface. <see cref="MayContain"/> counts the
+    /// faces a ray crosses, which says "inside" only of a valid closed solid. Where two closed parts overlap (a part
+    /// stored inside another; the stored pose of parts their controllers hold apart, the only sample that holds them
+    /// together), a point inside both crosses an even number of faces and reads outside. So when a probe of the partner
+    /// lies in the pose's box (a piece outside the box is outside any solid in it) and the drawn pose is not a valid
+    /// solid, the pose is unclear, as <see cref="ContactBoth"/> already counts it. Asked of every pose, not of the stored
+    /// one alone: MemberPredicates.Contact is not told which pose it is given, a key-time pose that is not a valid solid
+    /// (a moving part that cuts a still one) reads wrongly in the same way, and the two callers must agree. It costs one
+    /// solid build per pose that reaches the step with the partner in its box, and turns a never into "cannot tell"
+    /// only.</summary>
+    internal static bool ParityUnreadable(TriangleSoup drawn, MeshIntersection.SweptBox box, Vector3[] partner, int[] probes, CancellationToken cancellationToken = default)
+    {
+        bool reaches = false;
+        foreach (int i in probes)
+        {
+            var p = partner[i];
+            if (p.X >= box.MinX && p.X <= box.MaxX && p.Y >= box.MinY && p.Y <= box.MaxY && p.Z >= box.MinZ && p.Z <= box.MaxZ) { reaches = true; break; }
+        }
+        return reaches && MeshIntersection.PrepareVolumeSolid(drawn, 50_000_000, cancellationToken).Solid is null;
+    }
+
     /// <summary>Witness / never / cannot_tell of a placed region against a placed partner (solid or open surface).</summary>
     public static SweptDecision Contact(SweptRegion moving, TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid,
                                         MotionOptions? options = null, CancellationToken cancellationToken = default)
@@ -677,7 +702,11 @@ public static partial class SweptGeometry
             // no surface within delta: each component is wholly inside or outside the other; check containment both ways
             bool contained = partnerIsSolid && sd.Vertices.Length > 0 && MayContain(pMesh, s.Soup.Vertices, probes.Of(s.Soup, s.Tags));
             if (!contained && moving.Solid && pd.Vertices.Length > 0 && sMesh is not null)
-                contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= PiecesOf(pd).For(pd.Vertices));
+            {
+                partnerProbes ??= PiecesOf(pd).For(pd.Vertices);
+                // a pose that is not a valid solid cannot be read by parity: unclear, not outside (ParityUnreadable)
+                contained = MayContain(sMesh, pd.Vertices, partnerProbes) || ParityUnreadable(sd, sBox, pd.Vertices, partnerProbes, cancellationToken);
+            }
             if (contained) unclear.Add(s);
         }
         if (unclear.Count == 0)

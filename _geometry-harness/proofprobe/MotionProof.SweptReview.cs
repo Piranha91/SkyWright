@@ -3859,6 +3859,70 @@ static partial class MotionProof
             var r = Four(nif, Cube(50, 0, 0, 1));
             return (r.Sources == "seq:One, seq:Two" && r.Contact.Decision == "witness" && r.Contact.AnimationId == "seq:One" && r.Contact.Time == 0f && Holds8(r.Volume), r.Detail);
         });
+
+        // ---- B5d-1 (review RB5b5-1): a pose that is not a valid solid is unclear, never "outside" ----
+        // The reviewer's fixture FS: two closed cubes that overlap ONLY where the file stores them. "PBox" on node P, held
+        // at (100, 0, 0) on clock 0..1; "QBox" on node Q, held at (0, 100, 0) on clock 0..2 (one clock: 0..1). Overlapping:
+        // both of half 5, Q stored at x = 3. Nested: P of half 10, Q of half 3, both stored at the origin. Since B5b-5 the
+        // stored sample is the only one that holds a controller's part where the file stores it, and it holds every part:
+        // two closed parts that overlap, which is not a valid solid. Containment is read by ray parity, so a partner inside
+        // BOTH parts crossed an even number of faces and read outside: never, by the region and by the member decision
+        // (with one clock that was so before B5b-5 too). Entered as the cases above: the made NIF through MemberMotion.Read
+        // and Region, then SweptGeometry.Contact (Four); and MemberPredicates.Contact through MemberMotion.Decide.
+        static byte[] StoredOverlap(bool nested, float stopQ)
+        {
+            var f = Bare(out var root);
+            var p = Under(f, root, "P"); var q = Under(f, root, "Q", nested ? default : new(3, 0, 0));
+            p.Children.AddBlockRef(f.AddBlock(Shape("PBox", Cube(0, 0, 0, nested ? 10 : 5)))); q.Children.AddBlockRef(f.AddBlock(Shape("QBox", Cube(0, 0, 0, nested ? 3 : 5))));
+            DirectOn(f, p, Keys01(new(100, 0, 0), new(100, 0, 0)));
+            DirectOn(f, q, Keys01(new(0, 100, 0), new(0, 100, 0)), stopQ);
+            return Save(f, "B5d stored overlap");
+        }
+        (string Sources, bool Solid, SweptDecision Contact, MemberDecision Decide, string Detail) RegionAndDecide(byte[] nif, TriangleSoup partner)
+        {
+            var r = Four(nif, partner);
+            var (predicate, why) = MemberPredicates.Contact(partner, null, true, render, new MemberCapture());
+            if (predicate is null) throw new InvalidOperationException("predicate: " + why);
+            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
+            return (r.Sources, r.Solid, r.Contact, d, r.Detail + $" || decide={d.Decision} {d.Origin} {d.AnimationId}@{T(d.Time)}, reason={d.Reason}");
+        }
+        // Expected in 1a to 1c, literally: solid; Contact cannot_tell with "the partner lies within the swept region's outer
+        // bound and no sampled pose crosses it"; Decide cannot_tell with "a pose lies within the rounding bound of the
+        // partner and no pose crosses it". Why these two sentences and not a witness: the stored pose is now unclear, its
+        // box meets the partner's, and neither measure can make it a witness (the shared volume needs a valid solid; no
+        // surface crosses, and the buried area is measured only inside a validated closed solid). Before: never, never.
+        const string noPoseCrosses = "the partner lies within the swept region's outer bound and no sampled pose crosses it";
+        const string noPoseCrossesDecide = "a pose lies within the rounding bound of the partner and no pose crosses it";
+        static bool CannotTellBoth(SweptDecision c, MemberDecision d) =>
+            c.Decision == "cannot_tell" && c.Reason == noPoseCrosses && d.Decision == "cannot_tell" && d.Reason == noPoseCrossesDecide;
+        // 1a. Overlapping, two clocks; the partner, half 1 at (1.5, 0, 0), is inside both cubes where they are stored
+        // (P spans x -5..5, Q spans x -2..8).
+        Case(check, "B5d-1a two cubes that overlap only where stored, two clocks, the partner inside both: cannot tell by the region and by the member decision, not never", () =>
+        {
+            var r = RegionAndDecide(StoredOverlap(false, 2), Cube(1.5f, 0, 0, 1));
+            return (r.Sources == "ctl:P, ctl:Q" && r.Solid && CannotTellBoth(r.Contact, r.Decide), r.Detail);
+        });
+        // 1b. Nested, two clocks; the partner [-1, 1]^3 is inside both.
+        Case(check, "B5d-1b a cube stored inside another, two clocks, the partner inside both: cannot tell by the region and by the member decision, not never", () =>
+        {
+            var r = RegionAndDecide(StoredOverlap(true, 2), atOrigin);
+            return (r.Sources == "ctl:P, ctl:Q" && r.Solid && CannotTellBoth(r.Contact, r.Decide), r.Detail);
+        });
+        // 1c. Nested, ONE clock (the two controllers are one source, so every key-time sample holds both cubes held apart,
+        // a valid solid; the stored sample alone holds them nested). A fault older than B5b-5.
+        Case(check, "B5d-1c a cube stored inside another, one clock, the partner inside both: cannot tell by the region and by the member decision, not never", () =>
+        {
+            var r = RegionAndDecide(StoredOverlap(true, 1), atOrigin);
+            return (r.Sources == "ctl:P+Q" && r.Solid && CannotTellBoth(r.Contact, r.Decide), r.Detail);
+        });
+        // 1d (control, green before and after): nested, two clocks, the partner (half 1 at (6.5, 0, 0)) inside P only: ray
+        // parity already reads it inside (one face crossed), and no measure makes it a witness. Expected, unchanged: the
+        // same two sentences.
+        Case(check, "B5d-1d control: a cube stored inside another, the partner inside the outer cube only: cannot tell by both, unchanged", () =>
+        {
+            var r = RegionAndDecide(StoredOverlap(true, 2), Cube(6.5f, 0, 0, 1));
+            return (r.Sources == "ctl:P, ctl:Q" && r.Solid && CannotTellBoth(r.Contact, r.Decide), r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

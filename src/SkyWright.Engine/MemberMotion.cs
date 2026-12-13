@@ -135,7 +135,12 @@ public static partial class MemberMotion
     // member_motion_v20 (2026-12-12): reads swept_sampled_certified_v20 (the stored pose of a direct controller's region
     // certifies no volume), and the region's stored-pose sample carries its label for every member without a rest pose of its
     // own, not only a clip-only one (Codex batch 5, C42; chunk B5-3).
-    public const string PolicyVersion = "member_motion_v20";
+    // member_motion_v21 (2026-12-12): reads swept_sampled_certified_v26: the contact predicate answers open, not clear, for
+    // a pose that is not a valid solid with the partner in its box, so Decide answers cannot_tell where it answered never
+    // (review RB5b5-1; chunk B5d-1). The step also covers B5b-5 (swept_sampled_certified_v24), which changed Decide's cells
+    // (a direct controller's pose holds its own part; a source that moves nothing gives no pose) without a step of this
+    // string, the only one overlapprobe's swept-proxy cache is keyed by (review RB5b5-6).
+    public const string PolicyVersion = "member_motion_v21";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
