@@ -34,7 +34,7 @@ public static partial class SweptGeometry
         if (pMesh.Refusal is { } why) return new("refused", "partner: " + why, null, null, null, 0, 0, none);
         // 1. the never-test per sample (SweptGeometry.Contact's): samples that are not clear are measured
         var unclear = new List<SweptSample>();
-        bool uncertain = false;
+        string? uncertain = null;
         var probes = new ComponentProbes();
         int[]? partnerProbes = null;
         foreach (var s in moving.Samples)
@@ -47,11 +47,11 @@ public static partial class SweptGeometry
             var step = CheckPose(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, s.Delta, moving.Solid, moving.SurfaceOnly,
                                  probes, ref partnerProbes, cancellationToken);
             if (step == ContactStep.Clear) continue;
-            if (step == ContactStep.Unknown) { uncertain = true; continue; }
+            if (PieceReason(step) is { } cause) { uncertain ??= cause; continue; }
             unclear.Add(s);
         }
         // parts swept apart that may close into a solid around the partner in a pose no sample holds (SolidUnknown): not a never
-        if (unclear.Count == 0 && !uncertain) return PairGuard(moving) is not null && ApartAt(moving, pBox) is { } apart ? new("cannot_tell", apart, null, null, null, 0, moving.MaxDelta, none) : new("never", null, null, null, null, 0, 0, none);
+        if (unclear.Count == 0 && uncertain is null) return PairGuard(moving) is not null && ApartAt(moving, pBox) is { } apart ? new("cannot_tell", apart, null, null, null, 0, moving.MaxDelta, none) : new("never", null, null, null, null, 0, 0, none);
         // 2. the visible crossing at every unclear pose whose box meets the partner's (the others cannot cross at the sample)
         var labels = new SortedSet<string>(StringComparer.Ordinal);
         int measured = 0;
@@ -77,7 +77,7 @@ public static partial class SweptGeometry
                 return new("visible_witness", null, s.AnimationId, s.Time, vc.Lower, measured, unclear.Max(x => x.Delta), labels.ToList());
             }
         }
-        if (uncertain) return new("cannot_tell", InsideReason(moving.SolidUnknown), null, null, null, measured, moving.MaxDelta, labels.ToList());
+        if (uncertain is not null) return new("cannot_tell", uncertain, null, null, null, measured, moving.MaxDelta, labels.ToList());
         double spacing = unclear.Max(x => x.Delta);
         labels.Add($"no visible crossing at {measured} sampled pose(s) (spacing {spacing:0.###} u); not a never: the drawn texel region is not geometry");
         return new("no_visible_at_samples", null, null, null, null, measured, spacing, labels.ToList());

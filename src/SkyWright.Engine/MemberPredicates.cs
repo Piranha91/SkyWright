@@ -64,9 +64,9 @@ public static class MemberPredicates
             var step = SweptGeometry.CheckPose(pMesh, pd, partnerIsSolid, soup, tags, sd, delta,
                                                movingSolid == true, neverSolid, probes, ref partnerProbes);
             if (step == SweptGeometry.ContactStep.Clear) return MemberTest.Clear(Above(delta), reached) with { PiecesChecked = true };
+            if (SweptGeometry.PieceReason(step) is { } cause) return MemberTest.Open with { Note = cause };
             var unresolved = step == SweptGeometry.ContactStep.Near ? MemberTest.Open
                 : MemberTest.Open with { Note = SweptGeometry.ContainmentSentence };
-            if (step == SweptGeometry.ContactStep.Unknown) return unresolved;
             if (!Overlap(sBox, pBox, 0)) return unresolved;
             if (movingSolid == true && partnerIsSolid)
             {

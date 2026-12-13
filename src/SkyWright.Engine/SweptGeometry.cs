@@ -175,7 +175,8 @@ public static partial class SweptGeometry
     // v36: independent clock boxes include raw and normalized skin weights.
     // v37: decide containment per drawn piece on both sides of a contact.
     // v38: reject invalid skin weights in independent clock bounds.
-    public const string PolicyVersion = "swept_sampled_certified_v38";
+    // v39: explain per-piece contact uncertainty by cause.
+    public const string PolicyVersion = "swept_sampled_certified_v39";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -735,15 +736,20 @@ public static partial class SweptGeometry
                 }
             }
 
-            internal bool Holds(Vector3 p, CancellationToken ct, long budget)
+            internal ContactStep Containment(Vector3 p, CancellationToken ct, long budget)
             {
-                if (!Includes(Bounds, p)) return false;
+                if (!Includes(Bounds, p)) return ContactStep.Clear;
                 var prep = validation ??= MeshIntersection.PrepareVolumeSolid(soup, budget, ct);
                 ct.ThrowIfCancellationRequested();
-                if (prep.Solid is { } solid) return MeshIntersection.PointInSolid(solid, p.X, p.Y, p.Z) != 0;
-                // An unbranched piece with a free edge is a sheet. Failed preparation and a spent
-                // validation budget prove nothing about the piece's interior.
-                return !prep.OpenSheet;
+                if (prep.Solid is { } solid)
+                    return MeshIntersection.PointInSolid(solid, p.X, p.Y, p.Z) switch
+                    {
+                        0 => ContactStep.Clear,
+                        1 => ContactStep.Buried,
+                        _ => ContactStep.UncertainPiece
+                    };
+                // Failure to validate is not evidence of burial.
+                return prep.OpenSheet ? ContactStep.Clear : ContactStep.UncertainPiece;
             }
         }
 
@@ -756,21 +762,26 @@ public static partial class SweptGeometry
         internal bool PiecesMeet(MeshIntersection.SweptBox partner) =>
             !surfaceOnly && Pieces.Any(part => Overlap(part.Bounds, partner, 0));
 
-        internal bool Holds(Vector3 p, CancellationToken ct, long budget = 50_000_000)
+        internal ContactStep Containment(Vector3 p, CancellationToken ct, long budget = 50_000_000)
         {
-            if (surfaceOnly || !Includes(Bounds, p)) return false;
+            if (surfaceOnly || !Includes(Bounds, p)) return ContactStep.Clear;
             foreach (var part in Pieces)
             {
                 ct.ThrowIfCancellationRequested();
-                if (part.Holds(p, ct, budget)) return true;
+                var step = part.Containment(p, ct, budget);
+                if (step != ContactStep.Clear) return step;
             }
-            return false;
+            return ContactStep.Clear;
         }
 
-        internal bool Holds(Vector3[] v, int[] probes, CancellationToken ct)
+        internal ContactStep Containment(Vector3[] v, int[] probes, CancellationToken ct)
         {
-            foreach (int i in probes) if (Holds(v[i], ct)) return true;
-            return false;
+            foreach (int i in probes)
+            {
+                var step = Containment(v[i], ct);
+                if (step != ContactStep.Clear) return step;
+            }
+            return ContactStep.Clear;
         }
 
         // A degenerate triangle spoils preparation of the combined surface.
@@ -796,7 +807,7 @@ public static partial class SweptGeometry
 
         internal ContactStep Surfaces(ContactShape other, double delta, CancellationToken ct)
         {
-            if (Refusal is not null || other.Refusal is not null) return ContactStep.Unknown;
+            if (Refusal is not null || other.Refusal is not null) return ContactStep.UnreadableSurface;
             if (surface is not null && other.surface is not null)
                 return MeshIntersection.MeshesWithin(surface, other.surface, delta) ? ContactStep.Near : ContactStep.Clear;
             foreach (var a in Pieces)
@@ -805,13 +816,21 @@ public static partial class SweptGeometry
                     ct.ThrowIfCancellationRequested();
                     if (!Overlap(a.Bounds, b.Bounds, delta)) continue;
                     if (a.Surface is not { } ma || b.Surface is not { } mb || MeshIntersection.MeshesWithin(ma, mb, delta))
-                        return ContactStep.Unknown;
+                        return ContactStep.UnreadableSurface;
                 }
             return ContactStep.Clear;
         }
     }
 
-    internal enum ContactStep { Clear, Near, Inside, Unknown }
+    internal enum ContactStep { Clear, Near, Inside, Buried, UncertainPiece, UnreadableSurface }
+
+    internal static string? PieceReason(ContactStep step) => step switch
+    {
+        ContactStep.Buried => "In one position, part of one object lies inside a closed part of the other, but SkyWright cannot measure the overlap, so check the objects in game",
+        ContactStep.UncertainPiece => "SkyWright cannot tell whether a nearby part of this mesh is solid, so check in game whether the other object lies inside it",
+        ContactStep.UnreadableSurface => "SkyWright cannot read the whole surface where these objects come close, so check in game whether they touch",
+        _ => null
+    };
 
     // Once the surfaces are apart, one probe per connected piece decides
     // containment. A positive answer blocks clearance, never proves a witness.
@@ -822,19 +841,15 @@ public static partial class SweptGeometry
         var pose = new ContactShape(sd, surfaceOnly);
         var step = pose.Surfaces(partner, delta, ct);
         if (step != ContactStep.Clear) return step;
-        if (partner.Holds(soup.Vertices, probes.Of(soup, tags), ct))
-            return partnerSolid ? ContactStep.Inside : ContactStep.Unknown;
+        step = partner.Containment(soup.Vertices, probes.Of(soup, tags), ct);
+        if (step != ContactStep.Clear) return partnerSolid ? ContactStep.Inside : step;
         if (!pose.PiecesMeet(partner.Bounds)) return ContactStep.Clear;
         partnerProbes ??= PiecesOf(pd).For(pd.Vertices);
-        if (pose.Holds(pd.Vertices, partnerProbes, ct))
-            return movingSolid ? ContactStep.Inside : ContactStep.Unknown;
-        return ContactStep.Clear;
+        step = pose.Containment(pd.Vertices, partnerProbes, ct);
+        return movingSolid && step != ContactStep.Clear ? ContactStep.Inside : step;
     }
 
     internal static string? PairGuard(SweptRegion r) => r.SolidUnknown == CutSentence ? null : r.SolidUnknown;
-    // Prefer the specific warning for parts on different clocks or a cut first pose.
-    internal static string InsideReason(string? solidityReason) => solidityReason ?? ContainmentSentence;
-
     internal const string ContainmentSentence = "SkyWright cannot tell whether one object lies inside the other during the animation, so check the objects in game";
 
     /// <summary>Witness / never / cannot_tell of a placed region against a placed partner (solid or open surface).</summary>
@@ -856,7 +871,8 @@ public static partial class SweptGeometry
                 : new("refused", moving.Reason, null, null, null, 0, false, null, null);
         // 1. never-test per sample; samples that are not clear are the witness candidates
         var unclear = new List<SweptSample>();
-        bool containment = false, uncertain = false;
+        bool containment = false;
+        string? uncertain = null;
         var probes = new ComponentProbes();
         int[]? partnerProbes = null;
         foreach (var s in moving.Samples)
@@ -869,11 +885,11 @@ public static partial class SweptGeometry
             var step = CheckPose(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, s.Delta, moving.Solid, moving.SurfaceOnly,
                                  probes, ref partnerProbes, cancellationToken);
             if (step == ContactStep.Clear) continue;
-            if (step == ContactStep.Unknown) { uncertain = true; continue; }
+            if (PieceReason(step) is { } cause) { uncertain ??= cause; continue; }
             containment |= step == ContactStep.Inside;
             unclear.Add(s);
         }
-        if (unclear.Count == 0 && !uncertain)
+        if (unclear.Count == 0 && uncertain is null)
             return PairGuard(moving) is not null && ApartAt(moving, pBox) is { } apart ? new("cannot_tell", apart, null, null, null, moving.MaxDelta, moving.Converged, null, null)
                                                       : new("never", null, null, null, null, 0, moving.Converged, null, null);
         // 2. witness search among the unclear samples, nearest first (overlapping boxes before grown-box overlaps)
@@ -896,8 +912,8 @@ public static partial class SweptGeometry
                     return new("witness", null, s.AnimationId, s.Time, s.Label ?? Label(moving, s.AnimationId), 0, moving.Converged, cross, null, c.CrossingLengthByTags);
             }
         }
-        return new("cannot_tell", uncertain ? InsideReason(moving.SolidUnknown) : containment ? ContainmentSentence : "the partner lies within the swept region's outer bound and no sampled pose crosses it",
-                   null, null, null, uncertain ? moving.MaxDelta : unclear.Max(s => s.Delta), moving.Converged, null, null);
+        return new("cannot_tell", uncertain ?? (containment ? ContainmentSentence : "the partner lies within the swept region's outer bound and no sampled pose crosses it"),
+                   null, null, null, uncertain is not null ? moving.MaxDelta : unclear.Max(s => s.Delta), moving.Converged, null, null);
     }
 
     /// <summary>The 1-DOF blend rule: null when every pose of a node lies on one family — translation along one line with a

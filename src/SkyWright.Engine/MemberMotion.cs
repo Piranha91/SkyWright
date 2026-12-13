@@ -164,7 +164,8 @@ public static partial class MemberMotion
     // v30: independent clock boxes include raw and normalized skin weights.
     // v31: decide containment per drawn piece on both sides of a contact.
     // v32: reject invalid skin weights in independent clock bounds.
-    public const string PolicyVersion = "member_motion_v32";
+    // v33: explain per-piece contact uncertainty by cause.
+    public const string PolicyVersion = "member_motion_v33";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -569,7 +570,7 @@ public static partial class MemberMotion
             : "a pose lies within the rounding bound of the partner and no pose crosses it";
         string? openNote = notes is null ? null : left.Select(c => notes.GetValueOrDefault(c)).FirstOrDefault(n => n is not null);
         if (openNote == SweptGeometry.ContainmentSentence && first is not null)
-            openNote = SweptGeometry.InsideReason(SweptGeometry.Solidity(r.Rig, model.Motion.Animations, geometry, first, cancellationToken).Unknown);
+            openNote = SweptGeometry.Solidity(r.Rig, model.Motion.Animations, geometry, first, cancellationToken).Unknown ?? openNote;
         return new("cannot_tell", openNote ?? reason, null, null, null, null, null, null, null, null, null, width, evals, false);
     }
 

@@ -3871,6 +3871,7 @@ static partial class MotionProof
             DirectOn(f, q, Keys01(new(100, 0, 0), new(100, 0, 0)), stopQ);
             return Save(f, "B5b stored inside");
         }
+        const string buriedPart = "In one position, part of one object lies inside a closed part of the other, but SkyWright cannot measure the overlap, so check the objects in game";
         const string mixedSentence = "This mesh's parts are moved by animations that do not keep step with each other, and with one of them posed and the others' "
                                    + "parts where the file stores them the mesh is not a valid closed shape, so SkyWright cannot tell whether it is solid as it "
                                    + "moves; check the object in game";
@@ -3984,12 +3985,9 @@ static partial class MotionProof
             bool decide = d.Decision == "witness" && d.Origin == "rest" && d.AnimationId == "stored" && d.Label == restLabel;
             return (region && decide, r.Detail + $", label=[{r.Contact.Label}], decide={d.Decision} {d.Origin} {d.AnimationId} [{d.Label}]");
         });
-        // 5e (control, green before and after): what is left of B5b-4's rule. FG with Q stored far away, at (200, 0, 0), and a
-        // third cube "Still" of half 5 at (3, 0, 0) that nothing moves: it cuts P's cube at every pose of P. ctl:P's first
-        // sample (P and Still) is not a valid solid, before (the whole mesh) and after (P's own part and the still part), and
-        // the region's solidity is read from it, so the partner buried in Q's cube would read never. Expected, unchanged:
-        // sources [ctl:P, ctl:Q], not solid, Contact cannot_tell with B5b-4's sentence. This is why the rule stays.
-        Case(check, "B5b-5e control: a controller's cube cut by a still cube, the partner buried in another controller's cube: cannot tell with B5b-4's sentence, unchanged", () =>
+        // The still cube cuts P. Q alone holds the probe, even though the
+        // independent clocks still prevent a whole-solid volume measurement.
+        Case(check, "B5b-5e: a probe buried in Q has a specific contact reason and the mixed-clock volume warning", () =>
         {
             var f = Bare(out var root);
             var p = Under(f, root, "P"); var q = Under(f, root, "Q", new(200, 0, 0));
@@ -3998,7 +3996,7 @@ static partial class MotionProof
             DirectOn(f, p, Keys01(default, default));
             DirectOn(f, q, Keys01(new(100, 0, 0), new(100, 0, 0)), 2);
             var r = Four(Save(f, "B5b-5 cut by a still cube"), inQ);
-            return (r.Sources == "ctl:P, ctl:Q" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == mixedSentence, r.Detail);
+            return (r.Sources == "ctl:P, ctl:Q" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == buriedPart && r.Volume.Reason == mixedSentence, r.Detail);
         });
 
         // ---- B5c-2 (review RB5b-1): a sequence beside a direct controller on overlapping nodes is refused ----
@@ -4469,13 +4467,14 @@ static partial class MotionProof
             DirectOn(f, m, Keys01(from, default));
             return Save(f, "B5f cut cubes");
         }
-        const string cutSentence = "SkyWright cannot read this mesh as one solid in the first position it checked, so check in game whether the other object lies inside it";
+        const string uncertainPart = "SkyWright cannot tell whether a nearby part of this mesh is solid, so check in game whether the other object lies inside it";
+        const string brokenSurface = "SkyWright cannot read the whole surface where these objects come close, so check in game whether they touch";
         Case(check, "B5f-1a a still cube and a held cube that cut each other, the partner inside both: cannot tell, with the sentence, by the region, by ContactVisible and by the member decision, not never", () =>
         {
             var nif = CutCubes(default); var partner = Cube(4, 4, 0, 0.4f);
             var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
-            return (r.Sources == "ctl:M" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == cutSentence
-                    && vis.Decision == "cannot_tell" && vis.Reason == cutSentence && r.Decide.Decision == "cannot_tell" && r.Decide.Reason == cutSentence, r.Detail);
+            return (r.Sources == "ctl:M" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == buriedPart
+                    && vis.Decision == "cannot_tell" && vis.Reason == buriedPart && r.Decide.Decision == "cannot_tell" && r.Decide.Reason == buriedPart, r.Detail);
         });
         // 1b (control, green before and after): the same mesh, the partner (half 0.5 at (30, -30, 0)) clear of the box of
         // every pose (x -5..9, y -5..9, z -5..5). Expected, unchanged to the digit: never by the three, and a shared volume
@@ -4500,7 +4499,7 @@ static partial class MotionProof
             var ma = MemberMotion.Read(nifA, null, null); var mb = MemberMotion.Read(nifB, null, null);
             var d = SweptGeometry.ContactBoth(MemberMotion.Region(nifA, ma, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifA, ma.Motion, render, V0, V0, 1),
                                               MemberMotion.Region(nifB, mb, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifB, mb.Motion, render, V0, V0, 1), null);
-            return (d.Decision == "cannot_tell" && d.Reason == cutSentence, $"{d.Decision} A={d.AnimationA}@{T(d.TimeA)} B={d.AnimationB}@{T(d.TimeB)} reason=[{d.Reason}]");
+            return (d.Decision == "cannot_tell" && d.Reason == buriedPart, $"{d.Decision} A={d.AnimationA}@{T(d.TimeA)} B={d.AnimationB}@{T(d.TimeB)} reason=[{d.Reason}]");
         });
 
         // ---- B5f-2 (review RB5d-3): a pose that is not a valid solid is asked piece by piece ----
@@ -4574,7 +4573,7 @@ static partial class MotionProof
             DirectOn(f, n, Keys01(default, default));
             return Save(f, "held probe");
         }
-        (bool, string) CheckPieces(bool flat, float x, string expected)
+        (bool, string) CheckPieces(bool flat, float x, string expected, string? reason = null)
         {
             var a = PieceFixture(flat); var b = ProbeCube(x);
             var ma = MemberMotion.Read(a, null, null); var mb = MemberMotion.Read(b, null, null);
@@ -4583,29 +4582,34 @@ static partial class MotionProof
             var hb = SweptGeometry.HeldSoups(b, mb.Motion, render, V0, V0, 1);
             var first = ra.Samples[0].Soup;
             var prep = MeshIntersection.PrepareVolumeSolid(first, 50_000_000, default);
-            var got = new List<string>();
+            var got = new List<(string Decision, string? Reason)>();
             void ReadBoth(byte[] nif, MemberModel m, SweptRegion r, SweptRegion other)
             {
                 var p = other.Samples[0];
-                got.Add(SweptGeometry.Contact(r, p.Soup, p.Tags, other.Solid).Decision);
-                got.Add(SweptGeometry.ContactVisible(r, null, p.Soup, p.Tags, null, other.Solid).Decision);
-                var (test, _) = MemberPredicates.Contact(p.Soup, p.Tags, other.Solid, render, new MemberCapture());
-                got.Add(test is null ? "refused" : MemberMotion.Decide(nif, m, render, V0, V0, 1, new MemberSweep(), test).Decision);
+                var contact = SweptGeometry.Contact(r, p.Soup, p.Tags, other.Solid);
+                var visible = SweptGeometry.ContactVisible(r, null, p.Soup, p.Tags, null, other.Solid);
+                var (test, why) = MemberPredicates.Contact(p.Soup, p.Tags, other.Solid, render, new MemberCapture());
+                var member = test is null ? null : MemberMotion.Decide(nif, m, render, V0, V0, 1, new MemberSweep(), test);
+                got.Add((contact.Decision, contact.Reason));
+                got.Add((visible.Decision, visible.Reason));
+                got.Add((member?.Decision ?? "refused", member?.Reason ?? why));
             }
             ReadBoth(a, ma, ra, rb);
             ReadBoth(b, mb, rb, ra);
-            got.Add(SweptGeometry.ContactBoth(ra, ha, rb, hb, null).Decision);
-            got.Add(SweptGeometry.ContactBoth(rb, hb, ra, ha, null).Decision);
+            var ab = SweptGeometry.ContactBoth(ra, ha, rb, hb, null);
+            var ba = SweptGeometry.ContactBoth(rb, hb, ra, ha, null);
+            got.Add((ab.Decision, ab.Reason));
+            got.Add((ba.Decision, ba.Reason));
             return (first.TriangleCount == 13 && !ra.Solid && rb.Solid
                     && prep.Reason == (flat ? "degenerate_triangle" : "open_or_nonmanifold_edges")
-                    && got.All(d => d == expected), $"{prep.Reason}, expected {expected}, got {string.Join(",", got)}");
+                    && got.All(d => d == (expected, reason)), $"{prep.Reason}, expected {expected}, got {string.Join(",", got.Distinct())}");
         }
-        Case(check, "RCX1-7a: cube buried in the closed piece beside an open sheet, both orders", () => CheckPieces(false, 0, "cannot_tell"));
+        Case(check, "RCX1-7a: cube buried in the closed piece beside an open sheet, both orders", () => CheckPieces(false, 0, "cannot_tell", buriedPart));
         Case(check, "RCX1-7b control: gap between the cube and the sheet", () => CheckPieces(false, 15, "never"));
         Case(check, "RCX1-7c control: beyond the whole mesh", () => CheckPieces(false, 45, "never"));
-        Case(check, "RCX1-7d: the first pose has a degenerate triangle beside the closed piece", () => CheckPieces(true, 0, "cannot_tell"));
+        Case(check, "RCX1-7d: the first pose has a degenerate triangle beside the closed piece", () => CheckPieces(true, 0, "cannot_tell", buriedPart));
         Case(check, "RCX1-7e: clear of both pieces despite a degenerate triangle", () => CheckPieces(true, 15, "never"));
-        Case(check, "RCX1-7f: at the unreadable piece itself", () => CheckPieces(true, 30, "cannot_tell"));
+        Case(check, "RCX1-7f: at the unreadable piece itself", () => CheckPieces(true, 30, "cannot_tell", brokenSurface));
         Case(check, "RCX1-7g: first pose validation ran out of work, the probe is buried", () =>
         {
             var nif = ProbeCube(0);
@@ -4644,7 +4648,7 @@ static partial class MotionProof
             var flap = new TriangleSoup([.. box.Vertices, new(5, 5, 5), new(5, edge ? -5 : 8, 5), new(9, 5, 5)],
                                         [.. box.Indices, n, n + 1, n + 2]);
             var d = SweptGeometry.Contact(r, flap, null, false);
-            return (d.Decision == "cannot_tell", d.Decision);
+            return (d.Decision == "cannot_tell" && d.Reason == (edge ? uncertainPart : buriedPart), $"{d.Decision} {d.Reason}");
         }
         Case(check, "RCX1-7j: a flap touches the closed box at a vertex", () => Flap(false));
         Case(check, "RCX1-7k: a flap shares an edge with the closed box", () => Flap(true));

@@ -119,7 +119,8 @@ public static partial class SweptGeometry
         // cached; the tests are counted against a cap.
         var solidsA = new ContactShape?[a.Samples.Count]; var solidsB = new ContactShape?[b.Samples.Count];
         var probes = new ComponentProbes();
-        long containTests = 0; bool containCapped = false, contained = false;
+        long containTests = 0; bool containCapped = false;
+        string? pieceReason = null;
         bool Contained(System.Numerics.Vector3 p, SweptRegion r, ContactShape?[] cache)
         {
             if (r.SurfaceOnly) return false;
@@ -131,7 +132,10 @@ public static partial class SweptGeometry
                 if (!ContactShape.Includes(shape.Bounds, p)) continue;
                 if (containTests >= containmentBudget) { containCapped = true; return true; }
                 containTests++;
-                if (shape.Holds(p, cancellationToken)) { contained = true; return true; }
+                var step = shape.Containment(p, cancellationToken);
+                if (step == ContactStep.Clear) continue;
+                if (!a.Solid || !b.Solid) pieceReason ??= PieceReason(step);
+                return true;
             }
             return false;
         }
@@ -148,7 +152,13 @@ public static partial class SweptGeometry
             if (sd.TriangleCount == 0) continue;
             if (!Overlap(Box(sd), boxB, s.Delta + maxDb)) continue;
             var pose = new ContactShape(sd);
-            if (pose.Surfaces(meshB, s.Delta + maxDb, cancellationToken) != ContactStep.Clear) { unclearA.Add(i); continue; }
+            var step = pose.Surfaces(meshB, s.Delta + maxDb, cancellationToken);
+            if (step != ContactStep.Clear)
+            {
+                pieceReason ??= PieceReason(step);
+                unclearA.Add(i);
+                continue;
+            }
             if (AnyContained(s, b, solidsB)) unclearA.Add(i);
         }
         bool bInsideA = false;
@@ -228,7 +238,7 @@ public static partial class SweptGeometry
             }
         }
         string reason = budgetHit ? $"pair budget reached: {pairBudget} exact sample-pair tests made before a decision"
-                      : contained && (!a.Solid || !b.Solid) ? InsideReason(a.SolidUnknown ?? b.SolidUnknown)
+                      : pieceReason is not null ? pieceReason
                       : coupling is not null ? $"the two swept regions come within dA + dB and no sampled pair crosses; the files link the two references ({coupling})"
                       : $"the two swept regions come within dA + dB and no sampled pair crosses ({IndependentClocks})";
         return new("cannot_tell", reason, null, null, null, null, null, null, width, converged, coupling, examined);
