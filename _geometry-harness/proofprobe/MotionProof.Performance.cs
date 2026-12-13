@@ -20,6 +20,33 @@ static partial class MotionProof
         var model = MemberMotion.Read(nif, null, null);
         var sweep = new MemberSweep(0.5, 128) { EndpointBisection = true };
 
+        Case(check, "motion performance: separated pose in overlapping boxes skips measurement but leaves interval open", () =>
+        {
+            var left = Cube(-2, 0, 0, 0.5f);
+            var right = Cube(2, 0, 0, 0.5f);
+            var parts = new TriangleSoup(left.Vertices.Concat(right.Vertices).ToArray(),
+                left.Indices.Concat(right.Indices.Select(i => i + left.Vertices.Length)).ToArray());
+            var capture = new MemberCapture();
+            var (test, why) = MemberPredicates.Contact(Cube(0, 0, 0, 0.25f), null, true, VolumeGeometry.Render, capture, screenWitness: true);
+            if (test is null) throw new InvalidOperationException(why);
+            var wide = test(parts, null, 3, false);
+            var narrow = test(parts, null, 0.1, false);
+            return (wide.Kind == "open" && narrow.Kind == "clear" && capture.ScreenedPoses == 1,
+                $"{wide.Kind}, {narrow.Kind}, {capture.ScreenedPoses} screened");
+        });
+        Case(check, "motion performance: disjoint surfaces with either solid nested must still be measured", () =>
+        {
+            bool Nested(float half, float other)
+            {
+                var capture = new MemberCapture();
+                var (test, why) = MemberPredicates.Contact(Cube(0, 0, 0, other), null, true, VolumeGeometry.Render, capture, screenWitness: true);
+                if (test is null) throw new InvalidOperationException(why);
+                var result = test(Cube(0.1f, 0, 0, half), null, 4, false);
+                return result.Kind == "crosses" && capture.ScreenedPoses == 0;
+            }
+            return (Nested(2, 0.5f) && Nested(0.5f, 2), "both containment directions");
+        });
+
         (MemberDecision D, MotionSearchStats Stats) Test(byte[] bytes, TriangleSoup partner, int budget = 128)
         {
             var m = MemberMotion.Read(bytes, null, null);

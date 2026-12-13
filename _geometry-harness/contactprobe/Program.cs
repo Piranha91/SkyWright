@@ -161,7 +161,7 @@ contactprobe: placement contact and explicit render-surface pair review
   --motion off|swept|pose:NAME (with --surface/--volume; swept also with --anchor): measure a moving member against its motion
     instead of refusing it (a NiPathInterpolator member: a tube around its path, never or cannot_tell); --motion-delta U and
     --motion-budget N tune the swept sampling (default 0.5 u, 4096)
-    --motion-search sampled|adaptive|bisection selects the one-mover surface test (default sampled for clips).
+    --motion-search sampled|adaptive|bisection|screened selects the one-mover surface test (default sampled for clips).
     --motion-cache DIR reuses completed one-mover surface results without alpha visibility.
   --box-contact OUTPUT (with --overlap-json): for each input boxContact row {pairKey, a, b, boxOwner A|B, boxes [{label, min,
     max}]}, whether each world box meets the other member's render surface (opaque, and any material); with --motion swept a
@@ -394,8 +394,8 @@ if (anchorOut is not null && motionOptions is { Mode: not "swept" }) { Console.E
 if ((motionDelta is not null || motionBudget is not null) && motionOptions?.Mode != "swept") { Console.Error.WriteLine("--motion-delta and --motion-budget are valid only with --motion swept"); return 2; }
 if (motionSearch != null || motionCacheDir != null)
 {
-    if (motionOptions?.Mode != "swept" || surfaceOut is null || motionSearch is not (null or "sampled" or "adaptive" or "bisection"))
-    { Console.Error.WriteLine("--motion-search sampled|adaptive|bisection and --motion-cache DIR require --surface and --motion swept"); return 2; }
+    if (motionOptions?.Mode != "swept" || surfaceOut is null || motionSearch is not (null or "sampled" or "adaptive" or "bisection" or "screened"))
+    { Console.Error.WriteLine("--motion-search sampled|adaptive|bisection|screened and --motion-cache DIR require --surface and --motion swept"); return 2; }
     motionOptions = motionOptions with { Search = motionSearch ?? "sampled", Disk = motionCacheDir == null ? null : new MotionDiskCache(motionCacheDir) };
 }
 if (motionDelta is { } md && !(md > 0 && double.IsFinite(md)) || motionBudget is { } mb && mb < 2) { Console.Error.WriteLine("--motion-delta must be positive and finite; --motion-budget at least 2"); return 2; }

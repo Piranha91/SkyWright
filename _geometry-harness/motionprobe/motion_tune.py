@@ -53,6 +53,22 @@ def summarize(rows):
     if any(len(trials[k, name]) != header["repeats"] for k in settings for name in subjects):
         raise ValueError("Incomplete grid")
 
+    # Screening only eliminates a measurement at a separated pose. It must
+    # preserve the ordinary adaptive search path and every witness measurement.
+    def payloads(row):
+        return {r["id"]: {k: v for k, v in r["answer"].items() if k != "stats"} for r in row["results"]}
+
+    checked = 0
+    for k in settings:
+        adaptive = ("adaptive", k[1], k[2])
+        if k[0] != "screened" or adaptive not in settings:
+            continue
+        for name in subjects:
+            for i, trial in trials[k, name].items():
+                if payloads(trial) != payloads(trials[adaptive, name][i]):
+                    raise ValueError(f"Screening changed an adaptive result for {name} at budget {k[2]}, repeat {i}")
+                checked += len(trial["results"])
+
     def score(k, split):
         counts = Counter()
         issues, unlabelled = [], []
@@ -78,6 +94,7 @@ def summarize(rows):
                         counts["endpointClears"] += stats.get("endpointClears", 0)
                         counts["eligibleIntervals"] += stats.get("eligibleIntervals", 0)
                         counts["fallbackClips"] += stats.get("fallbackClips", 0)
+                        counts["screenedPoses"] += stats.get("screenedPoses", 0)
             for target, expected in targets.items():
                 known = expected.get("expected")
                 actual = observations[target]
@@ -108,15 +125,26 @@ def summarize(rows):
     eligible = [r for r in scores if r["train"]["passed"] and not header["disk"]]
     fastest = min(eligible, key=lambda r: r["train"]["ms"], default=None)
     coarse = {}
-    for method in ("sampled", "adaptive", "bisection"):
+    for method in ("sampled", "adaptive", "bisection", "screened"):
         passing = [r for r in eligible if r["setting"]["search"] == method]
         if passing:
             choice = min(passing, key=lambda r: (-r["setting"]["delta"], r["setting"]["budget"]))
             coarse[method] = dict(setting=choice["setting"], holdoutPassed=choice["holdout"]["passed"])
+    # Door controls and placed assets can have opposite speed rankings. Compare
+    # the frozen candidate to the predeclared baseline on each split. Preserve
+    # coverage improvements in the report even if they cost additional time.
+    reference = next((s for s in scores if key(s["setting"]) == ("sampled", .5, 4096)), None)
+    speed = None
+    if reference and fastest:
+        speed = {split: dict(candidateMs=fastest[split]["ms"], baselineMs=reference[split]["ms"],
+                             passed=fastest[split]["ms"] <= reference[split]["ms"])
+                 for split in ("train", "holdout")}
+    accurate = bool(fastest and fastest["holdout"]["passed"])
+    accepted = accurate and speed is not None and all(v["passed"] for v in speed.values())
     return dict(plan=header, cache=footer.get("cache"), scores=scores, coarsestOnTraining=coarse,
                 fastestOnTraining=fastest["setting"] if fastest else None,
-                holdoutPassed=bool(fastest and fastest["holdout"]["passed"]),
-                selected=fastest["setting"] if fastest and fastest["holdout"]["passed"] else None)
+                holdoutPassed=accurate, speedCheck=speed, screenedComparisons=checked,
+                selected=fastest["setting"] if accepted else None)
 
 
 def main():
@@ -136,7 +164,9 @@ def main():
         print(f"{method:12} {delta:5}  {budget:6}  {a['ms']:9.2f} {b['ms']:8.2f}"
               f" {len(a['regressions']):13} {len(b['regressions']):12} {hits:12}")
     print("Training choice", result["fastestOnTraining"])
-    print("Passed holdout", result["holdoutPassed"])
+    print("Passed holdout accuracy", result["holdoutPassed"])
+    print("Speed against sampled 0.5 / 4096", result["speedCheck"])
+    print("Selected", result["selected"])
     print("Coarsest observed on training", result["coarsestOnTraining"])
 
 

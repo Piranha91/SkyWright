@@ -26,7 +26,7 @@ internal static class MotionTrials
                            string Evidence, string? ControlAnimation = null, float? ControlTime = null);
     // Engine counters are mutable only inside the engine. Freeze values in the
     // receipt so deserializing a cache hit cannot silently reset them to zero.
-    sealed record Counters(int EligibleIntervals, int EndpointTests, int EndpointClears, int FallbackClips);
+    sealed record Counters(int EligibleIntervals, int EndpointTests, int EndpointClears, int FallbackClips, int ScreenedPoses);
     sealed record Answer(string Decision, string? Reason, string? Animation, float? Time, double? Width,
                          int Evaluations, Counters? Stats, double? Crossing, double? Volume);
 
@@ -46,7 +46,7 @@ internal static class MotionTrials
         var plan = JsonSerializer.Deserialize<Plan>(source, Json) ?? throw new InvalidDataException("Empty plan");
         if (plan.Subjects.Length == 0 || plan.Settings.Length == 0 || plan.Repeats < 1 ||
             plan.Settings.Distinct().Count() != plan.Settings.Length ||
-            plan.Settings.Any(s => s.Search is not ("sampled" or "adaptive" or "bisection") ||
+            plan.Settings.Any(s => s.Search is not ("sampled" or "adaptive" or "bisection" or "screened") ||
                 s.Budget < 2 || !double.IsFinite(s.Delta) || s.Delta <= 0 || (s.Search != "sampled" && s.Delta != 0.5)))
             throw new InvalidDataException("Invalid/duplicate settings. Adaptive searches tune budget only (set delta to 0.5).");
         if (plan.Subjects.Select(s => s.Id).Distinct().Count() != plan.Subjects.Length ||
@@ -151,12 +151,12 @@ internal static class MotionTrials
                 placed.Samples.Count, null, d.WitnessCrossingLower, d.WitnessVolumeLower);
         }
         var capture = new MemberCapture();
-        var (pred, why) = MemberPredicates.Contact(partner, target.Tags, solid, Render, capture);
+        var (pred, why) = MemberPredicates.Contact(partner, target.Tags, solid, Render, capture, screenWitness: setting.Search == "screened");
         if (pred is null) return Refused(why);
         var stats = new MotionSearchStats();
         var result = MemberMotion.Decide(bytes, model, Render, at, pose.Rot, pose.Scale, sweep, pred, read, stats: stats);
         return new(result.Decision, result.Reason, result.AnimationId, result.Time, double.IsFinite(result.Width) ? result.Width : null,
-            result.Evaluations, new Counters(stats.EligibleIntervals, stats.EndpointTests, stats.EndpointClears, stats.FallbackClips),
+            result.Evaluations, new Counters(stats.EligibleIntervals, stats.EndpointTests, stats.EndpointClears, stats.FallbackClips, capture.ScreenedPoses),
             capture.CrossingLower, capture.VolumeLower);
     }
 

@@ -72,7 +72,7 @@ def grid():
     # budget limit, so repeating them at different delta targets would be redundant.
     for delta in (16, 8, 4, 2, 1, .5, .25):
         yield dict(search="sampled", delta=delta, budget=4096)
-    for method in ("adaptive", "bisection"):
+    for method in ("adaptive", "bisection", "screened"):
         for budget in (16, 64, 256, 1024, 4096):
             yield dict(search=method, delta=.5, budget=budget)
 

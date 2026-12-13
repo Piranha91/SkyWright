@@ -34,7 +34,7 @@ def invoke(args, phase, verb, target, disk=None):
     command.extend([verb, target, "--out", output])
     print("Starting", phase, target, flush=True)
     start = time.perf_counter()
-    code = subprocess.run(command, env={**os.environ, "HOUSECARL_RUNLOG_DIR": str(args.out / "runlog")}).returncode
+    code = subprocess.run(command, env={**os.environ, "SKYWRIGHT_RUNLOG_DIR": str(args.out / "runlog")}).returncode
     seconds = time.perf_counter() - start
     with (args.out / "processes.jsonl").open("a", encoding="utf-8") as log:
         print(json.dumps(dict(phase=phase, target=str(target), seconds=seconds, exit=code)), file=log)
@@ -53,7 +53,8 @@ def contact(args):
         return rows, summary
 
     rows, report = run("grid", args.plan)
-    print("Fastest training setting", report["fastestOnTraining"], "holdout passed", report["holdoutPassed"], flush=True)
+    print("Fastest training setting", report["fastestOnTraining"], "holdout accuracy", report["holdoutPassed"],
+          "selected after speed checks", report["selected"], flush=True)
     # Compare baseline and the frozen training choice, even if the holdout rejected
     # that choice. Cache correctness is independent of geometric accuracy.
     plan = read(args.plan)
@@ -97,10 +98,13 @@ def reach(args):
             raise RuntimeError(f"Reach changed for {mesh}")
         cold = phases["cold"]["cache"]
         warm = phases["warm"]["cache"]
-        if cold["errors"] or warm["errors"] or cold["hits"] or not cold["writes"] or warm["hits"] != cold["writes"] or warm["misses"]:
+        # The reach verb writes .NET record property names. The separate compare
+        # log uses web JSON naming for those same counters.
+        if (cold["Errors"] or warm["Errors"] or cold["Hits"] or not cold["Writes"] or
+                cold["Misses"] != cold["Writes"] or warm["Hits"] != cold["Writes"] or warm["Misses"] or warm["Writes"]):
             raise RuntimeError(f"Reach cache was incomplete for {mesh}")
         result = dict(mesh=mesh, milliseconds={k: v["milliseconds"] for k, v in phases.items()},
-                      writes=cold["writes"], hits=warm["hits"], status=phases["warm"]["region"]["status"])
+                      writes=cold["Writes"], hits=warm["Hits"], status=phases["warm"]["region"]["Status"])
         print(result, flush=True)
         results.append(result)
     write(args.out / "reach-scores.json", results)

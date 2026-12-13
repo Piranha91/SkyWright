@@ -139,7 +139,8 @@ static class MotionReview
         var partner = SpatialOverlap.TransformSoup(other.Soup!, PairFrame.Shift(oPose.Pos, so), oPose.Rot, oPose.Scale);
         bool partnerSolid = MeshVolume.Solid(partner).Status == "solid";
         var capture = new MemberCapture();
-        var (pred, pwhy) = MemberPredicates.Contact(partner, other.Tags, partnerSolid, g, capture);
+        bool screen = !volume && cache.Options.Search == "screened";
+        var (pred, pwhy) = MemberPredicates.Contact(partner, other.Tags, partnerSolid, g, capture, screenWitness: screen);
         if (pred is null)
             return new { geometry = gname, status = "refused", reason = pwhy!.StartsWith("partner: ", StringComparison.Ordinal) ? $"{(movA ? "B" : "A")}: {pwhy[9..]}" : $"{member}: {pwhy}",
                          motion = new { mode = "swept", policy, solidPolicy = SolidPolicy(true), member, refusal = pwhy } };
@@ -183,7 +184,8 @@ static class MotionReview
                 volume = v is null ? null : new { v.Status, v.Reason, intersection = v.WithPartner, v.Converged },
             },
         }, ContactNotes.Options, ("pairFrame", ContactNotes.Frame(so)), ("visibleMotion", visibleMotion),
-           ("motionSearch", volume || cache.Options.Search == "sampled" ? null : cache.Options.Search), ("endpointStats", stats));
+           ("motionSearch", volume || cache.Options.Search == "sampled" ? null : cache.Options.Search), ("endpointStats", stats),
+           ("screenedPoses", screen ? capture.ScreenedPoses : (int?)null));
     }
 
     /// <summary>The motion record for one pair and geometry, or null when neither member moves (the caller keeps its own

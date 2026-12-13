@@ -15,6 +15,12 @@ file or session subdirectory must be new.
 * `adaptive` uses the existing MemberMotion decision loop for clips too. It tests
   an interval's left pose, clears the interval if the certified displacement
   cannot reach this neighbor, and splits remaining intervals by largest bound.
+* `screened` uses the same adaptive loop. When the bound reaches the partner
+  and the boxes overlap, it checks for actual surface separation and rules
+  out containment in both directions before skipping a costly measurement.
+  Separation at that instant leaves the interval open. For matched budgets
+  the scorer requires all adaptive answers, witness values and evaluation
+  counts to agree on every repeat, including on unlabelled cases.
 * `bisection` adapts Lemma 1 in Schwarzer, Saha and Latombe,
   [Adaptive Dynamic Collision Checking for Single and Multiple Articulated
   Robots in Complex Environments](https://ai.stanford.edu/~latombe/papers/adaptive-bisection/final.pdf).
@@ -35,7 +41,7 @@ does not bound total travel. Havok clips, stepped keys, duplicate times, and
 other mechanisms keep their existing tests. Check the recorded endpoint
 intervals and fallbacks before attributing a speedup to the published test.
 
-The two adaptive methods spend a posed-evaluation budget per neighbor.
+The adaptive methods spend a posed-evaluation budget per neighbor.
 They can return `cannot_tell` when it runs out. Delta is not a stopping
 condition in that loop. Compare elapsed times and decisions, since the same
 numeric budget means different work in different searches.
@@ -90,6 +96,9 @@ The scorer requires both positive and negative labels. A wrong answer, a
 refusal, an unresolved answer or inconsistent repeats on a labelled case
 disqualify a setting. The fastest passing training setting is frozen before
 checking held-out families. A held-out failure yields no selection. The
+candidate must also be at least as fast as the sampled 0.5 / 4096 baseline
+on each split. Omitting the baseline produces no selection. The speed check
+is a point estimate and small differences may be noise. The
 coarsest observed passing setting for each method is reported separately.
 There is no assumption of monotonic accuracy between grid points. No program
 defaults are rewritten. A small passing corpus only supports further trials.
@@ -115,7 +124,7 @@ For production probes, `overlapprobe --motion swept` and `--reach` accept
 `--motion-cache DIR`. Swept discovery proxies and blend bounds can cross
 placements. A placed sweep box includes the transform. Physics, supports,
 particles and measured corrections are recomputed. `contactprobe --surface
-FILE --motion swept` accepts `--motion-search sampled|adaptive|bisection` and
+FILE --motion swept` accepts `--motion-search sampled|adaptive|bisection|screened` and
 `--motion-cache DIR`. Only completed one-mover surface answers without
 alpha visibility are reused. Supplemental files, including negative lookups,
 are checked by content. Changing the engine build or query parameters changes
