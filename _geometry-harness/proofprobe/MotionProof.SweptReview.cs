@@ -2414,6 +2414,73 @@ static partial class MotionProof
                     && detail.Contains("samples=258, last pose=(-1, -1, 0)..(1, 1, 0) at stored@0,"), detail);
         });
 
+
+        // Independent clocks. The CLAMP slides reach (100,100,0) together when
+        // both have finished. Without assuming any particular start times, the
+        // reach must cover this point and the whole box is clear of x = 1000.
+        // The product alone never supplies a pair of synchronized times.
+        static bool ClockClear(byte[] nif, Vector3 inside, out string detail)
+        {
+            var reach = MeshReach.OfModel(nif, default, default, 1);
+            var model = MemberMotion.Read(nif, null, null);
+            var region = MemberMotion.Region(nif, model, VolumeGeometry.Render);
+            var raw = SweptGeometry.Build(nif, NifMotion.Read(nif, null), null, VolumeGeometry.Render);
+            var outside = SweptGeometry.Contact(raw, Cube(1000, 0, 0, 1), null, true);
+            var placed = SweptGeometry.Place(region, new Vec3(2000, 0, 0), default, 2);
+            var far = SweptGeometry.Contact(placed, Cube(0, 0, 0, 1), null, true);
+            var near = SweptGeometry.Contact(placed, Cube(2000 + 2 * inside.X, 2 * inside.Y, 2 * inside.Z, 0.5f), null, true);
+            bool covers = MeshReach.Meets(reach, SpatialOverlap.SoupBounds(Cube(inside.X, inside.Y, inside.Z, 0.5f)));
+            bool away = MeshReach.Meets(reach, SpatialOverlap.SoupBounds(Cube(1000, 0, 0, 1)));
+            detail = $"reach={reach.Status} {reach.Box} covers={covers} away={away} near={near.Decision} far={far.Decision} raw={outside.Decision} {reach.Reason}";
+            return reach.Status == "certified" && covers && !away && near.Decision == "refused" && far.Decision == "never"
+                && outside.Decision == "never" && outside.Time is null && outside.AnimationId is null;
+        }
+        Case(check, "Clocks 1a: two stacked slides cover the joint end and clear a distant partner", () =>
+        {
+            bool ok = ClockClear(ChainPair(2), new(100, 100, 0), out var detail);
+            return (ok, detail);
+        });
+        Case(check, "Clocks 1b: independently moved skin bones cover the half-weighted joint end", () =>
+        {
+            bool ok = ClockClear(SkinPair(2), new(50, 50, 0), out var detail);
+            return (ok, detail);
+        });
+        Case(check, "Clocks 1c: two sequences on different links cover their joint pose, without asserting simultaneous playback", () =>
+        {
+            bool ok = ClockClear(ChainOfTwo("seq", "seq"), new(50, 50, 0), out var detail);
+            return (ok, detail);
+        });
+        Case(check, "Clocks 1d: three controllers, the first two on one clock and the third independent", () =>
+        {
+            var f = Bare(out var root);
+            var a = Under(f, root, "A");
+            var b = Under(f, a, "B");
+            var c = Under(f, b, "C");
+            c.Children.AddBlockRef(f.AddBlock(Shape("Part", Cube(0, 0, 0, 1))));
+            Direct(f, "A", SlideOver(1, new(100, 0, 0)));
+            Direct(f, "B", SlideOver(1, new(100, 0, 0)));
+            Direct(f, "C", SlideOver(2, new(100, 0, 0)), 2);
+            var nif = Save(f, "three controllers on two clocks");
+            string ids = string.Join(",", NifMotion.Read(nif, null).Animations.Select(x => x.Id));
+            bool ok = ClockClear(nif, new(300, 0, 0), out var detail);
+            return (ok && ids == "ctl:A+B,ctl:C", ids + " " + detail);
+        });
+
+        Case(check, "Clocks 1e: a sequence above a direct controller also covers the joint pose", () =>
+        {
+            bool ok = ClockClear(ChainOfTwo("seq", "2"), new(50, 50, 0), out var detail);
+            return (ok, detail);
+        });
+        Case(check, "Clocks 1f: an unkeyed parent scale covers its own 4 as well as the stored 1", () =>
+        {
+            var f = Load(ChainPair(2));
+            var n = f.Blocks.OfType<NiNode>().Single(x => x.Name?.String == "N1");
+            var ctl = (NiTransformController)f.Blocks[n.Controller.Index];
+            ((NiTransformInterpolator)f.Blocks[ctl.Interpolator.Index]).Transform = OwnValue(s: 4);
+            // Parent x = 100. Child y = 100 becomes 400 if the parent applies that scale.
+            bool ok = ClockClear(Save(f, "unkeyed parent scale"), new(100, 400, 0), out var detail);
+            return (ok, detail);
+        });
         // ---- chunk S8-2: overlapping controllers on different clocks are refused ----
         // The same two fixtures with the second controller running over key time 0..2 instead of 0..1 (its keys at 0 and 2, its
         // stop time 2): the two loops have different lengths, the phase between them is free, and the files do not say which pose

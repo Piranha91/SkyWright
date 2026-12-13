@@ -180,7 +180,8 @@ public static class MeshReach
     // rotation exactly; otherwise it is the rotation-proof sphere. The sampled turn test with its 1e-4 rad tolerance is gone
     // (a turn between samples, a hold under the tolerance; Codex batch 5 C43, chunk B5-4).
     // v47: an unkeyed or pose-only interpolator can rule out fixed particle axes even at a single stored sample.
-    public const string PolicyVersion = "reach_region_v47";
+    // v48: the clock product can certify render clearance without a synchronized witness.
+    public const string PolicyVersion = "reach_region_v48";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
@@ -223,6 +224,23 @@ public static class MeshReach
 
     static ReachRegion Refuse(string why) => new("refused", why, Aabb.Empty, PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
 
+    // Keep the clearance box through placement. A float rotation, scale and
+    // translation can cancel, so the padding uses the input magnitudes too.
+    internal static Aabb ClockWorld(Aabb model, Vec3 position, Vec3 rotation, float scale)
+    {
+        var b = BoxWorld(model, position, rotation, scale);
+        static V3d D(Vec3 v) => new(v.X, v.Y, v.Z);
+        double mag = (D(model.Min).Length + D(model.Max).Length) * Math.Abs(scale) + D(position).Length;
+        return Outward.Box(D(b.Min), D(b.Max), 1e-4 + 2e-6 * mag);
+    }
+
+    static ReachRegion ClockReach(Aabb model, Vec3 position, Vec3 rotation, float scale, IReadOnlyList<string> labels)
+    {
+        var box = ClockWorld(model, position, rotation, scale);
+        if (box.IsEmpty || !Finite(box)) return Refuse("non-finite reach box");
+        return new(labels.Count == 0 ? "certified" : "uncertified", null, box, PolicyVersion, labels, []);
+    }
+
     /// <summary>The reach region of a NIF placed by a reference's transform.</summary>
     public static ReachRegion OfModel(byte[] nif, Vec3 position, Vec3 rotation, float scale,
                                       Func<string, byte[]?>? read = null, ReachOptions? options = null)
@@ -252,6 +270,8 @@ public static class MeshReach
         // S12b (review RS12-2): the v1 bound refuses a chain any motion source drives, a behaviour graph's included
         // S12c (review RS12b-3): a refused motion reading is shown before any particle refusal (the region is refused either way), except
         // the switch/wind case below, which reads the file geometry
+        if (motion.ClockBox is { } product && (options.ParticlesAside || !MayHoldParticles(nif)))
+            return ClockReach(product, position, rotation, scale, labels);
         if (motion.Status != "moving" && motion.Status != "static" && !OnlySwitchWind(motion)) return Refuse(motion.Reason ?? "motion refused");
         var drivenV1 = options.ParticlesAside || motion.Status == "refused" || !MayHoldParticles(nif) ? null : NifMotion.DrivenNodes(nif, motion, read);
         foreach (var p in options.ParticlesAside ? Array.Empty<ParticleBound>() : ParticleReach.Bounds(nif, false, drivenV1))
@@ -380,6 +400,9 @@ public static class MeshReach
         // included (a refused reading refuses the region below)
         // S12b (review RS12-2): the v1 bound (rules without `particles`) takes them too
         // S12c (review RS12b-3): a refused reading is shown before any particle refusal (the region is refused either way)
+        if (motion.ClockBox is { } product && (phys is null || phys.Kind is "none" or "fixed")
+            && (options.ParticlesAside || (!MayHoldParticles(nif) && ApproximationOf(nif, rules) is null)))
+            return ClockReach(product, position, rotation, scale, labels);
         if (motion.Status == "refused") return Refuse(motion.Reason ?? "motion refused");
         var driven = !options.ParticlesAside && motion.Status != "refused" && MayHoldParticles(nif) ? NifMotion.DrivenNodes(nif, motion, read) : null;
         foreach (var p0 in options.ParticlesAside ? Array.Empty<ParticleBound>()
@@ -806,7 +829,10 @@ public static class MeshReach
         return !double.IsFinite(g) || g == 0;   // a non-finite gap cannot exclude a neighbour
     }
 
-    static bool Finite(Aabb b) => float.IsFinite(b.Min.X) && float.IsFinite(b.Min.Y) && float.IsFinite(b.Min.Z)
+    internal static bool Excludes(Aabb product, Aabb other) =>
+        !product.IsEmpty && !other.IsEmpty && Finite(product) && Finite(other) && Gap(product, other) is > 0 and < double.PositiveInfinity;
+
+    internal static bool Finite(Aabb b) => float.IsFinite(b.Min.X) && float.IsFinite(b.Min.Y) && float.IsFinite(b.Min.Z)
                                  && float.IsFinite(b.Max.X) && float.IsFinite(b.Max.Y) && float.IsFinite(b.Max.Z);
 
     internal static Aabb BoxWorld(Aabb model, Vec3 position, Vec3 rotation, float scale)

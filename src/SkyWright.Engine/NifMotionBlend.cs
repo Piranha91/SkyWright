@@ -1,5 +1,6 @@
 using System.Numerics;
 using NiflySharp.Blocks;
+using NiflySharp.Structs;
 
 
 namespace SkyWright.Engine;
@@ -60,6 +61,72 @@ public static partial class NifMotion
             if (e.Why is not null) return (Aabb.Empty, null, $"blend: node '{node}': {e.Why}");
             env[node] = e;
         }
+        return ShapesBox(rig, env, delta);
+    }
+
+    // Distinct clocks need no guessed phase for clearance. Each link can take
+    // any of its source values independently, including the stored pose. A box
+    // over that larger set can exclude contact but cannot name a witness.
+    static Aabb? ClockProductBox(MotionRig rig)
+    {
+        if (rig.IncompleteTracks || rig.PathNodes.Count != 0) return null;
+        var sources = rig.Sources.Values.OfType<NifKeySource>().ToList();
+        if (sources.Count != rig.Sources.Count) return null;
+        if (sources.Any(s => !float.IsFinite(s.Animation.Start) || !float.IsFinite(s.Animation.End)
+            || s.Animation.Start > s.Animation.End)) return null;
+        var names = sources.SelectMany(s => s.Nodes).Concat(rig.PoseOnly.Select(p => p.Node)).ToHashSet(StringComparer.Ordinal);
+        // A camera-facing node can turn even when no controller keys it.
+        // Give it all rotations without assuming a camera orientation.
+        var billboards = rig.Nif.Blocks.OfType<NiAVObject>().Where(n => n.GetType().Name == "NiBillboardNode").ToList();
+        foreach (var b in billboards)
+            if (b.Name?.String is { Length: > 0 } id) names.Add(id);
+            else return null;
+        // A name must identify exactly one link. The root's own transform
+        // is not on the reader's chain. A keyed root has no such proof.
+        if (rig.Nif.Blocks.OfType<NiAVObject>().Count(n => n.Name?.String is { } name && names.Contains(name)) != names.Count
+            || rig.Nif.GetRootNodes().Any(n => names.Contains(n.Name?.String ?? ""))) return null;
+        var env = new Dictionary<string, NodeEnvelope>(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            if (!rig.NodeByName.TryGetValue(name, out var node)) return null;
+            var st = rig.Stored(node, false);
+            var e = Envelope(rig, node, name);
+            if (e.Why is not null) return null;
+            // Envelope already widens the sampled scale and translation by
+            // each key interval's bound. Include unkeyed file values as well,
+            // whichever of the two readings the game uses. Allow any rotation
+            // unless fixed axes are proved for every source on this node.
+            var step = e.Step;
+            double lo = step.ScaleLo, hi = step.ScaleHi, distance = step.MaxTranslation;
+            bool turns = billboards.Contains(node);
+            void Include(NiQuatTransform own, (bool T, bool R, bool S) keyed)
+            {
+                var set = OwnSet(own);
+                if (!keyed.T && set.T)
+                    distance = Math.Max(distance, Outward.PadLength((new V3d(own.Translation) - new V3d(st.T)).Length));
+                if (!keyed.S && set.S) { lo = Math.Min(lo, own.Scale); hi = Math.Max(hi, own.Scale); }
+                if (!keyed.R && !NifKeySource.OwnHoldsRotation(own, st)) turns = true;
+            }
+            foreach (var src in sources)
+                if (src.Data.TryGetValue(name, out var kd))
+                {
+                    turns |= !src.HoldsRotationExactly(name, st);
+                    Include(src.Own[name], NifKeySource.Keyed(kd));
+                }
+            foreach (var pose in rig.PoseOnly)
+                if (pose.Node == name) Include(pose.Own, default);
+            if (!double.IsFinite(distance) || !float.IsFinite(Outward.Down(lo)) || !float.IsFinite(Outward.Up(hi))) return null;
+            // Explicit scale endpoints select the scaled chord proof even for
+            // a fixed scale. No common clock or common blend weight is used.
+            env.Add(name, e with { Family = null, ScaleMin = Outward.Down(lo), ScaleMax = Outward.Up(hi),
+                ScaleLo = lo, ScaleHi = hi, Translation = distance, Angle = turns ? Math.PI : step.MaxAngle });
+        }
+        var (box, _, why) = ShapesBox(rig, env, 0.5f);
+        return why is null && !box.IsEmpty && MeshReach.Finite(box) ? box : null;
+    }
+
+    static (Aabb Box, string? Label, string? Refusal) ShapesBox(MotionRig rig, Dictionary<string, NodeEnvelope> env, float delta)
+    {
         var box = Aabb.Empty; bool chordUsed = false;
         foreach (var rs in rig.Shapes)
         {

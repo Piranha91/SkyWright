@@ -26,12 +26,18 @@ static class MotionReviewCases
 
     /// <summary>A NIF with one cube (half <paramref name="half"/>, at the origin of its node) under a node "C" under the root; with
     /// <paramref name="heldAt"/>, a direct transform controller on "C" (clock 0..1) that holds it there at both of its keys.</summary>
-    static byte[] CubeNif(float half, Vector3? heldAt)
+    static byte[] CubeNif(float half, Vector3? heldAt, bool stacked = false)
     {
         var f = new NifFile(); f.Create(Ver, withRootNode: true);
         var root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
         var node = new NiNode { Name = new NiStringRef("C"), Flags_ui = 0xE, Scale = 1f, Rotation = new Matrix33 { M11 = 1, M22 = 1, M33 = 1 } };
-        root.Children.AddBlockRef(f.AddBlock(node));
+        var parent = root;
+        if (stacked)
+        {
+            parent = new NiNode { Name = new NiStringRef("P"), Flags_ui = 0xE, Scale = 1f, Rotation = node.Rotation };
+            root.Children.AddBlockRef(f.AddBlock(parent));
+        }
+        parent.Children.AddBlockRef(f.AddBlock(node));
         var soup = Cube(0, 0, 0, half);
         var shape = new BSTriShape { Name = new NiStringRef("Box"), Flags_ui = 0xE, Scale = 1f };
         var tris = new List<Triangle>();
@@ -53,6 +59,14 @@ static class MotionReviewCases
             ctl.Flags.CycleType = CycleType.CYCLE_CLAMP;
             ctl.Target = new(f.Blocks.IndexOf(node));
             node.Controller = new(f.AddBlock(ctl));
+            if (stacked)
+            {
+                var upper = new NiTransformController { Interpolator = new(ctl.Interpolator.Index), StartTime = 0, StopTime = 2,
+                                                        Frequency = 1, NextController = new(-1), Target = new(f.Blocks.IndexOf(parent)) };
+                upper.Flags.Active = true;
+                upper.Flags.CycleType = CycleType.CYCLE_CLAMP;
+                parent.Controller = new(f.AddBlock(upper));
+            }
         }
         using var ms = new MemoryStream();
         if (f.Save(ms) != 0) throw new InvalidOperationException("motion review fixture failed to save");
@@ -89,5 +103,16 @@ static class MotionReviewCases
         Check("B5c-1 control: a contact at the controller's own keyed pose is a witness on ctl:C, without the rest label",
               keyed is not null && (string?)keyed["decision"] == "witness" && (string?)keyed["witnessAnimation"] == "ctl:C"
               && (string?)keyed["witnessLabel"] != restLabel, Show(keyed));
+
+        // Both links translate by 100. At +200 the timing is unresolved.
+        // At +1000 the whole product is clear. No time is a witness.
+        moving = CubeNif(10, new Vector3(100, 0, 0), stacked: true);
+        var clear = Record(new Vec3(1000, 0, 0));
+        Check("Clocks 2a: swept review certifies clearance without a witness or a sampled time",
+              clear is not null && (string?)clear["decision"] == "never" && clear["time"] is null
+              && clear["witnessAnimation"] is null && (int?)clear["samples"] == 0, Show(clear));
+        var possible = Record(new Vec3(200, 0, 0));
+        Check("Clocks 2b control: the joint translation alone cannot establish a contact or clearance",
+              possible is not null && possible["refusal"] is not null && possible["decision"] is null, Show(possible));
     }
 }

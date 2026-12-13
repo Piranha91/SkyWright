@@ -158,7 +158,8 @@ public static partial class MemberMotion
     // piece, so a partner in its box and outside every part is cleared: Decide answers never where it answered cannot_tell
     // with its budget spent (reviews RB5d-3 and RB5d-4; chunk B5f-2).
     // v27: retain the contact predicate's containment reason in an unresolved decision.
-    public const string PolicyVersion = "member_motion_v27";
+    // v28: expose clock clearance through render regions even if the pose sampler refuses.
+    public const string PolicyVersion = "member_motion_v28";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -365,7 +366,8 @@ public static partial class MemberMotion
     {
         sweep ??= new MemberSweep();
         SweptRegion Refuse(string? why) => new("refused", why, geometry, model.Motion.Animations, Array.Empty<SweptSample>(), 0, false, false);
-        if (model.Status == "refused") return Refuse(model.Reason);
+        if (model.Status == "refused")
+            return Refuse(model.Reason) with { ClockBox = geometry == VolumeGeometry.Render ? model.Motion.ClockBox : null };
         var samples = new List<SweptSample>();
         var topology = new SweptGeometry.SampleTopology();
         // a clip-only member's rest sample is the stored pose of a direct controller's region (SweptGeometry.Sample), with its label

@@ -47,7 +47,14 @@ public sealed record MotionPlacement(string BaseRecordType, bool IsOpenByDefault
 public sealed record MotionModel(string Status, string? Reason, string Tier,
                                  IReadOnlyList<MotionAnimation> Animations, IReadOnlyList<MotionPose> Poses,
                                  IReadOnlyList<MotionShape> Shapes, IReadOnlyList<MotionSkin> Skins, HavokGraph? Graph,
-                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Labels = null);
+                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Labels = null)
+{
+    // A refused sampler can still exclude distant render partners. This box
+    // never makes the underlying single-source poses available as witnesses.
+    internal Aabb? ClockBox { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasRenderClockBound => ClockBox.HasValue;
+}
 
 /// <summary>How the reach rules read a mesh's motion (null = the default reading, unchanged). <c>IgnorePhysics</c>: a
 /// constraint in the file does not refuse (the physics rule bounds the bodies itself). <c>IgnoreAnimation</c>: no NIF
@@ -372,6 +379,8 @@ internal sealed class MotionRig
     // A pose-only block creates no sampled source. Keep every such block, even
     // when some other source also names the node or one of its ancestors.
     public List<(string Node, NiQuatTransform Own)> PoseOnly { get; } = new();
+    public bool ClockClash { get; set; }
+    public bool IncompleteTracks { get; set; }
     public HavokCollisionResult? Collision { get; set; }
     /// <summary>Part 3b blend rule: the graph blends generator outputs (transitions between states, or an hkbBlenderGenerator);
     /// the caller bounds the blends with <see cref="NifMotion.BlendBox"/>.</summary>
@@ -539,7 +548,8 @@ public static partial class NifMotion
     // a channel (rotation, position, scale) that the other neither keys nor sets by its interpolator's own value: the other
     // leaves that channel where the first put it, a pose in no sample. No vanilla mesh has the shape (review RB5c-1; chunk
     // B5e-2).
-    public const string PolicyVersion = "nif_motion_v20";
+    // v21: retain an independent render bound for a clock clash, without a playable pose.
+    public const string PolicyVersion = "nif_motion_v21";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -782,13 +792,14 @@ public static partial class NifMotion
         {
             // read even under a physics/cloth refusal, so the key evaluator stays inspectable (NodeLocal); the refusal stands
             var animRefusal = ReadNifAnimations(rig, blocks, nodeByName, placement, trigger, options?.PathHull == true);
+            if (modelRefusal is not null) rig.ClockClash = false;
             modelRefusal ??= animRefusal;
             if (rig.Sources.Count > 0) tier = "tier1";
         }
 
         // ---- skins ----
         var skins = new List<MotionSkin>();
-        if (modelRefusal is null)
+        if (modelRefusal is null || rig.ClockClash)
             // a shape already refused (switch node, wind, SMP) keeps its named refusal; its skin is not read
             foreach (var rs in shapes.Where(s => !s.Hidden && !s.Particle && s.Refusal is null && (s.Shape.IsSkinned || s.Shape.HasSkinInstance)))
             {
@@ -819,6 +830,10 @@ public static partial class NifMotion
         string? reason = modelRefusal ?? (shapeRefusal is not null ? $"shape '{shapeRefusal.Name}': {shapeRefusal.Refusal}" : null);
         var model = new MotionModel(status, reason, tier, rig.Sources.Values.Select(s => s.Animation).ToList(), rig.Poses, motionShapes, skins, graph,
                                     options is null ? null : labels);
+        if (rig.ClockClash && shapeRefusal is null && !shapes.Any(s => !s.Hidden && !s.Particle && s.Vertices.Count == 0)
+            && (options?.WindAsStatic != true || !NifWind.Shapes(nif).Any())
+            && !blocks.Any(b => b.GetType().Name.Contains("Constraint", StringComparison.Ordinal)))
+            model = model with { ClockBox = ClockProductBox(rig) };
         Rigs.AddOrUpdate(model, rig);
         return model;
     }
@@ -850,10 +865,15 @@ public static partial class NifMotion
                 int di = ti.Data?.Index ?? -1;
                 if (di < 0 || blocks[di] is not NiKeyframeData kd) { rig.PoseOnly.Add((node, ti.Transform)); continue; }
                 if (KeyRefusal(kd, node, $"sequence '{seq.Name?.String}'") is { } bad) return bad;
+                if (src.Data.ContainsKey(node)) rig.IncompleteTracks = true;
                 src.Data[node] = kd;
                 src.Own[node] = ti.Transform;
             }
-            if (src.Data.Count > 0) rig.Sources[src.Animation.Id] = src;
+            if (src.Data.Count > 0)
+            {
+                if (rig.Sources.ContainsKey(src.Animation.Id)) rig.IncompleteTracks = true;
+                rig.Sources[src.Animation.Id] = src;
+            }
         }
         // the direct controllers, in file order; the ones read before a refusal still become sources, as they did
         var direct = new List<DirectController>();
@@ -882,13 +902,15 @@ public static partial class NifMotion
                     }
                     ci = c is NiTimeController t2 ? (t2.NextController?.Index ?? -1) : -1;
                 }
+                if (ci >= 0) rig.IncompleteTracks = true;
             }
             return null;
         }
         var directRefusal = DirectControllers();
         var clash = AddDirectSources(rig, direct, trigger);
-        if ((directRefusal ?? clash) is { } refusal) return refusal;   // a refusal the controllers' own reading gave comes first
-        if (SequenceClash(rig, direct) is { } mixed) return mixed;
+        if (directRefusal is not null) { rig.ClockClash = false; return directRefusal; }
+        if (clash is not null) return clash;
+        if (SequenceClash(rig, direct) is { } mixed) { rig.ClockClash = true; return mixed; }
         // poses
         foreach (var s in rig.Sources.Values)
         {
@@ -973,6 +995,7 @@ public static partial class NifMotion
             if (taken || !rig.Sources.TryAdd(src.Animation.Id, src))
                 return $"Two of this mesh's animations would both be listed as '{src.Animation.Id}', so SkyWright cannot keep them apart; give each node with a transform controller its own name in NifSkope";
         }
+        rig.ClockClash = clash is not null;
         return clash;
     }
 

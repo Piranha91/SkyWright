@@ -52,6 +52,8 @@ public sealed record SweptRegion(string Status, string? Reason, VolumeGeometry G
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? SolidUnknown { get; init; }
+    // No samples, no time and no volume are implied by a clearance-only box.
+    internal Aabb? ClockBox { get; init; }
 }
 
 /// <summary>Decision <c>witness</c>, <c>never</c>, <c>cannot_tell</c> or <c>refused</c>. A witness names the animation, the
@@ -167,7 +169,8 @@ public static partial class SweptGeometry
     // samples) for every partner in such a pose's box; a partner outside every part answers never again (reviews RB5d-3 and
     // RB5d-4; chunk B5f-2).
     // v33: distinguish unresolved containment and unconfirmed stored poses in cannot_tell reasons.
-    public const string PolicyVersion = "swept_sampled_certified_v33";
+    // v34: independent clock bounds can exclude a render partner.
+    public const string PolicyVersion = "swept_sampled_certified_v34";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -285,7 +288,8 @@ public static partial class SweptGeometry
                                     CancellationToken cancellationToken = default)
     {
         options ??= new MotionOptions();
-        SweptRegion Refuse(string why) => new("refused", why, geometry, model.Animations, Array.Empty<SweptSample>(), 0, false, false);
+        SweptRegion Refuse(string why) => new("refused", why, geometry, model.Animations, Array.Empty<SweptSample>(), 0, false, false)
+            { ClockBox = geometry == VolumeGeometry.Render && animationIds is null ? model.ClockBox : null };
         var samples = new List<SweptSample>();
         var topology = new SampleTopology();
         var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (id, t, soup, tg, d, own) =>
@@ -580,6 +584,7 @@ public static partial class SweptGeometry
         {
             Samples = region.Samples.Select(s => s with { Soup = SpatialOverlap.TransformSoup(s.Soup, position, rotation, scale), Delta = s.Delta * Math.Abs(scale) }).ToList(),
             MaxDelta = region.MaxDelta * Math.Abs(scale),
+            ClockBox = region.ClockBox is { } box ? MeshReach.ClockWorld(box, position, rotation, scale) : null,
         };
 
     static string Label(SweptRegion r, string id) =>
@@ -782,7 +787,7 @@ public static partial class SweptGeometry
     public static SweptDecision Contact(SweptRegion moving, TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid,
                                         MotionOptions? options = null, CancellationToken cancellationToken = default)
     {
-        if (moving.Status != "built") return new("refused", moving.Reason, null, null, null, 0, false, null, null);
+        if (moving.Status != "built" && moving.ClockBox is null) return new("refused", moving.Reason, null, null, null, 0, false, null, null);
         if (partner is null || partner.TriangleCount == 0) return new("refused", "partner: empty_mesh", null, null, null, 0, false, null, null);
         // the geometry-only steps read the drawn view of both members (ShapeDrawing); the crossing measure keeps the whole soups
         var (pd, partnerIsSolidDrawn) = DrawnPartner(partner, partnerTags, partnerIsSolid);
@@ -791,6 +796,10 @@ public static partial class SweptGeometry
         var pBox = Box(pd);
         var pMesh = MeshIntersection.PrepareSurfaceMesh(pd, out var why);
         if (pMesh is null) return new("refused", "partner: " + why, null, null, null, 0, false, null, null);
+        if (moving.ClockBox is { } product)
+            return MeshReach.Excludes(product, SpatialOverlap.SoupBounds(pd))
+                ? new("never", null, null, null, null, 0, true, null, null)
+                : new("refused", moving.Reason, null, null, null, 0, false, null, null);
         // 1. never-test per sample; samples that are not clear are the witness candidates
         var unclear = new List<SweptSample>();
         bool containment = false;
