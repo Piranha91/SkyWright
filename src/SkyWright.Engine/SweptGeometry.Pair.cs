@@ -218,7 +218,7 @@ public static partial class SweptGeometry
                 {
                     string at(SweptSample s, string? held) => $"{s.AnimationId}@{s.Time.ToString(System.Globalization.CultureInfo.InvariantCulture)}{(held is null ? "" : $" (held '{held}')")}";
                     string why = Conditional(sa) || Conditional(sb)
-                        ? $"A {at(sa, pa)} and B {at(sb, pb)} intersect in the model, so check in game whether these poses occur together ({ControllerRestLabel})"
+                        ? $"A {at(sa, pa)} and B {at(sb, pb)} intersect, so check in game whether the controller shows the stored position before its first key and both poses occur together"
                         : coupling is not null
                         ? $"the files link the two references ({coupling}): A {at(sa, pa)} and B {at(sb, pb)} cross, and whether the game shows that pair depends on how they are triggered together"
                         : $"A {at(sa, pa)} and B {at(sb, pb)} cross with both mid-animation; whether the game reaches this pair depends on how the two clocks start ({IndependentClocks})";

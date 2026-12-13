@@ -170,7 +170,8 @@ public static partial class SweptGeometry
     // RB5d-4; chunk B5f-2).
     // v33: distinguish unresolved containment and unconfirmed stored poses in cannot_tell reasons.
     // v34: independent clock bounds can exclude a render partner.
-    public const string PolicyVersion = "swept_sampled_certified_v34";
+    // v35: clarify containment and uncertain stored poses.
+    public const string PolicyVersion = "swept_sampled_certified_v35";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -326,7 +327,7 @@ public static partial class SweptGeometry
     }
 
     /// <summary>The sentence of <see cref="Solidity"/> for a first sample that is closed all round yet not a valid solid.</summary>
-    public const string CutSentence = "SkyWright cannot read this mesh as a solid in its first sampled pose, so check in game whether the other object lies inside it";
+    public const string CutSentence = "SkyWright cannot read this mesh as one solid in the first position it checked, so check in game whether the other object lies inside it";
 
     /// <summary>The sentence of <see cref="SolidUnknown"/>.</summary>
     public const string ApartSentence = "This mesh's parts are moved by animations that do not keep step with each other, and a part one of them moves is not a "
@@ -781,7 +782,7 @@ public static partial class SweptGeometry
         return contained;
     }
 
-    internal const string ContainmentSentence = "SkyWright cannot tell whether one object lies inside the other in a sampled pose, so check the objects in game";
+    internal const string ContainmentSentence = "SkyWright cannot tell whether one object lies inside the other during the animation, so check the objects in game";
 
     /// <summary>Witness / never / cannot_tell of a placed region against a placed partner (solid or open surface).</summary>
     public static SweptDecision Contact(SweptRegion moving, TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid,
