@@ -166,7 +166,8 @@ public static partial class SweptGeometry
     // in the box of a piece that is not one. v26 to v31 answered cannot_tell (ContactVisible: no visible crossing at the
     // samples) for every partner in such a pose's box; a partner outside every part answers never again (reviews RB5d-3 and
     // RB5d-4; chunk B5f-2).
-    public const string PolicyVersion = "swept_sampled_certified_v32";
+    // v33: distinguish unresolved containment and unconfirmed stored poses in cannot_tell reasons.
+    public const string PolicyVersion = "swept_sampled_certified_v33";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -321,8 +322,7 @@ public static partial class SweptGeometry
     }
 
     /// <summary>The sentence of <see cref="Solidity"/> for a first sample that is closed all round yet not a valid solid.</summary>
-    public const string CutSentence = "This mesh has no open edge, yet its faces do not make a clean solid (parts of it cut through, touch or sit inside each other), "
-                                    + "so SkyWright cannot tell whether another object lies inside it; check the object in game";
+    public const string CutSentence = "SkyWright cannot read this mesh as a solid in its first sampled pose, so check in game whether the other object lies inside it";
 
     /// <summary>The sentence of <see cref="SolidUnknown"/>.</summary>
     public const string ApartSentence = "This mesh's parts are moved by animations that do not keep step with each other, and a part one of them moves is not a "
@@ -776,6 +776,8 @@ public static partial class SweptGeometry
         return contained;
     }
 
+    internal const string ContainmentSentence = "SkyWright cannot tell whether one object lies inside the other in a sampled pose, so check the objects in game";
+
     /// <summary>Witness / never / cannot_tell of a placed region against a placed partner (solid or open surface).</summary>
     public static SweptDecision Contact(SweptRegion moving, TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid,
                                         MotionOptions? options = null, CancellationToken cancellationToken = default)
@@ -791,6 +793,7 @@ public static partial class SweptGeometry
         if (pMesh is null) return new("refused", "partner: " + why, null, null, null, 0, false, null, null);
         // 1. never-test per sample; samples that are not clear are the witness candidates
         var unclear = new List<SweptSample>();
+        bool containment = false;
         var probes = new ComponentProbes();
         int[]? partnerProbes = null;
         foreach (var s in moving.Samples)
@@ -803,7 +806,11 @@ public static partial class SweptGeometry
             var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
             if (sMesh is null || MeshIntersection.MeshesWithin(sMesh, pMesh, s.Delta)) { unclear.Add(s); continue; }
             // no surface within delta: each component is wholly inside or outside the other; containment both ways (PoseHolds)
-            if (PoseHolds(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, sMesh, sBox, moving.Solid, probes, ref partnerProbes, cancellationToken)) unclear.Add(s);
+            if (PoseHolds(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, sMesh, sBox, moving.Solid, probes, ref partnerProbes, cancellationToken))
+            {
+                containment = true;
+                unclear.Add(s);
+            }
         }
         if (unclear.Count == 0)
             return ApartAt(moving, pBox) is { } apart ? new("cannot_tell", apart, null, null, null, moving.MaxDelta, moving.Converged, null, null)
@@ -828,7 +835,7 @@ public static partial class SweptGeometry
                     return new("witness", null, s.AnimationId, s.Time, s.Label ?? Label(moving, s.AnimationId), 0, moving.Converged, cross, null, c.CrossingLengthByTags);
             }
         }
-        return new("cannot_tell", "the partner lies within the swept region's outer bound and no sampled pose crosses it",
+        return new("cannot_tell", containment ? ContainmentSentence : "the partner lies within the swept region's outer bound and no sampled pose crosses it",
                    null, null, null, unclear.Max(s => s.Delta), moving.Converged, null, null);
     }
 

@@ -157,7 +157,8 @@ public static partial class MemberMotion
     // member_motion_v26 (2026-12-12): reads swept_sampled_certified_v32: a pose that is not a valid solid is asked piece by
     // piece, so a partner in its box and outside every part is cleared: Decide answers never where it answered cannot_tell
     // with its budget spent (reviews RB5d-3 and RB5d-4; chunk B5f-2).
-    public const string PolicyVersion = "member_motion_v26";
+    // v27: retain the contact predicate's containment reason in an unresolved decision.
+    public const string PolicyVersion = "member_motion_v27";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -501,6 +502,7 @@ public static partial class MemberMotion
         string? poseRefusal = null;
         bool reached = false;   // a pose was cleared by its surfaces with the partner inside the box of the poses tested
         bool neverSolid = SweptGeometry.NeverSolid(r.Rig, geometry);   // mesh-wide, as Region reads it
+        Dictionary<MemberCell, string>? notes = null;
         TriangleSoup? first = null;   // the first pose tested: the one the predicate reads the member's solidity from
 
         void Test(MemberCell c)
@@ -518,6 +520,7 @@ public static partial class MemberMotion
             var t = predicate(placed, p.Tags, d, neverSolid);
             if (t.Kind == "crosses" && c.RepRealized) { best = c; bestT = t; return; }
             if (t.Kind == "clear" && t.Margin > d) { reached |= t.Reached; return; }
+            if (t.Kind == "open" && t.Note is { } note) (notes ??= new())[c] = note;
             if (c.Splittable) open.Enqueue(c, -c.Delta); else unresolved.Add(c);
         }
 
@@ -549,7 +552,8 @@ public static partial class MemberMotion
         string reason = budgetOut
             ? $"budget exhausted: {budget} posed evaluations spent with {left.Count} cells open (largest bound {width.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} u)"
             : "a pose lies within the rounding bound of the partner and no pose crosses it";
-        return new("cannot_tell", reason, null, null, null, null, null, null, null, null, null, width, evals, false);
+        string? openNote = notes is null ? null : left.Select(c => notes.GetValueOrDefault(c)).FirstOrDefault(n => n is not null);
+        return new("cannot_tell", openNote ?? reason, null, null, null, null, null, null, null, null, null, width, evals, false);
     }
 
     /// <summary>The reach box from the same reading (the reach reader's analytic boxes: the blend envelope, the hinge envelope),

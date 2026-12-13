@@ -4055,10 +4055,9 @@ static partial class MotionProof
         // partner and no pose crosses it". Why these two sentences and not a witness: the stored pose is now unclear, its
         // box meets the partner's, and neither measure can make it a witness (the shared volume needs a valid solid; no
         // surface crosses, and the buried area is measured only inside a validated closed solid). Before: never, never.
-        const string noPoseCrosses = "the partner lies within the swept region's outer bound and no sampled pose crosses it";
-        const string noPoseCrossesDecide = "a pose lies within the rounding bound of the partner and no pose crosses it";
+        const string unresolvedInside = "SkyWright cannot tell whether one object lies inside the other in a sampled pose, so check the objects in game";
         static bool CannotTellBoth(SweptDecision c, MemberDecision d) =>
-            c.Decision == "cannot_tell" && c.Reason == noPoseCrosses && d.Decision == "cannot_tell" && d.Reason == noPoseCrossesDecide;
+            c.Decision == "cannot_tell" && c.Reason == unresolvedInside && d.Decision == "cannot_tell" && d.Reason == unresolvedInside;
         // 1a. Overlapping, two clocks; the partner, half 1 at (1.5, 0, 0), is inside both cubes where they are stored
         // (P spans x -5..5, Q spans x -2..8).
         Case(check, "B5d-1a two cubes that overlap only where stored, two clocks, the partner inside both: cannot tell by the region and by the member decision, not never", () =>
@@ -4081,8 +4080,8 @@ static partial class MotionProof
         });
         // 1d (control, green before and after): nested, two clocks, the partner (half 1 at (6.5, 0, 0)) inside P only: ray
         // parity already reads it inside (one face crossed), and no measure makes it a witness. Expected, unchanged: the
-        // same two sentences.
-        Case(check, "B5d-1d control: a cube stored inside another, the partner inside the outer cube only: cannot tell by both, unchanged", () =>
+        // same containment reason on both routes.
+        Case(check, "B5d-1d control: a cube stored inside another, the partner inside the outer cube only: both explain containment", () =>
         {
             var r = RegionAndDecide(StoredOverlap(true, 2), Cube(6.5f, 0, 0, 1));
             return (r.Sources == "ctl:P, ctl:Q" && r.Solid && CannotTellBoth(r.Contact, r.Decide), r.Detail);
@@ -4112,14 +4111,13 @@ static partial class MotionProof
             return SweptGeometry.ContactBoth(MemberMotion.Region(nifA, ma, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifA, ma.Motion, render, V0, V0, 1),
                                              MemberMotion.Region(nifB, mb, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifB, mb.Motion, render, V0, V0, 1), null);
         }
-        const string storedPair = "A stored@0 and B ctl:N@0 cross with both mid-animation; whether the game reaches this pair depends on how the two clocks start "
-                                + "(independent clocks: the files do not link the two references; a script or trigger can still couple them)";
+        const string storedPair = "A stored@0 and B ctl:N@0 intersect in the model, so check in game whether these poses occur together (rest: stored pose (whether a direct controller shows the file's stored pose before its first key is not established in game))";
         static (bool Ok, string Detail) StoredPairOnly(SweptPairDecision d) =>
             (d.Decision == "cannot_tell" && d.AnimationA == "stored" && d.TimeA == 0f && d.PoseA is null && d.AnimationB == "ctl:N" && d.TimeB == 0f && d.PoseB is null
              && d.Reason == storedPair, $"{d.Decision} A={d.AnimationA}@{T(d.TimeA)} poseA={d.PoseA} B={d.AnimationB}@{T(d.TimeB)} poseB={d.PoseB} reason=[{d.Reason}]");
         Case(check, "B5d-2a a member that meets the other only where a controller's cube is stored: cannot tell, naming the stored pose; no witness at a held pose of its other controller", () =>
             StoredPairOnly(MeetsLeaving(StoredCube(far: true))));
-        Case(check, "B5d-2b control: the same against the cube alone: cannot tell, naming the stored pose, unchanged", () =>
+        Case(check, "B5d-2b the same against the cube alone: cannot tell, identifying the unconfirmed stored pose", () =>
             StoredPairOnly(MeetsLeaving(StoredCube())));
 
         // ---- B5d-3 (review RB5b5-3): solidity is read mesh-wide, so a mesh with a see-through shape gets the root fix too ----
@@ -4352,8 +4350,7 @@ static partial class MotionProof
             DirectOn(f, m, Keys01(from, default));
             return Save(f, "B5f cut cubes");
         }
-        const string cutSentence = "This mesh has no open edge, yet its faces do not make a clean solid (parts of it cut through, touch or sit inside each other), "
-                                 + "so SkyWright cannot tell whether another object lies inside it; check the object in game";
+        const string cutSentence = "SkyWright cannot read this mesh as a solid in its first sampled pose, so check in game whether the other object lies inside it";
         Case(check, "B5f-1a a still cube and a held cube that cut each other, the partner inside both: cannot tell, with the sentence, by the region, by ContactVisible and by the member decision, not never", () =>
         {
             var nif = CutCubes(default); var partner = Cube(4, 4, 0, 0.4f);

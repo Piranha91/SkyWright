@@ -65,21 +65,23 @@ public static class MemberPredicates
             bool reached = all.Add(SweptGeometry.Box(SpatialOverlap.SoupBounds(soup)), delta).Meets(partnerBox);
             if (!Overlap(sBox, pBox, delta)) return MemberTest.Clear(Above(delta), reached);
             var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
+            var unresolved = MemberTest.Open;
             if (sMesh is not null && !MeshIntersection.MeshesWithin(sMesh, pMesh, delta))
             {
                 // no surface within the bound: each component is wholly inside or outside the other; the containment step is
                 // asked of its one owner (SweptGeometry.PoseHolds): a pose that holds the partner, or cannot be read, is open
                 if (!SweptGeometry.PoseHolds(pMesh, pd, partnerIsSolid, soup, tags, sd, sMesh, SweptGeometry.Box(sBox), movingSolid == true, probes, ref partnerProbes))
                     return MemberTest.Clear(Above(delta), reached);
+                unresolved = MemberTest.Open with { Note = SweptGeometry.ContainmentSentence };
             }
-            if (!Overlap(sBox, pBox, 0)) return MemberTest.Open;
+            if (!Overlap(sBox, pBox, 0)) return unresolved;
             if (movingSolid == true && partnerIsSolid)
             {
                 var vr = MeshVolume.Measure(soup, pd, geometry);
                 if (vr.Status == "measured" && vr.Intersection is { Lower: > 0 } iv) { capture.VolumeLower = iv.Lower; capture.CrossingLower = null; capture.CrossingByTags = null; return MemberTest.Crosses(); }
             }
             var c = MeshSurface.Measure(soup, tags, partner, partnerTags, geometry);
-            if (c.Status != "measured") return MemberTest.Open;
+            if (c.Status != "measured") return unresolved;
             double cross = c.CrossingLength?.Lower ?? 0, buried = Math.Max(c.AInB?.Inside?.Lower ?? 0, c.BInA?.Inside?.Lower ?? 0);
             if (cross > c.RoundingBound || buried > 0)
             {
@@ -88,7 +90,7 @@ public static class MemberPredicates
                 var op = MeshSurface.OpaqueCrossing(c);
                 return MemberTest.Crosses(cross > c.RoundingBound && op is not { Lower: > 0 } ? "alpha-only" : null);
             }
-            return MemberTest.Open;
+            return unresolved;
         }, null);
     }
 
