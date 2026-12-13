@@ -149,7 +149,9 @@ public static partial class MemberMotion
     // member_motion_v23 (2026-12-12): reads swept_sampled_certified_v29: a sequence's poses leave out the shapes a direct
     // controller moves, so a contact with such a part where the file stores it is the labelled rest witness, not a pose of
     // the sequence (review RB5b5-2; chunk B5d-4).
-    public const string PolicyVersion = "member_motion_v23";
+    // member_motion_v24 (2026-12-12): reads nif_motion_v20: a mesh with two sequences on one node, one keying a channel the
+    // other neither keys nor sets, is refused where it was answered (review RB5c-1; chunk B5e-2).
+    public const string PolicyVersion = "member_motion_v24";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

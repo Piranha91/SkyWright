@@ -124,8 +124,33 @@ internal sealed class NifKeySource : MotionSource
 {
     public readonly Dictionary<string, NiKeyframeData> Data = new(StringComparer.Ordinal);
     public override IReadOnlyCollection<string> Nodes => Data.Keys;
+    /// <summary>For a node a sequence of the NIF drives: the channels its interpolator's own value sets
+    /// (<see cref="NifMotion.OwnSet"/>). The game takes a channel without keys from that value; where it is unset too, the
+    /// sequence does not touch the channel (<see cref="PosesWhole"/>). No entry: nothing recorded (a direct controller, a
+    /// sequence a behaviour graph plays).</summary>
+    public readonly Dictionary<string, (bool T, bool R, bool S)> OwnSet = new(StringComparer.Ordinal);
 
     static bool Has<T>(KeyGroup<T> g) => g.Keys is { Count: > 0 };
+
+    /// <summary>The channels <see cref="Eval"/> reads from keys (translation, rotation, scale); the others it poses where the
+    /// mesh stores them. The one owner of "this channel is keyed".</summary>
+    public static (bool T, bool R, bool S) Keyed(NiKeyframeData kd) =>
+        (Has(kd.Translations), (kd.RotationType == KeyType.XYZ_ROTATION_KEY && kd.XYZRotations is not null) || kd.QuaternionKeys is { Count: > 0 }, Has(kd.Scales));
+
+    /// <summary>Whether this sequence and <paramref name="other"/> each pose <paramref name="node"/>, which both drive, WHOLE
+    /// (review RB5c-1; chunk B5e-2): every channel one of them keys is keyed by the other too, or set by the other's
+    /// interpolator's own value. A channel one keys that the other neither keys nor sets is left by the other where the
+    /// first put it, so the node's pose with both applied is in neither one's samples. True where either is not a
+    /// sequence's key source on that node.</summary>
+    public bool PosesWhole(MotionSource other, string node)
+    {
+        if (other is not NifKeySource o || !Data.TryGetValue(node, out var mine) || !o.Data.TryGetValue(node, out var theirs)) return true;
+        var (a, b) = (Keyed(mine), Keyed(theirs));
+        OwnSet.TryGetValue(node, out var ownA); o.OwnSet.TryGetValue(node, out var ownB);
+        static bool Left(bool keyed, bool otherKeyed, bool otherSet) => keyed && !otherKeyed && !otherSet;
+        return !(Left(a.T, b.T, ownB.T) || Left(b.T, a.T, ownA.T) || Left(a.R, b.R, ownB.R) || Left(b.R, a.R, ownA.R)
+                 || Left(a.S, b.S, ownB.S) || Left(b.S, a.S, ownA.S));
+    }
 
     public static NodeXf Eval(NiKeyframeData kd, NodeXf stored, float t)
     {
@@ -478,7 +503,11 @@ public static partial class NifMotion
     // overlaps a node the other drives (a stopped sequence's part is not put back, so the two poses stand together in no
     // sample); 8 vanilla meshes, two secret doors and the two Volunruud doors among them. Sequences on one node set stay
     // answered (review RB5b-1; chunk B5c-3; the owner's ruling: refuse for now).
-    public const string PolicyVersion = "nif_motion_v19";
+    // nif_motion_v20 (2026-12-12): two sequences on one node are refused with rule 2's one-node sentence when one of them keys
+    // a channel (rotation, position, scale) that the other neither keys nor sets by its interpolator's own value: the other
+    // leaves that channel where the first put it, a pose in no sample. No vanilla mesh has the shape (review RB5c-1; chunk
+    // B5e-2).
+    public const string PolicyVersion = "nif_motion_v20";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -584,11 +613,10 @@ public static partial class NifMotion
     static List<string> HeldOffStored(NiflySharp.Structs.NiQuatTransform p, NodeXf stored, bool t, bool r, bool s)
     {
         var off = new List<string>();
-        static bool Unset(float x) => !float.IsFinite(x) || Math.Abs(x) >= 3.0e38f;
-        bool Valid(int i) => p.TRSValid is not { } v || v.Length <= i || v[i] != false;
-        if (t && Valid(0) && !(Unset(p.Translation.X) || Unset(p.Translation.Y) || Unset(p.Translation.Z)))
+        var set = OwnSet(p);
+        if (t && set.T)
             if (Vector3.Distance(p.Translation, stored.T) > 1e-5f * (1 + stored.T.Length())) off.Add("position");
-        if (r && Valid(1) && !(Unset(p.Rotation.X) || Unset(p.Rotation.Y) || Unset(p.Rotation.Z) || Unset(p.Rotation.W)))
+        if (r && set.R)
         {
             // the same conversion keyed rotations take (FromNifly, QuaternionRows), compared entry by entry with the stored rows
             var q = NifMotionKeys.FromNifly(p.Rotation);
@@ -602,8 +630,20 @@ public static partial class NifMotion
             }
             if (differs) off.Add("rotation");
         }
-        if (s && Valid(2) && !Unset(p.Scale) && Math.Abs(p.Scale - stored.S) > 1e-5f * (1 + Math.Abs(stored.S))) off.Add("scale");
+        if (s && set.S && Math.Abs(p.Scale - stored.S) > 1e-5f * (1 + Math.Abs(stored.S))) off.Add("scale");
         return off;
+    }
+
+    /// <summary>The channels (translation, rotation, scale) a transform interpolator's own value SETS, the one owner of that
+    /// test: a channel is unset when its TRS flag is false or one of its numbers is the float maximum NIF writes for "not
+    /// set" (or is not finite).</summary>
+    internal static (bool T, bool R, bool S) OwnSet(NiflySharp.Structs.NiQuatTransform p)
+    {
+        static bool Unset(float x) => !float.IsFinite(x) || Math.Abs(x) >= 3.0e38f;
+        bool Valid(int i) => p.TRSValid is not { } v || v.Length <= i || v[i] != false;
+        return (Valid(0) && !(Unset(p.Translation.X) || Unset(p.Translation.Y) || Unset(p.Translation.Z)),
+                Valid(1) && !(Unset(p.Rotation.X) || Unset(p.Rotation.Y) || Unset(p.Rotation.Z) || Unset(p.Rotation.W)),
+                Valid(2) && !Unset(p.Scale));
     }
 
     /// <summary>The refusal of a node's keyframe data (a key type the evaluator does not read, or a key it cannot interpret), one
@@ -779,6 +819,7 @@ public static partial class NifMotion
                 if (di < 0 || blocks[di] is not NiKeyframeData kd) continue;          // pose-only interpolator: no motion
                 if (KeyRefusal(kd, node, $"sequence '{seq.Name?.String}'") is { } bad) return bad;
                 src.Data[node] = kd;
+                src.OwnSet[node] = OwnSet(ti.Transform);
             }
             if (src.Data.Count > 0) rig.Sources[src.Animation.Id] = src;
         }
@@ -968,8 +1009,11 @@ public static partial class NifMotion
     /// moved is not put back where the file stores it. So a node that only ONE of two sequences drives stays where that one
     /// left it while the other plays, and where it overlaps a node the other drives, the two poses stand together in no
     /// sample: refused with the same sentence, the first such pair of sequences in file order. Two sequences that drive the
-    /// same nodes are alternatives and stay answered: each poses every one of those nodes whole (by its keys, and for a
-    /// channel without keys by the value the reader gives it), so each pose the game shows is one sequence's own sample.
+    /// same nodes are alternatives and stay answered where each poses every one of those nodes whole, so that each pose the
+    /// game shows is one sequence's own sample. A node both drive is posed whole by each only where every channel one of
+    /// them keys is keyed by the other or set by the other's interpolator's own value (<see cref="NifKeySource.PosesWhole"/>;
+    /// review RB5c-1, chunk B5e-2); where the other leaves that channel unset, the node keeps there what the first
+    /// sequence left, a pose in no sample, and the mesh is refused with the sentence's one-node opening.
     /// So do two whose node sets differ only by nodes that overlap nothing the other drives: the points they pose are then
     /// disjoint, each point's place is in its own sequence's samples, and solidity across them is
     /// <see cref="SweptGeometry.SweptApart"/>'s guard.</summary>
@@ -988,6 +1032,11 @@ public static partial class NifMotion
             for (int j = i + 1; j < seqs.Count; j++)
             {
                 var (a, b) = (seqs[i], seqs[j]);
+                // a node both drive that one of them does not pose whole (NifKeySource.PosesWhole): rule 2's one-node sentence
+                foreach (var n in a.Nodes)
+                    if (b.Nodes.Contains(n) && a is NifKeySource ka && !ka.PosesWhole(b, n) && rig.NodeByName.TryGetValue(n, out var shared)
+                        && overlap.Between(shared, shared) is { } own)
+                        return ClashSentence(own, shared, n, shared, n);
                 bool both(string na, string nb) => b.Nodes.Contains(na) && a.Nodes.Contains(nb);   // each of the two sequences poses both nodes
                 foreach (var na in a.Nodes)
                     foreach (var nb in b.Nodes)
@@ -1174,8 +1223,7 @@ public static partial class NifMotion
                     // S12c (review RS12b-2): a channel with no keys is posed by the interpolator's own value, not the stored local
                     // (NifKeySource.Eval poses it stored): allowed only where that value is unset or the stored one. Keyed channels are
                     // the ones Eval reads keys for.
-                    bool rKeyed = (kd.RotationType == KeyType.XYZ_ROTATION_KEY && kd.XYZRotations is not null) || kd.QuaternionKeys is { Count: > 0 };
-                    bool tKeyed = kd.Translations.Keys is { Count: > 0 }, sKeyed = kd.Scales.Keys is { Count: > 0 };
+                    var (tKeyed, rKeyed, sKeyed) = NifKeySource.Keyed(kd);
                     if (rig.NodeByName.TryGetValue(node, out var kn)
                         && HeldOffStored(ti.Transform, rig.Stored(kn, false), !tKeyed, !rKeyed, !sKeyed) is { Count: > 0 } held)
                         return GraphHeld(seqName, node, string.Join(" and ", held));

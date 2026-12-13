@@ -4062,6 +4062,78 @@ static partial class MotionProof
                     && Holds8(vol) && r.Detail.Contains("volume=measured [8, 8],")
                     && r.Decide.Decision == "witness" && r.Decide.Origin == "clip" && r.Decide.AnimationId == "ctl:D", r.Detail);
         });
+
+        // ---- B5e-2 (review RB5c-1): two sequences on ONE node pose it whole only where neither leaves a channel open ----
+        // The reviewer's fixture R3: one node N with a cube of half 2 at its local (20, 0, 0). The sequence "Turn" keys only a
+        // rotation (90 degrees about z, quaternion keys), the sequence "Slide" keys only a translation (to (0, 50, 0)); Slide's
+        // key data has no rotation keys at all. Each interpolator's own value says what it does with the channels it has no
+        // keys for: UNSET (the float maximum the exporters write) means the sequence does not touch that channel, so the node
+        // keeps what the earlier sequence left. After Turn, Slide then puts the cube at (0, 70, 0): a pose in no sample (Turn's
+        // hold it at (0, 20, 0), Slide's at (20, 50, 0)). The partner, half 1, is at (0, 70, 0).
+        // Entered as the cases above: the made NIF through MemberMotion.Read and Region, then SweptGeometry.Contact (Meet), or
+        // the four consumers and the member decision (RegionAndDecide); nothing stands in for the reader.
+        // a manager's sequences whose blocks also give each interpolator's own value (Keys null: no key data at all)
+        static void ManagerOwn(NifFile f, NiNode root, params (string Name, (string Node, NiTransformData? Keys, NiQuatTransform Own)[] Drives)[] seqs)
+        {
+            int mtcIndex = f.AddBlock(new NiMultiTargetTransformController());
+            var mgr = new NiControllerManager();
+            int mgrIndex = f.AddBlock(mgr);
+            mgr.ControllerSequences ??= new();
+            foreach (var (name, drives) in seqs)
+            {
+                var seq = new NiControllerSequence { Name = new NiStringRef(name), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
+                seq.ControlledBlocks = drives.Select(d => new ControlledBlock
+                {
+                    NodeName = new NiStringRef(d.Node), ControllerType = new NiStringRef("NiTransformController"),
+                    Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(d.Keys is null ? -1 : f.AddBlock(d.Keys)), Transform = d.Own })), Controller = new(mtcIndex),
+                }).ToList();
+                seq.NumControlledBlocks = (uint)seq.ControlledBlocks.Count;
+                mgr.ControllerSequences.AddBlockRef(f.AddBlock(seq));
+            }
+            mgr.NumControllerSequences = (uint)mgr.ControllerSequences.Count;
+            mgr.NextController = new(mtcIndex);
+            root.Controller = new(mgrIndex);
+        }
+        // an interpolator's own value: every channel unset (the float maximum) but the ones given
+        static NiQuatTransform OwnValue(Vector3? t = null, Quaternion? r = null, float? s = null)
+        {
+            var o = UnsetTransform();
+            if (t is { } tv) o.Translation = tv;
+            if (r is { } rq) o.Rotation = Raw(rq);
+            if (s is { } sv) o.Scale = sv;
+            return o;
+        }
+        static byte[] TurnAndSlide(bool ownSet)
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(20, 0, 0, 2))));
+            var turn = KeyData(new FxKeys("N", 90, 90));   // quaternion keys only: no translation keys, no scale keys
+            var slide = new NiTransformData { RotationType = KeyType.LINEAR_KEY, NumRotationKeys = 0,
+                                              Translations = VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 50, 0)), (1f, new Vector3(0, 50, 0))), Scales = NoKeys() };
+            ManagerOwn(f, root, ("Turn", [("N", turn, ownSet ? OwnValue(t: Vector3.Zero, s: 1f) : OwnValue())]),
+                                ("Slide", [("N", slide, ownSet ? OwnValue(r: Quaternion.Identity, s: 1f) : OwnValue())]));
+            return Save(f, "B5e one node, two sequences");
+        }
+        // 2a. Own values unset. Expected, literally: refused, "Node 'N' has two animations of its own, and the two animations
+        // do not keep step with each other, so SkyWright cannot tell which of their poses occur together; check the object in
+        // game". Before: sources [seq:Turn, seq:Slide], never.
+        Case(check, "B5e-2a one node, a sequence that keys only its rotation and one that keys only its position, the other channel left unset: refused with the sentence naming the node, not never", () =>
+        {
+            var (d, detail) = Meet(TurnAndSlide(false), Cube(0, 70, 0, 1));
+            return (d.Decision == "refused" && d.Reason == "Node 'N' has two animations of its own, and the two animations do not keep step with each other, "
+                                                         + "so SkyWright cannot tell which of their poses occur together; check the object in game", detail);
+        });
+        // 2b (control, green before and after, the same text in the detail): the same mesh with each own value SET to the stored
+        // transform for the channels its sequence has no keys for (the vanilla shape). Slide then puts the rotation back, so
+        // the cube is never at (0, 70, 0): each pose the game shows is one sequence's own sample. Expected, unchanged: sources
+        // [seq:Turn, seq:Slide], 4 samples, solid, never by the region, a shared volume [0, 0], never by the member decision.
+        Case(check, "B5e-2b control: the same with each own value set to the stored transform: answered never by the region and by the member decision, shared volume [0, 0], unchanged", () =>
+        {
+            var r = RegionAndDecide(TurnAndSlide(true), Cube(0, 70, 0, 1));
+            return (r.Sources == "seq:Turn, seq:Slide" && r.Solid && r.Contact.Decision == "never" && r.Decide.Decision == "never"
+                    && r.Detail.Contains("samples=4, solid=True,") && r.Detail.Contains("volume=measured [0, 0],"), r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
