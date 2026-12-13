@@ -24,7 +24,12 @@ namespace SkyWright.Engine;
 /// sequence). Source: <c>nif-sequence</c>, <c>nif-controller</c>, <c>behaviour-clip</c>, <c>behaviour-sequence</c>. Start
 /// and End are the span the animation covers in its own time; Trigger states what the files settle about playing it.</summary>
 public sealed record MotionAnimation(string Id, string Source, string Name, string Cycle, float Start, float End,
-                                     string? ClipPath, string Trigger);
+                                     string? ClipPath, string Trigger)
+{
+    // Separate the samples that write this part from the question of
+    // whether its raw file pose can ever be shown on its own.
+    internal bool ExcludesStored { get; init; }
+}
 
 /// <summary>A named pose: the animation and time it is taken at, whether it is the rest pose, and its label.</summary>
 public sealed record MotionPose(string Name, string AnimationId, float Time, bool Rest, string Label);
@@ -564,7 +569,8 @@ public static partial class NifMotion
     // v22: independent clock boxes include raw and normalized skin weights.
     // v23: reject invalid skin weights in independent clock bounds.
     // v24: apply unkeyed interpolator values outside behaviour graphs.
-    public const string PolicyVersion = "nif_motion_v24";
+    // v25: use measured load poses on doors and label other possible rest poses.
+    public const string PolicyVersion = "nif_motion_v25";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -880,6 +886,7 @@ public static partial class NifMotion
 
     static string? ReadNifAnimations(MotionRig rig, List<INiObject> blocks, Dictionary<string, NiAVObject> nodeByName, MotionPlacement? placement, string trigger, bool pathHull = false)
     {
+        bool door = string.Equals(placement?.BaseRecordType, "DOOR", StringComparison.OrdinalIgnoreCase);
         var seqNodes = new HashSet<NiTimeController>(ReferenceEqualityComparer.Instance);
         foreach (var seq in blocks.OfType<NiControllerSequence>())
         {
@@ -887,7 +894,7 @@ public static partial class NifMotion
             {
                 ApplyOwn = true,
                 Animation = new MotionAnimation($"seq:{seq.Name?.String}", "nif-sequence", seq.Name?.String ?? "", seq.CycleType.ToString(),
-                                                seq.StartTime, seq.StopTime, null, trigger),
+                                                seq.StartTime, seq.StopTime, null, trigger) { ExcludesStored = door },
             };
             foreach (var cb in seq.ControlledBlocks ?? new())
             {
@@ -961,16 +968,22 @@ public static partial class NifMotion
         }
         var open = rig.Sources.Values.FirstOrDefault(s => s.Animation.Source == "nif-sequence" && s.Animation.Name.Equals("Open", StringComparison.OrdinalIgnoreCase) && s.Animation.Cycle == "CYCLE_CLAMP");
         var close = rig.Sources.Values.FirstOrDefault(s => s.Animation.Source == "nif-sequence" && s.Animation.Name.Equals("Close", StringComparison.OrdinalIgnoreCase) && s.Animation.Cycle == "CYCLE_CLAMP");
+        // T3. A door loads with the appropriate animation's first key.
+        // Keep both ends independently, even where start and end disagree.
+        bool loadedOpen = door && placement!.IsOpenByDefault;
         if (open is not null)
         {
-            bool openDefault = placement?.IsOpenByDefault == true;
-            rig.Poses.Add(new MotionPose("closed", open.Animation.Id, open.Animation.Start, !openDefault,
-                                         openDefault ? "closed (Open at start)" : "rest: closed (Open at start) — files; a script can change it at load"));
-            rig.Poses.Add(new MotionPose("open", open.Animation.Id, open.Animation.End, openDefault,
-                                         openDefault ? "rest: open — the reference sets IsOpenByDefault (files); a script can change it at load" : "open (Open at end)"));
+            bool closed = door && !loadedOpen;
+            rig.Poses.Add(new MotionPose("closed", open.Animation.Id, open.Animation.Start, closed,
+                closed ? "rest: closed (Open at start) — a script can change it at load" : "closed (Open at start)"));
+            if (!loadedOpen)
+                rig.Poses.Add(new MotionPose("open", open.Animation.Id, open.Animation.End, false, "open (Open at end)"));
             if (close is not null && DiffersAtEnd(rig, open, close))
                 rig.Poses.Add(new MotionPose("after-close", close.Animation.Id, close.Animation.End, false, "after Close (Close at end differs from Open at start)"));
         }
+        if (loadedOpen && close is not null)
+            rig.Poses.Add(new MotionPose("open", close.Animation.Id, close.Animation.Start, true,
+                "rest: open (Close at start) — the reference sets IsOpenByDefault and a script can change it at load"));
         return null;
     }
 
@@ -1597,22 +1610,14 @@ public static partial class NifMotion
                   .All(body => (body.Node is not null && Moves(rig, a, body.Node)) == (body.Node is not null && Moves(rig, b, body.Node)));
     }
 
-    /// <summary>Whether a source's own sample leaves a shape (or a collision body, by its node) out: the source is one of
-    /// <paramref name="own"/> (SweptGeometry.OwnParts), it does not move the shape, and another of them that is a DIRECT
-    /// CONTROLLER does. A shape the source moves, alone or with another, a shape none of them moves, and a shape only
-    /// sequences move, stay: where the file stores a direct controller's part is in the stored sample under a label that
-    /// is true of it, and nothing yet says the same of a sequence's part (chunk B5d-4).</summary>
+    // A clip holds the parts it drives and the still parts. At conditional
+    // rest, omit the parts whose raw file pose is ruled out by measurement.
     static bool LeftOut(MotionRig rig, MotionSource? src, IReadOnlyList<MotionSource>? own, RigShape? rs, NiAVObject? bodyNode)
     {
-        if (src is null || own is null || own.Count == 0) return false;
+        if (own is null || own.Count == 0) return false;
         bool Moved(MotionSource s) => rs is not null ? MovesShape(rig, s, rs) : bodyNode is not null && Moves(rig, s, bodyNode);
-        bool one = false, another = false;
-        foreach (var o in own)
-        {
-            if (ReferenceEquals(o, src)) one = true;
-            else another |= o.Animation.Source == "nif-controller" && Moved(o);
-        }
-        return one && another && !Moved(src);
+        if (src is null) return own.Any(s => s.Animation.ExcludesStored && Moved(s));
+        return own.Contains(src) && !Moved(src) && own.Any(Moved);
     }
 
     /// <summary>The posed soup. With <paramref name="partOf"/>, only the part that source moves (<see cref="Moves"/>): the shapes,
@@ -1635,6 +1640,13 @@ public static partial class NifMotion
             if (rs.Refusal is not null) return new("refused", $"shape '{rs.Name}': {rs.Refusal}", null, null, animationId, time);
             bool keep = !LeftOut(rig, src, own, rs, null);
             cut |= !keep;
+            // Bounds use all vertices, even those missing from the index
+            // list. An excluded file pose must not inflate another part.
+            if (!keep && own!.Any(s => s.Animation.ExcludesStored))
+            {
+                tri += rs.Triangles.Count * (rs.DrawnOnly && rs.WeightsAlt is not null ? 2 : 1);
+                continue;
+            }
             if (rs.DrawnOnly)
             {
                 // skin rule: only the vertices a triangle references, posed under every weight source the rule keeps
@@ -1697,6 +1709,11 @@ public static partial class NifMotion
             if (body.Unread.Count > 0) return new("refused", "collision_incomplete: a solid body has an unread shape", null, null, animationId, time);
             bool keep = !LeftOut(rig, src, own, null, body.Node);
             cut |= !keep;
+            if (!keep && own!.Any(s => s.Animation.ExcludesStored))
+            {
+                tri += body.Indices.Count() / 3;
+                continue;
+            }
             var xf = body.Node is null ? NodeXf.Identity : rig.Model(body.Node, src, time, true);
             int baseIdx = v.Count, corners = 0;
             foreach (var p in body.Vertices) v.Add(xf.Apply(p * unit));

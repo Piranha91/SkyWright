@@ -3472,9 +3472,9 @@ static partial class MotionProof
                                    + "closed shape on its own, so SkyWright cannot tell whether the parts close into a solid as they move; check the object in game";
         // the four outputs of a mesh against a partner: the region's solidity, Contact, ContactVisible and the volume shared with
         // the partner, through the real path (MemberMotion.Read and Region, then the three consumers)
-        (string Sources, int Samples, bool Solid, SweptDecision Contact, SweptVisibleDecision Visible, SweptVolume Volume, string Detail) Four(byte[] nif, TriangleSoup partner)
+        (string Sources, int Samples, bool Solid, SweptDecision Contact, SweptVisibleDecision Visible, SweptVolume Volume, string Detail) Four(byte[] nif, TriangleSoup partner, MotionPlacement? placement = null)
         {
-            var model = MemberMotion.Read(nif, null, null);
+            var model = MemberMotion.Read(nif, null, placement);
             var region = MemberMotion.Region(nif, model, render, new MemberSweep(), null);
             var c = SweptGeometry.Contact(region, partner, null, true);
             var vis = SweptGeometry.ContactVisible(region, null, partner, null, null, true);
@@ -4128,14 +4128,14 @@ static partial class MotionProof
             var (d, detail) = Meet(nif, Cube(100, 50, 0, 1));
             return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
         });
-        // 3c (control, green before and after, the same digits in the detail): two sequences on ONE node set. "Open" holds N1
+        // 3c (control): two sequences on ONE node set. "Open" holds N1
         // at (50, 0, 0) and N2 at (0, 50, 0); "Shut" holds both where the file stores them. Each poses both nodes whole, so
-        // each pose the game shows is one sequence's own sample: alternatives. Expected, unchanged: sources [seq:Open,
-        // seq:Shut], 4 samples, solid, a witness on seq:Open at key time 0, no visible crossing, a shared volume [8, 8].
+        // each pose the game shows is one sequence's own sample: alternatives. Expected: sources [seq:Open,
+        // seq:Shut], 5 samples including conditional rest, solid, a witness on seq:Open at key time 0, no visible crossing, a shared volume [8, 8].
         Case(check, "B5c-3c control: two sequences that drive the same two nodes: answered, a witness on seq:Open, shared volume [8, 8], unchanged", () =>
         {
             var r = Four(SequencedChain(("Open", [("N1", HoldN1()), ("N2", HoldN2())]), ("Shut", [("N1", Keys01(default, default)), ("N2", Keys01(default, default))])), atBoth);
-            return (r.Sources == "seq:Open, seq:Shut" && r.Samples == 4 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "seq:Open" && r.Contact.Time == 0f
+            return (r.Sources == "seq:Open, seq:Shut" && r.Samples == 5 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "seq:Open" && r.Contact.Time == 0f
                     && r.Visible.Decision == "no_visible_at_samples" && Holds8(r.Volume) && r.Detail.Contains("volume=measured [8, 8],"), r.Detail);
         });
         // 3d (control, green before and after): node sets that differ where nothing overlaps but a node BOTH drive. "One"
@@ -4168,12 +4168,12 @@ static partial class MotionProof
             DirectOn(f, q, Keys01(new(0, 100, 0), new(0, 100, 0)), stopQ);
             return Save(f, "B5d stored overlap");
         }
-        (string Sources, bool Solid, SweptDecision Contact, MemberDecision Decide, string Detail) RegionAndDecide(byte[] nif, TriangleSoup partner)
+        (string Sources, bool Solid, SweptDecision Contact, MemberDecision Decide, string Detail) RegionAndDecide(byte[] nif, TriangleSoup partner, MotionPlacement? placement = null)
         {
-            var r = Four(nif, partner);
+            var r = Four(nif, partner, placement);
             var (predicate, why) = MemberPredicates.Contact(partner, null, true, render, new MemberCapture());
             if (predicate is null) throw new InvalidOperationException("predicate: " + why);
-            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
+            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, placement), render, V0, V0, 1, new MemberSweep(), predicate);
             return (r.Sources, r.Solid, r.Contact, d, r.Detail + $" || decide={d.Decision} {d.Origin} {d.AnimationId}@{T(d.Time)}, reason={d.Reason}");
         }
         // Contact and Decide both report unresolved containment. The stored pose is unclear, its
@@ -4320,33 +4320,64 @@ static partial class MotionProof
         // sources [seq:Slide, ctl:C], solid, a witness "stored" at 0 with the rest label, a shared volume with lower bound
         // exactly 0 and upper bound holding 8, and by the member decision a witness of origin rest on "stored" with the
         // rest label.
+        const string sequenceRest = "The object may show the pose stored in the mesh before an animation starts, so check it in game";
         Case(check, "B5d-4a a direct controller's stored cube beside a sequence's far cube: the labelled rest witness and a shared volume [0, 8], not a pose of the sequence", () =>
         {
             var r = RegionAndDecide(StoredCubeMixed(false, true), atOrigin);
             var vol = Four(StoredCubeMixed(false, true), atOrigin).Volume;
-            return (r.Sources == "seq:Slide, ctl:C" && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "stored" && r.Contact.Time == 0f && r.Contact.Label == restLabel
+            return (r.Sources == "seq:Slide, ctl:C" && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "stored" && r.Contact.Time == 0f && r.Contact.Label == sequenceRest
                     && vol.Status == "measured" && vol.WithPartner is { } w && w.Lower == 0 && w.Upper >= 8 && w.Upper < 8.001
-                    && r.Decide.Decision == "witness" && r.Decide.Origin == "rest" && r.Decide.AnimationId == "stored" && r.Decide.Label == restLabel,
+                    && r.Decide.Decision == "witness" && r.Decide.Origin == "rest" && r.Decide.AnimationId == "stored" && r.Decide.Label == sequenceRest,
                     r.Detail + $", labels=[{r.Contact.Label}]|[{r.Decide.Label}]");
         });
-        // 4b. The reviewer's SEQ-C, the OTHER half: C by the sequence "Away", D by its direct controller. Every ctl:D sample
-        // holds C's cube where the file stores it, so the witness is ctl:D at 0 and the shared volume a certain [8, 8].
-        // Whether a sequence's part stands where the file stores it while the sequence is not playing is NOT ESTABLISHED
-        // in game (the owner is having it measured), so the direct controller's samples keep the sequence's part: taking
-        // it out needs a stored sample whose label is true of a sequence, and that label is the open question.
-        // 4b PINS THE ANSWER AS THE CODE GIVES IT TODAY; IT IS A KNOWN OPEN QUESTION, not a settled rule. When the
-        // measurement is in: if a sequence's part does rest at the stored pose, this answer stands and only its label wants
-        // a word for it; if it does not, whoever acts on it changes this expectation to what 4a answers (a labelled
-        // witness at the stored pose and a shared volume [0, 8]) or to never, as the measurement says, and never to a
-        // certain [8, 8]. Expected, unchanged by this chunk: sources [seq:Away, ctl:D], a witness on ctl:D at key time 0,
-        // a shared volume [8, 8], and by the member decision a witness of origin clip on ctl:D.
-        Case(check, "B5d-4b PIN OF A KNOWN OPEN QUESTION: a sequence's stored cube beside a direct controller: a witness on the controller at a key time and [8, 8], unchanged", () =>
+        Case(check, "M2 one sequence on an activator can still show its stored pose", () =>
         {
-            var r = RegionAndDecide(StoredCubeMixed(true, false), atOrigin);
-            var vol = Four(StoredCubeMixed(true, false), atOrigin).Volume;
-            return (r.Sources == "seq:Away, ctl:D" && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:D" && r.Contact.Time == 0f
-                    && Holds8(vol) && r.Detail.Contains("volume=measured [8, 8],")
-                    && r.Decide.Decision == "witness" && r.Decide.Origin == "clip" && r.Decide.AnimationId == "ctl:D", r.Detail);
+            var nif = SequencedChain(("Open", [("N1", HoldN1())]));
+            var r = RegionAndDecide(nif, atOrigin, new MotionPlacement("ACTI", false));
+            return (r.Contact.Decision == "witness" && r.Contact.Label == sequenceRest &&
+                    r.Decide.Origin == "rest" && r.Decide.Label == sequenceRest, r.Detail);
+        });
+        // T3. The door's C is at X=100. A direct controller on D cannot
+        // put C back at the file origin, even in D's conditional rest sample.
+        Case(check, "B5d-4b a door never shows the sequence's stored cube beside the direct controller", () =>
+        {
+            var bytes = StoredCubeMixed(true, false);
+            var door = new MotionPlacement("DOOR", false);
+            var r = RegionAndDecide(bytes, atOrigin, door);
+            var h = SweptGeometry.HeldSoups(bytes, NifMotion.Read(bytes, null, door), render, V0, V0, 1);
+            return (r.Sources == "seq:Away, ctl:D" && r.Contact.Decision == "never" && r.Decide.Decision == "never"
+                    && r.Detail.Contains("volume=measured [0, 0],") && h.Count > 0 &&
+                    h.All(p => p.Soup.Indices.All(i => p.Soup.Vertices[i].X > 80 || p.Soup.Vertices[i].Y > 280)), r.Detail);
+        });
+        foreach (string? record in new string?[] { null, "ACTI" })
+            Case(check, $"M2 {record ?? "unknown"} keeps the sequence's stored cube as a conditional candidate", () =>
+            {
+                var bytes = StoredCubeMixed(true, false);
+                MotionPlacement? placement = record is null ? null : new(record, false);
+                var r = RegionAndDecide(bytes, atOrigin, placement);
+                var vol = Four(bytes, atOrigin, placement).Volume;
+                return (r.Contact.Decision == "witness" && r.Contact.AnimationId == "stored" && r.Contact.Label == sequenceRest
+                    && r.Decide.Decision == "witness" && r.Decide.Origin == "rest" && r.Decide.Label == sequenceRest
+                    && vol.WithPartner is { } w && w.Lower == 0 && w.Upper >= 8 && w.Upper < 8.001, r.Detail);
+            });
+        Case(check, "M2 a conditional sequence pose against a moving partner names the file pose", () =>
+        {
+            var d = MeetsLeaving(SequencedChain(("Open", [("N1", HoldN1())])));
+            return (d.Decision == "cannot_tell" && d.AnimationA == "stored" &&
+                    d.Reason == "The objects may overlap if one shows the pose stored in its mesh, so check them together in game", $"{d.Decision} {d.AnimationA} {d.Reason}");
+        });
+        Case(check, "M2 a door loads open at Close's first key and keeps either end after playback", () =>
+        {
+            var nif = SequencedChain(("Open", [("N1", Keys01(new(10, 0, 0), new(20, 0, 0)))]),
+                                     ("Close", [("N1", Keys01(new(30, 0, 0), new(40, 0, 0)))]));
+            var loadedOpen = NifMotion.Read(nif, null, new MotionPlacement("DOOR", true));
+            var loadedClosed = NifMotion.Read(nif, null, new MotionPlacement("DOOR", false));
+            var openPose = loadedOpen.Poses.SingleOrDefault(p => p.Rest);
+            var closedPose = loadedClosed.Poses.SingleOrDefault(p => p.Rest);
+            var held = NifMotion.HeldPoses(loadedOpen);
+            return (openPose is { AnimationId: "seq:Close", Time: 0 } && closedPose is { AnimationId: "seq:Open", Time: 0 }
+                    && held.Any(p => p.AnimationId == "seq:Open" && p.Time == 1)
+                    && held.Any(p => p.AnimationId == "seq:Close" && p.Time == 1), $"open={openPose} closed={closedPose}");
         });
 
         // ---- B5e-2 (review RB5c-1): two sequences on ONE node pose it whole only where neither leaves a channel open ----
@@ -4407,15 +4438,15 @@ static partial class MotionProof
             var (d, detail) = Meet(TurnAndSlide(false), Cube(0, 70, 0, 1));
             return (d.Decision == "refused" && d.Reason == "Node 'N' can keep part of an earlier animation's pose, so check the object in game", detail);
         });
-        // 2b (control, green before and after, the same text in the detail): the same mesh with each own value SET to the stored
+        // 2b (control): the same mesh with each own value SET to the stored
         // transform for the channels its sequence has no keys for (the vanilla shape). Slide then puts the rotation back, so
-        // the cube is never at (0, 70, 0): each pose the game shows is one sequence's own sample. Expected, unchanged: sources
-        // [seq:Turn, seq:Slide], 4 samples, solid, never by the region, a shared volume [0, 0], never by the member decision.
+        // the cube is never at (0, 70, 0): each pose the game shows is one sequence's own sample. Expected: sources
+        // [seq:Turn, seq:Slide], 5 samples including conditional rest, solid, never by the region, a shared volume [0, 0], never by the member decision.
         Case(check, "B5e-2b control: the same with each own value set to the stored transform: answered never by the region and by the member decision, shared volume [0, 0], unchanged", () =>
         {
             var r = RegionAndDecide(TurnAndSlide(true), Cube(0, 70, 0, 1));
             return (r.Sources == "seq:Turn, seq:Slide" && r.Solid && r.Contact.Decision == "never" && r.Decide.Decision == "never"
-                    && r.Detail.Contains("samples=4, solid=True,") && r.Detail.Contains("volume=measured [0, 0],"), r.Detail);
+                    && r.Detail.Contains("samples=5, solid=True,") && r.Detail.Contains("volume=measured [0, 0],"), r.Detail);
         });
 
         Case(check, "M1 pose-only blocks cannot establish timing between different tracks on a chain", () =>

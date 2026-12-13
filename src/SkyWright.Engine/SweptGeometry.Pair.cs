@@ -49,7 +49,7 @@ public static partial class SweptGeometry
         var list = new List<HeldSoup>();
         if (model.Status == "refused") return list;
         var rig = NifMotion.RigOf(nif, model, read);
-        var own = OwnParts(rig, SweptApart(rig, rig.Sources.Values.Select(s => s.Animation), geometry), geometry);
+        var own = OwnParts(rig, geometry);
         foreach (var p in NifMotion.HeldPoses(model))
         {
             MotionSource? src = null;
@@ -227,7 +227,9 @@ public static partial class SweptGeometry
                 if (X(sa.Soup, sa.Tags, a.Solid, sb.Soup, sb.Tags, b.Solid))
                 {
                     string at(SweptSample s, string? held) => $"{s.AnimationId}@{s.Time.ToString(System.Globalization.CultureInfo.InvariantCulture)}{(held is null ? "" : $" (held '{held}')")}";
-                    string why = Conditional(sa) || Conditional(sb)
+                    string why = sa.Label == SequenceRestLabel || sb.Label == SequenceRestLabel
+                        ? "The objects may overlap if one shows the pose stored in its mesh, so check them together in game"
+                        : Conditional(sa) || Conditional(sb)
                         ? $"A {at(sa, pa)} and B {at(sb, pb)} intersect, so check in game whether the controller shows the stored position before its first key and both poses occur together"
                         : coupling is not null
                         ? $"the files link the two references ({coupling}): A {at(sa, pa)} and B {at(sb, pb)} cross, and whether the game shows that pair depends on how they are triggered together"

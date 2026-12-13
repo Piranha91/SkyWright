@@ -185,7 +185,8 @@ public static class MeshReach
     // v50: independent clock boxes include raw and normalized skin weights.
     // v51: reject invalid skin weights in independent clock bounds.
     // v52: apply unkeyed interpolator values outside behaviour graphs.
-    public const string PolicyVersion = "reach_region_v52";
+    // v53: use measured load poses on doors and label other possible rest poses.
+    public const string PolicyVersion = "reach_region_v53";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

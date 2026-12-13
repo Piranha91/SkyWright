@@ -167,7 +167,8 @@ public static partial class MemberMotion
     // v33: explain per-piece contact uncertainty by cause.
     // v34: test opacity on each piece on both sides of contact.
     // v35: apply unkeyed interpolator values outside behaviour graphs.
-    public const string PolicyVersion = "member_motion_v35";
+    // v36: use measured load poses on doors and label other possible rest poses.
+    public const string PolicyVersion = "member_motion_v36";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -378,14 +379,13 @@ public static partial class MemberMotion
             return Refuse(model.Reason) with { ClockBox = geometry == VolumeGeometry.Render ? model.Motion.ClockBox : null };
         var samples = new List<SweptSample>();
         var topology = new SweptGeometry.SampleTopology();
-        // a clip-only member's rest sample is the stored pose of a direct controller's region (SweptGeometry.Sample), with its label
-        // (so is that of any member with no rest pose of its own: its only rest cell is the controller's, InitialCells; chunk B5-3)
+        // Keep a mechanism's own rest distinct from a conditional file pose.
         bool ownRest = ReadingOf(nif, model, read).Rest;
         var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (id, t, soup, tags, d, origin, own) =>
         {
             var shared = topology.Share(soup, tags, own is not null);
             samples.Add(new SweptSample(id, t, shared.Soup, shared.Tags, d, origin,
-                                        !ownRest && origin == OriginRest && id == SweptGeometry.StoredId ? SweptGeometry.ControllerRestLabel : null) { Triangles = own });
+                                        !ownRest && origin == OriginRest && id == SweptGeometry.StoredId ? SweptGeometry.RestLabel(model.Motion.Animations) : null) { Triangles = own });
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         // the region's solidity, and the sentence when it cannot be told, from their one owner (SweptGeometry.Solidity)
@@ -601,10 +601,8 @@ public static partial class MemberMotion
             if (a.End > a.Start) cells.Add(new ClipCell(ctx, id, a.Start, a.End, OriginClip));
             cells.Add(new ClipCell(ctx, id, a.End, a.End, OriginClip));
         }
-        // the stored pose of a direct controller's region (SweptGeometry.Sample holds the rule), tried after every clip pose, so
-        // a key-time witness still outranks it; a member with a rest pose of its own (a hinge island) already has the stored pose
-        if (!r.Rest && r.ClipIds.Any(id => r.Rig.Sources[id].Animation.Source == "nif-controller"))
-            cells.Add(new RestCell(SweptGeometry.ControllerRestLabel, afterClips: true));
+        if (!r.Rest && SweptGeometry.RestLabel(r.ClipIds.Select(id => r.Rig.Sources[id].Animation)) is { } label)
+            cells.Add(new RestCell(label, afterClips: true));
         foreach (var f in r.Blends) cells.AddRange(MixCell.Initial(ctx, f));
         if (r.Tree is not null && ctx.Hinge is { } hl) cells.AddRange(HingeCell.Initial(ctx, hl));
         return cells;
@@ -646,7 +644,7 @@ internal sealed class MemberCtx
         var pieces = SweptGeometry.Pieces(r.Rig, g);
         HingeLayout? hl = null; string? why = null;
         if (r.Tree is not null) (hl, why) = HingeLayout.Of(r.Tree, r.Rig, g);
-        var own = SweptGeometry.OwnParts(r.Rig, SweptGeometry.SweptApart(r.Rig, r.ClipIds.Select(id => r.Rig.Sources[id].Animation), g), g);
+        var own = SweptGeometry.OwnParts(r.Rig, g);
         return new MemberCtx { Model = model, Reading = r, Geometry = g, Pieces = pieces, Hinge = hl, Refusal = why, Own = own };
     }
 }
@@ -679,7 +677,7 @@ internal sealed class RestCell(string label, bool afterClips = false) : MemberCe
     public override string Origin => MemberMotion.OriginRest;
     public override int Precedence => afterClips ? 2 : base.Precedence;
     public override bool Splittable => false;
-    public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, null, "stored", 0, ctx.Geometry);
+    public override MotionPoseSoup Pose(MemberCtx ctx) => SweptGeometry.RestPose(ctx.Reading.Rig, ctx.Geometry);
     public override IEnumerable<MemberCell> Split(MemberCtx ctx) => Array.Empty<MemberCell>();
     public override MemberDecision Witness(MemberCtx ctx, string? note, int evals) =>
         new("witness", null, MemberMotion.OriginRest, "stored", 0, null, null, null, null, label, note, 0, evals, true);

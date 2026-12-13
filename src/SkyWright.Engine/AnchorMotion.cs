@@ -23,7 +23,8 @@ public static class AnchorMotion
     // answer is cannot_tell with the region's sentence, not never: the parts may close around the body in a pose no sample
     // holds. Both anchor routes (TestSwept, and MemberMotion.Decide with MemberPredicates.Anchor).
     // v3: apply unkeyed interpolator values outside behaviour graphs.
-    public const string PolicyVersion = "anchor_body_swept_v3";
+    // v4: use measured load poses on doors and label other possible rest poses.
+    public const string PolicyVersion = "anchor_body_swept_v4";
 
     /// <summary>The body's box when standing inside a closed shape counts as meeting it (MeshAnchor's rule: the middle of the
     /// body's axis inside a closed component, and no half-space excluded): anchor ± radius in x and y, bottom to top in z.

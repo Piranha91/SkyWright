@@ -177,7 +177,8 @@ public static partial class SweptGeometry
     // v39: explain per-piece contact uncertainty by cause.
     // v40: test opacity on each piece on both sides of contact.
     // v41: apply unkeyed interpolator values outside behaviour graphs.
-    public const string PolicyVersion = "swept_sampled_certified_v41";
+    // v42: use measured load poses on doors and label other possible rest poses.
+    public const string PolicyVersion = "swept_sampled_certified_v42";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -302,8 +303,8 @@ public static partial class SweptGeometry
         var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (id, t, soup, tg, d, own) =>
         {
             var canonical = topology.Share(soup, tg, own is not null);
-            samples.Add(id == StoredId ? new SweptSample(id, t, canonical.Soup, canonical.Tags, d, MemberMotion.OriginRest, ControllerRestLabel)
-                                       : new SweptSample(id, t, canonical.Soup, canonical.Tags, d) { Triangles = own });
+            samples.Add(new SweptSample(id, t, canonical.Soup, canonical.Tags, d,
+                id == StoredId ? MemberMotion.OriginRest : null, id == StoredId ? RestLabel(model.Animations) : null) { Triangles = own });
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         if (samples.Count == 0) return Refuse("no animation to sweep");
@@ -358,18 +359,10 @@ public static partial class SweptGeometry
             moving++;
             if (MeshIntersection.PrepareVolumeSolid(part.Soup!, 50_000_000, cancellationToken).Solid is null) return ApartSentence;
         }
-        // EACH PART CLOSED, YET A SOURCE'S FIRST SAMPLE IS NOT A VALID SOLID (review RB5-3; chunk B5b-4, narrowed by B5b-5).
-        // The region's solidity is read once, from the first sample (Build, MemberMotion.Region, MemberPredicates.Contact's
-        // first pose), and that is one source's. Where one source's first sample is not a valid solid, the region would
-        // read "not solid" by the order of its sources and containment would never be asked, though each part is a solid
-        // where it really is. So when two or more of the sources move something and any one's first sample is not a valid
-        // solid, solidity cannot be told either. The sample is the one the region holds (OwnParts): it has a sequence's part
-        // where the file stores it (a sequence's part stored inside another spoils it), and of the direct controllers'
-        // parts only its own, with the parts nothing moves (a part that cuts a still part spoils it; a direct controller's
-        // part stored inside another no longer does). With a direct controller among the sources the first sample may be
-        // that of a source that moves nothing (the still parts alone), so the rule is then asked even when only one source
-        // moves something.
-        var own = OwnParts(rig, apart, geometry);
+        // Even when each moving part is closed, including the still
+        // parts in a sample can spoil its solidity. Check those same
+        // samples here before trusting a single first-sample proof.
+        var own = OwnParts(rig, geometry);
         if (moving >= 2 || own.Count > 0)
         {
             foreach (var src in apart)
@@ -389,27 +382,10 @@ public static partial class SweptGeometry
     internal static bool NeverSolid(MotionRig rig, VolumeGeometry geometry) =>
         geometry == VolumeGeometry.Render && rig.Shapes.Any(rs => !rs.Hidden && !rs.Particle && rs.Triangles.Count > 0 && rs.Tag != SurfaceMaterial.Opaque);
 
-    /// <summary>THE SOURCES WHOSE SAMPLES HOLD THEIR OWN PART ONLY (reviews RB5-3 and RB5-4; chunk B5b-5): the sources swept
-    /// apart (<paramref name="apart"/>, from <see cref="SweptApart"/>) when one of them is a direct controller; empty
-    /// otherwise. A sample of one of them used to hold the whole mesh, the other
-    /// controllers' parts where the file stores them: a pose the game need not show beside it, read as a pose of this
-    /// animation (a definite witness, a certified volume, the region's solidity). Now it holds the triangles of the shapes
-    /// this source moves and of the shapes none of them moves (NifMotion.PoseWith's own; every vertex is still posed, so
-    /// boxes of vertices are unchanged). Nothing leaves the outer set: a shape another controller moves stands still under
-    /// this one, exactly where the file stores it, and the stored pose is a sample of every region with a direct controller
-    /// (<see cref="Sample"/>, MemberMotion's rest cells); at its own poses it is in its own controller's samples. That
-    /// stored sample is possible, not established (<see cref="Conditional"/>), which is what the left-out pose is.
-    /// A mesh never read as a solid (<see cref="NeverSolid"/>) is covered since chunk B5d-3: its solidity is read
-    /// mesh-wide, no longer from a sample's tags, so a sample without another source's shape hides nothing.
-    /// A SEQUENCE AMONG THE SOURCES (review RB5b5-2; chunk B5d-4): the list is every source swept apart whenever one of
-    /// them is a direct controller, and what a sample leaves out is only a shape a DIRECT CONTROLLER moves
-    /// (NifMotion.LeftOut). So a sequence's samples no longer hold a direct controller's part where the file stores it:
-    /// the stored sample is there (one of the sources is a direct controller) and its label is true of that part. NOT
-    /// COVERED, so it stays in every other source's samples as it was: a SEQUENCE's part. The stored sample's label
-    /// speaks of direct controllers only, two sequences have no stored sample at all, and what a sequence's stored pose
-    /// means in game is not established (pinned by proofprobe's case B5d-4b).</summary>
-    internal static IReadOnlyList<MotionSource> OwnParts(MotionRig rig, IReadOnlyList<MotionSource> apart, VolumeGeometry geometry) =>
-        apart.Any(s => s.Animation.Source == "nif-controller") ? apart : Array.Empty<MotionSource>();
+    // T3. All independently sampled parts need the same treatment,
+    // including when the caller selected just one animation of the mesh.
+    internal static IReadOnlyList<MotionSource> OwnParts(MotionRig rig, VolumeGeometry geometry) =>
+        SweptApart(rig, rig.Sources.Values.Select(s => s.Animation), geometry);
 
     /// <summary>The second sentence of <see cref="SolidUnknown"/>: every part is closed, but a pose that mixes one source's
     /// keys with the others' stored parts is not a valid solid.</summary>
@@ -417,19 +393,9 @@ public static partial class SweptGeometry
                                       + "parts where the file stores them the mesh is not a valid closed shape, so SkyWright cannot tell whether it is solid as it "
                                       + "moves; check the object in game";
 
-    /// <summary>THE SOURCES SWEPT APART (review RB5-2; chunk B5b-3): the NIF's own sources among those swept, sequences and
-    /// direct controllers alike, when there are two or more and they do not all move the same part (NifMotion.SamePart).
-    /// Every source is sampled alone, with each node it does not drive at its stored transform (<see cref="Sample"/>), and
-    /// nothing in the files says a sequence's part is back at the stored pose while another source plays, or that two
-    /// sequences never play together. So where parts differ, one source's samples hold another's part at a pose the game
-    /// need not show beside it, and no sample holds the parts where they are together. Sources that all move the same part
-    /// are not listed: this guard is about a part another source leaves where the file stores it, and there is none. That
-    /// does not make them alternatives. They are alternatives only where each of them alone poses the part at every moment
-    /// (two sequences that drive the same nodes). A sequence beside a direct controller on overlapping nodes is not: both
-    /// act at once, their joint pose is in no sample, and the reader refuses the mesh before any region is built
-    /// (NifMotion.SequenceClash, rule 2; review RB5b-1, chunk B5c-2). So does it two sequences where a node only one of
-    /// them drives overlaps a node the other drives (chunk B5c-3). A behaviour graph's sources are one graph's
-    /// states, posed by MemberMotion's cells, and are not listed. Empty when nothing is swept apart.</summary>
+    /// <summary>NIF sources that drive distinct parts. Each can be
+    /// sampled independently for surface coverage. Closed-solid tests
+    /// still have to account for how their parts can meet.</summary>
     internal static IReadOnlyList<MotionSource> SweptApart(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry)
     {
         var own = new List<MotionSource>();
@@ -502,15 +468,12 @@ public static partial class SweptGeometry
         var ids = animationIds?.ToList() ?? rig.Sources.Keys.ToList();
         bool collision = geometry == VolumeGeometry.Collision;
         var pieces = Pieces(rig, geometry);
-        // the sources whose samples hold their own part only (an id that names no animation is refused in the loop below)
-        var own = OwnParts(rig, SweptApart(rig, ids.Where(rig.Sources.ContainsKey).Select(id => rig.Sources[id].Animation), geometry), geometry);
-        bool rest = false;   // a sampled source is a direct controller
+        var own = OwnParts(rig, geometry);
         foreach (var id in ids)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!rig.Sources.TryGetValue(id, out var src)) return $"no animation '{id}'";
             anims.Add(src.Animation);
-            rest |= src.Animation.Source == "nif-controller";
             float t0 = src.Animation.Start, t1 = src.Animation.End;
             var times = src.KeyTimes().Where(t => t > t0 && t < t1).Append(t0).Append(t1).Distinct().OrderBy(t => t).ToList();
             // intervals refined by largest bound first until every bound meets the target or the budget is spent
@@ -539,17 +502,14 @@ public static partial class SweptGeometry
                 sink(id, t, p.Soup!, p.Tags, d, p.Triangles);
             }
         }
-        // THE STORED POSE OF A DIRECT CONTROLLER (review RS8-1-3, chunk S8-4). An active direct controller is taken to pose its node
-        // from the first frame, so its samples hold key-time poses only. That is not established in game (the one reading on
-        // record saw such a controller move nothing), so the region also holds the pose the file stores: every node at its
-        // stored transform, once for the region (every direct source leaves the other nodes stored, so it is one pose). It is an
-        // isolated pose, delta 0: nothing joins it to the keyed track. It comes last, so a key-time pose that crosses is still the
-        // witness. Sequences and graph-driven sources add none.
-        if (rest)
+        // All starts and ends were sampled above. Add an isolated file
+        // pose only for parts that could still show it, after the key poses.
+        if (RestLabel(anims) is not null)
         {
-            var p = NifMotion.PoseWith(rig, null, StoredId, 0, geometry);
+            var p = RestPose(rig, geometry);
+            if (p.Status == "nothing") return null;
             if (p.Status != "posed") return $"{StoredId}: {p.Reason}";
-            sink(StoredId, 0, p.Soup!, p.Tags, 0.0, null);
+            sink(StoredId, 0, p.Soup!, p.Tags, 0.0, p.Triangles);
         }
         return null;
     }
@@ -560,14 +520,26 @@ public static partial class SweptGeometry
     /// <summary>The witness label of the stored pose a direct controller's region holds (chunk S8-4).</summary>
     public const string ControllerRestLabel = "rest: stored pose (whether a direct controller shows the file's stored pose before its first key is not established in game)";
 
-    /// <summary>WHETHER A SAMPLE IS POSSIBLE, NOT ESTABLISHED (Codex batch 5, C42; chunk B5-3): the stored pose a direct
-    /// controller's region holds, known by its label. Such a pose may occur, so it is on the OUTER side of every answer: it is in
-    /// the sampled region and the reach box, it must be clear for any never (Contact, ContactVisible, ContactBoth, AnchorMotion,
-    /// BoxContactMotion, MemberMotion.Decide), and it is in the volume's outer bound. It may not occur, so it is never on the
-    /// INNER side: it is left out of the volume's inner bound (<see cref="Volume"/>), the region's solidity is read from the
-    /// first key-time sample, and a contact it alone supports is the witness that carries this label (Contact, Decide,
-    /// ContactVisible's labels), not a contact at a pose of the animation.</summary>
-    internal static bool Conditional(SweptSample s) => s.Label == ControllerRestLabel;
+    public const string SequenceRestLabel = "The object may show the pose stored in the mesh before an animation starts, so check it in game";
+
+    // An unmeasured rest pose can block clearance or enlarge the outer
+    // volume. It never supplies a certain inner volume.
+    internal static string? RestLabel(IEnumerable<MotionAnimation> animations)
+    {
+        string? label = null;
+        foreach (var a in animations)
+        {
+            if (a.ExcludesStored) continue;
+            if (a.Source == "nif-sequence") return SequenceRestLabel;
+            if (a.Source == "nif-controller") label = ControllerRestLabel;
+        }
+        return label;
+    }
+
+    internal static MotionPoseSoup RestPose(MotionRig rig, VolumeGeometry geometry) =>
+        NifMotion.PoseWith(rig, null, StoredId, 0, geometry, null, rig.Sources.Values.ToList());
+
+    internal static bool Conditional(SweptSample s) => s.Label is ControllerRestLabel or SequenceRestLabel;
 
     /// <summary>THE NOTE OF A WITNESS FOUND AT A SAMPLE (review RB5-5; chunk B5b-1): the check's own note and, where the sample
     /// is possible but not established (<see cref="Conditional"/>), the sample's label after it, so the contact is not read as
