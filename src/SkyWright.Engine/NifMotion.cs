@@ -142,8 +142,10 @@ internal sealed class NifKeySource : MotionSource
     public readonly Dictionary<string, NiQuatTransform> Own = new(StringComparer.Ordinal);
     (bool T, bool R, bool S) OwnSet(string node) => Own.TryGetValue(node, out var p) ? NifMotion.OwnSet(p) : default;
 
-    // Until measured, either the stored or the interpolator rotation could apply.
-    // Only their exact agreement proves the stored axes safe under both readings.
+    // T1 measured named animations and load-time controllers. The graph
+    // reader still checks its own tolerances and uses its original fallback.
+    internal bool ApplyOwn { get; init; }
+
     internal static bool OwnHoldsRotation(NiQuatTransform p, NodeXf stored)
     {
         if (!NifMotion.OwnSet(p).R) return true;
@@ -154,24 +156,33 @@ internal sealed class NifKeySource : MotionSource
 
     static bool Has<T>(KeyGroup<T> g) => g.Keys is { Count: > 0 };
 
-    /// <summary>The channels <see cref="Eval"/> reads from keys (translation, rotation, scale); the others it poses where the
-    /// mesh stores them. The one owner of "this channel is keyed".</summary>
+    /// <summary>The three channels read from keys, in translation, rotation, scale order.</summary>
     public static (bool T, bool R, bool S) Keyed(NiKeyframeData kd) =>
         (Has(kd.Translations), (kd.RotationType == KeyType.XYZ_ROTATION_KEY && kd.XYZRotations is not null) || kd.QuaternionKeys is { Count: > 0 }, Has(kd.Scales));
 
-    /// <summary>Whether this sequence and <paramref name="other"/> each pose <paramref name="node"/>, which both drive, WHOLE
-    /// (review RB5c-1; chunk B5e-2): every channel one of them keys is keyed by the other too, or set by the other's
-    /// interpolator's own value. A channel one keys that the other neither keys nor sets is left by the other where the
-    /// first put it, so the node's pose with both applied is in neither one's samples. True where either is not a
-    /// sequence's key source on that node.</summary>
-    public bool PosesWhole(MotionSource other, string node)
+    // One source may leave any value it reached on a channel the next
+    // source does not write. Even an unkeyed own value is a write (T1).
+    (bool T, bool R, bool S) Writes(string node)
     {
-        if (other is not NifKeySource o || !Data.TryGetValue(node, out var mine) || !o.Data.TryGetValue(node, out var theirs)) return true;
-        var (a, b) = (Keyed(mine), Keyed(theirs));
-        var (ownA, ownB) = (OwnSet(node), o.OwnSet(node));
-        static bool Left(bool keyed, bool otherKeyed, bool otherSet) => keyed && !otherKeyed && !otherSet;
-        return !(Left(a.T, b.T, ownB.T) || Left(b.T, a.T, ownA.T) || Left(a.R, b.R, ownB.R) || Left(b.R, a.R, ownA.R)
-                 || Left(a.S, b.S, ownB.S) || Left(b.S, a.S, ownA.S));
+        var keys = Keyed(Data[node]);
+        var own = OwnSet(node);
+        return (keys.T || own.T, keys.R || own.R, keys.S || own.S);
+    }
+
+    public bool PosesWhole(MotionSource other, string node) =>
+        other is not NifKeySource o || !Data.ContainsKey(node) || !o.Data.ContainsKey(node) || Writes(node) == o.Writes(node);
+
+    // Both no-graph readers feed this same evaluator. A key track takes
+    // precedence over the block. Use stored for a channel left alone only
+    // after SequenceClash has excluded another writer on that channel.
+    NodeXf Fallback(string node, NiKeyframeData kd, NodeXf stored)
+    {
+        if (!ApplyOwn || !Own.TryGetValue(node, out var p)) return stored;
+        var set = NifMotion.OwnSet(p);
+        var r = set.R && !Keyed(kd).R
+            ? NifMotionKeys.QuaternionRows(Quaternion.Normalize(NifMotionKeys.FromNifly(p.Rotation)))
+            : stored.R;
+        return new NodeXf(r, set.S ? p.Scale : stored.S, set.T ? p.Translation : stored.T);
     }
 
     public static NodeXf Eval(NiKeyframeData kd, NodeXf stored, float t)
@@ -188,15 +199,15 @@ internal sealed class NifKeySource : MotionSource
         return new NodeXf(r, s, tr);
     }
 
-    public override NodeXf Local(string node, NodeXf stored, float t) => Data.TryGetValue(node, out var kd) ? Eval(kd, stored, t) : stored;
+    public override NodeXf Local(string node, NodeXf stored, float t) => Data.TryGetValue(node, out var kd)
+        ? Eval(kd, Fallback(node, kd, stored), t) : stored;
 
-    /// <summary>Each channel, as Eval reads it, has no key (Eval returns the stored component itself) or only keys of one value,
-    /// interpolated LINEAR or CONST (any value between equal keys is that value), and that value is the stored component.</summary>
+    /// <summary>All keyed and fallback channels stay exactly at their stored values.</summary>
     public override bool HoldsExactly(string node, NodeXf stored)
     {
         if (!Data.TryGetValue(node, out var kd)) return true;
-        // This shortcut collapses identical Eval samples only. NodeSweep checks
-        // the interpolator's own rotation separately even on the one-sample path.
+        var fallback = Fallback(node, kd, stored);
+        if (!Has(kd.Translations) && fallback.T != stored.T || !Has(kd.Scales) && fallback.S != stored.S || fallback.R != stored.R) return false;
         if (Keyed(kd).R && !HoldsRotationExactly(node, stored)) return false;
         if (Has(kd.Translations) && (!Flat(kd.Translations.Interpolation) || kd.Translations.Keys!.Any(k => k.Value != stored.T))) return false;
         if (Has(kd.Scales) && (!Flat(kd.Scales.Interpolation) || kd.Scales.Keys!.Any(k => k.Value != stored.S))) return false;
@@ -376,8 +387,8 @@ internal sealed class MotionRig
     public required Dictionary<string, NiAVObject> NodeByName { get; init; }
     public required Dictionary<string, MotionSource> Sources { get; init; }
     public required List<MotionPose> Poses { get; init; }
-    // A pose-only block creates no sampled source. Keep every such block, even
-    // when some other source also names the node or one of its ancestors.
+    // S12c keeps graph pose-only blocks for the held-rotation proof.
+    // Outside graphs the same blocks now belong to sampled sources.
     public List<(string Node, NiQuatTransform Own)> PoseOnly { get; } = new();
     public bool ClockClash { get; set; }
     public bool IncompleteTracks { get; set; }
@@ -552,7 +563,8 @@ public static partial class NifMotion
     // v21: retain an independent render bound for a clock clash, without a playable pose.
     // v22: independent clock boxes include raw and normalized skin weights.
     // v23: reject invalid skin weights in independent clock bounds.
-    public const string PolicyVersion = "nif_motion_v23";
+    // v24: apply unkeyed interpolator values outside behaviour graphs.
+    public const string PolicyVersion = "nif_motion_v24";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -842,6 +854,30 @@ public static partial class NifMotion
     }
 
     // ---------------- tier 1 ----------------
+    // A block without data is a constant pose. Empty XYZ groups have no
+    // rotation keys. Normalise those two encodings only here, outside S12c.
+    static string? ReadTrack(List<INiObject> blocks, NiTransformInterpolator ti, string node, string owner, out NiKeyframeData? track)
+    {
+        int di = ti.Data?.Index ?? -1;
+        track = null;
+        if (di >= 0 && (di >= blocks.Count || blocks[di] is not NiKeyframeData))
+            return $"The animation data on '{node}' cannot be read, so check its data link in NifSkope";
+        if (di < 0 && OwnSet(ti.Transform) == default) return null;
+        var kd = di < 0 ? new NiTransformData() : (NiKeyframeData)blocks[di];
+        if (kd.RotationType == KeyType.XYZ_ROTATION_KEY && kd.XYZRotations is { } xyz &&
+            !xyz.Any(a => a is KeyGroup<float> g && g.Keys is { Count: > 0 }))
+            kd = new NiTransformData { RotationType = KeyType.LINEAR_KEY, Translations = kd.Translations, Scales = kd.Scales };
+        if (KeyRefusal(kd, node, owner) is { } bad) return bad;
+        if (!NifKeySource.Keyed(kd).R && OwnSet(ti.Transform).R)
+        {
+            var q = NifMotionKeys.FromNifly(ti.Transform.Rotation);
+            if (!(q.LengthSquared() > 0 && float.IsFinite(q.LengthSquared())))
+                return $"The rotation on '{node}' cannot be read, so check its interpolator in NifSkope";
+        }
+        track = kd;
+        return null;
+    }
+
     static string? ReadNifAnimations(MotionRig rig, List<INiObject> blocks, Dictionary<string, NiAVObject> nodeByName, MotionPlacement? placement, string trigger, bool pathHull = false)
     {
         var seqNodes = new HashSet<NiTimeController>(ReferenceEqualityComparer.Instance);
@@ -849,6 +885,7 @@ public static partial class NifMotion
         {
             var src = new NifKeySource
             {
+                ApplyOwn = true,
                 Animation = new MotionAnimation($"seq:{seq.Name?.String}", "nif-sequence", seq.Name?.String ?? "", seq.CycleType.ToString(),
                                                 seq.StartTime, seq.StopTime, null, trigger),
             };
@@ -865,10 +902,10 @@ public static partial class NifMotion
                 if (pathHull && interp is NiPathInterpolator spi && nodeByName.TryGetValue(node, out var spn)) { if (!rig.PathNodes.Any(x => x.Node == spn)) rig.PathNodes.Add((spn, spi)); continue; }
                 if (interp is not NiTransformInterpolator ti) return $"transform interpolator {interp.GetType().Name} on '{node}' is not supported";
                 if (!nodeByName.ContainsKey(node)) return $"sequence '{seq.Name?.String}' drives a node '{node}' that is not in the file";
-                int di = ti.Data?.Index ?? -1;
-                if (di < 0 || blocks[di] is not NiKeyframeData kd) { rig.PoseOnly.Add((node, ti.Transform)); continue; }
-                if (KeyRefusal(kd, node, $"sequence '{seq.Name?.String}'") is { } bad) return bad;
-                if (src.Data.ContainsKey(node)) rig.IncompleteTracks = true;
+                if (ReadTrack(blocks, ti, node, $"sequence '{seq.Name?.String}'", out var kd) is { } bad) return bad;
+                if (kd is null) continue;
+                if (src.Data.ContainsKey(node))
+                    return $"Sequence '{seq.Name?.String}' sets '{node}' twice, so check its controlled blocks in NifSkope";
                 src.Data[node] = kd;
                 src.Own[node] = ti.Transform;
             }
@@ -895,13 +932,15 @@ public static partial class NifMotion
                         var interp = ii >= 0 && ii < blocks.Count ? blocks[ii] : null;
                         if (pathHull && interp is NiPathInterpolator dpi) { if (!rig.PathNodes.Any(x => x.Node == n)) rig.PathNodes.Add((n, dpi)); ci = tc.NextController?.Index ?? -1; continue; }
                         if (interp is not null && interp is not NiTransformInterpolator) return $"{interp.GetType().Name} on '{node}' is not supported";
-                        if (interp is NiTransformInterpolator ti && ti.Data?.Index is int di && di >= 0 && blocks[di] is NiKeyframeData kd && kd != null)
+                        if (interp is NiTransformInterpolator ti)
                         {
-                            if (tc.Flags?.Active != true) return $"controller inactive: the transform controller on '{node}' is started at runtime";
-                            if (KeyRefusal(kd, node, "direct controller") is { } bad) return bad;
-                            direct.Add(new(n, node, kd, tc, ti.Transform));
+                            if (ReadTrack(blocks, ti, node, "direct controller", out var kd) is { } bad) return bad;
+                            if (kd is not null)
+                            {
+                                if (tc.Flags?.Active != true) return $"controller inactive: the transform controller on '{node}' is started at runtime";
+                                direct.Add(new(n, node, kd, tc, ti.Transform));
+                            }
                         }
-                        else if (interp is NiTransformInterpolator pose) rig.PoseOnly.Add((node, pose.Transform));
                     }
                     ci = c is NiTimeController t2 ? (t2.NextController?.Index ?? -1) : -1;
                 }
@@ -985,6 +1024,7 @@ public static partial class NifMotion
             string nodes = string.Join("+", part.Select(m => m.Name));
             var src = new NifKeySource
             {
+                ApplyOwn = true,
                 Animation = new MotionAnimation(DirectId(part.Select(m => m.Name)), "nif-controller", nodes, tc.Flags.CycleType.ToString(), tc.StartTime, tc.StopTime, null, trigger),
             };
             // never one entry over another: with SharedName passed and DirectId as it is, each of these is new; were one not,
@@ -1074,7 +1114,7 @@ public static partial class NifMotion
     /// sample: refused with the same sentence, the first such pair of sequences in file order. Two sequences that drive the
     /// same nodes are alternatives and stay answered where each poses every one of those nodes whole, so that each pose the
     /// game shows is one sequence's own sample. A node both drive is posed whole by each only where every channel one of
-    /// them keys is keyed by the other or set by the other's interpolator's own value (<see cref="NifKeySource.PosesWhole"/>;
+    /// them writes is also written by the other (<see cref="NifKeySource.PosesWhole"/>;
     /// review RB5c-1, chunk B5e-2); where the other leaves that channel unset, the node keeps there what the first
     /// sequence left, a pose in no sample, and the mesh is refused with the sentence's one-node opening.
     /// So do two whose node sets differ only by nodes that overlap nothing the other drives: the points they pose are then
@@ -1095,12 +1135,19 @@ public static partial class NifMotion
             for (int j = i + 1; j < seqs.Count; j++)
             {
                 var (a, b) = (seqs[i], seqs[j]);
-                // a node both drive that one of them does not pose whole (NifKeySource.PosesWhole): rule 2's one-node sentence
+                // A retained channel needs all combinations, even if its previous value had no keys.
                 foreach (var n in a.Nodes)
                     if (b.Nodes.Contains(n) && a is NifKeySource ka && !ka.PosesWhole(b, n) && rig.NodeByName.TryGetValue(n, out var shared)
-                        && overlap.Between(shared, shared) is { } own)
-                        return ClashSentence(own, shared, n, shared, n);
-                bool both(string na, string nb) => b.Nodes.Contains(na) && a.Nodes.Contains(nb);   // each of the two sequences poses both nodes
+                        && overlap.Between(shared, shared) is not null)
+                        return $"Node '{n}' can keep part of an earlier animation's pose, so check the object in game";
+                // A pose-only block places a part, but gives no timing
+                // evidence for overlapping tracks. Preserve the independent
+                // bound when the sequences key different links of a chain.
+                static bool Track(MotionSource s, string n) =>
+                    s is NifKeySource k && NifKeySource.Keyed(k.Data[n]) != default;
+                bool both(string na, string nb) =>
+                    b.Nodes.Contains(na) && a.Nodes.Contains(nb) &&
+                    (!Track(a, na) || !Track(b, nb) || Track(b, na) && Track(a, nb));
                 foreach (var na in a.Nodes)
                     foreach (var nb in b.Nodes)
                     {
@@ -1714,6 +1761,14 @@ public static partial class NifMotion
     {
         if (animationId.StartsWith("nifkeys:", StringComparison.Ordinal))
         {
+            // Use the ordinary direct source when available. Embedded keys on
+            // a behaviour graph still have their original diagnostic reading.
+            if (model.Tier == "tier1" && model.Graph is null)
+            {
+                var direct = RigOf(nif, model, read).Sources.Values.FirstOrDefault(s =>
+                    s.Animation.Source == "nif-controller" && s.Nodes.Contains(animationId[8..]));
+                if (direct is not null) return NodeLocal(nif, model, direct.Animation.Id, animationId[8..], time, read);
+            }
             var f = Load(nif);
             var node = f.Blocks.OfType<NiAVObject>().FirstOrDefault(n => n.Name?.String == animationId[8..])
                        ?? throw new ArgumentException($"no node '{animationId[8..]}'");
@@ -1734,6 +1789,11 @@ public static partial class NifMotion
         var rig = RigOf(nif, model, read);
         if (!rig.Sources.TryGetValue(animationId, out var src)) throw new ArgumentException($"no animation '{animationId}'");
         if (!rig.NodeByName.TryGetValue(nodeName, out var n)) throw new ArgumentException($"no node '{nodeName}'");
+        // A refused mesh can still be inspected. Never present a single
+        // local as the answer when a previous writer can change it.
+        if (src is NifKeySource { ApplyOwn: true } keys && model.Status == "refused" &&
+            rig.Sources.Values.Any(other => !keys.PosesWhole(other, nodeName)))
+            throw new InvalidOperationException(model.Reason);
         var x = src.Local(nodeName, rig.Stored(n, false), time);
         return (x.R, x.S, x.T);
     }

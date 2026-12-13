@@ -84,7 +84,7 @@ static partial class MotionProof
         if (data is not null)
         {
             int dataIndex = f.AddBlock(data);
-            var interp = new NiTransformInterpolator { Data = new(dataIndex) };
+            var interp = new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(dataIndex) };
             int interpIndex = f.AddBlock(interp);
             if (direct)
             {
@@ -117,7 +117,7 @@ static partial class MotionProof
                 if (second is not null)
                 {
                     int d2 = f.AddBlock(second);
-                    AddSeq(secondSequence, f.AddBlock(new NiTransformInterpolator { Data = new(d2) }));
+                    AddSeq(secondSequence, f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(d2) }));
                 }
                 mgr.NumControllerSequences = (uint)mgr.ControllerSequences.Count;
                 mgr.NextController = new(mtcIndex);
@@ -243,7 +243,7 @@ static partial class MotionProof
         // sequence on BoneB
         var kd = Xyz(FG(KeyType.LINEAR_KEY, FK(0, 0)), FG(KeyType.LINEAR_KEY, FK(0, 0)), FG(KeyType.LINEAR_KEY, FK(0, 0), FK(1, angleB)));
         int kdi = f.AddBlock(kd);
-        int interp = f.AddBlock(new NiTransformInterpolator { Data = new(kdi) });
+        int interp = f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(kdi) });
         int mtc = f.AddBlock(new NiMultiTargetTransformController());
         var seq = new NiControllerSequence { Name = new NiStringRef("Open"), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
         seq.ControlledBlocks = new List<ControlledBlock> { new() { NodeName = new NiStringRef("BoneB"), ControllerType = new NiStringRef("NiTransformController"), Interpolator = new(interp), Controller = new(mtc) } };

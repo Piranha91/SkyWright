@@ -166,7 +166,8 @@ public static partial class MemberMotion
     // v32: reject invalid skin weights in independent clock bounds.
     // v33: explain per-piece contact uncertainty by cause.
     // v34: test opacity on each piece on both sides of contact.
-    public const string PolicyVersion = "member_motion_v34";
+    // v35: apply unkeyed interpolator values outside behaviour graphs.
+    public const string PolicyVersion = "member_motion_v35";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

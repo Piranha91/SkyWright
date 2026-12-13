@@ -49,7 +49,7 @@ static partial class MotionProof
         mgr.ControllerSequences ??= new();
         foreach (var (name, data) in clips)
         {
-            int interp = f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(data)) });
+            int interp = f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(f.AddBlock(data)) });
             var seq = new NiControllerSequence { Name = new NiStringRef(name), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = stop, Frequency = 1, Weight = 1 };
             seq.ControlledBlocks = new List<ControlledBlock>
             {

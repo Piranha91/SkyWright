@@ -3308,7 +3308,10 @@ static partial class MotionProof
             Case(check, $"RS8-6e-1 own rotation 45 degrees with {(keyed ? "translation keys only" : "no data")}: reaches x 300", () =>
             {
                 var (meets, r, part, detail) = HeldTurnReach(OwnTurnSparks(keyed, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4)), 300, 0);
-                return (meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "447.4465026855469", detail);
+                // The own turn rules out the single stored sample. The translation
+                // keys add sqrt(3) * 1e-5 of range margin, just over half a float step.
+                string xmax = keyed ? "447.446533203125" : "447.4465026855469";
+                return (meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == xmax, detail);
             });
         Case(check, "RS8-6e-1 pose-only sequence on the child still counts while the parent slides", () =>
         {
@@ -3319,8 +3322,12 @@ static partial class MotionProof
             ManagerOwn(f, root, ("Turn", [("B", null, OwnValue(r: Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4)))]));
             Direct(f, "A", SlideOver(1, new(0, 10, 0)));
             var nif = Save(f, "RS8-6e-1 child");
-            var sweep = NifMotion.NodeSweep(nif, NifMotion.Read(nif, null), null, "B", 0);
-            return (sweep is { HoldsRotation: false }, $"held={sweep?.HoldsRotation}");
+            var model = NifMotion.Read(nif, null);
+            var sweep = NifMotion.NodeSweep(nif, model, null, "B", 0);
+            // B now participates. The sequence and the direct controller
+            // move the same chain without a measured relation between them.
+            return (model.Status == "refused" && model.HasRenderClockBound && sweep is null,
+                    $"{model.Status} bound={model.HasRenderClockBound} held={sweep?.HoldsRotation}");
         });
         Case(check, "RS8-6e-1 control: own rotation equals stored, box still ends at 258.33334", () =>
         {
@@ -3339,7 +3346,7 @@ static partial class MotionProof
         }
         static void DirectOn(NifFile f, NiNode n, NiTransformData data, float stop = 1f)
         {
-            int interp = f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(data)) });
+            int interp = f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(f.AddBlock(data)) });
             var ctl = new NiTransformController { Interpolator = new(interp), StartTime = 0, StopTime = stop, Frequency = 1, NextController = new(-1) };
             ctl.Flags.Active = true;
             ctl.Flags.CycleType = CycleType.CYCLE_CLAMP;
@@ -3798,7 +3805,7 @@ static partial class MotionProof
             mgr.ControllerSequences ??= new();
             void Sequence(string name, string node)
             {
-                int interp = f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(Keys01(default, default))) });
+                int interp = f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(f.AddBlock(Keys01(default, default))) });
                 var seq = new NiControllerSequence { Name = new NiStringRef(name), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
                 seq.ControlledBlocks = new List<ControlledBlock>
                 {
@@ -4019,7 +4026,7 @@ static partial class MotionProof
                 seq.ControlledBlocks = drives.Select(d => new ControlledBlock
                 {
                     NodeName = new NiStringRef(d.Node), ControllerType = new NiStringRef("NiTransformController"),
-                    Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(d.Keys)) })), Controller = new(mtcIndex),
+                    Interpolator = new(f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(f.AddBlock(d.Keys)) })), Controller = new(mtcIndex),
                 }).ToList();
                 seq.NumControlledBlocks = (uint)seq.ControlledBlocks.Count;
                 mgr.ControllerSequences.AddBlockRef(f.AddBlock(seq));
@@ -4394,14 +4401,11 @@ static partial class MotionProof
                                 ("Slide", [("N", slide, ownSet ? OwnValue(r: Quaternion.Identity, s: 1f) : OwnValue())]));
             return Save(f, "B5e one node, two sequences");
         }
-        // 2a. Own values unset. Expected, literally: refused, "Node 'N' has two animations of its own, and the two animations
-        // do not keep step with each other, so SkyWright cannot tell which of their poses occur together; check the object in
-        // game". Before: sources [seq:Turn, seq:Slide], never.
+        // A later sequence can retain a channel from an earlier one (T1).
         Case(check, "B5e-2a one node, a sequence that keys only its rotation and one that keys only its position, the other channel left unset: refused with the sentence naming the node, not never", () =>
         {
             var (d, detail) = Meet(TurnAndSlide(false), Cube(0, 70, 0, 1));
-            return (d.Decision == "refused" && d.Reason == "Node 'N' has two animations of its own, and the two animations do not keep step with each other, "
-                                                         + "so SkyWright cannot tell which of their poses occur together; check the object in game", detail);
+            return (d.Decision == "refused" && d.Reason == "Node 'N' can keep part of an earlier animation's pose, so check the object in game", detail);
         });
         // 2b (control, green before and after, the same text in the detail): the same mesh with each own value SET to the stored
         // transform for the channels its sequence has no keys for (the vanilla shape). Slide then puts the rotation back, so
@@ -4413,6 +4417,81 @@ static partial class MotionProof
             return (r.Sources == "seq:Turn, seq:Slide" && r.Solid && r.Contact.Decision == "never" && r.Decide.Decision == "never"
                     && r.Detail.Contains("samples=4, solid=True,") && r.Detail.Contains("volume=measured [0, 0],"), r.Detail);
         });
+
+        Case(check, "M1 pose-only blocks cannot establish timing between different tracks on a chain", () =>
+        {
+            var f = Bare(out var root);
+            var n1 = Under(f, root, "N1"); var n2 = Under(f, n1, "N2");
+            n2.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 2))));
+            ManagerOwn(f, root, ("Open", [("N1", HoldN1(), OwnValue()), ("N2", HoldN2(), OwnValue())]),
+                ("Close", [("N1", Keys01(new(100, 0, 0), new(100, 0, 0)), OwnValue()), ("N2", null, OwnValue(Vector3.Zero))]));
+            var bytes = Save(f, "M1 different tracks");
+            var (near, detail) = Meet(bytes, Cube(100, 50, 0, 1));
+            var (far, _) = Meet(bytes, Cube(1000, 1000, 0, 1));
+            return (near.Decision == "refused" && far.Decision == "never", detail + $" far={far.Decision}");
+        });
+
+        // T1. Slide moves the part 50 along Y. Its own quarter turn takes
+        // the box centre from (20,0,0) to (0,20,0) before the translation.
+        static byte[] ChannelRig(string kind)
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(20, 0, 0, 2))));
+            var q = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
+            var up = new Vector3(0, 50, 0);
+            var slide = new NiTransformData { RotationType = KeyType.LINEAR_KEY, NumRotationKeys = 0,
+                Translations = VG(KeyType.LINEAR_KEY, (0f, up), (1f, up)), Scales = NoKeys() };
+            var turn = KeyData(new FxKeys("N", 90, 90));
+            switch (kind)
+            {
+                case "R6":
+                    var child = Under(f, n, "Child");
+                    child.Children.AddBlockRef(f.AddBlock(Shape("ChildBox", Cube(0, 0, 0, 2))));
+                    ManagerOwn(f, root, ("A", [("N", HoldN1(), OwnValue()), ("Child", null, OwnValue(up))]));
+                    break;
+                case "F8b":
+                    ManagerOwn(f, root, ("Slide", [("N", slide, OwnValue(r: q, s: 1))]));
+                    break;
+                case "F9":
+                    var m = Under(f, root, "M");
+                    m.Children.AddBlockRef(f.AddBlock(Shape("Side", Cube(-40, 0, 0, 2))));
+                    ManagerOwn(f, root, ("A", [("N", turn, OwnValue(s: 1))]),
+                        ("B", [("N", null, OwnValue(up)), ("M", Keys01(new(0, 0, 30), new(0, 0, 30)), OwnValue(r: Quaternion.Identity, s: 1))]));
+                    break;
+                case "history":
+                    // Neither sequence keys translation. A sets it, B leaves it.
+                    ManagerOwn(f, root, ("A", [("N", KeyData(new FxKeys("N", 0, 0)), OwnValue(up, s: 1))]),
+                        ("B", [("N", turn, OwnValue(s: 1))]));
+                    break;
+                case "pose":
+                    ManagerOwn(f, root, ("Only", [("N", null, OwnValue(up, q, 1))]));
+                    break;
+                case "empty":
+                    ManagerOwn(f, root, ("Slide", [("N", Keys01(up, up), OwnValue(r: q, s: 1))]));
+                    break;
+                default:
+                    DirectOn(f, n, turn);
+                    var ti = f.Blocks.OfType<NiTransformInterpolator>().Single();
+                    if (kind == "pose controller") ti.Data = new(-1);
+                    ti.Transform = OwnValue(up, q, 2);
+                    break;
+            }
+            return Save(f, "T1 " + kind);
+        }
+        foreach (string kind in new[] { "R6", "F8b", "pose", "empty", "controller", "pose controller" })
+            Case(check, "M1 " + kind + " applies the block's own values on channels without keys", () =>
+            {
+                var probe = kind == "R6" ? Cube(50, 50, 0, 1) : Cube(0, kind.EndsWith("controller", StringComparison.Ordinal) ? 90 : 70, 0, 1);
+                var r = RegionAndDecide(ChannelRig(kind), probe);
+                return (r.Contact.Decision == "witness" && r.Decide.Decision == "witness", r.Detail);
+            });
+        foreach (string kind in new[] { "F9", "history" })
+            Case(check, "M1 " + kind + " covers a previous animation's retained channel", () =>
+            {
+                var (d, detail) = Meet(ChannelRig(kind), Cube(0, 70, 0, 1));
+                return (d.Decision == "refused" && d.Reason == "Node 'N' can keep part of an earlier animation's pose, so check the object in game", detail);
+            });
 
         // ---- B5e-4 (review RB5d-1): ContactVisible asks the same containment step as Contact and the member predicate ----
         // B5d-1's three shapes (StoredOverlap: two closed cubes that overlap, or sit one inside the other, only where the

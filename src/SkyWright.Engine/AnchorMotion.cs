@@ -22,7 +22,8 @@ public static class AnchorMotion
     // cannot be told (parts swept apart, SweptGeometry.SolidUnknown) and the body's box meets the box of all the poses, the
     // answer is cannot_tell with the region's sentence, not never: the parts may close around the body in a pose no sample
     // holds. Both anchor routes (TestSwept, and MemberMotion.Decide with MemberPredicates.Anchor).
-    public const string PolicyVersion = "anchor_body_swept_v2";
+    // v3: apply unkeyed interpolator values outside behaviour graphs.
+    public const string PolicyVersion = "anchor_body_swept_v3";
 
     /// <summary>The body's box when standing inside a closed shape counts as meeting it (MeshAnchor's rule: the middle of the
     /// body's axis inside a closed component, and no half-space excluded): anchor ± radius in x and y, bottom to top in z.

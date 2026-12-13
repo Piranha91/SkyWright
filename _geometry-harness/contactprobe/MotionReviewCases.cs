@@ -53,7 +53,7 @@ static class MotionReviewCases
                 RotationType = KeyType.XYZ_ROTATION_KEY, NumRotationKeys = 1, XYZRotations = new[] { none(), none(), none() }, Scales = none(),
                 Translations = new() { Interpolation = KeyType.LINEAR_KEY, NumKeys = 2, Keys = new() { new() { Time = 0f, Value = at }, new() { Time = 1f, Value = at } } },
             };
-            var ctl = new NiTransformController { Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(data)) })),
+            var ctl = new NiTransformController { Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(data)), Transform = new() { Rotation = new Quaternion(1, 0, 0, 0), Scale = 1 } })),
                                                   StartTime = 0, StopTime = 1, Frequency = 1, NextController = new(-1) };
             ctl.Flags.Active = true;
             ctl.Flags.CycleType = CycleType.CYCLE_CLAMP;

@@ -176,7 +176,8 @@ public static partial class SweptGeometry
     // v38: reject invalid skin weights in independent clock bounds.
     // v39: explain per-piece contact uncertainty by cause.
     // v40: test opacity on each piece on both sides of contact.
-    public const string PolicyVersion = "swept_sampled_certified_v40";
+    // v41: apply unkeyed interpolator values outside behaviour graphs.
+    public const string PolicyVersion = "swept_sampled_certified_v41";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.

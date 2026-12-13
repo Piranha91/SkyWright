@@ -101,8 +101,8 @@ static partial class MotionProof
         var seq = new NiControllerSequence { Name = new NiStringRef("Idle"), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
         seq.ControlledBlocks = new List<ControlledBlock>
         {
-            new() { NodeName = new NiStringRef("Lid"), ControllerType = new NiStringRef("NiTransformController"), Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(dLid) })), Controller = new(mtci) },
-            new() { NodeName = new NiStringRef("SteamEmitter"), ControllerType = new NiStringRef("NiTransformController"), Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(dEm) })), Controller = new(mtci) },
+            new() { NodeName = new NiStringRef("Lid"), ControllerType = new NiStringRef("NiTransformController"), Interpolator = new(f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(dLid) })), Controller = new(mtci) },
+            new() { NodeName = new NiStringRef("SteamEmitter"), ControllerType = new NiStringRef("NiTransformController"), Interpolator = new(f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(dEm) })), Controller = new(mtci) },
         };
         seq.NumControlledBlocks = 2;
         var mgr = new NiControllerManager(); int mgri = f.AddBlock(mgr);

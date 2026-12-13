@@ -184,7 +184,8 @@ public static class MeshReach
     // v49: name omitted particles on clock clearance as on sampled reach.
     // v50: independent clock boxes include raw and normalized skin weights.
     // v51: reject invalid skin weights in independent clock bounds.
-    public const string PolicyVersion = "reach_region_v51";
+    // v52: apply unkeyed interpolator values outside behaviour graphs.
+    public const string PolicyVersion = "reach_region_v52";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

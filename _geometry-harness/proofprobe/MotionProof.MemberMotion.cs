@@ -219,7 +219,7 @@ static partial class MotionProof
         var f = Load(HingeRod(0f, -30, 45));
         var rod = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "Rod");
         int ri = f.Blocks.IndexOf(rod);
-        var ctl = new NiTransformController { Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(KeyData(new FxKeys("Rod", 0, 90)))) })),
+        var ctl = new NiTransformController { Interpolator = new(f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(f.AddBlock(KeyData(new FxKeys("Rod", 0, 90)))) })),
                                               StartTime = 0, StopTime = 1, Frequency = 1 };
         ctl.Flags.Active = true; ctl.Target = new(ri); rod.Controller = new(f.AddBlock(ctl));
         return Save(f, "animated hinge rod");
@@ -234,7 +234,7 @@ static partial class MotionProof
         var mgr = new NiControllerManager(); int mgrIndex = f.AddBlock(mgr);
         var seq = new NiControllerSequence { Name = new NiStringRef("Swing"), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
         seq.ControlledBlocks = new List<ControlledBlock> { new() { NodeName = new NiStringRef("Rod"), ControllerType = new NiStringRef("NiTransformController"),
-            Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(KeyData(new FxKeys("Rod", 0, 90)))) })), Controller = new(mtcIndex) } };
+            Interpolator = new(f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(f.AddBlock(KeyData(new FxKeys("Rod", 0, 90)))) })), Controller = new(mtcIndex) } };
         seq.NumControlledBlocks = 1;
         mgr.ControllerSequences ??= new(); mgr.ControllerSequences.AddBlockRef(f.AddBlock(seq)); mgr.NumControllerSequences = 1;
         mgr.NextController = new(mtcIndex);
