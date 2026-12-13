@@ -229,7 +229,12 @@ public static class MeshAnchor
 
     /// <summary>Split a soup by shared vertex positions, or by shared geometric edges when deciding solidity.
     /// A sheet touching a shell at one corner must not give that shell a free border.</summary>
-    internal static List<TriangleSoup> Components(TriangleSoup s, bool sharedEdge = false)
+    internal static List<TriangleSoup> Components(TriangleSoup s, bool sharedEdge = false) =>
+        ComponentParts(s, sharedEdge).Select(p => p.Soup).ToList();
+
+    // Keep each original triangle number so the contact reader can look up
+    // material tags after splitting a drawn surface into pieces.
+    internal static List<(TriangleSoup Soup, List<int> Faces)> ComponentParts(TriangleSoup s, bool sharedEdge)
     {
         int n = s.TriangleCount;
         var parent = Enumerable.Range(0, n).ToArray();
@@ -267,7 +272,7 @@ public static class MeshAnchor
                 }
         var groups = new Dictionary<int, List<int>>();
         for (int t = 0; t < n; t++) { int r = Find(t); if (!groups.TryGetValue(r, out var l)) groups[r] = l = new(); l.Add(t); }
-        var res = new List<TriangleSoup>();
+        var res = new List<(TriangleSoup, List<int>)>();
         foreach (var g in groups.Values)
         {
             var map = new Dictionary<int, int>(); var vs = new List<Vector3>(); var ix = new List<int>();
@@ -278,7 +283,7 @@ public static class MeshAnchor
                     if (!map.TryGetValue(vi, out var m)) { m = vs.Count; map[vi] = m; vs.Add(s.Vertices[vi]); }
                     ix.Add(m);
                 }
-            res.Add(new TriangleSoup(vs.ToArray(), ix.ToArray()));
+            res.Add((new TriangleSoup(vs.ToArray(), ix.ToArray()), g));
         }
         return res;
     }

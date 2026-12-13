@@ -165,7 +165,8 @@ public static partial class MemberMotion
     // v31: decide containment per drawn piece on both sides of a contact.
     // v32: reject invalid skin weights in independent clock bounds.
     // v33: explain per-piece contact uncertainty by cause.
-    public const string PolicyVersion = "member_motion_v33";
+    // v34: test opacity on each piece on both sides of contact.
+    public const string PolicyVersion = "member_motion_v34";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -390,7 +391,7 @@ public static partial class MemberMotion
         var rig = NifMotion.RigOf(nif, model.Motion, read);
         var (solid, apart) = SweptGeometry.Solidity(rig, anims, geometry, samples[0].Soup, cancellationToken);
         return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid)
-            { SolidUnknown = apart, SurfaceOnly = SweptGeometry.NeverSolid(rig, geometry) };
+            { SolidUnknown = apart };
     }
 
     /// <summary>The sampling loop of <see cref="Region"/> and <see cref="DiscoveryProxy"/>: a clip-only member through SweptGeometry's

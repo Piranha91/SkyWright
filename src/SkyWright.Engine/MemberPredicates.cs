@@ -38,10 +38,10 @@ public static class MemberPredicates
     {
         if (partner is null || partner.TriangleCount == 0) return (null, "partner: empty_mesh");
         // the clear test reads the drawn view of both members (ShapeDrawing); the crossing measure keeps the whole soups
-        var (pd, partnerIsSolidDrawn) = SweptGeometry.DrawnPartner(partner, partnerTags, partnerIsSolid);
+        var (pd, pdTags, partnerIsSolidDrawn) = SweptGeometry.DrawnPartner(partner, partnerTags, partnerIsSolid);
         partnerIsSolid = partnerIsSolidDrawn;
         if (pd.TriangleCount == 0) return ((_, _, _, _) => MemberTest.Clear(double.PositiveInfinity), null);
-        var pMesh = new SweptGeometry.ContactShape(pd);
+        var pMesh = new SweptGeometry.ContactShape(pd, pdTags);
         if (pMesh.Refusal is { } why) return (null, "partner: " + why);
         var pBox = SpatialOverlap.SoupBounds(pd);
         bool? movingSolid = null;
@@ -56,13 +56,13 @@ public static class MemberPredicates
         {
             // The first pose controls whole-solid measurement only.
             movingSolid ??= !neverSolid && MeshIntersection.PrepareVolumeSolid(soup, 50_000_000, default).Solid is not null;
-            var (sd, _) = MeshSurface.Drawn(soup, tags);
+            var (sd, sdTags) = MeshSurface.Drawn(soup, tags);
             if (sd.TriangleCount == 0) return MemberTest.Clear(double.PositiveInfinity);
             var sBox = SpatialOverlap.SoupBounds(sd);
             bool reached = all.Add(SweptGeometry.Box(SpatialOverlap.SoupBounds(soup)), delta).Meets(partnerBox);
             if (!Overlap(sBox, pBox, delta)) return MemberTest.Clear(Above(delta), reached) with { PiecesChecked = true };
-            var step = SweptGeometry.CheckPose(pMesh, pd, partnerIsSolid, soup, tags, sd, delta,
-                                               movingSolid == true, neverSolid, probes, ref partnerProbes);
+            var step = SweptGeometry.CheckPose(pMesh, pd, partnerIsSolid, soup, tags, sd, sdTags, delta,
+                                               movingSolid == true, probes, ref partnerProbes);
             if (step == SweptGeometry.ContactStep.Clear) return MemberTest.Clear(Above(delta), reached) with { PiecesChecked = true };
             if (SweptGeometry.PieceReason(step) is { } cause) return MemberTest.Open with { Note = cause };
             var unresolved = step == SweptGeometry.ContactStep.Near ? MemberTest.Open

@@ -52,7 +52,6 @@ public sealed record SweptRegion(string Status, string? Reason, VolumeGeometry G
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? SolidUnknown { get; init; }
-    internal bool SurfaceOnly { get; init; }
     // No samples, no time and no volume are implied by a clearance-only box.
     internal Aabb? ClockBox { get; init; }
 }
@@ -176,7 +175,8 @@ public static partial class SweptGeometry
     // v37: decide containment per drawn piece on both sides of a contact.
     // v38: reject invalid skin weights in independent clock bounds.
     // v39: explain per-piece contact uncertainty by cause.
-    public const string PolicyVersion = "swept_sampled_certified_v39";
+    // v40: test opacity on each piece on both sides of contact.
+    public const string PolicyVersion = "swept_sampled_certified_v40";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -309,7 +309,7 @@ public static partial class SweptGeometry
         var rig = NifMotion.RigOf(nif, model, read);
         var (solid, apart) = Solidity(rig, anims, geometry, samples[0].Soup, cancellationToken);
         return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid)
-            { SolidUnknown = apart, SurfaceOnly = NeverSolid(rig, geometry) };
+            { SolidUnknown = apart };
     }
 
     /// <summary>The first pose decides whether whole-solid measurements may be attempted. Parts swept
@@ -601,11 +601,11 @@ public static partial class SweptGeometry
 
     /// <summary>A partner's drawn view (ShapeDrawing) and its solidity: the caller's flag, re-judged on the drawn view when
     /// undrawn triangles were left out.</summary>
-    internal static (TriangleSoup Drawn, bool Solid) DrawnPartner(TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid)
+    internal static (TriangleSoup Drawn, string[]? Tags, bool Solid) DrawnPartner(TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid)
     {
-        var (pd, _) = MeshSurface.Drawn(partner, partnerTags);
-        if (ReferenceEquals(pd, partner) || !partnerIsSolid) return (pd, partnerIsSolid);
-        return (pd, pd.TriangleCount > 0 && MeshVolume.Solid(pd).Status == "solid");
+        var (pd, pdTags) = MeshSurface.Drawn(partner, partnerTags);
+        if (ReferenceEquals(pd, partner) || !partnerIsSolid) return (pd, pdTags, partnerIsSolid);
+        return (pd, pdTags, pd.TriangleCount > 0 && MeshVolume.Solid(pd).Status == "solid");
     }
 
     // CONTAINMENT PROBES (swept finding 3, chunk S3). Once no surface of a pose comes within the bound of the other member's, each
@@ -718,9 +718,11 @@ public static partial class SweptGeometry
     // A single open sheet does not erase the inside of a separate shell.
     // Prepare only pieces whose boxes a probe reaches, and cache them for
     // the whole query. No parity test is ever made on an invalid solid.
-    internal sealed class ContactShape(TriangleSoup drawn, bool surfaceOnly = false)
+    internal sealed class ContactShape(TriangleSoup drawn, string[]? tags = null)
     {
-        sealed class Piece(TriangleSoup soup)
+        internal ContactShape((TriangleSoup Soup, string[]? Tags) view) : this(view.Soup, view.Tags) { }
+
+        sealed class Piece(TriangleSoup soup, bool surfaceOnly)
         {
             internal readonly MeshIntersection.SweptBox Bounds = Box(soup);
             MeshIntersection.VolumePrep? validation;
@@ -738,7 +740,7 @@ public static partial class SweptGeometry
 
             internal ContactStep Containment(Vector3 p, CancellationToken ct, long budget)
             {
-                if (!Includes(Bounds, p)) return ContactStep.Clear;
+                if (surfaceOnly || !Includes(Bounds, p)) return ContactStep.Clear;
                 var prep = validation ??= MeshIntersection.PrepareVolumeSolid(soup, budget, ct);
                 ct.ThrowIfCancellationRequested();
                 if (prep.Solid is { } solid)
@@ -754,17 +756,23 @@ public static partial class SweptGeometry
         }
 
         Piece[]? pieces;
-        Piece[] Pieces => pieces ??= MeshAnchor.Components(drawn, sharedEdge: true).Select(p => new Piece(p)).ToArray();
+        // A see-through face affects its own edge-connected piece only.
+        // Null tags are plain geometry. Collision faces also enclose solids.
+        bool SurfaceOnly(List<int> faces) => tags is not null && tags.Length == drawn.TriangleCount &&
+            faces.Any(i => tags[i] is not (SurfaceMaterial.Opaque or SurfaceMaterial.Collision));
+
+        Piece[] Pieces => pieces ??= MeshAnchor.ComponentParts(drawn, sharedEdge: true)
+            .Select(p => new Piece(p.Soup, SurfaceOnly(p.Faces))).ToArray();
         internal readonly MeshIntersection.SweptBox Bounds = Box(drawn);
         internal static bool Includes(MeshIntersection.SweptBox b, Vector3 p) =>
             p.X >= b.MinX && p.X <= b.MaxX && p.Y >= b.MinY && p.Y <= b.MaxY && p.Z >= b.MinZ && p.Z <= b.MaxZ;
 
         internal bool PiecesMeet(MeshIntersection.SweptBox partner) =>
-            !surfaceOnly && Pieces.Any(part => Overlap(part.Bounds, partner, 0));
+            Pieces.Any(part => Overlap(part.Bounds, partner, 0));
 
         internal ContactStep Containment(Vector3 p, CancellationToken ct, long budget = 50_000_000)
         {
-            if (surfaceOnly || !Includes(Bounds, p)) return ContactStep.Clear;
+            if (!Includes(Bounds, p)) return ContactStep.Clear;
             foreach (var part in Pieces)
             {
                 ct.ThrowIfCancellationRequested();
@@ -835,10 +843,10 @@ public static partial class SweptGeometry
     // Once the surfaces are apart, one probe per connected piece decides
     // containment. A positive answer blocks clearance, never proves a witness.
     internal static ContactStep CheckPose(ContactShape partner, TriangleSoup pd, bool partnerSolid, TriangleSoup soup,
-        string[]? tags, TriangleSoup sd, double delta, bool movingSolid, bool surfaceOnly,
+        string[]? tags, TriangleSoup sd, string[]? sdTags, double delta, bool movingSolid,
         ComponentProbes probes, ref int[]? partnerProbes, CancellationToken ct = default)
     {
-        var pose = new ContactShape(sd, surfaceOnly);
+        var pose = new ContactShape(sd, sdTags);
         var step = pose.Surfaces(partner, delta, ct);
         if (step != ContactStep.Clear) return step;
         step = partner.Containment(soup.Vertices, probes.Of(soup, tags), ct);
@@ -859,11 +867,11 @@ public static partial class SweptGeometry
         if (moving.Status != "built" && moving.ClockBox is null) return new("refused", moving.Reason, null, null, null, 0, false, null, null);
         if (partner is null || partner.TriangleCount == 0) return new("refused", "partner: empty_mesh", null, null, null, 0, false, null, null);
         // the geometry-only steps read the drawn view of both members (ShapeDrawing); the crossing measure keeps the whole soups
-        var (pd, partnerIsSolidDrawn) = DrawnPartner(partner, partnerTags, partnerIsSolid);
+        var (pd, pdTags, partnerIsSolidDrawn) = DrawnPartner(partner, partnerTags, partnerIsSolid);
         if (pd.TriangleCount == 0) return new("never", null, null, null, null, 0, moving.Converged, null, null);
         partnerIsSolid = partnerIsSolidDrawn;
         var pBox = Box(pd);
-        var pMesh = new ContactShape(pd);
+        var pMesh = new ContactShape(pd, pdTags);
         if (pMesh.Refusal is { } why) return new("refused", "partner: " + why, null, null, null, 0, false, null, null);
         if (moving.ClockBox is { } product)
             return MeshReach.Excludes(product, SpatialOverlap.SoupBounds(pd))
@@ -878,11 +886,11 @@ public static partial class SweptGeometry
         foreach (var s in moving.Samples)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (sd, _) = MeshSurface.Drawn(s.Soup, s.Tags);
+            var (sd, sdTags) = MeshSurface.Drawn(s.Soup, s.Tags);
             if (sd.TriangleCount == 0) continue;
             var sBox = Box(sd);
             if (!Overlap(sBox, pBox, s.Delta)) continue;
-            var step = CheckPose(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, s.Delta, moving.Solid, moving.SurfaceOnly,
+            var step = CheckPose(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, sdTags, s.Delta, moving.Solid,
                                  probes, ref partnerProbes, cancellationToken);
             if (step == ContactStep.Clear) continue;
             if (PieceReason(step) is { } cause) { uncertain ??= cause; continue; }

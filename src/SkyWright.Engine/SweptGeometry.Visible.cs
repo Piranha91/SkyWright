@@ -26,11 +26,11 @@ public static partial class SweptGeometry
         if (moving.Status != "built") return new("refused", moving.Reason, null, null, null, 0, 0, none);
         if (partner is null || partner.TriangleCount == 0) return new("refused", "partner: empty_mesh", null, null, null, 0, 0, none);
         // the never-test reads the drawn view of both members (ShapeDrawing), as SweptGeometry.Contact does
-        var (pd, partnerIsSolidDrawn) = DrawnPartner(partner, partnerTags, partnerIsSolid);
+        var (pd, pdTags, partnerIsSolidDrawn) = DrawnPartner(partner, partnerTags, partnerIsSolid);
         if (pd.TriangleCount == 0) return new("never", null, null, null, null, 0, 0, none);
         partnerIsSolid = partnerIsSolidDrawn;
         var pBox = Box(pd);
-        var pMesh = new ContactShape(pd);
+        var pMesh = new ContactShape(pd, pdTags);
         if (pMesh.Refusal is { } why) return new("refused", "partner: " + why, null, null, null, 0, 0, none);
         // 1. the never-test per sample (SweptGeometry.Contact's): samples that are not clear are measured
         var unclear = new List<SweptSample>();
@@ -40,11 +40,11 @@ public static partial class SweptGeometry
         foreach (var s in moving.Samples)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (sd, _) = MeshSurface.Drawn(s.Soup, s.Tags);
+            var (sd, sdTags) = MeshSurface.Drawn(s.Soup, s.Tags);
             if (sd.TriangleCount == 0) continue;
             var sBox = Box(sd);
             if (!Overlap(sBox, pBox, s.Delta)) continue;
-            var step = CheckPose(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, s.Delta, moving.Solid, moving.SurfaceOnly,
+            var step = CheckPose(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, sdTags, s.Delta, moving.Solid,
                                  probes, ref partnerProbes, cancellationToken);
             if (step == ContactStep.Clear) continue;
             if (PieceReason(step) is { } cause) { uncertain ??= cause; continue; }

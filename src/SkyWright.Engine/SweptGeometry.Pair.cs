@@ -123,12 +123,11 @@ public static partial class SweptGeometry
         string? pieceReason = null;
         bool Contained(System.Numerics.Vector3 p, SweptRegion r, ContactShape?[] cache)
         {
-            if (r.SurfaceOnly) return false;
             for (int k = 0; k < r.Samples.Count; k++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var sample = r.Samples[k];
-                var shape = cache[k] ??= new ContactShape(MeshSurface.Drawn(sample.Soup, sample.Tags).Soup);
+                var shape = cache[k] ??= new ContactShape(MeshSurface.Drawn(sample.Soup, sample.Tags));
                 if (!ContactShape.Includes(shape.Bounds, p)) continue;
                 if (containTests >= containmentBudget) { containCapped = true; return true; }
                 containTests++;
@@ -162,7 +161,7 @@ public static partial class SweptGeometry
             if (AnyContained(s, b, solidsB)) unclearA.Add(i);
         }
         bool bInsideA = false;
-        if (unclearA.Count == 0 && !a.SurfaceOnly)
+        if (unclearA.Count == 0)
             foreach (var sb in b.Samples)
             {
                 var (sbd, _) = MeshSurface.Drawn(sb.Soup, sb.Tags);
