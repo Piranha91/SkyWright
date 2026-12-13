@@ -169,7 +169,8 @@ public static partial class MemberMotion
     // v35: apply unkeyed interpolator values outside behaviour graphs.
     // v36: use measured load poses on doors and label other possible rest poses.
     // v37: exclude the one-frame file pose of running loops.
-    public const string PolicyVersion = "member_motion_v37";
+    // v38: keep containment in closed pieces with cut-out faces.
+    public const string PolicyVersion = "member_motion_v38";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

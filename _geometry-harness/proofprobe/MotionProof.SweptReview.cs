@@ -4725,17 +4725,25 @@ static partial class MotionProof
         // partner at zero has four units of cover. At x=15 the gaps are
         // nine and fourteen units despite the overlap of the overall boxes.
         // Flattening the sheet into a line makes whole-mesh preparation fail.
-        static byte[] PieceFixture(bool flat, bool alpha, bool shell)
+        static byte[] PieceFixture(bool flat, bool alpha, bool shell, bool trim)
         {
             var f = Bare(out var root);
             var n = Under(f, root, "Block");
             n.Children.AddBlockRef(f.AddBlock(Shape("Closed", Cube(0, 0, 0, 5))));
             var sheet = new TriangleSoup([new(30, 0, 0), new(30, 6, 0), flat ? new(30, 3, 0) : new(30, 0, 6)], [0, 1, 2]);
-            var pane = Shape("Sheet", shell ? Cube(30, 0, 0, 5) : sheet);
+            var glass = shell ? Cube(30, 0, 0, 5) : sheet;
+            if (trim)
+            {
+                // Welded at the edges. Eleven opaque triangles, one cut-out.
+                var body = Shape("Body", new TriangleSoup(glass.Vertices, glass.Indices[3..]));
+                root.Children.AddBlockRef(f.AddBlock(body));
+                glass = new TriangleSoup(glass.Vertices, glass.Indices[..3]);
+            }
+            var pane = Shape("Sheet", glass);
             if (alpha)
             {
                 var ap = new NiAlphaProperty { Threshold = 0 };
-                ap.Flags.Value = 0x12ED;
+                ap.Flags.Value = trim ? (ushort)0x12EC : (ushort)0x12ED;
                 pane.AlphaPropertyRef = new NiBlockRef<NiAlphaProperty>(f.AddBlock(ap));
             }
             root.Children.AddBlockRef(f.AddBlock(pane));
@@ -4750,9 +4758,9 @@ static partial class MotionProof
             DirectOn(f, n, Keys01(default, default));
             return Save(f, "held probe");
         }
-        (bool, string) CheckPieces(bool flat, float x, string expected, string? reason = null, bool alpha = false, bool shell = false)
+        (bool, string) CheckPieces(bool flat, float x, string expected, string? reason = null, bool alpha = false, bool shell = false, bool trim = false)
         {
-            var a = PieceFixture(flat, alpha, shell); var b = ProbeCube(x);
+            var a = PieceFixture(flat, alpha, shell, trim); var b = ProbeCube(x);
             var ma = MemberMotion.Read(a, null, null); var mb = MemberMotion.Read(b, null, null);
             var ra = MemberMotion.Region(a, ma, render); var rb = MemberMotion.Region(b, mb, render);
             var ha = SweptGeometry.HeldSoups(a, ma.Motion, render, V0, V0, 1);
@@ -4779,7 +4787,7 @@ static partial class MotionProof
             got.Add((ba.Decision, ba.Reason));
             int transparent = ra.Samples[0].Tags?.Count(t => t != SurfaceMaterial.Opaque) ?? 0;
             return (first.TriangleCount == (shell ? 24 : 13) && !ra.Solid && rb.Solid
-                    && transparent == (alpha ? shell ? 12 : 1 : 0)
+                    && transparent == (alpha ? shell && !trim ? 12 : 1 : 0)
                     && prep.Reason == (shell ? null : flat ? "degenerate_triangle" : "open_or_nonmanifold_edges")
                     && got.All(d => d == (expected, reason)), $"{prep.Reason}, transparent={transparent}, expected {expected}, got {string.Join(",", got)}");
         }
@@ -4795,8 +4803,11 @@ static partial class MotionProof
              () => CheckPieces(false, 15, "never", alpha: true));
         Case(check, "RCX3-1c control: clear of the overall box",
              () => CheckPieces(false, 45, "never", alpha: true));
+        const string insideGlass = "Part of one object lies inside a closed part of the other with a see-through or cut-out surface, so check in game whether it looks solid";
         Case(check, "RCX3-1d: inside the see-through shell only, both orders",
-             () => CheckPieces(false, 30, "never", alpha: true, shell: true));
+             () => CheckPieces(false, 30, "cannot_tell", insideGlass, alpha: true, shell: true));
+        Case(check, "RCX4-2: one cut-out triangle in a closed piece, both orders",
+             () => CheckPieces(false, 30, "cannot_tell", insideGlass, alpha: true, shell: true, trim: true));
         Case(check, "RCX3-1e: inside the opaque box beside a see-through shell, both orders",
              () => CheckPieces(false, 0, "cannot_tell", buriedPart, alpha: true, shell: true));
         Case(check, "RCX1-7g: first pose validation ran out of work, the probe is buried", () =>

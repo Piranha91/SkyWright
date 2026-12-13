@@ -179,7 +179,8 @@ public static partial class SweptGeometry
     // v41: apply unkeyed interpolator values outside behaviour graphs.
     // v42: use measured load poses on doors and label other possible rest poses.
     // v43: exclude the one-frame file pose of running loops.
-    public const string PolicyVersion = "swept_sampled_certified_v43";
+    // v44: keep containment in closed pieces with cut-out faces.
+    public const string PolicyVersion = "swept_sampled_certified_v44";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -696,7 +697,7 @@ public static partial class SweptGeometry
     {
         internal ContactShape((TriangleSoup Soup, string[]? Tags) view) : this(view.Soup, view.Tags) { }
 
-        sealed class Piece(TriangleSoup soup, bool surfaceOnly)
+        sealed class Piece(TriangleSoup soup, bool hasCutout)
         {
             internal readonly MeshIntersection.SweptBox Bounds = Box(soup);
             MeshIntersection.VolumePrep? validation;
@@ -714,14 +715,14 @@ public static partial class SweptGeometry
 
             internal ContactStep Containment(Vector3 p, CancellationToken ct, long budget)
             {
-                if (surfaceOnly || !Includes(Bounds, p)) return ContactStep.Clear;
+                if (!Includes(Bounds, p)) return ContactStep.Clear;
                 var prep = validation ??= MeshIntersection.PrepareVolumeSolid(soup, budget, ct);
                 ct.ThrowIfCancellationRequested();
                 if (prep.Solid is { } solid)
                     return MeshIntersection.PointInSolid(solid, p.X, p.Y, p.Z) switch
                     {
                         0 => ContactStep.Clear,
-                        1 => ContactStep.Buried,
+                        1 => hasCutout ? ContactStep.InsideCutout : ContactStep.Buried,
                         _ => ContactStep.UncertainPiece
                     };
                 // Failure to validate is not evidence of burial.
@@ -730,13 +731,13 @@ public static partial class SweptGeometry
         }
 
         Piece[]? pieces;
-        // A see-through face affects its own edge-connected piece only.
+        // A cut-out face changes the explanation, never the closure test.
         // Null tags are plain geometry. Collision faces also enclose solids.
-        bool SurfaceOnly(List<int> faces) => tags is not null && tags.Length == drawn.TriangleCount &&
+        bool HasCutout(List<int> faces) => tags is not null && tags.Length == drawn.TriangleCount &&
             faces.Any(i => tags[i] is not (SurfaceMaterial.Opaque or SurfaceMaterial.Collision));
 
         Piece[] Pieces => pieces ??= MeshAnchor.ComponentParts(drawn, sharedEdge: true)
-            .Select(p => new Piece(p.Soup, SurfaceOnly(p.Faces))).ToArray();
+            .Select(p => new Piece(p.Soup, HasCutout(p.Faces))).ToArray();
         internal readonly MeshIntersection.SweptBox Bounds = Box(drawn);
         internal static bool Includes(MeshIntersection.SweptBox b, Vector3 p) =>
             p.X >= b.MinX && p.X <= b.MaxX && p.Y >= b.MinY && p.Y <= b.MaxY && p.Z >= b.MinZ && p.Z <= b.MaxZ;
@@ -804,10 +805,11 @@ public static partial class SweptGeometry
         }
     }
 
-    internal enum ContactStep { Clear, Near, Inside, Buried, UncertainPiece, UnreadableSurface }
+    internal enum ContactStep { Clear, Near, Inside, Buried, InsideCutout, UncertainPiece, UnreadableSurface }
 
     internal static string? PieceReason(ContactStep step) => step switch
     {
+        ContactStep.InsideCutout => "Part of one object lies inside a closed part of the other with a see-through or cut-out surface, so check in game whether it looks solid",
         ContactStep.Buried => "In one position, part of one object lies inside a closed part of the other, but SkyWright cannot measure the overlap, so check the objects in game",
         ContactStep.UncertainPiece => "SkyWright cannot tell whether a nearby part of this mesh is solid, so check in game whether the other object lies inside it",
         ContactStep.UnreadableSurface => "SkyWright cannot read the whole surface where these objects come close, so check in game whether they touch",
@@ -824,11 +826,14 @@ public static partial class SweptGeometry
         var step = pose.Surfaces(partner, delta, ct);
         if (step != ContactStep.Clear) return step;
         step = partner.Containment(soup.Vertices, probes.Of(soup, tags), ct);
-        if (step != ContactStep.Clear) return partnerSolid ? ContactStep.Inside : step;
+        if (step != ContactStep.Clear) return AsContact(step, partnerSolid);
         if (!pose.PiecesMeet(partner.Bounds)) return ContactStep.Clear;
         partnerProbes ??= PiecesOf(pd).For(pd.Vertices);
         step = pose.Containment(pd.Vertices, partnerProbes, ct);
-        return movingSolid && step != ContactStep.Clear ? ContactStep.Inside : step;
+        return AsContact(step, movingSolid);
+
+        static ContactStep AsContact(ContactStep result, bool solid) =>
+            solid && result is not (ContactStep.Clear or ContactStep.InsideCutout) ? ContactStep.Inside : result;
     }
 
     internal static string? PairGuard(SweptRegion r) => r.SolidUnknown == CutSentence ? null : r.SolidUnknown;
