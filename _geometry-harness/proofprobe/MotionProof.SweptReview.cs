@@ -4009,6 +4009,59 @@ static partial class MotionProof
             var r = AtStoredFace(StoredCube(far: true));
             return (r.Solid && r.RestWitness, r.Detail);
         });
+
+        // ---- B5d-4 (review RB5b5-2, the half that is sound today): a sequence's samples leave out the direct controllers' parts ----
+        // 5a's mesh with ONE of the two sources a sequence of a manager: "Away" holds C at (100, 0, 0), or "Slide" lifts D
+        // 10 u; the other stays a direct controller (D's on clock 0..2). C and D are siblings, so nothing overlaps and the
+        // reader answers. With a sequence among the sources every sample was kept whole. The partner is [-1, 1]^3 at the
+        // origin, inside C's cube where the file STORES it only. Entered as the cases above (Four; MemberPredicates.Contact
+        // through MemberMotion.Decide).
+        static byte[] StoredCubeMixed(bool cSequence, bool dSequence)
+        {
+            var f = Bare(out var root);
+            var c = Under(f, root, "C"); var d = Under(f, root, "D");
+            c.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 10))));
+            d.Children.AddBlockRef(f.AddBlock(Shape("Far", Cube(0, 300, 0, 1))));
+            var away = Keys01(new(100, 0, 0), new(100, 0, 0)); var slide = Keys01(default, new(0, 0, 10));
+            if (cSequence) Manager(f, root, ("Away", [("C", away)])); else DirectOn(f, c, away);
+            if (dSequence) Manager(f, root, ("Slide", [("D", slide)])); else DirectOn(f, d, slide, 2);
+            return Save(f, "B5d a sequence beside a direct controller");
+        }
+        // 4a. The reviewer's SEQ-D: C by its direct controller, D by the sequence "Slide". Every seq:Slide sample held C's
+        // cube where the file stores it, which a direct controller may never show: the witness was seq:Slide at 0 and the
+        // shared volume a certain [8, 8]. A sequence's samples now leave out the shapes a direct controller moves; they
+        // are in that controller's samples and in the stored sample, whose label is true of them. Expected, literally:
+        // sources [seq:Slide, ctl:C], solid, a witness "stored" at 0 with the rest label, a shared volume with lower bound
+        // exactly 0 and upper bound holding 8, and by the member decision a witness of origin rest on "stored" with the
+        // rest label.
+        Case(check, "B5d-4a a direct controller's stored cube beside a sequence's far cube: the labelled rest witness and a shared volume [0, 8], not a pose of the sequence", () =>
+        {
+            var r = RegionAndDecide(StoredCubeMixed(false, true), atOrigin);
+            var vol = Four(StoredCubeMixed(false, true), atOrigin).Volume;
+            return (r.Sources == "seq:Slide, ctl:C" && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "stored" && r.Contact.Time == 0f && r.Contact.Label == restLabel
+                    && vol.Status == "measured" && vol.WithPartner is { } w && w.Lower == 0 && w.Upper >= 8 && w.Upper < 8.001
+                    && r.Decide.Decision == "witness" && r.Decide.Origin == "rest" && r.Decide.AnimationId == "stored" && r.Decide.Label == restLabel,
+                    r.Detail + $", labels=[{r.Contact.Label}]|[{r.Decide.Label}]");
+        });
+        // 4b. The reviewer's SEQ-C, the OTHER half: C by the sequence "Away", D by its direct controller. Every ctl:D sample
+        // holds C's cube where the file stores it, so the witness is ctl:D at 0 and the shared volume a certain [8, 8].
+        // Whether a sequence's part stands where the file stores it while the sequence is not playing is NOT ESTABLISHED
+        // in game (the owner is having it measured), so the direct controller's samples keep the sequence's part: taking
+        // it out needs a stored sample whose label is true of a sequence, and that label is the open question.
+        // 4b PINS THE ANSWER AS THE CODE GIVES IT TODAY; IT IS A KNOWN OPEN QUESTION, not a settled rule. When the
+        // measurement is in: if a sequence's part does rest at the stored pose, this answer stands and only its label wants
+        // a word for it; if it does not, whoever acts on it changes this expectation to what 4a answers (a labelled
+        // witness at the stored pose and a shared volume [0, 8]) or to never, as the measurement says, and never to a
+        // certain [8, 8]. Expected, unchanged by this chunk: sources [seq:Away, ctl:D], a witness on ctl:D at key time 0,
+        // a shared volume [8, 8], and by the member decision a witness of origin clip on ctl:D.
+        Case(check, "B5d-4b PIN OF A KNOWN OPEN QUESTION: a sequence's stored cube beside a direct controller: a witness on the controller at a key time and [8, 8], unchanged", () =>
+        {
+            var r = RegionAndDecide(StoredCubeMixed(true, false), atOrigin);
+            var vol = Four(StoredCubeMixed(true, false), atOrigin).Volume;
+            return (r.Sources == "seq:Away, ctl:D" && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:D" && r.Contact.Time == 0f
+                    && Holds8(vol) && r.Detail.Contains("volume=measured [8, 8],")
+                    && r.Decide.Decision == "witness" && r.Decide.Origin == "clip" && r.Decide.AnimationId == "ctl:D", r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

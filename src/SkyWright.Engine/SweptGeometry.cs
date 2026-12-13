@@ -147,7 +147,12 @@ public static partial class SweptGeometry
     // that is not opaque) is asked of the mesh (NeverSolid), not of the first sample's tags, so such a mesh's direct
     // controllers swept apart also hold their own part only (OwnParts no longer leaves it out): a contact with another
     // controller's part where the file stores it is the labelled rest witness there too (review RB5b5-3; chunk B5d-3).
-    public const string PolicyVersion = "swept_sampled_certified_v28";
+    // swept_sampled_certified_v29 (2026-12-12): with a sequence beside a direct controller among the sources swept apart,
+    // a sequence's samples leave out the shapes a direct controller moves (they are in that controller's samples and in the
+    // stored pose), so a contact with a direct controller's part where the file stores it is the labelled rest witness, not a
+    // pose of the sequence, and the volume's inner bound no longer counts it. A sequence's own part stays in the other
+    // sources' samples: what its stored pose means in game is not established (review RB5b5-2; chunk B5d-4).
+    public const string PolicyVersion = "swept_sampled_certified_v29";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -319,11 +324,12 @@ public static partial class SweptGeometry
         // first pose), and that is one source's. Where one source's first sample is not a valid solid, the region would
         // read "not solid" by the order of its sources and containment would never be asked, though each part is a solid
         // where it really is. So when two or more of the sources move something and any one's first sample is not a valid
-        // solid, solidity cannot be told either. The sample is the one the region holds (OwnParts): with a sequence among
-        // the sources it still has the others' parts where the file stores them (a part stored inside another spoils it);
-        // with direct controllers alone it is the source's own part and the parts nothing moves (a part that cuts a still
-        // part spoils it; a part stored inside another no longer does). There the first sample may be that of a source that
-        // moves nothing (the still parts alone), so the rule is asked even when only one source moves something.
+        // solid, solidity cannot be told either. The sample is the one the region holds (OwnParts): it has a sequence's part
+        // where the file stores it (a sequence's part stored inside another spoils it), and of the direct controllers'
+        // parts only its own, with the parts nothing moves (a part that cuts a still part spoils it; a direct controller's
+        // part stored inside another no longer does). With a direct controller among the sources the first sample may be
+        // that of a source that moves nothing (the still parts alone), so the rule is then asked even when only one source
+        // moves something.
         var own = OwnParts(rig, apart, geometry);
         if (moving >= 2 || own.Count > 0)
         {
@@ -345,8 +351,8 @@ public static partial class SweptGeometry
         geometry == VolumeGeometry.Render && rig.Shapes.Any(rs => !rs.Hidden && !rs.Particle && rs.Triangles.Count > 0 && rs.Tag != SurfaceMaterial.Opaque);
 
     /// <summary>THE SOURCES WHOSE SAMPLES HOLD THEIR OWN PART ONLY (reviews RB5-3 and RB5-4; chunk B5b-5): the sources swept
-    /// apart (<paramref name="apart"/>, from <see cref="SweptApart"/>) when every one of them is a direct controller;
-    /// empty otherwise. A sample of one of them used to hold the whole mesh, the other
+    /// apart (<paramref name="apart"/>, from <see cref="SweptApart"/>) when one of them is a direct controller; empty
+    /// otherwise. A sample of one of them used to hold the whole mesh, the other
     /// controllers' parts where the file stores them: a pose the game need not show beside it, read as a pose of this
     /// animation (a definite witness, a certified volume, the region's solidity). Now it holds the triangles of the shapes
     /// this source moves and of the shapes none of them moves (NifMotion.PoseWith's own; every vertex is still posed, so
@@ -354,12 +360,17 @@ public static partial class SweptGeometry
     /// this one, exactly where the file stores it, and the stored pose is a sample of every region with a direct controller
     /// (<see cref="Sample"/>, MemberMotion's rest cells); at its own poses it is in its own controller's samples. That
     /// stored sample is possible, not established (<see cref="Conditional"/>), which is what the left-out pose is.
-    /// NOT COVERED, so those samples stay whole, as they were: a sequence among the sources (the stored pose is not always
-    /// a sample, sequences add none, and its label speaks of direct controllers only). A mesh never read as a solid
-    /// (<see cref="NeverSolid"/>) IS covered since chunk B5d-3: its solidity is read mesh-wide, no longer from a sample's
-    /// tags, so a sample without another source's shape hides nothing.</summary>
+    /// A mesh never read as a solid (<see cref="NeverSolid"/>) is covered since chunk B5d-3: its solidity is read
+    /// mesh-wide, no longer from a sample's tags, so a sample without another source's shape hides nothing.
+    /// A SEQUENCE AMONG THE SOURCES (review RB5b5-2; chunk B5d-4): the list is every source swept apart whenever one of
+    /// them is a direct controller, and what a sample leaves out is only a shape a DIRECT CONTROLLER moves
+    /// (NifMotion.LeftOut). So a sequence's samples no longer hold a direct controller's part where the file stores it:
+    /// the stored sample is there (one of the sources is a direct controller) and its label is true of that part. NOT
+    /// COVERED, so it stays in every other source's samples as it was: a SEQUENCE's part. The stored sample's label
+    /// speaks of direct controllers only, two sequences have no stored sample at all, and what a sequence's stored pose
+    /// means in game is not established (pinned by proofprobe's case B5d-4b).</summary>
     internal static IReadOnlyList<MotionSource> OwnParts(MotionRig rig, IReadOnlyList<MotionSource> apart, VolumeGeometry geometry) =>
-        apart.Count > 0 && apart.All(s => s.Animation.Source == "nif-controller") ? apart : Array.Empty<MotionSource>();
+        apart.Any(s => s.Animation.Source == "nif-controller") ? apart : Array.Empty<MotionSource>();
 
     /// <summary>The second sentence of <see cref="SolidUnknown"/>: every part is closed, but a pose that mixes one source's
     /// keys with the others' stored parts is not a valid solid.</summary>

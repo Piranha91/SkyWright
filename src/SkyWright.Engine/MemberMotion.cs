@@ -146,7 +146,10 @@ public static partial class MemberMotion
     // "never solid" by a mesh-wide reading (Region, and the contact predicate through Decide), and its direct controllers'
     // poses hold their own part as an opaque mesh's do, so a contact with another controller's part where the file stores it
     // is the labelled rest witness, not a key time of this animation (review RB5b5-3; chunk B5d-3).
-    public const string PolicyVersion = "member_motion_v22";
+    // member_motion_v23 (2026-12-12): reads swept_sampled_certified_v29: a sequence's poses leave out the shapes a direct
+    // controller moves, so a contact with such a part where the file stores it is the labelled rest witness, not a pose of
+    // the sequence (review RB5b5-2; chunk B5d-4).
+    public const string PolicyVersion = "member_motion_v23";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

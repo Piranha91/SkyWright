@@ -1417,8 +1417,10 @@ public static partial class NifMotion
     }
 
     /// <summary>Whether a source's own sample leaves a shape (or a collision body, by its node) out: the source is one of
-    /// <paramref name="own"/> (SweptGeometry.OwnParts), it does not move the shape, and another of them does. A shape the
-    /// source moves, alone or with another, and a shape none of them moves, stay.</summary>
+    /// <paramref name="own"/> (SweptGeometry.OwnParts), it does not move the shape, and another of them that is a DIRECT
+    /// CONTROLLER does. A shape the source moves, alone or with another, a shape none of them moves, and a shape only
+    /// sequences move, stay: where the file stores a direct controller's part is in the stored sample under a label that
+    /// is true of it, and nothing yet says the same of a sequence's part (chunk B5d-4).</summary>
     static bool LeftOut(MotionRig rig, MotionSource? src, IReadOnlyList<MotionSource>? own, RigShape? rs, NiAVObject? bodyNode)
     {
         if (src is null || own is null || own.Count == 0) return false;
@@ -1427,7 +1429,7 @@ public static partial class NifMotion
         foreach (var o in own)
         {
             if (ReferenceEquals(o, src)) one = true;
-            else another |= Moved(o);
+            else another |= o.Animation.Source == "nif-controller" && Moved(o);
         }
         return one && another && !Moved(src);
     }
