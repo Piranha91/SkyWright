@@ -549,7 +549,8 @@ public static partial class NifMotion
     // leaves that channel where the first put it, a pose in no sample. No vanilla mesh has the shape (review RB5c-1; chunk
     // B5e-2).
     // v21: retain an independent render bound for a clock clash, without a playable pose.
-    public const string PolicyVersion = "nif_motion_v21";
+    // v22: independent clock boxes include raw and normalized skin weights.
+    public const string PolicyVersion = "nif_motion_v22";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>

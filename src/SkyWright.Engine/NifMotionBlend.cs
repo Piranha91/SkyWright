@@ -121,11 +121,37 @@ public static partial class NifMotion
             env.Add(name, e with { Family = null, ScaleMin = Outward.Down(lo), ScaleMax = Outward.Up(hi),
                 ScaleLo = lo, ScaleHi = hi, Translation = distance, Angle = turns ? Math.PI : step.MaxAngle });
         }
-        var (box, _, why) = ShapesBox(rig, env, 0.5f);
+        var (box, _, why) = ShapesBox(rig, env, 0.5f, clockProduct: true);
         return why is null && !box.IsEmpty && MeshReach.Finite(box) ? box : null;
     }
 
-    static (Aabb Box, string? Label, string? Refusal) ShapesBox(MotionRig rig, Dictionary<string, NodeEnvelope> env, float delta)
+    // For a skin with nonnegative weights of sum k, the normalized position
+    // is in the bone hull. The unnormalized position is k times that point
+    // about the model origin. Include 1 and all possible sums, even below 1,
+    // and scale each face in the direction that makes the box larger.
+    static Aabb SkinSumBox(Aabb b, List<(int Bone, float W)>[] weights)
+    {
+        if (b.IsEmpty) return b;
+        double lo = 1, hi = 1;
+        foreach (var vertex in weights)
+        {
+            if (vertex.Count == 0) continue; // ReadSkin already checks drawn vertices
+            double lower = 0, upper = 0;
+            foreach (var (_, w) in vertex)
+            {
+                lower = Math.BitDecrement(lower + w);
+                upper = Math.BitIncrement(upper + w);
+            }
+            lo = Math.Min(lo, lower);
+            hi = Math.Max(hi, upper);
+        }
+        float Min(float x) => Outward.Down(Math.BitDecrement(x * (x < 0 ? hi : lo)));
+        float Max(float x) => Outward.Up(Math.BitIncrement(x * (x < 0 ? lo : hi)));
+        return new Aabb(new Vec3(Min(b.Min.X), Min(b.Min.Y), Min(b.Min.Z)),
+                        new Vec3(Max(b.Max.X), Max(b.Max.Y), Max(b.Max.Z)), false);
+    }
+
+    static (Aabb Box, string? Label, string? Refusal) ShapesBox(MotionRig rig, Dictionary<string, NodeEnvelope> env, float delta, bool clockProduct = false)
     {
         var box = Aabb.Empty; bool chordUsed = false;
         foreach (var rs in rig.Shapes)
@@ -142,6 +168,8 @@ public static partial class NifMotion
             {
                 var sources = rs.WeightsAlt is null ? new[] { rs.Weights } : new[] { rs.Weights, rs.WeightsAlt };
                 foreach (var w in sources)
+                {
+                    var skin = Aabb.Empty;
                     for (int bi = 0; bi < rs.Bones!.Count; bi++)
                     {
                         var pts = new List<Vector3>();
@@ -150,8 +178,10 @@ public static partial class NifMotion
                         if (pts.Count == 0) continue;
                         var (b, chord, why) = ChainBox(rig, env, rs.Bones[bi], Corners(pts), delta);
                         if (why is not null) return (Aabb.Empty, null, $"blend: shape '{rs.Name}' bone '{rs.Bones[bi].Name?.String}': {why}");
-                        box = box.Union(b); chordUsed |= chord;
+                        skin = skin.Union(b); chordUsed |= chord;
                     }
+                    box = box.Union(clockProduct ? SkinSumBox(skin, w) : skin);
+                }
             }
         }
         return (box, box.IsEmpty ? null : chordUsed ? BlendChordLabel : BlendProductLabel, null);

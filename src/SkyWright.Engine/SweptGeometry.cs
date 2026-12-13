@@ -171,7 +171,8 @@ public static partial class SweptGeometry
     // v33: distinguish unresolved containment and unconfirmed stored poses in cannot_tell reasons.
     // v34: independent clock bounds can exclude a render partner.
     // v35: clarify containment and uncertain stored poses.
-    public const string PolicyVersion = "swept_sampled_certified_v35";
+    // v36: independent clock boxes include raw and normalized skin weights.
+    public const string PolicyVersion = "swept_sampled_certified_v36";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.

@@ -160,7 +160,8 @@ public static partial class MemberMotion
     // v27: retain the contact predicate's containment reason in an unresolved decision.
     // v28: expose clock clearance through render regions even if the pose sampler refuses.
     // v29: plain-language containment reasons.
-    public const string PolicyVersion = "member_motion_v29";
+    // v30: independent clock boxes include raw and normalized skin weights.
+    public const string PolicyVersion = "member_motion_v30";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
