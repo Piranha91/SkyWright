@@ -99,6 +99,7 @@ internal sealed class WindowSource(MotionSource inner, float t0, float t1) : Mot
     public override (float T, float A, float S) Bound(string node, NodeXf stored, float a, float b) => inner.Bound(node, stored, a, b);
     public override IEnumerable<float> KeyTimes() => inner.KeyTimes().Where(t => t >= t0 && t <= t1);
     public override bool HoldsExactly(string node, NodeXf stored) => inner.HoldsExactly(node, stored);
+    public override bool HoldsRotationExactly(string node, NodeXf stored) => inner.HoldsRotationExactly(node, stored);
 }
 
 internal abstract class MotionSource
@@ -116,6 +117,11 @@ internal abstract class MotionSource
     /// is a different pose: a small turn on a link is a large move at the end of a long arm below it (0.000008 rad is 0.033 u at
     /// 4,096 u).</summary>
     public virtual bool HoldsExactly(string node, NodeXf stored) => false;
+    /// <summary>The rotation part of <see cref="HoldsExactly"/> alone (chunk B5-4): whether the source's own data proves it keeps
+    /// <paramref name="node"/>'s rotation at exactly the stored rotation matrix, number for number, at every time, whatever it
+    /// does to the translation and the scale. The same terms: not a tolerance, not a sampled check (a turn between two sample
+    /// times shows in no sample), and a source that cannot prove it answers false.</summary>
+    public virtual bool HoldsRotationExactly(string node, NodeXf stored) => false;
     protected static bool Same(NodeXf a, NodeXf b) => a.T == b.T && a.S == b.S && a.R == b.R;
 }
 
@@ -225,7 +231,19 @@ internal sealed class NifKeySource : MotionSource
     public override bool HoldsExactly(string node, NodeXf stored)
     {
         if (!Data.TryGetValue(node, out var kd)) return true;
-        static bool Flat(KeyType type) => type is KeyType.LINEAR_KEY or KeyType.CONST_KEY;
+        if (!HoldsRotationExactly(node, stored)) return false;
+        if (Has(kd.Translations) && (!Flat(kd.Translations.Interpolation) || kd.Translations.Keys!.Any(k => k.Value != stored.T))) return false;
+        if (Has(kd.Scales) && (!Flat(kd.Scales.Interpolation) || kd.Scales.Keys!.Any(k => k.Value != stored.S))) return false;
+        return true;
+    }
+
+    static bool Flat(KeyType type) => type is KeyType.LINEAR_KEY or KeyType.CONST_KEY;
+
+    /// <summary>The rotation channel of <see cref="HoldsExactly"/>, and its one owner: no rotation key (Eval returns the stored
+    /// rotation itself), or only keys of one value, interpolated LINEAR or CONST, whose rotation is the stored one.</summary>
+    public override bool HoldsRotationExactly(string node, NodeXf stored)
+    {
+        if (!Data.TryGetValue(node, out var kd)) return true;
         if (kd.RotationType == KeyType.XYZ_ROTATION_KEY && kd.XYZRotations is { } xyz)
         {
             var ax = new float[3];
@@ -243,8 +261,6 @@ internal sealed class NifKeySource : MotionSource
             if (kd.RotationType != KeyType.LINEAR_KEY || qk.Any(k => k.Value != q)) return false;
             if (NifMotionKeys.QuaternionRows(Quaternion.Normalize(NifMotionKeys.FromNifly(q))) != stored.R) return false;
         }
-        if (Has(kd.Translations) && (!Flat(kd.Translations.Interpolation) || kd.Translations.Keys!.Any(k => k.Value != stored.T))) return false;
-        if (Has(kd.Scales) && (!Flat(kd.Scales.Interpolation) || kd.Scales.Keys!.Any(k => k.Value != stored.S))) return false;
         return true;
     }
 
@@ -381,6 +397,7 @@ internal sealed class RefPoseSource : MotionSource
     public override IEnumerable<float> KeyTimes() => new[] { 0f };
     /// <summary>One pose for all time: held exactly when that pose is the stored local, number for number.</summary>
     public override bool HoldsExactly(string node, NodeXf stored) => Same(Local(node, stored, 0), stored);
+    public override bool HoldsRotationExactly(string node, NodeXf stored) => Local(node, stored, 0).R == stored.R;
 }
 
 /// <summary>Everything parsed once per mesh: shapes, vertices, triangles, materials, skins, and the animation sources.</summary>

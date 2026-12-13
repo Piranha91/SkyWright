@@ -1817,14 +1817,22 @@ static partial class MotionProof
         // 1c: the clip translates N1 x 0 -> 100 at scale 2 on every axis (ScaleBlock, static words 2, 2, 2). Sparks on N1: the
         // particles reach y 12.41421 at every x on the sweep. Expected, literally: the cube of half 0.5 at (50, 11, 0) (y 10.5..11.5)
         // met, uncertified; the cube at (50, 20, 0) (y 19.5..20.5, 7.08 u beyond) not met (S12 to S13: met, by a travel of 22.82843).
-        Case(check, "S12-1c particles on a bone a Havok clip scales 2x: the travel is not doubled, (50, 11, 0) met, (50, 20, 0) not met", () =>
+        // Changed in chunk B5-4 (2026-12-12, with the coordinator's clearance): a Havok clip cannot prove that it holds a bone's
+        // stored rotation exactly (a decoded track gives no such proof), so the particle box of a system on a clip-driven bone
+        // is no longer laid along the stored axes: it is the rotation-proof sphere, y half 23.89615821838379 where it was
+        // 15.540247917175293. The cube at (50, 20, 0) is therefore met. The case's negative is kept by a third partner just
+        // outside the new box on the same axis: the cube of half 0.5 at (50, 25, 0) (y 24.5..25.5, 0.60 u beyond) not met; a
+        // doubled system would still reach it (an emitter cube of half 2 and a travel of 22.82843: 24.83 before any sphere).
+        // Expected, literally: the region's highest y 23.89615821838379, the first two met, the third not met.
+        Case(check, "S12-1c particles on a bone a Havok clip scales 2x: the travel is not doubled, (50, 11, 0) met, (50, 20, 0) met since B5-4 (the rotation-proof box, y half 23.896), (50, 25, 0) not met", () =>
         {
             const string name = "S12Scale";
             var nif = S12Sparks(ChainNif($@"Lab\{name}.hkx", [("Part", "N1", S12Quad(), false)], []), "N1");
             var read = S12Clip(name, SplineClip(ScaleBlock(1, 0x07, [2f, 2f, 2f])));
             var (near, r, detail) = S12Reach(nif, read, S12Cube(50, 11, 0, 0.5f));
             var (far, _, farDetail) = S12Reach(nif, read, S12Cube(50, 20, 0, 0.5f));
-            return (near && !far && r.Status == "uncertified", detail + "; " + farDetail);
+            var (beyond, _, beyondDetail) = S12Reach(nif, read, S12Cube(50, 25, 0, 0.5f));
+            return (near && far && !beyond && r.Box.Max.Y == 23.89615821838379f && r.Status == "uncertified", detail + "; " + farDetail + "; " + beyondDetail);
         });
         // 1d: one behaviour state, the reference pose of the skeleton's one bone N1 at scale (1, 2, 1); Sparks on N2, stored at
         // (0, 10, 0) in N1's frame. The emitter stays at y 10, its cube y 9..11, and the particles reach y 22.41421. Expected,
@@ -2694,18 +2702,19 @@ static partial class MotionProof
         // S8-5b: hold is the rotation the direct controller holds N1 at (45 deg about z when not given); extra adds one modifier
         // whose object is the NIF's root, which nothing moves, along model x: "drag" (Percentage 1, Range unlimited), "gravity"
         // (planar, Strength 625, not world aligned, no turbulence of its own) or "bomb" (planar, Delta V 1000).
-        static byte[] HeldTurnSparks(bool storedAtHeld, bool sequence, Quaternion? hold = null, string? extra = null)
+        // B5-4: direct is the direct controller's own key data in place of that one, stop its stop time
+        static byte[] HeldTurnSparks(bool storedAtHeld, bool sequence, Quaternion? hold = null, string? extra = null, NiTransformData? direct = null, float stop = 1f)
         {
             var held = hold ?? Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
             (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences = sequence ? [("Hold", [new FxKeys("N1", 45, 45)], CycleType.CYCLE_CLAMP)] : [];
             var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], sequences, n1Stored: storedAtHeld ? held : Quaternion.Identity));
             if (!sequence)
-                Direct(f, "N1", new NiTransformData
+                Direct(f, "N1", direct ?? new NiTransformData
                 {
                     RotationType = KeyType.LINEAR_KEY, NumRotationKeys = 2,
                     QuaternionKeys = new List<QuatKey<Quaternion>> { new() { Time = 0, Value = Raw(held) }, new() { Time = 1, Value = Raw(held) } },
                     Translations = VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 100, 0)), (1f, new Vector3(0, 200, 0))), Scales = NoKeys(),
-                });
+                }, stop);
             var node = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N1");
             int ni = f.Blocks.IndexOf(node);
             var psys = new NiParticleSystem { Name = new NiStringRef("Sparks"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), WorldSpace = false };
@@ -2731,11 +2740,11 @@ static partial class MotionProof
             psys.NumModifiers = (uint)psys.Modifiers.Count;
             return Save(f, "S8-5 a system held at a turn");
         }
-        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) HeldTurnReach(byte[] nif, float px, float py, float pz = 0)
+        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) HeldTurnReach(byte[] nif, float px, float py, float pz = 0, float half = 0.5f)
         {
             var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f, null, new ReachOptions(0.5, 4096, new ReachRules(Particles: true, Emitter: true)));
             var part = r.UncertifiedParts.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
-            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, pz - 0.5f), new Vec3(px + 0.5f, py + 0.5f, pz + 0.5f), false));
+            bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - half, py - half, pz - half), new Vec3(px + half, py + half, pz + half), false));
             return (meets, r, part?.Box, $"meets={meets}, status={r.Status}, reason={r.Reason}, particle part={(part is null ? "none" : HeldTurnBox(part.Box))}");
         }
         static string HeldTurnBox(Aabb b) => $"({F(b.Min.X)}, {F(b.Min.Y)}, {F(b.Min.Z)})..({F(b.Max.X)}, {F(b.Max.Y)}, {F(b.Max.Z)})";
@@ -2751,15 +2760,24 @@ static partial class MotionProof
             var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false), 300, 150);
             return (meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "450.5719299316406", detail);
         });
-        // 5b (control, green before and after): the same system with N1 STORED at the held 45 deg, so the stored axes are the
-        // system's own and the box is rightly laid along them: (|cos| + |sin|) x 500 = 707.10675 u/s^2 on model x and y, 500 on
-        // z, so 365.3385 on x and y and 258.3333 on z. Expected, literally: met, and the part's digits below, the same before
-        // and after (the fix must not make this box rotation-proof: its x would go to 3.1254 + sqrt(2 x 365.3385^2 + 258.3333^2)).
-        Case(check, "S8-5b control: the same system stored at the held 45 deg: the box stays along the stored axes, digits unchanged, the cube at (300, 150, 0) met", () =>
+        // 5b (S8-5's control): the same system with N1 STORED at the held 45 deg, so the stored axes are the system's own:
+        // (|cos| + |sin|) x 500 = 707.10675 u/s^2 on model x and y, 500 on z, so 365.3385 on x and y and 258.3333 on z along
+        // them. Until B5-4 the box was laid along them, (-368.4639587402344, -366.9012451171875, -261.45880126953125)..
+        // (368.4639587402344, 768.4639892578125, 261.45880126953125).
+        // Changed in chunk B5-4 (2026-12-12, with the coordinator's clearance): the box is laid along the stored axes only
+        // where the chain is PROVED to hold its stored rotation exactly, and this chain is not. Its direct controller keys
+        // the rotation, and the key reader's matrix for that quaternion is not the stored matrix number for number: the
+        // fixture stores cos 45 as 0.7071067094802856 (Matrix4x4.CreateFromQuaternion, single precision) and the reader
+        // gives 0.7071067690849304 (worked in double, then rounded), 5.960464477539063E-08 apart on the two diagonal
+        // elements (printed in the run s8\6e, diag3). So this system gets the rotation-proof form: the sphere of that box's
+        // corner, sqrt(2 x 365.3385^2 + 258.3333^2) = 577.6509, about the same origins (x to 3.1254: 580.7764).
+        // Expected, literally: met, and the part's digits below. The control "a chain proved held keeps its box along the
+        // stored axes" is now B5-4's (no rotation key), which pins the digits this case pinned.
+        Case(check, "S8-5b control: the same system stored at the held 45 deg: since B5-4 its rotation keys do not prove the stored rotation held, so the rotation-proof box (highest x 580.7764), the cube at (300, 150, 0) met", () =>
         {
             var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(true, false), 300, 150);
             return (meets && r.Status == "uncertified" && part is { } p
-                    && HeldTurnBox(p) == "(-368.4639587402344, -366.9012451171875, -261.45880126953125)..(368.4639587402344, 768.4639892578125, 261.45880126953125)", detail);
+                    && HeldTurnBox(p) == "(-580.7763671875, -579.2136840820312, -580.7763671875)..(580.7763671875, 980.7763671875, 580.7763671875)", detail);
         });
         // 5c: 5a with the NIF's own sequence in place of the direct controller (NifMotion.NodeSweep lists the key-time poses of
         // every kind of source alike, so a sequence reaches the same line of One2). The sequence keys the rotation only, so
@@ -2839,8 +2857,9 @@ static partial class MotionProof
         // arithmetic in single precision and typed before the first run.
         // dragRange (S8-6a-2): the drag's Range, its Range Falloff twice that; unlimited where not given
         // pullTurbulence (S8-6d): the Turbulence of the planar pull's own modifier (x 500 u/s^2 on each axis of the system's frame)
+        // pullStrength (S8-6f): the planar pull's Strength, 625 where not given
         static byte[] StillSparks(Vector3? pull = null, bool worldAligned = false, Vector3? drag = null, float turbulence = 0f, Vector3? collider = null,
-                                  float dragRange = float.MaxValue, float pullTurbulence = 0f)
+                                  float dragRange = float.MaxValue, float pullTurbulence = 0f, float pullStrength = 625f)
         {
             var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], [], n2Translation: collider));
             var node = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N1");
@@ -2855,7 +2874,7 @@ static partial class MotionProof
                                           InitialRadius = 0f, EmitterObject = new(ni) });
             if (pull is { } pa)
                 Add(new NiPSysGravityModifier { Name = new NiStringRef("Pull"), ForceType = NiflySharp.Enums.ForceType.FORCE_PLANAR, GravityObject = new(ri),
-                                                GravityAxis = pa, Strength = 625f, Turbulence = pullTurbulence, TurbulenceScale = 1f, WorldAligned = worldAligned });
+                                                GravityAxis = pa, Strength = pullStrength, Turbulence = pullTurbulence, TurbulenceScale = 1f, WorldAligned = worldAligned });
             if (turbulence > 0)
                 Add(new NiPSysGravityModifier { Name = new NiStringRef("Gravity"), ForceType = NiflySharp.Enums.ForceType.FORCE_SPHERICAL, Strength = 0f,
                                                 Turbulence = turbulence, TurbulenceScale = 1f, GravityObject = new(ni) });
@@ -2983,12 +3002,12 @@ static partial class MotionProof
         // becomes; the flag and its file reader are not run), and MeshReach.Meets; a made mesh, a typed box for the partner.
         // "Reached" is under the model's own reading, not seen in game. Literals: s8\6d\derive.py, independent arithmetic,
         // typed before the first run.
-        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) SettledReach(byte[] nif, float px, float py, float pz, Func<Aabb, IEnumerable<DropSupport>>? supports = null)
+        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) SettledReach(byte[] nif, float px, float py, float pz, Func<Aabb, IEnumerable<DropSupport>>? supports = null, float turnY = MathF.PI / 4)
         {
             string sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(nif)).ToLowerInvariant();
             var rules = new ReachRules(Particles: true, Emitter: true, ModelPath: "meshes\\t\\s86d.nif", Supports: supports,
                                        Gravity: new[] { new SettledGravity("meshes/t/s86d.nif", sha, Array.Empty<string>(), true, "S8-6d fixture") });
-            var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, MathF.PI / 4, 0), 1f, null, new ReachOptions(0.5, 4096, rules));
+            var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, turnY, 0), 1f, null, new ReachOptions(0.5, 4096, rules));
             var part = r.UncertifiedParts?.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
             bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, pz - 0.5f), new Vec3(px + 0.5f, py + 0.5f, pz + 0.5f), false));
             string settled = r.Labels.Any(l => l.StartsWith(MeshReach.SettledGravityLabelPrefix, StringComparison.Ordinal)) ? "settled" : "NOT settled";
@@ -3041,6 +3060,107 @@ static partial class MotionProof
                                                         _ => new[] { new DropSupport("LAND w 0,0", 1, true, false, Plate(2000, -600)) });
             return (meets && Settled(r) && part is { } p && F(p.Max.X) == "516.6666870117188"
                     && r.Labels.Any(l => l.Contains("support-plane term not applied", StringComparison.Ordinal) && l.Contains("a drag", StringComparison.Ordinal)), detail);
+        });
+
+        // ---- chunk S8-6e (review RS8-6d-1): the world-composed fold's apex cap beside turbulence, with no drag ----
+        // The cap sets the pull (read at its weakest, 1.0 x 625) against every other acceleration ALONG WORLD Z. The fold
+        // carried the largest push of the turbulence and the planar bombs on any one MODEL axis (500 here), and a turned
+        // placement puts world z off the model axes: the corner (+500, 0, +500) of the turbulence cube pushes 500 x 1.4142 =
+        // 707.1 u/s^2 up a world z turned 45 deg about y, 82.1 u/s^2 more than the pull. Fixture: 6d's system with NO drag,
+        // the pull carrying Turbulence 1. The particle (s8\6e\derive.py, by the update rule alone) is at world (0, 0, 39.68)
+        // at age 29/30 s and (0, 0, 42.42) at 1 s. Before: the top was 8.333333969116211 (625 - 500 = 125 net down, no climb,
+        // the drift term alone), so the partner, a cube of half 0.5 at (0, 0, 40), was never met. Now the cap's climb takes
+        // every other acceleration at its full length one way, sqrt(3) x 500 = 866.0254 (the length S8-6c uses; no direction
+        // exceeds it): (866.0254 - 625) x 1/2 + 866.0254 / 60 = 134.9465, under the pull-free box's own top (365.3).
+        // Expected, literally: met, and the part's top 134.94647216796875.
+        Case(check, "S8-6e a settled pull with turbulence and no drag, placed turned 45 deg about y: the apex cap reads the push along world z, not along a model axis (top 134.9465), a cube at (0, 0, 40) met, not never", () =>
+        {
+            var (meets, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, pullTurbulence: 1f), 0, 0, 40);
+            return (meets && Settled(r) && part is { } p && F(p.Max.Z) == "134.94647216796875", detail);
+        });
+        // 6e control (green before and after): the same system NOT turned. World z is model z, where the turbulence does push
+        // 500 at most: the fold that lies on a model axis is taken and its top stays 0 + 500 / 60. Expected, literally: the
+        // part's top 8.333333969116211, the same before and after.
+        Case(check, "S8-6e control: the same system not turned: world z is a model axis, the top stays 8.333333969116211, digits unchanged", () =>
+        {
+            var (_, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, pullTurbulence: 1f), 0, 0, 40, turnY: 0f);
+            return (Settled(r) && part is { } p && F(p.Max.Z) == "8.333333969116211", detail);
+        });
+
+        // ---- chunk S8-6f (review RS8-6d-2): a settled pull a hair off a model axis ----
+        // Where world -z lies within 0.0810 deg of a model axis (its part on that axis at least 1 - 1e-6), the fold that lies
+        // ON the axis is taken: the pull is laid on that axis alone, and its part on the two others, up to 0.00141 of it, was
+        // held by nothing. Fixture: 6d's system with the pull at Strength 6250 (10,000 u/s^2 at 1.6 x; fall length 5166.667)
+        // and the drag (Percentage 1) on model z, the axis of the fall, placed turned 0.07 deg about y (0.0012217305 rad;
+        // cos = 1 - 7.5e-7, so the on-axis fold is taken). World -z is (-0.0012217, 0, -1) in the model frame. The drag takes
+        // all the speed along model z each step, so the particle moves along model -x alone under the pull's part there
+        // (s8\6e\derive.py, by the update rule alone): world x -3.136 at age 21/30 s and -6.312 at 1 s with the pull read
+        // at 1.6 x 6250, -2.978 at 26/30 s and -3.945 at 1 s at 1.0 x. Before: the part held model x 0 (the emitter's point)
+        // and model z down to -488.889, placed: world x 0 .. 0.5973, so the partner, a cube of half 0.5 at (-3, 0, 0)
+        // (x -3.5 .. -2.5, clear of the fixture's own cube of half 1), was never met. Now each other model axis grows, on the
+        // side the pull's part points to, by that part (taken 1e-6 larger: the placement's rotation is single precision)
+        // times the fall length: model x down to -6.317439, placed -6.317435. Expected, literally: met, and the part's
+        // lowest world x within 0.0001 of -6.31743 (the placement's single-precision trig moves the last digits, as in
+        // K-SF4).
+        Case(check, "S8-6f a settled pull 0.07 deg off model z beside a drag on model z: the pull's part on model x is held (lowest world x -6.31743), a cube at (-3, 0, 0) met, not never", () =>
+        {
+            var (meets, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, drag: Vector3.UnitZ, pullStrength: 6250f), -3, 0, 0, turnY: 0.0012217305f);
+            return (meets && Settled(r) && part is { } p && Math.Abs(p.Min.X - -6.31743) < 0.0001, detail);
+        });
+        // 6f control (green before and after): the same system NOT turned. World -z is exactly model -z, the pull has no part
+        // on model x or y and nothing grows. Expected, literally: the part is x 0, y 0, z -488.888916015625 .. 0, the same
+        // before and after.
+        Case(check, "S8-6f control: the same system not turned: the pull lies exactly on model z, the part x 0, y 0, z -488.8889 .. 0, digits unchanged", () =>
+        {
+            var (_, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, drag: Vector3.UnitZ, pullStrength: 6250f), -3, 0, 0, turnY: 0f);
+            return (Settled(r) && part is { } p && p.Min.X == 0f && p.Max.X == 0f && p.Min.Y == 0f && p.Max.Y == 0f && F(p.Min.Z) == "-488.888916015625" && p.Max.Z == 0f, detail);
+        });
+
+        // ---- chunk B5-4 (an outside review, Codex batch 5, C43): the particle turn test ----
+        // The turbulence box of a system whose node moves is laid along the node's STORED axes unless the frame turns, and
+        // "turns" was read from the sampled rotations with a 1e-4 rad tolerance. Two ways that reads a turning frame as
+        // still, both on S8-5's system (a local-space point emitter at rest under N1, stored at identity, Turbulence 1: at
+        // most 500 x (1/2 + 1/60) = 258.3333 along each axis of the SYSTEM's frame), entered as S8-5 enters it
+        // (MeshReach.OfModel under the rules particles and emitter, and MeshReach.Meets; a made mesh, a typed partner).
+        // The rule now: the box is laid along the stored axes only where every source that drives a link of the chain
+        // PROVES it holds that link's stored rotation exactly (its own key data, number for number, no tolerance, no
+        // sampling); otherwise the rotation-proof form S8-5 and S8-5b built (the corner sphere, at least the drag-free
+        // length): radius 447.44647216796875, highest x one float step up, 447.4465026855469 (S8-5c's figure: the same
+        // system, nothing slides).
+        // 4a: a turn BETWEEN samples. A direct controller on N1 with quadratic Euler z keys (time, value) (0, 0), (2, 0),
+        // (128, 0), the tangent leaving the first +pi and arriving at the second -pi: z = pi u (1 - u), u = t / 2, so 45 deg
+        // at 1 s, and 0 at every sample time (the keys and the 64 steps of the 128 s span are all even). The partner, a cube
+        // of half 0.5 at (300, 0, 0), is (212.13, -212.13, 0) in the system's frame at 1 s: reached. Before: highest x
+        // 258.3333740234375, never. Expected, literally: the key reader gives 45 deg at 1 s, met, and the highest x
+        // 447.4465026855469.
+        Case(check, "B5-4a a system node that turns 45 deg between the sampled times (every sample at 0): the turbulence box is rotation-proof (highest x 447.4465), a cube at (300, 0, 0) met, not never", () =>
+        {
+            var z = FG(KeyType.QUADRATIC_KEY, FK(0, 0, bw: MathF.PI), FK(2, 0, fw: -MathF.PI), FK(128, 0));
+            float at1 = NifMotionKeys.EvalFloat(z, 1f);
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false, direct: Xyz(NoKeys(), NoKeys(), z), stop: 128f), 300, 0);
+            return (Math.Abs(at1 - Math.PI / 4) < 1e-6 && meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "447.4465026855469", $"z at 1 s={F(at1)} rad, {detail}");
+        });
+        // 4b: held 0.00009 rad from the stored rotation (linear Euler z keys of that one value), under the old tolerance.
+        // The partner, a cube of half 0.001 at (258.35, -220, 0), is (258.3302, -220.0233, 0) in the system's frame: reached.
+        // Before: highest x 258.3333740234375, 0.0157 u short of the partner's near face (258.349), never. Expected,
+        // literally: met, and the highest x 447.4465026855469.
+        Case(check, "B5-4b a system node held 0.00009 rad from its stored rotation: not read as holding it, the turbulence box is rotation-proof (highest x 447.4465), a cube of half 0.001 at (258.35, -220, 0) met, not never", () =>
+        {
+            var z = FG(KeyType.LINEAR_KEY, FK(0, 0.00009f), FK(1, 0.00009f));
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(false, false, direct: Xyz(NoKeys(), NoKeys(), z)), 258.35f, -220, half: 0.001f);
+            return (meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "447.4465026855469", detail);
+        });
+        // 4 control (green before and after): N1 STORED at 45 deg about z, and a direct controller with NO rotation key at
+        // all (translation keys only, y 100 -> 200): the chain holds its stored rotation by its own data, so the box stays
+        // along the stored axes. The system, the slide and the origins are S8-5b's control's, so the digits are too.
+        // Expected, literally: met, and the part's digits below, the same before and after.
+        Case(check, "B5-4 control: a system node stored at 45 deg that a controller slides with no rotation key: the box stays along the stored axes, digits unchanged, the cube at (300, 150, 0) met", () =>
+        {
+            var slide = new NiTransformData { RotationType = KeyType.LINEAR_KEY, NumRotationKeys = 0,
+                                              Translations = VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 100, 0)), (1f, new Vector3(0, 200, 0))), Scales = NoKeys() };
+            var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(true, false, direct: slide), 300, 150);
+            return (meets && r.Status == "uncertified" && part is { } p
+                    && HeldTurnBox(p) == "(-368.4639587402344, -366.9012451171875, -261.45880126953125)..(368.4639587402344, 768.4639892578125, 261.45880126953125)", detail);
         });
 
         // ---- chunk B5 (an outside review, Codex batch 5): faults reproduced in the direct-controller work ----
@@ -4165,6 +4285,111 @@ static partial class MotionProof
         {
             var r = Four(StoredOverlap(true, 2), Cube(6.5f, 0, 0, 1));
             return (r.Sources == "ctl:P, ctl:Q" && r.Contact.Decision == "cannot_tell" && r.Visible.Decision == "no_visible_at_samples", r.Detail);
+        });
+
+        // ---- B5f-1 (review RB5d-5): a mesh that is closed all round yet not a clean solid is not read as a plain surface ----
+        // The reviewer's fixture KC hold. "S", a cube of half 5 at the origin, hangs on the root and nothing moves it.
+        // "MBox", a cube of half 3 drawn at (6, 6, 0) (x 3..9, y 3..9, z -3..3), hangs on node M, which a direct controller
+        // holds where the file stores it (both keys at zero) on clock 0..1: one source, and in every pose MBox cuts S (they
+        // share x 3..5, y 3..5, z -3..3). So the first sample is two closed cubes that cut each other: every edge has its
+        // two triangles, yet it is not a valid solid. The region's solidity was read from that sample as "not solid", a
+        // plain surface with no inside, so containment was never asked. The partner, a cube of half 0.4 at (4, 4, 0)
+        // (3.6..4.4 in x and y), lies inside BOTH cubes, 0.6 u from the nearest faces (M's at x = 3 and y = 3, S's at x = 5
+        // and y = 5): no surface within any bound, and the answer was never by all the routes.
+        // Expected in 1a and 1c, literally: cannot_tell with the sentence typed below, by SweptGeometry.Contact,
+        // ContactVisible, MemberPredicates.Contact through MemberMotion.Decide (1a) and ContactBoth (1c). Before: never.
+        // Entered as B5d-1: the made NIF through MemberMotion.Read and Region, then the consumers; nothing stands in.
+        static byte[] CutCubes(Vector3 from)
+        {
+            var f = Bare(out var root);
+            root.Children.AddBlockRef(f.AddBlock(Shape("S", Cube(0, 0, 0, 5))));
+            var m = Under(f, root, "M");
+            m.Children.AddBlockRef(f.AddBlock(Shape("MBox", Cube(6, 6, 0, 3))));
+            DirectOn(f, m, Keys01(from, default));
+            return Save(f, "B5f cut cubes");
+        }
+        const string cutSentence = "This mesh has no open edge, yet its faces do not make a clean solid (parts of it cut through, touch or sit inside each other), "
+                                 + "so SkyWright cannot tell whether another object lies inside it; check the object in game";
+        Case(check, "B5f-1a a still cube and a held cube that cut each other, the partner inside both: cannot tell, with the sentence, by the region, by ContactVisible and by the member decision, not never", () =>
+        {
+            var nif = CutCubes(default); var partner = Cube(4, 4, 0, 0.4f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (r.Sources == "ctl:M" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == cutSentence
+                    && vis.Decision == "cannot_tell" && vis.Reason == cutSentence && r.Decide.Decision == "cannot_tell" && r.Decide.Reason == cutSentence, r.Detail);
+        });
+        // 1b (control, green before and after): the same mesh, the partner (half 0.5 at (30, -30, 0)) clear of the box of
+        // every pose (x -5..9, y -5..9, z -5..5). Expected, unchanged to the digit: never by the three, and a shared volume
+        // of [0, 0].
+        Case(check, "B5f-1b control: the same mesh, the partner clear of every pose's box: never by the region, by ContactVisible and by the member decision, unchanged", () =>
+        {
+            var nif = CutCubes(default); var partner = Cube(30, -30, 0, 0.5f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (r.Sources == "ctl:M" && !r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never"
+                    && r.Detail.Contains("volume=measured [0, 0],"), r.Detail);
+        });
+        // 1c. The two-member check: member B is "Small", the same cube of half 0.4 drawn at (4, 4, 0) on node N, which a
+        // direct controller holds where the file stores it. Expected: cannot_tell with the sentence. Before: never.
+        Case(check, "B5f-1c the same against a second member held inside both cubes: cannot tell, with the sentence, by the two-member check, not never", () =>
+        {
+            var nifA = CutCubes(default);
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Small", Cube(4, 4, 0, 0.4f))));
+            DirectOn(f, n, Keys01(default, default));
+            var nifB = Save(f, "B5f held inside");
+            var ma = MemberMotion.Read(nifA, null, null); var mb = MemberMotion.Read(nifB, null, null);
+            var d = SweptGeometry.ContactBoth(MemberMotion.Region(nifA, ma, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifA, ma.Motion, render, V0, V0, 1),
+                                              MemberMotion.Region(nifB, mb, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifB, mb.Motion, render, V0, V0, 1), null);
+            return (d.Decision == "cannot_tell" && d.Reason == cutSentence, $"{d.Decision} A={d.AnimationA}@{T(d.TimeA)} B={d.AnimationB}@{T(d.TimeB)} reason=[{d.Reason}]");
+        });
+
+        // ---- B5f-2 (review RB5d-3): a pose that is not a valid solid is asked piece by piece ----
+        // The reviewer's fixture KC slide: B5f-1's mesh, with M sliding from 54 u up in y (MBox at y 57..63) down to where
+        // the file stores it, over key time 0..1. The first sample is two cubes apart, a valid solid, so the region is read
+        // as solid; over the last 2 u of the slide MBox cuts S and the pose is not a valid solid. Since B5d-1 such a pose is
+        // unclear whenever the partner lies in its box, because ray parity over the whole pose misreads a point inside two
+        // closed parts. The partner here, a cube of half 0.5 at (7, -3, 0) (x 6.5..7.5, y -3.5..-2.5), lies in the box of
+        // the cutting poses (x -5..9, y -5..9) and OUTSIDE both cubes at every pose: 1.5 u from S (its face x = 5) and 5.5 u
+        // or more from MBox (its face y = 3 at the lowest). The true answer is never, and B5d-1 cost it.
+        // Expected in 2a, literally: never by SweptGeometry.Contact, by ContactVisible and by the member decision (each
+        // connected piece of the pose is a valid solid on its own and the partner is in neither). Before: cannot_tell,
+        // no_visible_at_samples, cannot_tell (Decide with its whole budget spent).
+        // Entered as B5f-1.
+        Case(check, "B5f-2a a cube that slides down to cut a still one, the partner in the cutting poses' box and outside both cubes: never by the region, by ContactVisible and by the member decision", () =>
+        {
+            var nif = CutCubes(new(0, 54, 0)); var partner = Cube(7, -3, 0, 0.5f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (r.Sources == "ctl:M" && r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never",
+                    r.Detail + $", evaluations={r.Decide.Evaluations}");
+        });
+        // 2b (control, green before and after): the same slide, the partner (half 0.5 at (30, -30, 0)) clear of every
+        // pose's box. Expected, unchanged: never by the three.
+        Case(check, "B5f-2b control: the same slide, the partner clear of every pose's box: never by the three, unchanged", () =>
+        {
+            var nif = CutCubes(new(0, 54, 0)); var partner = Cube(30, -30, 0, 0.5f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (r.Sources == "ctl:M" && r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never",
+                    r.Detail + $", evaluations={r.Decide.Evaluations}");
+        });
+        // 2c (control, green before and after; it guards the half of the rule that keeps a pose unclear): ONE piece that
+        // is not a valid solid. "PBox" (half 10, on P) and "QBox" (half 3, on Q, stored at (7, 7, 7)) are held apart on one
+        // clock, P at (100, 0, 0) and Q at (0, 100, 0), a valid solid at every key time. Where the file stores them QBox
+        // lies inside PBox with its corner (10, 10, 10) on PBox's corner, the same three numbers: the two cubes share that
+        // vertex position, so they are one connected piece, and it is not a valid solid. The partner (half 0.5 at
+        // (7, 7, 7)) is inside both cubes, 2.5 u from QBox's faces. Whole-pose parity reads it outside (two faces crossed);
+        // no piece is a valid solid to ask; the piece's box holds the partner. Expected, unchanged: cannot_tell by the
+        // region and by the member decision, no_visible_at_samples by ContactVisible.
+        Case(check, "B5f-2c control: a cube stored inside another with one corner on the other's, the partner inside both: cannot tell by the region and the member decision, unchanged", () =>
+        {
+            var f = Bare(out var root);
+            var p = Under(f, root, "P"); var q = Under(f, root, "Q", new(7, 7, 7));
+            p.Children.AddBlockRef(f.AddBlock(Shape("PBox", Cube(0, 0, 0, 10)))); q.Children.AddBlockRef(f.AddBlock(Shape("QBox", Cube(0, 0, 0, 3))));
+            DirectOn(f, p, Keys01(new(100, 0, 0), new(100, 0, 0)));
+            DirectOn(f, q, Keys01(new(0, 100, 0), new(0, 100, 0)));
+            var nif = Save(f, "B5f corner on corner"); var partner = Cube(7, 7, 7, 0.5f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (r.Sources == "ctl:P+Q" && r.Solid && r.Contact.Decision == "cannot_tell" && vis.Decision == "no_visible_at_samples" && r.Decide.Decision == "cannot_tell",
+                    r.Detail + $", evaluations={r.Decide.Evaluations}");
         });
     }
 

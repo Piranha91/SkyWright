@@ -27,6 +27,22 @@ public static partial class NifMotion
         return true;
     }
 
+    /// <summary>The rotation part of <see cref="ChainHoldsStored"/> (chunk B5-4): whether <paramref name="src"/> provably holds
+    /// the ROTATION of every link of <paramref name="links"/> it drives at exactly the link's stored rotation at every time
+    /// (MotionSource.HoldsRotationExactly; no tolerance, not sampled). The chain's model rotation is the product of its links'
+    /// rotations, so where every source that drives the chain proves this, the frame keeps its stored orientation however it
+    /// slides or scales.</summary>
+    static bool ChainHoldsRotation(MotionRig rig, MotionSource src, IReadOnlyList<NiflySharp.Blocks.NiAVObject> links)
+    {
+        foreach (var link in links)
+        {
+            var nm = link.Name?.String;
+            if (nm is null || !src.Nodes.Contains(nm)) continue;
+            if (!src.HoldsRotationExactly(nm, rig.Stored(link, false))) return false;
+        }
+        return true;
+    }
+
     /// <summary>The names of the nodes the motion reader's sources drive for this reading (the NIF's own sequences and controllers, or
     /// the behaviour graph's clips, sequences and reference poses): the one answer to "does a motion source drive this node". Null when
     /// the reading is refused (nothing is known).</summary>
@@ -38,8 +54,10 @@ public static partial class NifMotion
 
     /// <summary>NodeSweep (described at the top of this class); <c>Scale</c> bounds the size of the node's model scale over every source and every blend of them: the
     /// product over the chain's links of each link's largest scale (LinkReach S), or the stored scale where nothing moves the chain
-    /// (review RS6c-1).</summary>
-    public static (IReadOnlyList<(Matrix4x4 R, float S, Vector3 T)> Xf, double Widen, double SpeedEstimate, double Scale)? NodeSweep(byte[] nif, MotionModel model, Func<string, byte[]?>? read, string nodeName, double radius)
+    /// (review RS6c-1). <c>HoldsRotation</c> (chunk B5-4): every source that drives a link of the chain proves it holds that
+    /// link's stored rotation exactly (ChainHoldsRotation), so the node's frame provably keeps its stored orientation; false
+    /// wherever that is not proven (and under a graph's blends), whatever the sampled transforms show.</summary>
+    public static (IReadOnlyList<(Matrix4x4 R, float S, Vector3 T)> Xf, double Widen, double SpeedEstimate, double Scale, bool HoldsRotation)? NodeSweep(byte[] nif, MotionModel model, Func<string, byte[]?>? read, string nodeName, double radius)
     {
         if (model.Status == "refused") return null;
         var rig = RigOf(nif, model, read);
@@ -52,14 +70,14 @@ public static partial class NifMotion
         {
             // no source with keys drives the chain (a pose-only interpolator names it): the reader holds it at its stored pose
             var m0 = rig.Model(node, null, 0, false);
-            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S));
+            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S), true);
         }
         if (srcs.All(src => ChainHoldsStored(rig, src, links)))
         {
             // Part 3b round 2: every source driving the chain provably holds each link at exactly its stored local: the chain does
             // not move under any source or any blend of them (a blend of equal poses is that pose)
             var m0 = rig.Model(node, null, 0, false);
-            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S));
+            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S), true);
         }
         var reach = links.Select(l => LinkReach(rig, l)).ToList();
         // the node's model scale under any source or blend: a blend's scale on a link lies between its leaves', so at most the link's
@@ -76,7 +94,7 @@ public static partial class NifMotion
             if (why is not null || ob.IsEmpty) return null;
             var list = Enumerable.Range(0, 8).Select(k => (Matrix4x4.Identity, 1f, new Vector3((k & 1) == 0 ? ob.Min.X : ob.Max.X, (k & 2) == 0 ? ob.Min.Y : ob.Max.Y, (k & 4) == 0 ? ob.Min.Z : ob.Max.Z))).ToList();
             list.Add((Matrix4x4.CreateRotationZ(MathF.PI / 2), 1f, list[0].Item3));
-            return (list, 2 * radius, double.PositiveInfinity, scaleBound);
+            return (list, 2 * radius, double.PositiveInfinity, scaleBound, false);
         }
         var rho = new double[links.Count];
         double acc = radius;
@@ -119,6 +137,8 @@ public static partial class NifMotion
                 }
             }
         }
-        return (xfs, widen, speed, scaleBound);
+        // B5-4: the frame's orientation is known to stay the stored one only by the sources' own proof; the samples above
+        // cannot show it (a turn between two of them is in none)
+        return (xfs, widen, speed, scaleBound, srcs.All(src => ChainHoldsRotation(rig, src, links)));
     }
 }

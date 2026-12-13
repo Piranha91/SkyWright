@@ -31,15 +31,19 @@ public sealed record ParticleBound(string Status, string? Reason, string SystemN
 /// <summary>Part 3b round 2: what a settled system's region was built from, for the caller's support-plane term after placement:
 /// the model-frame direction of world -z, the speed bound, lifetime, half-size, the largest isotropic acceleration on an axis, gravity
 /// moving with it (x 1.6) and for a climb (x 1.0), the emitter volume (model frame), the lateral half-extent without the emitter, and
-/// the settled model axis (all lengths times the system's growth scale). <c>Drag</c> (S8-6d): a drag of Percentage above 0 acts on
+/// the settled model axis (all lengths times the system's growth scale). Where world -z lies off the model axes (Axis -1), AIso is
+/// every acceleration but the settled pull at its full length one way (S8-6e). <c>Drag</c> (S8-6d): a drag of Percentage above 0 acts on
 /// the system, whatever its range or switch; the caller's world-frame composition and the support-plane term read it.</summary>
 public sealed record SettledFold(Vector3 DownModel, double V, double T, double R, double AIso, double GWith, double GClimb, Aabb Emitter,
                                  double Lateral, int Axis, bool Drag = false);
 
 /// <summary>Part 3b (reach rule `emitter`): a named node's model transforms over the model's motion (every source's sample times)
 /// and a distance bounding how far a point within <c>radius</c> of the node origin moves between samples; null = the node does not
-/// move or cannot be sampled. <c>Scale</c> bounds the size of the node's model scale over the motion and every blend (S12).</summary>
-public delegate (IReadOnlyList<(System.Numerics.Matrix4x4 R, float S, System.Numerics.Vector3 T)> Xf, double Widen, double SpeedEstimate, double Scale)? NodeSweeper(string node, double radius);
+/// move or cannot be sampled. <c>Scale</c> bounds the size of the node's model scale over the motion and every blend (S12).
+/// <c>HoldsRotation</c> (B5-4): the motion's sources prove the node's frame keeps its stored orientation exactly at every time
+/// (NifMotion.NodeSweep); false wherever that is not proven. The one answer to "does this frame turn": the sampled transforms
+/// cannot give it (a turn between two samples is in none of them).</summary>
+public delegate (IReadOnlyList<(System.Numerics.Matrix4x4 R, float S, System.Numerics.Vector3 T)> Xf, double Widen, double SpeedEstimate, double Scale, bool HoldsRotation)? NodeSweeper(string node, double radius);
 
 /// <summary>One particle system's emitter extent (lane A, 2026-10-13): where particles are born, in the model frame at the stored pose.
 /// Refusal is set (and Box empty) only when the emitter cannot be read; Moving says a transform block drives its chain.</summary>
@@ -264,13 +268,6 @@ public static class ParticleReach
     static bool IsStored((System.Numerics.Matrix4x4 R, float S, Vector3 T) x, double scaleBound, NodeXf stored) =>
         x.S == stored.S && x.T == stored.T && x.R == stored.R && scaleBound == Math.Abs(stored.S);
 
-    static bool Turns(IReadOnlyList<(System.Numerics.Matrix4x4 R, float S, Vector3 T)> xf)
-    {
-        if (xf.Count == 0) return false;
-        var q0 = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(xf[0].R));
-        return xf.Any(x => HavokClip.AngleBetween(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(x.R)), q0) > 1e-4f);
-    }
-
     static ParticleBound One2(NifFile f, MotionRig rig, NiParticleSystem ps, HashSet<object> animated, NodeSweeper? sweep = null,
                               Func<string, Vector3?>? settledDown = null)
     {
@@ -296,9 +293,14 @@ public static class ParticleReach
             // S8-5 (review RS8-7-1): the stored rotation counts in the turn test. The turbulence box below is laid along the node's
             // STORED rotation (psR), and the sweep lists the poses a source gives only: a source of any kind (a controller, a
             // sequence, a clip, a reference pose) that holds the node at ONE rotation other than the stored one turned nothing
-            // in that list, and the box stayed along axes the system never has (258 u where 365 u is reached). The stored pose is
-            // listed last, so every pose is still compared with the first sampled one, as before, and the stored one as well
-            moving = true; turns |= Turns([.. sw.Xf, (stored.R, stored.S, stored.T)]);
+            // in that list, and the box stayed along axes the system never has (258 u where 365 u is reached).
+            // B5-4 (Codex batch 5, C43): and the sampled poses cannot show that a frame does NOT turn. A turn between two sample
+            // times is in none of them (quadratic keys of value 0 with tangents of +pi and -pi: 45 deg at 1 s, every sample at
+            // 0), and a compare with a tolerance passes a hold just under it (0.00009 rad: 0.023 u at 258 u). So the box is laid
+            // along the stored axes only where the sources that drive the chain PROVE they hold its stored rotation exactly
+            // (the sweep's HoldsRotation: each source's own key data, no tolerance); in every other case the frame is taken
+            // as turning. The emitter object's and the inherit object's sweeps below are read the same way
+            moving = true; turns |= !sw.HoldsRotation;
             // S12b (review RS12-7), S12c (RS12b-1): a born particle's offset from the system origin moves with the system's frame (a turn,
             // a scale change, or a translation back after the birth: the displacement then ranges over the difference of the travel with
             // itself); the model holds that only for an emitter fixed in that frame, so any moving frame checks the emitter objects.
@@ -496,7 +498,7 @@ public static class ParticleReach
                         if (sweep is null || sweep(o.Name?.String ?? "", 0) is not { } isw) return Refuse("inherit-velocity modifier: the inherit object moves");
                         if (!double.IsFinite(isw.SpeedEstimate)) return Refuse("inherit-velocity modifier: the inherit object moves under graph blends (no speed bound)");
                         inheritSpeed = Math.Max(inheritSpeed, (Math.Abs(iv.VelocityMultiplier) + Math.Abs(iv.VelocityVariation)) * isw.SpeedEstimate);
-                        moving = true; turns |= Turns(isw.Xf);
+                        moving = true; turns |= !isw.HoldsRotation;
                     }
                     break;
                 }
@@ -580,13 +582,30 @@ public static class ParticleReach
                 // 1.0 x the smallest (the side that does not understate either way)
                 double gWith = planar.Sum(p => p.A), drift = T * EulerStep / 2;
                 double[] ks = { kx, ky, kz }; float[] tb = { turbAxis.X, turbAxis.Y, turbAxis.Z };
+                // S8-6f (review RS8-6d-2): this branch is taken with world -z up to 0.081 deg off the model axis (its part on
+                // the axis at least 1 - 1e-6), and the pull then has a part of up to 0.00141 of itself on each other model
+                // axis, which nothing held (0.73 u of a 516.67 u fall; beside a drag along the fall, which leaves that part
+                // alone, the particle moves along it only). A drag here lies on a model axis and scales that one component
+                // of the velocity by a factor in [0, 1] each step, so the pull's share of the offset on model axis j keeps
+                // the sign of its part dn_j there and is at most |dn_j| x the drag-free fall length: each other axis grows by
+                // that on the side dn_j points to (dn is single precision: a part above 0 is taken 1e-6 larger; exactly 0
+                // stays 0, so a pull exactly on the axis keeps its box). A climb along the axis works against the pull's part
+                // ON the axis, |dn_ax| x the weaker pull, not the whole of it
+                double[] dc = { dn.X, dn.Y, dn.Z };
+                double fallLen = gWith * (half + drift);
                 var lo = new double[3]; var hi = new double[3];
                 for (int i = 0; i < 3; i++)
                 {
-                    if (i != ax) { double e = Axis(ks[i], 0, tb[i]); lo[i] = -e; hi[i] = e; continue; }
-                    var (mn, mx) = ParticleMotionReach.SettledAxis(v, T, r, aIso + tb[i], ks[i], gWith, climbG, (i == 0 ? dn.X : i == 1 ? dn.Y : dn.Z) < 0);
-                    lo[i] = mn - (aIso + tb[i] + ((i == 0 ? dn.X : i == 1 ? dn.Y : dn.Z) < 0 ? gWith : 0)) * drift;
-                    hi[i] = mx + (aIso + tb[i] + ((i == 0 ? dn.X : i == 1 ? dn.Y : dn.Z) > 0 ? gWith : 0)) * drift;
+                    if (i != ax)
+                    {
+                        double e = Axis(ks[i], 0, tb[i]);
+                        double side = dc[i] != 0 ? (Math.Abs(dc[i]) + 1e-6) * fallLen : 0;
+                        lo[i] = -e - (dc[i] < 0 ? side : 0); hi[i] = e + (dc[i] > 0 ? side : 0);
+                        continue;
+                    }
+                    var (mn, mx) = ParticleMotionReach.SettledAxis(v, T, r, aIso + tb[i], ks[i], gWith, climbG * Math.Abs(dc[i]), dc[i] < 0);
+                    lo[i] = mn - (aIso + tb[i] + (dc[i] < 0 ? gWith : 0)) * drift;
+                    hi[i] = mx + (aIso + tb[i] + (dc[i] > 0 ? gWith : 0)) * drift;
                 }
                 var sbox = new Aabb(new Vec3(Down(extent.Min.X + lo[0] * s), Down(extent.Min.Y + lo[1] * s), Down(extent.Min.Z + lo[2] * s)),
                                     new Vec3(Up(extent.Max.X + hi[0] * s), Up(extent.Max.Y + hi[1] * s), Up(extent.Max.Z + hi[2] * s)), false);
@@ -600,7 +619,12 @@ public static class ParticleReach
             double gx = Axis(kx, 0, turbAxis.X), gy = Axis(ky, 0, turbAxis.Y), gz = Axis(kz, 0, turbAxis.Z);
             double gW = planar.Sum(p => p.A);
             // Lateral here: the largest gravity-free growth on any axis (drag-reduced; the caller's small-scale compensation)
-            var gfold = new SettledFold(dn, v * s, T, r * s, (aIso + Math.Max(turbAxis.X, Math.Max(turbAxis.Y, turbAxis.Z))) * s, gW * s, climbG * s, extent, Math.Max(gx, Math.Max(gy, gz)) * s, -1, anyDrag);
+            // S8-6e (review RS8-6d-1): AIso here is what the caller's apex cap sets the pull against ALONG WORLD Z, which this
+            // branch has off the model axes. The largest push of the turbulence and the planar bombs on any one MODEL axis
+            // understates that: a corner of the turbulence cube pushes up to sqrt(3) A along a direction between the axes
+            // (500 x 1.4142 = 707 u/s^2 up a world z turned 45 deg about y, against a pull of 625: 42 u up where the cap read
+            // 8.33). So every such acceleration at its full length one way (the S8-6c length), which no direction exceeds
+            var gfold = new SettledFold(dn, v * s, T, r * s, (aIso + Math.Sqrt(3) * turbA + bombSum) * s, gW * s, climbG * s, extent, Math.Max(gx, Math.Max(gy, gz)) * s, -1, anyDrag);
             return new ParticleBound("modelled", null, name, Grown(gx, gy, gz), D, r, Assumed2, Fold: gfold);
         }
         if (moving)
@@ -789,7 +813,7 @@ static float Down(double x) { float g = (float)x; return g > x ? MathF.BitDecrem
             // S12: the frame's scale over the motion and its blends (the sampled transforms carry one scale each, 1 under blends)
             if (!double.IsFinite(sw.Scale)) return ScaleUnknown;
             sc = Math.Max(sc, sw.Scale);
-            turns |= Turns(sw.Xf);
+            turns |= !sw.HoldsRotation;
             var b = Aabb.Empty;
             foreach (var x in sw.Xf)
             {
