@@ -113,7 +113,11 @@ static partial class MotionProof
             var x = a.Samples[i]; var y = b.Samples[i];
             if (x.AnimationId != y.AnimationId || x.Time != y.Time) return $"sample {i}: Region {x.AnimationId}@{x.Time}, Build {y.AnimationId}@{y.Time}";
             if (x.Delta != y.Delta) return $"sample {i} ({x.AnimationId}@{x.Time}): delta Region {x.Delta:R}, Build {y.Delta:R}";
-            if (x.Origin is not null || y.Origin is not null) return $"sample {i}: origin Region {x.Origin}, Build {y.Origin}";
+            bool last = i == a.Samples.Count - 1;
+            if ((x.AnimationId == "stored") != last || (y.AnimationId == "stored") != last ||
+                x.Origin != (last ? "rest" : null) || x.Origin != y.Origin ||
+                x.Label != (last ? SweptGeometry.SequenceRestLabel : null) || x.Label != y.Label)
+                return $"sample {i}: origin Region {x.Origin}, Build {y.Origin}";
             if (!(x.Tags ?? Array.Empty<string>()).SequenceEqual(y.Tags ?? Array.Empty<string>()) || (x.Tags is null) != (y.Tags is null)) return $"sample {i}: tags differ";
             if (!x.Soup.Vertices.SequenceEqual(y.Soup.Vertices) || !x.Soup.Indices.SequenceEqual(y.Soup.Indices)) return $"sample {i} ({x.AnimationId}@{x.Time}): soup differs";
         }

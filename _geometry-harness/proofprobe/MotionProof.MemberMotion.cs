@@ -716,13 +716,15 @@ static partial class MotionProof
             return (d.Status == "refused" && (d.Reason ?? "").Contains("motion region did not converge in budget (width ") && c.Status == "built" && c.Converged,
                     $"K-M1 at 64: {d.Status} {d.Reason} conv {d.Converged} | K-M12: {c.Status} conv {c.Converged}");
         });
-        Case(check, "K-M13b regression guard (holds on the base): a clip-only region's samples carry no origin, and a serialised sample has no Origin key (rejects Origin written for clip samples, which changes default output)", () =>
+        Case(check, "K-M13b only the conditional rest sample carries an origin, and serialized clips omit Origin", () =>
         {
             var nif = KM12();
             var m = MemberMotion.Read(nif, null, Mstt);
             var reg = MemberMotion.Region(nif, m, VolumeGeometry.Render, new MemberSweep(), null);
             var json = JsonSerializer.Serialize(reg.Samples[0] with { Soup = new TriangleSoup(Array.Empty<Vector3>(), Array.Empty<int>()) });
-            return (reg.Status == "built" && reg.Samples.All(s => s.Origin is null) && !json.Contains("Origin"), $"{reg.Status} {reg.Samples.Count} samples; {json}");
+            return (reg.Status == "built" && reg.Samples.Count == 258 && reg.Samples.Take(257).All(s => s.Origin is null)
+                    && reg.Samples[^1] is { AnimationId: "stored", Origin: "rest", Time: 0, Delta: 0, Label: SweptGeometry.SequenceRestLabel }
+                    && !json.Contains("Origin"), $"{reg.Status} {reg.Samples.Count} samples; {json}");
         });
     }
 }

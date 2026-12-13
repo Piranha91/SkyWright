@@ -171,19 +171,26 @@ static partial class MotionProof
             ("Tilt", Xyz(FG(KeyType.LINEAR_KEY, FK(0, 0), FK(1, Pi / 3)), NoKeys(), NoKeys())),
             ("Roll", Xyz(NoKeys(), FG(KeyType.LINEAR_KEY, FK(0, 0), FK(1, -Pi / 4)), NoKeys())),
         ]);
-        Case(check, "reach memory R3: three converging clips — whole Build = per-clip Builds concatenated (ids, times, deltas, vertex bits); reach box = union of per-clip oracles", () =>
+        Case(check, "reach memory R3: three converging clips share one conditional rest, with identical vertex bits and reach union", () =>
         {
             var model = NifMotion.Read(three, null);
             var whole = SweptGeometry.Build(three, model, null, VolumeGeometry.Render, new MotionOptions(0.5, 4096), null);
-            var ids = whole.Samples.Select(s => s.AnimationId).Distinct().ToList();   // the whole sweep's own clip order
+            var ids = whole.Samples.Where(s => s.AnimationId != "stored").Select(s => s.AnimationId).Distinct().ToList();   // the whole sweep's own clip order
             bool sameSet = ids.OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(model.Animations.Select(a => a.Id).OrderBy(x => x, StringComparer.Ordinal));
             var parts = ids.Select(id => SweptGeometry.Build(three, model, [id], VolumeGeometry.Render, new MotionOptions(0.5, 4096), null)).ToList();
-            var cat = parts.SelectMany(p => p.Samples).ToList();
+            // Rest is per region. Verify every copy, then append it just once.
+            var rest = whole.Samples[^1];
+            bool shared = rest is { AnimationId: "stored", Time: 0, Delta: 0, Origin: "rest", Label: SweptGeometry.SequenceRestLabel }
+                && whole.Samples.Count(s => s.AnimationId == "stored") == 1
+                && parts.All(p => p.Samples.Count(s => s.AnimationId == "stored") == 1
+                    && p.Samples[^1] is { AnimationId: "stored", Time: 0, Delta: 0, Origin: "rest", Label: SweptGeometry.SequenceRestLabel }
+                    && TopologySoup(rest.Soup, p.Samples[^1].Soup));
+            var cat = parts.SelectMany(p => p.Samples.SkipLast(1)).Append(rest).ToList();
             bool samplesEqual = whole.Status == "built" && parts.All(p => p.Status == "built") && whole.Converged && parts.All(p => p.Converged)
                 && whole.Samples.Count == cat.Count && whole.Samples.Zip(cat).All(x => x.First.AnimationId == x.Second.AnimationId
                     && TopologyFloat(x.First.Time, x.Second.Time) && TopologyDouble(x.First.Delta, x.Second.Delta)
                     && TopologyVertices(x.First.Soup.Vertices, x.Second.Soup.Vertices) && x.First.Soup.Indices.SequenceEqual(x.Second.Soup.Indices));
-            bool refined = parts.All(p => p.Samples.Count > 2);
+            bool refined = shared && parts.All(p => p.Samples.Count > 3);
             var pos = new Vec3(500.25f, -12f, 7.5f); var rot = new Vec3(0.1f, 0.2f, -0.7f); float scale = 1.3f;
             var reach = MeshReach.OfModel(three, pos, rot, scale, null, new ReachOptions(0.5, 4096));
             var union = ids.Aggregate(Aabb.Empty, (acc, id) => acc.Union(Oracle(three, [id], 0.5, 4096, pos, rot, scale)));
