@@ -74,7 +74,7 @@ static partial class MotionProof
             var (predicate, why) = MemberPredicates.Contact(Cube(partnerX, 0, 0, 0.5f), null, true, render, new MemberCapture());
             if (predicate is null) return ("refused", why ?? "no predicate");
             double first = double.NaN;
-            MemberTest Recording(TriangleSoup soup, string[]? tags, double delta) { if (double.IsNaN(first)) first = delta; return predicate(soup, tags, delta); }
+            MemberTest Recording(TriangleSoup soup, string[]? tags, double delta, bool neverSolid) { if (double.IsNaN(first)) first = delta; return predicate(soup, tags, delta, neverSolid); }
             var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), Recording);
             return (d.Decision, $"verdict={d.Decision}, whole-clip bound={F(first)} u, evaluations={d.Evaluations}, time={d.Time}, width={F(d.Width)}, reason={d.Reason}");
         }
@@ -101,7 +101,7 @@ static partial class MotionProof
             var model = MemberMotion.Read(nif, null, null);
             double first = double.NaN;
             var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(),
-                (_, _, delta) => { if (double.IsNaN(first)) first = delta; return MemberTest.Clear(double.PositiveInfinity); });
+                (_, _, delta, _) => { if (double.IsNaN(first)) first = delta; return MemberTest.Clear(double.PositiveInfinity); });
             const double r = 101.00495037;   // the quad's farthest vertex (101, 0, 1)
             double boundDeg = (first - 1e-4 - 1e-6 * r) / r * 180 / Math.PI;
             Console.WriteLine($"   NOTE  S1-5 oscillation +-5 deg over 20 keys (record): whole-clip bound={F(first)} u = {boundDeg:0.###} deg; "
@@ -126,7 +126,7 @@ static partial class MotionProof
             if (model.Status != "moving") return (false, model.Reason ?? model.Status);
             double whole = 0;
             var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(),
-                (_, _, delta) => { whole = Math.Max(whole, delta); return MemberTest.Clear(double.PositiveInfinity); });
+                (_, _, delta, _) => { whole = Math.Max(whole, delta); return MemberTest.Clear(double.PositiveInfinity); });
             double r = Math.Sqrt(101.0 * 101.0 + 1), tenDeg = 10 * Math.PI / 180, margins = 1e-4 + 1e-6 * r;
             double lo = tenDeg * r + margins, hi = (tenDeg + 1.2e-6) * r + margins, rad = (whole - margins) / r;
             return (whole >= lo && whole <= hi,
@@ -3714,6 +3714,457 @@ static partial class MotionProof
             DirectOn(f, q, Keys01(new(100, 0, 0), new(100, 0, 0)), 2);
             var r = Four(Save(f, "B5b-5 cut by a still cube"), inQ);
             return (r.Sources == "ctl:P, ctl:Q" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == mixedSentence, r.Detail);
+        });
+
+        // ---- B5c-2 (review RB5b-1): a sequence beside a direct controller on overlapping nodes is refused ----
+        // The reviewer's fixture H1: a cube of half 2 on node N2, which sits under N1; both nodes stored at the origin. One
+        // source holds N1 at (50, 0, 0) and another holds N2 at (0, 50, 0). A direct controller runs from load, so whenever a
+        // sequence plays both act and the cube stands at (50, 50, 0): the partner, a cube of half 1 there, is buried in it.
+        // Each source was swept with the other's node where the file stores it (the cube at (50, 0, 0) or at (0, 50, 0)), so
+        // the joint pose was in no sample. Rule 2 refused that pair only when both sources were direct controllers.
+        // Entered as the cases above: the made NIF through MemberMotion.Read and Region, then SweptGeometry.Contact (Meet), or
+        // the four consumers (Four); nothing stands in for the reader.
+        static void Manager(NifFile f, NiNode root, params (string Name, (string Node, NiTransformData Keys)[] Drives)[] seqs)
+        {
+            int mtcIndex = f.AddBlock(new NiMultiTargetTransformController());
+            var mgr = new NiControllerManager();
+            int mgrIndex = f.AddBlock(mgr);
+            mgr.ControllerSequences ??= new();
+            foreach (var (name, drives) in seqs)
+            {
+                var seq = new NiControllerSequence { Name = new NiStringRef(name), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
+                seq.ControlledBlocks = drives.Select(d => new ControlledBlock
+                {
+                    NodeName = new NiStringRef(d.Node), ControllerType = new NiStringRef("NiTransformController"),
+                    Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(d.Keys)) })), Controller = new(mtcIndex),
+                }).ToList();
+                seq.NumControlledBlocks = (uint)seq.ControlledBlocks.Count;
+                mgr.ControllerSequences.AddBlockRef(f.AddBlock(seq));
+            }
+            mgr.NumControllerSequences = (uint)mgr.ControllerSequences.Count;
+            mgr.NextController = new(mtcIndex);
+            root.Controller = new(mgrIndex);
+        }
+        static NiTransformData HoldN1() => Keys01(new(50, 0, 0), new(50, 0, 0));
+        static NiTransformData HoldN2() => Keys01(new(0, 50, 0), new(0, 50, 0));
+        // n1By, n2By: "seq" (a sequence of one manager, "Move" on N1, "Lift" on N2) or a direct controller's stop time ("1", "2")
+        static byte[] ChainOfTwo(string n1By, string n2By)
+        {
+            var f = Bare(out var root);
+            var n1 = Under(f, root, "N1"); var n2 = Under(f, n1, "N2");
+            n2.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 2))));
+            var seqs = new List<(string, (string, NiTransformData)[])>();
+            if (n1By == "seq") seqs.Add(("Move", [("N1", HoldN1())])); else DirectOn(f, n1, HoldN1(), float.Parse(n1By, System.Globalization.CultureInfo.InvariantCulture));
+            if (n2By == "seq") seqs.Add(("Lift", [("N2", HoldN2())])); else DirectOn(f, n2, HoldN2(), float.Parse(n2By, System.Globalization.CultureInfo.InvariantCulture));
+            if (seqs.Count > 0) Manager(f, root, seqs.ToArray());
+            return Save(f, "B5c chain of two");
+        }
+        var atBoth = Cube(50, 50, 0, 1);
+        // 2a. N1 by the sequence "Move", N2 by a direct controller. Expected, literally: refused, with rule 2's sentence naming
+        // N2 under N1. Before: sources [seq:Move, ctl:N2], never.
+        Case(check, "B5c-2a a sequence on a node and a direct controller on a node under it: refused with the sentence naming both nodes, not never", () =>
+        {
+            var (d, detail) = Meet(ChainOfTwo("seq", "2"), atBoth);
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        // 2b. The other order: N1 by a direct controller, N2 by the sequence "Lift". Expected, literally: the same sentence.
+        // Before: sources [seq:Lift, ctl:N1], never.
+        Case(check, "B5c-2b a direct controller on a node and a sequence on a node under it: refused with the same sentence, not never", () =>
+        {
+            var (d, detail) = Meet(ChainOfTwo("2", "seq"), atBoth);
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        // 2c. The reviewer's fixture H3: ONE node N with a cube of half 2 at its local (20, 0, 0); a sequence "Turn" holds N
+        // turned 90 degrees about z, and a direct controller of N's own holds it moved to (0, 50, 0). The turn alone puts the
+        // cube at (0, 20, 0), the move alone at (20, 50, 0), both together at (0, 70, 0), where the partner (half 1) is: a pose
+        // in no sample. Whether the game applies both at once is not established, so the mesh is refused. Expected, literally:
+        // refused, "Node 'N' has two animations of its own, and the two animations do not keep step with each other, so
+        // SkyWright cannot tell which of their poses occur together; check the object in game". Before: never.
+        Case(check, "B5c-2c one node moved by a sequence and by a direct controller of its own: refused with the sentence naming the node, not never", () =>
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(20, 0, 0, 2))));
+            Manager(f, root, ("Turn", [("N", Xyz(NoKeys(), NoKeys(), FG(KeyType.LINEAR_KEY, FK(0, Pi / 2), FK(1, Pi / 2))))]));
+            DirectOn(f, n, Keys01(new(0, 50, 0), new(0, 50, 0)), 2);
+            var (d, detail) = Meet(Save(f, "B5c one node, two sources"), Cube(0, 70, 0, 1));
+            return (d.Decision == "refused" && d.Reason == "Node 'N' has two animations of its own, and the two animations do not keep step with each other, "
+                                                         + "so SkyWright cannot tell which of their poses occur together; check the object in game", detail);
+        });
+        // 2d (control, green before and after): both nodes by direct controllers on two clocks (0..1 and 0..2). Expected,
+        // unchanged: refused with the same sentence as 2a.
+        Case(check, "B5c-2d control: direct controllers on the two nodes with different lengths: refused with the sentence, unchanged", () =>
+        {
+            var (d, detail) = Meet(ChainOfTwo("1", "2"), atBoth);
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        // 2e (control, green before and after): both nodes by direct controllers on one clock. Expected, unchanged: one source
+        // "ctl:N1+N2", a witness on it at key time 0, and a shared volume holding 8 (the partner whole inside the cube).
+        Case(check, "B5c-2e control: direct controllers on the two nodes on one clock: one source, a witness, shared volume 8, unchanged", () =>
+        {
+            var r = Four(ChainOfTwo("1", "1"), atBoth);
+            return (r.Sources == "ctl:N1+N2" && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:N1+N2" && r.Contact.Time == 0f && Holds8(r.Volume), r.Detail);
+        });
+
+        // ---- B5c-3 (review RB5b-1, two sequences): sequences that move different nodes of one chain are refused ----
+        // A part a stopped sequence moved is not put back where the file stores it. So when one sequence has moved a node
+        // the next one does not drive, on one chain with a node the next one does move, the two poses stand together, and
+        // no sample holds them: each sequence is swept with every node it does not drive at its stored transform.
+        // 3a. The reviewer's H1 with two sequences: "Move" holds N1 at (50, 0, 0), "Lift" holds N2 (under N1) at (0, 50, 0).
+        // After Move has played, Lift puts the cube at (50, 50, 0), where the partner is. Expected, literally: refused, rule
+        // 2's sentence naming N2 under N1. Before: sources [seq:Move, seq:Lift], never.
+        Case(check, "B5c-3a two sequences, one on a node and one on a node under it: refused with the sentence naming both nodes, not never", () =>
+        {
+            var (d, detail) = Meet(ChainOfTwo("seq", "seq"), atBoth);
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        // nodes N1 and N2 under it with the cube of half 2 on N2, and a manager's sequences
+        static byte[] SequencedChain(params (string Name, (string Node, NiTransformData Keys)[] Drives)[] seqs)
+        {
+            var f = Bare(out var root);
+            var n1 = Under(f, root, "N1"); var n2 = Under(f, n1, "N2");
+            Under(f, root, "Side");
+            n2.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 2))));
+            Manager(f, root, seqs);
+            return Save(f, "B5c sequenced chain");
+        }
+        // 3b. The shape of the vanilla secret doors: "Open" drives N1 and N2 (N1 to (50, 0, 0), N2 to (0, 50, 0)), "Close"
+        // drives N1 only (to (100, 0, 0)). After Open, Close leaves N2 where Open put it: the cube at (100, 50, 0), a pose in
+        // no sample (Open's hold it at (50, 50, 0), Close's at (100, 0, 0)). The partner, half 1, is at (100, 50, 0).
+        // Expected, literally: refused, the same sentence. Before: sources [seq:Open, seq:Close], never.
+        Case(check, "B5c-3b a sequence on two nodes of a chain and one that moves only the upper: refused with the sentence, not never", () =>
+        {
+            var nif = SequencedChain(("Open", [("N1", HoldN1()), ("N2", HoldN2())]), ("Close", [("N1", Keys01(new(100, 0, 0), new(100, 0, 0)))]));
+            var (d, detail) = Meet(nif, Cube(100, 50, 0, 1));
+            return (d.Decision == "refused" && d.Reason == "Node 'N2' sits under node 'N1' in the mesh" + tail, detail);
+        });
+        // 3c (control, green before and after, the same digits in the detail): two sequences on ONE node set. "Open" holds N1
+        // at (50, 0, 0) and N2 at (0, 50, 0); "Shut" holds both where the file stores them. Each poses both nodes whole, so
+        // each pose the game shows is one sequence's own sample: alternatives. Expected, unchanged: sources [seq:Open,
+        // seq:Shut], 4 samples, solid, a witness on seq:Open at key time 0, no visible crossing, a shared volume [8, 8].
+        Case(check, "B5c-3c control: two sequences that drive the same two nodes: answered, a witness on seq:Open, shared volume [8, 8], unchanged", () =>
+        {
+            var r = Four(SequencedChain(("Open", [("N1", HoldN1()), ("N2", HoldN2())]), ("Shut", [("N1", Keys01(default, default)), ("N2", Keys01(default, default))])), atBoth);
+            return (r.Sources == "seq:Open, seq:Shut" && r.Samples == 4 && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "seq:Open" && r.Contact.Time == 0f
+                    && r.Visible.Decision == "no_visible_at_samples" && Holds8(r.Volume) && r.Detail.Contains("volume=measured [8, 8],"), r.Detail);
+        });
+        // 3d (control, green before and after): node sets that differ where nothing overlaps but a node BOTH drive. "One"
+        // drives N1 (to (50, 0, 0)) and the node "Side", which is on no chain with N1 and carries nothing; "Two" drives N1
+        // only (to (0, 50, 0)). The only node one of them alone drives, Side, shares no point with anything the other moves,
+        // and N1 is posed whole by whichever plays. Expected, unchanged: not refused, sources [seq:One, seq:Two], and the
+        // partner at One's own pose of the cube, (50, 0, 0), is a witness on seq:One at key time 0.
+        Case(check, "B5c-3d control: two sequences whose node sets differ only by a node on no chain with the other's: answered, a witness on seq:One, unchanged", () =>
+        {
+            var nif = SequencedChain(("One", [("N1", HoldN1()), ("Side", Keys01(default, default))]), ("Two", [("N1", Keys01(new(0, 50, 0), new(0, 50, 0)))]));
+            var r = Four(nif, Cube(50, 0, 0, 1));
+            return (r.Sources == "seq:One, seq:Two" && r.Contact.Decision == "witness" && r.Contact.AnimationId == "seq:One" && r.Contact.Time == 0f && Holds8(r.Volume), r.Detail);
+        });
+
+        // ---- B5d-1 (review RB5b5-1): a pose that is not a valid solid is unclear, never "outside" ----
+        // The reviewer's fixture FS: two closed cubes that overlap ONLY where the file stores them. "PBox" on node P, held
+        // at (100, 0, 0) on clock 0..1; "QBox" on node Q, held at (0, 100, 0) on clock 0..2 (one clock: 0..1). Overlapping:
+        // both of half 5, Q stored at x = 3. Nested: P of half 10, Q of half 3, both stored at the origin. Since B5b-5 the
+        // stored sample is the only one that holds a controller's part where the file stores it, and it holds every part:
+        // two closed parts that overlap, which is not a valid solid. Containment is read by ray parity, so a partner inside
+        // BOTH parts crossed an even number of faces and read outside: never, by the region and by the member decision
+        // (with one clock that was so before B5b-5 too). Entered as the cases above: the made NIF through MemberMotion.Read
+        // and Region, then SweptGeometry.Contact (Four); and MemberPredicates.Contact through MemberMotion.Decide.
+        static byte[] StoredOverlap(bool nested, float stopQ)
+        {
+            var f = Bare(out var root);
+            var p = Under(f, root, "P"); var q = Under(f, root, "Q", nested ? default : new(3, 0, 0));
+            p.Children.AddBlockRef(f.AddBlock(Shape("PBox", Cube(0, 0, 0, nested ? 10 : 5)))); q.Children.AddBlockRef(f.AddBlock(Shape("QBox", Cube(0, 0, 0, nested ? 3 : 5))));
+            DirectOn(f, p, Keys01(new(100, 0, 0), new(100, 0, 0)));
+            DirectOn(f, q, Keys01(new(0, 100, 0), new(0, 100, 0)), stopQ);
+            return Save(f, "B5d stored overlap");
+        }
+        (string Sources, bool Solid, SweptDecision Contact, MemberDecision Decide, string Detail) RegionAndDecide(byte[] nif, TriangleSoup partner)
+        {
+            var r = Four(nif, partner);
+            var (predicate, why) = MemberPredicates.Contact(partner, null, true, render, new MemberCapture());
+            if (predicate is null) throw new InvalidOperationException("predicate: " + why);
+            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
+            return (r.Sources, r.Solid, r.Contact, d, r.Detail + $" || decide={d.Decision} {d.Origin} {d.AnimationId}@{T(d.Time)}, reason={d.Reason}");
+        }
+        // Expected in 1a to 1c, literally: solid; Contact cannot_tell with "the partner lies within the swept region's outer
+        // bound and no sampled pose crosses it"; Decide cannot_tell with "a pose lies within the rounding bound of the
+        // partner and no pose crosses it". Why these two sentences and not a witness: the stored pose is now unclear, its
+        // box meets the partner's, and neither measure can make it a witness (the shared volume needs a valid solid; no
+        // surface crosses, and the buried area is measured only inside a validated closed solid). Before: never, never.
+        const string noPoseCrosses = "the partner lies within the swept region's outer bound and no sampled pose crosses it";
+        const string noPoseCrossesDecide = "a pose lies within the rounding bound of the partner and no pose crosses it";
+        static bool CannotTellBoth(SweptDecision c, MemberDecision d) =>
+            c.Decision == "cannot_tell" && c.Reason == noPoseCrosses && d.Decision == "cannot_tell" && d.Reason == noPoseCrossesDecide;
+        // 1a. Overlapping, two clocks; the partner, half 1 at (1.5, 0, 0), is inside both cubes where they are stored
+        // (P spans x -5..5, Q spans x -2..8).
+        Case(check, "B5d-1a two cubes that overlap only where stored, two clocks, the partner inside both: cannot tell by the region and by the member decision, not never", () =>
+        {
+            var r = RegionAndDecide(StoredOverlap(false, 2), Cube(1.5f, 0, 0, 1));
+            return (r.Sources == "ctl:P, ctl:Q" && r.Solid && CannotTellBoth(r.Contact, r.Decide), r.Detail);
+        });
+        // 1b. Nested, two clocks; the partner [-1, 1]^3 is inside both.
+        Case(check, "B5d-1b a cube stored inside another, two clocks, the partner inside both: cannot tell by the region and by the member decision, not never", () =>
+        {
+            var r = RegionAndDecide(StoredOverlap(true, 2), atOrigin);
+            return (r.Sources == "ctl:P, ctl:Q" && r.Solid && CannotTellBoth(r.Contact, r.Decide), r.Detail);
+        });
+        // 1c. Nested, ONE clock (the two controllers are one source, so every key-time sample holds both cubes held apart,
+        // a valid solid; the stored sample alone holds them nested). A fault older than B5b-5.
+        Case(check, "B5d-1c a cube stored inside another, one clock, the partner inside both: cannot tell by the region and by the member decision, not never", () =>
+        {
+            var r = RegionAndDecide(StoredOverlap(true, 1), atOrigin);
+            return (r.Sources == "ctl:P+Q" && r.Solid && CannotTellBoth(r.Contact, r.Decide), r.Detail);
+        });
+        // 1d (control, green before and after): nested, two clocks, the partner (half 1 at (6.5, 0, 0)) inside P only: ray
+        // parity already reads it inside (one face crossed), and no measure makes it a witness. Expected, unchanged: the
+        // same two sentences.
+        Case(check, "B5d-1d control: a cube stored inside another, the partner inside the outer cube only: cannot tell by both, unchanged", () =>
+        {
+            var r = RegionAndDecide(StoredOverlap(true, 2), Cube(6.5f, 0, 0, 1));
+            return (r.Sources == "ctl:P, ctl:Q" && r.Solid && CannotTellBoth(r.Contact, r.Decide), r.Detail);
+        });
+
+        // ---- B5d-2 (review RB5b5-4): the two-member check's held poses hold their own part only ----
+        // The reviewer's fixture BOTH. Member A is 5a's mesh (the cube on C, stored at the origin and held at (100, 0, 0)
+        // on clock 0..1; the far cube on D, on clock 0..2). Member B is "Small", a cube of half 1 on node N, which a direct
+        // controller slides from the origin to (0, -200, 0) over key time 0..1. The only pose of A that meets B is C's cube
+        // WHERE THE FILE STORES IT, which a direct controller may never show. A's held pose "ctl:D@end" was the whole
+        // mesh, C's cube where it is stored, so the check named a definite witness: "A rests at its held pose 'ctl:D@end'
+        // while B plays ctl:N". Entered through the real path: each made NIF through MemberMotion.Read and Region and
+        // SweptGeometry.HeldSoups, then SweptGeometry.ContactBoth; no placement stands in for contactprobe's.
+        // 2a. Expected, literally: cannot_tell, naming A's "stored" pose at 0 against B's "ctl:N" at 0, no held pose on
+        // either side, with the reason typed below. That answer is true: the two meet only if A's cube is ever at the
+        // origin, and whether a direct controller shows the stored pose is not established.
+        // 2b (control, green before and after): B against A's cube alone (StoredCube without the far cube: one source, so
+        // its held pose "ctl:C@end" is the whole mesh either way). Expected, unchanged: the same answer and reason.
+        SweptPairDecision MeetsLeaving(byte[] nifA)
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Small", Cube(0, 0, 0, 1))));
+            DirectOn(f, n, Keys01(default, new(0, -200, 0)));
+            var nifB = Save(f, "B5d leaves the origin");
+            var ma = MemberMotion.Read(nifA, null, null); var mb = MemberMotion.Read(nifB, null, null);
+            return SweptGeometry.ContactBoth(MemberMotion.Region(nifA, ma, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifA, ma.Motion, render, V0, V0, 1),
+                                             MemberMotion.Region(nifB, mb, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifB, mb.Motion, render, V0, V0, 1), null);
+        }
+        const string storedPair = "A stored@0 and B ctl:N@0 cross with both mid-animation; whether the game reaches this pair depends on how the two clocks start "
+                                + "(independent clocks: the files do not link the two references; a script or trigger can still couple them)";
+        static (bool Ok, string Detail) StoredPairOnly(SweptPairDecision d) =>
+            (d.Decision == "cannot_tell" && d.AnimationA == "stored" && d.TimeA == 0f && d.PoseA is null && d.AnimationB == "ctl:N" && d.TimeB == 0f && d.PoseB is null
+             && d.Reason == storedPair, $"{d.Decision} A={d.AnimationA}@{T(d.TimeA)} poseA={d.PoseA} B={d.AnimationB}@{T(d.TimeB)} poseB={d.PoseB} reason=[{d.Reason}]");
+        Case(check, "B5d-2a a member that meets the other only where a controller's cube is stored: cannot tell, naming the stored pose; no witness at a held pose of its other controller", () =>
+            StoredPairOnly(MeetsLeaving(StoredCube(far: true))));
+        Case(check, "B5d-2b control: the same against the cube alone: cannot tell, naming the stored pose, unchanged", () =>
+            StoredPairOnly(MeetsLeaving(StoredCube())));
+
+        // ---- B5d-3 (review RB5b5-3): solidity is read mesh-wide, so a mesh with a see-through shape gets the root fix too ----
+        // The reviewer's fixture ALPHA: 5a's mesh with the far cube drawn through an alpha property (blend and test on), so
+        // the render geometry is never read as a solid. The partner, a cube of half 1 at (10, 0, 0), crosses the face
+        // x = 10 of C's cube WHERE THE FILE STORES IT (C's controller holds it at x 90..110). B5b-5 kept whole samples for
+        // such a mesh, because solidity was read from one sample's tags and a sample without the far cube would have hidden
+        // its tag. So every ctl:D sample still held C's cube at the origin, and the witness was ctl:D at 0 with D's
+        // animation label: a key time of an animation that never comes near, resting on a pose a direct controller may
+        // never show. Entered as the cases above: the made NIF through MemberMotion.Read and Region, then
+        // SweptGeometry.Contact; and MemberPredicates.Contact through MemberMotion.Decide.
+        static byte[] StoredCubeBesideSeeThrough()
+        {
+            var f = Bare(out var root);
+            var c = Under(f, root, "C"); var d = Under(f, root, "D");
+            c.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 10))));
+            var far = Shape("Far", Cube(0, 300, 0, 1));
+            var ap = new NiAlphaProperty { Threshold = 0 };
+            ap.Flags.Value = 0x12ED;   // blend on, test on
+            far.AlphaPropertyRef = new NiBlockRef<NiAlphaProperty>(f.AddBlock(ap));
+            d.Children.AddBlockRef(f.AddBlock(far));
+            DirectOn(f, c, Keys01(new(100, 0, 0), new(100, 0, 0)));
+            DirectOn(f, d, Keys01(default, new(0, 0, 10)), 2);
+            return Save(f, "B5d stored cube beside a see-through cube");
+        }
+        (bool Solid, bool RestWitness, string Detail) AtStoredFace(byte[] nif)
+        {
+            var partner = Cube(10, 0, 0, 1);
+            var region = RegionOf(nif);
+            var c = SweptGeometry.Contact(region, partner, null, true);
+            var (predicate, why) = MemberPredicates.Contact(partner, null, true, render, new MemberCapture());
+            if (predicate is null) throw new InvalidOperationException("predicate: " + why);
+            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
+            bool rest = string.Join(", ", region.Animations.Select(a => a.Id)) == "ctl:C, ctl:D"
+                        && c.Decision == "witness" && c.AnimationId == "stored" && c.Time == 0f && c.Label == restLabel
+                        && d.Decision == "witness" && d.Origin == "rest" && d.AnimationId == "stored" && d.Time == 0f && d.Label == restLabel;
+            return (region.Solid, rest, $"sources=[{string.Join(", ", region.Animations.Select(a => a.Id))}], samples={region.Samples.Count}, solid={region.Solid}, "
+                                        + $"contact={c.Decision} {c.AnimationId}@{T(c.Time)} [{c.Label}] || decide={d.Decision} {d.Origin} {d.AnimationId}@{T(d.Time)} [{d.Label}]");
+        }
+        // 3a. Expected, literally: sources [ctl:C, ctl:D], NOT solid, a witness "stored" at time 0 with the rest label by
+        // the region, and a witness of origin rest on "stored" at 0 with the rest label by the member decision.
+        Case(check, "B5d-3a a stored cube beside a see-through cube on another clock, cut where it is stored: not solid, the labelled rest witness by the region and by the member decision", () =>
+        {
+            var r = AtStoredFace(StoredCubeBesideSeeThrough());
+            return (!r.Solid && r.RestWitness, r.Detail);
+        });
+        // 3b (control, green before and after, the same digits in the detail): 5a's opaque mesh against the same partner.
+        // Expected, unchanged: solid, and the same labelled rest witness by both.
+        Case(check, "B5d-3b control: the same with the far cube opaque: solid, the labelled rest witness by both, unchanged", () =>
+        {
+            var r = AtStoredFace(StoredCube(far: true));
+            return (r.Solid && r.RestWitness, r.Detail);
+        });
+
+        // ---- B5d-4 (review RB5b5-2, the half that is sound today): a sequence's samples leave out the direct controllers' parts ----
+        // 5a's mesh with ONE of the two sources a sequence of a manager: "Away" holds C at (100, 0, 0), or "Slide" lifts D
+        // 10 u; the other stays a direct controller (D's on clock 0..2). C and D are siblings, so nothing overlaps and the
+        // reader answers. With a sequence among the sources every sample was kept whole. The partner is [-1, 1]^3 at the
+        // origin, inside C's cube where the file STORES it only. Entered as the cases above (Four; MemberPredicates.Contact
+        // through MemberMotion.Decide).
+        static byte[] StoredCubeMixed(bool cSequence, bool dSequence)
+        {
+            var f = Bare(out var root);
+            var c = Under(f, root, "C"); var d = Under(f, root, "D");
+            c.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 10))));
+            d.Children.AddBlockRef(f.AddBlock(Shape("Far", Cube(0, 300, 0, 1))));
+            var away = Keys01(new(100, 0, 0), new(100, 0, 0)); var slide = Keys01(default, new(0, 0, 10));
+            if (cSequence) Manager(f, root, ("Away", [("C", away)])); else DirectOn(f, c, away);
+            if (dSequence) Manager(f, root, ("Slide", [("D", slide)])); else DirectOn(f, d, slide, 2);
+            return Save(f, "B5d a sequence beside a direct controller");
+        }
+        // 4a. The reviewer's SEQ-D: C by its direct controller, D by the sequence "Slide". Every seq:Slide sample held C's
+        // cube where the file stores it, which a direct controller may never show: the witness was seq:Slide at 0 and the
+        // shared volume a certain [8, 8]. A sequence's samples now leave out the shapes a direct controller moves; they
+        // are in that controller's samples and in the stored sample, whose label is true of them. Expected, literally:
+        // sources [seq:Slide, ctl:C], solid, a witness "stored" at 0 with the rest label, a shared volume with lower bound
+        // exactly 0 and upper bound holding 8, and by the member decision a witness of origin rest on "stored" with the
+        // rest label.
+        Case(check, "B5d-4a a direct controller's stored cube beside a sequence's far cube: the labelled rest witness and a shared volume [0, 8], not a pose of the sequence", () =>
+        {
+            var r = RegionAndDecide(StoredCubeMixed(false, true), atOrigin);
+            var vol = Four(StoredCubeMixed(false, true), atOrigin).Volume;
+            return (r.Sources == "seq:Slide, ctl:C" && r.Solid && r.Contact.Decision == "witness" && r.Contact.AnimationId == "stored" && r.Contact.Time == 0f && r.Contact.Label == restLabel
+                    && vol.Status == "measured" && vol.WithPartner is { } w && w.Lower == 0 && w.Upper >= 8 && w.Upper < 8.001
+                    && r.Decide.Decision == "witness" && r.Decide.Origin == "rest" && r.Decide.AnimationId == "stored" && r.Decide.Label == restLabel,
+                    r.Detail + $", labels=[{r.Contact.Label}]|[{r.Decide.Label}]");
+        });
+        // 4b. The reviewer's SEQ-C, the OTHER half: C by the sequence "Away", D by its direct controller. Every ctl:D sample
+        // holds C's cube where the file stores it, so the witness is ctl:D at 0 and the shared volume a certain [8, 8].
+        // Whether a sequence's part stands where the file stores it while the sequence is not playing is NOT ESTABLISHED
+        // in game (the owner is having it measured), so the direct controller's samples keep the sequence's part: taking
+        // it out needs a stored sample whose label is true of a sequence, and that label is the open question.
+        // 4b PINS THE ANSWER AS THE CODE GIVES IT TODAY; IT IS A KNOWN OPEN QUESTION, not a settled rule. When the
+        // measurement is in: if a sequence's part does rest at the stored pose, this answer stands and only its label wants
+        // a word for it; if it does not, whoever acts on it changes this expectation to what 4a answers (a labelled
+        // witness at the stored pose and a shared volume [0, 8]) or to never, as the measurement says, and never to a
+        // certain [8, 8]. Expected, unchanged by this chunk: sources [seq:Away, ctl:D], a witness on ctl:D at key time 0,
+        // a shared volume [8, 8], and by the member decision a witness of origin clip on ctl:D.
+        Case(check, "B5d-4b PIN OF A KNOWN OPEN QUESTION: a sequence's stored cube beside a direct controller: a witness on the controller at a key time and [8, 8], unchanged", () =>
+        {
+            var r = RegionAndDecide(StoredCubeMixed(true, false), atOrigin);
+            var vol = Four(StoredCubeMixed(true, false), atOrigin).Volume;
+            return (r.Sources == "seq:Away, ctl:D" && r.Contact.Decision == "witness" && r.Contact.AnimationId == "ctl:D" && r.Contact.Time == 0f
+                    && Holds8(vol) && r.Detail.Contains("volume=measured [8, 8],")
+                    && r.Decide.Decision == "witness" && r.Decide.Origin == "clip" && r.Decide.AnimationId == "ctl:D", r.Detail);
+        });
+
+        // ---- B5e-2 (review RB5c-1): two sequences on ONE node pose it whole only where neither leaves a channel open ----
+        // The reviewer's fixture R3: one node N with a cube of half 2 at its local (20, 0, 0). The sequence "Turn" keys only a
+        // rotation (90 degrees about z, quaternion keys), the sequence "Slide" keys only a translation (to (0, 50, 0)); Slide's
+        // key data has no rotation keys at all. Each interpolator's own value says what it does with the channels it has no
+        // keys for: UNSET (the float maximum the exporters write) means the sequence does not touch that channel, so the node
+        // keeps what the earlier sequence left. After Turn, Slide then puts the cube at (0, 70, 0): a pose in no sample (Turn's
+        // hold it at (0, 20, 0), Slide's at (20, 50, 0)). The partner, half 1, is at (0, 70, 0).
+        // Entered as the cases above: the made NIF through MemberMotion.Read and Region, then SweptGeometry.Contact (Meet), or
+        // the four consumers and the member decision (RegionAndDecide); nothing stands in for the reader.
+        // a manager's sequences whose blocks also give each interpolator's own value (Keys null: no key data at all)
+        static void ManagerOwn(NifFile f, NiNode root, params (string Name, (string Node, NiTransformData? Keys, NiQuatTransform Own)[] Drives)[] seqs)
+        {
+            int mtcIndex = f.AddBlock(new NiMultiTargetTransformController());
+            var mgr = new NiControllerManager();
+            int mgrIndex = f.AddBlock(mgr);
+            mgr.ControllerSequences ??= new();
+            foreach (var (name, drives) in seqs)
+            {
+                var seq = new NiControllerSequence { Name = new NiStringRef(name), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
+                seq.ControlledBlocks = drives.Select(d => new ControlledBlock
+                {
+                    NodeName = new NiStringRef(d.Node), ControllerType = new NiStringRef("NiTransformController"),
+                    Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(d.Keys is null ? -1 : f.AddBlock(d.Keys)), Transform = d.Own })), Controller = new(mtcIndex),
+                }).ToList();
+                seq.NumControlledBlocks = (uint)seq.ControlledBlocks.Count;
+                mgr.ControllerSequences.AddBlockRef(f.AddBlock(seq));
+            }
+            mgr.NumControllerSequences = (uint)mgr.ControllerSequences.Count;
+            mgr.NextController = new(mtcIndex);
+            root.Controller = new(mgrIndex);
+        }
+        // an interpolator's own value: every channel unset (the float maximum) but the ones given
+        static NiQuatTransform OwnValue(Vector3? t = null, Quaternion? r = null, float? s = null)
+        {
+            var o = UnsetTransform();
+            if (t is { } tv) o.Translation = tv;
+            if (r is { } rq) o.Rotation = Raw(rq);
+            if (s is { } sv) o.Scale = sv;
+            return o;
+        }
+        static byte[] TurnAndSlide(bool ownSet)
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(20, 0, 0, 2))));
+            var turn = KeyData(new FxKeys("N", 90, 90));   // quaternion keys only: no translation keys, no scale keys
+            var slide = new NiTransformData { RotationType = KeyType.LINEAR_KEY, NumRotationKeys = 0,
+                                              Translations = VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 50, 0)), (1f, new Vector3(0, 50, 0))), Scales = NoKeys() };
+            ManagerOwn(f, root, ("Turn", [("N", turn, ownSet ? OwnValue(t: Vector3.Zero, s: 1f) : OwnValue())]),
+                                ("Slide", [("N", slide, ownSet ? OwnValue(r: Quaternion.Identity, s: 1f) : OwnValue())]));
+            return Save(f, "B5e one node, two sequences");
+        }
+        // 2a. Own values unset. Expected, literally: refused, "Node 'N' has two animations of its own, and the two animations
+        // do not keep step with each other, so SkyWright cannot tell which of their poses occur together; check the object in
+        // game". Before: sources [seq:Turn, seq:Slide], never.
+        Case(check, "B5e-2a one node, a sequence that keys only its rotation and one that keys only its position, the other channel left unset: refused with the sentence naming the node, not never", () =>
+        {
+            var (d, detail) = Meet(TurnAndSlide(false), Cube(0, 70, 0, 1));
+            return (d.Decision == "refused" && d.Reason == "Node 'N' has two animations of its own, and the two animations do not keep step with each other, "
+                                                         + "so SkyWright cannot tell which of their poses occur together; check the object in game", detail);
+        });
+        // 2b (control, green before and after, the same text in the detail): the same mesh with each own value SET to the stored
+        // transform for the channels its sequence has no keys for (the vanilla shape). Slide then puts the rotation back, so
+        // the cube is never at (0, 70, 0): each pose the game shows is one sequence's own sample. Expected, unchanged: sources
+        // [seq:Turn, seq:Slide], 4 samples, solid, never by the region, a shared volume [0, 0], never by the member decision.
+        Case(check, "B5e-2b control: the same with each own value set to the stored transform: answered never by the region and by the member decision, shared volume [0, 0], unchanged", () =>
+        {
+            var r = RegionAndDecide(TurnAndSlide(true), Cube(0, 70, 0, 1));
+            return (r.Sources == "seq:Turn, seq:Slide" && r.Solid && r.Contact.Decision == "never" && r.Decide.Decision == "never"
+                    && r.Detail.Contains("samples=4, solid=True,") && r.Detail.Contains("volume=measured [0, 0],"), r.Detail);
+        });
+
+        // ---- B5e-4 (review RB5d-1): ContactVisible asks the same containment step as Contact and the member predicate ----
+        // B5d-1's three shapes (StoredOverlap: two closed cubes that overlap, or sit one inside the other, only where the
+        // file stores them; the partner inside both). Contact and Decide answer cannot_tell there since B5d-1, because the
+        // stored pose is not a valid solid and ray parity reads a point inside both cubes as outside. ContactVisible kept its
+        // own copy of the containment step without that question and still answered never. Expected in 4a to 4c, literally:
+        // ContactVisible "no_visible_at_samples" (the stored pose is unclear, is measured, and shows no visible crossing: the
+        // route's labelled reading that is not a never), beside Contact's cannot_tell. Before: never.
+        // Entered as B5d-1: the made NIF through MemberMotion.Read and Region, then SweptGeometry.ContactVisible with no alpha
+        // data (Four); nothing stands in for the reader.
+        Case(check, "B5e-4a two cubes that overlap only where stored, two clocks, the partner inside both: no visible crossing at the sampled poses by ContactVisible, not never", () =>
+        {
+            var r = Four(StoredOverlap(false, 2), Cube(1.5f, 0, 0, 1));
+            return (r.Sources == "ctl:P, ctl:Q" && r.Contact.Decision == "cannot_tell" && r.Visible.Decision == "no_visible_at_samples", r.Detail);
+        });
+        Case(check, "B5e-4b a cube stored inside another, two clocks, the partner inside both: no visible crossing at the sampled poses by ContactVisible, not never", () =>
+        {
+            var r = Four(StoredOverlap(true, 2), atOrigin);
+            return (r.Sources == "ctl:P, ctl:Q" && r.Contact.Decision == "cannot_tell" && r.Visible.Decision == "no_visible_at_samples", r.Detail);
+        });
+        Case(check, "B5e-4c a cube stored inside another, one clock, the partner inside both: no visible crossing at the sampled poses by ContactVisible, not never", () =>
+        {
+            var r = Four(StoredOverlap(true, 1), atOrigin);
+            return (r.Sources == "ctl:P+Q" && r.Contact.Decision == "cannot_tell" && r.Visible.Decision == "no_visible_at_samples", r.Detail);
+        });
+        // 4d (control, green before and after): nested, two clocks, the partner (half 1 at (6.5, 0, 0)) inside P only, which
+        // ray parity already reads inside. Expected, unchanged: ContactVisible "no_visible_at_samples".
+        Case(check, "B5e-4d control: a cube stored inside another, the partner inside the outer cube only: no visible crossing at the sampled poses by ContactVisible, unchanged", () =>
+        {
+            var r = Four(StoredOverlap(true, 2), Cube(6.5f, 0, 0, 1));
+            return (r.Sources == "ctl:P, ctl:Q" && r.Contact.Decision == "cannot_tell" && r.Visible.Decision == "no_visible_at_samples", r.Detail);
         });
     }
 

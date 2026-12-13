@@ -133,7 +133,31 @@ public static partial class SweptGeometry
     // not a pose of this animation; the volume's inner bound no longer counts it; and the mixed-pose rule of v23 reads the
     // samples as they now are, so two closed parts, one stored inside the other, are solid again (reviews RB5-3 and RB5-4;
     // chunk B5b-5).
-    public const string PolicyVersion = "swept_sampled_certified_v24";
+    // swept_sampled_certified_v25 (2026-12-12): no answer of the engine changes; contactprobe's record of a moving member
+    // against a still one (MotionReview, whose policy holds this string) now carries the witness's label, so a contact found
+    // only at a direct controller's stored pose no longer reads as a plain certain contact; a stored record without the
+    // field is not to be reused (review RB5b-2; chunk B5c-1).
+    // swept_sampled_certified_v26 (2026-12-12): in Contact's containment step a pose that is not a valid solid, with the
+    // partner in its box, is unclear instead of "outside" (ParityUnreadable): two closed parts that overlap where the file
+    // stores them, with the partner inside both, answer cannot_tell where they answered never (review RB5b5-1; chunk B5d-1).
+    // swept_sampled_certified_v27 (2026-12-12): a held pose the two-member check is given (HeldSoups) holds its source's own
+    // part where the region's samples do (OwnParts), so ContactBoth no longer names a witness "rests at its held pose" from
+    // another controller's part where the file stores it; that contact is found at the region's stored sample and answers
+    // cannot_tell (review RB5b5-4; chunk B5d-2). contactprobe's two-member policy string holds this one.
+    // swept_sampled_certified_v28 (2026-12-12): "never read as a solid" (the render geometry of a mesh with a drawn shape
+    // that is not opaque) is asked of the mesh (NeverSolid), not of the first sample's tags, so such a mesh's direct
+    // controllers swept apart also hold their own part only (OwnParts no longer leaves it out): a contact with another
+    // controller's part where the file stores it is the labelled rest witness there too (review RB5b5-3; chunk B5d-3).
+    // swept_sampled_certified_v29 (2026-12-12): with a sequence beside a direct controller among the sources swept apart,
+    // a sequence's samples leave out the shapes a direct controller moves (they are in that controller's samples and in the
+    // stored pose), so a contact with a direct controller's part where the file stores it is the labelled rest witness, not a
+    // pose of the sequence, and the volume's inner bound no longer counts it. A sequence's own part stays in the other
+    // sources' samples: what its stored pose means in game is not established (review RB5b5-2; chunk B5d-4).
+    // swept_sampled_certified_v30 (2026-12-12): ContactVisible asks the containment step of its one owner (PoseHolds), as
+    // Contact and the member predicate do, so a pose that is not a valid solid with the partner in its box is unclear there
+    // too and is measured: it answered never for a partner inside two closed parts that overlap where the file stores
+    // them, and now answers by the visible crossing at that pose (review RB5d-1; chunk B5e-4).
+    public const string PolicyVersion = "swept_sampled_certified_v30";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -320,9 +344,11 @@ public static partial class SweptGeometry
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         if (samples.Count == 0) return Refuse("no animation to sweep");
-        string? apart = SolidUnknown(NifMotion.RigOf(nif, model, read), anims, geometry, cancellationToken);
-        bool solid = apart is null && MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
-        if (geometry == VolumeGeometry.Render && solid && samples[0].Tags is { } tags && tags.Any(x => x != SurfaceMaterial.Opaque)) solid = false;
+        var rig = NifMotion.RigOf(nif, model, read);
+        string? apart = SolidUnknown(rig, anims, geometry, cancellationToken);
+        // a mesh with a drawn shape that is not opaque is never read as a solid: asked of the mesh (NeverSolid), not of one
+        // sample's tags, since a sample that is one source's own part need not hold that shape
+        bool solid = apart is null && !NeverSolid(rig, geometry) && MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
         return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid) { SolidUnknown = apart };
     }
 
@@ -361,11 +387,12 @@ public static partial class SweptGeometry
         // first pose), and that is one source's. Where one source's first sample is not a valid solid, the region would
         // read "not solid" by the order of its sources and containment would never be asked, though each part is a solid
         // where it really is. So when two or more of the sources move something and any one's first sample is not a valid
-        // solid, solidity cannot be told either. The sample is the one the region holds (OwnParts): with a sequence among
-        // the sources it still has the others' parts where the file stores them (a part stored inside another spoils it);
-        // with direct controllers alone it is the source's own part and the parts nothing moves (a part that cuts a still
-        // part spoils it; a part stored inside another no longer does). There the first sample may be that of a source that
-        // moves nothing (the still parts alone), so the rule is asked even when only one source moves something.
+        // solid, solidity cannot be told either. The sample is the one the region holds (OwnParts): it has a sequence's part
+        // where the file stores it (a sequence's part stored inside another spoils it), and of the direct controllers'
+        // parts only its own, with the parts nothing moves (a part that cuts a still part spoils it; a direct controller's
+        // part stored inside another no longer does). With a direct controller among the sources the first sample may be
+        // that of a source that moves nothing (the still parts alone), so the rule is then asked even when only one source
+        // moves something.
         var own = OwnParts(rig, apart, geometry);
         if (moving >= 2 || own.Count > 0)
         {
@@ -379,13 +406,16 @@ public static partial class SweptGeometry
     }
 
     /// <summary>Whether the geometry is never read as a solid: the render geometry of a mesh with a drawn shape that is not
-    /// opaque (Build's rule on a sample's tags, asked of the mesh).</summary>
+    /// opaque. THE ONE OWNER of that rule (review RB5b5-3; chunk B5d-3): Build and MemberMotion.Region set Solid false by
+    /// it, and MemberMotion.Decide gives it to the predicate (MemberPredicate's neverSolid). It is asked of the mesh, not
+    /// of a sample's tags, because a sample that is one source's own part (<see cref="OwnParts"/>) need not hold the
+    /// shape that is not opaque.</summary>
     internal static bool NeverSolid(MotionRig rig, VolumeGeometry geometry) =>
         geometry == VolumeGeometry.Render && rig.Shapes.Any(rs => !rs.Hidden && !rs.Particle && rs.Triangles.Count > 0 && rs.Tag != SurfaceMaterial.Opaque);
 
     /// <summary>THE SOURCES WHOSE SAMPLES HOLD THEIR OWN PART ONLY (reviews RB5-3 and RB5-4; chunk B5b-5): the sources swept
-    /// apart (<paramref name="apart"/>, from <see cref="SweptApart"/>) when every one of them is a direct controller and
-    /// the geometry can be read as a solid; empty otherwise. A sample of one of them used to hold the whole mesh, the other
+    /// apart (<paramref name="apart"/>, from <see cref="SweptApart"/>) when one of them is a direct controller; empty
+    /// otherwise. A sample of one of them used to hold the whole mesh, the other
     /// controllers' parts where the file stores them: a pose the game need not show beside it, read as a pose of this
     /// animation (a definite witness, a certified volume, the region's solidity). Now it holds the triangles of the shapes
     /// this source moves and of the shapes none of them moves (NifMotion.PoseWith's own; every vertex is still posed, so
@@ -393,12 +423,17 @@ public static partial class SweptGeometry
     /// this one, exactly where the file stores it, and the stored pose is a sample of every region with a direct controller
     /// (<see cref="Sample"/>, MemberMotion's rest cells); at its own poses it is in its own controller's samples. That
     /// stored sample is possible, not established (<see cref="Conditional"/>), which is what the left-out pose is.
-    /// NOT COVERED, so those samples stay whole, as they were: a sequence among the sources (the stored pose is not always
-    /// a sample, sequences add none, and its label speaks of direct controllers only); and a mesh never read as a solid
-    /// (<see cref="NeverSolid"/>: solidity is read from the first sample's tags, and a sample without another source's
-    /// shape would hide a shape that is not opaque from it).</summary>
+    /// A mesh never read as a solid (<see cref="NeverSolid"/>) is covered since chunk B5d-3: its solidity is read
+    /// mesh-wide, no longer from a sample's tags, so a sample without another source's shape hides nothing.
+    /// A SEQUENCE AMONG THE SOURCES (review RB5b5-2; chunk B5d-4): the list is every source swept apart whenever one of
+    /// them is a direct controller, and what a sample leaves out is only a shape a DIRECT CONTROLLER moves
+    /// (NifMotion.LeftOut). So a sequence's samples no longer hold a direct controller's part where the file stores it:
+    /// the stored sample is there (one of the sources is a direct controller) and its label is true of that part. NOT
+    /// COVERED, so it stays in every other source's samples as it was: a SEQUENCE's part. The stored sample's label
+    /// speaks of direct controllers only, two sequences have no stored sample at all, and what a sequence's stored pose
+    /// means in game is not established (pinned by proofprobe's case B5d-4b).</summary>
     internal static IReadOnlyList<MotionSource> OwnParts(MotionRig rig, IReadOnlyList<MotionSource> apart, VolumeGeometry geometry) =>
-        apart.Count > 0 && apart.All(s => s.Animation.Source == "nif-controller") && !NeverSolid(rig, geometry) ? apart : Array.Empty<MotionSource>();
+        apart.Any(s => s.Animation.Source == "nif-controller") ? apart : Array.Empty<MotionSource>();
 
     /// <summary>The second sentence of <see cref="SolidUnknown"/>: every part is closed, but a pose that mixes one source's
     /// keys with the others' stored parts is not a valid solid.</summary>
@@ -412,8 +447,13 @@ public static partial class SweptGeometry
     /// nothing in the files says a sequence's part is back at the stored pose while another source plays, or that two
     /// sequences never play together. So where parts differ, one source's samples hold another's part at a pose the game
     /// need not show beside it, and no sample holds the parts where they are together. Sources that all move the same part
-    /// are alternatives: each sample poses everything that moves, so none is listed. A behaviour graph's sources are one
-    /// graph's states, posed by MemberMotion's cells, and are not listed. Empty when nothing is swept apart.</summary>
+    /// are not listed: this guard is about a part another source leaves where the file stores it, and there is none. That
+    /// does not make them alternatives. They are alternatives only where each of them alone poses the part at every moment
+    /// (two sequences that drive the same nodes). A sequence beside a direct controller on overlapping nodes is not: both
+    /// act at once, their joint pose is in no sample, and the reader refuses the mesh before any region is built
+    /// (NifMotion.SequenceClash, rule 2; review RB5b-1, chunk B5c-2). So does it two sequences where a node only one of
+    /// them drives overlaps a node the other drives (chunk B5c-3). A behaviour graph's sources are one graph's
+    /// states, posed by MemberMotion's cells, and are not listed. Empty when nothing is swept apart.</summary>
     internal static IReadOnlyList<MotionSource> SweptApart(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry)
     {
         var own = new List<MotionSource>();
@@ -707,6 +747,51 @@ public static partial class SweptGeometry
         return false;
     }
 
+    /// <summary>WHETHER A POSE CANNOT BE READ BY RAY PARITY (review RB5b5-1; chunk B5d-1): the containment step's last
+    /// question, asked when no probe of the partner read inside the pose's surface. <see cref="MayContain"/> counts the
+    /// faces a ray crosses, which says "inside" only of a valid closed solid. Where two closed parts overlap (a part
+    /// stored inside another; the stored pose of parts their controllers hold apart, the only sample that holds them
+    /// together), a point inside both crosses an even number of faces and reads outside. So when a probe of the partner
+    /// lies in the pose's box (a piece outside the box is outside any solid in it) and the drawn pose is not a valid
+    /// solid, the pose is unclear, as <see cref="ContactBoth"/> already counts it. Asked of every pose, not of the stored
+    /// one alone: MemberPredicates.Contact is not told which pose it is given, a key-time pose that is not a valid solid
+    /// (a moving part that cuts a still one) reads wrongly in the same way, and the two callers must agree. It costs one
+    /// solid build per pose that reaches the step with the partner in its box, and turns a never into "cannot tell"
+    /// only.</summary>
+    internal static bool ParityUnreadable(TriangleSoup drawn, MeshIntersection.SweptBox box, Vector3[] partner, int[] probes, CancellationToken cancellationToken = default)
+    {
+        bool reaches = false;
+        foreach (int i in probes)
+        {
+            var p = partner[i];
+            if (p.X >= box.MinX && p.X <= box.MaxX && p.Y >= box.MinY && p.Y <= box.MaxY && p.Z >= box.MinZ && p.Z <= box.MaxZ) { reaches = true; break; }
+        }
+        return reaches && MeshIntersection.PrepareVolumeSolid(drawn, 50_000_000, cancellationToken).Solid is null;
+    }
+
+    /// <summary>THE CONTAINMENT STEP, its one owner (review RB5d-1; chunk B5e-4): whether a pose whose surface is nowhere
+    /// within its bound of the partner's may still hold the partner, or be held by it. Each connected piece is then wholly
+    /// inside or outside the other member, so one probe per piece is asked, both ways: the pose's pieces
+    /// (<paramref name="soup"/>, <paramref name="tags"/>; its drawn view <paramref name="sd"/>, prepared as
+    /// <paramref name="sMesh"/>, with the box <paramref name="sBox"/>) inside a solid partner (<paramref name="pd"/>,
+    /// prepared as <paramref name="pMesh"/>), then the partner's pieces inside a solid moving member, and last whether that
+    /// pose can be read by ray parity at all (<see cref="ParityUnreadable"/>). True makes the pose unclear, never a
+    /// witness by itself. <see cref="Contact"/>, <see cref="ContactVisible"/> and MemberPredicates.Contact all ask here;
+    /// ContactVisible had a copy without the last question and answered never inside two overlapping closed parts.</summary>
+    internal static bool PoseHolds(object pMesh, TriangleSoup pd, bool partnerIsSolid, TriangleSoup soup, string[]? tags, TriangleSoup sd, object sMesh,
+                                   MeshIntersection.SweptBox sBox, bool movingSolid, ComponentProbes probes, ref int[]? partnerProbes,
+                                   CancellationToken cancellationToken = default)
+    {
+        bool contained = partnerIsSolid && sd.Vertices.Length > 0 && MayContain(pMesh, soup.Vertices, probes.Of(soup, tags));
+        if (!contained && movingSolid && pd.Vertices.Length > 0)
+        {
+            partnerProbes ??= PiecesOf(pd).For(pd.Vertices);
+            // a pose that is not a valid solid cannot be read by parity: unclear, not outside (ParityUnreadable)
+            contained = MayContain(sMesh, pd.Vertices, partnerProbes) || ParityUnreadable(sd, sBox, pd.Vertices, partnerProbes, cancellationToken);
+        }
+        return contained;
+    }
+
     /// <summary>Witness / never / cannot_tell of a placed region against a placed partner (solid or open surface).</summary>
     public static SweptDecision Contact(SweptRegion moving, TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid,
                                         MotionOptions? options = null, CancellationToken cancellationToken = default)
@@ -733,11 +818,8 @@ public static partial class SweptGeometry
             if (!Overlap(sBox, pBox, s.Delta)) continue;
             var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
             if (sMesh is null || MeshIntersection.MeshesWithin(sMesh, pMesh, s.Delta)) { unclear.Add(s); continue; }
-            // no surface within delta: each component is wholly inside or outside the other; check containment both ways
-            bool contained = partnerIsSolid && sd.Vertices.Length > 0 && MayContain(pMesh, s.Soup.Vertices, probes.Of(s.Soup, s.Tags));
-            if (!contained && moving.Solid && pd.Vertices.Length > 0 && sMesh is not null)
-                contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= PiecesOf(pd).For(pd.Vertices));
-            if (contained) unclear.Add(s);
+            // no surface within delta: each component is wholly inside or outside the other; containment both ways (PoseHolds)
+            if (PoseHolds(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, sMesh, sBox, moving.Solid, probes, ref partnerProbes, cancellationToken)) unclear.Add(s);
         }
         if (unclear.Count == 0)
             return ApartAt(moving, pBox) is { } apart ? new("cannot_tell", apart, null, null, null, moving.MaxDelta, moving.Converged, null, null)

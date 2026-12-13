@@ -22,7 +22,7 @@ static partial class MotionProof
     {
         var pMesh = MeshIntersection.PrepareSurfaceMesh(partner, out var why) ?? throw new InvalidOperationException("partner: " + why);
         var pTags = Enumerable.Repeat(SurfaceMaterial.Opaque, partner.TriangleCount).ToArray();
-        return (soup, tags, delta) =>
+        return (soup, tags, delta, neverSolid) =>
         {
             double d = delta * (1 + 1e-9) + 1e-6;
             var sMesh = MeshIntersection.PrepareSurfaceMesh(soup, out _);
@@ -672,7 +672,7 @@ static partial class MotionProof
                 var pred = Touch(Cube(c.X, c.Y, 0, 1f)); bool open = false;
                 for (int k = 0; k <= 16; k++)
                 {
-                    var t = pred(NifMotion.Pose(nif, m0, "seq:Turn", k / 16f, VolumeGeometry.Render).Soup!, null, 50.71 * (Math.PI / 2) / 16);
+                    var t = pred(NifMotion.Pose(nif, m0, "seq:Turn", k / 16f, VolumeGeometry.Render).Soup!, null, 50.71 * (Math.PI / 2) / 16, false);
                     if (t.Kind == "crosses") return "witness";
                     if (t.Kind != "clear") open = true;
                 }

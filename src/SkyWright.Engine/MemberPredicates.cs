@@ -40,7 +40,7 @@ public static class MemberPredicates
         // the clear test reads the drawn view of both members (ShapeDrawing); the crossing measure keeps the whole soups
         var (pd, partnerIsSolidDrawn) = SweptGeometry.DrawnPartner(partner, partnerTags, partnerIsSolid);
         partnerIsSolid = partnerIsSolidDrawn;
-        if (pd.TriangleCount == 0) return ((_, _, _) => MemberTest.Clear(double.PositiveInfinity), null);
+        if (pd.TriangleCount == 0) return ((_, _, _, _) => MemberTest.Clear(double.PositiveInfinity), null);
         var pMesh = MeshIntersection.PrepareSurfaceMesh(pd, out var why);
         if (pMesh is null) return (null, "partner: " + why);
         var pBox = SpatialOverlap.SoupBounds(pd);
@@ -52,12 +52,13 @@ public static class MemberPredicates
         // (SweptGeometry.PosesBox; MemberTest.Clear's reached: MemberMotion.Decide's rule for a member whose solidity cannot be told)
         var all = new SweptGeometry.PosesBox();
         var partnerBox = SweptGeometry.Box(pBox);
-        return ((soup, tags, delta) =>
+        return ((soup, tags, delta, neverSolid) =>
         {
-            // the member's solidity is read once, from the first pose, as the swept region does (every pose has the same triangles,
-            // or is one source's own part of a mesh that is opaque throughout: SweptGeometry.OwnParts, SolidUnknown)
-            movingSolid ??= MeshIntersection.PrepareVolumeSolid(soup, 50_000_000, default).Solid is not null
-                            && !(geometry == VolumeGeometry.Render && tags is not null && tags.Any(x => x != SurfaceMaterial.Opaque));
+            // the member's solidity is read once, as the swept region does: never solid when the mesh says so (a drawn shape that
+            // is not opaque: SweptGeometry.NeverSolid, given by MemberMotion.Decide, since a pose that is one source's own part
+            // need not hold that shape), else from the first pose (every pose has the same triangles, or is one source's own
+            // part: SweptGeometry.OwnParts, SolidUnknown)
+            movingSolid ??= !neverSolid && MeshIntersection.PrepareVolumeSolid(soup, 50_000_000, default).Solid is not null;
             var (sd, _) = MeshSurface.Drawn(soup, tags);
             if (sd.TriangleCount == 0) return MemberTest.Clear(double.PositiveInfinity);
             var sBox = SpatialOverlap.SoupBounds(sd);
@@ -66,11 +67,10 @@ public static class MemberPredicates
             var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
             if (sMesh is not null && !MeshIntersection.MeshesWithin(sMesh, pMesh, delta))
             {
-                // no surface within the bound: each component is wholly inside or outside the other
-                bool contained = partnerIsSolid && sd.Vertices.Length > 0 && SweptGeometry.MayContain(pMesh, soup.Vertices, probes.Of(soup, tags));
-                if (!contained && movingSolid == true && pd.Vertices.Length > 0)
-                    contained = SweptGeometry.MayContain(sMesh, pd.Vertices, partnerProbes ??= SweptGeometry.PiecesOf(pd).For(pd.Vertices));
-                if (!contained) return MemberTest.Clear(Above(delta), reached);
+                // no surface within the bound: each component is wholly inside or outside the other; the containment step is
+                // asked of its one owner (SweptGeometry.PoseHolds): a pose that holds the partner, or cannot be read, is open
+                if (!SweptGeometry.PoseHolds(pMesh, pd, partnerIsSolid, soup, tags, sd, sMesh, SweptGeometry.Box(sBox), movingSolid == true, probes, ref partnerProbes))
+                    return MemberTest.Clear(Above(delta), reached);
             }
             if (!Overlap(sBox, pBox, 0)) return MemberTest.Open;
             if (movingSolid == true && partnerIsSolid)
@@ -101,7 +101,7 @@ public static class MemberPredicates
         double tol = 1e-6 * (1 + Math.Abs(anchor.X) + Math.Abs(anchor.Y) + Math.Abs(anchor.Z));
         var all = new SweptGeometry.PosesBox();
         var inside = AnchorMotion.InsideBox(anchor, body, exclude);
-        return (soup, tags, delta) =>
+        return (soup, tags, delta, _) =>
         {
             all.Add(SweptGeometry.Box(soup), delta);
             var r = MeshAnchor.Test(soup, tags, anchor, body, exclude);
@@ -122,7 +122,7 @@ public static class MemberPredicates
         double tol = 1e-6 * (1 + Math.Abs(box.Min.X) + Math.Abs(box.Min.Y) + Math.Abs(box.Min.Z) + Math.Abs(box.Max.X) + Math.Abs(box.Max.Y) + Math.Abs(box.Max.Z));
         static float Down(double v) { float f = (float)v; return f > v ? MathF.BitDecrement(f) : f; }
         static float Up(double v) { float f = (float)v; return f < v ? MathF.BitIncrement(f) : f; }
-        return (soup, tags, delta) =>
+        return (soup, tags, delta, _) =>
         {
             var hit = MeshSurfaceBox.BoxContact(soup, tags, box);
             if (hit.Reason is not null) { capture.Refusal ??= hit.Reason; return MemberTest.Open; }

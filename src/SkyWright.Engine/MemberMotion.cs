@@ -78,8 +78,10 @@ public sealed record MemberTest(string Kind, double Margin = 0, string? Note = n
 }
 
 /// <summary>The consumer's predicate: a posed, placed (world) soup with its per-triangle material tags and the certified
-/// bound on how far any of its points moves within the sample's cell.</summary>
-public delegate MemberTest MemberPredicate(TriangleSoup posedWorldSoup, string[]? tags, double delta);
+/// bound on how far any of its points moves within the sample's cell. <paramref name="neverSolid"/>: the member's geometry
+/// is never read as a solid (SweptGeometry.NeverSolid, asked of the mesh by MemberMotion.Decide; a pose that holds one
+/// source's own part need not show the shape that makes it so).</summary>
+public delegate MemberTest MemberPredicate(TriangleSoup posedWorldSoup, string[]? tags, double delta, bool neverSolid);
 
 /// <summary>DeltaTarget: the initial sampling's target bound; the decision loop refines below it wherever the partner keeps a
 /// cell open, until Budget posed evaluations are spent.</summary>
@@ -148,7 +150,21 @@ public static partial class MemberMotion
     // member_motion_v20 (2026-12-12): reads swept_sampled_certified_v20 (the stored pose of a direct controller's region
     // certifies no volume), and the region's stored-pose sample carries its label for every member without a rest pose of its
     // own, not only a clip-only one (Codex batch 5, C42; chunk B5-3).
-    public const string PolicyVersion = "member_motion_v20";
+    // member_motion_v21 (2026-12-12): reads swept_sampled_certified_v26: the contact predicate answers open, not clear, for
+    // a pose that is not a valid solid with the partner in its box, so Decide answers cannot_tell where it answered never
+    // (review RB5b5-1; chunk B5d-1). The step also covers B5b-5 (swept_sampled_certified_v24), which changed Decide's cells
+    // (a direct controller's pose holds its own part; a source that moves nothing gives no pose) without a step of this
+    // string, the only one overlapprobe's swept-proxy cache is keyed by (review RB5b5-6).
+    // member_motion_v22 (2026-12-12): reads swept_sampled_certified_v28: a mesh with a drawn shape that is not opaque is
+    // "never solid" by a mesh-wide reading (Region, and the contact predicate through Decide), and its direct controllers'
+    // poses hold their own part as an opaque mesh's do, so a contact with another controller's part where the file stores it
+    // is the labelled rest witness, not a key time of this animation (review RB5b5-3; chunk B5d-3).
+    // member_motion_v23 (2026-12-12): reads swept_sampled_certified_v29: a sequence's poses leave out the shapes a direct
+    // controller moves, so a contact with such a part where the file stores it is the labelled rest witness, not a pose of
+    // the sequence (review RB5b5-2; chunk B5d-4).
+    // member_motion_v24 (2026-12-12): reads nif_motion_v20: a mesh with two sequences on one node, one keying a channel the
+    // other neither keys nor sets, is refused where it was answered (review RB5c-1; chunk B5e-2).
+    public const string PolicyVersion = "member_motion_v24";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -349,6 +365,10 @@ public static partial class MemberMotion
     public static bool IsClipOnly(byte[] nif, MemberModel model, Func<string, byte[]?>? read = null) =>
         model.Status != "refused" && ClipOnly(ReadingOf(nif, model, read));
 
+    /// <summary>The mesh-wide rule for consumers testing an individual known pose with a MemberPredicate.</summary>
+    public static bool NeverSolid(byte[] nif, MemberModel model, VolumeGeometry geometry, Func<string, byte[]?>? read = null) =>
+        SweptGeometry.NeverSolid(ReadingOf(nif, model, read).Rig, geometry);
+
     /// <summary>The member's samples in model space (origin set on every sample that is not a clip sample).</summary>
     public static SweptRegion Region(byte[] nif, MemberModel model, VolumeGeometry geometry, MemberSweep? sweep = null,
                                      Func<string, byte[]?>? read = null, CancellationToken cancellationToken = default)
@@ -369,9 +389,11 @@ public static partial class MemberMotion
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         // parts swept apart on different clocks, one of them open on its own: solidity cannot be told (SweptGeometry.SolidUnknown)
-        string? apart = SweptGeometry.SolidUnknown(NifMotion.RigOf(nif, model.Motion, read), anims, geometry, cancellationToken);
-        bool solid = apart is null && MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
-        if (geometry == VolumeGeometry.Render && solid && samples[0].Tags is { } tags && tags.Any(x => x != SurfaceMaterial.Opaque)) solid = false;
+        var rig = NifMotion.RigOf(nif, model.Motion, read);
+        string? apart = SweptGeometry.SolidUnknown(rig, anims, geometry, cancellationToken);
+        // a mesh with a drawn shape that is not opaque is never read as a solid: asked of the mesh, not of one sample's tags
+        bool solid = apart is null && !SweptGeometry.NeverSolid(rig, geometry)
+                     && MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
         return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid) { SolidUnknown = apart };
     }
 
@@ -493,6 +515,7 @@ public static partial class MemberMotion
         bool budgetOut = false;
         string? poseRefusal = null;
         bool reached = false;   // a pose was cleared by its surfaces with the partner inside the box of the poses tested
+        bool neverSolid = SweptGeometry.NeverSolid(r.Rig, geometry);   // mesh-wide, as Region reads it
 
         MemberTest? Evaluate(MemberCell c, double d)
         {
@@ -501,7 +524,7 @@ public static partial class MemberMotion
             if (p.Status == "nothing") return null;   // OwnParts found no triangle on this clock.
             if (p.Status != "posed") { poseRefusal = $"{c.Describe()}: {p.Reason}"; return null; }
             evals++;
-            var t = predicate(SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale), p.Tags, d);
+            var t = predicate(SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale), p.Tags, d, neverSolid);
             if (t.Kind == "crosses" && c.RepRealized) { best = c; bestT = t; return null; }
             return t;
         }

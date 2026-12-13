@@ -195,6 +195,7 @@ internal static class MotionTrials
         }
 
         if (t.Control != "interior" || t.Fraction is <= 0 or >= 1) throw new InvalidDataException("Unknown control or fraction");
+        bool neverSolid = MemberMotion.NeverSolid(bytes, model, Render, read);
         // Select a triangle with a large excursion, then verify its actual contact at
         // the requested time and strict clearance at both ends of this clip.
         foreach (var clip in model.Motion.Animations.Where(a => a.End > a.Start && (t.Animation == null || t.Animation == a.Id)))
@@ -212,8 +213,8 @@ internal static class MotionTrials
             {
                 var center = Center(m.Soup, i);
                 var (pred, _) = MemberPredicates.Contact(Cube(center, t.Half), null, true, Render, new MemberCapture());
-                if (pred != null && pred(a.Soup, a.Tags, 0).Kind == "clear" && pred(b.Soup, b.Tags, 0).Kind == "clear"
-                    && pred(m.Soup, m.Tags, 0).Kind == "crosses")
+                if (pred != null && pred(a.Soup, a.Tags, 0, neverSolid).Kind == "clear" && pred(b.Soup, b.Tags, 0, neverSolid).Kind == "clear"
+                    && pred(m.Soup, m.Tags, 0, neverSolid).Kind == "crosses")
                     return Control(center, "witness", "verified intermediate pose, both clip endpoints clear", clip.Id, time);
             }
         }

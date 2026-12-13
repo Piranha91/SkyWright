@@ -45,11 +45,8 @@ public static partial class SweptGeometry
             if (!Overlap(sBox, pBox, s.Delta)) continue;
             var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
             if (sMesh is null || MeshIntersection.MeshesWithin(sMesh, pMesh, s.Delta)) { unclear.Add(s); continue; }
-            // one probe per connected piece, both ways (SweptGeometry.Contact's containment step)
-            bool contained = partnerIsSolid && sd.Vertices.Length > 0 && MayContain(pMesh, s.Soup.Vertices, probes.Of(s.Soup, s.Tags));
-            if (!contained && moving.Solid && pd.Vertices.Length > 0 && sMesh is not null)
-                contained = MayContain(sMesh, pd.Vertices, partnerProbes ??= PiecesOf(pd).For(pd.Vertices));
-            if (contained) unclear.Add(s);
+            // the containment step, asked of its one owner as SweptGeometry.Contact asks it (PoseHolds)
+            if (PoseHolds(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, sMesh, sBox, moving.Solid, probes, ref partnerProbes, cancellationToken)) unclear.Add(s);
         }
         // parts swept apart that may close into a solid around the partner in a pose no sample holds (SolidUnknown): not a never
         if (unclear.Count == 0) return ApartAt(moving, pBox) is { } apart ? new("cannot_tell", apart, null, null, null, 0, moving.MaxDelta, none) : new("never", null, null, null, null, 0, 0, none);

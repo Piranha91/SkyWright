@@ -166,7 +166,13 @@ public static class MeshReach
     // axes) beside a drag also holds the fall's length on world x and y, by the share the placement can turn onto each, and its top
     // is not capped at the apex beside another acceleration; the support-plane term is not applied beside a drag (review RS8-6-1,
     // chunk S8-6d).
-    public const string PolicyVersion = "reach_region_v41";
+    // reach_region_v42 (2026-12-12): a mesh the motion reader now refuses gets a refusal where it got a reach box: a sequence
+    // beside a direct controller on overlapping nodes (nif_motion_v18, chunk B5c-2) and two sequences that move different nodes
+    // of one chain (nif_motion_v19, chunk B5c-3; 8 vanilla meshes). Those two steps moved nif_motion only (review RB5c-2;
+    // chunk B5e-1).
+    // reach_region_v43 (2026-12-12): a mesh with two sequences on one node, one keying a channel the other neither keys nor
+    // sets, gets a refusal where it got a reach box (nif_motion_v20; review RB5c-1; chunk B5e-2).
+    public const string PolicyVersion = "reach_region_v43";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

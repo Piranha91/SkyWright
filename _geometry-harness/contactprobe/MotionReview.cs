@@ -406,7 +406,9 @@ static class MotionReview
             {
                 mode = "swept", policy = Policy, solidPolicy = SolidPolicy(true), member, animations = region.Animations.Select(a => a.Id).ToArray(), label = Labels(region.Animations),
                 decision = d.Decision, reason = d.Reason, delta = d.Decision == "cannot_tell" ? d.Width : placed.MaxDelta, converged = d.Converged,
-                time = d.Time, witnessAnimation = d.AnimationId, crossingLower = d.WitnessCrossingLower, volumeLower = d.WitnessVolumeLower,
+                // witnessLabel: the witness sample's own label, as the member-decision record writes it; for a contact found only
+                // at a direct controller's stored pose it says the pose is not established (review RB5b-2; chunk B5c-1)
+                time = d.Time, witnessAnimation = d.AnimationId, witnessLabel = d.Label, crossingLower = d.WitnessCrossingLower, volumeLower = d.WitnessVolumeLower,
                 crossingByTags = d.WitnessCrossingByTags,
                 samples = placed.Samples.Count, partnerSolid,
                 volume = v is null ? null : new { v.Status, v.Reason, intersection = v.WithPartner, v.Converged },
