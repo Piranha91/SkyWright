@@ -4560,6 +4560,33 @@ static partial class MotionProof
                                 ("Slide", [("N", slide, ownSet ? OwnValue(r: Quaternion.Identity, s: 1f) : OwnValue())]));
             return Save(f, "B5e one node, two sequences");
         }
+        // H4. One Open puts N at Z=100. The other turns N while leaving
+        // translation unset. Neither the file order nor the final dictionary
+        // entry establishes which of those poses the game can show.
+        foreach (string kind in new[] { "H4", "reversed", "empty second block" })
+            Case(check, "RCX5-1 refuse duplicate Open names, " + kind, () =>
+            {
+                var f = Bare(out var root);
+                var n = Under(f, root, "N");
+                n.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(20, 0, 0, 2))));
+                var up = OwnValue(new(0, 0, 100));
+                var turn = KeyData(new FxKeys("N", 90, 90));
+                if (kind == "reversed")
+                    ManagerOwn(f, root, ("Open", [("N", turn, OwnValue())]), ("Open", [("N", null, up)]));
+                else
+                    ManagerOwn(f, root, ("Open", [("N", null, up)]),
+                        ("Open", [("N", kind == "H4" ? turn : null, OwnValue())]));
+                var bytes = Save(f, "duplicate names");
+                const string why = "Two animations in this mesh are named 'Open', so give each a different name in NifSkope";
+                var m = MemberMotion.Read(bytes, null, null);
+                var region = MemberMotion.Region(bytes, m, render);
+                var checks = new[] { Cube(20, 0, 100, 1), Cube(0, 20, 100, 1), Cube(50000, 0, 0, 1) }
+                    .Select(cube => SweptGeometry.Contact(region, cube, null, true)).ToArray();
+                return (m.Status == "refused" && m.Reason == why && !m.Motion.HasRenderClockBound
+                    && checks.All(d => d.Decision == "refused" && d.Reason == why),
+                    $"{m.Status} {m.Reason} {string.Join(",", checks.Select(d => d.Decision))}");
+            });
+
         // A later sequence can retain a channel from an earlier one (T1).
         Case(check, "B5e-2a one node, a sequence that keys only its rotation and one that keys only its position, the other channel left unset: refused with the sentence naming the node, not never", () =>
         {

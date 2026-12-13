@@ -576,7 +576,8 @@ public static partial class NifMotion
     // v26: exclude the one-frame file pose of running loops.
     // v27: keep door parts that either load state leaves unwritten.
     // v28: limit the door load rule to a clamped Open and Close pair.
-    public const string PolicyVersion = "nif_motion_v28";
+    // v29: refuse duplicate animation names in meshes without a graph.
+    public const string PolicyVersion = "nif_motion_v29";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -893,6 +894,15 @@ public static partial class NifMotion
     static string? ReadNifAnimations(MotionRig rig, List<INiObject> blocks, Dictionary<string, NiAVObject> nodeByName, MotionPlacement? placement, string trigger, bool pathHull = false)
     {
         var sequences = blocks.OfType<NiControllerSequence>().ToArray();
+        // A later dictionary entry would silently discard one possible
+        // playback. Check names even when a sequence has no usable tracks.
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var seq in sequences)
+        {
+            string name = seq.Name?.String ?? "";
+            if (!names.Add(name))
+                return $"Two animations in this mesh are named '{name}', so give each a different name in NifSkope";
+        }
         // Only this pair has measured load poses. Different names can
         // make the same mesh load at the first entry in manager order.
         bool door = string.Equals(placement?.BaseRecordType, "DOOR", StringComparison.OrdinalIgnoreCase)
@@ -928,11 +938,7 @@ public static partial class NifMotion
                 src.Data[node] = kd;
                 src.Own[node] = ti.Transform;
             }
-            if (src.Data.Count > 0)
-            {
-                if (rig.Sources.ContainsKey(src.Animation.Id)) rig.IncompleteTracks = true;
-                rig.Sources[src.Animation.Id] = src;
-            }
+            if (src.Data.Count > 0) rig.Sources[src.Animation.Id] = src;
         }
         // the direct controllers, in file order; the ones read before a refusal still become sources, as they did
         var direct = new List<DirectController>();

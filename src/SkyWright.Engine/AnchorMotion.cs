@@ -27,7 +27,8 @@ public static class AnchorMotion
     // v5: exclude the one-frame file pose of running loops.
     // v6: keep door parts that either load state leaves unwritten.
     // v7: limit the door load rule to a clamped Open and Close pair.
-    public const string PolicyVersion = "anchor_body_swept_v7";
+    // v8: refuse duplicate animation names in meshes without a graph.
+    public const string PolicyVersion = "anchor_body_swept_v8";
 
     /// <summary>The body's box when standing inside a closed shape counts as meeting it (MeshAnchor's rule: the middle of the
     /// body's axis inside a closed component, and no half-space excluded): anchor ± radius in x and y, bottom to top in z.

@@ -172,7 +172,8 @@ public static partial class MemberMotion
     // v38: keep containment in closed pieces with cut-out faces.
     // v39: keep door parts that either load state leaves unwritten.
     // v40: limit the door load rule to a clamped Open and Close pair.
-    public const string PolicyVersion = "member_motion_v40";
+    // v41: refuse duplicate animation names in meshes without a graph.
+    public const string PolicyVersion = "member_motion_v41";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

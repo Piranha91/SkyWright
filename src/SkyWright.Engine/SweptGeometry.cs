@@ -182,7 +182,8 @@ public static partial class SweptGeometry
     // v44: keep containment in closed pieces with cut-out faces.
     // v45: keep door parts that either load state leaves unwritten.
     // v46: limit the door load rule to a clamped Open and Close pair.
-    public const string PolicyVersion = "swept_sampled_certified_v46";
+    // v47: refuse duplicate animation names in meshes without a graph.
+    public const string PolicyVersion = "swept_sampled_certified_v47";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
