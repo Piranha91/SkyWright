@@ -4362,14 +4362,19 @@ static partial class MotionProof
         // reader answers. With a sequence among the sources every sample was kept whole. The partner is [-1, 1]^3 at the
         // origin, inside C's cube where the file STORES it only. Entered as the cases above (Four; MemberPredicates.Contact
         // through MemberMotion.Decide).
-        static byte[] StoredCubeMixed(bool cSequence, bool dSequence)
+        static byte[] StoredCubeMixed(bool cSequence, bool dSequence, bool doorPair = false)
         {
             var f = Bare(out var root);
             var c = Under(f, root, "C"); var d = Under(f, root, "D");
             c.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 10))));
             d.Children.AddBlockRef(f.AddBlock(Shape("Far", Cube(0, 300, 0, 1))));
             var away = Keys01(new(100, 0, 0), new(100, 0, 0)); var slide = Keys01(default, new(0, 0, 10));
-            if (cSequence) Manager(f, root, ("Away", [("C", away)])); else DirectOn(f, c, away);
+            if (doorPair)
+            {
+                var fixedPose = OwnValue(new(100, 0, 0), Quaternion.Identity, 1);
+                ManagerOwn(f, root, ("Open", [("C", null, fixedPose)]), ("Close", [("C", null, fixedPose)]));
+            }
+            else if (cSequence) Manager(f, root, ("Away", [("C", away)])); else DirectOn(f, c, away);
             if (dSequence) Manager(f, root, ("Slide", [("D", slide)])); else DirectOn(f, d, slide, 2);
             return Save(f, "B5d a sequence beside a direct controller");
         }
@@ -4440,14 +4445,38 @@ static partial class MotionProof
         // put C back at the file origin, even in D's conditional rest sample.
         Case(check, "B5d-4b a door never shows the sequence's stored cube beside the direct controller", () =>
         {
-            var bytes = StoredCubeMixed(true, false);
+            var bytes = StoredCubeMixed(true, false, doorPair: true);
             var door = new MotionPlacement("DOOR", false);
             var r = RegionAndDecide(bytes, atOrigin, door);
             var h = SweptGeometry.HeldSoups(bytes, NifMotion.Read(bytes, null, door), render, V0, V0, 1);
-            return (r.Sources == "seq:Away, ctl:D" && r.Contact.Decision == "never" && r.Decide.Decision == "never"
+            return (r.Sources == "seq:Open, seq:Close, ctl:D" && r.Contact.Decision == "never" && r.Decide.Decision == "never"
                     && r.Detail.Contains("volume=measured [0, 0],") && h.Count > 0 &&
                     h.All(p => p.Soup.Indices.All(i => p.Soup.Vertices[i].X > 80 || p.Soup.Vertices[i].Y > 280)), r.Detail);
         });
+        foreach (string kind in new[] { "Away", "Swing", "Open alone", "Open and Close plus Swing" })
+            Case(check, $"RCX6-2 keep a conditional file pose for a door with {kind}", () =>
+            {
+                var bytes = kind == "Away" ? StoredCubeMixed(true, false) : OtherNames(kind);
+                var door = new MotionPlacement("DOOR", false);
+                var r = RegionAndDecide(bytes, atOrigin, door);
+                var vol = Four(bytes, atOrigin, door).Volume;
+                return (r.Contact.Decision == "witness" && r.Contact.AnimationId == "stored" && r.Contact.Label == sequenceRest
+                    && r.Decide.Decision == "witness" && r.Decide.Origin == "rest" && r.Decide.Label == sequenceRest
+                    && vol.WithPartner is { } w && w.Lower == 0 && w.Upper >= 8 && w.Upper < 8.001, r.Detail);
+            });
+        static byte[] OtherNames(string kind)
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 10))));
+            var own = OwnValue(r: Quaternion.Identity, s: 1);
+            NiTransformData Track() => Keys01(new(100, 0, 0), new(200, 0, 0));
+            if (kind == "Open and Close plus Swing")
+                ManagerOwn(f, root, ("Open", [("N", Track(), own)]), ("Close", [("N", Track(), own)]),
+                    ("Swing", [("N", Track(), own)]));
+            else ManagerOwn(f, root, (kind == "Swing" ? "Swing" : "Open", [("N", Track(), own)]));
+            return Save(f, "door with other animation names");
+        }
         foreach (string? record in new string?[] { null, "ACTI" })
             Case(check, $"M2 {record ?? "unknown"} keeps the sequence's stored cube as a conditional candidate", () =>
             {

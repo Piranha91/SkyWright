@@ -188,7 +188,8 @@ public static class MeshReach
     // v53: use measured load poses on doors and label other possible rest poses.
     // v54: exclude the one-frame file pose of running loops.
     // v55: keep door parts that either load state leaves unwritten.
-    public const string PolicyVersion = "reach_region_v55";
+    // v56: limit the door load rule to a clamped Open and Close pair.
+    public const string PolicyVersion = "reach_region_v56";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

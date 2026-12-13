@@ -575,7 +575,8 @@ public static partial class NifMotion
     // v25: use measured load poses on doors and label other possible rest poses.
     // v26: exclude the one-frame file pose of running loops.
     // v27: keep door parts that either load state leaves unwritten.
-    public const string PolicyVersion = "nif_motion_v27";
+    // v28: limit the door load rule to a clamped Open and Close pair.
+    public const string PolicyVersion = "nif_motion_v28";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -891,10 +892,15 @@ public static partial class NifMotion
 
     static string? ReadNifAnimations(MotionRig rig, List<INiObject> blocks, Dictionary<string, NiAVObject> nodeByName, MotionPlacement? placement, string trigger, bool pathHull = false)
     {
-        bool door = string.Equals(placement?.BaseRecordType, "DOOR", StringComparison.OrdinalIgnoreCase);
+        var sequences = blocks.OfType<NiControllerSequence>().ToArray();
+        // Only this pair has measured load poses. Different names can
+        // make the same mesh load at the first entry in manager order.
+        bool door = string.Equals(placement?.BaseRecordType, "DOOR", StringComparison.OrdinalIgnoreCase)
+            && sequences.Length == 2 && sequences.All(s => s.CycleType == CycleType.CYCLE_CLAMP)
+            && sequences.Any(s => s.Name?.String == "Open") && sequences.Any(s => s.Name?.String == "Close");
         var storedNodes = door ? new HashSet<string>(StringComparer.Ordinal) : null;
         var seqNodes = new HashSet<NiTimeController>(ReferenceEqualityComparer.Instance);
-        foreach (var seq in blocks.OfType<NiControllerSequence>())
+        foreach (var seq in sequences)
         {
             var src = new NifKeySource
             {
@@ -976,9 +982,11 @@ public static partial class NifMotion
         var close = rig.Sources.Values.FirstOrDefault(s => s.Animation.Source == "nif-sequence" && s.Animation.Name.Equals("Close", StringComparison.OrdinalIgnoreCase) && s.Animation.Cycle == "CYCLE_CLAMP");
         // T3 and D1. Either state can load. An untouched node or
         // channel can still be at its file value in one of those states.
-        if (storedNodes is not null && open is NifKeySource opening && close is NifKeySource closing)
-            foreach (string node in opening.Nodes.Concat(closing.Nodes))
-                if (!opening.WritesAll(node) || !closing.WritesAll(node)) storedNodes.Add(node);
+        if (storedNodes is not null)
+            foreach (var source in rig.Sources.Values.Where(s => s.Animation.Source == "nif-sequence"))
+                foreach (string node in source.Nodes)
+                    if (open is not NifKeySource opening || close is not NifKeySource closing
+                        || !opening.WritesAll(node) || !closing.WritesAll(node)) storedNodes.Add(node);
         // T3. A door loads with the appropriate animation's first key.
         // Keep both ends independently, even where start and end disagree.
         bool loadedOpen = door && placement!.IsOpenByDefault;

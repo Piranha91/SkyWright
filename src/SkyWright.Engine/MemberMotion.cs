@@ -171,7 +171,8 @@ public static partial class MemberMotion
     // v37: exclude the one-frame file pose of running loops.
     // v38: keep containment in closed pieces with cut-out faces.
     // v39: keep door parts that either load state leaves unwritten.
-    public const string PolicyVersion = "member_motion_v39";
+    // v40: limit the door load rule to a clamped Open and Close pair.
+    public const string PolicyVersion = "member_motion_v40";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
