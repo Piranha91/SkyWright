@@ -4134,6 +4134,38 @@ static partial class MotionProof
             return (r.Sources == "seq:Turn, seq:Slide" && r.Solid && r.Contact.Decision == "never" && r.Decide.Decision == "never"
                     && r.Detail.Contains("samples=4, solid=True,") && r.Detail.Contains("volume=measured [0, 0],"), r.Detail);
         });
+
+        // ---- B5e-4 (review RB5d-1): ContactVisible asks the same containment step as Contact and the member predicate ----
+        // B5d-1's three shapes (StoredOverlap: two closed cubes that overlap, or sit one inside the other, only where the
+        // file stores them; the partner inside both). Contact and Decide answer cannot_tell there since B5d-1, because the
+        // stored pose is not a valid solid and ray parity reads a point inside both cubes as outside. ContactVisible kept its
+        // own copy of the containment step without that question and still answered never. Expected in 4a to 4c, literally:
+        // ContactVisible "no_visible_at_samples" (the stored pose is unclear, is measured, and shows no visible crossing: the
+        // route's labelled reading that is not a never), beside Contact's cannot_tell. Before: never.
+        // Entered as B5d-1: the made NIF through MemberMotion.Read and Region, then SweptGeometry.ContactVisible with no alpha
+        // data (Four); nothing stands in for the reader.
+        Case(check, "B5e-4a two cubes that overlap only where stored, two clocks, the partner inside both: no visible crossing at the sampled poses by ContactVisible, not never", () =>
+        {
+            var r = Four(StoredOverlap(false, 2), Cube(1.5f, 0, 0, 1));
+            return (r.Sources == "ctl:P, ctl:Q" && r.Contact.Decision == "cannot_tell" && r.Visible.Decision == "no_visible_at_samples", r.Detail);
+        });
+        Case(check, "B5e-4b a cube stored inside another, two clocks, the partner inside both: no visible crossing at the sampled poses by ContactVisible, not never", () =>
+        {
+            var r = Four(StoredOverlap(true, 2), atOrigin);
+            return (r.Sources == "ctl:P, ctl:Q" && r.Contact.Decision == "cannot_tell" && r.Visible.Decision == "no_visible_at_samples", r.Detail);
+        });
+        Case(check, "B5e-4c a cube stored inside another, one clock, the partner inside both: no visible crossing at the sampled poses by ContactVisible, not never", () =>
+        {
+            var r = Four(StoredOverlap(true, 1), atOrigin);
+            return (r.Sources == "ctl:P+Q" && r.Contact.Decision == "cannot_tell" && r.Visible.Decision == "no_visible_at_samples", r.Detail);
+        });
+        // 4d (control, green before and after): nested, two clocks, the partner (half 1 at (6.5, 0, 0)) inside P only, which
+        // ray parity already reads inside. Expected, unchanged: ContactVisible "no_visible_at_samples".
+        Case(check, "B5e-4d control: a cube stored inside another, the partner inside the outer cube only: no visible crossing at the sampled poses by ContactVisible, unchanged", () =>
+        {
+            var r = Four(StoredOverlap(true, 2), Cube(6.5f, 0, 0, 1));
+            return (r.Sources == "ctl:P, ctl:Q" && r.Contact.Decision == "cannot_tell" && r.Visible.Decision == "no_visible_at_samples", r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

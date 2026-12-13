@@ -67,16 +67,10 @@ public static class MemberPredicates
             var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
             if (sMesh is not null && !MeshIntersection.MeshesWithin(sMesh, pMesh, delta))
             {
-                // no surface within the bound: each component is wholly inside or outside the other
-                bool contained = partnerIsSolid && sd.Vertices.Length > 0 && SweptGeometry.MayContain(pMesh, soup.Vertices, probes.Of(soup, tags));
-                if (!contained && movingSolid == true && pd.Vertices.Length > 0)
-                {
-                    partnerProbes ??= SweptGeometry.PiecesOf(pd).For(pd.Vertices);
-                    // a pose that is not a valid solid cannot be read by parity: open, not clear (SweptGeometry.ParityUnreadable)
-                    contained = SweptGeometry.MayContain(sMesh, pd.Vertices, partnerProbes)
-                                || SweptGeometry.ParityUnreadable(sd, SweptGeometry.Box(sBox), pd.Vertices, partnerProbes);
-                }
-                if (!contained) return MemberTest.Clear(Above(delta), reached);
+                // no surface within the bound: each component is wholly inside or outside the other; the containment step is
+                // asked of its one owner (SweptGeometry.PoseHolds): a pose that holds the partner, or cannot be read, is open
+                if (!SweptGeometry.PoseHolds(pMesh, pd, partnerIsSolid, soup, tags, sd, sMesh, SweptGeometry.Box(sBox), movingSolid == true, probes, ref partnerProbes))
+                    return MemberTest.Clear(Above(delta), reached);
             }
             if (!Overlap(sBox, pBox, 0)) return MemberTest.Open;
             if (movingSolid == true && partnerIsSolid)
