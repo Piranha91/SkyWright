@@ -581,13 +581,30 @@ public static class ParticleReach
                 // 1.0 x the smallest (the side that does not understate either way)
                 double gWith = planar.Sum(p => p.A), drift = T * EulerStep / 2;
                 double[] ks = { kx, ky, kz }; float[] tb = { turbAxis.X, turbAxis.Y, turbAxis.Z };
+                // S8-6f (review RS8-6d-2): this branch is taken with world -z up to 0.081 deg off the model axis (its part on
+                // the axis at least 1 - 1e-6), and the pull then has a part of up to 0.00141 of itself on each other model
+                // axis, which nothing held (0.73 u of a 516.67 u fall; beside a drag along the fall, which leaves that part
+                // alone, the particle moves along it only). A drag here lies on a model axis and scales that one component
+                // of the velocity by a factor in [0, 1] each step, so the pull's share of the offset on model axis j keeps
+                // the sign of its part dn_j there and is at most |dn_j| x the drag-free fall length: each other axis grows by
+                // that on the side dn_j points to (dn is single precision: a part above 0 is taken 1e-6 larger; exactly 0
+                // stays 0, so a pull exactly on the axis keeps its box). A climb along the axis works against the pull's part
+                // ON the axis, |dn_ax| x the weaker pull, not the whole of it
+                double[] dc = { dn.X, dn.Y, dn.Z };
+                double fallLen = gWith * (half + drift);
                 var lo = new double[3]; var hi = new double[3];
                 for (int i = 0; i < 3; i++)
                 {
-                    if (i != ax) { double e = Axis(ks[i], 0, tb[i]); lo[i] = -e; hi[i] = e; continue; }
-                    var (mn, mx) = ParticleMotionReach.SettledAxis(v, T, r, aIso + tb[i], ks[i], gWith, climbG, (i == 0 ? dn.X : i == 1 ? dn.Y : dn.Z) < 0);
-                    lo[i] = mn - (aIso + tb[i] + ((i == 0 ? dn.X : i == 1 ? dn.Y : dn.Z) < 0 ? gWith : 0)) * drift;
-                    hi[i] = mx + (aIso + tb[i] + ((i == 0 ? dn.X : i == 1 ? dn.Y : dn.Z) > 0 ? gWith : 0)) * drift;
+                    if (i != ax)
+                    {
+                        double e = Axis(ks[i], 0, tb[i]);
+                        double side = dc[i] != 0 ? (Math.Abs(dc[i]) + 1e-6) * fallLen : 0;
+                        lo[i] = -e - (dc[i] < 0 ? side : 0); hi[i] = e + (dc[i] > 0 ? side : 0);
+                        continue;
+                    }
+                    var (mn, mx) = ParticleMotionReach.SettledAxis(v, T, r, aIso + tb[i], ks[i], gWith, climbG * Math.Abs(dc[i]), dc[i] < 0);
+                    lo[i] = mn - (aIso + tb[i] + (dc[i] < 0 ? gWith : 0)) * drift;
+                    hi[i] = mx + (aIso + tb[i] + (dc[i] > 0 ? gWith : 0)) * drift;
                 }
                 var sbox = new Aabb(new Vec3(Down(extent.Min.X + lo[0] * s), Down(extent.Min.Y + lo[1] * s), Down(extent.Min.Z + lo[2] * s)),
                                     new Vec3(Up(extent.Max.X + hi[0] * s), Up(extent.Max.Y + hi[1] * s), Up(extent.Max.Z + hi[2] * s)), false);

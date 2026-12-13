@@ -2839,8 +2839,9 @@ static partial class MotionProof
         // arithmetic in single precision and typed before the first run.
         // dragRange (S8-6a-2): the drag's Range, its Range Falloff twice that; unlimited where not given
         // pullTurbulence (S8-6d): the Turbulence of the planar pull's own modifier (x 500 u/s^2 on each axis of the system's frame)
+        // pullStrength (S8-6f): the planar pull's Strength, 625 where not given
         static byte[] StillSparks(Vector3? pull = null, bool worldAligned = false, Vector3? drag = null, float turbulence = 0f, Vector3? collider = null,
-                                  float dragRange = float.MaxValue, float pullTurbulence = 0f)
+                                  float dragRange = float.MaxValue, float pullTurbulence = 0f, float pullStrength = 625f)
         {
             var f = Load(ChainNif(null, [("Part", "N1", Cube(0, 0, 0, 1), false)], [], n2Translation: collider));
             var node = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "N1");
@@ -2855,7 +2856,7 @@ static partial class MotionProof
                                           InitialRadius = 0f, EmitterObject = new(ni) });
             if (pull is { } pa)
                 Add(new NiPSysGravityModifier { Name = new NiStringRef("Pull"), ForceType = NiflySharp.Enums.ForceType.FORCE_PLANAR, GravityObject = new(ri),
-                                                GravityAxis = pa, Strength = 625f, Turbulence = pullTurbulence, TurbulenceScale = 1f, WorldAligned = worldAligned });
+                                                GravityAxis = pa, Strength = pullStrength, Turbulence = pullTurbulence, TurbulenceScale = 1f, WorldAligned = worldAligned });
             if (turbulence > 0)
                 Add(new NiPSysGravityModifier { Name = new NiStringRef("Gravity"), ForceType = NiflySharp.Enums.ForceType.FORCE_SPHERICAL, Strength = 0f,
                                                 Turbulence = turbulence, TurbulenceScale = 1f, GravityObject = new(ni) });
@@ -3066,6 +3067,35 @@ static partial class MotionProof
         {
             var (_, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, pullTurbulence: 1f), 0, 0, 40, turnY: 0f);
             return (Settled(r) && part is { } p && F(p.Max.Z) == "8.333333969116211", detail);
+        });
+
+        // ---- chunk S8-6f (review RS8-6d-2): a settled pull a hair off a model axis ----
+        // Where world -z lies within 0.0810 deg of a model axis (its part on that axis at least 1 - 1e-6), the fold that lies
+        // ON the axis is taken: the pull is laid on that axis alone, and its part on the two others, up to 0.00141 of it, was
+        // held by nothing. Fixture: 6d's system with the pull at Strength 6250 (10,000 u/s^2 at 1.6 x; fall length 5166.667)
+        // and the drag (Percentage 1) on model z, the axis of the fall, placed turned 0.07 deg about y (0.0012217305 rad;
+        // cos = 1 - 7.5e-7, so the on-axis fold is taken). World -z is (-0.0012217, 0, -1) in the model frame. The drag takes
+        // all the speed along model z each step, so the particle moves along model -x alone under the pull's part there
+        // (s8\6e\derive.py, by the update rule alone): world x -3.136 at age 21/30 s and -6.312 at 1 s with the pull read
+        // at 1.6 x 6250, -2.978 at 26/30 s and -3.945 at 1 s at 1.0 x. Before: the part held model x 0 (the emitter's point)
+        // and model z down to -488.889, placed: world x 0 .. 0.5973, so the partner, a cube of half 0.5 at (-3, 0, 0)
+        // (x -3.5 .. -2.5, clear of the fixture's own cube of half 1), was never met. Now each other model axis grows, on the
+        // side the pull's part points to, by that part (taken 1e-6 larger: the placement's rotation is single precision)
+        // times the fall length: model x down to -6.317439, placed -6.317435. Expected, literally: met, and the part's
+        // lowest world x within 0.0001 of -6.31743 (the placement's single-precision trig moves the last digits, as in
+        // K-SF4).
+        Case(check, "S8-6f a settled pull 0.07 deg off model z beside a drag on model z: the pull's part on model x is held (lowest world x -6.31743), a cube at (-3, 0, 0) met, not never", () =>
+        {
+            var (meets, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, drag: Vector3.UnitZ, pullStrength: 6250f), -3, 0, 0, turnY: 0.0012217305f);
+            return (meets && Settled(r) && part is { } p && Math.Abs(p.Min.X - -6.31743) < 0.0001, detail);
+        });
+        // 6f control (green before and after): the same system NOT turned. World -z is exactly model -z, the pull has no part
+        // on model x or y and nothing grows. Expected, literally: the part is x 0, y 0, z -488.888916015625 .. 0, the same
+        // before and after.
+        Case(check, "S8-6f control: the same system not turned: the pull lies exactly on model z, the part x 0, y 0, z -488.8889 .. 0, digits unchanged", () =>
+        {
+            var (_, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, drag: Vector3.UnitZ, pullStrength: 6250f), -3, 0, 0, turnY: 0f);
+            return (Settled(r) && part is { } p && p.Min.X == 0f && p.Max.X == 0f && p.Min.Y == 0f && p.Max.Y == 0f && F(p.Min.Z) == "-488.888916015625" && p.Max.Z == 0f, detail);
         });
 
         // ---- chunk B5 (an outside review, Codex batch 5): faults reproduced in the direct-controller work ----

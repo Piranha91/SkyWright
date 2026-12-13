@@ -172,7 +172,10 @@ public static class MeshReach
     // apex against every other acceleration at its full length (sqrt(3) x the turbulence's per-axis bound, each planar bomb's
     // whole push), not at its largest push on one model axis: a turned placement puts world z between the model axes (review
     // RS8-6d-1, chunk S8-6e).
-    public const string PolicyVersion = "reach_region_v44";
+    // reach_region_v45 (2026-12-12): a settled gravity within 0.081 deg of a model axis (taken as lying on it) also holds the
+    // pull's part on each other model axis, that part x the fall length on the side it points to, and a climb along the axis
+    // works against the pull's part on the axis (review RS8-6d-2, chunk S8-6f).
+    public const string PolicyVersion = "reach_region_v45";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
