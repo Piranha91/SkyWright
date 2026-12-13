@@ -556,7 +556,12 @@ public static partial class MeshIntersection
         for (int edge = 0; edge < edges.Count; edge++)
         {
             budget.Checkpoint(edge);
-            if (edges.Uses[edge] != 2) return new(SolidKind.Open, "open_or_nonmanifold_edges", null);
+            if (edges.Uses[edge] != 2)
+            {
+                bool rim = false;
+                for (int e = edge; e < edges.Count && !rim; e++) rim = edges.Uses[e] == 1;   // the edges before this one are all used twice
+                return new(SolidKind.Open, "open_or_nonmanifold_edges", null) { Rim = rim };
+            }
             if ((edges.UseA[edge] & 1) == (edges.UseB[edge] & 1))
                 return new(SolidKind.Invalid, "inconsistent_surface_orientation", null);
         }
@@ -827,7 +832,9 @@ public static partial class MeshIntersection
     enum SolidKind { Valid, Open, Invalid }
     enum InsideResult { Outside, Inside, Mixed, Unknown }
     enum RayHit { Miss, Hit, Ambiguous }
-    readonly record struct SolidValidation(SolidKind Kind, string? Reason, IReadOnlyList<int[]>? Components);
+    /// <summary>Rim (set with Kind Open): some edge is used by one triangle only, so the surface has a free border. An Open
+    /// soup without one has every edge used by two triangles or more (closed pieces joined along an edge).</summary>
+    readonly record struct SolidValidation(SolidKind Kind, string? Reason, IReadOnlyList<int[]>? Components) { public bool Rim { get; init; } }
     readonly record struct Edge(int A, int B);
 
     sealed class Mesh(DVec3[] vertices, int[] welded, Triangle[] triangles, int[] order, BvhNode root)

@@ -156,7 +156,12 @@ public static partial class SweptGeometry
     // Contact and the member predicate do, so a pose that is not a valid solid with the partner in its box is unclear there
     // too and is measured: it answered never for a partner inside two closed parts that overlap where the file stores
     // them, and now answers by the visible crossing at that pose (review RB5d-1; chunk B5e-4).
-    public const string PolicyVersion = "swept_sampled_certified_v30";
+    // swept_sampled_certified_v31 (2026-12-12): a region whose first sample is closed all round yet not a valid solid (closed
+    // parts that cut each other) is no longer read as a plain surface: its solidity cannot be told (Solidity, CutSentence),
+    // so Contact, ContactVisible, ContactBoth and Volume answer cannot_tell where the partner's box meets the box of its
+    // poses; they answered never (Volume: a measured [0, upper]) for a partner buried in the closed parts (review RB5d-5;
+    // chunk B5f-1).
+    public const string PolicyVersion = "swept_sampled_certified_v31";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -285,13 +290,34 @@ public static partial class SweptGeometry
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         if (samples.Count == 0) return Refuse("no animation to sweep");
-        var rig = NifMotion.RigOf(nif, model, read);
-        string? apart = SolidUnknown(rig, anims, geometry, cancellationToken);
-        // a mesh with a drawn shape that is not opaque is never read as a solid: asked of the mesh (NeverSolid), not of one
-        // sample's tags, since a sample that is one source's own part need not hold that shape
-        bool solid = apart is null && !NeverSolid(rig, geometry) && MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
+        var (solid, apart) = Solidity(NifMotion.RigOf(nif, model, read), anims, geometry, samples[0].Soup, cancellationToken);
         return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid) { SolidUnknown = apart };
     }
+
+    /// <summary>THE REGION'S SOLIDITY, its one reading (Build, MemberMotion.Region; MemberMotion.Decide asks it for the
+    /// sentence): whether the region is read as a solid, and the sentence when that cannot be told. In order: parts swept
+    /// apart whose solidity cannot be told (<see cref="SolidUnknown"/>) give its sentence; a mesh with a drawn shape that
+    /// is not opaque is never read as a solid (<see cref="NeverSolid"/>, asked of the mesh, not of one sample's tags,
+    /// since a sample that is one source's own part need not hold that shape); else the first sample decides. A valid
+    /// solid: solid. A surface with a free border: not solid, a plain surface with no inside. CLOSED ALL ROUND YET NOT A
+    /// VALID SOLID (review RB5d-5; chunk B5f-1): closed parts that cut each other, as a moving part that cuts a still one
+    /// in its first pose. That used to read "not solid" like a plain surface, so containment was never asked and a
+    /// partner buried in the closed parts answered never. It has an inside, and ray parity cannot read it: not solid,
+    /// with <see cref="CutSentence"/>, and a consumer answers cannot_tell wherever the partner's box meets the box of
+    /// the poses, as for the other sentences (<see cref="ApartAt"/>). NOT COVERED: a mesh with a free border somewhere
+    /// is still a plain surface throughout, also where one of its pieces is closed.</summary>
+    internal static (bool Solid, string? Unknown) Solidity(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry, TriangleSoup first,
+                                                           CancellationToken cancellationToken)
+    {
+        if (SolidUnknown(rig, swept, geometry, cancellationToken) is { } apart) return (false, apart);
+        if (NeverSolid(rig, geometry)) return (false, null);
+        var prep = MeshIntersection.PrepareVolumeSolid(first, 50_000_000, cancellationToken);
+        return (prep.Solid is not null, prep.ClosedNotSolid ? CutSentence : null);
+    }
+
+    /// <summary>The sentence of <see cref="Solidity"/> for a first sample that is closed all round yet not a valid solid.</summary>
+    public const string CutSentence = "This mesh has no open edge, yet its faces do not make a clean solid (parts of it cut through, touch or sit inside each other), "
+                                    + "so SkyWright cannot tell whether another object lies inside it; check the object in game";
 
     /// <summary>The sentence of <see cref="SolidUnknown"/>.</summary>
     public const string ApartSentence = "This mesh's parts are moved by animations that do not keep step with each other, and a part one of them moves is not a "

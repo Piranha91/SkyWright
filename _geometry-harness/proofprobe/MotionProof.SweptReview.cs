@@ -4286,6 +4286,62 @@ static partial class MotionProof
             var r = Four(StoredOverlap(true, 2), Cube(6.5f, 0, 0, 1));
             return (r.Sources == "ctl:P, ctl:Q" && r.Contact.Decision == "cannot_tell" && r.Visible.Decision == "no_visible_at_samples", r.Detail);
         });
+
+        // ---- B5f-1 (review RB5d-5): a mesh that is closed all round yet not a clean solid is not read as a plain surface ----
+        // The reviewer's fixture KC hold. "S", a cube of half 5 at the origin, hangs on the root and nothing moves it.
+        // "MBox", a cube of half 3 drawn at (6, 6, 0) (x 3..9, y 3..9, z -3..3), hangs on node M, which a direct controller
+        // holds where the file stores it (both keys at zero) on clock 0..1: one source, and in every pose MBox cuts S (they
+        // share x 3..5, y 3..5, z -3..3). So the first sample is two closed cubes that cut each other: every edge has its
+        // two triangles, yet it is not a valid solid. The region's solidity was read from that sample as "not solid", a
+        // plain surface with no inside, so containment was never asked. The partner, a cube of half 0.4 at (4, 4, 0)
+        // (3.6..4.4 in x and y), lies inside BOTH cubes, 0.6 u from the nearest faces (M's at x = 3 and y = 3, S's at x = 5
+        // and y = 5): no surface within any bound, and the answer was never by all the routes.
+        // Expected in 1a and 1c, literally: cannot_tell with the sentence typed below, by SweptGeometry.Contact,
+        // ContactVisible, MemberPredicates.Contact through MemberMotion.Decide (1a) and ContactBoth (1c). Before: never.
+        // Entered as B5d-1: the made NIF through MemberMotion.Read and Region, then the consumers; nothing stands in.
+        static byte[] CutCubes(Vector3 from)
+        {
+            var f = Bare(out var root);
+            root.Children.AddBlockRef(f.AddBlock(Shape("S", Cube(0, 0, 0, 5))));
+            var m = Under(f, root, "M");
+            m.Children.AddBlockRef(f.AddBlock(Shape("MBox", Cube(6, 6, 0, 3))));
+            DirectOn(f, m, Keys01(from, default));
+            return Save(f, "B5f cut cubes");
+        }
+        const string cutSentence = "This mesh has no open edge, yet its faces do not make a clean solid (parts of it cut through, touch or sit inside each other), "
+                                 + "so SkyWright cannot tell whether another object lies inside it; check the object in game";
+        Case(check, "B5f-1a a still cube and a held cube that cut each other, the partner inside both: cannot tell, with the sentence, by the region, by ContactVisible and by the member decision, not never", () =>
+        {
+            var nif = CutCubes(default); var partner = Cube(4, 4, 0, 0.4f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (r.Sources == "ctl:M" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == cutSentence
+                    && vis.Decision == "cannot_tell" && vis.Reason == cutSentence && r.Decide.Decision == "cannot_tell" && r.Decide.Reason == cutSentence, r.Detail);
+        });
+        // 1b (control, green before and after): the same mesh, the partner (half 0.5 at (30, -30, 0)) clear of the box of
+        // every pose (x -5..9, y -5..9, z -5..5). Expected, unchanged to the digit: never by the three, and a shared volume
+        // of [0, 0].
+        Case(check, "B5f-1b control: the same mesh, the partner clear of every pose's box: never by the region, by ContactVisible and by the member decision, unchanged", () =>
+        {
+            var nif = CutCubes(default); var partner = Cube(30, -30, 0, 0.5f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (r.Sources == "ctl:M" && !r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never"
+                    && r.Detail.Contains("volume=measured [0, 0],"), r.Detail);
+        });
+        // 1c. The two-member check: member B is "Small", the same cube of half 0.4 drawn at (4, 4, 0) on node N, which a
+        // direct controller holds where the file stores it. Expected: cannot_tell with the sentence. Before: never.
+        Case(check, "B5f-1c the same against a second member held inside both cubes: cannot tell, with the sentence, by the two-member check, not never", () =>
+        {
+            var nifA = CutCubes(default);
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Small", Cube(4, 4, 0, 0.4f))));
+            DirectOn(f, n, Keys01(default, default));
+            var nifB = Save(f, "B5f held inside");
+            var ma = MemberMotion.Read(nifA, null, null); var mb = MemberMotion.Read(nifB, null, null);
+            var d = SweptGeometry.ContactBoth(MemberMotion.Region(nifA, ma, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifA, ma.Motion, render, V0, V0, 1),
+                                              MemberMotion.Region(nifB, mb, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifB, mb.Motion, render, V0, V0, 1), null);
+            return (d.Decision == "cannot_tell" && d.Reason == cutSentence, $"{d.Decision} A={d.AnimationA}@{T(d.TimeA)} B={d.AnimationB}@{T(d.TimeB)} reason=[{d.Reason}]");
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

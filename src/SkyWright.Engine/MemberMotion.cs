@@ -151,7 +151,10 @@ public static partial class MemberMotion
     // the sequence (review RB5b5-2; chunk B5d-4).
     // member_motion_v24 (2026-12-12): reads nif_motion_v20: a mesh with two sequences on one node, one keying a channel the
     // other neither keys nor sets, is refused where it was answered (review RB5c-1; chunk B5e-2).
-    public const string PolicyVersion = "member_motion_v24";
+    // member_motion_v25 (2026-12-12): reads swept_sampled_certified_v31: a member whose first pose is closed all round yet not
+    // a valid solid answers cannot_tell, with the sentence, where the partner's box meets the box of the poses tested and
+    // every pose is cleared by its surfaces; Decide answered never (review RB5d-5; chunk B5f-1).
+    public const string PolicyVersion = "member_motion_v25";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -371,12 +374,8 @@ public static partial class MemberMotion
                                         !ownRest && origin == OriginRest && id == SweptGeometry.StoredId ? SweptGeometry.ControllerRestLabel : null) { Triangles = own });
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
-        // parts swept apart on different clocks, one of them open on its own: solidity cannot be told (SweptGeometry.SolidUnknown)
-        var rig = NifMotion.RigOf(nif, model.Motion, read);
-        string? apart = SweptGeometry.SolidUnknown(rig, anims, geometry, cancellationToken);
-        // a mesh with a drawn shape that is not opaque is never read as a solid: asked of the mesh, not of one sample's tags
-        bool solid = apart is null && !SweptGeometry.NeverSolid(rig, geometry)
-                     && MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
+        // the region's solidity, and the sentence when it cannot be told, from their one owner (SweptGeometry.Solidity)
+        var (solid, apart) = SweptGeometry.Solidity(NifMotion.RigOf(nif, model.Motion, read), anims, geometry, samples[0].Soup, cancellationToken);
         return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid) { SolidUnknown = apart };
     }
 
@@ -499,6 +498,7 @@ public static partial class MemberMotion
         string? poseRefusal = null;
         bool reached = false;   // a pose was cleared by its surfaces with the partner inside the box of the poses tested
         bool neverSolid = SweptGeometry.NeverSolid(r.Rig, geometry);   // mesh-wide, as Region reads it
+        TriangleSoup? first = null;   // the first pose tested: the one the predicate reads the member's solidity from
 
         void Test(MemberCell c)
         {
@@ -510,7 +510,9 @@ public static partial class MemberMotion
             if (p.Status != "posed") { poseRefusal = $"{c.Describe()}: {p.Reason}"; return; }
             evals++;
             double d = c.Delta * s;
-            var t = predicate(SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale), p.Tags, d, neverSolid);
+            var placed = SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale);
+            first ??= placed;
+            var t = predicate(placed, p.Tags, d, neverSolid);
             if (t.Kind == "crosses" && c.RepRealized) { best = c; bestT = t; return; }
             if (t.Kind == "clear" && t.Margin > d) { reached |= t.Reached; return; }
             if (c.Splittable) open.Enqueue(c, -c.Delta); else unresolved.Add(c);
@@ -534,9 +536,10 @@ public static partial class MemberMotion
             return best.Witness(ctx, n, evals);
         }
         // every pose cleared by its surfaces; but parts swept apart on different clocks, one of them open on its own, may close
-        // into a solid around the partner in a pose no cell holds (SweptGeometry.SolidUnknown): not a never
-        if (left.Count == 0 && reached
-            && SweptGeometry.SolidUnknown(NifMotion.RigOf(nif, model.Motion, read), model.Motion.Animations, geometry, cancellationToken) is { } apart)
+        // into a solid around the partner in a pose no cell holds, and a member that is closed all round yet not a valid solid
+        // has an inside no pose's surfaces show (SweptGeometry.Solidity, of the first pose tested): not a never
+        if (left.Count == 0 && reached && first is not null
+            && SweptGeometry.Solidity(NifMotion.RigOf(nif, model.Motion, read), model.Motion.Animations, geometry, first, cancellationToken).Unknown is { } apart)
             return new("cannot_tell", apart, null, null, null, null, null, null, null, null, null, 0, evals, false);
         if (left.Count == 0) return new("never", null, null, null, null, null, null, null, null, null, null, 0, evals, true);
         double width = left.Max(c => c.Delta) * s;

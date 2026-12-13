@@ -17,7 +17,10 @@ public static partial class MeshIntersection
         internal int Components { get; }
     }
 
-    internal readonly record struct VolumePrep(VolumeSolid? Solid, string? Reason, bool Unknown);
+    /// <summary>ClosedNotSolid: the soup was validated and is not a valid solid, yet no edge of it is used by one triangle
+    /// only: it is closed all round (closed pieces that cut, touch or lie inside each other, faces wound the wrong way),
+    /// so it has an inside that cannot be read, unlike a surface with a free border (SweptGeometry.Solidity).</summary>
+    internal readonly record struct VolumePrep(VolumeSolid? Solid, string? Reason, bool Unknown) { public bool ClosedNotSolid { get; init; } }
 
     /// <summary>Validate a soup as a solid (the Query validator: closed, consistently oriented 2-manifold, one fan per
     /// vertex, no self-intersection, no nested shells) and require every component to be positively oriented — an
@@ -31,7 +34,7 @@ public static partial class MeshIntersection
             if (!TryPrepare(soup, "mesh", budget, out var mesh, out var error))
                 return new(null, error!.StartsWith("mesh_", StringComparison.Ordinal) ? error[5..] : error, false);
             var v = ValidateSolid(mesh!, 0, budget);
-            if (v.Kind != SolidKind.Valid) return new(null, v.Reason ?? "solid_validation_failed", false);
+            if (v.Kind != SolidKind.Valid) return new(null, v.Reason ?? "solid_validation_failed", false) { ClosedNotSolid = !v.Rim };
             double total = 0;
             foreach (int[] component in v.Components!)
             {
@@ -42,7 +45,7 @@ public static partial class MeshIntersection
                     Triangle t = mesh.Triangles[ti];
                     six += DVec3.Dot(t.A - origin, DVec3.Cross(t.B - origin, t.C - origin));
                 }
-                if (!(six > 0)) return new(null, "negatively_oriented_component", false);
+                if (!(six > 0)) return new(null, "negatively_oriented_component", false) { ClosedNotSolid = true };
                 total += six / 6;
             }
             return new(new VolumeSolid(mesh!, total, v.Components!.Count), null, false);
