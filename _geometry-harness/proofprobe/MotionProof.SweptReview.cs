@@ -4397,6 +4397,45 @@ static partial class MotionProof
             return (r.Contact.Decision == "witness" && r.Contact.Label == sequenceRest &&
                     r.Decide.Origin == "rest" && r.Decide.Label == sequenceRest, r.Detail);
         });
+        // D1. On a closed load Open leaves B alone. The same sequence
+        // pair always writes A. A conditional file sample must keep B
+        // without putting A back at its file position.
+        static byte[] TwoPartDoor(bool partial)
+        {
+            var f = Bare(out var root);
+            var a = Under(f, root, "A"); var b = Under(f, root, "B");
+            a.Children.AddBlockRef(f.AddBlock(Shape("BoxA", Cube(20, 0, 0, 2))));
+            b.Children.AddBlockRef(f.AddBlock(Shape("BoxB", Cube(-40, 0, 0, 2))));
+            var up = new Vector3(0, 0, 50);
+            var full = OwnValue(r: Quaternion.Identity, s: 1);
+            if (!partial)
+                ManagerOwn(f, root, ("Open", [("A", Keys01(default, up * 2), full)]),
+                    ("Close", [("A", Keys01(up * 2, default), full), ("B", null, OwnValue(up, Quaternion.Identity, 1))]));
+            else
+                ManagerOwn(f, root,
+                    ("Open", [("A", Keys01(up, up), full), ("B", null, OwnValue(up, Quaternion.Identity))]),
+                    ("Close", [("A", null, OwnValue(up, Quaternion.Identity, 1)), ("B", null, OwnValue(up, Quaternion.Identity))]));
+            return Save(f, "two-part door");
+        }
+        foreach (bool partial in new[] { false, true })
+            Case(check, $"RCX6-1 door retains B at its file position, partial={partial}", () =>
+            {
+                var bytes = TwoPartDoor(partial);
+                var door = new MotionPlacement("DOOR", false);
+                var r = RegionAndDecide(bytes, Cube(-40, 0, 0, 1), door);
+                var samples = SweptGeometry.Build(bytes, NifMotion.Read(bytes, null, door), null, render).Samples;
+                var filed = samples.SingleOrDefault(s => s.AnimationId == "stored");
+                return (r.Contact.Decision == "witness" && r.Contact.AnimationId == "stored" && r.Contact.Label == sequenceRest
+                    && r.Decide.Decision == "witness" && r.Decide.Origin == "rest" && r.Decide.Label == sequenceRest
+                    && filed?.Soup.TriangleCount == 12 && filed.Soup.Vertices.All(v => v.X < -35),
+                    r.Detail + $" stored triangles={filed?.Soup.TriangleCount}");
+            });
+        Case(check, "RCX6-1 control the fully written neighbour stays clear of its own file position", () =>
+        {
+            var r = RegionAndDecide(TwoPartDoor(true), Cube(20, 0, 0, 1), new MotionPlacement("DOOR", true));
+            return (r.Contact.Decision == "never" && r.Decide.Decision == "never", r.Detail);
+        });
+
         // T3. The door's C is at X=100. A direct controller on D cannot
         // put C back at the file origin, even in D's conditional rest sample.
         Case(check, "B5d-4b a door never shows the sequence's stored cube beside the direct controller", () =>

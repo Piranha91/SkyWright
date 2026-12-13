@@ -180,7 +180,8 @@ public static partial class SweptGeometry
     // v42: use measured load poses on doors and label other possible rest poses.
     // v43: exclude the one-frame file pose of running loops.
     // v44: keep containment in closed pieces with cut-out faces.
-    public const string PolicyVersion = "swept_sampled_certified_v44";
+    // v45: keep door parts that either load state leaves unwritten.
+    public const string PolicyVersion = "swept_sampled_certified_v45";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -531,7 +532,7 @@ public static partial class SweptGeometry
         string? label = null;
         foreach (var a in animations)
         {
-            if (a.ExcludesStored) continue;
+            if (a.ExcludesStored && a.StoredNodes is not { Count: > 0 }) continue;
             if (a.Source == "nif-sequence") return SequenceRestLabel;
             if (a.Source == "nif-controller") label = ControllerRestLabel;
         }

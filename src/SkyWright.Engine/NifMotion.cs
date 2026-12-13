@@ -29,6 +29,7 @@ public sealed record MotionAnimation(string Id, string Source, string Name, stri
     // Separate the samples that write this part from the question of
     // whether its raw file pose can ever be shown on its own.
     internal bool ExcludesStored { get; init; }
+    internal IReadOnlySet<string>? StoredNodes { get; init; }
 }
 
 /// <summary>A named pose: the animation and time it is taken at, whether it is the rest pose, and its label.</summary>
@@ -173,6 +174,8 @@ internal sealed class NifKeySource : MotionSource
         var own = OwnSet(node);
         return (keys.T || own.T, keys.R || own.R, keys.S || own.S);
     }
+
+    internal bool WritesAll(string node) => Data.ContainsKey(node) && Writes(node) == (true, true, true);
 
     public bool PosesWhole(MotionSource other, string node) =>
         other is not NifKeySource o || !Data.ContainsKey(node) || !o.Data.ContainsKey(node) || Writes(node) == o.Writes(node);
@@ -571,7 +574,8 @@ public static partial class NifMotion
     // v24: apply unkeyed interpolator values outside behaviour graphs.
     // v25: use measured load poses on doors and label other possible rest poses.
     // v26: exclude the one-frame file pose of running loops.
-    public const string PolicyVersion = "nif_motion_v26";
+    // v27: keep door parts that either load state leaves unwritten.
+    public const string PolicyVersion = "nif_motion_v27";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -888,6 +892,7 @@ public static partial class NifMotion
     static string? ReadNifAnimations(MotionRig rig, List<INiObject> blocks, Dictionary<string, NiAVObject> nodeByName, MotionPlacement? placement, string trigger, bool pathHull = false)
     {
         bool door = string.Equals(placement?.BaseRecordType, "DOOR", StringComparison.OrdinalIgnoreCase);
+        var storedNodes = door ? new HashSet<string>(StringComparer.Ordinal) : null;
         var seqNodes = new HashSet<NiTimeController>(ReferenceEqualityComparer.Instance);
         foreach (var seq in blocks.OfType<NiControllerSequence>())
         {
@@ -895,7 +900,7 @@ public static partial class NifMotion
             {
                 ApplyOwn = true,
                 Animation = new MotionAnimation($"seq:{seq.Name?.String}", "nif-sequence", seq.Name?.String ?? "", seq.CycleType.ToString(),
-                                                seq.StartTime, seq.StopTime, null, trigger) { ExcludesStored = door },
+                                                seq.StartTime, seq.StopTime, null, trigger) { ExcludesStored = door, StoredNodes = storedNodes },
             };
             foreach (var cb in seq.ControlledBlocks ?? new())
             {
@@ -969,6 +974,11 @@ public static partial class NifMotion
         }
         var open = rig.Sources.Values.FirstOrDefault(s => s.Animation.Source == "nif-sequence" && s.Animation.Name.Equals("Open", StringComparison.OrdinalIgnoreCase) && s.Animation.Cycle == "CYCLE_CLAMP");
         var close = rig.Sources.Values.FirstOrDefault(s => s.Animation.Source == "nif-sequence" && s.Animation.Name.Equals("Close", StringComparison.OrdinalIgnoreCase) && s.Animation.Cycle == "CYCLE_CLAMP");
+        // T3 and D1. Either state can load. An untouched node or
+        // channel can still be at its file value in one of those states.
+        if (storedNodes is not null && open is NifKeySource opening && close is NifKeySource closing)
+            foreach (string node in opening.Nodes.Concat(closing.Nodes))
+                if (!opening.WritesAll(node) || !closing.WritesAll(node)) storedNodes.Add(node);
         // T3. A door loads with the appropriate animation's first key.
         // Keep both ends independently, even where start and end disagree.
         bool loadedOpen = door && placement!.IsOpenByDefault;
@@ -1597,17 +1607,21 @@ public static partial class NifMotion
 
     /// <summary>Whether a source moves a node: the node, or one above it, is one the source poses (the root left out, as
     /// <see cref="MotionRig.Model"/> leaves it out).</summary>
-    internal static bool Moves(MotionRig rig, MotionSource src, NiAVObject n)
+    internal static bool Moves(MotionRig rig, MotionSource src, NiAVObject n) => Moves(rig, src.Nodes, n);
+
+    static bool Moves(MotionRig rig, IReadOnlyCollection<string> nodes, NiAVObject n)
     {
         var chain = rig.Chain(n);
-        for (int i = 0; i + 1 < chain.Count; i++) if (chain[i].Name?.String is { } nm && src.Nodes.Contains(nm)) return true;
+        for (int i = 0; i + 1 < chain.Count; i++) if (chain[i].Name?.String is { } nm && nodes.Contains(nm)) return true;
         return false;
     }
 
     /// <summary>Whether a source moves a shape: a rigid shape by its own node chain, a skinned one by any of its bones' chains.</summary>
-    static bool MovesShape(MotionRig rig, MotionSource src, RigShape rs) =>
-        rs.Bones is not null && (rs.Weights is not null || rs.WeightsAlt is not null) ? rs.Bones.Any(b => b is not null && Moves(rig, src, b))
-                                                                                      : Moves(rig, src, (NiAVObject)rs.Shape);
+    static bool MovesShape(MotionRig rig, MotionSource src, RigShape rs) => MovesShape(rig, src.Nodes, rs);
+
+    static bool MovesShape(MotionRig rig, IReadOnlyCollection<string> nodes, RigShape rs) =>
+        rs.Bones is not null && (rs.Weights is not null || rs.WeightsAlt is not null) ? rs.Bones.Any(b => b is not null && Moves(rig, nodes, b))
+                                                                                      : Moves(rig, nodes, (NiAVObject)rs.Shape);
 
     /// <summary>Whether two sources move the same part (<see cref="PoseWith"/>'s partOf): the same shapes, or in the collision
     /// geometry the same solid bodies. Two sources that move nothing move the same part.</summary>
@@ -1625,8 +1639,11 @@ public static partial class NifMotion
     static bool LeftOut(MotionRig rig, MotionSource? src, IReadOnlyList<MotionSource>? own, RigShape? rs, NiAVObject? bodyNode)
     {
         if (own is null || own.Count == 0) return false;
-        bool Moved(MotionSource s) => rs is not null ? MovesShape(rig, s, rs) : bodyNode is not null && Moves(rig, s, bodyNode);
-        if (src is null) return own.Any(s => s.Animation.ExcludesStored && Moved(s));
+        bool DrivenBy(IReadOnlyCollection<string> nodes) =>
+            rs is not null ? MovesShape(rig, nodes, rs) : bodyNode is not null && Moves(rig, nodes, bodyNode);
+        bool Moved(MotionSource s) => DrivenBy(s.Nodes);
+        if (src is null) return own.Any(s => s.Animation.ExcludesStored && Moved(s)
+            && !(s.Animation.StoredNodes is { Count: > 0 } kept && DrivenBy(kept)));
         return own.Contains(src) && !Moved(src) && own.Any(Moved);
     }
 
