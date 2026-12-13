@@ -2331,7 +2331,7 @@ static partial class MotionProof
             Direct(f, "N2", SlideOver(childStop, new(0, 100, 0)), childStop);
             return Save(f, "S8 chain pair");
         }
-        static byte[] SkinPair(float bStop = 1f, float? heldWeight = null, float? secondWeight = null)
+        static byte[] SkinPair(float bStop = 1f, float? heldWeight = null, float? secondWeight = null, float? frame = null)
         {
             var f = new NifFile(); f.Create(Ver, withRootNode: true);
             var root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
@@ -2358,6 +2358,8 @@ static partial class MotionProof
             inst.Bones ??= new();
             inst.Bones.AddBlockRef(ai); inst.Bones.AddBlockRef(bi);
             quad.SkinInstanceRef = new(f.AddBlock(inst));
+            if (frame is float x)
+                root.Children.AddBlockRef(f.AddBlock(Shape("Frame", Cube(x, 0, 0, 1))));
             Direct(f, "BoneA", SlideOver(1, heldWeight.HasValue ? default : new(100, 0, 0)));
             Direct(f, "BoneB", SlideOver(bStop, heldWeight.HasValue ? default : new(0, 100, 0)), bStop);
             return Save(f, "S8 skin pair");
@@ -2515,6 +2517,24 @@ static partial class MotionProof
                     && raw == "refused" && normalized == "refused" && beyond == "never",
                     $"reach={reach.Status} {reach.Box} raw={raw} normalized={normalized} beyond={beyond}");
         }
+        // The rigid sibling is added AFTER the skin. Its centre is a
+        // possible frame origin. Raw x = f + 1.0008 * (x - f) gives
+        // 201.9608 for x=201, f=-1000 and 198.3592 for x=199, f=1000.
+        foreach (var (frame, raw, outside) in new[] { (-1000f, 201.9608f, 210f), (1000f, 198.3592f, 190f) })
+            Case(check, $"RCX4-1 cover the skin about the sibling at {frame}", () =>
+            {
+                var bytes = SkinPair(2, .5004f, frame: frame);
+                var member = MemberMotion.Read(bytes, null, null);
+                var region = MemberMotion.Region(bytes, member, VolumeGeometry.Render);
+                var reach = MeshReach.OfModel(bytes, default, default, 1);
+                TriangleSoup At(float x) => Cube(x, 0, 0, .03125f);
+                string Decision(float x) => SweptGeometry.Contact(region, At(x), null, true).Decision;
+                var box = member.Motion.ClockBox;
+                return (box is { } b && b.Min.X <= raw && b.Max.X >= raw
+                    && reach.Status == "certified" && MeshReach.Meets(reach, SpatialOverlap.SoupBounds(At(raw)))
+                    && Decision(raw) == "refused" && Decision(200) == "refused" && Decision(outside) == "never",
+                    $"box={box} reach={reach.Box} raw={Decision(raw)} normalized={Decision(200)} beyond={Decision(outside)}");
+            });
         static (bool Ok, string Detail) BadSkin(float a, float b)
         {
             var nif = SkinPair(2, a, b);

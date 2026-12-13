@@ -58,6 +58,9 @@ public sealed record MotionModel(string Status, string? Reason, string Tier,
     // A refused sampler can still exclude distant render partners. This box
     // never makes the underlying single-source poses available as witnesses.
     internal Aabb? ClockBox { get; init; }
+    /// <summary>For skin weights this covers normalization and raw sums about any point in the
+    /// model-space render envelope or the model origin. The allowance is the largest sum error
+    /// times the diagonal including the model origin. A remote world origin is outside this guarantee.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasRenderClockBound => ClockBox.HasValue;
 }
@@ -577,7 +580,8 @@ public static partial class NifMotion
     // v27: keep door parts that either load state leaves unwritten.
     // v28: limit the door load rule to a clamped Open and Close pair.
     // v29: refuse duplicate animation names in meshes without a graph.
-    public const string PolicyVersion = "nif_motion_v29";
+    // v30: cover raw skin sums about points throughout the mesh.
+    public const string PolicyVersion = "nif_motion_v30";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>

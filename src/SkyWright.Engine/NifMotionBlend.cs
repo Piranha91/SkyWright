@@ -125,13 +125,9 @@ public static partial class NifMotion
         return why is null && !box.IsEmpty && MeshReach.Finite(box) ? box : null;
     }
 
-    // For a skin with nonnegative weights of sum k, the normalized position
-    // is in the bone hull. The unnormalized position is k times that point
-    // about the model origin. Include 1 and all possible sums, even below 1,
-    // and scale each face in the direction that makes the box larger.
-    static Aabb SkinSumBox(Aabb b, List<(int Bone, float W)>[] weights)
+    // Bound |k - 1| for either weight source, rounding sums outward.
+    static double SkinSumError(List<(int Bone, float W)>[] weights)
     {
-        if (b.IsEmpty) return b;
         double lo = 1, hi = 1;
         foreach (var vertex in weights)
         {
@@ -145,15 +141,13 @@ public static partial class NifMotion
             lo = Math.Min(lo, lower);
             hi = Math.Max(hi, upper);
         }
-        float Min(float x) => Outward.Down(Math.BitDecrement(x * (x < 0 ? hi : lo)));
-        float Max(float x) => Outward.Up(Math.BitIncrement(x * (x < 0 ? lo : hi)));
-        return new Aabb(new Vec3(Min(b.Min.X), Min(b.Min.Y), Min(b.Min.Z)),
-                        new Vec3(Max(b.Max.X), Max(b.Max.Y), Max(b.Max.Z)), false);
+        return Math.BitIncrement(Math.Max(hi - 1, 1 - lo));
     }
 
     static (Aabb Box, string? Label, string? Refusal) ShapesBox(MotionRig rig, Dictionary<string, NodeEnvelope> env, float delta, bool clockProduct = false)
     {
         var box = Aabb.Empty; bool chordUsed = false;
+        double weightError = 0;
         foreach (var rs in rig.Shapes)
         {
             if (rs.Hidden || rs.Particle || rs.Vertices.Count == 0) continue;
@@ -182,9 +176,22 @@ public static partial class NifMotion
                         if (why is not null) return (Aabb.Empty, null, $"blend: shape '{rs.Name}' bone '{rs.Bones[bi].Name?.String}': {why}");
                         skin = skin.Union(b); chordUsed |= chord;
                     }
-                    box = box.Union(clockProduct ? SkinSumBox(skin, w) : skin);
+                    box = box.Union(skin);
+                    if (clockProduct) weightError = Math.Max(weightError, SkinSumError(w));
                 }
             }
+        }
+        if (weightError != 0 && !box.IsEmpty)
+        {
+            // For normalized p, weights summing to k and frame origin f,
+            // the raw point is p + (k - 1)(p - f). R is the diagonal of
+            // the whole render envelope extended to the model origin.
+            // This bounds |p - f| even for a frame in a different shape.
+            // A world origin outside the mesh is not bounded by its size.
+            var lo = new V3d(box.Min.X, box.Min.Y, box.Min.Z);
+            var hi = new V3d(box.Max.X, box.Max.Y, box.Max.Z);
+            double radius = Outward.PadLength((V3d.Max(hi, default) - V3d.Min(lo, default)).Length);
+            box = Outward.Box(lo, hi, Math.BitIncrement(weightError * radius));
         }
         return (box, box.IsEmpty ? null : chordUsed ? BlendChordLabel : BlendProductLabel, null);
     }

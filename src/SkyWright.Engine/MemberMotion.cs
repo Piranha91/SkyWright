@@ -173,7 +173,8 @@ public static partial class MemberMotion
     // v39: keep door parts that either load state leaves unwritten.
     // v40: limit the door load rule to a clamped Open and Close pair.
     // v41: refuse duplicate animation names in meshes without a graph.
-    public const string PolicyVersion = "member_motion_v41";
+    // v42: cover raw skin sums about points throughout the mesh.
+    public const string PolicyVersion = "member_motion_v42";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
