@@ -228,7 +228,7 @@ public static class MeshAnchor
     }
 
     /// <summary>Split a soup into connected components by shared vertex positions.</summary>
-    static List<TriangleSoup> Components(TriangleSoup s)
+    internal static List<TriangleSoup> Components(TriangleSoup s)
     {
         int n = s.TriangleCount;
         var parent = Enumerable.Range(0, n).ToArray();

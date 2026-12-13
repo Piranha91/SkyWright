@@ -4342,6 +4342,55 @@ static partial class MotionProof
                                               MemberMotion.Region(nifB, mb, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifB, mb.Motion, render, V0, V0, 1), null);
             return (d.Decision == "cannot_tell" && d.Reason == cutSentence, $"{d.Decision} A={d.AnimationA}@{T(d.TimeA)} B={d.AnimationB}@{T(d.TimeB)} reason=[{d.Reason}]");
         });
+
+        // ---- B5f-2 (review RB5d-3): a pose that is not a valid solid is asked piece by piece ----
+        // The reviewer's fixture KC slide: B5f-1's mesh, with M sliding from 54 u up in y (MBox at y 57..63) down to where
+        // the file stores it, over key time 0..1. The first sample is two cubes apart, a valid solid, so the region is read
+        // as solid; over the last 2 u of the slide MBox cuts S and the pose is not a valid solid. Since B5d-1 such a pose is
+        // unclear whenever the partner lies in its box, because ray parity over the whole pose misreads a point inside two
+        // closed parts. The partner here, a cube of half 0.5 at (7, -3, 0) (x 6.5..7.5, y -3.5..-2.5), lies in the box of
+        // the cutting poses (x -5..9, y -5..9) and OUTSIDE both cubes at every pose: 1.5 u from S (its face x = 5) and 5.5 u
+        // or more from MBox (its face y = 3 at the lowest). The true answer is never, and B5d-1 cost it.
+        // Expected in 2a, literally: never by SweptGeometry.Contact, by ContactVisible and by the member decision (each
+        // connected piece of the pose is a valid solid on its own and the partner is in neither). Before: cannot_tell,
+        // no_visible_at_samples, cannot_tell (Decide with its whole budget spent).
+        // Entered as B5f-1.
+        Case(check, "B5f-2a a cube that slides down to cut a still one, the partner in the cutting poses' box and outside both cubes: never by the region, by ContactVisible and by the member decision", () =>
+        {
+            var nif = CutCubes(new(0, 54, 0)); var partner = Cube(7, -3, 0, 0.5f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (r.Sources == "ctl:M" && r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never",
+                    r.Detail + $", evaluations={r.Decide.Evaluations}");
+        });
+        // 2b (control, green before and after): the same slide, the partner (half 0.5 at (30, -30, 0)) clear of every
+        // pose's box. Expected, unchanged: never by the three.
+        Case(check, "B5f-2b control: the same slide, the partner clear of every pose's box: never by the three, unchanged", () =>
+        {
+            var nif = CutCubes(new(0, 54, 0)); var partner = Cube(30, -30, 0, 0.5f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (r.Sources == "ctl:M" && r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never",
+                    r.Detail + $", evaluations={r.Decide.Evaluations}");
+        });
+        // 2c (control, green before and after; it guards the half of the rule that keeps a pose unclear): ONE piece that
+        // is not a valid solid. "PBox" (half 10, on P) and "QBox" (half 3, on Q, stored at (7, 7, 7)) are held apart on one
+        // clock, P at (100, 0, 0) and Q at (0, 100, 0), a valid solid at every key time. Where the file stores them QBox
+        // lies inside PBox with its corner (10, 10, 10) on PBox's corner, the same three numbers: the two cubes share that
+        // vertex position, so they are one connected piece, and it is not a valid solid. The partner (half 0.5 at
+        // (7, 7, 7)) is inside both cubes, 2.5 u from QBox's faces. Whole-pose parity reads it outside (two faces crossed);
+        // no piece is a valid solid to ask; the piece's box holds the partner. Expected, unchanged: cannot_tell by the
+        // region and by the member decision, no_visible_at_samples by ContactVisible.
+        Case(check, "B5f-2c control: a cube stored inside another with one corner on the other's, the partner inside both: cannot tell by the region and the member decision, unchanged", () =>
+        {
+            var f = Bare(out var root);
+            var p = Under(f, root, "P"); var q = Under(f, root, "Q", new(7, 7, 7));
+            p.Children.AddBlockRef(f.AddBlock(Shape("PBox", Cube(0, 0, 0, 10)))); q.Children.AddBlockRef(f.AddBlock(Shape("QBox", Cube(0, 0, 0, 3))));
+            DirectOn(f, p, Keys01(new(100, 0, 0), new(100, 0, 0)));
+            DirectOn(f, q, Keys01(new(0, 100, 0), new(0, 100, 0)));
+            var nif = Save(f, "B5f corner on corner"); var partner = Cube(7, 7, 7, 0.5f);
+            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            return (r.Sources == "ctl:P+Q" && r.Solid && r.Contact.Decision == "cannot_tell" && vis.Decision == "no_visible_at_samples" && r.Decide.Decision == "cannot_tell",
+                    r.Detail + $", evaluations={r.Decide.Evaluations}");
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

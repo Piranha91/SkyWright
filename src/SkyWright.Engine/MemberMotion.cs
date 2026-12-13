@@ -154,7 +154,10 @@ public static partial class MemberMotion
     // member_motion_v25 (2026-12-12): reads swept_sampled_certified_v31: a member whose first pose is closed all round yet not
     // a valid solid answers cannot_tell, with the sentence, where the partner's box meets the box of the poses tested and
     // every pose is cleared by its surfaces; Decide answered never (review RB5d-5; chunk B5f-1).
-    public const string PolicyVersion = "member_motion_v25";
+    // member_motion_v26 (2026-12-12): reads swept_sampled_certified_v32: a pose that is not a valid solid is asked piece by
+    // piece, so a partner in its box and outside every part is cleared: Decide answers never where it answered cannot_tell
+    // with its budget spent (reviews RB5d-3 and RB5d-4; chunk B5f-2).
+    public const string PolicyVersion = "member_motion_v26";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
