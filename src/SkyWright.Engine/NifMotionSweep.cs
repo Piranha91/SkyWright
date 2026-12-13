@@ -66,18 +66,14 @@ public static partial class NifMotion
         var links = chain.Take(chain.Count - 1).ToList();  // node .. root's child
         var names = links.Select(l => l.Name?.String).Where(n => n is not null).Select(n => n!).ToHashSet(StringComparer.Ordinal);
         var srcs = rig.Sources.Values.Where(s => s.Nodes.Any(n => names.Contains(n))).ToList();
-        if (srcs.Count == 0)
-        {
-            // no source with keys drives the chain (a pose-only interpolator names it): the reader holds it at its stored pose
-            var m0 = rig.Model(node, null, 0, false);
-            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S), true);
-        }
+        bool posesHold = rig.PoseOnly.All(p => links.All(link => link.Name?.String != p.Node
+            || NifKeySource.OwnHoldsRotation(p.Own, rig.Stored(link, false))));
+        bool rotationHeld = posesHold && srcs.All(src => ChainHoldsRotation(rig, src, links));
         if (srcs.All(src => ChainHoldsStored(rig, src, links)))
         {
-            // Part 3b round 2: every source driving the chain provably holds each link at exactly its stored local: the chain does
-            // not move under any source or any blend of them (a blend of equal poses is that pose)
+            // Includes the no-source case. One stored sample alone cannot prove fixed axes.
             var m0 = rig.Model(node, null, 0, false);
-            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S), true);
+            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S), rotationHeld);
         }
         var reach = links.Select(l => LinkReach(rig, l)).ToList();
         // the node's model scale under any source or blend: a blend's scale on a link lies between its leaves', so at most the link's
@@ -139,6 +135,6 @@ public static partial class NifMotion
         }
         // B5-4: the frame's orientation is known to stay the stored one only by the sources' own proof; the samples above
         // cannot show it (a turn between two of them is in none)
-        return (xfs, widen, speed, scaleBound, srcs.All(src => ChainHoldsRotation(rig, src, links)));
+        return (xfs, widen, speed, scaleBound, rotationHeld);
     }
 }

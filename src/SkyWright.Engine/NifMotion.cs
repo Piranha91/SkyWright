@@ -130,11 +130,20 @@ internal sealed class NifKeySource : MotionSource
 {
     public readonly Dictionary<string, NiKeyframeData> Data = new(StringComparer.Ordinal);
     public override IReadOnlyCollection<string> Nodes => Data.Keys;
-    /// <summary>For a node a sequence of the NIF drives: the channels its interpolator's own value sets
-    /// (<see cref="NifMotion.OwnSet"/>). The game takes a channel without keys from that value; where it is unset too, the
-    /// sequence does not touch the channel (<see cref="PosesWhole"/>). No entry: nothing recorded (a direct controller, a
-    /// sequence a behaviour graph plays).</summary>
-    public readonly Dictionary<string, (bool T, bool R, bool S)> OwnSet = new(StringComparer.Ordinal);
+    // Keep the value for every kind of NIF key source. PosesWhole needs the set bits,
+    // and a proof of fixed axes also needs the exact rotation on an unkeyed channel.
+    public readonly Dictionary<string, NiQuatTransform> Own = new(StringComparer.Ordinal);
+    (bool T, bool R, bool S) OwnSet(string node) => Own.TryGetValue(node, out var p) ? NifMotion.OwnSet(p) : default;
+
+    // Until measured, either the stored or the interpolator rotation could apply.
+    // Only their exact agreement proves the stored axes safe under both readings.
+    internal static bool OwnHoldsRotation(NiQuatTransform p, NodeXf stored)
+    {
+        if (!NifMotion.OwnSet(p).R) return true;
+        var q = NifMotionKeys.FromNifly(p.Rotation);
+        return q.LengthSquared() > 0 && float.IsFinite(q.LengthSquared())
+            && NifMotionKeys.QuaternionRows(Quaternion.Normalize(q)) == stored.R;
+    }
 
     static bool Has<T>(KeyGroup<T> g) => g.Keys is { Count: > 0 };
 
@@ -152,7 +161,7 @@ internal sealed class NifKeySource : MotionSource
     {
         if (other is not NifKeySource o || !Data.TryGetValue(node, out var mine) || !o.Data.TryGetValue(node, out var theirs)) return true;
         var (a, b) = (Keyed(mine), Keyed(theirs));
-        OwnSet.TryGetValue(node, out var ownA); o.OwnSet.TryGetValue(node, out var ownB);
+        var (ownA, ownB) = (OwnSet(node), o.OwnSet(node));
         static bool Left(bool keyed, bool otherKeyed, bool otherSet) => keyed && !otherKeyed && !otherSet;
         return !(Left(a.T, b.T, ownB.T) || Left(b.T, a.T, ownA.T) || Left(a.R, b.R, ownB.R) || Left(b.R, a.R, ownA.R)
                  || Left(a.S, b.S, ownB.S) || Left(b.S, a.S, ownA.S));
@@ -179,7 +188,9 @@ internal sealed class NifKeySource : MotionSource
     public override bool HoldsExactly(string node, NodeXf stored)
     {
         if (!Data.TryGetValue(node, out var kd)) return true;
-        if (!HoldsRotationExactly(node, stored)) return false;
+        // This shortcut collapses identical Eval samples only. NodeSweep checks
+        // the interpolator's own rotation separately even on the one-sample path.
+        if (Keyed(kd).R && !HoldsRotationExactly(node, stored)) return false;
         if (Has(kd.Translations) && (!Flat(kd.Translations.Interpolation) || kd.Translations.Keys!.Any(k => k.Value != stored.T))) return false;
         if (Has(kd.Scales) && (!Flat(kd.Scales.Interpolation) || kd.Scales.Keys!.Any(k => k.Value != stored.S))) return false;
         return true;
@@ -187,8 +198,8 @@ internal sealed class NifKeySource : MotionSource
 
     static bool Flat(KeyType type) => type is KeyType.LINEAR_KEY or KeyType.CONST_KEY;
 
-    /// <summary>The rotation channel of <see cref="HoldsExactly"/>, and its one owner: no rotation key (Eval returns the stored
-    /// rotation itself), or only keys of one value, interpolated LINEAR or CONST, whose rotation is the stored one.</summary>
+    /// <summary>The rotation channel of <see cref="HoldsExactly"/>, and its one owner: no rotation key and no conflicting
+    /// interpolator rotation, or only keys of one value, interpolated LINEAR or CONST, whose rotation is the stored one.</summary>
     public override bool HoldsRotationExactly(string node, NodeXf stored)
     {
         if (!Data.TryGetValue(node, out var kd)) return true;
@@ -209,6 +220,7 @@ internal sealed class NifKeySource : MotionSource
             if (kd.RotationType != KeyType.LINEAR_KEY || qk.Any(k => k.Value != q)) return false;
             if (NifMotionKeys.QuaternionRows(Quaternion.Normalize(NifMotionKeys.FromNifly(q))) != stored.R) return false;
         }
+        else if (Own.TryGetValue(node, out var p)) return OwnHoldsRotation(p, stored);
         return true;
     }
 
@@ -357,6 +369,9 @@ internal sealed class MotionRig
     public required Dictionary<string, NiAVObject> NodeByName { get; init; }
     public required Dictionary<string, MotionSource> Sources { get; init; }
     public required List<MotionPose> Poses { get; init; }
+    // A pose-only block creates no sampled source. Keep every such block, even
+    // when some other source also names the node or one of its ancestors.
+    public List<(string Node, NiQuatTransform Own)> PoseOnly { get; } = new();
     public HavokCollisionResult? Collision { get; set; }
     /// <summary>Part 3b blend rule: the graph blends generator outputs (transitions between states, or an hkbBlenderGenerator);
     /// the caller bounds the blends with <see cref="NifMotion.BlendBox"/>.</summary>
@@ -833,10 +848,10 @@ public static partial class NifMotion
                 if (interp is not NiTransformInterpolator ti) return $"transform interpolator {interp.GetType().Name} on '{node}' is not supported";
                 if (!nodeByName.ContainsKey(node)) return $"sequence '{seq.Name?.String}' drives a node '{node}' that is not in the file";
                 int di = ti.Data?.Index ?? -1;
-                if (di < 0 || blocks[di] is not NiKeyframeData kd) continue;          // pose-only interpolator: no motion
+                if (di < 0 || blocks[di] is not NiKeyframeData kd) { rig.PoseOnly.Add((node, ti.Transform)); continue; }
                 if (KeyRefusal(kd, node, $"sequence '{seq.Name?.String}'") is { } bad) return bad;
                 src.Data[node] = kd;
-                src.OwnSet[node] = OwnSet(ti.Transform);
+                src.Own[node] = ti.Transform;
             }
             if (src.Data.Count > 0) rig.Sources[src.Animation.Id] = src;
         }
@@ -861,8 +876,9 @@ public static partial class NifMotion
                         {
                             if (tc.Flags?.Active != true) return $"controller inactive: the transform controller on '{node}' is started at runtime";
                             if (KeyRefusal(kd, node, "direct controller") is { } bad) return bad;
-                            direct.Add(new(n, node, kd, tc));
+                            direct.Add(new(n, node, kd, tc, ti.Transform));
                         }
+                        else if (interp is NiTransformInterpolator pose) rig.PoseOnly.Add((node, pose.Transform));
                     }
                     ci = c is NiTimeController t2 ? (t2.NextController?.Index ?? -1) : -1;
                 }
@@ -895,7 +911,7 @@ public static partial class NifMotion
     }
 
     /// <summary>A direct controller the reader keeps: its node, the node's name, its key data and the controller block.</summary>
-    internal sealed record DirectController(NiAVObject Node, string Name, NiKeyframeData Data, NiTransformController Controller);
+    internal sealed record DirectController(NiAVObject Node, string Name, NiKeyframeData Data, NiTransformController Controller, NiQuatTransform Own);
 
     /// <summary>Whether two direct controllers run on one clock: the same start, stop, frequency, phase, cycle type and direction,
     /// the same time base (the flags' APP_TIME or APP_INIT: the application's time, or time from the controller's own start) and
@@ -949,7 +965,11 @@ public static partial class NifMotion
             // never one entry over another: with SharedName passed and DirectId as it is, each of these is new; were one not,
             // the mesh is refused, not read with a motion lost
             bool taken = false;
-            foreach (var m in part) taken |= !src.Data.TryAdd(m.Name, m.Data);
+            foreach (var m in part)
+            {
+                taken |= !src.Data.TryAdd(m.Name, m.Data);
+                taken |= !src.Own.TryAdd(m.Name, m.Own);
+            }
             if (taken || !rig.Sources.TryAdd(src.Animation.Id, src))
                 return $"Two of this mesh's animations would both be listed as '{src.Animation.Id}', so SkyWright cannot keep them apart; give each node with a transform controller its own name in NifSkope";
         }
@@ -1245,10 +1265,14 @@ public static partial class NifMotion
                         && HeldOffStored(ti.Transform, rig.Stored(kn, false), !tKeyed, !rKeyed, !sKeyed) is { Count: > 0 } held)
                         return GraphHeld(seqName, node, string.Join(" and ", held));
                     src.Data[node] = kd;
+                    src.Own[node] = ti.Transform;
                 }
-                // a key-less interpolator poses its node at its own value: allowed only where that is the node's stored local
-                else if (rig.NodeByName.TryGetValue(node, out var pn) && HeldOffStored(ti.Transform, rig.Stored(pn, false), true, true, true).Count > 0)
-                    return GraphHeld(seqName, node, null);
+                else if (rig.NodeByName.TryGetValue(node, out var pn))
+                {
+                    if (HeldOffStored(ti.Transform, rig.Stored(pn, false), true, true, true).Count > 0)
+                        return GraphHeld(seqName, node, null);
+                    rig.PoseOnly.Add((node, ti.Transform));
+                }
             }
             if (src.Data.Count > 0) rig.Sources[src.Animation.Id] = src;
             return null;

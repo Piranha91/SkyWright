@@ -179,7 +179,8 @@ public static class MeshReach
     // drives its chain (the system's node, a moving emitter object, a moving inherit object) proves it holds each link's stored
     // rotation exactly; otherwise it is the rotation-proof sphere. The sampled turn test with its 1e-4 rad tolerance is gone
     // (a turn between samples, a hold under the tolerance; Codex batch 5 C43, chunk B5-4).
-    public const string PolicyVersion = "reach_region_v46";
+    // v47: an unkeyed or pose-only interpolator can rule out fixed particle axes even at a single stored sample.
+    public const string PolicyVersion = "reach_region_v47";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

@@ -1967,6 +1967,14 @@ static partial class MotionProof
         }
         (bool Meets, ReachRegion Region, string Detail) S12cHeld(string name, Quaternion? rotationValue) =>
             S12Reach(S12cHeldNif(name, rotationValue), Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"])])), S12Cube(-10, 0, 0, 0.5f));
+        Case(check, "RS8-6e-1 graph rotation within the 1e-5 reading tolerance is not exactly held", () =>
+        {
+            const string name = "OwnTiny";
+            var nif = S12cHeldNif(name, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 5e-6f));
+            var read = Files(GraphFiles(name, [new FxState("Play", "sequence", ["Turn"])]));
+            var sweep = NifMotion.NodeSweep(nif, S6cRead(nif, read, false), read, "N1", 0);
+            return (sweep is { HoldsRotation: false }, $"held={sweep?.HoldsRotation}");
+        });
         // 2e: refused, naming the rotation. Before S12c-2: never.
         Case(check, "S12c-2e a keyed graph sequence whose interpolator turns N1 by its own rotation value: refused, not never", () =>
         {
@@ -2309,7 +2317,7 @@ static partial class MotionProof
         static void Direct(NifFile f, string node, NiTransformData data, float stop = 1f)
         {
             var n = f.Blocks.OfType<NiNode>().Single(x => x.Name?.String == node);
-            int interp = f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(data)) });
+            int interp = f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(data)), Transform = UnsetTransform() });
             var ctl = new NiTransformController { Interpolator = new(interp), StartTime = 0, StopTime = stop, Frequency = 1 };
             ctl.Flags.Active = true;
             ctl.Flags.CycleType = CycleType.CYCLE_CLAMP;
@@ -3161,6 +3169,42 @@ static partial class MotionProof
             var (meets, r, part, detail) = HeldTurnReach(HeldTurnSparks(true, false, direct: slide), 300, 150);
             return (meets && r.Status == "uncertified" && part is { } p
                     && HeldTurnBox(p) == "(-368.4639587402344, -366.9012451171875, -261.45880126953125)..(368.4639587402344, 768.4639892578125, 261.45880126953125)", detail);
+        });
+
+        // RS8-6e-1. Both readings of an unkeyed channel must fit. At 45 degrees (300,0,0) is
+        // (212.13,-212.13,0) locally, inside the 258.33 per-axis travel. The sphere is B5-4a's.
+        static byte[] OwnTurnSparks(bool keyed, Quaternion own)
+        {
+            var slide = new NiTransformData { RotationType = KeyType.LINEAR_KEY, NumRotationKeys = 0,
+                Translations = VG(KeyType.LINEAR_KEY, (0f, Vector3.Zero), (1f, Vector3.Zero)), Scales = NoKeys() };
+            var f = Load(HeldTurnSparks(false, false, direct: slide));
+            var ti = f.Blocks.OfType<NiTransformInterpolator>().Single();
+            ti.Transform = OwnValue(r: own);
+            if (!keyed) ti.Data = new(-1);
+            return Save(f, "RS8-6e-1 own rotation");
+        }
+        foreach (bool keyed in new[] { true, false })
+            Case(check, $"RS8-6e-1 own rotation 45 degrees with {(keyed ? "translation keys only" : "no data")}: reaches x 300", () =>
+            {
+                var (meets, r, part, detail) = HeldTurnReach(OwnTurnSparks(keyed, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4)), 300, 0);
+                return (meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "447.4465026855469", detail);
+            });
+        Case(check, "RS8-6e-1 pose-only sequence on the child still counts while the parent slides", () =>
+        {
+            var f = Bare(out var root);
+            var a = Under(f, root, "A");
+            var b = Under(f, a, "B");
+            b.Children.AddBlockRef(f.AddBlock(Shape("Part", Cube(0, 0, 0, 1))));
+            ManagerOwn(f, root, ("Turn", [("B", null, OwnValue(r: Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4)))]));
+            Direct(f, "A", SlideOver(1, new(0, 10, 0)));
+            var nif = Save(f, "RS8-6e-1 child");
+            var sweep = NifMotion.NodeSweep(nif, NifMotion.Read(nif, null), null, "B", 0);
+            return (sweep is { HoldsRotation: false }, $"held={sweep?.HoldsRotation}");
+        });
+        Case(check, "RS8-6e-1 control: own rotation equals stored, box still ends at 258.33334", () =>
+        {
+            var (meets, r, part, detail) = HeldTurnReach(OwnTurnSparks(true, Quaternion.Identity), 300, 0);
+            return (!meets && r.Status == "uncertified" && part is { } p && F(p.Max.X) == "258.3333435058594", detail);
         });
 
         // ---- chunk B5 (an outside review, Codex batch 5): faults reproduced in the direct-controller work ----

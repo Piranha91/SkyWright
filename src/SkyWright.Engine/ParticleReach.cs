@@ -151,7 +151,7 @@ public static class ParticleReach
         // (every source holds it: NifMotion.NodeSweep returns the stored transform alone) is not moving. One transform that is not the
         // stored one, or a scale bound above the stored scale, moves the node and every node below it (S12).
         if (sweep is not null)
-            animated.RemoveWhere(n => n is NiAVObject o && o.Name?.String is { Length: > 0 } nm && sweep(nm, 0) is { } q && q.Xf.Count == 1 && q.Widen == 0
+            animated.RemoveWhere(n => n is NiAVObject o && o.Name?.String is { Length: > 0 } nm && sweep(nm, 0) is { } q && q.HoldsRotation && q.Xf.Count == 1 && q.Widen == 0
                                       && IsStored(q.Xf[0], q.Scale, rig.Model(o, null, 0, false)));
         var list = new List<ParticleBound>();
         foreach (var ps in f.Blocks.OfType<NiParticleSystem>())
