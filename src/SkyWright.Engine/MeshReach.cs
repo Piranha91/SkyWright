@@ -168,7 +168,11 @@ public static class MeshReach
     // chunk B5e-1).
     // reach_region_v43 (2026-12-12): a mesh with two sequences on one node, one keying a channel the other neither keys nor
     // sets, gets a refusal where it got a reach box (nif_motion_v20; review RB5c-1; chunk B5e-2).
-    public const string PolicyVersion = "reach_region_v43";
+    // reach_region_v44 (2026-12-12): with no drag, the top of a settled gravity composed in the world frame is capped at the
+    // apex against every other acceleration at its full length (sqrt(3) x the turbulence's per-axis bound, each planar bomb's
+    // whole push), not at its largest push on one model axis: a turned placement puts world z between the model axes (review
+    // RS8-6d-1, chunk S8-6e).
+    public const string PolicyVersion = "reach_region_v44";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";

@@ -31,7 +31,8 @@ public sealed record ParticleBound(string Status, string? Reason, string SystemN
 /// <summary>Part 3b round 2: what a settled system's region was built from, for the caller's support-plane term after placement:
 /// the model-frame direction of world -z, the speed bound, lifetime, half-size, the largest isotropic acceleration on an axis, gravity
 /// moving with it (x 1.6) and for a climb (x 1.0), the emitter volume (model frame), the lateral half-extent without the emitter, and
-/// the settled model axis (all lengths times the system's growth scale). <c>Drag</c> (S8-6d): a drag of Percentage above 0 acts on
+/// the settled model axis (all lengths times the system's growth scale). Where world -z lies off the model axes (Axis -1), AIso is
+/// every acceleration but the settled pull at its full length one way (S8-6e). <c>Drag</c> (S8-6d): a drag of Percentage above 0 acts on
 /// the system, whatever its range or switch; the caller's world-frame composition and the support-plane term read it.</summary>
 public sealed record SettledFold(Vector3 DownModel, double V, double T, double R, double AIso, double GWith, double GClimb, Aabb Emitter,
                                  double Lateral, int Axis, bool Drag = false);
@@ -600,7 +601,12 @@ public static class ParticleReach
             double gx = Axis(kx, 0, turbAxis.X), gy = Axis(ky, 0, turbAxis.Y), gz = Axis(kz, 0, turbAxis.Z);
             double gW = planar.Sum(p => p.A);
             // Lateral here: the largest gravity-free growth on any axis (drag-reduced; the caller's small-scale compensation)
-            var gfold = new SettledFold(dn, v * s, T, r * s, (aIso + Math.Max(turbAxis.X, Math.Max(turbAxis.Y, turbAxis.Z))) * s, gW * s, climbG * s, extent, Math.Max(gx, Math.Max(gy, gz)) * s, -1, anyDrag);
+            // S8-6e (review RS8-6d-1): AIso here is what the caller's apex cap sets the pull against ALONG WORLD Z, which this
+            // branch has off the model axes. The largest push of the turbulence and the planar bombs on any one MODEL axis
+            // understates that: a corner of the turbulence cube pushes up to sqrt(3) A along a direction between the axes
+            // (500 x 1.4142 = 707 u/s^2 up a world z turned 45 deg about y, against a pull of 625: 42 u up where the cap read
+            // 8.33). So every such acceleration at its full length one way (the S8-6c length), which no direction exceeds
+            var gfold = new SettledFold(dn, v * s, T, r * s, (aIso + Math.Sqrt(3) * turbA + bombSum) * s, gW * s, climbG * s, extent, Math.Max(gx, Math.Max(gy, gz)) * s, -1, anyDrag);
             return new ParticleBound("modelled", null, name, Grown(gx, gy, gz), D, r, Assumed2, Fold: gfold);
         }
         if (moving)

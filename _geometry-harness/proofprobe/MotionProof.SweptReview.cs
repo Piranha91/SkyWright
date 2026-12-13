@@ -2983,12 +2983,12 @@ static partial class MotionProof
         // becomes; the flag and its file reader are not run), and MeshReach.Meets; a made mesh, a typed box for the partner.
         // "Reached" is under the model's own reading, not seen in game. Literals: s8\6d\derive.py, independent arithmetic,
         // typed before the first run.
-        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) SettledReach(byte[] nif, float px, float py, float pz, Func<Aabb, IEnumerable<DropSupport>>? supports = null)
+        static (bool Meets, ReachRegion Region, Aabb? Part, string Detail) SettledReach(byte[] nif, float px, float py, float pz, Func<Aabb, IEnumerable<DropSupport>>? supports = null, float turnY = MathF.PI / 4)
         {
             string sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(nif)).ToLowerInvariant();
             var rules = new ReachRules(Particles: true, Emitter: true, ModelPath: "meshes\\t\\s86d.nif", Supports: supports,
                                        Gravity: new[] { new SettledGravity("meshes/t/s86d.nif", sha, Array.Empty<string>(), true, "S8-6d fixture") });
-            var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, MathF.PI / 4, 0), 1f, null, new ReachOptions(0.5, 4096, rules));
+            var r = MeshReach.OfModel(nif, new Vec3(0, 0, 0), new Vec3(0, turnY, 0), 1f, null, new ReachOptions(0.5, 4096, rules));
             var part = r.UncertifiedParts?.FirstOrDefault(p => p.Label == MeshReach.ParticleModelLabel);
             bool meets = MeshReach.Meets(r, new Aabb(new Vec3(px - 0.5f, py - 0.5f, pz - 0.5f), new Vec3(px + 0.5f, py + 0.5f, pz + 0.5f), false));
             string settled = r.Labels.Any(l => l.StartsWith(MeshReach.SettledGravityLabelPrefix, StringComparison.Ordinal)) ? "settled" : "NOT settled";
@@ -3041,6 +3041,31 @@ static partial class MotionProof
                                                         _ => new[] { new DropSupport("LAND w 0,0", 1, true, false, Plate(2000, -600)) });
             return (meets && Settled(r) && part is { } p && F(p.Max.X) == "516.6666870117188"
                     && r.Labels.Any(l => l.Contains("support-plane term not applied", StringComparison.Ordinal) && l.Contains("a drag", StringComparison.Ordinal)), detail);
+        });
+
+        // ---- chunk S8-6e (review RS8-6d-1): the world-composed fold's apex cap beside turbulence, with no drag ----
+        // The cap sets the pull (read at its weakest, 1.0 x 625) against every other acceleration ALONG WORLD Z. The fold
+        // carried the largest push of the turbulence and the planar bombs on any one MODEL axis (500 here), and a turned
+        // placement puts world z off the model axes: the corner (+500, 0, +500) of the turbulence cube pushes 500 x 1.4142 =
+        // 707.1 u/s^2 up a world z turned 45 deg about y, 82.1 u/s^2 more than the pull. Fixture: 6d's system with NO drag,
+        // the pull carrying Turbulence 1. The particle (s8\6e\derive.py, by the update rule alone) is at world (0, 0, 39.68)
+        // at age 29/30 s and (0, 0, 42.42) at 1 s. Before: the top was 8.333333969116211 (625 - 500 = 125 net down, no climb,
+        // the drift term alone), so the partner, a cube of half 0.5 at (0, 0, 40), was never met. Now the cap's climb takes
+        // every other acceleration at its full length one way, sqrt(3) x 500 = 866.0254 (the length S8-6c uses; no direction
+        // exceeds it): (866.0254 - 625) x 1/2 + 866.0254 / 60 = 134.9465, under the pull-free box's own top (365.3).
+        // Expected, literally: met, and the part's top 134.94647216796875.
+        Case(check, "S8-6e a settled pull with turbulence and no drag, placed turned 45 deg about y: the apex cap reads the push along world z, not along a model axis (top 134.9465), a cube at (0, 0, 40) met, not never", () =>
+        {
+            var (meets, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, pullTurbulence: 1f), 0, 0, 40);
+            return (meets && Settled(r) && part is { } p && F(p.Max.Z) == "134.94647216796875", detail);
+        });
+        // 6e control (green before and after): the same system NOT turned. World z is model z, where the turbulence does push
+        // 500 at most: the fold that lies on a model axis is taken and its top stays 0 + 500 / 60. Expected, literally: the
+        // part's top 8.333333969116211, the same before and after.
+        Case(check, "S8-6e control: the same system not turned: world z is a model axis, the top stays 8.333333969116211, digits unchanged", () =>
+        {
+            var (_, r, part, detail) = SettledReach(StillSparks(pull: Vector3.UnitZ, pullTurbulence: 1f), 0, 0, 40, turnY: 0f);
+            return (Settled(r) && part is { } p && F(p.Max.Z) == "8.333333969116211", detail);
         });
 
         // ---- chunk B5 (an outside review, Codex batch 5): faults reproduced in the direct-controller work ----
