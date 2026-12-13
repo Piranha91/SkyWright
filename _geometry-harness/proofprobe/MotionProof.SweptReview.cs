@@ -74,7 +74,7 @@ static partial class MotionProof
             var (predicate, why) = MemberPredicates.Contact(Cube(partnerX, 0, 0, 0.5f), null, true, render, new MemberCapture());
             if (predicate is null) return ("refused", why ?? "no predicate");
             double first = double.NaN;
-            MemberTest Recording(TriangleSoup soup, string[]? tags, double delta) { if (double.IsNaN(first)) first = delta; return predicate(soup, tags, delta); }
+            MemberTest Recording(TriangleSoup soup, string[]? tags, double delta, bool neverSolid) { if (double.IsNaN(first)) first = delta; return predicate(soup, tags, delta, neverSolid); }
             var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(), Recording);
             return (d.Decision, $"verdict={d.Decision}, whole-clip bound={F(first)} u, evaluations={d.Evaluations}, time={d.Time}, width={F(d.Width)}, reason={d.Reason}");
         }
@@ -101,7 +101,7 @@ static partial class MotionProof
             var model = MemberMotion.Read(nif, null, null);
             double first = double.NaN;
             var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(),
-                (_, _, delta) => { if (double.IsNaN(first)) first = delta; return MemberTest.Clear(double.PositiveInfinity); });
+                (_, _, delta, _) => { if (double.IsNaN(first)) first = delta; return MemberTest.Clear(double.PositiveInfinity); });
             const double r = 101.00495037;   // the quad's farthest vertex (101, 0, 1)
             double boundDeg = (first - 1e-4 - 1e-6 * r) / r * 180 / Math.PI;
             Console.WriteLine($"   NOTE  S1-5 oscillation +-5 deg over 20 keys (record): whole-clip bound={F(first)} u = {boundDeg:0.###} deg; "
@@ -126,7 +126,7 @@ static partial class MotionProof
             if (model.Status != "moving") return (false, model.Reason ?? model.Status);
             double whole = 0;
             var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep(),
-                (_, _, delta) => { whole = Math.Max(whole, delta); return MemberTest.Clear(double.PositiveInfinity); });
+                (_, _, delta, _) => { whole = Math.Max(whole, delta); return MemberTest.Clear(double.PositiveInfinity); });
             double r = Math.Sqrt(101.0 * 101.0 + 1), tenDeg = 10 * Math.PI / 180, margins = 1e-4 + 1e-6 * r;
             double lo = tenDeg * r + margins, hi = (tenDeg + 1.2e-6) * r + margins, rad = (whole - margins) / r;
             return (whole >= lo && whole <= hi,
@@ -3957,6 +3957,58 @@ static partial class MotionProof
             StoredPairOnly(MeetsLeaving(StoredCube(far: true))));
         Case(check, "B5d-2b control: the same against the cube alone: cannot tell, naming the stored pose, unchanged", () =>
             StoredPairOnly(MeetsLeaving(StoredCube())));
+
+        // ---- B5d-3 (review RB5b5-3): solidity is read mesh-wide, so a mesh with a see-through shape gets the root fix too ----
+        // The reviewer's fixture ALPHA: 5a's mesh with the far cube drawn through an alpha property (blend and test on), so
+        // the render geometry is never read as a solid. The partner, a cube of half 1 at (10, 0, 0), crosses the face
+        // x = 10 of C's cube WHERE THE FILE STORES IT (C's controller holds it at x 90..110). B5b-5 kept whole samples for
+        // such a mesh, because solidity was read from one sample's tags and a sample without the far cube would have hidden
+        // its tag. So every ctl:D sample still held C's cube at the origin, and the witness was ctl:D at 0 with D's
+        // animation label: a key time of an animation that never comes near, resting on a pose a direct controller may
+        // never show. Entered as the cases above: the made NIF through MemberMotion.Read and Region, then
+        // SweptGeometry.Contact; and MemberPredicates.Contact through MemberMotion.Decide.
+        static byte[] StoredCubeBesideSeeThrough()
+        {
+            var f = Bare(out var root);
+            var c = Under(f, root, "C"); var d = Under(f, root, "D");
+            c.Children.AddBlockRef(f.AddBlock(Shape("Box", Cube(0, 0, 0, 10))));
+            var far = Shape("Far", Cube(0, 300, 0, 1));
+            var ap = new NiAlphaProperty { Threshold = 0 };
+            ap.Flags.Value = 0x12ED;   // blend on, test on
+            far.AlphaPropertyRef = new NiBlockRef<NiAlphaProperty>(f.AddBlock(ap));
+            d.Children.AddBlockRef(f.AddBlock(far));
+            DirectOn(f, c, Keys01(new(100, 0, 0), new(100, 0, 0)));
+            DirectOn(f, d, Keys01(default, new(0, 0, 10)), 2);
+            return Save(f, "B5d stored cube beside a see-through cube");
+        }
+        (bool Solid, bool RestWitness, string Detail) AtStoredFace(byte[] nif)
+        {
+            var partner = Cube(10, 0, 0, 1);
+            var region = RegionOf(nif);
+            var c = SweptGeometry.Contact(region, partner, null, true);
+            var (predicate, why) = MemberPredicates.Contact(partner, null, true, render, new MemberCapture());
+            if (predicate is null) throw new InvalidOperationException("predicate: " + why);
+            var d = MemberMotion.Decide(nif, MemberMotion.Read(nif, null, null), render, V0, V0, 1, new MemberSweep(), predicate);
+            bool rest = string.Join(", ", region.Animations.Select(a => a.Id)) == "ctl:C, ctl:D"
+                        && c.Decision == "witness" && c.AnimationId == "stored" && c.Time == 0f && c.Label == restLabel
+                        && d.Decision == "witness" && d.Origin == "rest" && d.AnimationId == "stored" && d.Time == 0f && d.Label == restLabel;
+            return (region.Solid, rest, $"sources=[{string.Join(", ", region.Animations.Select(a => a.Id))}], samples={region.Samples.Count}, solid={region.Solid}, "
+                                        + $"contact={c.Decision} {c.AnimationId}@{T(c.Time)} [{c.Label}] || decide={d.Decision} {d.Origin} {d.AnimationId}@{T(d.Time)} [{d.Label}]");
+        }
+        // 3a. Expected, literally: sources [ctl:C, ctl:D], NOT solid, a witness "stored" at time 0 with the rest label by
+        // the region, and a witness of origin rest on "stored" at 0 with the rest label by the member decision.
+        Case(check, "B5d-3a a stored cube beside a see-through cube on another clock, cut where it is stored: not solid, the labelled rest witness by the region and by the member decision", () =>
+        {
+            var r = AtStoredFace(StoredCubeBesideSeeThrough());
+            return (!r.Solid && r.RestWitness, r.Detail);
+        });
+        // 3b (control, green before and after, the same digits in the detail): 5a's opaque mesh against the same partner.
+        // Expected, unchanged: solid, and the same labelled rest witness by both.
+        Case(check, "B5d-3b control: the same with the far cube opaque: solid, the labelled rest witness by both, unchanged", () =>
+        {
+            var r = AtStoredFace(StoredCube(far: true));
+            return (r.Solid && r.RestWitness, r.Detail);
+        });
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies

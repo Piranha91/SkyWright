@@ -143,7 +143,11 @@ public static partial class SweptGeometry
     // part where the region's samples do (OwnParts), so ContactBoth no longer names a witness "rests at its held pose" from
     // another controller's part where the file stores it; that contact is found at the region's stored sample and answers
     // cannot_tell (review RB5b5-4; chunk B5d-2). contactprobe's two-member policy string holds this one.
-    public const string PolicyVersion = "swept_sampled_certified_v27";
+    // swept_sampled_certified_v28 (2026-12-12): "never read as a solid" (the render geometry of a mesh with a drawn shape
+    // that is not opaque) is asked of the mesh (NeverSolid), not of the first sample's tags, so such a mesh's direct
+    // controllers swept apart also hold their own part only (OwnParts no longer leaves it out): a contact with another
+    // controller's part where the file stores it is the labelled rest witness there too (review RB5b5-3; chunk B5d-3).
+    public const string PolicyVersion = "swept_sampled_certified_v28";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
@@ -272,9 +276,11 @@ public static partial class SweptGeometry
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         if (samples.Count == 0) return Refuse("no animation to sweep");
-        string? apart = SolidUnknown(NifMotion.RigOf(nif, model, read), anims, geometry, cancellationToken);
-        bool solid = apart is null && MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
-        if (geometry == VolumeGeometry.Render && solid && samples[0].Tags is { } tags && tags.Any(x => x != SurfaceMaterial.Opaque)) solid = false;
+        var rig = NifMotion.RigOf(nif, model, read);
+        string? apart = SolidUnknown(rig, anims, geometry, cancellationToken);
+        // a mesh with a drawn shape that is not opaque is never read as a solid: asked of the mesh (NeverSolid), not of one
+        // sample's tags, since a sample that is one source's own part need not hold that shape
+        bool solid = apart is null && !NeverSolid(rig, geometry) && MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
         return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid) { SolidUnknown = apart };
     }
 
@@ -331,13 +337,16 @@ public static partial class SweptGeometry
     }
 
     /// <summary>Whether the geometry is never read as a solid: the render geometry of a mesh with a drawn shape that is not
-    /// opaque (Build's rule on a sample's tags, asked of the mesh).</summary>
+    /// opaque. THE ONE OWNER of that rule (review RB5b5-3; chunk B5d-3): Build and MemberMotion.Region set Solid false by
+    /// it, and MemberMotion.Decide gives it to the predicate (MemberPredicate's neverSolid). It is asked of the mesh, not
+    /// of a sample's tags, because a sample that is one source's own part (<see cref="OwnParts"/>) need not hold the
+    /// shape that is not opaque.</summary>
     internal static bool NeverSolid(MotionRig rig, VolumeGeometry geometry) =>
         geometry == VolumeGeometry.Render && rig.Shapes.Any(rs => !rs.Hidden && !rs.Particle && rs.Triangles.Count > 0 && rs.Tag != SurfaceMaterial.Opaque);
 
     /// <summary>THE SOURCES WHOSE SAMPLES HOLD THEIR OWN PART ONLY (reviews RB5-3 and RB5-4; chunk B5b-5): the sources swept
-    /// apart (<paramref name="apart"/>, from <see cref="SweptApart"/>) when every one of them is a direct controller and
-    /// the geometry can be read as a solid; empty otherwise. A sample of one of them used to hold the whole mesh, the other
+    /// apart (<paramref name="apart"/>, from <see cref="SweptApart"/>) when every one of them is a direct controller;
+    /// empty otherwise. A sample of one of them used to hold the whole mesh, the other
     /// controllers' parts where the file stores them: a pose the game need not show beside it, read as a pose of this
     /// animation (a definite witness, a certified volume, the region's solidity). Now it holds the triangles of the shapes
     /// this source moves and of the shapes none of them moves (NifMotion.PoseWith's own; every vertex is still posed, so
@@ -346,11 +355,11 @@ public static partial class SweptGeometry
     /// (<see cref="Sample"/>, MemberMotion's rest cells); at its own poses it is in its own controller's samples. That
     /// stored sample is possible, not established (<see cref="Conditional"/>), which is what the left-out pose is.
     /// NOT COVERED, so those samples stay whole, as they were: a sequence among the sources (the stored pose is not always
-    /// a sample, sequences add none, and its label speaks of direct controllers only); and a mesh never read as a solid
-    /// (<see cref="NeverSolid"/>: solidity is read from the first sample's tags, and a sample without another source's
-    /// shape would hide a shape that is not opaque from it).</summary>
+    /// a sample, sequences add none, and its label speaks of direct controllers only). A mesh never read as a solid
+    /// (<see cref="NeverSolid"/>) IS covered since chunk B5d-3: its solidity is read mesh-wide, no longer from a sample's
+    /// tags, so a sample without another source's shape hides nothing.</summary>
     internal static IReadOnlyList<MotionSource> OwnParts(MotionRig rig, IReadOnlyList<MotionSource> apart, VolumeGeometry geometry) =>
-        apart.Count > 0 && apart.All(s => s.Animation.Source == "nif-controller") && !NeverSolid(rig, geometry) ? apart : Array.Empty<MotionSource>();
+        apart.Count > 0 && apart.All(s => s.Animation.Source == "nif-controller") ? apart : Array.Empty<MotionSource>();
 
     /// <summary>The second sentence of <see cref="SolidUnknown"/>: every part is closed, but a pose that mixes one source's
     /// keys with the others' stored parts is not a valid solid.</summary>
