@@ -482,6 +482,7 @@ internal sealed class RigShape
     // skin rule (MotionReadOptions.SkinUnion): the second weight source, posed beside the first (null = one source), and
     // whether only the vertices a triangle references are posed
     public List<(int Bone, float W)>[]? WeightsAlt;
+    public bool InvalidClockWeights;
     public bool DrawnOnly;
 }
 
@@ -550,7 +551,8 @@ public static partial class NifMotion
     // B5e-2).
     // v21: retain an independent render bound for a clock clash, without a playable pose.
     // v22: independent clock boxes include raw and normalized skin weights.
-    public const string PolicyVersion = "nif_motion_v22";
+    // v23: reject invalid skin weights in independent clock bounds.
+    public const string PolicyVersion = "nif_motion_v23";
     const string TriggerNotSettled = "trigger: not settled by the files";
 
     /// <summary>The extra-data name hdtSMP64 matches (hdtDefaultBBP.cpp, scanBBP) to attach SMP physics to a mesh.</summary>
@@ -1364,9 +1366,21 @@ public static partial class NifMotion
         if (bones.Any(x => x is null) || bones.Count != sd.BoneList.Count) { rs.Refusal = "skin bone list does not match its data"; return null; }
         int n = rs.Vertices.Count;
         var skin = sd.BoneList.Select(x => new NodeXf(MotionRig.Rows(x.SkinTransform.Rotation), x.SkinTransform.Scale == 0 ? 1 : x.SkinTransform.Scale, x.SkinTransform.Translation)).ToList();
+        // The ordinary skin readers discard nonpositive entries. Check the
+        // stored values before filtering, including both kinds of partition.
+        HashSet<int>? invalid = null;
+        void CheckWeight(int index, float w)
+        {
+            if (!float.IsFinite(w) || w < 0) (invalid ??= new()).Add(index);
+        }
         var wA = Enumerable.Range(0, n).Select(_ => new List<(int, float)>()).ToArray();
         for (int bi = 0; bi < sd.BoneList.Count; bi++)
-            foreach (var vw in sd.BoneList[bi].VertexWeights ?? new()) if (vw.Index < n && vw.Weight > 0) wA[vw.Index].Add((bi, vw.Weight));
+            foreach (var vw in sd.BoneList[bi].VertexWeights ?? new())
+            {
+                if (vw.Index >= n) continue;
+                CheckWeight(vw.Index, vw.Weight);
+                if (vw.Weight > 0) wA[vw.Index].Add((bi, vw.Weight));
+            }
         // a pre-SSE NiSkinData may carry no vertex weights at all (HasVertexWeights off): the partition is then the only source
         bool skinDataWeights = wA.Any(x => x.Count > 0);
         List<(int, float)>[]? wB = null;
@@ -1385,6 +1399,7 @@ public static partial class NifMotion
                 for (int j = 0; j < 4; j++)
                 {
                     float w = (float)vds[v].BoneWeights[j];
+                    CheckWeight(v, w);
                     if (w <= 0) continue;
                     int local = vds[v].BoneIndices[j];
                     if (local >= pb.Count) { rs.Refusal = "skin partition bone index out of range"; return null; }
@@ -1409,6 +1424,7 @@ public static partial class NifMotion
                         for (int k = 0; k < nw; k++)
                         {
                             float w = sp.VertexWeights[j * nw + k];
+                            CheckWeight(v, w);
                             if (w <= 0) continue;
                             int local = sp.BoneIndices[j * nw + k];
                             if (local >= sp.Bones.Count) { rs.Refusal = "skin partition bone index out of range"; return null; }
@@ -1418,6 +1434,11 @@ public static partial class NifMotion
                 }
             }
         }
+        // A product must cover either reading of a drawn vertex. Refuse it
+        // when even one source lies outside the measured range and allowance.
+        static bool BadSum(List<(int, float)> weights) => Math.Abs(weights.Sum(x => (double)x.Item2) - 1) > 1e-3;
+        bool Invalid(int v) => (uint)v >= n || invalid?.Contains(v) == true || (skinDataWeights && BadSum(wA[v])) || (wB != null && BadSum(wB[v]));
+        rs.InvalidClockWeights = rig.ClockClash && rs.Triangles.Any(t => Invalid(t.V1) || Invalid(t.V2) || Invalid(t.V3));
         string authority = wB is null ? "skin-data" : "partition";
         string? reason = null;
         int differing = 0;

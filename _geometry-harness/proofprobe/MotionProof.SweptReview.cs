@@ -2331,7 +2331,7 @@ static partial class MotionProof
             Direct(f, "N2", SlideOver(childStop, new(0, 100, 0)), childStop);
             return Save(f, "S8 chain pair");
         }
-        static byte[] SkinPair(float bStop = 1f, float? heldWeight = null)
+        static byte[] SkinPair(float bStop = 1f, float? heldWeight = null, float? secondWeight = null)
         {
             var f = new NifFile(); f.Create(Ver, withRootNode: true);
             var root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
@@ -2343,16 +2343,16 @@ static partial class MotionProof
             var quad = new NiTriShape { Name = new NiStringRef("Skin"), Flags_ui = 0xE, Scale = 1f };
             quad.DataRef = new(f.AddBlock(new NiTriShapeData { Vertices = verts, HasVertices = true, Triangles = new List<Triangle> { new(0, 2, 1), new(1, 2, 3) } }));
             root.Children.AddBlockRef(f.AddBlock(quad));
-            BoneData Weights() => new()
+            BoneData Weights(float weight) => new()
             {
                 SkinTransform = new NiTransform { Rotation = Identity33(), Scale = 1, Translation = Vector3.Zero },
-                VertexWeights = new List<BoneVertData> { new() { Index = 0, Weight = heldWeight ?? 0.5f }, new() { Index = 1, Weight = heldWeight ?? 0.5f }, new() { Index = 2, Weight = heldWeight ?? 0.5f }, new() { Index = 3, Weight = heldWeight ?? 0.5f } },
+                VertexWeights = new List<BoneVertData> { new() { Index = 0, Weight = weight }, new() { Index = 1, Weight = weight }, new() { Index = 2, Weight = weight }, new() { Index = 3, Weight = weight } },
                 NumVertices = 4,
             };
             var data = new NiSkinData
             {
                 SkinTransform = new NiTransform { Rotation = Identity33(), Scale = 1, Translation = Vector3.Zero }, HasVertexWeights = true, NumBones = 2,
-                BoneList = new List<BoneData> { Weights(), Weights() },
+                BoneList = new List<BoneData> { Weights(heldWeight ?? .5f), Weights(secondWeight ?? heldWeight ?? .5f) },
             };
             var inst = new NiSkinInstance { Data = new(f.AddBlock(data)), SkeletonRoot = new(f.Blocks.IndexOf(root)), NumBones = 2 };
             inst.Bones ??= new();
@@ -2500,14 +2500,14 @@ static partial class MotionProof
         });
 
         // A held quad at x = 199..201, each vertex weighted to two bones.
-        // If normalized it stays there. Raw sums 1.01 and 0.99 put the
-        // outer faces at x = 203.01 and 197.01. Each probe is 0.25 wide.
+        // If normalized it stays there. Raw sums 1.0008 and 0.9992 put
+        // the outer faces at 201.1608 and 198.8408. Probes are 1/16 wide.
         static (bool Ok, string Detail) SkinSum(float weight, float rawX)
         {
             var nif = SkinPair(2, weight);
             var reach = MeshReach.OfModel(nif, default, default, 1);
             var region = MemberMotion.Region(nif, MemberMotion.Read(nif, null, null), VolumeGeometry.Render);
-            TriangleSoup At(float x) => Cube(x, 0, 0, .125f);
+            TriangleSoup At(float x) => Cube(x, 0, 0, .03125f);
             string Decision(float x) => SweptGeometry.Contact(region, At(x), null, true).Decision;
             string raw = Decision(rawX), normalized = Decision(200), beyond = Decision(210);
             return (reach.Status == "certified" && MeshReach.Meets(reach, SpatialOverlap.SoupBounds(At(rawX)))
@@ -2515,8 +2515,25 @@ static partial class MotionProof
                     && raw == "refused" && normalized == "refused" && beyond == "never",
                     $"reach={reach.Status} {reach.Box} raw={raw} normalized={normalized} beyond={beyond}");
         }
-        Case(check, "RCX2-2a: the 1.01 skin sum can reach x = 202.5", () => SkinSum(.505f, 202.5f));
-        Case(check, "RCX2-2b: the 0.99 skin sum can reach x = 197.5", () => SkinSum(.495f, 197.5f));
+        static (bool Ok, string Detail) BadSkin(float a, float b)
+        {
+            var nif = SkinPair(2, a, b);
+            var reach = MeshReach.OfModel(nif, default, default, 1);
+            var member = MemberMotion.Read(nif, null, null);
+            var region = MemberMotion.Region(nif, member, VolumeGeometry.Render);
+            string At(float x) => SweptGeometry.Contact(region, Cube(x, 0, 0, .125f), null, true).Decision;
+            string near = At(200), far = At(210);
+            return (reach.Status == "refused" && !member.Motion.HasRenderClockBound && near == "refused" && far == "refused",
+                    $"reach={reach.Status} box={member.Motion.HasRenderClockBound} near={near} far={far}");
+        }
+        Case(check, "RCX2-2a: refuse a sum of 1.01 even at x = 210", () => BadSkin(.505f, .505f));
+        Case(check, "RCX2-2b: refuse a sum of 0.99 even at x = 210", () => BadSkin(.495f, .495f));
+        Case(check, "RCX3-3a: refuse a negative stored weight even if the positive weight is 1", () => BadSkin(1, -.1f));
+        Case(check, "RCX3-3b: refuse a skin sum of 1.1", () => BadSkin(.55f, .55f));
+        Case(check, "RCX3-3c: refuse NaN alongside a weight of 1", () => BadSkin(1, float.NaN));
+        Case(check, "RCX3-3d control: refuse a nonfinite sum", () => BadSkin(1, float.PositiveInfinity));
+        Case(check, "RCX3-3e control: a sum of 1.0008 can reach x = 201.125", () => SkinSum(.5004f, 201.125f));
+        Case(check, "RCX3-3f control: a sum of 0.9992 can reach x = 198.875", () => SkinSum(.4996f, 198.875f));
 
         // ---- chunk S8-2: overlapping controllers on different clocks are refused ----
         // The same two fixtures with the second controller running over key time 0..2 instead of 0..1 (its keys at 0 and 2, its

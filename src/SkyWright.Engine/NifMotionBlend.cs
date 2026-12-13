@@ -158,6 +158,8 @@ public static partial class NifMotion
         {
             if (rs.Hidden || rs.Particle || rs.Vertices.Count == 0) continue;
             if (rs.Refusal is not null) return (Aabb.Empty, null, $"blend: shape '{rs.Name}': {rs.Refusal}");
+            if (clockProduct && rs.InvalidClockWeights)
+                return (Aabb.Empty, null, "Skin weights are invalid or differ in total from 1 by more than 0.001, so check the mesh in game");
             if (rs.Weights is null)
             {
                 var (b, chord, why) = ChainBox(rig, env, (NiAVObject)rs.Shape, Corners(rs.Vertices), delta);

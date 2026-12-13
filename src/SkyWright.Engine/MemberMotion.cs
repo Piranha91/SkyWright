@@ -163,7 +163,8 @@ public static partial class MemberMotion
     // v29: plain-language containment reasons.
     // v30: independent clock boxes include raw and normalized skin weights.
     // v31: decide containment per drawn piece on both sides of a contact.
-    public const string PolicyVersion = "member_motion_v31";
+    // v32: reject invalid skin weights in independent clock bounds.
+    public const string PolicyVersion = "member_motion_v32";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";

@@ -174,7 +174,8 @@ public static partial class SweptGeometry
     // v35: clarify containment and uncertain stored poses.
     // v36: independent clock boxes include raw and normalized skin weights.
     // v37: decide containment per drawn piece on both sides of a contact.
-    public const string PolicyVersion = "swept_sampled_certified_v37";
+    // v38: reject invalid skin weights in independent clock bounds.
+    public const string PolicyVersion = "swept_sampled_certified_v38";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
