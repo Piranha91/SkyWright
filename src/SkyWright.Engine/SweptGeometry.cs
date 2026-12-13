@@ -139,7 +139,11 @@ public static partial class SweptGeometry
     // swept_sampled_certified_v26 (2026-12-12): in Contact's containment step a pose that is not a valid solid, with the
     // partner in its box, is unclear instead of "outside" (ParityUnreadable): two closed parts that overlap where the file
     // stores them, with the partner inside both, answer cannot_tell where they answered never (review RB5b5-1; chunk B5d-1).
-    public const string PolicyVersion = "swept_sampled_certified_v26";
+    // swept_sampled_certified_v27 (2026-12-12): a held pose the two-member check is given (HeldSoups) holds its source's own
+    // part where the region's samples do (OwnParts), so ContactBoth no longer names a witness "rests at its held pose" from
+    // another controller's part where the file stores it; that contact is found at the region's stored sample and answers
+    // cannot_tell (review RB5b5-4; chunk B5d-2). contactprobe's two-member policy string holds this one.
+    public const string PolicyVersion = "swept_sampled_certified_v27";
 
     // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
     // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.

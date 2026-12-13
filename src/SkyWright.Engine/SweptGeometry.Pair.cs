@@ -38,14 +38,23 @@ public static partial class SweptGeometry
     public const string IndependentClocks = "independent clocks: the files do not link the two references; a script or trigger can still couple them";
 
     /// <summary>The member's held poses (<see cref="NifMotion.HeldPoses"/>), posed in the given geometry and placed by its
-    /// reference's transform; a pose that cannot be posed is left out (its refusal is the region's own).</summary>
+    /// reference's transform; a pose that cannot be posed is left out (its refusal is the region's own). A held pose of a
+    /// source whose samples hold its own part only (<see cref="OwnParts"/>, of all the model's animations, as the region's
+    /// samples are) holds that part only, as <see cref="Sample"/> poses it: the other controllers' parts where the file
+    /// stores them are not a pose this source rests in, and the region's stored sample holds them under its label
+    /// (review RB5b5-4; chunk B5d-2). A source whose own part is no triangle gives no held pose.</summary>
     public static IReadOnlyList<HeldSoup> HeldSoups(byte[] nif, MotionModel model, VolumeGeometry geometry, Vec3 position, Vec3 rotation,
                                                     float scale, Func<string, byte[]?>? read = null)
     {
         var list = new List<HeldSoup>();
+        if (model.Status == "refused") return list;
+        var rig = NifMotion.RigOf(nif, model, read);
+        var own = OwnParts(rig, SweptApart(rig, rig.Sources.Values.Select(s => s.Animation), geometry), geometry);
         foreach (var p in NifMotion.HeldPoses(model))
         {
-            var posed = NifMotion.Pose(nif, model, p.AnimationId, p.Time, geometry, read);
+            MotionSource? src = null;
+            if (p.AnimationId != StoredId && !rig.Sources.TryGetValue(p.AnimationId, out src)) continue;   // no such animation: not posed
+            var posed = NifMotion.PoseWith(rig, src, p.AnimationId, p.Time, geometry, null, own);
             if (posed.Status != "posed" || posed.Soup is null) continue;
             list.Add(new HeldSoup(p.Name, p.AnimationId, p.Time, SpatialOverlap.TransformSoup(posed.Soup, position, rotation, scale), posed.Tags));
         }

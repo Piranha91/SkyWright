@@ -3923,6 +3923,40 @@ static partial class MotionProof
             var r = RegionAndDecide(StoredOverlap(true, 2), Cube(6.5f, 0, 0, 1));
             return (r.Sources == "ctl:P, ctl:Q" && r.Solid && CannotTellBoth(r.Contact, r.Decide), r.Detail);
         });
+
+        // ---- B5d-2 (review RB5b5-4): the two-member check's held poses hold their own part only ----
+        // The reviewer's fixture BOTH. Member A is 5a's mesh (the cube on C, stored at the origin and held at (100, 0, 0)
+        // on clock 0..1; the far cube on D, on clock 0..2). Member B is "Small", a cube of half 1 on node N, which a direct
+        // controller slides from the origin to (0, -200, 0) over key time 0..1. The only pose of A that meets B is C's cube
+        // WHERE THE FILE STORES IT, which a direct controller may never show. A's held pose "ctl:D@end" was the whole
+        // mesh, C's cube where it is stored, so the check named a definite witness: "A rests at its held pose 'ctl:D@end'
+        // while B plays ctl:N". Entered through the real path: each made NIF through MemberMotion.Read and Region and
+        // SweptGeometry.HeldSoups, then SweptGeometry.ContactBoth; no placement stands in for contactprobe's.
+        // 2a. Expected, literally: cannot_tell, naming A's "stored" pose at 0 against B's "ctl:N" at 0, no held pose on
+        // either side, with the reason typed below. That answer is true: the two meet only if A's cube is ever at the
+        // origin, and whether a direct controller shows the stored pose is not established.
+        // 2b (control, green before and after): B against A's cube alone (StoredCube without the far cube: one source, so
+        // its held pose "ctl:C@end" is the whole mesh either way). Expected, unchanged: the same answer and reason.
+        SweptPairDecision MeetsLeaving(byte[] nifA)
+        {
+            var f = Bare(out var root);
+            var n = Under(f, root, "N");
+            n.Children.AddBlockRef(f.AddBlock(Shape("Small", Cube(0, 0, 0, 1))));
+            DirectOn(f, n, Keys01(default, new(0, -200, 0)));
+            var nifB = Save(f, "B5d leaves the origin");
+            var ma = MemberMotion.Read(nifA, null, null); var mb = MemberMotion.Read(nifB, null, null);
+            return SweptGeometry.ContactBoth(MemberMotion.Region(nifA, ma, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifA, ma.Motion, render, V0, V0, 1),
+                                             MemberMotion.Region(nifB, mb, render, new MemberSweep(), null), SweptGeometry.HeldSoups(nifB, mb.Motion, render, V0, V0, 1), null);
+        }
+        const string storedPair = "A stored@0 and B ctl:N@0 cross with both mid-animation; whether the game reaches this pair depends on how the two clocks start "
+                                + "(independent clocks: the files do not link the two references; a script or trigger can still couple them)";
+        static (bool Ok, string Detail) StoredPairOnly(SweptPairDecision d) =>
+            (d.Decision == "cannot_tell" && d.AnimationA == "stored" && d.TimeA == 0f && d.PoseA is null && d.AnimationB == "ctl:N" && d.TimeB == 0f && d.PoseB is null
+             && d.Reason == storedPair, $"{d.Decision} A={d.AnimationA}@{T(d.TimeA)} poseA={d.PoseA} B={d.AnimationB}@{T(d.TimeB)} poseB={d.PoseB} reason=[{d.Reason}]");
+        Case(check, "B5d-2a a member that meets the other only where a controller's cube is stored: cannot tell, naming the stored pose; no witness at a held pose of its other controller", () =>
+            StoredPairOnly(MeetsLeaving(StoredCube(far: true))));
+        Case(check, "B5d-2b control: the same against the cube alone: cannot tell, naming the stored pose, unchanged", () =>
+            StoredPairOnly(MeetsLeaving(StoredCube())));
     }
 
     // Swept finding 3 (chunk S3, 2026-12-11): containment was probed at ONE vertex per soup, so a soup whose first piece lies
