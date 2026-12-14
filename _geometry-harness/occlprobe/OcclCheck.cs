@@ -117,7 +117,7 @@ static class OcclCheck
             using (var file = new FileStream(requestPath, FileMode.CreateNew, FileAccess.Write, FileShare.None)) file.Write(request.ToBytes());
             artifacts.Add(OcclusionCheckReport.Capture(output, requestPath, "request"));
             exit = OcclDirectedSearch.Write(cfg, modsDir, assets, requestPath, ruleBytes, searchPath, targets,
-                allowance, resume, elapsed, render, source);
+                allowance, resume, elapsed, render with { ReportOnly = true }, source);
             result = FromSearch(output, searchPath, targets, scope.Unassessed, artifacts, exit == 0, elapsed);
         }
         else

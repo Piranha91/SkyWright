@@ -334,6 +334,7 @@ IReadOnlyDictionary<string, ViewProbe.PlanesReportSelection>? planesSelectionMap
 // --depth-measurement: a --planes-report run without the appearance work (DepthMeasurement.cs); --keep-all-masks
 // keeps every evidence mask under it.
 bool depthMeasurement = false, keepAllMasks = false, visibleBandCounts = false, measureSelection = false;
+bool occlusionReportOnly = false;
 // --occlusion-query: with --depth-measurement, count each shape's pixels on the GPU (OcclusionQuery.cs).
 bool occlusionQuery = false;
 int visibilityBudget = ViewProbe.OcclusionState.DefaultVisibilityBudget;
@@ -925,6 +926,7 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == ViewProbe.DepthMeasurement.KeepAllMasksFlag) keepAllMasks = true;
     else if (args[i] == ViewProbe.DepthMeasurement.VisibleBandFlag) visibleBandCounts = true;
     else if (args[i] == ViewProbe.DepthMeasurement.MeasureSelectionFlag) measureSelection = true;
+    else if (args[i] == ViewProbe.DepthMeasurement.ReportOnlyFlag) occlusionReportOnly = true;
     else if (args[i] == ViewProbe.OcclusionQueryPass.Flag) occlusionQuery = true;
     // The deliberate opt-out from failing on an asset that was found and could not be read. It is
     // also honoured as an environment variable so an existing caller can pass it through without
@@ -1305,6 +1307,14 @@ if (depthMeasurement && stationsSpec is not null)
 { Console.Error.WriteLine("--depth-measurement does nothing in --stations mode, which renders no planes report; drop the flag."); return 1; }
 if (depthMeasurement && interactiveMode)
 { Console.Error.WriteLine("--depth-measurement is refused in the interactive window, which draws the textured scene for a person; render the planes report without --interactive."); return 1; }
+// Only the measured scan consumes the scalar counts directly. Diagnostic scorers and the
+// progress protocol require real frame, depth and mask files and must keep their normal outputs.
+if (occlusionReportOnly && (!measureSelection || !visibleBandCounts || worklist is null))
+{ Console.Error.WriteLine("--occlusion-report-only requires a worklist with --planes-measure-selection and --occlusion-band-counts."); return 2; }
+if (occlusionReportOnly && (keepAllMasks || batchOptionPresent || compare is not null || reportMode
+    || prepareOut is not null || ViewProbe.MapTiles.Requested is not null || ViewProbe.CaptureViews.CoverageOf.Count > 0
+    || picks.Count > 0 || depthDump is not null || emitBats is not null))
+{ Console.Error.WriteLine("--occlusion-report-only cannot produce other views or progress artifacts, so drop the flag to save them."); return 2; }
 // Set when the fly-through's Ctrl+PageUp/PageDown asks for a different cell: the window cannot
 // build one, so it closes and leaves the request here for the run loop to act on.
 (int Cell, int Shot)? pendingSwitch = null;
@@ -4779,7 +4789,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             ? ViewProbe.ReplayCommand.ForShot(args, worklist.Cells[wlCell].Cell, shotCam,
                   new ViewProbe.ReplayCommand.ShotView(navMode, cullAbove, showPlanes,
                                                        occlusionMode, stateSpec, canvasAspect),
-                  planesSelectionMap is null ? ViewProbe.ReplayCommand.Requires(shotSpec) : "per-view report selections",
+                  planesSelectionMap is not null ? "per-view report selections"
+                      : occlusionReportOnly ? "report-only measurement" : ViewProbe.ReplayCommand.Requires(shotSpec),
                   worklistPaths.Count == 1 ? worklistPaths[0] : null,
                   planesSelectionMap is null ? shotPlan?.ReplayWorklistPath : null)
             : replayArgs;
@@ -4848,7 +4859,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             ViewProbe.BatchProgress.WriteTextCreateNew(path, text);
         }
 
-        if (reportedConfiguration is not null)
+        if (reportedConfiguration is not null && !occlusionReportOnly)
         {
             // The source identity describes records/assets before diagnostic view transformations.
             // A historical navmesh substitution or cutaway must remain distinguishable from that source.
@@ -5437,7 +5448,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     viewpoint = shotSpec?.ViewpointKind ?? "diagnostic; reachability not established",
                     control = shotSpec?.Control ?? false,
                     viewpointEvidence = shotSpec?.ViewpointEvidence, viewLabel = shotSpec?.Label,
-                    image = reportRenderPath, replayArgs = shotReplay, coverageIssues = os.SceneIssues, sceneScope,
+                    image = occlusionReportOnly ? null : reportRenderPath, replayArgs = shotReplay, coverageIssues = os.SceneIssues, sceneScope,
                     population = new { recordRefs = winRef.Count, sceneRefs = os.Refs.Count,
                         sourceShapes = os.Refs.Sum(r => r.Parts.Count), noModel, fxSkipped, markerSkipped,
                         unsupportedRefs = os.Refs.Count(r => r.Issue is not null),
@@ -5448,7 +5459,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         constructedVisibleUniqueRefs = os.Refs.Count(r => r.Ref.Constructed && r.Visible),
                         nonControlVisibleUniqueRefs = (shotSpec?.Control ?? false) ? 0 : os.Refs.Count(r => !r.Ref.Constructed && r.Visible) },
                     sceneDepthSha256 = os.SceneDepthHash, sceneDepth = os.SceneDepthPath,
-                    visibilityMethod = "same shape isolated depth against same-camera unculled scene; single sample; exact depth comparison; green mask pixels visible, red hidden",
+                    visibilityMethod = occlusionReportOnly
+                        ? "same shape isolated depth against same-camera unculled scene, single sample, exact depth comparison and visible band counts"
+                        : "same shape isolated depth against same-camera unculled scene; single sample; exact depth comparison; green mask pixels visible, red hidden",
                     attribution = "none; plane provenance does not establish blame or a repair",
                     contestedBy = cellContestedBy, candidateBodies, planes = rows,
                     notDrawn = dropped.Select(r => new { formKey = r.FormKey.ToString(), formId = RuntimeId(r.FormKey), why = r.Deleted ? "deleted" : DisabledWhy(r) }).ToList(),
@@ -5464,7 +5477,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 // Straight to the file rather than to a string first: this document is ~600 MB of
                 // indented JSON and the string was a gigabyte of UTF-16 on top of it. The bytes are
                 // the same bytes, and the file only takes its own name once it is complete.
-                ViewProbe.ReportSink.Write(jsonPath, projection?.Attach(doc) ?? doc);
+                ViewProbe.ReportSink.Write(jsonPath, projection?.Attach(doc) ?? doc, compact: occlusionReportOnly);
                 if (collectArtifacts)
                 {
                     completedArtifacts.AddClosed(jsonPath, "report");
@@ -5484,7 +5497,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         {
             reportRenderPath = outFile;
             shotDepthMeasurement = depthMeasurement ? new ViewProbe.DepthMeasurement { KeepAllMasks = keepAllMasks,
-                OcclusionQuery = occlusionQuery, VisibleBand = visibleBandCounts,
+                OcclusionQuery = occlusionQuery, VisibleBand = visibleBandCounts, ReportOnly = occlusionReportOnly,
                 MeasurementSelection = measureSelection ? shotPlanesSelection : null } : null;
             int rendered = ViewProbe.TexturedScene.RenderToPng(
                    scene, assets, dataDir, modFolders, overwriteDir,
@@ -5844,7 +5857,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         }
 
         int drawnShapes = Render(navTris, redTris, fpOut, fpCap);
-        Console.WriteLine($"wrote:\n   {fpOut}");
+        if (!occlusionReportOnly) Console.WriteLine($"wrote:\n   {fpOut}");
         Console.WriteLine($"   eye {eyePos.Value.X:0},{eyePos.Value.Y:0},{eyePos.Value.Z:0} -> look {lookPos.Value.X:0},{lookPos.Value.Y:0},{lookPos.Value.Z:0}"
                         + $"  yaw {camYawDeg:0.#}° pitch {camPitchDeg:0.#}° fov {fov:0}°  ({drawnShapes:N0} shapes)");
         return 0;

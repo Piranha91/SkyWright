@@ -7,7 +7,7 @@ using SkyWright.Core;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
 
-sealed record OcclRenderOptions(string Instance, string Game, string Profile, string? Order);
+sealed record OcclRenderOptions(string Instance, string Game, string Profile, string? Order, bool ReportOnly = false);
 sealed record OcclMeasuredView(string ViewId, string PairId, string Cell, string? Report, string? ReportSha256,
     OcclusionPixelResult? Score, string? SceneDepthSha256, string? Refusal, bool Reused, string? CameraCell = null);
 
@@ -63,7 +63,7 @@ sealed class OcclDirectedRenderer
             controller = ConfigurationIdentity.Sha256File(Path.ChangeExtension(controller, ".dll")),
             camera = OcclDirectedViews.Policy, band = OcclusionPixelScore.Policy,
             scene = "authored-static-loaded-grid/2", raster = 1200, aspect = 1, msaa = 0, visibilityBudget = 4096,
-            bos = "on", state = "load-time", measurement = "selected depth", batching = OcclRenderBatch.Policy }));
+            bos = "on", state = "load-time", measurement = "selected depth", options.ReportOnly, batching = OcclRenderBatch.Policy }));
     }
 
     static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -203,6 +203,7 @@ sealed class OcclDirectedRenderer
             // Use the shared inferred loaded-grid owner; this remains finite static-scene evidence.
             "--ring", RingReach.EdgeRadius.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "--size", "1200", "--aspect", "1", "--msaa", "0", "--nav", "off", "--bos", "on", "--visibility-budget", "4096" };
+        if (options.ReportOnly) argv.Add("--occlusion-report-only");
         if (options.Order is not null) argv.AddRange(new[] { "--order", options.Order });
         if (cache is not null) argv.AddRange(new[] { "--world-read-cache", cache });
         return argv;

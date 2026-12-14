@@ -90,6 +90,7 @@ public sealed class ViewprobeCheckedArgsTests
     /// without the measurement it needs).</summary>
     [Theory]
     [InlineData("no cell", 1, NoCell, new[] { "--checked", "A.esp" })]
+    [InlineData("report only without scalar measurements", 2, "--occlusion-report-only requires", new[] { "HcWbCell", "--occlusion-report-only", "--checked", "A.esp" })]
     [InlineData("a shot list that does not read", 1, "", new[] { "--worklist", "WORKLIST", "--checked", "A.esp" })]
     [InlineData("band counts without the depth measurement", 2, "--occlusion-band-counts requires", new[] { "HcWbCell", "--occlusion-band-counts", "--checked", "A.esp" })]
     public void Q30_1_an_earlier_refusal_keeps_its_place_and_exit_code_beside_a_checked_mod_with_no_master_option(string what, int code, string starts, string[] args)

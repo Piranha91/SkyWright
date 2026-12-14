@@ -1429,7 +1429,7 @@ internal sealed class Launcher : IAsyncDisposable
         if (BeforeRun?.Invoke() is { } kept) throw new InvalidOperationException(kept);
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'");
         var dir = Path.Combine(WorkFolder, stamp);
-        Directory.CreateDirectory(dir);
+        bool compressed = ScanStorage.Create(dir);
         var entry = Path.Combine(dir, "entry.json");
         File.WriteAllText(entry, JsonSerializer.Serialize(new
         {
@@ -1461,12 +1461,12 @@ internal sealed class Launcher : IAsyncDisposable
                 _first[exe] = ProbeRuns.First(histories, exe, DateTimeOffset.UtcNow);
             _prepGuess = ProbeRuns.PreparationGuess(histories);
         }
-        StartCommands(dir, checks, new[] { (psi, new[] { 0 }) }, Path.Combine(run, "bundle", "evidence"), Path.Combine(dir, "pipeline.log"));
+        StartCommands(dir, checks, new[] { (psi, new[] { 0 }) }, Path.Combine(run, "bundle", "evidence"), Path.Combine(dir, "pipeline.log"), compressed);
         return $"running {(checks.Count == 1 ? ProbeNames.Of(checks[0]) : $"{checks.Count} checks")} on {sel.Count} mod(s){(depth == "deep" ? ", thorough" : "")} in profile '{Profile}'; its files go under '{dir}'";
     }
 
     void StartCommands(string dir, IReadOnlyList<string> checks,
-        IReadOnlyList<(System.Diagnostics.ProcessStartInfo Start, int[] Accepted)> steps, string bundle, string log)
+        IReadOnlyList<(System.Diagnostics.ProcessStartInfo Start, int[] Accepted)> steps, string bundle, string log, bool? compressed = null)
     {
         lock (_gate) { _stopTask = null; _stopRefusal = null; AfterScanNote = null; _scanLog = log; }
         // an aborted probe stays stopped: any later pass of it in this run is stopped as it starts
@@ -1481,6 +1481,8 @@ internal sealed class Launcher : IAsyncDisposable
             try
             {
                 using var w = new StreamWriter(log) { AutoFlush = true };
+                if (compressed is bool enabled)
+                    w.WriteLine(enabled ? "New scan files use Windows compression." : "Windows compression is unavailable here. Saving ordinary scan files.");
                 foreach (var step in steps)
                 {
                     if (_groupAborted) return;

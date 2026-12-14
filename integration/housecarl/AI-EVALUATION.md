@@ -23,6 +23,19 @@ and the media row; a manual decision on an `mcp-only` row never completes it; `e
 overlay's `imports/` files. runcontrol reuses its own steps for all of this with these rules passed in, and its own
 scan uses none of them.
 
+## Keeping a lab run small
+
+For a lab entry, use `evalpipeline.py run --entry ENTRY.json --out NEW_RUN --through bundle` to keep the
+verified app and overlay results, including record checks, without starting presentation, capture, narration
+or reel production. A full evaluation still runs those later stages. Explicitly supplied media and
+independent lab recordings have their own provenance and retention rules.
+
+New request and response transcripts use Windows file compression when available. The reader still writes
+the same UTF-8 JSONL. The import, overlay bundle and any media bundle can share the same file by hard link,
+so adding up all path lengths can overstate disk use. Compare unique files on each volume, accounting for
+compression. Existing reports and their linked evidence stay where they are. A new run should use its own
+folder so the previous run's reports, checkpoints and evidence remain available for comparison.
+
 ## 1. Importing an existing MCP result
 
 

@@ -249,13 +249,21 @@ static class OcclDirectedSearchSelfTest
         File.WriteAllBytes(map, JsonSerializer.SerializeToUtf8Bytes(new { schema = "occlusion-report-selection-map/1",
             views = new[] { new { view = "parser control", selection = Path.GetFileName(selection), sha256 = ConfigurationIdentity.Sha256File(selection) } } }));
         var mapLaunch = OcclDirectedRenderer.Arguments(renderer, shots, Path.Combine(dir, "not rendered map"), map,
-            parserRule, options, null, selectionMap: true).Concat(new[] { "--stations", "not read stations.json" }).ToArray();
+            parserRule, options with { ReportOnly = true }, null, selectionMap: true).Concat(new[] { "--stations", "not read stations.json" }).ToArray();
+        check("scan measurements request only reports while diagnostics keep their frames",
+            mapLaunch.Contains("--occlusion-report-only") && !launch.Contains("--occlusion-report-only"), "separate scan and diagnostic outputs");
         var mapParsed = new ChildRunner("occlprobe-render-map-parser-control", parserLogs, ChildRunner.Now() + 20)
             .Run(new ChildJob("map-parser", mapLaunch));
         string mapLog = File.ReadAllText(Path.Combine(parserLogs, "map-parser.txt"));
         check("DR7 actual renderer parser binds a per-view selection map", mapParsed.ExitCode == 1 && mapParsed.Stopped is null
             && mapLog.Contains("--depth-measurement does nothing in --stations mode", StringComparison.Ordinal)
             && !Directory.Exists(Path.Combine(dir, "not rendered map")), "map files parsed before deliberate no-GPU refusal; " + mapLog);
+        var mixed = new ChildRunner("occlprobe-render-mixed-control", parserLogs, ChildRunner.Now() + 20)
+            .Run(new ChildJob("mixed", mapLaunch[..^2].Append("--keep-all-masks").ToArray()));
+        string mixedLog = File.ReadAllText(Path.Combine(parserLogs, "mixed.txt"));
+        check("a request for masks cannot silently lose them", mixed.ExitCode == 2 && mixed.Stopped is null
+            && mixedLog.Contains("--occlusion-report-only cannot produce", StringComparison.Ordinal)
+            && !Directory.Exists(Path.Combine(dir, "not rendered map")), "incompatible output modes refused before rendering; " + mixedLog);
         int result = OcclDirectedSearch.Write(cfg, mods, assets, Path.Combine(dir, "request.json"), rule, output,
             Array.Empty<string>(), 120, null, Stopwatch.StartNew(), options);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(output)); var root = doc.RootElement;

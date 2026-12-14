@@ -13,7 +13,8 @@ namespace ViewProbe;
 /// Serialising straight to the file stream removes both. It does NOT remove the document itself:
 /// the per-plane rows are still built before this is called.
 ///
-/// The bytes are the same bytes. <c>JsonSerializer</c> writes through a <c>Utf8JsonWriter</c>
+/// Diagnostics keep the same bytes. Only the scan requests compact JSON, which its scorer parses by field.
+/// <c>JsonSerializer</c> writes through a <c>Utf8JsonWriter</c>
 /// either way and its indented output does not depend on the destination, so a report written here
 /// is byte-for-byte what the old route produced for the same document - which matters because a
 /// reader of a city report scans it as TEXT rather than decoding it, and would notice a separator
@@ -34,7 +35,7 @@ public static class ReportSink
     /// Write <paramref name="doc"/> to <paramref name="jsonPath"/>, refusing to replace a report
     /// that is already there, and leaving nothing report-shaped behind if it cannot finish.
     /// </summary>
-    public static void Write(string jsonPath, object doc)
+    public static void Write(string jsonPath, object doc, bool compact = false)
     {
         // The caller checks this before the render too; it is checked again here because this is
         // where the file is actually created, and the two checks are a long way apart in time.
@@ -48,7 +49,7 @@ public static class ReportSink
             {
                 // doc.GetType() rather than the declared type: the report is an anonymous type and
                 // the parameter here is object, and serialising it AS object would write nothing.
-                JsonSerializer.Serialize(fs, doc, doc.GetType(), Options());
+                JsonSerializer.Serialize(fs, doc, doc.GetType(), compact ? JsonSerializerOptions.Default : Options());
                 fs.Flush(true);
             }
             File.Move(partial, jsonPath);

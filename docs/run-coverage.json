@@ -3873,6 +3873,7 @@
         "--planes-measure-selection": "With --depth-measurement and --planes-report-selection: isolate only requested subjects culled by requested planes; preserve the full blocker scene, mark omitted measurements unassessed, and report partial measurement counts and identity.",
         "--depth-measurement": "With --planes-report: the same depth measurement without appearance work (only alpha-tested diffuses load; masks only for shapes with visible pixels).",
         "--occlusion-band-counts": "With --depth-measurement and a 1200-square frame: include per-shape visible counts in the frozen central rows [262,938), using the same depth comparison as the full visibility count; every worklist shot must remain square.",
+        "--occlusion-report-only": "Save compact planes reports for a measured worklist with --planes-measure-selection and --occlusion-band-counts. Keep depth hashes and counts, omit frames, masks, raw depth files and separate configuration files.",
         "--keep-all-masks": "With --depth-measurement: write every assessed shape's evidence mask, as the default path does.",
         "--depth-measurement-selftest": "Known answers for the depth-measurement mode's texture keep rule and mask rule; needs no instance or GL context.",
         "--occlusion-query": "With --depth-measurement: count each isolated draw's covered and visible pixels with a GPU occlusion query; only shapes with visible pixels are read back, hashed and checked on the CPU.",

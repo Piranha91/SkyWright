@@ -8518,6 +8518,7 @@ Modifiers (do not select a separate mode):
 - `--occlusion-band-counts` — With --depth-measurement and a 1200-square frame: include per-shape visible counts in the frozen central rows [262,938), using the same depth comparison as the full visibility count; every worklist shot must remain square.
 - `--occlusion-query` — With --depth-measurement: count each isolated draw's covered and visible pixels with a GPU occlusion query; only shapes with visible pixels are read back, hashed and checked on the CPU.
 - `--occlusion-query-selftest` — Known answers for --occlusion-query on this GPU: depth conversion over a full-range fill, counts against the CPU compare, restored bindings; needs a GL context, no instance.
+- `--occlusion-report-only` — Save compact planes reports for a measured worklist with --planes-measure-selection and --occlusion-band-counts. Keep depth hashes and counts, omit frames, masks, raw depth files and separate configuration files.
 - `--occlusion-rule` — Set occlusion rule for this invocation; consult the linked parser for accepted values.
 - `--order` — Set order for this invocation; consult the linked parser for accepted values.
 - `--out` — Set out for this invocation; consult the linked parser for accepted values.

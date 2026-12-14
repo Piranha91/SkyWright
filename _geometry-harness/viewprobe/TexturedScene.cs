@@ -2885,10 +2885,13 @@ static class TexturedScene
                 graphicsShot?.SceneDepth(occl.SceneDepthHash);   // G3 RED, measurement only
                 var evidenceDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath))!,
                     Path.GetFileNameWithoutExtension(outPath) + "-audit-evidence");
-                if (Directory.Exists(evidenceDir)) throw new System.IO.IOException("Refusing to replace audit evidence: " + evidenceDir);
-                Directory.CreateDirectory(evidenceDir);
-                occl.SceneDepthPath = Path.Combine(evidenceDir, "scene-depth-f32.bin");
-                File.WriteAllBytes(occl.SceneDepthPath, System.Runtime.InteropServices.MemoryMarshal.AsBytes(plainDepth.AsSpan()).ToArray());
+                if (depthMeasurement?.ReportOnly != true)
+                {
+                    if (Directory.Exists(evidenceDir)) throw new System.IO.IOException("Refusing to replace audit evidence: " + evidenceDir);
+                    Directory.CreateDirectory(evidenceDir);
+                    occl.SceneDepthPath = Path.Combine(evidenceDir, "scene-depth-f32.bin");
+                    File.WriteAllBytes(occl.SceneDepthPath, System.Runtime.InteropServices.MemoryMarshal.AsBytes(plainDepth.AsSpan()).ToArray());
+                }
                 // --occlusion-query: the shapes are counted on the GPU (OcclusionQuery.cs). The scene depth is copied once,
                 // and its sampled values are checked bit for bit against the ReadPixels floats above before any count is used.
                 ViewProbe.OcclusionQueryPass? query = null;
@@ -3869,7 +3872,7 @@ static class TexturedScene
             if (depthMeasurement is not null)
                 Console.WriteLine($"   depth-measurement: {depthMeasurement.KeptDiffuse.Count:N0} alpha-tested diffuse(s) loaded "
                                 + $"({depthMeasurement.KeptDiffuse.Values.Sum():N0} file bytes); every other texture not loaded; masks "
-                                + (depthMeasurement.KeepAllMasks ? "for every assessed shape" : "only for shapes with visible pixels"));
+                                + (depthMeasurement.ReportOnly ? "omitted" : depthMeasurement.KeepAllMasks ? "for every assessed shape" : "only for shapes with visible pixels"));
             if (cullAbove is { } cz2)
             {
                 meshReadHooks?.ObserveCull?.Invoke(cullTrisDropped, cullShapesDropped);
@@ -3932,6 +3935,15 @@ static class TexturedScene
             => UnreadableAssets.Classify(resolver,
                 graphicsCell is null ? textures.MissingTexturePaths.ToArray() : retainedMissingTexturePaths.ToArray(),
                 noGeometry, geometryInputIssues, noGeometryAt);
+
+        // The planes report is complete. The scan needs no final colour draw or PNG.
+        if (depthMeasurement?.ReportOnly == true)
+        {
+            shotResources.Dispose();
+            graphicsCell?.EndShot();
+            PrintBuildCensus();
+            return shapes;
+        }
 
         if (MapTiles.Requested is { } mapTiles)
         {

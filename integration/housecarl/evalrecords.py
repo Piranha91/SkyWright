@@ -394,13 +394,33 @@ def lost_edits(rtype, formid, plugin, authored_lines, vs_winner_lines, winner, p
 
 # ---------------------------------------------------------------- the reader session
 
+def _compress_transcript(f) -> bool:
+    """Request transparent compression on this empty working file, before any import links it.
+    Every reader and hash still sees the original JSONL. Other volumes use ordinary files."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    import msvcrt
+    handle = ctypes.c_void_p(msvcrt.get_osfhandle(f.fileno()))
+    fmt = ctypes.c_ushort(1)  # COMPRESSION_FORMAT_DEFAULT
+    returned = ctypes.c_ulong()
+    set_compression = 0x9C040  # FSCTL_SET_COMPRESSION
+    return bool(ctypes.windll.kernel32.DeviceIoControl(
+        handle, set_compression, ctypes.byref(fmt), ctypes.sizeof(fmt), None, 0, ctypes.byref(returned), None))
+
+
 class TranscriptFile:
     """One side of a session's transcript, written line by line under a working name; `finish` gives it its real name."""
 
     def __init__(self, path: Path):
         self.path = path
         self.partial = path.with_name(path.name + ".partial")
-        self.f = open(self.partial, "w", encoding="utf-8")
+        try:
+            self.f = open(self.partial, "w+", encoding="utf-8")  # the compression request needs read and write access
+        except PermissionError:
+            self.f = open(self.partial, "w", encoding="utf-8")
+        if not self.f.readable() or not _compress_transcript(self.f):
+            print(f"Windows compression unavailable for {path.name}, saving ordinary JSONL.", file=sys.stderr)
 
     def append(self, m):
         try:
@@ -538,9 +558,10 @@ class Session:
         folder.mkdir(parents=True, exist_ok=True)
         # written under a new name and moved over, so a run's import that links the earlier transcript keeps its bytes
         for name, msgs in (("request.jsonl", self.req), ("response.jsonl", self.resp)):
-            part = folder / (name + ".partial")
-            part.write_text("".join(json.dumps(m) + "\n" for m in msgs), encoding="utf-8")
-            os.replace(part, folder / name)
+            transcript = TranscriptFile(folder / name)
+            for message in msgs:
+                transcript.append(message)
+            transcript.finish()
 
 
 # ---------------------------------------------------------------- one arm

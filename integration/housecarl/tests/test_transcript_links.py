@@ -34,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -188,6 +189,22 @@ def recorded_ok(run: Path, bundles: list[Path]) -> list[str]:
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="hc-transcript-links-"))
     try:
+        # Compression is a property of the working file. Both paths publish the same bytes.
+        message = {"id": 1, "result": "repeated record " * 65536}
+        plain, stored = tmp / "plain.jsonl", tmp / "stored.jsonl"
+        with patch.object(evalrecords, "_compress_transcript", return_value=False) as unsupported:
+            t = evalrecords.TranscriptFile(plain)
+            unsupported.assert_called_once_with(t.f)
+            t.append(message)
+            t.finish()
+        with patch.object(evalrecords, "_compress_transcript", wraps=evalrecords._compress_transcript) as compress:
+            t = evalrecords.TranscriptFile(stored)
+            compress.assert_called_once_with(t.f)
+        t.append(message)
+        t.finish()
+        check(plain.read_bytes() == stored.read_bytes() == (json.dumps(message) + os.linesep).encode(),
+              "compressed and fallback transcripts publish identical JSONL")
+
         fx = setup(tmp)
         env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(fx["scenario"]), SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"),
                    PYTHONIOENCODING="utf-8")

@@ -13,6 +13,24 @@ from those reads, supplied media) is the houseCARL integration module's:
 [`integration/housecarl/AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md). The places this document used to
 describe them now point there.
 
+## Storage for a new scan
+
+The workbench stops at the verified bundle. It requests Windows file compression on the new timestamped
+scan folder in the Work Folder. The pipeline log says whether compression was available. On other volumes
+the scan writes ordinary files. The Work Folder size reflects compression after Windows finishes writing the files.
+Plan fingerprints, receipt byte counts and conservative space forecasts still use the original lengths.
+
+Keep the whole scan folder to reopen or continue a scan. The workbench reads the verified bundle for the
+review list, including object keys, cells and measured views. Opening a scene still needs the matching game
+and mod files. The parent folder holds the scan selection and report choice. Evaluation records, sweep data
+and checkpoints support status, reuse and continuation. Each bundle is an independent snapshot so later
+changes to the evaluation cannot change an earlier verdict.
+
+The occlusion check saves compact JSON with camera, visibility counts, depth hashes, input identities and
+coverage limits. It skips the colour frame, masks, raw depth dump and duplicate configuration file.
+Diagnostic renders and explicit screenshots keep their normal outputs. No scan is converted on open.
+Older scans use the same verifier and readers, including their existing tool and input checks.
+
 Related contracts: houseCARL's run-event contract (`standards/HOUSECARL_RUN_EVENTS.md` in houseCARL's own repository:
 lifecycle, timing, the run store), SkySteward's Nexus page catalogue (`docs/NEXUS-CATALOG.md` in SkySteward's own
 repository: the stored pages mod names are read from, and the patch-search record's evidence), and, in this checkout, `_geometry-harness/_shared/ConflictReport.cs` (findings, coverage, row identity),

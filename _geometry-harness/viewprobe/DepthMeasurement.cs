@@ -17,9 +17,12 @@ public sealed class DepthMeasurement
     public const string KeepAllMasksFlag = "--keep-all-masks";
     public const string VisibleBandFlag = "--occlusion-band-counts";
     public const string MeasureSelectionFlag = "--planes-measure-selection";
+    public const string ReportOnlyFlag = "--occlusion-report-only";
     public const string Name = "depth-measurement";
 
     public bool KeepAllMasks { get; init; }
+    public bool ReportOnly { get; init; }
+    string MaskPolicy => ReportOnly ? "none" : KeepAllMasks ? "all" : "visible-only";
     public bool VisibleBand { get; init; }
     internal PlanesReportSelection? MeasurementSelection { get; init; }
     internal DepthInputs? Inputs { get; set; }
@@ -70,7 +73,7 @@ public sealed class DepthMeasurement
 
     /// <summary>Whether an assessed shape's evidence mask is built and written.</summary>
     public static bool WritesMask(DepthMeasurement? mode, int visiblePixels) =>
-        mode is null || mode.KeepAllMasks || visiblePixels > 0;
+        mode is null || (!mode.ReportOnly && (mode.KeepAllMasks || visiblePixels > 0));
 
     public void NoteKept(string gamePath, string? diskPath)
     {
@@ -86,7 +89,7 @@ public sealed class DepthMeasurement
         object entry = OcclusionQuery ? new
         {
             name = Name,
-            masks = KeepAllMasks ? "all" : "visible-only",
+            masks = MaskPolicy,
             keptDiffuse = "alpha-tested shapes only",
             alphaTestedDiffuse = new { textures = KeptDiffuse.Count, fileBytes = KeptDiffuse.Values.Sum() },
             occlusionQuery = new
@@ -100,7 +103,7 @@ public sealed class DepthMeasurement
         : new
         {
             name = Name,
-            masks = KeepAllMasks ? "all" : "visible-only",
+            masks = MaskPolicy,
             keptDiffuse = "alpha-tested shapes only",
             alphaTestedDiffuse = new { textures = KeptDiffuse.Count, fileBytes = KeptDiffuse.Values.Sum() },
         };
@@ -123,7 +126,8 @@ public sealed class DepthMeasurement
         reasonCode = "depth_measurement_mode",
         mode = Name,
         measurementMode = ReportEntry(),
-        reason = "Depth-measurement mode: the frame is lit without textures except the diffuse of alpha-tested shapes; "
+        reason = ReportOnly ? "Only depth and visibility were measured. No frame, masks or raw depth file were saved."
+               : "Depth-measurement mode: the frame is lit without textures except the diffuse of alpha-tested shapes; "
                + "normal maps, terrain textures, terrain paint layers (roads), water noise and snow coverings are not drawn. "
                + "Placed NPCs keep their own textures. The depth buffers the visibility measurement reads are unaffected.",
     };
@@ -147,6 +151,10 @@ public sealed class DepthMeasurement
         Check("mode: no mask for an invisible shape", WritesMask(mode, 0), false);
         Check("mode: a mask for a visible shape", WritesMask(mode, 1), true);
         Check("mode with --keep-all-masks: a mask for an invisible shape", WritesMask(all, 0), true);
+        var scan = new DepthMeasurement { ReportOnly = true, VisibleBand = true };
+        Check("report only: no mask even for a visible shape", WritesMask(scan, 5), false);
+        Check("report only: visible pixels still measured", ReadsBack(scan, 5), true);
+        Check("report only: the report declares no masks", scan.MaskPolicy == "none", true);
         var query = new DepthMeasurement { OcclusionQuery = true };
         var queryAll = new DepthMeasurement { OcclusionQuery = true, KeepAllMasks = true };
         Check("default path: every shape read back", ReadsBack(null, 0), true);
