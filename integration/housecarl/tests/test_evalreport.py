@@ -2264,6 +2264,16 @@ def case_r5(tmp, index, common):
         check(s in md, f"{case}: report.md contains {s!r}")
     imgs = [p for p in image_paths(md) if (out / p).exists()]
     check(len(set(imgs)) >= 2, f"{case}: report.md embeds two distinct existing image paths (got {sorted(set(imgs))})")
+    # Both files are named cell-view.png. A valid anchor alone would miss a swapped caption link.
+    html = text(out / "report.html")
+    md_sources = re.findall(
+        r'!\[[^\]]*\]\(([^)]+)\)\s+[^\n]*\[Image source\]\(evidence-index\.md#(M-\w+) "Image provenance and file hash"\)', md)
+    html_sources = re.findall(
+        r'<img src="([^"]+)"[^>]*><figcaption>[^<]*<a href="evidence-index\.html#(M-\w+)" '
+        r'title="Image provenance and file hash">Image source</a>', html)
+    sources = sorted(("media/" + Path(m["path"]).name, m["id"]) for m in assessed)
+    expect(sorted(md_sources), sources, f"{case}: Markdown captions link each image to its own source")
+    expect(sorted(html_sources), sources, f"{case}: HTML captions link each image to its own source")
     for m in assessed:
         check(str(m.get("sha256")) in idx, f"{case}: evidence-index.md lists {m.get('id')}'s sha256")
     pm = load(out / "presentation-manifest.json") or {}
