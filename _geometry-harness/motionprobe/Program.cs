@@ -92,7 +92,7 @@ for (int i = 0; i < args.Length; i++)
 }
 if (positional.Count < 2 || (loose is null && (instance is null || profile is null || game is null || order is null)))
 {
-    Console.Error.WriteLine("usage: motionprobe (--loose-root DIR | --instance D --profile P --game D --order C) inspect|pose|node|clip|graph|physics|sweep REL ...");
+    Console.Error.WriteLine("usage: motionprobe (--loose-root DIR [--archive BSA]... | --instance D --profile P --game D --order C) inspect|pose|node|clip|graph|physics|sweep|reach REL ... or compare|validate MANIFEST --out FILE.jsonl");
     return 2;
 }
 string verb = positional[0], rel = positional[1];

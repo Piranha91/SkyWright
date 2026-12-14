@@ -1,12 +1,18 @@
 from copy import deepcopy
+import json
+import os
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from motion_tune import summarize
+import motion_tune
 import run_trials
+import trial_plan
+from runlog import read_history
 
 
 class ScoreTests(unittest.TestCase):
@@ -74,19 +80,45 @@ class ScoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Screening changed"):
             summarize(self.rows)
 
-    def test_reach_checks_record_casing_hits_and_complete_regions(self):
-        with TemporaryDirectory() as folder:
-            args = SimpleNamespace(out=Path(folder), mesh=["sample.nif"])
-            def fixture(_, phase, *rest):
-                file = args.out / (phase + ".json")
-                warm = phase.endswith("warm")
+    def test_plan_and_score_log_success_and_rejected_input(self):
+        with TemporaryDirectory() as folder, patch.dict(os.environ, SKYWRIGHT_RUNLOG_DIR=folder):
+            root = Path(folder)
+            for _, _, path in trial_plan.CONTROLS:
+                mesh = root / "meshes" / path.replace("\\", "/")
+                mesh.parent.mkdir(parents=True, exist_ok=True)
+                mesh.write_bytes(b"hash only")
+            with patch.object(sys, "argv", ["trial_plan", "--controls", folder, "--out", str(root / "plan.json")]):
+                trial_plan.main()
+            log = root / "observations.jsonl"
+            log.write_text("\n".join(map(json.dumps, self.rows)), encoding="utf-8")
+            with patch.object(sys, "argv", ["motion_tune", str(log), "--out", str(root / "scores.json")]):
+                motion_tune.main()
+                log.write_text("", encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    motion_tune.main()
+            self.assertEqual([(r["op"], r["status"]) for r in read_history()],
+                             [("motion-trial-plan", "Completed"), ("motion-tune", "Completed"), ("motion-tune", "Failed")])
+
+    def test_reach_checks_cache_fields_and_counts_each_probe_in_the_run_log(self):
+        with TemporaryDirectory() as folder, patch.dict(os.environ, SKYWRIGHT_RUNLOG_DIR=folder):
+            out = Path(folder) / "session"
+            def fixture(command, *, env, creationflags):
+                self.assertTrue(env["SKYWRIGHT_SESSION_ID"])
+                self.assertEqual(creationflags, run_trials.no_window())
+                file = command[-1]
+                warm = file.stem.endswith("warm")
                 stats = dict(Hits=int(warm), Misses=int(not warm), Errors=0, Writes=int(not warm))
                 run_trials.write(file, dict(region=dict(Status="uncertified", Box={"X": 1}), milliseconds=1,
-                                            cache=None if phase.endswith("uncached") else stats))
-                return file
-            with patch.object(run_trials, "invoke", fixture):
-                run_trials.reach(args)
-            result, = run_trials.read(args.out / "reach-scores.json")
+                                            cache=None if file.stem.endswith("uncached") else stats))
+                return SimpleNamespace(returncode=0)
+            argv = ["run_trials", "--probe", "fixture", "--out", str(out), "--loose-root", folder, "--mesh", "sample.nif"]
+            with patch.object(run_trials, "subprocess", SimpleNamespace(run=fixture)), patch.object(sys, "argv", argv):
+                run_trials.main()
+            record, = read_history()
+            self.assertEqual((record["op"], record["status"]), ("motion-trials", "Completed"))
+            stage = record["stages"][-1]
+            self.assertEqual((stage["total"], stage["processed"]), (3, 3))
+            result, = run_trials.read(out / "reach-scores.json")
             self.assertEqual((result["status"], result["hits"]), ("uncertified", 1))
 
 

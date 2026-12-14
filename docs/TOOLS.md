@@ -13,9 +13,11 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 
 - [Are effect-shader shapes (clouds, glow, flames) left out of viewprobe's inside and clear queries on a real render, while a mixed mesh keeps its solid body?](#tool-_geometry-harness-tests-test_effect_shapes.py) — `_geometry-harness/tests/test_effect_shapes.py`
 - [Are planes reports streamed with identical bytes and atomic publication?](#tool-_geometry-harness-tests-test_report_sink.py) — `_geometry-harness/tests/test_report_sink.py`
+- [Are the reference assets and control poses still usable?](#tool-motionprobe.validate) — `motionprobe.validate`
 - [Are the report's artifacts, links, and page counts still valid?](#tool-evalreport.verify) — `evalreport.verify`
 - [At which station gazes is a plane the patch changed in view and within reach, and which edits can a render decide?](#tool-planeassess.scope) — `planeassess.scope`
 - [Can I isolate the render surface of the named reference?](#tool-viewprobe.ref-surface) — `viewprobe.ref-surface`
+- [Can I reuse motion answers in a new process without changing the result?](#tool-run_trials) — `run_trials`
 - [Can anything in the load order enable this disabled reference, including a singleton with no enable parent?](#tool-switchprobe.targets) — `switchprobe.targets`
 - [Can this report request obtain a verified camera and binding receipt?](#tool-capture-acquire.acquire) — `capture-acquire.acquire`
 - [Did two renderer runs produce the same frames, masks, reports and other declared artifacts?](#tool-renderequiv) — `renderequiv`
@@ -45,6 +47,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do the island box rule and flag rule hold on every navmesh info map entry of the base game?](#tool-_geometry-harness-tests-navi_floor.py) — `_geometry-harness/tests/navi_floor.py`
 - [Do the load-order and geometry rules pass their constructed known-answer cases?](#tool-proofprobe) — `proofprobe`
 - [Do the module entry points default to the owned reader and preserve explicit command precedence?](#tool-integration-housecarl-tests-test_reader_defaults.py) — `integration/housecarl/tests/test_reader_defaults.py`
+- [Do the motion scorer and cache replay checks reject invalid comparisons?](#tool-_geometry-harness-motionprobe-test_motion_tune.py) — `_geometry-harness/motionprobe/test_motion_tune.py`
 - [Do the report and reel give a verdict and next step per patch, say unfinished testing first, name one patch per outcome, show every produced picture, and plan the reel's counts, labels, pages and closing in the report's terms?](#tool-integration-housecarl-tests-test_reader_rules.py) — `integration/housecarl/tests/test_reader_rules.py`
 - [Do the report and reel retain shared record flags and names, patch-search provenance, AI reading claims and absent readings, and joined sibling media?](#tool-integration-housecarl-tests-test_report_reel_batch_2.py) — `integration/housecarl/tests/test_report_reel_batch_2.py`
 - [Do the report and reel say a single case in the singular, one reason per unchecked check, offline renders as renders, the location list's share of the load order, places by name or grid, forward-versus-carry-both, worse patch placements, a patch's lines on its own pair only, and relative PDF links?](#tool-integration-housecarl-tests-test_report_reel_batch.py) — `integration/housecarl/tests/test_report_reel_batch.py`
@@ -256,6 +259,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How do I add derived evidence to an evaluation bundle in Python?](#tool-evalrun) — `evalrun`
 - [How do I add record rows or in-game names to an evaluation bundle without changing its results?](#tool-evalrun.enrich) — `evalrun.enrich`
 - [How do I add the rows derived from a record import (record rows, the reversed order's) to an AI-side overlay bundle?](#tool-recordenrich) — `recordenrich`
+- [How do I assemble reproducible animation cases from existing contact reports and door meshes?](#tool-trial_plan) — `trial_plan`
 - [How do I browse any load order's worldspaces, cells and placed objects as a tree with each record's winning plugin, from an MO2 profile or a game Data folder, and open a cell in 3D?](#tool-workbench) — `workbench`
 - [How do I build SkyWright and its rulebook into the bin layout?](#tool-build) — `build`
 - [How do I capture an evaluation's record checks (dangling references, contested fields, cell attributes, registration and dialogue, missing assets) for every arm?](#tool-evalrecords) — `evalrecords`
@@ -304,6 +308,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How does the capture stage hold the machine slot once across all its rounds?](#tool-evalpipeline.capture-rounds) — `evalpipeline.capture-rounds`
 - [How does the live driver ask the switch-flip reading rule, and how is its export imported?](#tool-evalcontrol) — `evalcontrol`
 - [How does the view look with the objects standing in front of a clash hidden?](#tool-viewprobe.hide) — `viewprobe.hide`
+- [How expensive is one animated model's reach estimate at the origin?](#tool-motionprobe.reach) — `motionprobe.reach`
 - [How far is an object from the nearest winning navmesh triangle (reach <Cell> <subjects.json> --json OUT)?](#tool-floorgapprobe) — `floorgapprobe`
 - [How far is the nearest actor-solid surface from a standing body's column at a point (clear <Cell> <file>)?](#tool-floorgapprobe) — `floorgapprobe`
 - [How far is the winning navmesh above or below the physical floor?](#tool-floorgapprobe) — `floorgapprobe`
@@ -312,6 +317,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How is one live switch-flip launch classified, and when does an arm's reading settle?](#tool-switchflip_outcome) — `switchflip_outcome`
 - [How is the capture-fallback fixture laid out as an MO2 instance over a game's archives?](#tool-_geometry-harness-tests-capture_fixture_lab.py) — `_geometry-harness/tests/capture_fixture_lab.py`
 - [How is the rulebook SkyWright's patch layer reads (corpus.json) and its Mutagen reference files made?](#tool-skywright.rulebook) — `SkyWright.Rulebook`
+- [How long does each contact search take on identical animated placements?](#tool-motionprobe.compare) — `motionprobe.compare`
 - [How many of a capture's arms read at once, from what memory, and what happens to an arm stopped or refused beside others?](#tool-evalrecords_workers) — `evalrecords_workers`
 - [How many pixels of which mod's content does each occlusion plane hide in one viewprobe planes report?](#tool-_geometry-harness-planeassess-occlscore.py) — `_geometry-harness/planeassess/occlscore.py`
 - [How many renders can fit side by side given measured process needs and current memory?](#tool-renderlimit) — `renderlimit`
@@ -422,6 +428,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which load-door return links changed, and which authored support surfaces and local navigation facts surround the declared arrival?](#tool-doorprobe) — `doorprobe`
 - [Which measured point on each participant does an eye-level camera see, and from which bearings?](#tool-capture-points.pick) — `capture-points.pick`
 - [Which meshes contribute to this winning scene?](#tool-viewprobe.list-meshes) — `viewprobe.list-meshes`
+- [Which motion settings preserve known crossings and clearances at lower cost?](#tool-motion_tune) — `motion_tune`
 - [Which navmesh belongs to the storey being inspected?](#tool-viewprobe.nav-z) — `viewprobe.nav-z`
 - [Which numbers and names may a narrator use for each finding?](#tool-evalreport.narrate-packet) — `evalreport.narrate-packet`
 - [Which objects does a load order leave out of reach of walkable ground that the navmesh their own mod was made with reached?](#tool-strandprobe) — `strandprobe`
@@ -492,6 +499,21 @@ Inputs: An output folder and a reference folder; the Mutagen.Bethesda.Skyrim typ
 Outputs: corpus.json and corpus.summary.md in the output folder, and records, structs, arms, polymorphic, enums and index .jsonl files in the reference folder.
 
 Source: [src/SkyWright.Rulebook/Program.cs](../src/SkyWright.Rulebook/Program.cs) — `// SkyWright.Rulebook <output folder> <reference folder>: writes the rulebook`
+
+
+<a id="tool-_geometry-harness-motionprobe-test_motion_tune.py"></a>
+
+### _geometry-harness/motionprobe/test_motion_tune.py
+
+**Do the motion scorer and cache replay checks reject invalid comparisons?**
+
+Check selection, speed limits and report parsing against small controlled data before a real benchmark.
+
+Inputs: In-memory trial rows and temporary reach receipts.
+
+Outputs: Unit test results for held-out families, speed, screening and cache eligibility.
+
+Source: [_geometry-harness/motionprobe/test_motion_tune.py](../_geometry-harness/motionprobe/test_motion_tune.py) — `class ScoreTests(unittest.TestCase):`
 
 
 <a id="tool-_geometry-harness-planeassess-occlscore.py"></a>
@@ -2339,7 +2361,9 @@ Modifiers (do not select a separate mode):
 - `--memory-route` — auto|fast|lean|ask (default auto), default pass: decided before the host loop from live data, physical and free memory and any limit (GC heap hard limit, job object). auto: fast when the memory is there; lean when a limit or the machine is too small; when other programs hold the memory, a warning naming them, then lean as the unattended default. fast is the user's answer after closing them; lean the user's refusal; ask stops at that warning with exit 5 and one sentence. A session running contactprobe for a user passes ask, asks the user, and reruns with fast or lean; ordersweep and the evaluation controller never pass it. Nothing fits: exit 2, one sentence. The route, case, readings and warning are in the console and in <emit>.memory.json, which ordersweep copies into summary.json; emit and rows do not depend on the route.
 - `--motion` — With --surface or --volume, measure a member whose stored pose is not its live pose against its motion instead of refusing it: swept (witness / never / cannot_tell over every animation the files can play, labelled with the animation, cycle, base record type and trigger) or pose:NAME (closed, open, rest - the placed reference's open-by-default flag decides it - state:NAME, <animation>@start|@end). With swept, a pair whose members both move is measured on independent clocks: never; witness only for a held pose (rest, a CLAMP end, a held graph state) against any time of the other with no XESP / XLKR / XAPR link between them in the files; cannot_tell otherwise, naming both times or the link; no volume. A member refused only for a NiPathInterpolator is measured as a tube around its spline (both tangent readings, grown by the subtree radius): never or cannot_tell, never a witness. Swept also applies to --anchor and --box-contact. Default off: outputs unchanged.
 - `--motion-budget` — With --motion swept, the samples per animation before the region is reported not converged (default 4096).
+- `--motion-cache` — Reuse completed one-mover swept surface answers without alpha visibility in a trusted local folder.
 - `--motion-delta` — With --motion swept, the target bound (u) on how far the moving part moves between samples (default 0.5).
+- `--motion-search` — Choose sampled, adaptive, bisection or screened for a one-mover swept surface query. Clips default to sampled.
 - `--phase-timers` — FILE: the contact code's own time split, for measuring where the time goes: BestContact, PairContact and Judge by sub-phase (dependent soup, broad phase, the caller's placement and base lookups, host grid, the core contact, the radius shells, extent, the authored-depth callback, coverage), each per-placement cache's hits, misses and rebuilds after eviction, the core contact's steps, and how many Measure calls repeat a pair already measured; printed after the run, recorded as run features and written to FILE as JSON. Changes no output.
 - `--population` — The plan's population file. Default pass: a moved host is judged only when it or a dependent within reach is in the population or its region (the 3x3 cell ring around every position a delta reference takes), so a support another mod placed or removed stays in. With --empty-space: only fixtures of the population's interior cells (closed over references relocated between interiors and rack links) are reported; a fixture ever placed in an exterior is judged too and not reported, so every reported row is the whole-order run's; --base is refused. The emit's population names the file's hash.
 - `--population-audit` — With --population, EMIT OUT: for each row of another emit (a whole-order run's), whether it is in this population (and, with --empty-space, by which rule).
@@ -4801,6 +4825,25 @@ Outputs: Each plugin's name and source, and the evidence document evalreport wri
 Source: [integration/housecarl/modnames.py](../integration/housecarl/modnames.py) — `The review reel's mod names: each plugin's Nexus page name`
 
 
+<a id="tool-motion_tune"></a>
+
+### motion_tune
+
+**Which motion settings preserve known crossings and clearances at lower cost?**
+
+Rescore a complete trial log without rerunning geometry. Reject missing cases, disagreement between matched screened and adaptive answers, or a slower selection on either split.
+
+Inputs: A complete JSONL log from motionprobe compare.
+
+Outputs: Per-setting timings, unresolved or incorrect answers and a candidate when both speed and accuracy checks pass.
+
+Source: [_geometry-harness/motionprobe/motion_tune.py](../_geometry-harness/motionprobe/motion_tune.py) — `def summarize(rows):`
+
+
+Modifiers (do not select a separate mode):
+
+- `--out` — Write the score report to a new JSON file.
+
 <a id="tool-motionprobe"></a>
 
 ### motionprobe
@@ -4809,17 +4852,88 @@ Source: [integration/housecarl/modnames.py](../integration/housecarl/modnames.py
 
 An instrument for investigations: read an animated object's motion (NIF sequences and controllers, behaviour-graph clips), pose it at a named animation time or rest state, or measure the space its moving part sweeps. No scan the app starts runs it. Its engine is used by the overlap and contact checks only when --motion swept is asked for, which no scan passes.
 
-Inputs: A mesh, clip or behaviour-graph path, resolved through a load order or a loose Data-like folder.
+Inputs: A mesh, clip, behaviour graph or trial plan. Resolve assets through a load order or a loose Data folder with optional archives.
 
 Outputs: JSON: animations, named poses, posed geometry bounds, decoded clips, graph readings or swept-region intervals; refusals name their cause. Every sweep output carries solidPolicy: the solid rule (MeshIntersection.PolicyVersion) when the region built, else "none".
 
 Source: [_geometry-harness/motionprobe/Program.cs](../_geometry-harness/motionprobe/Program.cs) — `// motionprobe — what moves a mesh, and where it goes (animated-object swept volume).`
 
 
+<a id="tool-motionprobe.compare"></a>
+
+### motionprobe.compare
+
+**How long does each contact search take on identical animated placements?**
+
+Measure a prepared plan in randomized order with the same neighbors for each candidate.
+
+Selector: `compare`
+
+Inputs: A trial manifest, assets and a new --out path.
+
+Outputs: JSONL with timings, allocations, answers, witnesses and cache counters.
+
+Source: [_geometry-harness/motionprobe/Program.cs](../_geometry-harness/motionprobe/Program.cs) — `motionprobe ASSETS compare MANIFEST`
+
+
+<a id="tool-motionprobe.reach"></a>
+
+### motionprobe.reach
+
+**How expensive is one animated model's reach estimate at the origin?**
+
+Measure graph census settings on a mesh and retain any uncertainty attached to its bounds.
+
+Selector: `reach`
+
+Inputs: One relative NIF path and an asset source.
+
+Outputs: Region, elapsed milliseconds and optional cache statistics.
+
+Source: [_geometry-harness/motionprobe/Program.cs](../_geometry-harness/motionprobe/Program.cs) — `motionprobe ASSETS reach REL`
+
+
+<a id="tool-motionprobe.validate"></a>
+
+### motionprobe.validate
+
+**Are the reference assets and control poses still usable?**
+
+Resolve the plan and check the mesh hashes and target geometry before reserving time for a comparison.
+
+Selector: `validate`
+
+Inputs: A trial manifest, assets and a new --out path.
+
+Outputs: JSONL with resolved inputs and any errors.
+
+Source: [_geometry-harness/motionprobe/Program.cs](../_geometry-harness/motionprobe/Program.cs) — `motionprobe ASSETS validate MANIFEST`
+
+
 Modifiers (do not select a separate mode):
 
-- `--octree-threads` — With sweep, the threads that classify the swept-volume octree's cells (default: the processor count; 1 = serial). The answer does not depend on it; stderr reports the cells, near tests and triangle tests made.
-- `--rules` — graph,book,physics,switch,skin: read the motion as overlapprobe --reach-rules does (inspect, pose, node, sweep, graph). The physics verb (no flag) prints a mesh's Havok bodies (mass, motion system, layer, movable), constraints (limits, model-frame pivots and axes) and kind (none, fixed, free, pinned, free-chain, mixed).
+- `--animation` — Animation ID. Repeat to restrict a sweep to several clips.
+- `--archive` — Search a fallback BSA after loose files. Repeat in priority order.
+- `--budget` — Sample budget per animation.
+- `--delta` — Target displacement bound in game units.
+- `--game` — Game installation folder.
+- `--geometry` — Choose render or collision geometry.
+- `--instance` — MO2 instance folder for load order resolution.
+- `--loose-root` — Use a loose Data folder as the asset source.
+- `--motion-cache` — Reuse complete trial answers or pure reach contributions in a trusted local folder for compare or reach.
+- `--node` — Name of the node whose transform to read.
+- `--octree-threads` — Set how many threads classify cells for a volume sweep. Defaults to the processor count.
+- `--order` — Candidate order JSON file.
+- `--out` — Output path. Compare and validate require a new JSONL file.
+- `--placement` — Base record type and optional open state.
+- `--pose` — Named pose for a pose query.
+- `--profile` — Profile for load order resolution.
+- `--rules` — Select graph, book, physics, switch, skin or blend options. Member selects the shared member reader for inspect.
+- `--samples` — Number of dense samples for a bound check.
+- `--split` — Subdivide each knot interval for boundcheck.
+- `--t` — Animation time in seconds.
+- `--times` — Comma-separated times for node transforms.
+- `--vertices` — Include placed vertex data in pose output.
 
 <a id="tool-mutagenprobe"></a>
 
@@ -5279,12 +5393,14 @@ Modifiers (do not select a separate mode):
 - `--mesh-folder` — NAME (repeatable; * for every folder): without --population, the mod folders the folder rule may credit with a shape; with neither, none is credited and the emit says so.
 - `--mesh-reach` — FILE, with --population: write this arm's mesh reach (the placed references whose model a population folder provides, and how many of them it wins with and changes) and stop before any pair work; the scope stage runs it on the combined arm and the plan's placedMeshes trigger reads it.
 - `--motion` — swept: a base refused for its pose alone (unsupported_pose, or partial_geometry when every visible shape decoded and only the pose is refused) whose motion the files settle is discovered by a swept proxy (its sampled poses' boxes grown by their certified delta), an outer bound labelled in the geometry reason; default off, output unchanged.
+- `--motion-cache` — Reuse swept discovery proxies or reach contributions under a trusted local directory.
 - `--motion-delta` — With --motion swept, the target bound (u) on motion between samples (default 0.5).
 - `--nudge` — Gate C: judge one object's nudge candidates instead of an emit pass. REQUEST is JSON {subject, other, home [x,y,z], reach, candidates [{n, position [x,y,z]}]} written by the app; each candidate is the object at that position, rotation and scale kept, against every reference (the base game included) whose bounds reach it in the 3x3 grid squares around it (its cell indoors). Needs --nudge-out; does not combine with --emit, --population, scene capture or --responsible-pair.
 - `--nudge-out` — Gate C: where --nudge writes its answer (nudge-answer/1): per candidate clear or not, whether it still crosses the other object, the new crossings by who is responsible (another mod, the same mod, the base game), the undecided pairs, and the crossings already there at home that are not held against it; or one refusal sentence (exit 2).
 - `--nudge-scope` — Gate F: write the nudge neighbourhood of the objects REQUEST names ({subjects: [FormKey, ...]}) instead of an emit pass: every candidate this probe would judge in each object's 3x3 grid squares (its cell indoors), the base game included, each model's strict render soup once, and the obstructing objects there with no readable shape. The app's quick judge reads it (NudgeScope) and judges a nudge's places in its own process with --nudge's rule. Needs --nudge-scope-out; does not combine with --nudge, --emit, --population, scene capture or --responsible-pair.
 - `--nudge-scope-out` — Gate F: where --nudge-scope writes the neighbourhood (a binary file of the engine's NudgeScope format, version 2, with the squares it holds in full); exit 2 with one sentence when the request cannot be read.
 - `--order` — Evaluate this candidate configuration (CandidateFile) instead of the profile's order.
+- `--pair-cache-prior` — Read an earlier selection's receipted pair files from this manifest and verify their digests and exact query keys.
 - `--pair-cache-read` — FILE (repeatable): placed-pair results an earlier run of this same build wrote, keyed by every argument of the query; a file of another build or pair time limit is not read, and the run says so. Results do not depend on it.
 - `--pair-cache-write` — FILE: write the placed-pair results this run measured (gzip JSON lines; time-outs and failures are never kept), for a later run's --pair-cache-read.
 - `--pair-ledger` — FILE: one JSON line per pair the actual-shape sweep measured, in sweep order (both references, same or cross, the pair-frame path, every result field, the pair's seconds), plus FILE.slowest.json; for comparing two builds pair by pair.
@@ -6034,6 +6150,32 @@ Outputs: DATA, PRIORITIES, SCENE_POLICY, NARRATION and AGENTS paths, and under(t
 Source: [integration/housecarl/reporting_data.py](../integration/housecarl/reporting_data.py) — `Where the houseCARL integration module keeps its own data`
 
 
+<a id="tool-run_trials"></a>
+
+### run_trials
+
+**Can I reuse motion answers in a new process without changing the result?**
+
+Benchmark contact settings or model reach on local assets and compare cache replays with the uncached answers.
+
+Inputs: A built motionprobe, an asset source and either a plan or a list of relative mesh paths.
+
+Outputs: A new session folder containing individual observations, process times, cache entries and scores.
+
+uses: [motionprobe](#tool-motionprobe), [motion_tune](#tool-motion_tune)
+
+Source: [_geometry-harness/motionprobe/run_trials.py](../_geometry-harness/motionprobe/run_trials.py) — `def invoke(args, phase, verb, target, disk=None):`
+
+
+Modifiers (do not select a separate mode):
+
+- `--archive` — Search these fallback archives in argument order. Repeat for multiple files.
+- `--loose-root` — Read loose assets from this Data folder first.
+- `--mesh` — Compare uncached, cold and warm reach for a relative mesh path. Repeat for several meshes.
+- `--out` — Create the session folder here.
+- `--plan` — Compare contact searches from one JSON plan.
+- `--probe` — Path to the motionprobe executable.
+
 <a id="tool-runcontrol"></a>
 
 ### runcontrol
@@ -6116,11 +6258,13 @@ Sweep alternative load orders through the swept probes (the run's swept checks s
 
 Selector: `ordersweep`
 
-Inputs: ordersweep.py's arguments: --candidates DIR --out DIR --probes a,b and the rest.
+Inputs: Sweep arguments including --candidates DIR --out DIR --probes a,b. The C# controller also accepts --prior-pairs FILE for a manifest of verified pair results from earlier selections.
 
 Outputs: The sweep's out folder as ordersweep.py writes it (jobs.jsonl, summary.json, cache.json, logs/, one folder per probe).
 
 Source: [_geometry-harness/runcontrol/OrderSweep.cs](../_geometry-harness/runcontrol/OrderSweep.cs) — `'runcontrol ordersweep': ordersweep.py in C#.`
+
+Source: [_geometry-harness/runcontrol/SweepArgs.cs](../_geometry-harness/runcontrol/SweepArgs.cs) — `case "--prior-pairs": a.PriorPairs = value`
 
 
 <a id="tool-runcontrol.plan"></a>
@@ -7172,6 +7316,30 @@ Outputs: A digest with the per-file rows that explain a difference; Unreadable f
 
 Source: [_geometry-harness/toolidentity.py](../_geometry-harness/toolidentity.py) — `toolidentity — the one identity rule for the programs an evaluation runs.`
 
+
+<a id="tool-trial_plan"></a>
+
+### trial_plan
+
+**How do I assemble reproducible animation cases from existing contact reports and door meshes?**
+
+Prepare a fixed set of placements and reference decisions before comparing motion searches. Keep related assets in the same evaluation group.
+
+Inputs: A loose Data folder for controls, archived geometry reports, or both.
+
+Outputs: A JSON plan of asset hashes, poses, targets, search settings and repeat counts.
+
+Source: [_geometry-harness/motionprobe/trial_plan.py](../_geometry-harness/motionprobe/trial_plan.py) — `def placed(review, surfaces, family):`
+
+
+Modifiers (do not select a separate mode):
+
+- `--controls` — Data folder containing the four door meshes.
+- `--family` — Group the archived placements under this family name.
+- `--out` — Write a new plan file.
+- `--repeats` — Measured repeats per setting and placement. The default is three.
+- `--review` — Archived contactprobe geometry with the moving member first.
+- `--surface` — Matching render decisions. Repeat for additional reports.
 
 <a id="tool-viewprobe"></a>
 

@@ -359,6 +359,8 @@
         "--anchor": "With --overlap-json, member A of each pair is an anchor (editor marker, idle marker, placed actor, or each furniture entry position) and B a partner: the point, the vertical line and the humanoid body (route constants) at the anchor against B's opaque render surface, the body deciding; Lean furniture excludes its declared support side. With --motion swept, a partner refused for its live pose is tested over every sample of its swept region: witness (a sampled pose meets the body), never (every sample clear by more than its displacement bound), cannot_tell otherwise. Default off: outputs unchanged.",
         "--motion": "With --surface or --volume, measure a member whose stored pose is not its live pose against its motion instead of refusing it: swept (witness / never / cannot_tell over every animation the files can play, labelled with the animation, cycle, base record type and trigger) or pose:NAME (closed, open, rest - the placed reference's open-by-default flag decides it - state:NAME, <animation>@start|@end). With swept, a pair whose members both move is measured on independent clocks: never; witness only for a held pose (rest, a CLAMP end, a held graph state) against any time of the other with no XESP / XLKR / XAPR link between them in the files; cannot_tell otherwise, naming both times or the link; no volume. A member refused only for a NiPathInterpolator is measured as a tube around its spline (both tangent readings, grown by the subtree radius): never or cannot_tell, never a witness. Swept also applies to --anchor and --box-contact. Default off: outputs unchanged.",
         "--motion-delta": "With --motion swept, the target bound (u) on how far the moving part moves between samples (default 0.5).",
+        "--motion-search": "Choose sampled, adaptive, bisection or screened for a one-mover swept surface query. Clips default to sampled.",
+        "--motion-cache": "Reuse completed one-mover swept surface answers without alpha visibility in a trusted local folder.",
         "--motion-budget": "With --motion swept, the samples per animation before the region is reported not converged (default 4096).",
         "--force-enable": "--force-enable FORMKEY[,FORMKEY...] reads each listed initially-disabled singleton (no enable parent, not itself an enable parent) as enabled after load in every arm, labelled 'enabled by hand (its enabler is not sourced by the switch census)'; a switch member, an enable-parented or already-enabled reference is refused by name (exit 2). The output names every forced reference (forcedEnabled). Default off: outputs unchanged.",
         "--cache-budget": "--cache-budget SIZE|auto: the byte budget the per-placement contact caches share, and in the default pass the decoded meshes too (least recently used out first; an evicted mesh is decoded again from the same bytes; e.g. 2G, 512M). auto (default) = the smaller of 20 % of the memory the runtime may use and 1 GiB, on either memory route (see --memory-route). Output does not depend on the budget (an evicted grid is rebuilt from the same inputs); a smaller budget can cost time. An explicit size is kept as asked and the memory route only warns.",
@@ -448,7 +450,7 @@
       "path": "_geometry-harness/motionprobe/motionprobe.csproj",
       "adapter": "csharp",
       "stageSource": "single-stage",
-      "note": "One mesh (or clip, or behaviour graph) per invocation: the work is a single read, decode or sweep, not a list to page through. The longRunSeconds rule is the backstop for a large sweep.",
+      "note": "Most verbs inspect one asset. Compare and validate process a manifest and record details for each placement.",
       "answers": [
         "What moves in this mesh, through which animations, and what space does the moving part sweep?"
       ],
@@ -460,14 +462,222 @@
         }
       ],
       "inputs": [
-        "A mesh, clip or behaviour-graph path, resolved through a load order or a loose Data-like folder."
+        "A mesh, clip, behaviour graph or trial plan. Resolve assets through a load order or a loose Data folder with optional archives."
       ],
       "outputs": [
         "JSON: animations, named poses, posed geometry bounds, decoded clips, graph readings or swept-region intervals; refusals name their cause. Every sweep output carries solidPolicy: the solid rule (MeshIntersection.PolicyVersion) when the region built, else \"none\"."
       ],
+      "capabilities": [
+        {
+          "id": "motionprobe.compare",
+          "answers": [
+            "How long does each contact search take on identical animated placements?"
+          ],
+          "useWhen": "Measure a prepared plan in randomized order with the same neighbors for each candidate.",
+          "inputs": [
+            "A trial manifest, assets and a new --out path."
+          ],
+          "outputs": [
+            "JSONL with timings, allocations, answers, witnesses and cache counters."
+          ],
+          "selector": {
+            "kind": "cli",
+            "tokens": [
+              "compare"
+            ]
+          },
+          "evidence": [
+            {
+              "path": "_geometry-harness/motionprobe/Program.cs",
+              "anchor": "motionprobe ASSETS compare MANIFEST"
+            }
+          ]
+        },
+        {
+          "id": "motionprobe.validate",
+          "answers": [
+            "Are the reference assets and control poses still usable?"
+          ],
+          "useWhen": "Resolve the plan and check the mesh hashes and target geometry before reserving time for a comparison.",
+          "inputs": [
+            "A trial manifest, assets and a new --out path."
+          ],
+          "outputs": [
+            "JSONL with resolved inputs and any errors."
+          ],
+          "selector": {
+            "kind": "cli",
+            "tokens": [
+              "validate"
+            ]
+          },
+          "evidence": [
+            {
+              "path": "_geometry-harness/motionprobe/Program.cs",
+              "anchor": "motionprobe ASSETS validate MANIFEST"
+            }
+          ]
+        },
+        {
+          "id": "motionprobe.reach",
+          "answers": [
+            "How expensive is one animated model's reach estimate at the origin?"
+          ],
+          "useWhen": "Measure graph census settings on a mesh and retain any uncertainty attached to its bounds.",
+          "inputs": [
+            "One relative NIF path and an asset source."
+          ],
+          "outputs": [
+            "Region, elapsed milliseconds and optional cache statistics."
+          ],
+          "selector": {
+            "kind": "cli",
+            "tokens": [
+              "reach"
+            ]
+          },
+          "evidence": [
+            {
+              "path": "_geometry-harness/motionprobe/Program.cs",
+              "anchor": "motionprobe ASSETS reach REL"
+            }
+          ]
+        }
+      ],
+      "flagCoverage": {
+        "parser": "csharp-args",
+        "path": "_geometry-harness/motionprobe/Program.cs"
+      },
       "modifiers": {
-        "--octree-threads": "With sweep, the threads that classify the swept-volume octree's cells (default: the processor count; 1 = serial). The answer does not depend on it; stderr reports the cells, near tests and triangle tests made.",
-        "--rules": "graph,book,physics,switch,skin: read the motion as overlapprobe --reach-rules does (inspect, pose, node, sweep, graph). The physics verb (no flag) prints a mesh's Havok bodies (mass, motion system, layer, movable), constraints (limits, model-frame pivots and axes) and kind (none, fixed, free, pinned, free-chain, mixed)."
+        "--loose-root": "Use a loose Data folder as the asset source.",
+        "--archive": "Search a fallback BSA after loose files. Repeat in priority order.",
+        "--motion-cache": "Reuse complete trial answers or pure reach contributions in a trusted local folder for compare or reach.",
+        "--instance": "MO2 instance folder for load order resolution.",
+        "--profile": "Profile for load order resolution.",
+        "--game": "Game installation folder.",
+        "--order": "Candidate order JSON file.",
+        "--out": "Output path. Compare and validate require a new JSONL file.",
+        "--placement": "Base record type and optional open state.",
+        "--animation": "Animation ID. Repeat to restrict a sweep to several clips.",
+        "--pose": "Named pose for a pose query.",
+        "--node": "Name of the node whose transform to read.",
+        "--geometry": "Choose render or collision geometry.",
+        "--t": "Animation time in seconds.",
+        "--times": "Comma-separated times for node transforms.",
+        "--delta": "Target displacement bound in game units.",
+        "--budget": "Sample budget per animation.",
+        "--vertices": "Include placed vertex data in pose output.",
+        "--samples": "Number of dense samples for a bound check.",
+        "--split": "Subdivide each knot interval for boundcheck.",
+        "--octree-threads": "Set how many threads classify cells for a volume sweep. Defaults to the processor count.",
+        "--rules": "Select graph, book, physics, switch, skin or blend options. Member selects the shared member reader for inspect."
+      }
+    },
+    {
+      "id": "trial_plan",
+      "kind": "script",
+      "lang": "python",
+      "path": "_geometry-harness/motionprobe/trial_plan.py",
+      "adapter": "python",
+      "stageSource": "single-stage",
+      "answers": [
+        "How do I assemble reproducible animation cases from existing contact reports and door meshes?"
+      ],
+      "useWhen": "Prepare a fixed set of placements and reference decisions before comparing motion searches. Keep related assets in the same evaluation group.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/motionprobe/trial_plan.py",
+          "anchor": "def placed(review, surfaces, family):"
+        }
+      ],
+      "inputs": [
+        "A loose Data folder for controls, archived geometry reports, or both."
+      ],
+      "outputs": [
+        "A JSON plan of asset hashes, poses, targets, search settings and repeat counts."
+      ],
+      "flagCoverage": {
+        "parser": "argparse",
+        "path": "_geometry-harness/motionprobe/trial_plan.py"
+      },
+      "modifiers": {
+        "--controls": "Data folder containing the four door meshes.",
+        "--review": "Archived contactprobe geometry with the moving member first.",
+        "--surface": "Matching render decisions. Repeat for additional reports.",
+        "--family": "Group the archived placements under this family name.",
+        "--repeats": "Measured repeats per setting and placement. The default is three.",
+        "--out": "Write a new plan file."
+      }
+    },
+    {
+      "id": "motion_tune",
+      "kind": "script",
+      "lang": "python",
+      "path": "_geometry-harness/motionprobe/motion_tune.py",
+      "adapter": "python",
+      "stageSource": "single-stage",
+      "answers": [
+        "Which motion settings preserve known crossings and clearances at lower cost?"
+      ],
+      "useWhen": "Rescore a complete trial log without rerunning geometry. Reject missing cases, disagreement between matched screened and adaptive answers, or a slower selection on either split.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/motionprobe/motion_tune.py",
+          "anchor": "def summarize(rows):"
+        }
+      ],
+      "inputs": [
+        "A complete JSONL log from motionprobe compare."
+      ],
+      "outputs": [
+        "Per-setting timings, unresolved or incorrect answers and a candidate when both speed and accuracy checks pass."
+      ],
+      "flagCoverage": {
+        "parser": "argparse",
+        "path": "_geometry-harness/motionprobe/motion_tune.py"
+      },
+      "modifiers": {
+        "--out": "Write the score report to a new JSON file."
+      }
+    },
+    {
+      "id": "run_trials",
+      "kind": "script",
+      "lang": "python",
+      "path": "_geometry-harness/motionprobe/run_trials.py",
+      "adapter": "python",
+      "stageSource": "counted",
+      "answers": [
+        "Can I reuse motion answers in a new process without changing the result?"
+      ],
+      "useWhen": "Benchmark contact settings or model reach on local assets and compare cache replays with the uncached answers.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/motionprobe/run_trials.py",
+          "anchor": "def invoke(args, phase, verb, target, disk=None):"
+        }
+      ],
+      "inputs": [
+        "A built motionprobe, an asset source and either a plan or a list of relative mesh paths."
+      ],
+      "outputs": [
+        "A new session folder containing individual observations, process times, cache entries and scores."
+      ],
+      "uses": [
+        "motionprobe",
+        "motion_tune"
+      ],
+      "flagCoverage": {
+        "parser": "argparse",
+        "path": "_geometry-harness/motionprobe/run_trials.py"
+      },
+      "modifiers": {
+        "--probe": "Path to the motionprobe executable.",
+        "--loose-root": "Read loose assets from this Data folder first.",
+        "--archive": "Search these fallback archives in argument order. Repeat for multiple files.",
+        "--plan": "Compare contact searches from one JSON plan.",
+        "--mesh": "Compare uncached, cold and warm reach for a relative mesh path. Repeat for several meshes.",
+        "--out": "Create the session folder here."
       }
     },
     {
@@ -1187,6 +1397,8 @@
         "--reach": "Every enabled record without a render box gains a reach object: a world box guaranteed to hold its geometry (stored pose, swept region, or a switch node's every child), uncertified with labels and per-part boxes where a wind-swayed shape or the particle model enters, refused with the reason otherwise, no_geometry when it has neither model nor primitive. Default off: the manifest is unchanged.",
         "--motion": "swept: a base refused for its pose alone (unsupported_pose, or partial_geometry when every visible shape decoded and only the pose is refused) whose motion the files settle is discovered by a swept proxy (its sampled poses' boxes grown by their certified delta), an outer bound labelled in the geometry reason; default off, output unchanged.",
         "--motion-delta": "With --motion swept, the target bound (u) on motion between samples (default 0.5).",
+        "--motion-cache": "Reuse swept discovery proxies or reach contributions under a trusted local directory.",
+        "--pair-cache-prior": "Read an earlier selection's receipted pair files from this manifest and verify their digests and exact query keys.",
         "--reach-rules": "With --reach, physics,graph,switch,book,skin,particles,primitive,rest,clipnames,transfer,blend,missingseq,path,emitter,gravity,absent,approx: modelling rules and readers that turn reach refusals into labelled regions, never certified. physics: a body pinned by a constraint to a massless body swings within the file's limits; a free body is dropped straight down, rigidly, to first contact with a supporting body of a reference enabled in the state (COLL CollidesWith; not trigger or sensor layers; a Static base held, labelled as measured on one model in the lab; one load-settle rule: an object drops only if the engine settles it at cell load, otherwise it rests where placed until disturbed, the exemptions read as data from --settle-exemptions, default load-settle-exemptions.json beside the exe); rows gain drop {distance, placed, landed, supportId}. graph: binding member paths decide, reference-pose generators and missing sequences with no transform source are read. switch: animated switch children swept, Tree_Anim labelled. book: BOOK bases and Statics a BOOK names as InventoryArt read closed (stored pose). skin: a skin whose two weight sources (NiSkinData, the skin partition) disagree only on vertices no triangle draws is read; one that disagrees on drawn vertices is posed under both sources, labelled (renderer's source untested); a drawn vertex with no weight under one source still refuses. particles: emitter and modifier-active controller blocks do not make an emitter move; a node moves when a transform block or any motion source the reader reads drives it, a behaviour graph's clips, sequences and reference poses included (without this rule such a particle system is refused); the particle extent is read per axis from the file's modifiers (speed and lifetime with variations; planar gravity along its axis in the gravity object's frame, World Aligned holding both readings; spherical forces, bombs and any collider on every axis; drag read per second along its axis, the weakest reading; the largest particle size from the scale, LOD and grow-fade multipliers with a turned quad's corner), labelled, never certified; an unknown modifier or force type refuses by name. primitive: a primitive on a model-less activator reads no_geometry whatever its stated layer (not solid, measured in the lab: stations T and AD); other bases keep the refusal. rest (needs physics): a settling body with no support below is an outcome, drop lost (no_geometry; enabled after load, the placed box with both readings; measured in the lab: the engine keeps it falling and returns it to its placed height every few seconds), an exempt body records its gap to the support below (rest-gap, not applied) or floats; a landed body's region is grown by its tilt margin (drop.tiltMargin) and the drop records how far its render mesh reaches below its collision (drop.renderBelowCollision); its drops and supports read every collision shape grown by its Havok radius (convex hulls, boxes, compressed meshes), as the physics drop now does with or without rest; a body that overlaps a support at placement and is pushed off it is refused by name when it settles (it moves on load; where it comes to rest is not read; drop.lowerBound marks the reader's drop as a lower bound only for push causes a lab station measured), a push down through an up-facing surface or a deep near-tie downward push (an impalement) keeps no drop and gives drop.pushDepth / drop.pushUpDepth, an exempt body keeps its region with the same marks on its gap, and a drop that reads longer with the radius than without it is refused with the radius-off drop (drop.shellCore); a render-boxed MoveableStatic with a free body carries its drop; carryable Lights join reachLoose. Adds reachLoose (item-type references, report only). Default off: the manifest is unchanged. Part 3b keys: primitive also reads the measured (base, layer) table from --primitive-solidity, which decides a stated layer or another base: a solid entry reads certified (the box is geometry, measured), a not-solid entry no_geometry; a scaled reference, an unnamed layer or a shape other than Box and PortalBox (the shapes measured) keeps the refusal; clipnames: a behaviour clip path resolves through the character's clip list; blend: a graph blend is bounded by its blend envelope; missingseq: a graph naming a missing sequence holds the stored pose and every sequence in the file; path: a NiPathInterpolator node is bounded by its path's control-polygon hull grown by the subtree radius; emitter: a moving particle emitter is bounded by its swept origins and its stored-pose volume grown by the particle offset box, its frame's scale bounded over every motion source and blend; an emitter not fixed in a moving local-space particle system's frame refuses (a world-space system's particles stay where they are born); transfer: a refused graph model takes a stored-pose confirmation from a confirmed model with identical graph files; gravity: settled-gravity observations from --settled-gravity; absent: a model missing from every provider reads no_geometry when --absent-models holds a measurement for it; approx: a measured approximation from --measured-approximations is a labelled part beside the file bound, and the region holds it. Particle extents use particle_model_v11 (gravity x 1.6, turbulence, drag per 1/30 s, controller keys, a support plane under the emitter when supports are known).",
         "--settle-exemptions": "With --reach-rules physics, a JSON list of {kind, value, evidence}: the load-settle exemptions (kinds refRecordFlag, bsxFlags with set=/clear= masks and graph=present|absent, enabledAfterLoad). Default: load-settle-exemptions.json beside the exe; missing, the run fails loud.",
         "--pose-confirmations": "With --reach-rules, a JSON list of {modelPath, sha256, evidence}: a model whose animation the files cannot settle, matched by path and exact bytes, is read at its stored pose, labelled as confirmed by in-game comparison. An entry may carry locals ({node: {T, R[9] rows, S}}: a confirmed non-stored pose such as a graph start state), a label, and a pose {clip, sweep \"loop\" or [t0, t1], label}: a confirmed clip read alone from the behaviour graph and swept on those bytes. No entry, no change.",
@@ -7382,7 +7594,7 @@
           ],
           "useWhen": "Sweep alternative load orders through the swept probes (the run's swept checks start it as a child).",
           "inputs": [
-            "ordersweep.py's arguments: --candidates DIR --out DIR --probes a,b and the rest."
+            "Sweep arguments including --candidates DIR --out DIR --probes a,b. The C# controller also accepts --prior-pairs FILE for a manifest of verified pair results from earlier selections."
           ],
           "outputs": [
             "The sweep's out folder as ordersweep.py writes it (jobs.jsonl, summary.json, cache.json, logs/, one folder per probe)."
@@ -7397,6 +7609,10 @@
             {
               "path": "_geometry-harness/runcontrol/OrderSweep.cs",
               "anchor": "`runcontrol ordersweep`: ordersweep.py in C#."
+            },
+            {
+              "path": "_geometry-harness/runcontrol/SweepArgs.cs",
+              "anchor": "case \"--prior-pairs\": a.PriorPairs = value"
             }
           ]
         },
@@ -7726,6 +7942,27 @@
     }
   ],
   "supportingEntries": [
+    {
+      "id": "_geometry-harness/motionprobe/test_motion_tune.py",
+      "path": "_geometry-harness/motionprobe/test_motion_tune.py",
+      "kind": "script",
+      "answers": [
+        "Do the motion scorer and cache replay checks reject invalid comparisons?"
+      ],
+      "useWhen": "Check selection, speed limits and report parsing against small controlled data before a real benchmark.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/motionprobe/test_motion_tune.py",
+          "anchor": "class ScoreTests(unittest.TestCase):"
+        }
+      ],
+      "inputs": [
+        "In-memory trial rows and temporary reach receipts."
+      ],
+      "outputs": [
+        "Unit test results for held-out families, speed, screening and cache eligibility."
+      ]
+    },
     {
       "id": "_geometry-harness/workbench.tests/test_real_data.py",
       "path": "_geometry-harness/workbench.tests/test_real_data.py",

@@ -9,6 +9,7 @@ import json
 import math
 from pathlib import Path
 from statistics import median
+import sys
 
 
 def key(setting):
@@ -152,6 +153,14 @@ def main():
     parser.add_argument("log", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    from runlog import Run
+    with Run("motion-tune") as run:
+        run.feature("input_bytes", args.log.stat().st_size, "bytes")
+        score_log(args)
+
+
+def score_log(args):
     result = summarize([json.loads(s) for s in args.log.read_text(encoding="utf-8-sig").splitlines()])
     with args.out.open("x", encoding="utf-8") as f:
         json.dump(result, f, indent=2, allow_nan=False)

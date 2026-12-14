@@ -8,9 +8,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from motion_tune import summarize
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from runlog import Run, no_window
 
 
 def read(path):
@@ -33,13 +37,15 @@ def invoke(args, phase, verb, target, disk=None):
         command.extend(["--motion-cache", disk])
     command.extend([verb, target, "--out", output])
     print("Starting", phase, target, flush=True)
+    env = {**os.environ, "SKYWRIGHT_SESSION_ID": args.run.record["sessionId"] or args.run.run_id}
     start = time.perf_counter()
-    code = subprocess.run(command, env={**os.environ, "SKYWRIGHT_RUNLOG_DIR": str(args.out / "runlog")}).returncode
+    code = subprocess.run(command, env=env, creationflags=no_window()).returncode
     seconds = time.perf_counter() - start
     with (args.out / "processes.jsonl").open("a", encoding="utf-8") as log:
         print(json.dumps(dict(phase=phase, target=str(target), seconds=seconds, exit=code)), file=log)
     if code != 0:
         raise RuntimeError(f"{phase} exited {code}, inspect {output}")
+    args.run.advance()
     print(f"Finished {phase} in {seconds:.3f} s including startup and archive indexing", flush=True)
     return output
 
@@ -121,10 +127,16 @@ def main():
     group.add_argument("--mesh", action="append")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
-    if args.plan:
-        contact(args)
-    else:
-        reach(args)
+    os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(args.out / "runlog"))
+    mode = "contact" if args.plan else "reach"
+    phases = 3 if args.plan else 3 * len(args.mesh)
+    with Run("motion-trials", mode=mode, stage_source="counted", heartbeat=True) as run:
+        run.stage(mode, total=phases, unit="processes")
+        args.run = run
+        if args.plan:
+            contact(args)
+        else:
+            reach(args)
 
 
 if __name__ == "__main__":

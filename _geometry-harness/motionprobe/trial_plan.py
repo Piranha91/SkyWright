@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import sys
 
 # Nearby variants stay in the same family, including both door variants.
 CONTROLS = [
@@ -86,15 +87,19 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    subjects = list(controls(args.controls)) if args.controls else []
-    if args.review:
-        subjects += placed(args.review, args.surface, args.family)
-    if not subjects or args.repeats < 1:
-        parser.error("Provide --controls or --review, and at least one repeat")
-    plan = dict(subjects=subjects, settings=list(grid()), repeats=args.repeats)
-    with args.out.open("x", encoding="utf-8") as f:
-        json.dump(plan, f, indent=2)
-        f.write("\n")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    from runlog import Run
+    with Run("motion-trial-plan") as run:
+        subjects = list(controls(args.controls)) if args.controls else []
+        if args.review:
+            subjects += placed(args.review, args.surface, args.family)
+        if not subjects or args.repeats < 1:
+            parser.error("Provide --controls or --review, and at least one repeat")
+        run.feature("placements", len(subjects), "placements")
+        plan = dict(subjects=subjects, settings=list(grid()), repeats=args.repeats)
+        with args.out.open("x", encoding="utf-8") as f:
+            json.dump(plan, f, indent=2)
+            f.write("\n")
 
 
 if __name__ == "__main__":
