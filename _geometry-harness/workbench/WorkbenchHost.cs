@@ -1445,7 +1445,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         else return false;
         Select(null);
         _marks.StandIn = lines; _marks.StandInTris = tris; _marks.StandInShaded = shaded;
-        _marks.StandInFor = $"{key}, which has no model: {what}";
+        string? dragonInteraction = _opt.UndrawnAt is { } places && places.TryGetValue(key, out var dragonPlace) ? dragonPlace.DragonInteraction : null;
+        _marks.StandInFor = dragonInteraction is null ? $"{key}, which has no model: {what}" : $"{key}, {dragonInteraction.ToLowerInvariant()}: {what}";
         var c = (min + max) * 0.5f;
         float r = MathF.Max((max - min).Length() * 0.5f, 48f);
         if (faceYaw is { } fy) _yaw = fy;
@@ -1460,7 +1461,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         SyncCamera();
         string why = outcome.Length > 0 ? NotDrawnWords(outcome) : "it is not drawn";
-        Shell.SetBanner($"{key} has no model; cyan marks its place.", $"{why}; the cyan stand-in is {what}");
+        if (dragonInteraction is null) Shell.SetBanner($"{key} has no model; cyan marks its place.", $"{why}; the cyan stand-in is {what}");
+        else Shell.SetBanner($"{key}: cyan marks the {dragonInteraction.ToLowerInvariant()}'s position.",
+            "The Markers layer can show its editor shape; landing fit is not measured.");
         Shell.LastLanding = $"{key}: a stand-in, {what}";
         UpdateKey(); Invalidate("stand-in");
         return true;
@@ -2387,8 +2390,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         string? type = !b.IsNull && _opt.BaseTypes is { } bt && bt.TryGetValue(b, out var t) ? t : null;
         var p = u.Position;
         return new MarkerPlace(key, new Vector3(p.X, p.Y, p.Z), u.Rotation, marker,
-                               MarkerShapeTable.BoxKind(baseEd, u.Primitive, u.Navcut) ?? MarkerPlace.KindOf(marker, baseEd, type), b, baseEd,
-                               u.Scale > 0 ? u.Scale : 1f, u.Model, type, u.Light, u.Primitive, u.Navcut);
+                               u.DragonInteraction ?? MarkerShapeTable.BoxKind(baseEd, u.Primitive, u.Navcut) ?? MarkerPlace.KindOf(marker, baseEd, type), b, baseEd,
+                               u.Scale > 0 ? u.Scale : 1f, u.Model, type, u.Light, u.Primitive, u.Navcut, u.DragonInteraction);
     }
 
     // The Markers layer's meshes, read through the scene's load order's own assets (its archives and loose files, so a

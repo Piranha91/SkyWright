@@ -59,6 +59,7 @@ internal sealed class CellWalkFacts
     internal required Dictionary<FormKey, string> BaseEditorIds { get; init; }
     internal required Dictionary<FormKey, string> BaseTypes { get; init; }
     internal Dictionary<FormKey, string> BaseLights { get; init; } = new();
+    internal Dictionary<FormKey, string> DragonInteractions { get; init; } = new();
     /// <summary>The COLL table, winner by load order (<see cref="SkyWright.Engine.CollisionLayerTable"/>; item 47, B28).</summary>
     internal SkyWright.Engine.CollisionLayerTable NavcutLayers { get; init; } = new();
     internal required Dictionary<FormKey, (Vec3 Min, Vec3 Max)> BaseBounds { get; init; }
@@ -121,7 +122,7 @@ internal sealed class CellWalkFacts
                 y => (y.Value.Cell, y.Value.CellEd, Copy(y.Value.Ref)))),
             Doors = Doors.ToDictionary(x => x.Key, x => (x.Value.Cell, x.Value.CellEd, Copy(x.Value.Ref))),
             Navigation = nav,
-            BaseMeshes = new(BaseMeshes), MarkerBases = MarkerBases.ToHashSet(),
+            BaseMeshes = new(BaseMeshes), MarkerBases = MarkerBases.ToHashSet(), DragonInteractions = new(DragonInteractions),
             BaseEditorIds = new(BaseEditorIds), BaseTypes = new(BaseTypes), BaseLights = new(BaseLights), NavcutLayers = NavcutLayers.Copy(), BaseBounds = new(BaseBounds),
             LtexToTxst = new(LtexToTxst), LtexEditorIds = new(LtexEditorIds), TxstDiffuse = new(TxstDiffuse), TxstNormal = new(TxstNormal),
             BaseMato = new(BaseMato), Mato = new(Mato), WaterRecords = new(WaterRecords),

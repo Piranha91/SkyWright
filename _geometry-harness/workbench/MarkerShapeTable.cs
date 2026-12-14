@@ -14,7 +14,7 @@ internal enum DragonLanding { Pad, Dragon }
 /// game's Data folder, read through the bound game's archives and loose files). <paramref name="Tint"/>, when given, is
 /// the colour and alpha the mesh is drawn in instead of its own (a model with no editor colours); <paramref name="Instead"/>
 /// is the mesh drawn when <paramref name="Mesh"/> cannot be read, before the stem or diamond.</summary>
-internal readonly record struct MarkerShape(MarkerDraw Draw, string? Mesh = null, Vector4? Tint = null, string? Instead = null)
+internal readonly record struct MarkerShape(MarkerDraw Draw, string? Mesh = null, Vector4? Tint = null, string? Instead = null, bool EditorOnly = false)
 {
     /// <summary>What a place falls back to when its mesh cannot be read: an editor marker its stem, anything else the diamond.</summary>
     internal MarkerShape Fallback(bool marker) => new(marker ? MarkerDraw.Stem : MarkerDraw.Diamond);
@@ -82,6 +82,8 @@ internal static class MarkerShapeTable
 
     internal static MarkerShape For(MarkerPlace p, DragonLanding dragon)
     {
+        if (p.DragonInteraction is not null)
+            return p.Model is { Length: > 0 } perch ? new(MarkerDraw.Mesh, MeshPath(perch), EditorOnly: true) : new(MarkerDraw.Diamond);
         if (IsNavcutBox(p.Primitive, p.Navcut)) return new(MarkerDraw.Volume);   // by its layer, whatever its base (C12)
         if (p.Marker)
         {

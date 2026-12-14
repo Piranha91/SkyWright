@@ -106,7 +106,8 @@ sealed record PickHit(PickShape Shape, int LocalTri, float T, Vector3 HitY)
 /// (<see cref="ViewProbe.RenderBaseFacts.LightKind"/>), its own primitive (XPRM; bounds are full extents) and whether it is a
 /// navcut box (<see cref="SkyWright.Engine.NavcutLayers"/>). A host's Markers layer draws it by these.</summary>
 sealed record UndrawnPlace(SkyWright.Engine.Vec3 Position, SkyWright.Engine.Vec3 Rotation, FormKey Base, float Scale = 1f,
-                           string? Model = null, string? Light = null, SkyWright.Engine.PlacedPrimitiveInfo? Primitive = null, bool Navcut = false);
+                           string? Model = null, string? Light = null, SkyWright.Engine.PlacedPrimitiveInfo? Primitive = null, bool Navcut = false,
+                           string? DragonInteraction = null);
 
 /// <summary>Everything the fly-through needs that the scene build cannot derive itself:
 /// the window, identity formatters, and the annotation-layer identities. PickShapes and

@@ -12,7 +12,8 @@ static class RenderBaseFacts
 {
     internal static void Note(IMajorRecordGetter record, Dictionary<FormKey, string> meshes,
         HashSet<FormKey> markers, Dictionary<FormKey, string> editorIds, Dictionary<FormKey, string> types,
-        Dictionary<FormKey, (Vec3 Min, Vec3 Max)> bounds, Dictionary<FormKey, string>? lights = null)
+        Dictionary<FormKey, (Vec3 Min, Vec3 Max)> bounds, Dictionary<FormKey, string>? lights = null,
+        Dictionary<FormKey, string>? dragonInteractions = null)
     {
         if (record is not IModeledGetter && record is not IArmorGetter)
         {
@@ -28,6 +29,14 @@ static class RenderBaseFacts
             return;
         }
         var rec = (ISkyrimMajorRecordGetter)record;
+        if (dragonInteractions is not null)
+        {
+            if (!rec.IsDeleted && rec is IFurnitureGetter furniture && SkyWright.Core.DragonLandingCatalog.Classify(
+                    rec.FormKey, true, (uint)(furniture.Flags ?? 0), (uint)rec.MajorRecordFlagsRaw,
+                    furniture.InteractionKeyword.FormKey) is { } kind)
+                dragonInteractions[rec.FormKey] = SkyWright.Core.DragonLandingCatalog.Words(kind);
+            else dragonInteractions.Remove(rec.FormKey);
+        }
         if (BaseModel.Of(record) is { } mesh) meshes[rec.FormKey] = mesh;
         else meshes.Remove(rec.FormKey);
         if ((rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0) markers.Add(rec.FormKey);

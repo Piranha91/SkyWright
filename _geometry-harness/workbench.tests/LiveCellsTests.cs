@@ -109,7 +109,7 @@ public class LiveCellsTests
             a.Large.Add(a.Refs[0].RefKey);
             a.Outcomes[a.Refs[0].RefKey] = ("drawn", "Rock01");
             var lightBase = new FormKey(ModKey.FromNameAndExtension("Skyrim.esm"), 0x1234);
-            a.Undrawn[a.Refs[0].RefKey] = new UndrawnPlace(new Vec3(1, 2, 3), new Vec3(0, 0, 1), lightBase, 1.5f, null, "shadow spot");
+            a.Undrawn[a.Refs[0].RefKey] = new UndrawnPlace(new Vec3(1, 2, 3), new Vec3(0, 0, 1), lightBase, 1.5f, null, "shadow spot", DragonInteraction: "Tower perch");
             var trigger = new FormKey(ModKey.FromNameAndExtension("Skyrim.esm"), 0x1235);
             a.Undrawn[trigger] = new UndrawnPlace(new Vec3(4, 5, 6), new Vec3(0, 0, 0), lightBase, 1f, @"Markers\XMarker.nif", null,
                 new PlacedPrimitiveInfo("Box", new Vec3(200, 100, 50), new Vec3(1f, 0.5f, 0f)));

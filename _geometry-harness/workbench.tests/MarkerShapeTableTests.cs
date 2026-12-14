@@ -96,6 +96,42 @@ public sealed class MarkerShapeTableTests
         new([new ColouredTriangle(new(-size, -size, 0), new(size, -size, 0), new(0, size, 0), colour)], 1, null);
 
     [Fact]
+    public void A_perch_draws_only_editor_shapes_and_keeps_an_unread_marker_selectable()
+    {
+        var place = Place(false, "Furniture", "Renamed", @"actors\dragon\MarkerTowerIdle.nif") with { DragonInteraction = "Tower perch", Kind = "Tower perch" };
+        var shape = MarkerShapeTable.For(place, DragonLanding.Dragon);
+        Assert.True(shape.EditorOnly); Assert.Equal(MarkerDraw.Mesh, shape.Draw);
+        var gizmos = new MarkerGizmos([place]);
+        var editor = Tri(10, new(1, 0, 0, 0.5f)).Triangles.Single() with { EditorMarker = true };
+        var physical = Tri(1000, new(0, 1, 0, 0.5f)).Triangles.Single();
+        gizmos.UseMeshes(new Dictionary<string, MarkerShapesRead> { [shape.Mesh!] = new([editor, physical], 2, null) });
+        Assert.Equal(1, gizmos.ShapeTriangles);
+        Assert.Equal(20 * MathF.Sqrt(2), gizmos.KindSamples().Single().Size, 1f);
+        // Removing the sole editor shape must not expose the physical model as a marker or lose the spot.
+        var missing = new MarkerGizmos([place]);
+        var fallback = missing.UseMeshes(new Dictionary<string, MarkerShapesRead> { [shape.Mesh!] = new([physical], 1, null) });
+        Assert.Contains("has no editor-marker shapes", Assert.Single(fallback));
+        Assert.Equal(MarkerDraw.Diamond, missing.DrawnAs(0));
+        Assert.Equal(1, missing.Shown);
+        Assert.False(MarkerShapeTable.For(place with { DragonInteraction = null }).EditorOnly);
+    }
+
+    [Fact]
+    public void Renderer_classification_uses_winning_flags_and_does_not_turn_the_physical_base_into_a_marker()
+    {
+        var meshes = new Dictionary<FormKey, string>(); var markers = new HashSet<FormKey>();
+        var ids = new Dictionary<FormKey, string>(); var types = new Dictionary<FormKey, string>();
+        var bounds = new Dictionary<FormKey, (Vec3, Vec3)>(); var dragons = new Dictionary<FormKey, string>();
+        var furniture = new Mutagen.Bethesda.Skyrim.Furniture(Base, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE)
+            { Model = new() { File = "Mixed.nif" }, Flags = Mutagen.Bethesda.Skyrim.Furniture.Flag.IsPerch };
+        ViewProbe.RenderBaseFacts.Note(furniture, meshes, markers, ids, types, bounds, dragonInteractions: dragons);
+        Assert.Equal("Dragon perch", dragons[Base]); Assert.DoesNotContain(Base, markers); Assert.Equal("Mixed.nif", meshes[Base]);
+        furniture.Flags = 0; furniture.EditorID = "DragonPerch";
+        ViewProbe.RenderBaseFacts.Note(furniture, meshes, markers, ids, types, bounds, dragonInteractions: dragons);
+        Assert.Empty(dragons); Assert.Equal("Mixed.nif", meshes[Base]);
+    }
+
+    [Fact]
     public void The_dragon_choice_redraws_the_markers_from_the_meshes_read_and_falls_back_to_the_pad()
     {
         var at = new MarkerPlace(Key, new Vector3(100, 200, 0), new Vec3(0, 0, 0), true, "DragonMarker", Base, "DragonMarker", 2f, PAD, "Static", null, null);

@@ -322,6 +322,10 @@ internal static class LauncherView
         report.Children.Add(new TextBlock { Text = ReportChoice.Label, Margin = new Thickness(0, 10, 6, 4), VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) });
         report.Children.Add(ReportBox);
         mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun);
+        var dragonLandings = new Button { Content = "Dragon landing spots", Margin = new Thickness(8, 0, 0, 0),
+            ToolTip = "Read landing sites and dragon size inputs from a profile's load order. Fit remains not measured; no patch is written." };
+        dragonLandings.Click += (_, _) => DragonLandingWindow.Open(L);
+        mainButtons.Children.Add(dragonLandings);
         System.Windows.Automation.AutomationProperties.SetName(ReportBox, "What a scan reports");   // screen readers and UI Automation
         ReportBox.SelectionChanged += (_, _) =>
         {
