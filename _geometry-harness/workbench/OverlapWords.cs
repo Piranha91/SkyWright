@@ -53,11 +53,11 @@ internal static partial class OverlapWords
         "needs-both" => "It appears only with both mods together.",
         "single-mod" => mod is null ? "One mod causes it on its own." : $"{mod} causes it on its own.",
         "with-target" => (mod is null ? "It comes with the mod checked" : $"It comes with {mod}")
-                         + ". No setup without the other mod was checked, so whether it needs both is not known.",
+                         + ", but the check didn’t run without the other mod.",
         "needs-some" => (mod is null ? "It needs the mod checked" : $"It needs {mod}") + " together with other plugins of the load order, not with the other mod.",
         "not-separable" => "The checks could not tell which mod causes it.",
         null or "" or "(none)" => "The checks did not say which mod causes it.",
-        _ => "The report does not identify which mod causes the overlap.",
+        _ => $"SkyWright doesn’t recognize the reported cause “{attribution}”.",
     };
 
     /// <summary>An overlap row's values as they are shown: the physical state and the attribution in words, the mod named in
