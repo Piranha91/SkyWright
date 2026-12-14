@@ -52,7 +52,7 @@ internal static class RecordsTree
             .ToList();
         var roots = new List<TreeNode> { new("worldspace", worldspaceLabel, worldspaceLabel, cells.Any(c => c.Conflict), true, cells) };
         if (unloadedConflictCells.Count > 0)
-            roots.Add(new TreeNode("group", "", "conflict cells not loaded (click a reference to load its cell)", true, false,
+            roots.Add(new TreeNode("group", "", "Select an object to load its cell.", true, false,
                 unloadedConflictCells.OrderBy(x => x.Key, StringComparer.Ordinal)
                     .Select(x => new TreeNode("cell", x.Key, x.Key, true, false,
                         x.Value.OrderBy(r => r, StringComparer.Ordinal).Select(r => new TreeNode("ref", r, r, true, false, Array.Empty<TreeNode>())).ToList()))

@@ -683,7 +683,7 @@ internal static class ExistingPlugin
         if (now != w.HashAfter)
             throw new InvalidOperationException($"{w.Plugin} changed after SkyWright wrote into it, so undoing would lose those changes; {Restore()}");
         if (w.BackupPath is null)
-            throw new InvalidOperationException($"No backup of {w.Plugin} was made (Auto backups was off), so SkyWright cannot return it to what it was; {Restore()}");
+            throw new InvalidOperationException($"No backup of {w.Plugin} was made (Auto backups was off) — reinstall the mod to restore the plugin.");
         if (!File.Exists(w.BackupPath))
             throw new InvalidOperationException($"The backup of {w.Plugin} at {w.BackupPath} is gone, so SkyWright cannot return it to what it was; {Restore()}");
         try

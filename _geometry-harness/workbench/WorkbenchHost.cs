@@ -578,14 +578,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     void UpdateStatus()
     {
-        string sel = _session.Selected is { } k ? $"selected {k} {EditSession.Describe(_session.Current(k))}" : "nothing selected (click a reference)";
+        string sel = _session.Selected is { } k ? $"selected {k} {EditSession.Describe(_session.Current(k))}" : "Select an object";
         string marks = !_marks.Enabled ? "marks off" : _marks.Selected is null ? "" :
             PartnerNote ?? "";
         string written = _session.Selected is { } dk && _session.IsDisabled(dk)
-                           ? "\nthe view hides " + dk + ": it is " + (_session.WrittenDisabled.Contains(dk) ? $"written initially disabled to {_session.Written[dk].Patch}, not enabled" : "staged to be disabled") + $" (hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)} to see it)"
+                           ? "\n" + (_session.WrittenDisabled.Contains(dk) ? $"Initially disabled in {_session.Written[dk].Patch}" : "Disable staged") + $" · Hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)} to show"
                        : _session.Selected is { } wk && _session.Written.TryGetValue(wk, out var wv) ? "\n" + EditSession.WrittenLabel(wk, wv.Patch, _session.InPlaceOf(wk) is not null)
-                       : _session.Selected is { } sk2 && _session.Pending.Any(e => e.Ref == sk2) ? "\nthe view shows " + sk2 + " at its staged place" + (_session.IsNudged(sk2) ? " (a nudge)" : "") + $" (hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)} to see its original position)"
-                       : _session.Selected is { } bk ? "\nthe view shows " + bk + " where the load order places it" : "";
+                       : _session.Selected is { } sk2 && _session.Pending.Any(e => e.Ref == sk2) ? "\n" + (_session.IsNudged(sk2) ? "Nudge staged" : "Move staged") + $" · Hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)} for the original position"
+                       : "";
         string recheck = Rechecking ? "re-checking" : LastRecheck is { } lr ? $"last re-check: {lr.Row.Word}, {lr.New.Count} new" : RecheckRefusal is { } rr ? "re-check refused: " + rr : "";
         if (ReadOnly)
         {
@@ -3534,7 +3534,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             () => Do(() => _session.Selected is { } k ? _viewState.HideInFront(k, () => PickToward(k)) : "select an object first")));
         hideInFront.ToolTipOpening += (_, _) => hideInFront.ToolTip = $"Hide objects blocking your view of the selection ({ViewGestures.Keys(ViewGestures.Act.Hide)} hides one object, {ViewGestures.Keys(ViewGestures.Act.HidePart)} one part)";
         // Item 44: one See-through for the selected object or, with a mod folder typed beside it, every object that mod wins (was two buttons)
-        var mod = new TextBox { Width = 140, Margin = new Thickness(4), ToolTip = "Enter a mod folder to make its winning objects translucent. Leave blank to use the selection." };
+        var mod = new TextBox { Width = 140, Margin = new Thickness(4), ToolTip = "Make the winning objects from this mod folder translucent (blank uses the selection)." };
         var seeThrough = B("See-through", "Make the selected object or the named mod's objects translucent.", async () =>
         {
             var name = mod.Text.Trim();
@@ -3575,7 +3575,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var offset = new TextBox { Width = 90, Margin = new Thickness(4), ToolTip = "a typed move, such as +120 x, -30 z or 15°" };
         edit.Children.Add(new Label { Content = "Offset", Target = offset, VerticalAlignment = VerticalAlignment.Center });
         edit.Children.Add(offset);
-        edit.Children.Add(B("Move", "Apply the offset to the selected object. The move stays staged until you write it.", () => Do(() =>
+        edit.Children.Add(B("Move", "Stage this offset for the selected object.", () => Do(() =>
         {
             if (_session.Selected is not { } k) return "select an object first";
             var (d, turn, why) = MoveRules.ParseOffset(offset.Text);
@@ -3595,7 +3595,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             UpdateStatus(); Invalidate();
         });
         var nudge = new Button { Content = "Nudge", Margin = new Thickness(4),
-            ToolTip = $"Find a position within {NudgeRule.Cap:0} units. The move stays staged while SkyWright checks the overlap, support and walking routes." };
+            ToolTip = $"Stage a move within {NudgeRule.Cap:0} units and check overlap, support and walking routes." };
         nudge.Click += async (_, _) =>
         {
             if (NudgeRunning is { IsCompleted: false } || NudgeProving is { IsCompleted: false }) { var a = AbortNudge(); Say(a); Shell.SetBanner(a); return; }
@@ -3615,7 +3615,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         };
         System.Windows.Automation.AutomationProperties.SetName(optionsButton, "Nudge options");
         var again = new MenuItem { Header = "Try another position",
-            ToolTip = "Stops the current check. A position that passes the initial overlap check replaces the staged move before the full check runs. Undo restores the previous move." };
+            ToolTip = "Stop checking and replace the staged move if another position clears the overlap. Undo restores the previous move." };
         again.Click += async (_, _) =>
         {
             if (_session.Selected is not { } k) { Shell.SetBanner("select an object first"); return; }
@@ -3628,8 +3628,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // Gate D: the scene's cell, or the selected object's plugin, nudged as one batch
         foreach (var (scopeName, text, tip) in new[]
         {
-            ("cell", "Nudge cell", $"Look for moves within {NudgeRule.Cap:0} units for overlapping objects in the open cell. Undo takes back the group."),
-            ("plugin", "Nudge plugin", "Look for moves involving the selected object’s plugin. Only objects loaded in this scene can move. Undo takes back the group."),
+            ("cell", "Nudge cell", $"Nudge overlapping objects in this cell up to {NudgeRule.Cap:0} units as a group (Undo reverses all moves)."),
+            ("plugin", "Nudge plugin", "Nudge overlaps involving the selected object’s plugin in this scene (Undo reverses the group)."),
         })
         {
             var bt = new MenuItem { Header = text, ToolTip = tip };
@@ -3849,10 +3849,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 var inPlace = staged ? null : _session.InPlaceOf(k);
                 var revert = new Button
                 {
-                    Content = staged ? "Discard edit" : inPlace is null ? "Remove override" : inPlace.Backup is null ? "Recovery options" : "Restore plugin…",
+                    Content = staged ? "Discard edit" : inPlace is null ? "Remove override" : inPlace.Backup is null ? "Undo write (no backup)…" : "Restore plugin…",
                     Margin = new Thickness(4, 0, 0, 0),
                     ToolTip = staged ? "Discard this object’s staged edits." : inPlace is null ? "Remove this object’s override from the patch."
-                        : inPlace.Backup is null ? "This plugin was written without a backup. Open for recovery instructions."
+                        : inPlace.Backup is null ? "Show how to recover a plugin written without a backup."
                         : $"Restoring the backup of {inPlace.Plugin} undoes the entire write.",
                 };
                 var key = k;
@@ -3913,7 +3913,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         while (_writeTo.Items.Count > 1) _writeTo.Items.RemoveAt(1);
         var s = EditingSettings.Current;
         if (EditingSettings.TakeNote() is { } unread) Shell.SetBanner(char.ToUpperInvariant(unread[0]) + unread[1..]);   // said once
-        _writeTo.ToolTip = s.AllowEditing ? "Choose a new patch or update a winning plugin directly. Auto backups applies to existing plugins." : ExistingPlugin.OffTip;
+        _writeTo.ToolTip = s.AllowEditing ? "Write a new patch or update a winning plugin directly." : ExistingPlugin.OffTip;
         if (!s.AllowEditing) { _writeTo.SelectedIndex = 0; return; }
         try
         {

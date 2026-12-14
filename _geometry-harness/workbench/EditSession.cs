@@ -346,8 +346,8 @@ internal sealed class EditSession
 
     /// <summary>What the status bar says about a written reference the view shows.</summary>
     internal static string WrittenLabel(FormKey key, string patch, bool inPlace = false) => inPlace
-        ? $"the view shows {key} as written into {patch} itself, which the load order now places it by"
-        : $"the view shows {key} as written to {patch}, not enabled (the load order still places it where it was)";
+        ? $"{key} updated in {patch} directly"
+        : $"{key} written to {patch}, not enabled";
 
     /// <summary>The pose the reference is drawn at now: its last staged edit, else the build's.</summary>
     internal RefPlacementEdit.Pose Current(FormKey key)
