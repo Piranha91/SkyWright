@@ -42,18 +42,18 @@ internal static class OcclusionRows
     /// to look gets no Continue advice, which cannot help it.</summary>
     internal static string SearchLeft(string stop, bool checkpoint) => stop == NoFootprint
         ? "The check found no outdoor placements to search for the selected mods."
-        : (Stops.TryGetValue(stop, out var why) ? why : $"The check stopped early ({stop}).")
-          + (checkpoint ? " Choose Continue to check more viewpoints." : " Choose Continue to find the outdoor areas to check again.");
+        : (Stops.TryGetValue(stop, out var why) ? why : $"Check stopped early ({stop})")
+          + (checkpoint ? " — choose Continue to check more viewpoints." : " — choose Continue to find outdoor areas again.");
 
     internal const string NoFootprint = "no exterior footprint";
 
     /// <summary>Each stop text occlprobe writes for a search it did not end, in words.</summary>
     internal static readonly IReadOnlyDictionary<string, string> Stops = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["render allowance exhausted"] = "The check reached its limit for viewpoints.",
-        ["time allowance reached"] = "The check reached its time limit.",
-        ["memory allowance reached"] = "The check reached its memory limit.",
-        ["cancelled"] = "The check stopped.",
+        ["render allowance exhausted"] = "Viewpoint limit reached",
+        ["time allowance reached"] = "Time limit reached",
+        ["memory allowance reached"] = "Memory limit reached",
+        ["cancelled"] = "Check stopped",
     };
 
     internal static WorklistShot Camera(OcclusionWitness w) => new(w.ViewId, w.Eye, Fov: w.Fov, Look: w.LookAt);

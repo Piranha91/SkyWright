@@ -130,9 +130,9 @@ public sealed class Round8EndsTests
             Assert.DoesNotContain("its own words", OcclusionRows.SearchLeft(s, true));
         }
         foreach (var key in OcclusionRows.Stops.Keys) Assert.Contains($"\"{key}\"", src);
-        Assert.Equal("The check reached its time limit. Choose Continue to check more viewpoints.", OcclusionRows.SearchLeft("time allowance reached", true));
-        Assert.Equal("The check reached its memory limit. Choose Continue to check more viewpoints.", OcclusionRows.SearchLeft("memory allowance reached", true));
-        Assert.Equal("The check stopped. Choose Continue to find the outdoor areas to check again.", OcclusionRows.SearchLeft("cancelled", false));
+        Assert.Equal("Time limit reached — choose Continue to check more viewpoints.", OcclusionRows.SearchLeft("time allowance reached", true));
+        Assert.Equal("Memory limit reached — choose Continue to check more viewpoints.", OcclusionRows.SearchLeft("memory allowance reached", true));
+        Assert.Equal("Check stopped — choose Continue to find outdoor areas again.", OcclusionRows.SearchLeft("cancelled", false));
         Assert.Equal("The check found no outdoor placements to search for the selected mods.", OcclusionRows.SearchLeft("no exterior footprint", false));
     }
 

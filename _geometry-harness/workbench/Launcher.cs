@@ -428,13 +428,13 @@ internal sealed class Launcher : IAsyncDisposable
             throw new InvalidOperationException("Enter the full path to your MO2 instance folder.");
         var inst = OutputFolderPolicy.Full(instance);
         if (!File.Exists(Mo2Instance.IniPath(inst)) && !Directory.Exists(Path.Combine(inst, "profiles")))
-            throw new InvalidOperationException($"Choose an MO2 instance folder. '{inst}' has neither ModOrganizer.ini nor a profiles folder.");
+            throw new InvalidOperationException("Choose an MO2 instance folder with ModOrganizer.ini or a profiles folder.");
         var folders = Mo2Instance.Folders(inst);
         var prof = string.IsNullOrWhiteSpace(profile) ? Mo2Instance.ReadSelectedProfile(inst) : profile.Trim();
-        if (prof is null) throw new InvalidOperationException($"Choose a profile. MO2 has no profile selected in '{inst}'.");
+        if (prof is null) throw new InvalidOperationException($"Select a profile for '{inst}' in MO2.");
         var profDir = Path.Combine(folders.ProfilesDir, prof);
         var modlist = Path.Combine(profDir, "modlist.txt");
-        if (!File.Exists(modlist)) throw new InvalidOperationException($"Couldn't open profile '{prof}'. Check that '{profDir}' contains modlist.txt.");
+        if (!File.Exists(modlist)) throw new InvalidOperationException($"Check that the profile folder '{profDir}' contains modlist.txt.");
         string g;
         if (!string.IsNullOrWhiteSpace(game)) g = OutputFolderPolicy.Full(game);
         else if (Mo2Instance.TryResolve(inst, out var paths) && paths is not null) g = OutputFolderPolicy.Full(paths.GamePath);

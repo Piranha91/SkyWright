@@ -463,7 +463,7 @@ public sealed class StartPageWordsTests
         // the states were reached: Details carries the start of the preparation line, the run's line and the stopped line.
         // The finished page's run folder holds no record of any check, so no check has a result and its Done line is this
         // one, not "the results are open" (review of round 8, should-fix 10)
-        const string NoResultDone = "Done: no check has a result, so the Conflicts tab shows nothing from this scan";
+        const string NoResultDone = "Scan ended without results";
         Assert.Contains(said, s => s.Where == "scanning" && s.Text.Contains("Prepared afresh", StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains(NoResultDone, StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("Of the ", StringComparison.Ordinal) && s.Text.Contains(" checks, ", StringComparison.Ordinal));

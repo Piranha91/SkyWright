@@ -1135,11 +1135,11 @@ internal static class StartPage
     /// <summary>Details' line when the search for wrongly hidden objects ran out of its allowance while a write or re-check
     /// runs in the 3D view: Continue cannot act until that has finished (item 13: it no longer waits for a restart).</summary>
     internal static readonly string UnfinishedSearchLine =
-        $"\"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere; Continue returns here once the write or re-check in the 3D view has finished.";
+        $"\"{ProbeNames.Of("environment.occlusion")}\" reached its limit — Continue is available after the current write or recheck.";
 
     /// <summary>Details' sentence on the scan the main button started.</summary>
     internal static string StartedLine(int checks, string mod, string folder) =>
-        $"Running {checks} check{(checks == 1 ? "" : "s")} on {mod}. Scan folder: {folder}";
+        $"Running {checks} check{(checks == 1 ? "" : "s")} on {mod} · Scan folder {folder}";
 
     /// <summary>The line under the buttons after the modder stopped the scan.</summary>
     internal static string StoppedLine(int done, int planned) => $"You stopped the scan after {done} of {planned} checks.";
@@ -1168,9 +1168,9 @@ internal static class StartPage
     /// <paramref name="anyResult"/>: whether any check of the scan has a result (false: none has, so the Conflicts tab shows
     /// nothing from it; null: not known, as before a scan's own files are read).</summary>
     internal static string DoneRunLine(bool canContinue, bool continueHere, string? bundle, bool? anyResult = null) => anyResult == false
-        ? "Done: no check has a result, so the Conflicts tab shows nothing from this scan" + (bundle is { } nb ? $" (its files: {nb})" : "") + "."
-        : "Done: the results are open in the Conflicts tab" + (bundle is { } b ? $" ({b})" : "")
-          + (canContinue && continueHere ? $". \"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere: Continue searches further." : "");
+        ? "Scan ended without results" + (bundle is { } nb ? $" (files in {nb})" : "") + "."
+        : "Scan complete · Results in Conflicts" + (bundle is { } b ? $" ({b})" : "")
+          + (canContinue && continueHere ? $" · \"{ProbeNames.Of("environment.occlusion")}\" reached its limit — choose Continue to search further." : "");
 
     /// <summary>The checks that found clashes, counted once for the finished line, Details' tally and the state tools: per
     /// check from the open results, sorted by the report's choice (ScanScope), when this scan's are open. Without them only
@@ -1182,7 +1182,7 @@ internal static class StartPage
 
     /// <summary>The finished line while this scan's results are not open: the run's own rows are not sorted yet, so it says
     /// where the count is, never a count (B2).</summary>
-    internal static string UncountedLine(string mod) => $"The scan finished; open its results to see what clashes with {mod}.";
+    internal static string UncountedLine(string mod) => $"Open the scan results to see conflicts with {mod}.";
 
     internal static string EndedLine(PipeCheck c) => (c.End ?? CheckEnds.For("failed", c.Name)).Sentence;
 

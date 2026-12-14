@@ -76,7 +76,7 @@ public sealed class OcclusionRowsTests
             Coverage = new(false, null, 0, 0, null, false, 0, 0, 0, 0, 0) }; f.Write();
         var (rows, lines, pending) = OcclusionRows.Read(f.Primary, "calibrated-inference");
         Assert.Empty(rows); Assert.True(pending); Assert.Contains(lines, x => x.Contains("could not count the plane and object pairs"));
-        Assert.Contains(lines, x => x.Contains("Choose Continue to find the outdoor areas to check again."));   // round 7: said in words, not "retries scope preparation"
+        Assert.Contains(lines, x => x.Contains("choose Continue to find outdoor areas again."));   // round 7: said in words, not "retries scope preparation"
     }
 
     [Fact]
