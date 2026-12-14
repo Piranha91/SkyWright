@@ -27,6 +27,44 @@ public sealed class DragonWingRoofTests
     }
 
     [Fact]
+    public void Zero_crossings_in_idle_poses_cannot_establish_clearance()
+    {
+        var at = new PairFrame.Member(Wing, default, default, 1);
+        var away = new PairFrame.Member(Roof, new(0, 0, 50), default, 1);
+        var zero = DragonWingRoof.Measure(Start, at, away, default) with { AlternateCrossingPairs = 0 };
+        var centered = DragonWingRoof.SelectReading([("Centered on the marker", at, zero)]);
+        Assert.Equal(WingRoofState.NotMeasured, centered.State);
+        Assert.Null(centered.Contact);
+        Assert.Null(centered.AlternateCrossingPairs);
+        Assert.Contains("not measured", centered.Summary);
+        Assert.Contains("Whiterun", centered.Reason);
+        var sample = Assert.Single(centered.Samples!);
+        Assert.Equal(WingRoofState.NoCrossing, sample.State);
+        Assert.Equal(0, sample.CrossingPairs);
+        Assert.Equal(0, sample.AlternateCrossingPairs);
+
+        var stillAway = at with { Pos = new(0, 0, 2) };
+        var miss = DragonWingRoof.Measure(Start, stillAway, away, default) with { AlternateCrossingPairs = 0 };
+        var misses = DragonWingRoof.SelectReading([("Center", at, zero), ("Recorded", stillAway, miss)]);
+        Assert.Equal(WingRoofState.NotMeasured, misses.State);
+        Assert.Equal(2, misses.Samples!.Count);
+    }
+
+    [Fact]
+    public void Recorded_crossing_still_warns_after_a_centered_miss()
+    {
+        var at = new PairFrame.Member(Wing, default, default, 1);
+        var roof = new PairFrame.Member(Roof, new(0, 0, 50), default, 1);
+        var moved = at with { Pos = roof.Pos };
+        var zero = DragonWingRoof.Measure(Start, at, roof, default) with { AlternateCrossingPairs = 0 };
+        var hit = DragonWingRoof.Measure(Start, moved, roof, default) with { AlternateCrossingPairs = 1 };
+        var warning = DragonWingRoof.SelectReading([("Center", at, zero), ("Recorded", moved, hit)]);
+        Assert.Equal(WingRoofState.Crossing, warning.State);
+        Assert.Equal(1, warning.Contact!.CrossingPairs);
+        Assert.Equal(2, warning.Samples!.Count);
+    }
+
+    [Fact]
     public void Whiterun_capture_applies_only_at_the_recorded_marker_transform_and_scale()
     {
         var site = new DragonSite(DragonWingRoof.DefaultSite, "0138C0:Skyrim.esm", "Ground landing", null, "Skyrim.esm",

@@ -31,11 +31,16 @@ public static class DragonLandingReportIo
     {
         var report = JsonSerializer.Deserialize<DragonLandingReport>(File.ReadAllBytes(path), Options)
             ?? throw new InvalidDataException("The landing report is empty; run the landing check again.");
-        Validate(report);
-        return report;
+        // Check the original evidence before downgrading a legacy zero-crossing verdict.
+        Validate(report, allowLegacyZero: true);
+        return report.WingRoof is { State: WingRoofState.NoCrossing } legacy
+            ? report with { WingRoof = legacy.ForReport() }
+            : report;
     }
 
-    public static void Validate(DragonLandingReport report)
+    public static void Validate(DragonLandingReport report) => Validate(report, allowLegacyZero: false);
+
+    static void Validate(DragonLandingReport report, bool allowLegacyZero)
     {
         if (report.Schema != DragonLandingReport.CurrentSchema || report.Rule != DragonLandingFit.Version)
             throw new InvalidDataException("This landing report was made by a different SkyWright version; run the check again.");
@@ -45,7 +50,8 @@ public static class DragonLandingReportIo
         if (report.WingRoof is { } wing)
         {
             var measured = wing.State is WingRoofState.Crossing or WingRoofState.NoCrossing;
-            if (!Enum.IsDefined(wing.State) || string.IsNullOrWhiteSpace(wing.Reason) || string.IsNullOrWhiteSpace(wing.Site)
+            if (!Enum.IsDefined(wing.State) || (!allowLegacyZero && wing.State == WingRoofState.NoCrossing)
+                || string.IsNullOrWhiteSpace(wing.Reason) || string.IsNullOrWhiteSpace(wing.Site)
                 || string.IsNullOrWhiteSpace(wing.Roof) || wing.Actor != DragonWingRoof.Actor
                 || measured != (wing.Contact is not null) || measured && (wing.WingTriangles <= 0 || wing.RoofTriangles <= 0
                     || !report.Sites.Any(s => s.Reference == wing.Site) || !report.Dragons.Any(d => d.Actor.ToString() == wing.Actor)

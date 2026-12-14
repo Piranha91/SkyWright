@@ -15,9 +15,17 @@ public sealed record WingRoofReading(string Site, string Actor, string Roof, Win
     public string Summary => State switch
     {
         WingRoofState.Crossing => $"Wing crosses roof in the ground combat idle preview ({Roof}, {RoofPlugin}).",
-        WingRoofState.NoCrossing => "No crossing in the tested wing and roof surfaces.",
         WingRoofState.Absent => "The selected roof is absent from this scene.",
         _ => "Wing and roof not measured."
+    };
+
+    // A zero belongs to a sampled pose. Even the centered Whiterun pose missed the recorded clip.
+    internal WingRoofReading ForReport() => State != WingRoofState.NoCrossing ? this : this with
+    {
+        State = WingRoofState.NotMeasured,
+        Reason = "The centered pose missed recorded clipping at Whiterun, so zero crossings cannot establish wing clearance.",
+        Contact = null,
+        AlternateCrossingPairs = null
     };
 }
 
@@ -95,18 +103,24 @@ public static class DragonWingRoof
             if (RecordedPlacementsApply(site, dragon.NominalScale.Value))
                 trials.AddRange(WhiterunSamples.Select(sample => (sample.Label, at with { Pos = sample.Origin })));
             var readings = trials.Select(t => (t.Label, t.At, Reading: Both(t.At))).ToArray();
-            var selected = readings.FirstOrDefault(t => t.Reading.State == WingRoofState.Crossing);
-            if (selected.Reading is null)
-                selected = readings.FirstOrDefault(t => t.Reading.State == WingRoofState.NotMeasured);
-            if (selected.Reading is null) selected = readings[0];
-            return selected.Reading with
-            {
-                Reason = selected.Label + ". " + selected.Reading.Reason,
-                Samples = readings.Select(t => new WingRoofSample(t.Label, t.At.Pos, t.At.Rot, t.At.Scale, t.Reading.State,
-                    t.Reading.Contact?.CrossingPairs, t.Reading.AlternateCrossingPairs, t.Reading.Contact?.EnvelopeMin, t.Reading.Contact?.EnvelopeMax)).ToArray()
-            };
+            return SelectReading(readings);
         }
         catch (InvalidDataException ex) { return result with { Reason = ex.Message }; }
+    }
+
+    internal static WingRoofReading SelectReading(IReadOnlyList<(string Label, PairFrame.Member At, WingRoofReading Reading)> readings)
+    {
+        var selected = readings.FirstOrDefault(t => t.Reading.State == WingRoofState.Crossing);
+        if (selected.Reading is null)
+            selected = readings.FirstOrDefault(t => t.Reading.State == WingRoofState.NotMeasured);
+        if (selected.Reading is null) selected = readings[0];
+        var result = selected.Reading with
+        {
+            Reason = selected.Label + ". " + selected.Reading.Reason,
+            Samples = readings.Select(t => new WingRoofSample(t.Label, t.At.Pos, t.At.Rot, t.At.Scale, t.Reading.State,
+                t.Reading.Contact?.CrossingPairs, t.Reading.AlternateCrossingPairs, t.Reading.Contact?.EnvelopeMin, t.Reading.Contact?.EnvelopeMax)).ToArray()
+        };
+        return result.ForReport();
     }
 
     // Grounded XYZ samples from the Whiterun recording (city4), in capture order.
