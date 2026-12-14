@@ -432,6 +432,7 @@ public static class OrderSweep
                     foreach (string f in PyOrder.SortedPaths(written))
                         if (!SweepFiles.SamePath(PyPath.Resolve(f), mineResolved)) argv.AddRange(["--pair-cache-read", f]);
                 }
+                if (a.PriorPairs is { } prior) argv.AddRange(["--pair-cache-prior", prior]);
                 argv.AddRange(["--pair-cache-write", mine]);
                 pairOutput = mine;
             }

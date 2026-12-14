@@ -2,10 +2,14 @@
 //
 // Reads a NIF's motion through housecarl-core (NifMotion, HavokBehaviour, HavokAnimation, SweptGeometry) and prints
 // JSON. Assets come from a load order (--instance/--profile/--game/--order, the same resolution as contactprobe) or
-// from a loose folder laid out like Data (--loose-root DIR, e.g. extracted copies). Nothing is written but --out.
+// from a loose folder laid out like Data (--loose-root DIR, e.g. extracted copies).
+// Optional --archive FILE (repeatable) supplies fallback files after loose files, first match wins.
 //
 // usage:
 //   motionprobe ASSETS inspect REL                                  animations, named poses, shapes, skins, graph
+//   motionprobe ASSETS compare MANIFEST --out FILE.jsonl [--motion-cache DIR]   matched contact trials
+//   motionprobe ASSETS validate MANIFEST --out FILE.jsonl   prepare inputs only, no timed trials
+//   motionprobe ASSETS reach REL [--delta U] [--budget N] [--motion-cache DIR | --no-motion-cache]   cached graph census reach
 //   motionprobe ASSETS pose REL (--animation ID --t T | --pose NAME) [--geometry render|collision] [--vertices]
 //   motionprobe ASSETS node REL --animation ID --node NAME (--t T | --times T1,T2,..)   a node's local transform
 //   motionprobe ASSETS clip REL.hkx                                  decoded clip, every frame of every track
@@ -47,6 +51,9 @@ using var __run = RunLog.BeginProcess("motionprobe", args);
 
 string? loose = null, instance = null, profile = null, game = null, order = null, outPath = null, placementArg = null;
 string? anim = null, pose = null, node = null, geometryArg = null, rulesArg = null;
+string? cacheDir = null;
+bool noMotionCache = false;
+var archives = new List<string>();
 bool member = false;
 var anims = new List<string>();
 float? t = null; List<float>? times = null; double? delta = null; int? budget = null; int samplesN = 64, split = 4; bool vertices = false;
@@ -58,6 +65,9 @@ for (int i = 0; i < args.Length; i++)
     switch (args[i])
     {
         case "--loose-root": loose = Need(); break;
+        case "--archive": archives.Add(Need()); break;
+        case "--motion-cache": cacheDir = Need(); break;
+        case "--no-motion-cache": noMotionCache = true; break;
         case "--instance": instance = Need(); break;
         case "--profile": profile = Need(); break;
         case "--game": game = Need(); break;
@@ -84,10 +94,22 @@ for (int i = 0; i < args.Length; i++)
 }
 if (positional.Count < 2 || (loose is null && (instance is null || profile is null || game is null || order is null)))
 {
-    Console.Error.WriteLine("usage: motionprobe (--loose-root DIR | --instance D --profile P --game D --order C) inspect|pose|node|clip|graph|physics|sweep REL ...");
+    Console.Error.WriteLine("usage: motionprobe (--loose-root DIR [--archive BSA]... | --instance D --profile P --game D --order C) inspect|pose|node|clip|graph|physics|sweep|reach REL ... or compare|validate MANIFEST --out FILE.jsonl");
     return 2;
 }
 string verb = positional[0], rel = positional[1];
+if (archives.Count > 0 && loose is null) { Console.Error.WriteLine("--archive requires --loose-root"); return 2; }
+if ((cacheDir != null || noMotionCache) && verb is not ("compare" or "reach"))
+{ Console.Error.WriteLine("Use motion cache options with compare or reach."); return 2; }
+// Direct compare produces search timings for the tuner. Only its explicit
+// replay phases may use a cache, even when reach normally runs cached.
+MotionDiskCache? disk = null;
+try
+{
+    if (verb == "reach" || cacheDir != null)
+        disk = MotionDiskCache.ForProbe(cacheDir, noMotionCache);
+}
+catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
 var geometry = (geometryArg ?? "render").ToLowerInvariant() switch
 {
     "render" => VolumeGeometry.Render, "collision" => VolumeGeometry.Collision,
@@ -119,7 +141,18 @@ Func<string, byte[]?> read;
 if (loose is not null)
 {
     string root = loose;
-    read = r => { var p = Path.Combine(root, r.Replace('\\', Path.DirectorySeparatorChar)); return File.Exists(p) ? File.ReadAllBytes(p) : null; };
+    var files = new Dictionary<string, Mutagen.Bethesda.Archives.IArchiveFile>(StringComparer.OrdinalIgnoreCase);
+    foreach (string file in archives)
+        foreach (var entry in Mutagen.Bethesda.Archives.Archive.CreateReader(Mutagen.Bethesda.GameRelease.SkyrimSE, file).Files)
+            files.TryAdd(entry.Path.ToString().Replace('/', '\\'), entry);
+    read = r =>
+    {
+        r = r.Replace('/', '\\');
+        if (Path.IsPathRooted(r) || r.Split('\\').Contains("..") || r.Contains(':')) return null;
+        var p = Path.Combine(root, r);
+        if (File.Exists(p)) return File.ReadAllBytes(p);
+        return files.TryGetValue(r, out var entry) || files.TryGetValue(@"meshes\" + r, out entry) ? entry.GetBytes() : null;
+    };
 }
 else
 {
@@ -174,6 +207,17 @@ static object Bounds(TriangleSoup? s)
 string sweepSolid = "none";
 try
 {
+    if (verb is "compare" or "validate")
+    {
+        if (outPath is null) { Console.Error.WriteLine($"{verb} requires --out FILE.jsonl"); return 2; }
+        try { return MotionTrials.Run(rel, outPath, read, disk, verb == "validate"); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Never overwrite a partial run or a previous trial at the requested path.
+            Console.Error.WriteLine($"{verb}: {ex.Message}");
+            return 1;
+        }
+    }
     if (verb == "graph")
     {
         // REL is the path as a NIF's BSBehaviorGraphExtraData names it (relative to meshes\); a meshes\ prefix is accepted
@@ -187,6 +231,17 @@ try
                                     : new { verb, rel, status = "refused", reason = "missing_asset: " + rel }, false);
     switch (verb)
     {
+        case "reach":
+        {
+            if (delta is { } u && !(u > 0 && double.IsFinite(u)) || budget is < 2)
+                throw new ArgumentException("reach needs a positive finite delta and a budget of at least two");
+            var options = new ReachOptions(delta ?? 0.5, budget ?? 4096, MotionTrials.CensusRules) { DiskCache = disk };
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var region = MeshReach.OfModel(bytes, default, default, 1, read, options);
+            timer.Stop();
+            return Emit(new { verb, rel, options.MotionDelta, options.MotionBudget, region, milliseconds = timer.Elapsed.TotalMilliseconds,
+                cache = disk is null ? null : new { disk.Hits, disk.Misses, disk.Writes, disk.Errors } }, region.Status is "certified" or "uncertified");
+        }
         case "physics":
         {
             var ph = PhysicsReach.Classify(bytes);

@@ -97,6 +97,12 @@ public sealed class Driver
                     Report.Line($"preparation: reused from {PyPath.Name(Path.GetDirectoryName(found)!)} (same profile, selection, files and probe build)");
                 }
                 else Report.Line($"preparation: not reused: {why}");
+                if (At(through) >= At("evaluate"))
+                {
+                    var earlier = SweepPairResults.Earlier(a.ReusePreparationFrom, outDir, key);
+                    if (earlier.Count > 0)
+                        PyJson.WritePipelineFile(PyPath.Join(outDir, SweepPairResults.PriorFile), earlier);
+                }
             }
             PyJson.WritePipelineFile(PyPath.Join(outDir, PrepReuse.KeyFile), key);
         }

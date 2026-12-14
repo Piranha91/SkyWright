@@ -276,6 +276,10 @@ public sealed class PairResultCache
     readonly double _pairSeconds;
     readonly Dictionary<string, (SurfaceQueryOutcome Outcome, PairPath Path)> _read = new(StringComparer.Ordinal);
     readonly Dictionary<string, (SurfaceQueryOutcome Outcome, PairPath Path)> _mine = new(StringComparer.Ordinal);
+    // Unclaimed results from another selection are expendable. Newest files
+    // are loaded first, so reclaim slots from the last file first.
+    readonly HashSet<string> _priorKeys = new(StringComparer.Ordinal);
+    readonly Stack<string> _priorOrder = new();
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<TriangleSoup, string> _soupHash = new();
     public long Hits, Misses, NotStored, ReadEntries;
     public readonly List<string> FilesRead = new(), FilesSkipped = new();
@@ -320,30 +324,44 @@ public sealed class PairResultCache
     string SoupHash(TriangleSoup soup)
     {
         if (soup is null) return "null";
-        return _soupHash.GetValue(soup, s =>
+        return _soupHash.GetValue(soup, ContentHash);
+    }
+
+    /// <summary>Hash bit-exact geometry, indices, materials and radii without converting the mesh to text.</summary>
+    public static string ContentHash(TriangleSoup s)
+    {
+        using var h = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        void Add(ReadOnlySpan<byte> bytes) { h.AppendData(BitConverter.GetBytes(bytes.Length)); h.AppendData(bytes); }
+        Add(System.Runtime.InteropServices.MemoryMarshal.AsBytes(s.Vertices.AsSpan()));
+        Add(System.Runtime.InteropServices.MemoryMarshal.AsBytes(s.Indices.AsSpan()));
+        if (s.TriangleMaterials is null) h.AppendData(new byte[] { 0 });
+        else
         {
-            using var h = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-            void Add(ReadOnlySpan<byte> bytes) { h.AppendData(BitConverter.GetBytes(bytes.Length)); h.AppendData(bytes); }
-            Add(System.Runtime.InteropServices.MemoryMarshal.AsBytes(s.Vertices.AsSpan()));
-            Add(System.Runtime.InteropServices.MemoryMarshal.AsBytes(s.Indices.AsSpan()));
-            if (s.TriangleMaterials is null) h.AppendData(new byte[] { 0 });
-            else
-            {
-                h.AppendData(new byte[] { 1 });
-                foreach (var m in s.TriangleMaterials)
-                    if (m is null) h.AppendData(BitConverter.GetBytes(-1)); else Add(System.Text.Encoding.UTF8.GetBytes(m));
-            }
-            if (s.TriangleRadii is null) h.AppendData(new byte[] { 0 });
-            else { h.AppendData(new byte[] { 1 }); Add(System.Runtime.InteropServices.MemoryMarshal.AsBytes(s.TriangleRadii.AsSpan())); }
-            return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant();
-        });
+            h.AppendData(new byte[] { 1 });
+            foreach (var m in s.TriangleMaterials)
+                if (m is null) h.AppendData(BitConverter.GetBytes(-1)); else Add(System.Text.Encoding.UTF8.GetBytes(m));
+        }
+        if (s.TriangleRadii is null) h.AppendData(new byte[] { 0 });
+        else { h.AppendData(new byte[] { 1 }); Add(System.Runtime.InteropServices.MemoryMarshal.AsBytes(s.TriangleRadii.AsSpan())); }
+        return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant();
     }
 
     public bool TryGet(string key, out SurfaceQueryOutcome outcome, out PairPath path)
     {
         lock (_sync)
         {
-            if (_mine.TryGetValue(key, out var v) || _read.TryGetValue(key, out v)) { Hits++; (outcome, path) = v; return true; }
+            if (_mine.TryGetValue(key, out var v) || _read.TryGetValue(key, out v))
+            {
+                if (_priorKeys.Remove(key))
+                {
+                    // Carry only verified hits forward into this job's own receipt.
+                    _read.Remove(key);
+                    _mine[key] = v;
+                }
+                Hits++;
+                (outcome, path) = v;
+                return true;
+            }
             Misses++; outcome = null!; path = default; return false;
         }
     }
@@ -358,8 +376,13 @@ public sealed class PairResultCache
         {
             if (outcome.Reason is "cancelled" or "pair time budget exhausted" || (outcome.Reason?.StartsWith("mesh query failed", StringComparison.Ordinal) ?? false))
             { NotStored++; return; }
+            if (_priorKeys.Remove(key)) _read.Remove(key);
             if (_read.Count + _mine.Count >= _maxEntries && !_mine.ContainsKey(key) && !_read.ContainsKey(key))
-            { NotStored++; return; }
+            {
+                while (_priorOrder.TryPop(out var candidate))
+                    if (_priorKeys.Remove(candidate)) { _read.Remove(candidate); break; }
+                if (_read.Count + _mine.Count >= _maxEntries) { NotStored++; return; }
+            }
             _mine[key] = (outcome, path);
         }
     }
@@ -368,12 +391,48 @@ public sealed class PairResultCache
 
     /// <summary>Read an earlier run's file. Returns null when read, else why it was not (the header names another build or
     /// pair time limit, or the file is unreadable); a file is read whole or not at all.</summary>
-    public string? Read(string path)
+    public string? Read(string path) => Read(path, null);
+
+    /// <summary>Read bounded, receipted pairs from earlier manual selections. Current
+    /// launch files take precedence. Unused answers yield to fresh work.</summary>
+    public void ReadPrior(string manifest)
+    {
+        try
+        {
+            if (new FileInfo(manifest).Length > 65536) return;
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(manifest));
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) return;
+            foreach (var entry in doc.RootElement.EnumerateArray().Take(8))
+            {
+                if (_read.Count + _mine.Count >= _maxEntries) break;
+                if (entry.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                    entry.TryGetProperty("path", out var p) && p.ValueKind == System.Text.Json.JsonValueKind.String &&
+                    entry.TryGetProperty("sha256", out var h) && h.ValueKind == System.Text.Json.JsonValueKind.String &&
+                    p.GetString() is { } path && path.EndsWith(FileSuffix, StringComparison.Ordinal) &&
+                    h.GetString() is { Length: 64 } sha && sha.All(Uri.IsHexDigit))
+                    Read(path, sha);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { FilesSkipped.Add($"{Path.GetFileName(manifest)}: prior pairs unavailable"); }
+    }
+
+    string? Read(string path, string? expectedHash)
     {
         var entries = new List<(string, (SurfaceQueryOutcome, PairPath))>();
         try
         {
             using var fs = File.OpenRead(path);
+            if (expectedHash != null)
+            {
+                if (fs.Length > 32L * 1024 * 1024 ||
+                    !Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs)).Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    FilesSkipped.Add($"{Path.GetFileName(path)}: prior pair receipt mismatch");
+                    return "hash";
+                }
+                fs.Position = 0;
+            }
             using var gz = new System.IO.Compression.GZipStream(fs, System.IO.Compression.CompressionMode.Decompress);
             using var r = new StreamReader(gz, System.Text.Encoding.UTF8);
             string? head = r.ReadLine();
@@ -401,18 +460,28 @@ public sealed class PairResultCache
                                    { Frame = v.Frame, ZeroAreaSkipped = v.ZeroAreaSkipped }, v.Path)));
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException or ArgumentException)
         {
             FilesSkipped.Add($"{Path.GetFileName(path)}: unreadable ({ex.GetType().Name}: {ex.Message})");
             return "unreadable";
         }
-        foreach (var (k, v) in entries) _read[k] = v;
-        ReadEntries += entries.Count;
+        foreach (var (k, v) in entries)
+        {
+            if (expectedHash == null) { _priorKeys.Remove(k); _read[k] = v; }
+            else
+            {
+                if (_mine.ContainsKey(k) || !_read.TryAdd(k, v)) continue;
+                _priorKeys.Add(k);
+                _priorOrder.Push(k);
+            }
+            ++ReadEntries;
+        }
         FilesRead.Add(Path.GetFileName(path));
         return null;
     }
 
-    /// <summary>Write the results this run measured (not those it read) to <paramref name="path"/>, through a temporary file.</summary>
+    /// <summary>Write new results and verified prior-selection hits, excluding unqueried
+    /// answers and other arms' existing receipts, through a temporary file.</summary>
     public void Write(string path)
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(path));

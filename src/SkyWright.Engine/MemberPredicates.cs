@@ -18,6 +18,8 @@ public sealed class MemberCapture
     public IReadOnlyDictionary<string, double>? CrossingByTags { get; internal set; }
     public string? WitnessReason { get; internal set; }
     public string? Refusal { get; internal set; }
+    /// <summary>Instantaneous poses proved disjoint while their intervals still need subdivision.</summary>
+    public int ScreenedPoses { get; internal set; }
     /// <summary>The smallest (clearance - bound) over the poses cleared, for the anchor (null when no opaque surface was met).</summary>
     public double? MinMargin { get; internal set; }
 }
@@ -34,7 +36,7 @@ public static class MemberPredicates
     /// in the partner (a closed opaque member against a closed partner: a positive intersection volume), clear when no surface
     /// lies within the bound and neither is inside the other, else open. Null with the reason when the partner cannot be read.</summary>
     public static (MemberPredicate? Predicate, string? Refusal) Contact(TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid, VolumeGeometry geometry,
-                                                                       MemberCapture capture)
+                                                                       MemberCapture capture, bool screenWitness = false)
     {
         if (partner is null || partner.TriangleCount == 0) return (null, "partner: empty_mesh");
         // the clear test reads the drawn view of both members (ShapeDrawing); the crossing measure keeps the whole soups
@@ -68,6 +70,15 @@ public static class MemberPredicates
             var unresolved = step == SweptGeometry.ContactStep.Near ? MemberTest.Open
                 : MemberTest.Open with { Note = SweptGeometry.ContainmentSentence };
             if (!Overlap(sBox, pBox, 0)) return unresolved;
+            // A clear pose at zero allowance rules out a witness at this instant only.
+            // The interval stays open until subdivision proves it clear.
+            if (screenWitness && step == SweptGeometry.ContactStep.Near && delta > 0 &&
+                SweptGeometry.CheckPose(pMesh, pd, partnerIsSolid, soup, tags, sd, sdTags, 0,
+                                        movingSolid == true, probes, ref partnerProbes) == SweptGeometry.ContactStep.Clear)
+            {
+                capture.ScreenedPoses++;
+                return MemberTest.Open;
+            }
             if (movingSolid == true && partnerIsSolid)
             {
                 var vr = MeshVolume.Measure(soup, pd, geometry);

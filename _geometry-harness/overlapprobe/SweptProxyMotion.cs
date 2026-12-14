@@ -5,7 +5,27 @@ using SkyWright.Engine;
 /// settle keeps the original unsupported_pose outcome. Its own file so proofprobe can link it and reach it with a fixture mesh.</summary>
 static class SweptProxyMotion
 {
-    public static NifRenderGeometryOutcome Of(byte[] bytes, NifRenderGeometryOutcome original, Func<string, byte[]?> read, double motionDelta)
+    sealed record Proxy(Aabb Box, TriangleSoup Soup, string Reason);
+
+    public static NifRenderGeometryOutcome Of(byte[] bytes, NifRenderGeometryOutcome original, Func<string, byte[]?> read, double motionDelta,
+                                              MotionDiskCache? disk = null)
+    {
+        if (disk is null) return Build(bytes, original, read, motionDelta);
+        NifRenderGeometryOutcome? attempt = null;
+        var cached = disk.GetOrCompute<Proxy?>("discovery-proxy", bytes, new { motionDelta }, read, resolve =>
+        {
+            attempt = Build(bytes, original, resolve!, motionDelta);
+            return attempt is { Status: NifRenderGeometryStatus.Measured, ModelBounds: { } box, Soup: { } soup, Reason: { } reason }
+                && reason.StartsWith("swept proxy:", StringComparison.Ordinal) ? new Proxy(box, soup, reason) : null;
+        }, p => p is { Soup.Vertices.Length: > 0, Soup.Indices.Length: > 0, Box.IsEmpty: false });
+        return cached is null ? attempt! : Result(original, motionDelta, cached.Box, cached.Soup, cached.Reason);
+    }
+
+    static NifRenderGeometryOutcome Result(NifRenderGeometryOutcome original, double motionDelta, Aabb box, TriangleSoup soup, string reason) =>
+        new(NifRenderGeometryStatus.Measured, reason, box, soup, original.Model, original.ContentSha256,
+            original.CacheKey + "|swept:" + MemberMotion.PolicyVersion + ":" + motionDelta.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    static NifRenderGeometryOutcome Build(byte[] bytes, NifRenderGeometryOutcome original, Func<string, byte[]?> read, double motionDelta)
     {
         // lane M: the shared reader (a clip-only member's region is exactly SweptGeometry.Build's; the base record is not known here)
         var model = MemberMotion.Read(bytes, read, null);
@@ -21,8 +41,7 @@ static class SweptProxyMotion
         string anims = model.Labels.Contains(MemberMotion.AnimatedPinnedLabel)
             ? "the hinge swing (the stored pose and every angle within the file's limits); " + MemberMotion.AnimatedPinnedLabel
             : string.Join(", ", region.Animations.Select(a => $"{a.Id} {a.Cycle}"));
-        return new NifRenderGeometryOutcome(NifRenderGeometryStatus.Measured,
-            $"swept proxy: {region.SampleCount} sampled poses' boxes grown by their certified delta (max {region.MaxDelta:0.###} u, {(region.Converged ? "converged" : "not converged")}) over {anims}; an outer bound for discovery only",
-            region.Box, region.Soup!, original.Model, original.ContentSha256, original.CacheKey + "|swept:" + MemberMotion.PolicyVersion + ":" + motionDelta.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return Result(original, motionDelta, region.Box, region.Soup!,
+            $"swept proxy: {region.SampleCount} sampled poses' boxes grown by their certified delta (max {region.MaxDelta:0.###} u, {(region.Converged ? "converged" : "not converged")}) over {anims}; an outer bound for discovery only");
     }
 }

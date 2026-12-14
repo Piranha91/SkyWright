@@ -161,6 +161,9 @@ contactprobe: placement contact and explicit render-surface pair review
   --motion off|swept|pose:NAME (with --surface/--volume; swept also with --anchor): measure a moving member against its motion
     instead of refusing it (a NiPathInterpolator member: a tube around its path, never or cannot_tell); --motion-delta U and
     --motion-budget N tune the swept sampling (default 0.5 u, 4096)
+    --motion-search sampled|adaptive|bisection|screened selects the one-mover surface test (default sampled for clips).
+    Completed one-mover swept surface results without alpha visibility are cached by default.
+    --motion-cache DIR sets the folder. --no-motion-cache disables reads and writes.
   --box-contact OUTPUT (with --overlap-json): for each input boxContact row {pairKey, a, b, boxOwner A|B, boxes [{label, min,
     max}]}, whether each world box meets the other member's render surface (opaque, and any material); with --motion swept a
     member refused for its live pose is tested through its swept region (witness / never / cannot_tell per box)
@@ -232,7 +235,8 @@ string? emptySpaceOut = null;   // --empty-space FILE: the LEFT IN EMPTY SPACE p
 string? traceOut = null, traceKeysPath = null, volumeOut = null, surfaceOut = null, anchorOut = null;   // --surface FILE: measured surface contact (with --overlap-json); --anchor FILE: the anchor body test (G1 build list row 2)
 LivePosePolicy? livePose = null;
 bool alphaVisibility = false;   // --alpha-visibility (with --surface): texture alpha along alpha crossings (Stage D)
-string? motionSpec = null; double? motionDelta = null; int? motionBudget = null;   // --live-pose blanket|targeted (with --surface)
+string? motionSpec = null, motionSearch = null, motionCacheDir = null; double? motionDelta = null; int? motionBudget = null;
+bool noMotionCache = false;
    // --volume FILE: measured overlap volume (with --overlap-json)   // --trace FILE [--trace-keys FILE]: the per-object trace side file (default pass only)
 string NeedValue(int index, string flag)
 {
@@ -295,6 +299,9 @@ try
         }
         else if (flag == "--alpha-visibility") alphaVisibility = true;
         else if (flag == "--motion") { motionSpec = NeedValue(i, flag); i++; }
+        else if (flag == "--motion-search") { motionSearch = NeedValue(i, flag); i++; }
+        else if (flag == "--motion-cache") { motionCacheDir = NeedValue(i, flag); i++; }
+        else if (flag == "--no-motion-cache") noMotionCache = true;
         else if (flag == "--motion-delta") { motionDelta = double.Parse(NeedValue(i, flag), System.Globalization.CultureInfo.InvariantCulture); i++; }
         else if (flag == "--motion-budget") { motionBudget = int.Parse(NeedValue(i, flag), System.Globalization.CultureInfo.InvariantCulture); i++; }
         else if (flag == "--trace-keys") { traceKeysPath = NeedValue(i, flag); i++; }
@@ -388,6 +395,17 @@ if (motionSpec is not null && surfaceOut is null && volumeOut is null && anchorO
 if (boxContactOut is not null && surfaceOut is null && volumeOut is null && anchorOut is null && motionOptions is { Mode: not "swept" }) { Console.Error.WriteLine("--box-contact takes --motion swept only (a box against every pose of a moving member)"); return 2; }
 if (anchorOut is not null && motionOptions is { Mode: not "swept" }) { Console.Error.WriteLine("--anchor takes --motion swept only (a body against every pose of a moving partner)"); return 2; }
 if ((motionDelta is not null || motionBudget is not null) && motionOptions?.Mode != "swept") { Console.Error.WriteLine("--motion-delta and --motion-budget are valid only with --motion swept"); return 2; }
+if (motionSearch != null || motionCacheDir != null || noMotionCache || (motionOptions?.Mode == "swept" && surfaceOut != null))
+{
+    if (motionOptions?.Mode != "swept" || surfaceOut is null || motionSearch is not (null or "sampled" or "adaptive" or "bisection" or "screened"))
+    { Console.Error.WriteLine("Use --motion-search sampled|adaptive|bisection|screened and motion cache options with --surface and --motion swept."); return 2; }
+    try
+    {
+        var disk = MotionDiskCache.ForProbe(motionCacheDir, noMotionCache);
+        motionOptions = motionOptions with { Search = motionSearch ?? "sampled", Disk = alphaVisibility ? null : disk };
+    }
+    catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
+}
 if (motionDelta is { } md && !(md > 0 && double.IsFinite(md)) || motionBudget is { } mb && mb < 2) { Console.Error.WriteLine("--motion-delta must be positive and finite; --motion-budget at least 2"); return 2; }
 if (traceOut is not null && selectedModes > 0) { Console.Error.WriteLine("--trace is valid only in the default moved-host pass"); return 2; }
 if (populationPath is not null && selectedModes > 0 && emptySpaceOut is null) { Console.Error.WriteLine("--population is valid only in the default moved-host pass and with --empty-space"); return 2; }

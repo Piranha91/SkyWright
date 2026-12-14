@@ -15,7 +15,7 @@ public sealed class SweepExit(int code, string sentence = "") : Exception(senten
 public sealed class SweepArgs
 {
     public string Candidates = "", Out = "", Probes = "navownprobe,overlapprobe,contactprobe", ProbeArgs = "", Harness = "", PopulationProbes = "", MeshFolders = "", MeshFolderProbes = "";
-    public string? Instance, Profile, Game, Baseline, DiffTolerance, Population;
+    public string? Instance, Profile, Game, Baseline, DiffTolerance, Population, PriorPairs;
     public BigInteger? MaxCandidates;
     public double? DeadlineSeconds;
     public bool NoReverse, NoPairResults, FullReverse;
@@ -29,12 +29,13 @@ public sealed class SweepArgs
         ("--max-candidates", true), ("--diff-tolerance", true), ("--no-reverse", false), ("--no-pair-results", false),
         ("--full-reverse", false), ("--deadline-seconds", true), ("--probe-cmd", true), ("--population", true),
         ("--population-probes", true), ("--reuse-cache", true), ("--mesh-folders", true), ("--mesh-folder-probes", true),
+        ("--prior-pairs", true),
     ];
 
     public const string Usage = "usage: runcontrol ordersweep --candidates DIR --out DIR [--probes a,b,c] [--instance DIR --profile NAME --game DIR] "
         + "[--probe-args \"...\"] [--harness DIR] [--baseline FILE] [--max-candidates N] [--diff-tolerance T] [--no-reverse] "
         + "[--no-pair-results] [--full-reverse] [--deadline-seconds S] [--probe-cmd NAME=<argv prefix>]... "
-        + "[--population FILE --population-probes a,b] [--reuse-cache FILE]... [--mesh-folders JSON-LIST --mesh-folder-probes a,b]";
+        + "[--population FILE --population-probes a,b] [--reuse-cache FILE]... [--prior-pairs FILE] [--mesh-folders JSON-LIST --mesh-folder-probes a,b]";
 
     static readonly Regex NegativeNumber = new(@"^-\d+$|^-\d*\.\d+$", RegexOptions.CultureInvariant);
 
@@ -123,6 +124,7 @@ public sealed class SweepArgs
                 case "--mesh-folder-probes": a.MeshFolderProbes = value; break;
                 case "--probe-cmd": a.ProbeCmd.Add(value); break;
                 case "--reuse-cache": a.ReuseCache.Add(value); break;
+                case "--prior-pairs": a.PriorPairs = value; break;
                 case "--max-candidates":
                     a.MaxCandidates = PyValue.IntText(value) ?? throw Error($"argument --max-candidates: invalid int value: {PyText.Repr(value)}");
                     break;

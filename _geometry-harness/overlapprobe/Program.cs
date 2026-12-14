@@ -134,6 +134,8 @@ Legacy mode: --responsible-pair PLUGIN_A PLUGIN_B with --geometry-manifest OUTPU
 the manifest reads every reference of the responsible pairs, whatever its cell (a note on stderr says so when it is given).
 --mesh-folder NAME (repeatable; * = every folder): the folders whose mesh a whole-order run may name as the cause of a crossing;
 with --population, the population's folders are named instead; with neither, no folder is named. A folder row's B is the folder.
+Motion proxies and reach boxes are cached by default. --motion-cache DIR sets the folder.
+--no-motion-cache disables motion cache reads and writes.
 --motion swept [--motion-delta U]: a base refused for its pose alone (unsupported_pose, or partial_geometry when every
 visible shape decoded and only the pose is refused) whose motion the files settle is discovered
 by a swept proxy (its sampled poses' boxes, each grown by its certified delta): an outer bound, labelled in the reason.
@@ -209,6 +211,9 @@ Func<FormKey, bool>? enabledOf = null;
 StateArm? stateArm = null;
 double surfaceTolerance = 1e-5;
 bool motionSwept = false; double motionDelta = 0.5;
+MotionDiskCache? motionDisk = null;
+string? motionCacheDir = null;
+bool noMotionCache = false;
 bool reachOn = false;   // --reach (G1 build list, Stage A): a reach region for every record without a render box
 HashSet<string>? reachRules = null;   // --reach-rules physics,graph,switch,book (unbounded neighbour classes)
 string? poseConfirmationsPath = null;   // --pose-confirmations FILE (with --reach-rules)
@@ -241,6 +246,7 @@ int pairThreads = 8;
 // keyed by every argument of the query (PairResultCache in src/SkyWright.Engine/SurfaceQuery.cs); this run's own results are written to the
 // write file. A file of another build or pair time limit is not read, and says so. Results do not depend on it.
 var pairCacheReads = new List<string>();
+string? priorPairManifest = null;
 string? pairCacheWrite = null;
 PairResultCache? pairResults = null;
 // --reverse-of BASELINE_EMIT (with --base): a reverse run that takes this order's baseline emit's rows, coverage and class
@@ -298,6 +304,8 @@ try
             throw new ArgumentException("--depth, --frac and --maxdim are unsupported: actual-shape discovery has no box depth, fraction or size decision gates");
         if (flag == "--list") { if (!int.TryParse(NeedValue(i, flag), out listN)) throw new ArgumentException("--list requires an integer"); i++; }
         else if (flag == "--motion") { if (NeedValue(i, flag) != "swept") throw new ArgumentException("--motion takes swept"); motionSwept = true; i++; }
+        else if (flag == "--motion-cache") { motionCacheDir = NeedValue(i, flag); i++; }
+        else if (flag == "--no-motion-cache") noMotionCache = true;
         else if (flag == "--reach") reachOn = true;
         else if (flag == "--pose-confirmations") { poseConfirmationsPath = NeedValue(i, flag); i++; }
         else if (flag == "--settle-exemptions") { settleExemptionsPath = NeedValue(i, flag); i++; }
@@ -329,6 +337,7 @@ try
         else if (flag == "--threads") { if (!int.TryParse(NeedValue(i, flag), out pairThreads) || pairThreads < 1) throw new ArgumentException("--threads requires a whole number, 1 or more"); i++; }
         else if (flag == "--reverse-of") { reverseOfPath = NeedValue(i, flag); i++; }
         else if (flag == "--pair-cache-read") { pairCacheReads.Add(NeedValue(i, flag)); i++; }
+        else if (flag == "--pair-cache-prior") { priorPairManifest = NeedValue(i, flag); i++; }
         else if (flag == "--pair-cache-write") { pairCacheWrite = NeedValue(i, flag); i++; }
         else if (flag == "--geometry-manifest") { geometryManifestPath = NeedValue(i, flag); i++; }
         else if (flag == "--historical-pairs") { historicalPairsPath = NeedValue(i, flag); i++; }
@@ -383,6 +392,8 @@ try
         else if (flag == "--profile") { profileName = NeedValue(i, flag); i++; }
         else throw new ArgumentException($"unknown argument: {flag}");
     }
+    if (motionSwept || reachOn || motionCacheDir != null || noMotionCache)
+        motionDisk = MotionDiskCache.ForProbe(motionCacheDir, noMotionCache);
 }
 catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
 
@@ -570,11 +581,12 @@ foreach (var input in new[] { (Flag: "--base", Path: basePath), (Flag: "--switch
                       .Concat(pairCacheReads.Select(p => (Flag: "--pair-cache-read", Path: (string?)p))))
     if (input.Path is not null && !File.Exists(input.Path))
     { Console.Error.WriteLine($"{input.Flag} input does not exist: {input.Path}"); return 2; }
-if (pairCacheReads.Count > 0 || pairCacheWrite is not null)
+if (pairCacheReads.Count > 0 || pairCacheWrite is not null || priorPairManifest is not null)
 {
     pairResults = PairResultCache.ForThisBuild(pairSeconds);
     var readClock = System.Diagnostics.Stopwatch.StartNew();
     foreach (var f in pairCacheReads) pairResults.Read(f);
+    if (priorPairManifest is not null) pairResults.ReadPrior(priorPairManifest);
     __run.Feature("pair-cache.read.seconds", readClock.Elapsed.TotalSeconds, "seconds", FeatureAt.Final)
          .Feature("pair-cache.read.entries", pairResults.ReadEntries, "results", FeatureAt.Final);
     Console.WriteLine($"pair cache: read {pairResults.ReadEntries:N0} result(s) from {pairResults.FilesRead.Count} file(s) in {readClock.Elapsed.TotalSeconds:0.0}s"
@@ -956,7 +968,7 @@ NifRenderGeometryOutcome SweptProxy(byte[] bytes, NifRenderGeometryOutcome origi
     var visible = original.Model?.Shapes.Where(s => !s.Hidden).ToList();
     if (visible is null || visible.Count == 0 || !visible.All(s => s.VerticesRead && s.TrianglesRead && s.InvalidTriangleCount == 0)
         || !visible.Any(s => s.PoseIssue is not null)) return original;
-    return SweptProxyMotion.Of(bytes, original, Read, motionDelta);
+    return SweptProxyMotion.Of(bytes, original, Read, motionDelta, motionDisk);
 }
 
 // --reach (G1 build list, Stage A): the reach region of a record that has no render box (MeshReach). The asset is the
@@ -1017,7 +1029,7 @@ object ReachOf(FormKey key, FormKey baseKey, Snap p)
     {
         var (bytes, err) = AssetResolver.ReadPlacementSource(src);
         if (bytes is null) return Out(new ReachRegion("refused", "asset read failed: " + err, Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>()));
-        if (reachRules is null) return Out(MeshReach.OfModel(bytes, p.Pos, p.Rot, p.Scale, Read, new ReachOptions(motionDelta)));
+        if (reachRules is null) return Out(MeshReach.OfModel(bytes, p.Pos, p.Rot, p.Scale, Read, new ReachOptions(motionDelta) { DiskCache = motionDisk }));
         var region = RegionOf(key, baseKey, p, bytes);
         if (reachShapesPath is not null) ShapesOf(key, baseKey, p, bytes, region);
         if (!p.Interior && region.Drop is not null && terrainUnread.Contains(key))
@@ -1373,7 +1385,7 @@ ReachRegion RegionOf(FormKey key, FormKey baseKey, Snap p, byte[] bytes)
         try { var res = assets.ResolveForPlacement(rel); return res.Sources.Count == 0 ? null : AssetResolver.ReadPlacementSource(res.Sources[0]).Bytes; }
         catch (ArgumentException) { return null; }
     }
-    var r = MeshReach.OfModel(bytes, p.Pos, p.Rot, p.Scale, ReadAsset, new ReachOptions(motionDelta, Rules: RulesFor(key, baseKey, p)));
+    var r = MeshReach.OfModel(bytes, p.Pos, p.Rot, p.Scale, ReadAsset, new ReachOptions(motionDelta, Rules: RulesFor(key, baseKey, p)) { DiskCache = motionDisk });
     return regionMemo[key] = r;
 }
 // --reach-shapes: the region with particles set aside, for a region that holds a particle part or a measured approximation
@@ -1386,7 +1398,7 @@ void ShapesOf(FormKey key, FormKey baseKey, Snap p, byte[] bytes, ReachRegion re
         try { var res = assets.ResolveForPlacement(rel); return res.Sources.Count == 0 ? null : AssetResolver.ReadPlacementSource(res.Sources[0]).Bytes; }
         catch (ArgumentException) { return null; }
     }
-    var opts = new ReachOptions(motionDelta, Rules: reachRules is null ? null : RulesFor(key, baseKey, p), ParticlesAside: true);
+    var opts = new ReachOptions(motionDelta, Rules: reachRules is null ? null : RulesFor(key, baseKey, p), ParticlesAside: true) { DiskCache = motionDisk };
     var s = MeshReach.OfModel(bytes, p.Pos, p.Rot, p.Scale, ReadAsset, opts);
     static object? Box(Aabb b) => b.IsEmpty ? null
         : new { min = new[] { (double)b.Min.X, b.Min.Y, b.Min.Z }, max = new[] { (double)b.Max.X, b.Max.Y, b.Max.Z } };
