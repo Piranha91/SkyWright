@@ -1081,11 +1081,13 @@ public sealed class ManualWriteTests
 
     /// <summary>A write with no Output Folder chosen is refused, never defaulted to the instance's mods folder.</summary>
     [Fact]
-    public async Task H2c_a_write_with_no_output_folder_chosen_is_refused_in_one_sentence()
+    public void H2c_a_write_with_no_output_folder_chosen_is_refused_in_one_sentence()
     {
         using var w = new TiltedRefWorld();
-        var ex = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => Start(w, null!));
-        Assert.Contains("Output Folder", ex.Message);
+        var target = new WriteTarget(w.Instance, "Default", w.DataDir);
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            PatchWriter.OpenInProcess(target, Path.Combine(w.Root, "hcdata"), TestCorpus.Path, _ => { }));
+        Assert.Equal("Choose a Patch output folder in Settings.", ex.Message);
         Assert.Empty(Directory.GetFiles(Path.Combine(w.Instance, "mods"), "*.esp", SearchOption.AllDirectories).Where(f => !f.Contains("WorldMod")));
     }
 
