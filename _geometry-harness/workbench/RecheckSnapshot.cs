@@ -120,7 +120,7 @@ internal static class RecheckSnapshot
             var grew = p.UnjudgedBy.Select(kv => (kv.Key, Extra: kv.Value - u.UnjudgedBy.GetValueOrDefault(kv.Key)))
                 .Where(gap => gap.Extra > 0).Select(gap => UncheckedGroup(gap.Key, gap.Extra)).ToList();
             string check = g.Key switch { "contactprobe" => "Object support", "overlapprobe" => "Object overlap", _ => "Recheck" };
-            if (grew.Count > 0) lost.Add($"{check} left more unchecked with the patch: {string.Join(", ", grew)}");
+            if (grew.Count > 0) lost.Add($"{check} · Additional items unchecked with the patch — {string.Join(", ", grew)}");
         }
         return lost;
     }

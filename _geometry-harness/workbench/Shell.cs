@@ -468,7 +468,7 @@ internal static class Shell
         conflictsTab.Children.Add(AllRows); conflictsTab.Children.Add(DecidedRows); conflictsTab.Children.Add(FindingsOnlyRows); conflictsTab.Children.Add(ConflictList);
         // a navmesh Findings row's repair (RepairDesk): previewed, then written to a new patch, read back and re-checked
         var repairPreview = new Button { Content = "Preview repair", Margin = new Thickness(4), ToolTip = "Preview how the repair would reconnect a navmesh border or follow moved ground." };
-        var repairWrite = new Button { Content = "Write repair", Margin = new Thickness(4), ToolTip = "Preview this repair first. Writing creates a new patch in the Output Folder and checks the result." };
+        var repairWrite = new Button { Content = "Write repair", Margin = new Thickness(4), ToolTip = "Write the previewed repair to a new patch and check it." };
         RankedFinding? Selected() => FindingList.SelectedItem is ListBoxItem { Tag: RankedFinding f } ? f : null;
         repairPreview.Click += async (_, _) =>
         {
@@ -486,7 +486,7 @@ internal static class Shell
         };
         // the last written repair, taken back: the file its write made (and the folder, if it made it), unless changed or enabled
         var repairTakeBack = new Button { Content = "Take back repair", Margin = new Thickness(4),
-                                          ToolTip = "Remove the last repair patch from the Output Folder. Available only if the patch is unmodified and disabled in MO2." };
+                                          ToolTip = "Remove the last repair patch if it’s unchanged and disabled in MO2." };
         repairTakeBack.Click += async (_, _) =>
         {
             try { SetBanner(await Repair.TakeBackAsync()); }
@@ -552,7 +552,7 @@ internal static class Shell
         tabs.Items.Add(Group("Conflicts", "what the checks found",
             ("Conflicts", "In the world", "clashes between mods at a place in the world; pick one to see it in the view", conflictsTab),
             ("Findings", "Other issues", "what the checks found that is not a clash at one place: missing masters, navmesh, patch advice", findingsTab),
-            ("Results", "Patch comparisons", "Compare pairs of objects from a saved evaluation.", ResultsView.Build())));
+            ("Results", "Patch comparisons", "Compare predicted conflicts with a saved evaluation’s patch edits.", ResultsView.Build())));
         Views["Earlier results"] = Views["Results"];   // scripts may pass the previous tab header
         tabs.Items.Add(Group("Explore", "the load order as it is, without a check",
             ("Records", "Records", "the cells and references of the scene shown, by worldspace", recordsTab),
@@ -993,7 +993,7 @@ internal static class Shell
     static void ConflictsEmpty()
     {
         if (ConflictList.Items.Count > 0) return;
-        ConflictList.Items.Add(EmptyItem(Bundle is null ? "Nothing checked yet. Check a mod on the Start tab, or load earlier results."
+        ConflictList.Items.Add(EmptyItem(Bundle is null ? "Check a mod on Start or open Load › Previous results."
                                                          : "No clash to list with these switches. Turn one on above to see more."));
     }
 
@@ -1063,7 +1063,7 @@ internal static class Shell
             if (Bundle?.Mode == ReportMode.LoadOrder && UnsortedItem(c) is { } us) FindingList.Items.Add(us);
             if (byCheck.Remove(c.CheckId, out var own)) AddIssueSections(own, manual);
         }
-        if (Bundle is null) FindingList.Items.Add(EmptyItem("Nothing checked yet. Check a mod on the Start tab, or load earlier results."));
+        if (Bundle is null) FindingList.Items.Add(EmptyItem("Check a mod on Start or open Load › Previous results."));
         // rows of a check the list has no line for: under their check's name
         foreach (var rest in byCheck.Values.OrderBy(l => l[0].Rank))
         {

@@ -242,7 +242,7 @@ internal static class ResultsView
         _comparison = panel;
         var empty = new StackPanel { Margin = new Thickness(14) };
         empty.Children.Add(new TextBlock { Text = "No patch comparison open", FontWeight = FontWeights.SemiBold, FontSize = 16, TextWrapping = TextWrapping.Wrap });
-        empty.Children.Add(new TextBlock { Text = "Open a saved evaluation to compare a patch with predicted conflicts. Saved scans open in Conflicts.",
+        empty.Children.Add(new TextBlock { Text = "Open a saved evaluation to compare predicted conflicts with patch edits.",
                                            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 12) });
         var open = new Button { Content = "Open saved results…", HorizontalAlignment = HorizontalAlignment.Left };
         open.Click += (_, _) => LoadMenu.PreviousResults();

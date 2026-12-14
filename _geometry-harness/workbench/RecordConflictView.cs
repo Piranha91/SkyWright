@@ -20,7 +20,7 @@ internal sealed class RecordConflictView
                           Teal = "#4FB3BF", HeldRow = "#1E2F33";
 
     /// <summary>The words of a held-back row's tag and its legend entry.</summary>
-    internal const string HeldBackTag = "HELD BACK", HeldBackLegend = "a change left out of the patch preview";
+    internal const string HeldBackTag = "HELD BACK", HeldBackLegend = "a change the patch leaves out";
 
     /// <summary>An own change the patch does not take: quiet grey with a hollow ring and "not taken" (false), or SSEEdit's
     /// red conflict loser (true). One switch, for the owner's choice.</summary>
@@ -282,8 +282,8 @@ internal sealed class RecordConflictView
         {
             int r0 = NewRow();
             Put(new TextBlock { Text = _state.AllRows ? "No record values are available." : plugins.Count == 1
-                    ? $"Only {plugins[0]} supplies this record before the patch. Choose All rows to inspect its values."
-                    : "No differing values to show. Choose All rows to inspect this record.",
+                    ? $"Only {plugins[0]} supplies this record before the patch — choose All rows to see its values."
+                    : "No differences — choose All rows to see the values.",
                                 Foreground = B(Theme.Dim), Margin = new Thickness(8, 10, 8, 10), TextWrapping = TextWrapping.Wrap }, r0, 0, patchCol + 1);
         }
         string? group = null;
@@ -375,7 +375,7 @@ internal sealed class RecordConflictView
             ToolTip = c.Value is null ? "SkyWright could not read this value." : what + (cannot is not null ? "The patch cannot use this value: " + cannot
                        : feeds ? "The patch takes this value."
                        : readOnly ? _state.ReadOnlyWhy
-                       : $"Press Enter to use {c.Plugin}'s value in the patch."),
+                       : $"{(ClickToTake ? "Click" : "Double-click")} or press Enter to use {c.Plugin}’s value."),
         };
         ToolTipService.SetShowDuration(cell, 20000);
         // right click: make this plugin the winner for this property, or for all its properties (absent where nothing is written)
