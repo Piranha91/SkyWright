@@ -121,7 +121,7 @@ public static class NudgeJudge
     public static bool NoGeometry(OverlapIndex idx, FormKey k, Func<FormKey, bool>? enabledOf, ISet<string> obstructing, Func<FormKey, bool> markerModel,
                                   Func<FormKey, TriangleSoup?> soupOf)
         => enabledOf?.Invoke(k) != false && idx.RefBase.TryGetValue(k, out var nb) && idx.BaseInfo.TryGetValue(nb, out var nbi) && obstructing.Contains(nbi.Type)
-           && !idx.BaseIsMarker.Contains(nb) && DetectorModel.ClassifyHost(nbi.Type, nbi.Edid) != HostClass.Marker && !markerModel(nb) && soupOf(nb) is null;
+           && DetectorModel.ClassifyHost(nbi.Type, nbi.Edid, idx.BaseIsMarker.Contains(nb)) != HostClass.Marker && !markerModel(nb) && soupOf(nb) is null;
 
     static float[] P(JsonElement e) => e.EnumerateArray().Select(x => x.GetSingle()).ToArray();
 

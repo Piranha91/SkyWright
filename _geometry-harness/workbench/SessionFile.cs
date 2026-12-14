@@ -148,7 +148,8 @@ internal static class SessionFile
                 if (undrawn is not null) { notes.Add($"{what} is kept for its cells: {undrawn.Ref} is not drawn here, so it is staged again when a scene draws all of it."); continue; }
                 var moved = members.FirstOrDefault(x => !Same(session.Current(FormKey.Factory(x.Ref)), x.Before));
                 if (moved is not null) { notes.Add($"{what} was not restored: {moved.Ref}'s placement changed since the session was saved, so none of it is staged."); continue; }
-                try { session.StageBatch(members.Select(x => (FormKey.Factory(x.Ref), x.After, x.Nudge ?? "")).ToList(), batch); }
+                // a proof does not outlive its session: every member is staged not yet proven
+                try { session.StageBatch(members.Select(x => (FormKey.Factory(x.Ref), x.After, NudgeRule.RestoredNote(x.Nudge, x.Before, x.After))).ToList(), batch); }
                 catch (InvalidOperationException ex) { notes.Add($"{what} was not restored: {ex.Message.TrimEnd('.')}."); }
                 continue;
             }
@@ -161,7 +162,8 @@ internal static class SessionFile
                 stale.Add(e.Ref);
                 continue;
             }
-            if (e.Disable) session.StageDisable(k); else session.Stage(k, e.After, e.Nudge);
+            if (e.Disable) session.StageDisable(k);
+            else session.Stage(k, e.After, e.Nudge is null ? null : NudgeRule.RestoredNote(e.Nudge, e.Before, e.After));
         }
         if (data.Selected is { } sel && FormKey.TryFactory(sel, out var sk) && session.IsDrawn(sk)) session.Select(sk);
         return notes;

@@ -60,11 +60,6 @@ public static class Mo2LoadOrder
         var winningPath = BuildFilenameMap(comp.EnabledMods, modsDir, dataDir, overwriteDir);
         var inactive = new HashSet<string>(comp.InactivePluginNames, StringComparer.OrdinalIgnoreCase);
 
-        // The can't-resolve warning names only the places actually searched: explicit-paths mode passes no overwrite dir.
-        var searchedPlaces = string.IsNullOrWhiteSpace(overwriteDir)
-            ? "no enabled mod or the game Data folder"
-            : "no enabled mod, the overwrite folder, or the game Data folder";
-
         // loadorder.txt order → drop unchecked plugins; resolve the rest to their winning path (winner last).
         var orderedPaths = new List<string>(comp.OrderedPluginNames.Count);
         int active = 0;
@@ -75,12 +70,25 @@ public static class Mo2LoadOrder
             if (winningPath.TryGetValue(name, out var path))
                 orderedPaths.Add(path);
             else
-                warnings.Add(
-                    $"load order lists '{name}' but {searchedPlaces} provides it (stale loadorder.txt? " +
-                    "trigger an MO2 refresh / re-sort so it re-writes the profile files).");
+                warnings.Add(NotProvided(name, overwriteDir));
         }
 
         return new Mo2OrderResult(orderedPaths, warnings, active);
+    }
+
+    /// <summary>The part of <see cref="NotProvided"/>'s sentence a reader can find it by.</summary>
+    public const string NotProvidedMark = "(stale loadorder.txt?";
+
+    /// <summary>The one sentence for an active plugin loadorder.txt lists that nothing switched on provides, so it is left
+    /// out of the order (a switched-off folder's copy included: MO2 shows the game nothing from it). It names only the
+    /// places actually searched: explicit-paths mode passes no overwrite dir.</summary>
+    public static string NotProvided(string name, string overwriteDir)
+    {
+        var searchedPlaces = string.IsNullOrWhiteSpace(overwriteDir)
+            ? "no enabled mod or the game Data folder"
+            : "no enabled mod, the overwrite folder, or the game Data folder";
+        return $"load order lists '{name}' but {searchedPlaces} provides it {NotProvidedMark} " +
+               "trigger an MO2 refresh / re-sort so it re-writes the profile files).";
     }
 
     /// <summary>Parse the profile's enabled/disabled composition from the three profile text files; the diagnostic re-reads this fresh each call, and <see cref="Build"/> adds the physical-path resolution on top.</summary>

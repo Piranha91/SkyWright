@@ -24,15 +24,51 @@ internal sealed class BuildingMeshes : IDisposable
         var mo2Folders = SkyWright.Core.Mo2Instance.Folders(o.Instance);
         string profileDir = Path.Combine(mo2Folders.ProfilesDir, o.Profile), mods = mo2Folders.ModsDir,
                overwrite = mo2Folders.OverwriteDir, data = Path.Combine(o.Game, "Data");
-        if (o.OrderFile is null)
-        {
-            var comp = Mo2LoadOrder.ReadComposition(profileDir);
-            var arch = ArchiveDiscovery.Discover(profileDir, mods, data, overwrite, o.Game);
-            return new BuildingMeshes(AssetResolver.Build(overwrite, mods, data, comp.EnabledMods, arch.Archives));
-        }
+        if (o.OrderFile is null) return OfProfile(profileDir, mods, data, overwrite, o.Game);
         var cfg = HarnessShared.HarnessOrderCli.Resolve(o.Profile, profileDir, mods, data, overwrite, o.Game, o.OrderFile, null, null);
         if (cfg.Refused) throw new InvalidOperationException(cfg.RefusedReason ?? $"the order file '{o.OrderFile}' was refused.");
         return new BuildingMeshes(AssetResolver.Build(overwrite, mods, data, cfg.EnabledMods, cfg.Archives.Archives));
+    }
+
+    /// <summary>The asset view of a write target's load order: its profile folder (the check's staged order, else the
+    /// profile's own), as the in-process service reads that target.</summary>
+    internal static BuildingMeshes For(WriteTarget t) =>
+        OfProfile(t.ProfileDir, t.ModsDir, t.DataDir, t.Folders.OverwriteDir, Path.GetDirectoryName(Path.GetFullPath(t.DataDir).TrimEnd('\\', '/'))!);
+
+    static BuildingMeshes OfProfile(string profileDir, string mods, string data, string overwrite, string game)
+    {
+        var comp = Mo2LoadOrder.ReadComposition(profileDir);
+        var arch = ArchiveDiscovery.Discover(profileDir, mods, data, overwrite, game);
+        return new BuildingMeshes(AssetResolver.Build(overwrite, mods, data, comp.EnabledMods, arch.Archives));
+    }
+
+    readonly Dictionary<string, bool?> _markerModels = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether a base's model is a marker model the game does not draw, by the probes' rule and its owners: the file
+    /// is named MarkerX* (<see cref="ShapeDrawing.IsMarkerXFile"/>), or every visible shape the overlap reader
+    /// (<see cref="NifOverlapGeometry.Measure"/>) finds is editor-marker geometry (<see cref="ShapeDrawing.OnlyEditorMarkers"/>).
+    /// Null when that is not known: the model is in no file of the load order, its winning copy could not be told or read,
+    /// or the reader could not take it. Read once per model.</summary>
+    internal bool? MarkerModelOf(string model)
+    {
+        if (ShapeDrawing.IsMarkerXFile(model)) return true;
+        lock (_gate)
+        {
+            if (_markerModels.TryGetValue(model, out var known)) return known;
+            bool? marker = null;
+            try
+            {
+                var full = model.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? model : Path.Combine("meshes", model);
+                var res = _assets.ResolveForPlacement(full);
+                // as the probes' geometry read: no source, or an archived winner while an archive could not be scanned, is not known
+                if (res.Sources.Count > 0 && !(res.ReadIncomplete && res.Sources[0].Kind == AssetKind.Bsa)
+                    && AssetResolver.ReadPlacementSource(res.Sources[0]).Bytes is { } bytes
+                    && NifOverlapGeometry.Measure(bytes, includeTriangles: true).Model is { } m)
+                    marker = ShapeDrawing.OnlyEditorMarkers(m.Shapes);
+            }
+            catch (Exception) { marker = null; }               // a mesh the reader cannot take is not known to be a marker
+            return _markerModels[model] = marker;
+        }
     }
 
     /// <summary>A mesh's visible render triangles in model space, or null when it is missing, unreadable or incomplete.</summary>

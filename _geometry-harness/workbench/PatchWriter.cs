@@ -316,7 +316,7 @@ internal sealed class PatchWriter : IAsyncDisposable
 
     /// <summary>The reads <see cref="DisableRule"/> is asked with at a commit, through this writer's own houseCARL; kept, so
     /// the large-reference lists are read once per load order.</summary>
-    ServerContextSource Rules => _rules ??= new ServerContextSource(Task.FromResult(this), _ => null);
+    internal ServerContextSource Rules => _rules ??= new ServerContextSource(Task.FromResult(this), _ => null);
     ServerContextSource? _rules;
 
     static string F(float v) => v.ToString("R", CultureInfo.InvariantCulture);
@@ -389,6 +389,9 @@ internal sealed class PatchWriter : IAsyncDisposable
                                             float tolerance = 0.01f, CancellationToken ct = default, string? outPath = null, SentChoices? choices = null)
     {
         if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
+        // Gate F for a real write into an existing patch (review M1, RM1-4): a nudge the probes have not proven, or rejected, is
+        // not written there either, before anything is read, backed up or changed. A trial or proof writes a new patch of its own.
+        if (!dryRun && into is not null && NudgeRule.CommitRefusal(net, _ => false) is { } unproven) throw new InvalidOperationException(unproven);
         if (!dryRun && Target.WriteGate() is { } changed) throw new InvalidOperationException(changed);
         foreach (var e in net)
         {

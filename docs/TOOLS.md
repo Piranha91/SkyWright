@@ -68,6 +68,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does a report join several separate evaluations of the same order, each lending the setups it can stand in for, and refuse one it cannot use by name?](#tool-integration-housecarl-tests-test_evalreport_siblings.py) — `integration/housecarl/tests/test_evalreport_siblings.py`
 - [Does a run keep each reader transcript once: does import-results link the capture's request and response (a copy across volumes), refuse a changed transcript, do the bundle and media bundle link the import's files and still verify, and does a records rerun or resume leave every byte reachable through a link unchanged?](#tool-integration-housecarl-tests-test_transcript_links.py) — `integration/housecarl/tests/test_transcript_links.py`
 - [Does a scene import skip a declared cell whose owning plugin the setup neither loads nor masters?](#tool-_geometry-harness-tests-test_declared_cell_presence.py) — `_geometry-harness/tests/test_declared_cell_presence.py`
+- [Does a scene-capture manifest name the marker rule its candidates were selected under, so a comparison refuses captures made under another rule?](#tool-_geometry-harness-tests-test_scene_manifest_policy.py) — `_geometry-harness/tests/test_scene_manifest_policy.py`
 - [Does a shot in a batch equal the same shot rendered in a fresh process?](#tool-rendertwin) — `rendertwin`
 - [Does a vignette's capture camera pass the measured state's camera checks (inside test, the sightlines of the participants that setup places) in every other state it renders, try the next pose of the chain when one fails, refuse naming the state and the object when none passes, and keep its single camera when every state is clear?](#tool-integration-housecarl-tests-test_capture_every_state.py) — `integration/housecarl/tests/test_capture_every_state.py`
 - [Does an evaluation plan run the same way from any working folder?](#tool-_geometry-harness-tests-test_plan_paths.py) — `_geometry-harness/tests/test_plan_paths.py`
@@ -322,6 +323,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Is a selection whose only effect is its meshes evaluated in place: do object overlap and placement contact apply when a selected folder's mesh wins for a placed object and differs (with a plugin that places nothing or none), does a mesh-only mod get its new crossings, and is the scope line built from the mesh reach?](#tool-_geometry-harness-tests-test_asset_only_selection.py) — `_geometry-harness/tests/test_asset_only_selection.py`
 - [Is an AI-side evaluation complete, and does its overlay bundle still bind to the app bundle it was made over?](#tool-evalcontrol) — `evalcontrol`
 - [Is each overlap pair of a combined setup new, inherited, changed, absent or unresolved against each source setup?](#tool-overlap-attribution) — `overlap-attribution`
+- [Is orderprobe's baseline the configuration a default detector run loads, fingerprint and plugin list alike?](#tool-_geometry-harness-tests-test_orderprobe_baseline_identity.py) — `_geometry-harness/tests/test_orderprobe_baseline_identity.py`
 - [Is the machine idle enough to launch the game or time a heavy job?](#tool-machineidle) — `machineidle`
 - [Is this evaluation settings file valid?](#tool-evalsettings.validate) — `evalsettings.validate`
 - [Is this flip plan one the live driver can honour?](#tool-switchflip.validate) — `switchflip.validate`
@@ -1344,6 +1346,21 @@ Outputs: Assertion results or generated fixture data for: Does orderpass record 
 Source: [_geometry-harness/tests/test_orderpass.py](../_geometry-harness/tests/test_orderpass.py) — `Known answers for orderpass, the whole-order pass driver, over stand-in programs.`
 
 
+<a id="tool-_geometry-harness-tests-test_orderprobe_baseline_identity.py"></a>
+
+### _geometry-harness/tests/test_orderprobe_baseline_identity.py
+
+**Is orderprobe's baseline the configuration a default detector run loads, fingerprint and plugin list alike?**
+
+Qualify a change to orderprobe's baseline, SyntheticOrder's switched-off layer or the profile reader's dropped-plugin sentence.
+
+Inputs: Release builds of orderprobe, doorprobe and waterprobe; a temporary MO2 layout with a BOS ini and an active plugin only a switched-off mod holds.
+
+Outputs: Assertion results comparing candidates.json's baseline identity with a detector emit's configuration identity.
+
+Source: [_geometry-harness/tests/test_orderprobe_baseline_identity.py](../_geometry-harness/tests/test_orderprobe_baseline_identity.py) — `Known answers: orderprobe's baseline is the configuration a default detector run loads (cases M2-1 to M2-4).`
+
+
 <a id="tool-_geometry-harness-tests-test_ordersweep_memory_route.py"></a>
 
 ### _geometry-harness/tests/test_ordersweep_memory_route.py
@@ -1638,6 +1655,21 @@ Modifiers (do not select a separate mode):
 - `--profile` — Set profile for this invocation; consult the linked parser for accepted values.
 - `--render` — Set render for this invocation; consult the linked parser for accepted values.
 - `--store` — Set store for this invocation; consult the linked parser for accepted values.
+
+<a id="tool-_geometry-harness-tests-test_scene_manifest_policy.py"></a>
+
+### _geometry-harness/tests/test_scene_manifest_policy.py
+
+**Does a scene-capture manifest name the marker rule its candidates were selected under, so a comparison refuses captures made under another rule?**
+
+Qualify a change to overlapprobe's candidate selection identity (OverlapIndex.SurfaceCandidateIdentity) or to the geometry manifest's policyVersion.
+
+Inputs: A Release build of overlapprobe; a temporary MO2 layout with a byte-written plugin.
+
+Outputs: Assertion results for: Does a scene-capture manifest name the marker rule its candidates were selected under, so a comparison refuses captures made under another rule?
+
+Source: [_geometry-harness/tests/test_scene_manifest_policy.py](../_geometry-harness/tests/test_scene_manifest_policy.py) — `The scene-capture manifest carries the marker rule its candidates were selected under (M4b, review RM4-1).`
+
 
 <a id="tool-_geometry-harness-tests-test_scene_scope_import.py"></a>
 

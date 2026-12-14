@@ -1,7 +1,8 @@
 """buildlayout.py against the build the solution wrote: its fallback marker (used only to plant fake builds in tests
 when no build exists) must equal the marker Directory.Build.props writes, except the configuration; and the paths
 it gives for a probe, runcontrol and the server must exist in that build. Exit 0 when every check passes; exit 0
-with "skipped" when there is no Release build to compare with."""
+with "skipped" when there is no Release build to compare with, or exit 1 under SKYWRIGHT_REQUIRE_BUILT=1 (the
+harness-suites guard sets it: buildlayout.built_required)."""
 import json
 import sys
 from pathlib import Path
@@ -20,6 +21,9 @@ def check(name, ok, detail=""):
 
 why = buildlayout.why_no_build("Release")
 if why:
+    if buildlayout.built_required():   # under the harness-suites guard a missing build fails, never skips
+        print("FAIL " + why)
+        sys.exit(1)
     print("skipped: " + why)
     sys.exit(0)
 

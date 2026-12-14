@@ -145,8 +145,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         float yr = float.DegreesToRadians(_yaw), pr = float.DegreesToRadians(_pitch);
         return new Vector3(MathF.Sin(yr) * MathF.Cos(pr), MathF.Cos(yr) * MathF.Cos(pr), -MathF.Sin(pr));
     }
-    void SyncCamera()
+    long _cameraRevision;
+    void SyncCamera(bool written = true)
     {
+        if (written) _cameraRevision++;
         var look = _eye + Forward() * 512f;
         var eyeY = TexturedScene.YUp(_eye); var lookY = TexturedScene.YUp(look);
         var off = eyeY - lookY;
@@ -587,7 +589,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                        : _session.Selected is { } wk && _session.Written.TryGetValue(wk, out var wv) ? "\n" + EditSession.WrittenLabel(wk, wv.Patch, _session.InPlaceOf(wk) is not null)
                        : _session.Selected is { } sk2 && _session.Pending.Any(e => e.Ref == sk2) ? "\nthe view shows " + sk2 + " at its staged place" + (_session.IsNudged(sk2) ? " (a nudge)" : "") + " (hold Space to see where the load order places it)"
                        : _session.Selected is { } bk ? "\nthe view shows " + bk + " where the load order places it" : "";
-        string recheck = Rechecking ? "re-checking" : LastRecheck is { } lr ? $"last re-check: {lr.Row.Word}, {lr.New.Count} new" : RecheckRefusal is { } rr ? "re-check refused: " + rr : "";
+        // RM5-1: not gated; each part names the row it is about as the list numbers it, so another row's status bar is not read as its own
+        string recheck = Rechecking ? "re-checking" + (_recheckOf is { } ro ? " " + ro : "")
+                       : LastRecheck is { } lr ? $"last re-check{(Shell.Rechecks.Of(_verdictRow)?.Of is { } lo ? $" ({lo})" : "")}: {lr.Row.Word}, {lr.New.Count} new"
+                       // RM5d-3: named by the refused row's own outcome, not by the last re-check started
+                       : RecheckRefusal is { } rr ? $"re-check{(Shell.Rechecks.Of(_refusedRow)?.Of is { } fo ? " of " + fo : "")} refused: " + rr : "";
         if (ReadOnly)
         {
             _status.Text = (Shell.SceneCaption is { } cap ? cap + "  |  " : "") + $"{sel}  |  read-only scene on {SceneDirector.Order?.Label ?? "its load order"}" + (marks.Length > 0 ? "\n" + marks : "");
@@ -749,7 +755,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (Shell.SwitchClock is { } sw)
         {
             Say(FormattableString.Invariant($"cell switch to {Shell.SwitchCell}: scene rebuilt in {sw.Elapsed.TotalSeconds:0.0} s (request to window back)"));
-            Shell.SetBanner(FormattableString.Invariant($"Cell {Shell.SwitchCell} loaded in {sw.Elapsed.TotalSeconds:0.0} s."));
+            if (_sceneTicket?.IsCurrent == true) Shell.SetBanner(FormattableString.Invariant($"Cell {Shell.SwitchCell} loaded in {sw.Elapsed.TotalSeconds:0.0} s."));
             Shell.SwitchClock = null;
         }
 
@@ -759,6 +765,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var shownFor = MarkShown();   // Codex Q38, RC1f-1: the open this scene was shown for, before Start is queued
         void Start()
         {
+            if (_stopping || SceneDirector.Waiting) return;
             _window.Activate(); _window.Topmost = true; _window.Topmost = false; _window.Focus();
             if (_view.MakeCurrent())
                 Say($"GL: {GL.GetString(StringName.Vendor)} | {GL.GetString(StringName.Renderer)} | {GL.GetString(StringName.Version)}; "
@@ -776,7 +783,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             StartNudgeNeighbourhood();   // review F1: the scene's nudge neighbourhood, read in the background
             ApplyLod();       // distant LOD streams around the camera from the first frames
         }
-        SyncCamera();
+        SyncCamera(written: false);
         UpdateStatus();
         _script = Script.Attach(this);
         _frameLoop = new DispatcherFrame();
@@ -814,49 +821,45 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         Say(Shell.Closed ? "window closed" : "scene closed for a cell switch");
     }
 
-    /// <summary>Item 48, Codex Q9: at this scene's landing, draw the comparison asked with the very request it answers; one
-    /// asked with another request (another cell opened before it landed) is dropped. RC1d-1: anything opened after the
-    /// landing (a row or pick in this cell) stands. The drawing, or null when none.</summary>
-    internal Task<string>? LandNav() => Shell.TakeNav(SceneDirector.Showing) is { } pn ? Shell.ShowNav(this, pn, pn.Intent) : null;
+    SceneRequest? _sceneRequest;
+    OpenTicket? _sceneTicket;
+    bool _stopping;
+    internal void BindScene(SceneRequest? request, OpenTicket ticket) { _sceneRequest = request; _sceneTicket = ticket; }
 
-    /// <summary>RC1f-1: the open a scene was shown for, the camera it had then and the landing then queued for it. RC1h-1:
-    /// and the marks that landing would draw (a lighting row's gone fixture, a blocked-path row's route).</summary>
-    internal readonly record struct ShownMark(long Intent, Vector3 Eye, float Yaw, float Pitch, string? Land,
-                                              (Vector3 At, string What)? Point = null,
-                                              (string Ref, IReadOnlyList<Vector3> Points, IReadOnlyList<Vector3>? Closed)? Route = null);
-    internal ShownMark MarkShown() => new(SceneDirector.Intent, _eye, _yaw, _pitch, Shell.PendingLand, Shell.PendingPoint, Shell.PendingRoute);
+    /// <summary>Check the host and ticket before taking a comparison: an outgoing Start owns no newer payload.</summary>
+    internal Task<string>? LandNav() => !_stopping && !SceneDirector.Waiting && ReferenceEquals(Shell.Current, this)
+        && (_sceneTicket ?? SceneDirector.Showing?.Ticket)?.IsCurrent == true
+        && Shell.TakeNav(_sceneRequest ?? SceneDirector.Showing) is { } pn ? Shell.ShowNav(this, pn) : null;
 
-    /// <summary>RC1h-1: the scene's own landing is dropped, so the marks it would have drawn go with it; a mark that is no
-    /// longer the one recorded belongs to a newer open and stays.</summary>
-    static void DropOwnMarks(ShownMark shown)
-    {
-        if (Equals(Shell.PendingPoint, shown.Point)) Shell.PendingPoint = null;
-        if (Equals(Shell.PendingRoute, shown.Route)) Shell.PendingRoute = null;
-    }
-    /// <summary>RC1h-1: the mark <see cref="LandShown"/> was given, for the first frame's drop.</summary>
+    /// <summary>The build's original action and the camera revision before Start is queued; never adopts a later click.</summary>
+    internal readonly record struct ShownMark(OpenTicket Ticket, SceneRequest? Request, long CameraRevision);
+    internal ShownMark MarkShown() => new(_sceneTicket ?? SceneDirector.Showing!.Ticket!, _sceneRequest ?? SceneDirector.Showing, _cameraRevision);
+    static void DropOwnMarks(ShownMark shown) => shown.Ticket.Drop();
     ShownMark _shown;
 
-    /// <summary>Start's camera: the observer pose, the landing queued, the kept layer pose, or the cell framed. Codex Q38,
-    /// RC1f-1: skipped when an open newer than <paramref name="shown"/> took the camera meanwhile (its landing moved it, or
-    /// it queued a landing of its own). RC1g-1: after any newer open this scene's own landing never runs; when nothing took
-    /// the camera, only the camera is set (the observer pose, the kept layer pose, or the cell framed).</summary>
+    /// <summary>Only this scene's open can land. A newer open permits camera-only framing when nothing took the camera
+    /// and no newer scene waits; its refusal and pending marks remain its own.</summary>
     internal void LandShown(ShownMark shown)
     {
-        bool queued = !ReferenceEquals(Shell.PendingLand, shown.Land);   // a newer open's landing, left for the scene it asked for
-        bool newer = SceneDirector.Intent != shown.Intent;
-        bool took = newer && (queued || _eye != shown.Eye || _yaw != shown.Yaw || _pitch != shown.Pitch);
-        if (newer && !queued) Shell.PendingLand = null;   // RC1g-1: this scene's own landing belongs to the open it was shown for
-        if (newer && !queued) DropOwnMarks(shown);   // RC1h-1: and so do the marks that landing would have drawn
         _shown = shown;
-        if (took) return;   // Codex Q38: a row opened since the scene was shown keeps its camera
-        if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
-        else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; _landFor = (shown.Intent, _eye, _yaw, _pitch); }
-        else if (ViewLayers.TakePose(SceneDirector.Showing?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);   // the same cell again, for a layer
-        else if (SceneDirector.Showing is not null) FrameScene();   // a cell asked for with no reference to land on
+        if (!shown.Ticket.IsCurrent) DropOwnMarks(shown);
+        if (_stopping || SceneDirector.Waiting || _cameraRevision != shown.CameraRevision) return;
+        if (shown.Ticket.IsCurrent && shown.Request?.Camera is null && shown.Ticket.Land is { } land)
+        {
+            shown.Ticket.Land = null;
+            _landOnFirstFrame = land; _landFor = _cameraRevision;
+        }
+        else FrameShownCamera(shown.Request);
+    }
+    void FrameShownCamera(SceneRequest? request)
+    {
+        if (request?.Camera is { } observer) SetPose(observer);
+        else if (ViewLayers.TakePose(request?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);
+        else if (request is not null) FrameScene();
     }
 
     /// <summary>End this scene's frame loop (the window closed, or a cell switch was asked for).</summary>
-    internal void StopFrame() { if (_frameLoop is { } f) f.Continue = false; }
+    internal void StopFrame() { _stopping = true; if (_frameLoop is { } f) f.Continue = false; }
 
     /// <summary>Ask viewprobe for the worklist's cell <paramref name="index"/>: this scene closes, viewprobe rebuilds, and
     /// the shell calls the host again with the new scene.</summary>
@@ -1173,23 +1176,21 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     string? _landOnFirstFrame;
 
     /// <summary>RC1g-1: the open number the queued landing belongs to, and the camera as <see cref="LandShown"/> left it.</summary>
-    (long Intent, Vector3 Eye, float Yaw, float Pitch) _landFor;
+    long _landFor;
 
-    /// <summary>The first frame's landing, queued by <see cref="LandShown"/>. RC1g-1: landed only while the open number is
-    /// still the one the scene was shown for; after a newer open it is dropped, and the cell is framed (camera only) when
-    /// nothing has moved the camera since Start, else the camera is left alone.</summary>
+    /// <summary>The first frame consumes only the shown action's landing and marks. A stale action can frame only an
+    /// untouched camera, never an outgoing scene with a newer landing queued.</summary>
     internal void LandFirstFrame()
     {
         if (_landOnFirstFrame is not { } land) return;
         _landOnFirstFrame = null;
-        var f = _landFor;
-        if (SceneDirector.Intent != f.Intent) DropOwnMarks(_shown);   // RC1h-1: the dropped landing's marks go with it
-        if (SceneDirector.Intent == f.Intent)
+        if (!_shown.Ticket.IsCurrent) DropOwnMarks(_shown);
+        if (_stopping || SceneDirector.Waiting || _cameraRevision != _landFor) return;
+        if (_shown.Ticket.IsCurrent)
         {
-            // a reference this scene does not draw has nothing to land on: say so, and show the cell instead of the placeholder pose
-            if (!Land(FormKey.Factory(land)) && !_session.IsDrawn(FormKey.Factory(land)) && SceneDirector.Showing is not null) FrameScene();
+            if (!Land(FormKey.Factory(land), _shown.Ticket) && !_session.IsDrawn(FormKey.Factory(land))) FrameShownCamera(_shown.Request);
         }
-        else if (_eye == f.Eye && _yaw == f.Yaw && _pitch == f.Pitch && SceneDirector.Showing is not null) FrameScene();
+        else FrameShownCamera(_shown.Request);
     }
 
     /// <summary>The cell this scene was built for, as the bundle names cells (a FormKey string).</summary>
@@ -1305,26 +1306,33 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     /// <summary>Select <paramref name="key"/> and frame the camera on it: the eye looks at the reference's box centre
     /// from a distance that fits the box, trying a few headings and pitches until a pick at the screen centre names the
-    /// reference (other geometry can stand in front). Says which pose it kept and whether the centre pick named it.</summary>
-    internal bool Land(FormKey key)
+    /// reference (other geometry can stand in front). Says which pose it kept and whether the centre pick named it.
+    /// T4-4 (Codex C19): <paramref name="ticket"/> is the open that asked for this landing and has no default, so a delayed
+    /// callback of an earlier click cannot land on a newer click's ticket and take its route.</summary>
+    internal bool Land(FormKey key, OpenTicket ticket)
     {
+        if (!ticket.IsCurrent || _stopping || SceneDirector.Waiting) return false;
+        ticket.Land = null;
         bool landed = LandOn(key);
+        if (!ticket.IsCurrent) return landed;
         // a blocked-path row's route: drawn green through anything in front, the camera already on the blocker (item 29)
-        var pending = Shell.PendingRoute; Shell.PendingRoute = null;
+        var pending = ticket.Route; ticket.Route = null;
         var route = pending is { } pr && pr.Ref == key.ToString() ? pr.Points : null;     // a route opened for another object is not this one's
         _routePoints = route; _routeBlocker = route is null ? null : key; _routeClosed = route is null ? null : pending!.Value.Closed; MarkRoute();
         _marks.Route = route is null ? new() : route.Zip(route.Skip(1), (a, b) => (TexturedScene.YUp(a + new Vector3(0, 0, 4f)), TexturedScene.YUp(b + new Vector3(0, 0, 4f)))).ToList();
         if (route is not null) { Shell.LastLanding = (Shell.LastLanding ?? "") + $"; the green line is the test path it cuts ({route.Count} points)"; Invalidate("route"); UpdateKey(); }
         // a lighting row's gone fixture: the scene shows the combination, where it is not, so its own setup's spot is marked
-        if (Shell.PendingPoint is { } pp)
+        _marks.PointTris = new(); _marks.PointFor = null;
+        if (ticket.Point is { } pp)
         {
-            Shell.PendingPoint = null;
+            ticket.Point = null;
             var tris = new List<float>();
             MarkerGizmos.DiamondTriangles(tris, pp.At + new Vector3(0, 0, 40f), 32f);
             _marks.PointTris = tris; _marks.PointFor = pp.What;
             Shell.LastLanding = (Shell.LastLanding ?? "") + "; " + pp.What;
             Invalidate("point");
         }
+        Shell.Landed(this, ticket);   // M5d: a row's landing says its re-check outcome the banner has not shown
         return landed;
     }
 
@@ -2905,7 +2913,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (!File.Exists(probeExe)) throw new InvalidOperationException($"overlapprobe is not built at {probeExe}, so the nudge's neighbourhood cannot be read; build SkyWright (scripts\\build.ps1).");
         var src = ((IWorkbenchScene)this).ContextSource ?? throw new InvalidOperationException("this scene has no write target to read what depends on the object from; open it from the launcher's profile.");
         if (await src.MismatchAsync(key) is { } why) throw new InvalidOperationException(why);
-        var (action, refusal, note) = NudgeRule.Gate(_session, key, await DisableRule.ReadAsync(src, key), NudgeKinds.Load(NudgeKinds.DefaultPath()), again);
+        var (action, refusal, note) = NudgeRule.Gate(_session, key, await NudgeRule.ReadAsync(src, key), NudgeKinds.Load(NudgeKinds.DefaultPath()), again);
         if (refusal is not null) throw new InvalidOperationException(refusal);
         var boxes = ((IWorkbenchScene)this).PairBoxes(key) ?? throw new InvalidOperationException($"{key} or {ok} is not drawn in this scene, so no candidate can be made.");
         var home = RefPlacementEdit.BakedPose(_session.RefOf(key).Ref);
@@ -3211,7 +3219,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var stagedBatch = _session.Pending.Where(e => e.Batch is { } bid && NudgeRule.BatchLabel(bid) == label).GroupBy(e => e.Batch!).LastOrDefault()?.ToList();
         if (stagedBatch is { Count: > 0 })
         {
-            if (stagedBatch.All(e => e.Nudge is { } n && !NudgeRule.Unproven(n) && !NudgeRule.Rejected(n)))
+            if (stagedBatch.All(e => e.Nudge is { } n && NudgeRule.Proved(n)))
                 throw new InvalidOperationException($"the nudge of {label} is staged and proven; commit it, or undo it to nudge again.");
             var only = stagedBatch.Where(e => !NudgeRule.Rejected(e.Nudge!)).ToList();
             var mv = only.Select(e => new NudgeMover(e.Ref, chosen.Where(r => r.Row.RefKey == e.Ref.ToString() || r.Row.OtherKey == e.Ref.ToString())
@@ -3230,13 +3238,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var factsClock = System.Diagnostics.Stopwatch.StartNew();
         var kinds = NudgeKinds.Load(NudgeKinds.DefaultPath());
         var keys = chosen.SelectMany(r => new[] { FormKey.Factory(r.Row.RefKey), FormKey.Factory(r.Row.OtherKey!) }).Distinct().ToList();
-        var refused = new Dictionary<FormKey, string?>();
-        foreach (var k in keys)
-        {
-            string? why = NudgeRule.OneFix(_session, k) ?? await src.MismatchAsync(k);
-            why ??= NudgeRule.Refusal(await DisableRule.ReadAsync(src, k), kinds).Refusal;
-            refused[k] = why;
-        }
+        var (refused, unread) = await NudgeRule.BatchRefusalsAsync(src, keys, kinds, k => NudgeRule.OneFix(_session, k));
+        if (unread is not null) Say($"nudge of {label}: {unread}");
         Say(FormattableString.Invariant($"nudge of {label}: {chosen.Count} overlap row(s), {keys.Count} object(s); what depends on where each stands read in {factsClock.Elapsed.TotalSeconds:0.00} s ({refused.Count(r => r.Value is not null)} refused)"));
         var rows = chosen.Select(r => new NudgeBatchRow(r.Row.Identity, FormKey.Factory(r.Row.RefKey), FormKey.Factory(r.Row.OtherKey!), r.Rank)).ToList();
         var (movers, left) = NudgeBatchPlan.Movers(rows, k => refused.GetValueOrDefault(k), scope == "plugin" ? OfPlugin : null);
@@ -3897,7 +3900,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         void Set() => _undoButton.IsEnabled = _dryButton.IsEnabled = _writeButton.IsEnabled = _writeTo.IsEnabled = on;
         if (_undoButton.Dispatcher.CheckAccess()) Set(); else _undoButton.Dispatcher.BeginInvoke(Set);
     }
-    readonly Button _writeButton = new() { Content = "Write patch", Margin = new Thickness(4) };
+    readonly Button _writeButton = new() { Content = WritePatchLabel, Margin = new Thickness(4) };
+    /// <summary>The bar's write button's label; a sentence that tells the modder to press it names it by this.</summary>
+    internal const string WritePatchLabel = "Write patch";
 
     IEnumerable<FormKey> StagedKeys() => _session.Pending.Select(e => e.Ref).Distinct();
 
@@ -3954,7 +3959,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var mine = closer.Begin(session.WriteRunning, plugin, dryRun, backups);
         try
         {
-            var writing = ledger.WriteAsync(session, plugin, net => commit(net, x => closer.Noted(mine, x)), save, live);
+            var writing = ledger.WriteAsync(session, plugin, net => commit(net, x => closer.Noted(mine, x)), save, live, dryRun);
             closer.Track(mine, writing);
             return await writing;
         }
@@ -4330,14 +4335,70 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>What the status bar says about the selected reference's drawn placement (written or load order).</summary>
     internal string StatusText => _status.Text;
 
-    internal RecheckResult? LastRecheck { get; private set; }
-    internal string? RecheckRefusal { get; private set; }
+    /// <summary>M5d: reads of <see cref="Shell.Rechecks"/>, the one owner: the verdict kept for the row of the last re-check
+    /// this host ended with a verdict, and the refusal kept for the row of the last one it ended refused (cleared when a
+    /// later one reaches its probe run). Null when that row's latest outcome is not of that kind.</summary>
+    internal RecheckResult? LastRecheck => Shell.Rechecks.Of(_verdictRow)?.Result;
+    internal string? RecheckRefusal => Shell.Rechecks.Of(_refusedRow)?.Refusal;
     internal bool Rechecking { get; private set; }
+    /// <summary>RM5-1: the row the last re-check started on, as the list numbers it ("conflict 3"); null when none was open.
+    /// The status bar names it, and the row <see cref="LastRecheck"/> is for (its outcome's own).</summary>
+    string? _recheckOf;
+    /// <summary>M5d: the rows (identities; "" for none open) whose outcomes <see cref="LastRecheck"/> and
+    /// <see cref="RecheckRefusal"/> read. Keys, not a copy of the outcome.</summary>
+    string? _verdictRow, _refusedRow;
+
+    /// <summary>M5d: the evidence a re-check of <paramref name="plugin"/> would rest on now (<see cref="RecheckStamp"/>).</summary>
+    internal RecheckStamp RecheckStampNow(string plugin) => RecheckStamp.Now(_writer?.Target ?? TargetFromEnv(), Shell.Bundle, plugin);
+
+    /// <summary>The probe run <see cref="RecheckAsync"/> awaits: <see cref="Recheck.RunAll"/>'s own signature.</summary>
+    internal delegate RecheckResult RecheckRunner(string bundleDir, string arm, ConflictRow row, string patchPlugin, string patchFolder,
+        string instance, string profile, string game, string workDir, RunEngine engine, string conflictdiffExe,
+        IEnumerable<string> buildDirs, string? localProbesRoot, Action<string> say, IReadOnlyList<string>? disabled = null,
+        IReadOnlyList<string>? moved = null, CancellationToken ct = default,
+        IReadOnlyList<(string Key, SkyWright.Engine.Vec3 Home, SkyWright.Engine.Vec3 At)>? routeAt = null, Action<string>? armReported = null,
+        bool batch = false, IReadOnlyList<RequestedEdit>? asked = null, RecheckPairReuse? pairReuse = null,
+        IReadOnlyList<RecheckPairReuse.Receipt>? scanPairs = null);
+
+    /// <summary>The probe run behind <see cref="RecheckAsync"/>; null, so <see cref="Recheck.RunAll"/>, in the app. A test puts
+    /// a held run here (M5b), as <see cref="Launcher.LaunchStep"/> takes a test's launch. Null rather than initialised, so a
+    /// host a test makes without its constructor still runs <see cref="Recheck.RunAll"/>.</summary>
+    internal RecheckRunner? RecheckRun { get; set; }
+
+    /// <summary>RM5-6: the log line of a re-check whose words are not put on the banner (its row, host or open number is no
+    /// longer the one shown): while it runs (<paramref name="ended"/> null), or once it ended with <paramref name="ended"/>.
+    /// It names the row as the list numbered it when it started (<paramref name="of"/>, null when none was open) and says
+    /// only what is true: what made the view differ, and that the result is kept for the row (<see cref="Shell.Rechecks"/>).</summary>
+    internal static string RecheckOffBanner(string? of, string? ended)
+    {
+        string which = of is null ? "The re-check" : "The re-check of " + of;
+        return ended is null
+            ? $"{which} is running after another open, or a rebuild or close of the scene, so the banner does not say so."
+            : $"{which} ended after another open, or a rebuild or close of the scene, so its result is {(of is null ? "" : $"kept for {of}'s next opening and ")}not put on the banner: {ended}";
+    }
 
     /// <summary>Re-run the open row's detector on the written patch's cell, unpatched and patched, and show what conflictdiff
     /// and the frozen rule say (<see cref="Recheck"/>). Runs off the UI thread; the banner says "re-checking" meanwhile.</summary>
     internal async Task<string?> RecheckAsync(string patchName)
     {
+        // M5: the banner is the shown row's. Captured before the first await: this host, the row and the open (its ticket) the
+        // scene director holds; the re-check says its result on the banner only while all three still match. Otherwise the
+        // row's own state (LastRecheck, the refusal, the nudged objects' Edits lines) is kept as before and the log says it.
+        var me = this; var rowId = Shell.CurrentRow?.Row.Identity; var opened = SceneDirector.CurrentTicket;
+        var of = Shell.CurrentRow is { } cr ? $"conflict {cr.Rank}" : null; _recheckOf = of;
+        // M5d: the evidence its answer rests on, taken now (RecheckStamp), and the outcome kept under its own row when it ends
+        var plugin0 = PluginName(patchName); var stamp = RecheckStampNow(plugin0); var key = rowId ?? "";
+        // M5e (RM5d-1): the load order's plugin files, read on the pool (a candidate order resolves, which can hash a plugin)
+        var order0 = Shell.BundleOrder; var pluginsAt = Task.Run(() => RecheckPlugins.Of(order0));
+        // T4-1 (Codex C20): the patch file's bytes, bound by a digest read on the pool now; a landing compares the file by it
+        var patchAt = RecheckPatch.Start(stamp);
+        bool Shown() => ReferenceEquals(Shell.Current, me) && Shell.CurrentRow?.Row.Identity == rowId && opened.IsCurrent;
+        bool Banner(string text, string? more = null, string? ended = null)
+        {
+            if (Shown()) { Shell.SetBanner(text, more); return true; }
+            Say(RecheckOffBanner(of, ended));
+            return false;
+        }
         try
         {
             var open = Shell.CurrentRow ?? throw new InvalidOperationException("no conflict row is open, so there is nothing to re-check; open one from the Conflicts tab.");
@@ -4365,7 +4426,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 var wtr = await WriterAsync();
                 var (pp, pr) = await wtr.ReadPlacementAsync(open.Row.RefKey, source: plugin);
                 _session.ShowWritten(rk, new RefPlacementEdit.Pose(pp, pr, _session.Current(rk).Scale), plugin);
-                Reframe(rk);
+                if (Shown()) Reframe(rk);   // RM5-4: the camera is the shown row's; another open since the start keeps it
             }
             var engine = Shell.Launcher.Engine;
             var harness = engine.HarnessDir();
@@ -4374,13 +4435,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var buildDirs = (Environment.GetEnvironmentVariable("WB_PROBE_DIRS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
             var game = Path.GetDirectoryName(Path.GetFullPath(t.DataDir.TrimEnd('\\', '/')))!;
             var work = Path.Combine(_outDir, "recheck-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss"));
-            Rechecking = true; RecheckRefusal = null;
-            Shell.SetBanner($"Re-checking this clash with {plugin}; the window stays usable.",
+            Rechecking = true; _refusedRow = null;
+            Banner($"Re-checking this clash with {plugin}; the window stays usable.",
                             Recheck.RunningBanner(open.Row.Kind, plugin, disabled is not null, nudged is not null, Recheck.RouteArmMissing(b.Dir, b.Arm) is null));
             UpdateStatus();
             var row = open.Row; var arm = b.Arm; var dir = b.Dir;
             var routeAt = nudged is null ? null : Recheck.RouteTargets(_session, nudged);
-            var r = await Task.Run(() => Recheck.RunAll(dir, arm, row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
+            var r = await Task.Run(() => (RecheckRun ?? Recheck.RunAll)(dir, arm, row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
                 buildDirs, harness, s => _window?.Dispatcher.BeginInvoke(() => Say("re-check: " + s)), disabled, nudged, routeAt: routeAt, pairReuse: _proofPairs, scanPairs: b.PairResults));
             // a merged row (item 34): what it holds (a Findings row) has no re-check, so the row reads in two parts and is not
             // counted as resolved for that part
@@ -4390,8 +4451,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 foreach (var line in said) Say(line);
                 r = r with { Row = r.Row with { Word = word }, Held = held, Own = ProbeNames.Of(open.Row.CheckId).ToLowerInvariant() };
             }
-            LastRecheck = r;
-            Shell.SetBanner(Recheck.Banner(r, NameOf));
+            var verdict = Recheck.Banner(r, NameOf);
+            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, r, null, verdict, stamp, pluginsAt, Banner(verdict, ended: $"{r.Row.Word}: {r.Row.Sentence}")) { PatchAt = patchAt });
+            _verdictRow = key;
             // the Edits line of each nudged object says this re-check's short words (review E2)
             foreach (var nk in nudged ?? Array.Empty<string>())
                 if (FormKey.TryFactory(nk, out var nfk)) _session.NoteNudgeRechecked(nfk, Recheck.NudgeOutcome(r));
@@ -4407,8 +4469,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         catch (Exception ex)
         {
-            RecheckRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
-            Shell.SetBanner("re-check refused: " + RecheckRefusal);
+            var why = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
+            var refused = "re-check refused: " + why;
+            Shell.Rechecks.Keep(new RecheckOutcome(key, of, plugin0, null, why, refused, stamp, pluginsAt, Banner(refused, ended: refused)) { PatchAt = patchAt });
+            _refusedRow = key;
             return null;
         }
         finally { Rechecking = false; UpdateStatus(); }

@@ -39,6 +39,7 @@ internal sealed record SceneRequest(LoadOrderSpec Order, string Cell, string? La
 {
     /// <summary>Called on the UI thread once the scene for this request is shown.</summary>
     internal Action? Shown { get; init; }
+    internal OpenTicket? Ticket { get; set; }
     /// <summary>Build the cell again even when it is the scene shown (a layer it was built without was asked for).</summary>
     internal bool Reload { get; init; }
     /// <summary>A saved observer camera, applied without centring on a reference or changing its field of view.</summary>
@@ -85,12 +86,16 @@ internal static class SceneDirector
     /// <summary>Why the last request on an open scene rebuilt instead of reusing it; null when it reused it.</summary>
     internal static string? LastRebuildWhy { get; private set; }
 
-    /// <summary>RC1-3: the modder's open intents, counted: every scene request and every row opened takes the next number.
-    /// Work that waits before it requests (a navmesh row's cell lookup) keeps its number and goes ahead only while it is
-    /// still the latest, so a newer row or cell asked for meanwhile is never replaced by it. RC1c-1: work that reads before it
-    /// requests (a World-tab cell or object, a Results row) takes its number when the modder asks, not when its read ends.</summary>
-    internal static long Intent { get; private set; }
-    internal static long NewIntent() => ++Intent;
+    /// <summary>The latest user action number; one increment per click, including a refusal. Re-check gates may compare it.</summary>
+    internal static long Intent => CurrentTicket.Number;
+    internal static OpenTicket CurrentTicket { get; private set; } = new(0);
+    internal static OpenTicket BeginOpen()
+    {
+        CurrentTicket.Drop();
+        return CurrentTicket = new OpenTicket(Intent + 1);
+    }
+    static SceneRequest? _building;
+    static OpenTicket _buildTicket = CurrentTicket;
 
     /// <summary>Take the request waiting for a new viewprobe run.</summary>
     internal static SceneRequest? Take() { var r = _pending; _pending = null; return r; }
@@ -98,87 +103,108 @@ internal static class SceneDirector
     /// <summary>Ask for a scene. Returns one sentence saying what happens; a refusal is an <see cref="InvalidOperationException"/>.
     /// RC1d-2: a request that is not an open (<paramref name="open"/> false: a layer's reload) takes no number, so an open
     /// still reading is not dropped by it.</summary>
-    internal static string Request(SceneRequest req, bool open = true)
+    internal static SceneReceipt Request(SceneRequest req, bool open = true, OpenTicket? ticket = null)
     {
-        if (Shell.Current is { Session.Pending.Count: > 0 } hs)   // RC1c-2: refused before it is numbered: a refusal opens nothing
+        var mine = ticket ?? (open ? BeginOpen() : req.Ticket ?? CurrentTicket);
+        req.Ticket = mine;
+        SceneReceipt Answer(string text) => new(mine, text);
+        if ((open && !mine.IsCurrent) || (!open && Waiting)) return Answer("Another row or cell was opened meanwhile.");
+        try { return RequestOwned(); }
+        catch { mine.Drop(); throw; }
+
+        SceneReceipt RequestOwned()
         {
+            if (Shell.Current is { Session.Pending.Count: > 0 } hs)
+            {
+                Requested?.Invoke(req);
+                if (hs.Session.WriteRunning is { } writing) throw new InvalidOperationException(EditSession.WhileWriting(writing));
+                throw new InvalidOperationException($"opening cell {req.Cell} would drop {hs.Session.Pending.Count} staged edit(s); write or undo them first.");
+            }
             Requested?.Invoke(req);
-            if (hs.Session.WriteRunning is { } writing) throw new InvalidOperationException(EditSession.WhileWriting(writing));
-            throw new InvalidOperationException($"opening cell {req.Cell} would drop {hs.Session.Pending.Count} staged edit(s); write or undo them first.");
+            if (open && !mine.IsCurrent) return Answer("Another row or cell was opened meanwhile.");
+            if (Shell.Current is { } h)
+            {
+                bool same = SameScene(req);   // R65: the load order and the checked mod
+                bool shown = string.Equals(h.SceneCell, req.Cell, StringComparison.OrdinalIgnoreCase) || string.Equals(h.SceneLabel, req.Cell, StringComparison.OrdinalIgnoreCase);
+                // a cell this scene already draws beside its own, on the same load order: land there, no rebuild
+                string? partner = req.LandOn is { } lo ? Shell.PartnerFor?.Invoke(lo) : null;
+                LastRebuildWhy = shown && same ? null : !same ? (Order?.Key == req.Order.Key ? "the checked mod differs" : "another load order") : req.Reload ? "a layer it was built without was asked for"
+                               : h.ReadOnly != req.ReadOnly ? "the scene's read-only state differs" : h.WhyNotShown(req.Cell, req.LandOn, partner);
+                // Codex Q35: another cell already waits (this scene's frame is stopping for it): the scene shown cannot answer,
+                // so this request becomes the one destination below instead of the older one
+                if (Waiting && LastRebuildWhy is null) LastRebuildWhy = "another cell was already loading";
+                bool beside = !shown && LastRebuildWhy is null;
+                // a cell of the live scene's prepared square: the scene recentres on it, building only the cells that come in
+                if (same && !shown && !Waiting && !req.Reload && h.ReadOnly == req.ReadOnly && h.RecentreGrid(req.Cell) is { } grid)
+                {
+                    Showing = req; Reused++; LastRebuildWhy = null;
+                    h.NavCompareGone();   // Codex Q33: a comparison is drawn only in its own cell's scene
+                    var moved = h.Recentre(req.Cell, null, grid);
+                    if (req.LandOn is { } k0 && Mutagen.Bethesda.Plugins.FormKey.TryFactory(k0, out var key0)) h.Land(key0, mine);
+                    if (req.Camera is { } camera0) h.SetPose(camera0);
+                    if (mine.IsCurrent) req.Shown?.Invoke();
+                    return Answer(moved + (req.LandOn is null ? "" : $"; {Shell.BannerText}"));
+                }
+                if (same && !Waiting && !req.Reload && h.ReadOnly == req.ReadOnly && (shown || beside))
+                {
+                    Showing = req; Reused++;
+                    if (open) h.NavCompareGone();   // a new open owns the presentation, even in the same cell
+                    if (req.LandOn is { } k && Mutagen.Bethesda.Plugins.FormKey.TryFactory(k, out var key)) h.Land(key, mine);
+                    if (req.Camera is { } camera) h.SetPose(camera);
+                    if (mine.IsCurrent) req.Shown?.Invoke();
+                    return Answer((shown ? $"cell {req.Cell} is the scene shown" : $"cell {req.Cell} is already drawn beside cell {h.SceneLabel} on this load order, so the scene is not rebuilt")
+                           + (req.LandOn is null ? "" : $"; {Shell.BannerText}"));
+                }
+                mine.Land = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
+                // T3: the scene closes for another cell, and the open Conflicts row closes with it, unless this request is
+                // that row's own open (its ticket names the row): then the row stays open through the rebuild, as it does when
+                // nothing is shown yet, so its landing in the new scene marks the clash's other object
+                if (Shell.CurrentRow?.Row.Identity != mine.Row) Shell.CurrentRow = null;
+                Shell.ReadOnlyScene = req.ReadOnly;
+                string said;
+                // Codex Q35: one destination, as in the running-build branch below; a request admitted before the frame stops
+                // (Shell.Flush) replaces the other slot, so nothing older is left waiting under the scene that lands
+                if (same)
+                {
+                    InteractiveViewer.CellRequest = req.Cell; InteractiveViewer.CellRequestNav = ViewLayers.NavFor(req.Order); _next = req; _pending = null;
+                    said = $"loading cell {req.Cell} ({req.Why}); picking another cell stops this load.";
+                }
+                else
+                {
+                    InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null; _next = null; _pending = req;
+                    said = $"loading cell {req.Cell} on {req.Order.Label} ({req.Why}): the scene is rebuilt on that load order; picking another cell stops this load.";
+                }
+                if (mine.IsCurrent) Shell.SetBanner($"Loading cell {req.Cell}.", said);
+                Shell.Flush();
+                h.StopFrame();
+                return Answer(said);
+            }
+            if (Running)
+            {
+                // a build is running: it is abandoned at its next tick, for this request
+                bool same = SameScene(req);   // R65: the load order and the checked mod
+                if (same) { InteractiveViewer.CellRequest = req.Cell; InteractiveViewer.CellRequestNav = ViewLayers.NavFor(req.Order); _next = req; _pending = null; }
+                else { InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null; _next = null; _pending = req; }
+                _abandon = true; Shell.ReadOnlyScene = req.ReadOnly;
+                // T3b (review T3, RT3-1): the build is given up for another cell, and the open Conflicts row closes with it,
+                // unless this request is that row's own open, exactly as when a shown scene closes (T3, above): a row whose
+                // cell was still building does not stay open over the scene another list asked for
+                if (Shell.CurrentRow?.Row.Identity != mine.Row) Shell.CurrentRow = null;
+                mine.Land = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
+                var said = $"stopping the load of cell {BuildingCell} to open cell {req.Cell} ({req.Why}).";
+                if (mine.IsCurrent) Shell.SetBanner($"Loading cell {req.Cell} instead.", said);
+                return Answer(said);
+            }
+            // T6-1 (review T5, RT5-1): nothing shown and no build running (a row's build ended with no scene): the open
+            // Conflicts row closes unless this request is that row's own open, as in the two branches above
+            if (Shell.CurrentRow?.Row.Identity != mine.Row) Shell.CurrentRow = null;
+            _pending = req;
+            mine.Land = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
+            var s = $"loading cell {req.Cell} on {req.Order.Label} ({req.Why}); picking another cell stops this load.";
+            if (mine.IsCurrent) Shell.SetBanner($"Loading cell {req.Cell}.", s);
+            Wake();
+            return Answer(s);
         }
-        if (open) NewIntent();
-        Requested?.Invoke(req);
-        if (Shell.Current is { } h)
-        {
-            bool same = SameScene(req);   // R65: the load order and the checked mod
-            bool shown = string.Equals(h.SceneCell, req.Cell, StringComparison.OrdinalIgnoreCase) || string.Equals(h.SceneLabel, req.Cell, StringComparison.OrdinalIgnoreCase);
-            // a cell this scene already draws beside its own, on the same load order: land there, no rebuild
-            string? partner = req.LandOn is { } lo ? Shell.PartnerFor?.Invoke(lo) : null;
-            LastRebuildWhy = shown && same ? null : !same ? (Order?.Key == req.Order.Key ? "the checked mod differs" : "another load order") : req.Reload ? "a layer it was built without was asked for"
-                           : h.ReadOnly != req.ReadOnly ? "the scene's read-only state differs" : h.WhyNotShown(req.Cell, req.LandOn, partner);
-            // Codex Q35: another cell already waits (this scene's frame is stopping for it): the scene shown cannot answer,
-            // so this request becomes the one destination below instead of the older one
-            if (Waiting && LastRebuildWhy is null) LastRebuildWhy = "another cell was already loading";
-            bool beside = !shown && LastRebuildWhy is null;
-            // a cell of the live scene's prepared square: the scene recentres on it, building only the cells that come in
-            if (same && !shown && !Waiting && !req.Reload && h.ReadOnly == req.ReadOnly && h.RecentreGrid(req.Cell) is { } grid)
-            {
-                Showing = req; Reused++; LastRebuildWhy = null;
-                h.NavCompareGone();   // Codex Q33: a comparison is drawn only in its own cell's scene
-                var moved = h.Recentre(req.Cell, null, grid);
-                if (req.LandOn is { } k0 && Mutagen.Bethesda.Plugins.FormKey.TryFactory(k0, out var key0)) h.Land(key0);
-                if (req.Camera is { } camera0) h.SetPose(camera0);
-                req.Shown?.Invoke();
-                return moved + (req.LandOn is null ? "" : $"; {Shell.BannerText}");
-            }
-            if (same && !Waiting && !req.Reload && h.ReadOnly == req.ReadOnly && (shown || beside))
-            {
-                Showing = req; Reused++;
-                if (!shown) h.NavCompareGone();   // Codex Q33: another cell's request; the scene's own cell keeps its comparison
-                if (req.LandOn is { } k && Mutagen.Bethesda.Plugins.FormKey.TryFactory(k, out var key)) h.Land(key);
-                if (req.Camera is { } camera) h.SetPose(camera);
-                req.Shown?.Invoke();
-                return (shown ? $"cell {req.Cell} is the scene shown" : $"cell {req.Cell} is already drawn beside cell {h.SceneLabel} on this load order, so the scene is not rebuilt")
-                       + (req.LandOn is null ? "" : $"; {Shell.BannerText}");
-            }
-            Shell.PendingLand = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
-            Shell.CurrentRow = null; Shell.ReadOnlyScene = req.ReadOnly;
-            string said;
-            // Codex Q35: one destination, as in the running-build branch below; a request admitted before the frame stops
-            // (Shell.Flush) replaces the other slot, so nothing older is left waiting under the scene that lands
-            if (same)
-            {
-                InteractiveViewer.CellRequest = req.Cell; InteractiveViewer.CellRequestNav = ViewLayers.NavFor(req.Order); _next = req; _pending = null;
-                said = $"loading cell {req.Cell} ({req.Why}); picking another cell stops this load.";
-            }
-            else
-            {
-                InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null; _next = null; _pending = req;
-                said = $"loading cell {req.Cell} on {req.Order.Label} ({req.Why}): the scene is rebuilt on that load order; picking another cell stops this load.";
-            }
-            Shell.SetBanner($"Loading cell {req.Cell}.", said);
-            Shell.Flush();
-            h.StopFrame();
-            return said;
-        }
-        if (Running)
-        {
-            // a build is running: it is abandoned at its next tick, for this request
-            bool same = SameScene(req);   // R65: the load order and the checked mod
-            if (same) { InteractiveViewer.CellRequest = req.Cell; InteractiveViewer.CellRequestNav = ViewLayers.NavFor(req.Order); _next = req; _pending = null; }
-            else { InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null; _next = null; _pending = req; }
-            _abandon = true; Shell.ReadOnlyScene = req.ReadOnly;
-            Shell.PendingLand = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
-            var said = $"stopping the load of cell {BuildingCell} to open cell {req.Cell} ({req.Why}).";
-            Shell.SetBanner($"Loading cell {req.Cell} instead.", said);
-            return said;
-        }
-        _pending = req;
-        Shell.PendingLand = req.LandOn; Shell.SwitchCell = req.Cell; Shell.SwitchClock = Stopwatch.StartNew();
-        var s = $"loading cell {req.Cell} on {req.Order.Label} ({req.Why}); picking another cell stops this load.";
-        Shell.SetBanner($"Loading cell {req.Cell}.", s);
-        Wake();
-        return s;
     }
     /// <summary>Raised for every request before it is acted on (the load-order panel follows the scene's load order).</summary>
     internal static event Action<SceneRequest>? Requested;
@@ -269,7 +295,9 @@ internal static class SceneDirector
     /// <summary>A viewprobe run starts on this load order (null: one the command line or the launcher named in full).</summary>
     internal static void Began(LoadOrderSpec? order, SceneRequest? first, IReadOnlyList<string> args)
     {
-        Running = true; Order = order; Showing = first; _next = null; _abandon = false; BuiltChecked = CheckedKeyOf(args);
+        Running = true; Order = order; Showing = first; _building = first;
+        _buildTicket = first is null ? CurrentTicket : first.Ticket ??= CurrentTicket;
+        _next = null; _abandon = false; BuiltChecked = CheckedKeyOf(args);
         BuiltHeaderFailed = args.Contains("--checked-masters-unread") && Shell.Bundle?.Scope is { Blind: true } s
                             && CheckedKeyOf(CheckedArgs(s)) == BuiltChecked ? s.HeaderFailed : null;
         BuildingCell = first?.Cell; Shell.ReadOnlyScene = first?.ReadOnly ?? false;
@@ -338,7 +366,7 @@ internal static class SceneDirector
     /// <summary>"1 staged edit is" or "3 staged edits are".</summary>
     internal static string StagedWords(int n) => n == 1 ? "1 staged edit is" : $"{n} staged edits are";
 
-    internal static void Ended() { Running = false; Order = null; Showing = null; BuildingCell = null; _abandon = false; BuiltChecked = ""; BuiltHeaderFailed = null; Loading.Clear("scene"); }
+    internal static void Ended() { Running = false; Order = null; Showing = null; _building = null; _next = null; BuildingCell = null; _abandon = false; BuiltChecked = ""; BuiltHeaderFailed = null; Loading.Clear("scene"); }
 
     static void BuildStarted() { BuildClock.Restart(); LongestGapMs = 0; Pumps = 0; _lastPump = Stopwatch.GetTimestamp(); ShowProgress(); }
 
@@ -368,7 +396,8 @@ internal static class SceneDirector
     /// <summary>A scene arrived (the host calls this before its frame loop): the request it answers is the one shown.</summary>
     internal static void SceneShown()
     {
-        if (_next is { } n) { Showing = n; _next = null; }
+        Showing = _building;
+        Shell.Current?.BindScene(Showing, _buildTicket);
         LastBuildSeconds = BuildClock.Elapsed.TotalSeconds; LastBuildLongestGapMs = LongestGapMs;
         BuildClock.Stop();
         BuildingCell = null;
@@ -386,7 +415,7 @@ internal static class SceneDirector
                                             route.Warning ?? "scenes are built the lean way (one thread, nothing kept between scenes) until memory is free");
             else Shell.SetBanner("Memory is free again: scenes load at full speed.");
         }
-        Showing?.Shown?.Invoke();
+        if (_buildTicket.IsCurrent) Showing?.Shown?.Invoke();
     }
     static bool _leanSaid;
 
@@ -394,8 +423,15 @@ internal static class SceneDirector
     internal static void SceneClosed()
     {
         if (!Running || Shell.Closed) return;
-        BuildingCell = _next?.Cell ?? Shell.SwitchCell;
+        BeginNextBuild();
         BuildStarted();
+    }
+
+    static void BeginNextBuild()
+    {
+        if (_next is { } n) { _building = n; _buildTicket = n.Ticket!; _next = null; }
+        else if (Order is null) { _building = null; _buildTicket = CurrentTicket; } // command-line worklist switch
+        BuildingCell = _building?.Cell ?? Shell.SwitchCell;
     }
 
     /// <summary>viewprobe's tick while it builds (<see cref="RenderStages.Tick"/>): answer the window every
@@ -416,7 +452,7 @@ internal static class SceneDirector
         {
             _abandon = false;
             if (Shell.Closed) { InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null; _next = null; }
-            if (_next is { } n) { BuildingCell = n.Cell; BuildStarted(); }
+            if (_next is not null) { BeginNextBuild(); BuildStarted(); }
             throw new BuildAbandoned();
         }
     }

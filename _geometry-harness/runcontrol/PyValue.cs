@@ -113,7 +113,8 @@ public static class PyValue
     public static string Hash(object? v)
     {
         if (v is PyDict or List<object?>) throw new PyError($"unhashable type: '{TypeName(v)}'");
-        if (v is PyTuple t) return "t(" + string.Join(",", t.Items.Select(Hash)) + ")";
+        // Each item's key carries its length, so a string's own commas and brackets cannot pose as the tuple's (A-py-1).
+        if (v is PyTuple t) return "t(" + string.Concat(t.Items.Select(i => { string h = Hash(i); return h.Length.ToString(Inv) + ":" + h; })) + ")";
         if (v is string s) return "s" + s;
         if (v == null) return "none";
         Number(v, out var w, out double r, out bool f);

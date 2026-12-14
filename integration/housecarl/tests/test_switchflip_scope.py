@@ -1,7 +1,9 @@
 """Known answers for which switches the runtime state-switch check is about (switchflip_scope.py).
 
-Dependency-free: `python _geometry-harness/tests/test_switchflip_scope.py`.
-Each test names the wrong answer it rejects. Synthetic census and scope documents only.
+`python integration/housecarl/tests/test_switchflip_scope.py`; needs the module's evalcontrol built, which owns the
+rule (switchflip_scope.py asks `evalcontrol switchflip-scope`).
+Each test names the wrong answer it rejects. Synthetic census and scope documents, and the owner's own known answers
+(evalcontrol/known-answers/live.json, the populations its --self-test checks) asked through flipplan's call.
 """
 
 import os
@@ -125,8 +127,27 @@ def test_k24d_unlisted_target_cells_keep_a_driven_switch_open():
     assert r2["status"] == "not-applicable", r2
 
 
+def test_k30_flipplan_gets_the_owners_known_answers():
+    # rejects: flipplan's population differing from evalcontrol's own (a second copy of the rule drifting). The 12
+    # census and scope pairs of known-answers/live.json, with the status, causes, population, counts and sentence the
+    # owner's --self-test expects of SwitchFlipScope, asked through the name flipplan.arm_groups calls.
+    import json
+    import flipplan
+    live = os.path.join(os.path.dirname(HERE), "evalcontrol", "known-answers", "live.json")
+    with open(live, encoding="utf-8") as f:
+        rows = json.load(f)["populations"]
+    assert len(rows) == 12, len(rows)
+    for row in rows:
+        got = flipplan.switchflip_scope.population(json.loads(row["census"]), json.loads(row["scope"]))
+        want = json.loads(row["population"])
+        assert (got["status"], got["causes"], got["population"], got["counts"]) == \
+            (want["status"], want["causes"], want["population"], want["counts"]), (row["name"], got, want)
+        assert set(got) == set(want), (row["name"], sorted(got))
+        assert flipplan.switchflip_scope.sentence(got) == row["sentence"], (row["name"], flipplan.switchflip_scope.sentence(got))
+
+
 def main():
-    tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
+    tests =[(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for n, f in tests:
         check(n, f)
     print(f"\n{len(PASSED)} passed, {len(FAILURES)} failed")

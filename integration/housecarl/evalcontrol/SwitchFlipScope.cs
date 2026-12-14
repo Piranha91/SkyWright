@@ -2,9 +2,11 @@ using RunControl;
 
 namespace EvalControl;
 
-/// <summary>Which switches the runtime state-switch check is about, on one arm (switchflip_scope.py). A switch is in
-/// the population when a script drives it and it touches a target, by plugin or by cell. The answer is
-/// not-applicable only when nothing leaves it unknown and the population is empty; each cause that keeps it open is named.</summary>
+/// <summary>Which switches the runtime state-switch check is about, on one arm. A switch is in the population when a
+/// script drives it and it touches a target, by plugin or by cell. The answer is not-applicable only when nothing
+/// leaves it unknown and the population is empty; each cause that keeps it open is named. This is the rule's one
+/// owner: the live import and the overlay's evaluate call it here, and flipplan.py asks it through
+/// `evalcontrol switchflip-scope` (switchflip_scope.py is that client and holds no copy).</summary>
 public static class SwitchFlipScope
 {
     static readonly object?[] ScriptDriven = ["Triggered", "BoundUnread"];
@@ -107,5 +109,30 @@ public static class SwitchFlipScope
             return $"{N("population")} script-driven switch(es) touch a target on this arm "
                    + $"({N("triggered")} triggered, {N("boundUnread")} bound-but-unread in the whole census)";
         return string.Join("; ", PyValue.Iter(result["causes"]).Select(x => (string)PyValue.Dict(x)["detail"]!));
+    }
+
+    /// <summary>`evalcontrol switchflip-scope`: one JSON request on standard input, one JSON answer on standard output,
+    /// for flipplan, which must not hold its own copy of the rule:
+    ///   {"population": {"census": CENSUS, "scope": SCOPE}}  -> a Population result
+    ///   {"sentence": RESULT}                                 -> {"sentence": Sentence(RESULT)}
+    /// A request of another shape is refused in one sentence.</summary>
+    public static object Answer(object? request)
+    {
+        try
+        {
+            if (request is PyDict q && q.Count == 1)
+            {
+                if (q.Get("population") is PyDict p && p.Get("census") is PyDict census && p.Get("scope") is PyDict scope)
+                    return Population(census, scope);
+                if (q.Get("sentence") is PyDict result) return new PyDict { ["sentence"] = Sentence(result) };
+            }
+        }
+        catch (PyError ex)
+        {
+            throw new Refusal($"switchflip-scope: the request holds a value of a shape the rule cannot read ({ex.Message}); "
+                              + "send the arm's census (switchprobe --json) and the evaluation scope as they were written.");
+        }
+        throw new Refusal("switchflip-scope reads one JSON object on standard input: {\"population\": {\"census\", \"scope\"}} "
+                          + "or {\"sentence\": result}.");
     }
 }

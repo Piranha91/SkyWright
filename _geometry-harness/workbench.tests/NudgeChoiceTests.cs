@@ -86,7 +86,7 @@ public sealed class NudgeChoiceTests
     [Fact]
     public void A_replacement_is_one_net_edit_and_undo_restores_the_previous_proven_choice()
     {
-        var s = Session(); var previous = s.Stage(Key, Pose(-6), NudgeRule.Words(true));
+        var s = Session(); var previous = s.Stage(Key, Pose(-6), NudgeRule.ProvedNote("6 units", "", true));
         Assert.Equal("refused", NudgeRule.Press(s, Key).Action);
         Assert.Equal("next", NudgeRule.Press(s, Key, again: true).Action);
         var (edit, refusal) = NudgeRule.StageChoice(s, Key, Pose(0, -21), NudgeRule.QuickChosen, previous);

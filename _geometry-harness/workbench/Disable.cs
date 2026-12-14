@@ -16,8 +16,18 @@ internal sealed record DisableFacts(string Key, string? RecordType, long RawFlag
     /// the nudge's refusals read it (<see cref="NudgeRule"/>), the disable's do not.</summary>
     public string? BaseType { get; init; }
     public string? BaseEditorId { get; init; }
-    /// <summary>The base carries the Is-Marker header flag (0x00800000).</summary>
-    public bool BaseMarkerFlag { get; init; }
+    /// <summary>The base carries the Is-Marker header flag (0x00800000); null when the base record's flags were not read.</summary>
+    public bool? BaseMarkerFlag { get; init; }
+    /// <summary>The base's model is a marker model the game does not draw, by the probes' rule (<see cref="BuildingMeshes.MarkerModelOf"/>);
+    /// null when not known: the base was not read, its flag is set (nothing more is needed), it names no model, or the model
+    /// or the asset view could not be read. Read only when first asked: the nudge's refusal asks it (its callers through
+    /// <see cref="NudgeRule.ReadAsync"/>, off their thread), the disable's refusal and the commit's disable gate never do (M4d).</summary>
+    internal bool? BaseMarkerModel => _markerModel?.Value;
+    /// <summary>The read behind <see cref="BaseMarkerModel"/>, run once when it is first asked; it answers null, never throws.</summary>
+    internal Func<bool?>? MarkerModelRead { init => _markerModel = value is null ? null : new Lazy<bool?>(value); }
+    Lazy<bool?>? _markerModel;
+    /// <summary>Asks <see cref="BaseMarkerModel"/> on the pool, so a refusal asked afterwards on the window's thread reads nothing there.</summary>
+    internal Task ReadMarkerModelAsync() => _markerModel is { IsValueCreated: false } l ? Task.Run(() => l.Value) : Task.CompletedTask;
     /// <summary>The reference is a trigger or other primitive box (XPRM).</summary>
     public bool Primitive { get; init; }
     /// <summary>The reference is a map marker (XMRK).</summary>

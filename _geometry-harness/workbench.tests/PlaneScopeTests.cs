@@ -190,6 +190,7 @@ public sealed class PlaneScopeTests
         opt.PlaneOrigins = planes ?? new(); opt.PlanesMaybeFromMaster = maybe; opt.PlaneEdgesUnbroken = unbroken;
         var host = (WorkbenchHost)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(WorkbenchHost));
         typeof(WorkbenchHost).GetField("_opt", Own)!.SetValue(host, opt);
+        typeof(WorkbenchHost).GetField("_navCompare", Own)!.SetValue(host, new NavCompare());
         typeof(WorkbenchHost).GetField("_session", Own)!.SetValue(host, new EditSession(Array.Empty<RefOcclusion>()));
         return host;
     }

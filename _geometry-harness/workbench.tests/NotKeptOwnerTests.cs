@@ -47,18 +47,6 @@ public class NotKeptOwnerTests : IDisposable
         Assert.Contains("\"farGrid\": false", File.ReadAllText(SettingsFile));
     }
 
-    /// <summary>T2: the app's start runs on a launcher with no profile open. A "Shell" test that opened one on the shared
-    /// Shell.Launcher leaves it open, and a start here would then compare what it reads with that profile and its Output
-    /// Folder. So each case here starts, and leaves, the shared launcher as a fresh app has it: free mode, no instance,
-    /// profile, game or folders, no mod list.</summary>
-    internal static void NoProfileOpen(Launcher l)
-    {
-        foreach (var (name, value) in new (string, object?)[] { (nameof(Launcher.Mode), "free"), (nameof(Launcher.Instance), null), (nameof(Launcher.Profile), null),
-                     (nameof(Launcher.Game), null), (nameof(Launcher.Output), null), (nameof(Launcher.WorkFolder), null), (nameof(Launcher.WorkFolderChosen), false) })
-            typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(l, value);
-        l.Mods.Clear();
-    }
-
     void OnUi(Action act, bool heldAtStart = false)
     {
         Exception? failed = null;
@@ -67,7 +55,6 @@ public class NotKeptOwnerTests : IDisposable
             var was = Shell.Launcher.SettingsPath;
             try
             {
-                NoProfileOpen(Shell.Launcher);                                  // as the app starts: nothing an earlier test opened
                 Shell.Launcher.SettingsPath = SettingsFile;
                 Assert.NotEqual(Path.GetFullPath(LauncherSettings.DefaultPath), Path.GetFullPath(Shell.Launcher.SettingsPath));
                 if (heldAtStart) using (Hold()) Assert.True(Shell.Launcher.RestoreAsync().IsCompleted);
@@ -80,7 +67,7 @@ public class NotKeptOwnerTests : IDisposable
             finally
             {
                 ViewChoices.Changed -= Workbench.Program.RememberViewChoice;
-                Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession(); NoProfileOpen(Shell.Launcher);
+                Shell.Launcher.SettingsPath = was; Shell.Launcher.NewSession();
                 Shell.SetBanner("");
             }
         });

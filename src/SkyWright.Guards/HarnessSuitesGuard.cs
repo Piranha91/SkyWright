@@ -21,7 +21,8 @@ namespace SkyWright.Guards;
 /// area holds, so a part is never read as the whole.
 ///
 /// It needs the solution built first (probe exes, conflictdiff), and runs the probes of the build it sits in. It counts
-/// nothing and keeps no baseline: a suite's own exit code is its verdict.
+/// nothing and keeps no baseline: a suite's own exit code is its verdict. Every runner gets SKYWRIGHT_REQUIRE_BUILT=1, so
+/// a suite that would skip its cases for want of a built program fails instead (buildlayout.require_built).
 /// </summary>
 internal static class HarnessSuitesGuard
 {
@@ -359,6 +360,9 @@ internal static class HarnessSuitesGuard
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = SuiteRunLog;
         psi.Environment["SKYWRIGHT_DATA_DIR"] = DecoyFor(decoyRoot ?? DecoyRoot, r);   // a suite that drops the folder lands here, by name
+        // a suite whose program is not built fails here instead of skipping (buildlayout.require_built): a skipped run
+        // exits 0, so a moved program would otherwise pass this guard by running less
+        psi.Environment["SKYWRIGHT_REQUIRE_BUILT"] = "1";
         foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
         using var p = Process.Start(psi)!;
         p.OutputDataReceived += (_, e) => Keep(e.Data);

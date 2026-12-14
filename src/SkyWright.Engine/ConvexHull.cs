@@ -15,11 +15,18 @@ public static class ConvexHull
     /// polygon triangulated in both windings (a flat plate meets things from either side); fewer than three non-collinear
     /// points give no triangles and <c>Degenerate</c> true. <paramref name="eps"/> is the coplanarity and duplicate tolerance
     /// in the points' own units.</summary>
-    public static (List<int> Indices, bool Degenerate) FromVertices(IReadOnlyList<Vector3> pts, float eps = 1e-5f)
+    public static (List<int> Indices, bool Degenerate) FromVertices(IReadOnlyList<Vector3> input, float eps = 1e-5f)
     {
         var none = (new List<int>(), true);
-        int n = pts.Count;
+        int n = input.Count;
         if (n < 3) return none;
+        // A2-1: the float arithmetic below runs on the points moved so the first sits at the origin (the difference taken in
+        // double), so a plane's offset and every visibility test are as fine as the shape's own size, not as coarse as its
+        // distance from its origin; the exact hull and the check read the points as given. The result is indices, so nothing
+        // needs moving back.
+        var pts = new Vector3[n];
+        for (int k = 0; k < n; k++)
+            pts[k] = new Vector3((float)((double)input[k].X - input[0].X), (float)((double)input[k].Y - input[0].Y), (float)((double)input[k].Z - input[0].Z));
         // initial simplex: the two points farthest apart along the widest axis, the point farthest from their line, the point
         // farthest from their plane
         int a = 0, b = 0;
@@ -58,9 +65,20 @@ public static class ConvexHull
         // arithmetic has misjudged which faces a point sees (near-coincident points: an apex stored once per side), and the
         // hull is built again with exact orientation tests, which cannot misjudge.
         var hull = FloatHull(pts, eps, a, b, c, dIdx, out bool closed);
-        if (closed && Check(pts, hull, pts, Tolerance(pts, eps)) is null) return (hull, hull.Count == 0);
-        var exact = ExactHull(pts, a, b, c, dIdx);
+        if (closed && Check(input, hull, input, Tolerance(input, eps)) is null) return (hull, hull.Count == 0);
+        var exact = ExactHull(input, a, b, c, dIdx);
         return (exact, exact.Count == 0);
+    }
+
+    /// <summary>The shape's size: its bounding box's longest side, in the points' own units (where they sit does not count).
+    /// The one owner of the size a hull's tolerances scale with.</summary>
+    public static float Extent(IReadOnlyList<Vector3> pts)
+    {
+        if (pts.Count == 0) return 0;
+        Vector3 lo = pts[0], hi = pts[0];
+        foreach (var p in pts) { lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p); }
+        var d = hi - lo;
+        return MathF.Max(d.X, MathF.Max(d.Y, d.Z));
     }
 
     // The incremental hull in float over faces (i, j, k) wound outward. Each point grows the hull over the CONNECTED region
@@ -215,13 +233,8 @@ public static class ConvexHull
     }
 
     // how far outside its own hull a point may lie: eps (a point within eps is left out) twice over, plus float rounding at the
-    // set's size
-    static float Tolerance(IReadOnlyList<Vector3> pts, float eps)
-    {
-        float size = 0;
-        foreach (var p in pts) size = MathF.Max(size, MathF.Max(MathF.Abs(p.X), MathF.Max(MathF.Abs(p.Y), MathF.Abs(p.Z))));
-        return 2 * eps + 1e-6f * size;
-    }
+    // set's size (its extent: the float hull runs on the points moved to the origin)
+    static float Tolerance(IReadOnlyList<Vector3> pts, float eps) => 2 * eps + 1e-6f * Extent(pts);
 
     // The incremental hull with EXACT orientation tests: a point sees a face when it lies strictly beyond the face's plane
     // through its three vertices, decided in double where the rounding bound settles the sign and with integers where it

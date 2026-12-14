@@ -154,6 +154,17 @@ static class ContactSelfTest
         }
         finally { Directory.Delete(dir, recursive: true); }
 
+        // TR-S1 (A-hash-1): the terrain review's absolute-floor sample is the same list in every process. 24 FormKeys, 1 in 4;
+        // the expected list is worked out by a1\fnv_oracle.py (FNV-1a over the ID and the lower-cased name, high bits).
+        {
+            var keys = Enumerable.Range(0x800, 16).Select(i => new Mutagen.Bethesda.Plugins.FormKey(Mutagen.Bethesda.Plugins.ModKey.FromNameAndExtension("Skyrim.esm"), (uint)i))
+                .Concat(Enumerable.Range(0x2000, 8).Select(i => new Mutagen.Bethesda.Plugins.FormKey(Mutagen.Bethesda.Plugins.ModKey.FromNameAndExtension("Dawnguard.esm"), (uint)i)));
+            string chosen = string.Join(", ", keys.Where(k => TerrainReview.InSample(k, 4)).Select(k => $"{k.ID:X6}:{k.ModKey.FileName}"));
+            Check("TR-S1 the terrain review's 1-in-4 sample of 24 FormKeys is the fixed list",
+                  chosen == "000805:Skyrim.esm, 000808:Skyrim.esm, 00080F:Skyrim.esm, 002001:Dawnguard.esm, 002005:Dawnguard.esm, 002007:Dawnguard.esm",
+                  "sample: " + chosen);
+        }
+
         MemoryRouteCases(Check);
         ContactDependencyCases.Run(Check);
         ContactLocalOrderCases.Run(Check);

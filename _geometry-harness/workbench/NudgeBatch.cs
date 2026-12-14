@@ -219,7 +219,7 @@ internal static class NudgeBatchDrop
         {
             string? why = null;
             string rk = r.Ref.ToString(), rn = nameOf(rk);
-            if (r.Nudge is not { } note || NudgeRule.Unproven(note)) why = "its place was not proven";
+            if (r.Nudge is not { } note || !NudgeRule.Proved(note)) why = "its place was not proven";
             else if (ev is null || ev.Unread is not null) why = $"the proof's evidence could not be read ({ev?.Unread ?? "no proof ran"})";
             else
                 foreach (var x in dropped)

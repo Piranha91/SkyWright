@@ -110,66 +110,47 @@ string overwriteDir = mo2Folders.OverwriteDir;
 string dataDir = Path.Combine(GamePath, "Data");
 
 var sw = Stopwatch.StartNew();
-var warnings = new List<string>();
-var comp = Mo2LoadOrder.ReadComposition(profileDir, warnings);
-var map = SyntheticOrder.BuildFilenameMap(comp, modsDir, dataDir, overwriteDir);
-var inactive = new HashSet<string>(comp.InactivePluginNames, StringComparer.OrdinalIgnoreCase);
+var comp = Mo2LoadOrder.ReadComposition(profileDir);
 
-// The baseline: the plugins loadorder.txt lists that plugins.txt does not switch off, in loadorder.txt's order.
-// Exactly the set and the order SyntheticOrder's no-op build produces, so a candidate is comparable to a synthetic
-// what-if without either having to explain its own idea of "loaded".
-var baseline = new List<string>();
-var paths = new List<string>();
-foreach (var name in comp.OrderedPluginNames)
-{
-    if (inactive.Contains(name)) continue;
-    if (!map.TryGetValue(name, out var p))
-    { warnings.Add($"'{name}' is in the load order but no mod folder, overwrite or Data provides it — it is left out of the baseline."); continue; }
-    baseline.Add(name);
-    paths.Add(p);
-}
-// No reordering repairs a missing master, so a baseline with one is refused before any search (ruling 12).
+// The baseline is the configuration a default detector run loads, taken from the call those runs make (M2, 2026-12-11):
+// the shared reader on the profile, with no --order and nothing switched. Its plugins, providers and overlays (the BOS
+// inis) are the detectors' own, so the baseline's fingerprint is a default detector run's by construction, not by a
+// second copy of the rules here. A plugin the profile lists that nothing switched on provides is dropped there, with
+// Mo2LoadOrder's sentence among the warnings below.
+__run.Stage("identity", "reading and hashing the baseline configuration");
+var cfg = HarnessOrderCli.Resolve(profileName, profileDir, modsDir, dataDir, overwriteDir, GamePath, null, null, null);
+// No reordering repairs a missing master, so a baseline with one is refused before any search (ruling 12); the reader
+// refuses it in OrderMasters' sentence, as it does for every detector.
+if (cfg.Refused) { Console.Error.WriteLine(cfg.RefusedReason); return 2; }
+var warnings = cfg.Warnings.ToList();
+var paths = cfg.OrderedPaths.ToList();
 if (OrderMasters.RefusalForProfile(profileDir, modsDir, dataDir, overwriteDir, paths) is { } missingMaster)
 { Console.Error.WriteLine(missingMaster); return 2; }
+
+// The candidates keep loadorder.txt's spelling of each name, as they did before the reader supplied the paths.
+var spelling = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+foreach (var n in comp.OrderedPluginNames) spelling.TryAdd(n, n);
+var baseline = cfg.Plugins.Select(p => spelling.GetValueOrDefault(p.Name, p.Name)).ToList();
 
 Console.WriteLine($"orderprobe — {profileName} @ {Instance}");
 Console.WriteLine($"baseline: {baseline.Count} loaded plugin(s) of {comp.OrderedPluginNames.Count} in loadorder.txt\n");
 foreach (var w in warnings) Console.WriteLine($"   ! {w}");
+__run.Feature("plugins", baseline.Count, "plugins");
 
 // ---------------------------------------------------------------------------------------------------------
 //  The configuration the candidates are relative to.
 // ---------------------------------------------------------------------------------------------------------
-__run.Feature("plugins", baseline.Count, "plugins").Stage("identity", "hashing the baseline configuration", baseline.Count, "plugins");
-
 var headers = new Dictionary<string, PluginHeader?>(StringComparer.OrdinalIgnoreCase);
-var configPlugins = new List<ConfigPlugin>();
-for (int i = 0; i < baseline.Count; i++)
-{
-    var name = baseline[i]; var path = paths[i];
-    var h = PluginHeader.TryRead(path);
-    headers[name] = h;
-    string sha; long bytes;
-    try { sha = ConfigurationIdentity.Sha256File(path); bytes = new FileInfo(path).Length; }
-    catch (Exception ex) { sha = "unreadable"; bytes = -1; warnings.Add($"'{name}': could not be hashed — {ex.Message}"); }
-    configPlugins.Add(new ConfigPlugin(name, path, sha, bytes, ProviderOf(path),
-                                       h?.MasterFlag ?? false, h?.LightFlag ?? false,
-                                       h?.Masters ?? Array.Empty<string>()) { MastersRead = h is not null });   // Codex Q29-A
-    __run.Progress(i + 1);
-}
+for (int i = 0; i < baseline.Count; i++) headers[baseline[i]] = PluginHeader.TryRead(paths[i]);
 
-var providers = new List<ConfigProvider> { new("overwrite", "overwrite") };
-foreach (var m in comp.EnabledMods) providers.Add(new ConfigProvider(m, "mod"));
-providers.Add(new ConfigProvider("Data", "data"));
-
-var limits = new List<string>
+var limits = new List<string>(cfg.Limits)
 {
     "candidates change PLUGIN ORDER only: every candidate's Mods is null, so the asset view stays this profile's and asset-priority alternatives are not explored by this milestone",
     "asset contention: loose files only, BSA contents not compared",
-    "orderprobe resolves no enable population of its own; the identity names the load-time/baseline configuration a default detector run consumes, so the fingerprints are comparable",
+    "the baseline identity is the shared order reader's for this profile with no --order, --enable or --disable (its plugins, asset providers and BOS ini overlays), keyed load-time/baseline: it equals the fingerprint of a detector run so made that keys its identity load-time/baseline (doorprobe, strandprobe); a run that keys another population or state (an enable population, a state arm, overlapprobe with its mesh rule on), reads another asset view (contactprobe --vanilla-assets) or reads only part of the order carries a different fingerprint for the same plugins",
 };
 
-var identity = ConfigurationIdentity.Compute($"profile:{profileName}", configPlugins, providers,
-                                             Array.Empty<ConfigOverlay>(), "load-time", "baseline", limits);
+var identity = cfg.Identity("load-time", "baseline") with { Limits = limits };
 Console.WriteLine($"\nbaseline identity: {identity.Short}");
 
 // ---------------------------------------------------------------------------------------------------------
@@ -428,21 +409,6 @@ Console.WriteLine($"\nwrote {manifestPath} and {report.Candidates.Count} candida
 return report.Result == SearchResult.ConstraintsUnsatisfiable ? 1 : 0;
 
 // ---------------------------------------------------------------------------------------------------------
-
-string ProviderOf(string path)
-{
-    var full = Path.GetFullPath(path);
-    if (!string.IsNullOrWhiteSpace(overwriteDir) && full.StartsWith(Path.GetFullPath(overwriteDir), StringComparison.OrdinalIgnoreCase)) return "overwrite";
-    var mroot = Path.GetFullPath(modsDir);
-    if (full.StartsWith(mroot, StringComparison.OrdinalIgnoreCase))
-    {
-        var rel = Path.GetRelativePath(mroot, full);
-        var i = rel.IndexOfAny(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar });
-        return i > 0 ? rel[..i] : rel;
-    }
-    if (!string.IsNullOrWhiteSpace(dataDir) && full.StartsWith(Path.GetFullPath(dataDir), StringComparison.OrdinalIgnoreCase)) return "Data";
-    return "unknown";
-}
 
 static string Wrap(string s, int width)
 {

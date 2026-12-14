@@ -81,7 +81,8 @@ public static class SyntheticOrder
             return !inactive.Contains(name);
         }
 
-        var map = BuildFilenameMap(comp, modsDir, dataDir, overwriteDir);
+        // A switched-off folder supplies only the names this call switches on (BuildFilenameMap's one job for that layer).
+        var map = BuildFilenameMap(comp, modsDir, dataDir, overwriteDir, enableSet);
 
         // Two-phase: decide every plugin's loaded state first, THEN check masters against that
         // state, THEN build the paths. Position alone is not enough for an honest what-if — a
@@ -143,10 +144,12 @@ public static class SyntheticOrder
 
             loaded++;
             if (map.TryGetValue(name, out var path)) orderedPaths.Add(path);
+            else if (!enableSet.Contains(name))
+                warnings.Add(Mo2LoadOrder.NotProvided(name, overwriteDir));   // dropped as the profile reader drops it
             else
             {
                 warnings.Add($"'{name}' is in the load order but no mod folder, overwrite or Data provides it.");
-                if (!wasLoaded && enableSet.Contains(name)) listedAbsent.Add(name);
+                if (!wasLoaded) listedAbsent.Add(name);
             }
         }
 
@@ -191,26 +194,35 @@ public static class SyntheticOrder
     /// differential run on such a profile was comparing two configurations that differed in those plugins'
     /// content as well as in the plugin under test, and nothing said so. The configuration identity
     /// (roadmap 4.20) is what surfaced it, on its first real run.</para>
+    /// <para>M2 (2026-12-11): that one job is now enforced, not only described. The switched-off layer supplies a name
+    /// only when <paramref name="switchedOn"/> holds it (the call's <c>--enable</c> set); every other name it holds is
+    /// left out, so an ACTIVE plugin whose only copy sits in a switched-off folder (a profile MO2 has not refreshed) is
+    /// dropped here exactly as <see cref="Mo2LoadOrder.Build"/> drops it. Before, it was supplied for every name, so a
+    /// synthetic order and orderprobe's baseline loaded a plugin the default scan does not.</para>
     /// <para>Public because orderprobe resolves the SAME baseline this builds: a divergent copy of the precedence
     /// rules there would silently disagree with a synthetic what-if about which file a name means.</para></summary>
     public static Dictionary<string, string> BuildFilenameMap(
-        Mo2Composition comp, string modsDir, string dataDir, string overwriteDir)
+        Mo2Composition comp, string modsDir, string dataDir, string overwriteDir,
+        IReadOnlySet<string>? switchedOn = null)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        void Layer(string dir)
+        void Layer(string dir, bool switchedOff)
         {
             if (string.IsNullOrWhiteSpace(dir)) return;
             // B-5: Core reads a folder's plugins (its one owner); a folder that is there but cannot be read is refused in
             // Core's sentence, never read as holding none
             foreach (var fn in PluginFile.NamesIn(dir))
+            {
+                if (switchedOff && switchedOn?.Contains(fn) != true) continue;   // the switched-off layer's one job
                 if (!map.ContainsKey(fn)) map[fn] = Path.Combine(dir, fn);      // first seen wins == highest precedence
+            }
         }
 
-        Layer(overwriteDir);
-        foreach (var mod in comp.EnabledMods) Layer(Path.Combine(modsDir, mod));
-        Layer(dataDir);                             // the game's own copy beats any switched-off folder's
-        foreach (var mod in comp.DisabledMods) Layer(Path.Combine(modsDir, mod));
+        Layer(overwriteDir, false);
+        foreach (var mod in comp.EnabledMods) Layer(Path.Combine(modsDir, mod), false);
+        Layer(dataDir, false);                      // the game's own copy beats any switched-off folder's
+        foreach (var mod in comp.DisabledMods) Layer(Path.Combine(modsDir, mod), true);
         return map;
     }
 

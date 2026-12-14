@@ -477,16 +477,19 @@ public sealed class OverlapIndex
         return list;
     }
 
-    /// <summary>A model the game draws nothing of: it has a visible render shape, and every visible one is editor-marker
-    /// geometry by core's <see cref="ShapeDrawing.IsEditorMarker"/> (AutoLoadMarker01.nif: a load door's marker, 17
-    /// triangle pairs measured as render surfaces before this). Core's overlap measure leaves editor markers to the
-    /// caller, so the caller's marker gate asks this. A model mixing drawn and marker shapes is not a marker model; its
-    /// marker triangles are core's to leave out.</summary>
-    public static bool OnlyEditorMarkers(IEnumerable<NifShapeGeometry>? shapes)
-    {
-        var visible = (shapes ?? Array.Empty<NifShapeGeometry>()).Where(s => !s.Hidden).ToList();
-        return visible.Count > 0 && visible.All(s => ShapeDrawing.IsEditorMarker(s.Name));
-    }
+    /// <summary>A model the game draws nothing of, by its owner, <see cref="ShapeDrawing.OnlyEditorMarkers"/>. Core's overlap
+    /// measure leaves editor markers to the caller, so the caller's marker gate asks this.</summary>
+    public static bool OnlyEditorMarkers(IEnumerable<NifShapeGeometry>? shapes) => ShapeDrawing.OnlyEditorMarkers(shapes);
+
+    /// <summary>The marker rule <see cref="SurfaceCandidates"/> applies, for the measurement policy stored results are keyed by:
+    /// the base's Is-Marker flag decides, never "marker" in its editor ID (M4, 2026-12-11).</summary>
+    public const string MarkerRulePolicy = "+marker-flag-decides-v1";
+
+    /// <summary>The identity of a measurement over <see cref="SurfaceCandidates"/>: core's surface measurement at this tolerance
+    /// under <see cref="MarkerRulePolicy"/>. The one composer: overlapprobe's emit policy and its geometry manifest's
+    /// policyVersion are both this text (the emit adds its population suffix after it).</summary>
+    public static string SurfaceCandidateIdentity(double tolerance) =>
+        NifOverlapGeometry.SurfaceMeasurementIdentity(tolerance) + MarkerRulePolicy;
 
     /// <summary>Build actual-surface candidates under the same declared source/state/type/marker rules as the historical
     /// overlap pass. No box size, depth or volume gate applies. Flat triangle soups remain eligible. <paramref
@@ -509,8 +512,9 @@ public sealed class OverlapIndex
             if (excludeResponsible(s.Plugin)) { skips.ExcludedResponsible++; continue; }
             if (!RefBase.TryGetValue(key, out var bk) || !BaseInfo.TryGetValue(bk, out var bi) || !obstructing.Contains(bi.Type))
             { skips.NonObstructingType++; continue; }
-            if (BaseIsMarker.Contains(bk) || DetectorModel.ClassifyHost(bi.Type, bi.Edid) == HostClass.Marker
-                || (BaseMesh.TryGetValue(bk, out var mesh) && Path.GetFileName(mesh).StartsWith("MarkerX", StringComparison.OrdinalIgnoreCase))
+            // the base's Is-Marker flag is read with its BaseInfo, so the flag decides, not "marker" in its name (M4)
+            if (DetectorModel.ClassifyHost(bi.Type, bi.Edid, BaseIsMarker.Contains(bk)) == HostClass.Marker
+                || (BaseMesh.TryGetValue(bk, out var mesh) && ShapeDrawing.IsMarkerXFile(mesh))
                 || (markerModel?.Invoke(bk) ?? false))
             { skips.MarkerMesh++; continue; }
             var (model, src, _) = geometryOf(bk);

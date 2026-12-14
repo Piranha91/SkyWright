@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using SkyWright.Core;
 using SkyWright.Engine;
@@ -131,6 +132,64 @@ public static class HarnessOrderCli
     public static ResolvedConfiguration Resolve(
         string profileName, string profileDir, string modsDir, string dataDir, string overwriteDir, string gamePath,
         string? orderFile, IReadOnlyList<string>? enable, IReadOnlyList<string>? disable)
+        => Resolve(profileName, profileDir, modsDir, dataDir, overwriteDir, gamePath, orderFile, enable, disable, null);
+
+    /// <summary>M3d: a candidate already read from <paramref name="orderFile"/> (<see cref="CandidateFile.Read"/>), resolved as
+    /// <see cref="Resolve(string, string, string, string, string, string, string?, IReadOnlyList{string}?, IReadOnlyList{string}?)"/>
+    /// resolves the file, so a caller that read the candidate earlier resolves the order it read, not a later rewrite.</summary>
+    public static ResolvedConfiguration Resolve(
+        string profileName, string profileDir, string modsDir, string dataDir, string overwriteDir, string gamePath,
+        string orderFile, CandidateFile candidate)
+        => Resolve(profileName, profileDir, modsDir, dataDir, overwriteDir, gamePath, orderFile, null, null, candidate);
+
+    /// <summary>M3d: the files a candidate's names load, in its order, through the profile's lists and folders (the same
+    /// mapping <see cref="Resolve(string, string, string, string, string, string, string?, IReadOnlyList{string}?, IReadOnlyList{string}?)"/>
+    /// makes), reading only the lists and the folders' listings: no plugin is opened or hashed and no legality is checked. A
+    /// name no folder provides, or one listed twice, is left out; the full resolve refuses it in its own sentence.</summary>
+    public static IReadOnlyList<string> CandidatePaths(
+        CandidateFile candidate, string profileDir, string modsDir, string dataDir, string overwriteDir)
+    {
+        var comp = Mo2LoadOrder.ReadComposition(profileDir);
+        return MapCandidate(candidate, comp, candidate.Mods ?? comp.EnabledMods, modsDir, dataDir, overwriteDir).Paths;
+    }
+
+    /// <summary>A candidate's names to the files they load (<see cref="BuildLayerMap"/>), in its order: the names and paths
+    /// mapped, and a sentence for each name that is listed twice or that no folder provides, and the names the profile's
+    /// loadorder.txt does not list.</summary>
+    static (List<string> Names, List<string> Paths, List<string> Refusals, List<string> Unlisted) MapCandidate(
+        CandidateFile cand, Mo2Composition comp, IReadOnlyList<string> viewMods, string modsDir, string dataDir, string overwriteDir)
+    {
+        var map = BuildLayerMap(comp, viewMods, modsDir, dataDir, overwriteDir);
+        var listed = new HashSet<string>(comp.OrderedPluginNames, StringComparer.OrdinalIgnoreCase);
+        var refusals = new List<string>();
+        var unlisted = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var paths = new List<string>(cand.Plugins.Count);
+        var names = new List<string>(cand.Plugins.Count);
+        foreach (var n in cand.Plugins)
+        {
+            if (!seen.Add(n))
+            {
+                refusals.Add($"candidate lists '{n}' more than once — a plugin has one position, and picking one of two "
+                           + "would invent the order this run is supposed to be testing.");
+                continue;
+            }
+            if (!map.TryGetValue(n, out var p))
+            {
+                refusals.Add($"candidate names '{n}', but no mod folder, the overwrite layer or the game Data folder "
+                           + "provides a file by that name. A missing plugin is a DIFFERENT order, not this one.");
+                continue;
+            }
+            names.Add(n);
+            paths.Add(p);
+            if (!listed.Contains(n)) unlisted.Add(n);
+        }
+        return (names, paths, refusals, unlisted);
+    }
+
+    static ResolvedConfiguration Resolve(
+        string profileName, string profileDir, string modsDir, string dataDir, string overwriteDir, string gamePath,
+        string? orderFile, IReadOnlyList<string>? enable, IReadOnlyList<string>? disable, CandidateFile? candidate)
     {
         bool switches = (enable?.Count ?? 0) > 0 || (disable?.Count ?? 0) > 0;
         if (orderFile is not null && switches)
@@ -147,12 +206,17 @@ public static class HarnessOrderCli
         List<string> names;
         IReadOnlyList<string> viewMods;
         string source;
+        // Hashing is the only expensive part of this reader, so it is timed (Read, below). A candidate's plugins are first
+        // read, and so hashed, at its legality check; the clock runs there too, so the printed time is the hashing's own.
+        var hashClock = new Stopwatch();
 
         if (orderFile is not null)
         {
             CandidateFile cand;
-            try { cand = CandidateFile.Read(orderFile); }
-            catch (Exception ex) { return Refuse(ex.Message); }
+            if (candidate is not null) cand = candidate;
+            else
+                try { cand = CandidateFile.Read(orderFile); }
+                catch (Exception ex) { return Refuse(ex.Message); }
             // A candidate is names resolved through ONE profile's lists: through another profile's, the same names can
             // mean other files and another asset priority, and nothing downstream would say so.
             var mismatch = ProfileMismatch(cand.BaseProfile, orderFile, profileName);
@@ -165,35 +229,15 @@ public static class HarnessOrderCli
                          + "mod folders, so the meshes, textures and BSAs are still the profile's. A geometry or script "
                          + "result under this candidate is a result for the candidate's RECORDS over the profile's ASSETS.");
 
-            var map = BuildLayerMap(comp, viewMods, modsDir, dataDir, overwriteDir);
-            var listed = new HashSet<string>(comp.OrderedPluginNames, StringComparer.OrdinalIgnoreCase);
-            var refusals = new List<string>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            paths = new List<string>(cand.Plugins.Count);
-            names = new List<string>(cand.Plugins.Count);
+            var mapped = MapCandidate(cand, comp, viewMods, modsDir, dataDir, overwriteDir);
+            (names, paths) = (mapped.Names, mapped.Paths);
+            var refusals = mapped.Refusals;
+            foreach (var n in mapped.Unlisted)
+                limits.Add($"candidate names '{n}', which the base profile's loadorder.txt does not list: its position "
+                         + "comes from the candidate file and MO2 has no position of its own for it, so this order is "
+                         + "not one the profile could be switched into without registering the plugin first.");
 
-            foreach (var n in cand.Plugins)
-            {
-                if (!seen.Add(n))
-                {
-                    refusals.Add($"candidate lists '{n}' more than once — a plugin has one position, and picking one of two "
-                               + "would invent the order this run is supposed to be testing.");
-                    continue;
-                }
-                if (!map.TryGetValue(n, out var p))
-                {
-                    refusals.Add($"candidate names '{n}', but no mod folder, the overwrite layer or the game Data folder "
-                               + "provides a file by that name. A missing plugin is a DIFFERENT order, not this one.");
-                    continue;
-                }
-                names.Add(n);
-                paths.Add(p);
-                if (!listed.Contains(n))
-                    limits.Add($"candidate names '{n}', which the base profile's loadorder.txt does not list: its position "
-                             + "comes from the candidate file and MO2 has no position of its own for it, so this order is "
-                             + "not one the profile could be switched into without registering the plugin first.");
-            }
-
+            hashClock.Start();
             refusals.AddRange(CheckLegality(names, paths, warnings));
             if (refusals.Count > 0)
                 return Refuse($"{Path.GetFileName(orderFile)} describes an order this run will not evaluate:\n   - "
@@ -254,8 +298,8 @@ public static class HarnessOrderCli
         }
 
         // The identity's plugin list is what was actually LOADED, in order, with its content hash and the layer it
-        // came from. Hashing is the only expensive part of this reader, so it is timed and cached.
-        var hashClock = Stopwatch.StartNew();
+        // came from. Each read is kept (Read, below).
+        hashClock.Start();
         var plugins = new List<ConfigPlugin>(paths.Count);
         var inView = new HashSet<string>(viewMods, StringComparer.OrdinalIgnoreCase);
         var outOfView = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -264,8 +308,7 @@ public static class HarnessOrderCli
         {
             var path = paths[i];
             var name = i < names.Count && orderFile is not null ? names[i] : Path.GetFileName(path);
-            var (sha, bytes) = Hash(path);
-            var hdr = Header(path);
+            var (sha, bytes, hdr) = Read(path);
             var provider = ProviderOf(path, overwriteDir, modsDir, dataDir, viewMods);
             if (hdr is null)
                 warnings.Add($"'{name}': the TES4 header would not read, so its master flag and master list are recorded "
@@ -340,7 +383,7 @@ public static class HarnessOrderCli
     static bool Notable(string w)
         => w.Contains("REFUSED") || w.Contains("MISSING MASTER") || w.Contains("nothing to do")
         || w.Contains("unreadable") || w.Contains("would not read") || w.Contains("would not hash")
-        || w.Contains("could not read");
+        || w.Contains("could not read") || w.Contains(Mo2LoadOrder.NotProvidedMark);   // a listed plugin left out of the order
 
     /// <summary>The loose roots in VFS precedence — overwrite, the view's mods highest-priority-first, Data. The same
     /// rule AssetResolver and BosHook use, restated here so a probe that links neither still resolves overlays.</summary>
@@ -370,7 +413,7 @@ public static class HarnessOrderCli
         var headers = new PluginHeader?[names.Count];
         for (int i = 0; i < names.Count; i++)
         {
-            headers[i] = Header(paths[i]);
+            headers[i] = Read(paths[i]).Header;
             if (headers[i] is null)
                 warnings.Add($"'{names[i]}': the TES4 header would not read, so the master and load-group checks were "
                            + "SKIPPED for it. An unreadable header is not a clean bill of health.");
@@ -518,32 +561,52 @@ public static class HarnessOrderCli
     }
 
     // ---------------------------------------------------------------------------------------------
-    //  Hashing, cached by (path, length, mtime) for the life of the process
+    //  One read of a plugin (its hash and its header together), kept by (path, length, mtime) for the life of the process
     // ---------------------------------------------------------------------------------------------
 
-    static readonly Dictionary<(string Path, long Bytes, long Ticks), (string Sha, long Bytes)> _hashes = new();
-    static readonly Dictionary<string, PluginHeader?> _headers = new(StringComparer.OrdinalIgnoreCase);
+    // M3a: the workbench resolves in-process, on several tasks at once, across its own writes into plugins, so the store is
+    // concurrent, the hash and header are kept as ONE entry from one read of one version of the file (the length and time
+    // are the same before and after the read), and a failed read (no hash, or a header that would not read) is never kept:
+    // the next resolve reads the file again. Hashing is the only real cost, which is why there is a store at all.
+    static readonly ConcurrentDictionary<(string Path, long Bytes, long Ticks), (string Sha, long Bytes, PluginHeader Header)> _reads = new();
 
-    static (string Sha, long Bytes) Hash(string path)
+    /// <summary>M3d, a test seam: how many plugin files this reader has hashed on this thread (a read the store already
+    /// held is not counted). Per thread, so a test reads only its own calls.</summary>
+    [ThreadStatic] static int _hashesHere;
+    internal static int HashesHere => _hashesHere;
+
+    static (string Path, long Bytes, long Ticks)? Stat(string path)
     {
-        FileInfo fi;
-        try { fi = new FileInfo(path); }
-        catch { return ("unreadable", 0); }
-        var key = (path.ToLowerInvariant(), fi.Exists ? fi.Length : -1, fi.Exists ? fi.LastWriteTimeUtc.Ticks : 0);
-        if (_hashes.TryGetValue(key, out var hit)) return hit;
-        (string, long) v;
-        // A file that will not hash is recorded as "unreadable", which is NOT a content hash: two unreadable files
-        // compare equal, and the caller's warning is what says so. Silently hashing empty would be worse.
-        try { v = (ConfigurationIdentity.Sha256File(path), fi.Length); }
-        catch { v = ("unreadable", fi.Exists ? fi.Length : 0); }
-        _hashes[key] = v;
-        return v;
+        try
+        {
+            var fi = new FileInfo(path);
+            return (path.ToLowerInvariant(), fi.Exists ? fi.Length : -1, fi.Exists ? fi.LastWriteTimeUtc.Ticks : 0);
+        }
+        catch { return null; }
     }
 
-    static PluginHeader? Header(string path)
+    // A file that will not hash is recorded as "unreadable", which is NOT a content hash: two unreadable files compare
+    // equal, and the caller's warning is what says so. Silently hashing empty would be worse. A file whose length or time
+    // changed during every one of three reads is answered as unreadable too, rather than with a hash and a header that
+    // may come from two different versions of it.
+    static (string Sha, long Bytes, PluginHeader? Header) Read(string path)
     {
-        if (_headers.TryGetValue(path, out var hit)) return hit;
-        return _headers[path] = PluginHeader.TryRead(path);
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (Stat(path) is not { } key) return ("unreadable", 0, null);
+            if (_reads.TryGetValue(key, out var hit)) return hit;
+            var hdr = PluginHeader.TryRead(path);
+            string? sha;
+            _hashesHere++;
+            try { sha = ConfigurationIdentity.Sha256File(path); }
+            catch { sha = null; }
+            if (Stat(path) != key) continue;                    // the file changed under the read: read it again
+            var bytes = Math.Max(key.Bytes, 0);
+            if (sha is null) return ("unreadable", bytes, hdr);
+            if (hdr is not null) _reads.TryAdd(key, (sha, bytes, hdr));
+            return (sha, bytes, hdr);
+        }
+        return ("unreadable", 0, null);
     }
 
     /// <summary>The one sentence for a candidate whose BaseProfile is not the profile this run resolves it through (letter

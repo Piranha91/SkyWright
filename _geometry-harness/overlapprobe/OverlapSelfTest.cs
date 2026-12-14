@@ -45,5 +45,8 @@ static class OverlapSelfTest
 
         // The nudge's first press: the neighbourhood from the world read is the whole-order one (NudgeScopeFeedSelfTest.cs).
         NudgeScopeFeedSelfTest.Run(t);
+
+        // M4: where the base's marker flag was read, it decides, at overlap's candidates and the nudge's neighbours (MarkerFlagSelfTest.cs).
+        MarkerFlagSelfTest.Run(t);
     });
 }

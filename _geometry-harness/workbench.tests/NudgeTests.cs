@@ -377,7 +377,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         var still = Recheck.Banner(resolved with { Row = new RowVerdict("open", "still there", "unchanged", "still there: the re-run finds it as before.") });
         Assert.True(still.Contains("not resolved", StringComparison.Ordinal) && !still.Contains("clear of", StringComparison.Ordinal),
             $"a nudge whose row is still there is said wrongly: {still}");
-        var edit = new PendingEdit(Subject, Home, P(-8, 0, -1), Nudge: "moved 8.1 units");
+        var edit = new PendingEdit(Subject, Home, P(-8, 0, -1), Nudge: NudgeRule.ProvedNote("8.1 units (8 west, 1 down)", "", false));
         var line = EditSession.Sentence(edit, "MiscSack02SmallFlat");
         Assert.True(line.StartsWith("Nudged", StringComparison.Ordinal) && line.Contains("walking routes not checked", StringComparison.Ordinal),
             $"the staged line does not say it is a nudge and that walking routes were not checked: {line}");

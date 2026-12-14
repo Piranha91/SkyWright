@@ -212,8 +212,28 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         Assert.True(NudgeRule.Press(s, Plain) is { Action: "refused", Refusal: { } running } && running.Contains("being proved", StringComparison.Ordinal), "a nudge being proved was nudged again");
         s.ProofEnded(Plain);
         Assert.Equal("prove", NudgeRule.Press(s, Plain).Action);
-        s.UpdateNudge(Plain, P(-8, 0, 0), "moved 8 units; " + NudgeRule.Words(true));
+        s.UpdateNudge(Plain, P(-8, 0, 0), NudgeRule.ProvedNote("8 units", "", true));
         Assert.True(NudgeRule.Press(s, Plain) is { Action: "refused" }, "a proven staged nudge was nudged again; it takes one fix");
+    }
+
+    /// <summary>Review M1, RM1-1: the Edits line and Press read "proved" by the gate's own owner (<see cref="NudgeRule.Proved"/>),
+    /// so a staged nudge whose note is empty, or in words the app never writes, is shown not yet proven and pressed to be proved,
+    /// as the commit gate refuses it.</summary>
+    [Fact]
+    public void A_nudge_whose_note_is_empty_or_in_words_the_app_never_writes_is_shown_and_pressed_as_not_yet_proven()
+    {
+        const string expected = "Nudged HcWbPlain 8 units (8 west); chosen by the app's quick check, not yet proven (its proof has not confirmed this place: press Nudge to prove it)";
+        foreach (var (what, note) in new[] { ("an empty note", ""), ("a note in words the app never writes", "moved 8 units from where the load order places it; looks fine") })
+        {
+            var s = new EditSession(new[] { DisableTests.Drawn(Plain, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f) });
+            s.Stage(Plain, P(-8, 0, 0), note);
+            var line = s.Line(s.Pending.Single(), "HcWbPlain");
+            Assert.True(line == expected, $"{what}: the Edits line must read \"{expected}\"; it reads \"{line}\"");
+            Assert.False(line.Contains(NudgeRule.Words(true), StringComparison.Ordinal) || line.Contains(NudgeRule.Words(false), StringComparison.Ordinal),
+                $"{what}: the Edits line shows the proved words: {line}");
+            var press = NudgeRule.Press(s, Plain);
+            Assert.True(press is ("prove", null), $"{what}: a press of Nudge must prove it; it gives {press.Action} {press.Refusal}");
+        }
     }
 
     // ---- save and restore ------------------------------------------------------------------------------------------------
@@ -250,7 +270,7 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         foreach (var (what, r) in new[] { ("a running proof", running), ("no proof", notRun), ("a rejection", rejected) })
             Assert.True(r is not null && r.TrimEnd().EndsWith('.') && r.Contains("not written", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.Matches(r, @"\.\s").Count == 0,
                 $"a nudge with {what} was not refused at commit in one sentence: {r ?? "allowed"}");
-        Assert.Null(NudgeRule.CommitRefusal(new[] { E("moved; " + NudgeRule.Words(true)) }, _ => false));
+        Assert.Null(NudgeRule.CommitRefusal(new[] { E(NudgeRule.ProvedNote("8 units", "", true)) }, _ => false));
         Assert.Null(NudgeRule.CommitRefusal(new[] { E(null) }, _ => false));
     }
 

@@ -16,6 +16,16 @@ static class TerrainReview
     static readonly float[] Columns = { 8f, 32f, 128f };
     static readonly float[] AbsoluteColumns = { 4f, 8f, 32f, 96f };
 
+    /// <summary>Whether a reference is in the absolute floor's 1-in-<paramref name="sample"/> sample, by a stable hash of its
+    /// FormKey (its ID, then its plugin's lower-cased name), so every run picks the same references.</summary>
+    internal static bool InSample(FormKey k, int sample)
+    {
+        var h = new StableHash();
+        h.Mix(unchecked((int)k.ID));
+        h.Mix(k.ModKey.FileName.String.ToLowerInvariant());
+        return h.InOneIn(sample);
+    }
+
     public static int Run(ContactIndex cidx, CellBoundaryIndex land, IReadOnlyList<HashSet<int>> closure, Func<int, string> pluginName,
                           Func<FormKey, string> baseLabel, float eps, float floatThreshold, float burialThreshold, float burialShare,
                           Func<FormKey, IReadOnlyCollection<string>?>? renderClasses, bool absolute, int sample,
@@ -60,7 +70,7 @@ static class TerrainReview
         if (absolute)
         {
             Console.WriteLine($"\n==== 2. THE ABSOLUTE FLOOR — every exterior placed reference with a body against the winning ground and the winning arm's supports, as shipped ====");
-            Func<FormKey, bool>? inSample = sample > 1 ? k => (uint)HashCode.Combine(k.ID, k.ModKey.FileName.String.ToLowerInvariant().GetHashCode()) % (uint)sample == 0 : null;
+            Func<FormKey, bool>? inSample = sample > 1 ? k => InSample(k, sample) : null;
             if (sample > 1) Console.WriteLine($"   SAMPLE: one reference in {sample} by FormKey hash (deterministic); the rates below are the sample's");
             var abs = tci.JudgeAbsolute(inSample);
             foreach (var kv in tci.Counts.Where(k => k.Key.StartsWith("absolute")).OrderBy(k => k.Key)) Console.WriteLine($"   {kv.Key,-48} {kv.Value,10:N0}");

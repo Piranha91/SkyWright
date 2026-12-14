@@ -1520,4 +1520,138 @@ public sealed class InPlaceWritesTests : IDisposable
         var ex = Record.Exception(() => ledger.Revert(again, EditWorld.Ref));
         Assert.Contains("also undoes every later write into " + EditWorld.Edit, ex?.Message);
     }
+
+    // ---- maintainability finding 1 (M1): only a nudge the probes proved in this session is written into a plugin ----
+
+    static readonly string ProvenNote = NudgeRule.ProvedNote("50 units east", "", true);
+    static string RejectedNudge => "moved 50 units east from where the load order places it; " + NudgeRule.RejectedNote("it would make a new clash or leave something in the air");
+    static string QuickNudge => "moved 50 units east from where the load order places it; " + NudgeRule.QuickChosen;
+    static string NotProvenSentence => $"the staged nudge of {EditWorld.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
+
+    /// <summary>The window's Write to EditMe.esp end to end: the host's route (<see cref="WorkbenchHost.WriteThroughCloser"/>, with
+    /// the host's own closer) and the app's own in-place writer (<see cref="PatchWriter.CommitIntoAsync"/>, which backs up, records
+    /// and writes the plugin through Mutagen) as <see cref="WorkbenchHost.CommitIntoAsync"/> calls it. Only the window's dialog,
+    /// banner and Close stand in (<see cref="Win"/>), and the Allow editing settings are given rather than read.</summary>
+    static async Task<(string Said, PluginEditWrite? Done)> WindowWrite(PatchWriter w, EditSession s, InPlaceWrites ledger, bool dryRun)
+    {
+        var c = new Win().Closer(ledger, s);
+        return await WorkbenchHost.WriteThroughCloser(c, ledger, s, EditWorld.Edit, dryRun, On.AutoBackups, async (net, noted) =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun, nameOf: s.NameOf, beforeWrite: noted);
+        });
+    }
+
+    bool AnyBackup() => Directory.Exists(Roots) && Directory.EnumerateFiles(Roots, "*", SearchOption.AllDirectories).Any();
+
+    /// <summary>A real write of what <paramref name="s"/> stages is refused with <paramref name="sentence"/>, and the plugin is
+    /// untouched: same bytes, same last-write time, no backup or record, nothing marked written, the staged edits as they were.</summary>
+    async Task RefusedUntouched(PatchWriter w, EditSession s, InPlaceWrites ledger, string what, string sentence)
+    {
+        var h0 = Sha(_w.EditPath);
+        var t0 = File.GetLastWriteTimeUtc(_w.EditPath);
+        var staged = s.Pending.ToList();
+        var ex = await Record.ExceptionAsync(() => WindowWrite(w, s, ledger, dryRun: false));
+        Assert.True(ex is InvalidOperationException && ex.Message == sentence,
+            $"{what}: a real write into {EditWorld.Edit} must be refused with \"{sentence}\"; it {(ex is null ? "was written" : $"failed with {ex.GetType().Name}: {ex.Message}")}");
+        Assert.True(h0 == Sha(_w.EditPath), $"{what}: {EditWorld.Edit}'s bytes changed");
+        Assert.True(t0 == File.GetLastWriteTimeUtc(_w.EditPath), $"{what}: {EditWorld.Edit}'s last-write time changed");
+        Assert.False(AnyBackup(), $"{what}: a backup or a record was made under {Roots}");
+        Assert.True(s.Written.Count == 0, $"{what}: {s.Written.Count} edit(s) were marked written");
+        Assert.Equal(staged, s.Pending);
+        Assert.Null(s.WriteRunning);
+    }
+
+    [Fact]
+    public async Task A_rejected_nudge_or_one_still_being_proved_is_not_written_into_the_plugin_and_a_dry_run_of_it_runs()
+    {
+        await using var w = Writer();
+        var pose = At(EditWorld.Pos, 90f);
+        foreach (var (what, note, proving, sentence) in new[]
+        {
+            ("rejected", RejectedNudge, false, $"the probes rejected the staged nudge of {EditWorld.Ref}, so it is not written; press Nudge for the next place, or undo it, then commit."),
+            ("being proved", QuickNudge, true, $"the staged nudge of {EditWorld.Ref} is not yet proven (its proof is running), so it is not written; wait for the proof, or undo it, then commit."),
+        })
+        {
+            var s = Scene();
+            var ledger = new InPlaceWrites();
+            s.Stage(EditWorld.Ref, pose, note);
+            if (proving) s.ProofStarted(EditWorld.Ref);
+            await RefusedUntouched(w, s, ledger, what, sentence);
+
+            // a dry run of the same edits is not gated: it runs and writes nothing
+            var h0 = Sha(_w.EditPath);
+            var t0 = File.GetLastWriteTimeUtc(_w.EditPath);
+            (string Said, PluginEditWrite? Done) dry = default;
+            var ex = await Record.ExceptionAsync(async () => dry = await WindowWrite(w, s, ledger, dryRun: true));
+            Assert.True(ex is null, $"{what}: the dry run failed: {ex?.Message}");
+            Assert.Null(dry.Done);
+            Assert.True(h0 == Sha(_w.EditPath) && t0 == File.GetLastWriteTimeUtc(_w.EditPath), $"{what}: the dry run changed {EditWorld.Edit}");
+            Assert.False(AnyBackup(), $"{what}: the dry run made a backup or a record");
+            Assert.Empty(s.Written);
+        }
+    }
+
+    [Fact]
+    public async Task A_proved_nudge_restored_from_the_session_file_is_not_yet_proven_and_is_not_written_into_the_plugin()
+    {
+        await using var w = Writer();
+        var home = new RefPlacementEdit.Pose(EditWorld.Pos, EditWorld.Rot, 1f);
+        var home3 = new RefPlacementEdit.Pose(EditWorld.Pos3, EditWorld.Rot, 1f);
+        SessionData Saved(params SavedEdit[] staged) => new("plan", "arm", null, null, null, staged, []);
+
+        // a single nudge saved proved
+        var s = Scene();
+        Assert.Empty(SessionFile.Restore(s, Saved(new SavedEdit(EditWorld.Ref.ToString(), home, At(EditWorld.Pos, 90f), false, ProvenNote)), (_, _) => null));
+        Assert.Equal(NotProvenSentence, NudgeRule.CommitRefusal(s.Net(), _ => false));
+        await RefusedUntouched(w, s, new InPlaceWrites(), "a restored proved nudge", NotProvenSentence);
+
+        // a batch saved proved, and a batch one of whose members was saved with no note
+        string batchRefusal = "the staged nudge of cell SwAeCell (2 objects) is not yet proven (its proof has not confirmed these places), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
+        foreach (var (what, second) in new[] { ("a restored proved batch", (string?)ProvenNote), ("a restored batch with a member saved with no note", null) })
+        {
+            var b = Scene();
+            var batch = "cell SwAeCell#0a1b2c3d";
+            Assert.Empty(SessionFile.Restore(b, Saved(new SavedEdit(EditWorld.Ref.ToString(), home, At(EditWorld.Pos, 90f), false, ProvenNote, batch),
+                                                      new SavedEdit(EditWorld.Ref3.ToString(), home3, At(EditWorld.Pos3, 20f), false, second, batch)), (_, _) => null));
+            Assert.True(b.Pending.Count == 2 && b.Pending.All(e => e.Batch == batch), $"{what}: the batch was not restored whole");
+            Assert.True(NudgeRule.CommitRefusal(b.Net(), _ => false) == batchRefusal, $"{what}: refused as \"{NudgeRule.CommitRefusal(b.Net(), _ => false) ?? "allowed"}\"");
+            await RefusedUntouched(w, b, new InPlaceWrites(), what, batchRefusal);
+        }
+    }
+
+    [Fact]
+    public async Task A_nudge_whose_note_is_empty_or_in_words_the_app_never_writes_is_not_written_into_the_plugin()
+    {
+        await using var w = Writer();
+        foreach (var (what, note) in new[] { ("an empty note", ""), ("a note in words the app never writes", "moved 50 units east from where the load order places it; looks fine") })
+        {
+            var s = Scene();
+            s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f), note);
+            await RefusedUntouched(w, s, new InPlaceWrites(), what, NotProvenSentence);
+        }
+    }
+
+    [Fact]
+    public async Task Control_a_proved_nudge_and_a_move_by_hand_are_still_written_into_the_plugin()
+    {
+        await using var w = Writer();
+        foreach (var (what, note) in new[] { ("a nudge proved in this session", (string?)ProvenNote), ("a move by hand", null) })
+        {
+            var s = Scene();
+            var ledger = new InPlaceWrites();
+            var pose = At(EditWorld.Pos, note is null ? 95f : 90f);
+            s.Stage(EditWorld.Ref, pose, note);
+            var h0 = Sha(_w.EditPath);
+            (string Said, PluginEditWrite? Done) r = default;
+            var ex = await Record.ExceptionAsync(async () => r = await WindowWrite(w, s, ledger, dryRun: false));
+            Assert.True(ex is null, $"{what}: the write was refused: {ex?.Message}");
+            Assert.NotNull(r.Done);
+            Assert.NotEqual(h0, Sha(_w.EditPath));
+            Assert.True(s.Written.ContainsKey(EditWorld.Ref), $"{what}: not marked written");
+            Assert.Equal(pose.Position.Z, InPlaceWrites.ReadFromFile(_w.EditPath, EditWorld.Ref).Pose!.Value.Position.Z, 3);
+            ledger.Revert(s, EditWorld.Ref);
+            Assert.Equal(h0, Sha(_w.EditPath));
+        }
+    }
 }

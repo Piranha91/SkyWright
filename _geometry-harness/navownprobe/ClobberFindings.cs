@@ -76,22 +76,18 @@ static class ClobberFindings
             : (PhysicalState.Gone, $"no point of the loser's mesh is farther than {ReachClearance:0}u from the winner's ({winnerLabel})");
     }
 
-    // FNV-1a over every vertex component, triangle index and flag, in record order. Not cryptographic
+    // FNV-1a (StableHash) over every vertex component, triangle index and flag, in record order. Not cryptographic
     // and does not need to be: it only has to make "byte-identical forward" and "re-cut" distinguishable.
     public static int GeomHash(NavmeshGeometry nav)
     {
-        unchecked
+        var h = new StableHash();
+        foreach (var v in nav.Vertices)
         {
-            int h = (int)2166136261;
-            void Mix(int v) => h = (h ^ v) * 16777619;
-            foreach (var v in nav.Vertices)
-            {
-                Mix(BitConverter.SingleToInt32Bits(v.X));
-                Mix(BitConverter.SingleToInt32Bits(v.Y));
-                Mix(BitConverter.SingleToInt32Bits(v.Z));
-            }
-            foreach (var t in nav.Triangles) { Mix(t.A); Mix(t.B); Mix(t.C); Mix(t.Flags); }
-            return h;
+            h.Mix(BitConverter.SingleToInt32Bits(v.X));
+            h.Mix(BitConverter.SingleToInt32Bits(v.Y));
+            h.Mix(BitConverter.SingleToInt32Bits(v.Z));
         }
+        foreach (var t in nav.Triangles) { h.Mix(t.A); h.Mix(t.B); h.Mix(t.C); h.Mix(t.Flags); }
+        return h.Value;
     }
 }

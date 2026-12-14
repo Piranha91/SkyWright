@@ -187,7 +187,13 @@ internal static class Program
         if (opened is null) return Shell.BannerText;
         var order = Shell.BundleOrder ?? LoadOrderSpec.FromArgs(opened, $"profile '{prof}'")!;
         var first = Shell.WorklistCells.FirstOrDefault() ?? throw new InvalidOperationException("the bundle names no cell to open.");
-        return SceneDirector.Request(new SceneRequest(order, first, Shell.PendingLand, "the check's first clash", ReadOnly: false));
+        // T3b (review T3, RT3-1 and RT3-5): this open is the first row's own (OpenBundle made it the open row), so its
+        // ticket names that row and the request does not close it, whether a scene is shown or a build is running. The
+        // object to land on is read first: taking a ticket drops the one it was left on.
+        var land = Shell.PendingLand;
+        var ticket = SceneDirector.BeginOpen();
+        ticket.Row = Shell.CurrentRow?.Row.Identity;
+        return SceneDirector.Request(new SceneRequest(order, first, land, "the check's first clash", ReadOnly: false), ticket: ticket);
     }
     /// <summary>Why another bundle cannot be opened over the scene's session now (its staged edits would be dropped), or null.</summary>
     internal static string? OpenBundleRefusal(EditSession? s) =>

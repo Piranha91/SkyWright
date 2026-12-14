@@ -239,10 +239,10 @@ internal static class ResultsView
 
     static void FilterTick(object? s, EventArgs e) { _filterTimer!.Stop(); TextFilter = FilterBox.Text.Trim(); Refill(); }
 
-    static void Say(Func<string> act)
+    static void Say(Func<string> act, OpenTicket? ticket = null)
     {
-        try { Shell.SetBanner(act()); }
-        catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
+        try { var said = act(); if (ticket?.IsCurrent != false) Shell.SetBanner(said); }
+        catch (InvalidOperationException ex) { if (ticket?.IsCurrent != false) Shell.SetBanner(ex.Message); }
     }
 
     /// <summary>Show an opened evaluation: its pairs and counts at once, its rows as each pair's files are read.</summary>
@@ -438,6 +438,7 @@ internal static class ResultsView
     /// read once per setup; the results' own cell is the fallback.</summary>
     internal static string OpenRow(ResultRow r)
     {
+        var mine = SceneDirector.BeginOpen();
         if (_results is not { } res) throw new InvalidOperationException("no evaluation is open.");
         Open = r; Detail.Content = ResultDetail.Build(r, () => Clipboard.SetText(DetailText(r))); OpenCell = null; OpenSaid = null;
         var item = (Rows.ItemsSource as List<ResultTableRow>)?.FirstOrDefault(i => ReferenceEquals(i.Row, r));
@@ -450,7 +451,7 @@ internal static class ResultsView
         // the navmesh is drawn for a navmesh row and left out otherwise, where its wire only hides the objects
         var order = OrderOf(pair, setup) with { Navmesh = r.Lane == "navmesh" || r.RecordType == "NAVM" };
         int gen = ++_openGeneration;
-        long mine = SceneDirector.NewIntent();   // RC1c-1: numbered when asked; anything opened during the read stands
+
         var ui = Dispatcher.CurrentDispatcher;
         var placing = $"Reading the load order of {order.Label} to place {RecordWords.Named(r.RecordType, r.EditorId, r.BaseEditorId, r.FormKey)}";
         var index = LoadOrderIndexes.For(order, new Progress<string>(s => { if (gen == _openGeneration) Loading.Set("placing", $"{placing}: {s}"); }));
@@ -460,7 +461,7 @@ internal static class ResultsView
         {
             if (gen != _openGeneration) return;
             Loading.Clear("placing");
-            if (SceneDirector.Intent != mine) return;
+            if (!mine.IsCurrent) return;
             Say(() =>
             {
                 if (t.IsFaulted) throw new InvalidOperationException($"the load order of {order.Label} could not be read, so the row's place is not known: {t.Exception!.GetBaseException().Message}");
@@ -487,9 +488,9 @@ internal static class ResultsView
                 Shell.PartnerFor = sel => string.Equals(sel, r.Place.RefKey, StringComparison.OrdinalIgnoreCase) ? r.Place.OtherKey
                                         : string.Equals(sel, r.Place.OtherKey, StringComparison.OrdinalIgnoreCase) ? r.Place.RefKey : null;
                 Shell.SceneCaption = setup == "after" ? $"AFTER the patch ({pair.PatchPlugin})" : "BEFORE the patch";
-                var said = SceneDirector.Request(new SceneRequest(order, cell, land, $"{Groups[r.Group].Words}: {RecordWords.Named(r.RecordType, r.EditorId, r.BaseEditorId, r.FormKey)}") { Shown = ApplyMarks });
+                var said = SceneDirector.Request(new SceneRequest(order, cell, land, $"{Groups[r.Group].Words}: {RecordWords.Named(r.RecordType, r.EditorId, r.BaseEditorId, r.FormKey)}") { Shown = ApplyMarks }, ticket: mine);
                 return OpenSaid = said + (extra is null ? "" : $" Note: {extra}.");
-            });
+            }, mine);
         }), TaskScheduler.Default);
         return waited ? $"reading the load order of {order.Label} to place {RecordWords.Named(r.RecordType, r.EditorId, r.BaseEditorId, r.FormKey)} (once per setup, a few seconds)" : $"opening {RecordWords.Named(r.RecordType, r.EditorId, r.BaseEditorId, r.FormKey)} on {order.Label}";
     }
@@ -499,12 +500,12 @@ internal static class ResultsView
     internal static string ZoomTo(ResultRow r)
     {
         var key = r.Place.RefKey ?? r.FormKey;
-        if (ReferenceEquals(Open, r) && OpenCell is not null && Shell.Current is { } h && SceneDirector.Showing is not null
+        if (!SceneDirector.Waiting && ReferenceEquals(Open, r) && OpenCell is not null && Shell.Current is { } h && SceneDirector.Showing is not null
             && (string.Equals(h.SceneCell, OpenCell, StringComparison.OrdinalIgnoreCase) || string.Equals(SceneDirector.Showing.Cell, OpenCell, StringComparison.OrdinalIgnoreCase))
             && Mutagen.Bethesda.Plugins.FormKey.TryFactory(key, out var fk))
         {
-            SceneDirector.NewIntent();   // RC1c-2: landing here is an open too
-            h.Land(fk);
+            var ticket = SceneDirector.BeginOpen();
+            h.Land(fk, ticket);
             return Shell.BannerText;
         }
         return OpenRow(r);

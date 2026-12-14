@@ -108,6 +108,11 @@ internal static class MapTileCache
     internal static IReadOnlyList<(string Path, long Size, long WriteTicks)> Identity(IEnumerable<string> pluginPaths) =>
         pluginPaths.Select(p => { var f = new FileInfo(p); return f.Exists ? (p, f.Length, f.LastWriteTimeUtc.Ticks) : (p, -1L, 0L); }).ToList();
 
+    /// <summary><see cref="Identity"/> as text, one file per line, "path|size|ticks": what two reads of the same files are
+    /// compared by.</summary>
+    internal static string IdentityText(IEnumerable<string> paths) =>
+        string.Join("\n", Identity(paths).Select(p => FormattableString.Invariant($"{p.Path}|{p.Size}|{p.WriteTicks}")));
+
     /// <summary>The digest naming a load order's tile folder.</summary>
     internal static string OrderKey(IEnumerable<(string Path, long Size, long WriteTicks)> plugins, string renderer, string? extra)
     {

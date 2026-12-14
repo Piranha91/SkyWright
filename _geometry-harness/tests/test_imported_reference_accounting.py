@@ -72,9 +72,13 @@ def _fixture(tmpdir, name="fixture.json", **overrides):
     return path
 
 
-@unittest.skipUnless(os.path.exists(EXE), f"needs a built overlapprobe at {EXE}")
 class ImportedReferenceAccounting(unittest.TestCase):
     maxDiff = None
+
+    @classmethod
+    def setUpClass(cls):
+        # skips by hand; fails under the harness-suites guard (SKYWRIGHT_REQUIRE_BUILT=1)
+        buildlayout.require_built(EXE, "overlapprobe")
 
     def setUp(self):
         import tempfile

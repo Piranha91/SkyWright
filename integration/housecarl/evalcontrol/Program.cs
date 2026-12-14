@@ -18,6 +18,10 @@
 //                        read one JSON request on standard input ({"classify": {events, flipStart, windowSeconds?}},
 //                        {"armReading": [...]} or {"rules": true}); print the switch-flip reading rule's answer, for
 //                        the live switch check's driver (no run-log record: it is asked once a second)
+//   evalcontrol switchflip-scope
+//                        read one JSON request on standard input ({"population": {census, scope}} or {"sentence": result});
+//                        print the switch-scope rule's answer (SwitchFlipScope), for flipplan (no run-log record: its
+//                        caller owns the run)
 //   evalcontrol finalize --run AI      the overlay's disposition and STATUS.md
 //   evalcontrol bundle   --run AI --out DIR [--media FILE] [--registry FILE] [--scope FILE] [--search FILE]
 //                        the overlay's evidence bundle; --media adds supplied pictures and clips, each checked against
@@ -51,9 +55,10 @@ public static class Program
         if (args.Length == 1 && args[0] == "--self-test") return SelfTest.Run();
         // a pure answer the live driver asks once a second: before the run-log record, whose opening costs seconds
         if (args.Length == 1 && args[0] == "switchflip-outcome") return RuleQueries.Answer(args[0], SwitchFlipOutcome.Answer);
+        if (args.Length == 1 && args[0] == "switchflip-scope") return RuleQueries.Answer(args[0], SwitchFlipScope.Answer);
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("REFUSED: evalcontrol needs a command: plan, evaluate, import, finalize, bundle, verify, switchflip-outcome or --self-test (see Program.cs).");
+            Console.Error.WriteLine("REFUSED: evalcontrol needs a command: plan, evaluate, import, finalize, bundle, verify, switchflip-outcome, switchflip-scope or --self-test (see Program.cs).");
             return Exit.Refused;
         }
         using var record = RunLog.BeginProcess("evalcontrol", args);
@@ -70,7 +75,7 @@ public static class Program
                 "bundle" => OverlayBundle.Run(a.Need("--run"), a.Need("--out"), a.One("--media"), a.One("--registry"), a.One("--scope"), a.One("--search")),
                 "verify" => OverlayVerify.Run(a.Positional ?? throw new Refusal("verify needs the overlay bundle's folder: evalcontrol verify DIR [--app BUNDLE] [--out FILE]."),
                     a.One("--app"), a.One("--out")),
-                _ => throw new Refusal($"evalcontrol has no command '{args[0]}'; the commands are plan, evaluate, import, finalize, bundle, verify, switchflip-outcome and --self-test."),
+                _ => throw new Refusal($"evalcontrol has no command '{args[0]}'; the commands are plan, evaluate, import, finalize, bundle, verify, switchflip-outcome, switchflip-scope and --self-test."),
             };
         }
         catch (Refusal r)

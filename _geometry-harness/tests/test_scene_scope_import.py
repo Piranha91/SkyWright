@@ -3,7 +3,8 @@
 These drive the real overlapprobe binary, so they exercise SceneCapture.ReadScope and the scope
 merge themselves rather than a re-implementation. Scope reading happens after the candidate asset
 preflight, so the tests need a real MO2 target and a real candidate file; they skip, loudly, when
-those are absent.
+those are absent. A missing overlapprobe is not an absent resource: under the harness-suites guard
+(SKYWRIGHT_REQUIRE_BUILT=1) it fails, naming the path (buildlayout.require_built), checked before the candidate.
 
 Point them at a target with:
     SKYWRIGHT_MO2_INSTANCE, SKYWRIGHT_MO2_PROFILE, SKYWRIGHT_GAME_PATH  (as any probe needs)
@@ -29,6 +30,7 @@ import json
 import os
 import subprocess
 import sys
+import unittest
 
 try:
     import pytest
@@ -42,11 +44,30 @@ import buildlayout  # noqa: E402  where the build put each program
 EXE = buildlayout.environment("SKYWRIGHT_TEST_OVERLAPPROBE") or str(buildlayout.program("overlapprobe"))
 CANDIDATE = buildlayout.environment("SKYWRIGHT_TEST_CANDIDATE")
 
-SKIP_REASON = ("needs a built overlapprobe and SKYWRIGHT_TEST_CANDIDATE pointing at a real "
-               "candidate that passes --scene-preflight")
-UNAVAILABLE = not os.path.exists(EXE) or not CANDIDATE or not os.path.exists(CANDIDATE or "")
+PROGRAM_HINT = "build the solution (scripts/build.ps1), or point SKYWRIGHT_TEST_OVERLAPPROBE at a built overlapprobe"
+SKIP_REASON = ("needs SKYWRIGHT_TEST_CANDIDATE pointing at a real candidate that passes "
+               "--scene-preflight")
+CANDIDATE_AVAILABLE = bool(CANDIDATE) and os.path.exists(CANDIDATE or "")
+
+
+def _require_resources():
+    """The program first, then the optional candidate (CB1-5). A missing overlapprobe goes through the shared required-build
+    check (buildlayout.require_built): under the harness-suites guard (SKYWRIGHT_REQUIRE_BUILT=1) it raises NotBuilt, so
+    the suite fails naming the path, whether or not a candidate was supplied; run by hand it skips with that sentence. With
+    the program built, a missing candidate is an explicit resource skip (unittest.SkipTest)."""
+    buildlayout.require_built(EXE, "overlapprobe", PROGRAM_HINT)
+    if not CANDIDATE_AVAILABLE:
+        raise unittest.SkipTest(SKIP_REASON)
+
+
 if pytest is not None:
-    pytestmark = pytest.mark.skipif(UNAVAILABLE, reason=SKIP_REASON)
+    @pytest.fixture(autouse=True)
+    def _resources():
+        """pytest's side of _require_resources: NotBuilt errors the case; a skip is pytest's own skip."""
+        try:
+            _require_resources()
+        except unittest.SkipTest as exc:
+            pytest.skip(str(exc))
 
 # Generic identities. None of these name a real cell, plugin or reference. The cell keys are
 # ordered deliberately: overlapprobe walks its declared cells in ordinal FormKey order, so the
@@ -440,8 +461,13 @@ def _standalone():
     import inspect
     import tempfile
     from pathlib import Path
-    if UNAVAILABLE:
-        print("SKIP:", SKIP_REASON)
+    try:
+        _require_resources()
+    except buildlayout.NotBuilt as exc:   # under the harness-suites guard a missing program fails, never skips
+        print("FAIL:", exc)
+        return 1
+    except unittest.SkipTest as exc:
+        print("SKIP:", exc)
         return 0
     cases = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failures = skipped = 0

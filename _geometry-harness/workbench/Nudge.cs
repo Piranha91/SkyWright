@@ -53,6 +53,37 @@ internal static class NudgeRule
     /// <summary>What a nudge's words say was checked: all three, or the two and that walking routes were not.</summary>
     internal static string Words(bool routesHeld) => routesHeld ? CheckedAll : $"{Checked}; {RoutesNotChecked}";
 
+    /// <summary>The facts a nudge is judged on: the disable's (<see cref="DisableRule.ReadAsync"/>) with the base's marker model
+    /// read too, off the caller's thread (the disable never reads it, M4d).</summary>
+    internal static async Task<DisableFacts> ReadAsync(IContextSource src, FormKey key)
+    {
+        var f = await DisableRule.ReadAsync(src, key).ConfigureAwait(false);
+        await f.ReadMarkerModelAsync().ConfigureAwait(false);
+        return f;
+    }
+
+    /// <summary>A batch nudge's refusals, read once per object, one object after another (the one-object nudge's rule and its
+    /// one-fix rule, <paramref name="oneFix"/>); and one sentence when the objects' meshes could not be read for the marker
+    /// check (null otherwise). RCB1-1: the batch's marker reads share ONE asset view, opened here and disposed when the loop
+    /// ends (<see cref="ServerContextSource.OpenMarkerView"/>, where its lifetime and limits are stated). Limit (RT2-5): within
+    /// one batch nudge, which mod's copy of a mesh wins is decided once, from the mods and archives as they stood when the
+    /// batch's first object was checked, and each model is read once per batch; a mod's archive or loose mesh changed while
+    /// the batch's objects are being checked (a second or two) may be answered as it was at the batch's start, or left
+    /// unknown if it cannot be read; the next press reads them again.</summary>
+    internal static async Task<(Dictionary<FormKey, string?> Refused, string? Unread)> BatchRefusalsAsync(IContextSource src, IReadOnlyList<FormKey> keys,
+        NudgeKinds kinds, Func<FormKey, string?> oneFix)
+    {
+        using var view = src.OpenMarkerView();
+        var refused = new Dictionary<FormKey, string?>();
+        foreach (var k in keys)
+        {
+            string? why = oneFix(k) ?? await src.MismatchAsync(k);
+            why ??= Refusal(await ReadAsync(src, k), kinds).Refusal;
+            refused[k] = why;
+        }
+        return (refused, view?.Unread);
+    }
+
     /// <summary>The banner once a commit has written <paramref name="written"/> (the staged edits as they stood) to
     /// <paramref name="plugin"/>: what was written, in the modder's words, so no sentence from before the write (a proof's
     /// "nothing is written until you commit") is left standing. A re-check that starts after the write says its own.</summary>
@@ -78,10 +109,21 @@ internal static class NudgeRule
     /// <summary>The note's tail when the proof rejected the staged place.</summary>
     internal static string RejectedNote(string why) => RejectedMark + why + NextOrRevert;
 
+    /// <summary>Gate F: the words a proved nudge's note carries, and the only words that let a nudge be written (<see cref="Proved"/>).</summary>
+    internal const string ProvedMark = "proved by the probes";
+
+    /// <summary>The note the proof writes for a place it proved (<see cref="NudgeLane.Outcome"/>): the move, what it found still there
+    /// from before the move and its route words (<paramref name="detail"/>, each starting "; "), then what was checked.</summary>
+    internal static string ProvedNote(string move, string detail, bool routesHeld)
+        => $"moved {move} from where the load order places it; chosen by the app's quick check and {ProvedMark}{detail}; {Words(routesHeld)}";
+
     /// <summary>The staged nudge's note is the quick judge's alone: no proof has confirmed or rejected it.</summary>
     internal static bool Unproven(string note) => note.Contains(QuickChosen, StringComparison.Ordinal);
     /// <summary>The proof rejected the staged place.</summary>
     internal static bool Rejected(string note) => note.Contains(RejectedMark, StringComparison.Ordinal);
+    /// <summary>The probes proved the staged place in this session: the note carries <see cref="ProvedMark"/> and neither of the
+    /// other two marks. An empty note, or one in words the app never writes, is not proved.</summary>
+    internal static bool Proved(string note) => note.Contains(ProvedMark, StringComparison.Ordinal) && !Unproven(note) && !Rejected(note);
 
     /// <summary>While the proof runs: which of the three arms have reported and which are still to report.</summary>
     internal static string ProofProgress(IReadOnlyCollection<string> reported)
@@ -108,7 +150,7 @@ internal static class NudgeRule
             var rejected = members.Where(e => Rejected(e.Nudge!)).ToList();
             if (rejected.Count > 0)
                 return $"the probes rejected {rejected.Count} of the {members.Count} places of {what}, so none of it is written; revert {(rejected.Count == 1 ? "that object" : "those objects")} and press Nudge again to prove the rest, or undo the whole nudge, then commit.";
-            var unproven = members.Where(e => Unproven(e.Nudge!)).ToList();
+            var unproven = members.Where(e => !Proved(e.Nudge!)).ToList();
             if (unproven.Count == 0) continue;
             if (unproven.Any(e => e.Nudge!.Contains(BatchChanged, StringComparison.Ordinal)))
                 return $"{what} is not yet proven ({BatchChanged}), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
@@ -121,7 +163,7 @@ internal static class NudgeRule
             if (e.Batch is not null) continue;
             if (e.Nudge is not { } note) continue;
             if (Rejected(note)) return $"the probes rejected the staged nudge of {e.Ref}, so it is not written; press Nudge for the next place, or undo it, then commit.";
-            if (Unproven(note))
+            if (!Proved(note))
                 return proving(e.Ref)
                     ? $"the staged nudge of {e.Ref} is not yet proven (its proof is running), so it is not written; wait for the proof, or undo it, then commit."
                     : $"the staged nudge of {e.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
@@ -140,17 +182,26 @@ internal static class NudgeRule
     internal static string BatchChangedNote(RefPlacementEdit.Pose before, RefPlacementEdit.Pose after)
         => $"moved {Move(before, after)} from where the load order places it; {QuickChosen} ({BatchChanged})";
 
+    /// <summary>A staged nudge restored from the session file: a proof from an earlier session cannot vouch for the world now
+    /// (its plugins may have changed, and its layout is not kept), so the nudge is restored not yet proven. A note already not
+    /// yet proven, or rejected, is refused at commit as it is, and keeps its words.</summary>
+    internal const string Restored = "restored from your saved session, so the probes must prove it again";
+    internal static string RestoredNote(string? note, RefPlacementEdit.Pose before, RefPlacementEdit.Pose after)
+        => note is not null && (Unproven(note) || Rejected(note)) ? note
+            : $"moved {Move(before, after)} from where the load order places it; {QuickChosen} ({Restored})";
+
     /// <summary>The Edits line of a written nudge (review E2): only what is known. Before a re-check, that it is written and not
     /// yet re-checked; after one, the re-check's own short words (<see cref="Recheck.NudgeOutcome"/>).</summary>
     internal static string WrittenLine(string name, string patch, string? recheck) =>
         recheck is null ? $"written to {patch}: {name}, nudged; not yet re-checked" : $"written to {patch}: {name}, nudged; re-check: {recheck}";
 
     /// <summary>The same, read back from a staged nudge's note (it is saved with the session): the quick judge's words while it is
-    /// not yet proven, the rejection and what to try when the proof rejected it, else the proof's words.</summary>
+    /// not yet proven (or not <see cref="Proved"/>, as an empty note or one in words the app never writes), the rejection and
+    /// what to try when the proof rejected it, else the proof's words.</summary>
     internal static string WordsOf(string note)
     {
         if (Rejected(note)) { int i = note.IndexOf(RejectedMark, StringComparison.Ordinal); return note[i..]; }
-        if (Unproven(note)) return QuickChosen;
+        if (!Proved(note)) return QuickChosen;
         return Words(note.Contains(CheckedAll, StringComparison.Ordinal));
     }
     const string Try = "try moving the other object of the conflict, or move this one by hand";
@@ -167,7 +218,12 @@ internal static class NudgeRule
         if ((f.RawFlags & DisableRule.InitiallyDisabled) != 0)
             return ($"{f.Key} is initially disabled in the load order, so a nudge changes nothing in game; try reopening the scene, as it may be out of date.", null);
         string What(string phrase) => $"{f.Key} is {phrase}{(f.BaseEditorId is { } e ? $" ({e})" : "")}, which the game, its actors or its scripts use where it stands, so a nudge does not move it; {Try}.";
-        bool marker = f.BaseMarkerFlag || HarnessShared.DetectorModel.ClassifyHost(f.BaseType, f.BaseEditorId) == HarnessShared.HostClass.Marker;
+        // the shared rule: the base's marker flag decides where it was read, its name only where it was not (M4); a flag-clear
+        // base whose model is a marker model the game does not draw is a marker too, by the probes' rule, and where that model
+        // could not be read the name decides again (M4c)
+        bool? flag = f.BaseMarkerFlag is false && f.BaseMarkerModel is null ? null : f.BaseMarkerFlag;
+        bool marker = f.BaseMarkerModel is true
+                      || HarnessShared.DetectorModel.ClassifyHost(f.BaseType, f.BaseEditorId, flag) == HarnessShared.HostClass.Marker;
         foreach (var (fact, holds) in new[] { ("leadsSomewhere", f.LeadsTo is not null), ("largeReference", f.LargeIn is not null), ("mapMarker", f.MapMarker),
                                               ("primitive", f.Primitive), ("marker", marker) })
             if (holds && kinds.Facts.TryGetValue(fact, out var phrase))
@@ -219,7 +275,7 @@ internal static class NudgeRule
             if (s.Proving(key)) return ("refused", $"the staged nudge of {key} is being proved now; wait for its proof, or abort it.");
             if (again) return ("next", null);
             if (Rejected(note)) return ("next", null);
-            if (Unproven(note)) return ("prove", null);
+            if (!Proved(note)) return ("prove", null);
         }
         return OneFix(s, key) is { } r ? ("refused", r) : ("search", null);
     }
@@ -699,7 +755,7 @@ internal sealed class NudgeLane
         var route = rc.Route;
         bool routesHeld = route?.Word == "held";
         var routeNote = route is null ? "" : $"; route cut: {route.Sentence}";
-        var note = FormattableString.Invariant($"moved {move} from where the load order places it; chosen by the app's quick check and proved by the probes{still}{routeNote}; {NudgeRule.Words(routesHeld)}");
+        var note = NudgeRule.ProvedNote(move, still + routeNote, routesHeld);
         var touches = stillKeys.Count == 0 ? "" : $", and it still touches {string.Join(" and ", stillKeys.Select(_nameOf))}, as it did before the move";
         var oldCut = route is { Remains.Count: > 0 } ? $"; {string.Join(" and ", route.Remains.Select(_nameOf))} already blocked a walking route before the move and still {(route.Remains.Count == 1 ? "does" : "do")}" : "";
         var banner = routesHeld

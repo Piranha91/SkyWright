@@ -146,6 +146,36 @@ public sealed partial class InProcessStrictTests
         Assert.Empty(Diff(first, Contents(folder)));
     }
 
+    /// <summary>Review M1, RM1-4: a real write into an existing patch (<see cref="PatchWriter.CommitAsync"/> with into=) asks
+    /// Gate F's commit rule first, as the app's other writes do: a rejected nudge is refused in its sentence before anything is
+    /// read, backed up or written, so the patch's bytes and last-write time are unchanged and no file appears anywhere.</summary>
+    [Fact]
+    public async Task A_rejected_nudge_written_into_an_existing_patch_is_refused_and_the_patch_is_untouched()
+    {
+        using var w = new CrowdWorld(2);
+        var o = NewOut(w.Root);
+        var game = Path.GetDirectoryName(w.DataDir)!;
+        await using var p = PatchWriter.OpenInProcess(new WriteTarget(w.Instance, "Default", w.DataDir, o), Path.Combine(w.Root, "hcdata-reject"), TestCorpus.Path, _ => { });
+        RefPlacementEdit.Pose Pose(int i) => new(new Vec3(i * 10, 0, 0), new Vec3(0, 0, i * 0.01f), 1f);
+        await p.CommitAsync(new[] { new PendingEdit(w.Refs[0], Pose(0), Pose(0) with { Position = new Vec3(5, 5, 5) }) }, "WbT1Reject", dryRun: false);
+        var folder = Path.Combine(o, "SkyWright - WbT1Reject");
+        var esp = Path.Combine(folder, "WbT1Reject.esp");
+        var sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(esp)));
+        var stamp = File.GetLastWriteTimeUtc(esp);
+        var before = Contents(w.Instance, game, o);
+        var note = "moved 10 units from where the load order places it; " + NudgeRule.RejectedNote("it would block a walking route");
+        var net = new[] { new PendingEdit(w.Refs[1], Pose(1), Pose(1) with { Position = new Vec3(20, 5, 5) }, Nudge: note) };
+        var ex = await Record.ExceptionAsync(() => p.CommitAsync(net, "WbT1Reject", dryRun: false, into: folder));
+        var sentence = $"the probes rejected the staged nudge of {w.Refs[1]}, so it is not written; press Nudge for the next place, or undo it, then commit.";
+        Assert.True(ex is InvalidOperationException && ex.Message == sentence,
+            $"a rejected nudge written into an existing patch must be refused with \"{sentence}\"; it {(ex is null ? "was written" : $"failed with {ex.GetType().Name}: {ex.Message}")}");
+        Assert.Equal(sha, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(esp))));
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(esp));
+        Assert.Equal(0, PlacedCount(esp, w.Refs[1]));
+        Assert.Empty(Diff(before, Contents(w.Instance, game, o)));
+        Assert.False(Directory.Exists(Path.Combine(w.Instance, ExistingPlugin.BackupFolder)), "a refused write made a backup folder");
+    }
+
     /// <summary>The proof's outcomes through the app's own commit (<see cref="PatchWriter.CommitStagedAsync"/>, which
     /// <see cref="WorkbenchHost.CommitAsync"/> calls: Gate F, then the writer): a blocked and an incomplete proof refuse
     /// the commit and nothing is written anywhere; a held proof (every arm held, no walking route cut) writes the patch.</summary>
@@ -175,6 +205,30 @@ public sealed partial class InProcessStrictTests
         var ok = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after, Nudge: held.Note) };
         await p.CommitStagedAsync(ok, "WbT1Held", dryRun: false, _ => false);
         Assert.Empty(PatchFaults(Path.Combine(o, "SkyWright - WbT1Held", "WbT1Held.esp"), TiltedRefWorld.Ref, after));
+    }
+
+    /// <summary>M1 step 2: through the app's own commit to a new patch (<see cref="PatchWriter.CommitStagedAsync"/>), a nudge
+    /// whose note is empty, or in words the app never writes, is not proven: refused in the not-yet-proven sentence, and no
+    /// patch file is written anywhere.</summary>
+    [Fact]
+    public async Task A_nudge_whose_note_is_empty_or_in_words_the_app_never_writes_is_refused_and_no_patch_is_written()
+    {
+        using var w = new TiltedRefWorld();
+        var o = NewOut(w.Root);
+        var game = Path.GetDirectoryName(w.DataDir)!;
+        var after = Drawn with { Position = new Vec3(560f, -256f, 64f) };
+        await using var p = Open(w, o);
+        var before = Contents(w.Instance, game, o);
+        foreach (var (what, note) in new[] { ("an empty note", ""), ("a note in words the app never writes", "moved 48 units from where the load order places it; looks fine") })
+        {
+            var net = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after, Nudge: note) };
+            var ex = await Record.ExceptionAsync(() => p.CommitStagedAsync(net, "WbT1Unknown", dryRun: false, _ => false));
+            var sentence = $"the staged nudge of {TiltedRefWorld.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
+            Assert.True(ex is InvalidOperationException && ex.Message == sentence,
+                $"{what}: the commit to a new patch must be refused with \"{sentence}\"; it {(ex is null ? "was written" : $"failed with {ex.GetType().Name}: {ex.Message}")}");
+            Assert.False(File.Exists(Path.Combine(o, "SkyWright - WbT1Unknown", "WbT1Unknown.esp")), $"{what}: the patch file was written");
+            Assert.Empty(Diff(before, Contents(w.Instance, game, o)));
+        }
     }
 
     /// <summary>Refused calls leave no stray file anywhere: a commit whose drawn placement is stale (not the load

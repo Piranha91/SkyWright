@@ -36,6 +36,9 @@ internal interface IContextSource
     Task<DisableFacts> DisableFactsAsync(FormKey key) => throw new InvalidOperationException("this scene's context source cannot read what a disable depends on.");
     /// <summary>Why the server's record for the reference is not the one drawn (F4), or null when it is.</summary>
     Task<string?> MismatchAsync(FormKey key);
+    /// <summary>RCB1-1: one asset view for a whole batch nudge's marker reads, disposed at the batch's end
+    /// (<see cref="ServerContextSource.OpenMarkerView"/>); null for a source that reads no mesh.</summary>
+    ServerContextSource.MarkerView? OpenMarkerView() => null;
 }
 
 internal sealed record DoorFact(string Key, string Label, string? FarDoor, string? FarCell, Vec3? Arrival);

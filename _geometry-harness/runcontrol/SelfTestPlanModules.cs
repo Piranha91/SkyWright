@@ -157,6 +157,39 @@ public static class SelfTestPlanModules
             string hash = string.Concat(values.Select(w => Tried(() => PyValue.Hash(w)) == PyValue.Hash(v) ? "1" : "0"));
             return hash == eq ? null : $"hashes are shared as {hash}, equality is {eq}";
         }));
+        // A-py-1: the hash key of a tuple must not let a string's punctuation pose as the tuple's own separators.
+        Case("values: ('a,sb',) and ('a', 'b') are two keys of one dict", () =>
+        {
+            var one = new PyTuple(new object?[] { "a,sb" });
+            var two = new PyTuple(new object?[] { "a", "b" });
+            var dict = new Dictionary<string, object?> { [PyValue.Hash(one)] = one };
+            dict.TryAdd(PyValue.Hash(two), two);
+            return dict.Count == 2 ? null : $"both hash to {Show(PyValue.Hash(one))}, so the dict holds {dict.Count} key";
+        });
+        Case("values: over nested tuples of punctuated strings, equal hash keys exactly when equal", () =>
+        {
+            var atoms = new List<object?> { "", "a", "b", ",", "(", ")", "t", "s", "sa", "t(", ")", "a,sb", "s,", "\0", "1:", null, 1L, 2.5 };
+            var flat = new List<object?>(atoms) { new PyTuple(Array.Empty<object?>()) };
+            foreach (var x in atoms) flat.Add(new PyTuple(new[] { x }));
+            foreach (var x in atoms) foreach (var y in atoms) flat.Add(new PyTuple(new[] { x, y }));
+            var all = new List<object?>(flat);
+            var inner = flat.Skip(atoms.Count).Take(40).ToList();
+            foreach (var x in inner) { all.Add(new PyTuple(new[] { x })); foreach (var y in atoms.Take(8)) { all.Add(new PyTuple(new[] { x, y })); all.Add(new PyTuple(new[] { y, x })); } }
+            var keys = all.Select(PyValue.Hash).ToList();
+            var bad = new List<string>();
+            for (int i = 0; i < all.Count; i++)
+                for (int j = i + 1; j < all.Count; j++)
+                    if (PyValue.Eq(all[i], all[j]) != (keys[i] == keys[j]))
+                        bad.Add($"{Fmt(all[i])} / {Fmt(all[j])} share {Show(keys[i] == keys[j] ? keys[i] : "no key")}");
+            static string Fmt(object? v) => v switch
+            {
+                PyTuple t => "(" + string.Join(", ", t.Items.Select(Fmt)) + (t.Items.Count == 1 ? ",)" : ")"),
+                string s => Show(s),
+                null => "None",
+                _ => Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture)!,
+            };
+            return bad.Count == 0 ? null : $"{bad.Count} pairs of {all.Count} values disagree; first: {string.Join(" | ", bad.Take(3))}";
+        });
         Case("values: int() of text, strip, isdigit and +", () =>
             Rows(L(ka["intText"]).Select(D), r => Same("int " + Show(S(r["text"])), PyValue.IntText(S(r["text"]))?.ToString(), r["int"] as string))
             ?? Rows(L(ka["strip"]).Select(D), r => Same("strip " + Show(S(r["text"])), PyValue.Strip(S(r["text"])), S(r["out"])))
