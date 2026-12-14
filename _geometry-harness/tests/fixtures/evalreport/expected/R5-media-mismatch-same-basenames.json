@@ -41,7 +41,7 @@
   "findingOfKindUnassessedNamesEachBasename": true
  },
  "report": {
-  "mdContains": ["Evidence and limits", "Image provenance"],
+  "mdContains": ["Evidence and limits", "Image source"],
   "mdEmbedsTwoDistinctImagePathsThatExist": true,
   "evidenceIndexListsBothAssessedSha256": true,
   "print": {"status": "within-limit", "pagesAtMost": 8}

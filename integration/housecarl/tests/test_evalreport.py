@@ -2267,13 +2267,25 @@ def case_r5(tmp, index, common):
     # Both files are named cell-view.png. A valid anchor alone would miss a swapped caption link.
     html = text(out / "report.html")
     md_sources = re.findall(
-        r'!\[[^\]]*\]\(([^)]+)\)\s+[^\n]*\[Image source\]\(evidence-index\.md#(M-\w+) "Image provenance and file hash"\)', md)
+        r'!\[[^\]]*\]\(([^)]+)\)\s+[^\n]*\[Image source\]\(evidence-index\.md#(M-\w+)\)', md)
     html_sources = re.findall(
         r'<img src="([^"]+)"[^>]*><figcaption>[^<]*<a href="evidence-index\.html#(M-\w+)" '
         r'title="Image provenance and file hash">Image source</a>', html)
     sources = sorted(("media/" + Path(m["path"]).name, m["id"]) for m in assessed)
     expect(sorted(md_sources), sources, f"{case}: Markdown captions link each image to its own source")
     expect(sorted(html_sources), sources, f"{case}: HTML captions link each image to its own source")
+    # A correctly paired caption is no help if verify silently skips its link.
+    # Break each generated destination in memory, leaving the saved report intact.
+    spec = importlib.util.spec_from_file_location("evalreport_r5_links", EVALREPORT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for mid in ids:
+        target = f"evidence-index.md#{mid}"
+        broken = md.replace(target, target + "-missing", 1)
+        defects = []
+        module.check_links(out, "report.md", broken, defects, {"links": 0})
+        expect([d["kind"] for d in defects], ["anchor-unresolved"],
+               f"{case}: verify detects a broken Markdown image source for {mid}")
     for m in assessed:
         check(str(m.get("sha256")) in idx, f"{case}: evidence-index.md lists {m.get('id')}'s sha256")
     pm = load(out / "presentation-manifest.json") or {}
