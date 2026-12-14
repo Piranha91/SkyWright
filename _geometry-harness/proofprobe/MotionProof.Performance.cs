@@ -71,6 +71,37 @@ static partial class MotionProof
             var (d, _) = Test(nif, Cube(16.15f, 0.2f, 0.1f, 0.45f));
             return (d.Decision == "witness" && d.Time == 1, $"{d.Decision} at {d.Time}");
         });
+        Case(check, "motion performance: parent turns as child slides outward, including the child's travel in the radius", () =>
+        {
+            // A 179-degree quaternion arc avoids the ambiguous sign of an exact half turn.
+            // At 11/16 the child is 6.875 units from the origin. Its initial corner radius
+            // alone gives D/2 < 5.34, which wrongly clears both ends of this interval.
+            const float t = 11f / 16, degrees = 179, slide = 10;
+            var chain = ChainNif(null, [("Part", "N2", Cube(0, 0, 0, 0.125f), false)],
+                [("Move", [new FxKeys("N1", 0, degrees), new FxKeys("N2", X0: 0, X1: slide)], CycleType.CYCLE_CLAMP)]);
+            float angle = t * degrees * Pi / 180;
+            var partner = Cube(t * slide * MathF.Cos(angle), t * slide * MathF.Sin(angle), 0.04f, 0.16f);
+            var (d, stats) = Test(chain, partner);
+            return (d.Decision == "witness" && d.Time == t && stats.EligibleIntervals > 0 && stats.FallbackClips == 0,
+                $"{d.Decision} at {d.Time}, {stats.EligibleIntervals} eligible intervals, {stats.FallbackClips} fallback");
+        });
+        Case(check, "motion performance: linear quaternion crosses halfway through a quarter turn", () =>
+        {
+            float middle = 50 / MathF.Sqrt(2);
+            var (d, stats) = Test(KM12(), Cube(middle + 0.15f, middle, 0.1f, 0.45f));
+            return (d.Decision == "witness" && d.Time == 0.5f && stats.EligibleIntervals > 0 && stats.FallbackClips == 0,
+                $"{d.Decision} at {d.Time}, {stats.EligibleIntervals} eligible intervals");
+        });
+        Case(check, "motion performance: quadratic scale doubles in the middle and returns to one", () =>
+        {
+            // Hermite scale 1 + 4t(1-t). Both endpoint cubes lie near x=8, the midpoint reaches x=16.
+            var data = Xyz(NoKeys(), NoKeys(), NoKeys());
+            data.Scales = FG(KeyType.QUADRATIC_KEY, FK(0, 1, bw: 4), FK(1, 1, fw: -4));
+            var expanding = Rig(Cube(8, 0, 0, 0.25f), Vector3.Zero, data);
+            var (d, stats) = Test(expanding, Cube(16.15f, 0.2f, 0.1f, 0.45f));
+            return (d.Decision == "witness" && d.Time == 0.5f && stats.EligibleIntervals > 0 && stats.FallbackClips == 0,
+                $"{d.Decision} at {d.Time}, {stats.EligibleIntervals} eligible intervals");
+        });
         Case(check, "motion performance: one endpoint alone cannot certify clearance", () =>
         {
             var (d, stats) = Test(nif, Cube(40, 0, 0, 1), 1);
