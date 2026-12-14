@@ -355,6 +355,10 @@ A normal exit is not enough. Every cause below is decided from evidence on disk:
 | `mixed-snapshot` | two accepted receipts of one arm consumed different content for one plugin |
 | `budget-exhausted` | the budget's deadline was reached before this check launched (`skipped-budget`), or while its child was still running (`stopped(deadline)`, §4.7 "The budget is a deadline") |
 | `stopped-by-you` | the modder stopped this one check in SkyWright while its child ran (the app's mark under the run-log folder, `StopMarks`); the receipt is `rejected(stopped-by-you)`, not a budget stop, and it is never run again in this invocation |
+| `occlusion-contract` | the occlusion check's result file cannot be read as its contract (its schema, its counts, a file it lists that is missing or changed); the detail is the reader's own sentence |
+| `occlusion-exit` | the occlusion check's exit code is not the one its result states (0 for a search that finished, 3 for one that did not) |
+| `occlusion-stopped-kept` | a continued occlusion check ended with exit 4 and wrote no result: it stopped (its time, its memory limit, a stop from the keyboard) before it had its earlier results back. Its program did not fail, so it is not run again on its own; the earlier results are kept (below) |
+| `occlusion-inputs-changed` | a continued occlusion check ended with exit 6 and wrote no result: its earlier results belong to other inputs (the load order, the mods or SkyWright itself changed since). The receipt is `rejected(occlusion-inputs-changed)`, it is not run again on its own, and only a new scan searches again |
 | `blocked-prerequisite` | a prerequisite has no accepted receipt |
 | `completion-missing` | an ordersweep job has no record in the `jobs.jsonl` of THIS launch's folder, or a diff has no row in the `summary.json` that launch wrote (§4.4) |
 | `tool-changed` | a program the result rests on (§3.1, by role) no longer had the plan's identity when the child returned: a deploy or an edit while it ran. The receipt is `rejected(tool-changed)` and the invocation stops (§6) |
@@ -387,6 +391,27 @@ matching `Configuration.Source`, is not agreement with the request. Each of thes
   population and state. Keyed on (reference arm, population, state), so two supported probes declaring different
   populations over the same plugins carry different fingerprints and **both pass**: content is compared to the
   request, fingerprints only within one population and state.
+
+**A continued occlusion check that is stopped keeps its earlier results.** The occlusion search can end accepted
+and not finished, and a later invocation continues it from that result. When the continuation ends without a result
+of its own because it was stopped (exit 4, `occlusion-stopped-kept`; the modder's Stop, `stopped-by-you`; or the
+deadline, `budget-exhausted`; before its child started or while it ran), and the earlier result's files still hash
+to what its receipt recorded, and that receipt is one a resume would reuse (every input it states can be re-checked
+and still hashes to its recorded value), the earlier receipt stays at `receipts/<key>.json`, the stopped attempt's
+own receipt is written to `occlusion-stopped/<key>.json`, and the ledger entry goes back to `reused` with
+`occlusionStopped: {cause, exitCode, runId, endedUtc, log, receipt}`, where `receipt` is that path. When the earlier
+result's files are missing or changed, nothing is kept: the entry is `blocked(occlusion-continuation)`, and its
+receipt's note says so. When an input the earlier receipt states has changed since, nothing is kept: the entry is
+`rejected(occlusion-inputs-changed)`, and its receipt's note names what changed. When the earlier receipt's inputs
+cannot be re-checked, or the stopped child's own program had ended with exit 6, nothing is kept and the ending is
+accounted as for any check (a Stop seen on a child that had ended with exit 6 is recorded as that refusal). Any other
+ending of a continuation (a failure of its program, `occlusion-inputs-changed`) is accounted as for any check, in
+place of the earlier receipt.
+
+**An occlusion search with nowhere to look has nothing to continue.** When the selected mods place nothing outdoors,
+the search ends accepted and not finished (exit 3) with the stop `no exterior footprint`. Searching again finds the
+same, so no `occlusionContinuation` is kept for it, and its receipt carries `occlusionNowhere: true`, which is how a
+reader tells it from a search that stopped before it had searched everywhere.
 
 Execution status (closed): `completed`, `rejected(<cause>)`, `failed`, `refused`, `skipped-user`, `held-back`,
 `skipped-budget`, `stopped(deadline)`, `blocked(<what>)`, `unsupported`, `manual`, `not-applicable`,
@@ -988,7 +1013,9 @@ so a file altered after measurement cannot be certified under whatever it contai
 **`manifest.required`** is what a reader may demand of the bundle, so a list that omits a required file cannot
 prove completeness: the six control files (`plan.json`, `plan.sha256`, `ledger.json`, `journal.jsonl`,
 `disposition.json`, `STATUS.md`), the registry copy, the scope copy when the plan had one, every terminal-ok
-receipt, every accepted receipt's outputs, and every accepted decision's evidence. It lists what was actually
+receipt, every accepted receipt's outputs, every accepted decision's evidence, and the receipt of each stopped
+occlusion continuation the ledger names (`occlusion-stopped/<key>.json`, §4.3; copied to the same path, its log to
+`logs/` as any receipt's log). It lists what was actually
 copied: a plugin or asset binary is never copied by policy (below) and so is never required — `bundle` has already
 refused the *missing* and *changed* cases above, which is what `required` would otherwise be catching.
 
@@ -1015,7 +1042,11 @@ each with a named defect:
    `receiptId` and `accepted` (`receipt-missing` / `receipt-mismatch`); each of its outputs **and each emit it was
    compared against** (`consumed.baseEmitPath`, `consumed.inputs[]`) present under `evidence/` at the receipt's
    recorded hash (`evidence-missing` / `evidence-changed`), with every output also listed in the manifest
-   (`manifest-omits-required`); each accepted decision's evidence present (`decision-evidence-missing`).
+   (`manifest-omits-required`); each accepted decision's evidence present (`decision-evidence-missing`); for each
+   entry that records a stopped occlusion continuation (`occlusionStopped`), the receipt it names at
+   `occlusion-stopped/<key>.json` present (`stop-receipt-missing`), listed in the manifest
+   (`manifest-omits-required`), and a receipt of that check, arm and part that was not accepted
+   (`stop-receipt-mismatch`).
 6. the disposition agrees with that ledger: every `findings` / `completedNullChecks` / `completedCatalogues` row
    names a terminal-ok entry with that detector (`disposition-unsupported-claim`); `evaluation.complete` is false
    whenever `missing` or `unknownApplicability` is non-empty (`disposition-complete-contradiction`); its

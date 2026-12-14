@@ -18,9 +18,15 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
     IReadOnlyList<string> Targets, string ScopePolicy, IReadOnlyList<string> ScopeLimits,
     string Stop, string Phase, bool SearchFinished, OcclusionSearchCoverage Coverage, double Seconds,
     string? Checkpoint, IReadOnlyList<OcclusionWitness> Witnesses, IReadOnlyList<OcclusionViewIssue> UnassessedViews,
-    IReadOnlyList<OcclusionArtifact> Artifacts)
+    IReadOnlyList<OcclusionArtifact> Artifacts, long? PairsBeyondReach = null)
 {
     internal const string CurrentSchema = "skywright.occlusion-check/1";
+    /// <summary>The search pads the ground squares a plane is viewed from by this many units, in plan, and leaves out
+    /// content wholly beyond that padding, so it can leave out content farther than this from the plane's viewing places
+    /// (and may still look at some farther content inside the padded squares). <see cref="PairsBeyondReach"/> counts the
+    /// plane and content pairs this limit left out, when the search got far enough to count them (absent in reports
+    /// written before it).</summary>
+    internal const float ContentReach = 6144;
     internal const string FinishedWithUnknownInventory = "available pair worklist completed; record inventory remains incomplete";
     internal static readonly JsonSerializerOptions Json = new()
     {
@@ -28,7 +34,23 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
         IgnoreReadOnlyProperties = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
     public bool CanContinue => Checkpoint is not null && !SearchFinished;
+    /// <summary>The stop occlprobe writes when the ticked mods place nothing outdoors, so the search has nowhere to look
+    /// (OcclCheck.cs writes the text itself; a test of the app's finds it there).</summary>
+    internal const string NoFootprint = "no exterior footprint";
+    /// <summary>The search had nowhere to look. Its result is not a finished search, and it is not an unfinished one
+    /// either: searching again finds the same, so the controller keeps nothing to continue from and the app offers no
+    /// Continue for it.</summary>
+    public bool NowhereToLook => !SearchFinished && Stop == NoFootprint;
     public int ExitCode => SearchFinished ? 0 : 3;
+    /// <summary>occlprobe's exit code for a continued check that stopped (its time, its memory limit, a stop from the
+    /// keyboard) before it had its earlier results back: it wrote no result, and the earlier results stay the ones to
+    /// continue from. The controller reads it to tell such a stop from a failure of the program.</summary>
+    internal const int StoppedKeptExit = 4;
+    /// <summary>occlprobe's exit code for a continued check it refuses because its earlier results belong to other inputs:
+    /// the load order, the mods or SkyWright itself changed since they were made. It wrote no result, and only a new
+    /// search can go on. The controller reads it, for this check only, to tell this refusal from a failure of the
+    /// program.</summary>
+    internal const int InputsChangedExit = 6;
 
     internal static string ResolveArtifact(string report, string relative)
     {
@@ -74,7 +96,7 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
         var c = Coverage!;
         Need(c.CompletedPairs >= 0 && c.UnassessedPairs >= 0 && c.UnassessedPairs <= c.CompletedPairs
             && c.CandidateViews >= 0 && c.PendingViews >= 0 && c.MeasuredViews >= 0
-            && c.UnknownRecords >= 0 && c.MissingDependencies >= 0, "coverage counts");
+            && c.UnknownRecords >= 0 && c.MissingDependencies >= 0 && PairsBeyondReach is null or >= 0, "coverage counts");
         Need(c.RecordInventoryKnown || (c.PotentialPairs is null && c.NotAttempted is null && c.CompletedPairs == 0), "unknown inventory");
         Need(c.PotentialPairs is { } total ? total >= c.CompletedPairs && c.NotAttempted == total - c.CompletedPairs
             : c.NotAttempted is null && !c.GeometrySearchFinished, "remaining pair count");

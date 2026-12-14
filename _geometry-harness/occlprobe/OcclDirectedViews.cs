@@ -18,9 +18,35 @@ sealed record OcclDirectedPair(string Policy, string? FactsRefusal, IReadOnlyLis
 /// not visibility findings or exhaustive negatives. One pair is bounded before looking at held-out cases.</summary>
 static class OcclDirectedViews
 {
-    internal const string Policy = "occlusion-directed-observing/1";
+    // /2: with two or more shapes the camera looks at the nearest shape in the shadow, not at the first listed.
+    // /3: hidden shapes are not subjects, and a mesh read only in part is unassessed (OcclShapes.Subjects).
+    // /4: a shape named EditorMarker is not a subject (ShapeDrawing.IsEditorMarker).
+    // /5: a mesh read only in part nominates views from its rigid drawn shapes; its pair stays unassessed.
+    internal const string Policy = "occlusion-directed-observing/5";
     internal const int MaximumProposals = 24;
     static readonly float[] K = { 0.5f, 1f }, Laterals = { 0f }, Bearings = { 0f, 45f, 135f, 180f, 225f, 315f };
+
+    /// <summary>No navmesh answer, no physical floor found and unresolved water are instruments that did not answer:
+    /// the eye is unassessed, never an ordinary rejection.</summary>
+    static bool InstrumentUnknown(StationRejection reason)
+        => reason is StationRejection.NoNavmeshAnswer or StationRejection.FloorUnknown or StationRejection.WaterUnknown;
+
+    /// <summary>The one sentence filed, on both routes, for an eye an instrument could not judge; the app groups
+    /// unassessed views by it. No step for the modder is offered: none of the three has one.</summary>
+    internal static string UnknownSentence(StationRejection reason) => reason switch
+    {
+        StationRejection.WaterUnknown =>
+            "the water level at this viewing place could not be read, so SkyWright cannot tell whether a player would stand in water there",
+        StationRejection.FloorUnknown =>
+            "no floor was found under the navmesh at this viewing place, so SkyWright cannot tell where a player would stand there",
+        StationRejection.NoNavmeshAnswer =>
+            "the navmesh gave no answer about a walkable spot at this viewing place, so SkyWright cannot tell whether a player can stand there",
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "Only an instrument that did not answer has a sentence here."),
+    };
+
+    /// <summary>Why a pair whose object has no usable shape spheres is unassessed: its mesh was read only in part
+    /// (<paramref name="partial"/>), or it could not be read.</summary>
+    internal static string ModelRefusal(bool partial) => partial ? OcclShapes.PartialModel : OcclusionAttribution.ModelUnread;
 
     internal static PrimitiveGeometry Geometry(FormKey key, OcclusionPrimitive primitive, string worldspace, string cell)
         => new(key.ToString(), primitive.Kind == OcclusionPrimitiveKind.Box ? PrimitiveKind.Box : PrimitiveKind.PortalBox,
@@ -47,7 +73,7 @@ static class OcclDirectedViews
     internal static OcclDirectedPair Compose(FormKey plane, FormKey content, string worldspace, string cell,
         OcclusionRule rule, OcclusionChains chains, Func<OcclusionVersion, IReadOnlyList<SphereBound>?> shapes,
         Func<float, float, StationEnvironment> environment, Func<StationPose, OcclStationValidation> validate,
-        string baseGame)
+        string baseGame, Func<OcclusionVersion, bool>? partial = null)
     {
         var p = chains.Version(plane, null);
         var c = chains.Version(content, null);
@@ -58,10 +84,11 @@ static class OcclDirectedViews
         var spheres = shapes(c);
         if (spheres is not { Count: > 0 } || spheres.Any(s => !float.IsFinite(s.Center.X) || !float.IsFinite(s.Center.Y)
             || !float.IsFinite(s.Center.Z) || !float.IsFinite(s.Radius) || s.Radius < 0))
-            return new(Policy, OcclusionAttribution.ModelUnread, Array.Empty<OcclDirectedView>());
+            return new(Policy, ModelRefusal(partial?.Invoke(c) == true), Array.Empty<OcclDirectedView>());
+        // A mesh read only in part nominates views but cannot prove absence: the pair stays unassessed whatever they show.
+        string? refusal = partial?.Invoke(c) == true ? OcclShapes.PartialModel : null;
         var geometry = Geometry(plane, primitive, worldspace, cell);
         var bounds = spheres.Select(s => new ContentBound(content.ToString(), s)).ToArray();
-        var aim = new Vector2(spheres[0].Center.X, spheres[0].Center.Y);
         var unread = new Dictionary<int, string>();
         int environmentReads = 0;
         StationEnvironment Read(float x, float y)
@@ -78,10 +105,19 @@ static class OcclDirectedViews
             }
         }
         var composed = StationRule.ComposeObserving(geometry, Policy, Read, bounds,
-            kValues: K, laterals: Laterals, bearingsDeg: Bearings, gazeAt: aim);
+            kValues: K, laterals: Laterals, bearingsDeg: Bearings,
+            gazeAt: spheres.Count == 1 ? new Vector2(spheres[0].Center.X, spheres[0].Center.Y) : null, directedTarget: true);
         if (!composed.Closes || composed.Poses.Count != composed.Composed || environmentReads != composed.Composed)
             throw new InvalidDataException("The directed station accounting does not close; inspect the station rule before continuing.");
         var rows = new List<OcclDirectedView>(composed.Composed);
+        // The attribution owner consults the shapes of one version right before it notes that test's outcome.
+        OcclusionVersion? consulted = null; bool unproven = false;
+        IReadOnlyList<SphereBound>? Consult(OcclusionVersion version) { consulted = version; return shapes(version); }
+        void Observe(OcclusionAttributionStep step)
+        {
+            if (step.Outcome == "outside" && consulted is { } version && partial!(version)) unproven = true;
+            consulted = null;
+        }
         // Retain every proposal, including duplicates caused by the composer's clamped standoff. Stable index order
         // is independent of outcomes, so a continuation cannot renumber work after a negative or an unreadable pose.
         foreach (var pose in composed.Poses.OrderBy(pose => pose.StationIndex))
@@ -94,7 +130,9 @@ static class OcclDirectedViews
             }
             if (!pose.Accepted)
             {
-                rows.Add(new(id, pose, OcclDirectedDisposition.CompositionRejected, pose.RejectionReason.ToString(), null));
+                rows.Add(InstrumentUnknown(pose.RejectionReason)
+                    ? new(id, pose, OcclDirectedDisposition.StationUnassessed, UnknownSentence(pose.RejectionReason), null)
+                    : new(id, pose, OcclDirectedDisposition.CompositionRejected, pose.RejectionReason.ToString(), null));
                 continue;
             }
             OcclStationValidation station;
@@ -112,7 +150,13 @@ static class OcclDirectedViews
                 rows.Add(new(id, pose, OcclDirectedDisposition.StationRejected, station.Reason.ToString(), null));
                 continue;
             }
-            var answer = OcclusionAttribution.Attribute(plane, content, pose.Eye, rule, chains, shapes, baseGame);
+            consulted = null; unproven = false;
+            var answer = OcclusionAttribution.Attribute(plane, content, pose.Eye, rule, chains, Consult, baseGame,
+                partial is null ? null : Observe);
+            // An "outside" from a version whose mesh was read only in part is unproven: its unread or posed shapes may be
+            // inside. A verdict that rests on one cannot stand.
+            if (unproven && answer.Kind != AttributionKind.CannotTell)
+                answer = answer with { Kind = AttributionKind.CannotTell, Reason = OcclShapes.PartialModel };
             var disposition = answer.Kind switch
             {
                 AttributionKind.Candidate => OcclDirectedDisposition.Candidate,
@@ -121,7 +165,7 @@ static class OcclDirectedViews
             };
             rows.Add(new(id, pose, disposition, answer.Reason, answer));
         }
-        return new(Policy, null, rows.AsReadOnly());
+        return new(Policy, refusal, rows.AsReadOnly());
     }
 
     /// <summary>The route owner's per-point validator, without Sample, paths or fill coverage. The host must prove
@@ -139,6 +183,7 @@ static class OcclDirectedViews
             return new(env, tri);
         }
         var verdict = RouteStations.Test(area, Read, pose.Eye.X, pose.Eye.Y, pose.NavZ);
+        if (InstrumentUnknown(verdict.Reason)) return new(false, verdict.Reason, pose.Eye, UnknownSentence(verdict.Reason));
         if (verdict.Reason == StationRejection.Unreachable)
             return new(false, verdict.Reason, pose.Eye, "the supplied graph does not demonstrate a connection to a door triangle");
         bool sameWorldspace = verdict.Env.Worldspace == pose.Worldspace;

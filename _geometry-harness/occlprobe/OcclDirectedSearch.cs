@@ -14,9 +14,26 @@ static class OcclDirectedSearch
 {
     internal const string Schema = "occlprobe/directed-geometry/2";
     internal const int RemoteLinksPerPlane = 64;
-    internal const float ContentReach = 6144;
+    internal const float ContentReach = OcclusionCheckReport.ContentReach;
     const long MemoryLimit = 6L * 1024 * 1024 * 1024;
     const string BaseGame = "base game";
+    /// <summary>Self-test seam only: called after each saved pair is copied with the copied count and the search's
+    /// own stop, so a test can stop a continuation at an exact point. Null outside the self-test.</summary>
+    internal static Action<long, CancellationTokenSource>? AfterReplayedPairForTest;
+    /// <summary>Self-test seam only: stands in for the modder's Ctrl+C. Called after each saved pair is copied with the
+    /// copied count and the search's own cancel-key action. Null outside the self-test.</summary>
+    internal static Action<long, Action>? CancelKeyAfterReplayedPairForTest;
+    /// <summary>Self-test seam only: a lower memory limit, so the real memory check stops the search. Null outside
+    /// the self-test.</summary>
+    internal static long? MemoryLimitForTest;
+    /// <summary>--stop-after-pairs N, a test aid: the search's own stop is requested once N pairs are done (copied from
+    /// the earlier results or searched), and it then ends exactly as when its time allowance runs out there (the same
+    /// checkpoint, exit code and sentence), except that the stop is recorded as this request (<see cref="RequestedStop"/>),
+    /// in the result and in the checkpoint, so it never reads as an allowance spent. Null (the default): no such stop.</summary>
+    internal static long? StopAfterPairs;
+    /// <summary>The stop recorded for <see cref="StopAfterPairs"/>.</summary>
+    internal static string RequestedStop(long pairs) =>
+        $"stopped after {pairs} pair(s) because --stop-after-pairs asked it to (a test aid; no allowance was spent)";
 
     internal static int Write(ResolvedConfiguration cfg, string modsDir, AssetResolver assets, string requestPath,
         byte[] ruleBytes, string outputPath, IReadOnlyList<string> targets, double allowanceSeconds,
@@ -38,10 +55,12 @@ static class OcclDirectedSearch
         if (targets.Any(t => !modOf.ContainsKey(t))) throw new ArgumentException("A directed target plugin is absent; name plugins in the selected order.");
         var targetMods = targets.Select(t => modOf[t]).ToHashSet(StringComparer.Ordinal);
         var binding = new OcclDirectedBinding("occlprobe/directed-checkpoint/2", configuration.Fingerprint,
-            Hash(JsonSerializer.SerializeToUtf8Bytes(new { request = Hash(requestBytes), targets = targetMods.OrderBy(m => m, StringComparer.Ordinal).ToArray(), pairPolicy = OcclDirectedShortlist.Policy })),
+            // Which plugin belongs to which owner, the world reader and the NIF decoder all decide a replayed pair.
+            Hash(JsonSerializer.SerializeToUtf8Bytes(new { request = Hash(requestBytes), owners, reader = WorldRead.ReaderVersion, targets = targetMods.OrderBy(m => m, StringComparer.Ordinal).ToArray(), pairPolicy = OcclDirectedShortlist.Policy })),
             Hash(ruleBytes), Hash(JsonSerializer.SerializeToUtf8Bytes(new[] {
                 ConfigurationIdentity.Sha256File(typeof(OcclDirectedSearch).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(OcclusionRule).Assembly.Location),
+                ConfigurationIdentity.Sha256File(typeof(NiflySharp.NifFile).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(AssetResolver).Assembly.Location) })),
             OcclDirectedViews.Policy, "load-time", renderer?.Identity ?? "none: geometry candidates only");
         OcclDirectedCheckpoint.Saved? saved = null;
@@ -52,7 +71,7 @@ static class OcclDirectedSearch
         var shapes = new OcclShapes(modelSources); var floorModels = new StationFloorModels(modelSources.Inputs);
         using var cancel = new CancellationTokenSource();
         using var process = Process.GetCurrentProcess();
-        bool userCancelled = false, memoryExceeded = false;
+        bool userCancelled = false, memoryExceeded = false, stopRequested = false;
         object? memoryStop = null;
         object Memory()
         {
@@ -61,7 +80,8 @@ static class OcclDirectedSearch
                 gc.HeapSizeBytes, gc.TotalCommittedBytes, gc.FragmentedBytes, allocatedBytes = GC.GetTotalAllocatedBytes(),
                 gen2Collections = GC.CollectionCount(2), serverGc = System.Runtime.GCSettings.IsServerGC };
         }
-        ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; userCancelled = true; cancel.Cancel(); };
+        void CancelKey() { userCancelled = true; cancel.Cancel(); }
+        ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; CancelKey(); };
         Console.CancelKeyPress += onCancel;
         if (elapsed.Elapsed.TotalSeconds >= allowanceSeconds) cancel.Cancel();
         else cancel.CancelAfter(TimeSpan.FromSeconds(allowanceSeconds - elapsed.Elapsed.TotalSeconds));
@@ -72,7 +92,7 @@ static class OcclDirectedSearch
             if (elapsed.ElapsedTicks >= memoryCheckAt)
             {
                 process.Refresh(); memoryCheckAt = elapsed.ElapsedTicks + Stopwatch.Frequency / 4;
-                if (process.PrivateMemorySize64 > MemoryLimit)
+                if (process.PrivateMemorySize64 > (MemoryLimitForTest ?? MemoryLimit))
                 {
                     memoryStop = Memory();
                     memoryExceeded = true; cancel.Cancel();
@@ -161,14 +181,27 @@ static class OcclDirectedSearch
                 excludedTargetPairs = selectedWork.ExcludedPairs; targetOwnerQueries = selectedWork.OwnerQueries;
             }
             phase = "resume validation";
-            if (saved is not null) modelSources.Restore(saved.Assets, cancel.Token);
+            // A saved mesh that provably differs today makes the earlier results those of other inputs, as a changed
+            // binding does; one that could not be read today, or was not read then, stays the read fault it is.
+            if (saved is not null)
+                try { modelSources.Restore(saved.Assets, cancel.Token); }
+                catch (IOException changed) when (AssetInputSnapshot.SavedAssetChanged(changed)) { OcclContinuationRefused.Marked(changed); throw; }
+            // Spheres are proof bounds (null for a model read only in part), used to exclude pairs; Nominees may also come
+            // from a partial model and only nominate views.
             IReadOnlyList<SphereBound>? Spheres(OcclusionVersion version)
             {
                 Tick();
                 if (!version.FactsComplete || version.Base is not { } b || snapshot.Bases.GetValueOrDefault(b)?.Model is not { } mesh) return null;
-                var stored = shapes.Stored(mesh);
-                return shapes.ReadIncomplete(mesh) ? null : OcclCandidates.PlaceAll(stored, version);
+                return shapes.Place(mesh, version);
             }
+            IReadOnlyList<SphereBound>? Nominees(OcclusionVersion version)
+            {
+                Tick();
+                if (!version.FactsComplete || version.Base is not { } b || snapshot.Bases.GetValueOrDefault(b)?.Model is not { } mesh) return null;
+                return shapes.Nominate(mesh, version);
+            }
+            bool Partial(OcclusionVersion version)
+                => version.Base is { } b && snapshot.Bases.GetValueOrDefault(b)?.Model is { } mesh && shapes.Partial(mesh);
             var plans = new Dictionary<FormKey, OcclDirectedStationPlan>();
             if (OcclDirectedShortlist.Enabled)
             {
@@ -192,7 +225,11 @@ static class OcclDirectedSearch
                 planes = shortlist.Planes.ToList(); excludedBoundsPairs = shortlist.ExcludedPairs;
                 shortlistSeconds = indexing.Elapsed.TotalSeconds;
             }
-            checkpoint.Inventory(new(planes), cancel.Token);
+            var inventory = new OcclDirectedInventory(planes);
+            // The whole rebuilt worklist, not only the visited prefix, must be the saved one before any pair is copied.
+            if (saved?.Inventory is { } priorInventory && !inventory.SameWork(priorInventory, cancel.Token))
+                throw OcclContinuationRefused.Refusal();
+            checkpoint.Inventory(inventory, cancel.Token);
             total = planes.Sum(p => (long)p.Content.Count); // publish a known count only after the complete inventory
             var renderCells = renderer is null ? null : new OcclRenderCells(read.AllCells.Where(c => c.Worldspace is { } w && worlds.Contains(w)));
             var renderBatch = new OcclRenderBatch();
@@ -226,6 +263,8 @@ static class OcclDirectedSearch
             using var previousPairs = saved?.EnumeratePairs(cancel.Token).GetEnumerator();
             foreach (var work in OcclDirectedOrder.Enumerate(planes))
             {
+                // --stop-after-pairs: the search's own stop, requested as its timer requests it when the allowance ends
+                if (StopAfterPairs is { } stopAt && completed.Count >= stopAt && !cancel.IsCancellationRequested) { stopRequested = true; cancel.Cancel(); }
                 Tick();
                 if (saved is not null && work.Ordinal < saved.PairCount)
                 {
@@ -233,8 +272,23 @@ static class OcclDirectedSearch
                     var previous = previousPairs.Current;
                     if (previous.Id != work.Id || previous.Plane != work.Plane.Key.ToString() || previous.Content != work.Content.ToString())
                         throw new InvalidDataException("The checkpoint's pair inventory changed; start a new search.");
-                    completed.Add(previous); checkpoint.Pair(previous); savedPrefixCopied = completed.Count == saved.PairCount;
-                    Measure(previous); continue;
+                    completed.Add(previous); checkpoint.Pair(previous);
+                    // Saved measurements are restored and journalled at once, never left in the render batch: the
+                    // prefix counts as copied only when every old pair and every old measurement is in this checkpoint.
+                    if (renderer is not null && previous.Views.Any(v => saved.Measurements.ContainsKey(v.Id)))
+                        renderer.Measure([previous], renderCells!, snapshot, modelSources, checkpoint, saved, 0,
+                            cancel.Token, restoreOnly: true);
+                    if (completed.Count == saved.PairCount)
+                    {
+                        saved.RequireRestoredMeasurements(renderer is null ? null : renderer.HasMeasurement);
+                        savedPrefixCopied = true;
+                        // Old candidates without a measurement still go to the render batch.
+                        if (renderer is not null && completed.CandidateViews > renderer.Results.Count)
+                            foreach (var prior in saved.EnumeratePairs(cancel.Token)) Measure(prior);
+                    }
+                    AfterReplayedPairForTest?.Invoke(completed.Count, cancel);
+                    CancelKeyAfterReplayedPairForTest?.Invoke(completed.Count, CancelKey);
+                    continue;
                 }
                 OcclDirectedPairResult Result(string status, string? refusal = null, IReadOnlyList<OcclDirectedViewResult>? views = null)
                     => new(work.Ordinal, work.Id, work.Plane.Key.ToString(), work.Content.ToString(), status, refusal,
@@ -249,7 +303,9 @@ static class OcclDirectedSearch
                     if (!OcclusionPairIndex.MayOverlap(new(work.Content, work.Plane.Worldspace,
                         new(win.Position.X, win.Position.Y, win.Position.Z), spheres), region))
                         result = Result("excluded-bounds", "complete winning bounds outside all proposed station squares and content reach");
-                    else if (spheres is not { Count: > 0 }) result = Result("unassessed", OcclusionAttribution.ModelUnread);
+                    else if (Nominees(win) is not { Count: > 0 })
+                        result = Result("unassessed", win.Base is { } wb && snapshot.Bases.GetValueOrDefault(wb)?.Model is { } winMesh
+                            ? shapes.UnreadReason(winMesh) : OcclusionAttribution.ModelUnread);
                     else
                     {
                         if (!stationFacts.TryGetValue(plan.Plane, out var memo))
@@ -272,8 +328,8 @@ static class OcclDirectedSearch
                             stationFacts.Add(plan.Plane, memo);
                         }
                         var answer = OcclDirectedViews.Compose(work.Plane.Key, work.Content, plan.Worldspace.ToString(), plan.Cell,
-                            rule, snapshot.Chains, Spheres, (x, y) => { Tick(); return memo.Environment(x, y); },
-                            pose => { Tick(); return memo.Validate(pose); }, BaseGame);
+                            rule, snapshot.Chains, Nominees, (x, y) => { Tick(); return memo.Environment(x, y); },
+                            pose => { Tick(); return memo.Validate(pose); }, BaseGame, Partial);
                         var views = answer.Views.Select(v => View(v, targetMods)).ToArray();
                         string status = OcclDirectedProgress.Status(answer.FactsRefusal, views);
                         result = Result(status, answer.FactsRefusal, views);
@@ -292,14 +348,17 @@ static class OcclDirectedSearch
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
-            stop = userCancelled ? "cancelled" : memoryExceeded ? "memory allowance reached" : "time allowance reached";
+            stop = userCancelled ? "cancelled" : memoryExceeded ? "memory allowance reached"
+                : stopRequested ? RequestedStop(StopAfterPairs!.Value) : "time allowance reached";
             // Publishing a shorter continuation would replace the last accepted prefix with less work.
             // The controller keeps its previous accepted checkpoint when this segment cannot validate/copy it.
             if (!savedPrefixCopied)
             {
                 checkpoint.Invalidate(stop);
-                throw new IOException("The continuation stopped before its saved work was revalidated; keep the previous checkpoint and retry.");
+                throw new OcclContinuationStopped("The continuation stopped before its saved work was revalidated; keep the previous checkpoint and retry.",
+                    userCancelled ? OcclContinuationStopped.Cancelled : memoryExceeded ? OcclContinuationStopped.OutOfMemory : OcclContinuationOutOfTime.Sentence);
             }
+            if (stopRequested) checkpoint.Stopped(stop);
         }
         catch (Exception ex)
         { checkpoint.Invalidate(ex.Message); throw; }

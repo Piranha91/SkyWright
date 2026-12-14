@@ -147,8 +147,9 @@ static class OcclDirectedSelfTest
                 v.Disposition == OcclDirectedDisposition.StationRejected && v.Reason == rejection.ToString()), "no attribution before station proof");
         }
         var noFloor = Run(ground: env with { Floor = new(0, 0, FloorSource.None, NoFloorReason.NoSurface, false, 0) });
-        check("DV8 missing floor rejects every proposal", noFloor.Proposed == 12 && noFloor.Views.All(v =>
-            v.Disposition == OcclDirectedDisposition.CompositionRejected && v.Reason == StationRejection.FloorUnknown.ToString()), "no navmesh-as-floor fallback");
+        check("DV8 missing floor leaves every proposal unassessed", noFloor.Proposed == 12 && noFloor.Views.All(v =>
+            v.Disposition == OcclDirectedDisposition.StationUnassessed
+            && v.Reason == "no floor was found under the navmesh at this viewing place, so SkyWright cannot tell where a player would stand there"), "no navmesh-as-floor fallback");
         var water = StationRule.Classify(new DetectorModel.WaterTuple(true, false, null, 1000f, null, null, null, null),
             null, exterior: true, fromWorldspace: "world");
         var submerged = Run(ground: env with { Water = water });
@@ -169,6 +170,88 @@ static class OcclDirectedSelfTest
         var boxChains = new OcclusionChains();
         boxChains.Add(plane, P(primitive with { Kind = OcclusionPrimitiveKind.Box, Bounds = new(2000, 2000, 1000) })); boxChains.Add(content, c);
         check("DV12 Box search is bounded at twenty-four proposals", Run(input: boxChains).Proposed == 24, "two axes, not a world fill");
+        // Gaze order (O2-1). Plane: 2000 wide PortalBox at (0, 1000), face normal +Y; eyes on the -Y side
+        // (bearings 135, 180, 225) see through it to y = 2000. Expected gaze, worked by hand: the sphere nearest the
+        // eye in plan among those inside the shadow; with none inside (the +Y eyes), the plane centre.
+        var left = new SphereBound(new(-300, 2000, 0), 20); var right = new SphereBound(new(500, 2000, 0), 20);
+        var leftFirst = Run(shapes: _ => new[] { left, right });
+        var rightFirst = Run(shapes: _ => new[] { right, left });
+        Vector3 Expected(float? bearing) => bearing switch
+        {
+            135f => new(500, 2000, StationRule.EyeHeight),
+            180f or 225f => new(-300, 2000, StationRule.EyeHeight),
+            _ => new(0, 1000, StationRule.EyeHeight),
+        };
+        string Gazes(OcclDirectedPair pair) => string.Join(" ", pair.Views.Select(v => $"{v.Pose.RingBearingDeg}:{v.Pose.LookAt.X},{v.Pose.LookAt.Y}"));
+        check("DV13 gaze does not depend on the order the shapes are listed", leftFirst.Proposed == 12
+            && leftFirst.Views.All(v => v.Pose.LookAt == Expected(v.Pose.RingBearingDeg))
+            && rightFirst.Views.All(v => v.Pose.LookAt == Expected(v.Pose.RingBearingDeg))
+            && leftFirst.Views.Select(v => (v.Id, v.Pose.Eye, v.Pose.LookAt)).SequenceEqual(rightFirst.Views.Select(v => (v.Id, v.Pose.Eye, v.Pose.LookAt))),
+            $"listed left first: {Gazes(leftFirst)} | right first: {Gazes(rightFirst)}");
+        // A tie: plane moved to x = 4096, where the face-on (bearing 180) eye's x is exactly 4096 in float, so the
+        // spheres at x = 3796 and 4396 are exactly 300 away in plan; the tie goes to the smaller x, then the smaller y.
+        var tieChains = new OcclusionChains();
+        tieChains.Add(plane, P(primitive with { Position = new(4096, 1000, 0) })); tieChains.Add(content, c);
+        var tieLow = new SphereBound(new(3796, 2000, 0), 20); var tieHigh = new SphereBound(new(4396, 2000, 0), 20);
+        var lowFirst = Run(input: tieChains, shapes: _ => new[] { tieLow, tieHigh }).Views.Where(v => v.Pose.RingBearingDeg == 180f).ToArray();
+        var highFirst = Run(input: tieChains, shapes: _ => new[] { tieHigh, tieLow }).Views.Where(v => v.Pose.RingBearingDeg == 180f).ToArray();
+        var tieGaze = new Vector3(3796, 2000, StationRule.EyeHeight);
+        check("DV14 a tie in plan distance goes to (3796, 2000) in either order", lowFirst.Length == 2 && highFirst.Length == 2
+            && lowFirst.Concat(highFirst).All(v => v.Pose.Eye.X == 4096f && v.Pose.LookAt == tieGaze),
+            $"low first: {string.Join(" ", lowFirst.Select(v => v.Pose.LookAt))} | high first: {string.Join(" ", highFirst.Select(v => v.Pose.LookAt))}");
+        // Control: a caller that asks for no directed target keeps its gaze (the plane centre, or the gaze it gives).
+        var legacyGeometry = OcclDirectedViews.Geometry(plane, primitive, "world", "cell");
+        var legacyBounds = new[] { new ContentBound(content.ToString(), left), new ContentBound(content.ToString(), right) };
+        float[] legacyK = { 0.5f, 1f }, legacyLaterals = { 0f }, legacyBearings = { 0f, 45f, 135f, 180f, 225f, 315f };
+        var centred = StationRule.ComposeObserving(legacyGeometry, "legacy", (_, _) => env, legacyBounds,
+            kValues: legacyK, laterals: legacyLaterals, bearingsDeg: legacyBearings);
+        var given = StationRule.ComposeObserving(legacyGeometry, "legacy", (_, _) => env, legacyBounds,
+            kValues: legacyK, laterals: legacyLaterals, bearingsDeg: legacyBearings, gazeAt: new Vector2(123.25f, 4567.5f));
+        check("DV15 control: a caller without a directed target keeps its gaze", centred.Poses.Count == 12 && given.Poses.Count == 12
+            && centred.Poses.All(p => p.LookAt == new Vector3(0, 1000, StationRule.EyeHeight))
+            && given.Poses.All(p => p.LookAt == new Vector3(123.25f, 4567.5f, StationRule.EyeHeight)),
+            $"centred {string.Join(" ", centred.Poses.Select(p => p.LookAt).Distinct())}; given {string.Join(" ", given.Poses.Select(p => p.LookAt).Distinct())}");
+
+        // An instrument that could not answer is not a judged pair (O2-2). One eye, the face-on bearing 180 at k 0.5,
+        // is a candidate on dry ground (checked below); every other eye stands under water, an ordinary rejection.
+        string PairStatus(OcclDirectedPair pair) => OcclDirectedProgress.Status(pair.FactsRefusal,
+            pair.Views.Select(v => OcclDirectedSearch.View(v, new HashSet<string>())).ToArray());
+        var onlyEye = normal.Views.Single(v => v.Pose.RingBearingDeg == 180f && v.Pose.K == 0.5f);
+        var drowned = env with { Water = water };
+        foreach (var (name, unknownGround, sentence) in new[] {
+            ("DV16 unknown water", env with { Water = WaterResolution.NotTested },
+                "the water level at this viewing place could not be read, so SkyWright cannot tell whether a player would stand in water there"),
+            ("DV17 unknown floor", env with { Floor = new(0, 0, FloorSource.None, NoFloorReason.NoSurface, false, 0) },
+                "no floor was found under the navmesh at this viewing place, so SkyWright cannot tell where a player would stand there"),
+            ("DV18 no navmesh answer", env with { Answered = false },
+                "the navmesh gave no answer about a walkable spot at this viewing place, so SkyWright cannot tell whether a player can stand there") })
+        {
+            var pair = Run(environment: (x, y) => x == onlyEye.Pose.Eye.X && y == onlyEye.Pose.Eye.Y ? unknownGround : drowned);
+            var atEye = pair.Views.Single(v => v.Id == onlyEye.Id);
+            string status = PairStatus(pair);
+            check(name + " at the only admissible eye leaves the station and the pair unassessed",
+                onlyEye.Disposition == OcclDirectedDisposition.Candidate && pair.Proposed == 12
+                && atEye.Disposition == OcclDirectedDisposition.StationUnassessed && atEye.Reason == sentence
+                && pair.Views.Where(v => v.Id != onlyEye.Id).All(v => v.Disposition == OcclDirectedDisposition.CompositionRejected
+                    && v.Reason == StationRejection.StationUnderwater.ToString())
+                && status == "unassessed",
+                $"eye {atEye.Disposition} {atEye.Reason}; pair {status}");
+        }
+        // Control: no content in the shadow at an eye where the rule also refuses (a slightly tilted plane, which the
+        // rule refuses everywhere: a tilt of 0.01 rad gives a normal z of about 0.01, over the rule's 0.001) stays an
+        // ordinary rejection and the pair stays sampled.
+        var tilted = primitive with { Rotation = new(0.01f, 0, 0) };
+        var tiltedChains = new OcclusionChains(); tiltedChains.Add(plane, P(tilted)); tiltedChains.Add(content, c);
+        // The object is far behind the plane and 20000 units up: the -Y eyes look at it face-on through the plane,
+        // but it lies above the shadow (whose top at y = 5000 is below z = 7000 from these eyes).
+        var aside = Run(input: tiltedChains, shapes: _ => new[] { new SphereBound(new(0, 5000, 20000), 20) });
+        int refusedEmpty = aside.Views.Count(v => v.Reason == StationRejection.NoContentInShadow.ToString()
+            && rule.Shadow(tilted, v.Pose.Eye).Issue is not null);
+        string asideStatus = PairStatus(aside);
+        check("DV19 control: no content in the shadow where the rule refuses stays a sampled rejection",
+            refusedEmpty > 0 && aside.Views.All(v => v.Disposition == OcclDirectedDisposition.CompositionRejected)
+            && asideStatus == "sampled-without-witness",
+            $"{refusedEmpty} empty views the rule refuses; dispositions {string.Join(",", aside.Views.Select(v => v.Disposition).Distinct())}; reasons {string.Join(",", aside.Views.Select(v => v.Reason).Distinct())}; pair {asideStatus}");
 
         var worldKey = FormKey.Factory("000900:Graph.esm");
         var nearKey = FormKey.Factory("000901:Graph.esm");
@@ -223,6 +306,16 @@ static class OcclDirectedSelfTest
         var hasConnection = OcclDirectedViews.ValidateStation(atGround, connected, Reader(connected), true);
         check("DG10 supplied door path and physical ground validate the exact eye", hasConnection.Complete
             && hasConnection.Reason == StationRejection.None && hasConnection.Eye == atGround.Eye, hasConnection.Detail);
+        // The station proof reads the ground again, so it can be unknown where the composer's read was not (O2b-3).
+        // DG10's fixture, but the load order defines no cell at the eye's grid square, so its water cannot be read.
+        StationEnvironmentReader NoCellReader(RouteArea area) => new(
+            xy => area.MeshesNear(xy.X, xy.Y, 1), new() { [(0, 0)] = new() }, new() { [(0, 0)] = new float[33, 33] },
+            _ => null, _ => true, _ => null, _ => new WorldFacts(null, null), worldKey.ToString(), maxFields: 1);
+        var waterUnread = OcclDirectedViews.ValidateStation(atGround, connected, NoCellReader(connected), true);
+        check("DG15 water the station proof cannot read leaves the station unassessed", !waterUnread.Complete
+            && waterUnread.Reason == StationRejection.WaterUnknown
+            && waterUnread.Detail == "the water level at this viewing place could not be read, so SkyWright cannot tell whether a player would stand in water there",
+            $"complete {waterUnread.Complete}; {waterUnread.Reason}; {waterUnread.Detail}");
         bool surveyRefused = false;
         try { RouteStations.Sample(connected, (_, _, _) => throw new InvalidDataException("the survey started")); }
         catch (InvalidOperationException) { surveyRefused = true; }

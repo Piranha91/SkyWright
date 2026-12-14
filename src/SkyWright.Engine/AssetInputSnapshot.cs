@@ -71,6 +71,20 @@ public sealed class AssetInputSnapshot(AssetResolver assets)
         finally { BatchArchiveTablesRead += pass.TablesRead; }
     }
 
+    const string ChangedMark = "SkyWright.Engine.saved-asset-changed";
+    static IOException Differs(Identity expected)
+        => new($"The saved asset {expected.RelativePath} or its provider changed; start a new measurement.");
+    // every provider was read, and the winning one (when there is one) gave its bytes
+    static bool Whole(Identity identity) => !identity.ReadIncomplete && (identity.Source is null || identity.Sha256 is not null);
+
+    /// <summary>Whether <paramref name="error"/> is <see cref="Restore"/> refusing a saved asset that provably differs
+    /// today: the asset was read whole when it was saved and is read whole now, and the two readings are not the same
+    /// (other bytes, another winning provider, there now and not then, or gone). False for a saved or current reading
+    /// that could not be made whole, which proves nothing about a change. The message is not read.</summary>
+    public static bool SavedAssetChanged(Exception error) => error is IOException && error.Data.Contains(ChangedMark);
+
+    /// <summary>Takes saved identities as this snapshot's own once each is what the resolver gives today; an
+    /// <see cref="IOException"/> otherwise (see <see cref="SavedAssetChanged"/> for the one that is a proven change).</summary>
     public void Restore(IEnumerable<Identity> saved, CancellationToken cancel = default)
     {
         assets.RefreshIfStale();
@@ -80,8 +94,15 @@ public sealed class AssetInputSnapshot(AssetResolver assets)
             foreach (var expected in saved)
             {
                 cancel.ThrowIfCancellationRequested();
-                if (PathOf(expected.RelativePath) != expected.RelativePath || Current(expected.RelativePath, pass).Identity != expected)
-                    throw new IOException($"The saved asset {expected.RelativePath} or its provider changed; start a new measurement.");
+                if (PathOf(expected.RelativePath) != expected.RelativePath) throw Differs(expected);
+                var now = Current(expected.RelativePath, pass).Identity;
+                if (now != expected)
+                {
+                    var differs = Differs(expected);
+                    // proven only when both readings are whole: one that could not be read says nothing of a change
+                    if (Whole(expected) && Whole(now)) differs.Data[ChangedMark] = true;
+                    throw differs;
+                }
                 if (identities.TryGetValue(expected.RelativePath, out var old) && old != expected)
                     throw new IOException("The saved asset identities conflict; start a new measurement.");
                 if (!identities.ContainsKey(expected.RelativePath)) FirstRead?.Invoke(expected);

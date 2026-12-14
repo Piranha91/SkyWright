@@ -80,6 +80,65 @@ public sealed class OcclusionRowsTests
     }
 
     [Fact]
+    public void A_stop_while_listing_pairs_says_so_in_one_sentence()
+    {
+        using var f = new Fixture(); f.Report = f.Report with { Checkpoint = null, Witnesses = [], UnassessedViews = [], Artifacts = [],
+            Coverage = new(true, null, 0, 0, null, false, 0, 0, 0, 0, 0) }; f.Write();
+        var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Contains("Pairs: the search stopped while it was still listing which plane and object pairs to look at, so no pair has been looked at yet", lines);
+        Assert.DoesNotContain(lines, x => x.Contains("of  visited") || x.Contains(",  not attempted"));
+    }
+
+    [Fact]
+    public void Control_a_finished_inventory_keeps_its_pair_line()
+    {
+        using var f = new Fixture(); var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Contains("Pairs: 4 of 10 visited, 1 unassessed, 6 not attempted", lines);
+    }
+
+    static void SetReportField(string path, string name, long? value)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        node.Remove(name);
+        if (value is { } v) node[name] = v;
+        File.WriteAllText(path, node.ToJsonString());
+    }
+
+    [Fact]
+    public void Scope_lines_state_the_reach_and_the_pairs_it_left_out()
+    {
+        using var f = new Fixture(); SetReportField(f.Primary, "pairsBeyondReach", 37);
+        var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Contains("Scope limit: the search can leave out objects more than 6,144 units across the ground from a plane's viewing places; "
+            + "37 plane and object pairs were left out this way, and a hiding among them would not be found", lines);
+    }
+
+    [Fact]
+    public void Scope_lines_of_an_older_report_state_the_reach_without_a_count()
+    {
+        using var f = new Fixture(); SetReportField(f.Primary, "pairsBeyondReach", null);
+        var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Contains("Scope limit: the search can leave out objects more than 6,144 units across the ground from a plane's viewing places; "
+            + "a plane can hide such an object, and the search might not find it", lines);
+    }
+
+    [Fact]
+    public void Control_unassessed_views_group_by_the_probe_sentence()
+    {
+        // The three sentences are occlprobe's (OcclDirectedViews); the app prints what the report carries.
+        const string water = "the water level at this viewing place could not be read, so SkyWright cannot tell whether a player would stand in water there";
+        const string floor = "no floor was found under the navmesh at this viewing place, so SkyWright cannot tell where a player would stand there";
+        const string navmesh = "the navmesh gave no answer about a walkable spot at this viewing place, so SkyWright cannot tell whether a player can stand there";
+        using var f = new Fixture(); f.Report = f.Report with { UnassessedViews = [new("view-a", water, "geometry"),
+            new("view-b", floor, "geometry"), new("view-c", water, "geometry"), new("view-d", navmesh, "geometry")] }; f.Write();
+        var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Contains("Unassessed views: 2 — " + water, lines);
+        Assert.Contains("Unassessed views: 1 — " + floor, lines);
+        Assert.Contains("Unassessed views: 1 — " + navmesh, lines);
+        Assert.DoesNotContain(lines, x => x.Contains("NoNavmeshAnswer") || x.Contains("WaterUnknown") || x.Contains("FloorUnknown"));
+    }
+
+    [Fact]
     public void Finite_completion_keeps_the_held_limit()
     {
         using var f = new Fixture(); f.Report = f.Report with { SearchFinished = true, Stop = "finite search completed", Coverage = new(true, 10, 10, 1, 0, true, 2, 0, 2, 2, 1) }; f.Write();

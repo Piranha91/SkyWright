@@ -324,6 +324,18 @@ public static class Bundle
                     checkId: rec["checkId"], armId: rec["armId"], kind: "log", provenance: new PyDict { ["receiptId"] = rec["receiptId"] });
             }
         }
+        // a continued occlusion check that stopped with its earlier results kept: its ledger entry names the stopped
+        // attempt's own receipt, which is beside the kept one and so not among the receipts above. The bundle carries
+        // that ledger, so it carries the receipt it names (at the same path), and the attempt's log as any receipt's
+        foreach (var (k, e) in ledger.Entries)
+        {
+            if (OcclusionRun.StopReceipt(k, e) is not { } stopRel) continue;
+            string stopFile = PyPath.Join(run, stopRel);
+            CopyIn(stopFile, stopRel, checkId: Ev.G(e, "checkId"), armId: Ev.G(e, "armId"), kind: "stopped-receipt");
+            if (PyJson.LoadEvalFile(stopFile) is PyDict attempt && attempt.Get("log") is string stopLog && stopLog.Length > 0)
+                CopyIn(PyPath.Join(run, stopLog), $"logs/{PyPath.Name(stopLog)}", checkId: Ev.G(e, "checkId"), armId: Ev.G(e, "armId"),
+                    kind: "log", provenance: new PyDict { ["receiptId"] = attempt.Get("receiptId") });
+        }
         foreach (var d in decisions.Select(PyValue.Dict))
         {
             if (!PyValue.Truthy(d.Get("accepted"))) continue;
@@ -369,7 +381,11 @@ public static class Bundle
         Require("registry/check-registry.json");
         if (PyValue.Truthy(PyValue.Dict(plan["scope"]).Get("path"))) Require("scope/scope.json");
         foreach (var (k, e) in ledger.Entries)
+        {
             if (EvalStore.IsTerminalOk(Ev.G(e, "status"))) Require($"receipts/{k}.json");
+            // the receipt of a stopped continuation the ledger names: verify-bundle refuses a bundle without it
+            if (OcclusionRun.StopReceipt(k, e) is { } stopRel) Require(stopRel);
+        }
         foreach (var (_, recRaw) in receipts)
         {
             var rec = PyValue.Dict(recRaw);

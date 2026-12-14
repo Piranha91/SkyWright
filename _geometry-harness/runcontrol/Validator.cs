@@ -296,6 +296,10 @@ public sealed class Validator
                 rej.Add(Rejection("occlusion-exit", "the exit code does not match the occlusion search completion"));
         }
         bool legalPartial = occlusionReport is { SearchFinished: false } && exitCode == 3;
+        // a continued occlusion check that stopped before it had its earlier results back says so by its exit code: its
+        // program did not fail, so it is not run again on its own, and the earlier results stay the ones to continue from
+        bool stoppedKept = occlusion && OcclusionRun.StoppedKept(exitCode, produced);
+        object? stop = null;
 
         if (exitCode == 2 && refused && !produced && orderKind)
         {
@@ -310,6 +314,12 @@ public sealed class Validator
             if (failedExit) rej.Add(Rejection("exit-nonzero", $"exit code {exitCode}"));
         }
         else if (legalOmission || legalPartial) { }
+        else if (stoppedKept)
+            rej.Add(stop = Rejection("occlusion-stopped-kept", "the check stopped before it had its earlier results back; they are kept, and continuing the check picks them up"));
+        // a continued occlusion check that refuses its earlier results because they belong to other inputs says so by an
+        // exit code of its own: its program did not fail (so it is not run again on its own), and only a new search goes on
+        else if (occlusion && OcclusionRun.InputsChanged(exitCode, produced))
+            rej.Add(Rejection("occlusion-inputs-changed", "the load order, the mods or SkyWright itself changed since the check's earlier results, so it cannot go on from them; a new search is needed"));
         else if (failedExit)
             rej.Add(Rejection("exit-nonzero", $"exit code {exitCode}" + (omission != null ? $": {Ev.Str(omission["why"])}" : "")));
 
@@ -469,8 +479,13 @@ public sealed class Validator
         if (occlusionReport is not null)
         {
             validation["artifactOutputs"] = OcclusionRun.ArtifactOutputs(primary!, occlusionReport);
-            validation["occlusionPending"] = !occlusionReport.SearchFinished;
+            // a search with nowhere to look is ended: searching again finds the same, so nothing is kept to continue from,
+            // and the receipt says why its result is not a finished search (OcclusionRun.NowhereKey)
+            validation["occlusionPending"] = !occlusionReport.SearchFinished && !occlusionReport.NowhereToLook;
+            if (occlusionReport.NowhereToLook) validation[OcclusionRun.NowhereKey] = true;
         }
+        // the stop is the result's first reason: the executor keeps the earlier results as the check's own (Executor.Finish)
+        if (stop != null && ReferenceEquals(rej[0], stop)) validation[OcclusionRun.StoppedKey] = true;
         return validation;
     }
 

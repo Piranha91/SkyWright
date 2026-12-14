@@ -5013,6 +5013,7 @@ Modifiers (do not select a separate mode):
 - `--resume` — Continue a directed .work.jsonl checkpoint under identical configuration, scope, state, rule, camera policy and build; revalidate all consumed model providers and bytes first.
 - `--self-test` — Run the probe's known answers (plane recognition, mod labels, station files) and exit.
 - `--stations` — A viewprobe --stations file; its accepted stations are the standing places (repeatable; at least one).
+- `--stop-after-pairs` — A test aid, never for a real check: the directed search stops itself once N pairs are done, through the same stop as a spent allowance (same checkpoint, exit code and sentence), and records the stop as this request in its result and checkpoint.
 - `--target` — A selected plugin: a candidate is kept only when one of its two mods is a target's mod (repeatable; none lists every candidate).
 - `--world-read-cache` — Prepared world-read folder for recorded and directed modes, else SKYWRIGHT_WORLD_READ_CACHE or the shared default; cold preparation cost is included.
 

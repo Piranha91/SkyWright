@@ -87,8 +87,8 @@ public sealed class Ledger
                     ["receiptId"] = Ev.G(ev, "receiptId"), ["runId"] = Ev.G(ev, "runId"),
                     ["receiptPath"] = $"receipts/{k}.json", ["updatedUtc"] = Ev.G(ev, "t"),
                 };
-                if (ev is PyDict item && item.ContainsKey(OcclusionRun.ContinuationKey))
-                    PyValue.Dict(entries[k])[OcclusionRun.ContinuationKey] = Ev.G(ev, OcclusionRun.ContinuationKey);
+                foreach (string own in new[] { OcclusionRun.ContinuationKey, OcclusionRun.StoppedKey })
+                    if (ev is PyDict item && item.ContainsKey(own)) PyValue.Dict(entries[k])[own] = Ev.G(ev, own);
             }
         }
         foreach (var (k, e) in entries) PyValue.Dict(e).Update(ReceiptFacts(k, PyValue.Dict(e)));
@@ -162,7 +162,9 @@ public sealed class Ledger
             ["from"] = frm, ["to"] = to, ["cause"] = cause, ["receiptId"] = receiptId,
             ["detail"] = detail, ["nextAction"] = nextAction, ["runId"] = RunId,
         };
-        if (rec.ContainsKey(OcclusionRun.ContinuationKey)) journalEntry[OcclusionRun.ContinuationKey] = rec.Get(OcclusionRun.ContinuationKey);
+        // the continuation marker, and the stop of a continuation that kept its earlier results (never carried to a later status)
+        foreach (string own in new[] { OcclusionRun.ContinuationKey, OcclusionRun.StoppedKey })
+            if (rec.ContainsKey(own)) journalEntry[own] = rec.Get(own);
         string line = PyJson.Canonical(journalEntry) + "\n";
         // Python appends in text mode: "\n" becomes the platform's line end.
         if (Environment.NewLine != "\n") line = line.Replace("\n", Environment.NewLine);

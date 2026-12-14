@@ -30,6 +30,27 @@ sealed record OcclDirectedInventory(IReadOnlyList<OcclDirectedPlane> Planes)
         yield return ("inventory-end", new End(lists.Count, Planes.Count, OcclDirectedOrder.Quantum));
     }
 
+    /// <summary>The same planes, cells, partitions and content, in the same order.</summary>
+    internal bool SameWork(OcclDirectedInventory other, CancellationToken cancel)
+    {
+        if (Planes.Count != other.Planes.Count) return false;
+        var compared = new HashSet<(IReadOnlyList<FormKey>, IReadOnlyList<FormKey>)>();
+        for (int i = 0; i < Planes.Count; i++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var a = Planes[i]; var b = other.Planes[i];
+            if (a.Key != b.Key || a.Worldspace != b.Worldspace || a.Cell != b.Cell ||
+                a.KnownBoundsCount != b.KnownBoundsCount || a.Content.Count != b.Content.Count) return false;
+            if (!compared.Add((a.Content, b.Content))) continue; // shared population lists are compared once
+            for (int j = 0; j < a.Content.Count; j++)
+            {
+                if ((j & 4095) == 0) cancel.ThrowIfCancellationRequested();
+                if (a.Content[j] != b.Content[j]) return false;
+            }
+        }
+        return true;
+    }
+
     internal sealed class Builder
     {
         readonly List<List<FormKey>> lists = new();

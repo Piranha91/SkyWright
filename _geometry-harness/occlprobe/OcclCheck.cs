@@ -4,6 +4,48 @@ using HarnessShared;
 using SkyWright.Core;
 using SkyWright.Engine;
 
+/// <summary>A continuation whose time ran out before it could pick up its earlier results. The message is the whole
+/// line the modder reads; the earlier checkpoint stays the continuation.</summary>
+sealed class OcclContinuationOutOfTime() : IOException(Sentence)
+{
+    internal const string Sentence = "The time allowed ran out before the check could pick up its earlier results again; those results are kept, so run the check again or give it more time.";
+}
+
+/// <summary>A continuation that stopped inside the search before it had its earlier results back, or could not read
+/// them all back. <see cref="Sentence"/> is the whole line the modder reads; the message is the search's own record of
+/// the stop and is not printed. The earlier checkpoint is left as it was.</summary>
+sealed class OcclContinuationStopped(string message, string sentence) : IOException(message)
+{
+    internal string Sentence { get; } = sentence;
+    /// <summary>A stop (time, memory, the keyboard) ends with the code that says the earlier results are kept; results that
+    /// could not all be read back are a failure (exit 2), which the scan records as the check's own result in place of
+    /// the earlier one, so that sentence promises nothing about them and sends the modder to a new search.</summary>
+    internal int ExitCode => Sentence == NotAllReadBack ? 2 : OcclusionCheckReport.StoppedKeptExit;
+    internal const string OutOfMemory = "The check reached its memory limit before it could pick up its earlier results again; those results are kept, so run the check again.";
+    internal const string Cancelled = "The check was stopped before it could pick up its earlier results again; nothing was lost, so run the check again to continue.";
+    internal const string NotAllReadBack = "The check could not read back all of its earlier results, so it cannot go on from them; start a new search.";
+}
+
+/// <summary>A continuation refused because its earlier results belong to other inputs: their binding, the worklist
+/// rebuilt today, or a mesh or texture they were made from, is provably not the saved one. <see cref="Sentence"/> is the
+/// whole line the modder reads, and the refusal ends with an exit code of its own, which the controller reads. The
+/// exception stays its thrower's own (its type, and its message, which is a record and is not printed); the mark put on
+/// it tells <see cref="OcclCheck.Report"/>, which never reads the message. Earlier results that are damaged, or that
+/// could not be read, are not marked: nothing proves a change.</summary>
+static class OcclContinuationRefused
+{
+    internal const string Sentence = "The load order, the mods or SkyWright itself changed since this check's earlier results, so it cannot go on from them; start a new search.";
+    const string Mark = "occlprobe.continuation-refused";
+    internal static InvalidDataException Refusal() => Marked(new InvalidDataException(OcclDirectedCheckpoint.OtherInputs));
+    /// <summary>The same exception, marked as this refusal.</summary>
+    internal static T Marked<T>(T refusal) where T : Exception
+    {
+        refusal.Data[Mark] = true;
+        return refusal;
+    }
+    internal static bool Is(Exception ex) => ex.Data.Contains(Mark);
+}
+
 /// <summary>One selected-mod command and allowance. The directed search, pixel scorer and checkpoint
 /// remain their existing owners; this class supplies scope and projects their facts into the app contract.</summary>
 static class OcclCheck
@@ -13,6 +55,20 @@ static class OcclCheck
         using var stream = typeof(OcclCheck).Assembly.GetManifestResourceStream("occlprobe.held-rule.json")
             ?? throw new InvalidDataException("The packaged occlusion rule is missing; rebuild the probe.");
         using var bytes = new MemoryStream(); stream.CopyTo(bytes); return bytes.ToArray();
+    }
+
+    /// <summary>The one place a check or search that failed becomes the line the modder reads and the exit code.
+    /// <paramref name="what"/> names the command in the line for a fault in what it was given.</summary>
+    internal static int Report(string what, Func<int> run, TextWriter error)
+    {
+        try { return run(); }
+        // the inputs are not at fault in these two; a stop that kept the earlier results says so by its exit code
+        catch (OcclContinuationOutOfTime ex) { error.WriteLine("occlprobe: " + ex.Message); return OcclusionCheckReport.StoppedKeptExit; }
+        catch (OcclContinuationStopped ex) { error.WriteLine("occlprobe: " + ex.Sentence); return ex.ExitCode; }
+        // not a fault to correct and retry: the earlier results are of other inputs, said by an exit code of its own
+        catch (Exception ex) when (OcclContinuationRefused.Is(ex)) { error.WriteLine("occlprobe: " + OcclContinuationRefused.Sentence); return OcclusionCheckReport.InputsChangedExit; }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or InvalidOperationException or WorldReadException)
+        { error.WriteLine($"occlprobe: {what} failed; correct the inputs and retry: " + ex.Message); return 2; }
     }
 
     internal static int Write(ResolvedConfiguration cfg, string modsDir, AssetResolver assets, byte[] ruleBytes,
@@ -66,6 +122,9 @@ static class OcclCheck
         }
         else
         {
+            // A continuation that ran out of time before its scope was rebuilt has nothing to replace the previous
+            // checkpoint with; failing keeps that checkpoint as the continuation (exit 3 would let runcontrol move past it).
+            if (resume is not null && scope is null && !cancelled) throw new OcclContinuationOutOfTime();
             // Scope preparation is bounded too. An unconstructed worklist is unknown, never zero pairs.
             source?.Read.ConfirmUnchanged(); OcclAudit.ConfirmUnchanged(cfg);
             result = new(OcclusionCheckReport.CurrentSchema, "held", cfg.Identity("load-time", EnablePopulation.BaselineStateName),
@@ -141,12 +200,17 @@ static class OcclCheck
         }
         long? Count(string key) => c.GetProperty(key).ValueKind == JsonValueKind.Null ? null : c.GetProperty(key).GetInt64();
         int CountArray(string key) => c.GetProperty(key).ValueKind == JsonValueKind.Null ? 0 : c.GetProperty(key).GetArrayLength();
+        // Pairs the content reach left out: those the spatial inventory dropped and those dropped when visited.
+        // Unknown until the inventory has been listed, and in a search summary that does not carry the figure.
+        long? beyondReach = Count("potentialPairs") is null || !c.TryGetProperty("excludedBoundsPairs", out var listedOut)
+            || listedOut.ValueKind != JsonValueKind.Number ? null
+            : listedOut.GetInt64() + counts.GetValueOrDefault("excluded-bounds");
         return new(OcclusionCheckReport.CurrentSchema, "held", root.GetProperty("configuration").Deserialize<ConfigurationIdentity>()!,
             targets.ToArray(), OcclTargetScope.Policy, scopeLimits, root.GetProperty("stop").GetString()!, root.GetProperty("phase").GetString()!,
             finished, new(c.GetProperty("recordInventoryKnown").GetBoolean(), Count("potentialPairs"), c.GetProperty("completedPairs").GetInt64(),
                 c.GetProperty("counts").TryGetProperty("unassessed", out var unassessed) ? unassessed.GetInt64() : 0,
                 Count("notAttempted"), c.GetProperty("geometrySearchFinished").GetBoolean(), c.GetProperty("candidateViews").GetInt32(),
                 c.GetProperty("pendingViews").GetInt32(), measured.Length, CountArray("unknownRecords"), CountArray("missingDependencies")),
-            elapsed.Elapsed.TotalSeconds, artifacts.Single(a => a.Kind == "checkpoint").Path, witnesses, issues, artifacts);
+            elapsed.Elapsed.TotalSeconds, artifacts.Single(a => a.Kind == "checkpoint").Path, witnesses, issues, artifacts, beyondReach);
     }
 }

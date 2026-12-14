@@ -217,7 +217,7 @@ public sealed class Executor
         // the receipt's exit code stays null: a stopped child returned nothing; the launched process's own code goes in the detail
         string detail = StopSentence(res, what);
         if (res.LaunchedExitCodeUnsigned is { } own) detail += $" (the launched process itself had exited with code {own})";
-        Account(check, arm, "stopped(deadline)", "budget-exhausted", detail, part: part, runId: res.RunId, log: log);
+        Account(check, arm, "stopped(deadline)", "budget-exhausted", detail, part: part, runId: res.RunId, log: log, ownExit: res.LaunchedExitCodeUnsigned);
     }
 
     // ---- the common consumed block
@@ -316,11 +316,32 @@ public sealed class Executor
     // ---- the accounting receipts (no child runs)
 
     /// <summary>One (check, arm, part) accounted without a result: the receipt, kept when it states what the one on
-    /// disk states, and the ledger transition.</summary>
+    /// disk states, and the ledger transition. <paramref name="ownExit"/>: the exit code the stopped child's own program
+    /// had ended with, when it had ended.</summary>
     public void Account(PyDict check, PyDict arm, string status, string? cause, string detail, string? part = null,
-        string? runId = null, string? log = null, object? exitCode = null, PyDict? extra = null)
+        string? runId = null, string? log = null, object? exitCode = null, PyDict? extra = null, long? ownExit = null)
+        => Accounted(check, arm, status, cause, detail, part, runId, log, exitCode, extra, ownExit);
+
+    /// <summary>The same, giving the receipt back. A continued occlusion check (a resume's) that was stopped from outside
+    /// (the modder's Stop, the scan's time limit; before it started or while it ran) has earlier results that the stop
+    /// says nothing about: when they are still what they were and are today's, they stay the check's own, the stopped
+    /// attempt's receipt goes beside them and the entry names the stop (<see cref="KeepEarlier"/>); when their files are
+    /// damaged, nothing is kept and the record is that damage, in the continuation's own words; when they were made from
+    /// inputs that have changed since, nothing is kept and the record is that change. Nothing is kept either when the
+    /// child's own program had ended refusing them (<paramref name="ownExit"/>), or when there is no accepted earlier
+    /// result: the stop is then accounted as for any check.</summary>
+    PyDict Accounted(PyDict check, PyDict arm, string status, string? cause, string detail, string? part,
+        string? runId, string? log, object? exitCode, PyDict? extra, long? ownExit = null)
     {
         var adapter = PyValue.Dict(check["adapter"]);
+        PyDict? earlier = null;
+        if (Resume && OcclusionRun.Applies(check, adapter) && OcclusionRun.StoppedFromOutside(status) && !OcclusionRun.RefusedOtherInputs(check, adapter, ownExit))
+        {
+            (earlier, string? damage, string? changed) = OcclusionRun.Earlier(Run, Ledger.Key(check["checkId"], arm["armId"], part), Ledger.Entry(check["checkId"], arm["armId"], part));
+            if (damage != null) (status, cause, detail) = (OcclusionRun.Damaged, null, $"{damage} The stop itself: {detail}");
+            else if (changed != null)
+                (status, cause, detail) = (OcclusionRun.OtherInputs, OcclusionRun.OtherInputsCause, $"{OcclusionRun.ChangedSince(changed)}. The stop itself: {detail}");
+        }
         var rejections = cause != null ? new List<object?> { new PyDict { ["cause"] = cause, ["detail"] = detail } } : [];
         var validation = new PyDict { ["accepted"] = false, ["rejections"] = rejections };
         var result = new PyDict
@@ -333,13 +354,44 @@ public sealed class Executor
             extra = extra is null ? new PyDict() : new PyDict(extra);
             extra[OcclusionRun.ContinuationKey] = Ledger.Entry(check["checkId"], arm["armId"], part)?.Get(OcclusionRun.ContinuationKey);
         }
-        Receipts.WriteReceipt(Run, Plan, check, arm, part, adapter, null, runId, ParentRunId, null, EvalStore.UtcNow(), exitCode,
+        string ended = EvalStore.UtcNow();
+        if (earlier != null)
+        {
+            Directory.CreateDirectory(PyPath.Join(Run, OcclusionRun.StoppedFolder));
+            var attempt = Receipts.WriteReceipt(Run, Plan, check, arm, part, adapter, null, runId, ParentRunId, null, ended, exitCode,
+                [], log, ConsumedFor(arm, adapter), validation, result, extra, folder: OcclusionRun.StoppedFolder);
+            KeepEarlier(check, arm, part, earlier, attempt, cause, detail, ended);
+            return attempt;
+        }
+        var receipt = Receipts.WriteReceipt(Run, Plan, check, arm, part, adapter, null, runId, ParentRunId, null, ended, exitCode,
             [], log, ConsumedFor(arm, adapter), validation, result, extra, keepSame: true);
         bool stopped = status == "stopped(deadline)", uncontained = status == "blocked(uncontained)";
         Ledger.Transition(Ev.Str(check["checkId"]), Ev.Str(arm["armId"]), part, status, cause: cause, rejections: rejections,
             detail: stopped || uncontained ? detail : null,
             nextAction: stopped ? "`resume --run RUN` re-runs it under a fresh deadline"
                 : uncontained ? "`resume --run RUN` re-runs it; it never ran" : null);
+        return receipt;
+    }
+
+    /// <summary>A continued occlusion check that ended without a result of its own while its earlier results are still
+    /// what they were: the entry goes back to that earlier result (its receipt stays where it is) with the stop named,
+    /// by its cause and by the stopped attempt's own receipt, which is beside (<see cref="OcclusionRun.StoppedFolder"/>).
+    /// The results are still shown and can be continued again.</summary>
+    void KeepEarlier(PyDict check, PyDict arm, string? part, PyDict earlier, PyDict attempt, object? cause, string detail, string? endedIso)
+    {
+        string key = Ledger.Key(check["checkId"], arm["armId"], part);
+        Ledger.Transition(Ev.Str(check["checkId"]), Ev.Str(arm["armId"]), part, "reused",
+            receiptId: Ev.Str(earlier["receiptId"]), detector: Ev.OrEmpty(earlier.Get("result")).Get("detector") as string,
+            detail: detail, nextAction: "continue this check to search further from its earlier results",
+            extra: new PyDict
+            {
+                ["reusedFromRunId"] = earlier.Get("runId"), [OcclusionRun.ContinuationKey] = earlier.Get(OcclusionRun.ContinuationKey),
+                [OcclusionRun.StoppedKey] = new PyDict
+                {
+                    ["cause"] = cause, ["exitCode"] = attempt.Get("exitCode"), ["runId"] = attempt.Get("runId"),
+                    ["endedUtc"] = endedIso, ["log"] = attempt.Get("log"), ["receipt"] = $"{OcclusionRun.StoppedFolder}/{key}.json",
+                },
+            });
     }
 
     // ---- one child
@@ -379,6 +431,14 @@ public sealed class Executor
         bool StoppedNow(ChildResult r)
         {
             if (!string.IsNullOrEmpty(r.Stopped) || r.ExitCode == 0 || !StopMarks.Take(cid)) return false;
+            // a continued occlusion check whose program had itself ended refusing its earlier results (they were made
+            // from other inputs): that answer is its record, by the validator as without a Stop, and nothing is kept;
+            // the mark is used up
+            if (OcclusionRun.RefusedOtherInputs(check, adapter, r.ExitCodeUnsigned))
+            {
+                Console.Out.WriteLine($"   {what} was stopped by you after it had refused its earlier results; that refusal is recorded");
+                return false;
+            }
             Console.Out.WriteLine($"   {what} was stopped by you while it ran; it is not run again");
             // a rejection, not stopped(…): the evaluate stage would take a stopped row for a budget stop to resume
             Account(check, arm, "rejected(stopped-by-you)", "stopped-by-you", $"{what} was stopped by you in SkyWright while it ran (exit {r.ExitCode}); nothing it wrote is used",
@@ -392,7 +452,15 @@ public sealed class Executor
             () => FailedByExit(Validator.Validate(check, arm, part, adapter, res.ExitCodeUnsigned, Ev.Exists(log) ? Ev.ReadText(log) : "",
                 Ev.Eq(PyValue.Truthy(adapter.Get("output")) ? adapter["output"] : "conflict-file", "text") && Ev.Exists(log) ? [log, .. outputs] : outputs,
                 pre, started, remember: false)),
-            () => { startedIso = EvalStore.UtcNow(); started = (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds; });
+            () =>
+            {
+                startedIso = EvalStore.UtcNow(); started = (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds;
+                // an occlusion check makes its files as new ones, so its run on its own gets a place of its own (the job
+                // runs this same command line): the failed run's files stay, and are not in its way
+                if (!OcclusionRun.Applies(check, adapter)) return;
+                OcclusionRun.OwnSegment(argv, outputs);
+                foreach (string p in outputs) pre.TryAdd(p, Hashing.Sha256FileOrNull(p));
+            });
         if (StoppedNow(res)) return null;   // stopped during its run on its own
         if (!string.IsNullOrEmpty(res.Stopped))
         {
@@ -484,13 +552,38 @@ public sealed class Executor
             extra[OcclusionRun.ContinuationKey] = PyValue.Truthy(v["accepted"])
                 ? PyValue.Truthy(v.Get("occlusionPending")) ? OcclusionRun.Marker(Run, outputs.First()) : null
                 : Ledger.Entry(check["checkId"], arm["armId"], part)?.Get(OcclusionRun.ContinuationKey);
+            if (PyValue.Truthy(v["accepted"]) && PyValue.Truthy(v.Get(OcclusionRun.NowhereKey))) extra[OcclusionRun.NowhereKey] = true;
         }
+        var first = rej.Count > 0 ? PyValue.Dict(rej[0]) : null;
+        // a continued occlusion check that stopped before it had its earlier results back wrote nothing, and those results
+        // are still the check's own: their receipt stays where it is, this run's receipt goes beside it, and the entry goes
+        // back to the earlier result with the stop named, so the results are still shown and can be continued again
+        // (KeepEarlier). Only results whose files are still what they were, and that are today's, are kept: over damaged
+        // ones the record is that damage, as it is when a continuation cannot be launched from them, and over ones made
+        // from inputs that have changed since, the record is that change.
+        PyDict? earlier = null;
+        if (occlusion && first != null && PyValue.Truthy(v.Get(OcclusionRun.StoppedKey)))
+        {
+            (earlier, string? damage, string? changed) = OcclusionRun.Earlier(Run, Ledger.Key(check["checkId"], arm["armId"], part), Ledger.Entry(check["checkId"], arm["armId"], part));
+            if (damage != null)
+                return Accounted(check, arm, OcclusionRun.Damaged, null, $"{damage} The stop itself: {Ev.Str(first["detail"])}", part,
+                    res?.RunId, log, res?.ExitCodeUnsigned, null);
+            if (changed != null)
+                return Accounted(check, arm, OcclusionRun.OtherInputs, OcclusionRun.OtherInputsCause,
+                    $"{OcclusionRun.ChangedSince(changed)}. The check had stopped itself before it had them back.", part,
+                    res?.RunId, log, res?.ExitCodeUnsigned, null);
+        }
+        if (earlier != null) Directory.CreateDirectory(PyPath.Join(Run, OcclusionRun.StoppedFolder));
         var receipt = Receipts.WriteReceipt(Run, Plan, check, arm, part, adapter, argv, res?.RunId, ParentRunId, startedIso, endedIso,
             res?.ExitCodeUnsigned, outputs, log,
             ConsumedFor(arm, adapter, baseEmit: baseEmit, identity: v.Get("identity") as PyDict, inputs: inputs, programs: Bind(roles),
                 tool: launches ? PlanIdentity.ToolRecord(ProbeHarness, Ev.Str(adapter["exe"])) : null),
-            v, result, extra);
-        var first = rej.Count > 0 ? PyValue.Dict(rej[0]) : null;
+            v, result, extra, folder: earlier != null ? OcclusionRun.StoppedFolder : "receipts");
+        if (earlier != null)
+        {
+            KeepEarlier(check, arm, part, earlier, receipt, first!["cause"], Ev.Str(first["detail"]), endedIso);
+            return receipt;
+        }
         var carried = new PyDict { ["derivedFrom"] = extra?.Get("derivedFrom") };
         if (occlusion) carried[OcclusionRun.ContinuationKey] = extra?.Get(OcclusionRun.ContinuationKey);
         Ledger.Transition(Ev.Str(check["checkId"]), Ev.Str(arm["armId"]), part, status,

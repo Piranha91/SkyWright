@@ -26,6 +26,7 @@ sealed class OcclDirectedRenderer
     readonly Dictionary<string, OcclMeasuredView> results = new(StringComparer.Ordinal);
     readonly List<ChildResult> children = new();
     int serial;
+    internal bool HasMeasurement(string viewId) => results.TryGetValue(viewId, out var view) && view.Reused;
     internal IReadOnlyCollection<OcclMeasuredView> Results => results.Values;
     internal string Identity { get; }
     internal double? FirstVisibleSeconds { get; private set; }
@@ -87,13 +88,14 @@ sealed class OcclDirectedRenderer
 
     internal void Measure(IReadOnlyList<OcclDirectedPairResult> pairs, OcclRenderCells cells, OcclusionSnapshot snapshot,
         OcclModelSources models, OcclDirectedCheckpoint checkpoint, OcclDirectedCheckpoint.Saved? saved,
-        double deadline, CancellationToken cancellation)
+        double deadline, CancellationToken cancellation, bool restoreOnly = false)
     {
         var plans = new Dictionary<string, OcclRenderPlan>(StringComparer.Ordinal);
         var owners = new Dictionary<string, (OcclDirectedPairResult Pair, OcclRenderExpected Expected, byte[] Selection)>(StringComparer.Ordinal);
         foreach (var pair in pairs)
         {
-            var candidates = pair.Views.Where(v => v.Disposition == "Candidate" && !results.ContainsKey(v.Id)).ToArray();
+            var candidates = pair.Views.Where(v => v.Disposition == "Candidate" && !results.ContainsKey(v.Id)
+                && (!restoreOnly || saved!.Measurements.ContainsKey(v.Id))).ToArray();
             if (candidates.Length == 0) continue;
             var primitive = snapshot.Chains.Version(FormKey.Factory(pair.Plane), null)?.Primitive
                 ?? throw new InvalidDataException("The completed candidate lost its plane geometry; start a new search.");
@@ -129,7 +131,7 @@ sealed class OcclDirectedRenderer
         foreach (var plan in plans.Values.ToArray())
             if (saved?.Measurements.GetValueOrDefault(plan.ViewId) is { } prior)
             { Import(plan, prior.ReportPath, prior.ReportSha256, reused: true); plans.Remove(plan.ViewId); }
-        if (plans.Count == 0 || cancellation.IsCancellationRequested || ChildRunner.Now() >= deadline) return;
+        if (restoreOnly || plans.Count == 0 || cancellation.IsCancellationRequested || ChildRunner.Now() >= deadline) return;
         string batchId = "batch-" + (serial++).ToString(System.Globalization.CultureInfo.InvariantCulture);
         string batch = Path.Combine(folder, batchId);
         Directory.CreateDirectory(batch);

@@ -101,6 +101,26 @@ public sealed class AssetInputSnapshotTests : IDisposable
     }
 
     [Fact]
+    public void A_refused_restore_says_whether_a_change_is_proven()
+    {
+        string cutout = Put(Data, "textures/cutout.dds", 1), held = Put(Data, "textures/held.dds", 1);
+        using var resolver = Resolver(); var first = new AssetInputSnapshot(resolver);
+        var changed = first.Read("textures/cutout.dds").Identity; var locked = first.Read("textures/held.dds").Identity;
+        var added = first.Read("textures/added.dds").Identity;
+        bool Proven(AssetInputSnapshot.Identity saved)
+            => AssetInputSnapshot.SavedAssetChanged(Assert.Throws<IOException>(() => new AssetInputSnapshot(resolver).Restore(new[] { saved })));
+        // nothing proves a change: the saved reading was not whole, or the saved path is not the resolver's own spelling
+        Assert.False(Proven(changed with { ReadIncomplete = true }));
+        Assert.False(Proven(changed with { RelativePath = "TEXTURES\\cutout.dds" }));
+        // nor when today's reading cannot be made (another program holds the file)
+        using (new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.None)) Assert.False(Proven(locked));
+        // proven: other bytes; there now and not then
+        File.WriteAllBytes(cutout, new byte[] { 2 }); Assert.True(Proven(changed));
+        Put(Data, "textures/added.dds", 1); Assert.True(Proven(added));
+        Assert.False(AssetInputSnapshot.SavedAssetChanged(new IOException("another fault")));
+    }
+
+    [Fact]
     public void Batched_verification_reads_each_archive_table_once_and_opens_it_afresh_next_pass()
     {
         string archive = Path.Combine(Data, "Inputs.bsa");

@@ -308,10 +308,12 @@ public static class StationRule
     public static StationYield ComposeObserving(
         PrimitiveGeometry p, string setup, Func<float, float, StationEnvironment> environment,
         IReadOnlyList<ContentBound> content, float[]? kValues = null, float[]? laterals = null,
-        float[]? bearingsDeg = null, float fovDeg = DefaultFovDeg, Vector2? gazeAt = null)
+        float[]? bearingsDeg = null, float fovDeg = DefaultFovDeg, Vector2? gazeAt = null, bool directedTarget = false)
     {
         // Directed search may look toward the target's XY, still level at the physical-floor eye height.
-        // The absent option preserves the original primitive-centred observing camera exactly.
+        // With directedTarget it looks at the nearest content sphere in the shadow (in plan, ties by coordinate),
+        // so the order the shapes are listed in cannot change the view. Without it the gaze is gazeAt or the
+        // primitive's centre, exactly as before.
         if (gazeAt is { } aim && (!float.IsFinite(aim.X) || !float.IsFinite(aim.Y)))
             throw new ArgumentException("The observing gaze is not finite; supply a finite target XY.", nameof(gazeAt));
         var y = new StationYield { Primitive = p.Key, Setup = setup };
@@ -356,7 +358,11 @@ public static class StationRule
                         var env = environment(x, yy);
                         var (floorKnown, floorZ, eyeZ) = CheckGround(env, reasons);
                         var eye = new Vector3(x, yy, eyeZ);
-                        var lookAt = new Vector3(gazeAt?.X ?? c.X, gazeAt?.Y ?? c.Y, eyeZ);
+                        var shadow = floorKnown ? ShadowOf(p, eye) : null;
+                        var shadowKeys = new List<string>();
+                        var target = shadow is null ? gazeAt : ClassifyContent(content, shadow, eye,
+                            shadowKeys, directedTarget) ?? gazeAt;
+                        var lookAt = new Vector3(target?.X ?? c.X, target?.Y ?? c.Y, eyeZ);
 
                         // EyeOutsidePlaneExtent is NOT tested in this mode (see the summary).
                         if (floorKnown && EyeInside(p, eye)) reasons.Add(StationRejection.EyeInsidePrimitive);
@@ -383,12 +389,8 @@ public static class StationRule
                         {
                             inFrame = NearFaceInFrame(p, eye, lookAt, fovDeg);
                             if (!inFrame) reasons.Add(StationRejection.ShadowOutOfFrame);
-                            var shadow = ShadowOf(p, eye);
                             shadowBuilt = shadow is not null;
-                            keys = new List<string>();
-                            if (shadow is not null)
-                                foreach (var cb in content)
-                                    if (shadow.Classify(cb.Bound) == ShadowRelation.Inside) keys.Add(cb.Key);
+                            keys = shadowKeys;
                             inShadow = keys.Count;
                             if (keys.Count == 0) reasons.Add(StationRejection.NoContentInShadow);
                         }
@@ -491,6 +493,31 @@ public static class StationRule
     public static ConvexShadow? ShadowOf(PrimitiveGeometry p, Vector3 eye)
         => p.Kind == PrimitiveKind.Box ? ConvexShadow.FromBox(Corners(p), eye)
                                        : ConvexShadow.FromRectangle(MidQuad(p), eye);
+
+    // Collects the keys of the content inside the shadow. With chooseTarget, also returns the XY of the
+    // inside sphere nearest the eye in plan; a tie goes to the smaller x, then the smaller y, so the
+    // answer does not depend on the order the content is listed in. One level gaze per station keeps
+    // the search finite.
+    static Vector2? ClassifyContent(IReadOnlyList<ContentBound> content, ConvexShadow shadow, Vector3 eye,
+        List<string> keys, bool chooseTarget)
+    {
+        Vector3? best = null;
+        double distance = double.PositiveInfinity;
+        foreach (var entry in content)
+        {
+            if (shadow.Classify(entry.Bound) != ShadowRelation.Inside) continue;
+            keys.Add(entry.Key);
+            if (!chooseTarget) continue;
+            var c = entry.Bound.Center;
+            double dx = (double)c.X - eye.X, dy = (double)c.Y - eye.Y;
+            double d = dx * dx + dy * dy;
+            if (d == 0 || d > distance || d == distance && best is { } other &&
+                (c.X > other.X || c.X == other.X && c.Y >= other.Y)) continue;
+            best = c;
+            distance = d;
+        }
+        return best is { } at ? new Vector2(at.X, at.Y) : null;
+    }
 
     static readonly int[][] BoxFaceRings =
     {

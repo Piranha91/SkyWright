@@ -51,10 +51,21 @@ an explicit deletion still establishes absence. A deleted enable parent cannot i
 `--audit-records keys.txt` exports only the bounded record/parent chains and needs no rule or models. Both audit modes
 share the same record reader. `--self-test` checks parsing and refusals without game data; engine tests own the rule.
 
-The directed-view provider uses policy `occlusion-directed-observing/1`: k = [0.5, 1], lateral = [0], and bearings =
+The directed-view provider uses policy `occlusion-directed-observing/5`: k = [0.5, 1], lateral = [0], and bearings =
 [0, 45, 135, 180, 225, 315] degrees. That gives twelve PortalBox or twenty-four Box proposals per pair. The existing
-observing composer supplies physical floor, water, eye height and level gaze; the optional target XY changes where
-the camera looks while preserving its height. Each proposal keeps a stable id and its composition, station or
+observing composer supplies physical floor, water, eye height and level gaze; the target XY changes where
+the camera looks while preserving its height. At each eye the camera looks at the content shape inside the plane's
+shadow that is nearest in plan (a tie goes to the smaller x, then the smaller y), so the order the model lists its
+shapes in cannot change a view; with none inside, a one-shape content keeps that shape as its target and a
+many-shape content looks at the plane's centre. Policy `/1` aimed at the first listed shape; its checkpoints refuse.
+The subjects are the model's drawn shapes: a hidden shape is not one, nor is a shape named `EditorMarker` (the shared
+`ShapeDrawing` rule; policy `/3` kept it), and an effect-shader shape is. A model read only in
+part (a shape block the reader did not enumerate, or any shape posed at run time) cannot prove that nothing is hidden:
+its pair is unassessed with the reason "the mesh could not be read completely, so SkyWright cannot tell whether a plane
+hides part of it; look at the object in the game to check". Its drawn rigid shapes with a stored sphere still nominate views, and a view keeps its witness, but
+an eye whose verdict rests on one of its versions being outside a shadow cannot tell (policy `/5`; `/3` and `/4` made
+no views for it). Policy `/2` took every listed shape, hidden or posed, at its stored sphere; its checkpoints refuse.
+Each proposal keeps a stable id and its composition, station or
 attribution outcome. A finite search without a witness is not evidence that every possible view is clear.
 
 `--directed request.json --occlusion-rule rule.json --out result.json` connects this provider to live prepared inputs.
@@ -83,9 +94,21 @@ of prior pairs or cache history; an unproved connection remains unassessed. No r
 
 The default `--allowance-seconds 120` includes setup. Cancellation and the 6 GiB process-memory allowance are cooperative:
 an in-flight decode or cold prepared read may finish before stopping. Mandatory final plugin/provider/byte verification
-also contributes to the reported total. Exit 3 means partial work; exit 130 means a handled user cancellation. A finite
+also contributes to the reported total. Exit 3 means partial work; exit 130 means a handled user cancellation; exit 4
+means a continued check stopped (time, memory, a stop from the keyboard) before it had its earlier results back, wrote no
+result and left those results as they were, to be continued again; exit 6 means a continued check refused its earlier
+results because they belong to other inputs (the load order, the mods or SkyWright itself changed since they were made,
+which includes a mesh they were made from that provably differs now: other bytes, another winning mod, added or removed),
+wrote no result, and needs a new search; earlier results that are damaged or cannot all be read back (the check cannot go
+on from them, and says to start a new search), or a mesh that cannot be read, stay exit 2. A finite
 completed geometry search exits 0 even when individual pairs remain unassessed; the coverage block preserves those cases.
 None of these statuses establishes general game visibility or an exhaustive negative.
+
+`--stop-after-pairs N` is a test aid, never an option for a real check. With `--check` or `--directed`, the search stops itself
+once N pairs are done (pairs copied from earlier results count), through the same stop as a spent allowance: the same
+checkpoint, exit code (3 for a first search; 4 for a continuation stopped before its earlier pairs are all copied) and
+sentence. The result's `stop` and a `stopped` event in the checkpoint name the request, so such a result never reads as an
+allowance that ran out. It makes a stop with saved work repeatable on a small fixture (runcontrol's real-occlprobe cases).
 
 Add `--measure-directed` to measure proven candidates during the search, under the same allowance. This emits
 `occlprobe/directed-measured/1`: selected subjects receive isolated draws against the unchanged full renderer blocker
