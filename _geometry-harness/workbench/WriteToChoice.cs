@@ -30,5 +30,5 @@ internal sealed class WriteToChoice
 
     /// <summary>The one sentence said when the choice went back to a new patch.</summary>
     internal static string Reset(string plugin) =>
-        $"The staged objects changed. Write to is back to a new patch. Select {plugin} again to update it directly.";
+        $"Staged objects changed — writing to a new patch unless you reselect {plugin}.";
 }

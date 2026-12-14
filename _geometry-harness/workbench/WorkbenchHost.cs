@@ -2858,10 +2858,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (_nudgeKey is null && _batchLabel is { } bl)
             return NudgeRunning is { IsCompleted: false }
                 ? $"stopping the nudge of {bl}: nothing is staged."
-                : $"Stopping the checks for {bl}. The moves stay staged.";
+                : $"Stopping checks for {bl} and keeping the staged moves.";
         return NudgeRunning is { IsCompleted: false }
             ? $"stopping the nudge of {_nudgeKey}: nothing is staged."
-            : $"Stopping the check for {_nudgeKey}. The move stays staged.";
+            : $"Stopping the check for {_nudgeKey} and keeping the staged move.";
     }
 
     Task<string> IWorkbenchScene.NudgeAsync(FormKey key) => NudgeAsync(key);
@@ -2889,13 +2889,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _nudgeStop?.Cancel();
             await oldProof;
         }
-        if (NudgeRunning is { IsCompleted: false }) throw new InvalidOperationException($"a nudge of {_nudgeKey} is already running; wait for it or abort it.");
-        if (NudgeProving is { IsCompleted: false }) throw new InvalidOperationException($"SkyWright is checking the move for {_nudgeKey}. Wait for the result or choose Stop nudge check.");
-        if (_trials?.Running is { IsCompleted: false }) throw new InvalidOperationException("A search for a clear position is running. Wait for it to finish before nudging.");
+        if (NudgeRunning is { IsCompleted: false }) throw new InvalidOperationException($"Wait for Nudge to finish searching for {_nudgeKey} or choose Abort nudge.");
+        if (NudgeProving is { IsCompleted: false }) throw new InvalidOperationException($"Wait for the move check on {_nudgeKey} or choose Stop nudge check.");
+        if (_trials?.Running is { IsCompleted: false }) throw new InvalidOperationException("Wait for the current position search to finish before nudging.");
         if (!_session.IsDrawn(key)) throw new InvalidOperationException($"{key} is not a drawn reference in this scene; select one the window shows.");
         var open = Shell.CurrentRow ?? throw new InvalidOperationException("a nudge clears the open conflict, and none is open; open one from the Conflicts tab.");
         if (open.Row.CheckId != "geometry.object-overlap")
-            throw new InvalidOperationException("Nudge works on overlapping objects. Open an overlap or move the object by hand.");
+            throw new InvalidOperationException("Open an overlap to use Nudge, or move the object by hand.");
         var otherKey = string.Equals(open.Row.RefKey, key.ToString(), StringComparison.OrdinalIgnoreCase) ? open.Row.OtherKey
                      : string.Equals(open.Row.OtherKey, key.ToString(), StringComparison.OrdinalIgnoreCase) ? open.Row.RefKey : null;
         if (otherKey is null || !FormKey.TryFactory(otherKey, out var ok))
@@ -2903,12 +2903,12 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (NudgeRule.Press(_session, key, again) is { Refusal: { } oneFix }) throw new InvalidOperationException(oneFix);   // before any read
         var b = Shell.Bundle ?? throw new InvalidOperationException("Open the scan results before checking a move.");
         if (Recheck.ContactArm(b.Dir, b.Arm, new[] { key.ToString() }).Why is not null)
-            throw new InvalidOperationException("Run a scan with Floating or sunken objects selected so Nudge can check what supports the object. You can also move it by hand.");
+            throw new InvalidOperationException("Run the Floating or sunken objects check before using Nudge.");
         if (((IWorkbenchScene)this).Trials is not { } trials || trials.WorkFolder is null)
-            throw new InvalidOperationException("In Settings, choose a Scan work folder outside the mod manager instance and game folders. Nudge stores temporary patches there.");
+            throw new InvalidOperationException("In Settings, choose a Scan work folder outside the MO2 instance and game folders.");
         var harness = Shell.Launcher.Engine.HarnessDir();
         var probeExe = HarnessShared.CheckoutLayout.ProgramExe(harness, "overlapprobe");
-        if (!File.Exists(probeExe)) throw new InvalidOperationException("The Overlapping objects check is missing. Restore your SkyWright installation to use Nudge.");
+        if (!File.Exists(probeExe)) throw new InvalidOperationException("Reinstall SkyWright to restore the missing Overlapping objects check.");
         var src = ((IWorkbenchScene)this).ContextSource ?? throw new InvalidOperationException("this scene has no write target to read what depends on the object from; open it from the launcher's profile.");
         if (await src.MismatchAsync(key) is { } why) throw new InvalidOperationException(why);
         var (action, refusal, note) = NudgeRule.Gate(_session, key, await DisableRule.ReadAsync(src, key), NudgeKinds.Load(NudgeKinds.DefaultPath()), again);
@@ -2984,23 +2984,23 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             NudgeProved r;
             try { r = await proof; }
-            catch (Exception ex) { r = new NudgeProved(key, _session.Current(key), false, "not checked", "", "the proof of the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message); }
+            catch (Exception ex) { r = new NudgeProved(key, _session.Current(key), false, "not checked", "", "Could not check the move: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message); }
             if (!_alive) return "The scene closed before the move check finished.";
             string said = _window!.Dispatcher.Invoke(() =>
             {
                 if (proofGeneration != scopes.Generation)
                 {
                     _session.ProofEnded(key);
-                    return "The load order changed during the check. Choose Nudge to check the staged move again.";
+                    return "Run Nudge again because the load order changed.";
                 }
                 if (!context.SequenceEqual(NudgeChoices.Context(_session, key)))
                 {
                     _session.ProofEnded(key);
-                    return "Nearby staged edits changed during the check. Choose Nudge to check this move again.";
+                    return "Run Nudge again because nearby edits changed.";
                 }
                 if (r.Note.Length == 0) { _session.ProofEnded(key); return r.Banner; }
                 return _session.UpdateNudge(key, r.Pose, r.Note, proofEdit) ? r.Banner
-                    : $"The move for {name ?? key.ToString()} changed or was undone during the check. The result no longer applies.";
+                    : $"Check result discarded because the move for {name ?? key.ToString()} changed or was undone.";
             });
             Say(FormattableString.Invariant($"NUDGE PROOF of {key} ended {pressed.Elapsed.TotalSeconds:0.0} s after the press: {r.Word}"));
             Show(said);
@@ -3013,7 +3013,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _window?.Dispatcher.Invoke(() => _session.ProofStarted(key));
             NudgeProving = Proven(lane.ProveStaged(key, name, home, pose, ok, stop.Token));
             NudgeChanged?.Invoke();
-            return FormattableString.Invariant($"Checking the staged move for {name ?? key.ToString()} against the original clash, nearby objects and walking routes. This usually takes {NudgeLane.ProofSecondsLow}–{NudgeLane.ProofSecondsHigh} seconds.");
+            return FormattableString.Invariant($"Checking the move for {name ?? key.ToString()} (usually {NudgeLane.ProofSecondsLow}–{NudgeLane.ProofSecondsHigh} seconds).");
         }
         async Task<string> Go()
         {
@@ -3035,7 +3035,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 var timing = FormattableString.Invariant($"{pressed.Elapsed.TotalSeconds:0.00} s after the press (waiting for the neighbourhood {_nudgeScopeSeconds:0.00} s, search and quick check {lane.StagedSeconds?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"} s; {lane.Settled} settled, {lane.Judged} judged, {lane.ClearCount} clear; {scopes.Reads} neighbourhood read(s) so far)");
                 Say(lane.StagedSeconds is null ? "NUDGE nothing staged, " + timing : "NUDGE STAGED " + timing);
             }
-            catch (OperationCanceledException) { said = $"the nudge of {key} was stopped; {(replacing is null ? "nothing is staged" : "the previous choice stays staged")}."; }
+            catch (OperationCanceledException) { said = $"Nudge stopped for {key} — {(replacing is null ? "nothing is staged" : "the previous choice stays staged")}."; }
             catch (Exception ex) { said = "the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
             Show(said);
             if (lane.Proof is { } proof) NudgeProving = Proven(proof);
@@ -3043,7 +3043,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         NudgeRunning = Go();
         NudgeChanged?.Invoke();
-        return FormattableString.Invariant($"Looking for a position for {name ?? key.ToString()} away from {ok}. {NudgeLane.CostWords}.")
+        return FormattableString.Invariant($"Looking for a clear position for {name ?? key.ToString()}.")
                + (note is null ? "" : " " + note);
     }
 
@@ -3082,9 +3082,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var label = NudgeRule.BatchLabel(g.Key);
         var keys = batch.Select(e => e.Ref.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var plan = NudgeBatchDrop.Plan(batch, _batchEvidence.GetValueOrDefault(g.Key), _nudgeScopes?.HeldFor(keys), NameOf);
-        if (!_session.DropFromBatch(g.Key, plan)) throw new InvalidOperationException($"The staged moves for {label} changed after the check. Repeat the same Nudge command before dropping rejected moves.");
+        if (!_session.DropFromBatch(g.Key, plan)) throw new InvalidOperationException($"Repeat the same Nudge command before dropping moves because the edits in {label} changed.");
         foreach (var a in plan.ProveAgain) Say($"nudge of {label}: {NameOf(a.Key.ToString())} must be proved again: {a.Why}");
-        var said = NudgeBatchDrop.Words(label, plan, NameOf);
+        var said = NudgeBatchDrop.Words(label, plan);
         Say(FormattableString.Invariant($"NUDGE DROP of {label}: {plan.Dropped.Count} taken back, {plan.StayProven.Count} stay proven, {plan.ProveAgain.Count} to prove again"));
         _nudgeSaid = said;
         Shell.SetBanner(said);                                // the verb's drop shows its words as the button's does
@@ -3109,17 +3109,17 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         var pressed = System.Diagnostics.Stopwatch.StartNew();
         if (ReadOnly) throw new InvalidOperationException(ReadOnlyWhy);
-        if (NudgeRunning is { IsCompleted: false }) throw new InvalidOperationException($"a nudge of {_batchLabel ?? _nudgeKey?.ToString()} is already running; wait for it or abort it.");
-        if (NudgeProving is { IsCompleted: false }) throw new InvalidOperationException($"SkyWright is checking moves for {_batchLabel ?? _nudgeKey?.ToString()}. Wait for the result or choose Stop nudge check.");
-        if (_trials?.Running is { IsCompleted: false }) throw new InvalidOperationException("A search for a clear position is running. Wait for it to finish before nudging.");
+        if (NudgeRunning is { IsCompleted: false }) throw new InvalidOperationException($"Wait for Nudge to finish searching for {_batchLabel ?? _nudgeKey?.ToString()} or choose Abort nudge.");
+        if (NudgeProving is { IsCompleted: false }) throw new InvalidOperationException($"Wait for checks on {_batchLabel ?? _nudgeKey?.ToString()} or choose Stop nudge check.");
+        if (_trials?.Running is { IsCompleted: false }) throw new InvalidOperationException("Wait for the current position search to finish before nudging.");
         if (scope is not ("cell" or "plugin")) throw new InvalidOperationException($"'{scope}' is not a batch nudge; nudge a cell or a plugin.");
         var b = Shell.Bundle ?? throw new InvalidOperationException("Open the scan results before checking a move.");
         if (Recheck.ContactArm(b.Dir, b.Arm, new[] { "x" }).Why is not null)
-            throw new InvalidOperationException("Run a scan with Floating or sunken objects selected so Nudge can check what supports the objects. You can also move them by hand.");
-        var work = new LiveSurface().WorkFolder ?? throw new InvalidOperationException("In Settings, choose a Scan work folder outside the mod manager instance and game folders. Nudge stores temporary patches there.");
+            throw new InvalidOperationException("Run the Floating or sunken objects check before using Nudge.");
+        var work = new LiveSurface().WorkFolder ?? throw new InvalidOperationException("In Settings, choose a Scan work folder outside the MO2 instance and game folders.");
         var harness = Shell.Launcher.Engine.HarnessDir();
         var probeExe = HarnessShared.CheckoutLayout.ProgramExe(harness, "overlapprobe");
-        if (!File.Exists(probeExe)) throw new InvalidOperationException("The Overlapping objects check is missing. Restore your SkyWright installation to use Nudge.");
+        if (!File.Exists(probeExe)) throw new InvalidOperationException("Reinstall SkyWright to restore the missing Overlapping objects check.");
         var src = ((IWorkbenchScene)this).ContextSource ?? throw new InvalidOperationException("this scene has no write target to read what depends on the objects from; open it from the launcher's profile.");
         if (scope == "plugin")
         {
@@ -3191,21 +3191,21 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             NudgeBatchProved r;
             try { r = await proof; }
-            catch (Exception ex) { return "the proof of the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
+            catch (Exception ex) { return "Could not check the move: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
             if (!_alive) return "The scene closed before the move check finished.";
             string said = _window!.Dispatcher.Invoke(() =>
             {
                 if (proofGeneration != scopes.Generation)
                 {
                     foreach (var k in r.Poses.Keys) _session.ProofEnded(k);
-                    return "The load order changed during the check. Repeat the same Nudge command to check the group again.";
+                    return "Repeat the same Nudge command because the load order changed.";
                 }
                 if (provedLayout is null || !NudgeProofLayout.Same(provedLayout, _session.Net()))
                 {
                     foreach (var k in r.Poses.Keys) _session.ProofEnded(k);
-                    return "Nearby staged edits changed during the check. Repeat the same Nudge command to check the group again.";
+                    return "Repeat the same Nudge command because nearby edits changed.";
                 }
-                if (!_session.UpdateBatch(r.Batch, r.Notes, r.Poses)) return $"The moves for {label} changed or were undone during the check. The result no longer applies.";
+                if (!_session.UpdateBatch(r.Batch, r.Notes, r.Poses)) return $"Check results discarded because moves in {label} changed or were undone.";
                 _batchEvidence[r.Batch] = r.Evidence;
                 return r.Banner;
             });
@@ -3218,7 +3218,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (stagedBatch is { Count: > 0 })
         {
             if (stagedBatch.All(e => e.Nudge is { } n && !NudgeRule.Unproven(n) && !NudgeRule.Rejected(n)))
-                throw new InvalidOperationException($"The staged moves for {label} passed their checks. Write the changes or choose Undo to nudge again.");
+                throw new InvalidOperationException($"Moves for {label} passed their checks — write the edits or choose Undo to nudge again.");
             var only = stagedBatch.Where(e => !NudgeRule.Rejected(e.Nudge!)).ToList();
             var mv = only.Select(e => new NudgeMover(e.Ref, chosen.Where(r => r.Row.RefKey == e.Ref.ToString() || r.Row.OtherKey == e.Ref.ToString())
                                                               .Select(r => FormKey.Factory(r.Row.RefKey == e.Ref.ToString() ? r.Row.OtherKey! : r.Row.RefKey)).Distinct().ToList(),
@@ -3289,7 +3289,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 said = await lane.RunAsync(label, have, movers, left, homes, k => refused.TryGetValue(k, out var r) ? r : NudgeRule.OneFix(_session, k), net, outside, removed, stop.Token, placements) + elsewhere;
                 Say(FormattableString.Invariant($"NUDGE BATCH {(lane.StagedSeconds is null ? "nothing staged" : "STAGED")} {label}: {pressed.Elapsed.TotalSeconds:0.00} s after the press (neighbourhood {scopeSeconds:0.00} s, search, re-judge, master count and staging {lane.StagedSeconds?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"} s; {lane.Moved.Count} moved, {lane.LeftAlone.Count} left alone; {scopes.Reads} neighbourhood read(s) so far)"));
             }
-            catch (OperationCanceledException) { said = $"the nudge of {label} was stopped; nothing is staged."; }
+            catch (OperationCanceledException) { said = $"Nudge stopped for {label} — no new moves staged."; }
             catch (Exception ex) { said = "the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
             Show(said);
             if (lane.Proof is { } proof) NudgeProving = Proven(proof);
@@ -3299,7 +3299,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // the window stays usable meanwhile
         NudgeRunning = Task.Run(Go);
         NudgeChanged?.Invoke();
-        return $"Looking for moves in {label}. Objects to check: {movers.Count}. Overlaps: {chosen.Count}. Skipped so far: {left.Count}. Any moves will be staged and checked together.";
+        return $"Looking for moves in {label} · {movers.Count} to check · {chosen.Count} overlaps · {left.Count} skipped.";
     }
 
     /// <summary>The batch's drop: one copy of the drawn shapes near any of <paramref name="keys"/>, taken now on the UI thread; each

@@ -270,14 +270,18 @@ internal static class NudgeBatchDrop
         return null;
     }
 
-    /// <summary>The banner after a drop: how many went back, how many stay proven, and which must be proved again and why.</summary>
-    internal static string Words(string label, NudgeDropPlan p, Func<string, string>? nameOf = null)
+    /// <summary>The log lists each move that needs another check and why.</summary>
+    internal static string Words(string label, NudgeDropPlan p)
     {
-        nameOf ??= k => k;
-        var head = $"Took back the {p.Dropped.Count} rejected object(s) of the nudge of {label}: they stand where the load order places them again";
-        if (p.ProveAgain.Count == 0)
-            return head + $"; the other {p.StayProven.Count} stay proven, because the proof shows none of the returned objects can reach them; commit writes only those {p.StayProven.Count}.";
-        return head + $"; {p.StayProven.Count} stay proven, and {p.ProveAgain.Count} must be proved again ({string.Join("; ", p.ProveAgain.Take(5).Select(a => $"{nameOf(a.Key.ToString())}: {a.Why}"))}{(p.ProveAgain.Count > 5 ? "; ..." : "")}); press the same Nudge button to prove them, then commit.";
+        var head = $"Dropped {p.Dropped.Count} rejected {(p.Dropped.Count == 1 ? "move" : "moves")} in {label}";
+        if (p.ProveAgain.Count > 0)
+            return $"{head} — repeat the same Nudge command to recheck {p.ProveAgain.Count} more.";
+        return p.StayProven.Count switch
+        {
+            0 => head + ".",
+            1 => $"{head} — 1 checked move remains staged.",
+            var n => $"{head} — {n} checked moves remain staged.",
+        };
     }
 }
 
@@ -497,9 +501,10 @@ internal sealed class NudgeBatchLane
         LeftAlone = left;
         foreach (var s in stays) _log?.Invoke($"nudge of {label}: {_nameOf(s.Key.ToString())} stays where it stands: {s.Why}");
         ct.ThrowIfCancellationRequested();
-        string leftWords = left.Count == 0 ? "" : $" {left.Count} object(s) were left alone: {Summary(left)}.";
+        string leftWords = left.Count == 0 ? "" : $" · {left.Count} skipped";
+        if (left.Count > 0) _log?.Invoke($"nudge of {label}: {Summary(left)}");
         if (moved.Count == 0)
-            return Done($"Nothing is staged for {label}: no object has a clear place within {cap} that the others leave free.{leftWords}",
+            return Done($"No moves staged for {label} — no clear position found within {cap}{leftWords}.",
                         FormattableString.Invariant($"nudge of {label}: nothing staged; {judgedAll} place(s) judged, {left.Count} left alone, {stays.Count} cleared by others, {clock.Elapsed.TotalSeconds:0.00} s"));
 
         // the master count, before anything is staged (GATE-1.md section 9; review finding 4)
@@ -528,7 +533,7 @@ internal sealed class NudgeBatchLane
         var id = BatchId;
         Proof = Task.Run(() => ProveAsync(label, id, stagedEdits, ct), CancellationToken.None);
         Phase = "proving";
-        return Done($"Staged a nudge of {count} object(s) in {label} as one change. The app's quick check chose each place with the places before it applied, and none is proven yet: the probes are checking the whole nudge now (the conflicts' own probe, placement contact and walking routes).{leftWords} Undo takes the whole nudge back; nothing is written until you commit.",
+        return Done($"Checking {count} staged {(count == 1 ? "move" : "moves")} together in {label}{leftWords}.",
                     $"nudge of {label}: {staged}");
     }
 
@@ -578,10 +583,10 @@ internal sealed class NudgeBatchLane
         _log?.Invoke(FormattableString.Invariant($"nudge of {label}: the proof of the batch ({edits.Count} objects), {clock.Elapsed.TotalSeconds:0.0} s: {word}{(failure is null ? "" : ": " + failure)}"));
         if (proved is not null) foreach (var (k, p) in proved) _log?.Invoke($"nudge of {label}: proof of {_nameOf(k.ToString())}: {p.V.Sentence}");
         string banner = failure is not null
-            ? $"Couldn’t finish checking moves for {label} ({failure}). All {edits.Count} moves are still staged. Repeat the same Nudge command to check again, or choose Undo."
+            ? $"Checks incomplete for {label} — repeat the same Nudge command to check the staged moves or choose Undo."
             : rejected > 0
-                ? $"Rejected {rejected} of {edits.Count} moves for {label}: {string.Join(", ", proved!.Where(p => p.Value.V.Word is not ("clear" or "resolved here, but")).Select(p => _nameOf(p.Key.ToString())).Take(5))}. Choose Drop rejected moves under Nudge options to return those objects to their original positions. Undo discards the group."
-                : $"All {edits.Count} moves for {label} passed their checks and are still staged. See Edits for what was checked.";
+                ? $"Rejected {rejected} of {edits.Count} moves in {label} — choose Nudge options › Drop rejected moves."
+                : $"{edits.Count} staged {(edits.Count == 1 ? "move" : "moves")} in {label} passed the checks.";
         Phase = "done";
         return new NudgeBatchProved(batch, notes, poses, confirmed, word, banner, evidence);
     }

@@ -240,7 +240,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         var f = new Fakes { ClearAt = _ => false };
         var said = await Run(f.Lane());
         Assert.True(f.Proved.Count == 0 && f.Staged.Count == 0, $"with nothing clear, the probes ran {f.Proved.Count} time(s) and {f.Staged.Count} position(s) were staged");
-        Assert.True(said.Contains("no clear position", StringComparison.OrdinalIgnoreCase) && said.Contains("107") && said.Contains("try disabling", StringComparison.OrdinalIgnoreCase),
+        Assert.True(said.Contains("no clear position", StringComparison.OrdinalIgnoreCase) && said.Contains("107") && said.Contains("try moving the other object", StringComparison.OrdinalIgnoreCase),
             $"the sentence does not say nothing is clear within the cap and to try disabling: '{said}'");
         Assert.True(said.TrimEnd().EndsWith('.') && System.Text.RegularExpressions.Regex.Matches(said, @"\.\s").Count <= 2, $"not two or three plain sentences: '{said}'");
     }
