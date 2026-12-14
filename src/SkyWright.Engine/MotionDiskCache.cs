@@ -15,8 +15,21 @@ public sealed class MotionInputs(Func<string, byte[]?> read)
         return data;
     }
 
-    public string Fingerprint() => Convert.ToHexString(SHA256.HashData(
-        JsonSerializer.SerializeToUtf8Bytes(files.Select(f => new { f.Name, f.Hash }))));
+    public string Fingerprint()
+    {
+        // A cache hit rechecks each dependency once. A fresh computation can
+        // request it many times in another order. Keep missing lookups, and
+        // preserve the full sequence if a file changed during this reading.
+        var unique = new SortedDictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var (name, hash) in files)
+        {
+            if (unique.TryGetValue(name, out var previous) && hash != previous)
+                return Convert.ToHexString(SHA256.HashData(
+                    JsonSerializer.SerializeToUtf8Bytes(files.Select(f => new { f.Name, f.Hash }))));
+            unique[name] = hash;
+        }
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(unique)));
+    }
 }
 
 /// <summary>Optional cross-run cache for pure motion computations. Callers supply every
@@ -24,8 +37,11 @@ public sealed class MotionInputs(Func<string, byte[]?> read)
 /// content. Never store a world-dependent answer behind a model-only key.</summary>
 public sealed class MotionDiskCache
 {
+    // One folder per leading hex digit. Bound both payload bytes and the
+    // number of small files without scanning the whole cache on each write.
     const int MaxBytes = 32 * 1024 * 1024;
     const int MaxDependencies = 4096;
+    readonly int bucketBytes, bucketFiles;
     readonly string root;
     long hits, misses, writes, errors;
     public long Hits => Interlocked.Read(ref hits);
@@ -33,10 +49,34 @@ public sealed class MotionDiskCache
     public long Writes => Interlocked.Read(ref writes);
     public long Errors => Interlocked.Read(ref errors);
 
-    public MotionDiskCache(string directory)
+    public MotionDiskCache(string directory) : this(directory, MaxBytes, 512) { }
+
+    internal MotionDiskCache(string directory, int bucketBytes, int bucketFiles)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        root = Path.Combine(Path.GetFullPath(directory), "motion-v1");
+        root = Path.Combine(Path.GetFullPath(directory), "motion-v2");
+        this.bucketBytes = bucketBytes;
+        this.bucketFiles = bucketFiles;
+    }
+
+    /// <summary>Open lazily. An explicit directory overrides the environment.
+    /// A disabled cache performs no I/O, including directory creation.</summary>
+    public static MotionDiskCache? ForProbe(string? directory, bool disabled) =>
+        Select(directory, disabled, Environment.GetEnvironmentVariable("SKYWRIGHT_MOTION_CACHE"),
+               Environment.GetEnvironmentVariable("SKYWRIGHT_MOTION_CACHE_DIR"),
+               Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+    internal static MotionDiskCache? Select(string? directory, bool disabled, string? setting, string? folder, string local)
+    {
+        if (disabled && directory != null)
+            throw new ArgumentException("Choose either --motion-cache DIR or --no-motion-cache.");
+        if (disabled) return null;
+        if (directory != null) return new(directory);
+        if (string.Equals(setting?.Trim(), "off", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!string.IsNullOrWhiteSpace(setting) && !string.Equals(setting.Trim(), "on", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Set SKYWRIGHT_MOTION_CACHE to on or off, or unset it for the default.");
+        if (!string.IsNullOrWhiteSpace(folder)) return new(folder);
+        return string.IsNullOrWhiteSpace(local) ? null : new(Path.Combine(local, "SkyWright"));
     }
 
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
@@ -73,7 +113,8 @@ public sealed class MotionDiskCache
             return compute(read);
         }
 
-        string path = Path.Combine(root, key[..2], key + ".bin");
+        string bucket = Path.Combine(root, key[..1]);
+        string path = Path.Combine(bucket, key + ".bin");
         var inputs = new Dictionary<string, string?>(StringComparer.Ordinal);
         bool stable = true;
         byte[]? Track(string name)
@@ -91,7 +132,8 @@ public sealed class MotionDiskCache
 
         try
         {
-            if (File.Exists(path) && Load<T>(path, key, read) is { } entry && valid(entry.Value))
+            if (File.Exists(path) && Plain(root) && Plain(bucket) && Plain(path) &&
+                Load<T>(path, key, read) is { } entry && valid(entry.Value))
             {
                 Interlocked.Increment(ref hits);
                 return entry.Value;
@@ -104,8 +146,18 @@ public sealed class MotionDiskCache
         try
         {
             byte[] json = JsonSerializer.SerializeToUtf8Bytes(new Entry<T>(key, inputs, value), Json);
-            if (json.Length > MaxBytes) return value;
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            long size = json.LongLength + SHA256.HashSizeInBytes;
+            if (size > bucketBytes) return value;
+            Directory.CreateDirectory(root);
+            if (!Plain(root)) return value;
+            Directory.CreateDirectory(bucket);
+            if (!Plain(bucket)) return value;
+            // Serialize publication and pruning across processes, never the
+            // computation. If another writer owns this bucket, skip the write.
+            using var lease = new FileStream(Path.Combine(bucket, ".writer"), FileMode.OpenOrCreate,
+                                             FileAccess.Write, FileShare.None);
+            if (File.Exists(path) && !Plain(path)) return value;
+            MakeRoom(bucket, key, size);
             string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -121,6 +173,39 @@ public sealed class MotionDiskCache
         }
         catch (Exception ex) when (Unavailable(ex)) { Interlocked.Increment(ref errors); }
         return value;
+    }
+
+    static bool Plain(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0;
+
+    // Called only under this bucket's writer lease. Prune only our own
+    // digest filenames. An open reader keeps its original file handle.
+    void MakeRoom(string bucket, string key, long size)
+    {
+        var files = new List<FileInfo>();
+        long total = size;
+        foreach (var file in new DirectoryInfo(bucket).EnumerateFiles())
+        {
+            string name = file.Name;
+            if (name.Length < 68 || name[0] != key[0] || name.AsSpan(0, 64).ContainsAnyExcept("0123456789ABCDEF") ||
+                (file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+            if (name.Length == 105 && name.AsSpan(64, 5).SequenceEqual(".bin.") &&
+                Guid.TryParseExact(name.AsSpan(69, 32), "N", out _) && name.EndsWith(".tmp", StringComparison.Ordinal))
+            {
+                file.Delete(); // left behind by an interrupted publisher
+                continue;
+            }
+            if (name.Length != 68 || !name.EndsWith(".bin", StringComparison.Ordinal) ||
+                name.AsSpan(0, 64).SequenceEqual(key)) continue;
+            total += file.Length;
+            files.Add(file);
+        }
+        if (total <= bucketBytes && files.Count < bucketFiles) return;
+        files.Sort((a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
+        for (int i = 0; total > bucketBytes || files.Count - i >= bucketFiles; i++)
+        {
+            total -= files[i].Length;
+            files[i].Delete();
+        }
     }
 
     static Entry<T>? Load<T>(string path, string key, Func<string, byte[]?>? read)

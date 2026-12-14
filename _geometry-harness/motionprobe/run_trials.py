@@ -35,6 +35,8 @@ def invoke(args, phase, verb, target, disk=None):
         command.extend(["--archive", archive])
     if disk is not None:
         command.extend(["--motion-cache", disk])
+    else:
+        command.append("--no-motion-cache")
     command.extend([verb, target, "--out", output])
     print("Starting", phase, target, flush=True)
     env = {**os.environ, "SKYWRIGHT_SESSION_ID": args.run.record["sessionId"] or args.run.run_id}

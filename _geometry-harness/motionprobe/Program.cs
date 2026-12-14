@@ -9,7 +9,7 @@
 //   motionprobe ASSETS inspect REL                                  animations, named poses, shapes, skins, graph
 //   motionprobe ASSETS compare MANIFEST --out FILE.jsonl [--motion-cache DIR]   matched contact trials
 //   motionprobe ASSETS validate MANIFEST --out FILE.jsonl   prepare inputs only, no timed trials
-//   motionprobe ASSETS reach REL [--delta U] [--budget N] [--motion-cache DIR]   graph census reach
+//   motionprobe ASSETS reach REL [--delta U] [--budget N] [--motion-cache DIR | --no-motion-cache]   cached graph census reach
 //   motionprobe ASSETS pose REL (--animation ID --t T | --pose NAME) [--geometry render|collision] [--vertices]
 //   motionprobe ASSETS node REL --animation ID --node NAME (--t T | --times T1,T2,..)   a node's local transform
 //   motionprobe ASSETS clip REL.hkx                                  decoded clip, every frame of every track
@@ -52,6 +52,7 @@ using var __run = RunLog.BeginProcess("motionprobe", args);
 string? loose = null, instance = null, profile = null, game = null, order = null, outPath = null, placementArg = null;
 string? anim = null, pose = null, node = null, geometryArg = null, rulesArg = null;
 string? cacheDir = null;
+bool noMotionCache = false;
 var archives = new List<string>();
 bool member = false;
 var anims = new List<string>();
@@ -66,6 +67,7 @@ for (int i = 0; i < args.Length; i++)
         case "--loose-root": loose = Need(); break;
         case "--archive": archives.Add(Need()); break;
         case "--motion-cache": cacheDir = Need(); break;
+        case "--no-motion-cache": noMotionCache = true; break;
         case "--instance": instance = Need(); break;
         case "--profile": profile = Need(); break;
         case "--game": game = Need(); break;
@@ -97,7 +99,17 @@ if (positional.Count < 2 || (loose is null && (instance is null || profile is nu
 }
 string verb = positional[0], rel = positional[1];
 if (archives.Count > 0 && loose is null) { Console.Error.WriteLine("--archive requires --loose-root"); return 2; }
-if (cacheDir != null && verb is not ("compare" or "reach")) { Console.Error.WriteLine("--motion-cache requires compare or reach"); return 2; }
+if ((cacheDir != null || noMotionCache) && verb is not ("compare" or "reach"))
+{ Console.Error.WriteLine("Use motion cache options with compare or reach."); return 2; }
+// Direct compare produces search timings for the tuner. Only its explicit
+// replay phases may use a cache, even when reach normally runs cached.
+MotionDiskCache? disk = null;
+try
+{
+    if (verb == "reach" || cacheDir != null)
+        disk = MotionDiskCache.ForProbe(cacheDir, noMotionCache);
+}
+catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
 var geometry = (geometryArg ?? "render").ToLowerInvariant() switch
 {
     "render" => VolumeGeometry.Render, "collision" => VolumeGeometry.Collision,
@@ -195,7 +207,6 @@ static object Bounds(TriangleSoup? s)
 string sweepSolid = "none";
 try
 {
-    var disk = cacheDir == null ? null : new MotionDiskCache(cacheDir);
     if (verb is "compare" or "validate")
     {
         if (outPath is null) { Console.Error.WriteLine($"{verb} requires --out FILE.jsonl"); return 2; }

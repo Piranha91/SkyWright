@@ -120,16 +120,33 @@ processes. Its internal time includes the model read and auxiliary resolution
 after loading the NIF. Both sessions use fresh process launches for cache
 checks. Neither measures a whole mod scan.
 
-For production probes, `overlapprobe --motion swept` and `--reach` accept
-`--motion-cache DIR`. Swept discovery proxies and blend bounds can cross
-placements. A placed sweep box includes the transform. Physics, supports,
-particles and measured corrections are recomputed. `contactprobe --surface
-FILE --motion swept` accepts `--motion-search sampled|adaptive|bisection|screened` and
-`--motion-cache DIR`. Only completed one-mover surface answers without
-alpha visibility are reused. Supplemental files, including negative lookups,
-are checked by content. Changing the engine build or query parameters changes
-the key. Use a trusted local cache folder. Files are disposable, with a
-32 MiB limit per entry and no automatic disk pruning.
+### Motion cache defaults
+
+Disk reuse is on by default for `overlapprobe --motion swept`, `overlapprobe --reach`,
+`contactprobe --surface FILE --motion swept` and `motionprobe reach`. These
+settings leave the scan scope and search method unchanged. Direct `motionprobe
+compare` measures uncached search cost unless given an explicit cache folder
+for a replay. The session script explicitly disables reuse for the initial
+measurement and gives cold and warm replays their own shared folder.
+
+* Pass `--no-motion-cache` to skip motion cache reads and writes for one run.
+* Set `SKYWRIGHT_MOTION_CACHE=off` to disable automatic use across processes.
+  Unset it or use `on` to restore automatic use.
+* Use `SKYWRIGHT_MOTION_CACHE_DIR` to set a trusted local parent folder. The
+  default is `%LOCALAPPDATA%\SkyWright`. An explicit `--motion-cache DIR`
+  overrides the environment settings and cannot be combined with the opt-out.
+
+The disposable `motion-v2` subfolder has 16 buckets with up to 32 MiB of
+entry data and 512 entries apiece (512 MiB and 8,192 entries overall).
+Writers prune the oldest files in a full bucket. Old experimental `motion-v1`
+folders are left alone. An unavailable cache falls back to computation.
+
+Sweep boxes include placement. Swept discovery proxies and blend bounds can
+cross placements. Physics, supports, particles and measured corrections are
+recomputed. Contact reuse covers completed one-mover answers without alpha
+visibility. Both assets, relevant settings, placement and supplemental files
+including missing lookups affect reuse. A changed engine build starts cold.
+The search options remain `--motion-search sampled|adaptive|bisection|screened`.
 
 Ordinary Work Folder runs use their separate pair result files. A new
 selection can consult up to eight successful receipt files from the same

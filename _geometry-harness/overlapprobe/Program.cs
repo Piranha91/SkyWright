@@ -134,7 +134,8 @@ Legacy mode: --responsible-pair PLUGIN_A PLUGIN_B with --geometry-manifest OUTPU
 the manifest reads every reference of the responsible pairs, whatever its cell (a note on stderr says so when it is given).
 --mesh-folder NAME (repeatable; * = every folder): the folders whose mesh a whole-order run may name as the cause of a crossing;
 with --population, the population's folders are named instead; with neither, no folder is named. A folder row's B is the folder.
---motion-cache DIR: reuse motion proxies and swept/graph reach boxes across runs, checked against asset content.
+Motion proxies and reach boxes are cached by default. --motion-cache DIR sets the folder.
+--no-motion-cache disables motion cache reads and writes.
 --motion swept [--motion-delta U]: a base refused for its pose alone (unsupported_pose, or partial_geometry when every
 visible shape decoded and only the pose is refused) whose motion the files settle is discovered
 by a swept proxy (its sampled poses' boxes, each grown by its certified delta): an outer bound, labelled in the reason.
@@ -211,6 +212,8 @@ StateArm? stateArm = null;
 double surfaceTolerance = 1e-5;
 bool motionSwept = false; double motionDelta = 0.5;
 MotionDiskCache? motionDisk = null;
+string? motionCacheDir = null;
+bool noMotionCache = false;
 bool reachOn = false;   // --reach (G1 build list, Stage A): a reach region for every record without a render box
 HashSet<string>? reachRules = null;   // --reach-rules physics,graph,switch,book (unbounded neighbour classes)
 string? poseConfirmationsPath = null;   // --pose-confirmations FILE (with --reach-rules)
@@ -301,7 +304,8 @@ try
             throw new ArgumentException("--depth, --frac and --maxdim are unsupported: actual-shape discovery has no box depth, fraction or size decision gates");
         if (flag == "--list") { if (!int.TryParse(NeedValue(i, flag), out listN)) throw new ArgumentException("--list requires an integer"); i++; }
         else if (flag == "--motion") { if (NeedValue(i, flag) != "swept") throw new ArgumentException("--motion takes swept"); motionSwept = true; i++; }
-        else if (flag == "--motion-cache") { motionDisk = new(NeedValue(i, flag)); i++; }
+        else if (flag == "--motion-cache") { motionCacheDir = NeedValue(i, flag); i++; }
+        else if (flag == "--no-motion-cache") noMotionCache = true;
         else if (flag == "--reach") reachOn = true;
         else if (flag == "--pose-confirmations") { poseConfirmationsPath = NeedValue(i, flag); i++; }
         else if (flag == "--settle-exemptions") { settleExemptionsPath = NeedValue(i, flag); i++; }
@@ -388,6 +392,8 @@ try
         else if (flag == "--profile") { profileName = NeedValue(i, flag); i++; }
         else throw new ArgumentException($"unknown argument: {flag}");
     }
+    if (motionSwept || reachOn || motionCacheDir != null || noMotionCache)
+        motionDisk = MotionDiskCache.ForProbe(motionCacheDir, noMotionCache);
 }
 catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
 

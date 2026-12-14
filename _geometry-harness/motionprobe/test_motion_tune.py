@@ -106,6 +106,8 @@ class ScoreTests(unittest.TestCase):
                 self.assertTrue(env["SKYWRIGHT_SESSION_ID"])
                 self.assertEqual(creationflags, run_trials.no_window())
                 file = command[-1]
+                self.assertEqual("--no-motion-cache" in command, file.stem.endswith("uncached"))
+                self.assertEqual("--motion-cache" in command, not file.stem.endswith("uncached"))
                 warm = file.stem.endswith("warm")
                 stats = dict(Hits=int(warm), Misses=int(not warm), Errors=0, Writes=int(not warm))
                 run_trials.write(file, dict(region=dict(Status="uncertified", Box={"X": 1}), milliseconds=1,

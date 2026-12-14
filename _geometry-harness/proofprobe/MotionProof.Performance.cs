@@ -1,5 +1,8 @@
 using System.Numerics;
+using System.Text.Json;
+using HarnessShared;
 using NiflySharp.Enums;
+using SkyWright.Core;
 using SkyWright.Engine;
 
 static partial class MotionProof
@@ -139,6 +142,43 @@ static partial class MotionProof
             var region = MemberMotion.Region(nif, model, VolumeGeometry.Render, new MemberSweep(0.01, 5));
             var times = region.Samples.Select(s => s.Time).ToArray();
             return (!region.Converged && times.SequenceEqual(new[] { 0f, 0.25f, 0.5f, 0.75f, 1f }), string.Join(",", times));
+        });
+        Case(check, "motion cache: production surface rows round-trip exactly and moving the partner invalidates a witness", () =>
+        {
+            using var dir = new PerformanceDirectory();
+            string Folder(string name) => Directory.CreateDirectory(Path.Combine(dir.FullName, name)).FullName;
+            using var assets = AssetResolver.Build(Folder("overwrite"), Folder("mods"), Folder("data"), [], []);
+            var file = NifBoxFixture.NewFile();
+            file.GetRootNodes().First().Children.AddBlockRef(file.AddBlock(Shape("Partner", Cube(0, 0, 0, 0.45f))));
+            byte[] partner = NifBoxFixture.Save(file);
+            var mover = new Snap(0, default, FxCell, false, false, default);
+            string Row(MotionDiskCache? disk, float x, string search)
+            {
+                var options = new MotionReview.Options("swept", null, new MotionOptions()) { Disk = disk, Search = search };
+                var cache = new MotionReview.Cache(assets, new OverlapIndex(), options);
+                var row = MotionReview.Pair(cache, VolumeGeometry.Render, RA.ToString(), nif, mover,
+                    RB.ToString(), partner, mover with { Pos = new(x, 0.2f, 0.1f) }, bytes =>
+                    {
+                        var surface = MeshSurface.ModelSurface(bytes, VolumeGeometry.Render);
+                        return (surface.Soup, surface.Tags, surface.Reason);
+                    }, volume: false);
+                return JsonSerializer.Serialize(row, ContactNotes.Options);
+            }
+            static string? Decision(string json) =>
+                JsonSerializer.Deserialize<JsonElement>(json).GetProperty("motion").GetProperty("decision").GetString();
+            foreach (string search in new[] { "sampled", "screened" })
+            {
+                var cold = new MotionDiskCache(dir.FullName);
+                var expected = Row(null, 8.1f, search);
+                var saved = Row(cold, 8.1f, search);
+                var warm = new MotionDiskCache(dir.FullName);
+                var hit = Row(warm, 8.1f, search);
+                var moved = Row(warm, 60, search);
+                if (expected != saved || saved != hit || cold.Writes != 1 || warm.Hits != 1 || warm.Misses != 1 ||
+                    Decision(hit) != "witness" || Decision(moved) != "never" || moved != Row(null, 60, search))
+                    return (false, $"{search}, writes {cold.Writes}, hits {warm.Hits}, misses {warm.Misses}, {hit} / {moved}");
+            }
+            return (true, "sampled and screened match byte for byte, displaced partners clear");
         });
         Case(check, "motion performance: cache reuses exact sweep, invalidates transform and settings", () =>
         {
