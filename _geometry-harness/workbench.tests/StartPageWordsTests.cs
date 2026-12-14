@@ -684,7 +684,9 @@ public sealed class StartPageWordsTests
                     PipelineView.Prepare(menu);
                     return menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.Header as string == "Stop this check" && i.Visibility == Visibility.Visible);
                 }
-                runningOffers = Stop("geometry.route-cut") is not null;
+                var running = Stop("geometry.route-cut");
+                runningOffers = running is not null;
+                Assert.Equal("Stop only this check and keep the scan running.", running?.ToolTip);
                 doneOffers = Stop("geometry.object-overlap") is not null;
                 // for the record: the running tube's menu, opened for real beside a window off the screen (WB_RENDER_DIR)
                 if (Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } dir)
@@ -781,7 +783,7 @@ public sealed class StartPageWordsTests
         });
         Assert.True(failed is null, "the Start tab did not build: " + failed);
         Assert.Equal("Stop this check and \"Orphaned objects\"", header);
-        Assert.Equal("Also stops \"Orphaned objects\". Other checks continue.", tip);
+        Assert.Equal("Stop this check and \"Orphaned objects\" while the others continue.", tip);
         Assert.Contains(during!, w => w.Contains("\"Orphaned objects\" with it", StringComparison.Ordinal) && w.EndsWith("the rest of the scan goes on.", StringComparison.Ordinal));
         Assert.DoesNotContain(after!, w => w.Contains("the rest of the scan goes on", StringComparison.Ordinal));
     }

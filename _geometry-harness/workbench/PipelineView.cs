@@ -102,7 +102,7 @@ internal static class PipelineView
         ToolTipService.SetShowOnDisabled(run, true);
         var help = new MenuItem { Header = "About this check" };
         help.Click += (_, _) => ProbeHelpPopup.Show(id, on);
-        var stop = new MenuItem { Header = "Stop this check", Visibility = Visibility.Collapsed, ToolTip = "Continue the rest of the scan" };
+        var stop = new MenuItem { Header = "Stop this check", Visibility = Visibility.Collapsed, ToolTip = "Stop only this check and keep the scan running." };
         stop.Click += (_, _) => StopAlone?.Invoke(id, RunningNow.Contains(id));        // re-checked at the click, not when the menu opened
         var menu = new ContextMenu { Tag = id, Items = { run, help, stop } };
         menu.Opened += (_, _) => Prepare(menu);
@@ -125,8 +125,8 @@ internal static class PipelineView
             var also = stop.Visibility == Visibility.Visible ? SharesWith?.Invoke(id) ?? Array.Empty<string>() : Array.Empty<string>();
             string named = string.Join(" and ", also.Select(t => $"\"{t}\""));
             stop.Header = also.Count == 0 ? "Stop this check" : $"Stop this check and {named}";
-            stop.ToolTip = also.Count == 0 ? "Continue the rest of the scan"
-                : $"Also stops {named}. Other checks continue.";
+            stop.ToolTip = also.Count == 0 ? "Stop only this check and keep the scan running."
+                : $"Stop this check and {named} while the others continue.";
         }
     }
 
