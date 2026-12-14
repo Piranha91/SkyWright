@@ -52,9 +52,9 @@ public sealed class IncludeSomeTests : IDisposable
         // the scan's words name them; ticks changed after the start do not change what the scan is about
         l.SelectMods(new[] { "OffB" }, "add");
         Assert.Equal("JK and 1 more mod", l.ScanMod);
-        Assert.Equal("Tick the disabled mods to check together with JK and 1 more mod; the main button checks every ticked mod together.",
+        Assert.Equal("Tick the disabled mods to include them with JK and 1 more mod, then choose Check load order.",
             StartPage.IncludeLine("JK and 1 more mod", Array.Empty<string>()));
-        Assert.Equal("Tick OffB to check it together with JK; the main button checks every ticked mod together.", StartPage.IncludeLine("JK", new[] { "OffB" }));
+        Assert.Equal("Tick OffB to include it with JK, then choose Check load order.", StartPage.IncludeLine("JK", new[] { "OffB" }));
     }
 
     /// <summary>The state tools keep every verb with the same meaning once the tiles are gone: select_probes picks the checks
@@ -233,8 +233,8 @@ public sealed class IncludeSomeTests : IDisposable
         var s = new ScanPipeline.ScopeCounts(194, 3, 1, new[] { "OffB" });
         Assert.Equal("JK's Skyrim and 1 more mod change 194 cells. 3 enabled plugins touch the same cells.", ScanPipeline.ScanLines("JK's Skyrim and 1 more mod", s, mods: 2).First);
         Assert.Equal("JK's Skyrim changes 194 cells. 3 enabled plugins touch the same cells.", ScanPipeline.ScanLines("JK's Skyrim", s).First);
-        Assert.Equal("Every check runs on the 2 ticked mods unless you switch it off below.", StartPage.ReadyLine(2));
-        Assert.Equal("Every check runs unless you switch it off below.", StartPage.ReadyLine(1));
+        Assert.Equal("The scan checks these 2 mods together.", StartPage.ReadyLine(2));
+        Assert.Equal("Ready to scan.", StartPage.ReadyLine(1));
         Assert.False(StartPage.CanStart(0, true));
         Assert.False(StartPage.CanStart(2, false));
     }

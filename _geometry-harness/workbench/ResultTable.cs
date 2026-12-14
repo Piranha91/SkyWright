@@ -115,8 +115,9 @@ internal sealed record ResultTableRow(ResultRow Row, string Line, ResultPair? Pa
     public string FormKey => Row.FormKey;
     public string Type => RecordWords.Type(Row.RecordType) + (Row.BaseType is { Length: > 0 } b && Row.RecordType is "REFR" or "ACHR" ? $" ({RecordWords.BaseType(b)})" : "");
     public Brush ResultBrush => BrushOf(Row.Group);
+    public string Status => ResultRules.Groups[Row.Group].Words;
     public string Result => Row.Group == ResultGroup.PatchChange
-        ? "patch change nothing predicted: " + (Row.Category switch { 3 => "a new value", 4 => "forwards a value", 5 => "not measured", _ => "category " + Row.Category })
+        ? "Other patch edit: " + (Row.Category switch { 3 => "a new value", 4 => "forwards a value", 5 => "not measured", _ => "category " + Row.Category })
         : ResultRules.Groups[Row.Group].Words;
     /// <summary>The mod (or mods) the pair checks, and the one it is checked against, by plugin name.</summary>
     /// <summary>An overlap names the plugins of its own two objects (the selected one's, then the other's), which need not be
@@ -137,8 +138,8 @@ internal sealed record ResultTableRow(ResultRow Row, string Line, ResultPair? Pa
             var loser = Row.Values.FirstOrDefault(v => v.Label == "losing mod's value")?.Plugin;
             var winner = Row.Values.FirstOrDefault(v => v.Label == "winning mod's value")?.Plugin;
             string who = loser is not null && winner is not null
-                ? $"Both {loser} and {winner} set this object's {fieldWords}. {winner} loads later and wins, so {loser}'s {fieldWords} is not used in game."
-                : $"Both mods set this object's {fieldWords}; only the later one's is used in game.";
+                ? $"Before the patch, {winner} overrides the {fieldWords} set by {loser}."
+                : $"Before the patch, the later plugin supplies this object's {fieldWords}.";
             return who + (RecordWords.FieldMeaning(Row.Field ?? Row.Kind) is { } m ? " " + m : "");
         }
     }
@@ -169,13 +170,13 @@ internal sealed record ResultTableRow(ResultRow Row, string Line, ResultPair? Pa
     /// <summary>The table's columns, in order: header, the property shown (null: the result square), the width it starts at, and the header's tooltip.</summary>
     internal static readonly (string Header, string? Path, double Width, string Tip)[] Columns =
     {
-        ("FormKey", nameof(FormKey), 150, "the record's FormID and the plugin it comes from"),
-        ("Type", nameof(Type), 175, "the kind of record"),
-        ("", null, 30, "green: addressed · red: not addressed · amber: a patch change nothing predicted · grey: an overlap, not counted as addressed or not addressed"),
+        ("Object", nameof(BothObjects), 225, "Object name or FormID. An overlap lists both objects."),
+        ("Patch comparison", null, 152, "Whether the patch contains a matching edit for this result."),
+        ("Change", nameof(What), 150, "The change reported for this record."),
         ("Mod", nameof(Mod), 190, "the mod the pair checks; for an overlap, the plugin of the row's own object (cyan in the view)"),
         ("Against", nameof(Against), 170, "the mod it is checked against; for an overlap, the plugin of the object it passes into (magenta in the view)"),
-        ("Change", nameof(What), 150, "what was done to the record; for two mods setting the same value, which one's is overridden (point at it for which mod wins)"),
-        ("Object", nameof(BothObjects), 260, "the record by its editor ID, else its FormID and plugin; an overlap names both objects (point at a name for its FormKey)"),
+        ("Type", nameof(Type), 135, "The kind of record."),
+        ("FormID and plugin", nameof(FormKey), 150, "The record's local FormID and the plugin that defines it."),
         ("Where", nameof(Where), 170, "the cell it is in"),
         ("Before → after", nameof(Change), 200, "the value before the patch and the one the patch sets, when short"),
         ("View", nameof(View), 70, "'no view' when the row has no place to show; its tooltip says why"),
@@ -204,10 +205,14 @@ internal sealed record ResultTableRow(ResultRow Row, string Line, ResultPair? Pa
                 var sq = new FrameworkElementFactory(typeof(Border));
                 sq.SetValue(FrameworkElement.WidthProperty, 11.0); sq.SetValue(FrameworkElement.HeightProperty, 11.0);
                 sq.SetValue(Border.CornerRadiusProperty, new CornerRadius(2));
-                sq.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+                sq.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 0, 6, 0));
                 sq.SetBinding(Border.BackgroundProperty, new Binding(nameof(ResultBrush)));
                 sq.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(Result)));
-                col.CellTemplate = new DataTemplate { VisualTree = sq };
+                var status = new FrameworkElementFactory(typeof(StackPanel));
+                status.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+                status.AppendChild(sq);
+                status.AppendChild(TextPart(nameof(Status), nameof(Result)));
+                col.CellTemplate = new DataTemplate { VisualTree = status };
             }
             g.Columns.Add(col);
         }

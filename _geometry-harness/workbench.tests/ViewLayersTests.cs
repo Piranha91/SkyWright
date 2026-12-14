@@ -70,7 +70,7 @@ public class ViewLayersTests : IDisposable
         Assert.False(s.Has(Layer.Borders));
         Assert.Equal("an interior has no cell grid, so there are no cell borders to draw.", s.Why(Layer.Borders));
         Assert.Equal("no occlusion planes stand in this cell or the cells around it.", s.Why(Layer.Planes));
-        Assert.Equal("the scene met no editor marker and no object without a model.", s.Why(Layer.Markers));
+        Assert.Equal("This scene has no editor markers or objects without models.", s.Why(Layer.Markers));
         Assert.Equal("an interior has no landscape.", s.Why(Layer.Terrain));
         Assert.Equal("no tree or plant is drawn in this scene.", s.Why(Layer.Trees));
         var ex = Assert.Throws<InvalidOperationException>(() => s.Set(Layer.Borders, false));

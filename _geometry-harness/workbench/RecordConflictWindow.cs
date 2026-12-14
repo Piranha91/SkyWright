@@ -24,7 +24,7 @@ internal static class RecordConflictWindow
 
     /// <summary>The banner when the record view for <paramref name="record"/> could not open, with <paramref name="why"/>.</summary>
     internal static string CannotOpen(string record, string why) =>
-        $"The record view for {record} could not open: {why.Trim().TrimEnd('.')}; put that right, then open the record again.";
+        $"Could not open record {record} ({why.Trim().TrimEnd('.')}) — open the record again after correcting the problem.";
 
     /// <summary>Open the view for <paramref name="record"/> planned in the patch at <paramref name="destinationPath"/> (a new
     /// patch when no file is there; the patch's own copy when it already holds the record). The plan is read off the window's
@@ -97,7 +97,7 @@ internal static class RecordConflictWindow
         var view = new RecordConflictView(state);
         FollowChoices(state, target);
         var close = new Button { Content = "Close", Padding = new Thickness(14, 3, 14, 3), Margin = new Thickness(0, 0, 12, 10), HorizontalAlignment = HorizontalAlignment.Right,
-                                 ToolTip = "your choices are kept for the write; Undo in the patch column takes one back" };
+                                 ToolTip = state.ReadOnlyWhy is null ? "Close and keep these choices for the patch." : null };
         var root = new DockPanel();
         DockPanel.SetDock(close, Dock.Bottom);
         root.Children.Add(close);

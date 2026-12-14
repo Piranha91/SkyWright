@@ -13,7 +13,7 @@ internal static class CheckCoverage
     internal const string NothingCompared = "nothing compared";
     /// <summary>R35: the word for a check whose receipt could not be read: what it found is not known, never "nothing found".</summary>
     internal const string CountsUnread = "counts not read";
-    internal const string NothingComparedWhy = "the records it read differ only in what it leaves out (file bookkeeping, or what another check judges), so it compared no field";
+    internal const string NothingComparedWhy = "the records differ only in file metadata or fields outside this check";
 
     // an emit written before the count had its own key says it only in its note, which the same probe writes from the same counter
     static readonly Regex NoteCount = new(@"\bfields compared (\d+)\b", RegexOptions.CultureInvariant);
@@ -97,7 +97,7 @@ internal static class CheckCoverage
     };
 
     /// <summary>What <see cref="KeyWords"/> says of a key it has no words for.</summary>
-    internal const string NoWords = "a reason the app has no words for";
+    internal const string NoWords = "unrecognized reason";
 
     /// <summary>R35: what a check's receipt says of its counts: why it compared nothing (null when it compared something,
     /// or compares no field), or, when the receipt cannot be read, the sentence saying so (<see cref="ReceiptCoverage.Unread"/>), so the

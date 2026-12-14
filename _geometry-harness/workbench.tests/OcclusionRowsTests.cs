@@ -54,7 +54,7 @@ public sealed class OcclusionRowsTests
         using var f = new Fixture(); var (rows, lines, pending) = OcclusionRows.Read(f.Primary, "calibrated-inference");
         var row = Assert.Single(rows);
         Assert.True(pending); Assert.Null(row.NewOnArm); Assert.Equal(1, row.Occlusion!.InBandPixels);
-        Assert.Contains("game behavior is not confirmed", row.Summary);
+        Assert.Contains("may hide", row.Summary); Assert.Contains("Check in game", row.Summary);
         Assert.Contains(lines, x => x.Contains("6 not attempted")); Assert.Contains(lines, x => x.Contains("1 unassessed"));
         Assert.Contains(lines, x => x.Contains("missing blocker mesh")); Assert.Contains(lines, x => x.Contains("interior cells unassessed"));
     }
@@ -75,8 +75,8 @@ public sealed class OcclusionRowsTests
         using var f = new Fixture(); f.Report = f.Report with { Checkpoint = null, Witnesses = [], UnassessedViews = [], Artifacts = [],
             Coverage = new(false, null, 0, 0, null, false, 0, 0, 0, 0, 0) }; f.Write();
         var (rows, lines, pending) = OcclusionRows.Read(f.Primary, "calibrated-inference");
-        Assert.Empty(rows); Assert.True(pending); Assert.Contains(lines, x => x.Contains("inventory is unknown"));
-        Assert.Contains(lines, x => x.Contains("Continue prepares the search again"));   // round 7: said in words, not "retries scope preparation"
+        Assert.Empty(rows); Assert.True(pending); Assert.Contains(lines, x => x.Contains("could not count the plane and object pairs"));
+        Assert.Contains(lines, x => x.Contains("choose Continue to find outdoor areas again."));   // round 7: said in words, not "retries scope preparation"
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class OcclusionRowsTests
     public void Control_a_finished_inventory_keeps_its_pair_line()
     {
         using var f = new Fixture(); var (_, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
-        Assert.Contains("Pairs: 4 of 10 visited, 1 unassessed, 6 not attempted", lines);
+        Assert.Contains("Plane and object pairs: 4 of 10 visited, 1 unassessed, 6 not attempted", lines);
     }
 
     static void SetReportField(string path, string name, long? value)
@@ -143,7 +143,7 @@ public sealed class OcclusionRowsTests
     {
         using var f = new Fixture(); f.Report = f.Report with { SearchFinished = true, Stop = "finite search completed", Coverage = new(true, 10, 10, 1, 0, true, 2, 0, 2, 2, 1) }; f.Write();
         var (_, lines, pending) = OcclusionRows.Read(f.Primary, "calibrated-inference");
-        Assert.False(pending); Assert.Contains(lines, x => x.Contains("does not establish that the world is clear"));
+        Assert.False(pending); Assert.Contains(lines, x => x.Contains("Other viewpoints may still show problems"));
     }
 
     [Fact]

@@ -40,9 +40,9 @@ internal static class ProbeHelpPopup
     {
         var b = new Button
         {
-            Content = "?", Width = 20, Height = 20, Padding = new Thickness(0), FontSize = 11, FontWeight = FontWeights.Bold,
+            Content = "?", Width = 28, Height = 28, Padding = new Thickness(0), FontSize = 13, FontWeight = FontWeights.Bold,
             Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, Tag = id,
-            ToolTip = "What this check does and how it works",
+            ToolTip = "About this check",
         };
         b.Template = RoundTemplate();
         AutomationProperties.SetName(b, "Help: " + ProbeNames.Of(id));
@@ -61,7 +61,7 @@ internal static class ProbeHelpPopup
     {
         var b = new Button
         {
-            Content = "?", Width = 20, Height = 20, Padding = new Thickness(0), FontSize = 11, FontWeight = FontWeights.Bold,
+            Content = "?", Width = 28, Height = 28, Padding = new Thickness(0), FontSize = 13, FontWeight = FontWeights.Bold,
             Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, ToolTip = why,
         };
         b.Template = RoundTemplate();
@@ -101,14 +101,13 @@ internal static class ProbeHelpPopup
         head.Children.Add(x); head.Children.Add(title);
         var text = new StackPanel();
         TextBlock Para(string s) => new() { Text = s, TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Text), FontSize = 13, LineHeight = 19, Margin = new Thickness(0, 0, 0, 8) };
-        TextBlock Heading(string s) => new() { Text = s, FontWeight = FontWeights.SemiBold, FontSize = 13, Foreground = Theme.Brush(Theme.Accent), Margin = new Thickness(0, 4, 0, 4) };
         if (help is null) text.Children.Add(Para(ProbeHelp.Missing));
         else
         {
-            text.Children.Add(Heading("What it does"));
             text.Children.Add(Para(help.What));
-            text.Children.Add(Heading("How it works"));
-            foreach (var p in help.Paragraphs) text.Children.Add(Para(p));
+            var method = new StackPanel { Margin = new Thickness(12, 6, 0, 0) };
+            foreach (var p in help.Paragraphs) method.Children.Add(Para(p));
+            text.Children.Add(new Expander { Header = "How it works", Content = method, Foreground = Theme.Brush(Theme.Text) });
         }
         var scroll = new ScrollViewer { Content = text, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = true, Padding = new Thickness(0, 0, 6, 0) };
         AutomationProperties.SetName(scroll, "Help text");

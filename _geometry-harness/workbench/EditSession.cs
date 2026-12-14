@@ -191,8 +191,8 @@ internal sealed class EditSession
         var line = Sentence(e, baseName);
         if (e.Nudge is not { } n || NudgeRule.Proved(n) || NudgeRule.Rejected(n)) return line;
         return line + (Proving(e.Ref) ? $" ({NudgeRule.ProofProgress(ArmsReported(e.Ref))})"
-                       : e.Batch is not null || _pending.LastOrDefault(x => x.Ref == e.Ref)?.Batch is not null ? " (its proof has not confirmed this place: press Nudge cell or Nudge plugin again to prove the whole nudge)"
-                       : " (its proof has not confirmed this place: press Nudge to prove it)");
+                       : e.Batch is not null || _pending.LastOrDefault(x => x.Ref == e.Ref)?.Batch is not null ? " (choose Nudge cell or Nudge plugin again to check the group)"
+                       : " (choose Nudge to check this move)");
     }
 
     /// <summary>The written edits that are disables ("initially disabled" in their patch), not moves.</summary>
@@ -346,8 +346,8 @@ internal sealed class EditSession
 
     /// <summary>What the status bar says about a written reference the view shows.</summary>
     internal static string WrittenLabel(FormKey key, string patch, bool inPlace = false) => inPlace
-        ? $"the view shows {key} as written into {patch} itself, which the load order now places it by"
-        : $"the view shows {key} as written to {patch}, not enabled (the load order still places it where it was)";
+        ? $"{key} updated in {patch} directly"
+        : $"{key} written to {patch}, not enabled";
 
     /// <summary>The pose the reference is drawn at now: its last staged edit, else the build's.</summary>
     internal RefPlacementEdit.Pose Current(FormKey key)

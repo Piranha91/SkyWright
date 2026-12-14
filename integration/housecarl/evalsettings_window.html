@@ -32,6 +32,7 @@ footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card);
 footer .in { max-width: 860px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 button { font: inherit; padding: 8px 18px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--card); cursor: pointer; }
 button.secondary { background: transparent; color: var(--accent); }
+#form:not(.explained) .why { display: none; }
 #status { color: var(--muted); font-size: 13px; flex: 1 1 240px; }
 #status.err { color: var(--warn); }
 pre { white-space: pre-wrap; word-break: break-all; background: var(--bg); border: 1px solid var(--line); padding: 8px; border-radius: 6px; font-size: 12px; }
@@ -41,17 +42,14 @@ pre { white-space: pre-wrap; word-break: break-all; background: var(--bg); borde
 <body>
 <main>
   <h1>Worldspace evaluation settings</h1>
-  <p class="lede">Each choice is set to a default with its reason. Change what you want and press Save. Every later
-  evaluation reads these choices without showing this page; reopen it with <code>evalsettings.py window</code>.
-  Saved to <code>{{FILE}}</code>.</p>
+  <p class="lede">These choices apply to future evaluations.</p>
+  <label><input type="checkbox" id="explain"> Show default explanations</label>
+  <details><summary>Settings file</summary><code>{{FILE}}</code></details>
   <div id="form"></div>
-  <section id="models-note" hidden><p class="help">A named model runs through the houseCARL plugin's agent for that
-  model, in Claude Code only; another host refuses the step rather than use a different model. "session" uses the
-  model of the session you run the evaluation in.</p></section>
-  <section id="fallback" hidden><h2>Saving without the server</h2><p class="help">This page was opened as a file, so
-  it cannot save. Paste this command in a terminal from the houseCARL checkout:</p><pre id="cmd"></pre></section>
+  <section id="models-note" hidden><p class="help">Choose “session” to use your current model. A named model requires its houseCARL agent in Claude Code.</p></section>
+  <section id="fallback" hidden><h2>Saving without the server</h2><p class="help">To save choices from this offline page, run this command from the SkyWright checkout.</p><pre id="cmd"></pre></section>
 </main>
-<footer><div class="in"><button id="save">Save</button><button id="cancel" class="secondary">Close without saving</button><span id="status"></span></div></footer>
+<footer><div class="in"><button id="save">Save</button><button id="cancel" class="secondary">Close without saving</button><span id="status" role="status"></span></div></footer>
 <script id="hc-eval-settings" type="application/json">/*HC_SETTINGS*/null</script>
 <script>
 (function () {
@@ -60,6 +58,7 @@ pre { white-space: pre-wrap; word-break: break-all; background: var(--bg); borde
   var opts = B.options, eff = Object.assign({}, B.effective), chosen = {}, dirty = {};
   (B.chosen || []).forEach(function (k) { chosen[k] = true; });
   var form = document.getElementById("form"), status = document.getElementById("status");
+  document.getElementById("explain").addEventListener("change", function () { form.classList.toggle("explained", this.checked); });
   var sections = {}, rows = {};
   function txt(v, o) { return v === null || v === undefined ? "" : String(v); }
   function shown(o) {
@@ -94,7 +93,7 @@ pre { white-space: pre-wrap; word-break: break-all; background: var(--bg); borde
       var sec = sections[o.section];
       if (!sec) {
         sec = document.createElement("section"); var h = document.createElement("h2"); h.textContent = o.section; sec.appendChild(h);
-        var more = document.createElement("details"); var s = document.createElement("summary"); s.textContent = "More"; more.appendChild(s);
+        var more = document.createElement("details"); var s = document.createElement("summary"); s.textContent = "More settings"; more.appendChild(s);
         sec._more = more; form.appendChild(sec); sections[o.section] = sec;
       }
       var row = document.createElement("div"); row.className = "row";
@@ -131,7 +130,7 @@ pre { white-space: pre-wrap; word-break: break-all; background: var(--bg); borde
       var parts = Object.keys(chosen).filter(function (k) { return k in dirty || (B.chosen || []).indexOf(k) >= 0; }).map(function (k) {
         var v = k in dirty ? dirty[k] : eff[k]; return k + "=" + (v === null ? "null" : (typeof v === "string" && /\s/.test(v) ? '"' + v + '"' : String(v)));
       });
-      document.getElementById("cmd").textContent = "python _geometry-harness/evalsettings.py set " + (parts.join(" ") || "evaluation.depth=" + eff["evaluation.depth"]);
+      document.getElementById("cmd").textContent = "python integration/housecarl/evalsettings.py set " + (parts.join(" ") || "evaluation.depth=" + eff["evaluation.depth"]);
     }
   }
   function payload() {
@@ -147,20 +146,22 @@ pre { white-space: pre-wrap; word-break: break-all; background: var(--bg); borde
   }
   var finished = false;
   document.getElementById("save").addEventListener("click", function () {
-    if (!B.saveUrl) { status.textContent = "Opened as a file: use the command below to save."; return; }
+    if (!B.saveUrl) { status.textContent = "Use the command under Saving without the server."; return; }
+    var save = this, cancel = document.getElementById("cancel");
+    save.disabled = cancel.disabled = true;
     fetch(B.saveUrl, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({token: B.token, settings: payload()})})
       .then(function (r) { return r.json().then(function (j) { return [r.status, j]; }); })
       .then(function (x) {
         if (x[0] === 200) { finished = true; status.className = ""; status.textContent = "Saved to " + x[1].file + ". You can close this tab."; document.getElementById("save").disabled = true; }
-        else { status.className = "err"; status.textContent = x[1].error || "Not saved."; }
-      }).catch(function () { status.className = "err"; status.textContent = "The settings server is no longer running; nothing was saved."; });
+        else { save.disabled = cancel.disabled = false; status.className = "err"; status.textContent = x[1].error || "Not saved."; }
+      }).catch(function () { save.disabled = cancel.disabled = false; status.className = "err"; status.textContent = "Couldn’t confirm the save. Check the settings file."; });
   });
   function closeBeacon() {
     if (finished || !B.closeUrl) return; finished = true;
     var body = JSON.stringify({token: B.token});
     if (navigator.sendBeacon) navigator.sendBeacon(B.closeUrl, body); else fetch(B.closeUrl, {method: "POST", body: body, keepalive: true});
   }
-  document.getElementById("cancel").addEventListener("click", function () { closeBeacon(); status.textContent = "Closed without saving; the built-in defaults apply until you save."; });
+  document.getElementById("cancel").addEventListener("click", function () { if (finished) return; closeBeacon(); finished = true; this.disabled = document.getElementById("save").disabled = true; status.textContent = "Closed without saving. You can close this tab."; });
   window.addEventListener("pagehide", closeBeacon);
   build(); refresh();
   if (!B.saveUrl) { document.getElementById("fallback").hidden = false; }

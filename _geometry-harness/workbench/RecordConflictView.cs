@@ -20,7 +20,7 @@ internal sealed class RecordConflictView
                           Teal = "#4FB3BF", HeldRow = "#1E2F33";
 
     /// <summary>The words of a held-back row's tag and its legend entry.</summary>
-    internal const string HeldBackTag = "HELD BACK", HeldBackLegend = "a change kept out of the patch: the cell keeps what the game shows today";
+    internal const string HeldBackTag = "HELD BACK", HeldBackLegend = "a change the patch leaves out";
 
     /// <summary>An own change the patch does not take: quiet grey with a hollow ring and "not taken" (false), or SSEEdit's
     /// red conflict loser (true). One switch, for the owner's choice.</summary>
@@ -30,13 +30,13 @@ internal sealed class RecordConflictView
     /// owner's choice; Enter takes the focused value either way.</summary>
     internal static bool ClickToTake = true;
 
-    internal const string WinsTip = "This plugin wins the whole record among the plugins before the patch: it is the last of them in the load order that holds it "
-                                  + "(a plugin loading after the patch is not shown here). "
-                                  + "The patch can take each value from a different plugin, so a row's value may come from elsewhere.";
+    internal const string WinsTip = "This is the last plugin containing the record before the patch. Later plugins may override the patch in game.";
 
     readonly RecordConflictState _state;
     readonly DockPanel _root = new() { LastChildFill = true };
     string? _said;
+    bool _legendOpen;
+    ScrollViewer? _tableScroll;
     // the core is asked off the window's thread: while it is, the view says so and takes no click
     string? _working;
 
@@ -137,16 +137,14 @@ internal sealed class RecordConflictView
 
     internal void Refresh()
     {
+        double left = _tableScroll?.HorizontalOffset ?? 0, topOffset = _tableScroll?.VerticalOffset ?? 0;
         _root.Children.Clear();
         _cells.Clear();
         var top = new StackPanel { Margin = new Thickness(12, 10, 12, 6) };
         top.Children.Add(new TextBlock { Text = _state.Title, FontSize = 16, FontWeight = FontWeights.SemiBold });
-        top.Children.Add(new TextBlock
-        {
-            Text = "Each column is a plugin that holds this record, in load order; the last column is what the patch will hold."
-                   + (_state.ReadOnlyWhy is null ? " Click a plugin's value to use it in the patch." : ""),
-            Foreground = B(Theme.Dim), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8),
-        });
+        if (_state.ReadOnlyWhy is null && _state.Plugins.Count > 1 && _state.Shown.Count > 0)
+            top.Children.Add(new TextBlock { Text = "Choose a plugin’s value to use it in the patch.", Foreground = B(Theme.Dim),
+                                             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8) });
         if (_state.ReadOnlyWhy is { } ro)
             top.Children.Add(new TextBlock { Text = ro, Foreground = B(Amber), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
         top.Children.Add(Toolbar());
@@ -154,20 +152,32 @@ internal sealed class RecordConflictView
             top.Children.Add(new TextBlock { Text = working, Foreground = B(Theme.Accent), FontStyle = FontStyles.Italic, Margin = new Thickness(0, 6, 0, 0) });
         if (_said is { } said)
             top.Children.Add(new TextBlock { Text = said, Foreground = B(Red), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
-        top.Children.Add(Legend());
+        var legend = new Expander { Header = "Value symbols", Content = Legend(), IsExpanded = _legendOpen, Margin = new Thickness(0, 4, 0, 2) };
+        legend.Expanded += (_, _) => _legendOpen = true;
+        legend.Collapsed += (_, _) => _legendOpen = false;
+        top.Children.Add(legend);
         DockPanel.SetDock(top, Dock.Top);
         _root.Children.Add(top);
 
-        var footer = Footer();
-        DockPanel.SetDock(footer, Dock.Bottom);
-        _root.Children.Add(footer);
-
-        _root.Children.Add(new ScrollViewer
+        if (_state.ReadOnlyWhy is null)
         {
-            // no horizontal scrolling: the columns share the width, so a sentence under a row wraps instead of running off
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = Table(), Margin = new Thickness(12, 0, 12, 0),
-        });
+            var footer = Footer();
+            DockPanel.SetDock(footer, Dock.Bottom);
+            _root.Children.Add(footer);
+        }
+
+        var table = Table();
+        var scroll = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = table, Margin = new Thickness(12, 0, 12, 0),
+        };
+        // Fill wider windows. Below the columns' combined minimum, scroll the table instead of clipping the patch.
+        table.SetBinding(FrameworkElement.WidthProperty, new System.Windows.Data.Binding(nameof(ScrollViewer.ViewportWidth)) { Source = scroll });
+        _tableScroll = scroll;
+        _root.Children.Add(scroll);
+        if (left > 0) scroll.ScrollToHorizontalOffset(left);
+        if (topOffset > 0) scroll.ScrollToVerticalOffset(topOffset);
     }
 
     FrameworkElement Toolbar()
@@ -179,30 +189,7 @@ internal sealed class RecordConflictView
         all.Click += (_, _) => { _state.AllRows = true; Refresh(); };
         differ.IsEnabled = all.IsEnabled = _working is null;   // while a plan works, the view is drawn again only when it is done
         bar.Children.Add(differ); bar.Children.Add(all);
-        // the place for step 3's A/B comparison: switching the 3D view between two plugins' values
-        var ab = new ToggleButton
-        {
-            Content = "A/B in the 3D view", IsEnabled = false, Margin = new Thickness(16, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3),
-            ToolTip = "switch the 3D view between two plugins' values for this record (comes in the next step)",
-        };
-        ToolTipService.SetShowOnDisabled(ab, true);
-        bar.Children.Add(ab);
-        var badge = Badge();
-        DockPanel.SetDock(badge, Dock.Right);
-        bar.Children.Add(badge);
         return bar;
-    }
-
-    FrameworkElement Badge()
-    {
-        int n = _state.OpenValues;
-        var text = n == 0 ? "✓ No conflicts open" : n == 1 ? "⚠ 1 value to choose" : $"⚠ {n} values to choose";
-        return new Border
-        {
-            Background = B(n == 0 ? "#1E3A22" : "#4A2226"), BorderBrush = B(n == 0 ? Green : Red), BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 2, 10, 2), VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Foreground = B(n == 0 ? "#9BD99F" : "#FFB3AE") },
-        };
     }
 
     FrameworkElement Legend()
@@ -216,10 +203,10 @@ internal sealed class RecordConflictView
             sp.Children.Add(one);
         }
         Item(Dot(Green), "the plugin's own change");
-        Item(new TextBlock { Text = "abc", Foreground = B("#7A7A7A"), FontStyle = FontStyles.Italic }, "not changed by the plugin (the defining plugin's original, or carried from what it was built on)");
+        Item(new TextBlock { Text = "abc", Foreground = B("#7A7A7A"), FontStyle = FontStyles.Italic }, "original or inherited value");
         Item(Dot(Red), "conflicting change");
         Item(Ring(), "a change the patch does not take");
-        var wins = Tag("WINS", "#2E3B30", Green); wins.ToolTip = WinsTip;
+        var wins = Tag("BEFORE PATCH", "#2E3B30", Green); wins.ToolTip = WinsTip;
         Item(wins, "wins among the plugins before the patch");
         Item(new Border { Width = 22, Height = 12, BorderBrush = B("#55555C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center },
              "the value the patch uses");
@@ -247,6 +234,7 @@ internal sealed class RecordConflictView
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
         foreach (var _ in plugins) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 150 });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star), MinWidth = 190 });
+        g.MinWidth = g.ColumnDefinitions.Sum(col => col.Width.IsAbsolute ? col.Width.Value : col.MinWidth);
         int patchCol = plugins.Count + 1;
         int row = 0;
         void Put(UIElement e, int r, int c, int span = 1) { Grid.SetRow(e, r); Grid.SetColumn(e, c); Grid.SetColumnSpan(e, span); g.Children.Add(e); }
@@ -264,9 +252,14 @@ internal sealed class RecordConflictView
             var p = plugins[i];
             var sp = new StackPanel();
             var name = new DockPanel();
-            if (i + 1 == winnerCol) { var t = Tag("WINS", "#2E3B30", Green); t.ToolTip = WinsTip; t.Margin = new Thickness(6, 0, 0, 0); DockPanel.SetDock(t, Dock.Right); name.Children.Add(t); }
             name.Children.Add(new TextBlock { Text = p, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = p });
             sp.Children.Add(name);
+            if (plugins.Count > 1 && i + 1 == winnerCol)
+            {
+                var tag = Tag("BEFORE PATCH", "#2E3B30", Green);
+                tag.ToolTip = WinsTip; tag.HorizontalAlignment = HorizontalAlignment.Left;
+                sp.Children.Add(tag);
+            }
             var made = _state.BuiltOn(p);
             string list = made.Count <= 1 ? string.Concat(made) : string.Join(", ", made.Take(made.Count - 1)) + " and " + made[^1];
             string builtOn = made.Count == 0 ? "defines the record" : $"built on {list}";
@@ -280,7 +273,7 @@ internal sealed class RecordConflictView
             Put(head, h, i + 1);
         }
         var ph = new StackPanel();
-        ph.Children.Add(new TextBlock { Text = "Patch: what SkyWright writes", FontWeight = FontWeights.SemiBold, Foreground = B("#BFD8FF") });
+        ph.Children.Add(new TextBlock { Text = "Patch preview", FontWeight = FontWeights.SemiBold, Foreground = B("#BFD8FF") });
         ph.Children.Add(new TextBlock { Text = _state.Destination, Foreground = B(Theme.Dim), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
         Put(new Border { Background = B("#1F2A3A"), BorderBrush = B(Theme.Accent), BorderThickness = new Thickness(2, 0, 0, 1), Padding = new Thickness(8, 6, 8, 6), Child = ph }, h, patchCol);
 
@@ -288,7 +281,9 @@ internal sealed class RecordConflictView
         if (shown.Count == 0)
         {
             int r0 = NewRow();
-            Put(new TextBlock { Text = "No plugin changed any value of this record: every plugin holds the same values, and the patch keeps them.",
+            Put(new TextBlock { Text = _state.AllRows ? "No record values are available." : plugins.Count == 1
+                    ? $"Only {plugins[0]} supplies this record before the patch — choose All rows to see its values."
+                    : "No differences — choose All rows to see the values.",
                                 Foreground = B(Theme.Dim), Margin = new Thickness(8, 10, 8, 10), TextWrapping = TextWrapping.Wrap }, r0, 0, patchCol + 1);
         }
         string? group = null;
@@ -345,8 +340,9 @@ internal sealed class RecordConflictView
         // what the core said a take of this value meets, once a click has asked it (lazily: asking every value of an open
         // row ahead took 65 plans, 43.5 s, on the lab's Tamriel); drawing never plans
         string? cannot = readOnly || feeds || c.Value is null ? null : _state.KnownWouldFail(r.Property, c.Plugin).Sentence;
+        bool canTake = !readOnly && c.Value is not null && cannot is null;
         bool loser = c.NotTaken && LoserRed;
-        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        var sp = new DockPanel();
         if (c.OwnChange)
         {
             var d = c.NotTaken && !LoserRed ? Ring() : Dot(c.InConflict || loser ? Red : Green);
@@ -354,16 +350,18 @@ internal sealed class RecordConflictView
         }
         else sp.Children.Add(new FrameworkElement { Width = 14 });
         if (c.Value is { } v && Swatch(v.Text) is { } sw) sp.Children.Add(sw);
-        sp.Children.Add(new TextBlock
+        var value = new StackPanel();
+        sp.Children.Add(value);
+        value.Children.Add(new TextBlock
         {
             Text = (cannot is not null ? "⊘ " : "") + (c.Value?.Text ?? "(not read)"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
             Foreground = B(c.InConflict || loser ? "#FF9A94" : c.NotTaken ? "#A8A8A8" : c.OwnChange ? "#F0F0F0" : "#7A7A7A"),
             FontWeight = c.OwnChange && !c.NotTaken ? FontWeights.SemiBold : FontWeights.Normal, FontStyle = c.OwnChange ? FontStyles.Normal : FontStyles.Italic,
         });
         if (c.NotTaken && !LoserRed)
-            sp.Children.Add(new TextBlock { Text = "not taken", FontSize = 10, Foreground = B("#8A8A8A"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            value.Children.Add(new TextBlock { Text = "not taken", FontSize = 10, Foreground = B("#8A8A8A"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         if (c.MastersDisagree)
-            sp.Children.Add(new TextBlock { Text = "masters differ", FontSize = 10, Foreground = B("#D8C49A"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            value.Children.Add(new TextBlock { Text = "masters differ", FontSize = 10, Foreground = B("#D8C49A"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         string against = c.MastersDisagree ? $"Its masters give different values here ({c.MastersSay}); its own value replaces them all. "
                        : c.MeasuredAgainst is { } m ? $"(Measured against {m}'s value.) " : "";
         string what = c.OwnChange ? (c.NotTaken ? $"{c.Plugin} changed this; the patch does not take its value. " : $"{c.Plugin} changed this. ") + against
@@ -372,18 +370,18 @@ internal sealed class RecordConflictView
         var cell = new Border
         {
             Child = sp, Padding = new Thickness(6, 5, 6, 5), Margin = new Thickness(2), CornerRadius = new CornerRadius(3),
-            Cursor = cannot is null && !feeds && !readOnly ? Cursors.Hand : Cursors.Arrow, Focusable = cannot is null && !readOnly, Background = Brushes.Transparent, BorderThickness = new Thickness(1),
+            Cursor = canTake && !feeds ? Cursors.Hand : Cursors.Arrow, Focusable = canTake, Background = Brushes.Transparent, BorderThickness = new Thickness(1),
             BorderBrush = feeds ? B(r.Patch.From == PatchFrom.Chosen ? Theme.Accent : "#55555C") : Brushes.Transparent,
-            ToolTip = what + (cannot is not null ? "The patch cannot use this value: " + cannot
+            ToolTip = c.Value is null ? "SkyWright could not read this value." : what + (cannot is not null ? "The patch cannot use this value: " + cannot
                        : feeds ? "The patch takes this value."
                        : readOnly ? _state.ReadOnlyWhy
-                       : $"Click, or press Enter, to use {c.Plugin}'s value in the patch; Undo in the patch column takes it back."),
+                       : $"{(ClickToTake ? "Click" : "Double-click")} or press Enter to use {c.Plugin}’s value."),
         };
         ToolTipService.SetShowDuration(cell, 20000);
         // right click: make this plugin the winner for this property, or for all its properties (absent where nothing is written)
         if (!readOnly && c.Value is not null) cell.ContextMenu = WinnerMenu(c.Plugin, cannot is null ? r.Property : null);
         _cells[(r.Property, c.Plugin)] = cell;
-        if (cannot is not null || readOnly) return cell;   // no click takes a value here
+        if (!canTake) return cell;   // no click takes a value here
         var rest = cell.BorderBrush;
         cell.MouseEnter += (_, _) => cell.BorderBrush = B(Theme.Accent);
         cell.MouseLeave += (_, _) => { if (!cell.IsKeyboardFocused) cell.BorderBrush = rest; };
@@ -404,9 +402,8 @@ internal sealed class RecordConflictView
         var line = new DockPanel();
         if (p.From == PatchFrom.Open)
         {
-            line.Children.Add(new TextBlock { Text = "⚠ Choose a value", Foreground = B(Amber), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            line.Children.Add(new TextBlock { Text = _state.ReadOnlyWhy is null ? "⚠ Choose a value" : "⚠ No value chosen", Foreground = B(Amber), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             sp.Children.Add(line);
-            sp.Children.Add(new TextBlock { Text = "click one plugin's value in this row", Foreground = B(Theme.Dim), FontSize = 11, TextWrapping = TextWrapping.Wrap });
         }
         else
         {
@@ -421,12 +418,12 @@ internal sealed class RecordConflictView
                     // the core keeps the copy the game uses today where that plugin changed nothing (an exterior water height
                     // whose changes were replaced on purpose): not that plugin's change
                     PatchFrom.Change when !r.Cells.Any(c => c.OwnChange && string.Equals(c.Plugin, p.Plugin, StringComparison.OrdinalIgnoreCase))
-                        => $"as the game shows it: {p.Plugin}",
+                        => $"Keeps the value from {p.Plugin}",
                     PatchFrom.Change when r.Agreed => $"{p.Plugin}'s change (others agree)",
                     PatchFrom.Change => $"{p.Plugin}'s change",
                     PatchFrom.Chosen => $"► your choice: {p.Plugin}",
                     PatchFrom.Own => "◆ your earlier decision",
-                    PatchFrom.HeldBack => $"held back, as the game shows it: {p.Plugin}",
+                    PatchFrom.HeldBack => $"Held back. Keeps the value from {p.Plugin}",
                     _ => "no plugin changed it",
                 };
             string fore = r.CannotWrite is not null ? "#FF9A94" : p.From == PatchFrom.Chosen ? Theme.Accent : p.From == PatchFrom.Own ? Violet
@@ -465,25 +462,22 @@ internal sealed class RecordConflictView
     {
         int n = _state.OpenValues;
         var sp = new StackPanel();
-        var line = new StackPanel { Orientation = Orientation.Horizontal };
+        var line = new DockPanel();
         line.Children.Add(new TextBlock { Text = n == 0 ? "✓" : "⚠", FontWeight = FontWeights.Bold, Foreground = B(n == 0 ? Green : Red), Margin = new Thickness(0, 0, 6, 0) });
-        line.Children.Add(new TextBlock { Text = _state.OpenSentence, FontWeight = FontWeights.SemiBold, Foreground = B(n == 0 ? "#9BD99F" : "#FFB3AE") });
+        line.Children.Add(new TextBlock { Text = _state.OpenSentence, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Foreground = B(n == 0 ? "#9BD99F" : "#FFB3AE") });
         sp.Children.Add(line);
         var takes = _state.Takes;
         if (takes.Count > 0 && _state.ReadOnlyWhy is null)
         {
-            var undoAll = new Button { Content = "Undo all my choices for this record", HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 1, 8, 1),
-                                       Margin = new Thickness(0, 6, 0, 0), ToolTip = "every value goes back to SkyWright's proposal" };
+            var undoAll = new Button { Content = "Reset record choices", HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 1, 8, 1),
+                                       Margin = new Thickness(0, 6, 0, 0), ToolTip = "Restores the proposed values for this record." };
             undoAll.Click += (_, _) => _ = UndoAll();
             DockPanel.SetDock(undoAll, Dock.Bottom);
             sp.Children.Add(undoAll);
         }
-        sp.Children.Add(new TextBlock
-        {
-            Text = takes.Count == 0 ? "Your choices: none yet. Every value is SkyWright's proposal."
-                 : "Your choices: " + string.Join("; ", takes.Select(t => $"{RecordConflictNames.Name(t.Property)} from {t.Plugin}")) + ".",
-            Foreground = B(Theme.Dim), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0),
-        });
+        if (takes.Count > 0)
+            sp.Children.Add(new TextBlock { Text = "Your choices: " + string.Join("; ", takes.Select(t => $"{RecordConflictNames.Name(t.Property)} from {t.Plugin}")),
+                                            Foreground = B(Theme.Dim), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) });
         return new Border { BorderBrush = B(Theme.Line), BorderThickness = new Thickness(0, 1, 0, 0), Background = B(Theme.Panel), Padding = new Thickness(12, 8, 12, 10), Child = sp };
     }
 
@@ -509,14 +503,14 @@ internal sealed class RecordConflictView
     ContextMenu WinnerMenu(string plugin, string? property)
     {
         var menu = new ContextMenu();
-        var head = new MenuItem { Header = $"Make {plugin} the winner for" };
+        var head = new MenuItem { Header = $"Use values from {plugin}" };
         if (property is not null)
         {
-            var one = new MenuItem { Header = "this property" };
+            var one = new MenuItem { Header = "This property" };
             one.Click += (_, _) => _ = Take(property, plugin);
             head.Items.Add(one);
         }
-        var all = new MenuItem { Header = "all properties", ToolTip = "every value of this record from this plugin, also the rows that do not differ; Undo all takes them back" };
+        var all = new MenuItem { Header = "All properties in this record", ToolTip = "Includes hidden rows. Use Reset record choices to undo all choices for this record." };
         all.Click += (_, _) => _ = TakeAll(plugin);
         head.Items.Add(all);
         menu.Items.Add(head);

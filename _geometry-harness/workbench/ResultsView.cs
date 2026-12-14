@@ -8,17 +8,17 @@ namespace Workbench;
 /// <summary>The Results tab's rules that need no window: the groups' names, shapes and marks, a row's line, and which rows the choices list.</summary>
 internal static class ResultRules
 {
-    internal const string AddressedMeans = "Addressed means the patch edits that record or object. It does not show the clash is gone.";
-    internal const string NotScoredMeans = "Predicted object overlaps are not counted as addressed or not addressed.";
+    internal const string AddressedMeans = "Check in game whether the matching patch edit fixes the issue.";
+    internal const string NotScoredMeans = "The evaluation excludes predicted overlaps from the patch comparison.";
 
     /// <summary>A group as the tab names it: the tag's shape and words, and the scene mark.</summary>
     internal static readonly IReadOnlyDictionary<ResultGroup, (string Shape, string Words, MarkStyle Mark)> Groups =
         new Dictionary<ResultGroup, (string, string, MarkStyle)>
         {
-            [ResultGroup.Addressed] = ("■", "addressed", MarkStyle.Solid),
-            [ResultGroup.NotAddressed] = ("□", "not addressed", MarkStyle.Dashed),
-            [ResultGroup.PatchChange] = ("◆", "patch change, nothing predicted", MarkStyle.Corners),
-            [ResultGroup.NotScored] = ("○", "overlap, not scored", MarkStyle.Crossed),
+            [ResultGroup.Addressed] = ("■", "Matching patch edit", MarkStyle.Solid),
+            [ResultGroup.NotAddressed] = ("□", "No matching edit", MarkStyle.Dashed),
+            [ResultGroup.PatchChange] = ("◆", "Other patch edit", MarkStyle.Corners),
+            [ResultGroup.NotScored] = ("○", "Overlap not scored", MarkStyle.Crossed),
         };
 
     internal static readonly string[] Setups = { "each row's own setup", "before the patch", "after the patch" };
@@ -27,7 +27,7 @@ internal static class ResultRules
     internal static string Line(ResultRow r, bool withPair = true)
     {
         var g = Groups[r.Group];
-        string tag = r.Group == ResultGroup.PatchChange ? $"{g.Shape} patch change ({CategoryWords(r.Category)})" : $"{g.Shape} {g.Words}";
+        string tag = r.Group == ResultGroup.PatchChange ? $"{g.Shape} other patch edit ({CategoryWords(r.Category)})" : $"{g.Shape} {g.Words}";
         string summary = r.Lane == "overlap" ? OverlapWords.Sentence(r.Summary) : r.Summary;
         string text = summary.Length > 260 ? summary[..260] + "…" : summary;
         return $"{tag}  ·  {(withPair ? r.Pair + "  ·  " : "")}{text}" + (r.Place.Cell is not null ? "" : PlacedOnOpen(r) ? "   (its cell is found in the load order when the row is opened)" : $"   (no view: {r.Place.WhyNot})");
@@ -50,9 +50,9 @@ internal static class ResultRules
 
     internal static string CategoryWords(int? category) => category switch
     {
-        3 => "3: a new value",
-        4 => "4: forwards a value",
-        5 => "5: not measured",
+        3 => "new value",
+        4 => "forwarded value",
+        5 => "not measured",
         _ => "category " + category,
     };
 
@@ -81,15 +81,18 @@ internal static class ResultsView
         ResultRules.Select(rows, pair, groups, categories, text);
 
     static readonly TextBlock Header = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 4, 6, 2) };
-    static readonly TextBlock Means = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 2), Text = AddressedMeans, Foreground = Theme.Brush(Theme.Dim) };
     // the held-back checks the shown pairs' runs ran, in the held-back colour (item 33)
     static readonly TextBlock HeldLine = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 2), Foreground = Theme.Brush(Theme.HeldBack), FontSize = 11 };
     static readonly TextBlock NotesLine = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 2), Foreground = Theme.Brush(Theme.Dim), FontSize = 11 };
     static readonly ComboBox PairBox = new() { Margin = new Thickness(6, 2, 6, 2) };
     static readonly Dictionary<ResultGroup, CheckBox> GroupBoxes = new();
     static readonly Dictionary<int, CheckBox> CategoryBoxes = new();
-    static readonly ComboBox SetupBox = new() { ItemsSource = ResultRules.Setups, SelectedIndex = 0, Width = 190, Margin = new Thickness(0, 0, 8, 0) };
-    static readonly TextBox FilterBox = new() { MinWidth = 180, ToolTip = "list only rows whose text holds this (any case)" };
+    static readonly ComboBox SetupBox = new()
+    {
+        ItemsSource = ResultRules.Setups.Select((key, i) => new ComboBoxItem { Tag = key, Content = i == 0 ? "Result’s saved setup" : key }).ToList(),
+        SelectedValuePath = "Tag", SelectedIndex = 0, Width = 190, Margin = new Thickness(0, 0, 8, 0),
+    };
+    static readonly TextBox FilterBox = new() { MinWidth = 180, ToolTip = "Search result text or FormID." };
     static readonly TextBlock CountLine = new() { Margin = new Thickness(6, 2, 6, 2), Foreground = Theme.Brush(Theme.Dim) };
     static readonly TextBlock Legend = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 2), Foreground = Theme.Brush(Theme.Dim), FontSize = 11 };
     // the rows as a table: a column per thing a modder sorts or reads by (ResultTableRow)
@@ -97,6 +100,9 @@ internal static class ResultsView
     // the open row laid out for reading (ResultDetail); its plain-text account is DetailText
     static readonly ScrollViewer Detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(6, 2, 6, 4) };
 
+    static readonly ContentControl Page = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    static DockPanel? _comparison;
+    internal static event Action? EvaluationOpened;
     static EvaluationResults? _results;
     static readonly Dictionary<string, IReadOnlyList<ResultRow>> Loaded = new(StringComparer.OrdinalIgnoreCase);
     static List<ResultRow> _listed = new();
@@ -125,7 +131,6 @@ internal static class ResultsView
         VirtualizingPanel.SetIsVirtualizing(Rows, true);
         VirtualizingPanel.SetVirtualizationMode(Rows, VirtualizationMode.Recycling);
         ScrollViewer.SetHorizontalScrollBarVisibility(Rows, ScrollBarVisibility.Auto);
-        Header.Text = "No earlier results are loaded. Use Load › Previous Results to open an evaluation's results folder.";
         var filters = new WrapPanel { Margin = new Thickness(6, 2, 6, 2) };
         foreach (var (group, g) in Groups)
         {
@@ -134,8 +139,8 @@ internal static class ResultsView
             GroupBoxes[group] = cb; filters.Children.Add(cb);
         }
         var cats = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) };
-        cats.Children.Add(new TextBlock { Text = "Patch changes by kind:  ", VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim),
-                                          ToolTip = "the scorecard's categories 3, 4 and 5 of a patch change nothing predicted" });
+        cats.Children.Add(new TextBlock { Text = "Other patch edits  ", VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim),
+                                          ToolTip = "Filter patch edits where no check predicted an issue." });
         foreach (int c in new[] { 3, 4, 5 })
         {
             var cb = new CheckBox { IsChecked = true, Margin = new Thickness(0, 0, 12, 2), Content = CategoryWords(c) };
@@ -143,13 +148,20 @@ internal static class ResultsView
             cb.Click += (_, _) => { if (_filling) return; if (cb.IsChecked == true) Categories.Add(cat); else Categories.Remove(cat); Refill(); };
             CategoryBoxes[c] = cb; cats.Children.Add(cb);
         }
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 2, 6, 2) };
-        controls.Children.Add(new TextBlock { Text = "Show ", VerticalAlignment = VerticalAlignment.Center });
-        controls.Children.Add(SetupBox);
-        controls.Children.Add(new TextBlock { Text = "Find ", VerticalAlignment = VerticalAlignment.Center });
-        controls.Children.Add(FilterBox);
-        SetupBox.ToolTip = "which setup a row's scene is built on: before the patch (the two mods together) or after it (with the patch added)";
-        SetupBox.SelectionChanged += (_, _) => { if (_filling || SetupBox.SelectedItem is not string s) return; Setup = s; if (Open is { } r) Say(() => OpenRow(r)); };
+        var controls = new WrapPanel { Margin = new Thickness(6, 2, 6, 2) };
+        var scene = new StackPanel { Orientation = Orientation.Horizontal };
+        scene.Children.Add(new TextBlock { Text = "3D view  ", VerticalAlignment = VerticalAlignment.Center });
+        scene.Children.Add(SetupBox);
+        controls.Children.Add(scene);
+        var search = new StackPanel { Orientation = Orientation.Horizontal };
+        search.Children.Add(new TextBlock { Text = "Find  ", VerticalAlignment = VerticalAlignment.Center });
+        search.Children.Add(FilterBox);
+        controls.Children.Add(search);
+        System.Windows.Automation.AutomationProperties.SetName(SetupBox, "3D view setup");
+        System.Windows.Automation.AutomationProperties.SetName(FilterBox, "Find a result");
+        System.Windows.Automation.AutomationProperties.SetName(PairBox, "Mod pair");
+        SetupBox.ToolTip = "Compare the scene with or without the patch.";
+        SetupBox.SelectionChanged += (_, _) => { if (_filling || SetupBox.SelectedValue is not string s) return; Setup = s; if (Open is { } r) Say(() => OpenRow(r)); };
         PairBox.SelectionChanged += (_, _) => { if (_filling || PairBox.SelectedItem is not ComboBoxItem { Tag: var tag }) return; Pair = tag as string; Refill(); };
         FilterBox.TextChanged += (_, _) =>
         {
@@ -188,6 +200,11 @@ internal static class ResultsView
                 try { item.IsSelected = true; } finally { _filling = was; }
             }
         };
+        Rows.ContextMenuOpening += (_, e) =>
+        {
+            if (e.CursorLeft < 0) clicked = Rows.SelectedItem as ResultTableRow;
+            zoom.IsEnabled = copy.IsEnabled = clicked is not null;
+        };
         zoom.Click += (_, _) => { if (clicked is { } item) Say(() => ZoomTo(item.Row)); };
         copy.Click += (_, _) =>
         {
@@ -200,11 +217,11 @@ internal static class ResultsView
         // the finer filters, the notes and the marks' legend fold away, so the rows keep the height
         var about = new StackPanel { Margin = new Thickness(6, 2, 6, 2) };
         about.Children.Add(cats); about.Children.Add(NotesLine); about.Children.Add(Legend);
-        var aboutBox = new Expander { Header = "More filters, notes and the scene's marks", IsExpanded = false, Content = about, Margin = new Thickness(6, 0, 6, 2) };
+        var aboutBox = new Expander { Header = "More filters and scene legend", IsExpanded = false, Content = about, Margin = new Thickness(6, 0, 6, 2) };
         var panel = new DockPanel();
         // the pair list with its label, so it reads as a choice and not as a summary line
         var pairRow = new DockPanel { Margin = new Thickness(6, 2, 0, 2) };
-        var pairLabel = new TextBlock { Text = "Pair", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), ToolTip = "the mods an evaluation checked against each other; pick one, or all pairs" };
+        var pairLabel = new TextBlock { Text = "Mod pair", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), ToolTip = "Choose which mods to compare." };
         DockPanel.SetDock(pairLabel, Dock.Left);
         PairBox.Margin = new Thickness(0, 0, 6, 0);
         pairRow.Children.Add(pairLabel); pairRow.Children.Add(PairBox);
@@ -217,12 +234,20 @@ internal static class ResultsView
         // under them, the open row's values and the load order its scene is built on share the pane, the load order the larger
         // the values fold away above it, so the load order has the pane's height; opened, they take what they need, up to a third
         Detail.MaxHeight = 320;
-        var values = new Expander { Header = "The open row's values", IsExpanded = false, Content = Detail, Margin = new Thickness(6, 2, 6, 2),
-                                    ToolTip = "what the open row's object is, what the result means, and the values side by side" };
+        var values = new Expander { Header = "Result details", IsExpanded = false, Content = Detail, Margin = new Thickness(6, 2, 6, 2),
+                                    ToolTip = "Compare plugin values for the selected result." };
         DockPanel.SetDock(values, Dock.Top);
         panel.Children.Add(values);
         panel.Children.Add(LoadOrderPanel.Build());
-        return panel;
+        _comparison = panel;
+        var empty = new StackPanel { Margin = new Thickness(14) };
+        empty.Children.Add(new TextBlock { Text = "Compare patch edits with predicted conflicts", FontWeight = FontWeights.SemiBold,
+                                           FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
+        var open = new Button { Content = "Open saved evaluation…", HorizontalAlignment = HorizontalAlignment.Left };
+        open.Click += (_, _) => LoadMenu.PreviousResults();
+        empty.Children.Add(open);
+        Page.Content = _results is null ? empty : panel;
+        return Page;
     }
 
     /// <summary>The rows as a table, for the window to place under the view.</summary>
@@ -253,6 +278,8 @@ internal static class ResultsView
         Pair = null; Shell.PartnerFor = null; Shell.SceneCaption = null;
         Rows.ItemsSource = null; Detail.Content = null;
         FillHeader(); FillPairs();
+        Page.Content = _comparison;
+        EvaluationOpened?.Invoke();
         if (Shell.Tabs is not null) Shell.ShowTab("Results");
         var ui = Dispatcher.CurrentDispatcher;
         // each pair's rows are read off the window's thread (the overlap lists are tens of megabytes); the list fills as they arrive
@@ -275,22 +302,20 @@ internal static class ResultsView
                 });
             }
         });
-        var t = results.Totals;
-        return $"opened the evaluation at '{results.Folder}': {results.Pairs.Count} pairs, {t.Addressed:N0} predicted clashes the patches addressed, {t.NotAddressed:N0} they did not, "
-             + $"{t.PatchChange:N0} patch changes nothing predicted; {results.Checked.Count} file(s) match the receipt.";
+        return $"Opened patch comparison: {Path.GetFileName(Path.TrimEndingDirectorySeparator(results.Folder))}.";
     }
 
     static string CountsText(ResultCounts c) =>
-        $"{c.Addressed:N0} addressed · {c.NotAddressed:N0} not addressed · {c.PatchChange:N0} patch changes nothing predicted ({c.Category3:N0} / {c.Category4:N0} / {c.Category5:N0}) · "
-        + (c.NotScored is { } n ? $"{n:N0} overlap not scored" : "overlap not scored: reading");
+        $"{c.Addressed:N0} matching edits · {c.NotAddressed:N0} without a matching edit · {c.PatchChange:N0} other patch edits · "
+        + (c.NotScored is { } n ? $"{n:N0} unscored overlaps" : "counting overlaps");
 
     static void FillHeader()
     {
         if (_results is not { } r) return;
         // the folder's name and pair count shown; where it is and what was checked, in the tooltip
-        Header.Text = $"{Path.GetFileName(r.Folder.TrimEnd('\\', '/'))}: {r.Pairs.Count} pairs";
+        Header.Text = $"{Path.GetFileName(Path.TrimEndingDirectorySeparator(r.Folder))} · {r.Pairs.Count} mod {(r.Pairs.Count == 1 ? "pair" : "pairs")}";
         Header.FontWeight = FontWeights.SemiBold;
-        Header.ToolTip = $"{r.Folder}{Environment.NewLine}{r.Checked.Count} file(s) match the evaluation's receipt.{Environment.NewLine}All pairs: {CountsText(r.Totals)}"
+        Header.ToolTip = $"{r.Folder}{Environment.NewLine}Verified evaluation files: {r.Checked.Count}.{Environment.NewLine}All pairs: {CountsText(r.Totals)}"
                        + (CountLine.Text is { Length: > 0 } listed ? Environment.NewLine + listed + "." : "");
         var notes = r.Notes.Concat(Pair is null ? Enumerable.Empty<string>() : r.Pairs.Where(p => p.Id == Pair).SelectMany(p => p.Notes)).Distinct().ToList();
         NotesLine.Text = string.Join(" ", notes.Select(n => n.TrimEnd('.') + "."));
@@ -309,7 +334,7 @@ internal static class ResultsView
         {
             PairBox.Items.Clear();
             // short enough to fit the box; the counts are in each item's tooltip and beside the filters below
-            PairBox.Items.Add(new ComboBoxItem { Content = $"All {r.Pairs.Count} pairs", Tag = null, ToolTip = CountsText(r.Totals) });
+            PairBox.Items.Add(new ComboBoxItem { Content = "All mod pairs", Tag = null, ToolTip = CountsText(r.Totals) });
             foreach (var p in r.Pairs)
                 // the pair by its mods, as a modder knows it; its id and patch in the tooltip
                 PairBox.Items.Add(new ComboBoxItem { Content = new TextBlock { Text = $"{string.Join(", ", p.Subject)} against {string.Join(", ", p.Partner)}", TextWrapping = TextWrapping.Wrap }, Tag = p.Id,
@@ -339,10 +364,9 @@ internal static class ResultsView
                 cb.Content = $"{CategoryWords(c)}  ({(c == 3 ? counts.Category3 : c == 4 ? counts.Category4 : counts.Category5):N0})";
             int reading = r.Pairs.Count(p => !Loaded.ContainsKey(p.Id));
             int noView = _listed.Count(x => x.Place.Cell is null && !ResultRules.PlacedOnOpen(x));
-            int onOpen = _listed.Count(ResultRules.PlacedOnOpen);
-            CountLine.Text = $"{_listed.Count:N0} row(s) listed" + (noView > 0 ? $"; {noView:N0} have no view and say why" : "")
-                           + (onOpen > 0 ? $"; {onOpen:N0} are placed through the load order when opened" : "")
-                           + (reading > 0 ? $"; {reading} pair(s) still being read" : "");
+            CountLine.Text = $"{_listed.Count:N0} {(_listed.Count == 1 ? "result" : "results")}"
+                           + (noView > 0 ? $" · No 3D view for {noView:N0}" : "")
+                           + (reading > 0 ? $" · Loading mod pairs ({reading} remaining)" : "");
             FillHeader();
             ApplyMarks();
         }
@@ -387,7 +411,7 @@ internal static class ResultsView
         {
             foreach (var (g, cb) in GroupBoxes) cb.IsChecked = Shown.Contains(g);
             foreach (var (c, cb) in CategoryBoxes) cb.IsChecked = Categories.Contains(c);
-            SetupBox.SelectedItem = Setup; FilterBox.Text = TextFilter;
+            SetupBox.SelectedValue = Setup; FilterBox.Text = TextFilter;
         }
         finally { _filling = was; }
         FillPairs(); Refill();
@@ -407,8 +431,7 @@ internal static class ResultsView
         {
             r.Lane == "overlap" ? OverlapWords.Sentence(r.Summary) : r.Summary,
             "",
-            $"{g.Shape} {(r.Group == ResultGroup.PatchChange ? $"patch change nothing predicted, the scorecard's category {CategoryWords(r.Category)} ({r.Rule})" : g.Words)}"
-                + (r.Group is ResultGroup.Addressed or ResultGroup.NotAddressed ? $"  —  {AddressedMeans}" : r.Group == ResultGroup.NotScored ? $"  —  {NotScoredMeans}" : ""),
+            $"{g.Shape} {g.Words} — {ResultDetail.Meaning(r)}",
             $"pair {r.Pair}; {RecordWords.Named(r.RecordType, r.EditorId, r.BaseEditorId, r.FormKey)}"
                 + (r.EditorId is not null && r.BaseEditorId is { } b ? $"; base object {b}" : "") + (r.BaseType is { } bt ? $" ({bt.ToLowerInvariant()})" : "")
                 + (r.Field is { } f ? $"; {RecordWords.Field(f)}" : "") + (r.Attribution is { } a ? "; " + OverlapWords.Attribution(a, null).TrimEnd('.') : ""),
@@ -594,7 +617,7 @@ internal sealed class ResultsInputReader : IInputReader
         foreach (var root in new[] { results.Folder }.Concat(results.Pairs.SelectMany(p => new[] { p.SealedRun, p.PatchedRun })).OfType<string>())
             if (work.StartsWith(Path.GetFullPath(root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(work.TrimEnd('\\', '/'), Path.GetFullPath(root).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"the Work Folder '{work}' is inside the evaluation's own folder '{root}', and opening results must change nothing there; choose a Work Folder elsewhere (or unset WB_OUT).");
+                throw new InvalidOperationException($"In Settings, choose a Scan work folder outside the saved evaluation at '{root}'.");
         return ResultsView.Show(results);
     }
 }

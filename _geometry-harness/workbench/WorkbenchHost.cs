@@ -580,15 +580,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     void UpdateStatus()
     {
-        string sel = _session.Selected is { } k ? $"selected {k} {EditSession.Describe(_session.Current(k))}" : "nothing selected (click a reference)";
-        string target = _writer?.Target.ToString() ?? (TargetFromEnv()?.ToString() ?? "no write target set");
+        string sel = _session.Selected is { } k ? $"selected {k} {EditSession.Describe(_session.Current(k))}" : "Select an object";
         string marks = !_marks.Enabled ? "marks off" : _marks.Selected is null ? "" :
             PartnerNote ?? "";
         string written = _session.Selected is { } dk && _session.IsDisabled(dk)
-                           ? "\nthe view hides " + dk + ": it is " + (_session.WrittenDisabled.Contains(dk) ? $"written initially disabled to {_session.Written[dk].Patch}, not enabled" : "staged to be disabled") + " (hold Space to see it)"
+                           ? "\n" + (_session.WrittenDisabled.Contains(dk) ? $"Initially disabled in {_session.Written[dk].Patch}" : "Disable staged") + $" · Hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)} to show"
                        : _session.Selected is { } wk && _session.Written.TryGetValue(wk, out var wv) ? "\n" + EditSession.WrittenLabel(wk, wv.Patch, _session.InPlaceOf(wk) is not null)
-                       : _session.Selected is { } sk2 && _session.Pending.Any(e => e.Ref == sk2) ? "\nthe view shows " + sk2 + " at its staged place" + (_session.IsNudged(sk2) ? " (a nudge)" : "") + " (hold Space to see where the load order places it)"
-                       : _session.Selected is { } bk ? "\nthe view shows " + bk + " where the load order places it" : "";
+                       : _session.Selected is { } sk2 && _session.Pending.Any(e => e.Ref == sk2) ? "\n" + (_session.IsNudged(sk2) ? "Nudge staged" : "Move staged") + $" · Hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)} for the original position"
+                       : "";
         // RM5-1: not gated; each part names the row it is about as the list numbers it, so another row's status bar is not read as its own
         string recheck = Rechecking ? "re-checking" + (_recheckOf is { } ro ? " " + ro : "")
                        : LastRecheck is { } lr ? $"last re-check{(Shell.Rechecks.Of(_verdictRow)?.Of is { } lo ? $" ({lo})" : "")}: {lr.Row.Word}, {lr.New.Count} new"
@@ -599,9 +598,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _status.Text = (Shell.SceneCaption is { } cap ? cap + "  |  " : "") + $"{sel}  |  read-only scene on {SceneDirector.Order?.Label ?? "its load order"}" + (marks.Length > 0 ? "\n" + marks : "");
             return;
         }
-        var wt = _writer?.Target ?? TargetFromEnv();
+        var wt = TargetFromEnv();
+        var destination = wt is null ? "No profile selected for writing" : $"Profile {wt.Profile}";
+        if (wt is not null && WriteToPlugin is { } plugin) destination += $" · {plugin}";
+        var warning = wt?.WriteRefusal ?? (wt is { Output: null } ? WriteTarget.MissingOutput : null);
+        var paths = wt?.ToString();
+        _status.ToolTip = paths;
+        System.Windows.Automation.AutomationProperties.SetHelpText(_status, paths ?? "");
+        RefreshWriteControls(wt);
         string masters = wt is null ? "" : PatchMasters.Note(_session.Pending.Select(p => p.Ref), OffInProfile(wt), wt.Profile) is { } mn ? "\n" + mn : "";
-        _status.Text = $"{sel}  |  {StagedWords(_session.Pending.Count, _session.Pending.Select(e => e.Ref).Distinct().Count())}  |  writes go to {target}" + (recheck.Length > 0 ? "  |  " + recheck : "") + masters + written + (marks.Length > 0 ? "\n" + marks : "");
+        _status.Text = $"{sel}  |  {StagedWords(_session.Pending.Count, _session.Pending.Select(e => e.Ref).Distinct().Count())}  |  {destination}" + (warning is null ? "" : "\n" + warning) + (recheck.Length > 0 ? "  |  " + recheck : "") + masters + written + (marks.Length > 0 ? "\n" + marks : "");
     }
 
     // ---- the window ---------------------------------------------------------------------------------------------------
@@ -645,7 +651,12 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _writeTo.SelectedIndex = 0;
         _writeTo.DropDownOpened += async (_, _) => await FillWriteToAsync();
         // the choice is for the objects staged when it is made: a change of them puts it back to a new patch
-        _writeTo.SelectionChanged += (_, _) => _writeChoice.Choose(WriteToPlugin, StagedKeys());
+        _writeTo.SelectionChanged += (_, _) =>
+        {
+            _writeChoice.Choose(WriteToPlugin, StagedKeys());
+            _writeButton.Content = WriteToPlugin is null ? "Write patch" : "Update plugin";
+            UpdateStatus();
+        };
         _session.Changed += _ =>
         {
             var was = _writeChoice.Plugin;
@@ -669,7 +680,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         };
         DockPanel.SetDock(buttons, Dock.Right);
         var tools = ToolsRow();
-        DockPanel.SetDock(tools, Dock.Bottom);
+        DockPanel.SetDock(tools, ReadOnly ? Dock.Bottom : Dock.Top);
         // the edits list and, beside it, the selected reference's context (item 5)
         var pendingPanel = new Grid();
         pendingPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -684,19 +695,18 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                                  on => SaySwitch(SetAllMarkerKinds(on)));
         // the layer toggles, with the frame-rate switch at the row's right end and its readout under the row when shown
         // RS1e-1: in a column too narrow for the Show row beside the rest, the Show row takes the width and the rest wraps under it
-        var topRow = new FoldRow { FillFirst = true, FillMin = 160 };
+        var topRow = new StackPanel();
+        topRow.Children.Add(_layerBar.Element);
+        var display = new StackPanel();
+        display.Children.Add(GridsControl());
+        display.Children.Add(WeatherControl());
         var fps = FpsToggle();
-        fps.Padding = new Thickness(6, 1, 6, 1); fps.Margin = new Thickness(2, 2, 6, 2); fps.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(fps, Dock.Right);
-        var grids = GridsControl();
-        DockPanel.SetDock(grids, Dock.Right);
-        var weather = WeatherControl();
-        DockPanel.SetDock(weather, Dock.Right);
-        topRow.Children.Add(fps); topRow.Children.Add(weather); topRow.Children.Add(grids); topRow.Children.Add(_layerBar.Element);
+        fps.HorizontalAlignment = HorizontalAlignment.Left;
+        display.Children.Add(fps);
+        topRow.Children.Add(new Expander { Header = "View settings", Content = display, Margin = new Thickness(6, 0, 2, 0) });
         DockPanel.SetDock(topRow, Dock.Top);
         bar.Children.Add(topRow);
-        // the view tools and the edit row (Drop to surface among them) take their place next, so a long key or status never
-        // pushes them out of a fixed-height bar (C13 made the key longer); the key scrolls past three lines
+        // Put the editing commands above the status and lists so they stay reachable in a short window.
         bar.Children.Add(tools);
         _fpsText.Width = double.NaN; _fpsText.Margin = new Thickness(8, 0, 8, 2);
         DockPanel.SetDock(_fpsText, Dock.Top);
@@ -1909,7 +1919,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     UIElement LodControl()
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        _lodButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "LOD", Margin = new Thickness(4, 2, 0, 2), Padding = new Thickness(6, 1, 6, 1), Focusable = false };
+        _lodButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "LOD", Focusable = false, Margin = new Thickness(4, 2, 0, 2), Padding = new Thickness(6, 1, 6, 1) };
         ToolTipService.SetShowOnDisabled(_lodButton, true);
         _lodButton.Click += SwitchClick(_lodButton, SetLod);
         var menu = new ContextMenu();
@@ -1920,8 +1930,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             item.Click += (_, _) => SaySwitch(SetLodKind(kind, item.IsChecked));
             _lodItems[kind] = item; menu.Items.Add(item);
         }
-        var arrow = new Button { Content = "\u25BE", Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), Focusable = false, ContextMenu = menu,
-            ToolTip = "Which kinds of distant LOD draw: terrain, objects, trees, water." };
+        var arrow = new Button { Content = "\u25BE", Focusable = false, Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), ContextMenu = menu,
+            ToolTip = "Choose which kinds of distant LOD to show." };
+        System.Windows.Automation.AutomationProperties.SetName(arrow, "Distant LOD options");
         menu.PlacementTarget = arrow; menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         arrow.Click += (_, _) => menu.IsOpen = true;
         row.Children.Add(_lodButton); row.Children.Add(arrow);
@@ -2168,9 +2179,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var row = new WrapWhenNarrow { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0) };   // RS1e-1
         if (!_live.Available) return row;
         row.Children.Add(new TextBlock { Text = "Loaded cells:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Foreground = Theme.Brush(Theme.Dim) });
-        _gridsBox = new ComboBox { Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1), Focusable = false,
-            ToolTip = $"How many cells around this one are loaded, as the game's uGridsToLoad: a square this many cells wide. It starts at {_opt.GridsToLoadSource}. "
-                    + "A change builds only the cells that come in and frees the cells that go out." };
+        _gridsBox = new ComboBox { Focusable = false, Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1),
+            ToolTip = $"Cell grid around the camera (default from {_opt.GridsToLoadSource})." };
+        System.Windows.Automation.AutomationProperties.SetName(_gridsBox, "Loaded cell grid");
         FillGrids();
         _gridsBox.SelectionChanged += (_, _) =>
         {
@@ -2180,22 +2191,19 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         };
         row.Children.Add(_gridsBox);
         // the far grid: the large references beyond the loaded cells, as the game draws them out to uLargeRefLODGridSize
-        var far = new System.Windows.Controls.Primitives.ToggleButton { Content = $"Far grid {Math.Min(_live.Far, _live.MaxGrids)}×{Math.Min(_live.Far, _live.MaxGrids)}", IsChecked = _live.FarOn, Margin = new Thickness(4, 2, 2, 2),
-            Padding = new Thickness(6, 1, 6, 1), Focusable = false,
-            ToolTip = $"The large references beyond the loaded cells (buildings, cliffs and other objects the worldspace lists as large), drawn out to a "
-                    + $"square {_live.Far} cells wide as the game does: {_opt.LargeGridSource}. Off draws the loaded cells only." };
+        var far = new System.Windows.Controls.Primitives.ToggleButton { Content = $"Far grid {Math.Min(_live.Far, _live.MaxGrids)}×{Math.Min(_live.Far, _live.MaxGrids)}", IsChecked = _live.FarOn, Focusable = false, Margin = new Thickness(4, 2, 2, 2),
+            Padding = new Thickness(6, 1, 6, 1),
+            ToolTip = $"Show distant buildings, cliffs and other large references out to a square {_live.Far} cells wide." };
         far.Click += SwitchClick(far, SetFar, () => _live.FarOn);
         row.Children.Add(far); _farToggle = far;
-        var follow = new System.Windows.Controls.Primitives.ToggleButton { Content = "Follow camera", IsChecked = _follow, Margin = new Thickness(4, 2, 2, 2),
-            Padding = new Thickness(6, 1, 6, 1), Focusable = false,
-            ToolTip = "The loaded cells and the far grid move with the camera, as the game's move with the player: crossing into a neighbouring "
-                    + "cell builds the cells that come in and frees the ones that go out. Off holds them where they are." };
+        var follow = new System.Windows.Controls.Primitives.ToggleButton { Content = "Follow camera", IsChecked = _follow, Focusable = false, Margin = new Thickness(4, 2, 2, 2),
+            Padding = new Thickness(6, 1, 6, 1),
+            ToolTip = "Move the loaded area with the camera." };
         follow.Click += SwitchClick(follow, SetFollow);
         row.Children.Add(follow); _followToggle = follow;
-        var preload = new System.Windows.Controls.Primitives.ToggleButton { Content = "Preload cells", IsChecked = _preloadOn, Margin = new Thickness(4, 2, 2, 2),
-            Padding = new Thickness(6, 1, 6, 1), Focusable = false,
-            ToolTip = "When the camera nears the edge of the area this scene prepared, prepare the area around it in the background (another viewprobe "
-                    + "process, about 10 to 15 s of CPU), so the loaded cells keep following. Each prepared area holds a few hundred MB; switch it off to keep memory down." };
+        var preload = new System.Windows.Controls.Primitives.ToggleButton { Content = "Preload cells", IsChecked = _preloadOn, Focusable = false, Margin = new Thickness(4, 2, 2, 2),
+            Padding = new Thickness(6, 1, 6, 1),
+            ToolTip = "Load approaching areas in advance at a cost of a few hundred MB each." };
         preload.Click += SwitchClick(preload, SetPreload);
         row.Children.Add(preload); _preloadToggle = preload;
         row.Children.Add(LodControl());
@@ -2225,14 +2233,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         var row = new WrapWhenNarrow { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0) };   // RS1e-1
         row.Children.Add(new TextBlock { Text = "Weather:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Foreground = Theme.Brush(Theme.Dim) });
-        _weatherBox = new ComboBox { Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1), Focusable = false, MaxDropDownHeight = 480,
+        _weatherBox = new ComboBox { Focusable = false, Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1), MaxDropDownHeight = 480,
             IsEnabled = !_opt.Interior };
+        System.Windows.Automation.AutomationProperties.SetName(_weatherBox, "Preview weather");
         ToolTipService.SetShowOnDisabled(_weatherBox, true);
         _weatherBox.ToolTip = _opt.Interior
             ? "An interior is lit by its own cell lighting; the weather lights exteriors."
-            : "The weather that lights the scene: its sky, clouds, sun, ambient light and fog. Clear is a clear blue sky (SkyrimClear_A); "
-              + "This area's weather is what the game most often shows here (its region's most likely weather); or pick any weather of the load order. "
-              + "A change re-lights the scene without loading any cell again.";
+            : "Preview weather from your load order or the region’s most likely weather.";
         // a remembered weather this load order does not have: Clear instead, said once
         if (WeatherChoice.Missing(WeatherChoice.Current))
         {
@@ -2241,11 +2248,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Shell.SetBanner(Relight(() => $"Weather {gone} is not in this load order; lit by Clear."));
         }
         FillWeather();
-        _cloudsButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "Clouds", IsChecked = WeatherChoice.Clouds, Margin = new Thickness(4, 2, 2, 2),
-            Padding = new Thickness(6, 1, 6, 1), Focusable = false, IsEnabled = !_opt.Interior,
+        _cloudsButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "Clouds", IsChecked = WeatherChoice.Clouds, Focusable = false, Margin = new Thickness(4, 2, 2, 2),
+            Padding = new Thickness(6, 1, 6, 1), IsEnabled = !_opt.Interior,
             ToolTip = _opt.Interior ? "An interior has no sky."
-                : "Draw the weather's clouds in the sky. Off (the default) keeps the sky, sun, moons and stars and leaves the clouds out, "
-                  + "so they do not draw the eye. A change re-draws the sky without loading any cell again." };
+                : "Show the cloud cover for the selected weather." };
         ToolTipService.SetShowOnDisabled(_cloudsButton, true);
         _cloudsButton.Click += (_, _) => { var said = SetClouds(_cloudsButton.IsChecked == true); Shell.SetBanner(said.Line, said.More); };
         _weatherBox.SelectionChanged += (_, _) =>
@@ -2860,10 +2866,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (_nudgeKey is null && _batchLabel is { } bl)
             return NudgeRunning is { IsCompleted: false }
                 ? $"stopping the nudge of {bl}: nothing is staged."
-                : $"stopping the proof of the nudge of {bl}: its places stay staged and not yet proven.";
+                : $"Stopping checks for {bl} and keeping the staged moves.";
         return NudgeRunning is { IsCompleted: false }
             ? $"stopping the nudge of {_nudgeKey}: nothing is staged."
-            : $"stopping the proof of the nudge of {_nudgeKey}: the place stays staged and not yet proven.";
+            : $"Stopping the check for {_nudgeKey} and keeping the staged move.";
     }
 
     Task<string> IWorkbenchScene.NudgeAsync(FormKey key) => NudgeAsync(key);
@@ -2891,26 +2897,26 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _nudgeStop?.Cancel();
             await oldProof;
         }
-        if (NudgeRunning is { IsCompleted: false }) throw new InvalidOperationException($"a nudge of {_nudgeKey} is already running; wait for it or abort it.");
-        if (NudgeProving is { IsCompleted: false }) throw new InvalidOperationException($"the probes are proving the nudge of {_nudgeKey}; wait for the proof, or abort it.");
-        if (_trials?.Running is { IsCompleted: false }) throw new InvalidOperationException("a find_clear is running; wait for it before nudging.");
+        if (NudgeRunning is { IsCompleted: false }) throw new InvalidOperationException($"Wait for Nudge to finish searching for {_nudgeKey} or choose Abort nudge.");
+        if (NudgeProving is { IsCompleted: false }) throw new InvalidOperationException($"Wait for the move check on {_nudgeKey} or choose Stop nudge check.");
+        if (_trials?.Running is { IsCompleted: false }) throw new InvalidOperationException("Wait for the current position search to finish before nudging.");
         if (!_session.IsDrawn(key)) throw new InvalidOperationException($"{key} is not a drawn reference in this scene; select one the window shows.");
         var open = Shell.CurrentRow ?? throw new InvalidOperationException("a nudge clears the open conflict, and none is open; open one from the Conflicts tab.");
         if (open.Row.CheckId != "geometry.object-overlap")
-            throw new InvalidOperationException($"a nudge clears an object overlap, and the open conflict is a {open.Row.CheckId} row; open an overlap, or move the object by hand.");
+            throw new InvalidOperationException("Open an overlap to use Nudge, or move the object by hand.");
         var otherKey = string.Equals(open.Row.RefKey, key.ToString(), StringComparison.OrdinalIgnoreCase) ? open.Row.OtherKey
                      : string.Equals(open.Row.OtherKey, key.ToString(), StringComparison.OrdinalIgnoreCase) ? open.Row.RefKey : null;
         if (otherKey is null || !FormKey.TryFactory(otherKey, out var ok))
             throw new InvalidOperationException($"{key} is not one of the open conflict's two objects; select one of them to nudge.");
         if (NudgeRule.Press(_session, key, again) is { Refusal: { } oneFix }) throw new InvalidOperationException(oneFix);   // before any read
-        var b = Shell.Bundle ?? throw new InvalidOperationException("no bundle is open, so a nudge has no probe command to prove a position with.");
+        var b = Shell.Bundle ?? throw new InvalidOperationException("Open the scan results before checking a move.");
         if (Recheck.ContactArm(b.Dir, b.Arm, new[] { key.ToString() }).Why is not null)
-            throw new InvalidOperationException("this scan did not include placement contact, so a nudge cannot prove that nothing is left in the air; scan again with the placement-contact check ticked, or move the object by hand.");
+            throw new InvalidOperationException("Run the Floating or sunken objects check before using Nudge.");
         if (((IWorkbenchScene)this).Trials is not { } trials || trials.WorkFolder is null)
-            throw new InvalidOperationException("with no Work Folder, a nudge's trial patches have nowhere to go; choose one outside the instance and the game folder (workbench_act verb set_work_folder).");
+            throw new InvalidOperationException("In Settings, choose a Scan work folder outside the MO2 instance and game folders.");
         var harness = Shell.Launcher.Engine.HarnessDir();
         var probeExe = HarnessShared.CheckoutLayout.ProgramExe(harness, "overlapprobe");
-        if (!File.Exists(probeExe)) throw new InvalidOperationException($"overlapprobe is not built at {probeExe}, so the nudge's neighbourhood cannot be read; build SkyWright (scripts\\build.ps1).");
+        if (!File.Exists(probeExe)) throw new InvalidOperationException("Reinstall SkyWright to restore the missing Overlapping objects check.");
         var src = ((IWorkbenchScene)this).ContextSource ?? throw new InvalidOperationException("this scene has no write target to read what depends on the object from; open it from the launcher's profile.");
         if (await src.MismatchAsync(key) is { } why) throw new InvalidOperationException(why);
         var (action, refusal, note) = NudgeRule.Gate(_session, key, await NudgeRule.ReadAsync(src, key), NudgeKinds.Load(NudgeKinds.DefaultPath()), again);
@@ -2986,23 +2992,23 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             NudgeProved r;
             try { r = await proof; }
-            catch (Exception ex) { r = new NudgeProved(key, _session.Current(key), false, "not checked", "", "the proof of the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message); }
-            if (!_alive) return "the scene closed, so the nudge's proof is not kept.";
+            catch (Exception ex) { r = new NudgeProved(key, _session.Current(key), false, "not checked", "", "Could not check the move: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message); }
+            if (!_alive) return "The scene closed before the move check finished.";
             string said = _window!.Dispatcher.Invoke(() =>
             {
                 if (proofGeneration != scopes.Generation)
                 {
                     _session.ProofEnded(key);
-                    return "the load order changed while the nudge's proof ran, so its word is not kept; prove the staged place again.";
+                    return "Run Nudge again because the load order changed.";
                 }
                 if (!context.SequenceEqual(NudgeChoices.Context(_session, key)))
                 {
                     _session.ProofEnded(key);
-                    return "the staged surroundings changed while the nudge's proof ran, so its word is not kept; prove the staged place again.";
+                    return "Run Nudge again because nearby edits changed.";
                 }
                 if (r.Note.Length == 0) { _session.ProofEnded(key); return r.Banner; }
                 return _session.UpdateNudge(key, r.Pose, r.Note, proofEdit) ? r.Banner
-                    : $"the nudge of {name ?? key.ToString()} was undone or changed while its proof ran, so the proof's word ({r.Word}) is not kept.";
+                    : $"Check result discarded because the move for {name ?? key.ToString()} changed or was undone.";
             });
             Say(FormattableString.Invariant($"NUDGE PROOF of {key} ended {pressed.Elapsed.TotalSeconds:0.0} s after the press: {r.Word}"));
             Show(said);
@@ -3015,7 +3021,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _window?.Dispatcher.Invoke(() => _session.ProofStarted(key));
             NudgeProving = Proven(lane.ProveStaged(key, name, home, pose, ok, stop.Token));
             NudgeChanged?.Invoke();
-            return FormattableString.Invariant($"proving the staged nudge of {name ?? key.ToString()} ({key}): the probes check the conflict's own probe, placement contact and walking routes, about {NudgeLane.ProofSecondsLow}-{NudgeLane.ProofSecondsHigh} s; the window stays usable, and Abort stops it.");
+            return FormattableString.Invariant($"Checking the move for {name ?? key.ToString()} (usually {NudgeLane.ProofSecondsLow}–{NudgeLane.ProofSecondsHigh} seconds).");
         }
         async Task<string> Go()
         {
@@ -3037,7 +3043,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 var timing = FormattableString.Invariant($"{pressed.Elapsed.TotalSeconds:0.00} s after the press (waiting for the neighbourhood {_nudgeScopeSeconds:0.00} s, search and quick check {lane.StagedSeconds?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"} s; {lane.Settled} settled, {lane.Judged} judged, {lane.ClearCount} clear; {scopes.Reads} neighbourhood read(s) so far)");
                 Say(lane.StagedSeconds is null ? "NUDGE nothing staged, " + timing : "NUDGE STAGED " + timing);
             }
-            catch (OperationCanceledException) { said = $"the nudge of {key} was stopped; {(replacing is null ? "nothing is staged" : "the previous choice stays staged")}."; }
+            catch (OperationCanceledException) { said = $"Nudge stopped for {key} — {(replacing is null ? "nothing is staged" : "the previous choice stays staged")}."; }
             catch (Exception ex) { said = "the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
             Show(said);
             if (lane.Proof is { } proof) NudgeProving = Proven(proof);
@@ -3045,7 +3051,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         NudgeRunning = Go();
         NudgeChanged?.Invoke();
-        return FormattableString.Invariant($"nudging {name ?? key.ToString()} ({key}) away from {ok}: {NudgeLane.CostWords}; the window stays usable, and Abort stops it. Nothing is written: the place is staged, worded not yet proven until the probes prove it.")
+        return FormattableString.Invariant($"Looking for a clear position for {name ?? key.ToString()}.")
                + (note is null ? "" : " " + note);
     }
 
@@ -3077,16 +3083,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// marked to be proved again, by <see cref="NudgeBatchDrop.Plan"/> on that proof's evidence.</summary>
     internal string DropRejected()
     {
-        if (NudgeRunning is { IsCompleted: false } || NudgeProving is { IsCompleted: false }) throw new InvalidOperationException("a nudge or its proof is running; wait for it before dropping its rejected objects.");
+        if (NudgeRunning is { IsCompleted: false } || NudgeProving is { IsCompleted: false }) throw new InvalidOperationException("Wait for the nudge and its checks to finish before dropping rejected moves.");
         var g = _session.Pending.Where(e => e.Batch is not null).GroupBy(e => e.Batch!).LastOrDefault(x => x.Any(e => e.Nudge is { } n && NudgeRule.Rejected(n)))
                 ?? throw new InvalidOperationException("no staged nudge has a rejected object to drop.");
         var batch = g.ToList();
         var label = NudgeRule.BatchLabel(g.Key);
         var keys = batch.Select(e => e.Ref.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var plan = NudgeBatchDrop.Plan(batch, _batchEvidence.GetValueOrDefault(g.Key), _nudgeScopes?.HeldFor(keys), NameOf);
-        if (!_session.DropFromBatch(g.Key, plan)) throw new InvalidOperationException($"the nudge of {label} changed since its proof, so nothing was dropped; press the same Nudge button to prove it again.");
+        if (!_session.DropFromBatch(g.Key, plan)) throw new InvalidOperationException($"Repeat the same Nudge command before dropping moves because the edits in {label} changed.");
         foreach (var a in plan.ProveAgain) Say($"nudge of {label}: {NameOf(a.Key.ToString())} must be proved again: {a.Why}");
-        var said = NudgeBatchDrop.Words(label, plan, NameOf);
+        var said = NudgeBatchDrop.Words(label, plan);
         Say(FormattableString.Invariant($"NUDGE DROP of {label}: {plan.Dropped.Count} taken back, {plan.StayProven.Count} stay proven, {plan.ProveAgain.Count} to prove again"));
         _nudgeSaid = said;
         Shell.SetBanner(said);                                // the verb's drop shows its words as the button's does
@@ -3111,22 +3117,22 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         var pressed = System.Diagnostics.Stopwatch.StartNew();
         if (ReadOnly) throw new InvalidOperationException(ReadOnlyWhy);
-        if (NudgeRunning is { IsCompleted: false }) throw new InvalidOperationException($"a nudge of {_batchLabel ?? _nudgeKey?.ToString()} is already running; wait for it or abort it.");
-        if (NudgeProving is { IsCompleted: false }) throw new InvalidOperationException($"the probes are proving the nudge of {_batchLabel ?? _nudgeKey?.ToString()}; wait for the proof, or abort it.");
-        if (_trials?.Running is { IsCompleted: false }) throw new InvalidOperationException("a find_clear is running; wait for it before nudging.");
+        if (NudgeRunning is { IsCompleted: false }) throw new InvalidOperationException($"Wait for Nudge to finish searching for {_batchLabel ?? _nudgeKey?.ToString()} or choose Abort nudge.");
+        if (NudgeProving is { IsCompleted: false }) throw new InvalidOperationException($"Wait for checks on {_batchLabel ?? _nudgeKey?.ToString()} or choose Stop nudge check.");
+        if (_trials?.Running is { IsCompleted: false }) throw new InvalidOperationException("Wait for the current position search to finish before nudging.");
         if (scope is not ("cell" or "plugin")) throw new InvalidOperationException($"'{scope}' is not a batch nudge; nudge a cell or a plugin.");
-        var b = Shell.Bundle ?? throw new InvalidOperationException("no bundle is open, so a nudge has no probe command to prove a position with.");
+        var b = Shell.Bundle ?? throw new InvalidOperationException("Open the scan results before checking a move.");
         if (Recheck.ContactArm(b.Dir, b.Arm, new[] { "x" }).Why is not null)
-            throw new InvalidOperationException("this scan did not include placement contact, so a nudge cannot prove that nothing is left in the air; scan again with the placement-contact check ticked, or move the objects by hand.");
-        var work = new LiveSurface().WorkFolder ?? throw new InvalidOperationException("with no Work Folder, a nudge's trial patches have nowhere to go; choose one outside the instance and the game folder (workbench_act verb set_work_folder).");
+            throw new InvalidOperationException("Run the Floating or sunken objects check before using Nudge.");
+        var work = new LiveSurface().WorkFolder ?? throw new InvalidOperationException("In Settings, choose a Scan work folder outside the MO2 instance and game folders.");
         var harness = Shell.Launcher.Engine.HarnessDir();
         var probeExe = HarnessShared.CheckoutLayout.ProgramExe(harness, "overlapprobe");
-        if (!File.Exists(probeExe)) throw new InvalidOperationException($"overlapprobe is not built at {probeExe}, so the nudge's neighbourhood cannot be read; build SkyWright (scripts\\build.ps1).");
+        if (!File.Exists(probeExe)) throw new InvalidOperationException("Reinstall SkyWright to restore the missing Overlapping objects check.");
         var src = ((IWorkbenchScene)this).ContextSource ?? throw new InvalidOperationException("this scene has no write target to read what depends on the objects from; open it from the launcher's profile.");
         if (scope == "plugin")
         {
             plugin ??= _session.Selected is { } sel ? sel.ModKey.FileName.String : null;
-            if (plugin is null) throw new InvalidOperationException("a plugin's nudge needs a plugin: select one of its objects, or name it (plugin).");
+            if (plugin is null) throw new InvalidOperationException("Select an object from the plugin you want to nudge.");
         }
         var w = await WriterAsync();
         var t = w.Target;
@@ -3193,21 +3199,21 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             NudgeBatchProved r;
             try { r = await proof; }
-            catch (Exception ex) { return "the proof of the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
-            if (!_alive) return "the scene closed, so the nudge's proof is not kept.";
+            catch (Exception ex) { return "Could not check the move: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
+            if (!_alive) return "The scene closed before the move check finished.";
             string said = _window!.Dispatcher.Invoke(() =>
             {
                 if (proofGeneration != scopes.Generation)
                 {
                     foreach (var k in r.Poses.Keys) _session.ProofEnded(k);
-                    return "the load order changed while the nudge's proof ran, so its word is not kept; prove the staged places again.";
+                    return "Repeat the same Nudge command because the load order changed.";
                 }
                 if (provedLayout is null || !NudgeProofLayout.Same(provedLayout, _session.Net()))
                 {
                     foreach (var k in r.Poses.Keys) _session.ProofEnded(k);
-                    return "the staged surroundings changed while the nudge's proof ran, so its word is not kept; prove the staged places again.";
+                    return "Repeat the same Nudge command because nearby edits changed.";
                 }
-                if (!_session.UpdateBatch(r.Batch, r.Notes, r.Poses)) return $"the nudge of {label} was undone or changed while its proof ran, so the proof's word ({r.Word}) is not kept.";
+                if (!_session.UpdateBatch(r.Batch, r.Notes, r.Poses)) return $"Check results discarded because moves in {label} changed or were undone.";
                 _batchEvidence[r.Batch] = r.Evidence;
                 return r.Banner;
             });
@@ -3220,7 +3226,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (stagedBatch is { Count: > 0 })
         {
             if (stagedBatch.All(e => e.Nudge is { } n && NudgeRule.Proved(n)))
-                throw new InvalidOperationException($"the nudge of {label} is staged and proven; commit it, or undo it to nudge again.");
+                throw new InvalidOperationException($"Moves for {label} passed their checks — write the edits or choose Undo to nudge again.");
             var only = stagedBatch.Where(e => !NudgeRule.Rejected(e.Nudge!)).ToList();
             var mv = only.Select(e => new NudgeMover(e.Ref, chosen.Where(r => r.Row.RefKey == e.Ref.ToString() || r.Row.OtherKey == e.Ref.ToString())
                                                               .Select(r => FormKey.Factory(r.Row.RefKey == e.Ref.ToString() ? r.Row.OtherKey! : r.Row.RefKey)).Distinct().ToList(),
@@ -3231,7 +3237,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _window?.Dispatcher.Invoke(() => { foreach (var e in only) _session.ProofStarted(e.Ref); });
             NudgeProving = Proven(again.ProveStagedAsync(label, stagedBatch[0].Batch!, only, stop.Token));
             NudgeChanged?.Invoke();
-            return $"proving the staged nudge of {label} ({only.Count} objects): the probes check the conflicts' own probe, placement contact and walking routes in one proof; the window stays usable, and Abort stops it.";
+            return $"Checking the {only.Count} staged moves for {label} against the overlaps, nearby objects and walking routes.";
         }
 
         // the refusals, read once per object (the one-object nudge's rule and its one-fix rule)
@@ -3286,7 +3292,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 said = await lane.RunAsync(label, have, movers, left, homes, k => refused.TryGetValue(k, out var r) ? r : NudgeRule.OneFix(_session, k), net, outside, removed, stop.Token, placements) + elsewhere;
                 Say(FormattableString.Invariant($"NUDGE BATCH {(lane.StagedSeconds is null ? "nothing staged" : "STAGED")} {label}: {pressed.Elapsed.TotalSeconds:0.00} s after the press (neighbourhood {scopeSeconds:0.00} s, search, re-judge, master count and staging {lane.StagedSeconds?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"} s; {lane.Moved.Count} moved, {lane.LeftAlone.Count} left alone; {scopes.Reads} neighbourhood read(s) so far)"));
             }
-            catch (OperationCanceledException) { said = $"the nudge of {label} was stopped; nothing is staged."; }
+            catch (OperationCanceledException) { said = $"Nudge stopped for {label} — no new moves staged."; }
             catch (Exception ex) { said = "the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
             Show(said);
             if (lane.Proof is { } proof) NudgeProving = Proven(proof);
@@ -3296,7 +3302,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // the window stays usable meanwhile
         NudgeRunning = Task.Run(Go);
         NudgeChanged?.Invoke();
-        return $"nudging {label}: {movers.Count} object(s) to move for {chosen.Count} overlap row(s), {left.Count} left alone so far; each is judged in this window with the places before it applied, then all are staged as one change, not yet proven, and the probes prove the whole nudge in one run in the background. The window stays usable, and Abort stops it.";
+        return $"Looking for moves in {label} · {movers.Count} to check · {chosen.Count} overlaps · {left.Count} skipped.";
     }
 
     /// <summary>The batch's drop: one copy of the drawn shapes near any of <paramref name="keys"/>, taken now on the UI thread; each
@@ -3502,13 +3508,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     // ---- the review controls: view-only (originals, ghost, hide, see-through, isolate, restore), precise moves
     // (typed offset, axis lock, snap, drop), decisions, and the pending-edits list with a revert per reference.
     // Each control calls the same method its state-tool verb calls.
-    readonly Button _restore = new() { Content = "Restore visibility", Margin = new Thickness(4), Width = 300, Background = System.Windows.Media.Brushes.IndianRed,
-                                       Foreground = System.Windows.Media.Brushes.White, FontWeight = FontWeights.Bold, Visibility = Visibility.Hidden };
+    readonly Button _restore = new() { Content = "Restore visibility", Margin = new Thickness(4), Background = Theme.Brush(Theme.AccentFill),
+                                       Foreground = System.Windows.Media.Brushes.White, FontWeight = FontWeights.Bold, Visibility = Visibility.Collapsed };
     readonly StackPanel _pendingRows = new();
     /// <summary>Item 44: Draw through, the open clash's objects seen through whatever covers them.</summary>
     readonly System.Windows.Controls.Primitives.ToggleButton _throughButton = new() { Content = "Draw through", Margin = new Thickness(4),
-        ToolTip = "see the open clash's objects through whatever covers them, each in its colour in the key" };
-    readonly TextBox _reason = new() { Width = 180, Margin = new Thickness(4), ToolTip = "a few words saying why" };
+        ToolTip = "Show the clashing objects through obstructions in the colours shown in the key." };
+    readonly TextBox _reason = new() { Width = 180, Margin = new Thickness(4), ToolTip = "Enter a reason to save your decision." };
 
     static Button B(string text, string tip, Action click) { var b = new Button { Content = text, Margin = new Thickness(4), ToolTip = tip }; b.Click += (_, _) => click(); return b; }
 
@@ -3516,23 +3522,23 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     UIElement ToolsRow()
     {
-        var row = new WrapPanel { Orientation = Orientation.Horizontal };
-        var original = new System.Windows.Controls.Primitives.ToggleButton { Content = $"Original (hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)})", Margin = new Thickness(4), ToolTip = "draw every edited object where the load order puts it" };
+        var visibility = new WrapPanel { Orientation = Orientation.Horizontal };
+        var original = new System.Windows.Controls.Primitives.ToggleButton { Content = $"Original (hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)})", Margin = new Thickness(4), ToolTip = "Show edited objects in their original positions." };
         _originalButton = original;
         original.Checked += (_, _) => Do(() => _viewState.ShowOriginal(true));
         original.Unchecked += (_, _) => Do(() => _viewState.ShowOriginal(false));
         _viewState.Changed += _ => { if (original.IsChecked != _viewState.ShowingOriginal) original.IsChecked = _viewState.ShowingOriginal; };
-        var ghost = new System.Windows.Controls.Primitives.ToggleButton { Content = "Ghost", Margin = new Thickness(4), ToolTip = "a see-through copy of each edited object at its load-order place" };
+        var ghost = new System.Windows.Controls.Primitives.ToggleButton { Content = "Ghost", Margin = new Thickness(4), ToolTip = "Show a translucent copy at each edited object's original position." };
         ghost.Checked += (_, _) => Do(() => { _viewState.Ghost = true; return "ghost shown"; });
         ghost.Unchecked += (_, _) => Do(() => { _viewState.Ghost = false; return "ghost hidden"; });
-        if (!ReadOnly) { row.Children.Add(original); row.Children.Add(ghost); }   // both are about edits, which a read-only scene has none of
+        if (!ReadOnly) { visibility.Children.Add(original); visibility.Children.Add(ghost); }   // both are about edits, which a read-only scene has none of
         Button hideInFront;
-        row.Children.Add(hideInFront = B("Hide in front", $"hide whatever stands between the camera and the selected object, wherever it is on screen ({ViewGestures.Keys(ViewGestures.Act.Hide)} hides one object, {ViewGestures.Keys(ViewGestures.Act.HidePart)} one part)",
+        visibility.Children.Add(hideInFront = B("Hide in front", $"Hide objects blocking your view of the selection ({ViewGestures.Keys(ViewGestures.Act.Hide)} hides one object, {ViewGestures.Keys(ViewGestures.Act.HidePart)} one part)",
             () => Do(() => _session.Selected is { } k ? _viewState.HideInFront(k, () => PickToward(k)) : "select an object first")));
-        hideInFront.ToolTipOpening += (_, _) => hideInFront.ToolTip = $"hide whatever stands between the camera and the selected object, wherever it is on screen ({ViewGestures.Keys(ViewGestures.Act.Hide)} hides one object, {ViewGestures.Keys(ViewGestures.Act.HidePart)} one part)";
+        hideInFront.ToolTipOpening += (_, _) => hideInFront.ToolTip = $"Hide objects blocking your view of the selection ({ViewGestures.Keys(ViewGestures.Act.Hide)} hides one object, {ViewGestures.Keys(ViewGestures.Act.HidePart)} one part)";
         // Item 44: one See-through for the selected object or, with a mod folder typed beside it, every object that mod wins (was two buttons)
-        var mod = new TextBox { Width = 140, Margin = new Thickness(4), ToolTip = "a mod folder, as the launcher lists it: See-through then draws every object its plugins win" };
-        row.Children.Add(B("See-through", "draw the selected object as a flat see-through tint; with a mod folder typed beside it, every object that mod's plugins win", async () =>
+        var mod = new TextBox { Width = 140, Margin = new Thickness(4), ToolTip = "Make the winning objects from this mod folder translucent (blank uses the selection)." };
+        var seeThrough = B("See-through", "Make the selected object or the named mod's objects translucent.", async () =>
         {
             var name = mod.Text.Trim();
             if (name.Length == 0) { Do(() => _session.Selected is { } k ? _viewState.SeeThrough(k) : "select an object first, or type a mod folder"); return; }
@@ -3542,13 +3548,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 Do(() => (why ?? (refs.Count == 0 ? $"no object drawn here is won by {name}" : _viewState.SeeThrough(refs, name))) + (note.Length > 0 ? "; " + note : ""));
             }
             catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
-        }));
-        row.Children.Add(mod);
+        });
+        visibility.Children.Add(new Label { Content = "Mod (optional)", Target = mod, VerticalAlignment = VerticalAlignment.Center });
+        visibility.Children.Add(mod);
+        visibility.Children.Add(seeThrough);
         _throughButton.IsChecked = _viewState.DrawThrough;   // item 63 (a): the session's choice, on until switched off
         _throughButton.Checked += (_, _) => { if (!_viewState.DrawThrough) Do(() => _viewState.SetDrawThrough(true, ClashObjects())); };
         _throughButton.Unchecked += (_, _) => { if (_viewState.DrawThrough) Do(() => _viewState.SetDrawThrough(false, ClashObjects())); };
-        row.Children.Add(_throughButton);
-        row.Children.Add(B("Isolate", "hide everything but the selected object and the open conflict's other object", () => Do(() =>
+        visibility.Children.Add(_throughButton);
+        visibility.Children.Add(B("Isolate", "hide everything but the selected object and the open conflict's other object", () => Do(() =>
         {
             if (_session.Selected is not { } a) return "select an object first";
             return _viewState.Isolate(a, Shell.PartnerOf(a));
@@ -3556,21 +3564,21 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _restore.Click += (_, _) => Do(() => _viewState.Restore());
         void ShowRestore()
         {
-            _restore.Content = _viewState.Label.Length > 0 ? _viewState.Label : "Restore visibility"; _restore.Visibility = _viewState.Active ? Visibility.Visible : Visibility.Hidden;
+            _restore.Content = _viewState.Label.Length > 0 ? _viewState.Label : "Restore visibility"; _restore.Visibility = _viewState.Active ? Visibility.Visible : Visibility.Collapsed;
             _throughButton.IsChecked = _viewState.DrawThrough;   // Restore turns it back on
         }
         _viewState.Changed += _ => ShowRestore();
         ShowRestore();   // a scene opened with Draw through switched off earlier offers Restore at once
-        row.Children.Add(_restore);
+        visibility.Children.Add(_restore);
 
-        if (ReadOnly)
-        {
-            row.Children.Add(new TextBlock { Text = "  Read-only scene: view tools only.", VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) });
-            return row;
-        }
+        if (ReadOnly) return visibility;
+
+        var edit = new WrapPanel();
+        var review = new WrapPanel();
         var offset = new TextBox { Width = 90, Margin = new Thickness(4), ToolTip = "a typed move, such as +120 x, -30 z or 15°" };
-        row.Children.Add(offset);
-        row.Children.Add(B("Move", "stage the typed move on the selected object", () => Do(() =>
+        edit.Children.Add(new Label { Content = "Offset", Target = offset, VerticalAlignment = VerticalAlignment.Center });
+        edit.Children.Add(offset);
+        edit.Children.Add(B("Move", "Stage this offset for the selected object.", () => Do(() =>
         {
             if (_session.Selected is not { } k) return "select an object first";
             var (d, turn, why) = MoveRules.ParseOffset(offset.Text);
@@ -3582,15 +3590,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             AfterStage();
             return $"staged: {EditSession.Sentence(_session.Pending[^1], _session.RefOf(k).Ref.BaseEditorId)}";
         })));
-        row.Children.Add(B("Disable", "stage the selected object to be written initially disabled in the patch plugin (never deleted); refused when another record depends on it. " + DisableRule.Limits, async () =>
+        var disable = B("Disable", "Stage this object as initially disabled. " + DisableRule.Limits, async () =>
         {
             if (_session.Selected is not { } k) { Shell.SetBanner("select an object first"); return; }
             try { var s = await DisableAction.StageAsync(this, k); Say(s); Shell.SetBanner(s); }
             catch (InvalidOperationException ex) { Say("disable refused: " + ex.Message); Shell.SetBanner(ex.Message); }
             UpdateStatus(); Invalidate();
-        }));
+        });
         var nudge = new Button { Content = "Nudge", Margin = new Thickness(4),
-            ToolTip = $"find an acceptable move within {NudgeRule.Cap:0} units for the selected object: the app checks each proposed place and stages the first that passes, not yet proven and never written; the probes then prove it in the background. Press again to abort; use Try again for a different place." };
+            ToolTip = $"Stage a move within {NudgeRule.Cap:0} units and check overlap, support and walking routes." };
         nudge.Click += async (_, _) =>
         {
             if (NudgeRunning is { IsCompleted: false } || NudgeProving is { IsCompleted: false }) { var a = AbortNudge(); Say(a); Shell.SetBanner(a); return; }
@@ -3599,10 +3607,18 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             catch (InvalidOperationException ex) { Say("nudge refused: " + ex.Message); Shell.SetBanner(ex.Message); }
             UpdateStatus(); Invalidate();
         };
-        NudgeChanged += () => nudge.Content = NudgeRunning is { IsCompleted: false } ? "Abort nudge" : NudgeProving is { IsCompleted: false } ? "Abort proof" : "Nudge";
-        row.Children.Add(nudge);
-        var again = new Button { Content = "Try again", Margin = new Thickness(4),
-            ToolTip = "Try another acceptable nudge for the selected object. The current choice stays staged until a replacement passes; Undo restores it. A running proof for this object is stopped first." };
+        NudgeChanged += () => nudge.Content = NudgeRunning is { IsCompleted: false } ? "Abort nudge" : NudgeProving is { IsCompleted: false } ? "Stop nudge check" : "Nudge";
+        var options = new ContextMenu();
+        var optionsButton = new Button { Content = "Nudge options ▾", Margin = new Thickness(4), ContextMenu = options };
+        optionsButton.Click += (_, _) =>
+        {
+            options.PlacementTarget = optionsButton;
+            options.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            options.IsOpen = true;
+        };
+        System.Windows.Automation.AutomationProperties.SetName(optionsButton, "Nudge options");
+        var again = new MenuItem { Header = "Try another position",
+            ToolTip = "Stop checking and replace the staged move if another position clears the overlap. Undo restores the previous move." };
         again.Click += async (_, _) =>
         {
             if (_session.Selected is not { } k) { Shell.SetBanner("select an object first"); return; }
@@ -3610,15 +3626,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             catch (InvalidOperationException ex) { Say("nudge refused: " + ex.Message); Shell.SetBanner(ex.Message); }
             UpdateStatus(); Invalidate();
         };
-        row.Children.Add(again);
+        options.Items.Add(again);
+        options.Items.Add(new Separator());
         // Gate D: the scene's cell, or the selected object's plugin, nudged as one batch
         foreach (var (scopeName, text, tip) in new[]
         {
-            ("cell", "Nudge cell", $"nudge every object overlap in this cell (the cell the scene opened, not the ring around it): each object that may move takes the first acceptable place within {NudgeRule.Cap:0} units, checked with the earlier choices applied, and all are staged at once as one change you undo in one step, not yet proven and never written; the probes then prove the whole nudge in one run in the background. Press again to abort."),
-            ("plugin", "Nudge plugin", $"nudge every object overlap that an object of the selected object's plugin is in, among the objects this scene draws (the same way as Nudge cell); the plugin's overlaps in cells this scene does not draw are counted, not nudged. Press again to abort."),
+            ("cell", "Nudge cell", $"Nudge overlapping objects in this cell up to {NudgeRule.Cap:0} units as a group (Undo reverses all moves)."),
+            ("plugin", "Nudge plugin", "Nudge overlaps involving the selected object’s plugin in this scene (Undo reverses the group)."),
         })
         {
-            var bt = new Button { Content = text, Margin = new Thickness(4), ToolTip = tip };
+            var bt = new MenuItem { Header = text, ToolTip = tip };
             var sn = scopeName;
             bt.Click += async (_, _) =>
             {
@@ -3627,22 +3644,28 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 catch (InvalidOperationException ex) { Say("nudge refused: " + ex.Message); Shell.SetBanner(ex.Message); }
                 UpdateStatus(); Invalidate();
             };
-            row.Children.Add(bt);
+            options.Opened += (_, _) => bt.IsEnabled = !NudgeBusy;
+            options.Items.Add(bt);
         }
         // owner's decision 5: a proved batch's rejected objects go back, the rest stays proven where the proof shows it
-        row.Children.Add(B("Drop rejected", "take the rejected objects of the staged nudge back to where the load order places them; each other object stays proven only where the probes' own results show a returned object cannot reach it, and the rest are named to prove again", () =>
+        var drop = new MenuItem { Header = "Drop rejected moves", ToolTip = "Undo rejected moves (others may need another check)." };
+        drop.Click += (_, _) =>
         {
             try { var s = DropRejected(); Say(s); Shell.SetBanner(s); }
             catch (InvalidOperationException ex) { Say("drop refused: " + ex.Message); Shell.SetBanner(ex.Message); }
             UpdateStatus(); Invalidate();
-        }));
+        };
+        options.Items.Add(new Separator());
+        options.Opened += (_, _) => drop.IsEnabled = !NudgeBusy && _session.Pending.Any(e => e.Batch is not null && e.Nudge is { } note && NudgeRule.Rejected(note));
+        options.Items.Add(drop);
         // owner's decision 9: the plugin nudge's question about other mods' objects, answered here while it waits
         var yesOthers = new Button { Content = "Yes, move them", Margin = new Thickness(4), Visibility = Visibility.Collapsed, ToolTip = "move the other mods' objects too" };
         var noOthers = new Button { Content = "No, leave them", Margin = new Thickness(4), Visibility = Visibility.Collapsed, ToolTip = "leave the other mods' objects where they stand; their overlaps are left alone, each with the reason" };
         yesOthers.Click += (_, _) => { var s = AnswerNudge(true); Say(s); };
         noOthers.Click += (_, _) => { var s = AnswerNudge(false); Say(s); };
         NudgeChanged += () => yesOthers.Visibility = noOthers.Visibility = _question is null ? Visibility.Collapsed : Visibility.Visible;
-        row.Children.Add(yesOthers); row.Children.Add(noOthers);
+        var consent = new WrapPanel();
+        consent.Children.Add(yesOthers); consent.Children.Add(noOthers);
         // item 65: the snap is the modder's, kept between scenes and sessions (ViewChoices owns the list and the choice)
         _input.SnapStep = ViewChoices.SnapGrid; _input.AngleStep = ViewChoices.SnapTurn;
         // R26: with a grid and a turn step both set, the list ends with both together, the item it shows
@@ -3661,8 +3684,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             finally { filling = false; }
             SaySwitch($"snap: grid {_input.SnapStep} units, turn {_input.AngleStep}°");
         };
-        row.Children.Add(snap);
-        row.Children.Add(B("Drop to surface", "lower the selected object straight down onto the drawn surface or terrain below it; it lowers only", () => Do(() =>
+        edit.Children.Add(snap);
+        edit.Children.Add(B("Drop to surface", "Lower the selected object onto the surface or terrain directly below it.", () => Do(() =>
         {
             if (_session.Selected is not { } k) return "select an object first";
             var ans = CaptureViews.Drop(CaptureViews.FromPickShapes(_opt.PickShapes), k.ToString());
@@ -3672,10 +3695,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             return FormattableString.Invariant($"lowered {k} {ans.Distance:0.##} units onto {(ans.Onto == CaptureViews.TerrainKey ? "the terrain" : $"{ans.Onto} ({ans.OntoName})")}");
         })));
 
-        row.Children.Add(new TextBlock { Text = "  Decide:", VerticalAlignment = VerticalAlignment.Center });
-        row.Children.Add(_reason);
+        edit.Children.Add(nudge);
+        edit.Children.Add(optionsButton);
+        edit.Children.Add(disable);
+        review.Children.Add(new Label { Content = "Reason", Target = _reason, VerticalAlignment = VerticalAlignment.Center });
+        review.Children.Add(_reason);
         foreach (var v in Decisions.Verdicts)
-            row.Children.Add(B(char.ToUpperInvariant(v[0]) + v[1..], $"record '{v}' for the open conflict with the reason typed, then open the next undecided one", async () =>
+            review.Children.Add(B(char.ToUpperInvariant(v[0]) + v[1..], $"Save '{v}' with your reason and open the next undecided conflict.", async () =>
             {
                 if (Shell.CurrentRow is not { } r) { Shell.SetBanner("open a conflict first"); return; }
                 var res = await StateTools.DecideOn(new LiveSurface(), Shell.Standings, r.Rank, null, v, _reason.Text);
@@ -3683,12 +3709,36 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 Shell.SetBanner(res.IsError == true ? text : (System.Text.Json.JsonDocument.Parse(text).RootElement.GetProperty("said").GetString() ?? ""));
                 if (res.IsError != true) { _reason.Text = ""; Shell.FillConflicts(); }
             }));
-        return row;
+        var tabs = new TabControl();
+        tabs.Items.Add(new TabItem { Header = "Edit object", Content = edit });
+        tabs.Items.Add(new TabItem { Header = "Visibility", Content = visibility });
+        _reviewTab = new TabItem { Header = "Review decision", Content = review, ToolTip = "Open a conflict to record a review decision." };
+        ToolTipService.SetShowOnDisabled(_reviewTab, true);
+        tabs.Items.Add(_reviewTab);
+        ShowReviewAvailability();
+        tabs.SelectedIndex = 0;
+        var panel = new StackPanel();
+        panel.Children.Add(tabs);
+        panel.Children.Add(consent);
+        return panel;
+    }
+
+    TabItem? _reviewTab;
+    internal void ShowReviewAvailability()
+    {
+        if (_reviewTab is not { } tab) return;
+        void Refresh()
+        {
+            tab.IsEnabled = Shell.CurrentRow is not null;
+            if (!tab.IsEnabled && tab.IsSelected && tab.Parent is TabControl tabs) tabs.SelectedIndex = 0;
+        }
+        if (tab.Dispatcher.CheckAccess()) Refresh(); else tab.Dispatcher.BeginInvoke(Refresh);
     }
 
     // ---- item 5: the selected reference's context, read off the UI thread when it is selected
     readonly StackPanel _contextRows = new();
     string? _contextShown;
+    bool _contextDetails;
 
     UIElement ContextPanel()
     {
@@ -3696,15 +3746,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         FillContext();
         // C6: as tall as the bar leaves it, scrolling past that: a fixed height taller than what is left was cut off with
         // its scroll bar out of sight, so a long sentence read as two lines and stopped
-        return new Expander { Header = "Context: what follows a move and what stays", IsExpanded = true,
+        return new Expander { Header = "Related objects", IsExpanded = true,
                               Content = new ScrollViewer { Content = _contextRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
     }
 
     /// <summary>The context panel's refusal while no Output Folder is chosen: its reads go through the patch writer (C6).</summary>
     /// <summary>P15: the Context panel's words with nothing selected, in the app's word ("object").</summary>
-    internal const string ContextPlaceholder = "Select an object to see its doors, what names it, what rests on it and the navmesh under it.";
+    internal const string ContextPlaceholder = "Select an object to see nearby doors, linked records and objects resting on it.";
 
-    internal const string ContextNeedsOutputFolder = "Its context is read through the patch writer, which opens once an Output Folder is chosen on the Start page.";
+    internal const string ContextNeedsOutputFolder = "Choose a Patch output folder in Settings to inspect related objects.";
 
     void Line(string text, System.Windows.Media.Brush? colour = null) =>
         _contextRows.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0), Foreground = colour ?? Theme.Brush(Theme.Text) });   // P15: readable on the dark panel
@@ -3715,10 +3765,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _contextRows.Children.Clear();
         if (_session.Selected is not { } k) { Line(ContextPlaceholder, Theme.Brush(Theme.Dim)); _viewState.HighlightNav(Array.Empty<(Vector3, Vector3, Vector3)>()); return; }
         var key = k.ToString();
-        if (ContextCache.Read(scene, key) is not { } read) { Line("This scene has no write target to read the context from; open it from the launcher's profile."); return; }
+        if (ContextCache.Read(scene, key) is not { } read) { Line("Open the scene from an MO2 profile to inspect related objects."); return; }
         if (!read.IsCompleted)
         {
-            Line($"{key}: reading its doors, what names it, what rests on it and the navmesh under it", System.Windows.Media.Brushes.DimGray);
+            Line($"Finding objects related to {key}…", Theme.Brush(Theme.Dim));
             if (_contextShown != key) { _contextShown = key; read.ContinueWith(_ => _window?.Dispatcher.BeginInvoke(FillContext), TaskScheduler.Default); }
             return;
         }
@@ -3729,7 +3779,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             // P15: no Output Folder yet is information, said in the dim colour; a read that failed stays red
             bool noFolder = TargetFromEnv() is { Output: null };
             Line(noFolder ? ContextNeedsOutputFolder : "Its context cannot be read: " + read.Exception!.GetBaseException().Message,
-                 noFolder ? Theme.Brush(Theme.Dim) : System.Windows.Media.Brushes.Firebrick);
+                 noFolder ? Theme.Brush(Theme.Dim) : System.Windows.Media.Brushes.Salmon);
             return;
         }
         var a = read.Result;
@@ -3745,18 +3795,27 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         foreach (var d in a.Doors)
             Tickable(d.Key, $"door {d.Key}: {d.Label}" + (d.FarDoor is { } far ? $"; leads to {far} in cell {d.FarCell ?? "?"}" : ""));
-        foreach (var n in a.Names) Tickable(n.Key, $"{n.Key} names it ({n.Field})");
+        foreach (var n in a.Names) Tickable(n.Key, $"{n.Key} references this object ({n.Field})");
         bool nudged = _session.IsNudged(k);
         foreach (var r in a.Resting) Tickable(r.Key, nudged ? $"{r.Key} rests on it by the drawn shapes" : r.Sentence);
-        if (nudged && a.Resting.Count > 0) Line(ContextRead.NudgedResting(a.Resting.Select(r => r.Key)), System.Windows.Media.Brushes.DimGray);
-        foreach (var (name, text) in a.Sections) if (name != "navmesh") Line($"{name}: {text}", System.Windows.Media.Brushes.DimGray);
-        Line(string.Join("; ", a.Navmesh.Select(n => $"{n.Navmesh}: {n.Triangles} triangle(s)")) is { Length: > 0 } nv ? $"navmesh under it (green): {nv}" : "no navmesh under it", System.Windows.Media.Brushes.DarkGreen);
-        Line(a.Sections.TryGetValue("navmesh", out var rule) ? rule : ContextRead.NavRule, System.Windows.Media.Brushes.DimGray);
-        Line(a.Statement, System.Windows.Media.Brushes.DimGray);
+        if (nudged && a.Resting.Count > 0) Line(ContextRead.NudgedResting(a.Resting.Select(r => r.Key)), Theme.Brush(Theme.Dim));
+        if (a.EnableParent is { } parent) Line($"Enable parent: {parent}");
+        if (a.Incomplete) Line("Some related objects couldn’t be checked or listed — see What was checked.", System.Windows.Media.Brushes.Salmon);
+        else if (a.Doors.Count + a.Names.Count + a.Resting.Count == 0 && a.EnableParent is null)
+            Line("No related objects listed.", Theme.Brush(Theme.Dim));
         if (ticks.Count > 0)
-            _contextRows.Children.Add(B("Move ticked with it", "stage the selected reference's move for each ticked reference", () =>
+            _contextRows.Children.Add(B("Move ticked with it", "Apply the selected object's staged move to each checked object.", () =>
                 Do(() => MoveWithRule.Apply(scene, k, ticks.Where(t => t.Box.IsChecked == true).Select(t => t.Key).ToList()))));
-        Line("Before a commit: " + ContextRead.StaysBehind(a, ContextCache.MovedWith(scene, key), nudged));
+        if (_session.Pending.Any(e => e.Ref == k))
+            Line(ContextRead.StaysBehind(a, ContextCache.MovedWith(scene, key), nudged));
+        var details = new List<string>(a.Sections.Values) { a.Statement };
+        details.AddRange(a.Navmesh.Select(n => $"{n.Navmesh} · {n.Triangles} navmesh triangles"));
+        var disclosure = new Expander { Header = "What was checked", IsExpanded = _contextDetails,
+            Content = new TextBlock { Text = string.Join(Environment.NewLine, details), Margin = new Thickness(6, 2, 6, 2),
+                                      Foreground = Theme.Brush(Theme.Dim), TextWrapping = TextWrapping.Wrap } };
+        disclosure.Expanded += (_, _) => _contextDetails = true;
+        disclosure.Collapsed += (_, _) => _contextDetails = false;
+        _contextRows.Children.Add(disclosure);
         var now = _session.IsDrawn(k) && _session.RefOf(k) is { } cur && cur.Min.X <= cur.Max.X ? Aabb.Empty.Add(cur.Min).Add(cur.Max) : a.Box;
         if (now is { } box)
             _viewState.HighlightNav(ContextRead.TrianglesUnder(_opt.NavTris, box).Select(t => (t.A, t.B, t.C)));
@@ -3774,7 +3833,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             {
                 var mine = _batch?.BatchId == g.Key ? _batch : null;
                 _pendingRows.Children.Add(new TextBlock { Margin = new Thickness(6, 2, 6, 1), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
-                    Text = $"Nudge of {NudgeRule.BatchLabel(g.Key)}: {g.Select(e => e.Ref).Distinct().Count()} moved{(mine is null ? "" : $", {mine.LeftAlone.Count} left alone")}; one Undo takes it all back" });
+                    Text = $"{NudgeRule.BatchLabel(g.Key)} — {g.Select(e => e.Ref).Distinct().Count()} moved{(mine is null ? "" : $", {mine.LeftAlone.Count} left alone")} · Undo discards this group." });
                 if (mine is not null)
                     foreach (var l in mine.LeftAlone.Take(60))
                         _pendingRows.Children.Add(new TextBlock { Margin = new Thickness(14, 0, 6, 0), Foreground = System.Windows.Media.Brushes.DimGray, TextWrapping = TextWrapping.Wrap,
@@ -3790,11 +3849,26 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                     : _session.WrittenNudged.Contains(k) ? NudgeRule.WrittenLine(_session.NameOf(k), _session.Written[k].Patch, _session.NudgeRechecked(k))
                     : _session.InPlaceOf(k) is not null ? $"written into {_session.Written[k].Patch} itself: {_session.NameOf(k)}"
                     : $"written to {_session.Written[k].Patch}: {_session.NameOf(k)}";
-                var revert = new Button { Content = "Revert", Margin = new Thickness(4, 0, 0, 0), ToolTip = staged ? "drop this object's staged edits" : "remove this object's override from its patch" };
+                var inPlace = staged ? null : _session.InPlaceOf(k);
+                var revert = new Button
+                {
+                    Content = staged ? "Discard edit" : inPlace is null ? "Remove override" : inPlace.Backup is null ? "Undo write (no backup)…" : "Restore plugin…",
+                    Margin = new Thickness(4, 0, 0, 0),
+                    ToolTip = staged ? "Discard this object’s staged edits." : inPlace is null ? "Remove this object’s override from the patch."
+                        : inPlace.Backup is null ? "Show how to recover a plugin written without a backup."
+                        : $"Restoring the backup of {inPlace.Plugin} undoes the entire write.",
+                };
                 var key = k;
                 revert.Click += async (_, _) =>
                 {
-                    try { Shell.SetBanner(_session.Revert(key) is { } r ? $"reverted {key}" : await RevertWrittenAsync(key)); AfterStage(); }
+                    try
+                    {
+                        var said = staged
+                            ? _session.Revert(key) is null ? "This edit is no longer staged." : $"Discarded staged edits for {_session.NameOf(key)}."
+                            : await RevertWrittenAsync(key, AskRestorePlugin);
+                        Shell.SetBanner(said);
+                        AfterStage();
+                    }
                     // every failure is said, none stops the app (a click handler's exception would)
                     catch (Exception ex) { Shell.SetBanner(RevertFailed(key, ex)); }
                 };
@@ -3842,7 +3916,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         while (_writeTo.Items.Count > 1) _writeTo.Items.RemoveAt(1);
         var s = EditingSettings.Current;
         if (EditingSettings.TakeNote() is { } unread) Shell.SetBanner(char.ToUpperInvariant(unread[0]) + unread[1..]);   // said once
-        _writeTo.ToolTip = s.AllowEditing ? "a new patch, or the plugin itself that places the staged objects (a backup is made first when Auto backups is on)" : ExistingPlugin.OffTip;
+        _writeTo.ToolTip = s.AllowEditing ? "Write a new patch or update a winning plugin directly." : ExistingPlugin.OffTip;
         if (!s.AllowEditing) { _writeTo.SelectedIndex = 0; return; }
         try
         {
@@ -3888,16 +3962,58 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         _undoButton.Content = $"Undo ({ViewGestures.Keys(ViewGestures.Act.Undo)})";
         if (_originalButton is { } o) o.Content = $"Original (hold {ViewGestures.Keys(ViewGestures.Act.ShowOriginal)})";
+        UpdateStatus();
         return said + ".";
     }
     System.Windows.Controls.Primitives.ToggleButton? _originalButton;
-    readonly Button _dryButton = new() { Content = "Dry run", Margin = new Thickness(4) };
+    readonly Button _dryButton = new() { Content = "Preview write", Margin = new Thickness(4) };
 
     /// <summary>The bar's controls that change or write the staged edits, off while a write runs (the session refuses
     /// a change to the staged edits then too, whatever asks: Ctrl+Z, the 3D view, a script).</summary>
+    bool _writeControlsAvailable = true;
+    int _openParentValues;
+
+    void RefreshWriteControls(WriteTarget? target)
+    {
+        bool ready = _writeControlsAvailable && _session.WriteRunning is null;
+        bool staged = _session.Pending.Count != 0;
+        _undoButton.IsEnabled = ready && staged;
+        RefreshWriteButtons(_dryButton, _writeButton, _session, target, ready, WriteToPlugin, _openParentValues);
+        _writeTo.IsEnabled = _dryButton.IsEnabled;
+    }
+
+    const string ChooseParents = "Choose the remaining values in Parent records before writing.";
+
+    internal static void RefreshWriteButtons(Button preview, Button write, EditSession session, WriteTarget? target,
+        bool ready, string? plugin, int openParentValues)
+    {
+        string? reason = !ready ? "Wait for the current write to finish."
+            : session.Pending.Count == 0 ? "Stage an edit first."
+            : target is null ? "Open a profile to write edits."
+            : target.Output is null ? WriteTarget.MissingOutput : null;
+        preview.IsEnabled = reason is null;
+        preview.ToolTip = reason ?? "Check what would be written to the selected destination.";
+        ToolTipService.SetShowOnDisabled(preview, true);
+
+        reason ??= target?.WriteRefusal;
+        if (reason is null && plugin is null)
+        {
+            if (session.Pending.Any(e => e.Nudge is not null))
+                reason = NudgeRule.CommitRefusal(session.Pending.GroupBy(e => e.Ref).Select(g => g.Last()), session.Proving);
+            if (openParentValues > 0) reason ??= ChooseParents;
+        }
+        write.IsEnabled = reason is null;
+        write.ToolTip = reason;
+        ToolTipService.SetShowOnDisabled(write, true);
+    }
+
     void WriteControls(bool on)
     {
-        void Set() => _undoButton.IsEnabled = _dryButton.IsEnabled = _writeButton.IsEnabled = _writeTo.IsEnabled = on;
+        void Set()
+        {
+            _writeControlsAvailable = on;
+            RefreshWriteControls(TargetFromEnv());
+        }
         if (_undoButton.Dispatcher.CheckAccess()) Set(); else _undoButton.Dispatcher.BeginInvoke(Set);
     }
     readonly Button _writeButton = new() { Content = WritePatchLabel, Margin = new Thickness(4) };
@@ -4036,7 +4152,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>The window's question on a close during a write: "Wait for the write" is the default (Enter and Esc).</summary>
     bool AskForceClose(string text)
     {
-        var dlg = new Window { Title = "A write is running", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
+        var dlg = new Window { Title = "Close while writing?", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
                                Owner = _window, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
         var wait = new Button { Content = "Wait for the write", IsDefault = true, IsCancel = true, Margin = new Thickness(4), Padding = new Thickness(10, 3, 10, 3) };
         var force = new Button { Content = "Abort and force close", Margin = new Thickness(4), Padding = new Thickness(10, 3, 10, 3) };
@@ -4057,7 +4173,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// It is asked on the window's thread whichever thread the write reaches its gate on.</summary>
     bool AskMaster(string warning)
     {
-        bool Show() => MessageBox.Show(_window, warning + "\n\nWrite into it anyway?", "Write into a master of other plugins",
+        bool Show() => MessageBox.Show(_window, warning + "\n\nWrite into it anyway?", "Other plugins may depend on this file",
                                        MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
         return _window.Dispatcher.CheckAccess() ? Show() : _window.Dispatcher.Invoke(Show);
     }
@@ -4084,15 +4200,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>Undo a written edit: its override is removed from the patch, and the view draws the load order's place. An
     /// edit written into an existing plugin takes back that whole write, the newest of its plugin first: the plugin is
     /// returned to its backup, and its objects are drawn where the plugin's file then places them.</summary>
-    internal async Task<string> RevertWrittenAsync(FormKey key)
+    internal Task<string> RevertWrittenAsync(FormKey key) => RevertWrittenAsync(key, null);
+
+    async Task<string> RevertWrittenAsync(FormKey key, Func<PluginEditWrite, bool>? confirmRestore)
     {
-        if (_session.WriteRunning is { } writing) throw new InvalidOperationException(EditSession.WhileWriting(writing));
         if (_inPlace.Routes(_session, key))
-        {
-            var into = _inPlace.ToRevert(_session, key);
-            var back = await Task.Run(() => ExistingPlugin.Undo(into));
-            return string.Join(" ", new[] { back }.Concat(_inPlace.Reverted(_session, into)));
-        }
+            return await _inPlace.RevertWrittenAsync(_session, key, confirmRestore);
+        if (_session.WriteRunning is { } writing) throw new InvalidOperationException(EditSession.WhileWriting(writing));
         if (!_session.Written.TryGetValue(key, out var w)) throw new InvalidOperationException($"{key} has no written edit to undo.");
         var folder = PatchFolderOf(w.Patch) ?? throw new InvalidOperationException($"the folder holding {w.Patch} was not found under the write target, so its override cannot be removed.");
         var said = await (await WriterAsync()).RevertWrittenAsync(key, folder);
@@ -4100,6 +4214,48 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // a write into a plugin that still holds the object: it points at that write again
         _inPlace.Remark(_session, key);
         return said;
+    }
+
+    bool AskRestorePlugin(PluginEditWrite write)
+    {
+        var dialog = RestorePluginDialog(write, _session.NameOf);
+        dialog.Owner = _window;
+        return dialog.ShowDialog() == true;
+    }
+
+    internal static Window RestorePluginDialog(PluginEditWrite write, Func<FormKey, string> nameOf)
+    {
+        var dialog = new Window
+        {
+            Title = "Restore plugin backup?", WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            SizeToContent = SizeToContent.Height, Width = Math.Min(500, SystemParameters.WorkArea.Width),
+            ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+        };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"Replace {write.Plugin} with its backup from {write.At:g}? This undoes the entire write, affecting {write.Refs.Count} {(write.Refs.Count == 1 ? "object" : "objects")}.",
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
+        });
+        var affected = new ListBox { MaxHeight = Math.Min(240, SystemParameters.WorkArea.Height / 3) };
+        System.Windows.Automation.AutomationProperties.SetName(affected, "Affected objects");
+        foreach (var reference in write.Refs)
+        {
+            var name = nameOf(reference);
+            affected.Items.Add(name == reference.ToString() ? name : $"{name} ({reference})");
+        }
+        panel.Children.Add(affected);
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        var cancel = new Button { Content = "Cancel", IsDefault = true, IsCancel = true, Margin = new Thickness(4) };
+        var restore = new Button { Content = "Restore backup", Margin = new Thickness(4) };
+        cancel.Click += (_, _) => dialog.DialogResult = false;
+        restore.Click += (_, _) => dialog.DialogResult = true;
+        actions.Children.Add(cancel);
+        actions.Children.Add(restore);
+        panel.Children.Add(actions);
+        dialog.Content = panel;
+        dialog.ContentRendered += (_, _) => cancel.Focus();
+        return dialog;
     }
 
     /// <summary>The bundle arm's candidate order: its mod folders (the view) and plugins.</summary>

@@ -35,8 +35,7 @@ public sealed class DiskUseTests
             Assert.Equal(files.Where(kv => kv.Key.StartsWith(work + Path.DirectorySeparatorChar)).Sum(kv => (long)kv.Value), w.Bytes);
             Assert.Equal(3L << 20, o.Bytes);
             var said = DiskUse.Sentence(work, w, output, o);
-            Assert.Equal($"Disk: the Work Folder ({work}) holds 3 MB: 3 scan(s), 2 trial ask(s), 1 nudge(s); the Output Folder ({output}) holds 3 MB. "
-                         + "SkyWright removes neither; delete old scan folders in the Work Folder yourself when you no longer need their results.", said);
+            Assert.Equal("Work folder uses 3 MB (3 scans, 2 trial runs, 1 nudge). Output folder uses 3 MB. Files are kept until you remove them.", said);
 
             foreach (var f in files.Keys) Assert.True(File.Exists(f) && Print(f) == before[f], $"{f} was changed or removed by reading the sizes");
             Assert.Null(DiskUse.Measure(Path.Combine(root, "absent")));

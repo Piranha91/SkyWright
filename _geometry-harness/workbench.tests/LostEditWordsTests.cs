@@ -63,7 +63,7 @@ public sealed class LostEditWordsTests
             Assert.Null(c.HeldReason);
             Assert.Equal("probe-emit", c.Kind);
             Assert.Null(new Launcher().WhyNotHere(c));
-            Assert.Contains("not made with it", ProbeNames.Says(id));
+            Assert.Contains("without listing it as a master", ProbeNames.Says(id));
             var help = ProbeHelp.Of(id);
             Assert.NotNull(help);
             Assert.Contains("made with", help!.What + help.How);

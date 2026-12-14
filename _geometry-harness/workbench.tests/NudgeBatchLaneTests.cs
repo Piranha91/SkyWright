@@ -133,14 +133,15 @@ public sealed class NudgeBatchLaneTests
         var said = await Run(lane, s, CancellationToken.None);
         Assert.True(asked.Count == 1, $"the nudge asked {asked.Count} time(s) before staging another mod's object; it must ask once ({said})");
         var q = asked[0];
-        Assert.True(q.Contains("1 object(s) of other mods", StringComparison.Ordinal) && q.Contains("1 of OtherMod.esp", StringComparison.Ordinal)
-                    && q.Contains("No to leave those overlaps alone", StringComparison.Ordinal) && q.TrimEnd().EndsWith('?') && System.Text.RegularExpressions.Regex.Matches(q, @"[.?!]\s").Count == 0,
+        Assert.True(q.Contains("1 object from other mods", StringComparison.Ordinal) && q.Contains("1 of OtherMod.esp", StringComparison.Ordinal)
+                    && q.Contains("leave those overlaps alone", StringComparison.Ordinal) && q.TrimEnd().EndsWith('?') && System.Text.RegularExpressions.Regex.Matches(q, @"[.?!]\s").Count == 0,
             $"the question must be one sentence naming how many objects, which mods own them and what No does: {q}");
         Assert.True(!s.Pending.Any(e => e.Ref == B) && s.Pending.Any(e => e.Ref == A),
             $"on No another mod's object was staged, or the plugin's own was not: staged [{string.Join(", ", s.Pending.Select(e => e.Ref))}]");
         Assert.True(lane.LeftAlone.FirstOrDefault(l => l.Key == B) is { } lb && lb.Why.Contains("OtherMod.esp", StringComparison.Ordinal) && lb.Why.Contains("left alone", StringComparison.Ordinal),
             $"on No the other mod's row must be left alone with the reason: {string.Join("; ", lane.LeftAlone.Select(l => $"{l.Key}: {l.Why}"))}");
-        Assert.True(said.Contains("1 belong to other mods you chose not to move", StringComparison.Ordinal) && !said.Contains("cannot be judged", StringComparison.Ordinal),
+        Assert.True(said.Contains("You left 1 object from another mod in place", StringComparison.Ordinal)
+                    && !said.Contains("skipped", StringComparison.Ordinal) && !said.Contains("cannot be judged", StringComparison.Ordinal),
             $"the banner must count the objects left alone on No as other mods', not as objects that cannot be judged: {said}");
 
         var (s2, lane2) = Setup();

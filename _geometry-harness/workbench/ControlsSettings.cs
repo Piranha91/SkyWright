@@ -16,11 +16,6 @@ internal static class ControlsSettings
     internal static UIElement Section()
     {
         var panel = new StackPanel();
-        panel.Children.Add(new TextBlock
-        {
-            Text = "3D view controls", FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 16, 0, 8),
-            ToolTip = "Type a gesture as Ctrl+Z, Alt+Left-click, Shift+Middle-drag, W or Shift, and press Enter.",
-        });
         foreach (var b in ViewGestures.All) panel.Children.Add(RowFor(b));
         var all = new Button { Content = "Reset all controls", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 4), Padding = new Thickness(8, 2, 8, 2) };
         System.Windows.Automation.AutomationProperties.SetName(all, "Reset all controls");
@@ -44,7 +39,7 @@ internal static class ControlsSettings
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var words = new TextBlock { Text = char.ToUpperInvariant(b.Does[0]) + b.Does[1..], TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
-        var box = new TextBox { Width = 156, VerticalAlignment = VerticalAlignment.Center, ToolTip = $"{b.Does}: type a gesture, then Enter (default {b.Default})" };
+        var box = new TextBox { Width = 156, VerticalAlignment = VerticalAlignment.Center, ToolTip = $"Enter a shortcut like Ctrl+Z or Alt+Left-click (default {b.Default})." };
         System.Windows.Automation.AutomationProperties.SetName(box, "Control: " + b.Does);
         var reset = new Button { Content = "Reset", Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(6, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = $"Back to {b.Default}" };
         System.Windows.Automation.AutomationProperties.SetName(reset, "Reset control: " + b.Does);

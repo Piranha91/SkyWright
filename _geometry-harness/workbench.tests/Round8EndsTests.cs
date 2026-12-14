@@ -130,10 +130,10 @@ public sealed class Round8EndsTests
             Assert.DoesNotContain("its own words", OcclusionRows.SearchLeft(s, true));
         }
         foreach (var key in OcclusionRows.Stops.Keys) Assert.Contains($"\"{key}\"", src);
-        Assert.Equal("The search stopped before it had searched everywhere: it used up its time allowance; Continue searches with one more allowance", OcclusionRows.SearchLeft("time allowance reached", true));
-        Assert.Equal("The search stopped before it had searched everywhere: it reached its memory allowance; Continue searches with one more allowance", OcclusionRows.SearchLeft("memory allowance reached", true));
-        Assert.Equal("The search stopped before it had searched everywhere: it was stopped; Continue prepares the search again", OcclusionRows.SearchLeft("cancelled", false));
-        Assert.Equal("The search had nowhere to look: the ticked mods place nothing outdoors for it to search", OcclusionRows.SearchLeft("no exterior footprint", false));
+        Assert.Equal("Time limit reached — choose Continue to check more viewpoints.", OcclusionRows.SearchLeft("time allowance reached", true));
+        Assert.Equal("Memory limit reached — choose Continue to check more viewpoints.", OcclusionRows.SearchLeft("memory allowance reached", true));
+        Assert.Equal("Check stopped — choose Continue to find outdoor areas again.", OcclusionRows.SearchLeft("cancelled", false));
+        Assert.Equal("The check found no outdoor placements to search for the selected mods.", OcclusionRows.SearchLeft("no exterior footprint", false));
     }
 
     /// <summary>Should-fix 6. A check the scan ended without running says the page's "never started", not "did not run this

@@ -694,7 +694,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         File.WriteAllBytes(_w.EditPath, original);
         var (_, bare) = await Into(w, Move(83f), EditWorld.Edit, dryRun: false, OnNoBackups);
         var now = File.ReadAllBytes(_w.EditPath);
-        Assert.StartsWith($"No backup of {EditWorld.Edit} was made (Auto backups was off)", Assert.Throws<InvalidOperationException>(() => ExistingPlugin.Undo(bare!)).Message);
+        Assert.Equal($"No backup of {EditWorld.Edit} was made (Auto backups was off) — reinstall the mod to restore the plugin.", Assert.Throws<InvalidOperationException>(() => ExistingPlugin.Undo(bare!)).Message);
         Assert.Equal(now, File.ReadAllBytes(_w.EditPath));
         var gone = bare! with { BackupPath = Path.Combine(BackupDir, "EditMe.esp.backup.gone") };
         Assert.StartsWith($"The backup of {EditWorld.Edit} at ", Assert.Throws<InvalidOperationException>(() => ExistingPlugin.Undo(gone)).Message);

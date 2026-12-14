@@ -59,6 +59,36 @@ public sealed class MarkersMenuTests
         Assert.True(afterShow, "Show all left a kind unticked in the open menu");
     }
 
+    [Fact]
+    public void Grouped_layers_follow_the_scene_and_route_choices_to_the_existing_switch()
+    {
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            bool? showMarks = null;
+            var switches = new LayerSwitches(_ => { }, _ => { }, _ => { }, _ => { }, on => showMarks = on,
+                _ => { }, _ => { }, (_, _) => { });
+            var facts = new LayerFacts(false, false, false, false, 0, 0, 0, new Dictionary<string, List<SkyRender.GlMesh>>(), Array.Empty<ViewProbe.RefOcclusion>(), null);
+            var scene = SceneLayers.From(facts, switches);
+            var bar = new LayerBar(() => scene, (layer, on) => scene.Set(layer, on), (_, _) => { });
+            var row = Assert.IsType<WrapPanel>(bar.Element);
+            Button Menu(string name) => row.Children.OfType<Button>().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == name);
+            MenuItem Item(Button b, string label) => b.ContextMenu.Items.OfType<MenuItem>().Single(m => Equals(m.Header, label));
+            Assert.False(Item(Menu("Scenery"), "Grass").IsEnabled);
+            var marks = Item(Menu("Issue highlights"), "Marks");
+            bool initial = ViewLayers.IsOn(Layer.Marks);
+            try
+            {
+                Assert.True(marks.IsEnabled);
+                marks.IsChecked = !initial;
+                marks.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.Equal(!initial, showMarks);
+                bar.Refresh();
+                Assert.Equal(!initial, marks.IsChecked);
+            }
+            finally { scene.Set(Layer.Marks, initial); }
+        });
+    }
+
     /// <summary>P11: the Navmesh button's arrow wrapped alone to the start of the next line. Laid out at widths that wrap
     /// the row, every arrow stays on its button's line, beside it.</summary>
     [Fact]
@@ -81,7 +111,7 @@ public sealed class MarkersMenuTests
                         var t = toggle.TranslatePoint(new Point(0, 0), row); var a = arrow.TranslatePoint(new Point(0, 0), row);
                         if (Math.Abs(t.Y - a.Y) > 0.5 || a.X < t.X) parted.Add($"{toggle.Content} at {width}");
                     }
-                    if (row.Children.OfType<Button>().Any()) parted.Add($"an arrow alone in the row at {width}");
+                    if (row.Children.OfType<Button>().Any(b => Equals(b.Content, "\u25BE"))) parted.Add($"an arrow alone in the row at {width}");
                 }
             }
             catch (Exception ex) { failed = ex; }

@@ -36,7 +36,7 @@ internal static class Palette
         new(Role.CellBorder, "Cell border outline", "#FFFFFF", "cell border"),
         new(Role.CellFence, "Cell fence", "#FFFFFF", "cell fence"),
         new(Role.HandleHot, "The handle part under the mouse", "#FFFFFF", "handle under the mouse"),
-        new(Role.RowBox, "Row boxes (Earlier results)", "#FFFFFF", "row box"),
+        new(Role.RowBox, "Object boxes (Patch comparisons)", "#FFFFFF", "row box"),
         new(Role.SetAside, "Set aside: see-through objects, the edited object's ghost, an object with no model", "#B8B8B8", "set aside"),
         new(Role.HandleX, "Handle: X", "#FF3333", "X"),
         new(Role.HandleY, "Handle: Y", "#33FF33", "Y"),

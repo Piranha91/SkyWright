@@ -8,6 +8,8 @@ namespace Workbench;
 /// Folder a new patch's SkyWright folder goes in (null: the instance's mods folder, the server's default lane).</summary>
 internal sealed record WriteTarget(string Instance, string Profile, string DataDir, string? Output = null)
 {
+    internal const string MissingOutput = "Choose a Patch output folder in Settings.";
+
     /// <summary>A staged profile folder holding the load order the open results were measured on
     /// (<see cref="CandidateProfile"/>), read in place of the profile's own; null reads the profile's.</summary>
     internal string? OrderProfileDir { get; init; }
@@ -280,7 +282,7 @@ internal sealed class PatchWriter : IAsyncDisposable
     static void Preflight(WriteTarget target, string corpusPath)
     {
         if (target.Output is null)
-            throw new InvalidOperationException($"writes to {target} are refused: no Output Folder is chosen; choose an Output Folder on the Start page (the instance's mods folder itself is allowed).");
+            throw new InvalidOperationException(WriteTarget.MissingOutput);
         if (OutputFolderRule.Check(target.PatchRoot, target.Instance, target.Profile, target.Game) is { } why)
             throw new InvalidOperationException($"writes to {target} are refused: {why}");
         if (!File.Exists(corpusPath))

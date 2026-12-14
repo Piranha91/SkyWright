@@ -14,16 +14,16 @@ internal static class ResultDetail
     /// <summary>What a result means, in one sentence a modder reads.</summary>
     internal static string Meaning(ResultRow r) => r.Group switch
     {
-        ResultGroup.Addressed => "The patch edits this record. That alone does not show the clash is gone.",
-        ResultGroup.NotAddressed => "The patch leaves this clash as it is.",
-        ResultGroup.PatchChange => "The patch changes this, but no check predicted a clash here" + (r.Category switch
+        ResultGroup.Addressed => ResultRules.AddressedMeans,
+        ResultGroup.NotAddressed => "No patch edit matched this predicted issue.",
+        ResultGroup.PatchChange => r.Category switch
         {
-            3 => ": it sets a new value.",
-            4 => ": it forwards a value from another mod.",
-            5 => "; the change is not measured.",
-            _ => ".",
-        }),
-        _ => "The checks predicted these objects overlap. Overlaps are not counted as addressed or not addressed.",
+            3 => "The patch sets a new value where no check predicted an issue.",
+            4 => "The patch forwards another mod’s value where no check predicted an issue.",
+            5 => "No issue was predicted here and this change wasn’t measured.",
+            _ => "The patch edits a record with no predicted issue.",
+        },
+        _ => "This possible overlap was excluded from the patch comparison.",
     };
 
     /// <summary>A value as read: "x 21,273.9  y −7,263.2  z −3,435.6" for a position, each part of a list on its own line.</summary>
@@ -50,7 +50,7 @@ internal static class ResultDetail
     {
         "value beneath both" => (0, "Original"),
         "losing mod's value" => (1, "Overridden"),
-        "winning mod's value" => (2, "Wins in game"),
+        "winning mod's value" => (2, "Wins before patch"),
         "before the patch" => (0, "Before the patch"),
         "the patch sets" => (1, "The patch sets"),
         _ => (3, char.ToUpperInvariant(label[0]) + label[1..]),
@@ -84,7 +84,7 @@ internal static class ResultDetail
         var values = OverlapWords.Values(r);
         string clash = r.Lane == "record" && values.FirstOrDefault(v => v.Label == "losing mod's value")?.Plugin is { } loser
                                           && values.FirstOrDefault(v => v.Label == "winning mod's value")?.Plugin is { } winner
-            ? $"Both mods set its {RecordWords.Field(r.Field ?? r.Kind)}. {winner} wins; {loser}'s is overridden."
+            ? $"Both mods set its {RecordWords.Field(r.Field ?? r.Kind)}. Before the patch, {winner} overrides {loser}."
             : r.Lane == "edit" ? $"What the patch does: {RecordWords.Change(r.Kind)}."
             : values.FirstOrDefault(v => v.Label == "what the check says")?.Text ?? r.Summary;
         sp.Children.Add(new TextBlock { Text = clash, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
@@ -114,24 +114,24 @@ internal static class ResultDetail
 
         if (r.JoinedEdits.Count > 0)
         {
-            sp.Children.Add(new TextBlock { Text = "The patch's edits here", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) });
+            sp.Children.Add(new TextBlock { Text = "Matching patch edits", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) });
             foreach (var j in r.JoinedEdits) sp.Children.Add(new TextBlock { Text = j, TextWrapping = TextWrapping.Wrap, Foreground = dim });
         }
         if (r.Note is { } n && r.Lane != "overlap") sp.Children.Add(new TextBlock { Text = char.ToUpperInvariant(n[0]) + n[1..] + (n.EndsWith('.') ? "" : "."), TextWrapping = TextWrapping.Wrap, Foreground = dim, FontStyle = FontStyles.Italic, Margin = new Thickness(0, 6, 0, 0) });
 
-        var copyButton = new Button { Content = "Copy details", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0), ToolTip = "copy this row's full account as text" };
+        var copyButton = new Button { Content = "Copy details", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0) };
         copyButton.Click += (_, _) => copy();
-        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var actions = new WrapPanel();
         actions.Children.Add(copyButton);
         // the cell this row's object sits in, in the record conflict view (when a scene that can open it is up)
         if (OpenParentCell is not null && r.Place.Cell is { Length: > 0 } cell && r.RecordType != "CELL")
         {
-            var parent = new Button { Content = "Parent cell record", Margin = new Thickness(8, 12, 0, 0), ToolTip = $"what each plugin holds for cell {RecordWords.Form(cell)} and what the patch writes into it" };
+            var parent = new Button { Content = "Compare cell record", Margin = new Thickness(8, 12, 0, 0), ToolTip = $"Compare plugin values for cell {RecordWords.Form(cell)}." };
             // the scene open at the click opens it, never one closed since the row was drawn
             parent.Click += (_, _) =>
             {
                 if (OpenParentCell is { } open) open(cell);
-                else Shell.SetBanner("The cell record opens in a scene: open this row in the 3D view first, then click Parent cell record.");
+                else Shell.SetBanner("Open this result in the 3D view first, then choose Compare cell record.");
             };
             actions.Children.Add(parent);
         }

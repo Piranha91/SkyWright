@@ -495,9 +495,9 @@ internal static class ExistingPlugin
     /// for that kind of write, and nothing it cannot do.</summary>
     internal static string CloseDuringWrite(string plugin, Underway kind = Underway.BackedUp, bool scan = false) => kind switch
     {
-        Underway.NoBackup => $"A write into {plugin} is running, with no backup of it because Auto backups is off. Wait for it to end (the window then closes by itself), or abort it and close now: if the write had already changed {plugin}, SkyWright cannot put it back, and the next scene says what to do.",
-        Underway.Patch => $"A write of the new patch {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: no plugin of yours is put back or changed by that, so when SkyWright starts again check {plugin} and write the edits again if they are not in it.",
-        _ => $"A write into {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: SkyWright then puts {plugin} back from its backup if the write had changed it.",
+        Underway.NoBackup => $"SkyWright is updating {plugin} without a backup. Wait to close after the write finishes. If you force close after the plugin changes, SkyWright cannot put it back.",
+        Underway.Patch => $"SkyWright is writing a new patch, {plugin}. Wait to close after the write finishes. If you force close, check the patch next time and write any missing edits again.",
+        _ => $"SkyWright is updating {plugin}. Wait to close after the write finishes. If you force close after the plugin changes, SkyWright restores its backup.",
     } + (scan ? " If a scan is still running, aborting also tells it and every check it started to stop." : "");
 
     /// <summary>How long a forced close waits for a write already inside the writer to end: a choice (DESIGN.md), long
@@ -683,7 +683,7 @@ internal static class ExistingPlugin
         if (now != w.HashAfter)
             throw new InvalidOperationException($"{w.Plugin} changed after SkyWright wrote into it, so undoing would lose those changes; {Restore()}");
         if (w.BackupPath is null)
-            throw new InvalidOperationException($"No backup of {w.Plugin} was made (Auto backups was off), so SkyWright cannot return it to what it was; {Restore()}");
+            throw new InvalidOperationException($"No backup of {w.Plugin} was made (Auto backups was off) — reinstall the mod to restore the plugin.");
         if (!File.Exists(w.BackupPath))
             throw new InvalidOperationException($"The backup of {w.Plugin} at {w.BackupPath} is gone, so SkyWright cannot return it to what it was; {Restore()}");
         try

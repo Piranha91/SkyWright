@@ -26,7 +26,7 @@ public sealed class ScanCloseTests
         Assert.False(asked);                                                      // idle: unchanged, nothing asked
         Assert.Equal(Shell.ScanCloseChoice.Keep, Shell.ScanClose(true, () => false));
         Assert.Equal(Shell.ScanCloseChoice.Stop, Shell.ScanClose(true, () => true));
-        Assert.Equal("A scan is running. Closing SkyWright now stops it and every check it started, and the scan gives no result; the files it has written so far stay in C:\\w\\20261201T000000Z. Keep scanning, or stop the scan and close?",
+        Assert.Equal("Closing now stops the scan and its checks. You won't get a final result. Files already written stay in C:\\w\\20261201T000000Z.",
             Shell.ScanCloseQuestion("C:\\w\\20261201T000000Z"));
     }
 
@@ -469,7 +469,7 @@ public sealed class ScanCloseTests
         }
         finally { fault.SetValue(null, null); }
         var q = Shell.ScanCloseQuestion("C:\\w\\20261201T000000Z", untied: true);
-        Assert.Equal("A scan is running. Closing SkyWright now tells it and every check it started to stop, and the scan gives no result; SkyWright could not tie this scan to itself (Details says why), so a check still running 10 seconds later may go on after SkyWright closes. The files it has written so far stay in C:\\w\\20261201T000000Z. Keep scanning, or stop the scan and close?", q);
-        Assert.DoesNotContain("now stops it", q);
+        Assert.Equal("Closing now asks the scan and its checks to stop. A check still running after 10 seconds may continue after SkyWright closes. You won't get a final result. Files already written stay in C:\\w\\20261201T000000Z.", q);
+        Assert.DoesNotContain("Closing now stops", q);
     }
 }

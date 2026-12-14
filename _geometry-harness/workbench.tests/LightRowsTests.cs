@@ -76,7 +76,7 @@ public sealed class LightRowsTests
         var (rows, lines) = Read(Registry());
         // the lights-nothing row is counted, not listed, at the registry's default (the owner's preliminary ruling, 2026-11-26)
         Assert.Equal(new[] { "A light left with no fixture", "A light behind a wall", "Not judged: a light behind a wall", "A scene not judged" }, rows.Select(r => r.Kind));
-        Assert.Contains(lines, l => l.StartsWith("1 light(s) that now reach nothing were left out"));
+        Assert.Contains(lines, l => l.StartsWith("Other issues lists 1 light with no measured surface in reach."));
         Assert.All(rows, r => Assert.Equal(LightRows.CheckId, r.CheckId));
         Assert.Contains(lines, l => l.StartsWith("held: a fixture left with no light (1), not shown as clashes; it waits on: no case of it has been checked in the game yet"));
         Assert.Contains(lines, l => l.StartsWith("held: a fixture lit twice (1)"));
@@ -165,16 +165,17 @@ public sealed class LightRowsTests
         Assert.Equal(new[] { "000840:Lux.esp", "000810:Lux.esp" }, count.Rows.Select(r => r.RefKey));
         var entry = Assert.Single(count.Counted);
         Assert.Contains("which Cities of the North - Morthal removes", entry.Summary);
-        Assert.Contains("safe to disable", entry.Summary);
+        Assert.Contains("reaches no measured surface", entry.Summary);
+        Assert.DoesNotContain("safe to disable", entry.Summary);
         Assert.Equal(new Vector3(1, 2, 3), entry.Light!.FixtureAt);
-        Assert.Contains(count.Lines, l => l.StartsWith("1 light(s) that now reach nothing were left out") && l.Contains("1 of them also left with no fixture"));
+        Assert.Contains(count.Lines, l => l.StartsWith("Other issues lists 1 light with no measured surface in reach.") && l.Contains("Missing fixtures: 1"));
 
         var list = LightRows.ReadAll(StrandedOutput(), LightRows.Classes(Registry(whenItLightsNothing: "list")), "x");
         Assert.Empty(list.Counted);
         var listed = Assert.Single(list.Rows, r => r.Light!.Class == "light-lights-nothing");
         Assert.Equal(entry.Summary, listed.Summary);   // the same entry, now listed
         Assert.Equal(count.Rows.Select(r => r.Identity + r.Summary), list.Rows.Where(r => r.Light!.Class != "light-lights-nothing").Select(r => r.Identity + r.Summary));
-        Assert.Contains(list.Lines, l => l.Contains("listed once, under a light that lights nothing"));
-        Assert.DoesNotContain(list.Lines, l => l.Contains("were left out"));
+        Assert.Contains(list.Lines, l => l.Contains("Each light appears once."));
+        Assert.DoesNotContain(list.Lines, l => l.Contains("Other issues lists"));
     }
 }

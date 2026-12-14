@@ -362,7 +362,7 @@ public sealed class ScanPipelineTests : IDisposable
             Assert.Equal(1, s.Count(ch => ch == '.'));                  // one sentence
         }
         // Include some leads to the main button, which checks every ticked mod together (the owner's option A)
-        Assert.Contains("the main button checks every ticked mod together", StartPage.IncludeLine(Mod, Array.Empty<string>()));
+        Assert.Contains("then choose Check load order", StartPage.IncludeLine(Mod, Array.Empty<string>()));
     }
 
     /// <summary>The reader's cost per tick on a recorded scan's run folder (WB_MEASURE_RUN, its <c>run</c> folder): the
@@ -489,7 +489,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.False(clashes.CheckAgain);
         Assert.Equal(StartPage.AgainNote, clashes.Note);
         var clean = StartPage.For(running: false, done: true, clashes: 0, one: true, Blocked);
-        Assert.Equal("Check compatibility with my load order", clean.Main);
+        Assert.Equal("Check load order", clean.Main);
         Assert.False(clean.MainEnabled);
         Assert.Equal(StartPage.BlockedTip, clean.Tip);
         Assert.False(clean.CheckAgain);

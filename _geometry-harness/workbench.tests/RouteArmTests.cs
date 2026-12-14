@@ -187,7 +187,7 @@ public sealed class RouteArmTests : IDisposable
         var pr = await Proved(Lane(_ => Proof(Held), proved, staged));
         Assert.True(staged.Count == 1 && pr.Note.Contains(NudgeRule.CheckedAll) && !pr.Note.Contains(NudgeRule.RoutesNotChecked),
             $"the proved note does not say all three were checked: {pr.Note}");
-        Assert.True(pr.Banner.Contains("no walking route is cut") && !pr.Banner.Contains("Walking routes were not checked"), $"the banner: {pr.Banner}");
+        Assert.True(pr.Banner.Contains("no new walking route is cut") && !pr.Banner.Contains("Walking routes were not checked"), $"the banner: {pr.Banner}");
         var e = new PendingEdit(FormKey.Factory(Moved), P(0, 0, 0), P(-8, 0, 0), Nudge: pr.Note);
         var line = EditSession.Sentence(e, "MiscSack02SmallFlat");
         Assert.True(line.Contains(NudgeRule.CheckedAll) && !line.Contains(NudgeRule.RoutesNotChecked), $"the Edits line: {line}");

@@ -102,7 +102,7 @@ public sealed class OcclusionUnfinishedWordTests
             "Of the 1 check, 1 that had nowhere to look.", "No check found a clash between Selected mod and your load order. 1 check had nowhere to look.",
             "nowhere to look", "Of the 1 check, 1 that had nowhere to look.", "The scan finished; open its results to see what clashes with Selected mod."), words);
         Assert.False(canGoOn);
-        Assert.Contains("The search had nowhere to look: the ticked mods place nothing outdoors for it to search", lines);
+        Assert.Contains("The check found no outdoor placements to search for the selected mods.", lines);
         Assert.DoesNotContain(lines, l => l.Contains("Continue", StringComparison.Ordinal));
     }
 
@@ -114,7 +114,7 @@ public sealed class OcclusionUnfinishedWordTests
         var (words, canGoOn, lines) = ReadAll(Search.StoppedBeforeItsScope, Scan.FirstRun);
         Assert.Equal(NotFinished, words);
         Assert.True(canGoOn);
-        Assert.Contains("The search stopped before it had searched everywhere: it used up its time allowance; Continue prepares the search again", lines);
+        Assert.Contains("Time limit reached — choose Continue to find outdoor areas again.", lines);
     }
 
     static readonly Words NotFinished = new("nothing found so far, search not finished", "nothing found so far, search not finished",

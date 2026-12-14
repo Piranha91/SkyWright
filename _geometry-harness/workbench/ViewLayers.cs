@@ -26,20 +26,20 @@ internal static class ViewLayers
     internal static readonly IReadOnlyList<Info> All = new Info[]
     {
         new(Layer.Navmesh, "navmesh", "Navmesh", "the navmesh, as a translucent sheet with its triangle edges; red where a finding names it", true),
-        new(Layer.Borders, "borders", "Cell borders", "the exterior cell grid: a white dashed outline around this scene's cell; the arrow beside the button draws it through objects or adds a fence (a gold curtain around this cell, pale blue around the cells loaded beside it)", true),
+        new(Layer.Borders, "borders", "Cell borders", "outline each exterior cell and mark the current cell", true),
         new(Layer.Markers, "markers", "Markers", "objects the game does not draw, in the Creation Kit's marker shapes (a yellow diamond where none exists); the arrow chooses which kinds", false),
         new(Layer.Planes, "planes", "Occlusion", "occlusion planes, which the game never draws: each edge tells what the checked mod did to the plane (" + PlaneOrigins.StylesLine(anyChecked: true) + "); the arrow beside the button draws the hidden part of the edges and fills the faces", false),
         new(Layer.Terrain, "terrain", "Terrain", "the landscape", true),
         new(Layer.Water, "water", "Water", "the water surfaces", true),
-        new(Layer.Grass, "grass", "Grass", "the grass the landscape grows", true),
+        new(Layer.Grass, "grass", "Grass", "grass on the terrain", true),
         new(Layer.Trees, "trees", "Trees", "trees and plants (tree and flora objects)", true),
         new(Layer.Clutter, "clutter", "Clutter", "items, containers, furniture and light fittings", true),
         new(Layer.Statics, "statics", "Statics", "buildings, rocks, doors and every other drawn object that is not a tree, a plant or clutter", true),
         new(Layer.Marks, "marks", "Marks", ConflictMarks.Legend + "; the key under the view names each one shown", Environment.GetEnvironmentVariable("WB_MARKS") != "off"),
         // off by default: a box around every listed row's object crowds the view and reads as part of the scene
-        new(Layer.Boxes, "boxes", "Row boxes", "a box around the object of each Earlier results row this scene draws, in the shape and colour of its result (the key under the view names each one)", false),
+        new(Layer.Boxes, "boxes", "Result boxes", "show boxes around objects in Patch comparisons", false),
         // off by default: the marked objects are drawn solid and tinted; lines through everything are for finding a buried one
-        new(Layer.Outlines, "outlines", "Outlines", "the marked objects' outlines and the line where they cross, drawn as lines through anything in front, to find an object buried inside another", false),
+        new(Layer.Outlines, "outlines", "Outlines", "trace marked objects through walls and show where their shapes cross", false),
     };
 
     static readonly Dictionary<Layer, bool> On = All.ToDictionary(i => i.Layer, i => i.Default);
@@ -254,7 +254,7 @@ internal sealed class SceneLayers
         else s.Offer(Layer.Borders, sw.Borders, f.LandCells);
 
         if (f.Undrawn > 0) s.Offer(Layer.Markers, sw.Markers, f.Undrawn);
-        else s.Lack(Layer.Markers, "the scene met no editor marker and no object without a model.");
+        else s.Lack(Layer.Markers, "This scene has no editor markers or objects without models.");
 
         if (f.Planes > 0) s.Offer(Layer.Planes, sw.Planes, f.Planes);
         else s.Lack(Layer.Planes, "no occlusion planes stand in this cell or the cells around it.");
@@ -326,6 +326,7 @@ internal sealed class SceneLayers
 internal sealed class LayerBar
 {
     readonly Dictionary<Layer, ToggleButton> _buttons = new();
+    readonly Dictionary<Layer, MenuItem> _menuLayers = new();
     readonly Dictionary<LayerOption, MenuItem> _options = new();
     readonly Dictionary<Layer, Button> _optionArrows = new();
     Button? _markerArrow;
@@ -342,11 +343,36 @@ internal sealed class LayerBar
         _markerKinds = markerKinds ?? (() => Array.Empty<(string, int)>());
         var row = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 2, 0) };
         row.Children.Add(new TextBlock { Text = "Show:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 2, 0), Foreground = Theme.Brush(Theme.Dim) });
-        Layer[] gap = { Layer.Terrain, Layer.Marks };       // overlays | the scene's own geometry | marks
+        ContextMenu LayerMenu(string title)
+        {
+            var button = new Button { Content = title + " ▾", Margin = new Thickness(2) };
+            System.Windows.Automation.AutomationProperties.SetName(button, title);
+            var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+            button.ContextMenu = menu;
+            button.Click += (_, _) => menu.IsOpen = true;
+            row.Children.Add(button);
+            return menu;
+        }
+        ContextMenu? scenery = null, findings = null;
         foreach (var i in ViewLayers.All)
         {
+            ContextMenu? group = i.Layer switch
+            {
+                Layer.Terrain or Layer.Water or Layer.Grass or Layer.Trees or Layer.Clutter or Layer.Statics => scenery ??= LayerMenu("Scenery"),
+                Layer.Marks or Layer.Boxes or Layer.Outlines => findings ??= LayerMenu("Issue highlights"),
+                _ => null,
+            };
+            if (group is not null)
+            {
+                var item = new MenuItem { Header = i.Label, IsCheckable = true, StaysOpenOnClick = true };
+                ToolTipService.SetShowOnDisabled(item, true);
+                item.Click += (_, _) => press(i.Layer, item.IsChecked);
+                group.Items.Add(item);
+                _menuLayers[i.Layer] = item;
+                continue;
+            }
             bool arrow = ViewLayers.OptionsOf(i.Layer).Count > 0 || i.Layer is Layer.Markers && markerKind is not null;
-            var b = new ToggleButton { Content = i.Label, Margin = new Thickness(gap.Contains(i.Layer) ? 12 : 2, 2, arrow ? 0 : 2, 2), Padding = new Thickness(6, 1, 6, 1), Focusable = false };
+            var b = new ToggleButton { Content = i.Label, Margin = new Thickness(2, 2, arrow ? 0 : 2, 2), Padding = new Thickness(6, 1, 6, 1) };
             ToolTipService.SetShowOnDisabled(b, true);
             var layer = i.Layer;
             b.Click += (_, _) => press(layer, b.IsChecked == true);
@@ -374,10 +400,11 @@ internal sealed class LayerBar
             _options[which] = item;
             menu.Items.Add(item);
         }
-        var a = new Button { Content = "\u25BE",Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), Focusable = false, ContextMenu = menu };
+        var a = new Button { Content = "\u25BE", Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), ContextMenu = menu };
         ToolTipService.SetShowOnDisabled(a, true);
         menu.PlacementTarget = a;
         menu.Placement = PlacementMode.Bottom;
+        System.Windows.Automation.AutomationProperties.SetName(a, ViewLayers.Of(layer).Label + " options");
         a.Click += (_, _) => menu.IsOpen = true;
         return a;
     }
@@ -387,10 +414,11 @@ internal sealed class LayerBar
     Button KindsArrow(Action<string, bool> choose, Action<bool> chooseAll)
     {
         var menu = new ContextMenu();
-        var a = new Button { Content = "\u25BE", Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), Focusable = false, ContextMenu = menu };
+        var a = new Button { Content = "\u25BE", Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), ContextMenu = menu };
         ToolTipService.SetShowOnDisabled(a, true);
         menu.PlacementTarget = a;
         menu.Placement = PlacementMode.Bottom;
+        System.Windows.Automation.AutomationProperties.SetName(a, "Marker types");
         a.Click += (_, _) =>
         {
             menu.Items.Clear();
@@ -419,15 +447,28 @@ internal sealed class LayerBar
     internal void Refresh(string? loading = null)
     {
         var s = _scene();
-        foreach (var (l, b) in _buttons)
+        foreach (var info in ViewLayers.All)
         {
-            var info = ViewLayers.Of(l);
+            var l = info.Layer;
             bool has = s.Has(l), load = l == Layer.Navmesh && s.NavLoadable;
             var paused = s.PausedWhy(l);
-            b.IsEnabled = (has || load) && paused is null;   // P4: paused reads as greyed, as a layer the scene lacks does
-            b.IsChecked = s.Shown(l);
-            b.Content = l == Layer.Navmesh && loading is not null ? "Navmesh (loading)" : paused is not null ? $"{info.Label} (paused)" : info.Label;
-            b.ToolTip = paused is not null ? $"{info.Label} is paused: {paused}." : has ? $"{Capital(info.Tip)} ({(ViewLayers.IsOn(l) ? "shown; press to hide" : "hidden; press to show")})."
+            string label = l == Layer.Navmesh && loading is not null ? "Navmesh (loading)" : paused is not null ? $"{info.Label} (paused)" : info.Label;
+            Control control;
+            if (_buttons.TryGetValue(l, out var button))
+            {
+                button.IsChecked = s.Shown(l);
+                button.Content = label;
+                control = button;
+            }
+            else
+            {
+                var item = _menuLayers[l];
+                item.IsChecked = s.Shown(l);
+                item.Header = label;
+                control = item;
+            }
+            control.IsEnabled = (has || load) && paused is null;
+            control.ToolTip = paused is not null ? $"{info.Label} is paused: {paused}." : has ? Capital(info.Tip) + "."
                       : load ? Capital(s.Why(l)!) : $"{info.Label}: {s.Why(l)}" + (ViewLayers.IsOn(l) && l != Layer.Navmesh ? " It is on, and shows in a scene that has it." : "");
         }
         if (_markerArrow is not null)

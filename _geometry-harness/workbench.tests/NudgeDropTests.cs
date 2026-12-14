@@ -75,7 +75,7 @@ public sealed class NudgeDropTests
         foreach (var k in new[] { R2, R3, R4, R5 })
             Assert.True(s.Pending.Last(e => e.Ref == k).Nudge is { } n && NudgeRule.Unproven(n), $"{k} must be not yet proven after the drop: {s.Pending.Last(e => e.Ref == k).Nudge}");
         var refusal = NudgeRule.CommitRefusal(s.Net(), _ => false);
-        Assert.True(refusal is not null && refusal.Contains("not yet proven", StringComparison.Ordinal), $"a commit with places to prove again must be refused: {refusal ?? "allowed"}");
+        Assert.True(refusal is not null && refusal.Contains("changed after the check", StringComparison.Ordinal), $"a commit with places to prove again must be refused: {refusal ?? "allowed"}");
     }
 
     static string L(FormKey k) => k.ToString().ToLowerInvariant();
@@ -148,7 +148,7 @@ public sealed class NudgeDropTests
         var net = s.Net();
         Assert.True(net.Count == 1 && net[0].Ref == R1 && net[0].After.Position.X == 310f && net[0].Nudge == Proven,
             $"the commit must write R1 at its proven place and nothing else: [{string.Join(", ", net.Select(e => $"{e.Ref} at {e.After.Position.X}"))}]");
-        Assert.Contains("commit writes only those 1", NudgeBatchDrop.Words("cell Fixture", plan), StringComparison.Ordinal);
+        Assert.Contains("1 checked move remains staged", NudgeBatchDrop.Words("cell Fixture", plan), StringComparison.Ordinal);
     }
 
     [Fact]

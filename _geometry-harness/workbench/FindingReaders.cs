@@ -128,8 +128,8 @@ internal static class FindingReaders
                 else
                 {
                     why ??= cell is { Length: > 0 }
-                        ? $"the row names its cell by editor ID '{cell}', which the bundle's names do not resolve to a cell, so the viewer cannot open it"
-                        : "the row records no cell for its reference, so the viewer cannot open it";
+                        ? $"The scan could not identify the cell named '{cell}'."
+                        : "The scan did not record a cell for this object.";
                     cell = null;
                 }
             }
@@ -142,13 +142,13 @@ internal static class FindingReaders
         void Unreadable(string key, string why)
         {
             int i = 0;
-            foreach (var u in List(r, key)) rows.Add(Note(key, $"{key}: {Text(u)}", "incomplete", why, $"{key}:{i++}"));
+            foreach (var u in List(r, key)) rows.Add(Note(key, $"{FindingWords.KindTitle(key)}: {Text(u)}", "incomplete", why, $"{key}:{i++}"));
         }
 
         void Incomplete()
         {
             if (r.TryGetProperty("complete", out var c) && c.ValueKind == JsonValueKind.False)
-                rows.Add(Note("incomplete", "the check reports that it left part of what it reads unchecked, so a place with no row here may still hold a clash", "incomplete", "a statement about the whole output, not a place", "complete"));
+                rows.Add(Note("incomplete", "The check ended early. Unchecked locations may still have conflicts.", "incomplete", "a statement about the whole output, not a place", "complete"));
         }
 
         switch (checkId)
@@ -160,13 +160,13 @@ internal static class FindingReaders
                 foreach (var e in List(r, "withheldRows"))
                     rows.Add(Placed("withheld", S(e, "dependent"), S(e, "cellKey") ?? S(e, "cell"),
                         $"withheld: {S(e, "kind")}: {S(e, "dependent")} on host {S(e, "host")}: {S(e, "why")}", "context", $"withheld|{S(e, "host")}|{S(e, "dependent")}|{S(e, "kind")}"));
-                Unreadable("unreadable", "a record the probe could not read names no place");
+                Unreadable("unreadable", "The unreadable record has no known location.");
                 break;
             case "geometry.bos-overlay":
                 foreach (var e in List(r, "rows"))
                     rows.Add(Placed(S(e, "status") ?? "swap", S(e, "formKey"), S(e, "cell"),
                         $"{S(e, "formKey")}: {S(e, "status")} (record base {S(e, "recordBase")}, effective {S(e, "effectiveBase")})", "finding", S(e, "formKey") ?? ""));
-                Unreadable("unreadable", "a record the probe could not read names no place");
+                Unreadable("unreadable", "The unreadable record has no known location.");
                 break;
             case "geometry.route-cut":
                 foreach (var e in List(r, "Rows"))
@@ -199,22 +199,22 @@ internal static class FindingReaders
                     int i = 0;
                     foreach (var e in List(r, "jointFlips"))
                         rows.Add(Note("joint flip", $"{FindingWords.QuestStage(S(e, "stage"))} flips {string.Join(", ", List(e, "switches").Select(Text))}", "context",
-                                      "a joint flip is a quest stage, not a place", $"flip:{i++}"));
+                                      "This quest stage can affect objects in multiple places.", $"flip:{i++}"));
                 }
-                Unreadable("unreadable", "a record the probe could not read names no place");
+                Unreadable("unreadable", "The unreadable record has no known location.");
                 break;
             case "loadability.masters-and-order":
-                Unreadable("walkFailures", "a walk failure names no record");
+                Unreadable("walkFailures", "The check could not identify a record.");
                 {
                     int i = 0;
                     foreach (var e in List(r, "unreadableRecords"))
-                        rows.Add(Note("unreadable record", $"unreadable: {S(e, "FormKey")}: {S(e, "why")}", "incomplete", "no cell is known for a record the probe could not read", $"unreadable:{i++}"));
+                        rows.Add(Note("unreadable record", $"unreadable: {S(e, "FormKey")}: {S(e, "why")}", "incomplete", "The check could not identify the record’s cell.", $"unreadable:{i++}"));
                 }
-                Unreadable("limits", "a limit is a statement about the scope");
+                Unreadable("limits", "This limit applies to the whole check.");
                 {
                     int i = 0;
                     foreach (var e in List(r, "unmeasured"))
-                        rows.Add(Note("unmeasured", $"unmeasured {S(e, "extent")}: {S(e, "why")}", "context", "an unmeasured extent is a statement about the scope", $"unmeasured:{i++}"));
+                        rows.Add(Note("unmeasured", $"unmeasured {S(e, "extent")}: {S(e, "why")}", "context", "This describes part of the load order the check skipped.", $"unmeasured:{i++}"));
                 }
                 Incomplete();
                 break;

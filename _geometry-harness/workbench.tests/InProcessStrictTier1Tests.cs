@@ -166,7 +166,7 @@ public sealed partial class InProcessStrictTests
         var note = "moved 10 units from where the load order places it; " + NudgeRule.RejectedNote("it would block a walking route");
         var net = new[] { new PendingEdit(w.Refs[1], Pose(1), Pose(1) with { Position = new Vec3(20, 5, 5) }, Nudge: note) };
         var ex = await Record.ExceptionAsync(() => p.CommitAsync(net, "WbT1Reject", dryRun: false, into: folder));
-        var sentence = $"the probes rejected the staged nudge of {w.Refs[1]}, so it is not written; press Nudge for the next place, or undo it, then commit.";
+        var sentence = $"Patch not written — {w.Refs[1]} failed its checks, so try Nudge again.";
         Assert.True(ex is InvalidOperationException && ex.Message == sentence,
             $"a rejected nudge written into an existing patch must be refused with \"{sentence}\"; it {(ex is null ? "was written" : $"failed with {ex.GetType().Name}: {ex.Message}")}");
         Assert.Equal(sha, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(esp))));
@@ -197,7 +197,7 @@ public sealed partial class InProcessStrictTests
             Assert.False(proof.Confirmed);
             var net = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after, Nudge: proof.Note) };
             var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CommitStagedAsync(net, "WbT1Blocked", dryRun: false, _ => false));
-            Assert.StartsWith("the probes rejected the staged nudge of ", refused.Message);
+            Assert.StartsWith($"Patch not written — {TiltedRefWorld.Ref} failed its checks", refused.Message);
             Assert.Empty(Diff(before, Contents(w.Instance, game, o)));
         }
         var held = Proof("clear", rc);
@@ -223,7 +223,7 @@ public sealed partial class InProcessStrictTests
         {
             var net = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after, Nudge: note) };
             var ex = await Record.ExceptionAsync(() => p.CommitStagedAsync(net, "WbT1Unknown", dryRun: false, _ => false));
-            var sentence = $"the staged nudge of {TiltedRefWorld.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
+            var sentence = $"Patch not written — choose Nudge to check {TiltedRefWorld.Ref}.";
             Assert.True(ex is InvalidOperationException && ex.Message == sentence,
                 $"{what}: the commit to a new patch must be refused with \"{sentence}\"; it {(ex is null ? "was written" : $"failed with {ex.GetType().Name}: {ex.Message}")}");
             Assert.False(File.Exists(Path.Combine(o, "SkyWright - WbT1Unknown", "WbT1Unknown.esp")), $"{what}: the patch file was written");

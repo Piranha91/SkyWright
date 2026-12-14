@@ -16,15 +16,15 @@ public sealed class Round7LinesTests : IDisposable
     public void ADoneScanSaysWhatIsLeftAndWhyNeverPartial()
     {
         string search = ProbeNames.Of("environment.occlusion");
-        Assert.Equal($"Done: the results are open in the Conflicts tab (B). \"{search}\" used up its search allowance before it had searched everywhere: Continue searches further.",
+        Assert.Equal($"Scan complete · Results in Conflicts (B) · \"{search}\" reached its limit — choose Continue to search further.",
             StartPage.DoneRunLine(true, true, "B"));
         // Continue cannot act in this window: Details' own line says so (UnfinishedSearchLine), not this one
-        Assert.Equal("Done: the results are open in the Conflicts tab (B)", StartPage.DoneRunLine(true, false, "B"));
-        Assert.Equal("Done: the results are open in the Conflicts tab (B)", StartPage.DoneRunLine(false, false, "B"));
+        Assert.Equal("Scan complete · Results in Conflicts (B)", StartPage.DoneRunLine(true, false, "B"));
+        Assert.Equal("Scan complete · Results in Conflicts (B)", StartPage.DoneRunLine(false, false, "B"));
         // review of round 7, should-fix 10: no check has a result, so nothing is open to review (app7alone-3 read "done: the
         // results are open in the Conflicts tab" beside 0 rows)
-        Assert.Equal("Done: no check has a result, so the Conflicts tab shows nothing from this scan (its files: B).", StartPage.DoneRunLine(true, true, "B", anyResult: false));
-        Assert.Equal("Done: the results are open in the Conflicts tab (B)", StartPage.DoneRunLine(false, false, "B", anyResult: true));
+        Assert.Equal("Scan ended without results (files in B).", StartPage.DoneRunLine(true, true, "B", anyResult: false));
+        Assert.Equal("Scan complete · Results in Conflicts (B)", StartPage.DoneRunLine(false, false, "B", anyResult: true));
         Assert.DoesNotContain("partial", StartPage.DoneRunLine(true, true, "B"), StringComparison.OrdinalIgnoreCase);
     }
 
@@ -49,9 +49,9 @@ public sealed class Round7LinesTests : IDisposable
             Launcher.StoppedSentence(new InvalidOperationException("the scan's program ended with exit code 1, and the last thing it said was \"evaluate: refused\""), "C:\\w\\pipeline.log"));
         Assert.Equal("SkyWright could not keep the scan going (Access is denied). Check again; if it stops again, send the scan's log (C:\\w\\pipeline.log).",
             Launcher.StoppedSentence(new IOException("Access is denied."), "C:\\w\\pipeline.log"));
-        Assert.Equal("The search stopped before it had searched everywhere: it used up its allowance of views; Continue searches with one more allowance",
+        Assert.Equal("Viewpoint limit reached — choose Continue to check more viewpoints.",
             OcclusionRows.SearchLeft("render allowance exhausted", true));
-        Assert.Equal("The search stopped before it had searched everywhere: it stopped early (its own words: odd); Continue prepares the search again", OcclusionRows.SearchLeft("odd", false));
+        Assert.Equal("Check stopped early (odd) — choose Continue to find outdoor areas again.", OcclusionRows.SearchLeft("odd", false));
     }
 
     /// <summary>Should-fix 7: run.tally held the disposition's own count ("ended without a result", "with a part missing"),

@@ -57,6 +57,103 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task Cancelling_restore_keeps_the_plugin_and_the_written_edit()
+    {
+        var session = Scene();
+        var ledger = new InPlaceWrites();
+        await using var writer = Writer();
+        session.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var write = await Write(writer, session, ledger);
+        var written = session.Written[EditWorld.Ref];
+        var bytes = File.ReadAllBytes(_w.EditPath);
+
+        var answer = await ledger.RevertWrittenAsync(session, EditWorld.Ref, shown =>
+        {
+            Assert.Same(write, shown);
+            return false;
+        });
+
+        Assert.Equal($"Kept {EditWorld.Edit} as it is.", answer);
+        Assert.Equal(bytes, File.ReadAllBytes(_w.EditPath));
+        Assert.Equal(written, session.Written[EditWorld.Ref]);
+        Assert.Same(write, ledger.ToRevert(session, EditWorld.Ref));
+    }
+
+    [Fact]
+    public async Task Confirming_restore_replaces_the_whole_write_with_its_backup()
+    {
+        var session = Scene();
+        var ledger = new InPlaceWrites();
+        await using var writer = Writer();
+        var original = File.ReadAllBytes(_w.EditPath);
+        session.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        session.Stage(EditWorld.Ref3, At(EditWorld.Pos3, 20f));
+        var write = await Write(writer, session, ledger);
+        Assert.Equal(original, File.ReadAllBytes(write.BackupPath!));
+        Assert.NotEqual(original, File.ReadAllBytes(_w.EditPath));
+        Assert.Equal(2, session.Written.Count);
+
+        await ledger.RevertWrittenAsync(session, EditWorld.Ref, shown => ReferenceEquals(shown, write));
+
+        Assert.Equal(original, File.ReadAllBytes(_w.EditPath));
+        Assert.Empty(session.Written);
+        Assert.False(ledger.Routes(session, EditWorld.Ref));
+        Assert.False(ledger.Routes(session, EditWorld.Ref3));
+    }
+
+    [Fact]
+    public async Task A_write_started_during_confirmation_blocks_the_restore()
+    {
+        var session = Scene();
+        var ledger = new InPlaceWrites();
+        await using var writer = Writer();
+        session.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var write = await Write(writer, session, ledger);
+        var bytes = File.ReadAllBytes(_w.EditPath);
+        IDisposable? active = null;
+        try
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                ledger.RevertWrittenAsync(session, EditWorld.Ref, _ =>
+                {
+                    active = session.HoldStaging("Other.esp");
+                    return true;
+                }));
+            Assert.Equal(EditSession.WhileWriting("Other.esp"), error.Message);
+            Assert.Same(write, ledger.ToRevert(session, EditWorld.Ref));
+            Assert.Equal(bytes, File.ReadAllBytes(_w.EditPath));
+        }
+        finally { active?.Dispose(); }
+    }
+
+    [Fact]
+    public async Task A_newer_write_recorded_during_confirmation_cannot_be_restored_by_the_old_answer()
+    {
+        var session = Scene();
+        var ledger = new InPlaceWrites();
+        await using var writer = Writer();
+        session.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var first = await Write(writer, session, ledger);
+        session.Stage(EditWorld.Ref, At(EditWorld.Pos, 95f));
+        // Complete the second file write now and dispatch its completion while the question is open.
+        var second = (await Into(writer, session.Net(), EditWorld.Edit, dryRun: false, On)).Done!;
+        var latest = File.ReadAllBytes(_w.EditPath);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ledger.RevertWrittenAsync(session, EditWorld.Ref, shown =>
+            {
+                Assert.Same(first, shown);
+                ledger.Written(session, second);
+                return true;
+            }));
+
+        Assert.Equal($"Review the latest edits to {EditWorld.Edit} before restoring its backup.", error.Message);
+        Assert.Same(second, ledger.ToRevert(session, EditWorld.Ref));
+        Assert.Equal(latest, File.ReadAllBytes(_w.EditPath));
+        Placed(session, EditWorld.Ref, At(EditWorld.Pos, 95f));
+    }
+
+    [Fact]
     public async Task Two_writes_moving_one_object_revert_newest_first_with_the_file_and_the_scene_agreeing_at_each_step()
     {
         var h0 = Sha(_w.EditPath);
@@ -1526,7 +1623,7 @@ public sealed class InPlaceWritesTests : IDisposable
     static readonly string ProvenNote = NudgeRule.ProvedNote("50 units east", "", true);
     static string RejectedNudge => "moved 50 units east from where the load order places it; " + NudgeRule.RejectedNote("it would make a new clash or leave something in the air");
     static string QuickNudge => "moved 50 units east from where the load order places it; " + NudgeRule.QuickChosen;
-    static string NotProvenSentence => $"the staged nudge of {EditWorld.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
+    static string NotProvenSentence => $"Patch not written — choose Nudge to check {EditWorld.Ref}.";
 
     /// <summary>The window's Write to EditMe.esp end to end: the host's route (<see cref="WorkbenchHost.WriteThroughCloser"/>, with
     /// the host's own closer) and the app's own in-place writer (<see cref="PatchWriter.CommitIntoAsync"/>, which backs up, records
@@ -1569,8 +1666,8 @@ public sealed class InPlaceWritesTests : IDisposable
         var pose = At(EditWorld.Pos, 90f);
         foreach (var (what, note, proving, sentence) in new[]
         {
-            ("rejected", RejectedNudge, false, $"the probes rejected the staged nudge of {EditWorld.Ref}, so it is not written; press Nudge for the next place, or undo it, then commit."),
-            ("being proved", QuickNudge, true, $"the staged nudge of {EditWorld.Ref} is not yet proven (its proof is running), so it is not written; wait for the proof, or undo it, then commit."),
+            ("rejected", RejectedNudge, false, $"Patch not written — {EditWorld.Ref} failed its checks, so try Nudge again."),
+            ("being proved", QuickNudge, true, $"Patch not written — wait for the checks on {EditWorld.Ref}."),
         })
         {
             var s = Scene();
@@ -1607,7 +1704,7 @@ public sealed class InPlaceWritesTests : IDisposable
         await RefusedUntouched(w, s, new InPlaceWrites(), "a restored proved nudge", NotProvenSentence);
 
         // a batch saved proved, and a batch one of whose members was saved with no note
-        string batchRefusal = "the staged nudge of cell SwAeCell (2 objects) is not yet proven (its proof has not confirmed these places), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
+        string batchRefusal = "Patch not written — repeat the same Nudge command to check cell SwAeCell (2 objects).";
         foreach (var (what, second) in new[] { ("a restored proved batch", (string?)ProvenNote), ("a restored batch with a member saved with no note", null) })
         {
             var b = Scene();

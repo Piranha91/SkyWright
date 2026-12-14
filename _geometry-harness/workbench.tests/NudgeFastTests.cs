@@ -61,7 +61,7 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         var said = await Press(lane);
         var e = s.Pending.Single();
         var line = s.Line(e, "HcWbPlain");
-        Assert.True(line.Contains("not yet proven", StringComparison.Ordinal) && said.Contains("not yet proven", StringComparison.Ordinal),
+        Assert.True(line.Contains("awaiting checks", StringComparison.Ordinal) && said.Contains("awaiting checks", StringComparison.Ordinal),
             $"the staged line or the banner does not say the place is not yet proven: line '{line}'; banner '{said}'");
         foreach (var word in Proven)
         {
@@ -72,7 +72,7 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         var r = await lane.Proof!;
         Settle(s, r);
         var after = s.Line(s.Pending.Single(), "HcWbPlain");
-        Assert.True(r.Confirmed && after.Contains("clear of the other object", StringComparison.Ordinal) && !after.Contains("not yet proven", StringComparison.Ordinal),
+        Assert.True(r.Confirmed && after.Contains("clear of the other object", StringComparison.Ordinal) && !after.Contains("awaiting checks", StringComparison.Ordinal),
             $"the proof's words did not replace the quick check's: {after}");
     }
 
@@ -82,27 +82,27 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         var (s, lane, release) = Setup();
         await Press(lane);
         var e = s.Pending.Single();
-        Assert.Contains("the conflict's own probe, placement contact and walking routes still to report", s.Line(e, "HcWbPlain"));
+        Assert.Contains("Checking overlap, object support and walking routes", s.Line(e, "HcWbPlain"));
         s.ArmReported(Plain, "probe");
         var one = s.Line(e, "HcWbPlain");
-        Assert.True(one.Contains("the conflict's own probe has reported", StringComparison.Ordinal) && one.Contains("placement contact and walking routes still to report", StringComparison.Ordinal),
+        Assert.True(one.Contains("Checked overlap", StringComparison.Ordinal) && one.Contains("Checking object support and walking routes", StringComparison.Ordinal),
             $"after the conflict's own probe reported the line does not say so: {one}");
         s.ArmReported(Plain, "contact"); s.ArmReported(Plain, "route");
         var all = s.Line(e, "HcWbPlain");
-        Assert.True(all.Contains("walking routes have reported", StringComparison.Ordinal) && all.Contains("not yet proven", StringComparison.Ordinal),
+        Assert.True(all.Contains("walking routes · Waiting for the result", StringComparison.Ordinal) && all.Contains("awaiting checks", StringComparison.Ordinal),
             $"with all three arms reported and the word not yet given the line reads: {all}");
         release.SetResult(Proof("resolved"));
         Settle(s, await lane.Proof!);
-        Assert.DoesNotContain("still to report", s.Line(s.Pending.Single(), "HcWbPlain"));
+        Assert.DoesNotContain("Checking ", s.Line(s.Pending.Single(), "HcWbPlain"));
     }
 
     [Fact]
     public void The_banner_while_a_nudge_s_re_check_runs_names_all_three_arms()
     {
         var b = Recheck.RunningBanner("OVERLAP", "GateFNudge.esp", disabled: false, nudged: true, routeInScan: true);
-        Assert.True(b.Contains("placement contact", StringComparison.Ordinal) && b.Contains("walking routes", StringComparison.Ordinal), $"the running banner does not name the route check: {b}");
+        Assert.True(b.Contains("object support", StringComparison.Ordinal) && b.Contains("walking routes", StringComparison.Ordinal), $"the running banner does not name the route check: {b}");
         var noRoute = Recheck.RunningBanner("OVERLAP", "GateFNudge.esp", disabled: false, nudged: true, routeInScan: false);
-        Assert.Contains("not walking routes", noRoute);
+        Assert.Contains("did not check walking routes", noRoute);
     }
 
     // ---- the proof's word replaces the quick one --------------------------------------------------------------------------
@@ -116,11 +116,11 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         var r = await lane.Proof!;
         Settle(s, r);
         var line = s.Line(s.Pending.Single(), "HcWbPlain");
-        Assert.True(!r.Confirmed && line.Contains("rejected", StringComparison.Ordinal) && line.Contains("next place", StringComparison.Ordinal) && line.Contains("Revert", StringComparison.Ordinal),
+        Assert.True(!r.Confirmed && line.Contains("rejected", StringComparison.Ordinal) && line.Contains("next place", StringComparison.Ordinal) && line.Contains("Discard edit", StringComparison.Ordinal),
             $"after a rejection the line does not say so and what to try: {line}");
-        Assert.False(line.Contains("not yet proven", StringComparison.Ordinal), $"a rejected place is still worded as the quick check's: {line}");
+        Assert.False(line.Contains("awaiting checks", StringComparison.Ordinal), $"a rejected place is still worded as the quick check's: {line}");
         foreach (var word in Proven) Assert.False(line.Contains(word, StringComparison.OrdinalIgnoreCase), $"a rejected place says '{word}': {line}");
-        Assert.True(r.Banner.Contains("rejected", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.Matches(r.Banner, @"\.\s").Count <= 1, $"the banner is not one or two plain sentences: {r.Banner}");
+        Assert.True(r.Banner.Contains("rejected", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.Matches(r.Banner, @"\.\s").Count == 0, $"the banner is not one sentence: {r.Banner}");
         Assert.True(s.Pending.Count == 1, "the rejected place was removed; it must stay staged until the modder undoes it or presses Nudge again");
         Assert.Equal("next", NudgeRule.Press(s, Plain).Action);
     }
@@ -209,7 +209,7 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         s.Undo();
         s.Stage(Plain, P(-8, 0, 0), "moved 8 units; " + NudgeRule.QuickChosen);
         s.ProofStarted(Plain);
-        Assert.True(NudgeRule.Press(s, Plain) is { Action: "refused", Refusal: { } running } && running.Contains("being proved", StringComparison.Ordinal), "a nudge being proved was nudged again");
+        Assert.True(NudgeRule.Press(s, Plain) is { Action: "refused", Refusal: { } running } && running.Contains("being checked", StringComparison.Ordinal), "a nudge being proved was nudged again");
         s.ProofEnded(Plain);
         Assert.Equal("prove", NudgeRule.Press(s, Plain).Action);
         s.UpdateNudge(Plain, P(-8, 0, 0), NudgeRule.ProvedNote("8 units", "", true));
@@ -222,7 +222,7 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
     [Fact]
     public void A_nudge_whose_note_is_empty_or_in_words_the_app_never_writes_is_shown_and_pressed_as_not_yet_proven()
     {
-        const string expected = "Nudged HcWbPlain 8 units (8 west); chosen by the app's quick check, not yet proven (its proof has not confirmed this place: press Nudge to prove it)";
+        const string expected = "Nudged HcWbPlain 8 units (8 west); awaiting checks";
         foreach (var (what, note) in new[] { ("an empty note", ""), ("a note in words the app never writes", "moved 8 units from where the load order places it; looks fine") })
         {
             var s = new EditSession(new[] { DisableTests.Drawn(Plain, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f) });
@@ -243,7 +243,7 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
     {
         var unproven = "moved 8 units (8 west) from where the load order places it; " + NudgeRule.QuickChosen;
         var rejected = "moved 8 units (8 west) from where the load order places it; " + NudgeRule.RejectedNote("it would block a walking route");
-        foreach (var (what, note, action, words) in new[] { ("not yet proven", unproven, "prove", "not yet proven"), ("rejected", rejected, "next", "rejected") })
+        foreach (var (what, note, action, words) in new[] { ("awaiting checks", unproven, "prove", "awaiting checks"), ("rejected", rejected, "next", "rejected") })
         {
             var data = new SessionData("plan", "baseline", null, null, null, new[] { new SavedEdit(Plain.ToString(), P(0, 0, 0), P(-8, 0, 0), false, note) }, Array.Empty<SavedWritten>());
             var path = Path.Combine(_w.Root, "fast-session-" + Guid.NewGuid().ToString("N") + ".json");
@@ -254,22 +254,26 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
             Assert.True(line.Contains(words, StringComparison.Ordinal), $"a {what} nudge restored from the session file reads: {line}");
             foreach (var word in Proven) Assert.False(line.Contains(word, StringComparison.OrdinalIgnoreCase), $"a {what} nudge restored says '{word}': {line}");
             Assert.Equal(action, NudgeRule.Press(fresh, Plain).Action);
-            if (action == "prove") Assert.Contains("press Nudge to prove it", line);
+            if (action == "prove") Assert.Contains("choose Nudge to check this move", line);
         }
     }
 
     // ---- commit ----------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void A_nudge_not_yet_proven_or_rejected_is_refused_at_commit_in_one_sentence()
+    public void An_unchecked_or_rejected_move_explains_why_Write_patch_stopped()
     {
         PendingEdit E(string? note) => new(Plain, P(0, 0, 0), P(-8, 0, 0), Nudge: note);
         var running = NudgeRule.CommitRefusal(new[] { E("moved; " + NudgeRule.QuickChosen) }, _ => true);
         var notRun = NudgeRule.CommitRefusal(new[] { E("moved; " + NudgeRule.QuickChosen) }, _ => false);
         var rejected = NudgeRule.CommitRefusal(new[] { E("moved; " + NudgeRule.RejectedNote("it would block a walking route")) }, _ => false);
         foreach (var (what, r) in new[] { ("a running proof", running), ("no proof", notRun), ("a rejection", rejected) })
-            Assert.True(r is not null && r.TrimEnd().EndsWith('.') && r.Contains("not written", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.Matches(r, @"\.\s").Count == 0,
+            Assert.True(r is not null && r.TrimEnd().EndsWith('.') && r.Contains("not written", StringComparison.Ordinal) && r.Contains(Plain.ToString(), StringComparison.Ordinal)
+                        && System.Text.RegularExpressions.Regex.Matches(r, @"\.\s").Count == 0,
                 $"a nudge with {what} was not refused at commit in one sentence: {r ?? "allowed"}");
+        Assert.Contains("wait for the checks", running);
+        Assert.Contains("choose Nudge to check", notRun);
+        Assert.Contains("failed its checks", rejected);
         Assert.Null(NudgeRule.CommitRefusal(new[] { E(NudgeRule.ProvedNote("8 units", "", true)) }, _ => false));
         Assert.Null(NudgeRule.CommitRefusal(new[] { E(null) }, _ => false));
     }

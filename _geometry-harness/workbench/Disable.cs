@@ -129,8 +129,8 @@ internal static class DisableRule
         : null;
 
     /// <summary>The limits of what is read, said in the Disable button's tooltip and the disable verb's description.</summary>
-    internal const string Limits = "What names it is read from the winning records (links, aliases, packages and script properties); "
-        + "a script that finds it at run time, a package that picks furniture by type, and LOD built from it are not read.";
+    internal const string Limits = "SkyWright checks links, aliases, packages and script properties in winning records. "
+        + "This check can miss scripts that find the object at runtime, packages that select furniture by type, and existing LOD.";
 }
 
 /// <summary>The button's and the <c>disable</c> verb's one path: read the facts, refuse in one sentence, else stage.</summary>
@@ -146,7 +146,7 @@ internal static class DisableAction
         if (DisableRule.Refusal(f) is { } no) throw new InvalidOperationException(no);
         sc.Session.StageDisable(key);
         sc.AfterStage();
-        return $"staged: disable {key} (written initially disabled; nothing is written until commit)."
+        return $"Staged {key} as initially disabled — write the edit to apply it."
                + (DisableRule.Note(f) is { } note ? " " + note : "");
     }
 }

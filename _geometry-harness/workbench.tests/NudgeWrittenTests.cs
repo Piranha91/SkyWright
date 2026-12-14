@@ -29,10 +29,12 @@ public sealed class NudgeWrittenTests
             new(K(0xE05), At(400), At(420)),
         };
         var said = NudgeRule.WrittenBanner(written, "WbWritten.esp");
-        Assert.True(said.StartsWith("Wrote 5 edit(s) to WbWritten.esp", StringComparison.Ordinal)
-                    && said.Contains("3 nudged object(s) at the places the probes proved", StringComparison.Ordinal)
-                    && said.Contains("1 disabled object(s)", StringComparison.Ordinal) && said.Contains("1 object(s) moved by hand", StringComparison.Ordinal),
+        Assert.True(said.StartsWith("Wrote 5 edits to WbWritten.esp", StringComparison.Ordinal)
+                    && said.Contains("3 nudged", StringComparison.Ordinal)
+                    && said.Contains("1 disabled", StringComparison.Ordinal) && said.Contains("1 moved by hand", StringComparison.Ordinal),
             "the banner must say how many edits went to which patch, and what they are: " + said);
+        Assert.EndsWith("enable the patch in your mod manager.", said);
+        Assert.DoesNotContain(". ", said);
         foreach (var stale in new[] { "nothing is written", "not yet proven", "until you commit", "The probes proved all" })
             Assert.True(!said.Contains(stale, StringComparison.OrdinalIgnoreCase), $"the banner after the write still says \"{stale}\": {said}");
     }

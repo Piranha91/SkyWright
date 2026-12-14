@@ -14,7 +14,7 @@ internal sealed partial class WorkbenchHost
     readonly TextBlock _parentCount = new()
     {
         Margin = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, FontWeight = FontWeights.SemiBold,
-        Foreground = Theme.Brush(RecordConflictView.Red), ToolTip = "values of the parent records this patch carries that wait for your choice; the write does not go on until each is chosen",
+        Foreground = Theme.Brush(RecordConflictView.Red), ToolTip = ChooseParents,
     };
 
     /// <summary>The path the next patch is planned at: a new patch, so no file is there yet.</summary>
@@ -39,7 +39,7 @@ internal sealed partial class WorkbenchHost
     bool IsLatest(int ask) => ask == Volatile.Read(ref _countAsk);
 
     /// <summary>Why the parent values are not counted while no Output Folder is chosen (the writer opens only with one).</summary>
-    internal const string NoOutputFolder = "no Output Folder is chosen, so there is no patch to count for: choose an Output Folder on the Start page";
+    internal const string NoOutputFolder = WriteTarget.MissingOutput;
 
     /// <summary>The count's tooltip when the parent values could not be counted, with <paramref name="why"/>.</summary>
     internal static string NotCountedTip(string why) =>
@@ -53,9 +53,11 @@ internal sealed partial class WorkbenchHost
         {
             // checked again on the window's thread: a newer ask (an edit removed meanwhile) may have set the count since
             if (ask is { } a && !IsLatest(a)) return;
+            _openParentValues = open;
+            RefreshWriteControls(TargetFromEnv());
             _parentCount.Text = unread is not null ? "⚠ parent values not counted" : open == 1 ? "⚠ 1 parent value to choose" : $"⚠ {open} parent values to choose";
             _parentCount.ToolTip = unread is not null ? NotCountedTip(unread)
-                                 : "values of the parent records this patch carries that wait for your choice; the write does not go on until each is chosen";
+                                 : ChooseParents;
             _parentCount.Visibility = open > 0 || unread is not null ? Visibility.Visible : Visibility.Collapsed;
         }
         if (_parentCount.Dispatcher.CheckAccess()) Set(); else _parentCount.Dispatcher.BeginInvoke(Set);
@@ -107,11 +109,11 @@ internal sealed partial class WorkbenchHost
     {
         const string Words = "Parent records";
         var b = new Button { Content = Words, Margin = new Thickness(4),
-                             ToolTip = "see and choose, value by value, what the patch writes into the cells and worldspaces it carries" };
+                             ToolTip = "Review the cell and worldspace values included in the patch." };
         b.Click += async (_, _) =>
         {
             if (!b.IsEnabled) return;
-            b.IsEnabled = false; b.Content = "Parent records: working…";
+            b.IsEnabled = false; b.Content = "Reading records…";
             try { await ListAsync(); }
             catch (Exception ex)
             {
@@ -138,7 +140,7 @@ internal sealed partial class WorkbenchHost
                 }
             }
             foreach (var (p, type) in carried?.Carried ?? Array.Empty<(FormKey, string)>())
-                items.Add(($"{char.ToUpperInvariant(type[0])}{type[1..]} {FormIdToken.Of(p)}, as the next patch will carry it", p, null));
+                items.Add(($"{char.ToUpperInvariant(type[0])}{type[1..]} {FormIdToken.Of(p)} (staged patch)", p, null));
             if (TargetFromEnv() is { } target)
                 foreach (var plugin in _session.Edited().Where(k => !_session.Pending.Any(e => e.Ref == k)).Select(k => _session.Written[k].Patch).Distinct(StringComparer.OrdinalIgnoreCase))
                 {
@@ -173,7 +175,7 @@ internal sealed partial class WorkbenchHost
                 }
                 catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); }   // the FormIDs stand
             }
-            if (items.Count == 0) { Shell.SetBanner("No parent record yet.", "stage an edit or write a patch, and its cells and worldspace are listed here"); return; }
+            if (items.Count == 0) { Shell.SetBanner("No parent records to review.", "Stage an edit or write a patch to see its cell and worldspace records."); return; }
             if (items.Count == 1) { await OpenParentRecordAsync(items[0].Record, items[0].Path); return; }
             var menu = new ContextMenu();
             foreach (var it in items)
@@ -189,7 +191,7 @@ internal sealed partial class WorkbenchHost
 
     /// <summary>The one sentence for parent records the next patch carries that could not be read, with something to try.</summary>
     internal static string ParentsUnreadSentence(string why) =>
-        $"The parent records the next patch carries could not be read ({why.Trim().TrimEnd('.')}): check that the profile's plugins are there and not open in another program, then click Parent records again.";
+        $"Couldn’t read the patch’s parent records ({why.Trim().TrimEnd('.')}) — check the profile’s plugins, close any program using them, then click Parent records again.";
 
     /// <summary>An edit's row: its reference's cell in the record view.</summary>
     Button? CellRecordButton(FormKey reference)

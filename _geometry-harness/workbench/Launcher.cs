@@ -425,20 +425,20 @@ internal sealed class Launcher : IAsyncDisposable
             instance = await HousecarlMode.ReportedInstanceAsync(launch);
         }
         if (string.IsNullOrWhiteSpace(instance) || !Path.IsPathFullyQualified(instance.Trim()))
-            throw new InvalidOperationException("open_profile in free mode needs instance, the MO2 instance folder by its full path.");
+            throw new InvalidOperationException("Enter the full path to your MO2 instance folder.");
         var inst = OutputFolderPolicy.Full(instance);
         if (!File.Exists(Mo2Instance.IniPath(inst)) && !Directory.Exists(Path.Combine(inst, "profiles")))
-            throw new InvalidOperationException($"'{inst}' is not an MO2 instance: it has no ModOrganizer.ini and no profiles folder.");
+            throw new InvalidOperationException("Choose an MO2 instance folder with ModOrganizer.ini or a profiles folder.");
         var folders = Mo2Instance.Folders(inst);
         var prof = string.IsNullOrWhiteSpace(profile) ? Mo2Instance.ReadSelectedProfile(inst) : profile.Trim();
-        if (prof is null) throw new InvalidOperationException($"name a profile of '{inst}'; its ModOrganizer.ini selects none.");
+        if (prof is null) throw new InvalidOperationException($"Select a profile for '{inst}' in MO2.");
         var profDir = Path.Combine(folders.ProfilesDir, prof);
         var modlist = Path.Combine(profDir, "modlist.txt");
-        if (!File.Exists(modlist)) throw new InvalidOperationException($"the profile '{prof}' has no modlist.txt at '{profDir}'; name a profile of that instance.");
+        if (!File.Exists(modlist)) throw new InvalidOperationException($"Check that the profile folder '{profDir}' contains modlist.txt.");
         string g;
         if (!string.IsNullOrWhiteSpace(game)) g = OutputFolderPolicy.Full(game);
         else if (Mo2Instance.TryResolve(inst, out var paths) && paths is not null) g = OutputFolderPolicy.Full(paths.GamePath);
-        else g = GamePathFromIni(inst) ?? throw new InvalidOperationException($"'{inst}' names no game folder in its ModOrganizer.ini (gamePath); give game, the game's folder.");
+        else g = GamePathFromIni(inst) ?? throw new InvalidOperationException($"Set the Skyrim game folder for '{inst}' in MO2, then open the profile again.");
         var lines = File.ReadAllLines(modlist).Where(l => l.Length > 1 && (l[0] == '+' || l[0] == '-' || l[0] == '*')).ToList();
         // R13: what the profile loads (loadorder.txt less what plugins.txt leaves unchecked); unknown when either file is
         // missing, and then a scan refuses for the file itself

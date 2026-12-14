@@ -64,7 +64,7 @@ public sealed class StartPageWordsTests
     }
 
     [Fact]
-    public void TheChannelIsHeadedConflictDetectionWorkflowAndThePageNeverSaysProbe()
+    public void TheChannelIsHeadedScanChecksAndThePageNeverSaysProbe()
     {
         var inst = Instance("words");
         Exception? failed = null; List<string>? words = null;
@@ -84,7 +84,7 @@ public sealed class StartPageWordsTests
             catch (Exception ex) { failed = ex; }
         });
         Assert.True(failed is null, "the Start tab did not build: " + failed);
-        Assert.Contains("Conflict Detection Workflow", words!);
+        Assert.Contains("Scan checks", words!);
         // each check's tube is named by its title and says what it looks for in its tooltip
         Assert.Contains("Overlapping objects", words!);
         // a sweep check's tooltip adds why its bar waits half full (the group runs without the mod first, then with it)
@@ -154,7 +154,7 @@ public sealed class StartPageWordsTests
         // one check alone: the tube's right-click, refused with its reason where the check cannot run here
         Assert.Equal("Run only this check", route![0].Header);
         Assert.True(route[0].Enabled);
-        Assert.Equal("What this check does and how it works", route[1].Header);
+        Assert.Equal("About this check", route[1].Header);
         Assert.False(bos![0].Enabled);
         Assert.Contains("_SWAP.ini", bos[0].Tip as string);
         // the checks no scan runs here are listed under Details, each with its reason
@@ -361,8 +361,8 @@ public sealed class StartPageWordsTests
         // the Settings tab's two editing switches (from Allow editing) and their tooltips are among the words read
         Assert.Contains(said, s => s.Text == "Allow editing");
         Assert.Contains(said, s => s.Text == "Auto backups");
-        Assert.Contains(said, s => s.Text.StartsWith("let Write to write into a mod's own plugin", StringComparison.Ordinal));
-        Assert.Contains(said, s => s.Text.StartsWith("before writing into a mod's own plugin", StringComparison.Ordinal));
+        Assert.Contains(said, s => s.Text.StartsWith("Allow changes to an existing mod plugin", StringComparison.Ordinal));
+        Assert.Contains(said, s => s.Text.StartsWith("Keep a backup before changing an existing plugin", StringComparison.Ordinal));
         var bad = said.Where(s => Banned.Any(b => System.Text.RegularExpressions.Regex.IsMatch(s.Text, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                       .Select(s => $"[{s.Where}] {s.Text}").Distinct().ToList();
         Assert.True(bad.Count == 0, $"{bad.Count} thing(s) the page shows use a word a modder would not: " + string.Join(" || ", bad));
@@ -463,7 +463,7 @@ public sealed class StartPageWordsTests
         // the states were reached: Details carries the start of the preparation line, the run's line and the stopped line.
         // The finished page's run folder holds no record of any check, so no check has a result and its Done line is this
         // one, not "the results are open" (review of round 8, should-fix 10)
-        const string NoResultDone = "Done: no check has a result, so the Conflicts tab shows nothing from this scan";
+        const string NoResultDone = "Scan ended without results";
         Assert.Contains(said, s => s.Where == "scanning" && s.Text.Contains("Prepared afresh", StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains(NoResultDone, StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("Of the ", StringComparison.Ordinal) && s.Text.Contains(" checks, ", StringComparison.Ordinal));
@@ -684,7 +684,9 @@ public sealed class StartPageWordsTests
                     PipelineView.Prepare(menu);
                     return menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.Header as string == "Stop this check" && i.Visibility == Visibility.Visible);
                 }
-                runningOffers = Stop("geometry.route-cut") is not null;
+                var running = Stop("geometry.route-cut");
+                runningOffers = running is not null;
+                Assert.Equal("Stop only this check and keep the scan running.", running?.ToolTip);
                 doneOffers = Stop("geometry.object-overlap") is not null;
                 // for the record: the running tube's menu, opened for real beside a window off the screen (WB_RENDER_DIR)
                 if (Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } dir)
@@ -731,7 +733,7 @@ public sealed class StartPageWordsTests
         Assert.True(aborted, "Stop this check did not stop the check");
         Assert.Contains("\"Blocked NPC paths\" will stop as soon as it starts; the rest of the scan goes on.", words!);
         Assert.Contains("\"Blocked NPC paths\" is already stopped.", again!);
-        Assert.Contains($"\"{ProbeNames.Of("geometry.object-overlap")}\" is not running now, so there was nothing to stop.", stale!);
+        Assert.Contains($"\"{ProbeNames.Of("geometry.object-overlap")}\" is no longer running.", stale!);
         Assert.False(staleAborted, "a stale press stopped a check that had ended");
     }
 
@@ -781,12 +783,12 @@ public sealed class StartPageWordsTests
         });
         Assert.True(failed is null, "the Start tab did not build: " + failed);
         Assert.Equal("Stop this check and \"Orphaned objects\"", header);
-        Assert.Equal("stop this check now, and \"Orphaned objects\" with it (the same program does both); the rest of the scan goes on", tip);
+        Assert.Equal("Stop this check and \"Orphaned objects\" while the others continue.", tip);
         Assert.Contains(during!, w => w.Contains("\"Orphaned objects\" with it", StringComparison.Ordinal) && w.EndsWith("the rest of the scan goes on.", StringComparison.Ordinal));
         Assert.DoesNotContain(after!, w => w.Contains("the rest of the scan goes on", StringComparison.Ordinal));
     }
 
-    /// <summary>Review of round 3, should-fix 6: "Include some" says to tick disabled mods and press the main button, so it
+    /// <summary>Review of round 3, should-fix 6: "Choose disabled mods" says to tick disabled mods and press the main button, so it
     /// shows only when the modder can do that: no scan running and no results holding the window, with the count of disabled
     /// mods known from the last scan. While a scan runs the page says only the count, which is what is true then.</summary>
     [Fact]
@@ -824,10 +826,10 @@ public sealed class StartPageWordsTests
         });
         Assert.True(failed is null, "the Start tab did not build: " + failed);
         Assert.Contains("1 disabled mod also edits those cells.", seen["scanning"]);
-        Assert.DoesNotContain("Include some", seen["scanning"]);
+        Assert.DoesNotContain("Choose disabled mods", seen["scanning"]);
         Assert.Contains("1 disabled mod also edits those cells.", seen["stopped"]);
-        Assert.Contains("Include some", seen["stopped"]);
-        Assert.DoesNotContain("Include some", seen["stopped, results open"]);
+        Assert.Contains("Choose disabled mods", seen["stopped"]);
+        Assert.DoesNotContain("Choose disabled mods", seen["stopped, results open"]);
     }
 
     /// <summary>Review of round 4, should-fix 3: a finished scan with clashes and no scene open offers Include some while the
@@ -860,7 +862,7 @@ public sealed class StartPageWordsTests
                 LauncherView.Fill();
                 main = (LauncherView.FullCheck.Content as TextBlock)?.Text;
                 again = LauncherView.CheckAgain.Visibility == Visibility.Visible;
-                offered = LauncherView.Line2.Inlines.OfType<Hyperlink>().FirstOrDefault(h => h.Inlines.FirstInline is Run { Text: "Include some" }) is { } link;
+                offered = LauncherView.Line2.Inlines.OfType<Hyperlink>().FirstOrDefault(h => h.Inlines.FirstInline is Run { Text: "Choose disabled mods" }) is { } link;
                 if (offered) ((Hyperlink)LauncherView.Line2.Inlines.OfType<Hyperlink>().First()).RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
                 words = Words(ui);
             }
@@ -877,7 +879,7 @@ public sealed class StartPageWordsTests
         Assert.Equal("Review 3 clashes", main);
         Assert.True(again, "Check again is not shown");
         Assert.True(offered, "Include some is not offered: " + string.Join(" | ", words!));
-        Assert.Contains("Tick OffMod to check it together with OnMod; \"Check again\" checks every ticked mod together.", words!);
+        Assert.Contains("Tick OffMod to include it with OnMod, then choose Check again.", words!);
         Assert.DoesNotContain(words!, w => w.Contains("the main button checks", StringComparison.Ordinal));
     }
 

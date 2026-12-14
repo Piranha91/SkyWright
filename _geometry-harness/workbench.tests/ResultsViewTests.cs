@@ -21,6 +21,20 @@ public sealed class ResultsViewTests
     static readonly HashSet<ResultGroup> All = new() { ResultGroup.Addressed, ResultGroup.NotAddressed, ResultGroup.PatchChange, ResultGroup.NotScored };
 
     [Fact]
+    public void Each_comparison_has_one_sentence_and_a_match_still_needs_checking()
+    {
+        foreach (var row in Rows.Append(Row(7, ResultGroup.PatchChange, category: 4)))
+        {
+            var text = ResultDetail.Meaning(row);
+            Assert.EndsWith(".", text);
+            Assert.DoesNotContain(". ", text);
+        }
+        Assert.Contains("Check in game", ResultDetail.Meaning(Rows[0]));
+        Assert.Contains("wasn’t measured", ResultDetail.Meaning(Rows[3]));
+        Assert.Contains("possible overlap", ResultDetail.Meaning(Rows[4]));
+    }
+
+    [Fact]
     public void The_pair_the_groups_and_the_categories_each_narrow_the_list()
     {
         Assert.Equal(6, ResultRules.Select(Rows, null, All, new HashSet<int> { 3, 4, 5 }, "").Count);
@@ -34,10 +48,10 @@ public sealed class ResultsViewTests
     [Fact]
     public void A_rows_line_names_its_group_in_a_shape_and_words_and_says_why_it_has_no_view()
     {
-        Assert.StartsWith("■ addressed", ResultRules.Line(Rows[0]));
-        Assert.StartsWith("□ not addressed", ResultRules.Line(Rows[1]));
-        Assert.StartsWith("◆ patch change (3: a new value)", ResultRules.Line(Rows[2]));
-        Assert.StartsWith("○ overlap, not scored", ResultRules.Line(Rows[4]));
+        Assert.StartsWith("■ Matching patch edit", ResultRules.Line(Rows[0]));
+        Assert.StartsWith("□ No matching edit", ResultRules.Line(Rows[1]));
+        Assert.StartsWith("◆ other patch edit (new value)", ResultRules.Line(Rows[2]));
+        Assert.StartsWith("○ Overlap not scored", ResultRules.Line(Rows[4]));
         var navi = Row(7, ResultGroup.PatchChange, category: 3, cell: null) with { RecordType = "NAVI" };
         Assert.EndsWith("(no view: a NAVI record belongs to no cell, so there is nothing to show)", ResultRules.Line(navi));
         // a reference filed in a persistent cell, or a navmesh, is placed through the load order when opened, and says so instead

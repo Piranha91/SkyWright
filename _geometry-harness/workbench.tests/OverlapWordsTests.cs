@@ -35,7 +35,9 @@ public sealed class OverlapWordsTests
     public void The_attribution_and_the_physical_state_are_said_in_words()
     {
         Assert.Equal("It appears only with both mods together.", OverlapWords.Attribution("needs-both", "A.esp"));
-        Assert.StartsWith("It comes with Riften Expansion.esp. No setup without the other mod was checked", OverlapWords.Attribution("with-target", "Riften Expansion.esp"));
+        Assert.Equal("It comes with Riften Expansion.esp, but the check didn’t run without the other mod.", OverlapWords.Attribution("with-target", "Riften Expansion.esp"));
+        Assert.Equal("SkyWright doesn’t recognize the reported cause “new-value”.", OverlapWords.Attribution("new-value", "A.esp"));
+        Assert.Equal("The checks did not say which mod causes it.", OverlapWords.Attribution(null, null));
         Assert.DoesNotContain("needs-some", OverlapWords.Attribution("needs-some", "A.esp"));
         Assert.Equal("Still there: the two objects cross in the setup checked.", OverlapWords.Physical("Holds"));
     }
