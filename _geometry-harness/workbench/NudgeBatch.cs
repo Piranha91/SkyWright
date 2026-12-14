@@ -386,6 +386,7 @@ internal sealed class NudgeBatchLane
         string cap = FormattableString.Invariant($"{NudgeRule.Cap:0} units");
         Phase = "searching";
         var left = leftAlone.ToList();
+        int noRoom = 0;
         var order = NudgeBatchRule.Order(scope, movers.Select(m => (m.Key.ToString(), m.Rank)).ToList(), reach);
         Order = order;
         var byKey = movers.ToDictionary(m => m.Key.ToString(), m => m, StringComparer.OrdinalIgnoreCase);
@@ -461,6 +462,7 @@ internal sealed class NudgeBatchLane
                 }
                 whyNot += $"; nor has {_nameOf(alt.ToString())} ({whyAlt})";
             }
+            noRoom++;
             left.Add(new NudgeLeftAlone(m.Key, $"no clear place within {cap}: {whyNot}"));
             done.Add(m.Key);
         }
@@ -476,6 +478,7 @@ internal sealed class NudgeBatchLane
             left.Add(new NudgeLeftAlone(hk, $"held back: {h.Why}"));
         }
         // owner's decision 9: a plugin's nudge asks before it stages other mods' objects; on No they stay and their rows are left alone
+        int declined = 0;
         if (NotOwn is { } notOwn && Confirm is { } confirm && moved.Keys.Where(k => notOwn(k) is not null).ToList() is { Count: > 0 } theirs)
         {
             Phase = "asking";
@@ -484,6 +487,7 @@ internal sealed class NudgeBatchLane
             _log?.Invoke($"nudge of {label}: asked whether to move {theirs.Count} object(s) of other mods: {(yes ? "yes" : "no")}");
             if (!yes)
             {
+                declined = theirs.Count;
                 foreach (var k in theirs) { moved.Remove(k); left.Add(new NudgeLeftAlone(k, NudgeOthers.LeftWhy(notOwn(k)!, Plugin ?? label))); }
                 // the rest judged again with those back where the load order places them
                 var check2 = moved.Select(x => new NudgeBatchMove(x.Key.ToString(), x.Value.Others, x.Value.Pose.Position))
@@ -501,10 +505,18 @@ internal sealed class NudgeBatchLane
         LeftAlone = left;
         foreach (var s in stays) _log?.Invoke($"nudge of {label}: {_nameOf(s.Key.ToString())} stays where it stands: {s.Why}");
         ct.ThrowIfCancellationRequested();
-        string leftWords = left.Count == 0 ? "" : $" · {left.Count} skipped";
+        string leftWords = declined switch
+        {
+            0 => "",
+            1 => " · You left 1 object from another mod in place",
+            _ => $" · You left {declined} objects from other mods in place",
+        };
+        if (noRoom > 0) leftWords += $" · No clear position within {cap} for {noRoom} {(noRoom == 1 ? "object" : "objects")}";
+        int other = left.Count - declined - noRoom;
+        if (other > 0) leftWords += $" · {other} skipped (see log)";
         if (left.Count > 0) _log?.Invoke($"nudge of {label}: {Summary(left)}");
         if (moved.Count == 0)
-            return Done($"No moves staged for {label} — no clear position found within {cap}{leftWords}.",
+            return Done($"No moves staged for {label}{leftWords}.",
                         FormattableString.Invariant($"nudge of {label}: nothing staged; {judgedAll} place(s) judged, {left.Count} left alone, {stays.Count} cleared by others, {clock.Elapsed.TotalSeconds:0.00} s"));
 
         // the master count, before anything is staged (GATE-1.md section 9; review finding 4)
@@ -533,7 +545,7 @@ internal sealed class NudgeBatchLane
         var id = BatchId;
         Proof = Task.Run(() => ProveAsync(label, id, stagedEdits, ct), CancellationToken.None);
         Phase = "proving";
-        return Done($"Checking {count} staged {(count == 1 ? "move" : "moves")} together in {label}{leftWords}.",
+        return Done($"Checking {count} staged {(count == 1 ? "move" : "moves together")} in {label}{leftWords}.",
                     $"nudge of {label}: {staged}");
     }
 
