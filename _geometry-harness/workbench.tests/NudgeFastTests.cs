@@ -222,7 +222,7 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
     [Fact]
     public void A_nudge_whose_note_is_empty_or_in_words_the_app_never_writes_is_shown_and_pressed_as_not_yet_proven()
     {
-        const string expected = "Nudged HcWbPlain 8 units (8 west); awaiting checks";
+        const string expected = "Nudged HcWbPlain 8 units (8 west); awaiting checks (choose Nudge to check this move)";
         foreach (var (what, note) in new[] { ("an empty note", ""), ("a note in words the app never writes", "moved 8 units from where the load order places it; looks fine") })
         {
             var s = new EditSession(new[] { DisableTests.Drawn(Plain, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f) });

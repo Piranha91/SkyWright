@@ -100,7 +100,7 @@ public sealed class OcclusionUnfinishedWordTests
         var (words, canGoOn, lines) = ReadAll(Search.NowhereToLook, Scan.FirstRun);
         Assert.Equal(new Words("nowhere to look", "nowhere to look",
             "Of the 1 check, 1 that had nowhere to look.", "No check found a clash between Selected mod and your load order. 1 check had nowhere to look.",
-            "nowhere to look", "Of the 1 check, 1 that had nowhere to look.", "The scan finished; open its results to see what clashes with Selected mod."), words);
+            "nowhere to look", "Of the 1 check, 1 that had nowhere to look.", "Open the scan results to see conflicts with Selected mod."), words);
         Assert.False(canGoOn);
         Assert.Contains("The check found no outdoor placements to search for the selected mods.", lines);
         Assert.DoesNotContain(lines, l => l.Contains("Continue", StringComparison.Ordinal));
@@ -119,7 +119,7 @@ public sealed class OcclusionUnfinishedWordTests
 
     static readonly Words NotFinished = new("nothing found so far, search not finished", "nothing found so far, search not finished",
         "Of the 1 check, 1 whose search is not finished.", "No check found a clash between Selected mod and your load order. 1 check's search is not finished.",
-        "search not finished", "Of the 1 check, 1 whose search is not finished.", "The scan finished; open its results to see what clashes with Selected mod.");
+        "search not finished", "Of the 1 check, 1 whose search is not finished.", "Open the scan results to see conflicts with Selected mod.");
 
     [Fact]
     public void A_first_search_that_stopped_with_nothing_found_says_so_far_and_not_finished() =>
@@ -151,7 +151,7 @@ public sealed class OcclusionUnfinishedWordTests
     public void Before_its_results_are_open_a_stopped_search_that_found_something_says_only_that_it_is_not_finished()
     {
         var w = Read(Search.StoppedWithOne, Scan.FirstRun);
-        Assert.Equal(("search not finished", "Of the 1 check, 1 whose search is not finished.", "The scan finished; open its results to see what clashes with Selected mod."),
+        Assert.Equal(("search not finished", "Of the 1 check, 1 whose search is not finished.", "Open the scan results to see conflicts with Selected mod."),
             (w.RowBeforeOpen, w.TallyBeforeOpen, w.LineBeforeOpen));
     }
 }

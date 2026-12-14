@@ -109,7 +109,7 @@ public sealed class NudgeMarkerModelReadTests : IClassFixture<MeshReadWorld>
         var src = new ServerContextSource(Task.FromResult(w), _ => null);
         var scene = new Scene(new EditSession(new[] { DisableTests.Drawn(MeshReadWorld.CrateRef, Home.Position, Home.Rotation, 1f) }), src);
         var said = await DisableAction.StageAsync(scene, MeshReadWorld.CrateRef);
-        Assert.StartsWith($"staged: disable {MeshReadWorld.CrateRef} ", said);
+        Assert.StartsWith($"Staged {MeshReadWorld.CrateRef} as initially disabled — write the edit to apply it.", said);
         Assert.Equal(0, src.MarkerModelReads);
     }
 

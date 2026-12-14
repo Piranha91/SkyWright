@@ -98,6 +98,7 @@ public sealed class RecheckOffScreenTests
         Set("_input", new ViewInput(host.Session, gizmo, _ => null, _ => default, _ => null, () => { }));
         Set("_live", new LiveCells(opt));
         Set("_status", new System.Windows.Controls.TextBlock());
+        NavCompareOpenTests.AddWriteControls(host);
         Set("_outDir", outDir);
         return host;
     }
