@@ -3645,7 +3645,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             options.Items.Add(bt);
         }
         // owner's decision 5: a proved batch's rejected objects go back, the rest stays proven where the proof shows it
-        var drop = new MenuItem { Header = "Drop rejected moves", ToolTip = "Return rejected moves to their original positions. Other moves may need checking again." };
+        var drop = new MenuItem { Header = "Drop rejected moves", ToolTip = "Undo rejected moves (others may need another check)." };
         drop.Click += (_, _) =>
         {
             try { var s = DropRejected(); Say(s); Shell.SetBanner(s); }
@@ -3797,7 +3797,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         foreach (var r in a.Resting) Tickable(r.Key, nudged ? $"{r.Key} rests on it by the drawn shapes" : r.Sentence);
         if (nudged && a.Resting.Count > 0) Line(ContextRead.NudgedResting(a.Resting.Select(r => r.Key)), Theme.Brush(Theme.Dim));
         if (a.EnableParent is { } parent) Line($"Enable parent: {parent}");
-        if (a.Incomplete) Line("Some related objects could not be checked or listed. See What was checked.", System.Windows.Media.Brushes.Salmon);
+        if (a.Incomplete) Line("Some related objects couldn’t be checked or listed — see What was checked.", System.Windows.Media.Brushes.Salmon);
         else if (a.Doors.Count + a.Names.Count + a.Resting.Count == 0 && a.EnableParent is null)
             Line("No related objects listed.", Theme.Brush(Theme.Dim));
         if (ticks.Count > 0)
@@ -3830,7 +3830,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             {
                 var mine = _batch?.BatchId == g.Key ? _batch : null;
                 _pendingRows.Children.Add(new TextBlock { Margin = new Thickness(6, 2, 6, 1), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
-                    Text = $"{NudgeRule.BatchLabel(g.Key)} — {g.Select(e => e.Ref).Distinct().Count()} moved{(mine is null ? "" : $", {mine.LeftAlone.Count} left alone")}. Undo discards this group." });
+                    Text = $"{NudgeRule.BatchLabel(g.Key)} — {g.Select(e => e.Ref).Distinct().Count()} moved{(mine is null ? "" : $", {mine.LeftAlone.Count} left alone")} · Undo discards this group." });
                 if (mine is not null)
                     foreach (var l in mine.LeftAlone.Take(60))
                         _pendingRows.Children.Add(new TextBlock { Margin = new Thickness(14, 0, 6, 0), Foreground = System.Windows.Media.Brushes.DimGray, TextWrapping = TextWrapping.Wrap,

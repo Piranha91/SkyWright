@@ -33,6 +33,8 @@ public sealed class NudgeWrittenTests
                     && said.Contains("3 nudged", StringComparison.Ordinal)
                     && said.Contains("1 disabled", StringComparison.Ordinal) && said.Contains("1 moved by hand", StringComparison.Ordinal),
             "the banner must say how many edits went to which patch, and what they are: " + said);
+        Assert.EndsWith("enable the patch in your mod manager.", said);
+        Assert.DoesNotContain(". ", said);
         foreach (var stale in new[] { "nothing is written", "not yet proven", "until you commit", "The probes proved all" })
             Assert.True(!said.Contains(stale, StringComparison.OrdinalIgnoreCase), $"the banner after the write still says \"{stale}\": {said}");
     }

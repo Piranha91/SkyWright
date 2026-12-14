@@ -15,7 +15,7 @@ namespace Workbench;
 internal sealed class WorldMap
 {
     readonly Border _frame = new() { ClipToBounds = true, Background = Theme.Brush("#101214"), MinHeight = 120, Cursor = Cursors.Cross, Focusable = true,
-        BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent, ToolTip = "Arrow keys pan. + and − zoom. Home fits the map." };
+        BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent, ToolTip = "Pan with arrows · Zoom with + or − · Fit map with Home" };
     readonly Canvas _sheet = new();                         // bitmap pixels; the pan and zoom transform is on it
     readonly Image _image = new();
     readonly Rectangle _hover = Box("#FFFFFF"), _chosen = Box("#00E5FF");

@@ -61,7 +61,7 @@ internal static class LauncherView
         Content = new TextBlock { Text = "Continue occlusion search", TextWrapping = TextWrapping.Wrap },
         FontSize = 14, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(10, 10, 0, 4), HorizontalAlignment = HorizontalAlignment.Left,
         Visibility = Visibility.Collapsed,
-        ToolTip = "Resume the search for objects that may disappear from view. Earlier results are kept.",
+        ToolTip = "Keep earlier results and search more viewpoints for disappearing objects.",
     };
     // the one check a modder runs: always shown once a profile is loaded, greyed out with the reason in its tooltip
     internal static readonly Button FullCheck = new()
@@ -387,7 +387,7 @@ internal static class LauncherView
         DragonSays.Margin = new Thickness(174, 0, 4, 6);
         settings.Children.Add(DragonSays);
         foreach (var p in NavColours.Presets) NavBox.Items.Add(p.Label);
-        NavBox.ToolTip = "The first colour marks the checked mod's navmesh. The second marks the other plugin's.";
+        NavBox.ToolTip = "First colour for the checked mod’s navmesh, second for the other plugin’s.";
         NavBox.DropDownOpened += (_, _) => ShowNavChoice();
         NavBox.SelectionChanged += (_, _) =>
         {

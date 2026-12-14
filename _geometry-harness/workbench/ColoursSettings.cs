@@ -44,7 +44,7 @@ internal static class ColoursSettings
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var swatch = new Border { Width = 18, Height = 18, BorderThickness = new Thickness(1), BorderBrush = Theme.Brush(Theme.Line), VerticalAlignment = VerticalAlignment.Center };
         var words = new TextBlock { Text = info.Words, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
-        var hex = new TextBox { Width = 78, VerticalAlignment = VerticalAlignment.Center, ToolTip = $"Enter a colour as #RRGGBB. Default: {info.Default}." };
+        var hex = new TextBox { Width = 78, VerticalAlignment = VerticalAlignment.Center, ToolTip = $"Use #RRGGBB (default {info.Default})." };
         System.Windows.Automation.AutomationProperties.SetName(hex, "Colour: " + info.Words);
         var reset = new Button { Content = "Reset", Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(6, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = $"Back to {info.Default}" };
         System.Windows.Automation.AutomationProperties.SetName(reset, "Reset colour: " + info.Words);

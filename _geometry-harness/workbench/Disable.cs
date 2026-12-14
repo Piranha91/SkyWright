@@ -136,7 +136,7 @@ internal static class DisableAction
         if (DisableRule.Refusal(f) is { } no) throw new InvalidOperationException(no);
         sc.Session.StageDisable(key);
         sc.AfterStage();
-        return $"Staged {key} as initially disabled. Write the change to apply it."
+        return $"Staged {key} as initially disabled — write the edit to apply it."
                + (DisableRule.Note(f) is { } note ? " " + note : "");
     }
 }

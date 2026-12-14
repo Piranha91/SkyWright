@@ -35,7 +35,7 @@ internal static class WorldView
         TextTrimming = TextTrimming.CharacterEllipsis, LineHeight = 16, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Height = 32,
     };
     static readonly CheckBox MapTextured = new() { Content = "Textured", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
-        ToolTip = "Zoom in to see textures on the map. Turn off for shaded terrain." };
+        ToolTip = "Show textures when zoomed in, or turn off for shaded terrain." };
     static readonly System.Windows.Controls.ProgressBar TileBar = new() { Width = 120, Height = 6, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Hidden };
     // the tiles' line keeps one line of room whatever it says (correction 2): it is never folded away and never wraps, so
     // the map under it does not move as the tiles arrive; what does not fit ends in "..." and the whole line is its tooltip

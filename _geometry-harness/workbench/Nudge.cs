@@ -64,7 +64,7 @@ internal static class NudgeRule
         if (nudged > 0) parts.Add($"{nudged} nudged");
         if (disabled > 0) parts.Add($"{disabled} disabled");
         if (moved > 0) parts.Add($"{moved} moved by hand");
-        return $"Wrote {written.Count} {(written.Count == 1 ? "edit" : "edits")} to {plugin} ({string.Join(", ", parts)}). Enable the patch in your mod manager to use it in game.";
+        return $"Wrote {written.Count} {(written.Count == 1 ? "edit" : "edits")} to {plugin} ({string.Join(", ", parts)}) — enable the patch in your mod manager.";
     }
 
     /// <summary>Gate F: a place the quick judge chose and the probes have not proven. Nothing beside it says "resolved", "clear of"
