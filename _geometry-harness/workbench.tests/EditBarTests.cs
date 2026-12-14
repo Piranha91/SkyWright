@@ -132,7 +132,8 @@ public sealed class EditBarTests
             var write = new Button();
             var key = FormKey.Factory("000800:Example.esp");
             var session = new EditSession([DisableTests.Drawn(key, new(0, 0, 0), new(0, 0, 0), 1f)]);
-            var target = new WriteTarget("MO2", "Test", "Data", "Patches");
+            var root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            var target = new WriteTarget(Path.Combine(root, "MO2"), "Test", Path.Combine(root, "Data"), Path.Combine(root, "Patches"));
             void Refresh(WriteTarget source, int open = 0, string? plugin = null) =>
                 WorkbenchHost.RefreshWriteButtons(preview, write, session, source, true, plugin, open);
 
