@@ -14,16 +14,16 @@ internal static class ResultDetail
     /// <summary>What a result means, in one sentence a modder reads.</summary>
     internal static string Meaning(ResultRow r) => r.Group switch
     {
-        ResultGroup.Addressed => "The patch edits the record or object involved. Check in game whether the issue remains.",
-        ResultGroup.NotAddressed => "The evaluation found no matching patch edit for this predicted issue.",
+        ResultGroup.Addressed => ResultRules.AddressedMeans,
+        ResultGroup.NotAddressed => "No patch edit matched this predicted issue.",
         ResultGroup.PatchChange => r.Category switch
         {
-            3 => "The patch sets a new value here. No check predicted an issue.",
-            4 => "The patch forwards another mod's value. No check predicted an issue.",
-            5 => "No check predicted an issue here. The evaluation did not measure this change.",
-            _ => "The patch edits this record. No check predicted an issue here.",
+            3 => "The patch sets a new value where no check predicted an issue.",
+            4 => "The patch forwards another mod’s value where no check predicted an issue.",
+            5 => "No issue was predicted here and this change wasn’t measured.",
+            _ => "The patch edits a record with no predicted issue.",
         },
-        _ => "These objects may overlap. The evaluation did not score overlaps against the patch.",
+        _ => "This possible overlap was excluded from the patch comparison.",
     };
 
     /// <summary>A value as read: "x 21,273.9  y −7,263.2  z −3,435.6" for a position, each part of a list on its own line.</summary>

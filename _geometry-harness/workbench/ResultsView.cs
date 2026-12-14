@@ -8,7 +8,7 @@ namespace Workbench;
 /// <summary>The Results tab's rules that need no window: the groups' names, shapes and marks, a row's line, and which rows the choices list.</summary>
 internal static class ResultRules
 {
-    internal const string AddressedMeans = "A matching edit changes the record or object involved. Check in game whether the issue remains.";
+    internal const string AddressedMeans = "Check in game whether the matching patch edit fixes the issue.";
     internal const string NotScoredMeans = "The evaluation excludes predicted overlaps from the patch comparison.";
 
     /// <summary>A group as the tab names it: the tag's shape and words, and the scene mark.</summary>
@@ -241,10 +241,9 @@ internal static class ResultsView
         panel.Children.Add(LoadOrderPanel.Build());
         _comparison = panel;
         var empty = new StackPanel { Margin = new Thickness(14) };
-        empty.Children.Add(new TextBlock { Text = "No patch comparison open", FontWeight = FontWeights.SemiBold, FontSize = 16, TextWrapping = TextWrapping.Wrap });
-        empty.Children.Add(new TextBlock { Text = "Open a saved evaluation to compare predicted conflicts with patch edits.",
-                                           TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 12) });
-        var open = new Button { Content = "Open saved results…", HorizontalAlignment = HorizontalAlignment.Left };
+        empty.Children.Add(new TextBlock { Text = "Compare patch edits with predicted conflicts", FontWeight = FontWeights.SemiBold,
+                                           FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
+        var open = new Button { Content = "Open saved evaluation…", HorizontalAlignment = HorizontalAlignment.Left };
         open.Click += (_, _) => LoadMenu.PreviousResults();
         empty.Children.Add(open);
         Page.Content = _results is null ? empty : panel;
@@ -617,7 +616,7 @@ internal sealed class ResultsInputReader : IInputReader
         foreach (var root in new[] { results.Folder }.Concat(results.Pairs.SelectMany(p => new[] { p.SealedRun, p.PatchedRun })).OfType<string>())
             if (work.StartsWith(Path.GetFullPath(root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(work.TrimEnd('\\', '/'), Path.GetFullPath(root).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"Choose a work folder outside '{root}' to protect the saved evaluation. The current work folder is '{work}'.");
+                throw new InvalidOperationException($"In Settings, choose a Scan work folder outside the saved evaluation at '{root}'.");
         return ResultsView.Show(results);
     }
 }

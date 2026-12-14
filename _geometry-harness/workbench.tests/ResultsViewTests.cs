@@ -21,6 +21,20 @@ public sealed class ResultsViewTests
     static readonly HashSet<ResultGroup> All = new() { ResultGroup.Addressed, ResultGroup.NotAddressed, ResultGroup.PatchChange, ResultGroup.NotScored };
 
     [Fact]
+    public void Each_comparison_has_one_sentence_and_a_match_still_needs_checking()
+    {
+        foreach (var row in Rows.Append(Row(7, ResultGroup.PatchChange, category: 4)))
+        {
+            var text = ResultDetail.Meaning(row);
+            Assert.EndsWith(".", text);
+            Assert.DoesNotContain(". ", text);
+        }
+        Assert.Contains("Check in game", ResultDetail.Meaning(Rows[0]));
+        Assert.Contains("wasn’t measured", ResultDetail.Meaning(Rows[3]));
+        Assert.Contains("possible overlap", ResultDetail.Meaning(Rows[4]));
+    }
+
+    [Fact]
     public void The_pair_the_groups_and_the_categories_each_narrow_the_list()
     {
         Assert.Equal(6, ResultRules.Select(Rows, null, All, new HashSet<int> { 3, 4, 5 }, "").Count);
