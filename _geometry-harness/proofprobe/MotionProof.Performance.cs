@@ -62,7 +62,9 @@ static partial class MotionProof
         Case(check, "motion performance: far pair closes using both endpoint clearances", () =>
         {
             var (d, stats) = Test(nif, Cube(40, 0, 0, 1));
-            return (d.Decision == "never" && stats.EndpointClears > 0 && d.Evaluations == 2, $"{d.Decision}, {d.Evaluations} evaluations");
+            // The Open sequence also has a separate stored pose after the two endpoints.
+            return (d.Decision == "never" && stats.EndpointTests == 1 && stats.EndpointClears == 1 && d.Evaluations == 3,
+                $"{d.Decision}, {stats.EndpointClears} endpoint clears, {d.Evaluations} evaluations");
         });
         Case(check, "motion performance: an interior-only crossing cannot be cleared by separated endpoints", () =>
         {
@@ -140,8 +142,12 @@ static partial class MotionProof
         Case(check, "motion performance: full sweep preserves chronological emission and budget", () =>
         {
             var region = MemberMotion.Region(nif, model, VolumeGeometry.Render, new MemberSweep(0.01, 5));
-            var times = region.Samples.Select(s => s.Time).ToArray();
-            return (!region.Converged && times.SequenceEqual(new[] { 0f, 0.25f, 0.5f, 0.75f, 1f }), string.Join(",", times));
+            var samples = region.Samples;
+            return (!region.Converged && samples.Count == 6
+                    && samples.Take(5).All(s => s.AnimationId == "seq:Open")
+                    && samples.Take(5).Select(s => s.Time).SequenceEqual(new[] { 0f, 0.25f, 0.5f, 0.75f, 1f })
+                    && samples[5] is { AnimationId: "stored", Origin: "rest", Time: 0, Delta: 0, Label: SweptGeometry.SequenceRestLabel },
+                string.Join(",", samples.Select(s => $"{s.AnimationId}@{s.Time} ({s.Origin})")));
         });
         Case(check, "motion cache: production surface rows round-trip exactly and moving the partner invalidates a witness", () =>
         {

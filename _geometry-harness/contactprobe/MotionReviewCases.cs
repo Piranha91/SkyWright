@@ -84,9 +84,9 @@ static class MotionReviewCases
         var moving = CubeNif(10, new Vector3(100, 0, 0));
         var still = CubeNif(1, null);
         var at0 = new Snap(0, new Vec3(0, 0, 0), default, false, false, default);
-        JsonObject? Record(Vec3 partnerAt)
+        JsonObject? Record(Vec3 partnerAt, string search = "sampled")
         {
-            var cache = new MotionReview.Cache(null!, null!, MotionReview.Parse("swept", null, null)!);
+            var cache = new MotionReview.Cache(null!, null!, MotionReview.Parse("swept", null, null)! with { Search = search });
             var partner = at0 with { Pos = partnerAt };
             var entry = MotionReview.Pair(cache, VolumeGeometry.Render, "moving", moving, at0, "still", still, partner, _ => (Cube(0, 0, 0, 1), null, null), volume: false);
             return entry is null ? null : (entry as JsonObject ?? JsonSerializer.SerializeToNode(entry, entry.GetType(), ContactNotes.Options) as JsonObject)?["motion"] as JsonObject;
@@ -107,12 +107,15 @@ static class MotionReviewCases
         // Both links translate by 100. At +200 the timing is unresolved.
         // At +1000 the whole product is clear. No time is a witness.
         moving = CubeNif(10, new Vector3(100, 0, 0), stacked: true);
-        var clear = Record(new Vec3(1000, 0, 0));
-        Check("Clocks 2a: swept review certifies clearance without a witness or a sampled time",
-              clear is not null && (string?)clear["decision"] == "never" && clear["time"] is null
-              && clear["witnessAnimation"] is null && (int?)clear["samples"] == 0, Show(clear));
-        var possible = Record(new Vec3(200, 0, 0));
-        Check("Clocks 2b control: the joint translation alone cannot establish a contact or clearance",
-              possible is not null && possible["refusal"] is not null && possible["decision"] is null, Show(possible));
+        foreach (var search in new[] { "sampled", "adaptive", "bisection", "screened" })
+        {
+            var clear = Record(new Vec3(1000, 0, 0), search);
+            Check($"Clocks 2a ({search}): swept review certifies clearance without a witness or a sampled time",
+                  clear is not null && (string?)clear["decision"] == "never" && clear["time"] is null
+                  && clear["witnessAnimation"] is null && (int?)clear["samples"] == 0, Show(clear));
+            var possible = Record(new Vec3(200, 0, 0), search);
+            Check($"Clocks 2b ({search}) control: the joint translation alone cannot establish a contact or clearance",
+                  possible is not null && possible["refusal"] is not null && possible["decision"] is null, Show(possible));
+        }
     }
 }

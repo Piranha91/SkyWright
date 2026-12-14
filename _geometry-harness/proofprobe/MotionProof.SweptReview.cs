@@ -4752,12 +4752,31 @@ static partial class MotionProof
             DirectOn(f, m, Keys01(from, default));
             return Save(f, "B5f cut cubes");
         }
+
+        // Each search needs its own stateful predicate, including fresh component probes.
+        IEnumerable<MemberDecision> OtherSearches(byte[] nif, MemberModel model, TriangleSoup partner, string[]? tags, bool solid)
+        {
+            foreach (bool bisect in new[] { true, false })
+            {
+                var (test, why) = MemberPredicates.Contact(partner, tags, solid, render, new MemberCapture(), screenWitness: !bisect);
+                if (test is null) throw new InvalidOperationException(why);
+                yield return MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep { EndpointBisection = bisect }, test);
+            }
+        }
+        (string Sources, bool Solid, SweptDecision Contact, MemberDecision Decide, string Detail) CutDecisions(byte[] nif, TriangleSoup partner)
+        {
+            var result = RegionAndDecide(nif, partner);
+            foreach (var other in OtherSearches(nif, MemberMotion.Read(nif, null, null), partner, null, true))
+                if (other.Decision != result.Decide.Decision || other.Reason != result.Decide.Reason)
+                    throw new InvalidOperationException($"{result.Detail}, alternative search gave {other.Decision} {other.Reason}");
+            return result;
+        }
         const string uncertainPart = "SkyWright cannot tell whether a nearby part of this mesh is solid, so check in game whether the other object lies inside it";
         const string brokenSurface = "SkyWright cannot read the whole surface where these objects come close, so check in game whether they touch";
         Case(check, "B5f-1a a still cube and a held cube that cut each other, the partner inside both: cannot tell, with the sentence, by the region, by ContactVisible and by the member decision, not never", () =>
         {
             var nif = CutCubes(default); var partner = Cube(4, 4, 0, 0.4f);
-            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            var r = CutDecisions(nif, partner); var vis = Four(nif, partner).Visible;
             return (r.Sources == "ctl:M" && !r.Solid && r.Contact.Decision == "cannot_tell" && r.Contact.Reason == buriedPart
                     && vis.Decision == "cannot_tell" && vis.Reason == buriedPart && r.Decide.Decision == "cannot_tell" && r.Decide.Reason == buriedPart, r.Detail);
         });
@@ -4767,7 +4786,7 @@ static partial class MotionProof
         Case(check, "B5f-1b control: the same mesh, the partner clear of every pose's box: never by the region, by ContactVisible and by the member decision, unchanged", () =>
         {
             var nif = CutCubes(default); var partner = Cube(30, -30, 0, 0.5f);
-            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            var r = CutDecisions(nif, partner); var vis = Four(nif, partner).Visible;
             return (r.Sources == "ctl:M" && !r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never"
                     && r.Detail.Contains("volume=measured [0, 0],"), r.Detail);
         });
@@ -4802,7 +4821,7 @@ static partial class MotionProof
         Case(check, "B5f-2a a cube that slides down to cut a still one, the partner in the cutting poses' box and outside both cubes: never by the region, by ContactVisible and by the member decision", () =>
         {
             var nif = CutCubes(new(0, 54, 0)); var partner = Cube(7, -3, 0, 0.5f);
-            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            var r = CutDecisions(nif, partner); var vis = Four(nif, partner).Visible;
             return (r.Sources == "ctl:M" && r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never",
                     r.Detail + $", evaluations={r.Decide.Evaluations}");
         });
@@ -4811,7 +4830,7 @@ static partial class MotionProof
         Case(check, "B5f-2b control: the same slide, the partner clear of every pose's box: never by the three, unchanged", () =>
         {
             var nif = CutCubes(new(0, 54, 0)); var partner = Cube(30, -30, 0, 0.5f);
-            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            var r = CutDecisions(nif, partner); var vis = Four(nif, partner).Visible;
             return (r.Sources == "ctl:M" && r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never",
                     r.Detail + $", evaluations={r.Decide.Evaluations}");
         });
@@ -4831,7 +4850,7 @@ static partial class MotionProof
             DirectOn(f, p, Keys01(new(100, 0, 0), new(100, 0, 0)));
             DirectOn(f, q, Keys01(new(0, 100, 0), new(0, 100, 0)));
             var nif = Save(f, "B5f corner on corner"); var partner = Cube(7, 7, 7, 0.5f);
-            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            var r = CutDecisions(nif, partner); var vis = Four(nif, partner).Visible;
             return (r.Sources == "ctl:P+Q" && r.Solid && r.Contact.Decision == "cannot_tell" && vis.Decision == "no_visible_at_samples" && r.Decide.Decision == "cannot_tell",
                     r.Detail + $", evaluations={r.Decide.Evaluations}");
         });
@@ -4865,11 +4884,11 @@ static partial class MotionProof
             DirectOn(f, n, Keys01(default, default));
             return Save(f, "closed piece and sheet");
         }
-        static byte[] ProbeCube(float x)
+        static byte[] ProbeCube(float x, float half = 1)
         {
             var f = Bare(out var root);
             var n = Under(f, root, "Probe");
-            n.Children.AddBlockRef(f.AddBlock(Shape("Small", Cube(x, 0, 0, 1))));
+            n.Children.AddBlockRef(f.AddBlock(Shape("Small", Cube(x, 0, 0, half))));
             DirectOn(f, n, Keys01(default, default));
             return Save(f, "held probe");
         }
@@ -4893,6 +4912,8 @@ static partial class MotionProof
                 got.Add((contact.Decision, contact.Reason));
                 got.Add((visible.Decision, visible.Reason));
                 got.Add((member?.Decision ?? "refused", member?.Reason ?? why));
+                foreach (var otherSearch in OtherSearches(nif, m, p.Soup, p.Tags, other.Solid))
+                    got.Add((otherSearch.Decision, otherSearch.Reason));
             }
             ReadBoth(a, ma, ra, rb);
             ReadBoth(b, mb, rb, ra);
@@ -4925,6 +4946,17 @@ static partial class MotionProof
              () => CheckPieces(false, 30, "cannot_tell", insideGlass, alpha: true, shell: true, trim: true));
         Case(check, "RCX3-1e: inside the opaque box beside a see-through shell, both orders",
              () => CheckPieces(false, 0, "cannot_tell", buriedPart, alpha: true, shell: true));
+        // For a stationary partner we can also pass the solid flag directly,
+        // including the false result of an exhausted first-pose validation.
+        bool ProbeAgainst(byte[] probe, TriangleSoup partner, bool solid, string expected, string? reason = null)
+        {
+            var m = MemberMotion.Read(probe, null, null);
+            var (test, why) = MemberPredicates.Contact(partner, null, solid, render, new MemberCapture());
+            if (test is null) throw new InvalidOperationException(why);
+            var adaptive = MemberMotion.Decide(probe, m, render, V0, V0, 1, new MemberSweep(), test);
+            return OtherSearches(probe, m, partner, null, solid).Prepend(adaptive)
+                .All(d => d.Decision == expected && d.Reason == reason);
+        }
         Case(check, "RCX1-7g: first pose validation ran out of work, the probe is buried", () =>
         {
             var nif = ProbeCube(0);
@@ -4935,12 +4967,15 @@ static partial class MotionProof
             var close = SweptGeometry.Contact(limited, Cube(0, 0, 0, .25f), null, true);
             var far = SweptGeometry.Contact(limited, Cube(5, 0, 0, .25f), null, true);
             return (r.Solid && prep.Unknown && prep.Reason == "triangle_pair_budget_exhausted"
-                    && close.Decision == "cannot_tell" && far.Decision == "never", $"{prep.Reason}, {close.Decision}, {far.Decision}");
+                    && close.Decision == "cannot_tell" && far.Decision == "never"
+                    && ProbeAgainst(ProbeCube(0, .25f), limited.Samples[0].Soup, limited.Solid, "cannot_tell", buriedPart)
+                    && ProbeAgainst(ProbeCube(5, .25f), limited.Samples[0].Soup, limited.Solid, "never"),
+                    $"{prep.Reason}, {close.Decision}, {far.Decision}");
         });
         Case(check, "RCX1-7h: two cubes cut each other from the start, the partner clears both", () =>
         {
             var nif = CutCubes(default); var partner = Cube(7, -3, 0, .5f);
-            var r = RegionAndDecide(nif, partner); var vis = Four(nif, partner).Visible;
+            var r = CutDecisions(nif, partner); var vis = Four(nif, partner).Visible;
             return (!r.Solid && r.Contact.Decision == "never" && vis.Decision == "never" && r.Decide.Decision == "never", r.Detail);
         });
         // A single triangle spanning all three axes has a large box but no
@@ -4951,7 +4986,7 @@ static partial class MotionProof
             var r = MemberMotion.Region(nif, MemberMotion.Read(nif, null, null), render);
             var sheet = new TriangleSoup([new(-10, -10, -10), new(10, -10, 10), new(-10, 10, 10)], [0, 1, 2]);
             var d = SweptGeometry.Contact(r, sheet, null, false);
-            return (d.Decision == "never", d.Decision);
+            return (d.Decision == "never" && ProbeAgainst(nif, sheet, false, "never"), d.Decision);
         });
         // At one corner or along a whole edge, a flap cannot make the
         // inside of the closed box disappear. There is no surface at x=0.
@@ -4963,7 +4998,9 @@ static partial class MotionProof
             var flap = new TriangleSoup([.. box.Vertices, new(5, 5, 5), new(5, edge ? -5 : 8, 5), new(9, 5, 5)],
                                         [.. box.Indices, n, n + 1, n + 2]);
             var d = SweptGeometry.Contact(r, flap, null, false);
-            return (d.Decision == "cannot_tell" && d.Reason == (edge ? uncertainPart : buriedPart), $"{d.Decision} {d.Reason}");
+            string expected = edge ? uncertainPart : buriedPart;
+            return (d.Decision == "cannot_tell" && d.Reason == expected && ProbeAgainst(nif, flap, false, "cannot_tell", expected),
+                    $"{d.Decision} {d.Reason}");
         }
         Case(check, "RCX1-7j: a flap touches the closed box at a vertex", () => Flap(false));
         Case(check, "RCX1-7k: a flap shares an edge with the closed box", () => Flap(true));
