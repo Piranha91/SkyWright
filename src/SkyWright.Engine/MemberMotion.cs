@@ -67,16 +67,22 @@ public sealed record MemberModel(string Status, string? Reason, IReadOnlyList<Me
 
 /// <summary>A predicate's answer for one posed sample: <c>crosses</c> (Note may say how, e.g. alpha-only), <c>clear</c>
 /// with a certified margin (the posed soup lies at least Margin from the partner), or <c>open</c>.</summary>
-public sealed record MemberTest(string Kind, double Margin = 0, string? Note = null)
+public sealed record MemberTest(string Kind, double Margin = 0, string? Note = null, bool Reached = false)
 {
+    internal bool PiecesChecked { get; init; }
     public static MemberTest Crosses(string? note = null) => new("crosses", 0, note);
-    public static MemberTest Clear(double margin) => new("clear", margin);
+    /// <summary>Clear by the pose's surfaces. <paramref name="reached"/>: the partner's box meets the box of the poses the
+    /// predicate has been given so far, so a solid the member's parts may close into, in a pose no sample holds, could hold
+    /// the partner (MemberMotion.Decide then answers cannot_tell where the member's solidity cannot be told).</summary>
+    public static MemberTest Clear(double margin, bool reached = false) => new("clear", margin, null, reached);
     public static readonly MemberTest Open = new("open");
 }
 
 /// <summary>The consumer's predicate: a posed, placed (world) soup with its per-triangle material tags and the certified
-/// bound on how far any of its points moves within the sample's cell.</summary>
-public delegate MemberTest MemberPredicate(TriangleSoup posedWorldSoup, string[]? tags, double delta);
+/// bound on how far any of its points moves within the sample's cell. <paramref name="neverSolid"/>: the member's geometry
+/// is never read as a solid (SweptGeometry.NeverSolid, asked of the mesh by MemberMotion.Decide; a pose that holds one
+/// source's own part need not show the shape that makes it so).</summary>
+public delegate MemberTest MemberPredicate(TriangleSoup posedWorldSoup, string[]? tags, double delta, bool neverSolid);
 
 /// <summary>DeltaTarget: the initial sampling's target bound; the decision loop refines below it wherever the partner keeps a
 /// cell open, until Budget posed evaluations are spent.</summary>
@@ -97,7 +103,78 @@ public sealed record MemberDecision(string Decision, string? Reason, string? Ori
 
 public static partial class MemberMotion
 {
-    public const string PolicyVersion = "member_motion_v1";
+    // member_motion_v2 (2026-12-11): NIF quaternion key bounds read the angle in double precision and cover every key a
+    // cell spans.
+    // member_motion_v3 (2026-12-11): a cell spanning several NIF quaternion keys is bounded by its departure from the cell's first
+    // pose, not by the path length (nif_motion_v3).
+    // member_motion_v4 (2026-12-11): the contact predicate's containment step probes one vertex per connected piece of each member
+    // (swept_sampled_certified_v4).
+    // member_motion_v5 (2026-12-11): a clip whose Havok scale differs by axis is refused (nif_motion_v4).
+    // member_motion_v6 (2026-12-11): Havok splines are evaluated inside their knot domain only (nif_motion_v5).
+    // member_motion_v7 to v9 (2026-12-11): a reference-pose cell and a blend with a reference-pose leaf, then drawn by the X number
+    // of the bone's scale, carried a margin for a scale that differs by axis (v7, v9) and were a bound only, never a witness (v8).
+    // Replaced by v10; the code is gone.
+    // member_motion_v10 (2026-12-11): a bone a behaviour graph drives keeps the NIF node's own scale; the scale a clip or a
+    // skeleton's reference pose stores on it is not applied (nif_motion_v9, measured in game). A clip scaled by axis is read, not
+    // refused (v5), and a reference-pose cell or a blend with a reference-pose leaf is exact again: no bound for a scale by axis,
+    // a witness where its pose crosses.
+    // member_motion_v11 (2026-12-11): a clip whose scale on a bone changes while it plays, and a graph-driven bone whose NIF node
+    // has its own scale other than 1, are refused (nif_motion_v10).
+    // member_motion_v12 (2026-12-11): a node scale within float rounding of 1 is not refused (nif_motion_v11).
+    // member_motion_v13 (2026-12-11): Havok scales within 1e-5 of each other are one scale, and a graph that can blend sources
+    // holding one bone at different scales is refused (nif_motion_v12).
+    // member_motion_v14 (2026-12-12): direct controllers that overlap and share one clock are one source, posed together
+    // (nif_motion_v13).
+    // member_motion_v15 (2026-12-12): direct controllers that overlap and run on different clocks are refused (nif_motion_v14).
+    // member_motion_v16 (2026-12-12): one clock also means one time base and one "compute scaled time" flag (nif_motion_v15).
+    // member_motion_v17 (2026-12-12): a member with a direct controller also holds the pose the file stores, as a rest pose
+    // tried after every key-time pose (swept_sampled_certified_v17).
+    // member_motion_v18 (2026-12-12): a node named like a merged direct source no longer takes its place, and two direct
+    // controllers on one node name are refused (nif_motion_v16).
+    // member_motion_v19 (2026-12-12): reads nif_motion_v17 and swept_sampled_certified_v19: controllers on one clock are posed
+    // together mesh-wide, and a member whose parts are swept apart on different clocks, one of them open on its own, is not
+    // solid with the sentence (Region) and answers cannot_tell where Decide answered never with the partner inside the box of
+    // the poses tested (Codex batch 5, C45; chunk B5-2).
+    // member_motion_v20 (2026-12-12): reads swept_sampled_certified_v20 (the stored pose of a direct controller's region
+    // certifies no volume), and the region's stored-pose sample carries its label for every member without a rest pose of its
+    // own, not only a clip-only one (Codex batch 5, C42; chunk B5-3).
+    // member_motion_v21 (2026-12-12): reads swept_sampled_certified_v26: the contact predicate answers open, not clear, for
+    // a pose that is not a valid solid with the partner in its box, so Decide answers cannot_tell where it answered never
+    // (review RB5b5-1; chunk B5d-1). The step also covers B5b-5 (swept_sampled_certified_v24), which changed Decide's cells
+    // (a direct controller's pose holds its own part; a source that moves nothing gives no pose) without a step of this
+    // string, the only one overlapprobe's swept-proxy cache is keyed by (review RB5b5-6).
+    // member_motion_v22 (2026-12-12): reads swept_sampled_certified_v28: a mesh with a drawn shape that is not opaque is
+    // "never solid" by a mesh-wide reading (Region, and the contact predicate through Decide), and its direct controllers'
+    // poses hold their own part as an opaque mesh's do, so a contact with another controller's part where the file stores it
+    // is the labelled rest witness, not a key time of this animation (review RB5b5-3; chunk B5d-3).
+    // member_motion_v23 (2026-12-12): reads swept_sampled_certified_v29: a sequence's poses leave out the shapes a direct
+    // controller moves, so a contact with such a part where the file stores it is the labelled rest witness, not a pose of
+    // the sequence (review RB5b5-2; chunk B5d-4).
+    // member_motion_v24 (2026-12-12): reads nif_motion_v20: a mesh with two sequences on one node, one keying a channel the
+    // other neither keys nor sets, is refused where it was answered (review RB5c-1; chunk B5e-2).
+    // member_motion_v25 (2026-12-12): reads swept_sampled_certified_v31: a member whose first pose is closed all round yet not
+    // a valid solid answers cannot_tell, with the sentence, where the partner's box meets the box of the poses tested and
+    // every pose is cleared by its surfaces; Decide answered never (review RB5d-5; chunk B5f-1).
+    // member_motion_v26 (2026-12-12): reads swept_sampled_certified_v32: a pose that is not a valid solid is asked piece by
+    // piece, so a partner in its box and outside every part is cleared: Decide answers never where it answered cannot_tell
+    // with its budget spent (reviews RB5d-3 and RB5d-4; chunk B5f-2).
+    // v27: retain the contact predicate's containment reason in an unresolved decision.
+    // v28: expose clock clearance through render regions even if the pose sampler refuses.
+    // v29: plain-language containment reasons.
+    // v30: independent clock boxes include raw and normalized skin weights.
+    // v31: decide containment per drawn piece on both sides of a contact.
+    // v32: reject invalid skin weights in independent clock bounds.
+    // v33: explain per-piece contact uncertainty by cause.
+    // v34: test opacity on each piece on both sides of contact.
+    // v35: apply unkeyed interpolator values outside behaviour graphs.
+    // v36: use measured load poses on doors and label other possible rest poses.
+    // v37: exclude the one-frame file pose of running loops.
+    // v38: keep containment in closed pieces with cut-out faces.
+    // v39: keep door parts that either load state leaves unwritten.
+    // v40: limit the door load rule to a clamped Open and Close pair.
+    // v41: refuse duplicate animation names in meshes without a graph.
+    // v42: cover raw skin sums about points throughout the mesh.
+    public const string PolicyVersion = "member_motion_v42";
 
     // ---- origins and mechanism kinds ----
     public const string OriginClip = "clip", OriginRest = "rest", OriginBlend = "blend", OriginSwing = "swing", OriginReference = "reference";
@@ -304,25 +381,32 @@ public static partial class MemberMotion
     {
         sweep ??= new MemberSweep();
         SweptRegion Refuse(string? why) => new("refused", why, geometry, model.Motion.Animations, Array.Empty<SweptSample>(), 0, false, false);
-        if (model.Status == "refused") return Refuse(model.Reason);
+        if (model.Status == "refused")
+            return Refuse(model.Reason) with { ClockBox = geometry == VolumeGeometry.Render ? model.Motion.ClockBox : null };
         var samples = new List<SweptSample>();
         var topology = new SweptGeometry.SampleTopology();
-        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (id, t, soup, tags, d, origin) =>
+        // Keep a mechanism's own rest distinct from a conditional file pose.
+        bool ownRest = ReadingOf(nif, model, read).Rest;
+        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (id, t, soup, tags, d, origin, own) =>
         {
-            var shared = topology.Share(soup, tags);
-            samples.Add(new SweptSample(id, t, shared.Soup, shared.Tags, d, origin));
+            var shared = topology.Share(soup, tags, own is not null);
+            samples.Add(new SweptSample(id, t, shared.Soup, shared.Tags, d, origin,
+                                        !ownRest && origin == OriginRest && id == SweptGeometry.StoredId ? SweptGeometry.RestLabel(model.Motion.Animations) : null) { Triangles = own });
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
-        bool solid = MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
-        if (geometry == VolumeGeometry.Render && solid && samples[0].Tags is { } tags && tags.Any(x => x != SurfaceMaterial.Opaque)) solid = false;
-        return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid);
+        // the region's solidity, and the sentence when it cannot be told, from their one owner (SweptGeometry.Solidity)
+        var rig = NifMotion.RigOf(nif, model.Motion, read);
+        var (solid, apart) = SweptGeometry.Solidity(rig, anims, geometry, samples[0].Soup, cancellationToken);
+        return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid)
+            { SolidUnknown = apart };
     }
 
     /// <summary>The sampling loop of <see cref="Region"/> and <see cref="DiscoveryProxy"/>: a clip-only member through SweptGeometry's
     /// loop (Build's samples), any other member's cells refined largest bound first and posed in precedence order. Each posed sample
-    /// goes to <paramref name="sink"/> (id, time, soup, tags, delta, origin) and is not kept here. Returns the refusal, or null.</summary>
+    /// goes to <paramref name="sink"/> (id, time, soup, tags, delta, origin, and the triangles it holds when it is a source's own
+    /// part: SweptGeometry.OwnParts) and is not kept here. Returns the refusal, or null.</summary>
     static string? SampleRegion(byte[] nif, MemberModel model, VolumeGeometry geometry, MemberSweep sweep, Func<string, byte[]?>? read,
-                                CancellationToken cancellationToken, Action<string, float, TriangleSoup, string[]?, double, string?> sink,
+                                CancellationToken cancellationToken, Action<string, float, TriangleSoup, string[]?, double, string?, HeldTriangles?> sink,
                                 out IReadOnlyList<MotionAnimation> anims, out bool converged)
     {
         anims = model.Motion.Animations;
@@ -332,7 +416,7 @@ public static partial class MemberMotion
         if (ClipOnly(r))
         {
             var clipWhy = SweptGeometry.Sample(nif, model.Motion, null, geometry, new MotionOptions(sweep.DeltaTarget, sweep.Budget), read,
-                                               cancellationToken, (id, t, soup, tg, d) => { count++; sink(id, t, soup, tg, d, null); },
+                                               cancellationToken, (id, t, soup, tg, d, own) => { count++; sink(id, t, soup, tg, d, id == SweptGeometry.StoredId ? OriginRest : null, own); },
                                                out var clipAnims, out converged);
             if (clipWhy is not null) return clipWhy;
             anims = clipAnims;
@@ -362,9 +446,10 @@ public static partial class MemberMotion
         {
             cancellationToken.ThrowIfCancellationRequested();
             var p = c.Pose(ctx);
+            if (p.Status == "nothing") continue;   // a source's own part that is no triangle (SweptGeometry.OwnParts): no sample
             if (p.Status != "posed") return $"{c.Describe()}: {p.Reason}";
             count++;
-            sink(c.SampleId, c.SampleTime, p.Soup!, p.Tags, c.Delta, c.Origin == OriginClip ? null : c.Origin);
+            sink(c.SampleId, c.SampleTime, p.Soup!, p.Tags, c.Delta, c.Origin == OriginClip ? null : c.Origin, p.Triangles);
         }
         return count == 0 ? "no pose to sample" : null;
     }
@@ -395,7 +480,7 @@ public static partial class MemberMotion
         if (model.Status == "refused") return Refuse(model.Reason);
         var v = new List<Vector3>(); var idx = new List<int>(); var deltas = new List<double>();
         var total = Aabb.Empty;
-        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (_, _, soup, _, d, _) =>
+        var why = SampleRegion(nif, model, geometry, sweep, read, cancellationToken, (_, _, soup, _, d, _, _) =>
         {
             var lo = soup.Vertices.Aggregate(new Vector3(float.MaxValue), Vector3.Min) - new Vector3((float)d);
             var hi = soup.Vertices.Aggregate(new Vector3(float.MinValue), Vector3.Max) + new Vector3((float)d);
@@ -433,6 +518,11 @@ public static partial class MemberMotion
         var unresolved = new List<MemberCell>();
         bool budgetOut = false;
         string? poseRefusal = null;
+        bool reached = false;   // a pose was cleared by its surfaces with the partner inside the box of the poses tested
+        bool piecesChecked = true;
+        bool neverSolid = SweptGeometry.NeverSolid(r.Rig, geometry);   // mesh-wide, as Region reads it
+        Dictionary<MemberCell, string>? notes = null;
+        TriangleSoup? first = null;   // the first pose tested: the one the predicate reads the member's solidity from
 
         void Test(MemberCell c)
         {
@@ -440,12 +530,21 @@ public static partial class MemberMotion
             if (evals >= budget) { budgetOut = true; unresolved.Add(c); return; }
             cancellationToken.ThrowIfCancellationRequested();
             var p = c.Pose(ctx);
+            if (p.Status == "nothing") return;   // a source's own part that is no triangle (SweptGeometry.OwnParts): nothing to test
             if (p.Status != "posed") { poseRefusal = $"{c.Describe()}: {p.Reason}"; return; }
             evals++;
             double d = c.Delta * s;
-            var t = predicate(SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale), p.Tags, d);
+            var placed = SpatialOverlap.TransformSoup(p.Soup!, position, rotation, scale);
+            first ??= placed;
+            var t = predicate(placed, p.Tags, d, neverSolid);
             if (t.Kind == "crosses" && c.RepRealized) { best = c; bestT = t; return; }
-            if (t.Kind == "clear" && t.Margin > d) return;
+            if (t.Kind == "clear" && t.Margin > d)
+            {
+                reached |= t.Reached;
+                if (t.Reached) piecesChecked &= t.PiecesChecked;
+                return;
+            }
+            if (t.Kind == "open" && t.Note is { } note) (notes ??= new())[c] = note;
             if (c.Splittable) open.Enqueue(c, -c.Delta); else unresolved.Add(c);
         }
 
@@ -466,12 +565,21 @@ public static partial class MemberMotion
                 n = (n is null ? "" : n + "; ") + $"not resolved in budget: a {string.Join("/", left.Select(c => c.Origin).Distinct())} pose may also cross";
             return best.Witness(ctx, n, evals);
         }
+        // Per-piece clearance settles a cut first pose for contact. Independently
+        // swept parts can still close around the partner between samples.
+        if (left.Count == 0 && reached && first is not null
+            && SweptGeometry.Solidity(NifMotion.RigOf(nif, model.Motion, read), model.Motion.Animations, geometry, first, cancellationToken).Unknown is { } apart
+            && (!piecesChecked || apart != SweptGeometry.CutSentence))
+            return new("cannot_tell", apart, null, null, null, null, null, null, null, null, null, 0, evals, false);
         if (left.Count == 0) return new("never", null, null, null, null, null, null, null, null, null, null, 0, evals, true);
         double width = left.Max(c => c.Delta) * s;
         string reason = budgetOut
             ? $"budget exhausted: {budget} posed evaluations spent with {left.Count} cells open (largest bound {width.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} u)"
             : "a pose lies within the rounding bound of the partner and no pose crosses it";
-        return new("cannot_tell", reason, null, null, null, null, null, null, null, null, null, width, evals, false);
+        string? openNote = notes is null ? null : left.Select(c => notes.GetValueOrDefault(c)).FirstOrDefault(n => n is not null);
+        if (openNote == SweptGeometry.ContainmentSentence && first is not null)
+            openNote = SweptGeometry.Solidity(r.Rig, model.Motion.Animations, geometry, first, cancellationToken).Unknown ?? openNote;
+        return new("cannot_tell", openNote ?? reason, null, null, null, null, null, null, null, null, null, width, evals, false);
     }
 
     /// <summary>The reach box from the same reading (the reach reader's analytic boxes: the blend envelope, the hinge envelope),
@@ -499,6 +607,8 @@ public static partial class MemberMotion
             if (a.End > a.Start) cells.Add(new ClipCell(ctx, id, a.Start, a.End, OriginClip));
             cells.Add(new ClipCell(ctx, id, a.End, a.End, OriginClip));
         }
+        if (!r.Rest && SweptGeometry.RestLabel(r.ClipIds.Select(id => r.Rig.Sources[id].Animation)) is { } label)
+            cells.Add(new RestCell(label, afterClips: true));
         foreach (var f in r.Blends) cells.AddRange(MixCell.Initial(ctx, f));
         if (r.Tree is not null && ctx.Hinge is { } hl) cells.AddRange(HingeCell.Initial(ctx, hl));
         return cells;
@@ -531,13 +641,17 @@ internal sealed class MemberCtx
     public bool Collision => Geometry == VolumeGeometry.Collision;
     public HingeLayout? Hinge { get; init; }
     public string? Refusal { get; init; }
+    /// <summary>The clip sources whose poses hold their own part only (SweptGeometry.OwnParts, of the sources the cells pose);
+    /// the stored pose is a cell whenever one of them is a direct controller (InitialCells).</summary>
+    public required IReadOnlyList<MotionSource> Own { get; init; }
 
     public static MemberCtx Of(MemberModel model, MemberReading r, VolumeGeometry g)
     {
         var pieces = SweptGeometry.Pieces(r.Rig, g);
         HingeLayout? hl = null; string? why = null;
         if (r.Tree is not null) (hl, why) = HingeLayout.Of(r.Tree, r.Rig, g);
-        return new MemberCtx { Model = model, Reading = r, Geometry = g, Pieces = pieces, Hinge = hl, Refusal = why };
+        var own = SweptGeometry.OwnParts(r.Rig, g);
+        return new MemberCtx { Model = model, Reading = r, Geometry = g, Pieces = pieces, Hinge = hl, Refusal = why, Own = own };
     }
 }
 
@@ -548,7 +662,7 @@ internal abstract class MemberCell
 {
     public double Delta;
     public abstract string Origin { get; }
-    public int Precedence => Origin switch { MemberMotion.OriginRest => 0, MemberMotion.OriginClip or MemberMotion.OriginReference => 1, MemberMotion.OriginBlend => 2, _ => 3 };
+    public virtual int Precedence => Origin switch { MemberMotion.OriginRest => 0, MemberMotion.OriginClip or MemberMotion.OriginReference => 1, MemberMotion.OriginBlend => 2, _ => 3 };
     public abstract bool Splittable { get; }
     /// <summary>False when the representative pose is not one the engine takes (a sign branch whose choice differs there): it bounds
     /// the cell but is never a witness.</summary>
@@ -561,12 +675,17 @@ internal abstract class MemberCell
     public virtual float SampleTime => 0;
 }
 
-/// <summary>The stored pose (origin rest): a hinge island's, a book's (closed), or a reference-pose graph's.</summary>
-internal sealed class RestCell(string label) : MemberCell
+/// <summary>The stored pose (origin rest): a hinge island's, a book's (closed), or a reference-pose graph's; and, with
+/// <paramref name="afterClips"/>, the stored pose of a direct controller's region, which ranks after every clip pose (chunk S8-4:
+/// whether the game shows it is not established, so a key-time witness outranks it).</summary>
+internal sealed class RestCell(string label, bool afterClips = false) : MemberCell
 {
     public override string Origin => MemberMotion.OriginRest;
+    public override int Precedence => afterClips ? 2 : base.Precedence;
     public override bool Splittable => false;
-    public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, null, "stored", 0, ctx.Geometry);
+    // Controllers replaced by a hinge's swing do not own its rest pose.
+    public override MotionPoseSoup Pose(MemberCtx ctx) =>
+        SweptGeometry.RestPose(ctx.Reading.Rig, ctx.Geometry, ctx.Reading.ClipIds);
     public override IEnumerable<MemberCell> Split(MemberCtx ctx) => Array.Empty<MemberCell>();
     public override MemberDecision Witness(MemberCtx ctx, string? note, int evals) =>
         new("witness", null, MemberMotion.OriginRest, "stored", 0, null, null, null, null, label, note, 0, evals, true);
@@ -584,7 +703,7 @@ internal sealed class ClipCell : MemberCell
     }
     public override string Origin => origin;
     public override bool Splittable => b - a > 1e-6f && Delta > 0;
-    public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, ctx.Reading.Rig.Sources[id], id, a, ctx.Geometry);
+    public override MotionPoseSoup Pose(MemberCtx ctx) => NifMotion.PoseWith(ctx.Reading.Rig, ctx.Reading.Rig.Sources[id], id, a, ctx.Geometry, null, ctx.Own);
     public override IEnumerable<MemberCell> Split(MemberCtx ctx)
     {
         float m = (a + b) / 2;

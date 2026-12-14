@@ -27,7 +27,8 @@ public static partial class MeshSurfaceBox
         {
             var hit = BoxContact(s.Soup, s.Tags, box);
             if (hit.Reason is not null) return new("refused", $"{s.AnimationId}@{s.Time}: {hit.Reason}", null, null, placed.Converged, placed.Samples.Count);
-            if (hit.OpaqueMeets) return new("witness", null, s.AnimationId, s.Time, placed.Converged, placed.Samples.Count);
+            // a witness at a pose that is not established says so in its reason (SweptGeometry.WitnessNote)
+            if (hit.OpaqueMeets) return new("witness", SweptGeometry.WitnessNote(s, null), s.AnimationId, s.Time, placed.Converged, placed.Samples.Count);
             if (openWhy is not null) continue;
             // grown on every side by the sample's displacement bound, rounded outward, plus a rounding allowance scaled to the coordinates
             double d = s.Delta + 1e-6 * (1 + Math.Abs(box.Min.X) + Math.Abs(box.Min.Y) + Math.Abs(box.Min.Z) + Math.Abs(box.Max.X) + Math.Abs(box.Max.Y) + Math.Abs(box.Max.Z));

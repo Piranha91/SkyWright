@@ -31,6 +31,10 @@ def _pair(a,b):
             "conflictIoRowIdentity":None,"actualShape":{"status":"measured","reason":None,
             "surfaceRelation":"intersects","intersects":True,"trianglePairsTested":10}}
 
+# The motion setting overlapprobe writes into scope.motion without --motion swept (Program.cs, the manifest's scope): every
+# ordinary fixture carries it, so it is a current capture (CB1-4: attribution needs a usable motion identity on both sides).
+CURRENT_MOTION = {"mode": "off", "delta": None, "policyVersion": None}
+
 def _setup(sid, records, pairs, *, complete=True, hashes=None, limits=None):
     hashes=hashes or {}; assets=[]
     for r in records:
@@ -40,7 +44,7 @@ def _setup(sid, records, pairs, *, complete=True, hashes=None, limits=None):
     return {"job":"fixture "+sid,"readerVersion":"reader-v1","policyVersion":"predicate-v1",
             "scope":{"predicate":{"policyVersion":"predicate-v1","tolerance":1e-5,"maxTrianglePairs":2000000,"pairSeconds":5},
             "configuration":{"Fingerprint":"fp-"+sid,
-            "Providers":[{"Name":"provider:"+sid}],"Limits":limits or []}},
+            "Providers":[{"Name":"provider:"+sid}],"Limits":limits or []},"motion":copy.deepcopy(CURRENT_MOTION)},
             "total":len(pairs),"complete":complete,"notes":[],"records":records,"assets":assets,
             "pairs":pairs,"scene":{"role":"combined","validity":{"status":"valid" if complete else "unresolved",
             "reasons":[] if complete else ["fixture incomplete"]},
@@ -155,6 +159,27 @@ class AttributionContractTests(unittest.TestCase):
         c["scope"]["configuration"]["Fingerprint"]="fp-combined"
         row=_attribute({"source":s,"combined":c},["source"])["pairs"][0]
         self.assertEqual("unresolved",row["attribution"]["status"])
+
+    MOTION_REASON = ("the two manifests name different motion settings, or one was written before the motion setting was "
+        "recorded; rerun overlapprobe for both setups with this build and the same --motion setting")
+
+    def test_motion_policy_absent_on_one_side_is_unresolved(self):
+        # S1b-4 (review RS1-4/RS1-5): an older manifest names no motion setting; a new one does
+        a,b="000001:FixtureA.esp","000002:FixtureB.esp"; p=_pair(a,b)
+        s=_setup("source",[_record(a,"a"),_record(b,"b")],[p]); c=copy.deepcopy(s)
+        s["scope"].pop("motion")   # CB1-4: the fixture now carries current metadata; this case keeps the source without it
+        c["scope"]["motion"]={"mode":"swept","delta":0.5,"policyVersion":"member_motion_v2|swept_sampled_certified_v2|nif_motion_v2"}
+        comparison=_attribute({"source":s,"combined":c},["source"])["pairs"][0]["attribution"]["comparisons"][0]
+        self.assertEqual(("unresolved","capture 'source' records no motion setting, so the motion policy it was measured under "
+                          "is unknown; capture it again with the current build"),(comparison["status"],comparison["reason"]))
+
+    def test_motion_policy_that_differs_is_unresolved(self):
+        a,b="000001:FixtureA.esp","000002:FixtureB.esp"; p=_pair(a,b)
+        s=_setup("source",[_record(a,"a"),_record(b,"b")],[p]); c=copy.deepcopy(s)
+        s["scope"]["motion"]={"mode":"swept","delta":0.5,"policyVersion":"member_motion_v1|swept_sampled_certified_v1|nif_motion_v1"}
+        c["scope"]["motion"]={"mode":"swept","delta":0.5,"policyVersion":"member_motion_v2|swept_sampled_certified_v2|nif_motion_v2"}
+        comparison=_attribute({"source":s,"combined":c},["source"])["pairs"][0]["attribution"]["comparisons"][0]
+        self.assertEqual(("unresolved",self.MOTION_REASON),(comparison["status"],comparison["reason"]))
 
     def test_measured_narrow_without_origin_is_explicitly_unavailable(self):
         a,b="000001:FixtureA.esp","000002:FixtureB.esp"; p=_pair(a,b)
@@ -601,6 +626,77 @@ class OwnerNotLoadedAbsenceTests(unittest.TestCase):
         c, before = self._cmp(out)
         self.assertEqual("present", before[self.b]["status"])
         self.assertEqual("inherited", c["status"])
+
+
+class MotionIdentityTests(unittest.TestCase):
+    """CB1-4 (Codex batch-1 review): attribution needs a usable motion identity (scope.motion) on BOTH captures; two
+    unknown legacy identities are not the same policy. Through overlap_attribution.attribute."""
+    OFF = {"mode": "off", "delta": None, "policyVersion": None}
+    SWEPT = {"mode": "swept", "delta": 0.5, "policyVersion": "member_motion_v7|swept_sampled_certified_v7|nif_motion_v5"}
+    BOTH = ("captures 'source' and 'combined' record no motion setting, so the motion policy they were measured under is "
+            "unknown; capture them again with the current build")
+
+    def _cmp(self, before, after):
+        a, b = "000001:A.esp", "000002:B.esp"; p = _pair(a, b)
+        s = _setup("source", [_record(a, "a"), _record(b, "b")], [p]); c = copy.deepcopy(s)
+        for m, v in ((s, before), (c, after)):
+            if v == "missing": m["scope"].pop("motion", None)
+            else: m["scope"]["motion"] = copy.deepcopy(v)
+        return _attribute({"source": s, "combined": c}, ["source"])["pairs"][0]["attribution"]["comparisons"][0]
+
+    def test_cb1_4a_both_missing_is_unresolved(self):
+        c = self._cmp("missing", "missing")
+        self.assertEqual(("unresolved", self.BOTH), (c["status"], c["reason"]))
+
+    def test_cb1_4b_both_null_is_unresolved(self):
+        c = self._cmp(None, None)
+        self.assertEqual(("unresolved", self.BOTH), (c["status"], c["reason"]))
+
+    def test_cb1_4c_control_one_missing_is_unresolved(self):
+        c = self._cmp(self.OFF, "missing")
+        self.assertEqual(("unresolved", "capture 'combined' records no motion setting, so the motion policy it was measured "
+                          "under is unknown; capture it again with the current build"), (c["status"], c["reason"]))
+
+    def test_cb1_4d_control_matching_off_is_inherited(self):
+        self.assertEqual("inherited", self._cmp(self.OFF, self.OFF)["status"])
+
+    def test_cb1_4e_control_matching_swept_is_inherited(self):
+        self.assertEqual("inherited", self._cmp(self.SWEPT, self.SWEPT)["status"])
+
+    def test_cb1_4f_control_differing_policy_is_unresolved(self):
+        c = self._cmp(self.OFF, self.SWEPT)
+        self.assertEqual(("unresolved", AttributionContractTests.MOTION_REASON), (c["status"], c["reason"]))
+
+    # CB2-2 (Codex batch-2 review, chunk S13): a mode alone is not a motion identity. overlapprobe writes
+    # {"mode": "off", "delta": null, "policyVersion": null} or {"mode": "swept", "delta": <the positive --motion-delta>,
+    # "policyVersion": "<member>|<swept>|<nif>"} (Program.cs, the manifest's scope.motion). A swept setting without its delta or
+    # its policy string, an unrecognised mode and a blank mode are not usable, so two captures that both carry one are two
+    # unknowns, never the same policy. Codex's four matching malformed rows; expected, literally: unresolved with BOTH.
+    def _both_malformed(self, motion):
+        c = self._cmp(motion, motion)
+        self.assertEqual(("unresolved", self.BOTH), (c["status"], c["reason"]))
+
+    def test_cb2_2a_swept_mode_alone_is_unresolved(self):
+        self._both_malformed({"mode": "swept"})
+
+    def test_cb2_2b_swept_null_policy_is_unresolved(self):
+        self._both_malformed({"mode": "swept", "delta": 0.5, "policyVersion": None})
+
+    def test_cb2_2c_unknown_mode_is_unresolved(self):
+        self._both_malformed({"mode": "future_mode"})
+
+    def test_cb2_2d_blank_mode_is_unresolved(self):
+        self._both_malformed({"mode": " "})
+
+    # Codex batch 3 (chunk S15-4): a swept delta of 10^400 is a valid JSON integer too large for a float; math.isfinite raised
+    # OverflowError on it and aborted attribution. It is one more unusable setting. Expected, literally: unresolved with BOTH.
+    def test_s15_4a_swept_delta_too_large_for_a_float_is_unresolved(self):
+        self._both_malformed({"mode": "swept", "delta": 10 ** 400, "policyVersion": "p"})
+
+    # control (green before and after): the same setting with a usable delta is an identity, and two of them match
+    def test_s15_4b_control_swept_usable_delta_is_inherited(self):
+        usable = {"mode": "swept", "delta": 0.5, "policyVersion": "p"}
+        self.assertEqual("inherited", self._cmp(usable, usable)["status"])
 
 
 if __name__ == "__main__": unittest.main()

@@ -178,7 +178,7 @@ static partial class MotionProof
         sw.Children.AddBlockRef(f.AddBlock(mover));
         mover.Children.AddBlockRef(f.AddBlock(Shape("Part", Box(0, 0, 0, 10, 10, 10))));
         int dataIndex = f.AddBlock(Slide(new(100, 0, 0)));
-        int interpIndex = f.AddBlock(new NiTransformInterpolator { Data = new(dataIndex) });
+        int interpIndex = f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(dataIndex) });
         var ctl = new NiTransformController { Interpolator = new(interpIndex), StartTime = 0, StopTime = 1, Frequency = 1 };
         ctl.Flags.Active = true; ctl.Flags.CycleType = CycleType.CYCLE_CLAMP;
         int ci = f.AddBlock(ctl);

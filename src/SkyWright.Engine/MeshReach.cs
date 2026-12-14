@@ -82,10 +82,119 @@ public static class MeshReach
 {
     // reach_region_v2 (2026-11-08): a model-less activator's primitive is no_geometry whatever its stated layer (station AD),
     // and a measured primitive table decides Box and PortalBox shapes only (station Q measured no other).
-    public const string PolicyVersion = "reach_region_v2";
+    // reach_region_v3 (2026-12-11): sampled motion deltas and blend and emitter widening read NIF quaternion key angles in
+    // double precision.
+    // reach_region_v4 (2026-12-11): emitter widening scales a link's turn by the link's own scale (NifMotion.NodeSweep).
+    // reach_region_v5 (2026-12-11): without rules, a model the motion reader refused (bad keys, physics, cloth) stays refused
+    // with its reason; only shape refusals (switch node, wind) take the file-geometry branch.
+    // reach_region_v6 (2026-12-11): a sampled interval ending at two NIF quaternion keys at one time is bounded by its departure
+    // from its first pose, not by the summed path through the jump (nif_motion_v3).
+    // reach_region_v7 (2026-12-11): a behaviour-graph clip whose Havok scale differs by axis is refused (nif_motion_v4).
+    // reach_region_v8 (2026-12-11): the blend envelope takes the full turn for a one-axis family spanning pi or more, and the whole
+    // sphere for a chord link whose cap reaches a quarter turn (shortest-arc blends leave both; swept finding 7).
+    // reach_region_v9 (2026-12-11): a blend chord link's translation length under a negative parent scale is folded by the
+    // scale's size, not its sign.
+    // reach_region_v10 (2026-12-11): behaviour-graph Havok splines are evaluated inside their knot domain only (nif_motion_v5).
+    // reach_region_v11, v12 (2026-12-11): a reference pose, then drawn by the X number of the bone's scale, carried a margin for a
+    // scale that differs by axis on its samples and blend envelope (v11) and on the path and emitter reach (v12). Replaced by v22;
+    // the code is gone.
+    // reach_region_v13 (2026-12-11): the particle model (reach rule `particles`) counts as moving every node a motion source drives, a
+    // behaviour graph's clips and reference poses included, and bounds a moving particle frame's scale by the chain's scale bound over
+    // every source and blend (NodeSweep Scale; review RS6c-1, chunk S12).
+    // reach_region_v14 (2026-12-11): a moving particle system's origins hold its emitters' stored-pose volume as well as the swept one
+    // (particle_model_v6; review RS12-3, chunk S12b).
+    // reach_region_v15 (2026-12-11): a behaviour-graph transform block the reader does not read refuses the reading (nif_motion_v7;
+    // review RS12-1, chunk S12b).
+    // reach_region_v16 (2026-12-11): the v1 particle bound (no rules, or rules without `particles`) refuses a system on a chain any motion
+    // source drives, a behaviour graph's included (review RS12-2, chunk S12b).
+    // reach_region_v17 (2026-12-11): a particle system whose node turns or changes scale is refused when an emitter object is not fixed in
+    // its frame (particle_model_v7; review RS12-7, chunk S12b).
+    // reach_region_v18 (2026-12-11): the not-fixed-emitter refusal covers any moving system frame, a translation alone included
+    // (particle_model_v8; review RS12b-1, chunk S12c).
+    // reach_region_v19 (2026-12-11): a graph-played keyed interpolator whose own value holds an unkeyed channel away from the stored
+    // local refuses the reading (nif_motion_v8; review RS12b-2, chunk S12c).
+    // reach_region_v20 (2026-12-11): the not-fixed-emitter refusal applies to local-space particle systems only; a world-space system is
+    // bounded as before S12b-5 (particle_model_v9; review RS12c-1, chunk S12d).
+    // reach_region_v21 (2026-12-11): that margin widened for a second way a scale by axis might compose down a chain
+    // (particle_model_v10; Codex batch 2, CB2-3). Replaced by v22; the code is gone.
+    // reach_region_v22 (2026-12-11): a bone a behaviour graph drives keeps the NIF node's own scale; the scale a clip or a
+    // skeleton's reference pose stores on it is not applied (nif_motion_v9, measured in game). A clip scaled by axis is read, not
+    // refused (v7); the reference-pose samples, the blend envelope, the path and emitter reach and a particle system's frame carry
+    // no Havok scale and no margin for one (particle_model_v11).
+    // reach_region_v23 (2026-12-11): a clip whose scale on a bone changes while it plays, and a graph-driven bone whose NIF node
+    // has its own scale other than 1, refuse the reading (nif_motion_v10).
+    // reach_region_v24 (2026-12-11): a node scale within float rounding of 1 does not refuse the reading (nif_motion_v11).
+    // reach_region_v25 (2026-12-11): a node a source moves counts as still for the particle and emitter rules only when every
+    // source provably holds its chain at exactly the stored pose (MotionSource.HoldsExactly); a chain only near its stored pose
+    // (it was taken as stored within 1e-4 u, 1e-5 rad and 1e-6 scale) is swept at its real pose.
+    // reach_region_v26 (2026-12-11): Havok scales within 1e-5 of each other are one scale, and a graph that can blend sources
+    // holding one bone at different scales refuses the reading (nif_motion_v12).
+    // reach_region_v27 (2026-12-12): the blend envelope's boxes are also evaluated in double and rounded outward (a growth
+    // rounded to the nearest float, a float difference or a float chain could leave a reachable point outside); each box is the
+    // union with the box as before, so a region only widens (Codex batch 3, C18; chunk S15-2a).
+    // reach_region_v28 (2026-12-12): a blend family carries how far its poses, and the motion between samples, are from it, and
+    // the product box grows by that (a pose 0.00008 rad off a "fixed" family was lost); a family over a full turn with any such
+    // slack is "any rotation"; a node scale that is not exactly one number takes the chord bound with its range (Codex batch
+    // 3, C18 (a); chunk S15-2b).
+    // reach_region_v29 (2026-12-12): direct controllers that overlap and share one clock are one source, swept together
+    // (nif_motion_v13).
+    // reach_region_v30 (2026-12-12): direct controllers that overlap and run on different clocks are refused (nif_motion_v14).
+    // reach_region_v31 (2026-12-12): one clock also means one time base and one "compute scaled time" flag (nif_motion_v15).
+    // reach_region_v32 (2026-12-12): a mesh with a direct controller also holds the pose the file stores
+    // (swept_sampled_certified_v17).
+    // reach_region_v33 (2026-12-12): a moving particle system's offset box is rotation-proof also where a source holds the system's
+    // node at one rotation other than the stored one (the turbulence box was laid along the stored axes; review RS8-7-1, chunk S8-5).
+    // reach_region_v34 (2026-12-12): that rotation-proof box is never smaller than the drag-free length of an offset (a drag, a planar
+    // gravity or a planar bomb along a still object's axis beside the turned turbulence; review RS8-5-1, chunk S8-5b).
+    // reach_region_v35 (2026-12-12): beside a drag that lies on no model axis, the model axes it mixes take the drag-free length
+    // (such a drag turns speed from one model axis onto another; review RS8-5b-1, chunk S8-6a).
+    // reach_region_v36 (2026-12-12): a World Aligned gravity beside a drag grows every world axis by its length (the drag bends the
+    // pull's speed off its world axis under a turned placement; review RS8-5b-2, chunk S8-6b).
+    // reach_region_v37 (2026-12-12): with a collider the turbulence's whole length, sqrt(3) x its per-axis bound, is on every axis
+    // (a bounce turns the diagonal speed onto one axis; review RS8-5b-3, chunk S8-6c).
+    // reach_region_v38 (2026-12-12): a drag taken as on a model axis but a little off it adds, on every axis, the acceleration it
+    // can turn (30 x Percentage x its part off the axis x the highest speed; Codex batch 5 C46, chunk S8-6a-2).
+    // reach_region_v39 (2026-12-12): a node named like a merged direct source no longer takes its place, and two direct
+    // controllers on one node name are refused (nif_motion_v16).
+    // reach_region_v40 (2026-12-12): direct controllers on one clock are one source mesh-wide (nif_motion_v17), so a mesh with
+    // same-clock controllers on separate branches is sampled with them posed together.
+    // reach_region_v41 (2026-12-12): a settled gravity composed in the world frame (the placement puts world -z off the model
+    // axes) beside a drag also holds the fall's length on world x and y, by the share the placement can turn onto each, and its top
+    // is not capped at the apex beside another acceleration; the support-plane term is not applied beside a drag (review RS8-6-1,
+    // chunk S8-6d).
+    // reach_region_v42 (2026-12-12): a mesh the motion reader now refuses gets a refusal where it got a reach box: a sequence
+    // beside a direct controller on overlapping nodes (nif_motion_v18, chunk B5c-2) and two sequences that move different nodes
+    // of one chain (nif_motion_v19, chunk B5c-3; 8 vanilla meshes). Those two steps moved nif_motion only (review RB5c-2;
+    // chunk B5e-1).
+    // reach_region_v43 (2026-12-12): a mesh with two sequences on one node, one keying a channel the other neither keys nor
+    // sets, gets a refusal where it got a reach box (nif_motion_v20; review RB5c-1; chunk B5e-2).
+    // reach_region_v44 (2026-12-12): with no drag, the top of a settled gravity composed in the world frame is capped at the
+    // apex against every other acceleration at its full length (sqrt(3) x the turbulence's per-axis bound, each planar bomb's
+    // whole push), not at its largest push on one model axis: a turned placement puts world z between the model axes (review
+    // RS8-6d-1, chunk S8-6e).
+    // reach_region_v45 (2026-12-12): a settled gravity within 0.081 deg of a model axis (taken as lying on it) also holds the
+    // pull's part on each other model axis, that part x the fall length on the side it points to, and a climb along the axis
+    // works against the pull's part on the axis (review RS8-6d-2, chunk S8-6f).
+    // reach_region_v46 (2026-12-12): a moving particle system's box is laid along its stored axes only where every source that
+    // drives its chain (the system's node, a moving emitter object, a moving inherit object) proves it holds each link's stored
+    // rotation exactly; otherwise it is the rotation-proof sphere. The sampled turn test with its 1e-4 rad tolerance is gone
+    // (a turn between samples, a hold under the tolerance; Codex batch 5 C43, chunk B5-4).
+    // v47: an unkeyed or pose-only interpolator can rule out fixed particle axes even at a single stored sample.
+    // v48: the clock product can certify render clearance without a synchronized witness.
+    // v49: name omitted particles on clock clearance as on sampled reach.
+    // v50: independent clock boxes include raw and normalized skin weights.
+    // v51: reject invalid skin weights in independent clock bounds.
+    // v52: apply unkeyed interpolator values outside behaviour graphs.
+    // v53: use measured load poses on doors and label other possible rest poses.
+    // v54: exclude the one-frame file pose of running loops.
+    // v55: keep door parts that either load state leaves unwritten.
+    // v56: limit the door load rule to a clamped Open and Close pair.
+    // v57: refuse duplicate animation names in meshes without a graph.
+    // v58: cover raw skin sums about points throughout the mesh.
+    public const string PolicyVersion = "reach_region_v58";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
-    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v4: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
+    public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
     public const string SettledGravityLabelPrefix = "uncertified: gravity frame and sign settled by in-game observation";
     public const string BookClosedLabel = "rest: closed (modelling rule)";
     /// <summary>The rest rule's tilt margin on a landed body (the drop translates rigidly; a body that tilts or turns on landing
@@ -105,7 +214,48 @@ public static class MeshReach
     public const string ParticlesAsideLabel = "particles set aside: the region holds the render shapes only";
     public const string SkinUnionLabel = "uncertified: skin weight sources disagree; region holds both sources' placement (renderer's source untested)";
 
+    // S12b: the driven-node set is read only for a file whose header names a particle-system block type (every such type's name holds
+    // "ParticleSystem"); with none, every particle bound is empty whatever moves, so the rig is not rebuilt for it
+    /// <summary>The shapes a refused reading names other than particle systems (the switch/wind case reads them as file geometry).</summary>
+    static List<MotionShape> SwitchWindRefusing(MotionModel motion) =>
+        motion.Shapes.Where(s => s.Refusal is not null && !s.Refusal.StartsWith("particles", StringComparison.Ordinal)).ToList();
+
+    /// <summary>A switch node (every child a candidate) or a wind-swayed shape in an otherwise unanimated, unskinned mesh: the one
+    /// refused reading the v1 path reads as file geometry.</summary>
+    static bool OnlySwitchWind(MotionModel motion)
+    {
+        var refusing = SwitchWindRefusing(motion);
+        return (motion.Reason ?? "").StartsWith("shape '", StringComparison.Ordinal) && refusing.Count > 0
+            && refusing.All(s => s.Refusal!.StartsWith("switch node", StringComparison.Ordinal) || s.Refusal!.StartsWith("wind:", StringComparison.Ordinal))
+            && motion.Animations.Count == 0 && motion.Shapes.All(s => s.Mover != "skinned");
+    }
+
+    static bool MayHoldParticles(byte[] nif) => nif.AsSpan().IndexOf("ParticleSystem"u8) >= 0;
+
     static ReachRegion Refuse(string why) => new("refused", why, Aabb.Empty, PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
+
+    // Keep the clearance box through placement. A float rotation, scale and
+    // translation can cancel, so the padding uses the input magnitudes too.
+    internal static Aabb ClockWorld(Aabb model, Vec3 position, Vec3 rotation, float scale)
+    {
+        var b = BoxWorld(model, position, rotation, scale);
+        static V3d D(Vec3 v) => new(v.X, v.Y, v.Z);
+        double mag = (D(model.Min).Length + D(model.Max).Length) * Math.Abs(scale) + D(position).Length;
+        return Outward.Box(D(b.Min), D(b.Max), 1e-4 + 2e-6 * mag);
+    }
+
+    static void NoteParticlesAside(byte[] nif, ReachOptions options, List<string> labels)
+    {
+        if (options.ParticlesAside && ParticleReach.Bounds(nif, false).Count > 0) labels.Add(ParticlesAsideLabel);
+    }
+
+    static ReachRegion ClockReach(byte[] nif, ReachOptions options, Aabb model, Vec3 position, Vec3 rotation, float scale, List<string> labels)
+    {
+        NoteParticlesAside(nif, options, labels);
+        var box = ClockWorld(model, position, rotation, scale);
+        if (box.IsEmpty || !Finite(box)) return Refuse("non-finite reach box");
+        return new(labels.Count == 0 ? "certified" : "uncertified", null, box, PolicyVersion, labels, []);
+    }
 
     /// <summary>The reach region of a NIF placed by a reference's transform.</summary>
     public static ReachRegion OfModel(byte[] nif, Vec3 position, Vec3 rotation, float scale,
@@ -133,7 +283,14 @@ public static class MeshReach
         var box = Aabb.Empty;
 
         // particle systems: the declared model, labelled
-        foreach (var p in options.ParticlesAside ? Array.Empty<ParticleBound>() : ParticleReach.Bounds(nif))
+        // S12b (review RS12-2): the v1 bound refuses a chain any motion source drives, a behaviour graph's included
+        // S12c (review RS12b-3): a refused motion reading is shown before any particle refusal (the region is refused either way), except
+        // the switch/wind case below, which reads the file geometry
+        if (motion.ClockBox is { } product && (options.ParticlesAside || !MayHoldParticles(nif)))
+            return ClockReach(nif, options, product, position, rotation, scale, labels);
+        if (motion.Status != "moving" && motion.Status != "static" && !OnlySwitchWind(motion)) return Refuse(motion.Reason ?? "motion refused");
+        var drivenV1 = options.ParticlesAside || motion.Status == "refused" || !MayHoldParticles(nif) ? null : NifMotion.DrivenNodes(nif, motion, read);
+        foreach (var p in options.ParticlesAside ? Array.Empty<ParticleBound>() : ParticleReach.Bounds(nif, false, drivenV1))
         {
             if (p.Status != "modelled") return Refuse($"particles '{p.SystemName}': {p.Reason}");
             var w = BoxWorld(p.ModelBox, position, rotation, scale);
@@ -141,7 +298,7 @@ public static class MeshReach
             box = box.Union(w); parts.Add(new ReachPart(ParticleLabel, w));
             if (!labels.Contains(ParticleLabel)) labels.Add(ParticleLabel);
         }
-        if (options.ParticlesAside && ParticleReach.Bounds(nif).Count > 0) labels.Add(ParticlesAsideLabel);
+        NoteParticlesAside(nif, options, labels);
 
         if (motion.Status == "moving")
         {
@@ -160,12 +317,10 @@ public static class MeshReach
         else
         {
             // A switch node (every child is a candidate: their union holds whichever is active) or a wind-swayed shape
-            // (its file geometry, labelled) in an otherwise unanimated, unskinned mesh. Anything else keeps the refusal.
-            var refusing = motion.Shapes.Where(s => s.Refusal is not null && !s.Refusal.StartsWith("particles", StringComparison.Ordinal)).ToList();
-            bool onlySwitchWind = refusing.Count > 0
-                && refusing.All(s => s.Refusal!.StartsWith("switch node", StringComparison.Ordinal) || s.Refusal!.StartsWith("wind:", StringComparison.Ordinal))
-                && motion.Animations.Count == 0 && motion.Shapes.All(s => s.Mover != "skinned");
-            if (!onlySwitchWind) return Refuse(motion.Reason ?? "motion refused");
+            // (its file geometry, labelled) in an otherwise unanimated, unskinned mesh. Anything else keeps the refusal, and so does
+            // a refusal of the model itself (a key, physics, cloth: its reason is not a shape's), whose animation was never read.
+            var refusing = SwitchWindRefusing(motion);
+            if (!OnlySwitchWind(motion)) return Refuse(motion.Reason ?? "motion refused");
             var g = NifGeometry.MeasureVisibleRender(nif, includeTriangles: true);
             if (g.Model is not { Soup: { } soup, SoupShapeOfTriangle: { } map } m || !m.RenderComplete) return Refuse("render geometry unreadable or partial");
             var world = SpatialOverlap.TransformSoup(soup, position, rotation, scale);
@@ -257,8 +412,17 @@ public static class MeshReach
             var dn = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Transform(-System.Numerics.Vector3.UnitZ, System.Numerics.Matrix4x4.Transpose(rot)));
             settled = name => sg.Systems.Count == 0 || sg.Systems.Contains(name, StringComparer.Ordinal) ? dn : null;
         }
+        // S12 (review RS6c-1): the particle model counts as moving every node the motion reader's sources drive, a behaviour graph's
+        // included (a refused reading refuses the region below)
+        // S12b (review RS12-2): the v1 bound (rules without `particles`) takes them too
+        // S12c (review RS12b-3): a refused reading is shown before any particle refusal (the region is refused either way)
+        if (motion.ClockBox is { } product && (phys is null || phys.Kind is "none" or "fixed")
+            && (options.ParticlesAside || (!MayHoldParticles(nif) && ApproximationOf(nif, rules) is null)))
+            return ClockReach(nif, options, product, position, rotation, scale, labels);
+        if (motion.Status == "refused") return Refuse(motion.Reason ?? "motion refused");
+        var driven = !options.ParticlesAside && motion.Status != "refused" && MayHoldParticles(nif) ? NifMotion.DrivenNodes(nif, motion, read) : null;
         foreach (var p0 in options.ParticlesAside ? Array.Empty<ParticleBound>()
-                           : rules.Particles ? ParticleReach.BoundsFromModifiers(nif, sweeper, settled) : ParticleReach.Bounds(nif, false))
+                           : rules.Particles ? ParticleReach.BoundsFromModifiers(nif, sweeper, settled, driven) : ParticleReach.Bounds(nif, false, driven))
         {
             var p = p0;
             if (p.Status != "modelled") return Refuse($"particles '{p.SystemName}': {p.Reason}");
@@ -277,6 +441,7 @@ public static class MeshReach
             // displacement only (its gravity is composed unscaled below)
             double comp = p.Fold is { Axis: < 0 } && sg is not null ? p.Fold.Lateral : p.Displacement + p.ParticleRadius;
             if (Math.Abs(scale) < 1) w = Grow(w, comp * (1 - Math.Abs(scale)));
+            bool bent = false;   // S8-6d: a world-composed fold beside a drag (said in the label)
             if (p.Fold is { Axis: < 0 } wf && sg is not null)
             {
                 // Part 3b round 2: world -z off the model axes: the gravity-free box is placed, then the settled gravity is composed in
@@ -288,13 +453,39 @@ public static class MeshReach
                 double climb = ParticleMotionReach.SettledAxis(wf.V * ks, wf.T, wf.R * ks, wf.AIso * ks, 0, wf.GWith * ks, wf.GClimb * kg, true).Max
                                + wf.AIso * ks * wf.T * ParticleReach.EulerStep / 2;
                 double fall = wf.GWith * ks * (wf.T * wf.T / 2 + wf.T * ParticleReach.EulerStep / 2);
-                float top = MathF.Min(w.Max.Z, Up(ew.Max.Z + climb)), bottom = Down(w.Min.Z - fall);
-                w = new Aabb(new Vec3(w.Min.X, w.Min.Y, bottom), new Vec3(w.Max.X, w.Max.Y, MathF.Max(top, MathF.Max(ew.Max.Z, bottom))), false);
+                // S8-6d (review RS8-6-1): beside a drag the pull's speed does not stay on world z. A drag takes speed off along ITS
+                // axis, here a model axis (beside a drag off the model axes the fold is not taken, S8-6a), and the placement tilts
+                // that axis against world z: under a drag on model x and a 45 deg tilt about y the fall runs along model z alone,
+                // 258 u onto world x. Each such drag scales one model component of the velocity by a factor in [0, 1], so the
+                // pull's share of the offset on model axis i keeps the sign of the pull's own component d_i there and is at most
+                // |d_i| x the fall length. World axis j then holds at most the fall length x the sum over i of |R_ji| |d_i| (R the
+                // placement's rotation; at most 1), nothing where the placement turns none of the pull onto it. R is single
+                // precision, so a share above 0 is taken 1e-6 larger. On world z that share of the offset never rises (the same
+                // sum, every term down), so the bottom stands. The top's apex cap does not: it sets the whole pull against every
+                // other acceleration, and a drag takes the pull's part along its own axis out of play (58 u/s^2 left upward in
+                // the case S8-6d top), so beside a drag and another acceleration the top is the pull-free box's own
+                double sideX = 0, sideY = 0; bool capped = true;
+                if (wf.Drag)
+                {
+                    var toModel = System.Numerics.Matrix4x4.Transpose(SpatialOverlap.RefrRotation(rotation));
+                    double Share(System.Numerics.Vector3 worldAxis)
+                    {
+                        var m = System.Numerics.Vector3.Transform(worldAxis, toModel);
+                        double share = Math.Abs((double)m.X * wf.DownModel.X) + Math.Abs((double)m.Y * wf.DownModel.Y) + Math.Abs((double)m.Z * wf.DownModel.Z);
+                        return share > 0 ? Math.Min(1, share + 1e-6) : 0;
+                    }
+                    sideX = fall * Share(System.Numerics.Vector3.UnitX); sideY = fall * Share(System.Numerics.Vector3.UnitY);
+                    capped = !(wf.AIso > 0);
+                    bent = true;
+                }
+                float top = capped ? MathF.Min(w.Max.Z, Up(ew.Max.Z + climb)) : w.Max.Z, bottom = Down(w.Min.Z - fall);
+                w = new Aabb(new Vec3(Down(w.Min.X - sideX), Down(w.Min.Y - sideY), bottom), new Vec3(Up(w.Max.X + sideX), Up(w.Max.Y + sideY), MathF.Max(top, MathF.Max(ew.Max.Z, bottom))), false);
                 p = p with { Fold = wf with { Axis = 2 } };   // world-composed: the support-plane term below works in the world frame
             }
             if (p.Fold is { } fd && sg is not null)
             {
-                string slab = $"{SettledGravityLabelPrefix} ({sg.Evidence}): the planar gravity acts toward world -z only; the climb against it is the ballistic apex";
+                string slab = $"{SettledGravityLabelPrefix} ({sg.Evidence}): the planar gravity acts toward world -z only; the climb against it is the ballistic apex"
+                              + (bent ? "; a drag acts under a turned placement, so the fall's length is also held on world x and y by the share the placement can turn onto each, and beside another acceleration the top is not capped at the apex" : "");
                 if (!labels.Contains(slab)) labels.Add(slab);
                 if (rules.Supports is not null)
                 {
@@ -310,7 +501,7 @@ public static class MeshReach
             box = box.Union(w); parts.Add(new ReachPart(plabel, w));
             if (!labels.Contains(plabel)) labels.Add(plabel);
         }
-        if (options.ParticlesAside && ParticleReach.Bounds(nif, false).Count > 0) labels.Add(ParticlesAsideLabel);
+        NoteParticlesAside(nif, options, labels);
         if (motion.Status == "refused") return Refuse(motion.Reason ?? "motion refused");
         Aabb Stored()
         {
@@ -620,6 +811,8 @@ public static class MeshReach
         public override NodeXf Local(string node, NodeXf stored, float t) => locals.TryGetValue(node, out var l) ? new NodeXf(l.R, l.S, l.T) : stored;
         public override (float T, float A, float S) Bound(string node, NodeXf stored, float t0, float t1) => (0, 0, 0);
         public override IEnumerable<float> KeyTimes() => Array.Empty<float>();
+        public override bool HoldsExactly(string node, NodeXf stored) => Same(Local(node, stored, 0), stored);
+        public override bool HoldsRotationExactly(string node, NodeXf stored) => Local(node, stored, 0).R == stored.R;
     }
 
     /// <summary>A model-less reference's primitive box (half extents in the reference frame). <paramref name="solidLayer"/>:
@@ -652,7 +845,10 @@ public static class MeshReach
         return !double.IsFinite(g) || g == 0;   // a non-finite gap cannot exclude a neighbour
     }
 
-    static bool Finite(Aabb b) => float.IsFinite(b.Min.X) && float.IsFinite(b.Min.Y) && float.IsFinite(b.Min.Z)
+    internal static bool Excludes(Aabb product, Aabb other) =>
+        !product.IsEmpty && !other.IsEmpty && Finite(product) && Finite(other) && Gap(product, other) is > 0 and < double.PositiveInfinity;
+
+    internal static bool Finite(Aabb b) => float.IsFinite(b.Min.X) && float.IsFinite(b.Min.Y) && float.IsFinite(b.Min.Z)
                                  && float.IsFinite(b.Max.X) && float.IsFinite(b.Max.Y) && float.IsFinite(b.Max.Z);
 
     internal static Aabb BoxWorld(Aabb model, Vec3 position, Vec3 rotation, float scale)

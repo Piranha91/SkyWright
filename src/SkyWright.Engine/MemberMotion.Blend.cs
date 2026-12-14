@@ -196,7 +196,9 @@ internal sealed class MixSource : MotionSource
         if (fam.Interp == "slerp" && k == 2)
         {
             Q = Quaternion.Normalize(Quaternion.Slerp(q[0], q[1], (float)w0[1]));
-            double big = 2 * Math.Acos(Math.Clamp(Quaternion.Dot(q[0], q[1]), -1f, 1f));
+            // the arc the chosen signs give (2 acos of the dot), read in double precision
+            double big = HavokClip.AngleBetween(q[0], q[1]);
+            if (Quaternion.Dot(q[0], q[1]) < 0) big = 2 * Math.PI - big;
             th = c[0].Th * fa + c[1].Th * fb + big * dw[1];
         }
         else

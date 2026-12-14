@@ -38,14 +38,23 @@ public static partial class SweptGeometry
     public const string IndependentClocks = "independent clocks: the files do not link the two references; a script or trigger can still couple them";
 
     /// <summary>The member's held poses (<see cref="NifMotion.HeldPoses"/>), posed in the given geometry and placed by its
-    /// reference's transform; a pose that cannot be posed is left out (its refusal is the region's own).</summary>
+    /// reference's transform; a pose that cannot be posed is left out (its refusal is the region's own). A held pose of a
+    /// source whose samples hold its own part only (<see cref="OwnParts"/>, of all the model's animations, as the region's
+    /// samples are) holds that part only, as <see cref="Sample"/> poses it: the other controllers' parts where the file
+    /// stores them are not a pose this source rests in, and the region's stored sample holds them under its label
+    /// (review RB5b5-4; chunk B5d-2). A source whose own part is no triangle gives no held pose.</summary>
     public static IReadOnlyList<HeldSoup> HeldSoups(byte[] nif, MotionModel model, VolumeGeometry geometry, Vec3 position, Vec3 rotation,
                                                     float scale, Func<string, byte[]?>? read = null)
     {
         var list = new List<HeldSoup>();
+        if (model.Status == "refused") return list;
+        var rig = NifMotion.RigOf(nif, model, read);
+        var own = OwnParts(rig, geometry);
         foreach (var p in NifMotion.HeldPoses(model))
         {
-            var posed = NifMotion.Pose(nif, model, p.AnimationId, p.Time, geometry, read);
+            MotionSource? src = null;
+            if (p.AnimationId != StoredId && !rig.Sources.TryGetValue(p.AnimationId, out src)) continue;   // no such animation: not posed
+            var posed = NifMotion.PoseWith(rig, src, p.AnimationId, p.Time, geometry, null, own);
             if (posed.Status != "posed" || posed.Soup is null) continue;
             list.Add(new HeldSoup(p.Name, p.AnimationId, p.Time, SpatialOverlap.TransformSoup(posed.Soup, position, rotation, scale), posed.Tags));
         }
@@ -53,9 +62,10 @@ public static partial class SweptGeometry
     }
 
     // an exact crossing of two placed soups by the existing predicates (Contact's witness test). Pruned first: two
-    // surfaces that come nowhere near each other cross only if one lies inside the other, which one vertex decides.
+    // surfaces that come nowhere near each other cross only if one lies inside the other, which one vertex per connected piece
+    // decides (ComponentProbes).
     static bool Crosses(TriangleSoup a, string[]? tagsA, bool solidA, TriangleSoup b, string[]? tagsB, bool solidB, VolumeGeometry g, CancellationToken ct,
-                        Func<TriangleSoup, object?> mesh, Func<TriangleSoup, object?> solid)
+                        Func<TriangleSoup, object?> mesh, Func<TriangleSoup, object?> solid, ComponentProbes probes)
     {
         // the pruning reads the drawn view of both soups (ShapeDrawing); the crossing measure keeps the whole soups
         var (ad, _) = MeshSurface.Drawn(a, tagsA); var (bd, _) = MeshSurface.Drawn(b, tagsB);
@@ -65,9 +75,8 @@ public static partial class SweptGeometry
         if (ma is not null && mb is not null && !MeshIntersection.MeshesWithin(ma, mb, 0))
         {
             bool inside = false;
-            var va = FirstVertex(ad, a); var vb = FirstVertex(bd, b);
-            if (solidB && ad.Vertices.Length > 0 && solid(bd) is { } sb) inside |= MeshIntersection.PointInSolid(sb, va.X, va.Y, va.Z) != 0;
-            if (solidA && bd.Vertices.Length > 0 && solid(ad) is { } sa) inside |= MeshIntersection.PointInSolid(sa, vb.X, vb.Y, vb.Z) != 0;
+            if (solidB && ad.Vertices.Length > 0 && solid(bd) is { } sb) inside = MayContain(sb, a.Vertices, probes.Of(a, tagsA));
+            if (!inside && solidA && bd.Vertices.Length > 0 && solid(ad) is { } sa) inside = MayContain(sa, b.Vertices, probes.Of(b, tagsB));
             if (!inside) return false;
         }
         if (solidA && solidB)
@@ -101,26 +110,37 @@ public static partial class SweptGeometry
             || b.Samples.All(s => MeshSurface.Drawn(s.Soup, s.Tags).Soup.TriangleCount == 0))
             return new("never", null, null, null, null, null, null, null, 0, converged, coupling, 0);
         var meshB = CombinedMesh(b);
-        if (meshB is null) return Refuse("B: a sampled pose is not a valid mesh");
+        if (meshB.Refusal is not null) return Refuse("B: a sampled pose is not a valid mesh");
         double maxDb = b.Samples.Max(s => s.Delta), maxDa = a.Samples.Max(s => s.Delta);
-        var boxB = MeshIntersection.MeshBounds(meshB);
+        var boxB = meshB.Bounds;
         var unclearA = new List<int>();
         // containment: a sample with no surface near the other region is wholly inside or outside each of its solids;
-        // one vertex decides (as Contact does). Prepared solids are cached; the tests are counted against a cap.
-        var solidsA = new object?[a.Samples.Count]; var solidsB = new object?[b.Samples.Count];
+        // one vertex per connected piece decides (as Contact does; ComponentProbes, one set per member). Prepared solids are
+        // cached; the tests are counted against a cap.
+        var solidsA = new ContactShape?[a.Samples.Count]; var solidsB = new ContactShape?[b.Samples.Count];
+        var probes = new ComponentProbes();
         long containTests = 0; bool containCapped = false;
-        bool Contained(System.Numerics.Vector3 p, SweptRegion r, object?[] cache)
+        string? pieceReason = null;
+        bool Contained(System.Numerics.Vector3 p, SweptRegion r, ContactShape?[] cache)
         {
             for (int k = 0; k < r.Samples.Count; k++)
             {
-                var bx = Box(r.Samples[k].Soup);
-                if (p.X < bx.MinX || p.X > bx.MaxX || p.Y < bx.MinY || p.Y > bx.MaxY || p.Z < bx.MinZ || p.Z > bx.MaxZ) continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                var sample = r.Samples[k];
+                var shape = cache[k] ??= new ContactShape(MeshSurface.Drawn(sample.Soup, sample.Tags));
+                if (!ContactShape.Includes(shape.Bounds, p)) continue;
                 if (containTests >= containmentBudget) { containCapped = true; return true; }
                 containTests++;
-                cache[k] ??= (object?)MeshIntersection.PrepareVolumeSolid(r.Samples[k].Soup, 50_000_000, CancellationToken.None).Solid ?? NotSolid;
-                if (ReferenceEquals(cache[k], NotSolid)) return true;   // cannot tell: counted as inside, so never stays certified
-                if (MeshIntersection.PointInSolid(cache[k]!, p.X, p.Y, p.Z) != 0) return true;
+                var step = shape.Containment(p, cancellationToken);
+                if (step == ContactStep.Clear) continue;
+                if (!a.Solid || !b.Solid) pieceReason ??= PieceReason(step);
+                return true;
             }
+            return false;
+        }
+        bool AnyContained(SweptSample s, SweptRegion r, ContactShape?[] cache)
+        {
+            foreach (int k in probes.Of(s.Soup, s.Tags)) if (Contained(s.Soup.Vertices[k], r, cache)) return true;
             return false;
         }
         for (int i = 0; i < a.Samples.Count; i++)
@@ -130,34 +150,50 @@ public static partial class SweptGeometry
             var (sd, _) = MeshSurface.Drawn(s.Soup, s.Tags);
             if (sd.TriangleCount == 0) continue;
             if (!Overlap(Box(sd), boxB, s.Delta + maxDb)) continue;
-            var ms = MeshIntersection.PrepareSurfaceMesh(sd, out _);
-            if (ms is null || MeshIntersection.MeshesWithin(ms, meshB, s.Delta + maxDb)) { unclearA.Add(i); continue; }
-            if (b.Solid && sd.Vertices.Length > 0 && Contained(FirstVertex(sd, s.Soup), b, solidsB)) unclearA.Add(i);
+            var pose = new ContactShape(sd);
+            var step = pose.Surfaces(meshB, s.Delta + maxDb, cancellationToken);
+            if (step != ContactStep.Clear)
+            {
+                pieceReason ??= PieceReason(step);
+                unclearA.Add(i);
+                continue;
+            }
+            if (AnyContained(s, b, solidsB)) unclearA.Add(i);
         }
         bool bInsideA = false;
-        if (unclearA.Count == 0 && a.Solid)
+        if (unclearA.Count == 0)
             foreach (var sb in b.Samples)
             {
                 var (sbd, _) = MeshSurface.Drawn(sb.Soup, sb.Tags);
-                if (sbd.TriangleCount > 0 && Contained(FirstVertex(sbd, sb.Soup), a, solidsA)) { bInsideA = true; break; }
+                if (sbd.TriangleCount > 0 && AnyContained(sb, a, solidsA)) { bInsideA = true; break; }
             }
         if (containCapped)
             return new("cannot_tell", $"containment budget reached: {containmentBudget} point-in-solid tests made before the never test finished",
                        null, null, null, null, null, null, maxDa + maxDb, converged, coupling, 0, containTests);
         if (unclearA.Count == 0 && !bInsideA)
+        {
+            // a member whose parts are swept apart and may close into a solid no sample holds (SolidUnknown) may hold the other
+            // inside it wherever the two members' boxes meet: not a never
+            // (ApartAt's box test, A's samples against B's whole box, whichever member carries the sentence)
+            if ((PairGuard(a) ?? PairGuard(b)) is { } apart && ApartAt(a with { SolidUnknown = apart }, boxB, maxDb) is not null)
+                return new("cannot_tell", apart, null, null, null, null, null, null, maxDa + maxDb, converged, coupling, 0, containTests);
             return new("never", null, null, null, null, null, null, null, 0, converged, coupling, 0, containTests);
+        }
 
         long examined = 0; bool budgetHit = false;
         var meshCache = new Dictionary<TriangleSoup, object?>(ReferenceEqualityComparer.Instance);
         var solidCache = new Dictionary<TriangleSoup, object?>(ReferenceEqualityComparer.Instance);
         object? MeshOf(TriangleSoup t) => meshCache.TryGetValue(t, out var m) ? m : meshCache[t] = MeshIntersection.PrepareSurfaceMesh(t, out _);
         object? SolidOf(TriangleSoup t) => solidCache.TryGetValue(t, out var m) ? m : solidCache[t] = MeshIntersection.PrepareVolumeSolid(t, 50_000_000, CancellationToken.None).Solid;
-        bool X(TriangleSoup p, string[]? tp, bool sp, TriangleSoup q, string[]? tq, bool sq) => Crosses(p, tp, sp, q, tq, sq, g, cancellationToken, MeshOf, SolidOf);
+        bool X(TriangleSoup p, string[]? tp, bool sp, TriangleSoup q, string[]? tq, bool sq) => Crosses(p, tp, sp, q, tq, sq, g, cancellationToken, MeshOf, SolidOf, probes);
         bool Take() { if (examined >= pairBudget) { budgetHit = true; return false; } examined++; return true; }
 
         // 2. witness: only with no coupling, and only where one side rests at a held pose against any time of the other
         if (coupling is null)
         {
+            // the witness's reason; a playing sample that is not established says so after it (WitnessNote)
+            string Resting(string held, HeldSoup h, string playing, SweptSample s) =>
+                WitnessNote(s, $"{IndependentClocks}; {held} rests at its held pose '{h.Pose}' while {playing} plays {s.AnimationId}")!;
             foreach (var h in heldB)
                 foreach (var s in a.Samples)
                 {
@@ -165,8 +201,7 @@ public static partial class SweptGeometry
                     if (!Overlap(Box(s.Soup), Box(h.Soup), 0)) continue;
                     if (!Take()) goto afterWitness;
                     if (X(s.Soup, s.Tags, a.Solid, h.Soup, h.Tags, b.Solid))
-                        return new("witness", $"{IndependentClocks}; B rests at its held pose '{h.Pose}' while A plays {s.AnimationId}",
-                                   s.AnimationId, s.Time, null, h.AnimationId, h.Time, h.Pose, 0, converged, null, examined);
+                        return new("witness", Resting("B", h, "A", s), s.AnimationId, s.Time, null, h.AnimationId, h.Time, h.Pose, 0, converged, null, examined);
                 }
             foreach (var h in heldA)
                 foreach (var s in b.Samples)
@@ -175,8 +210,7 @@ public static partial class SweptGeometry
                     if (!Overlap(Box(s.Soup), Box(h.Soup), 0)) continue;
                     if (!Take()) goto afterWitness;
                     if (X(h.Soup, h.Tags, a.Solid, s.Soup, s.Tags, b.Solid))
-                        return new("witness", $"{IndependentClocks}; A rests at its held pose '{h.Pose}' while B plays {s.AnimationId}",
-                                   h.AnimationId, h.Time, h.Pose, s.AnimationId, s.Time, null, 0, converged, null, examined);
+                        return new("witness", Resting("A", h, "B", s), h.AnimationId, h.Time, h.Pose, s.AnimationId, s.Time, null, 0, converged, null, examined);
                 }
         }
         afterWitness:
@@ -193,7 +227,11 @@ public static partial class SweptGeometry
                 if (X(sa.Soup, sa.Tags, a.Solid, sb.Soup, sb.Tags, b.Solid))
                 {
                     string at(SweptSample s, string? held) => $"{s.AnimationId}@{s.Time.ToString(System.Globalization.CultureInfo.InvariantCulture)}{(held is null ? "" : $" (held '{held}')")}";
-                    string why = coupling is not null
+                    string why = sa.Label == SequenceRestLabel || sb.Label == SequenceRestLabel
+                        ? "The objects may overlap if one shows the pose stored in its mesh, so check them together in game"
+                        : Conditional(sa) || Conditional(sb)
+                        ? $"A {at(sa, pa)} and B {at(sb, pb)} intersect, so check in game whether the controller shows the stored position before its first key and both poses occur together"
+                        : coupling is not null
                         ? $"the files link the two references ({coupling}): A {at(sa, pa)} and B {at(sb, pb)} cross, and whether the game shows that pair depends on how they are triggered together"
                         : $"A {at(sa, pa)} and B {at(sb, pb)} cross with both mid-animation; whether the game reaches this pair depends on how the two clocks start ({IndependentClocks})";
                     return new("cannot_tell", why, sa.AnimationId, sa.Time, pa, sb.AnimationId, sb.Time, pb, width, converged, coupling, examined);
@@ -201,6 +239,7 @@ public static partial class SweptGeometry
             }
         }
         string reason = budgetHit ? $"pair budget reached: {pairBudget} exact sample-pair tests made before a decision"
+                      : pieceReason is not null ? pieceReason
                       : coupling is not null ? $"the two swept regions come within dA + dB and no sampled pair crosses; the files link the two references ({coupling})"
                       : $"the two swept regions come within dA + dB and no sampled pair crosses ({IndependentClocks})";
         return new("cannot_tell", reason, null, null, null, null, null, null, width, converged, coupling, examined);
@@ -215,7 +254,7 @@ public static partial class SweptGeometry
         foreach (var h in heldA) foreach (var sb in b.Samples) yield return (new SweptSample(h.AnimationId, h.Time, h.Soup, h.Tags, 0), h.Pose, sb, null);
     }
 
-    static object? CombinedMesh(SweptRegion r)
+    static ContactShape CombinedMesh(SweptRegion r)
     {
         var v = new List<System.Numerics.Vector3>(); var idx = new List<int>();
         foreach (var s in r.Samples)
@@ -223,10 +262,8 @@ public static partial class SweptGeometry
             var (d, _) = MeshSurface.Drawn(s.Soup, s.Tags);
             int b0 = v.Count; v.AddRange(d.Vertices); idx.AddRange(d.Indices.Select(x => x + b0));
         }
-        return MeshIntersection.PrepareSurfaceMesh(new TriangleSoup(v.ToArray(), idx.ToArray()), out _);
+        return new ContactShape(new TriangleSoup(v.ToArray(), idx.ToArray()));
     }
-
-    static readonly object NotSolid = new();
 }
 
 public static partial class NifMotion

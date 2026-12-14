@@ -10,38 +10,54 @@ public static partial class NifMotion
 {
     /// <summary>A named node's model transforms at every sample time of every source that drives a node on its chain (key times,
     /// span ends, 64 uniform samples), and a distance bounding how far a point within <paramref name="radius"/> of the node origin
-    /// moves between consecutive samples (per link: translation bound plus the chord of the angle bound plus the scale change, each
-    /// times the largest distance below that link, scaled by the links above). Null when no source moves the chain, when the graph
+    /// moves between consecutive samples (per link: translation bound plus the chord of the angle bound times the link's largest scale
+    /// plus the scale change, each times the largest distance below that link, scaled by the links above). Null when no source moves the chain, when the graph
     /// blends several such sources (single-source samples would miss the blends), or the node is absent.</summary>
-    /// <summary>Whether <paramref name="src"/> holds every link of <paramref name="links"/> it drives at the link's stored local (1e-4 u,
-    /// 1e-5 rad, 1e-6 scale) at every key time, both span ends and 63 uniform samples, with zero certified motion between consecutive
-    /// samples.</summary>
+    /// <summary>Whether <paramref name="src"/> provably holds every link of <paramref name="links"/> it drives at exactly the link's
+    /// stored local at every time (MotionSource.HoldsExactly, each source's own proof; no tolerance). A chain that is only near its
+    /// stored pose is swept at its real pose like any other (Codex batch 3, C17).</summary>
     static bool ChainHoldsStored(MotionRig rig, MotionSource src, IReadOnlyList<NiflySharp.Blocks.NiAVObject> links)
     {
-        float a = src.Animation.Start, b = src.Animation.End;
-        var ts = src.KeyTimes().Where(x => x >= a && x <= b).Append(a).Append(b).Concat(b > a ? Enumerable.Range(1, 63).Select(k => a + (b - a) * k / 64f) : Array.Empty<float>()).Distinct().OrderBy(x => x).ToList();
         foreach (var link in links)
         {
             var nm = link.Name?.String;
             if (nm is null || !src.Nodes.Contains(nm)) continue;
-            var st = rig.Stored(link, false);
-            var q0 = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(st.R));
-            for (int k = 0; k < ts.Count; k++)
-            {
-                var l = src.Local(nm, st, ts[k]);
-                if (Vector3.Distance(l.T, st.T) > 1e-4f || Math.Abs(l.S - st.S) > 1e-6f
-                    || HavokClip.AngleBetween(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(l.R)), q0) > 1e-5f) return false;
-                if (k + 1 < ts.Count)
-                {
-                    var bd = src.Bound(nm, st, ts[k], ts[k + 1]);
-                    if (bd.T > 1e-4f || bd.A > 1e-5f || Math.Abs(bd.S) > 1e-6f) return false;
-                }
-            }
+            if (!src.HoldsExactly(nm, rig.Stored(link, false))) return false;
         }
         return true;
     }
 
-    public static (IReadOnlyList<(Matrix4x4 R, float S, Vector3 T)> Xf, double Widen, double SpeedEstimate)? NodeSweep(byte[] nif, MotionModel model, Func<string, byte[]?>? read, string nodeName, double radius)
+    /// <summary>The rotation part of <see cref="ChainHoldsStored"/> (chunk B5-4): whether <paramref name="src"/> provably holds
+    /// the ROTATION of every link of <paramref name="links"/> it drives at exactly the link's stored rotation at every time
+    /// (MotionSource.HoldsRotationExactly; no tolerance, not sampled). The chain's model rotation is the product of its links'
+    /// rotations, so where every source that drives the chain proves this, the frame keeps its stored orientation however it
+    /// slides or scales.</summary>
+    static bool ChainHoldsRotation(MotionRig rig, MotionSource src, IReadOnlyList<NiflySharp.Blocks.NiAVObject> links)
+    {
+        foreach (var link in links)
+        {
+            var nm = link.Name?.String;
+            if (nm is null || !src.Nodes.Contains(nm)) continue;
+            if (!src.HoldsRotationExactly(nm, rig.Stored(link, false))) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The names of the nodes the motion reader's sources drive for this reading (the NIF's own sequences and controllers, or
+    /// the behaviour graph's clips, sequences and reference poses): the one answer to "does a motion source drive this node". Null when
+    /// the reading is refused (nothing is known).</summary>
+    public static IReadOnlySet<string>? DrivenNodes(byte[] nif, MotionModel model, Func<string, byte[]?>? read)
+    {
+        if (model.Status == "refused") return null;
+        return new HashSet<string>(RigOf(nif, model, read).Sources.Values.SelectMany(s => s.Nodes), StringComparer.Ordinal);
+    }
+
+    /// <summary>NodeSweep (described at the top of this class); <c>Scale</c> bounds the size of the node's model scale over every source and every blend of them: the
+    /// product over the chain's links of each link's largest scale (LinkReach S), or the stored scale where nothing moves the chain
+    /// (review RS6c-1). <c>HoldsRotation</c> (chunk B5-4): every source that drives a link of the chain proves it holds that
+    /// link's stored rotation exactly (ChainHoldsRotation), so the node's frame provably keeps its stored orientation; false
+    /// wherever that is not proven (and under a graph's blends), whatever the sampled transforms show.</summary>
+    public static (IReadOnlyList<(Matrix4x4 R, float S, Vector3 T)> Xf, double Widen, double SpeedEstimate, double Scale, bool HoldsRotation)? NodeSweep(byte[] nif, MotionModel model, Func<string, byte[]?>? read, string nodeName, double radius)
     {
         if (model.Status == "refused") return null;
         var rig = RigOf(nif, model, read);
@@ -50,20 +66,19 @@ public static partial class NifMotion
         var links = chain.Take(chain.Count - 1).ToList();  // node .. root's child
         var names = links.Select(l => l.Name?.String).Where(n => n is not null).Select(n => n!).ToHashSet(StringComparer.Ordinal);
         var srcs = rig.Sources.Values.Where(s => s.Nodes.Any(n => names.Contains(n))).ToList();
-        if (srcs.Count == 0)
-        {
-            // no source with keys drives the chain (a pose-only interpolator names it): the reader holds it at its stored pose
-            var m0 = rig.Model(node, null, 0, false);
-            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0);
-        }
+        bool posesHold = rig.PoseOnly.All(p => links.All(link => link.Name?.String != p.Node
+            || NifKeySource.OwnHoldsRotation(p.Own, rig.Stored(link, false))));
+        bool rotationHeld = posesHold && srcs.All(src => ChainHoldsRotation(rig, src, links));
         if (srcs.All(src => ChainHoldsStored(rig, src, links)))
         {
-            // Part 3b round 2: every source driving the chain holds each link at its stored local at every key time, span end and
-            // uniform sample, with no certified motion between them: the chain does not move under any source or any blend of them
-            // (a blend of equal poses is that pose)
+            // Includes the no-source case. One stored sample alone cannot prove fixed axes.
             var m0 = rig.Model(node, null, 0, false);
-            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0);
+            return (new List<(Matrix4x4, float, Vector3)> { (m0.R, m0.S, m0.T) }, 0, 0, Math.Abs(m0.S), rotationHeld);
         }
+        var reach = links.Select(l => LinkReach(rig, l)).ToList();
+        // the node's model scale under any source or blend: a blend's scale on a link lies between its leaves', so at most the link's
+        // largest over every source (LinkReach S); the model scale is the product over the links
+        double scaleBound = reach.Aggregate(1.0, (p, x) => p * x.S);
         if (rig.BlendActive && srcs.Count > 1)
         {
             // the graph blends the sources: the node's origin over every blend is the blend envelope of the points within radius of
@@ -75,9 +90,8 @@ public static partial class NifMotion
             if (why is not null || ob.IsEmpty) return null;
             var list = Enumerable.Range(0, 8).Select(k => (Matrix4x4.Identity, 1f, new Vector3((k & 1) == 0 ? ob.Min.X : ob.Max.X, (k & 2) == 0 ? ob.Min.Y : ob.Max.Y, (k & 4) == 0 ? ob.Min.Z : ob.Max.Z))).ToList();
             list.Add((Matrix4x4.CreateRotationZ(MathF.PI / 2), 1f, list[0].Item3));
-            return (list, 2 * radius, double.PositiveInfinity);
+            return (list, 2 * radius, double.PositiveInfinity, scaleBound, false);
         }
-        var reach = links.Select(l => LinkReach(rig, l)).ToList();
         var rho = new double[links.Count];
         double acc = radius;
         for (int i = 0; i < links.Count; i++) { rho[i] = acc; acc = reach[i].T + reach[i].S * acc; }   // links[0] = the node itself
@@ -98,7 +112,9 @@ public static partial class NifMotion
                     {
                         var st = rig.Stored(links[i], false);
                         var bd = s.Bound(nm, st, ts[k], ts[k + 1]);
-                        move += scaleAbove * (bd.T + (2 * Math.Sin(Math.Min(bd.A, Math.PI) / 2) + Math.Abs(bd.S)) * rho[i]);
+                        // rho[i] is in the link's child frame and the link's own scale multiplies it, so the turn's chord is
+                        // scaled by the bound of that scale over the motion (LinkReach S)
+                        move += scaleAbove * (bd.T + (reach[i].S * 2 * Math.Sin(Math.Min(bd.A, Math.PI) / 2) + Math.Abs(bd.S)) * rho[i]);
                     }
                     scaleAbove *= reach[i].S;
                 }
@@ -117,6 +133,8 @@ public static partial class NifMotion
                 }
             }
         }
-        return (xfs, widen, speed);
+        // B5-4: the frame's orientation is known to stay the stored one only by the sources' own proof; the samples above
+        // cannot show it (a turn between two of them is in none)
+        return (xfs, widen, speed, scaleBound, rotationHeld);
     }
 }

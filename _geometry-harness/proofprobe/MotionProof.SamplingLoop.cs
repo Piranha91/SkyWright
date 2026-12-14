@@ -94,10 +94,14 @@ static partial class MotionProof
     static int FarVertex(Vector3[] v) => Enumerable.Range(0, v.Length).OrderByDescending(i => v[i].Length()).First();
 
     /// <summary>SL-1b fixture: tier 1 (no graph), two sequences on two nodes: "Turn" turns N1 0 -> 90 deg about Z, "Slide" slides N2
-    /// x 0 -> 20; "Part" cube half 0.5 at (50,0,0) in N2.</summary>
-    static byte[] SL1b() => ChainNif(null, new[] { ("Part", "N2", Cube(50, 0, 0, 0.5f), false) },
+    /// x 0 -> 20; "Arm" cube half 0.5 at (0,50,0) in N1, "Part" cube half 0.5 at (50,0,0) in N2. N2 sits BESIDE N1 under the root
+    /// (chunk B5e-0): with N2 under N1 the reader now refuses the mesh (two sequences that move different nodes of one chain,
+    /// NifMotion.SequenceClash, chunk B5c-3), and the case needs two sequence sources the engine still answers. Each sequence
+    /// moves its own cube; the two cubes share no point at any pose (Arm sweeps the quarter turn from (0,50,0) to (-50,0,0),
+    /// Part slides from (50,0,0) to (70,0,0)).</summary>
+    static byte[] SL1b() => ChainNif(null, new[] { ("Arm", "N1", Cube(0, 50, 0, 0.5f), false), ("Part", "N2", Cube(50, 0, 0, 0.5f), false) },
                                      new[] { ("Turn", new[] { new FxKeys("N1", 0, 90) }, CycleType.CYCLE_CLAMP),
-                                             ("Slide", new[] { new FxKeys("N2", X0: 0, X1: 20) }, CycleType.CYCLE_CLAMP) });
+                                             ("Slide", new[] { new FxKeys("N2", X0: 0, X1: 20) }, CycleType.CYCLE_CLAMP) }, n2BesideN1: true);
 
     /// <summary>Region's samples against Build's for the same model and options: count, then per sample id, time, delta, origin
     /// (null), tags, vertices and indices, all exact. Null when equal, else the first difference.</summary>
@@ -109,7 +113,11 @@ static partial class MotionProof
             var x = a.Samples[i]; var y = b.Samples[i];
             if (x.AnimationId != y.AnimationId || x.Time != y.Time) return $"sample {i}: Region {x.AnimationId}@{x.Time}, Build {y.AnimationId}@{y.Time}";
             if (x.Delta != y.Delta) return $"sample {i} ({x.AnimationId}@{x.Time}): delta Region {x.Delta:R}, Build {y.Delta:R}";
-            if (x.Origin is not null || y.Origin is not null) return $"sample {i}: origin Region {x.Origin}, Build {y.Origin}";
+            bool last = i == a.Samples.Count - 1;
+            if ((x.AnimationId == "stored") != last || (y.AnimationId == "stored") != last ||
+                x.Origin != (last ? "rest" : null) || x.Origin != y.Origin ||
+                x.Label != (last ? SweptGeometry.SequenceRestLabel : null) || x.Label != y.Label)
+                return $"sample {i}: origin Region {x.Origin}, Build {y.Origin}";
             if (!(x.Tags ?? Array.Empty<string>()).SequenceEqual(y.Tags ?? Array.Empty<string>()) || (x.Tags is null) != (y.Tags is null)) return $"sample {i}: tags differ";
             if (!x.Soup.Vertices.SequenceEqual(y.Soup.Vertices) || !x.Soup.Indices.SequenceEqual(y.Soup.Indices)) return $"sample {i} ({x.AnimationId}@{x.Time}): soup differs";
         }

@@ -22,7 +22,7 @@ static partial class MotionProof
     {
         var pMesh = MeshIntersection.PrepareSurfaceMesh(partner, out var why) ?? throw new InvalidOperationException("partner: " + why);
         var pTags = Enumerable.Repeat(SurfaceMaterial.Opaque, partner.TriangleCount).ToArray();
-        return (soup, tags, delta) =>
+        return (soup, tags, delta, neverSolid) =>
         {
             double d = delta * (1 + 1e-9) + 1e-6;
             var sMesh = MeshIntersection.PrepareSurfaceMesh(soup, out _);
@@ -219,7 +219,7 @@ static partial class MotionProof
         var f = Load(HingeRod(0f, -30, 45));
         var rod = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "Rod");
         int ri = f.Blocks.IndexOf(rod);
-        var ctl = new NiTransformController { Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(KeyData(new FxKeys("Rod", 0, 90)))) })),
+        var ctl = new NiTransformController { Interpolator = new(f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(f.AddBlock(KeyData(new FxKeys("Rod", 0, 90)))) })),
                                               StartTime = 0, StopTime = 1, Frequency = 1 };
         ctl.Flags.Active = true; ctl.Target = new(ri); rod.Controller = new(f.AddBlock(ctl));
         return Save(f, "animated hinge rod");
@@ -234,7 +234,7 @@ static partial class MotionProof
         var mgr = new NiControllerManager(); int mgrIndex = f.AddBlock(mgr);
         var seq = new NiControllerSequence { Name = new NiStringRef("Swing"), CycleType = CycleType.CYCLE_CLAMP, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
         seq.ControlledBlocks = new List<ControlledBlock> { new() { NodeName = new NiStringRef("Rod"), ControllerType = new NiStringRef("NiTransformController"),
-            Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(KeyData(new FxKeys("Rod", 0, 90)))) })), Controller = new(mtcIndex) } };
+            Interpolator = new(f.AddBlock(new NiTransformInterpolator { Transform = UnsetTransform(), Data = new(f.AddBlock(KeyData(new FxKeys("Rod", 0, 90)))) })), Controller = new(mtcIndex) } };
         seq.NumControlledBlocks = 1;
         mgr.ControllerSequences ??= new(); mgr.ControllerSequences.AddBlockRef(f.AddBlock(seq)); mgr.NumControllerSequences = 1;
         mgr.NextController = new(mtcIndex);
@@ -672,7 +672,7 @@ static partial class MotionProof
                 var pred = Touch(Cube(c.X, c.Y, 0, 1f)); bool open = false;
                 for (int k = 0; k <= 16; k++)
                 {
-                    var t = pred(NifMotion.Pose(nif, m0, "seq:Turn", k / 16f, VolumeGeometry.Render).Soup!, null, 50.71 * (Math.PI / 2) / 16);
+                    var t = pred(NifMotion.Pose(nif, m0, "seq:Turn", k / 16f, VolumeGeometry.Render).Soup!, null, 50.71 * (Math.PI / 2) / 16, false);
                     if (t.Kind == "crosses") return "witness";
                     if (t.Kind != "clear") open = true;
                 }
@@ -716,13 +716,15 @@ static partial class MotionProof
             return (d.Status == "refused" && (d.Reason ?? "").Contains("motion region did not converge in budget (width ") && c.Status == "built" && c.Converged,
                     $"K-M1 at 64: {d.Status} {d.Reason} conv {d.Converged} | K-M12: {c.Status} conv {c.Converged}");
         });
-        Case(check, "K-M13b regression guard (holds on the base): a clip-only region's samples carry no origin, and a serialised sample has no Origin key (rejects Origin written for clip samples, which changes default output)", () =>
+        Case(check, "K-M13b only the conditional rest sample carries an origin, and serialized clips omit Origin", () =>
         {
             var nif = KM12();
             var m = MemberMotion.Read(nif, null, Mstt);
             var reg = MemberMotion.Region(nif, m, VolumeGeometry.Render, new MemberSweep(), null);
             var json = JsonSerializer.Serialize(reg.Samples[0] with { Soup = new TriangleSoup(Array.Empty<Vector3>(), Array.Empty<int>()) });
-            return (reg.Status == "built" && reg.Samples.All(s => s.Origin is null) && !json.Contains("Origin"), $"{reg.Status} {reg.Samples.Count} samples; {json}");
+            return (reg.Status == "built" && reg.Samples.Count == 258 && reg.Samples.Take(257).All(s => s.Origin is null)
+                    && reg.Samples[^1] is { AnimationId: "stored", Origin: "rest", Time: 0, Delta: 0, Label: SweptGeometry.SequenceRestLabel }
+                    && !json.Contains("Origin"), $"{reg.Status} {reg.Samples.Count} samples; {json}");
         });
     }
 }

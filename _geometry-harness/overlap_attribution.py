@@ -5,6 +5,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,38 @@ STATUS_PRECEDENCE = ("unresolved", "new", "changed_existing", "absent_excluded",
 def _aggregate_status(statuses: list[str]) -> str:
     """Return the conservative comparison aggregate without depending on input order."""
     return next(status for status in STATUS_PRECEDENCE if status in statuses)
+
+
+def _motion_identity(manifest: dict[str, Any]) -> dict[str, Any] | None:
+    """The capture's motion setting (scope.motion) when usable, None when absent or unusable. Usable is what overlapprobe writes
+    (Program.cs, the manifest's scope.motion): mode "off" (its delta and policy are null), or mode "swept" with its delta (the
+    positive, finite --motion-delta) and its policy string (the motion policies it was measured under). A mode alone, a swept
+    setting missing either field and any other mode are not an identity (CB2-2). A delta that is an integer too large for a
+    float (JSON allows 10^400) is not finite for this purpose: unusable, not an error."""
+    motion = (manifest.get("scope") or {}).get("motion")
+    if not isinstance(motion, dict):
+        return None
+    mode = motion.get("mode")
+    if mode == "off":
+        return motion
+    if mode == "swept":
+        delta, policy = motion.get("delta"), motion.get("policyVersion")
+        try:
+            finite = isinstance(delta, (int, float)) and not isinstance(delta, bool) and math.isfinite(delta)
+        except OverflowError:
+            finite = False
+        if finite and delta > 0 and isinstance(policy, str) and policy.strip():
+            return motion
+    return None
+
+
+def _motion_unknown_reason(lacking: list[str]) -> str:
+    """One sentence naming the capture(s) that carry no usable motion setting, and what to try."""
+    if len(lacking) == 1:
+        return (f"capture '{lacking[0]}' records no motion setting, so the motion policy it was measured under is unknown; "
+                "capture it again with the current build")
+    return (f"captures '{lacking[0]}' and '{lacking[1]}' record no motion setting, so the motion policy they were measured "
+            "under is unknown; capture them again with the current build")
 
 
 def _record_map(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -249,14 +282,24 @@ def attribute(setups: dict[str, dict], combined: str, comparisons: list[str],
                 json.dumps(after_predicate, sort_keys=True, separators=(",", ":")))
             policy_mismatch = (not before_predicate or not after_predicate or before_policy != after_policy
                 or any(v is None for v in before_policy + after_policy))
+            # overlapprobe writes its motion setting (mode, delta, the motion policy strings) into scope.motion; a manifest
+            # without it (or with it null) predates the field, so its motion policy is unknown: the relationship is attributed only
+            # when BOTH captures carry a usable motion identity; two unknowns are never taken for the same policy (CB1-4)
+            before_motion, after_motion = _motion_identity(before_manifest), _motion_identity(after_manifest)
+            lacking = [sid for sid, m in ((before_id, before_motion), (combined, after_motion)) if m is None]
+            motion_mismatch = not lacking and before_motion != after_motion
             hard_unresolved = (not before_valid or not after_valid or after_missing or policy_mismatch
-                or unproven_endpoint
+                or bool(lacking) or motion_mismatch or unproven_endpoint
                 or any(o["status"] == "unresolved" for o in before_objects + after_objects))
             relation_unresolved = ((before_pair is not None and _relation(before_pair)["intersects"] is None and not before_absent)
                 or (after_pair is not None and _relation(after_pair)["intersects"] is None and not after_absent))
             if hard_unresolved:
                 status = "unresolved"
                 reason = ("reader/predicate/tolerance/limit identities do not match" if policy_mismatch
+                    else _motion_unknown_reason(lacking) if lacking
+                    else ("the two manifests name different motion settings, or one was written before the motion setting "
+                        "was recorded; rerun overlapprobe for both setups with this build and the same --motion setting")
+                    if motion_mismatch
                     else "a retained pair row names an endpoint this scene never enumerated, so its absence is unproven"
                     if unproven_endpoint
                     else "a setup, object, or retained union row is unresolved")

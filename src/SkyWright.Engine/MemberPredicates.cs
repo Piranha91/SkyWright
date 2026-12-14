@@ -38,39 +38,43 @@ public static class MemberPredicates
     {
         if (partner is null || partner.TriangleCount == 0) return (null, "partner: empty_mesh");
         // the clear test reads the drawn view of both members (ShapeDrawing); the crossing measure keeps the whole soups
-        var (pd, partnerIsSolidDrawn) = SweptGeometry.DrawnPartner(partner, partnerTags, partnerIsSolid);
+        var (pd, pdTags, partnerIsSolidDrawn) = SweptGeometry.DrawnPartner(partner, partnerTags, partnerIsSolid);
         partnerIsSolid = partnerIsSolidDrawn;
-        if (pd.TriangleCount == 0) return ((_, _, _) => MemberTest.Clear(double.PositiveInfinity), null);
-        var pMesh = MeshIntersection.PrepareSurfaceMesh(pd, out var why);
-        if (pMesh is null) return (null, "partner: " + why);
+        if (pd.TriangleCount == 0) return ((_, _, _, _) => MemberTest.Clear(double.PositiveInfinity), null);
+        var pMesh = new SweptGeometry.ContactShape(pd, pdTags);
+        if (pMesh.Refusal is { } why) return (null, "partner: " + why);
         var pBox = SpatialOverlap.SoupBounds(pd);
         bool? movingSolid = null;
-        return ((soup, tags, delta) =>
+        // one containment probe per connected piece (SweptGeometry.ComponentProbes), each member's pieces found once per predicate
+        var probes = new SweptGeometry.ComponentProbes();
+        int[]? partnerProbes = null;
+        // the box of every pose given so far, each grown by its bound; a clearance says whether the partner's box meets it
+        // (SweptGeometry.PosesBox; MemberTest.Clear's reached: MemberMotion.Decide's rule for a member whose solidity cannot be told)
+        var all = new SweptGeometry.PosesBox();
+        var partnerBox = SweptGeometry.Box(pBox);
+        return ((soup, tags, delta, neverSolid) =>
         {
-            // the member's solidity is read once, from the first pose (every pose has the same triangles), as the swept region does
-            movingSolid ??= MeshIntersection.PrepareVolumeSolid(soup, 50_000_000, default).Solid is not null
-                            && !(geometry == VolumeGeometry.Render && tags is not null && tags.Any(x => x != SurfaceMaterial.Opaque));
-            var (sd, _) = MeshSurface.Drawn(soup, tags);
+            // The first pose controls whole-solid measurement only.
+            movingSolid ??= !neverSolid && MeshIntersection.PrepareVolumeSolid(soup, 50_000_000, default).Solid is not null;
+            var (sd, sdTags) = MeshSurface.Drawn(soup, tags);
             if (sd.TriangleCount == 0) return MemberTest.Clear(double.PositiveInfinity);
             var sBox = SpatialOverlap.SoupBounds(sd);
-            if (!Overlap(sBox, pBox, delta)) return MemberTest.Clear(Above(delta));
-            var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
-            if (sMesh is not null && !MeshIntersection.MeshesWithin(sMesh, pMesh, delta))
-            {
-                // no surface within the bound: each component is wholly inside or outside the other
-                bool contained = false;
-                if (partnerIsSolid && sd.Vertices.Length > 0) { var v = SweptGeometry.FirstVertex(sd, soup); contained |= MeshIntersection.PointInSolid(pMesh, v.X, v.Y, v.Z) != 0; }
-                if (movingSolid == true && pd.Vertices.Length > 0) { var v = SweptGeometry.FirstVertex(pd, partner); contained |= MeshIntersection.PointInSolid(sMesh, v.X, v.Y, v.Z) != 0; }
-                if (!contained) return MemberTest.Clear(Above(delta));
-            }
-            if (!Overlap(sBox, pBox, 0)) return MemberTest.Open;
+            bool reached = all.Add(SweptGeometry.Box(SpatialOverlap.SoupBounds(soup)), delta).Meets(partnerBox);
+            if (!Overlap(sBox, pBox, delta)) return MemberTest.Clear(Above(delta), reached) with { PiecesChecked = true };
+            var step = SweptGeometry.CheckPose(pMesh, pd, partnerIsSolid, soup, tags, sd, sdTags, delta,
+                                               movingSolid == true, probes, ref partnerProbes);
+            if (step == SweptGeometry.ContactStep.Clear) return MemberTest.Clear(Above(delta), reached) with { PiecesChecked = true };
+            if (SweptGeometry.PieceReason(step) is { } cause) return MemberTest.Open with { Note = cause };
+            var unresolved = step == SweptGeometry.ContactStep.Near ? MemberTest.Open
+                : MemberTest.Open with { Note = SweptGeometry.ContainmentSentence };
+            if (!Overlap(sBox, pBox, 0)) return unresolved;
             if (movingSolid == true && partnerIsSolid)
             {
                 var vr = MeshVolume.Measure(soup, pd, geometry);
                 if (vr.Status == "measured" && vr.Intersection is { Lower: > 0 } iv) { capture.VolumeLower = iv.Lower; capture.CrossingLower = null; capture.CrossingByTags = null; return MemberTest.Crosses(); }
             }
             var c = MeshSurface.Measure(soup, tags, partner, partnerTags, geometry);
-            if (c.Status != "measured") return MemberTest.Open;
+            if (c.Status != "measured") return unresolved;
             double cross = c.CrossingLength?.Lower ?? 0, buried = Math.Max(c.AInB?.Inside?.Lower ?? 0, c.BInA?.Inside?.Lower ?? 0);
             if (cross > c.RoundingBound || buried > 0)
             {
@@ -79,24 +83,30 @@ public static class MemberPredicates
                 var op = MeshSurface.OpaqueCrossing(c);
                 return MemberTest.Crosses(cross > c.RoundingBound && op is not { Lower: > 0 } ? "alpha-only" : null);
             }
-            return MemberTest.Open;
+            return unresolved;
         }, null);
     }
 
     /// <summary>An actor's body at an anchor against a posed member (MeshAnchor's body reading): crosses when an opaque surface
-    /// meets the body, clear by the body's clearance less a rounding allowance, open when the reading is undecided.</summary>
+    /// meets the body, clear by the body's clearance less a rounding allowance, open when the reading is undecided. A
+    /// clearance says whether the body could stand inside a solid the member's parts close into in a pose not given
+    /// (AnchorMotion.InsideBox against SweptGeometry.PosesBox; MemberTest.Clear's reached).</summary>
     public static MemberPredicate Anchor(Vector3 anchor, BodyExtent body, HalfSpace? exclude, MemberCapture capture)
     {
         double tol = 1e-6 * (1 + Math.Abs(anchor.X) + Math.Abs(anchor.Y) + Math.Abs(anchor.Z));
-        return (soup, tags, delta) =>
+        var all = new SweptGeometry.PosesBox();
+        var inside = AnchorMotion.InsideBox(anchor, body, exclude);
+        return (soup, tags, delta, _) =>
         {
+            all.Add(SweptGeometry.Box(soup), delta);
             var r = MeshAnchor.Test(soup, tags, anchor, body, exclude);
             if (r.Decision == "meets") { capture.WitnessReason = r.Reason; return MemberTest.Crosses(); }
             if (r.Decision == "undecided") return MemberTest.Open;
-            if (r.BodyClearance is not { } cl) return MemberTest.Clear(double.PositiveInfinity);   // no opaque surface at all
+            bool reached = inside is { } box && all.Meets(box);
+            if (r.BodyClearance is not { } cl) return MemberTest.Clear(double.PositiveInfinity, reached);   // no opaque surface at all
             double margin = cl - delta - tol;
             if (margin > 0) capture.MinMargin = capture.MinMargin is { } m ? Math.Min(m, margin) : margin;   // a pose cleared by its bound
-            return MemberTest.Clear(cl - tol);
+            return MemberTest.Clear(cl - tol, reached);
         };
     }
 
@@ -107,7 +117,7 @@ public static class MemberPredicates
         double tol = 1e-6 * (1 + Math.Abs(box.Min.X) + Math.Abs(box.Min.Y) + Math.Abs(box.Min.Z) + Math.Abs(box.Max.X) + Math.Abs(box.Max.Y) + Math.Abs(box.Max.Z));
         static float Down(double v) { float f = (float)v; return f > v ? MathF.BitDecrement(f) : f; }
         static float Up(double v) { float f = (float)v; return f < v ? MathF.BitIncrement(f) : f; }
-        return (soup, tags, delta) =>
+        return (soup, tags, delta, _) =>
         {
             var hit = MeshSurfaceBox.BoxContact(soup, tags, box);
             if (hit.Reason is not null) { capture.Refusal ??= hit.Reason; return MemberTest.Open; }

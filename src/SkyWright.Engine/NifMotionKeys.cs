@@ -51,6 +51,41 @@ public static class NifMotionKeys
         return lo;
     }
 
+    /// <summary>True when keys[i] lies at time t and so does the key after it: two keys at one time are a jump, the value at t is
+    /// the later key's and the value just before t approaches keys[i], so a range over an interval ending at t must take keys[i].</summary>
+    internal static bool BeforeJump<TKey>(List<TKey> keys, Func<TKey, float> time, int i, float t) =>
+        time(keys[i]) == t && i + 1 < keys.Count && time(keys[i + 1]) == t;
+
+    /// <summary>The value check both motion readers share (NIF keys in NifMotion.KeyValueProblem, Havok clip tracks in
+    /// HavokAnimation.Decode): every component is a finite number. Each reader words its own sentence.</summary>
+    internal static bool Finite(float x, float y = 0, float z = 0, float w = 0) =>
+        float.IsFinite(x) && float.IsFinite(y) && float.IsFinite(z) && float.IsFinite(w);
+
+    /// <summary>The rotation check both readers of stored quaternions share (NIF keys in NifMotion.KeyValueProblem, a skeleton's
+    /// reference pose in NifMotion.ReadGraph): what is wrong with a quaternion that cannot be normalised, in plain words, or null.</summary>
+    internal static string? QuaternionFault(Quaternion q)
+    {
+        if (!Finite(q.X, q.Y, q.Z, q.W)) return "is not a finite number";
+        float lsq = q.LengthSquared();
+        if (lsq == 0) return "is all zeros, which is not a rotation";
+        if (!float.IsNormal(lsq)) return "is too close to all zeros, or too large, to be a rotation";
+        return null;
+    }
+
+    /// <summary>The time-order check both motion readers share: the index of the first item whose time is earlier than the one
+    /// before it, or -1. Equal times are allowed (a NIF jump; a Havok knot of multiplicity).</summary>
+    internal static int FirstEarlier<T>(IReadOnlyList<T> items, Func<T, float> time)
+    {
+        for (int i = 1; i < items.Count; i++) if (time(items[i]) < time(items[i - 1])) return i;
+        return -1;
+    }
+
+    /// <summary>True when keys[i] is shown somewhere on an interval starting at t0: it lies after t0, or it is the LAST key at t0.
+    /// Just after t0 the evaluator runs from the last key at t0 (at the first key time, key 0 is given at t0 itself and is taken as
+    /// the value at t0), so an earlier key at an interior t0 is never shown on the interval and is not taken.</summary>
+    internal static bool FromStart<TKey>(List<TKey> keys, Func<TKey, float> time, int i, float t0) =>
+        time(keys[i]) > t0 || (time(keys[i]) == t0 && (i + 1 == keys.Count || time(keys[i + 1]) > t0));
+
     /// <summary>Value of a float key group at time t.</summary>
     public static float EvalFloat(KeyGroup<float> group, float t)
     {
@@ -149,7 +184,8 @@ public static class NifMotionKeys
         float lo = float.MaxValue, hi = float.MinValue;
         void Take(float v) { if (v < lo) lo = v; if (v > hi) hi = v; }
         Take(EvalFloat(group, t0)); Take(EvalFloat(group, t1));
-        for (int i = 0; i < k.Count; i++) if (k[i].Time > t0 && k[i].Time < t1) Take(k[i].Value);
+        // the last key at t0 too: at t0 the evaluator may give an earlier key (key 0 at the first key time) than the one it runs from just after
+        for (int i = 0; i < k.Count; i++) if (FromStart(k, x => x.Time, i, t0) && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) Take(k[i].Value);
         if (group.Interpolation == KeyType.QUADRATIC_KEY)
             for (int i = 0; i + 1 < k.Count; i++)
             {
@@ -185,7 +221,8 @@ public static class NifMotionKeys
         var k = group.Keys;
         var a = EvalVector(group, t0); var b = EvalVector(group, t1);
         var lo = Vector3.Min(a, b); var hi = Vector3.Max(a, b);
-        foreach (var key in k) if (key.Time > t0 && key.Time < t1) { lo = Vector3.Min(lo, key.Value); hi = Vector3.Max(hi, key.Value); }
+        for (int i = 0; i < k.Count; i++)
+            if (FromStart(k, x => x.Time, i, t0) && (k[i].Time < t1 || BeforeJump(k, x => x.Time, i, t1))) { lo = Vector3.Min(lo, k[i].Value); hi = Vector3.Max(hi, k[i].Value); }
         var margin = new Vector3(1e-5f) + 1e-6f * Vector3.Max(Vector3.Abs(lo), Vector3.Abs(hi));
         return (lo - margin, hi + margin);
     }

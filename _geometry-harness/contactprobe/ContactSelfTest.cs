@@ -157,6 +157,7 @@ static class ContactSelfTest
         MemoryRouteCases(Check);
         ContactDependencyCases.Run(Check);
         ContactLocalOrderCases.Run(Check);
+        MotionReviewCases.Run(Check);
 
         Console.WriteLine($"contactprobe --self-test: {pass} passed, {fail} failed");
         return fail == 0 ? 0 : 1;

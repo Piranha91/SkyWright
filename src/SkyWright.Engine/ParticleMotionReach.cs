@@ -28,16 +28,19 @@ public static class ParticleMotionReach
 {
     /// <summary>The Minkowski region: <paramref name="emitterOrigins"/> (world box of the emitter origin over its motion) grown by
     /// <paramref name="offsets"/> (box relative to the origin, in the emitter frame <paramref name="frame"/> when it does not turn;
-    /// when <paramref name="turns"/>, the sphere of offsets' farthest corner from the origin), then by
-    /// <paramref name="inheritedTravel"/> on every axis.</summary>
-    public static Aabb MovingEmitterBox(Aabb emitterOrigins, Aabb offsets, bool turns, Quaternion frame, float inheritedTravel)
+    /// when <paramref name="turns"/>, the sphere of offsets' farthest corner from the origin, and of radius
+    /// <paramref name="atLeast"/> at the least), then by <paramref name="inheritedTravel"/> on every axis.
+    /// S8-5b (review RS8-5-1): the corner's sphere holds any rotation of the WHOLE offset box. A box that mixes terms laid along the
+    /// turning frame with terms laid along a still axis is not such a rotation at another pose, so the caller gives in
+    /// <paramref name="atLeast"/> a length no offset exceeds at any rotation.</summary>
+    public static Aabb MovingEmitterBox(Aabb emitterOrigins, Aabb offsets, bool turns, Quaternion frame, float inheritedTravel, float atLeast = 0)
     {
         if (emitterOrigins.IsEmpty || offsets.IsEmpty) return Aabb.Empty;
         Vector3 lo, hi;
         var corners = Enumerable.Range(0, 8).Select(k => new Vector3((k & 1) == 0 ? offsets.Min.X : offsets.Max.X, (k & 2) == 0 ? offsets.Min.Y : offsets.Max.Y, (k & 4) == 0 ? offsets.Min.Z : offsets.Max.Z)).ToList();
         if (turns)
         {
-            float rr = corners.Max(c => c.Length());
+            float rr = Math.Max(corners.Max(c => c.Length()), atLeast);
             lo = new Vector3(-rr); hi = new Vector3(rr);
         }
         else

@@ -11,7 +11,7 @@ namespace SkyWright.Engine;
 //  * the drawn particles are then above the plane P = the lowest surface over the footprint, so their horizontal distance from the
 //    emitter is bounded by the drag-free projectile range from the emitter's bottom down to P, (v/g) sqrt(v^2 + 2 g h), capped by v T
 //    (ParticleMotionReach.ProjectileRange), with g the WEAKER pull (x 1.0, the smallest strength key: a weaker pull throws farther).
-// Applied only with no other acceleration on the system (an isotropic push would change the range law) and with no surface above the
+// Applied only with no other acceleration on the system (an isotropic push would change the range law), no drag (S8-6d) and with no surface above the
 // emitter's bottom inside the footprint. The footprint is sampled on a grid (step stated in the label): a hole narrower than one step
 // is not seen (limit).
 
@@ -43,6 +43,10 @@ public static class SupportPlane
     public static SupportPlaneResult Apply(Aabb region, Aabb emitter, SettledFold fold, IReadOnlyList<DropSupport> supports, int gridCells = 48)
     {
         if (fold.AIso > 0) return new(null, null, "an isotropic acceleration (turbulence or a spherical force) acts: the range law does not hold");
+        // S8-6d: nor beside a drag. The range law is a drag-free fall's: a drag along the fall keeps a particle above the plane
+        // longer than that fall takes (its sideways speed then carries it past the range), and a drag on an axis the placement tilts
+        // bends the fall itself sideways (210 u from an emitter whose range is 0 in the case S8-6d support)
+        if (fold.Drag) return new(null, null, "a drag acts on the particles: the range law does not hold");
         if (!(fold.GClimb > 0)) return new(null, null, "the weaker gravity is zero: no range bound");
         if (region.IsEmpty || emitter.IsEmpty) return new(null, null, "empty region");
         float step = MathF.Max(4f, MathF.Max(region.Max.X - region.Min.X, region.Max.Y - region.Min.Y) / gridCells);

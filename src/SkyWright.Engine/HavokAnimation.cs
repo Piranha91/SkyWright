@@ -24,11 +24,30 @@ public readonly record struct HavokTrackSample(Vector3 Translation, Quaternion R
 /// translation change and the largest rotation angle (radians) and scale change, from the B-spline control hull.</summary>
 public readonly record struct HavokTrackBound(float Translation, float Angle, float Scale);
 
-/// <summary>Status <c>decoded</c> or <c>refused</c> (Reason names the unsupported part).</summary>
+/// <summary>A clip track's unusable data, found where the clip is decoded: the channel (Translation, Rotation, Scale), the frames
+/// it affects, and what is wrong in plain words. The reader that knows the track's bone words the sentence.</summary>
+public sealed record HavokTrackFault(int Track, string Channel, int FirstFrame, int LastFrame, string Fault)
+{
+    string Frames => FirstFrame == LastFrame ? $"frame {FirstFrame}" : $"frames {FirstFrame} to {LastFrame}";
+    /// <summary>The refusal without the bone's name (track numbered from 0, as the clip stores it).</summary>
+    public string Reason => $"{Channel} of track {Track} ({Frames}) {Fault}";
+    /// <summary>The refusal naming the node the track drives and the clip file.</summary>
+    public string Sentence(string clip, string node) =>
+        $"{Channel} of node '{node}' in clip '{clip}' ({Frames}) {Fault}, so SkyWright cannot tell where the node moves; fix or re-export the clip";
+}
+
+/// <summary>Status <c>decoded</c> or <c>refused</c> (Reason names the unsupported part; Fault the unusable track data, if that
+/// is why).</summary>
 public sealed class HavokClip
 {
     public string Status { get; init; } = "refused";
     public string? Reason { get; init; }
+    public HavokTrackFault? Fault { get; init; }
+    /// <summary>The whole clip's unusable data in plain words, when it is no one track's (a frame duration of 0).</summary>
+    public string? ClipFault { get; init; }
+    /// <summary>The refusal naming the clip file, for a <see cref="ClipFault"/>.</summary>
+    public string ClipSentence(string clip) =>
+        $"Clip '{clip}' {ClipFault}, so SkyWright cannot tell where its nodes move; fix or re-export the clip";
     public float Duration { get; init; }
     public float FrameDuration { get; init; }
     public int Frames { get; init; }
@@ -129,6 +148,89 @@ public sealed class HavokClip
         return (float)(2 * Math.Atan2(Math.Sqrt(x * x + y * y + z * z), Math.Abs(w)));
     }
 
+    /// <summary>How far two Havok scale values may be apart and still be one scale: 1e-5 of the larger of the two, on each axis.
+    /// A float-rounding allowance, not a measured threshold: exported clips repeat one scale to within a few float steps (the
+    /// largest such difference counted in the vanilla game's graph meshes on 2026-12-11 is 2.5e-6 of the value; the smallest
+    /// real one is 4.4e-3). It can never move a placed part: a Havok bone's scale is not applied to placement at all
+    /// (HavokBonePose), so this number only decides between refusing a mesh and placing it.</summary>
+    internal const double ScaleRounding = 1e-5;
+
+    /// <summary>IS THIS HAVOK SCALE THE SAME: the one test, for one axis, behind <see cref="ScaleChange"/> and
+    /// <see cref="BlendScaleChange"/>. Two values at most <see cref="ScaleRounding"/> in size are the same (nothing is relative
+    /// to zero); a value that is not a number is the same as nothing.</summary>
+    internal static bool SameScale(float a, float b)
+    {
+        double m = Math.Max(Math.Abs((double)a), Math.Abs((double)b));
+        return m <= ScaleRounding || Math.Abs((double)a - b) <= ScaleRounding * m;
+    }
+
+    /// <summary>A BONE SCALE THAT CHANGES WHILE THE CLIP PLAYS: the one owner of the test and of its sentence. The frames of the
+    /// first scale value of a track (a block's constant or a spline's control point) that is not the track's first value on some
+    /// axis (<see cref="SameScale"/>); null when the track's scale is one value through the whole clip. The game was measured with
+    /// constant bone scales only (HavokBonePose); what it does with one that changes has not been checked, so a clip that has one
+    /// is refused by the reader, with no placement and no bound. A spline whose control points are all equal is constant,
+    /// whatever its degree.</summary>
+    internal (int First, int Last)? ScaleChange(int track)
+    {
+        Vector4? first = null;
+        bool Differs(Vector4 v) { first ??= v; var f = first.Value; return !SameScale(v.X, f.X) || !SameScale(v.Y, f.Y) || !SameScale(v.Z, f.Z); }
+        for (int b = 0; b < Data.Length; b++)
+        {
+            var ch = Data[b][track].Scale; int f0 = b * FramesPerBlock;
+            if (!ch.IsSpline)
+            {
+                if (Differs(ch.Constant)) return (f0, f0 + FramesPerBlock);
+                continue;
+            }
+            for (int i = 0; i < ch.Cps.Length; i++)
+                if (Differs(ch.Cps[i])) { var (a, z) = ch.ControlFrames(i); return (f0 + a, f0 + z); }
+        }
+        return null;
+    }
+
+    // what both refusals say after naming their case
+    const string ScaleChangeUnchecked = "and what Skyrim does with a bone's size that changes during an animation has not been checked in game, "
+                                      + "so SkyWright cannot tell where the parts on that bone go; check the object in game, or ";
+
+    /// <summary>The refusal for <see cref="ScaleChange"/>, naming the clip file and the bone.</summary>
+    internal static string ScaleChangeSentence(string clip, string bone, (int First, int Last) frames) =>
+        $"The animation '{clip}' changes the size of bone '{bone}' while it plays ({(frames.First == frames.Last ? $"frame {frames.First}" : $"frames {frames.First} to {frames.Last}")}), "
+        + ScaleChangeUnchecked + "re-export the animation with that bone's scale constant";
+
+    /// <summary>The scale a track holds through the clip where <see cref="ScaleChange"/> is null: its first value.</summary>
+    internal Vector3 ConstantScale(int track)
+    {
+        if (Data.Length == 0) return Vector3.One;
+        var ch = Data[0][track].Scale;
+        var v = ch.IsSpline ? (ch.Cps.Length > 0 ? ch.Cps[0] : new Vector4(1)) : ch.Constant;
+        return new Vector3(v.X, v.Y, v.Z);
+    }
+
+    /// <summary>THE SAME CHANGE, MADE BY A BLEND: sources a behaviour graph can blend (clips, by file; the skeleton's reference
+    /// pose, a null <c>Clip</c>) that hold one bone at different constant scales change its scale while the blend plays, which the
+    /// game was not measured with either. The refusal sentence when, on some axis, the smallest and the largest of the scales
+    /// <paramref name="held"/> are not the same (<see cref="SameScale"/>), naming the two sources that hold them; null when the
+    /// bone has one scale in every source.</summary>
+    internal static string? BlendScaleChange(string bone, IReadOnlyList<(string? Clip, Vector3 Scale)> held)
+    {
+        static string Name(string? clip) => clip is null ? "the skeleton's reference pose" : $"animation '{clip}'";
+        for (int axis = 0; axis < 3; axis++)
+        {
+            int lo = 0, hi = 0;
+            for (int i = 1; i < held.Count; i++)
+            {
+                if (held[i].Scale[axis] < held[lo].Scale[axis]) lo = i;
+                if (held[i].Scale[axis] > held[hi].Scale[axis]) hi = i;
+            }
+            float a = held[lo].Scale[axis], b = held[hi].Scale[axis];
+            if (held.Count < 2 || SameScale(a, b)) continue;
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"The behaviour graph can blend {Name(held[lo].Clip)} with {Name(held[hi].Clip)}, which hold bone '{bone}' at different sizes ({a:R} and {b:R}), ")
+                + ScaleChangeUnchecked + "give that bone the same scale in both";
+        }
+        return null;
+    }
+
     /// <summary>Knot times (seconds) of every spline track, the times a sampler must include.</summary>
     public IReadOnlyList<float> KnotTimes()
     {
@@ -156,6 +258,11 @@ sealed class HavokChannel
 
     public bool IsSpline => Knots is not null;
 
+    /// <summary>The block-local frames control point <paramref name="i"/> of a spline affects: knots i to i + degree + 1 (clamped
+    /// to the knot array).</summary>
+    public (int First, int Last) ControlFrames(int i) =>
+        (Knots![Math.Min(i, Knots.Length - 1)], Knots[Math.Min(i + Degree + 1, Knots.Length - 1)]);
+
     int Span(float u)
     {
         int n = Cps.Length - 1, k = Degree;
@@ -165,7 +272,11 @@ sealed class HavokChannel
 
     Vector4 DeBoor(float u)
     {
-        int k = Span(u), p = Degree;
+        // Evaluate inside the knot domain: the decoder admits a domain up to 2 float steps short of the frame reached, rounding of the
+        // duration, so the pose at the domain's end IS the last pose, and every value stays in the control hull Bound certifies.
+        int p = Degree;
+        u = MathF.Max(Knots![p], MathF.Min(u, Knots[Cps.Length]));
+        int k = Span(u);
         var d = new Vector4[p + 1];
         for (int j = 0; j <= p; j++) d[j] = Cps[j + k - p];
         for (int r = 1; r <= p; r++)
@@ -365,6 +476,16 @@ public static class HavokAnimation
             }
             if (map.Count == 0) map = Enumerable.Range(0, tracks).ToList();
             if (map.Count != tracks) return Refuse($"binding maps {map.Count} tracks, the clip has {tracks}");
+            if (!(NifMotionKeys.Finite(duration, frameDuration) && duration >= 0 && frameDuration >= 0))
+                return Refuse($"the clip's duration ({duration}) or frame duration ({frameDuration}) is not a usable number");
+            if (numFrames > 1 && frameDuration == 0)
+            {
+                // every time would sample frame 0 (Locate), so a clip whose frames move would read as standing still
+                string still = $"has {numFrames} frames and a frame duration of 0 seconds";
+                return new HavokClip { Status = "refused", Reason = "the clip " + still, ClipFault = still, TransformTracks = tracks, TrackToBone = map };
+            }
+            if (TrackFault(blocks, maxFpb - 1, frameDuration > 0 ? duration / frameDuration : 0) is { } fault)
+                return new HavokClip { Status = "refused", Reason = fault.Reason, Fault = fault, TransformTracks = tracks, TrackToBone = map };
             return new HavokClip
             {
                 Status = "decoded", Duration = duration, FrameDuration = frameDuration, Frames = numFrames, Blocks = numBlocks,
@@ -373,6 +494,66 @@ public static class HavokAnimation
             };
         }
         catch (HavokFormatException ex) { return Refuse(ex.Message); }
+    }
+
+    /// <summary>The first decoded track value the sampler and the bound cannot use: spline knots that go backwards (the B-spline
+    /// is then not a blend of its control points, so the control hull bounds nothing), or a control point or static value that is
+    /// not a finite number. Checked after dequantisation, on the values Sample and Bound read. Frames are the clip's (block b starts
+    /// at frame b x framesPerBlock); a control point i affects the frames of knots i to i + degree + 1.
+    /// Also refused: a spline of degree p over fewer than p + 1 control points, and a spline whose knot domain (knots[p] to
+    /// knots[n + 1], n + 1 control points) does not hold every frame the sampler reaches in its block, where De Boor would
+    /// extrapolate and neither bound holds. The sampler reaches, as <see cref="HavokClip"/>'s Locate does, frames 0 to framesPerBlock
+    /// of every block before the one holding the clip's last frame (<paramref name="lastFrame"/>, duration / frame duration), and
+    /// 0 to the last frame's local frame in that block; later blocks are never reached. A knot domain may end up to 2 float steps
+    /// of <paramref name="lastFrame"/> short of it (the allowance below): under 0.00025 frame below 2,048 frames, so a domain
+    /// 0.0005 frame short is refused below 2,048 frames and admitted from 2,048 on. The sampler clamps to the domain, so an
+    /// admitted sliver is posed at the domain's end and every sampled pose stays inside the bound either way; how the game treats
+    /// a real gap that small is not measured.</summary>
+    static HavokTrackFault? TrackFault(HavokSplineTrack[][] blocks, int framesPerBlock, float lastFrame)
+    {
+        // Allowance in float steps, not frames: duration / frame duration, two single-precision roundings from the whole frame
+        // count N, reads at most 1 step above N (every rate and exporter formula checked up to 65,535 frames); 1 step of margin.
+        float covered = lastFrame;
+        for (int s = 0; s < 2; s++) covered = MathF.BitDecrement(covered);
+        int lastBlock = framesPerBlock > 0 ? Math.Min((int)(lastFrame / framesPerBlock), blocks.Length - 1) : 0;
+        for (int b = 0; b < blocks.Length; b++)
+            for (int k = 0; k < blocks[b].Length; k++)
+            {
+                var tr = blocks[b][k];
+                int f0 = b * framesPerBlock;
+                float reach = b < lastBlock ? framesPerBlock : lastFrame - b * framesPerBlock;
+                float need = b < lastBlock ? framesPerBlock : covered - b * framesPerBlock;
+                foreach (var (name, ch) in new[] { ("Translation", tr.Position), ("Rotation", tr.Rotation), ("Scale", tr.Scale) })
+                {
+                    if (ch.Knots is { } kn)
+                    {
+                        if (ch.Degree >= ch.Cps.Length)
+                            return new(k, name, f0 + kn[0], f0 + kn[^1], $"has a spline of degree {ch.Degree} over only {ch.Cps.Length} control points");
+                        int j = NifMotionKeys.FirstEarlier(kn, x => x);
+                        if (j > 0) return new(k, name, f0 + kn[j], f0 + kn[j], $"has a spline knot earlier than the knot before it (frame {f0 + kn[j - 1]})");
+                        int d0 = kn[ch.Degree], d1 = kn[ch.Cps.Length];
+                        if (b <= lastBlock && (d0 > 0 || d1 < need))
+                        {
+                            // the frames named run to the nearest whole frame reached: the clip's own last frame, not one past it; when
+                            // that is the last knot's frame the range shows no gap, so the frame the duration reaches is named too
+                            // (shortest round-trip digits, which always differ from the whole frame)
+                            int last = f0 + (int)MathF.Round(reach, MidpointRounding.AwayFromZero);
+                            string past = d1 < reach && last == f0 + d1
+                                ? $", short of frame {(f0 + reach).ToString("R", System.Globalization.CultureInfo.InvariantCulture)} that the clip's duration reaches" : "";
+                            return new(k, name, f0, last, $"has spline knots that cover only frames {f0 + d0} to {f0 + d1}{past}");
+                        }
+                        for (int i = 0; i < ch.Cps.Length; i++)
+                            if (!NifMotionKeys.Finite(ch.Cps[i].X, ch.Cps[i].Y, ch.Cps[i].Z, ch.Cps[i].W))
+                            {
+                                var (first, last) = ch.ControlFrames(i);
+                                return new(k, name, f0 + first, f0 + last, "is not a finite number");
+                            }
+                    }
+                    else if (!NifMotionKeys.Finite(ch.Constant.X, ch.Constant.Y, ch.Constant.Z, ch.Constant.W))
+                        return new(k, name, f0, f0 + framesPerBlock, "is not a finite number");
+                }
+            }
+        return null;
     }
 
     /// <summary>Read the skeleton file named by a character's rigName.</summary>

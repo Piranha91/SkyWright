@@ -111,16 +111,21 @@ static partial class MotionProof
                     if (region.Status != "built" || region.Reason is not null || region.Geometry != fixture.Geometry
                         || region.Solid != fixture.Solid || region.Animations.Count != 1 || region.Animations[0] != expectedAnimation
                         || !TopologyFloat(region.Animations[0].Start, 0f) || !TopologyFloat(region.Animations[0].End, 1f)
-                        || region.Samples.Count < 2 || region.Samples.Count > 64 || !TopologyShared(region)
-                        || !TopologyFloat(region.Samples[0].Time, 0f) || !TopologyFloat(region.Samples[^1].Time, 1f)
+                        || region.Samples.Count < 3 || region.Samples.Count > 65 || !TopologyShared(region)
+                        || !TopologyFloat(region.Samples[0].Time, 0f) || !TopologyFloat(region.Samples[^2].Time, 1f)
+                        || !TopologyFloat(region.Samples[^1].Time, 0f)
+                        || !TopologyDouble(region.Samples[^2].Delta, 0.0)
                         || !TopologyDouble(region.Samples[^1].Delta, 0.0)
                         || !TopologyDouble(region.MaxDelta, region.Samples.Max(s => s.Delta))) return false;
-                    if (coarse && (region.Samples.Count != 2 || !region.Converged || region.Samples[0].Delta <= 0)) return false;
+                    if (coarse && (region.Samples.Count != 3 || !region.Converged || region.Samples[0].Delta <= 0)) return false;
                     for (int i = 0; i < region.Samples.Count; i++)
                     {
                         var sample = region.Samples[i];
-                        if (sample.AnimationId != "seq:Open" || !double.IsFinite(sample.Delta) || sample.Delta < 0
-                            || (i > 0 && sample.Time <= region.Samples[i - 1].Time)
+                        bool rest = i == region.Samples.Count - 1;
+                        if (sample.AnimationId != (rest ? "stored" : "seq:Open") || !double.IsFinite(sample.Delta) || sample.Delta < 0
+                            || sample.Origin != (rest ? "rest" : null)
+                            || sample.Label != (rest ? SweptGeometry.SequenceRestLabel : null)
+                            || (!rest && i > 0 && sample.Time <= region.Samples[i - 1].Time)
                             || sample.Soup.Vertices.Length != fixture.Vertices || sample.Soup.Indices.Length != fixture.Indices
                             || sample.Soup.TriangleMaterials is not null || sample.Soup.TriangleRadii is not null
                             || sample.Tags is null || sample.Tags.Length != fixture.Indices / 3

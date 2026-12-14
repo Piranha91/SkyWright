@@ -254,6 +254,16 @@ static class MotionReview
                 },
             }, ContactNotes.Options, ("pairFrame", ContactNotes.Frame(restFrame)));
         }
+        // A clock product is only a render clearance test against a static
+        // partner. It cannot stand in for a pose, a volume or a paired sweep.
+        bool clockOnly = cache.Options.Mode == "swept" && !volume && g == VolumeGeometry.Render &&
+            ((refA && ma.Motion.HasRenderClockBound && mb.Status == "static")
+             || (refB && mb.Motion.HasRenderClockBound && ma.Status == "static"));
+        if (clockOnly)
+        {
+            movA = refA; movB = refB;
+            refA = refB = false;
+        }
         if (!movA && !movB)
             return refA ? Refuse("A", ma.Reason ?? "refused") : Refuse("B", mb.Reason ?? "refused");
         if (movA && movB)
@@ -331,14 +341,14 @@ static class MotionReview
             return ContactNotes.Attach(new { geometry = gname, result = s, motion }, ContactNotes.Options, ("pairFrame", ContactNotes.Frame(po)), ("visibility", poseVisibility));
         }
         // lane M: a member with a mechanism beyond clips (blend, blender, reference pose, hinge, book) is decided by the shared loop
-        if (!MemberMotion.IsClipOnly(mBytes, mModel, cache.Read))
+        if (!clockOnly && !MemberMotion.IsClipOnly(mBytes, mModel, cache.Read))
             return Decided(cache, g, gname, member, movA, mForm, mBytes, mPose, mModel, oForm, oBytes, oPose, other, volume, alpha);
         var region = cache.Region(mForm, mBytes, g);
         if (region.Status != "built" && (region.Reason ?? "").EndsWith("no_solid_collision", StringComparison.Ordinal))
             return new { geometry = gname, status = "refused", reason = $"{member}: no_solid_collision" };   // not a pose question
-        if (region.Status != "built") return Refuse(member, region.Reason ?? "swept region refused");
+        if (!clockOnly && region.Status != "built") return Refuse(member, region.Reason ?? "swept region refused");
         // lane 3b: a pair whose world placement collapses a triangle is measured in the static member's frame (PairFrame)
-        var so = PairFrame.Origin(region.Samples[0].Soup, mPose.Pos, mPose.Rot, mPose.Scale, other.Soup, oPose.Pos, oPose.Rot, oPose.Scale);
+        var so = clockOnly ? oPose.Pos : PairFrame.Origin(region.Samples[0].Soup, mPose.Pos, mPose.Rot, mPose.Scale, other.Soup, oPose.Pos, oPose.Rot, oPose.Scale);
         var partner = SpatialOverlap.TransformSoup(other.Soup, PairFrame.Shift(oPose.Pos, so), oPose.Rot, oPose.Scale);
         var placed = SweptGeometry.Place(region, PairFrame.Shift(mPose.Pos, so), mPose.Rot, mPose.Scale);
         bool partnerSolid = MeshVolume.Solid(partner).Status == "solid";
@@ -364,7 +374,9 @@ static class MotionReview
             {
                 mode = "swept", policy = Policy, solidPolicy = SolidPolicy(true), member, animations = region.Animations.Select(a => a.Id).ToArray(), label = Labels(region.Animations),
                 decision = d.Decision, reason = d.Reason, delta = d.Decision == "cannot_tell" ? d.Width : placed.MaxDelta, converged = d.Converged,
-                time = d.Time, witnessAnimation = d.AnimationId, crossingLower = d.WitnessCrossingLower, volumeLower = d.WitnessVolumeLower,
+                // witnessLabel: the witness sample's own label, as the member-decision record writes it; for a contact found only
+                // at a direct controller's stored pose it says the pose is not established (review RB5b-2; chunk B5c-1)
+                time = d.Time, witnessAnimation = d.AnimationId, witnessLabel = d.Label, crossingLower = d.WitnessCrossingLower, volumeLower = d.WitnessVolumeLower,
                 crossingByTags = d.WitnessCrossingByTags,
                 samples = placed.Samples.Count, partnerSolid,
                 volume = v is null ? null : new { v.Status, v.Reason, intersection = v.WithPartner, v.Converged },

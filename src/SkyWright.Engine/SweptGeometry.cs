@@ -27,17 +27,34 @@ public sealed record MotionOptions(double DeltaTarget = 0.5, int SampleBudget = 
 /// <summary>One sample: the posed soup at Time and the certified bound Delta on how far any point of it moves before the
 /// next sample of the same animation. Index and tag arrays may be shared across samples; clone them before mutation.
 /// Origin (MemberMotion): <c>rest</c>, <c>blend</c>, <c>swing</c> or <c>reference</c>; null for a clip sample, so a clip-only
-/// region writes exactly what it wrote before.</summary>
+/// region writes exactly what it wrote before. Label, when set, is the witness label of this sample in place of its animation's
+/// (the stored pose of a direct controller's region: <see cref="SweptGeometry.ControllerRestLabel"/>). Triangles, when set,
+/// says the sample holds only its own source's part and the parts nothing moves (<see cref="SweptGeometry.OwnParts"/>),
+/// and which of the whole mesh's triangles those are (MotionPoseSoup.Triangles). Its vertices are the whole pose's all the
+/// same, so a box of the vertices is as wide as it ever was.</summary>
 public sealed record SweptSample(string AnimationId, float Time, TriangleSoup Soup, string[]? Tags, double Delta,
-                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Origin = null);
+                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Origin = null,
+                                 [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Label = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HeldTriangles? Triangles { get; init; }
+}
 
 /// <summary>Per-sample placed bounds and scaled deltas of a sweep, in Build's sample order (<see cref="SweptGeometry.PlacedSampleBounds"/>).</summary>
 public sealed record SweptBounds(string Status, string? Reason, IReadOnlyList<(Aabb Bounds, double Delta)> Samples);
 
 /// <summary>Status <c>built</c>, <c>refused</c> or <c>unknown</c>. Converged is false when the sample budget ran out
-/// before every Delta met the target; MaxDelta is then the width a decision inherits.</summary>
+/// before every Delta met the target; MaxDelta is then the width a decision inherits. SolidUnknown, when set, is the sentence
+/// saying why the region's solidity cannot be told from its samples (<see cref="SweptGeometry.SolidUnknown"/>); Solid is then
+/// false, and no never and no volume may rest on it.</summary>
 public sealed record SweptRegion(string Status, string? Reason, VolumeGeometry Geometry, IReadOnlyList<MotionAnimation> Animations,
-                                 IReadOnlyList<SweptSample> Samples, double MaxDelta, bool Converged, bool Solid);
+                                 IReadOnlyList<SweptSample> Samples, double MaxDelta, bool Converged, bool Solid)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SolidUnknown { get; init; }
+    // No samples, no time and no volume are implied by a clearance-only box.
+    internal Aabb? ClockBox { get; init; }
+}
 
 /// <summary>Decision <c>witness</c>, <c>never</c>, <c>cannot_tell</c> or <c>refused</c>. A witness names the animation, the
 /// time and the label (animation, cycle, base record type, trigger); Width is the delta a cannot_tell leaves.</summary>
@@ -57,21 +74,129 @@ public sealed class SweptVolumeRun
     public int ThreadsUsed { get; internal set; }
 }
 
-/// <summary>[inner, outer] volume of the swept region and, with a partner solid, of its intersection with the partner.</summary>
+/// <summary>[inner, outer] volume of the swept region and, with a partner solid, of its intersection with the partner. Status
+/// <c>measured</c>, <c>refused</c>, or <c>cannot_tell</c> with the sentence when the region's solidity cannot be told
+/// (<see cref="SweptRegion.SolidUnknown"/>): no interval is given.</summary>
 public sealed record SweptVolume(string Status, string? Reason, VolumeInterval? Swept, VolumeInterval? WithPartner, bool Converged);
 
 public static partial class SweptGeometry
 {
-    public const string PolicyVersion = "swept_sampled_certified_v1";
+    // swept_sampled_certified_v2 (2026-12-11): NIF quaternion key deltas read the angle in double precision.
+    // swept_sampled_certified_v3 (2026-12-11): a sampled interval ending at two NIF quaternion keys at one time is bounded by its
+    // departure from its first pose, not by the summed path through the jump (nif_motion_v3).
+    // swept_sampled_certified_v4 (2026-12-11): the containment step probes one vertex per connected piece of each member, not one
+    // vertex per soup (a buried piece listed after an outside one read as outside); index components that share a vertex position
+    // at the probed pose count as one piece.
+    // swept_sampled_certified_v5 (2026-12-11): a clip whose Havok scale differs by axis is refused (nif_motion_v4).
+    // swept_sampled_certified_v6 (2026-12-11): Havok splines are evaluated inside their knot domain only (nif_motion_v5).
+    // swept_sampled_certified_v7 to v9 (2026-12-11): a sample of a skeleton's reference pose, then drawn by the X number of the
+    // bone's scale, carried a margin for a scale that differs by axis (v7, v9) and was a bound only, never a witness (v8).
+    // Replaced by v10; the code is gone.
+    // swept_sampled_certified_v10 (2026-12-11): a bone a behaviour graph drives keeps the NIF node's own scale; the scale a clip or
+    // a skeleton's reference pose stores on it is not applied (nif_motion_v9, measured in game). A clip scaled by axis is sampled,
+    // not refused (v5), and a reference-pose sample is an exact pose again: no bound for a scale by axis, a witness where it
+    // crosses, inner volume where it is solid.
+    // swept_sampled_certified_v11 (2026-12-11): a clip whose scale on a bone changes while it plays, and a graph-driven bone whose
+    // NIF node has its own scale other than 1, are refused (nif_motion_v10).
+    // swept_sampled_certified_v12 (2026-12-11): a node scale within float rounding of 1 is not refused (nif_motion_v11).
+    // swept_sampled_certified_v13 (2026-12-11): Havok scales within 1e-5 of each other are one scale, and a graph that can blend
+    // sources holding one bone at different scales is refused (nif_motion_v12).
+    // swept_sampled_certified_v14 (2026-12-12): direct controllers that overlap and share one clock are one source, sampled
+    // together (nif_motion_v13).
+    // swept_sampled_certified_v15 (2026-12-12): direct controllers that overlap and run on different clocks are refused
+    // (nif_motion_v14).
+    // swept_sampled_certified_v16 (2026-12-12): one clock also means one time base and one "compute scaled time" flag
+    // (nif_motion_v15).
+    // swept_sampled_certified_v17 (2026-12-12): a region with a direct controller also holds the pose the file stores, as one
+    // isolated rest sample (id "stored", origin rest, delta 0) after the key-time samples: whether such a controller shows the
+    // stored pose before its first key is not established in game (review RS8-1-3; chunk S8-4).
+    // swept_sampled_certified_v18 (2026-12-12): a node named like a merged direct source no longer takes its place, and two
+    // direct controllers on one node name are refused (nif_motion_v16).
+    // swept_sampled_certified_v19 (2026-12-12): reads nif_motion_v17 (controllers on one clock are posed together mesh-wide);
+    // and a region whose parts are swept apart on different clocks, with a part that is open on its own, reads "solidity
+    // cannot be told": Contact, ContactVisible and ContactBoth answer cannot_tell where they answered never, and Volume gives
+    // no interval where it gave one (Codex batch 5, C45; chunk B5-2).
+    // swept_sampled_certified_v20 (2026-12-12): the stored pose of a direct controller's region is left out of the volume's
+    // inner bound (it stays in the outer one), so a lower bound no longer counts a pose that may never occur; and a visible
+    // witness at that pose carries its label (Codex batch 5, C42; chunk B5-3).
+    // swept_sampled_certified_v21 (2026-12-12): a witness the anchor check, the box check or the two-member check finds at the
+    // stored pose of a direct controller's region says in its reason that the pose is not established (review RB5-5; chunk
+    // B5b-1). contactprobe's anchor, box and two-member policy strings all hold this one.
+    // swept_sampled_certified_v22 (2026-12-12): the "solidity cannot be told" rule counts every source swept apart whose
+    // parts differ, NIF sequences as well as direct controllers (SweptApart), so a shape split between a sequence and a
+    // direct controller, or between two sequences, answers cannot_tell where it answered never (review RB5-2; chunk B5b-3).
+    // swept_sampled_certified_v23 (2026-12-12): sources swept apart whose parts are each closed, but whose mixed pose (one
+    // source at its start, the others' parts where the file stores them) is not a valid solid, also read "solidity cannot be
+    // told" (MixedSentence), so they answer cannot_tell where they answered never (review RB5-3; chunk B5b-4, the interim).
+    // swept_sampled_certified_v24 (2026-12-12): where the sources swept apart are all direct controllers, a source's samples
+    // hold its own part and the parts nothing moves; the other sources' parts are in their own samples and in the stored
+    // pose (OwnParts). So a contact with another controller's part where the file stores it is the labelled rest witness,
+    // not a pose of this animation; the volume's inner bound no longer counts it; and the mixed-pose rule of v23 reads the
+    // samples as they now are, so two closed parts, one stored inside the other, are solid again (reviews RB5-3 and RB5-4;
+    // chunk B5b-5).
+    // swept_sampled_certified_v25 (2026-12-12): no answer of the engine changes; contactprobe's record of a moving member
+    // against a still one (MotionReview, whose policy holds this string) now carries the witness's label, so a contact found
+    // only at a direct controller's stored pose no longer reads as a plain certain contact; a stored record without the
+    // field is not to be reused (review RB5b-2; chunk B5c-1).
+    // swept_sampled_certified_v26 (2026-12-12): in Contact's containment step a pose that is not a valid solid, with the
+    // partner in its box, is unclear instead of "outside" (ParityUnreadable): two closed parts that overlap where the file
+    // stores them, with the partner inside both, answer cannot_tell where they answered never (review RB5b5-1; chunk B5d-1).
+    // swept_sampled_certified_v27 (2026-12-12): a held pose the two-member check is given (HeldSoups) holds its source's own
+    // part where the region's samples do (OwnParts), so ContactBoth no longer names a witness "rests at its held pose" from
+    // another controller's part where the file stores it; that contact is found at the region's stored sample and answers
+    // cannot_tell (review RB5b5-4; chunk B5d-2). contactprobe's two-member policy string holds this one.
+    // swept_sampled_certified_v28 (2026-12-12): "never read as a solid" (the render geometry of a mesh with a drawn shape
+    // that is not opaque) is asked of the mesh (NeverSolid), not of the first sample's tags, so such a mesh's direct
+    // controllers swept apart also hold their own part only (OwnParts no longer leaves it out): a contact with another
+    // controller's part where the file stores it is the labelled rest witness there too (review RB5b5-3; chunk B5d-3).
+    // swept_sampled_certified_v29 (2026-12-12): with a sequence beside a direct controller among the sources swept apart,
+    // a sequence's samples leave out the shapes a direct controller moves (they are in that controller's samples and in the
+    // stored pose), so a contact with a direct controller's part where the file stores it is the labelled rest witness, not a
+    // pose of the sequence, and the volume's inner bound no longer counts it. A sequence's own part stays in the other
+    // sources' samples: what its stored pose means in game is not established (review RB5b5-2; chunk B5d-4).
+    // swept_sampled_certified_v30 (2026-12-12): ContactVisible asks the containment step of its one owner (PoseHolds), as
+    // Contact and the member predicate do, so a pose that is not a valid solid with the partner in its box is unclear there
+    // too and is measured: it answered never for a partner inside two closed parts that overlap where the file stores
+    // them, and now answers by the visible crossing at that pose (review RB5d-1; chunk B5e-4).
+    // swept_sampled_certified_v31 (2026-12-12): a region whose first sample is closed all round yet not a valid solid (closed
+    // parts that cut each other) is no longer read as a plain surface: its solidity cannot be told (Solidity, CutSentence),
+    // so Contact, ContactVisible, ContactBoth and Volume answer cannot_tell where the partner's box meets the box of its
+    // poses; they answered never (Volume: a measured [0, upper]) for a partner buried in the closed parts (review RB5d-5;
+    // chunk B5f-1).
+    // swept_sampled_certified_v32 (2026-12-12): in the containment step a pose that is not a valid solid is asked piece by
+    // piece (ParityUnreadable): unclear only when a probe of the partner lies inside a piece that is a valid solid alone, or
+    // in the box of a piece that is not one. v26 to v31 answered cannot_tell (ContactVisible: no visible crossing at the
+    // samples) for every partner in such a pose's box; a partner outside every part answers never again (reviews RB5d-3 and
+    // RB5d-4; chunk B5f-2).
+    // v33: distinguish unresolved containment and unconfirmed stored poses in cannot_tell reasons.
+    // v34: independent clock bounds can exclude a render partner.
+    // v35: clarify containment and uncertain stored poses.
+    // v36: independent clock boxes include raw and normalized skin weights.
+    // v37: decide containment per drawn piece on both sides of a contact.
+    // v38: reject invalid skin weights in independent clock bounds.
+    // v39: explain per-piece contact uncertainty by cause.
+    // v40: test opacity on each piece on both sides of contact.
+    // v41: apply unkeyed interpolator values outside behaviour graphs.
+    // v42: use measured load poses on doors and label other possible rest poses.
+    // v43: exclude the one-frame file pose of running loops.
+    // v44: keep containment in closed pieces with cut-out faces.
+    // v45: keep door parts that either load state leaves unwritten.
+    // v46: limit the door load rule to a clamped Open and Close pair.
+    // v47: refuse duplicate animation names in meshes without a graph.
+    // v48: cover raw skin sums about points throughout the mesh.
+    public const string PolicyVersion = "swept_sampled_certified_v48";
 
-    // One first-sample template per Build. Array consumers must clone before mutation.
+    // One first-sample template per Build, and one more per source whose samples hold its own part only (OwnParts: the
+    // first sample of each such triangle list, MaxOwn at most). Array consumers must clone before mutation.
     internal sealed class SampleTopology
     {
+        const int MaxOwn = 16;
         bool initialized;
         int[]? indices;
         string[]? tags;
+        readonly List<(int[] Indices, string[]? Tags)> own = new();
 
-        internal (TriangleSoup Soup, string[]? Tags) Share(TriangleSoup soup, string[]? sampleTags)
+        internal (TriangleSoup Soup, string[]? Tags) Share(TriangleSoup soup, string[]? sampleTags, bool ownPart = false)
         {
             if (!initialized)
             {
@@ -86,6 +211,13 @@ public static partial class SweptGeometry
             if (tags is not null && sampleTags is not null
                 && !ReferenceEquals(sampleTags, tags) && sampleTags.AsSpan().SequenceEqual(tags))
                 sampleTags = tags;
+            if (!ownPart || soup.Indices is not { } mine || ReferenceEquals(mine, indices)) return (soup, sampleTags);
+            // a source's own part: its samples share the arrays of the first one that held that triangle list
+            foreach (var (i, t) in own)
+                if (i.AsSpan().SequenceEqual(mine))
+                    return (soup with { Indices = i },
+                            t is not null && sampleTags is not null && sampleTags.AsSpan().SequenceEqual(t) ? t : sampleTags);
+            if (own.Count < MaxOwn) own.Add((mine, sampleTags));
             return (soup, sampleTags);
         }
     }
@@ -170,19 +302,142 @@ public static partial class SweptGeometry
                                     CancellationToken cancellationToken = default)
     {
         options ??= new MotionOptions();
-        SweptRegion Refuse(string why) => new("refused", why, geometry, model.Animations, Array.Empty<SweptSample>(), 0, false, false);
+        SweptRegion Refuse(string why) => new("refused", why, geometry, model.Animations, Array.Empty<SweptSample>(), 0, false, false)
+            { ClockBox = geometry == VolumeGeometry.Render && animationIds is null ? model.ClockBox : null };
         var samples = new List<SweptSample>();
         var topology = new SampleTopology();
-        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (id, t, soup, tg, d) =>
+        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (id, t, soup, tg, d, own) =>
         {
-            var canonical = topology.Share(soup, tg);
-            samples.Add(new SweptSample(id, t, canonical.Soup, canonical.Tags, d));
+            var canonical = topology.Share(soup, tg, own is not null);
+            samples.Add(new SweptSample(id, t, canonical.Soup, canonical.Tags, d,
+                id == StoredId ? MemberMotion.OriginRest : null, id == StoredId ? RestLabel(model.Animations) : null) { Triangles = own });
         }, out var anims, out bool converged);
         if (why is not null) return Refuse(why);
         if (samples.Count == 0) return Refuse("no animation to sweep");
-        bool solid = MeshIntersection.PrepareVolumeSolid(samples[0].Soup, 50_000_000, cancellationToken).Solid is not null;
-        if (geometry == VolumeGeometry.Render && solid && samples[0].Tags is { } tags && tags.Any(x => x != SurfaceMaterial.Opaque)) solid = false;
-        return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid);
+        var rig = NifMotion.RigOf(nif, model, read);
+        var (solid, apart) = Solidity(rig, anims, geometry, samples[0].Soup, cancellationToken);
+        return new SweptRegion("built", null, geometry, anims, samples, samples.Max(s => s.Delta), converged, solid)
+            { SolidUnknown = apart };
+    }
+
+    /// <summary>The first pose decides whether whole-solid measurements may be attempted. Parts swept
+    /// apart may still close into a solid in a pose no sample holds. For contact, a failed whole-solid
+    /// reading never rules out containment. CheckPose tests each drawn piece independently.</summary>
+    internal static (bool Solid, string? Unknown) Solidity(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry, TriangleSoup first,
+                                                           CancellationToken cancellationToken)
+    {
+        if (SolidUnknown(rig, swept, geometry, cancellationToken) is { } apart) return (false, apart);
+        if (NeverSolid(rig, geometry)) return (false, null);
+        var prep = MeshIntersection.PrepareVolumeSolid(first, 50_000_000, cancellationToken);
+        return (prep.Solid is not null, prep.ClosedNotSolid ? CutSentence : null);
+    }
+
+    /// <summary>The sentence of <see cref="Solidity"/> for a first sample that is closed all round yet not a valid solid.</summary>
+    public const string CutSentence = "SkyWright cannot read this mesh as one solid in the first position it checked, so check in game whether the other object lies inside it";
+
+    /// <summary>The sentence of <see cref="SolidUnknown"/>.</summary>
+    public const string ApartSentence = "This mesh's parts are moved by animations that do not keep step with each other, and a part one of them moves is not a "
+                                      + "closed shape on its own, so SkyWright cannot tell whether the parts close into a solid as they move; check the object in game";
+
+    /// <summary>WHAT SEPARATE SWEEPS CAN SAY ABOUT A CLOSED SOLID (Codex batch 5, C45; chunk B5-2). Direct controllers on
+    /// different clocks whose motions do not overlap are separate sources, each swept with the other's part at its stored pose:
+    /// no sample shows the parts where they are together. That is sound for where surfaces go (every position a part takes is
+    /// in some sample). For a conclusion that needs a closed solid (the region's solidity, a partner held inside it, a volume)
+    /// it is sound only when each separately swept part is closed on its own: a point inside the mesh is then inside one part,
+    /// and that part is whole in its own sweep. A part that is open alone may close with another only in poses no sample
+    /// holds, so nothing can be said: this returns <see cref="ApartSentence"/>, the region reads not solid with the sentence
+    /// (<see cref="SweptRegion.SolidUnknown"/>), and a consumer answers cannot_tell wherever a never or a volume would rest on
+    /// it (<see cref="Contact"/>, <see cref="ContactVisible"/>, <see cref="ContactBoth"/>, <see cref="Volume"/>,
+    /// MemberMotion.Decide). Null when solidity can be told: no sources swept apart (<see cref="SweptApart"/>); each one's part
+    /// (NifMotion.PoseWith's partOf, posed at the source's start) a closed solid or empty, and each one's first sample
+    /// (<see cref="OwnParts"/>) a valid solid when two or more move something (else <see cref="MixedSentence"/>); or, in the
+    /// render geometry, a shape that is not opaque, which is never read as a solid (Build's rule on the first sample's tags).</summary>
+    internal static string? SolidUnknown(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry, CancellationToken cancellationToken)
+    {
+        var apart = SweptApart(rig, swept, geometry);
+        if (apart.Count == 0) return null;
+        if (NeverSolid(rig, geometry)) return null;
+        int moving = 0;
+        foreach (var src in apart)
+        {
+            var part = NifMotion.PoseWith(rig, src, src.Animation.Id, src.Animation.Start, geometry, src);
+            if (part.Status != "posed") continue;   // it moves nothing that is posed
+            moving++;
+            if (MeshIntersection.PrepareVolumeSolid(part.Soup!, 50_000_000, cancellationToken).Solid is null) return ApartSentence;
+        }
+        // Even when each moving part is closed, including the still
+        // parts in a sample can spoil its solidity. Check those same
+        // samples here before trusting a single first-sample proof.
+        var own = OwnParts(rig, geometry);
+        if (moving >= 2 || own.Count > 0)
+        {
+            foreach (var src in apart)
+            {
+                var first = NifMotion.PoseWith(rig, src, src.Animation.Id, src.Animation.Start, geometry, null, own);
+                if (first.Status == "posed" && MeshIntersection.PrepareVolumeSolid(first.Soup!, 50_000_000, cancellationToken).Solid is null) return MixedSentence;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Whether the geometry is never read as a solid: the render geometry of a mesh with a drawn shape that is not
+    /// opaque. THE ONE OWNER of that rule (review RB5b5-3; chunk B5d-3): Build and MemberMotion.Region set Solid false by
+    /// it, and MemberMotion.Decide gives it to the predicate (MemberPredicate's neverSolid). It is asked of the mesh, not
+    /// of a sample's tags, because a sample that is one source's own part (<see cref="OwnParts"/>) need not hold the
+    /// shape that is not opaque.</summary>
+    internal static bool NeverSolid(MotionRig rig, VolumeGeometry geometry) =>
+        geometry == VolumeGeometry.Render && rig.Shapes.Any(rs => !rs.Hidden && !rs.Particle && rs.Triangles.Count > 0 && rs.Tag != SurfaceMaterial.Opaque);
+
+    // T3. All independently sampled parts need the same treatment,
+    // including when the caller selected just one animation of the mesh.
+    internal static IReadOnlyList<MotionSource> OwnParts(MotionRig rig, VolumeGeometry geometry) =>
+        SweptApart(rig, rig.Sources.Values.Select(s => s.Animation), geometry);
+
+    /// <summary>The second sentence of <see cref="SolidUnknown"/>: every part is closed, but a pose that mixes one source's
+    /// keys with the others' stored parts is not a valid solid.</summary>
+    public const string MixedSentence = "This mesh's parts are moved by animations that do not keep step with each other, and with one of them posed and the others' "
+                                      + "parts where the file stores them the mesh is not a valid closed shape, so SkyWright cannot tell whether it is solid as it "
+                                      + "moves; check the object in game";
+
+    /// <summary>NIF sources that drive distinct parts. Each can be
+    /// sampled independently for surface coverage. Closed-solid tests
+    /// still have to account for how their parts can meet.</summary>
+    internal static IReadOnlyList<MotionSource> SweptApart(MotionRig rig, IEnumerable<MotionAnimation> swept, VolumeGeometry geometry)
+    {
+        var own = new List<MotionSource>();
+        foreach (var a in swept)
+            if (a.Source is "nif-controller" or "nif-sequence" && rig.Sources.TryGetValue(a.Id, out var src)) own.Add(src);
+        return own.Count < 2 || own.All(s => NifMotion.SamePart(rig, own[0], s, geometry)) ? Array.Empty<MotionSource>() : own;
+    }
+
+    /// <summary>THE BOX OF ALL POSES (review RB5-9; chunk B5b-2): the one owner of "the partner's box meets the box of all the
+    /// poses, each grown by its bound". Parts swept apart, wherever they are together, lie inside that box, so a partner
+    /// outside it is outside any solid they close into. <see cref="ApartAt"/> asks it of a region's samples;
+    /// MemberPredicates.Contact and MemberPredicates.Anchor of the poses MemberMotion.Decide has given so far.</summary>
+    internal sealed class PosesBox
+    {
+        double lx = double.MaxValue, ly = double.MaxValue, lz = double.MaxValue, hx = double.MinValue, hy = double.MinValue, hz = double.MinValue;
+
+        /// <summary>Take in a pose's box, grown by the pose's bound.</summary>
+        public PosesBox Add(MeshIntersection.SweptBox pose, double delta)
+        {
+            lx = Math.Min(lx, pose.MinX - delta); ly = Math.Min(ly, pose.MinY - delta); lz = Math.Min(lz, pose.MinZ - delta);
+            hx = Math.Max(hx, pose.MaxX + delta); hy = Math.Max(hy, pose.MaxY + delta); hz = Math.Max(hz, pose.MaxZ + delta);
+            return this;
+        }
+
+        /// <summary>Whether the partner's box, grown by <paramref name="grow"/>, meets the box of the poses taken in.</summary>
+        public bool Meets(MeshIntersection.SweptBox partner, double grow = 0) => Overlap(new MeshIntersection.SweptBox(lx, ly, lz, hx, hy, hz), partner, grow);
+    }
+
+    /// <summary>The sentence when the region's solidity cannot be told (<see cref="SolidUnknown"/>) and the partner's box meets
+    /// the box of all the region's samples, each grown by its bound (<see cref="PosesBox"/>). Null otherwise.</summary>
+    internal static string? ApartAt(SweptRegion moving, MeshIntersection.SweptBox partner, double grow = 0)
+    {
+        if (moving.SolidUnknown is null || moving.Samples.Count == 0) return null;
+        var all = new PosesBox();
+        foreach (var s in moving.Samples) all.Add(Box(s.Soup), s.Delta);
+        return all.Meets(partner, grow) ? moving.SolidUnknown : null;
     }
 
     /// <summary>Each sample of <see cref="Build"/>, placed as <see cref="Place"/> places it, reduced to its bounds and its scaled
@@ -194,7 +449,7 @@ public static partial class SweptGeometry
     {
         options ??= new MotionOptions();
         var bounds = new List<(Aabb Bounds, double Delta)>();
-        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (_, _, soup, _, d) =>
+        var why = Sample(nif, model, animationIds, geometry, options, read, cancellationToken, (_, _, soup, _, d, _) =>
             bounds.Add((SpatialOverlap.SoupBounds(SpatialOverlap.TransformSoup(soup, position, rotation, scale)), d * Math.Abs(scale))),
             out _, out _);
         if (why is not null) return new("refused", why, Array.Empty<(Aabb, double)>());
@@ -204,10 +459,12 @@ public static partial class SweptGeometry
 
     /// <summary>The sampling loop of <see cref="Build"/>, <see cref="PlacedSampleBounds"/> and MemberMotion's clip-only regions: per animation, intervals refined by
     /// largest bound first until every bound meets the target or the budget is spent, then each sample posed and handed to
-    /// <paramref name="sink"/> (animation id, time, posed soup, tags, delta). Returns the refusal, or null.</summary>
+    /// <paramref name="sink"/> (animation id, time, posed soup, tags, delta, and the triangles it holds when it is a
+    /// source's own part: <see cref="OwnParts"/>, MotionPoseSoup.Triangles). A source whose own part is no triangle at all
+    /// gives no sample. Returns the refusal, or null.</summary>
     internal static string? Sample(byte[] nif, MotionModel model, IEnumerable<string>? animationIds, VolumeGeometry geometry, MotionOptions options,
                           Func<string, byte[]?>? read, CancellationToken cancellationToken,
-                          Action<string, float, TriangleSoup, string[]?, double> sink,
+                          Action<string, float, TriangleSoup, string[]?, double, HeldTriangles?> sink,
                           out List<MotionAnimation> anims, out bool converged)
     {
         anims = new List<MotionAnimation>();
@@ -217,6 +474,7 @@ public static partial class SweptGeometry
         var ids = animationIds?.ToList() ?? rig.Sources.Keys.ToList();
         bool collision = geometry == VolumeGeometry.Collision;
         var pieces = Pieces(rig, geometry);
+        var own = OwnParts(rig, geometry);
         foreach (var id in ids)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -244,13 +502,58 @@ public static partial class SweptGeometry
             if (intervals.Count == 0) sampleTimes = new() { (t0, 0.0) };
             foreach (var (t, d) in sampleTimes)
             {
-                var p = NifMotion.PoseWith(rig, src, id, t, geometry);
+                var p = NifMotion.PoseWith(rig, src, id, t, geometry, null, own);
+                if (p.Status == "nothing") break;   // its own part is no triangle: the stored pose and the others' samples hold the mesh
                 if (p.Status != "posed") return $"{id}@{t}: {p.Reason}";
-                sink(id, t, p.Soup!, p.Tags, d);
+                sink(id, t, p.Soup!, p.Tags, d, p.Triangles);
             }
+        }
+        // All starts and ends were sampled above. Add an isolated file
+        // pose only for parts that could still show it, after the key poses.
+        if (RestLabel(anims) is not null)
+        {
+            var p = RestPose(rig, geometry);
+            if (p.Status == "nothing") return null;
+            if (p.Status != "posed") return $"{StoredId}: {p.Reason}";
+            sink(StoredId, 0, p.Soup!, p.Tags, 0.0, p.Triangles);
         }
         return null;
     }
+
+    /// <summary>The sample id of the stored pose (NifMotion.Pose poses it by this id).</summary>
+    public const string StoredId = "stored";
+
+    /// <summary>The witness label of the stored pose a direct controller's region holds (chunk S8-4).</summary>
+    public const string ControllerRestLabel = "rest: stored pose (whether a direct controller shows the file's stored pose before its first key is not established in game)";
+
+    public const string SequenceRestLabel = "The object may show the pose stored in the mesh before an animation starts, so check it in game";
+
+    // An unmeasured rest pose can block clearance or enlarge the outer
+    // volume. It never supplies a certain inner volume.
+    internal static string? RestLabel(IEnumerable<MotionAnimation> animations)
+    {
+        string? label = null;
+        foreach (var a in animations)
+        {
+            if (a.ExcludesStored && a.StoredNodes is not { Count: > 0 }) continue;
+            if (a.Source == "nif-sequence") return SequenceRestLabel;
+            if (a.Source == "nif-controller") label = ControllerRestLabel;
+        }
+        return label;
+    }
+
+    internal static MotionPoseSoup RestPose(MotionRig rig, VolumeGeometry geometry, IEnumerable<string>? clips = null) =>
+        NifMotion.PoseWith(rig, null, StoredId, 0, geometry, null, (clips ?? rig.Sources.Keys).Select(id => rig.Sources[id]).ToList());
+
+    internal static bool Conditional(SweptSample s) => s.Label is ControllerRestLabel or SequenceRestLabel;
+
+    /// <summary>THE NOTE OF A WITNESS FOUND AT A SAMPLE (review RB5-5; chunk B5b-1): the check's own note and, where the sample
+    /// is possible but not established (<see cref="Conditional"/>), the sample's label after it, so the contact is not read as
+    /// a certain one. One owner for the checks whose result has a free-text reason and no label field
+    /// (AnchorMotion.TestSwept, MeshSurfaceBox.BoxContactSwept, <see cref="ContactBoth"/>); Contact, ContactVisible and
+    /// MemberMotion.Decide carry the label in their own label fields.</summary>
+    internal static string? WitnessNote(SweptSample s, string? note) =>
+        !Conditional(s) ? note : note is null ? s.Label : note + "; " + s.Label;
 
     /// <summary>The region placed by its reference's transform (the production placement, SpatialOverlap.TransformSoup);
     /// deltas scale with the reference scale.</summary>
@@ -259,73 +562,327 @@ public static partial class SweptGeometry
         {
             Samples = region.Samples.Select(s => s with { Soup = SpatialOverlap.TransformSoup(s.Soup, position, rotation, scale), Delta = s.Delta * Math.Abs(scale) }).ToList(),
             MaxDelta = region.MaxDelta * Math.Abs(scale),
+            ClockBox = region.ClockBox is { } box ? MeshReach.ClockWorld(box, position, rotation, scale) : null,
         };
 
     static string Label(SweptRegion r, string id) =>
         r.Animations.FirstOrDefault(a => a.Id == id) is { } a ? $"{a.Id} {a.Cycle} {a.Trigger}" : id;
 
-    static MeshIntersection.SweptBox Box(TriangleSoup s)
+    internal static MeshIntersection.SweptBox Box(TriangleSoup s)
     {
         var lo = s.Vertices.Aggregate(new Vector3(float.MaxValue), Vector3.Min);
         var hi = s.Vertices.Aggregate(new Vector3(float.MinValue), Vector3.Max);
         return new(lo.X, lo.Y, lo.Z, hi.X, hi.Y, hi.Z);
     }
+    internal static MeshIntersection.SweptBox Box(Aabb b) => new(b.Min.X, b.Min.Y, b.Min.Z, b.Max.X, b.Max.Y, b.Max.Z);
     static bool Overlap(MeshIntersection.SweptBox a, MeshIntersection.SweptBox b, double grow) =>
         a.MinX - grow <= b.MaxX && b.MinX <= a.MaxX + grow && a.MinY - grow <= b.MaxY && b.MinY <= a.MaxY + grow && a.MinZ - grow <= b.MaxZ && b.MinZ <= a.MaxZ + grow;
 
     /// <summary>A partner's drawn view (ShapeDrawing) and its solidity: the caller's flag, re-judged on the drawn view when
     /// undrawn triangles were left out.</summary>
-    internal static (TriangleSoup Drawn, bool Solid) DrawnPartner(TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid)
+    internal static (TriangleSoup Drawn, string[]? Tags, bool Solid) DrawnPartner(TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid)
     {
-        var (pd, _) = MeshSurface.Drawn(partner, partnerTags);
-        if (ReferenceEquals(pd, partner) || !partnerIsSolid) return (pd, partnerIsSolid);
-        return (pd, pd.TriangleCount > 0 && MeshVolume.Solid(pd).Status == "solid");
+        var (pd, pdTags) = MeshSurface.Drawn(partner, partnerTags);
+        if (ReferenceEquals(pd, partner) || !partnerIsSolid) return (pd, pdTags, partnerIsSolid);
+        return (pd, pdTags, pd.TriangleCount > 0 && MeshVolume.Solid(pd).Status == "solid");
     }
 
-    /// <summary>The containment probe point: the soup's first vertex as before, or, for a drawn view that left triangles out, the
-    /// first vertex a drawn triangle uses (the vertex array is shared with the whole soup).</summary>
-    internal static System.Numerics.Vector3 FirstVertex(TriangleSoup view, TriangleSoup whole) =>
-        ReferenceEquals(view, whole) || view.Indices.Length == 0 ? view.Vertices[0] : view.Vertices[view.Indices[0]];
+    // CONTAINMENT PROBES (swept finding 3, chunk S3). Once no surface of a pose comes within the bound of the other member's, each
+    // connected piece of it lies wholly inside or wholly outside the other's solid, so one vertex per piece decides; one vertex
+    // for the whole soup read a buried piece listed after an outside one as outside. The pieces are the index-connected
+    // components of the drawn view's triangles (union-find over the index array, no coarser than the geometric pieces), and only
+    // a vertex a triangle uses is a probe. A pose is inside when any probe reads inside or ambiguous (PointInSolid != 0).
+
+    // Split vertices (UV seams, hard edges) make many index components of one geometric piece: a 32 x 32 grid with its own three
+    // vertices per triangle is 2,048 components, so 2,048 probes per sample (proofprobe S3-6). So the index components are then
+    // merged where two of their used vertices have the same position, exactly (the three floats' bits; a hash of them finds the
+    // pairs). Two pieces that share a point are one connected piece, so this is still no coarser than the geometric pieces, but
+    // only at a pose where the shared points still coincide: the merges are found on the first sample seen and kept as vertex
+    // pairs, and a sample where any pair no longer coincides falls back to the index components.
+
+    /// <summary>Union-find passes made on this thread (<see cref="PiecesOf"/>); proofprobe S3-6b counts them per region.</summary>
+    [ThreadStatic] internal static int ComponentRuns;
+
+    /// <summary>A view's probes: one vertex per index component, one per piece after merging components that share a vertex
+    /// position, and the vertex pairs those merges rest on (each a pair that coincided when the pieces were found).</summary>
+    internal sealed record ProbeSet(int[] IndexProbes, int[] WeldedProbes, int[] WeldA, int[] WeldB)
+    {
+        /// <summary>The welded probes when every merging pair still coincides in these vertices, else the index probes.</summary>
+        internal int[] For(Vector3[] vertices)
+        {
+            for (int k = 0; k < WeldA.Length; k++) if (vertices[WeldA[k]] != vertices[WeldB[k]]) return IndexProbes;
+            return WeldedProbes;
+        }
+    }
+
+    /// <summary>One union-find pass over the view's triangles (index components; only vertices a triangle uses), then the merge of
+    /// components whose used vertices share a position in this view.</summary>
+    internal static ProbeSet PiecesOf(TriangleSoup view)
+    {
+        ComponentRuns++;
+        var idx = view.Indices; var v = view.Vertices;
+        var parent = new int[v.Length];
+        Array.Fill(parent, -1);   // -1: no triangle uses the vertex
+        foreach (int i in idx) parent[i] = i;
+        int Root(int i)
+        {
+            while (parent[i] != i) { parent[i] = parent[parent[i]]; i = parent[i]; }
+            return i;
+        }
+        for (int t = 0; t + 2 < idx.Length; t += 3)
+        {
+            int a = Root(idx[t]);
+            int b = Root(idx[t + 1]); if (b != a) parent[b] = a;
+            int c = Root(idx[t + 2]); if (c != a) parent[c] = a;
+        }
+        int[] Roots()
+        {
+            var r = new List<int>();
+            for (int i = 0; i < parent.Length; i++) if (parent[i] == i) r.Add(i);
+            return r.ToArray();
+        }
+        var indexProbes = Roots();
+        if (indexProbes.Length <= 1) return new(indexProbes, indexProbes, [], []);
+        var first = new Dictionary<(int, int, int), int>();
+        var weldA = new List<int>(); var weldB = new List<int>();
+        for (int i = 0; i < v.Length; i++)
+        {
+            if (parent[i] < 0) continue;
+            var key = (BitConverter.SingleToInt32Bits(v[i].X), BitConverter.SingleToInt32Bits(v[i].Y), BitConverter.SingleToInt32Bits(v[i].Z));
+            if (!first.TryGetValue(key, out int j)) { first[key] = i; continue; }
+            int ri = Root(i), rj = Root(j);
+            if (ri == rj) continue;
+            parent[ri] = rj; weldA.Add(i); weldB.Add(j);
+        }
+        return new(indexProbes, weldA.Count == 0 ? indexProbes : Roots(), weldA.ToArray(), weldB.ToArray());
+    }
+
+    /// <summary>The index-component probes of a view (one union-find pass).</summary>
+    internal static int[] Components(TriangleSoup view) => PiecesOf(view).IndexProbes;
+
+    /// <summary>The probes of a member's samples. The components depend only on the index array and the tags (the drawn view), so
+    /// they are computed once per member and reused by every sample whose arrays are the same ones or hold the same values (the
+    /// samples of a region share one index array; MemberMotion.Decide poses each sample afresh); each sample then checks the
+    /// position merges against its own vertices.</summary>
+    internal sealed class ComponentProbes
+    {
+        readonly List<(int[] Indices, string[]? Tags, ProbeSet Pieces)> known = new();
+
+        /// <summary>The probe vertex numbers (into <paramref name="soup"/>'s vertices) of the drawn view of the soup.</summary>
+        internal int[] Of(TriangleSoup soup, string[]? tags)
+        {
+            foreach (var k in known)
+                if (Same(k.Indices, soup.Indices) && Same(k.Tags, tags)) return k.Pieces.For(soup.Vertices);
+            var pieces = PiecesOf(MeshSurface.Drawn(soup, tags).Soup);
+            known.Add((soup.Indices, tags, pieces));
+            return pieces.For(soup.Vertices);
+        }
+
+        static bool Same(int[] a, int[] b) => ReferenceEquals(a, b) || a.AsSpan().SequenceEqual(b);
+        static bool Same(string[]? a, string[]? b) => ReferenceEquals(a, b) || (a is not null && b is not null && a.AsSpan().SequenceEqual(b));
+    }
+
+    /// <summary>True when any probe of the vertices reads inside the solid or ambiguous.</summary>
+    internal static bool MayContain(object solid, Vector3[] vertices, int[] probes)
+    {
+        foreach (int i in probes)
+        {
+            var p = vertices[i];
+            if (MeshIntersection.PointInSolid(solid, p.X, p.Y, p.Z) != 0) return true;
+        }
+        return false;
+    }
+
+    // Containment belongs to connected pieces, on either side of a pair.
+    // A single open sheet does not erase the inside of a separate shell.
+    // Prepare only pieces whose boxes a probe reaches, and cache them for
+    // the whole query. No parity test is ever made on an invalid solid.
+    internal sealed class ContactShape(TriangleSoup drawn, string[]? tags = null)
+    {
+        internal ContactShape((TriangleSoup Soup, string[]? Tags) view) : this(view.Soup, view.Tags) { }
+
+        sealed class Piece(TriangleSoup soup, bool hasCutout)
+        {
+            internal readonly MeshIntersection.SweptBox Bounds = Box(soup);
+            MeshIntersection.VolumePrep? validation;
+            object? surface;
+            bool attempted;
+
+            internal object? Surface
+            {
+                get
+                {
+                    if (!attempted) { surface = MeshIntersection.PrepareSurfaceMesh(soup, out _); attempted = true; }
+                    return surface;
+                }
+            }
+
+            internal ContactStep Containment(Vector3 p, CancellationToken ct, long budget)
+            {
+                if (!Includes(Bounds, p)) return ContactStep.Clear;
+                var prep = validation ??= MeshIntersection.PrepareVolumeSolid(soup, budget, ct);
+                ct.ThrowIfCancellationRequested();
+                if (prep.Solid is { } solid)
+                    return MeshIntersection.PointInSolid(solid, p.X, p.Y, p.Z) switch
+                    {
+                        0 => ContactStep.Clear,
+                        1 => hasCutout ? ContactStep.InsideCutout : ContactStep.Buried,
+                        _ => ContactStep.UncertainPiece
+                    };
+                // Failure to validate is not evidence of burial.
+                return prep.OpenSheet ? ContactStep.Clear : ContactStep.UncertainPiece;
+            }
+        }
+
+        Piece[]? pieces;
+        // A cut-out face changes the explanation, never the closure test.
+        // Null tags are plain geometry. Collision faces also enclose solids.
+        bool HasCutout(List<int> faces) => tags is not null && tags.Length == drawn.TriangleCount &&
+            faces.Any(i => tags[i] is not (SurfaceMaterial.Opaque or SurfaceMaterial.Collision));
+
+        Piece[] Pieces => pieces ??= MeshAnchor.ComponentParts(drawn, sharedEdge: true)
+            .Select(p => new Piece(p.Soup, HasCutout(p.Faces))).ToArray();
+        internal readonly MeshIntersection.SweptBox Bounds = Box(drawn);
+        internal static bool Includes(MeshIntersection.SweptBox b, Vector3 p) =>
+            p.X >= b.MinX && p.X <= b.MaxX && p.Y >= b.MinY && p.Y <= b.MaxY && p.Z >= b.MinZ && p.Z <= b.MaxZ;
+
+        internal bool PiecesMeet(MeshIntersection.SweptBox partner) =>
+            Pieces.Any(part => Overlap(part.Bounds, partner, 0));
+
+        internal ContactStep Containment(Vector3 p, CancellationToken ct, long budget = 50_000_000)
+        {
+            if (!Includes(Bounds, p)) return ContactStep.Clear;
+            foreach (var part in Pieces)
+            {
+                ct.ThrowIfCancellationRequested();
+                var step = part.Containment(p, ct, budget);
+                if (step != ContactStep.Clear) return step;
+            }
+            return ContactStep.Clear;
+        }
+
+        internal ContactStep Containment(Vector3[] v, int[] probes, CancellationToken ct)
+        {
+            foreach (int i in probes)
+            {
+                var step = Containment(v[i], ct);
+                if (step != ContactStep.Clear) return step;
+            }
+            return ContactStep.Clear;
+        }
+
+        // A degenerate triangle spoils preparation of the combined surface.
+        // In that case compare pieces and keep an unreadable pair open only
+        // where their boxes overlap. Bad indices and nonfinite input still refuse.
+        object? surface;
+        bool attempted;
+        string? refusal;
+        internal string? Refusal
+        {
+            get
+            {
+                if (!attempted)
+                {
+                    surface = MeshIntersection.PrepareSurfaceMesh(drawn, out refusal);
+                    if (refusal == "mesh_degenerate_triangle" && drawn.Indices.All(i => (uint)i < drawn.Vertices.Length))
+                        refusal = null;
+                    attempted = true;
+                }
+                return refusal;
+            }
+        }
+
+        internal ContactStep Surfaces(ContactShape other, double delta, CancellationToken ct)
+        {
+            if (Refusal is not null || other.Refusal is not null) return ContactStep.UnreadableSurface;
+            if (surface is not null && other.surface is not null)
+                return MeshIntersection.MeshesWithin(surface, other.surface, delta) ? ContactStep.Near : ContactStep.Clear;
+            foreach (var a in Pieces)
+                foreach (var b in other.Pieces)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!Overlap(a.Bounds, b.Bounds, delta)) continue;
+                    if (a.Surface is not { } ma || b.Surface is not { } mb || MeshIntersection.MeshesWithin(ma, mb, delta))
+                        return ContactStep.UnreadableSurface;
+                }
+            return ContactStep.Clear;
+        }
+    }
+
+    internal enum ContactStep { Clear, Near, Inside, Buried, InsideCutout, UncertainPiece, UnreadableSurface }
+
+    internal static string? PieceReason(ContactStep step) => step switch
+    {
+        ContactStep.InsideCutout => "Part of one object lies inside a closed part of the other with a see-through or cut-out surface, so check in game whether it looks solid",
+        ContactStep.Buried => "In one position, part of one object lies inside a closed part of the other, but SkyWright cannot measure the overlap, so check the objects in game",
+        ContactStep.UncertainPiece => "SkyWright cannot tell whether a nearby part of this mesh is solid, so check in game whether the other object lies inside it",
+        ContactStep.UnreadableSurface => "SkyWright cannot read the whole surface where these objects come close, so check in game whether they touch",
+        _ => null
+    };
+
+    // Once the surfaces are apart, one probe per connected piece decides
+    // containment. A positive answer blocks clearance, never proves a witness.
+    internal static ContactStep CheckPose(ContactShape partner, TriangleSoup pd, bool partnerSolid, TriangleSoup soup,
+        string[]? tags, TriangleSoup sd, string[]? sdTags, double delta, bool movingSolid,
+        ComponentProbes probes, ref int[]? partnerProbes, CancellationToken ct = default)
+    {
+        var pose = new ContactShape(sd, sdTags);
+        var step = pose.Surfaces(partner, delta, ct);
+        if (step != ContactStep.Clear) return step;
+        step = partner.Containment(soup.Vertices, probes.Of(soup, tags), ct);
+        if (step != ContactStep.Clear) return AsContact(step, partnerSolid);
+        if (!pose.PiecesMeet(partner.Bounds)) return ContactStep.Clear;
+        partnerProbes ??= PiecesOf(pd).For(pd.Vertices);
+        step = pose.Containment(pd.Vertices, partnerProbes, ct);
+        return AsContact(step, movingSolid);
+
+        static ContactStep AsContact(ContactStep result, bool solid) =>
+            solid && result is not (ContactStep.Clear or ContactStep.InsideCutout) ? ContactStep.Inside : result;
+    }
+
+    internal static string? PairGuard(SweptRegion r) => r.SolidUnknown == CutSentence ? null : r.SolidUnknown;
+    internal const string ContainmentSentence = "SkyWright cannot tell whether one object lies inside the other during the animation, so check the objects in game";
 
     /// <summary>Witness / never / cannot_tell of a placed region against a placed partner (solid or open surface).</summary>
     public static SweptDecision Contact(SweptRegion moving, TriangleSoup partner, string[]? partnerTags, bool partnerIsSolid,
                                         MotionOptions? options = null, CancellationToken cancellationToken = default)
     {
-        if (moving.Status != "built") return new("refused", moving.Reason, null, null, null, 0, false, null, null);
+        if (moving.Status != "built" && moving.ClockBox is null) return new("refused", moving.Reason, null, null, null, 0, false, null, null);
         if (partner is null || partner.TriangleCount == 0) return new("refused", "partner: empty_mesh", null, null, null, 0, false, null, null);
         // the geometry-only steps read the drawn view of both members (ShapeDrawing); the crossing measure keeps the whole soups
-        var (pd, partnerIsSolidDrawn) = DrawnPartner(partner, partnerTags, partnerIsSolid);
+        var (pd, pdTags, partnerIsSolidDrawn) = DrawnPartner(partner, partnerTags, partnerIsSolid);
         if (pd.TriangleCount == 0) return new("never", null, null, null, null, 0, moving.Converged, null, null);
         partnerIsSolid = partnerIsSolidDrawn;
         var pBox = Box(pd);
-        var pMesh = MeshIntersection.PrepareSurfaceMesh(pd, out var why);
-        if (pMesh is null) return new("refused", "partner: " + why, null, null, null, 0, false, null, null);
+        var pMesh = new ContactShape(pd, pdTags);
+        if (pMesh.Refusal is { } why) return new("refused", "partner: " + why, null, null, null, 0, false, null, null);
+        if (moving.ClockBox is { } product)
+            return MeshReach.Excludes(product, SpatialOverlap.SoupBounds(pd))
+                ? new("never", null, null, null, null, 0, true, null, null)
+                : new("refused", moving.Reason, null, null, null, 0, false, null, null);
         // 1. never-test per sample; samples that are not clear are the witness candidates
         var unclear = new List<SweptSample>();
+        bool containment = false;
+        string? uncertain = null;
+        var probes = new ComponentProbes();
+        int[]? partnerProbes = null;
         foreach (var s in moving.Samples)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (sd, _) = MeshSurface.Drawn(s.Soup, s.Tags);
+            var (sd, sdTags) = MeshSurface.Drawn(s.Soup, s.Tags);
             if (sd.TriangleCount == 0) continue;
             var sBox = Box(sd);
             if (!Overlap(sBox, pBox, s.Delta)) continue;
-            var sMesh = MeshIntersection.PrepareSurfaceMesh(sd, out _);
-            if (sMesh is null || MeshIntersection.MeshesWithin(sMesh, pMesh, s.Delta)) { unclear.Add(s); continue; }
-            // no surface within delta: each component is wholly inside or outside the other; check containment both ways
-            bool contained = false;
-            if (partnerIsSolid && sd.Vertices.Length > 0)
-            {
-                var v = FirstVertex(sd, s.Soup);
-                contained |= MeshIntersection.PointInSolid(pMesh, v.X, v.Y, v.Z) != 0;
-            }
-            if (moving.Solid && pd.Vertices.Length > 0 && sMesh is not null)
-            {
-                var v = FirstVertex(pd, partner);
-                contained |= MeshIntersection.PointInSolid(sMesh, v.X, v.Y, v.Z) != 0;
-            }
-            if (contained) unclear.Add(s);
+            var step = CheckPose(pMesh, pd, partnerIsSolid, s.Soup, s.Tags, sd, sdTags, s.Delta, moving.Solid,
+                                 probes, ref partnerProbes, cancellationToken);
+            if (step == ContactStep.Clear) continue;
+            if (PieceReason(step) is { } cause) { uncertain ??= cause; continue; }
+            containment |= step == ContactStep.Inside;
+            unclear.Add(s);
         }
-        if (unclear.Count == 0) return new("never", null, null, null, null, 0, moving.Converged, null, null);
+        if (unclear.Count == 0 && uncertain is null)
+            return PairGuard(moving) is not null && ApartAt(moving, pBox) is { } apart ? new("cannot_tell", apart, null, null, null, moving.MaxDelta, moving.Converged, null, null)
+                                                      : new("never", null, null, null, null, 0, moving.Converged, null, null);
         // 2. witness search among the unclear samples, nearest first (overlapping boxes before grown-box overlaps)
         foreach (var s in unclear.OrderBy(s => Overlap(Box(MeshSurface.Drawn(s.Soup, s.Tags).Soup), pBox, 0) ? 0 : 1))
         {
@@ -335,7 +892,7 @@ public static partial class SweptGeometry
             {
                 var v = MeshVolume.Measure(s.Soup, pd, moving.Geometry, cancellationToken: cancellationToken);
                 if (v.Status == "measured" && v.Intersection is { Lower: > 0 } iv)
-                    return new("witness", null, s.AnimationId, s.Time, Label(moving, s.AnimationId), 0, moving.Converged, null, iv.Lower);
+                    return new("witness", null, s.AnimationId, s.Time, s.Label ?? Label(moving, s.AnimationId), 0, moving.Converged, null, iv.Lower);
             }
             var c = MeshSurface.Measure(s.Soup, s.Tags, partner, partnerTags, moving.Geometry, cancellationToken: cancellationToken);
             if (c.Status == "measured")
@@ -343,11 +900,11 @@ public static partial class SweptGeometry
                 double cross = c.CrossingLength?.Lower ?? 0;
                 double buried = Math.Max(c.AInB?.Inside?.Lower ?? 0, c.BInA?.Inside?.Lower ?? 0);
                 if (cross > c.RoundingBound || buried > 0)
-                    return new("witness", null, s.AnimationId, s.Time, Label(moving, s.AnimationId), 0, moving.Converged, cross, null, c.CrossingLengthByTags);
+                    return new("witness", null, s.AnimationId, s.Time, s.Label ?? Label(moving, s.AnimationId), 0, moving.Converged, cross, null, c.CrossingLengthByTags);
             }
         }
-        return new("cannot_tell", "the partner lies within the swept region's outer bound and no sampled pose crosses it",
-                   null, null, null, unclear.Max(s => s.Delta), moving.Converged, null, null);
+        return new("cannot_tell", uncertain ?? (containment ? ContainmentSentence : "the partner lies within the swept region's outer bound and no sampled pose crosses it"),
+                   null, null, null, uncertain is not null ? moving.MaxDelta : unclear.Max(s => s.Delta), moving.Converged, null, null);
     }
 
     /// <summary>The 1-DOF blend rule: null when every pose of a node lies on one family — translation along one line with a
@@ -436,6 +993,9 @@ public static partial class SweptGeometry
         if (pBox is { } pb) { lx = Math.Max(lx, pb.MinX); ly = Math.Max(ly, pb.MinY); lz = Math.Max(lz, pb.MinZ); hx = Math.Min(hx, pb.MaxX); hy = Math.Min(hy, pb.MaxY); hz = Math.Min(hz, pb.MaxZ); }
         if (!(hx > lx && hy > ly && hz > lz))
             return new("measured", null, partner is null ? new VolumeInterval(0, 0) : null, partner is null ? null : new VolumeInterval(0, 0), true);
+        // parts swept apart that may close into a solid no sample holds (SolidUnknown): no volume is certified. A partner whose
+        // box lies outside every grown sample's was answered above: it shares nothing with them wherever they are.
+        if (moving.SolidUnknown is { } apart) return new("cannot_tell", apart, null, null, false);
         double lower = 0, upper = 0, pending = 0;
         long cells = 0;
         var queue = new Queue<(MeshIntersection.SweptBox B, int Depth, long Hint)>();
@@ -454,14 +1014,14 @@ public static partial class SweptGeometry
         // E2: the near test stops at the first triangle that may meet, trying the parent cell's meeting triangle first
         // (MeshMeetsBoxFirst: MeshMeetsBox's answer, found sooner). Cells are classified in parallel (the eight children of
         // one parent at a time) and placed in their fixed order, so every count, sum and budget decision is the serial one.
-        (bool InInner, bool OutOuter, bool InPartner, bool OutPartner, long Witness, long Tested) Classify(MeshIntersection.SweptBox c, long hint)
+        (bool InInner, bool OutOuter, bool InPartner, bool OutPartner, long Witness, long Tested, bool Possible) Classify(MeshIntersection.SweptBox c, long hint)
         {
             double cx = (c.MinX + c.MaxX) / 2, cy = (c.MinY + c.MaxY) / 2, cz = (c.MinZ + c.MaxZ) / 2;
             bool finest = Math.Max(c.MaxX - c.MinX, Math.Max(c.MaxY - c.MinY, c.MaxZ - c.MinZ)) <= minCell;
             long tested = 0;
             long witness = MeshIntersection.NearFirst(near, c, maxDelta, hint, ref tested);
             bool nearAny = witness >= 0;
-            bool inInner = false, outOuter = !nearAny;
+            bool inInner = false, possible = false, outOuter = !nearAny;
             if (moving.Solid)
             {
                 // candidates whose box contains the cell, nearest box centre first
@@ -476,7 +1036,14 @@ public static partial class SweptGeometry
                     if (nearAny && finest && ++tried > 6) break;
                     if (nearAny && MeshIntersection.MeshMeetsBox(m.Mesh!, c, 0)) continue;   // this sample's surface crosses the cell
                     int inside = MeshIntersection.PointInSolid(m.Solid!, cx, cy, cz);
-                    if (inside == 1) { inInner = true; outOuter = false; break; }
+                    if (inside == 1)
+                    {
+                        outOuter = false;
+                        // THE STORED POSE CERTIFIES NO VOLUME (Codex batch 5, C42; chunk B5-3). It is possible, not established
+                        // (Conditional): a cell inside it is in the outer bound and never, by it, in the inner one
+                        if (Conditional(m.Sample)) { possible = true; continue; }
+                        inInner = true; break;
+                    }
                     if (inside == -1) outOuter = false;
                 }
                 // with no surface within delta, a cell inside no candidate sample is outside every sample: out stays true
@@ -488,23 +1055,26 @@ public static partial class SweptGeometry
                 int inside = meets ? -1 : MeshIntersection.PointInSolid(partner, cx, cy, cz);
                 inP = inside == 1; outP = inside == 0;
             }
-            return (inInner, outOuter, inP, outP, witness, tested);
+            // possible: with no surface near, the cell lies wholly inside the stored pose and wholly outside every established
+            // sample (the search above is then exhaustive), so it is settled: outer, not inner
+            return (inInner, outOuter, inP, outP, witness, tested, possible && !inInner && !nearAny);
         }
         static double Vol(MeshIntersection.SweptBox b) => (b.MaxX - b.MinX) * (b.MaxY - b.MinY) * (b.MaxZ - b.MinZ);
         long nearTests = 0, triangleTests = 0;
-        void Place(MeshIntersection.SweptBox b, int depth, (bool InInner, bool OutOuter, bool InPartner, bool OutPartner, long Witness, long Tested) k)
+        void Place(MeshIntersection.SweptBox b, int depth, (bool InInner, bool OutOuter, bool InPartner, bool OutPartner, long Witness, long Tested, bool Possible) k)
         {
             cells++; nearTests++; triangleTests += k.Tested;
-            var (inI, outO, inP, outP, w, _) = k;
+            var (inI, outO, inP, outP, w, _, possible) = k;
             if (outO || outP) return;
             if (inI && inP) { lower += Vol(b); upper += Vol(b); return; }
+            if (possible && inP) { upper += Vol(b); return; }   // inside the stored pose only: counted in the outer bound alone
             pending += Vol(b);
             queue.Enqueue((b, depth, w));
         }
         var rootBox = new MeshIntersection.SweptBox(lx, ly, lz, hx, hy, hz);
         Place(rootBox, 0, Classify(rootBox, -1));
         var children = new MeshIntersection.SweptBox[8];
-        var classes = new (bool, bool, bool, bool, long, long)[8];
+        var classes = new (bool, bool, bool, bool, long, long, bool)[8];
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = cancellationToken };
         bool budgetHit = false;
         // the outer bound is grown by the samples' deltas, so refining cells below that scale cannot narrow it: stop there

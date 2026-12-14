@@ -57,6 +57,7 @@
     <Compile Include="..\_shared\StateArm.cs" Link="StateArm.cs" />
     <Compile Include="..\_shared\StateFieldKey.cs" Link="StateFieldKey.cs" />
     <Compile Include="..\overlapprobe\SceneCapture.cs" Link="SceneCapture.cs" />
+    <Compile Include="..\overlapprobe\SweptProxyMotion.cs" Link="SweptProxyMotion.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- Lane D (Stage D alpha sampling): DDS decode for the texture reader. Pfim 0.11.4, MIT (https://github.com/nickbabcock/Pfim). -->

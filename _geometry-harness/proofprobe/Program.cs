@@ -50,6 +50,12 @@ void Check(string name, bool ok, string detail)
     else if (ok) { fail++; failures.Add(name); Console.WriteLine($"   FAIL  canary PASSED: {name,-56} {detail}   [a canary must fail]"); }
     else { fail++; failures.Add(name); Console.WriteLine($"   FAIL  {name,-56} {detail}"); }
 }
+if (args is ["--only", "swept-review"])
+{
+    MotionProof.RunSweptReview(Check);
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    return fail == 0 ? 0 : 1;
+}
 // --only stations|route-stations: the existing focused station proof, including its frozen defaults.
 if (args.Length == 2 && args[0] == "--only" && args[1] == "state-field")
 {
@@ -123,6 +129,35 @@ if (args.Length >= 2 && args[0] == "--only" && args[1] == "particlesaside")
     return fail == 0 ? 0 : 1;
 }
 
+// --only particles (2026-12-11, chunk S12): the particle model's suites alone (Part 3, the model, particles aside, the bomb axis,
+// Part 3b and its round 2), in the whole run's order, for a change to the particle reach.
+if (args.Length >= 2 && args[0] == "--only" && args[1] == "particles")
+{
+    MotionProof.RunPart3Rules(Check);
+    MotionProof.RunParticleModel(Check);
+    MotionProof.RunParticlesAside(Check);
+    MotionProof.RunBombAxis(Check);
+    MotionProof.RunPart3bRules(Check);
+    MotionProof.RunPart3bRound2(Check);
+    Console.WriteLine();
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    if (fail > 0) Console.WriteLine("   failed: " + string.Join(", ", failures));
+    return fail == 0 ? 0 : 1;
+}
+
+// --only reach (2026-12-11, chunk S12b): the reach rules, the overlap surface's stage A7 and the reach memory suites alone, in the
+// whole run's order, for a change to MeshReach.
+if (args.Length >= 2 && args[0] == "--only" && args[1] == "reach")
+{
+    MotionProof.RunReachRules(Check);
+    OverlapSurfaceProof.RunStageA7(Check);
+    MotionProof.RunReachMemory(Check);
+    Console.WriteLine();
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    if (fail > 0) Console.WriteLine("   failed: " + string.Join(", ", failures));
+    return fail == 0 ? 0 : 1;
+}
+
 // --only samplingloop (2026-11-05): the shared sampling loop's known answers (SL-1..SL-4) alone, for red runs and sabotage arms.
 if (args.Length >= 2 && args[0] == "--only" && args[1] == "samplingloop")
 {
@@ -137,6 +172,25 @@ if (args.Length >= 2 && args[0] == "--only" && args[1] == "samplingloop")
 if (args.Length >= 2 && args[0] == "--only" && args[1] == "facing")
 {
     MotionProof.RunShapeFacing(Check);
+    Console.WriteLine();
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    if (fail > 0) Console.WriteLine("   failed: " + string.Join(", ", failures));
+    return fail == 0 ? 0 : 1;
+}
+
+// --only swept-contacts (2026-12-11, chunk S3): every suite that calls SweptGeometry.Contact, ContactVisible, ContactBoth or
+// MemberPredicates.Contact, alone (swept-review has its own selector), for a change to their never test.
+if (args.Length >= 2 && args[0] == "--only" && args[1] == "swept-contacts")
+{
+    MotionProof.Run(Check);
+    MotionProof.RunFollowUps(Check);
+    MotionProof.RunStageA7(Check);
+    MotionProof.RunContactGaps(Check);
+    MotionProof.RunMotionRigs(Check);
+    MotionProof.RunSampleTopology(Check);
+    MotionProof.RunMemberMotion(Check);
+    AlphaSamplingProof.Run(Check);
+    AlphaSamplingProof.RunWiring(Check);
     Console.WriteLine();
     Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
     if (fail > 0) Console.WriteLine("   failed: " + string.Join(", ", failures));
@@ -3430,6 +3484,7 @@ MotionProof.RunActualShape(Check);
 MotionProof.RunContactEvidencePlaced(Check);
 // Surface crossing envelope on the curve (2026-10-05): interior-segment endpoints lie on the intersection line.
 MotionProof.RunEnvelopeOffset(Check);
+MotionProof.RunSweptReview(Check);
 MotionProof.RunSampleTopology(Check);
 // 2026-10-21 (task 2026-10-21-swept-instanced-pose-storage): instanced swept near test, MV4-MV6 (red until implemented).
 MotionProof.RunSweptNear(Check);

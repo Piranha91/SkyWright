@@ -125,7 +125,7 @@ static partial class OverlapSurfaceProof
         {
             var mtc = new NiMultiTargetTransformController();
             int mtcIndex = f.AddBlock(mtc);
-            var interp = new NiTransformInterpolator();
+            var interp = new NiTransformInterpolator { Transform = MotionProof.UnsetTransform() };
             int interpIndex = f.AddBlock(interp);
             var seq = new NiControllerSequence { Name = new NiStringRef("Open"), CycleType = cycle, StartTime = 0, StopTime = 1, Frequency = 1, Weight = 1 };
             seq.ControlledBlocks = new List<ControlledBlock>

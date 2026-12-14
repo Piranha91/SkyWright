@@ -44,7 +44,7 @@ static class StrandScan
     sealed record BaseInfo(string Type, string? Edid, string? Model, Vec3? ObMin, Vec3? ObMax, bool MarkerFlag);
     /// <summary>A solid object of the room: its body (null when only a bound is known), the bounds of its rendered
     /// triangles and its MeshReach region where read (evidence), its bound, its name.</summary>
-    sealed record Blocker(string Family, Aabb? Body, Aabb? Bound, string Name, Aabb? Triangles = null, Aabb? Region = null);
+    sealed record Blocker(string Family, Aabb? Body, Aabb? Bound, string Name, Aabb? Triangles = null, Aabb? Region = null, string? Why = null);
 
     public static ScanResult Run(ScanInput input)
     {
@@ -144,7 +144,8 @@ static class StrandScan
                     var tri = SubjectGeometry.Of(r, model, input.ReadMesh).World is { } tw ? SpatialOverlap.SoupBounds(tw) : (Aabb?)null;
                     if (region is { Status: "certified" or "uncertified" } && !region.Box.IsEmpty) list.Add(new Blocker(fam, region.Box, null, name, tri, region.Box));
                     else if (region is { Status: "no_geometry" }) { }
-                    else list.Add(new Blocker(fam, null, bi.ObMin is { } lo && bi.ObMax is { } hi ? PlacedBox(lo, hi, r) : null, name));
+                    else list.Add(new Blocker(fam, null, bi.ObMin is { } lo && bi.ObMax is { } hi ? PlacedBox(lo, hi, r) : null, name,
+                                              Why: region?.Reason));   // the refusal's sentence travels with it (review RS4b-5)
                 }
                 else if (r.Primitive is { } prim)
                 {
@@ -236,7 +237,7 @@ static class StrandScan
                 else
                 {
                     double g = b.Bound is { } bound ? MeshReach.Gap(subjectBox, bound) : 0;
-                    if (unread is null || g < unread) { unread = g; unreadName = b.Name + (b.Bound is null ? " (no bound)" : ""); }
+                    if (unread is null || g < unread) { unread = g; unreadName = b.Name + (b.Bound is null ? " (no bound)" : "") + (b.Why is { } why ? $" ({why})" : ""); }
                 }
             }
             var facts = new StrandedFacts(trigger, dw, dow, new StrandedClearance(anyOther, nearest, nearestName, unread, unreadName), shape.Unread,

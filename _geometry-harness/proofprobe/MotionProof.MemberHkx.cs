@@ -133,11 +133,16 @@ static partial class MotionProof
 
     /// <summary>The files a NIF naming <c>Lab\{name}.hkx</c> reads: project, character, behaviour and (with bones) skeleton, keyed by
     /// their Data-relative paths. Every graph carries a transition effect (duration <paramref name="duration"/>) as its class list;
-    /// <paramref name="boneWeights"/> adds an hkbBoneWeightArray object.</summary>
+    /// <paramref name="boneWeights"/> adds an hkbBoneWeightArray object; <paramref name="referenceScale"/> is every bone's reference
+    /// pose scale; <paramref name="referenceScaleAxes"/>, when given, is every bone's reference pose scale by axis (X, Y, Z) instead;
+    /// <paramref name="referenceScaleByBone"/>, when given, is each bone's own scale by axis, in the skeleton's order.</summary>
     internal static Dictionary<string, byte[]> GraphFiles(string name, IReadOnlyList<FxState> states, float duration = 0.25f,
                                                          (string Bone, Quaternion R, Vector3 T)[]? skeleton = null, bool boneWeights = false,
-                                                         string transitionClass = "hkbBlendingTransitionEffect", FxBlender? blender = null)
+                                                         string transitionClass = "hkbBlendingTransitionEffect", FxBlender? blender = null,
+                                                         float referenceScale = 1f, Vector3? referenceScaleAxes = null,
+                                                         Vector3[]? referenceScaleByBone = null)
     {
+        var rs = referenceScaleAxes ?? new Vector3(referenceScale);
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var pj = new Hkx(); int p = pj.Add("hkbProjectStringData", 64); pj.StrArray(p, 48, $"{name}Char.hkx");
         files[$@"meshes\Lab\{name}.hkx"] = pj.Save();
@@ -157,6 +162,9 @@ static partial class MotionProof
             int gen;
             if (s.Kind == "sequence") gen = Seq(s.Sequences[0]);
             else if (s.Kind == "reference") { gen = bh.Add("hkbReferencePoseGenerator", 80); bh.Str(gen, 56, "RefPose" + i); }
+            // an hkbClipGenerator (name +56, animationName +72, mode +114 = 0 SINGLE_PLAY, crops and start time 0) playing the
+            // clip file Sequences[0], relative to the project's folder
+            else if (s.Kind == "clip") { gen = bh.Add("hkbClipGenerator", 120); bh.Str(gen, 56, "Clip" + i).Str(gen, 72, s.Sequences[0]); }
             else
             {
                 gen = bh.Add("hkbBlenderGenerator", 112); bh.Str(gen, 56, "Blend" + i).I8(gen, 92, (sbyte)(s.SubtractLastChild ? 1 : 0));
@@ -199,7 +207,8 @@ static partial class MotionProof
             for (int i = 0; i < n; i++)
             {
                 var (_, r, t) = skeleton[i];
-                float[] v = { t.X, t.Y, t.Z, 0, r.X, r.Y, r.Z, r.W, 1, 1, 1, 0 };
+                var bs = referenceScaleByBone is null ? rs : referenceScaleByBone[i];
+                float[] v = { t.X, t.Y, t.Z, 0, r.X, r.Y, r.Z, r.W, bs.X, bs.Y, bs.Z, 0 };
                 for (int k = 0; k < 12; k++) BinaryPrimitives.WriteSingleLittleEndian(pose.AsSpan(48 * i + 4 * k), v[k]);
             }
             sk.Str(o, 16, name + "Skeleton").StructArray(o, 24, 2, n, parents)
@@ -225,6 +234,15 @@ static partial class MotionProof
     /// along X from <paramref name="x0"/> to <paramref name="x1"/>.</summary>
     internal sealed record FxKeys(string Node, float? Deg0 = null, float? Deg1 = null, float? X0 = null, float? X1 = null, bool Negate = false);
 
+    /// <summary>A keyed interpolator's own value as Skyrim's exporters write it: every channel "not set" (-3.4028235E+38; read from
+    /// WSBlackSmithForgeMarker.nif's sequence blocks, chunk S12c). NiflySharp's default is zeros (rotation all 0, scale 0), which the
+    /// reader takes as set values.</summary>
+    internal static NiQuatTransform UnsetTransform()
+    {
+        const float U = -3.4028235E+38f;
+        return new NiQuatTransform { Translation = new Vector3(U, U, U), Rotation = new Quaternion(U, U, U, U), Scale = U };
+    }
+
     static NiTransformData KeyData(FxKeys k)
     {
         if (k.Deg0 is { } d0 && k.Deg1 is { } d1)
@@ -244,18 +262,36 @@ static partial class MotionProof
 
     /// <summary>root -> "N1" -> "N2" -> shapes. <paramref name="shapes"/>: (name, parent node "N1" or "N2", soup in that node's frame,
     /// alpha-blended). Sequences: name -> key sources (NiControllerSequence blocks under a manager). <paramref name="graph"/>: the
-    /// BSBehaviorGraphExtraData path (null = none; the sequences then play as tier-1 animations).</summary>
+    /// BSBehaviorGraphExtraData path (null = none; the sequences then play as tier-1 animations). <paramref name="n1Scale"/>: N1's
+    /// stored scale. <paramref name="n2Translation"/>: N2's stored translation (zero when not given). <paramref name="pathOnRoot"/>:
+    /// a node "P" between the root and N1, driven by a path interpolator (position keys (0, 0, 0) -> (1, 0, 0) over [0, 1]).
+    /// <paramref name="n2Stored"/>: N2's stored rotation (identity when not given). <paramref name="n2BesideN1"/>: N2 is a child of
+    /// the root beside N1, not under N1 (root -> "N1", root -> "N2": neither node is on the other's chain).</summary>
     internal static byte[] ChainNif(string? graph, (string Name, string Parent, TriangleSoup Soup, bool Alpha)[] shapes,
-                                    (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences, Quaternion? n1Stored = null)
+                                    (string Name, FxKeys[] Keys, CycleType Cycle)[] sequences, Quaternion? n1Stored = null, float n1Scale = 1f,
+                                    Vector3? n2Translation = null, bool pathOnRoot = false, Quaternion? n2Stored = null, bool n2BesideN1 = false)
     {
         var f = new NifFile(); f.Create(Ver, withRootNode: true);
         var root = f.GetRootNodes().First(); root.Flags_ui = 0xE;
         var r1 = n1Stored is { } q ? Matrix4x4.CreateFromQuaternion(q) : Matrix4x4.Identity;
-        var n1 = new NiNode { Name = new NiStringRef("N1"), Flags_ui = 0xE, Scale = 1f,
+        var n1 = new NiNode { Name = new NiStringRef("N1"), Flags_ui = 0xE, Scale = n1Scale,
                               Rotation = new Matrix33 { M11 = r1.M11, M12 = r1.M12, M13 = r1.M13, M21 = r1.M21, M22 = r1.M22, M23 = r1.M23, M31 = r1.M31, M32 = r1.M32, M33 = r1.M33 } };
-        var n2 = new NiNode { Name = new NiStringRef("N2"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33() };
-        root.Children.AddBlockRef(f.AddBlock(n1));
-        n1.Children.AddBlockRef(f.AddBlock(n2));
+        var r2 = n2Stored is { } q2 ? Matrix4x4.CreateFromQuaternion(q2) : Matrix4x4.Identity;
+        var n2 = new NiNode { Name = new NiStringRef("N2"), Flags_ui = 0xE, Scale = 1f,
+                              Rotation = n2Stored is null ? Identity33() : new Matrix33 { M11 = r2.M11, M12 = r2.M12, M13 = r2.M13, M21 = r2.M21, M22 = r2.M22, M23 = r2.M23, M31 = r2.M31, M32 = r2.M32, M33 = r2.M33 } };
+        if (n2Translation is { } t2) n2.Translation = t2;
+        if (pathOnRoot)
+        {
+            var p = new NiNode { Name = new NiStringRef("P"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33() };
+            int pi = f.AddBlock(p); root.Children.AddBlockRef(pi);
+            var pos = new NiPosData { Data = VG(KeyType.LINEAR_KEY, (0f, new Vector3(0, 0, 0)), (1f, new Vector3(1, 0, 0))) };
+            var interp = new NiPathInterpolator { PathData = new(f.AddBlock(pos)), PercentData = new(-1) };
+            var ctl = new NiTransformController { Interpolator = new(f.AddBlock(interp)), StartTime = 0, StopTime = 1, Frequency = 1 };
+            ctl.Flags.Active = true; ctl.Target = new(pi); p.Controller = new(f.AddBlock(ctl));
+            p.Children.AddBlockRef(f.AddBlock(n1));
+        }
+        else root.Children.AddBlockRef(f.AddBlock(n1));
+        (n2BesideN1 ? root : n1).Children.AddBlockRef(f.AddBlock(n2));
         foreach (var (name, parent, soup, alpha) in shapes)
         {
             var sh = Shape(name, soup);
@@ -280,7 +316,7 @@ static partial class MotionProof
                 seq.ControlledBlocks = keys.Select(k => new ControlledBlock
                 {
                     NodeName = new NiStringRef(k.Node), ControllerType = new NiStringRef("NiTransformController"),
-                    Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(KeyData(k))) })), Controller = new(mtcIndex),
+                    Interpolator = new(f.AddBlock(new NiTransformInterpolator { Data = new(f.AddBlock(KeyData(k))), Transform = UnsetTransform() })), Controller = new(mtcIndex),
                 }).ToList();
                 seq.NumControlledBlocks = (uint)seq.ControlledBlocks.Count;
                 mgr.ControllerSequences.AddBlockRef(f.AddBlock(seq));

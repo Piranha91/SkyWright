@@ -54,6 +54,8 @@ static partial class MotionProof
         return Rig(Box(-1, -1, -1, 1, 1, 1), Vector3.Zero, data, extra: (f, root) =>
         {
             var mover = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "Mover");
+            // This fixture translates only. Give it the file's explicit unset value.
+            f.Blocks.OfType<NiTransformInterpolator>().Single().Transform = UnsetTransform();
             int moverIndex = f.Blocks.IndexOf(mover), rootIndex = f.Blocks.IndexOf(root);
             var psys = new NiParticleSystem { Name = new NiStringRef("Sparks"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), WorldSpace = true };
             int psysIndex = f.AddBlock(psys);
@@ -379,6 +381,7 @@ static partial class MotionProof
             var nif = Rig(Box(-1, -1, -1, 1, 1, 1), Vector3.Zero, data, extra: (f, root) =>
             {
                 var mover = f.Blocks.OfType<NiNode>().Single(n => n.Name?.String == "Mover");
+                f.Blocks.OfType<NiTransformInterpolator>().Single().Transform = UnsetTransform();
                 int mi = f.Blocks.IndexOf(mover);
                 var psys = new NiParticleSystem { Name = new NiStringRef("Sparks"), Flags_ui = 0xE, Scale = 1f, Rotation = Identity33(), WorldSpace = true };
                 int pi = f.AddBlock(psys); mover.Children.AddBlockRef(pi);
