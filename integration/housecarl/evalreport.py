@@ -46,6 +46,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+import scanjson  # noqa: E402
 from runlog import Run, no_window  # noqa: E402
 import evalsettings  # noqa: E402
 #: the label of an author reading an earlier SkyWright imported; a bundle made then still shows it (SkyWright no longer
@@ -491,6 +492,8 @@ def canonical(obj) -> str:
 
 def load_json(p: Path):
     try:
+        if str(p).endswith(".json.gz"):
+            return scanjson.load(Path(p))
         with open(p, "r", encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
@@ -1194,8 +1197,8 @@ class Bundle:
             return None
         rid = rc["receiptId"]
         emits = [e["path"] for e in self.evidence if e.get("kind") == "emit" and e.get("recordedBy") == rid
-                 and str(e.get("path", "")).endswith(".json")]
-        rows = [x for x in emits if x.endswith("-rows.json")]
+                 and str(e.get("path", "")).endswith((".json", ".json.gz"))]
+        rows = [x for x in emits if x.removesuffix(".gz").endswith("-rows.json")]
         if rows:
             return rows[0]
         if part in (None, "arm"):
@@ -1671,7 +1674,7 @@ def plugin_masters(b: "Bundle") -> dict | None:
     smallest emit that records the lists is read. None when no emit records any."""
     out, seen_arms = {}, set()
     # a reverse emit records the configuration it was measured against, not its own setup's
-    emits = [e for e in b.evidence if e.get("kind") == "emit" and str(e.get("path", "")).endswith(".json")
+    emits = [e for e in b.evidence if e.get("kind") == "emit" and str(e.get("path", "")).endswith((".json", ".json.gz"))
              and ".reverse." not in str(e.get("path"))]
 
     def size(e):
@@ -6346,7 +6349,7 @@ def build_prediction(ctx: dict) -> dict:
                 or res_.get("detector") is not None):
             continue
         ev_ = next((e for e in b_.evidence if e.get("recordedBy") == rc_["receiptId"]
-                    and str(e.get("path", "")).endswith(lw.get("rowsSuffix") or ".route-cut-rows.json")), None)
+                    and str(e.get("path", "")).removesuffix(".gz").endswith(lw.get("rowsSuffix") or ".route-cut-rows.json")), None)
         doc_ = b_.emit(ev_["path"]) if ev_ else None
         if not isinstance(doc_, dict):
             continue
@@ -6455,7 +6458,7 @@ def build_prediction(ctx: dict) -> dict:
         out = collections.Counter()
         # a record check's rows file only (an import's rows output or a record-rows enrichment); a probe's emit has
         # its populations line
-        if not path or not (str(path).endswith("-rows.json") or str(path).startswith("enrichment/record-rows/")):
+        if not path or not (str(path).removesuffix(".gz").endswith("-rows.json") or str(path).startswith("enrichment/record-rows/")):
             return out
         emit = bundle.emit(path)
         for c in (emit.get("Coverage") if isinstance(emit, dict) else None) or []:
@@ -11775,6 +11778,8 @@ def _reel_block_rest(plan, bundle, sibling, pr, a, out, b, names, masters, sb, p
     arm = str(((plan.get("reader") or {}).get("prediction") or {}).get("predictionArm") or "")
     census_bundle, census_arm = next(((p_, arm[len(x_):]) for p_, x_ in sibs if arm.startswith(x_)), (bundle, arm))
     census_path = (census_bundle / "evidence" / "outputs" / "state.switch-census" / f"{census_arm}.json") if census_bundle else None
+    if census_path and not census_path.is_file():
+        census_path = census_path.with_suffix(".json.gz")
     switches = {}
     if census_path is not None and census_path.is_file():
         for sw in (load_json(census_path) or {}).get("switches") or []:

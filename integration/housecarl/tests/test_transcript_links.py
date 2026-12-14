@@ -34,6 +34,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import hashlib
+import io
+import contextlib
 from unittest.mock import patch
 from datetime import datetime, timezone
 from pathlib import Path
@@ -192,11 +195,27 @@ def main() -> int:
         # Compression is a property of the working file. Both paths publish the same bytes.
         message = {"id": 1, "result": "repeated record " * 65536}
         plain, stored = tmp / "plain.jsonl", tmp / "stored.jsonl"
-        with patch.object(evalrecords, "_compress_transcript", return_value=False) as unsupported:
+        errors = io.StringIO()
+        with patch.object(evalrecords, "_compress_transcript", return_value=False) as unsupported, contextlib.redirect_stderr(errors):
             t = evalrecords.TranscriptFile(plain)
             unsupported.assert_called_once_with(t.f)
             t.append(message)
             t.finish()
+            evalrecords.TranscriptFile(tmp / "second.jsonl").finish()
+        check(errors.getvalue().count("compression unavailable") == 1, "one fallback notice per process")
+        answer = {"records": [{"formid": "Record.esp", "fields": [
+            {"path": "Model.File", "value": "abc.nif"}, {"path": "Name", "value": "unrelated"}]},
+            {"formid": "Other.esp", "fields": []}]}
+        reply = {"id": 42, "result": {"content": [{"type": "text", "text": json.dumps(answer)}]}}
+        line = json.dumps(reply)
+        kept = evalrecords.project_asset_response(reply, line)
+        projected = json.loads(kept["result"]["content"][0]["text"])
+        check(projected["read"] == 2 and len(projected["records"]) == 1 and kept["id"] == 42
+              and projected["records"][0]["fields"] == answer["records"][0]["fields"][:1]
+              and projected["responseSha256"] == hashlib.sha256(line.encode()).hexdigest(),
+              "external reader projection preserves accounting, matched fields and digest")
+        refused = {"id": 42, "error": {"message": "test"}}
+        check(evalrecords.project_asset_response(refused, "") is refused, "external reader errors stay intact")
         with patch.object(evalrecords, "_compress_transcript", wraps=evalrecords._compress_transcript) as compress:
             t = evalrecords.TranscriptFile(stored)
             compress.assert_called_once_with(t.f)
@@ -204,6 +223,17 @@ def main() -> int:
         t.finish()
         check(plain.read_bytes() == stored.read_bytes() == (json.dumps(message) + os.linesep).encode(),
               "compressed and fallback transcripts publish identical JSONL")
+        if os.name == "nt":
+            import ctypes
+            import stat
+            if stored.stat().st_file_attributes & stat.FILE_ATTRIBUTE_COMPRESSED:
+                with stored.open("r+b") as published:
+                    os.fsync(published.fileno())
+                size = ctypes.windll.kernel32.GetCompressedFileSizeW
+                size.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_ulong)]
+                size.restype = ctypes.c_ulong
+                check(0 < size(str(stored), None) < stored.stat().st_size,
+                      "Windows stores fewer bytes for the repeated message")
 
         fx = setup(tmp)
         env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(fx["scenario"]), SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"),

@@ -49,6 +49,31 @@ static class OcclPortableSelfTest
         File.WriteAllBytes(movedReport.ReportPath, Encoding.UTF8.GetBytes("{\"changed\":true}"));
         check("PC7 a changed bundled report still fails its measurement hash", Refuses(() => OcclRenderEvidence.ReadFile(movedReport.ReportPath, movedReport.ReportSha256)),
             "portable does not mean trusted without revalidation");
+
+        string sharedReport = Path.Combine(dir, "shared-planes.json");
+        var shared = SkyWright.Engine.OcclusionInputs.Publish(sharedReport, new { complete = false }, new { verified = true });
+        File.WriteAllText(sharedReport, System.Text.Json.JsonSerializer.Serialize(new
+            { depthScene = shared, appearance = new { measurementMode = new { } } }));
+        string digest = OcclRenderEvidence.ReadFile(sharedReport, null).Sha256;
+        string newSource = Path.Combine(dir, "shared-source.work.jsonl");
+        using (var writer = new OcclDirectedCheckpoint(newSource, binding))
+        {
+            writer.Inventory(saved.Inventory!);
+            writer.Pair(pair);
+            writer.Measurement(measurement with { ReportPath = sharedReport, ReportSha256 = digest });
+        }
+        string target = Path.Combine(folder, "shared.work.jsonl");
+        var exported = OcclDirectedCheckpoint.Export(newSource, target, binding);
+        var result = OcclDirectedCheckpoint.Read(target, binding).Measurements[measurement.ViewId];
+        string sibling = exported.Single(f => f.EndsWith(SkyWright.Engine.OcclusionInputs.Suffix, StringComparison.Ordinal));
+        File.Delete(Path.Combine(dir, Path.GetFileName(sibling)));
+        var loaded = OcclRenderEvidence.ReadFile(result.ReportPath, digest);
+        check("PC12 the portable checkpoint owns its shared inputs", exported.Count == 3
+            && loaded.Document["appearance"]!["measurementMode"]!["depthInputs"]!["verified"]!.GetValue<bool>(),
+            "read without access to the source inputs");
+        File.Delete(sibling);
+        check("PC13 a missing shared input refuses", Refuses(() => OcclRenderEvidence.ReadFile(result.ReportPath, digest)),
+            "every referenced file travels with its report");
     }
 
     static void Projection(string dir, string checkpoint, OcclDirectedBinding binding, OcclDirectedPairResult pair,

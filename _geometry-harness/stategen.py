@@ -28,6 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
 from runlog import Run  # noqa: E402
+import scanjson  # noqa: E402
 
 SCHEMA_VERSION = 1
 
@@ -153,7 +154,7 @@ def specs_text(doc: dict) -> str:
 
 def generate_file(census_path: Path) -> dict:
     data = census_path.read_bytes()
-    return generate(json.loads(data.decode("utf-8")), census_path=str(census_path),
+    return generate(scanjson.load(census_path, data), census_path=str(census_path),
                     census_sha256=hashlib.sha256(data).hexdigest())
 
 

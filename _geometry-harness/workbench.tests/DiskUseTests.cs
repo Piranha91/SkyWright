@@ -67,6 +67,23 @@ public sealed class DiskUseTests(Xunit.Abstractions.ITestOutputHelper outputLog)
     }
 
     [Fact]
+    public void A_long_folder_is_reserved_even_when_compression_is_unavailable()
+    {
+        var root = Directory.CreateTempSubdirectory("wb-long-");
+        try
+        {
+            var scan = Path.Combine(root.FullName, new string('a', 150), new string('b', 150), "20261214T010000Z");
+            bool enabled = ScanStorage.Create(scan, p => { Assert.True(Directory.Exists(p)); return false; });
+            Assert.False(enabled);
+            Assert.Contains("unavailable", ScanStorage.CompressionNote(enabled));
+            File.WriteAllText(Path.Combine(scan, "entry.json"), "{}");
+            Assert.Throws<InvalidOperationException>(() => ScanStorage.Create(scan));
+            Assert.Equal(2, DiskUse.Measure(scan)!.Bytes);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public void Only_new_scans_inherit_compression_and_the_disk_line_counts_the_stored_bytes()
     {
         var root = Directory.CreateTempSubdirectory("wb-scan-storage-");

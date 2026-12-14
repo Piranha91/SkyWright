@@ -1,0 +1,376 @@
+{
+  "schema": "occlusion-view-research-v2",
+  "status": "research; supplied rule scope does not certify general engine behavior",
+  "ruleSha256": "CE839FAF8CEAD2C32594C1FE7C96FE486AF5786322702EEF13C327D34D69BA38",
+  "inputSha256": "B05A7666CE1902271D34603E1672239256D10F84F779EA890172B9BA4B3BD658",
+  "configurationFingerprint": "e51312b921d26d16594bbc28c12025b64c3117f5b7baa9a97b2a9d2d828c6be4",
+  "depthScene": {
+    "schema": "occlusion-depth-scene/2",
+    "issues": [
+      "meshes\\Plants\\NordicBarnacleCluster01.nif: BarnacleCluster01:0 - L1_BarnacleCluster:0: switch node on shape chain: active render child is runtime state and unsupported"
+    ],
+    "unreadBase": 44,
+    "complete": false,
+    "policy": "authored-static-loaded-grid/2",
+    "requestedRing": "2",
+    "requestedCellCount": 25,
+    "scope": "same-camera unculled renderer population in the explicitly requested cells, with the existing bounds-reaching edge and listed-large-reference additions; excludes runtime populations and does not certify general game visibility"
+  },
+  "appearance": {
+    "status": "unassessed",
+    "reasonCode": "depth_measurement_mode",
+    "mode": "depth-measurement",
+    "measurementMode": {
+      "name": "depth-measurement",
+      "masks": "none",
+      "keptDiffuse": "alpha-tested shapes only",
+      "alphaTestedDiffuse": {
+        "textures": 108,
+        "fileBytes": 256571984
+      },
+      "visibleBand": {
+        "policy": "occlusion-visible-band/1",
+        "width": 1200,
+        "height": 1200,
+        "firstRow": 262,
+        "endRow": 938,
+        "nativePerRaster": 10.24,
+        "coordinates": "top-origin rows, first inclusive and end exclusive; identical to the frozen green-mask scorer"
+      },
+      "measurementSelection": {
+        "refusal": null,
+        "schema": "occlusion-measurement-selection/1",
+        "selectionSha256": "D4393BF9B9A1E2F0E00B6DE6847FF20A3704397BD0C5A5BB69E6D02971AD569C",
+        "planes": [
+          "0061EB:Occ_Skyrim_Tamriel.esp"
+        ],
+        "subjects": [
+          "0827AA:Skyrim.esm"
+        ],
+        "sceneEligibleShapes": 2821,
+        "selectedShapes": 1,
+        "omittedShapes": 2820,
+        "scope": "only named subjects culled by named planes receive isolated draws; the complete renderer scene remains the blocker population; omitted measurements are unassessed and visible counters cover measured shapes only"
+      },
+      "depthInputs": {
+        "schema": "occlusion-depth-inputs/1",
+        "verified": true,
+        "complete": true,
+        "assets": [
+          {
+            "RelativePath": "meshes\\architecture\\whiterun\\wrclutter\\wrbrazier01.nif",
+            "Source": {
+              "ProviderName": "Skyrim - Meshes0.bsa",
+              "Kind": 1,
+              "LooseFilePath": null,
+              "ArchivePath": "fixture/Skyrim - Meshes0.bsa",
+              "EntryPath": "meshes\\architecture\\whiterun\\wrclutter\\wrbrazier01.nif",
+              "OffOrder": false,
+              "OwningMod": "Data",
+              "OwnerEnabled": false
+            },
+            "Sha256": "760923AD6DDBA5B54985230526C7272B06DBB571992BEF7F67CBDEBEF7470288",
+            "ReadIncomplete": false,
+            "Ambiguous": false,
+            "Complete": true
+          }
+        ],
+        "issues": [],
+        "scope": "rendered source model bytes and static alpha-tested diffuse bytes/providers; plugin and renderer identities are in the parent report"
+      }
+    },
+    "reason": "Only depth and visibility were measured. No frame, masks or raw depth file were saved."
+  },
+  "plugins": [
+    {
+      "file": "Skyrim.esm",
+      "sha256": "E198C3B85E5E48E0C92A6580D8F66E644256B68D812EE32B61735CF9B753DF73"
+    },
+    {
+      "file": "Update.esm",
+      "sha256": "B298B0F65FA0127FD13C1F5EF6BB30EAF9D21FD19F5E6F8F91F829C9007D3280"
+    },
+    {
+      "file": "Dawnguard.esm",
+      "sha256": "FC8F92CB7ED55217046EE96B84CAA54C058C12F7C408AC2A71DA880A7BD3EAB7"
+    },
+    {
+      "file": "HearthFires.esm",
+      "sha256": "0F681496771E6D1983C6C1C9DD6602964068837F015BFA21E69A149C3B050047"
+    },
+    {
+      "file": "Dragonborn.esm",
+      "sha256": "635F21A938A17B8677F524CF41210933AFC7F23820F2E210AB3BB6D3CD837046"
+    },
+    {
+      "file": "Occ_Skyrim_Tamriel.esp",
+      "sha256": "F6CFD4EBCA628F39152FBF516101397F471CA3353F3888609471C4D769D05FC1"
+    },
+    {
+      "file": "SurWR.esp",
+      "sha256": "79FE1939D92163396FD5FCD68906FD58E6D24E4B8433286B702AA6B0630AE276"
+    }
+  ],
+  "assemblies": [
+    {
+      "file": "viewprobe.dll",
+      "sha256": "E5548B04138240CD49300EE28DE8560D444E49A500C1E4B4CC329FEA1BC64B07"
+    },
+    {
+      "file": "SkyWright.Engine.dll",
+      "sha256": "DBE91B37CAD07E7CB006E3A7A3306EC8D5335FDCA1DCA88910906D66CD78E842"
+    },
+    {
+      "file": "SkyRender.dll",
+      "sha256": "782174FCA64089194B5240CC578C31238034B9F4120842632EA950F708DEBB99"
+    }
+  ],
+  "cell": "WhiterunPLainsDistrict03",
+  "cellFormKey": "01A27A:Skyrim.esm",
+  "worldspace": "01A26F:Skyrim.esm",
+  "state": "load-time",
+  "stateView": "on",
+  "bosMode": "on",
+  "eye": [
+    23529.014,
+    -5433.263,
+    -2862.9255
+  ],
+  "look": [
+    24020.336,
+    -5577.3027,
+    -2862.9255
+  ],
+  "fov": 80,
+  "aspect": 1,
+  "rasterSize": 1200,
+  "rasterHeight": 1200,
+  "nearClip": 15,
+  "farClip": 131072,
+  "reach": 256,
+  "viewpoint": "diagnostic; reachability not established",
+  "control": false,
+  "viewLabel": "G5-WhiterunWorld_F00021-Back",
+  "image": null,
+  "sceneScope": {
+    "rule": "explicitly requested cells, with existing bounds-reaching edge and listed-large-reference additions",
+    "requestedRing": "2",
+    "requestedCellCount": 25,
+    "edgeRadius": 2,
+    "edgeRadiusBasis": "inferred",
+    "edgeAdmitted": 1,
+    "edgePlanesAdmitted": 0,
+    "largeRadius": 5,
+    "largeRadiusBasis": "measured in game: Tamriel (one station) and both city worldspaces",
+    "largeList": "union",
+    "largeListBasis": "child worldspace: its own lists (--large-refs-child)",
+    "largeListed": 276,
+    "largeAdmitted": 0,
+    "largePlanesAdmitted": 0,
+    "largePrimitives": "by record"
+  },
+  "population": {
+    "recordRefs": 4887,
+    "sceneRefs": 3341,
+    "sourceShapes": 7622,
+    "noModel": 644,
+    "fxSkipped": 0,
+    "markerSkipped": 299,
+    "unsupportedRefs": 65,
+    "unsupportedShapes": 4086,
+    "visibilityDraws": 1,
+    "visibilityBudget": 4096
+  },
+  "counts": {
+    "sampledViews": 1,
+    "planes": 212,
+    "predictedAffectedUniqueRefs": 1370,
+    "visiblePredictedUniqueRefs": 1,
+    "constructedVisibleUniqueRefs": 0,
+    "nonControlVisibleUniqueRefs": 1
+  },
+  "sceneDepthSha256": "EB8894F9B4D3AFEE8D156082EAB6C10AF13E2E895CF79B44CB48CCB6F69B1048",
+  "sceneDepth": null,
+  "visibilityMethod": "same shape isolated depth against same-camera unculled scene, single sample, exact depth comparison and visible band counts",
+  "attribution": "none; plane provenance does not establish blame or a repair",
+  "candidateBodies": [
+    {
+      "id": 0,
+      "subject": "0827AA:Skyrim.esm",
+      "baseForm": "08278D:Skyrim.esm",
+      "mesh": "Architecture\\WhiteRun\\WRClutter\\WRBrazier01.nif",
+      "constructed": false,
+      "shape": "WRBrazier01:0",
+      "block": 7,
+      "assetSha256": "760923AD6DDBA5B54985230526C7272B06DBB571992BEF7F67CBDEBEF7470288",
+      "storedBound": {
+        "StoredCenter": {
+          "X": 0.0000019073486,
+          "Y": -0.000017166138,
+          "Z": -19.538486
+        },
+        "StoredRadius": 73.23474,
+        "ModelCenter": {
+          "X": 0.0000019073486,
+          "Y": -0.000017166138,
+          "Z": -19.538486
+        },
+        "ModelRadius": 73.23474,
+        "AppliedNodeBlocks": [
+          7
+        ],
+        "IgnoredRootBlock": 0
+      },
+      "worldSphere": {
+        "center": [
+          26914.898,
+          -4553.0527,
+          -2528.2847
+        ],
+        "radius": 73.23474
+      },
+      "allCullingPlanes": [
+        "0061EB:Occ_Skyrim_Tamriel.esp"
+      ],
+      "status": "research prediction; inspect relation, coverage and supplied rule evidence",
+      "reason": null,
+      "sourceIssue": null,
+      "refPosition": [
+        26914.898,
+        -4553.0527,
+        -2508.746
+      ],
+      "refRotation": [
+        0,
+        0,
+        6.021386
+      ],
+      "refScale": 1
+    }
+  ],
+  "planes": [
+    {
+      "formKey": "0061EB:Occ_Skyrim_Tamriel.esp",
+      "formId": "050061EB",
+      "kind": "Box",
+      "bounds": [
+        525.5664,
+        231.6094,
+        1499.3198
+      ],
+      "position": [
+        25723.785,
+        -4989.1587,
+        -3348.406
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        140.99998
+      ],
+      "scale": 1,
+      "provenance": "added",
+      "definedBy": "Occ_Skyrim_Tamriel.esp",
+      "changedBy": null,
+      "chain": [
+        "Occ_Skyrim_Tamriel.esp"
+      ],
+      "cullCount": 55,
+      "straddling": 56,
+      "visibleCulled": 1,
+      "candidates": [
+        {
+          "candidate": 0,
+          "relation": "Inside",
+          "predictedCulled": true,
+          "visibility": {
+            "RasterPixels": 286,
+            "VisiblePixels": 1,
+            "HiddenPixels": 285,
+            "Issue": null,
+            "Band": {
+              "Policy": "occlusion-visible-band/1",
+              "InBandPixels": 1,
+              "Issue": null,
+              "Assessed": true
+            },
+            "Assessed": true
+          },
+          "visibilityMask": null,
+          "isolatedDepthSha256": "D852EB35C2C16542453C699FD1DD601D5F8BAFCB672514B36D8FC4A71C10AA50"
+        }
+      ],
+      "largestCulled": [
+        {
+          "formKey": "21CB2F:SurWR.esp",
+          "editorId": "WRWallRubblePile01",
+          "size": [
+            751.8496,
+            748.4646,
+            235.58838
+          ],
+          "visible": false
+        },
+        {
+          "formKey": "0BE25C:SurWR.esp",
+          "editorId": "WRWallTowerRubbled01",
+          "size": [
+            461.48828,
+            549.0442,
+            481.8462
+          ],
+          "visible": false
+        },
+        {
+          "formKey": "160D54:SurWR.esp",
+          "editorId": "WRWallTowerChunk01",
+          "size": [
+            553.1211,
+            379.2793,
+            550.9304
+          ],
+          "visible": false
+        }
+      ],
+      "visibleLargest": [
+        {
+          "formKey": "0827AA:Skyrim.esm",
+          "editorId": "WRBrazier01",
+          "size": [
+            82.25391,
+            82.25293,
+            121.09546
+          ]
+        }
+      ],
+      "behind": {
+        "distance": 24.607336,
+        "formKey": "0663F4:Skyrim.esm",
+        "editorId": "RockCliff07FieldGrass01WR",
+        "candidates": 12,
+        "withCollision": 7
+      },
+      "reach": 256,
+      "collisionMethod": "supporting 5x5 ray sample; legacy record-OBND broad phase; not an exhaustive architecture or visibility test"
+    }
+  ],
+  "unreadableAssets": null,
+  "terrainLayersUnreadable": null,
+  "reportSelection": {
+    "schema": "occlusion-report-selection/1",
+    "sha256": "D4393BF9B9A1E2F0E00B6DE6847FF20A3704397BD0C5A5BB69E6D02971AD569C",
+    "refusal": null,
+    "requestedPlanes": [
+      "0061EB:Occ_Skyrim_Tamriel.esp"
+    ],
+    "requestedSubjects": [
+      "0827AA:Skyrim.esm"
+    ],
+    "scenePlanes": 212,
+    "sceneRefs": 3341,
+    "reportedPlanes": 1,
+    "selectedRefs": 1,
+    "reportedBodies": 1,
+    "scope": "selected candidate rows; population and geometry describe the full renderer scene, visible counters cover explicitly selected measurements only; omitted rows and measurements are not negative results"
+  }
+}

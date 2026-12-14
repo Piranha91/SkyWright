@@ -109,7 +109,7 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
         var files = new Dictionary<string, OcclusionArtifact>(StringComparer.OrdinalIgnoreCase);
         foreach (var artifact in Artifacts!)
         {
-            Need(artifact is not null && Hash(artifact.Sha256) && artifact.Kind is "scope" or "request" or "rule" or "search" or "checkpoint" or "report", "artifact identity");
+            Need(artifact is not null && Hash(artifact.Sha256) && artifact.Kind is "scope" or "request" or "rule" or "search" or "checkpoint" or "report" or "depth-inputs", "artifact identity");
             string full = ResolveArtifact(path, artifact!.Path);
             Need(files.TryAdd(full, artifact), "duplicate artifacts");
             if (verifyArtifacts) Need(File.Exists(full) && string.Equals(ConfigurationIdentity.Sha256File(full), artifact.Sha256, StringComparison.OrdinalIgnoreCase), "artifact bytes");

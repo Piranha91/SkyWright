@@ -6809,6 +6809,31 @@
       }
     },
     {
+      "id": "scanjson",
+      "kind": "script",
+      "lang": "python",
+      "path": "_geometry-harness/scanjson.py",
+      "adapter": "none",
+      "stageSource": "unknown",
+      "exempt": "Imported library without an executable entry point or children. The calling state generator and report compiler own their run logs.",
+      "answers": [
+        "How do I read a packed scan output and reconstruct a candidate switch census?"
+      ],
+      "useWhen": "Read the JSON recorded by a scan receipt, including a census that shares rows with the baseline.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/scanjson.py",
+          "anchor": "Read both forms of stored scan JSON"
+        }
+      ],
+      "inputs": [
+        "The recorded file and, for a census with shared rows, the adjacent baseline."
+      ],
+      "outputs": [
+        "The original JSON document with all rows in arm order. An invalid baseline hash or row index raises an error."
+      ]
+    },
+    {
       "id": "stategen",
       "kind": "script",
       "lang": "python",

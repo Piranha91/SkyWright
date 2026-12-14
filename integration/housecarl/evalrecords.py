@@ -412,6 +412,8 @@ def _compress_transcript(f) -> bool:
 class TranscriptFile:
     """One side of a session's transcript, written line by line under a working name; `finish` gives it its real name."""
 
+    warned = False
+
     def __init__(self, path: Path):
         self.path = path
         self.partial = path.with_name(path.name + ".partial")
@@ -419,19 +421,43 @@ class TranscriptFile:
             self.f = open(self.partial, "w+", encoding="utf-8")  # the compression request needs read and write access
         except PermissionError:
             self.f = open(self.partial, "w", encoding="utf-8")
-        if not self.f.readable() or not _compress_transcript(self.f):
-            print(f"Windows compression unavailable for {path.name}, saving ordinary JSONL.", file=sys.stderr)
+        if (not self.f.readable() or not _compress_transcript(self.f)) and not TranscriptFile.warned:
+            TranscriptFile.warned = True
+            print("Windows compression unavailable, saving ordinary JSONL.", file=sys.stderr)
 
     def append(self, m):
         try:
             self.f.write(json.dumps(m) + "\n")
             self.f.flush()
         except OSError as ex:
-            raise Refusal(f"the arm's transcript could not be written to {self.partial}: {ex}; free some disk and run again.")
+            raise Refusal(f"the arm's transcript could not be written to {self.partial} ({ex}), check the disk and run again.")
 
     def finish(self):
         self.f.close()
         os.replace(self.partial, self.path)
+
+
+def project_asset_response(message, line):
+    """External-reader fallback. Keep errors unchanged and identify a projection explicitly."""
+    result = message.get("result") or {}
+    if "error" in message or result.get("isError"):
+        return message
+    text = "".join(c.get("text", "") for c in result.get("content", []))
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return message
+    if not isinstance(doc, dict) or not isinstance(doc.get("records"), list):
+        return message
+    rows = []
+    for rec in doc["records"]:
+        fields = [f for f in rec.get("fields") or []
+                  if isinstance(f.get("value"), str) and ASSET_RE.fullmatch(f["value"].strip())]
+        if fields:
+            rows.append({"formid": rec.get("formid"), "fields": fields})
+    saved = {"form": "asset-paths-projection/1", "epoch": doc.get("epoch"), "read": len(doc["records"]),
+             "records": rows, "responseSha256": hashlib.sha256(line.rstrip("\r\n").encode("utf-8")).hexdigest()}
+    return {**message, "result": {"content": [{"type": "text", "text": json.dumps(saved, separators=(",", ":"))}]}}
 
 
 def reader_argv(cmd: str | list[str]) -> list[str]:
@@ -444,6 +470,8 @@ def reader_argv(cmd: str | list[str]) -> list[str]:
 class Session:
     """One record reader over stdio for one arm, every message kept for the import's transcripts: in memory, or as
     they arrive when `stream_to` names the session's folder."""
+
+    project_assets = False
 
     def __init__(self, cmd: str | list[str], env: dict, token: str, deadline_s: float | None = None, stream_to: Path | None = None):
         argv = reader_argv(cmd)
@@ -478,6 +506,7 @@ class Session:
                                          "clientInfo": {"name": token, "version": "evalrecords 1"}})
             if "error" in m:
                 raise Refusal(f"the record reader refused to start: {m['error']}")
+            self.asset_paths = (m.get("result", {}).get("capabilities") or {}).get("skywrightAssetPaths") is True
             self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         except BaseException:
             if self.p.poll() is None:
@@ -519,6 +548,9 @@ class Session:
                 if self.timed_out:
                     raise self._gone(method)
                 raise Refusal(f"the record reader's answer to request {self.n} ({method}) was not JSON: {line[:200]}")
+            if (self.project_assets and method == "tools/call" and m.get("id") == self.n and params["name"] == "housecarl_records"
+                    and params["arguments"].get("project") == {"form": "everything", "depth": 6}):
+                m = project_asset_response(m, line)
             self.resp.append(m)
             if m.get("id") == self.n:
                 return m
@@ -781,12 +813,15 @@ def capture_arm(plan, arm, baseline, reader_cmd, env, out: Path, scope: FieldSco
 
         # missing assets: every asset path the evaluated plugins' winning records name
         paths = set()
+        s.project_assets = True
         winners = [r["formid"] for r in a_rows if str(r.get("winner")).casefold() in evaluated_keys]
         for batch in batched(winners, 200):
-            d = s.tool("housecarl_records", {"formids": batch, "project": {"form": "everything", "depth": 6},
+            narrow = getattr(s, "asset_paths", False)
+            d = s.tool("housecarl_records", {"formids": batch, "project": {"form": "asset-paths" if narrow else "everything", "depth": 6},
                                              "format": "json", "limit": BIG, "max_chars": MAX_CHARS})
-            if len(d.get("records") or []) < len(batch):
-                raise Refusal(f"the record body read returned {len(d.get('records') or [])} of {len(batch)} records.")
+            count = d.get("read") if narrow or d.get("form") == "asset-paths-projection/1" else len(d.get("records") or [])
+            if count != len(batch) or not isinstance(d.get("records"), list) or (narrow and d.get("form") != "asset-paths"):
+                raise Refusal(f"the record body read returned {count} of {len(batch)} records.")
             for rec in d.get("records") or []:
                 for f in rec.get("fields") or []:
                     v = f.get("value")

@@ -68,7 +68,9 @@ public sealed class InProcessWire : IReaderWire
                 Answer(id, w =>
                 {
                     w.WriteString("protocolVersion", m.GetProperty("params").TryGetProperty("protocolVersion", out var pv) ? pv.GetString() : "2025-06-18");
-                    w.WriteStartObject("capabilities"); w.WriteEndObject();
+                    w.WriteStartObject("capabilities");
+                    if (_externalCaller) w.WriteBoolean("skywrightAssetPaths", true);
+                    w.WriteEndObject();
                     w.WriteStartObject("serverInfo");
                     w.WriteString("name", _serverName);
                     w.WriteString("version", _serverVersion);

@@ -54,7 +54,7 @@ public sealed class SwitchMap
 
     public static SwitchMap Read(string path)
     {
-        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        using var doc = SkyWright.Core.ScanJson.Open(path);
         var map = new SwitchMap();
         if (doc.RootElement.TryGetProperty("switches", out var sws) && sws.ValueKind == System.Text.Json.JsonValueKind.Array)
             foreach (var e in sws.EnumerateArray())

@@ -15,21 +15,43 @@ describe them now point there.
 
 ## Storage for a new scan
 
-The workbench stops at the verified bundle. It requests Windows file compression on the new timestamped
-scan folder in the Work Folder. The pipeline log says whether compression was available. On other volumes
-the scan writes ordinary files. The Work Folder size reflects compression after Windows finishes writing the files.
-Plan fingerprints, receipt byte counts and conservative space forecasts still use the original lengths.
+The workbench stops at the verified bundle. Both the workbench and command-line controller pack large
+switch censuses, generated state documents and route rows as `.json.gz` when that saves space. Results
+below 32 KiB or above 256 MiB stay plain. The receipt names the actual file and records its stored length
+and SHA-256. Read it through `SkyWright.Core.ScanJson` or the report compiler's `load_json`. Copying
+these files to a different volume preserves gzip compression. The workbench also requests Windows
+compression on the new timestamped scan folder and logs whether that succeeded. Its size display
+counts hard-linked files once. Space forecasts remain conservative.
+
+Each arm still runs its own census. A packed arm with `skywrightCensusBaseSha256` names the digest of
+the adjacent `baseline.json.gz`. Each integer in `switches` selects one identical baseline row by
+zero-based index. Changed or added rows remain objects. The array preserves order, repetitions and
+omissions. All other fields belong to this arm. The arm receipt also binds the baseline as a consumed
+input. Restore both files together if the baseline is missing or fails its hash check.
 
 Keep the whole scan folder to reopen or continue a scan. The workbench reads the verified bundle for the
 review list, including object keys, cells and measured views. Opening a scene still needs the matching game
 and mod files. The parent folder holds the scan selection and report choice. Evaluation records, sweep data
-and checkpoints support status, reuse and continuation. Each bundle is an independent snapshot so later
-changes to the evaluation cannot change an earlier verdict.
+and checkpoints support status, reuse and continuation. Leave evidence files unedited. On volumes
+that allow hard links, immutable outputs can share bytes between the run and its bundles. Packed
+outputs and pair replays publish by replacement. Sweep launches and portable occlusion reports get
+new locations. Mutable controls and logs keep independent copies. If a link fails, the controller
+copies the file. A normal copy of a whole folder may occupy more space.
 
 The occlusion check saves compact JSON with camera, visibility counts, depth hashes, input identities and
-coverage limits. It skips the colour frame, masks, raw depth dump and duplicate configuration file.
+coverage limits. Views sharing the same inputs refer to one adjacent `<sha256>.depth-inputs.json.gz`
+by `depthScene.sharedInputsSha256`. The scorer verifies that file before using its scene and asset list.
+Portable checkpoints include every referenced input file. In report-only mode `sceneDepthSha256`
+is a scene fingerprint. The raw depth bytes are absent, so the hash cannot be independently verified.
+This mode also skips the colour frame, masks and duplicate configuration file.
 Diagnostic renders and explicit screenshots keep their normal outputs. No scan is converted on open.
 Older scans use the same verifier and readers, including their existing tool and input checks.
+
+On Windows the first world read in a process protects its cache generation, keyed by schema and
+reader identity. Maintenance removes recognized prepared files older than a day from inactive older
+generations and trims the current generation oldest first toward 1 GiB. Recent files, files needed
+by this read, busy files and protected generations can keep usage above that target. The cache is
+rebuildable and separate from scan history.
 
 Related contracts: houseCARL's run-event contract (`standards/HOUSECARL_RUN_EVENTS.md` in houseCARL's own repository:
 lifecycle, timing, the run store), SkySteward's Nexus page catalogue (`docs/NEXUS-CATALOG.md` in SkySteward's own

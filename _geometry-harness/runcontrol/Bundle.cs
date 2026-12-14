@@ -276,8 +276,23 @@ public static class Bundle
             if (recordedSha != null && !Ev.Eq(got, recordedSha)) return;   // refused before this; never copied under a new hash
             string dst = PyPath.Join(outDir, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-            // a caller's folder written once and never changed: its files are linked rather than copied again
-            StoreFile(src, dst, link: linked.Any(f => PyPath.RelativeTo(PyPath.Resolve(src), f) != null));
+            // ScanJson and PairResultCache publish by rename. SweepRows.NewFolder and
+            // OcclDirectedCheckpoint.Export require fresh locations for each invocation.
+            // Leave mutable controls, logs and ordinary probe output independent.
+            var segments = rel.Split('/');
+            bool sweep = segments.Length >= 4 && segments[0] == "evidence" && segments[1] == "sweep"
+                && SweepReading.SweepFolderRe.IsMatch(segments[2]) && rel.EndsWith(".json", StringComparison.Ordinal);
+            bool immutable = recordedSha != null && kind == "emit" && (
+                (checkId is DeepStates.CensusCheck or "geometry.route-cut" && rel.EndsWith(".json.gz", StringComparison.Ordinal))
+                || sweep
+                || rel.EndsWith(SkyWright.Engine.PairResultCache.FileSuffix, StringComparison.Ordinal)
+                || (checkId is OcclusionRun.Id && rel.Contains(".reports/", StringComparison.Ordinal)));
+            // A sweep file can also be indexed twice in the bundle. Share the first
+            // snapshot even if this volume could not link to the original run.
+            if (kind == "sweep" && copied.ContainsKey("evidence/" + rel))
+                StoreFile(PyPath.Join(outDir, "evidence", rel), dst, link: true);
+            else
+                StoreFile(src, dst, link: immutable || linked.Any(f => PyPath.RelativeTo(PyPath.Resolve(src), f) != null));
             var row = new PyDict
             {
                 ["id"] = Hashing.Sha256Text(rel)[..16], ["kind"] = kind, ["path"] = rel, ["sha256"] = recordedSha ?? got,

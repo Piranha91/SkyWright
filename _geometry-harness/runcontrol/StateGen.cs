@@ -157,8 +157,11 @@ public static class StateGen
     /// <summary>Generate from a census file; the document names the file and the hash of its bytes.</summary>
     public static PyDict GenerateFile(string censusPath, string generatorSha256)
     {
-        byte[] data = File.ReadAllBytes(censusPath);
+        // Hold the same file open until the physical digest and the expanded contents agree.
+        using var source = File.OpenRead(censusPath);
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source)).ToLowerInvariant();
+        byte[] data = SkyWright.Core.ScanJson.Read(censusPath);
         object? census = PyJson.Loads(PyJson.Decode(data, bom: false));
-        return Generate(PyValue.Dict(census), generatorSha256, PyPath.Str(censusPath), Hashing.Sha256Bytes(data));
+        return Generate(PyValue.Dict(census), generatorSha256, PyPath.Str(censusPath), hash);
     }
 }

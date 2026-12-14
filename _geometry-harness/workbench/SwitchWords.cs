@@ -113,7 +113,7 @@ internal static class SwitchWords
     /// <summary>The switch census's facts by marker FormKey, from its output file; empty when the file says none.</summary>
     internal static Dictionary<string, SwitchFacts> Census(string path)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        using var doc = SkyWright.Core.ScanJson.Open(path);
         var r = doc.RootElement;
         var res = new Dictionary<string, SwitchFacts>(StringComparer.OrdinalIgnoreCase);
         // a quest stage the census saw flip several switches together names them by editor ID

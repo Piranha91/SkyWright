@@ -12,7 +12,8 @@ sealed record OcclRenderExpected(string Configuration, string Rule, string Selec
 sealed record OcclRenderEvidence(OcclusionPixelResult Score, string SceneDepthSha256, string InputSha256,
     IReadOnlyList<AssetInputSnapshot.Identity> Assets)
 {
-    internal static (JsonObject Document, string Sha256) ReadFile(string path, string? expectedSha256)
+    internal static (JsonObject Document, string Sha256) ReadFile(string path, string? expectedSha256,
+        Action<string>? sharedInput = null)
     {
         if (!path.EndsWith("-planes.json", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The render report is not a completed planes file; keep this view unassessed.");
@@ -23,7 +24,9 @@ sealed record OcclRenderEvidence(OcclusionPixelResult Score, string SceneDepthSh
         string hash = Convert.ToHexString(SHA256.HashData(bytes));
         if (expectedSha256 is not null && !string.Equals(expectedSha256, hash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("A completed render report changed; start a new search.");
-        return (JsonNode.Parse(bytes)?.AsObject() ?? throw new InvalidDataException("The render report is empty; keep this view unassessed."), hash);
+        var doc = JsonNode.Parse(bytes)?.AsObject() ?? throw new InvalidDataException("The render report is empty; keep this view unassessed.");
+        if (OcclusionInputs.Expand(path, doc) is { } shared) sharedInput?.Invoke(shared);
+        return (doc, hash);
     }
 
     /// <summary>Validate an atomically published report against the request, then revalidate its consumed assets.

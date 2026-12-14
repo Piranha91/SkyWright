@@ -8,6 +8,18 @@ namespace SkyWright.Patch;
 /// <summary>housecarl_records — the read surface: SELECT, SOURCE, PROJECT and TRANSPORT compose in one call over ten form-scoped project forms; contracts in docs/architecture/records-tool-front.md.</summary>
 public static partial class RecordsTools
 {
+    // A conservative prefilter. The caller applies its exact path grammar and normalizes
+    // roots using the field path. Keep non-ASCII extensions for the caller's Unicode folding.
+    static bool LooksLikeAsset(string? token)
+    {
+        var text = token.AsSpan().Trim();
+        if (text.Length <= 4 || text[^4] != '.') return false;
+        var ext = text[^3..];
+        return !System.Text.Ascii.IsValid(ext) || ext.ToString().ToLowerInvariant() is
+            "nif" or "dds" or "hkx" or "wav" or "xwm" or "fuz" or "lip" or "tri" or "egm"
+            or "bto" or "btr" or "btt" or "swf" or "pex" or "seq";
+    }
+
     /// <summary>The rows a lane renders when the caller names no limit=, spelled once so the row lanes and the
     /// count TABLE read an unset limit the same way (#810).</summary>
     internal const int DefaultLimit = 500;
@@ -179,6 +191,16 @@ public static partial class RecordsTools
 
         // ---- PROJECT: form + form-scoping ---------------------------------------------------------------
         var form = project?.form?.Trim().ToLowerInvariant() ?? "summary";
+        // Keep the same winner walk and depth without rendering whole records to stdio.
+        bool assetPaths = form == "asset-paths";
+        if (assetPaths)
+        {
+            if (!json || formids is not { Length: > 0 } || types != null || plugins != null || where != null
+                || references != null || walk != null || conflicts_only || source != null || counts_only
+                || to_file != null || offset != 0 || limit < formids.Length || project!.depth != 6)
+                return Wire.Refuse(json, "error: asset-paths requires a full JSON batch of winner formids at depth 6.");
+            form = "everything";
+        }
         switch (form)
         {
             case "identity" or "summary" or "fields" or "rows" or "everything" or "aggregate" or "delta" or "tree" or "info_order" or "chain": break;
@@ -764,6 +786,23 @@ public static partial class RecordsTools
             var epoch2 = outcomes.FirstOrDefault(o => o.Stamp is not null)?.Stamp;
             if (SeamTear(epoch2) is { } seamTear)
                 return json ? JsonWire.RenderError(seamTear, epoch2) : "error: " + seamTear;
+
+            if (assetPaths)
+            {
+                if (outcomes.Count != ids.Length || outcomes.Any(o => o.Error != null || o.Record == null))
+                    return Wire.Refuse(json, "error: the asset path read could not resolve every winning record.");
+                var rows = outcomes.Select(o => new
+                {
+                    formid = o.FormKey.ToString(),
+                    fields = o.Record!.Fields.Where(f => f.HasValue && LooksLikeAsset(f.Token))
+                        .Select(f => new { path = f.Path, value = f.Token }).ToArray()
+                }).Where(r => r.fields.Length != 0);
+                var answer = System.Text.Json.JsonSerializer.Serialize(new
+                    { form = "asset-paths", epoch = epoch2?.Epoch, read = outcomes.Count, records = rows });
+                return max_chars > 0 && answer.Length > max_chars
+                    ? Wire.Refuse(json, "error: asset path results exceed max_chars, request fewer records.")
+                    : answer;
+            }
 
             if (form == "aggregate")
                 return RenderListAggregate(outcomes, project!.group_by!, json, dense, epoch2, headerLine, envelope, listCost,

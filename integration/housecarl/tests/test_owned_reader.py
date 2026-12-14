@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import skywright_paths as SW
 import renamed_environment
-from evalrecords import Session, Refusal
+from evalrecords import Session, Refusal, ASSET_RE, asset_path
 
 FIXTURES = HERE / "fixtures" / "owned_reader"
 sys.path.insert(0, str(FIXTURES))
@@ -44,6 +44,26 @@ class OwnedReaderTests(unittest.TestCase):
         self.session = Session(SW.reader_command(), self.env,
                                "owned-reader-tests", deadline_s=60)
         self.addCleanup(self.session.close)
+
+    def test_asset_projection_matches_the_full_winner_read(self):
+        self.assertTrue(self.session.asset_paths)
+        def read(form):
+            result = self.session.tool("housecarl_records", {
+                "formids": [f"{n:06X}:ReaderFixture.esp" for n in range(0x800, 0x810)],
+                "project": {"form": form, "depth": 6}, "format": "json", "limit": 200, "max_chars": 2000000})
+            paths = {asset_path(f["value"].strip(), f["path"]) for r in result["records"]
+                     for f in r["fields"] if isinstance(f.get("value"), str) and ASSET_RE.fullmatch(f["value"].strip())}
+            return result, paths
+        full, expected = read("everything")
+        sparse, actual = read("asset-paths")
+        self.assertEqual(sparse["read"], len(full["records"]))
+        self.assertEqual({"meshes/reader/fixture.nif"}, actual)
+        self.assertEqual(expected, actual)
+        self.assertLess(len(json.dumps(sparse)), len(json.dumps(full)))
+        self.session.project_assets = True
+        legacy, projected = read("everything")
+        self.assertEqual(projected, expected)
+        self.assertEqual("asset-paths-projection/1", legacy["form"])
 
     def test_six_tool_bodies_match_the_pinned_server(self):
         for name, tool, args in calls(self.root):

@@ -341,6 +341,8 @@ def d2(ctl: Ctl):
 def d3(ctl: Ctl):
     base = census_g1()
     cand = census_g1()
+    # Make the shared row large enough to exercise actual controller packing.
+    base["switches"][0]["detail"] = cand["switches"][0]["detail"] = "row" * 15000
     cand["switches"] = [s for s in cand["switches"] if s.get("key") != E]
     cand["summary"]["switches"] -= 1
     scen = ctl.scenario(base, cand)
@@ -358,6 +360,30 @@ def d3(ctl: Ctl):
           "D3: the baseline's list carries E and its stage")
     check(lists[CAND_ARM] is not None and E not in lists[CAND_ARM] and "stage:Q:10" not in lists[CAND_ARM],
           "D3: the candidate's list, from its own census, lacks E and E's stage (no borrowing)")
+    import evalreport
+    first = run / "outputs" / CENSUS / (BASE_ARM + ".json.gz")
+    second = first.with_name(CAND_ARM + ".json.gz")
+    rec = receipt(run, CENSUS, CAND_ARM)
+    check(first.exists() and second.exists() and rec["consumed"]["inputs"][0]["sha256"] == sha(first),
+          "D3: the candidate binds the physical baseline in its receipt")
+    check(evalreport.load_json(second)["switches"] == cand["switches"]
+          and set(stategen.specs_text(stategen.generate_file(second)).split()) == lists[CAND_ARM],
+          "D3: both Python readers reconstruct the same candidate as runcontrol")
+    snapshot = ctl.tmp / "snapshot"
+    bundled = ctl.ev(["bundle", "--run", run, "--out", snapshot, "--no-names"], scen)
+    check(bundled.returncode == 0, "D3: the original packed scan bundles")
+    stored = snapshot / "evidence" / first.relative_to(run)
+    original = sha(stored)
+    damaged = first.with_suffix(".replacement")
+    damaged.write_bytes(b"changed")
+    os.replace(damaged, first)
+    check(evalreport.load_json(second) is None, "D3: the report refuses a changed baseline")
+    resumed = ctl.ev(["resume", "--run", run], scen)
+    check(resumed.returncode in (0, 3) and evalreport.load_json(second)["switches"] == cand["switches"],
+          "D3: resume restores the census that depends on the damaged file")
+    verified = ctl.ev(["verify-bundle", snapshot, "--out", ctl.tmp / "verified.json"], scen)
+    check(sha(stored) == original and verified.returncode == 0,
+          "D3: the earlier bundle still verifies after the evaluation resumes")
 
 
 def d4(ctl: Ctl):

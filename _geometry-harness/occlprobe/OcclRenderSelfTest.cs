@@ -116,5 +116,56 @@ static class OcclRenderSelfTest
         Reject("RV31 the subject must occur in the consumed asset receipt", d => d["appearance"]!["measurementMode"]!["depthInputs"]!["assets"]!.AsArray().Clear());
         Reject("RV32 old scene coverage contracts refuse", d => d["depthScene"]!["schema"] = "occlusion-depth-scene/1");
         Reject("RV33 old population policies refuse", d => d["depthScene"]!["policy"] = "authored-static-loaded-grid/1");
+        RecordedView(check);
+    }
+
+    // Whiterun Back from the 2026-12-14 report-only comparison. Kept the measured
+    // shape, camera, signatures, subject asset and one of the original coverage issues.
+    // No real asset lookup or claim of complete coverage in this fixture.
+    static void RecordedView(Action<string, bool, string> check)
+    {
+        var root = Directory.CreateTempSubdirectory("occl-recorded-");
+        try
+        {
+            using var stream = typeof(OcclRenderSelfTest).Assembly.GetManifestResourceStream("occlprobe.whiterun.json")!;
+            var doc = JsonNode.Parse(stream)!.AsObject();
+            var eye = new float[] { 23529.014f, -5433.263f, -2862.9255f };
+            var look = new float[] { 24020.336f, -5577.3027f, -2862.9255f };
+            const string cell = "01A27A:Skyrim.esm", label = "G5-WhiterunWorld_F00021-Back";
+            var plan = new OcclRenderPlan(label, "0061EB:Occ_Skyrim_Tamriel.esp", "0827AA:Skyrim.esm", cell,
+                cell, "01A26F:Skyrim.esm", new WorklistShot(label, eye, Fov: 80, Look: look), new Vector3(eye), new Vector3(look));
+            OcclRenderFile[] Files(string field) => doc[field]!.AsArray().Select(n =>
+                new OcclRenderFile(n!["file"]!.GetValue<string>(), n["sha256"]!.GetValue<string>())).ToArray();
+            var expected = new OcclRenderExpected("e51312b921d26d16594bbc28c12025b64c3117f5b7baa9a97b2a9d2d828c6be4",
+                "CE839FAF8CEAD2C32594C1FE7C96FE486AF5786322702EEF13C327D34D69BA38", "D4393BF9B9A1E2F0E00B6DE6847FF20A3704397BD0C5A5BB69E6D02971AD569C",
+                Files("plugins"), Files("assemblies"), new(OcclusionPrimitiveKind.Box,
+                    new(525.5664f, 231.6094f, 1499.3198f), new(25723.785f, -4989.1587f, -3348.406f),
+                    new(0, 0, float.DegreesToRadians(140.99998f)), 1),
+                new("08278D:Skyrim.esm", @"Architecture\WhiteRun\WRClutter\WRBrazier01.nif",
+                    "760923AD6DDBA5B54985230526C7272B06DBB571992BEF7F67CBDEBEF7470288",
+                    new(26914.898f, -4553.0527f, -2508.746f), new(0, 0, 6.021386f), 1));
+            int calls = 0;
+            void Validate(IReadOnlyList<AssetInputSnapshot.Identity> inputs)
+            { if (inputs.Single().Sha256 == expected.Subject.Sha256) calls++; }
+            var old = OcclRenderEvidence.Read(doc, plan, expected, Validate);
+            string path = Path.Combine(root.FullName, "back-planes.json");
+            var mode = doc["appearance"]!["measurementMode"]!.AsObject();
+            var shared = OcclusionInputs.Publish(path, doc["depthScene"]!, mode["depthInputs"]!);
+            OcclusionInputs.Publish(path, doc["depthScene"]!, mode["depthInputs"]!);
+            mode.Remove("depthInputs");
+            doc["depthScene"] = JsonSerializer.SerializeToNode(shared);
+            File.WriteAllText(path, doc.ToJsonString());
+            var loaded = OcclRenderEvidence.ReadFile(path, null);
+            var after = OcclRenderEvidence.Read(loaded.Document, plan, expected, Validate);
+            check("RV34 a recorded report-only view scores identically with shared inputs", calls == 2
+                && after.SceneDepthSha256 == old.SceneDepthSha256 && !after.Score.Assessed
+                && JsonSerializer.Serialize(after.Score) == JsonSerializer.Serialize(old.Score), "retain the limited scene coverage");
+            string sidecar = Directory.GetFiles(root.FullName, "*.gz").Single();
+            File.AppendAllText(sidecar, "changed");
+            bool refused = false;
+            try { OcclRenderEvidence.ReadFile(path, loaded.Sha256); } catch (InvalidDataException) { refused = true; }
+            check("RV35 a changed shared input fails before scoring", refused, "report hash alone is insufficient");
+        }
+        finally { root.Delete(true); }
     }
 }

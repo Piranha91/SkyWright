@@ -19,7 +19,12 @@ internal static class DiskUse
         if (folder is null || !Directory.Exists(folder)) return null;
         long bytes = 0;
         var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*", opts)) bytes += ScanStorage.StoredBytes(f);
+        var seen = new HashSet<(uint, ulong)>();
+        foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*", opts))
+        {
+            if (SkyWright.Core.FileIdentity.Read(f.FullName) is { index: not 0 } id && !seen.Add((id.volume, id.index))) continue;
+            bytes += ScanStorage.StoredBytes(f);
+        }
         var top = new DirectoryInfo(folder).EnumerateDirectories("*", new EnumerationOptions { IgnoreInaccessible = true }).Select(d => d.Name).ToList();
         var trials = Path.Combine(folder, "trials");
         int asks = Directory.Exists(trials) ? Directory.GetDirectories(trials).Length : 0;

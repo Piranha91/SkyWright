@@ -279,6 +279,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How do I plan, write and read back a navmesh edit or a navownprobe repair plan as a new patch plugin?](#tool-navedit) — `navedit`
 - [How do I prepare local narration audio for the diagnostic reel?](#tool-evalspeech) — `evalspeech`
 - [How do I produce Markdown, HTML, PDF, and an evidence index from the presentation plan?](#tool-evalreport.report) — `evalreport.report`
+- [How do I read a packed scan output and reconstruct a candidate switch census?](#tool-scanjson) — `scanjson`
 - [How do I read a whole-order pass's record stage (the lost edits between its mods) with houseCARL's record reader, and get the leads again?](#tool-orderpass_records) — `orderpass_records`
 - [How do I render a plane-patch group's kept gazes in one arm under the campaign memory caps, one process at a time?](#tool-planeassess.render) — `planeassess.render`
 - [How do I render a review-reel vignette's without, with and highlight frames at its acquired camera?](#tool-capture-acquire.capture) — `capture-acquire.capture`
@@ -6495,6 +6496,21 @@ Modifiers (do not select a separate mode):
 - `--supplied` — plan: PLUGIN[,PLUGIN...]=candidate-NN.json, an ESP-only supplied-combination arm (repeatable)
 - `--through` — run: stop after this stage; census to bundle run here, report-plan and later are refused
 - `--working-dir` — Project directory for housecarl-launch's project-before-user resolution.
+
+<a id="tool-scanjson"></a>
+
+### scanjson
+
+**How do I read a packed scan output and reconstruct a candidate switch census?**
+
+Read the JSON recorded by a scan receipt, including a census that shares rows with the baseline.
+
+Inputs: The recorded file and, for a census with shared rows, the adjacent baseline.
+
+Outputs: The original JSON document with all rows in arm order. An invalid baseline hash or row index raises an error.
+
+Source: [_geometry-harness/scanjson.py](../_geometry-harness/scanjson.py) — `Read both forms of stored scan JSON`
+
 
 <a id="tool-scopeprobe"></a>
 

@@ -480,6 +480,21 @@ public sealed class Executor
         if (Ev.Eq(PyValue.Truthy(adapter.Get("output")) ? adapter["output"] : "conflict-file", "text") && Ev.Exists(log))
             outputs = [log, .. outputs];   // the log, then any adapter.files
         var v = Validator.Validate(check, arm, part, adapter, res.ExitCodeUnsigned, text, outputs, pre, started);
+        List<object?>? dependencies = null;
+        if (PyValue.Truthy(v["accepted"]) && cid is DeepStates.CensusCheck or "geometry.route-cut")
+        {
+            string folder = Path.GetFullPath(PyPath.Join(Run, "outputs", cid));
+            for (int i = 0; i < outputs.Count; i++)
+            {
+                string path = outputs[i];
+                if (Path.GetDirectoryName(Path.GetFullPath(path)) != folder || !File.Exists(path)
+                    || Path.GetFileName(path) != Ev.Str(arm["armId"]) + (cid == DeepStates.CensusCheck ? ".json" : ".route-cut-rows.json")) continue;
+                var baseline = cid == DeepStates.CensusCheck && !Ev.Eq(arm["armId"], "baseline")
+                    ? DeepStates.PackedBaseline(this) : null;
+                outputs[i] = SkyWright.Core.ScanJson.Pack(path, baseline?.Get("sha256") as string);
+                if (baseline != null && outputs[i] != path) dependencies = [baseline];
+            }
+        }
         if (OcclusionRun.Applies(check, adapter))
             outputs = outputs.Concat(Ev.Items(v.Get("artifactOutputs")).Select(Ev.Str)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         Checked = ["launch", "acceptance"];
@@ -487,7 +502,7 @@ public sealed class Executor
         try
         {
             receipt = Finish(check, arm, part, adapter, argv, res, startedIso, endedIso, outputs, log, v, baseEmit: baseEmit,
-                extra: PyValue.Truthy(states) ? new PyDict { ["states"] = states } : null);
+                extra: PyValue.Truthy(states) ? new PyDict { ["states"] = states } : null, inputs: dependencies);
         }
         finally { Checked = ["preflight"]; }
         StopIfChanged();

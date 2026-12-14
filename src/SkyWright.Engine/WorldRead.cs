@@ -210,6 +210,7 @@ public sealed class WorldRead
             { throw new WorldReadException($"The plugin {Path.GetFileName(paths[i])} could not be read ({ex.Message}); check that the file is not locked.", ex, paths[i]); }
         });
         double hash = sw.Elapsed.TotalSeconds;
+        PreparedCache.Maintain(cacheFolder, engine, paths, shas);
 
         var files = new WorldFile[paths.Length];
         var missing = new List<int>();

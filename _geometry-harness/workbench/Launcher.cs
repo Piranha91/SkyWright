@@ -1482,7 +1482,7 @@ internal sealed class Launcher : IAsyncDisposable
             {
                 using var w = new StreamWriter(log) { AutoFlush = true };
                 if (compressed is bool enabled)
-                    w.WriteLine(enabled ? "New scan files use Windows compression." : "Windows compression is unavailable here. Saving ordinary scan files.");
+                    w.WriteLine(ScanStorage.CompressionNote(enabled));
                 foreach (var step in steps)
                 {
                     if (_groupAborted) return;

@@ -112,7 +112,7 @@ internal static class FindingReaders
 
     internal static IReadOnlyList<FindingRow> Read(string checkId, string path, Func<string, string?>? cellOfRef)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        using var doc = SkyWright.Core.ScanJson.Open(path);
         var r = doc.RootElement;
         var rows = new List<FindingRow>();
         string Id(string part) => checkId + "|" + part;

@@ -99,8 +99,9 @@ public sealed class RouteWordsTests
 
     static Dictionary<string, RowFacts> RowsFile(string dir)
     {
-        var path = Directory.EnumerateFiles(Path.Combine(dir, "evidence", "outputs", "geometry.route-cut"), "*.route-cut-rows.json").Single();
-        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        var path = Directory.EnumerateFiles(Path.Combine(dir, "evidence", "outputs", "geometry.route-cut"), "*.route-cut-rows.json*")
+            .Single(SkyWright.Core.ScanJson.IsJson);
+        using var doc = System.Text.Json.JsonDocument.Parse(SkyWright.Core.ScanJson.Read(path));
         var res = new Dictionary<string, RowFacts>(StringComparer.Ordinal);
         foreach (var e in doc.RootElement.GetProperty("Rows").EnumerateArray())
         {

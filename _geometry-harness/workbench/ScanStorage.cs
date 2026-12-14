@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Workbench;
 
 /// <summary>Only a new scan folder gets a compression default. Children inherit it, including
-/// subsequent continuations. The evaluation and each verified bundle remain independent files.</summary>
+/// subsequent continuations. Immutable outputs may share storage across bundles.</summary>
 internal static class ScanStorage
 {
     const uint GenericReadWrite = 0xc0000000, BackupSemantics = 0x02000000, OpenReparsePoint = 0x00200000;
@@ -25,20 +25,26 @@ internal static class ScanStorage
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern uint GetCompressedFileSize(string path, out uint high);
 
+    static string Extended(string path) => SkyWright.Core.FileIdentity.ExtendedPath(path);
+
+    internal static string CompressionNote(bool enabled) => enabled ? "New scan files use Windows compression."
+        : "Windows compression is unavailable here, so scan files use ordinary storage.";
+
     /// <summary>Reserve the timestamp before writing entry.json. An existing scan must never be
     /// changed, even when two windows start in the same second. Compression is optional.</summary>
-    internal static bool Create(string folder)
+    internal static bool Create(string folder, Func<string, bool>? requestCompression = null)
     {
         string path = Path.GetFullPath(folder);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (!CreateDirectory(path, IntPtr.Zero))
+        if (!CreateDirectory(Extended(path), IntPtr.Zero))
         {
             int error = Marshal.GetLastPInvokeError();
             throw new InvalidOperationException(error == 183
                 ? "A scan with that start time already exists, so try again to create a new folder."
                 : $"SkyWright could not create the scan folder '{path}' ({new Win32Exception(error).Message}), so check the Work Folder and try again.");
         }
-        using var handle = CreateFile(path, GenericReadWrite, FileShare.ReadWrite, IntPtr.Zero,
+        if (requestCompression != null) return requestCompression(path);
+        using var handle = CreateFile(Extended(path), GenericReadWrite, FileShare.ReadWrite, IntPtr.Zero,
             FileMode.Open, BackupSemantics | OpenReparsePoint, IntPtr.Zero);
         ushort format = 1; // COMPRESSION_FORMAT_DEFAULT
         return !handle.IsInvalid && DeviceIoControl(handle, SetCompression, ref format, sizeof(ushort),
@@ -50,7 +56,7 @@ internal static class ScanStorage
     internal static long StoredBytes(FileInfo file)
     {
         if ((file.Attributes & FileAttributes.Compressed) == 0) return file.Length;
-        uint low = GetCompressedFileSize(file.FullName, out uint high);
+        uint low = GetCompressedFileSize(Extended(file.FullName), out uint high);
         return low == uint.MaxValue && Marshal.GetLastPInvokeError() != 0 ? file.Length : ((long)high << 32) | low;
     }
 }

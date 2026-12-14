@@ -174,7 +174,8 @@ static class OcclCheck
         }
         string checkpoint = output + ".resume.work.jsonl";
         foreach (string file in OcclDirectedCheckpoint.Export(root.GetProperty("checkpoint").GetString()!, checkpoint, binding, visit: Visit))
-            artifacts.Add(OcclusionCheckReport.Capture(output, file, file == Path.GetFullPath(checkpoint) ? "checkpoint" : "report"));
+            artifacts.Add(OcclusionCheckReport.Capture(output, file, file == Path.GetFullPath(checkpoint) ? "checkpoint"
+                : file.EndsWith(SkyWright.Engine.OcclusionInputs.Suffix, StringComparison.Ordinal) ? "depth-inputs" : "report"));
         artifacts.Add(OcclusionCheckReport.Capture(output, searchPath, "search"));
         var reportFiles = artifacts.Where(a => a.Kind == "report").ToDictionary(a => a.Sha256, a => a.Path, StringComparer.OrdinalIgnoreCase);
         var c = root.GetProperty("coverage");

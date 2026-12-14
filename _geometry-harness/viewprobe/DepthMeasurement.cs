@@ -115,7 +115,7 @@ public sealed class DepthMeasurement
             nativePerRaster = SkyWright.Engine.OcclusionPixelScore.NativePerRaster,
             coordinates = "top-origin rows, first inclusive and end exclusive; identical to the frozen green-mask scorer" };
         if (measurementScope is not null) fields["measurementSelection"] = measurementScope;
-        if (VisibleBand) fields["depthInputs"] = Inputs?.Report();
+        if (VisibleBand && !ReportOnly) fields["depthInputs"] = Inputs?.Report();
         return fields;
     }
 

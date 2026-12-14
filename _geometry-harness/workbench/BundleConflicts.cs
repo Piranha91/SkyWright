@@ -415,7 +415,8 @@ internal sealed class BundleConflicts
             foreach (var o in rd.RootElement.GetProperty("outputs").EnumerateArray())
             {
                 var recorded = o.GetProperty("path").GetString()!;
-                if (!recorded.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!recorded.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+                    && !(suffix == ".json" && SkyWright.Core.ScanJson.IsJson(recorded))) continue;
                 if (!resolved.TryGetValue(receiptKey, out var byPath) || !byPath.TryGetValue(recorded, out var entry))
                     throw new InvalidOperationException($"receipt {receiptKey} names output '{recorded}', which verify-bundle did not resolve; the bundle cannot say which file that is.");
                 var rel = entry.GetProperty("path").GetString()!;

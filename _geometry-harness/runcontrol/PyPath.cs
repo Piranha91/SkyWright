@@ -162,19 +162,8 @@ public static class PyPath
 /// <summary>What a file handle tells: the final path, and the volume and file index a hard link shares.</summary>
 public static class NativeFile
 {
-    [StructLayout(LayoutKind.Sequential, Pack = 4)]
-    struct ByHandleFileInformation
-    {
-        public uint Attributes;
-        public long CreationTime, LastAccessTime, LastWriteTime;
-        public uint VolumeSerialNumber, FileSizeHigh, FileSizeLow, NumberOfLinks, FileIndexHigh, FileIndexLow;
-    }
-
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool GetFileInformationByHandle(SafeFileHandle handle, out ByHandleFileInformation info);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint size, uint flags);
@@ -201,25 +190,14 @@ public static class NativeFile
         return s.StartsWith(@"\\?\", StringComparison.Ordinal) ? s[4..] : s;
     }
 
-    /// <summary>(volume, file index, size) of an existing file, or null when it cannot be opened.</summary>
-    public static (uint volume, ulong index, long size)? Identity(string path)
-    {
-        using var h = Open(path);
-        if (h.IsInvalid || !GetFileInformationByHandle(h, out var i)) return null;
-        return (i.VolumeSerialNumber, ((ulong)i.FileIndexHigh << 32) | i.FileIndexLow, ((long)i.FileSizeHigh << 32) | i.FileSizeLow);
-    }
-
-    /// <summary>How many names an existing file has, or 0 when it cannot be opened.</summary>
-    public static uint LinkCount(string path)
-    {
-        using var h = Open(path);
-        return h.IsInvalid || !GetFileInformationByHandle(h, out var i) ? 0 : i.NumberOfLinks;
-    }
+    public static (uint volume, ulong index, long size)? Identity(string path) => SkyWright.Core.FileIdentity.Read(path);
+    public static uint LinkCount(string path) => SkyWright.Core.FileIdentity.LinkCount(path);
 
     /// <summary>Makes newName a second name of an existing file.</summary>
     public static void HardLink(string newName, string existingName)
     {
-        if (!CreateHardLinkW(newName, existingName, IntPtr.Zero))
+        if (!CreateHardLinkW(SkyWright.Core.FileIdentity.ExtendedPath(newName),
+            SkyWright.Core.FileIdentity.ExtendedPath(existingName), IntPtr.Zero))
             throw new Win32Exception(Marshal.GetLastWin32Error(), $"could not hard-link {newName} to {existingName}");
     }
 }

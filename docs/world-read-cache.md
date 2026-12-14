@@ -29,9 +29,16 @@ Missing, unloadable, unreadable or invalid parser files are reported as a
 the underlying exception for diagnostics. Missing required embedded sources also
 refuse; they cannot silently produce a smaller compatibility key.
 
-The change does not delete old caches or replace plugin/asset byte verification,
-atomic publication, corrupt-section rebuilding, or bounded preparation waits.
-Executables and render evidence retain their full build/package identities.
+On Windows, the first read of a nonempty plugin list registers a process-lifetime
+lease on the generation. The first holder trims the current generation toward
+1 GiB, oldest first, protecting files this read needs. Other generations become
+eligible after a day of inactivity. Maintenance skips leased generations,
+files written in the last day, open files, reparse points and files whose
+name, header, length or directory cannot be matched to the writer. The size
+target is soft. Older binaries lack leases, so the age and open-file checks
+are the protection for those builds. A removed file can be rebuilt from its plugin.
+Plugin and asset verification, atomic publication and corrupt-section rebuilding
+still apply. Executables and render evidence retain their full build/package identities.
 
 Schema 7 preserves the directed teleport facts added to placed references: far
 door, arrival position, rotation and No Alarm. A missing teleport differs from

@@ -14,7 +14,7 @@ public static class OrderEnrichment
     public static List<((string name, string sha) key, OrderChoice.Head head)> RecordedHeaders(string d, PyDict manifest)
     {
         var emits = Ev.Items(manifest.Get("evidence")).Select(PyValue.Dict)
-            .Where(e => Ev.Eq(e.Get("kind"), "emit") && Ev.Str(Ev.G(e, "path", "")).EndsWith(".json", StringComparison.Ordinal)
+            .Where(e => Ev.Eq(e.Get("kind"), "emit") && SkyWright.Core.ScanJson.IsJson(Ev.Str(Ev.G(e, "path", "")))
                 && !Ev.Str(e.Get("path")).Contains(".reverse.", StringComparison.Ordinal))
             .ToList();
         double Size(PyDict e)

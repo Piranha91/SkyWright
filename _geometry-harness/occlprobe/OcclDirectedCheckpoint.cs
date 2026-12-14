@@ -78,14 +78,21 @@ sealed class OcclDirectedCheckpoint : IDisposable
             foreach (var asset in saved.Assets) { cancel.ThrowIfCancellationRequested(); writer.Asset(asset); }
             foreach (var pair in saved.EnumeratePairs(cancel)) { writer.Pair(pair); visit?.Invoke(pair); }
             var copied = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var inputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var measured in saved.Measurements.Values.OrderBy(v => v.ViewId, StringComparer.Ordinal))
             {
                 cancel.ThrowIfCancellationRequested();
                 if (!copied.TryGetValue(measured.ReportSha256, out var path))
                 {
                     // The established report reader enforces completion, size and exact bytes.
-                    OcclRenderEvidence.ReadFile(measured.ReportPath, measured.ReportSha256);
                     Directory.CreateDirectory(folder);
+                    OcclRenderEvidence.ReadFile(measured.ReportPath, measured.ReportSha256, input =>
+                    {
+                        string copy = Path.Combine(folder, Path.GetFileName(input));
+                        if (!inputs.Add(copy)) return;
+                        File.Copy(input, copy);
+                        files.Add(copy);
+                    });
                     path = Path.Combine(folder, measured.ReportSha256.ToLowerInvariant() + "-planes.json");
                     File.Copy(measured.ReportPath, path, overwrite: false);
                     OcclRenderEvidence.ReadFile(path, measured.ReportSha256);

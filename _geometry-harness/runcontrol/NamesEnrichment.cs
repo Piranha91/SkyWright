@@ -33,7 +33,7 @@ public static class NamesEnrichment
     {
         foreach (var e in Ev.Items(manifest.Get("evidence")))
         {
-            if (!Ev.Str(Ev.G(e, "path", "")).EndsWith(".json", StringComparison.Ordinal) || Ev.G(e, "kind") is not ("emit" or "enrichment")) continue;
+            if (!SkyWright.Core.ScanJson.IsJson(Ev.Str(Ev.G(e, "path", ""))) || Ev.G(e, "kind") is not ("emit" or "enrichment")) continue;
             yield return EnrichCommit.Load(PyPath.Join(d, (string)PyValue.Dict(e)["path"]!));
         }
     }

@@ -6,6 +6,17 @@ public static class DeepStates
 {
     public const string CensusCheck = "state.switch-census";
 
+    internal static PyDict? PackedBaseline(Executor ex)
+    {
+        var receipt = PyJson.LoadEvalFile(PyPath.Join(ex.Run, "receipts", $"{CensusCheck}__baseline.json")) as PyDict;
+        if (receipt == null || !PyValue.Truthy(Ev.OrEmpty(receipt.Get("validation")).Get("accepted"))) return null;
+        var first = Ev.Items(receipt.Get("outputs")).OfType<PyDict>().FirstOrDefault();
+        string path = $"outputs/{CensusCheck}/{SkyWright.Core.ScanJson.Baseline}";
+        if (first?.Get("path") as string != path || first.Get("sha256") is not string sha
+            || Hashing.Sha256FileOrNull(PyPath.Join(ex.Run, path)) != sha) return null;
+        return new PyDict { ["path"] = path, ["sha256"] = sha, ["part"] = "switch census baseline" };
+    }
+
     /// <summary>The output file of the arm's accepted state.switch-census receipt, or null when there is none.</summary>
     public static string? AcceptedCensus(Executor ex, PyDict arm)
     {
@@ -40,7 +51,8 @@ public static class DeepStates
         PyDict doc;
         // the generator is this controller, named by its package digest, as the plan names it
         try { doc = StateGen.GenerateFile(census, (string)ToolIdentity.Controller()["digest"]!); }
-        catch (Exception why) when (why is IOException or UnauthorizedAccessException or FormatException)
+        catch (Exception why) when (why is IOException or UnauthorizedAccessException or FormatException
+            or InvalidDataException or System.Text.Json.JsonException)
         {
             ex.Account(check, arm, "blocked(census-unreadable)", null,
                 $"this plan is Deep, and this arm's census could not be read to generate its states ({why.Message})");
@@ -51,6 +63,7 @@ public static class DeepStates
         Directory.CreateDirectory(outDir);
         string jpath = PyPath.Join(outDir, $"{armId}.states.json"), tpath = PyPath.Join(outDir, $"{armId}.states.txt");
         Ev.WriteText(jpath, StateGen.Dumps(doc));
+        jpath = SkyWright.Core.ScanJson.Pack(jpath);
         Ev.WriteText(tpath, StateGen.SpecsText(doc));
         var states = PyValue.Iter(doc["states"]).ToList();
         var record = new PyDict
@@ -81,7 +94,8 @@ public static class DeepStates
             foreach (var armRaw in PyValue.Iter(plan["arms"]))
             {
                 object? aid = PyValue.Dict(armRaw)["armId"];
-                var doc = Ev.OrEmpty(PyJson.LoadEvalFile(PyPath.Join(run, "outputs", Ev.Str(cid), $"{Ev.Str(aid)}.states.json")));
+                string path = PyPath.Join(run, "outputs", Ev.Str(cid), $"{Ev.Str(aid)}.states.json");
+                var doc = Ev.OrEmpty(PyJson.LoadEvalFile(File.Exists(path) ? path : path + ".gz"));
                 foreach (var r in Ev.Items(doc.Get("notExplored")))
                     rows.Add(new PyDict { ["checkId"] = cid, ["armId"] = aid }.Update(PyValue.Dict(r)));
             }

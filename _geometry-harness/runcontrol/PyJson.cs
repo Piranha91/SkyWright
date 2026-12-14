@@ -183,8 +183,9 @@ public static class PyJson
     /// <summary>evalrun.load_json: UTF-8 without a byte-order mark; null when unreadable or not JSON.</summary>
     public static object? LoadEvalFile(string path)
     {
-        try { return Loads(Decode(File.ReadAllBytes(path), bom: false)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException) { return null; }
+        try { return Loads(Decode(SkyWright.Core.ScanJson.Read(path), bom: false)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException
+            or InvalidDataException or System.Text.Json.JsonException) { return null; }
     }
 
     /// <summary>bytes.decode("utf-8-sig" or "utf-8"): invalid bytes are an error.</summary>
