@@ -1911,7 +1911,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     UIElement LodControl()
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        _lodButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "LOD", Margin = new Thickness(4, 2, 0, 2), Padding = new Thickness(6, 1, 6, 1) };
+        _lodButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "LOD", Focusable = false, Margin = new Thickness(4, 2, 0, 2), Padding = new Thickness(6, 1, 6, 1) };
         ToolTipService.SetShowOnDisabled(_lodButton, true);
         _lodButton.Click += SwitchClick(_lodButton, SetLod);
         var menu = new ContextMenu();
@@ -1922,7 +1922,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             item.Click += (_, _) => SaySwitch(SetLodKind(kind, item.IsChecked));
             _lodItems[kind] = item; menu.Items.Add(item);
         }
-        var arrow = new Button { Content = "\u25BE", Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), ContextMenu = menu,
+        var arrow = new Button { Content = "\u25BE", Focusable = false, Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(3, 1, 3, 1), ContextMenu = menu,
             ToolTip = "Choose which kinds of distant LOD to show." };
         System.Windows.Automation.AutomationProperties.SetName(arrow, "Distant LOD options");
         menu.PlacementTarget = arrow; menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
@@ -2171,8 +2171,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var row = new WrapWhenNarrow { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0) };   // RS1e-1
         if (!_live.Available) return row;
         row.Children.Add(new TextBlock { Text = "Loaded cells:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Foreground = Theme.Brush(Theme.Dim) });
-        _gridsBox = new ComboBox { Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1),
-            ToolTip = $"Width of the square of cells around the camera. Initial setting: {_opt.GridsToLoadSource}." };
+        _gridsBox = new ComboBox { Focusable = false, Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1),
+            ToolTip = $"Cell grid around the camera (default from {_opt.GridsToLoadSource})." };
         System.Windows.Automation.AutomationProperties.SetName(_gridsBox, "Loaded cell grid");
         FillGrids();
         _gridsBox.SelectionChanged += (_, _) =>
@@ -2183,19 +2183,19 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         };
         row.Children.Add(_gridsBox);
         // the far grid: the large references beyond the loaded cells, as the game draws them out to uLargeRefLODGridSize
-        var far = new System.Windows.Controls.Primitives.ToggleButton { Content = $"Far grid {Math.Min(_live.Far, _live.MaxGrids)}×{Math.Min(_live.Far, _live.MaxGrids)}", IsChecked = _live.FarOn, Margin = new Thickness(4, 2, 2, 2),
+        var far = new System.Windows.Controls.Primitives.ToggleButton { Content = $"Far grid {Math.Min(_live.Far, _live.MaxGrids)}×{Math.Min(_live.Far, _live.MaxGrids)}", IsChecked = _live.FarOn, Focusable = false, Margin = new Thickness(4, 2, 2, 2),
             Padding = new Thickness(6, 1, 6, 1),
             ToolTip = $"Show distant buildings, cliffs and other large references out to a square {_live.Far} cells wide." };
         far.Click += SwitchClick(far, SetFar, () => _live.FarOn);
         row.Children.Add(far); _farToggle = far;
-        var follow = new System.Windows.Controls.Primitives.ToggleButton { Content = "Follow camera", IsChecked = _follow, Margin = new Thickness(4, 2, 2, 2),
+        var follow = new System.Windows.Controls.Primitives.ToggleButton { Content = "Follow camera", IsChecked = _follow, Focusable = false, Margin = new Thickness(4, 2, 2, 2),
             Padding = new Thickness(6, 1, 6, 1),
-            ToolTip = "Load nearby cells as the camera moves. Turn off to keep the current area loaded." };
+            ToolTip = "Move the loaded area with the camera." };
         follow.Click += SwitchClick(follow, SetFollow);
         row.Children.Add(follow); _followToggle = follow;
-        var preload = new System.Windows.Controls.Primitives.ToggleButton { Content = "Preload cells", IsChecked = _preloadOn, Margin = new Thickness(4, 2, 2, 2),
+        var preload = new System.Windows.Controls.Primitives.ToggleButton { Content = "Preload cells", IsChecked = _preloadOn, Focusable = false, Margin = new Thickness(4, 2, 2, 2),
             Padding = new Thickness(6, 1, 6, 1),
-            ToolTip = "Load the next area in the background as you approach it. Each area uses a few hundred MB of memory." };
+            ToolTip = "Load approaching areas in advance at a cost of a few hundred MB each." };
         preload.Click += SwitchClick(preload, SetPreload);
         row.Children.Add(preload); _preloadToggle = preload;
         row.Children.Add(LodControl());
@@ -2225,13 +2225,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         var row = new WrapWhenNarrow { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0) };   // RS1e-1
         row.Children.Add(new TextBlock { Text = "Weather:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Foreground = Theme.Brush(Theme.Dim) });
-        _weatherBox = new ComboBox { Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1), MaxDropDownHeight = 480,
+        _weatherBox = new ComboBox { Focusable = false, Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1), MaxDropDownHeight = 480,
             IsEnabled = !_opt.Interior };
         System.Windows.Automation.AutomationProperties.SetName(_weatherBox, "Preview weather");
         ToolTipService.SetShowOnDisabled(_weatherBox, true);
         _weatherBox.ToolTip = _opt.Interior
             ? "An interior is lit by its own cell lighting; the weather lights exteriors."
-            : "Preview a weather from your load order. This area's weather uses the region's most likely weather.";
+            : "Preview weather from your load order or the region’s most likely weather.";
         // a remembered weather this load order does not have: Clear instead, said once
         if (WeatherChoice.Missing(WeatherChoice.Current))
         {
@@ -2240,7 +2240,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Shell.SetBanner(Relight(() => $"Weather {gone} is not in this load order; lit by Clear."));
         }
         FillWeather();
-        _cloudsButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "Clouds", IsChecked = WeatherChoice.Clouds, Margin = new Thickness(4, 2, 2, 2),
+        _cloudsButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "Clouds", IsChecked = WeatherChoice.Clouds, Focusable = false, Margin = new Thickness(4, 2, 2, 2),
             Padding = new Thickness(6, 1, 6, 1), IsEnabled = !_opt.Interior,
             ToolTip = _opt.Interior ? "An interior has no sky."
                 : "Show the cloud cover for the selected weather." };
