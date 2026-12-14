@@ -15,6 +15,9 @@ describe them now point there.
 
 ## Storage for a new scan
 
+Use the current workbench and lab tools to open a new scan. They also read older, plain JSON results.
+Older builds cannot open a scan that uses packed files, census references or shared occlusion inputs.
+
 The workbench stops at the verified bundle. Both the workbench and command-line controller pack large
 switch censuses, generated state documents and route rows as `.json.gz` when that saves space. Results
 below 32 KiB or above 256 MiB stay plain. The receipt names the actual file and records its stored length

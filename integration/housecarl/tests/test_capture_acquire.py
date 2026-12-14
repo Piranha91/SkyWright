@@ -23,6 +23,7 @@ can redo:
 from __future__ import annotations
 
 import copy
+import gzip
 import hashlib
 import io
 import json
@@ -41,6 +42,8 @@ HARNESS = HERE.parent
 TOOLS = SW.HARNESS / "viewprobe" / "tools"
 sys.path.insert(0, str(HARNESS))
 import report_scenes  # noqa: E402
+import bundleenrich  # noqa: E402
+import capture_acquire  # noqa: E402
 
 os.environ["PYTHONUTF8"] = "1"
 FAILS: list[str] = []
@@ -713,6 +716,84 @@ def case_persistent_container_cell(base: Path):
           CP.NOT_PLACED.findall(msg) == ["0000F5:JK's Mod.esp"], str(CP.NOT_PLACED.findall(msg)))
 
 
+def case_packed_evidence(root: Path):
+    _, _, plain = build_bundle(root)
+    pres = load(root / "presentation.json")
+    original = pres["evidence"][0]
+
+    def packed(eid, rel, doc):
+        path = root / rel
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(gzip.compress(json.dumps(doc).encode()))
+        return dict(original, id=eid, path=rel, sha256=sha(path))
+
+    plugin = {"Name": "Later.esp", "Sha256": FINGERPRINT, "Masters": ["Earlier.esp"]}
+    route = packed("route", "geometry.route-cut/baseline.route-cut-rows.json.gz",
+                   {"Rows": [], "Configuration": {"Plugins": [plugin]}})
+    switch = {"key": "000800:Later.esp"}
+    base = packed("base", "state.switch-census/baseline.json.gz", {"switches": [switch]})
+    census = packed("census", "state.switch-census/candidate-01.json.gz",
+                    {"switches": [0], "skywrightCensusBaseSha256": base["sha256"],
+                     "Configuration": {"Plugins": [plugin]}})
+    overlap = packed(original["id"], "overlap-emit.json.gz", load(root / original["path"]))
+    pres["evidence"] = [route, census, overlap]
+    pres["findings"][0]["evidenceIds"] = [e["id"] for e in pres["evidence"]]
+    for e in (route, census):
+        headers = bundleenrich.recorded_plugin_headers(root, {"evidence": [e]})
+        header = headers.get(("later.esp", FINGERPRINT), {})
+        check(e["id"] + " supplies recorded headers from packed bytes",
+              header.get("masters") == ["Earlier.esp"] and header.get("source") == e["path"])
+    request, = report_scenes.capture_requests(pres, root)["requests"]
+    check("capture keeps the packed source hash and the same participants",
+          request["source"]["sha256"] == overlap["sha256"] and request["highlights"] == plain["highlights"])
+    source = capture_acquire.verify_source(request, root)
+    check("acquisition reopens the packed scene", capture_acquire.scene_identity(source, FINGERPRINT) is None)
+
+    # A planned reel has its own evidence selector. Keep the plain emit in
+    # the mix and require the vignette to name the packed state evidence.
+    state = load(root / original["path"])
+    state["Probe"] = "stateprobe"
+    kind = state["Conflicts"][0]["Kind"] = "STATE-CONTACT@000800:Later.esp@on"
+    vignette = packed("state", "state.json.gz", state)
+    pres["evidence"] = [route, census, original, vignette]
+    pres["findings"][0]["evidenceIds"].append("state")
+    clash = {"type": "state", "state": switch["key"], "kind": kind, "armId": "baseline",
+             "formKey": CRATE_A["id"], "other": [CRATE_B["id"]], "findingId": "F-overlap"}
+    pres["reel"] = {"status": "planned", "chapters": [{"kind": "vignette", "id": "ch", "clash": clash}]}
+    reel, = report_scenes.capture_requests(pres, root)["requests"]
+    check("reel selects the packed state conflict", reel["requestType"] == "state-pair"
+          and reel["source"]["sha256"] == vignette["sha256"])
+
+    def refuses(reason):
+        try:
+            report_scenes.capture_requests(pres, root)
+        except ValueError as exc:
+            return "capture-source-refused" in str(exc) and reason in str(exc)
+        return False
+
+    # Change only the gzip header. The decoded JSON still matches.
+    path = root / route["path"]
+    raw = bytearray(path.read_bytes())
+    raw[4] ^= 1
+    path.write_bytes(raw)
+    check("a repacked emit cannot reuse the original hash", refuses("evidence changed"))
+    try:
+        bundleenrich.recorded_plugin_headers(root, {"evidence": [route]})
+    except bundleenrich.Refused as exc:
+        check("the header reader checks stored bytes", "changed since the manifest" in str(exc))
+    else:
+        check("the header reader checks stored bytes", False)
+    route["sha256"] = sha(path)
+    (root / base["path"]).write_bytes(gzip.compress(b'{"switches":[]}'))
+    check("a changed census baseline refuses capture", refuses("baseline switch census changed"))
+    try:
+        bundleenrich.recorded_plugin_headers(root, {"evidence": [census]})
+    except bundleenrich.Refused as exc:
+        check("a changed census baseline refuses enrichment", "baseline switch census changed" in str(exc))
+    else:
+        check("a changed census baseline refuses enrichment", False)
+
+
 def main(argv):
     if len(argv) >= 2 and argv[0] == "--emit":
         root = Path(argv[1]).resolve()
@@ -751,6 +832,7 @@ def main(argv):
         case_population_scoped(root / "p33")
         print("\n-- case 10: a pair filed partly in the persistent cell is pictured in its physical cell")
         case_persistent_container_cell(root / "persistent")
+        case_packed_evidence(root / "packed")
 
     print()
     if FAILS:

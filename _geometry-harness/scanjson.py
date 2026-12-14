@@ -9,6 +9,10 @@ import zlib
 from pathlib import Path
 
 
+def is_json(path: str | Path) -> bool:
+    return str(path).endswith((".json", ".json.gz"))
+
+
 def load(path: Path, data: bytes | None = None):
     """Expand only the recorded gzip file and, for deltas, the hash-bound sibling."""
     if not path.name.endswith(".json.gz"):

@@ -12,6 +12,9 @@ import math
 import re
 from pathlib import Path
 
+import skywright_paths  # noqa: F401  expose the shared scan reader when imported directly
+import scanjson
+
 POLICY = Path(__file__).resolve().parent / "reporting-data" / "scene-policy.json"   # reporting_data.SCENE_POLICY, read beside this file
 
 
@@ -26,24 +29,34 @@ def capturable_checks(policy: dict) -> list:
     return sorted({r["checkId"] for r in policy.get("rules") or []} | {SPLIT_CHECK, STATE_CHECK})
 
 
+def _read_emit(bundle: Path, source: dict, *, optional=False) -> dict | None:
+    path = (bundle / source["path"]).resolve()
+    if not path.is_relative_to(bundle.resolve()):
+        raise ValueError("capture-source-refused: evidence path escapes its bundle")
+    if optional and not path.is_file():
+        return None
+    raw = path.read_bytes()
+    if not source.get("sha256") or hashlib.sha256(raw).hexdigest() != source["sha256"]:
+        raise ValueError("capture-source-refused: evidence changed since presentation planning")
+    try:
+        doc = scanjson.load(path, raw)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"capture-source-refused: cannot read {source['path']} ({exc})") from exc
+    if not isinstance(doc, dict):
+        raise ValueError(f"capture-source-refused: expected an object in {source['path']}")
+    return doc
+
+
 def _source(presentation: dict, bundle: Path, finding_id: str | None, want) -> tuple[dict, dict] | None:
     """The finding's own evidence file that `want(path, doc)` accepts, re-hashed against the presentation's record."""
     finding = next((f for f in presentation.get("findings") or [] if f.get("id") == finding_id), None)
     evidence = {e["id"]: e for e in presentation.get("evidence") or []}
     for eid in (finding or {}).get("evidenceIds") or []:
         e = evidence.get(eid) or {}
-        if e.get("kind") != "emit" or not str(e.get("path", "")).endswith(".json"):
+        if e.get("kind") != "emit" or not scanjson.is_json(e.get("path", "")):
             continue
-        path = (bundle / e["path"]).resolve()
-        if not path.is_relative_to(bundle.resolve()):
-            raise ValueError("capture-source-refused: evidence path escapes its bundle")
-        if not path.is_file():
-            continue
-        raw = path.read_bytes()
-        if not e.get("sha256") or hashlib.sha256(raw).hexdigest() != e["sha256"]:
-            raise ValueError("capture-source-refused: evidence changed since presentation planning")
-        doc = json.loads(raw)
-        if want(e["path"], doc):
+        doc = _read_emit(bundle, e, optional=True)
+        if doc is not None and want(e["path"], doc):
             return {"evidenceId": eid, "path": e["path"], "sha256": e["sha256"]}, doc
     return None
 
@@ -58,7 +71,7 @@ def reel_requests(presentation: dict, bundle: Path, policy: dict) -> tuple[list[
         c = ch.get("clash") or {}
         if ch.get("kind") == "split":
             got = _source(presentation, bundle, c.get("findingId"),
-                          lambda path, doc: path.endswith("result.json") and bool((doc.get("configuration") or {}).get("fingerprint")))
+                          lambda path, doc: path.removesuffix(".gz").endswith("result.json") and bool((doc.get("configuration") or {}).get("fingerprint")))
             if got is None:
                 limits.append({"findingId": c.get("findingId"), "reason": "The placement's record import names no configuration."})
                 continue
@@ -156,13 +169,7 @@ def capture_requests(presentation: dict, bundle: Path, policy_path: Path = POLIC
                 if source.get("kind") != "emit" or source.get("part") != "arm" or source.get("armId") != finding.get("armId"):
                     continue
                 if eid not in documents:
-                    path = (bundle / source["path"]).resolve()
-                    if not path.is_relative_to(bundle.resolve()):
-                        raise ValueError("capture-source-refused: evidence path escapes its bundle")
-                    raw = path.read_bytes()
-                    if not source.get("sha256") or hashlib.sha256(raw).hexdigest() != source["sha256"]:
-                        raise ValueError("capture-source-refused: evidence changed since presentation planning")
-                    documents[eid] = json.loads(raw)
+                    documents[eid] = _read_emit(bundle, source)
                 doc = documents[eid]
                 if doc.get("Probe") != rule["probe"]:
                     continue

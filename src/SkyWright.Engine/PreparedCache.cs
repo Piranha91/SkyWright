@@ -13,6 +13,8 @@ internal static class PreparedCache
     static readonly Regex Generation = new(@"^s[0-9]+-[0-9a-f]{12}\z");
     static readonly Regex Prepared = new(@"^[0-9a-f]{64}-[0-9a-f]{16}\.swr\z");
     static bool Skippable(Exception ex) => ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException;
+    internal static string GateName(string root) =>
+        @"Local\SkyWright.Cache." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root.ToUpperInvariant())));
 
     internal static void Maintain(string cache, Guid engine, string[] paths, string[] shas)
     {
@@ -24,19 +26,24 @@ internal static class PreparedCache
             if (InUse.ContainsKey(current)) return;
             try
             {
-                string key = @"Local\SkyWright.Cache." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root.ToUpperInvariant())));
+                string key = GateName(root);
                 using var gate = new Mutex(false, key);
-                try { gate.WaitOne(); } catch (AbandonedMutexException) { }
+                bool acquired;
+                try { acquired = gate.WaitOne(250); } catch (AbandonedMutexException) { acquired = true; }
                 try
                 {
-                    var lease = new EventWaitHandle(false, EventResetMode.ManualReset, key + Path.GetFileName(current), out bool first);
-                    InUse.Add(current, lease);
-                    if (!first) return;
+                    if (!acquired || Active(key + Path.GetFileName(current))) return;
                     var needed = paths.Select((path, i) => WorldReadFile.PathFor(root, shas[i], Path.GetFileName(path),
                         WorldRead.Schema, engine)).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     Prune(root, current, needed, DateTime.UtcNow.AddDays(-1), Budget, name => Active(key + name));
                 }
-                finally { gate.ReleaseMutex(); }
+                finally
+                {
+                    // A timed-out reader still needs a lease. Register after pruning so any
+                    // lease found during a deletion always belongs to another reader.
+                    try { InUse.Add(current, new EventWaitHandle(false, EventResetMode.ManualReset, key + Path.GetFileName(current))); }
+                    finally { if (acquired) gate.ReleaseMutex(); }
+                }
             }
             catch (Exception ex) when (Skippable(ex)) { } // Maintenance never blocks preparation on a read-only cache.
         }
@@ -80,12 +87,15 @@ internal static class PreparedCache
                         if (Path.GetFileName(WorldReadFile.BuildFolder(root, schema, owner)) != dir.Name
                             || !file.Name.StartsWith(Convert.ToHexString(header.ReadBytes(32)), StringComparison.OrdinalIgnoreCase)
                             || header.ReadInt64() != input.Length) continue;
+                        // A reader can time out while we enumerate. Recheck with the file
+                        // exclusively open for reading, including in our own generation.
+                        if (active(dir.Name)) break;
                         File.Delete(file.FullName);
                         size -= file.Length;
                     }
                     catch (Exception ex) when (Skippable(ex)) { }
                 }
-                if (stale && files.Length > 0 && !dir.EnumerateFileSystemInfos().Any()) dir.Delete();
+                if (stale && files.Length > 0 && !active(dir.Name) && !dir.EnumerateFileSystemInfos().Any()) dir.Delete();
             }
             catch (Exception ex) when (Skippable(ex)) { }
         }

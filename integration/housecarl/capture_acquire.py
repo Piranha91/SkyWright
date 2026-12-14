@@ -69,6 +69,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+import scanjson  # noqa: E402
 from runlog import no_window  # noqa: E402
 SHOTPLAN = SW.HARNESS / "viewprobe" / "tools" / "shotplan.py"
 import buildlayout  # noqa: E402  where the build put viewprobe
@@ -330,7 +331,7 @@ def scene_identity(source: dict, expected: str, state: str | None = None) -> dic
     (re-hashed by `verify_source`), and only after that configuration is shown to give the request's fingerprint, so the
     renderer is compared with the plugins, hashes, order, providers, overlays and state the finding was measured in."""
     try:
-        doc = load_json(Path(source["absolutePath"]))
+        doc = scanjson.load(Path(source["absolutePath"]))
     except (OSError, ValueError, KeyError) as exc:
         raise Refused("source-unreadable", f"the source emit could not be read to rebuild its configuration ({exc})")
     cfg = doc.get("Configuration") if isinstance(doc, dict) else None

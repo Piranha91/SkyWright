@@ -30,7 +30,10 @@ the underlying exception for diagnostics. Missing required embedded sources also
 refuse; they cannot silently produce a smaller compatibility key.
 
 On Windows, the first read of a nonempty plugin list registers a process-lifetime
-lease on the generation. The first holder trims the current generation toward
+lease on the generation. If another process holds the maintenance lock for more
+than 250 ms, this reader skips cleanup and still registers its lease. The
+cleaner checks for those late leases before deleting each file.
+The first holder trims the current generation toward
 1 GiB, oldest first, protecting files this read needs. Other generations become
 eligible after a day of inactivity. Maintenance skips leased generations,
 files written in the last day, open files, reparse points and files whose

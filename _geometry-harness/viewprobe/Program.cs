@@ -5435,7 +5435,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         : "record files, source mesh bytes, effective scene placements, planes, camera, state, visibility budget and texture policy; texture/material assets not yet fingerprinted",
                     configurationFingerprint = reportedConfiguration?.Identity("load-time", stateSpec ?? "baseline").Fingerprint,
                     depthScene = occlusionReportOnly
-                        ? SkyWright.Engine.OcclusionInputs.Publish(jsonPath, depthScene!, shotDepthMeasurement!.Inputs!.Report())
+                        ? ViewProbe.DepthMeasurement.PublishInputs(jsonPath, depthScene, shotDepthMeasurement)
                         : depthScene,
                     appearance = shotDepthMeasurement?.Appearance() ?? (object)new { status = "unassessed", reasonCode = "appearance_inputs_not_fingerprinted",
                         reason = "Texture/material inputs and renderer fallbacks are not qualified; geometry visibility is not a claim of matching game appearance." },

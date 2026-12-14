@@ -181,6 +181,9 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
     (`outputs/geometry.route-cut/<arm>.route-cut-rows.json`); detector None is a run that reached no verdict (name it in
     `missing` with status "completed"), "no-finding" a run with a verdict (counted as a completed null check)."""
     root.mkdir(parents=True, exist_ok=True)
+    def evidence_hash(rel):
+        return hashlib.sha256((root / rel).read_bytes()).hexdigest()
+
     arm_plugins = {a["armId"]: a["requested"]["plugins"] for a in arms}
 
     def config_of(check_id, arm_id):
@@ -225,7 +228,8 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
         (root / "evidence" / f"{rid}.json").write_text(json.dumps(emit), encoding="utf-8")
         evidence.append({"id": f"{2 * n:016x}", "kind": "receipt", "path": f"receipts/{rid}.json", "sha256": "0" * 64,
                          "checkId": check_id, "armId": arm_id, "recordedBy": rid})
-        evidence.append({"id": f"{2 * n + 1:016x}", "kind": "emit", "path": f"evidence/{rid}.json", "sha256": "1" * 64,
+        evidence.append({"id": f"{2 * n + 1:016x}", "kind": "emit", "path": f"evidence/{rid}.json",
+                         "sha256": evidence_hash(f"evidence/{rid}.json"),
                          "checkId": check_id, "armId": arm_id, "recordedBy": rid, "strength": "geometric-measurement"})
         if rows:
             findings.append({"checkId": check_id, "armId": arm_id, "part": part_, "findings": len(rows),
@@ -242,7 +246,8 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
         (root / "evidence" / f"{rid}.json").write_text(json.dumps({"Population": "placed references"}), encoding="utf-8")
         evidence.append({"id": f"{2 * n:016x}", "kind": "receipt", "path": f"receipts/{rid}.json", "sha256": "0" * 64,
                          "checkId": check_id, "armId": arm_id, "recordedBy": rid})
-        evidence.append({"id": f"{2 * n + 1:016x}", "kind": "emit", "path": f"evidence/{rid}.json", "sha256": "1" * 64,
+        evidence.append({"id": f"{2 * n + 1:016x}", "kind": "emit", "path": f"evidence/{rid}.json",
+                         "sha256": evidence_hash(f"evidence/{rid}.json"),
                          "checkId": check_id, "armId": arm_id, "recordedBy": rid, "strength": "geometric-measurement"})
         findings.append({"checkId": check_id, "armId": arm_id, "part": "arm", "findings": count,
                          "verdict": None, "strength": "geometric-measurement"})
@@ -266,6 +271,7 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
         rel = f"enrichment/record-rows/{check_id}__{arm_id}.json"
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         src = f"evidence/{check_id}__{arm_id}__arm.json"
+        derived = [{"path": src, "sha256": evidence_hash(src)}]
         uj = list((enrichment_unjudged or {}).get((check_id, arm_id)) or [])
         uj_counts = {}
         for u in uj:
@@ -277,10 +283,10 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
                                             "Coverage": [{"Population": check_id, "Judged": 40,
                                                           "Unjudgeable": uj_counts}],
                                             **({"Unjudged": uj} if uj else {}),
-                                            "derivedFrom": [{"path": src, "sha256": "1" * 64}]}), encoding="utf-8")
+                                            "derivedFrom": derived}), encoding="utf-8")
         evidence.append({"id": f"e{n:015x}", "kind": "enrichment", "enrichment": "record-rows", "path": rel,
-                         "sha256": "2" * 64, "checkId": check_id, "armId": arm_id,
-                         "recordedBy": "enrichment:record-rows", "derivedFrom": [{"path": src, "sha256": "1" * 64}]})
+                         "sha256": evidence_hash(rel), "checkId": check_id, "armId": arm_id,
+                         "recordedBy": "enrichment:record-rows", "derivedFrom": derived})
     for n, (arm_id, (doc, detector)) in enumerate(sorted((route_rows or {}).items())):
         rid = f"{ROUTE_CUT}__{arm_id}"
         log_rel = f"logs/{rid}.txt"
@@ -294,9 +300,10 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
             rows_rel = f"outputs/{ROUTE_CUT}/{arm_id}.route-cut-rows.json"
             (root / "evidence" / rows_rel).parent.mkdir(parents=True, exist_ok=True)
             (root / "evidence" / rows_rel).write_text(json.dumps(doc), encoding="utf-8")
-            outs.append({"path": rows_rel, "sha256": "5" * 64})
+            rows_sha = evidence_hash(f"evidence/{rows_rel}")
+            outs.append({"path": rows_rel, "sha256": rows_sha})
             evidence.append({"id": f"r{2 * n + 1:015x}", "kind": "emit", "path": f"evidence/{rows_rel}",
-                             "sha256": "5" * 64, "checkId": ROUTE_CUT, "armId": arm_id, "recordedBy": rid,
+                             "sha256": rows_sha, "checkId": ROUTE_CUT, "armId": arm_id, "recordedBy": rid,
                              "strength": "calibrated-inference"})
         receipt = {"receiptId": rid, "checkId": ROUTE_CUT, "armId": arm_id, "part": None, "schemaVersion": 1,
                    "exitCode": 0, "validation": {"accepted": True, "identityLimits": []}, "outputs": outs, "log": log_rel,
@@ -313,7 +320,7 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
         rel = "enrichment/names/names.json"
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(json.dumps(names), encoding="utf-8")
-        evidence.append({"id": "f" * 16, "kind": "enrichment", "enrichment": "names", "path": rel, "sha256": "3" * 64,
+        evidence.append({"id": "f" * 16, "kind": "enrichment", "enrichment": "names", "path": rel, "sha256": evidence_hash(rel),
                          "checkId": None, "armId": None, "recordedBy": "enrichment:names"})
     arms_disp = {}
     for a in arms:
@@ -341,13 +348,14 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
         rel = f"enrichment/order-variant/{check_id}__{arm_id}.json"
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         src = f"evidence/{check_id}__{arm_id}__arm.json"
+        derived = [{"path": src, "sha256": evidence_hash(src)}]
         (root / rel).write_text(json.dumps({"Population": "contested records", "State": "baseline", "Conflicts": rows,
                                             "Coverage": [{"Population": check_id, "Judged": 40, "Unjudgeable": {}}],
                                             "configuration": {"plugins": [{"name": x} for x in o_plugins]},
-                                            "derivedFrom": [{"path": src, "sha256": "1" * 64}]}), encoding="utf-8")
+                                            "derivedFrom": derived}), encoding="utf-8")
         evidence.append({"id": f"v{n:015x}", "kind": "enrichment", "enrichment": "order-variant", "path": rel,
-                         "sha256": "2" * 64, "checkId": check_id, "armId": arm_id,
-                         "recordedBy": "enrichment:order-variant", "derivedFrom": [{"path": src, "sha256": "1" * 64}]})
+                         "sha256": evidence_hash(rel), "checkId": check_id, "armId": arm_id,
+                         "recordedBy": "enrichment:order-variant", "derivedFrom": derived})
     (root / "manifest.json").write_text(json.dumps({
         "bundleSchema": 2, "plan": "plan.json", "disposition": "disposition.json", "ledger": "ledger.json",
         "registry": "registry/check-registry.json", "evidence": evidence, **(manifest_extra or {})}), encoding="utf-8")

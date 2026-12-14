@@ -9,6 +9,7 @@ candidate arm loads (the selection) is never read and its references are listed 
 
     python -I _geometry-harness/tests/test_workbench_manual_names.py      # exit 0 pass, 1 fail
 """
+import gzip
 import hashlib
 import json
 import struct
@@ -98,6 +99,34 @@ def names_read(arms, review=None):
 
 
 MANUAL = [("baseline", "baseline", ["Base.esm"]), ("candidate-01", "candidate", ["Base.esm", "Sel.esp"])]
+
+
+def test_packed_switches_name_triggering_quests():
+    with tempfile.TemporaryDirectory(prefix="wb-packed-names-") as t:
+        root = Path(t)
+        d = manual_bundle(root, MANUAL, "candidate-01")
+
+        def packed(rel, doc):
+            p = d / rel
+            p.parent.mkdir(exist_ok=True)
+            p.write_bytes(gzip.compress(json.dumps(doc).encode()))
+            return {"kind": "emit", "path": rel, "sha256": sha(p)}
+
+        switch = {"key": "000802:Sel.esp", "trigger": {"by": ["quest Ed000ABC stage 10 (QF_Ed000ABC_01000ABC.pex)"]}}
+        base = packed("state.switch-census/baseline.json.gz", {"switches": [switch]})
+        delta = packed("state.switch-census/candidate-01.json.gz",
+                       {"switches": [0], "skywrightCensusBaseSha256": base["sha256"]})
+        emit = json.loads((d / "emits/overlap.json").read_bytes())
+        emit["Conflicts"][0]["Kind"] = "STATE-CONTACT@000802:Sel.esp@on"
+        clash = packed("emits/state.json.gz", emit)
+        # Only the delta is listed, and it comes before the conflict naming its switch.
+        (d / "manifest.json").write_text(json.dumps({"evidence": [delta, clash]}), encoding="utf-8")
+        stub = root / "stub_reader.py"
+        stub.write_text(STUB, encoding="utf-8")
+        bundleenrich.enrich_names(d, f'"{sys.executable}" "{stub}"', {})
+        names = json.loads((d / "enrichment/names/names.json").read_bytes())
+        assert names["quests"]["Ed000ABC"]["name"] == "a base", names["quests"]
+        assert "000801:Sel.esp" in names["refs"]
 
 
 def test_the_review_arms_plugins_are_read():

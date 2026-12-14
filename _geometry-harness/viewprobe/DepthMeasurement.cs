@@ -28,6 +28,13 @@ public sealed class DepthMeasurement
     internal DepthInputs? Inputs { get; set; }
     object? measurementScope;
 
+    internal static object PublishInputs(string report, object? scene, DepthMeasurement? measurement)
+    {
+        if (scene is null || measurement?.Inputs is not { } inputs)
+            throw new CaptureRefusal("The occlusion view is missing its scene or depth inputs. No report was written.");
+        return SkyWright.Engine.OcclusionInputs.Publish(report, scene, inputs.Report());
+    }
+
     /// <summary>Select isolated measurements only. The state's references, planes, meshes and full-scene depth
     /// are not narrowed. Missing requested identities fail through the report-selection owner.</summary>
     internal IReadOnlySet<ShapeOcclusion>? SelectMeasurements(OcclusionState scene)
@@ -152,6 +159,10 @@ public sealed class DepthMeasurement
         Check("mode: a mask for a visible shape", WritesMask(mode, 1), true);
         Check("mode with --keep-all-masks: a mask for an invisible shape", WritesMask(all, 0), true);
         var scan = new DepthMeasurement { ReportOnly = true, VisibleBand = true };
+        bool refused = false;
+        try { PublishInputs("", new object(), scan); }
+        catch (CaptureRefusal ex) { refused = ex.Message.Contains("depth inputs"); }
+        Check("report only: missing inputs refuse the view before publication", refused, true);
         Check("report only: no mask even for a visible shape", WritesMask(scan, 5), false);
         Check("report only: visible pixels still measured", ReadsBack(scan, 5), true);
         Check("report only: the report declares no masks", scan.MaskPolicy == "none", true);

@@ -30,14 +30,22 @@ verified app and overlay results, including record checks, without starting pres
 or reel production. A full evaluation still runs those later stages. Explicitly supplied media and
 independent lab recordings have their own provenance and retention rules.
 
+Use SkyWright's default record reader for the ten-mod reevaluation to reduce both the work of
+rendering replies and the amount sent to the controller. A reader without the narrow read still
+renders and sends full replies. In that case the controller reduces them only for storage.
+
 The missing-assets check asks SkyWright's reader for `asset-paths` when it advertises
 `skywrightAssetPaths`. It walks the winning records at depth six, returns a total read count and
 emits only fields that can name assets. The caller checks the count, applies the same path rules and
 asks for status on the sorted, unique paths. A reader without that capability receives the original
 request. Its successful record replies are stored as `asset-paths-projection/1`, with matching fields,
-the record count and a `responseSha256` digest of the original UTF-8 reply line without its line ending.
+the record count and a `responseSha256` fingerprint of the original UTF-8 reply line without its line ending.
+The original line is discarded, so the fingerprint cannot be verified from the saved projection alone.
 Such a transcript supports the asset check. Replaying unrelated record fields requires a fresh read.
 The asset status responses, including uncertainty about unreadable assets, remain available.
+
+The current tools read both older plain JSON and new packed scan evidence. Use them for presentation,
+capture and enrichment. Older tools may skip packed files or fail to read them.
 
 New request and response transcripts use UTF-8 JSONL with Windows file compression when available.
 The import, overlay bundle and any media bundle can share the same file by hard link,

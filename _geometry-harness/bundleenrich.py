@@ -28,6 +28,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
+import scanjson
+
 HERE = Path(__file__).resolve().parent
 SCHEMA = 1
 FK = re.compile(r"^[0-9A-Fa-f]{6}:.+\.(?:esm|esp|esl)$")
@@ -45,10 +47,16 @@ def sha(p: Path) -> str:
     return h.hexdigest()
 
 
-def _load(p: Path):
+def _load(p: Path, expected_sha: str | None = None):
+    path = Path(p)
     try:
-        return json.loads(Path(p).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw = path.read_bytes()
+        if expected_sha and hashlib.sha256(raw).hexdigest() != expected_sha:
+            raise Refused(f"The evidence at {path} changed since the manifest was written.")
+        return scanjson.load(path, raw)
+    except (OSError, ValueError) as exc:
+        if path.name.endswith(".json.gz"):
+            raise Refused(f"The packed evidence at {path} could not be read ({exc}).") from exc
         return None
 
 
@@ -96,7 +104,7 @@ def recorded_plugin_headers(d: Path, manifest: dict) -> dict:
     that records master lists is read (the lists are a fact of the file, the same in every emit of a setup); a reverse
     part's emit records another setup's configuration and is not read."""
     emits = [e for e in manifest.get("evidence") or [] if e.get("kind") == "emit"
-             and str(e.get("path", "")).endswith(".json") and ".reverse." not in str(e.get("path"))]
+             and scanjson.is_json(e.get("path", "")) and ".reverse." not in str(e.get("path"))]
 
     def size(e):
         try:
@@ -107,7 +115,7 @@ def recorded_plugin_headers(d: Path, manifest: dict) -> dict:
     for e in sorted(emits, key=size):
         if e.get("armId") in seen:
             continue
-        em = _load(d / e["path"])
+        em = _load(d / e["path"], e.get("sha256"))
         cfg = em.get("Configuration") if isinstance(em, dict) else None
         rows = [x for x in (cfg or {}).get("Plugins") or [] if isinstance(x, dict) and isinstance(x.get("Masters"), list)
                 and x.get("Name") and x.get("Sha256")]
@@ -627,44 +635,38 @@ def enrich_names(d: Path, reader_cmd: str, mod_names: dict, reader_env: dict | N
     # what to name: every FormKey a row of the bundle names, and every placed cell of the targets
     fks, cells = set(), {}
     placement_fks = set()                      # the references of placement rows (the reel's orienting sentence)
+    # Consume each census once. Its triggers may precede the conflicts that refer to them.
+    state_switches, triggers = set(), []
     for e in manifest.get("evidence") or []:
-        if not str(e.get("path", "")).endswith(".json") or e.get("kind") not in ("emit", "enrichment"):
+        if not scanjson.is_json(e.get("path", "")) or e.get("kind") not in ("emit", "enrichment"):
             continue
-        doc = _load(d / e["path"])
-        for c in (doc.get("Conflicts") if isinstance(doc, dict) else None) or []:
+        doc = _load(d / e["path"], e.get("sha256"))
+        if not isinstance(doc, dict):
+            continue
+        for c in doc.get("Conflicts") or []:
+            m = re.match(r"^STATE-[A-Z]+@([0-9A-Fa-f]{6}:[^@]+)@", str(c.get("Kind") or ""))
+            if m:
+                state_switches.add(m.group(1))
             # a row's own object and its partner (an overlap's other object, a contact's host)
             for n in (c.get("Necessary") or []) + (c.get("Alternative") or []):
                 if isinstance(n, dict) and FK.match(str(n.get("FormKey") or "")):
                     fks.add(n["FormKey"])
-        for c in (doc.get("Conflicts") if isinstance(doc, dict) else None) or []:
             if c.get("Field") == "Placement":
                 for n in c.get("Necessary") or []:
                     if isinstance(n, dict) and FK.match(str(n.get("FormKey") or "")):
                         placement_fks.add(n["FormKey"])
-        for p_ in (doc.get("Predicates") if isinstance(doc, dict) else None) or []:
+        for p_ in doc.get("Predicates") or []:
             for k in ("FormKey", "Other"):
                 if isinstance(p_, dict) and FK.match(str(p_.get(k) or "")):
                     fks.add(p_[k])
-    # the quests a world-state clash's switch is triggered by (switch census), named for the reel's condition sentence
-    state_switches, quest_edids = set(), {}
-    for e in manifest.get("evidence") or []:
-        if not str(e.get("path", "")).endswith(".json") or e.get("kind") not in ("emit", "enrichment"):
-            continue
-        doc = _load(d / e["path"])
-        for c in (doc.get("Conflicts") if isinstance(doc, dict) else None) or []:
-            m = re.match(r"^STATE-[A-Z]+@([0-9A-Fa-f]{6}:[^@]+)@", str(c.get("Kind") or ""))
-            if m:
-                state_switches.add(m.group(1))
-    for e in manifest.get("evidence") or []:
-        if not str(e.get("path", "")).endswith(".json") or e.get("kind") not in ("emit", "enrichment"):
-            continue
-        doc = _load(d / e["path"])
-        for sw in (doc.get("switches") if isinstance(doc, dict) else None) or []:
-            if isinstance(sw, dict) and sw.get("key") in state_switches:
+        for sw in doc.get("switches") or []:
+            if isinstance(sw, dict):
                 for by in (sw.get("trigger") or {}).get("by") or []:
                     m = QUEST_TRIGGER.match(str(by))
                     if m:
-                        quest_edids[m.group(1)] = m.group(2)[-6:].upper()        # the fragment's FormID, low 24 bits
+                        triggers.append((sw.get("key"), m.group(1), m.group(2)[-6:].upper()))
+    # The reel uses the quest fragment's low 24 bits for switches named by a world-state clash.
+    quest_edids = {edid: low for switch, edid, low in triggers if switch in state_switches}
     for t in scope.get("targets") or []:
         for c in ((t.get("footprint") or {}).get("placed") or {}).get("cells") or []:
             if c.get("cell") and FK.match(str(c["cell"])):
