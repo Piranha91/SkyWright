@@ -595,7 +595,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var wt = TargetFromEnv();
         var destination = wt is null ? "No profile selected for writing" : $"Profile {wt.Profile}";
         if (wt is not null && WriteToPlugin is { } plugin) destination += $" · {plugin}";
-        var warning = wt?.WriteRefusal ?? (wt is { Output: null } ? "Choose a Patch output folder in Settings to write edits." : null);
+        var warning = wt?.WriteRefusal ?? (wt is { Output: null } ? WriteTarget.MissingOutput : null);
         var paths = wt?.ToString();
         _status.ToolTip = paths;
         System.Windows.Automation.AutomationProperties.SetHelpText(_status, paths ?? "");
@@ -3751,7 +3751,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>P15: the Context panel's words with nothing selected, in the app's word ("object").</summary>
     internal const string ContextPlaceholder = "Select an object to see nearby doors, linked records and objects resting on it.";
 
-    internal const string ContextNeedsOutputFolder = "Choose an Output Folder in Settings to inspect related objects.";
+    internal const string ContextNeedsOutputFolder = "Choose a Patch output folder in Settings to inspect related objects.";
 
     void Line(string text, System.Windows.Media.Brush? colour = null) =>
         _contextRows.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0), Foreground = colour ?? Theme.Brush(Theme.Text) });   // P15: readable on the dark panel
@@ -3963,7 +3963,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         return said + ".";
     }
     System.Windows.Controls.Primitives.ToggleButton? _originalButton;
-    readonly Button _dryButton = new() { Content = "Preview write", Margin = new Thickness(4), ToolTip = "Check what would be written to the selected destination." };
+    readonly Button _dryButton = new() { Content = "Preview write", Margin = new Thickness(4) };
 
     /// <summary>The bar's controls that change or write the staged edits, off while a write runs (the session refuses
     /// a change to the staged edits then too, whatever asks: Ctrl+Z, the 3D view, a script).</summary>
@@ -3975,15 +3975,33 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         bool ready = _writeControlsAvailable && _session.WriteRunning is null;
         bool staged = _session.Pending.Count != 0;
         _undoButton.IsEnabled = ready && staged;
-        _dryButton.IsEnabled = ready && staged && target?.Output is not null;
-        _writeTo.IsEnabled = ready && staged && target?.Output is not null;
-        bool canWrite = _dryButton.IsEnabled && target?.WriteRefusal is null;
-        string? nudgeRefusal = null;
-        if (canWrite && WriteToPlugin is null && _session.Pending.Any(e => e.Nudge is not null))
-            nudgeRefusal = NudgeRule.CommitRefusal(_session.Pending.GroupBy(e => e.Ref).Select(g => g.Last()), _session.Proving);
-        _writeButton.IsEnabled = canWrite && (WriteToPlugin is not null || _openParentValues == 0) && nudgeRefusal is null;
-        _writeButton.ToolTip = nudgeRefusal ?? target?.WriteRefusal;
-        ToolTipService.SetShowOnDisabled(_writeButton, true);
+        RefreshWriteButtons(_dryButton, _writeButton, _session, target, ready, WriteToPlugin, _openParentValues);
+        _writeTo.IsEnabled = _dryButton.IsEnabled;
+    }
+
+    const string ChooseParents = "Choose the remaining values in Parent records before writing.";
+
+    internal static void RefreshWriteButtons(Button preview, Button write, EditSession session, WriteTarget? target,
+        bool ready, string? plugin, int openParentValues)
+    {
+        string? reason = !ready ? "Wait for the current write to finish."
+            : session.Pending.Count == 0 ? "Stage an edit first."
+            : target is null ? "Open a profile to write edits."
+            : target.Output is null ? WriteTarget.MissingOutput : null;
+        preview.IsEnabled = reason is null;
+        preview.ToolTip = reason ?? "Check what would be written to the selected destination.";
+        ToolTipService.SetShowOnDisabled(preview, true);
+
+        reason ??= target?.WriteRefusal;
+        if (reason is null && plugin is null)
+        {
+            if (session.Pending.Any(e => e.Nudge is not null))
+                reason = NudgeRule.CommitRefusal(session.Pending.GroupBy(e => e.Ref).Select(g => g.Last()), session.Proving);
+            if (openParentValues > 0) reason ??= ChooseParents;
+        }
+        write.IsEnabled = reason is null;
+        write.ToolTip = reason;
+        ToolTipService.SetShowOnDisabled(write, true);
     }
 
     void WriteControls(bool on)

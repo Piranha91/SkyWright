@@ -106,7 +106,7 @@ internal static class NavRepairLane
     /// made). <paramref name="placed"/> is told the patch as soon as it is in the Output Folder, and again after a step
     /// changes the files in its folder, so a read-back or re-check that throws leaves a patch its caller has recorded.</summary>
     /// <summary>The repair's refusal while no Output Folder is chosen.</summary>
-    internal const string NoOutputFolder = "no Output Folder is chosen, so the repair has nowhere to go; choose one on the Start page.";
+    internal const string NoOutputFolder = WriteTarget.MissingOutput;
 
     internal static Task<RepairWritten> WriteSetAsync(RepairPreview p, WriteTarget target, string patchName, string navedit, string probe, string work,
                                                       Action<string>? placed = null, CancellationToken ct = default, IReadOnlyList<SkyWright.Core.ParentTake>? takes = null)

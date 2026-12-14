@@ -14,7 +14,7 @@ internal sealed partial class WorkbenchHost
     readonly TextBlock _parentCount = new()
     {
         Margin = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, FontWeight = FontWeights.SemiBold,
-        Foreground = Theme.Brush(RecordConflictView.Red), ToolTip = "Choose which parent record values the patch should keep before writing.",
+        Foreground = Theme.Brush(RecordConflictView.Red), ToolTip = ChooseParents,
     };
 
     /// <summary>The path the next patch is planned at: a new patch, so no file is there yet.</summary>
@@ -39,7 +39,7 @@ internal sealed partial class WorkbenchHost
     bool IsLatest(int ask) => ask == Volatile.Read(ref _countAsk);
 
     /// <summary>Why the parent values are not counted while no Output Folder is chosen (the writer opens only with one).</summary>
-    internal const string NoOutputFolder = "no Output Folder is chosen, so there is no patch to count for: choose an Output Folder on the Start page";
+    internal const string NoOutputFolder = WriteTarget.MissingOutput;
 
     /// <summary>The count's tooltip when the parent values could not be counted, with <paramref name="why"/>.</summary>
     internal static string NotCountedTip(string why) =>
@@ -57,7 +57,7 @@ internal sealed partial class WorkbenchHost
             RefreshWriteControls(TargetFromEnv());
             _parentCount.Text = unread is not null ? "⚠ parent values not counted" : open == 1 ? "⚠ 1 parent value to choose" : $"⚠ {open} parent values to choose";
             _parentCount.ToolTip = unread is not null ? NotCountedTip(unread)
-                                 : "Choose which parent record values the patch should keep before writing.";
+                                 : ChooseParents;
             _parentCount.Visibility = open > 0 || unread is not null ? Visibility.Visible : Visibility.Collapsed;
         }
         if (_parentCount.Dispatcher.CheckAccess()) Set(); else _parentCount.Dispatcher.BeginInvoke(Set);

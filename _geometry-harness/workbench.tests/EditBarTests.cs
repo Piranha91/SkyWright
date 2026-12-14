@@ -124,6 +124,59 @@ public sealed class EditBarTests
         => Assert.Equal("Select an object to see nearby doors, linked records and objects resting on it.", WorkbenchHost.ContextPlaceholder);
 
     [Fact]
+    public void Write_and_preview_explain_the_current_blocker_and_clear_it_when_ready()
+    {
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var preview = new Button();
+            var write = new Button();
+            var key = FormKey.Factory("000800:Example.esp");
+            var session = new EditSession([DisableTests.Drawn(key, new(0, 0, 0), new(0, 0, 0), 1f)]);
+            var target = new WriteTarget("MO2", "Test", "Data", "Patches");
+            void Refresh(WriteTarget source, int open = 0, string? plugin = null) =>
+                WorkbenchHost.RefreshWriteButtons(preview, write, session, source, true, plugin, open);
+
+            Refresh(target);
+            Assert.False(write.IsEnabled);
+            Assert.False(preview.IsEnabled);
+            Assert.Equal("Stage an edit first.", write.ToolTip);
+            var pose = session.Current(key) with { Position = new(8, 0, 0) };
+            session.Stage(key, pose, NudgeRule.QuickChosen);
+            Refresh(target with { Output = null });
+            Assert.False(preview.IsEnabled);
+            Assert.False(write.IsEnabled);
+            Assert.Equal("Choose a Patch output folder in Settings.", preview.ToolTip);
+            Assert.Equal(preview.ToolTip, write.ToolTip);
+            Assert.True(ToolTipService.GetShowOnDisabled(preview));
+
+            Refresh(target);
+            Assert.True(preview.IsEnabled);
+            Assert.False(write.IsEnabled);
+            Assert.Contains(key.ToString(), Assert.IsType<string>(write.ToolTip));
+            Assert.Contains("Nudge", (string)write.ToolTip);
+            session.Undo();
+            session.Stage(key, pose);
+            Refresh(target, open: 2);
+            Assert.True(preview.IsEnabled);
+            Assert.False(write.IsEnabled);
+            Assert.True(ToolTipService.GetShowOnDisabled(write));
+            Assert.Equal("Choose the remaining values in Parent records before writing.", write.ToolTip);
+            Refresh(target, open: 2, plugin: "Example.esp");
+            Assert.True(write.IsEnabled);
+            Assert.Null(write.ToolTip);
+
+            Refresh(target with { WriteRefusal = "Load order unavailable." });
+            Assert.False(write.IsEnabled);
+            Assert.Equal("Load order unavailable.", write.ToolTip);
+            Refresh(target);
+            Assert.True(write.IsEnabled);
+            Assert.True(preview.IsEnabled);
+            Assert.Null(write.ToolTip);
+            Assert.Equal("Check what would be written to the selected destination.", preview.ToolTip);
+        });
+    }
+
+    [Fact]
     public void Restoring_a_plugin_names_every_affected_object_and_defaults_to_cancel()
     {
         ShellCollection.Ui.Value.Invoke(() =>

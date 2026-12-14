@@ -173,7 +173,7 @@ public sealed class ParentGateTests : IDisposable
     {
         Assert.Contains("stage or remove an edit to count them again", WorkbenchHost.NotCountedTip("the file is locked."));
         Assert.Contains("open the record again", RecordConflictWindow.CannotOpen("000D62:Skyrim.esm", "the file is locked."));
-        Assert.Contains("choose one on the Start page", NavRepairLane.NoOutputFolder);
+        Assert.Contains("Choose a Patch output folder in Settings", NavRepairLane.NoOutputFolder);
         foreach (var s in new[] { WorkbenchHost.NotCountedTip("the file is locked."), RecordConflictWindow.CannotOpen("000D62:Skyrim.esm", "the file is locked."), NavRepairLane.NoOutputFolder })
             Assert.DoesNotContain(". ", s.TrimEnd('.'));   // one sentence
     }
@@ -500,12 +500,12 @@ public sealed class ParentGateTests : IDisposable
     [Fact]
     public async Task TheSentencesNameNoVariableAndSayWhatToTry()
     {
-        Assert.Contains("choose an Output Folder on the Start page", WorkbenchHost.NoOutputFolder);
+        Assert.Contains("Choose a Patch output folder in Settings", WorkbenchHost.NoOutputFolder);
         var refused = await Assert.ThrowsAnyAsync<Exception>(async () =>
         {
             await using var w = PatchWriter.OpenInProcess(Target with { Output = null }, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
         });
-        Assert.Contains("choose an Output Folder on the Start page", refused.Message);
+        Assert.Contains("Choose a Patch output folder in Settings", refused.Message);
         foreach (var s in new[] { WorkbenchHost.NoOutputFolder, refused.Message, WorkbenchHost.ParentsUnreadSentence("the file is locked.") })
         {
             Assert.DoesNotContain("WB_", s);
