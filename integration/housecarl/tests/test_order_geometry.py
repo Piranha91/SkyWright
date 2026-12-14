@@ -22,6 +22,7 @@ Exit 0 all pass, 1 a cell failed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -116,6 +117,21 @@ def main() -> int:
             ok, detail = False, "raised: " + traceback.format_exc().strip().splitlines()[-1]
         cells.append((name, ok, detail))
 
+    def unreadable_plain_header():
+        with tempfile.TemporaryDirectory() as td:
+            arms = [TP.arm("baseline", MEASURED, kind="baseline")]
+            d = TP.make_bundle(Path(td) / "bundle", arms, {(CONTACT, "baseline"): []}, [MOD_A, MOD_B])
+            bundle = R.Bundle(d)
+            row = next(e for e in bundle.manifest["evidence"] if e["kind"] == "emit")
+            raw = b'{"Configuration":'
+            (d / row["path"]).write_bytes(raw)
+            row["sha256"] = hashlib.sha256(raw).hexdigest()  # the bytes match, but the JSON is incomplete
+            try:
+                R.load_order_fact({"mainBundle": bundle}, "baseline", None, [MOD_A, MOD_B], {})
+            except R.InputRefused as exc:
+                return "load-order-evidence-unreadable" in str(exc) and Path(row["path"]).name in str(exc), str(exc)
+            return False, "a damaged plain emit was treated as an absent header"
+
     def c1770_holds_measured_only():
         plan, md, html = compile_geo([geo_doc(CONTACT, [geo_row(f"000A01:{BASE}", "Holds", "Gone", label="Bench")])])
         ls = geo_lines(plan)
@@ -209,7 +225,8 @@ def main() -> int:
         want = {k1: ("Holds", "Gone"), k2: ("Holds", "Holds"), k3: ("Gone", "Holds"), k4: ("Unmeasured", "Holds")}
         return got == want, f"got {got}"
 
-    for name, fn in [("order-geometry/C1770-holds-in-measured-order-only", c1770_holds_measured_only),
+    for name, fn in [("order-geometry/unreadable-plain-header", unreadable_plain_header),
+                     ("order-geometry/C1770-holds-in-measured-order-only", c1770_holds_measured_only),
                      ("order-geometry/C1771-holds-in-reversed-order-only", c1771_holds_reversed_only),
                      ("order-geometry/C1772-holds-in-both-no-line", c1772_both_orders_no_line),
                      ("order-geometry/C1773-unmeasured-counted-not-said", c1773_unmeasured_counted),

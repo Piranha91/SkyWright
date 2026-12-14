@@ -101,6 +101,46 @@ def names_read(arms, review=None):
 MANUAL = [("baseline", "baseline", ["Base.esm"]), ("candidate-01", "candidate", ["Base.esm", "Sel.esp"])]
 
 
+def test_bad_plain_inputs_refuse_before_names_are_published():
+    with tempfile.TemporaryDirectory(prefix="wb-bad-evidence-") as t:
+        root = Path(t)
+        d = manual_bundle(root, MANUAL, "candidate-01")
+        stub = root / "stub_reader.py"
+        stub.write_text(STUB, encoding="utf-8")
+        manifest = d / "manifest.json"
+
+        def refuses(path):
+            before = manifest.read_bytes()
+            try:
+                bundleenrich.enrich_names(d, f'"{sys.executable}" "{stub}"', {})
+            except bundleenrich.Refused as exc:
+                assert str(path) in str(exc) and "could not be read" in str(exc), exc
+            else:
+                raise AssertionError(f"enrichment silently accepted {path}")
+            assert manifest.read_bytes() == before
+            assert not (d / "enrichment").exists()
+
+        emit = d / "emits/overlap.json"
+        good = emit.read_bytes()
+        for broken in (b'{"Conflicts":', b'\xff'):
+            emit.write_bytes(broken)
+            refuses(emit)
+        emit.unlink()
+        refuses(emit)
+        emit.write_bytes(good)
+
+        # An undeclared scope may be absent, but a damaged or explicitly named scope must be reported.
+        scope = d / "scope/scope.json"
+        scope.parent.mkdir()
+        scope.write_bytes(b'{')
+        refuses(scope)
+        scope.unlink()
+        doc = json.loads(manifest.read_bytes())
+        doc["scope"] = "scope/scope.json"
+        manifest.write_text(json.dumps(doc), encoding="utf-8")
+        refuses(scope)
+
+
 def test_packed_switches_name_triggering_quests():
     with tempfile.TemporaryDirectory(prefix="wb-packed-names-") as t:
         root = Path(t)

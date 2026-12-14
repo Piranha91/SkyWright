@@ -47,17 +47,21 @@ def sha(p: Path) -> str:
     return h.hexdigest()
 
 
-def _load(p: Path, expected_sha: str | None = None):
+def _load(p: Path, expected_sha: str | None = None, *, missing_ok: bool = False):
+    """Only an absent optional file may be skipped. A bad file or a missing census base always refuses."""
     path = Path(p)
     try:
         raw = path.read_bytes()
-        if expected_sha and hashlib.sha256(raw).hexdigest() != expected_sha:
-            raise Refused(f"The evidence at {path} changed since the manifest was written.")
+    except OSError as exc:
+        if missing_ok and isinstance(exc, FileNotFoundError):
+            return None
+        raise Refused(f"The evidence at {path} could not be read ({exc}).") from exc
+    if expected_sha and hashlib.sha256(raw).hexdigest() != expected_sha:
+        raise Refused(f"The evidence at {path} changed since the manifest was written.")
+    try:
         return scanjson.load(path, raw)
-    except (OSError, ValueError) as exc:
-        if path.name.endswith(".json.gz"):
-            raise Refused(f"The packed evidence at {path} could not be read ({exc}).") from exc
-        return None
+    except (OSError, ValueError, RecursionError) as exc:
+        raise Refused(f"The evidence at {path} could not be read ({exc}).") from exc
 
 
 def _write(p: Path, obj) -> None:
@@ -456,7 +460,7 @@ def _catalogue_name(nexus_id) -> tuple[str | None, dict | None]:
         str(Path(os.environ["HOUSECARL_DATA_DIR"]) / "nexus-catalog") if os.environ.get("HOUSECARL_DATA_DIR") else
         str(Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "houseCARL" / "nexus-catalog"))
     snap = Path(base) / "pages" / str(nexus_id) / "snapshot.json"
-    doc = _load(snap) if snap.is_file() else None
+    doc = _load(snap, missing_ok=True)
     if isinstance(doc, dict) and doc.get("name"):
         return str(doc["name"]), {"path": str(snap), "sha256": sha(snap)}
     return None, None
@@ -610,7 +614,9 @@ QUEST_TRIGGER = re.compile(r"^quest (\S+) stage \d+ \(QF_\S+?_([0-9A-Fa-f]{8})\.
 def enrich_names(d: Path, reader_cmd: str, mod_names: dict, reader_env: dict | None = None) -> dict:
     manifest = _guard(d, "names")
     plan = _load(d / "plan.json") or {}
-    scope = _load(d / (manifest.get("scope") or "scope/scope.json")) or {}
+    # Older bundles can omit scope. A path explicitly named by the manifest is required.
+    scope_path = manifest.get("scope")
+    scope = _load(d / (scope_path or "scope/scope.json"), missing_ok=not scope_path) or {}
     targets = [t.get("name") for t in plan.get("targets") or [] if t.get("name")]
     # the arm under review: the plan's reviewArm when it names one (a manual-mode plan reviews the profile as it is,
     # a candidate arm), else the baseline arm, which in the pipeline is the combined configuration the player runs

@@ -5,6 +5,14 @@ and the reader compatibility identity (`ReaderVersion`). `EngineVersion` remains
 an API alias for that reader identity. It no longer means the whole Engine module
 ID: unrelated engine changes and Debug/Release builds can reuse the same facts.
 
+To share prepared files across launchers, set `SKYWRIGHT_WORLD_READ_CACHE` to
+the same absolute, writable folder in each launcher's environment before
+starting SkyWright. Choose a folder outside AppData if a packaged launcher
+redirects local application data. The setting overrides the workbench's
+Work Folder default. An explicit `--world-read-cache DIR` still takes
+precedence, so tests can use a temporary cache. Changing folders leaves
+previously prepared files in place.
+
 `WorldReadSourceIdentity` hashes the reader/writer sources embedded by the Engine
 project, plus the shipped Mutagen parser libraries and their non-framework
 dependency closure. Checkout paths, timestamps, module IDs, and source line

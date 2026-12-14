@@ -1948,12 +1948,17 @@ def load_order_fact(ctx: dict, p_arm: str, patched_arm, pair: list, words: dict)
     w = words.get("loadOrderWords") or {}
     # the plan's setups, then the record imports' own configurations (the bytes they read), the app bundle's and,
     # joined, the overlay's
-    heads = bundleenrich.pair_headers(main_b.dir, main_b.manifest, main_b.plan, pair,
-                                      extra_sources=[cfg.get("plugins") or [] for *_, cfg in record_imports(main_b)])
-    if len(heads) < 2 and sib is not None:
-        heads = {**bundleenrich.pair_headers(sib.dir, sib.manifest, sib.plan, pair,
-                                             extra_sources=[c.get("plugins") or [] for *_, c in record_imports(sib)]),
-                 **heads}
+    def headers(bundle, imports):
+        return bundleenrich.pair_headers(bundle.dir, bundle.manifest, bundle.plan, pair,
+                                         extra_sources=[cfg.get("plugins") or [] for *_, cfg in imports])
+
+    try:
+        main_imports = record_imports(main_b)
+        heads = headers(main_b, main_imports)
+        if len(heads) < 2 and sib is not None:
+            heads = {**headers(sib, record_imports(sib)), **heads}
+    except bundleenrich.Refused as exc:
+        raise InputRefused(f"load-order-evidence-unreadable: {exc}") from exc
     ch = bundleenrich.order_choice(pair, heads)
     arm = next((a for a in main_b.plan.get("arms") or [] if a.get("armId") == p_arm), {}) or {}
     names = [str(x.get("name")) for x in (arm.get("requested") or {}).get("plugins") or []]
@@ -1991,7 +1996,7 @@ def load_order_fact(ctx: dict, p_arm: str, patched_arm, pair: list, words: dict)
         import recordrows as RR_
         scope_ = RR_.load_scope()
         carried = set()
-        for rc_, _, req_, resp_, cfg_ in record_imports(main_b):
+        for rc_, _, req_, resp_, cfg_ in main_imports:
             if rc_.get("armId") != patched_arm:
                 continue
             for fk_, c_ in RR_.read_chains(req_, resp_, cfg_.get("plugins") or [], scope_).items():
