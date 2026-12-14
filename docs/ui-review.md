@@ -62,15 +62,26 @@ Two fresh reviewers approached the interface as first-time modders. One read lau
 - Record comparison identifies the plugin that wins before the patch. A single-plugin record explains how to inspect its values. Wide comparisons scroll to the patch column. Its footer reports unresolved values for this record only.
 - The first profile capture used an empty test profile. The repeated capture shows a checked mod and an enabled Check load order button. An empty loaded profile now has a message of its own.
 
+## Follow-up review, December 13
+
+The original seven commits through `b8cfb644` form a single revision. Verification below describes the initial review. The follow-up run folder is `C:/hc-runs/2026-12-13-ui-clarity`. Use its recorded commit to identify the exact build tested.
+
+- The load order panel now shows counts and priority. A permanent paragraph about rebuilding the cell is gone. Disabled plugin names are available on hover and the confirmation names the affected plugins or their count.
+- “Continue the rest of the scan” on **Stop this check** became “Stop only this check and keep the scan running.” A shared check names the other checks that will stop.
+- Write refusals give a reason and a next action. A missing **Patch output folder** directs users to **Settings**. The disabled Write control names any remaining parent decisions once earlier prerequisites pass. **Write repair** requires a preview on the same row. **Take back repair** and **Parent records** appear only when applicable.
+- The restore tests check the plugin and edit history after cancellation, confirmation and an intervening write. Camera controls keep their previous mouse focus behavior.
+- The two empty light summaries dropped advice about disabling objects. Earlier reports use the same wording on display. Verdicts, classes, counts and readings are unchanged. A stable summary identifier would avoid matching legacy prose.
+- Evaluation setting keys, defaults and allowed values are unchanged. Eight known answers track revised default labels. The offline save command uses `integration/housecarl/evalsettings.py`.
+
 ## Larger design work
 
-Large MO2 profiles and long scans still require scrolling through lists of individual mods and checks. A compact progress view would need to preserve failed, skipped and unassessed checks and their individual actions. The scene inspector also shares a narrow window with the world tree. A detachable inspector or adjustable split between scene and editor would give either task more room.
+Large MO2 profiles and long scans still require scrolling through lists of individual mods and checks. A compact progress view would need to preserve failed, skipped and unassessed checks and their individual actions. The scene inspector also shares a narrow window with the world tree. At minimum size the tool tabs wrap and the Write controls and edit list can require scrolling. View settings starts collapsed for each scene. A detachable inspector or adjustable split between scene and editor would give either task more room.
 
 The record comparison has one column per plugin. Pinning the record field and patch preview while scrolling across large load orders would make those comparisons easier. A write-history view could group affected records by plugin backup so users can inspect the scope of a restore before initiating it.
 
 The new-patch and existing-plugin writers differ in which nudge checks they enforce. The UI describes the applicable command. Harmonizing the write policy would change editing behavior and needs its own design decision.
 
-## Verification
+## Verification, December 12
 
 The Release build compiled SkyWright, its rulebook and the houseCARL integration module. The build reported existing analyzer, nullability and ImageSharp dependency warnings. The workbench suite passed 2,076 tests, with 24 skipped by the suite. This run excluded tests marked for an external saved evaluation or exclusive timing. A targeted rerun of comparison, record, visibility and related UI tests passed 121 tests with one skipped. The 33 engine tests for the lighting check passed. The integration fixtures passed all 190 cases covering settings, saved defaults, report wording and comparison types.
 

@@ -2,6 +2,8 @@
 
 Use the label a modder sees on screen when directing them to an action. Keep stable check IDs, saved verdicts, file keys and automation arguments in their existing formats.
 
+Aim for one short line. If the control already explains the action, remove the hint. An error gets one sentence naming the problem and the next useful action. “Patch not written — wait for the checks on Riverwood” is enough. Put file lists, paths and technical causes in details. A filename or explanation belongs on screen when leaving it out would hide a risk, such as restoring a whole plugin.
+
 | Concept | Wording and use |
 | --- | --- |
 | Scan and check | A **scan** runs the selected **checks** against a load order. Name the check by the game condition it looks for. Use **Continue** when it can search additional viewpoints while keeping earlier results. |
