@@ -138,7 +138,7 @@ OPTIONS: list[dict] = [
      "cost": "-", "when": {"evaluation.liveSwitchCheck": ["ask", "always"]}},
     {"key": "liveSwitchCheck.minFreeGb", "type": "number", "default": None, "section": "Live switch check",
      "more": True, "label": "Free memory needed before a launch (GB)", "defaultText": "16",
-     "help": "Wait to launch the game until this much memory is free.", "reason": "The live driver's default.", "cost": "-",
+     "help": "The check requires this much free memory at startup and waits up to 10 minutes for it between launches.", "reason": "The live driver's default.", "cost": "-",
      "when": {"evaluation.liveSwitchCheck": ["ask", "always"]}},
     {"key": "liveSwitchCheck.launchMinutes", "type": "number", "default": None, "section": "Live switch check",
      "more": True, "label": "Time limit per game launch (minutes)", "defaultText": "25",
