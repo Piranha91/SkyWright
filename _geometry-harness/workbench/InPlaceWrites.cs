@@ -203,6 +203,22 @@ internal sealed class InPlaceWrites
         return notes;
     }
 
+    /// <summary>Restore only the write the user reviewed. A modal dialog can dispatch other commands.</summary>
+    internal async Task<string> RevertWrittenAsync(EditSession session, FormKey key, Func<PluginEditWrite, bool>? confirmRestore)
+    {
+        if (session.WriteRunning is { } writing) throw new InvalidOperationException(EditSession.WhileWriting(writing));
+        var write = ToRevert(session, key);
+        if (write.BackupPath is not null && confirmRestore is not null)
+        {
+            if (!confirmRestore(write)) return $"Kept {write.Plugin} as it is.";
+            if (session.WriteRunning is { } newer) throw new InvalidOperationException(EditSession.WhileWriting(newer));
+            if (!ReferenceEquals(write, ToRevert(session, key)))
+                throw new InvalidOperationException($"Review the latest edits to {write.Plugin} before restoring its backup.");
+        }
+        var said = await Task.Run(() => ExistingPlugin.Undo(write));
+        return string.Join(" ", new[] { said }.Concat(Reverted(session, write)));
+    }
+
     /// <summary>Revert of <paramref name="key"/>'s write into a plugin, start to end (the tests' and the state tools' route;
     /// the window runs <see cref="ExistingPlugin.Undo"/> off its thread between <see cref="ToRevert"/> and <see cref="Reverted"/>).</summary>
     internal string Revert(EditSession session, FormKey key)

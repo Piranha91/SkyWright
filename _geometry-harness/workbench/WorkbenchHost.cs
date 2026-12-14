@@ -4181,21 +4181,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     async Task<string> RevertWrittenAsync(FormKey key, Func<PluginEditWrite, bool>? confirmRestore)
     {
-        if (_session.WriteRunning is { } writing) throw new InvalidOperationException(EditSession.WhileWriting(writing));
         if (_inPlace.Routes(_session, key))
-        {
-            var into = _inPlace.ToRevert(_session, key);
-            if (into.BackupPath is not null && confirmRestore is not null)
-            {
-                if (!confirmRestore(into)) return $"Kept {into.Plugin} as it is.";
-                // A modal window still dispatches app events. Restore only the write shown in the question.
-                if (_session.WriteRunning is { } newer) throw new InvalidOperationException(EditSession.WhileWriting(newer));
-                if (!ReferenceEquals(into, _inPlace.ToRevert(_session, key)))
-                    throw new InvalidOperationException($"The selected write to {into.Plugin} changed. Review its edits again.");
-            }
-            var back = await Task.Run(() => ExistingPlugin.Undo(into));
-            return string.Join(" ", new[] { back }.Concat(_inPlace.Reverted(_session, into)));
-        }
+            return await _inPlace.RevertWrittenAsync(_session, key, confirmRestore);
+        if (_session.WriteRunning is { } writing) throw new InvalidOperationException(EditSession.WhileWriting(writing));
         if (!_session.Written.TryGetValue(key, out var w)) throw new InvalidOperationException($"{key} has no written edit to undo.");
         var folder = PatchFolderOf(w.Patch) ?? throw new InvalidOperationException($"the folder holding {w.Patch} was not found under the write target, so its override cannot be removed.");
         var said = await (await WriterAsync()).RevertWrittenAsync(key, folder);
