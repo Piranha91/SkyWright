@@ -55,10 +55,11 @@ internal static class NudgeRule
 
     /// <summary>The facts a nudge is judged on: the disable's (<see cref="DisableRule.ReadAsync"/>) with the base's marker model
     /// read too, off the caller's thread (the disable never reads it, M4d).</summary>
-    internal static async Task<DisableFacts> ReadAsync(IContextSource src, FormKey key, Action<string>? mark = null)
+    internal static async Task<DisableFacts> ReadAsync(IContextSource src, FormKey key, Action<string>? mark = null, CancellationToken ct = default)
     {
-        var f = await DisableRule.ReadAsync(src, key, mark).ConfigureAwait(false);
-        await f.ReadMarkerModelAsync().ConfigureAwait(false);
+        var f = await DisableRule.ReadAsync(src, key, mark, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        await f.ReadMarkerModelAsync().WaitAsync(ct).ConfigureAwait(false);
         mark?.Invoke("markerModel");
         return f;
     }
@@ -102,6 +103,12 @@ internal static class NudgeRule
     /// <summary>Gate F: a place the quick judge chose and the probes have not proven. Nothing beside it says "resolved", "clear of"
     /// or "still supported".</summary>
     internal const string QuickChosen = "chosen by the app's quick check, not yet proven";
+    // A dependency applies to the object at any candidate position. Keep the unproven mark so
+    // restoring or retrying checks this same pose, even when the diagnostic includes record names.
+    const string DependencyPrefix = QuickChosen + "; dependency check: ";
+    internal static string DependencyNote(string why) => DependencyPrefix + why;
+    internal static string? DependencyIssue(string note) =>
+        note.StartsWith(DependencyPrefix, StringComparison.Ordinal) ? note[DependencyPrefix.Length..] : null;
     const string RejectedMark = "the probes rejected this place: ";
     internal const string NextOrRevert = "; press Nudge for the next place, or Revert";
     /// <summary>Gate D: what to try after a rejection of one object of a batch.</summary>
@@ -121,7 +128,7 @@ internal static class NudgeRule
     /// <summary>The staged nudge's note is the quick judge's alone: no proof has confirmed or rejected it.</summary>
     internal static bool Unproven(string note) => note.Contains(QuickChosen, StringComparison.Ordinal);
     /// <summary>The proof rejected the staged place.</summary>
-    internal static bool Rejected(string note) => note.Contains(RejectedMark, StringComparison.Ordinal);
+    internal static bool Rejected(string note) => note.Contains(RejectedMark, StringComparison.Ordinal) && DependencyIssue(note) is null;
     /// <summary>The probes proved the staged place in this session: the note carries <see cref="ProvedMark"/> and neither of the
     /// other two marks. An empty note, or one in words the app never writes, is not proved.</summary>
     internal static bool Proved(string note) => note.Contains(ProvedMark, StringComparison.Ordinal) && !Unproven(note) && !Rejected(note);
@@ -163,6 +170,8 @@ internal static class NudgeRule
         {
             if (e.Batch is not null) continue;
             if (e.Nudge is not { } note) continue;
+            if (DependencyIssue(note) is { } issue && !proving(e.Ref))
+                return $"Patch not written — {issue}";
             if (Rejected(note)) return $"Patch not written — {e.Ref} failed its checks, so try Nudge again.";
             if (!Proved(note))
                 return proving(e.Ref)
@@ -201,6 +210,7 @@ internal static class NudgeRule
     /// what to try when the proof rejected it, else the proof's words.</summary>
     internal static string WordsOf(string note)
     {
+        if (DependencyIssue(note) is { } issue) return "Dependency check blocked this move. " + issue;
         if (Rejected(note))
         {
             var reason = note[(note.IndexOf(RejectedMark, StringComparison.Ordinal) + RejectedMark.Length)..];
@@ -217,7 +227,7 @@ internal static class NudgeRule
     static string Kind(string field) => DisableRule.Tokens(field) is { Length: > 0 } t ? string.Join(", ", t) : field.Split(' ', 2)[0];
 
     /// <summary>Null when the object may be nudged, else the one sentence before any work; and a note to say when it is moved.</summary>
-    internal static (string? Refusal, string? Note) Refusal(DisableFacts f, NudgeKinds kinds)
+    internal static (string? Refusal, string? Note) Refusal(DisableFacts f, NudgeKinds kinds, bool preview = false)
     {
         if (f.RecordType is { } t && t != "PlacedObject")
             return ($"{f.Key} is {(t == "PlacedNpc" ? "an actor" : "a " + t)}, not a placed object, and a nudge moves placed objects only; {Try}.", null);
@@ -225,7 +235,9 @@ internal static class NudgeRule
             return ($"{f.Key} is deleted in the load order, so there is nothing to nudge; try reopening the scene, as it may be out of date.", null);
         if ((f.RawFlags & DisableRule.InitiallyDisabled) != 0)
             return ($"Nudge skips {f.Key} (Initially Disabled) — try the other object.", null);
-        string What(string phrase) => $"{f.Key} is {phrase}{(f.BaseEditorId is { } e ? $" ({e})" : "")}, which the game, its actors or its scripts use where it stands, so a nudge does not move it; {Try}.";
+        string What(string phrase) => preview
+            ? $"The Nudge rules protect {f.Key} because it is {phrase}."
+            : $"{f.Key} is {phrase}{(f.BaseEditorId is { } e ? $" ({e})" : "")}, which the game, its actors or its scripts use where it stands, so a nudge does not move it; {Try}.";
         // the shared rule: the base's marker flag decides where it was read, its name only where it was not (M4); a flag-clear
         // base whose model is a marker model the game does not draw is a marker too, by the probes' rule, and where that model
         // could not be read the name decides again (M4c)
@@ -237,6 +249,8 @@ internal static class NudgeRule
             if (holds && kinds.Facts.TryGetValue(fact, out var phrase))
                 return (fact switch
                 {
+                    "leadsSomewhere" when preview => $"The door {f.Key} leads to {f.LeadsTo}. Check the linked destination before moving it by hand.",
+                    "largeReference" when preview => $"{f.Key} is on the large-reference list for {f.LargeIn}.",
                     "leadsSomewhere" => $"{f.Key} is {phrase} (to {f.LeadsTo}), whose far side brings the player to where it stands, so a nudge does not move it; {Try}.",
                     "largeReference" => $"{f.Key} is {phrase} (on worldspace {f.LargeIn}'s large-reference list), and overriding one from a patch plugin makes it flicker in game, so a nudge does not move it; {Try}.",
                     _ => What(phrase),
@@ -253,7 +267,11 @@ internal static class NudgeRule
         if (weighed.Count > 0 && carryable && weighed.All(n => n.Act == "refuse-unless-carryable") && f.NamedNotListed == 0)
             return (null, $"The player can pick up {f.Key}. Referenced by {DisableRule.List(weighed.Select(n => $"{n.Key} ({DisableRule.How(n.Field)})").ToList(), 0)}. Check in game that the quest still works at the new position.");
         if (weighed.Count > 0 || f.NamedNotListed > 0)
-            return ($"{f.Key} is named by {DisableRule.List(weighed.Select(n => $"{n.Key} ({DisableRule.How(n.Field)})").ToList(), f.NamedNotListed)}, which depends on where it stands, so a nudge does not move it; {Try}.", null);
+        {
+            var by = DisableRule.List(weighed.Select(n => $"{n.Key} ({DisableRule.How(n.Field)})").ToList(), f.NamedNotListed);
+            return (preview ? $"The Nudge rules protect {f.Key} because it is referenced by {by}."
+                            : $"{f.Key} is named by {by}, which depends on where it stands, so a nudge does not move it; {Try}.", null);
+        }
         return (null, null);
     }
 
@@ -288,15 +306,14 @@ internal static class NudgeRule
         return OneFix(s, key) is { } r ? ("refused", r) : ("search", null);
     }
 
-    /// <summary>The fast path's one gate before any work (Gate F): what depends on where the object stands
-    /// (<see cref="Refusal"/>), then the press rule (<see cref="Press"/>: one fix per object, a nudge being proved). Returns the
-    /// action, or "refused" and its one sentence; and the note to say when the object is moved.</summary>
-    internal static (string Action, string? Refusal, string? Note) Gate(EditSession s, FormKey key, DisableFacts facts, NudgeKinds kinds, bool again = false)
+    /// <summary>One object's validation runs after staging, including on a recheck. Only the batch needs
+    /// these answers before search, since it chooses which objects to move.</summary>
+    internal static async Task<(string? Refusal, string? Note)> CheckDependenciesAsync(
+        IContextSource src, FormKey key, NudgeKinds kinds, CancellationToken ct, Action<string>? mark = null)
     {
-        var (refusal, note) = Refusal(facts, kinds);
-        if (refusal is not null) return ("refused", refusal, null);
-        var (action, r) = Press(s, key, again);
-        return (action, r, note);
+        var facts = await ReadAsync(src, key, mark, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return Refusal(facts, kinds, preview: true);
     }
 
     /// <summary>Keep the previous choice until a replacement passes. Append the
@@ -621,7 +638,7 @@ internal sealed class NudgeTiming(System.Diagnostics.Stopwatch pressed)
 
     internal void Mark(string step) => _marks.Add((step, pressed.Elapsed.TotalMilliseconds));
 
-    internal string Report(FormKey key)
+    internal string Report(FormKey key, string label = "NUDGE TIMING")
     {
         double previous = 0;
         var parts = new List<string>(_marks.Count);
@@ -630,7 +647,7 @@ internal sealed class NudgeTiming(System.Diagnostics.Stopwatch pressed)
             parts.Add(FormattableString.Invariant($"{step}={end - previous:F3}"));
             previous = end;
         }
-        return FormattableString.Invariant($"NUDGE TIMING {key} ms {string.Join(" ", parts)} total={previous:F3}");
+        return FormattableString.Invariant($"{label} {key} ms {string.Join(" ", parts)} total={previous:F3}");
     }
 }
 
@@ -644,12 +661,13 @@ internal sealed record NudgeProved(FormKey Key, RefPlacementEdit.Pose Pose, bool
 /// <summary>The nudge for one object (Gate F: stage first, prove after). Off the UI thread: the search, settled by the scene's
 /// drop and judged by the quick judge (in the app's process, on the shapes overlapprobe judges on), stops at the first acceptable
 /// place; that place is handed to <c>stage</c> at once, worded "chosen by the app's quick check, not yet proven", and the real
-/// probes (the row's probe, placement contact and route cut) prove it in the background (<see cref="Proof"/>), whose words then
+/// probes (the row's probe, placement contact and route cut) follow the dependency check in the background (<see cref="Proof"/>), whose words then
 /// replace those. A proof that rejects the place says so and what to try; the place is never kept as proven and never silently
 /// removed. Abort is the token.</summary>
 internal sealed class NudgeLane
 {
     internal delegate Task<NudgeJudgeAnswer> Judge(NudgeRequest request, CancellationToken ct);
+    internal delegate Task<(string? Refusal, string? Note)> Dependencies(FormKey key, CancellationToken ct);
     internal delegate Task<TrialRecheck> Prove(PendingEdit edit, int n, CancellationToken ct);
 
     /// <summary>How many settled places the quick judge is asked about at a time.</summary>
@@ -661,6 +679,7 @@ internal sealed class NudgeLane
 
     readonly Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> _settle;
     readonly Judge _judge;
+    readonly Dependencies _dependencies;
     readonly Prove _prove;
     readonly Func<RefPlacementEdit.Pose, string, string> _stage;
     readonly Action<string>? _say;
@@ -669,10 +688,10 @@ internal sealed class NudgeLane
     readonly object _lock = new();
     readonly List<NudgeProofRun> _proofs = new();
 
-    internal NudgeLane(Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> settle, Judge judge, Prove prove,
+    internal NudgeLane(Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> settle, Judge judge, Dependencies dependencies, Prove prove,
                        Func<RefPlacementEdit.Pose, string, string> stage, Action<string>? say = null, Func<string, string>? nameOf = null,
                        Action<string>? log = null)
-    { _settle = settle; _judge = judge; _prove = prove; _stage = stage; _say = say; _nameOf = nameOf ?? (k => k); _log = log; }
+    { _settle = settle; _judge = judge; _dependencies = dependencies; _prove = prove; _stage = stage; _say = say; _nameOf = nameOf ?? (k => k); _log = log; }
 
     internal IReadOnlyList<NudgeProofRun> Proofs { get { lock (_lock) return _proofs.ToList(); } }
     internal string Phase { get; private set; } = "not started";
@@ -721,20 +740,22 @@ internal sealed class NudgeLane
         if (staged.StartsWith("nothing is staged", StringComparison.Ordinal)) return Done(staged, staged);
         StagedSeconds = clock.Elapsed.TotalSeconds;
         _log?.Invoke(FormattableString.Invariant($"nudge {what}: staged {StagedSeconds:0.00} s after the press ({search.Settled} place(s) settled, {search.Judged} judged, {search.Clear} acceptable): {staged}"));
+        var banner = $"Staged {me} ({move}) · awaiting checks (usually 3–5 minutes).";
+        _log?.Invoke($"nudge {what}: {staged}");
+        Say("checking dependencies", banner);
         Proof = Task.Run(() => ProveAsync(key, name, home, best.Pose, best.Candidate.N, otherKey, ct), CancellationToken.None);
-        Phase = "proving";
-        return Done($"Staged {me} ({move}) · awaiting checks (usually 3–5 minutes).",
-                    $"nudge {what}: {staged}");
+        return banner;
     }
 
     /// <summary>Prove a staged place again (a restored session's unproven nudge, or one whose proof was stopped).</summary>
     internal Task<NudgeProved> ProveStaged(FormKey key, string? name, RefPlacementEdit.Pose home, RefPlacementEdit.Pose pose, FormKey? otherKey, CancellationToken ct)
     {
-        Phase = "proving";
+        Phase = "checking dependencies";
         return Proof = Task.Run(() => ProveAsync(key, name, home, pose, 0, otherKey, ct), CancellationToken.None);
     }
 
-    /// <summary>The proof of the staged place: the three arms on a trial patch; its word decides the note and the banner.</summary>
+    /// <summary>Check the object's dependencies before creating any trial patch. This is the common path
+    /// for a new place, a replacement and an existing staged move. Nothing here edits the live session.</summary>
     async Task<NudgeProved> ProveAsync(FormKey key, string? name, RefPlacementEdit.Pose home, RefPlacementEdit.Pose pose, int n, FormKey? otherKey, CancellationToken ct)
     {
         string what = name is { Length: > 0 } ? $"{name} ({key})" : key.ToString();
@@ -743,8 +764,34 @@ internal sealed class NudgeLane
         var clock = System.Diagnostics.Stopwatch.StartNew();
         TrialVerdict v;
         TrialRecheck? rc = null;
-        try { rc = await _prove(new PendingEdit(key, home, pose), n, ct).ConfigureAwait(false); v = NudgeProofRule.Verdict(rc); }
-        catch (OperationCanceledException)
+        string? advisory = null;
+        bool checkedDependencies = false;
+        NudgeProved Blocked(string word, string why)
+        {
+            lock (_lock) _proofs.Add(new NudgeProofRun(n, word, why, clock.Elapsed.TotalSeconds));
+            Phase = "done";
+            return new NudgeProved(key, pose, false, word, NudgeRule.DependencyNote(why),
+                $"Preview only for {me}. {why} Choose Nudge to recheck or discard the edit.");
+        }
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = await _dependencies(key, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (result.Refusal is { } reason) return Blocked("dependency refused", reason);
+            advisory = result.Note;
+            if (advisory is not null) _log?.Invoke(advisory);
+            checkedDependencies = true;
+            Phase = "proving";
+            rc = await _prove(new PendingEdit(key, home, pose), n, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            v = NudgeProofRule.Verdict(rc);
+        }
+        catch (Exception ex) when (!checkedDependencies && ex is not OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return Blocked("dependencies not checked", $"Could not check dependencies for {key}. {ex.GetBaseException().Message}");
+        }
+        catch (Exception ex) when (ex is OperationCanceledException || ct.IsCancellationRequested)
         {
             Phase = "done";
             return new NudgeProved(key, pose, false, "stopped", FormattableString.Invariant($"moved {move} from where the load order places it; {NudgeRule.QuickChosen}; its proof was stopped"),
@@ -754,7 +801,8 @@ internal sealed class NudgeLane
         lock (_lock) _proofs.Add(new NudgeProofRun(n, v.Word, v.Sentence, clock.Elapsed.TotalSeconds));
         _log?.Invoke(FormattableString.Invariant($"nudge {what}: the proof of the staged place ({move}), {clock.Elapsed.TotalSeconds:0.0} s: {v.Sentence}"));
         Phase = "done";
-        return Outcome(key, pose, move, v, rc, me, them, _nameOf);
+        var outcome = Outcome(key, pose, move, v, rc, me, them, _nameOf);
+        return advisory is null ? outcome : outcome with { Banner = outcome.Banner + " " + advisory };
     }
 
     /// <summary>A proof's word as the staged line's note and the banner (the one-object nudge's, and each object's of a batch, Gate D).</summary>

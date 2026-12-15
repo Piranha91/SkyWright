@@ -190,6 +190,11 @@ internal sealed class EditSession
     {
         var line = Sentence(e, baseName);
         if (e.Nudge is not { } n || NudgeRule.Proved(n) || NudgeRule.Rejected(n)) return line;
+        if (Proving(e.Ref) && e.Batch is null)
+        {
+            if (NudgeRule.DependencyIssue(n) is not null) line = Sentence(e with { Nudge = NudgeRule.QuickChosen }, baseName);
+            if (ArmsReported(e.Ref).Count == 0) return line + " (Checking dependencies)";
+        }
         return line + (Proving(e.Ref) ? $" ({NudgeRule.ProofProgress(ArmsReported(e.Ref))})"
                        : e.Batch is not null || _pending.LastOrDefault(x => x.Ref == e.Ref)?.Batch is not null ? " (choose Nudge cell or Nudge plugin again to check the group)"
                        : " (choose Nudge to check this move)");

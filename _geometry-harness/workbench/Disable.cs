@@ -42,11 +42,14 @@ internal static class DisableRule
     internal const long InitiallyDisabled = 0x800, Persistent = 0x400, DeletedBit = 0x20;
 
     /// <summary>The facts, read off the UI thread through the scene's context source.</summary>
-    internal static async Task<DisableFacts> ReadAsync(IContextSource src, FormKey key, Action<string>? mark = null)
+    internal static async Task<DisableFacts> ReadAsync(IContextSource src, FormKey key, Action<string>? mark = null, CancellationToken ct = default)
     {
-        var own = await src.DisableFactsAsync(key).ConfigureAwait(false);
+        // A stopped nudge can abandon its wait. The shared reader owns any in-flight index build.
+        ct.ThrowIfCancellationRequested();
+        var own = await src.DisableFactsAsync(key).WaitAsync(ct).ConfigureAwait(false);
         mark?.Invoke("ownFacts");
-        var (names, more) = await src.NamesCountedAsync(key).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var (names, more) = await src.NamesCountedAsync(key).WaitAsync(ct).ConfigureAwait(false);
         mark?.Invoke("references");
         return own with { NamedBy = names, NamedNotListed = more };
     }

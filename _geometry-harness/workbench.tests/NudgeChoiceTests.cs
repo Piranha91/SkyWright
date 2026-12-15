@@ -120,6 +120,7 @@ public sealed class NudgeChoiceTests
         var lane = new NudgeLane(p => (p, "unchanged"),
             (req, _) => Task.FromResult(new NudgeJudgeAnswer(req.Candidates.Select(c => new NudgeJudged(c.N, false, true,
                 Array.Empty<string>(), Array.Empty<string>())).ToArray(), Array.Empty<string>(), 1, 0, 0)),
+            (_, _) => throw new Exception("must not check dependencies"),
             (_, _, _) => throw new Exception("must not prove"), (_, _) => throw new Exception("must not stage"));
         string said = await lane.RunAsync(Key, null, Pose(), Bounds(0), Bounds(15), CancellationToken.None,
             exclude: new[] { previous.After.Position }, retaining: true);

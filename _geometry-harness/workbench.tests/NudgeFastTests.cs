@@ -35,14 +35,17 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
 
     /// <summary>A session holding one plain object, and a lane over a quick judge that calls every place clear but the first
     /// <paramref name="notClear"/>, whose proof answers what <paramref name="proof"/> gives once it is released.</summary>
-    static (EditSession S, NudgeLane Lane, TaskCompletionSource<TrialRecheck> Release) Setup(int notClear = 0, Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose, string)>? settle = null)
+    static (EditSession S, NudgeLane Lane, TaskCompletionSource<TrialRecheck> Release) Setup(
+        int notClear = 0, Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose, string)>? settle = null,
+        NudgeLane.Dependencies? dependencies = null, Action? startingProbes = null)
     {
         var s = new EditSession(new[] { DisableTests.Drawn(Plain, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f) });
         var release = new TaskCompletionSource<TrialRecheck>(TaskCreationOptions.RunContinuationsAsynchronously);
         var lane = new NudgeLane(settle ?? (p => (p, "the drop found nothing below, so it keeps its height")),
             (req, ct) => Task.FromResult(new NudgeJudgeAnswer(req.Candidates.Select(c => new NudgeJudged(c.N, c.N > notClear, c.N <= notClear, Array.Empty<string>(), Array.Empty<string>())).ToList(),
                                                               Array.Empty<string>(), 4, 0, 0)),
-            (edit, n, ct) => release.Task,
+            dependencies ?? ((_, _) => Task.FromResult<(string?, string?)>((null, null))),
+            (edit, n, ct) => { startingProbes?.Invoke(); return release.Task; },
             (pose, note) => { s.Stage(Plain, pose, note); s.ProofStarted(Plain); return "staged: nudge"; });
         return (s, lane, release);
     }
@@ -82,6 +85,8 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         var (s, lane, release) = Setup();
         await Press(lane);
         var e = s.Pending.Single();
+        Assert.Contains("Checking dependencies", s.Line(e, "HcWbPlain"));
+        s.ArmReported(Plain, "dependencies");
         Assert.Contains("Checking overlap, object support and walking routes", s.Line(e, "HcWbPlain"));
         s.ArmReported(Plain, "probe");
         var one = s.Line(e, "HcWbPlain");
@@ -177,24 +182,148 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
 
     // ---- refusals and one fix per object, on the fast path ---------------------------------------------------------------
 
-    async Task<DisableFacts> Facts(FormKey key)
+    async Task<(string? Refusal, string? Note)> Check(FormKey key)
     {
         var output = Path.Combine(_w.Root, "fast-out"); Directory.CreateDirectory(output);
         await using var w = PatchWriter.OpenInProcess(new WriteTarget(_w.Instance, "Default", _w.DataDir, output),
             Path.Combine(_w.Root, "hcdata-" + Guid.NewGuid().ToString("N")), TestCorpus.Path, _ => { });
-        return await DisableRule.ReadAsync(new ServerContextSource(Task.FromResult(w), _ => null), key);
+        return await NudgeRule.CheckDependenciesAsync(new ServerContextSource(Task.FromResult(w), _ => null), key, Kinds, CancellationToken.None);
     }
 
     static NudgeKinds Kinds => NudgeKinds.Load(Path.Combine(Path.GetDirectoryName(TestBuild.Layout.PathOf(CheckoutLayout.Piece.Registry))!, NudgeKinds.FileName));
 
     [Fact]
-    public async Task The_fast_path_s_gate_refuses_what_depends_on_where_the_object_stands()
+    public async Task The_background_check_keeps_the_furniture_refusal_and_allows_the_plain_reference()
     {
-        var s = new EditSession(new[] { DisableTests.Drawn(DisableWorld.FurnitureRef, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f) });
-        var (action, refusal, _) = NudgeRule.Gate(s, DisableWorld.FurnitureRef, await Facts(DisableWorld.FurnitureRef), Kinds);
-        Assert.True(action == "refused" && refusal is not null && refusal.Contains("furniture", StringComparison.OrdinalIgnoreCase), $"furniture was not refused by the fast path's gate: {action} {refusal}");
-        var p = new EditSession(new[] { DisableTests.Drawn(Plain, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f) });
-        Assert.Equal("search", NudgeRule.Gate(p, Plain, await Facts(Plain), Kinds).Action);
+        var (refusal, _) = await Check(DisableWorld.FurnitureRef);
+        Assert.Contains("furniture", refusal, StringComparison.OrdinalIgnoreCase);
+        Assert.Null((await Check(Plain)).Refusal);
+    }
+
+    [Fact]
+    public async Task Dependencies_wait_until_staged_and_a_refusal_blocks_write_without_rotating_the_choice()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource<(string?, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0, trials = 0;
+        var (s, lane, release) = Setup(dependencies: (_, _) =>
+        {
+            entered.TrySetResult();
+            return ++reads == 1 ? answer.Task : Task.FromResult<(string?, string?)>((null, "Check the quest."));
+        }, startingProbes: () => trials++);
+        await Press(lane).WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var preview = Assert.Single(s.Pending);
+        Assert.Equal("checking dependencies", lane.Phase);
+        Assert.NotNull(NudgeRule.CommitRefusal(s.Net(), s.Proving));
+        Assert.Equal(0, trials);
+        answer.SetResult(("A linked reference needs this position.", null));
+        var blocked = await lane.Proof!;
+        Assert.False(blocked.Confirmed);
+        Assert.Equal("dependency refused", blocked.Word);
+        Assert.Equal(0, trials);
+        Settle(s, blocked);
+        Assert.Contains("linked reference", s.Line(s.Pending.Single(), null));
+        Assert.Contains("linked reference", NudgeRule.CommitRefusal(s.Net(), s.Proving));
+        Assert.Equal("prove", NudgeRule.Press(s, Plain).Action);
+        var pose = s.Current(Plain);
+        Assert.Equal(preview.After, pose);
+        s.ProofStarted(Plain);
+        var retry = lane.ProveStaged(Plain, null, preview.Before, pose, null, CancellationToken.None);
+        release.SetResult(Proof("resolved"));
+        var result = await retry;
+        Assert.True(result.Confirmed);
+        Assert.Equal(2, reads);
+        Assert.Equal(1, trials);
+        Assert.Contains("Check the quest.", result.Banner);
+        Settle(s, result);
+        Assert.Null(NudgeRule.CommitRefusal(s.Net(), s.Proving));
+    }
+
+    [Fact]
+    public async Task An_unread_dependency_stays_unproven_even_if_the_error_contains_proof_words()
+    {
+        int trials = 0;
+        var (s, lane, _) = Setup(dependencies: (_, _) => throw new IOException("read failed " + NudgeRule.ProvedMark),
+            startingProbes: () => trials++);
+        await Press(lane);
+        var r = await lane.Proof!;
+        Assert.Equal(0, trials);
+        Assert.False(r.Confirmed);
+        Assert.Contains("read failed", r.Banner);
+        Settle(s, r);
+        Assert.False(NudgeRule.Proved(r.Note));
+        Assert.NotNull(NudgeRule.CommitRefusal(s.Net(), s.Proving));
+        Assert.Equal("prove", NudgeRule.Press(s, Plain).Action);
+        Assert.Equal(r.Note, NudgeRule.RestoredNote(r.Note, P(0, 0, 0), r.Pose));
+    }
+
+    sealed class DelayedIndex : IContextSource
+    {
+        internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<IReadOnlyList<(string Key, string Field)>> Names = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int MarkerReads;
+        public Task<DisableFacts> DisableFactsAsync(FormKey key) => Task.FromResult(new DisableFacts(key.ToString(),
+            "PlacedObject", 0, false, null, null, false, null, Array.Empty<(string, string)>(), 0)
+            { BaseType = "MiscItem", BaseMarkerFlag = false, MarkerModelRead = () => { MarkerReads++; return false; } });
+        public Task<IReadOnlyList<(string Key, string Field)>> NamesAsync(FormKey key) { Started.TrySetResult(); return Names.Task; }
+        public Task<IReadOnlyList<string>> DoorsNearAsync(FormKey key, double within) => throw new NotSupportedException();
+        public Task<(string? FarDoor, string? FarCell, Vec3? Arrival)> DestinationAsync(string door) => throw new NotSupportedException();
+        public Task<string?> BaseTypeAsync(string key) => throw new NotSupportedException();
+        public Task<string?> EnableParentAsync(FormKey key) => throw new NotSupportedException();
+        public Task<string?> MismatchAsync(FormKey key) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task The_preview_honours_incoming_links_and_the_carryable_quest_exception()
+    {
+        var src = new DelayedIndex();
+        src.Names.SetResult(new[] { ("000001:Other.esp", "LinkedReferences") });
+        var blocked = await NudgeRule.CheckDependenciesAsync(src, Plain, Kinds, CancellationToken.None);
+        Assert.Contains("000001:Other.esp", blocked.Refusal);
+        Assert.DoesNotContain("does not move it", blocked.Refusal);
+        Assert.Null(blocked.Note);
+        var loose = new DelayedIndex();
+        loose.Names.SetResult(new[] { ("000002:Other.esp", "Quest FetchItem") });
+        var allowed = await NudgeRule.CheckDependenciesAsync(loose, Plain, Kinds, CancellationToken.None);
+        Assert.Null(allowed.Refusal);
+        Assert.Contains("000002:Other.esp", allowed.Note);
+    }
+
+    [Fact]
+    public async Task Stopping_a_dependency_read_releases_the_preview_without_waiting_for_the_shared_index()
+    {
+        using var stop = new CancellationTokenSource();
+        var src = new DelayedIndex();
+        int trials = 0;
+        var (s, lane, _) = Setup(dependencies: (k, ct) => NudgeRule.CheckDependenciesAsync(src, k, Kinds, ct),
+            startingProbes: () => trials++);
+        await lane.RunAsync(Plain, null, P(0, 0, 0), SubjectBox, OtherBox, stop.Token);
+        await src.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        stop.Cancel();
+        var r = await lane.Proof!.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("stopped", r.Word);
+        Settle(s, r);
+        Assert.Equal("prove", NudgeRule.Press(s, Plain).Action);
+        Assert.NotNull(NudgeRule.CommitRefusal(s.Net(), s.Proving));
+        src.Names.SetResult(Array.Empty<(string, string)>());
+        Assert.Equal(0, trials);
+        Assert.Equal(0, src.MarkerReads);
+    }
+
+    [Fact]
+    public async Task A_late_dependency_result_cannot_change_an_undone_then_restaged_pose()
+    {
+        var answer = new TaskCompletionSource<(string?, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (s, lane, _) = Setup(dependencies: (_, _) => answer.Task);
+        await Press(lane);
+        var original = Assert.Single(s.Pending);
+        s.Undo();
+        var replacement = s.Stage(Plain, original.After, NudgeRule.QuickChosen);
+        answer.SetResult(("The original move is blocked.", null));
+        var r = await lane.Proof!;
+        Assert.False(s.UpdateNudge(Plain, r.Pose, r.Note, original));
+        Assert.Same(replacement, Assert.Single(s.Pending));
     }
 
     [Fact]

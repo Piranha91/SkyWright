@@ -2878,9 +2878,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     Task<string> IWorkbenchScene.NudgeAsync(FormKey key) => NudgeAsync(key);
     Task<string> IWorkbenchScene.TryNudgeAgainAsync(FormKey key) => NudgeAsync(key, again: true);
 
-    /// <summary>The Nudge button's and the <c>nudge</c> verb's one path (Gate F): every refusal first, in one sentence each, then
+    /// <summary>The Nudge button's and the <c>nudge</c> verb's one path (Gate F): check the selected pair, load order and staged edits, then
     /// in the background the neighbourhood (read once per area from overlapprobe), the search and the quick judge in this process,
-    /// the nearest clear place staged at once worded not yet proven, then its proof by the probes, whose words replace those.
+    /// the nearest clear place staged at once worded not yet proven, then its dependencies and probe checks, whose words replace those.
     /// A staged nudge the proof rejected: the press tries the next place. One not yet proven with no proof running: the press
     /// proves it. Returns the sentence that it started.</summary>
     internal async Task<string> NudgeAsync(FormKey key, bool again = false)
@@ -2929,11 +2929,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         mark?.Invoke("contextSource");
         if (await src.MismatchAsync(key) is { } why) throw new InvalidOperationException(why);
         mark?.Invoke("mismatch");
-        var facts = await NudgeRule.ReadAsync(src, key, mark);
-        mark?.Invoke("resume");
         var kinds = NudgeKinds.Load(NudgeKinds.DefaultPath());
         mark?.Invoke("kinds");
-        var (action, refusal, note) = NudgeRule.Gate(_session, key, facts, kinds, again);
+        // Recheck one-fix state after the asynchronous load-order comparison.
+        var (action, refusal) = NudgeRule.Press(_session, key, again);
         if (refusal is not null) throw new InvalidOperationException(refusal);
         mark?.Invoke("gate");
         var boxes = ((IWorkbenchScene)this).PairBoxes(key) ?? throw new InvalidOperationException($"{key} or {ok} is not drawn in this scene, so no candidate can be made.");
@@ -2986,7 +2985,23 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 return new NudgeJudgeAnswer(words.Select(x => new NudgeJudged(x.N, x.Word.Clear, x.Word.OtherHit, x.Word.NewCrossings.Select(h => h.Key).ToList(), x.Word.NewUnknown.ToList())).ToList(),
                                             quick.Home.Hits.Select(h => h.Key).ToList(), quick.Near.Count, quick.NoGeometry, 0);
             }, ct),
-            (edit, n, ct) => trials.ProveAsync(edit, n, contact: true, ct, stagedBefore),
+            async (subject, ct) =>
+            {
+                // Proof runs on the pool. Keep its clock and marks separate from the press trace.
+                var read = trace is null ? null : new NudgeTiming(System.Diagnostics.Stopwatch.StartNew());
+                var result = await NudgeRule.CheckDependenciesAsync(src, subject, kinds, ct, read is null ? null : read.Mark).ConfigureAwait(false);
+                if (read is not null) _window?.Dispatcher.BeginInvoke(() => Say(read.Report(subject, "NUDGE DEPENDENCIES")));
+                return result;
+            },
+            (edit, n, ct) =>
+            {
+                _window?.Dispatcher.BeginInvoke(() =>
+                {
+                    if (_alive && !ct.IsCancellationRequested && ReferenceEquals(proofEdit, _session.Pending.LastOrDefault(e => e.Ref == key)))
+                        _session.ArmReported(key, "dependencies");
+                });
+                return trials.ProveAsync(edit, n, contact: true, ct, stagedBefore);
+            },
             (pose, staged) => _window!.Dispatcher.Invoke(() => scopes.StageIfCurrent(scope, () =>
             {
                 if (!_alive) return "nothing is staged: the scene closed.";
@@ -2999,7 +3014,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 _session.ProofStarted(key);
                 proofGeneration = scopes.Generation;
                 AfterStage();
-                Say($"staged: nudge {name ?? key.ToString()} {staged}" + (note is null ? "" : " " + note));
+                Say($"staged: nudge {name ?? key.ToString()} {staged}");
                 return $"staged: nudge {name ?? key.ToString()} {staged}";
             })),
             s => _window?.Dispatcher.BeginInvoke(() => { Say(s); Shell.SetBanner(s); }),
@@ -3086,8 +3101,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         NudgeRunning = Go();
         NudgeChanged?.Invoke();
-        return FormattableString.Invariant($"Looking for a clear position for {name ?? key.ToString()}.")
-               + (note is null ? "" : " " + note);
+        return FormattableString.Invariant($"Looking for a clear position for {name ?? key.ToString()}.");
     }
 
     // ---- Gate D: a cell's or a plugin's overlap rows nudged as one batch ------------------------------------------------
@@ -3633,7 +3647,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             UpdateStatus(); Invalidate();
         });
         var nudge = new Button { Content = "Nudge", Margin = new Thickness(4),
-            ToolTip = $"Stage a move within {NudgeRule.Cap:0} units and check overlap, support and walking routes." };
+            ToolTip = $"Stage a move within {NudgeRule.Cap:0} units, then check dependencies, overlap, support and walking routes." };
         nudge.Click += async (_, _) =>
         {
             if (NudgeRunning is { IsCompleted: false } || NudgeProving is { IsCompleted: false }) { var a = AbortNudge(); Say(a); Shell.SetBanner(a); return; }

@@ -57,6 +57,7 @@ public sealed class RouteArmTests : IDisposable
     NudgeLane Lane(Func<int, TrialRecheck> proofOf, List<int> proved, List<string> staged) => new(
         p => (p, "keeps its height"),
         (req, ct) => Task.FromResult(new NudgeJudgeAnswer(req.Candidates.Select(c => new NudgeJudged(c.N, true, false, Array.Empty<string>(), Array.Empty<string>())).ToList(), Array.Empty<string>(), 3, 0, 0.1)),
+        (_, _) => Task.FromResult<(string?, string?)>((null, null)),
         (edit, n, ct) => { proved.Add(n); return Task.FromResult(proofOf(n)); },
         (pose, note) => { staged.Add(note); return "staged: nudge"; });
 

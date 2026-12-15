@@ -51,6 +51,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
                 return Task.FromResult(new NudgeJudgeAnswer(req.Candidates.Select(c => new NudgeJudged(c.N, ClearAt(c.N), !ClearAt(c.N),
                     ClearAt(c.N) ? Array.Empty<string>() : new[] { "000900:Some.esp" }, Array.Empty<string>())).ToList(), Array.Empty<string>(), 12, 0, 0.5));
             },
+            (_, _) => Task.FromResult<(string?, string?)>((null, null)),
             (edit, n, ct) => { Proved.Add(n); return Task.FromResult(ProofOf(n)); },
             (pose, note) => { Staged.Add((pose, note)); return "staged: nudge"; });
         internal RefPlacementEdit.Pose PoseOf(int n) => Asked.SelectMany(a => a.Candidates).First(c => c.N == n).Pose;
@@ -180,6 +181,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         var f = new Fakes { ProofOf = _ => Old(still: true, otherWord: "reclassified") };
         var lane = new NudgeLane(p => (p, "keeps its height"),
             (req, ct) => Task.FromResult(new NudgeJudgeAnswer(req.Candidates.Select(c => new NudgeJudged(c.N, true, false, Array.Empty<string>(), Array.Empty<string>())).ToList(), Array.Empty<string>(), 3, 0, 0.1)),
+            (_, _) => Task.FromResult<(string?, string?)>((null, null)),
             (edit, n, ct) => Task.FromResult(f.ProofOf(n)), (pose, note) => "staged", null,
             k => k.StartsWith("000B5C", StringComparison.OrdinalIgnoreCase) ? "MrkPillar (Ultimate Markarth.esp)" : k.StartsWith("000848") ? "MrkArnleifTrading01 (Ultimate Markarth.esp)" : "MiscSack02SmallFlat (JKs Skyrim.esp)");
         await lane.RunAsync(FormKey.Factory(Sack), "MiscSack02SmallFlat", Home, SubjectBox, OtherBox, CancellationToken.None, FormKey.Factory("000848:Ultimate Markarth.esp"));
@@ -421,6 +423,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         var lane = new NudgeLane(p => (p, "the drop found nothing below, so it keeps its height"),
             (req, ct) => Task.FromResult(new NudgeJudgeAnswer(req.Candidates.Select(c => new NudgeJudged(c.N, true, false, Array.Empty<string>(), Array.Empty<string>())).ToList(),
                                                               Array.Empty<string>(), 1, 0, 0.1)),
+            (_, _) => Task.FromResult<(string?, string?)>((null, null)),
             (edit, n, ct) => trials.ProveAsync(edit, n, true, ct),
             (pose, note) => { s.Stage(Subject, pose, note); return "staged"; });
         var said = await lane.RunAsync(Subject, "HcWbDisMoveTarget", home, Bx(1190, -10, -10, 1210, 10, 10), Bx(1205, -10, -10, 1225, 10, 10), CancellationToken.None);
