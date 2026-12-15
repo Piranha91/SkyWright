@@ -103,6 +103,20 @@ public sealed class NudgeMarkerModelReadTests : IClassFixture<MeshReadWorld>
     }
 
     [Fact]
+    public async Task Timing_marks_follow_the_reads_without_repeating_or_skipping_the_marker_check()
+    {
+        await using var w = Writer();
+        var src = new ServerContextSource(Task.FromResult(w), _ => null);
+        var steps = new List<(string Step, int Reads)>();
+        var timed = await NudgeRule.ReadAsync(src, MeshReadWorld.CrateRef, step => steps.Add((step, src.MarkerModelReads)));
+        Assert.Equal(new[] { ("ownFacts", 0), ("references", 0), ("markerModel", 1) }, steps);
+        var plain = await NudgeRule.ReadAsync(src, MeshReadWorld.CrateRef);
+        var kinds = NudgeKinds.Load(KindsPath);
+        Assert.Equal(NudgeRule.Refusal(plain, kinds), NudgeRule.Refusal(timed, kinds));
+        Assert.Equal(2, src.MarkerModelReads);
+    }
+
+    [Fact]
     public async Task A_disable_press_on_an_ordinary_object_reads_no_mesh()
     {
         await using var w = Writer();

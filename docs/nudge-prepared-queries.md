@@ -30,3 +30,24 @@ uncached and 1.048 seconds cached, with 43,687 hits, 1,141 misses and 631
 evictions. Peak charged data was 68,244,932 bytes. The whole test job peaked
 at 474.7 MiB; this does not isolate either mode's memory. These are compact
 judging measurements, not cold press, proof or production benchmark times.
+
+## Timing a single Nudge in the app
+
+Start the workbench with `WB_NUDGE_TIMING=1` to add one `NUDGE TIMING`
+line after the normal staged or nothing-staged message. Leave the variable
+unset for normal use. Refusals before search, aborted runs, batch nudges
+and proof-only requests do not produce a full trace.
+
+Each field gives the milliseconds since the previous mark on the press
+clock. Sum the fields once to get `total`, allowing for rounding. In
+particular, `ownFacts` covers the reference, base and large-reference checks,
+`references` covers finding records that name the object, and `markerModel`
+covers the marker mesh check. An awaited call includes time spent waiting
+for shared work. The trace alone cannot identify who started that work.
+
+`scopeWait` measures the remaining neighbourhood wait. The background
+read can overlap the earlier checks. `prepareQueue`, `prepare` and
+`prepareResume` separate dispatch, quick-judge preparation and return to
+the UI. `lane` includes the search, quick check, staging and return from
+the lane, including proof dispatch on success. The usual search timer
+stops at staging. Neither timer measures proof completion or screen paint.

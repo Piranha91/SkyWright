@@ -55,10 +55,11 @@ internal static class NudgeRule
 
     /// <summary>The facts a nudge is judged on: the disable's (<see cref="DisableRule.ReadAsync"/>) with the base's marker model
     /// read too, off the caller's thread (the disable never reads it, M4d).</summary>
-    internal static async Task<DisableFacts> ReadAsync(IContextSource src, FormKey key)
+    internal static async Task<DisableFacts> ReadAsync(IContextSource src, FormKey key, Action<string>? mark = null)
     {
-        var f = await DisableRule.ReadAsync(src, key).ConfigureAwait(false);
+        var f = await DisableRule.ReadAsync(src, key, mark).ConfigureAwait(false);
         await f.ReadMarkerModelAsync().ConfigureAwait(false);
+        mark?.Invoke("markerModel");
         return f;
     }
 
@@ -609,6 +610,27 @@ internal static class NudgeProofRule
             if (route.Word == "not confirmed") return new TrialVerdict("not confirmed", $"not confirmed: {route.Sentence}", v.Rows);
         }
         return v;
+    }
+}
+
+/// <summary>Optional split times on the existing single-object press clock. Only the awaited chain marks the end
+/// of each interval, never the concurrent neighbourhood read or proof. Format once after the usual timing line.</summary>
+internal sealed class NudgeTiming(System.Diagnostics.Stopwatch pressed)
+{
+    readonly List<(string Step, double EndMs)> _marks = new(32);
+
+    internal void Mark(string step) => _marks.Add((step, pressed.Elapsed.TotalMilliseconds));
+
+    internal string Report(FormKey key)
+    {
+        double previous = 0;
+        var parts = new List<string>(_marks.Count);
+        foreach (var (step, end) in _marks)
+        {
+            parts.Add(FormattableString.Invariant($"{step}={end - previous:F3}"));
+            previous = end;
+        }
+        return FormattableString.Invariant($"NUDGE TIMING {key} ms {string.Join(" ", parts)} total={previous:F3}");
     }
 }
 
