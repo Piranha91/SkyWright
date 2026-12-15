@@ -17,6 +17,25 @@ internal static class EditingSwitches
         "Keep a backup before changing an existing plugin. SkyWright keeps these copies until you remove them.",
         on => EditingSettings.Set(autoBackups: on));
 
+    internal static UIElement NudgeCount()
+    {
+        var note = PathBox.Note();
+        var count = new ComboBox { ItemsSource = Enumerable.Range(1, Candidates.Max), SelectedItem = EditingSettings.Current.GhostCount,
+            MinWidth = 68, ToolTip = "How many suggested positions to show for a single Nudge. The default is three." };
+        count.SelectionChanged += (_, _) =>
+        {
+            if (count.SelectedItem is not int value) return;
+            note.Text = EditingSettings.Store.Set(null, null, ghostCount: value) ?? "";
+            note.Visibility = note.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        row.Children.Add(new TextBlock { Text = "Nudge suggestions", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+        row.Children.Add(count);
+        var panel = new StackPanel();
+        panel.Children.Add(row); panel.Children.Add(note);
+        return panel;
+    }
+
     internal const string DefaultFolderText = "the instance's own SkyWright Backups folder";
 
     /// <summary>The Backup folder row: where backups (and the record of a write under way) go, the instance's own

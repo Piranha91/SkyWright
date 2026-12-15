@@ -10,7 +10,7 @@ namespace Workbench;
 /// backups go, null for the instance's own <c>SkyWright Backups</c> folder (decisions row 193); <see cref="EarlierBackupFolders"/>
 /// the folders chosen before it, still searched for the record of a write under way (<see cref="ExistingPlugin.RecordRoots"/>).</summary>
 internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBackups = true, string? BackupFolder = null,
-                                       IReadOnlyList<string>? EarlierBackupFolders = null)
+                                       IReadOnlyList<string>? EarlierBackupFolders = null, int GhostCount = Candidates.Default)
 {
     internal const string FileName = "workbench-editing.json";
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -52,7 +52,11 @@ internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBacku
     internal static (EditingSettings Settings, string? Note) Load(string path)
     {
         if (!File.Exists(path)) return (new EditingSettings(), null);
-        try { return (JsonSerializer.Deserialize<EditingSettings>(File.ReadAllText(path), Json) ?? new EditingSettings(), null); }
+        try
+        {
+            var saved = JsonSerializer.Deserialize<EditingSettings>(File.ReadAllText(path), Json) ?? new EditingSettings();
+            return (saved with { GhostCount = Math.Clamp(saved.GhostCount, 1, Candidates.Max) }, null);
+        }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         { return (new EditingSettings(), $"the editing settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so Allow editing is off and Auto backups is on; set them again on the Settings tab to write the file anew."); }
     }
@@ -111,12 +115,13 @@ internal sealed class EditingSettingsStore(string path)
         }
     }
 
-    internal string? Set(bool? allowEditing, bool? autoBackups, string? backupFolder = null)
+    internal string? Set(bool? allowEditing, bool? autoBackups, string? backupFolder = null, int? ghostCount = null)
     {
         lock (_gate)
         {
             var now = Current;
-            _current = now with { AllowEditing = allowEditing ?? now.AllowEditing, AutoBackups = autoBackups ?? now.AutoBackups };
+            _current = now with { AllowEditing = allowEditing ?? now.AllowEditing, AutoBackups = autoBackups ?? now.AutoBackups,
+                                  GhostCount = Math.Clamp(ghostCount ?? now.GhostCount, 1, Candidates.Max) };
             if (backupFolder is not null)
             {
                 var chosen = backupFolder.Trim() is { Length: > 0 } f ? f : null;

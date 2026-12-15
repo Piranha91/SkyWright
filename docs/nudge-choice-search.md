@@ -1,6 +1,45 @@
-# First acceptable nudge and Try again
+# Choosing a position with Nudge
 
-Nudge now tries four lateral separations suggested by the two objects' bounds,
+Open an overlap in an editable scene, select one of its two placed objects
+and click **Nudge**. The original stays in place while the workbench draws
+translucent suggestions. **Settings → Nudge suggestions** controls how many
+to show, from one to six. The default is three.
+
+Hover over a suggestion to highlight its mesh and see the distance,
+direction, check status and available controls. Choices stay in place while
+you inspect them. The closest ghost under the pointer gets the click.
+
+| Control | Effect |
+|---|---|
+| Left-click a ghost | Stage exactly that position as an ordinary manual move. Undo restores the original. Writing the edit is a separate action. |
+| Right-click a ghost | Check that position in the background. The result appears in its tooltip and in the banner. No edit is staged. |
+| Right-drag | Look around the scene. |
+| Esc | Dismiss the choices and cancel an active suggestion check. |
+| Stop nudge check | Stop the check and keep the choices. |
+
+The workbench ranks nearby positions within 107 units using the drawn
+object’s footprint, surfaces under its centre and nearby geometry at two
+heights. It favors short moves with space around them and separates the
+suggestions. The estimate can miss collisions, overhangs or uneven ground.
+The ghosts can show through foreground geometry so that all choices are
+visible even inside a clash. Inspect from another angle when needed.
+
+Right-click uses the existing single-position dependency rules and trial
+checks. A refusal can end the check before any trial. A trial may report
+existing contacts, incomplete evidence or unavailable walking-route checks.
+The result is advisory. Left-click remains an explicit manual edit, even
+after a warning, and carries no claim of validation. Selection, row or edit
+changes discard the suggestions. The picker never writes a plugin to the
+output folder.
+
+## Automatic search and Try another position
+
+**Nudge options → Find and check a position automatically** retains the
+automated search. The workbench tool’s existing nudge verb and the cell
+and plugin operations keep their previous behaviour. A pending automatic
+move keeps its existing recheck or retry controls.
+
+Automatic search tries four lateral separations suggested by the two objects' bounds,
 ordered by distance, followed by its existing radial candidates. These bounds
 only propose a move. Every candidate is settled by the existing drop owner,
 checked against the full 107-unit displacement cap and prior choices, then
@@ -17,7 +56,7 @@ behavior rollback: bounds-based proposals, staged-neighbour geometry, exclusion 
 previous choices, and keeping the current choice when a replacement fails remain
 in effect. Reverting the complete feature requires reverting its implementation.
 
-The **Try again** button and `nudge` operation `again` request another choice.
+The **Try another position** menu item and `nudge` operation `again` request another choice.
 They stop and await this object's running proof first. The current staged
 choice remains until a replacement passes; exhaustion, refusal or cancellation
 keeps it. Success appends normal edit history, so Undo restores the previous

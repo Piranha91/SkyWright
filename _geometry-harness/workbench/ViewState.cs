@@ -354,7 +354,7 @@ internal sealed class ViewState
         int n = _hidden.Count + _seeThrough.Count + _hiddenParts.Count + _eyesOff.Count;
         var eyes = _eyeHidden.ToList(); _eyesOff.Clear(); _eyeHidden.Clear();
         foreach (var m in eyes) Unhide(m);
-        _meshesHidden.Clear(); _hidden.Clear(); _hiddenParts.Clear(); _seeThrough.Clear(); _tint = null; _candidates.Clear();
+        _meshesHidden.Clear(); _hidden.Clear(); _hiddenParts.Clear(); _seeThrough.Clear(); _tint = null; ClearCandidates();
         // item 63 (a): Restore puts Draw through back on
         bool throughBack = !DrawThrough;
         if (throughBack) { DrawThrough = ThroughChoice = true; ApplyThrough(ClashNow?.Invoke() ?? Array.Empty<(RefOcclusion, OpenTK.Mathematics.Vector3)>()); }
@@ -379,11 +379,11 @@ internal sealed class ViewState
     internal bool NavHighlighted => _nav.Count >= 18;
 
     /// <summary>Item 8: draw a reference at each candidate pose as a numbered tint, view only.</summary>
-    internal void ShowCandidates(FormKey key, IReadOnlyList<RefPlacementEdit.Pose> poses)
+    internal void ShowCandidates(FormKey key, IReadOnlyList<RefPlacementEdit.Pose> poses, bool interactive = false)
     {
         var ro = Drawn(key);
         var baked = RefPlacementEdit.BakedPose(ro.Ref);
-        _candidates.Clear();
+        _candidates.Clear(); InteractiveCandidates = interactive;
         for (int i = 0; i < poses.Count; i++)
         {
             var m = RefPlacementEdit.DeltaYUp(baked, poses[i]);
@@ -394,7 +394,9 @@ internal sealed class ViewState
         }
         Say($"{poses.Count} candidate position(s) of {key} drawn as numbered tints, view only");
     }
-    internal void ClearCandidates() { if (_candidates.Count == 0) return; _candidates.Clear(); Version++; }
+    internal bool InteractiveCandidates { get; private set; }
+    internal int HotCandidate { get; set; }
+    internal void ClearCandidates() { InteractiveCandidates = false; if (_candidates.Count == 0) return; _candidates.Clear(); Version++; }
     readonly List<(int N, List<float> Triangles)> _candidates = new();
     /// <summary>The candidate tints: per candidate (1-based), its triangles at that pose, 6 floats a vertex (Y-up).</summary>
     internal IReadOnlyList<(int N, List<float> Triangles)> CandidateTriangles() => _candidates;
@@ -437,13 +439,13 @@ internal sealed class ViewTints : IRenderOverlay
     static OpenTK.Mathematics.Vector3 GhostColour => Palette.Gl(Palette.Role.SetAside);
     static OpenTK.Mathematics.Vector3 TintColour => Palette.Gl(Palette.Role.SetAside);
     static OpenTK.Mathematics.Vector3 NavColour => Palette.Gl(Palette.Role.Walkable);
-    // item 8's numbered candidates, one colour each (1 magenta, 2 orange, 3 cyan, then repeating)
-    static OpenTK.Mathematics.Vector3[] CandidateColours => new[] { Palette.Gl(Palette.Role.Candidate1), Palette.Gl(Palette.Role.Candidate2), Palette.Gl(Palette.Role.Candidate3) };
+    // The three candidate colours repeat for larger suggestion counts.
+    internal static OpenTK.Mathematics.Vector3[] CandidateColours => new[] { Palette.Gl(Palette.Role.Candidate1), Palette.Gl(Palette.Role.Candidate2), Palette.Gl(Palette.Role.Candidate3) };
 
     public void Draw(GlRenderer renderer, in OverlayContext context)
     {
         if (State is not { } s) return;
-        if (s.Version != _version) { _ghost = s.GhostTriangles(); _tint = s.TintTriangles(); _nav = s.NavTriangles(); _candidates = s.CandidateTriangles().ToList(); _version = s.Version; }
+        if (s.Version != _version) { _ghost = s.GhostTriangles(); _tint = s.TintTriangles(); _nav = s.NavTriangles(); _candidates = s.InteractiveCandidates ? Array.Empty<(int, List<float>)>() : s.CandidateTriangles().ToList(); _version = s.Version; }
         bool nav = _nav.Count >= 18 && ViewLayers.IsOn(Layer.Navmesh);
         if (_ghost.Count < 18 && _tint.Count < 18 && !nav && _candidates.Count == 0) return;
         if (!renderer.BeginOverlaySurfacePass(context, out var st)) return;
@@ -453,6 +455,25 @@ internal sealed class ViewTints : IRenderOverlay
         if (_ghost.Count >= 18) renderer.DrawOverlayTranslucentTint(_ghost, GhostColour, 0.35f, none);
         foreach (var (n, tris) in _candidates)
             if (tris.Count >= 18) renderer.DrawOverlayTranslucentTint(tris, CandidateColours[(n - 1) % CandidateColours.Length], 0.45f, none);
+        renderer.EndOverlaySurfacePass(st);
+    }
+}
+
+/// <summary>Draw interactive choices last, through the conflict tint. The nearest ghost is
+/// picked even when hidden behind the original overlap. Keep the hovered one on top.</summary>
+internal sealed class SuggestionTints(ViewState view) : IRenderOverlay
+{
+    public void Draw(GlRenderer renderer, in OverlayContext context)
+    {
+        if (!view.InteractiveCandidates || !renderer.BeginOverlaySurfacePass(context, out var st)) return;
+        var none = Array.Empty<(int, int, OpenTK.Mathematics.Vector3)>();
+        var colours = ViewTints.CandidateColours;
+        foreach (var (n, tris) in view.CandidateTriangles().OrderBy(t => t.N == view.HotCandidate))
+        {
+            bool hot = n == view.HotCandidate;
+            var colour = hot ? Palette.Gl(Palette.Role.HandleHot) : colours[(n - 1) % colours.Length];
+            if (tris.Count >= 18) renderer.DrawOverlayTranslucentTint(tris, colour, hot ? .76f : .40f, none, depthTested: false);
+        }
         renderer.EndOverlaySurfacePass(st);
     }
 }

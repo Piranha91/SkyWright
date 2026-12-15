@@ -371,6 +371,7 @@ internal static class LauncherView
         settings.Children.Add(EditingSwitches.AllowEditing());
         settings.Children.Add(EditingSwitches.AutoBackups());
         settings.Children.Add(EditingSwitches.BackupFolder(() => Instance.Text));
+        settings.Children.Add(EditingSwitches.NudgeCount());
         var view = Heading("3D view"); view.Margin = new Thickness(0, 16, 0, 8);
         settings.Children.Add(view);
         foreach (var (label, _) in DragonLandingChoice.Items) DragonBox.Items.Add(label);

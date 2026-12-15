@@ -104,10 +104,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _session = new EditSession(opt.Occlusion?.Refs ?? (IEnumerable<RefOcclusion>)Array.Empty<RefOcclusion>());
         // an edit of the object shown as another version: it is drawn as the scene has it again first, so the edit starts from what is drawn
         _session.Replacing += () => { if (_versionKey is not null) LoadOrderPanel.ForgetObjectSwitches(); };
-        _session.Changed += s => { Say(s); UpdateMarks(); UpdateStatus(); if (_window is not null) Invalidate("edit"); if (!ReadOnly) SaveSession(); };
+        _session.Changed += s => { ResetGhosts(); Say(s); UpdateMarks(); UpdateStatus(); if (_window is not null) Invalidate("edit"); if (!ReadOnly) SaveSession(); };
         _session.Undone += s => Shell.SetBanner(s);
         _viewState = new ViewState(_session, () => DrawnRefs(), _gizmo) { ClashNow = ClashObjects };
-        _viewState.Changed += s => { Say(s); UpdateStatus(); if (_window is not null) Invalidate("view"); };
+        _viewState.Changed += s =>
+        {
+            if (_ghosts is not null && (!_viewState.InteractiveCandidates || _viewState.ShowingOriginal)) DismissGhosts();
+            Say(s); UpdateStatus(); if (_window is not null) Invalidate("view");
+        };
         _tints.State = _viewState;
         _outDir = Environment.GetEnvironmentVariable("WB_OUT") is { Length: > 0 } o ? o : opt.OutDir;
         Directory.CreateDirectory(_outDir);
@@ -119,6 +123,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         renderer.Overlays.Insert(0, _tints);
         renderer.Overlays.Add(_navCompare);
         BuildLayers(renderer);
+        renderer.Overlays.Add(new SuggestionTints(_viewState));
         _input = new ViewInput(_session, _gizmo, Project, RayAt, PickAt, FitGizmo)
         {
             HandleAt = HandleAt,
@@ -454,7 +459,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         : null;
     object? IWorkbenchScene.NavCompare => NavCompareState();
 
-    internal void RowOpened() { _viewState?.ClearEyes(); _navCompare.Clear(); ApplyNavLayer(); Invalidate("row"); }
+    internal void RowOpened() { ResetGhosts(); _viewState?.ClearEyes(); _navCompare.Clear(); ApplyNavLayer(); Invalidate("row"); }
 
     /// <summary>Codex Q33: the scene is reused for another cell (recentred on it, or landing on one drawn beside it): a
     /// comparison drawn for the cell it showed goes, with its key entries, as when another row opens.</summary>
@@ -736,6 +741,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _view.Message += OnViewMessage;
         bool first = Shell.Window is null;
         _window = Shell.EnsureWindow($"SkyWright — {_opt.CellLabel}");
+        _window.PreviewKeyDown += GhostEscape;
         _window.Closing += OnWindowClosing;   // a close during a write asks first; detached when the scene ends
         Shell.OtherCloseQuestion = OwnsClose;  // and asks the scan's question after it, in place of Shell's handler
         _window.Title = $"SkyWright — {_opt.CellLabel}";
@@ -790,6 +796,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             LandShown(shownFor);
             _ = LandNav();   // item 48
             ScheduleCell();   // the rest of the loaded square, once the window draws
+            ResetGhosts();
             StartNudgeNeighbourhood();   // review F1: the scene's nudge neighbourhood, read in the background
             ApplyLod();       // distant LOD streams around the camera from the first frames
         }
@@ -801,6 +808,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         else _window.Dispatcher.BeginInvoke(Start, DispatcherPriority.Loaded);
         if (!Shell.Closed) Dispatcher.PushFrame(_frameLoop);
         _alive = false;
+        DismissGhosts();
         _nudgeStop?.Cancel();
         _nudgeScopes?.Dispose();
         try { _preloadProcess?.Kill(); } catch (InvalidOperationException) { }   // a preload for a scene that is gone
@@ -815,6 +823,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (Shell.Closed && Environment.GetEnvironmentVariable("WB_DUMP") is { Length: > 0 } dump) Shell.Dump(this, dump);
         System.Windows.Media.CompositionTarget.Rendering -= tick;
         Shell.Current = null;
+        _window.PreviewKeyDown -= GhostEscape;
         _window.Closing -= OnWindowClosing;
         if (Shell.OtherCloseQuestion == (Func<bool>)OwnsClose) Shell.OtherCloseQuestion = null;
         ParentChoices.Changed -= ScheduleParentCount;
@@ -907,6 +916,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>A drag the view can no longer finish (its button's release goes to another window) stops and says so.</summary>
     void StopDrag()
     {
+        _ghostPress = null;
+        HoverMarker(null);
         if (_input.CancelDrag()) Shell.SetBanner("The drag stopped: the view lost the mouse. Nothing was staged.");
     }
 
@@ -921,6 +932,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             {
                 var button = ButtonOf(msg);
                 var mods = ViewGestures.FromFlags(wParam.ToInt64(), Down(0x12));
+                HoverMarker(null);
+                if (PressGhost(p, button, mods)) break;
                 var act = _pressed[button] = ViewGestures.ForPress(button, mods);
                 switch (act)
                 {
@@ -939,6 +952,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             case 0x202 or 0x205 or 0x208:                                    // a button up: ends what its press started
             {
                 var button = ButtonOf(msg);
+                if (ReleaseGhost(p, button)) { HoverMarker(p); break; }
                 var act = _pressed.GetValueOrDefault(button); _pressed.Remove(button);
                 switch (act)
                 {
@@ -952,6 +966,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 break;
             }
             case 0x200:                                                      // WM_MOUSEMOVE
+                if (DragGhost(p)) break;
                 if (_look is { } l && (wParam.ToInt64() & _lookFlag) != 0)
                 { _yaw = (_yaw + (p.X - l.X) * 0.15f + 360f) % 360f; _pitch = Math.Clamp(_pitch + (p.Y - l.Y) * 0.15f, -89f, 89f); _look = p; SyncCamera(); }
                 else { OnMove(p); _input.OnMiddleMove(p); HoverMarker((wParam.ToInt64() & 0x13) == 0 ? p : null); }
@@ -976,6 +991,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             case 0x100 or 0x104:                                             // WM_KEYDOWN, WM_SYSKEYDOWN (with Alt)
             {
                 int vk = (int)wParam.ToInt64();
+                if (vk == 0x1B && (_ghosts is not null || _askingForGhosts)) { DismissGhosts(true); break; }
                 _keysDown.Add(vk);
                 // C17: during a free drag the lock keys only lock it (Ctrl+Z does not undo, Ctrl+Y nothing else)
                 if (_input.FreeDragging && ViewGestures.LockFor(vk) is not null) { _input.AxisKeyChanged(); break; }
@@ -1173,6 +1189,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         var t1 = Clock.Elapsed.TotalMilliseconds;
         _view.Swap();
+        GhostFrame();
         var t2 = Clock.Elapsed.TotalMilliseconds;
         double prev = Frames.LastPresentMs;
         Frames.Add(new FrameSample(_frame, t2, prev < 0 ? 0 : t2 - prev, renderMs, t2 - t1, gpuMs,
@@ -2560,8 +2577,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     void HoverMarker(Vector2? at)
     {
-        var hit = at is { } p ? _markerGizmos?.At(p, Project, 14f) : null;
-        if (hit is null)
+        var tip = GhostHover(at);
+        var hit = tip is null && at is { } p ? _markerGizmos?.At(p, Project, 14f) : null;
+        tip ??= hit?.Tip;
+        if (tip is null)
         {
             Hovered = null;
             if (_tip is not null) _tip.IsOpen = false;
@@ -2569,11 +2588,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         if (_tip is null)
         {
-            _tipText = new TextBlock { Foreground = Theme.Brush(Theme.Text), FontSize = 12 };
+            _tipText = new TextBlock { Foreground = Theme.Brush(Theme.Text), FontSize = 12, MaxWidth = 360, TextWrapping = TextWrapping.Wrap };
             _tip = new System.Windows.Controls.Primitives.Popup { PlacementTarget = _view, Placement = System.Windows.Controls.Primitives.PlacementMode.Relative, AllowsTransparency = false, IsHitTestVisible = false,
                                Child = new Border { Background = Theme.Brush(Theme.Tile), BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), Padding = new Thickness(6, 3, 6, 3), Child = _tipText } };
         }
-        if (!ReferenceEquals(hit, Hovered)) _tipText!.Text = hit.Tip;
+        if (_tipText!.Text != tip) _tipText.Text = tip;
         Hovered = hit;
         var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(_view);
         _tip.HorizontalOffset = at!.Value.X / dpi.DpiScaleX + 16;
@@ -2843,6 +2862,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     object? IWorkbenchScene.NudgeState => new
     {
         running = _nudgeStarting || NudgeRunning is { IsCompleted: false }, proving = NudgeProving is { IsCompleted: false },
+        ghosts = GhostState(),
         @ref = _nudgeKey?.ToString(), phase = _nudge?.Phase, settled = _nudge?.Settled, judged = _nudge?.Judged, clear = _nudge?.ClearCount,
         stagedSeconds = _nudge?.StagedSeconds, neighbourhoodSeconds = _nudgeScopeSeconds,
         neighbourhood = _nudgeScopes is { } ns ? new { reading = ns.Reading, held = ns.Held, reads = ns.Reads, lastSeconds = ns.Last?.Seconds, objects = ns.Last?.Objects, models = ns.Last?.Models, seeds = ns.Last?.Seeds, dropped = ns.Dropped } : null,
@@ -2866,6 +2886,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         if (NudgeRunning is not { IsCompleted: false } && NudgeProving is not { IsCompleted: false }) return "no nudge is running.";
         _nudgeStop?.Cancel();
+        if (_ghosts is { Checking: >= 0 }) return "Stopping the suggestion check. No edit was staged.";
         if (_nudgeKey is null && _batchLabel is { } bl)
             return NudgeRunning is { IsCompleted: false }
                 ? $"stopping the nudge of {bl}: nothing is staged."
@@ -2883,20 +2904,21 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// the nearest clear place staged at once worded not yet proven, then its dependencies and probe checks, whose words replace those.
     /// A staged nudge the proof rejected: the press tries the next place. One not yet proven with no proof running: the press
     /// proves it. Returns the sentence that it started.</summary>
-    internal async Task<string> NudgeAsync(FormKey key, bool again = false)
+    async Task<string> NudgeAsync(FormKey key, bool again = false, GhostCheck? check = null)
     {
         if (_nudgeStarting) throw new InvalidOperationException("a nudge is being prepared; wait for it before trying another.");
         _nudgeStarting = true;
-        try { return await StartNudgeAsync(key, again); }
+        try { return await StartNudgeAsync(key, again, check); }
         finally { _nudgeStarting = false; }
     }
 
-    async Task<string> StartNudgeAsync(FormKey key, bool again)
+    async Task<string> StartNudgeAsync(FormKey key, bool again, GhostCheck? check)
     {
         var pressed = System.Diagnostics.Stopwatch.StartNew();
         var trace = Environment.GetEnvironmentVariable("WB_NUDGE_TIMING") == "1" ? new NudgeTiming(pressed) : null;
         Action<string>? mark = trace is null ? null : trace.Mark;
         if (ReadOnly) throw new InvalidOperationException(ReadOnlyWhy);
+        if (check is null) DismissGhosts();
         if (again && _nudgeKey == key && NudgeProving is { IsCompleted: false } oldProof)
         {
             _nudgeStop?.Cancel();
@@ -2948,6 +2970,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var candidate = Recheck.FromBundle(b.Dir, open.Row.CheckId, b.Arm).Candidate;
         mark?.Invoke("fromBundle");
         var stop = new CancellationTokenSource();
+        if (check is not null && (!CurrentGhosts(check.Set) || action != "search" || check.Set.Home != home))
+            throw new InvalidOperationException("The selection or scene changed. Open Nudge again.");
         var replacing = action == "next" ? _session.Pending.Last(e => e.Ref == key) : null;
         var context = NudgeChoices.Context(_session, key);
         var stagedBefore = _session.Net().ToArray();
@@ -2997,7 +3021,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             {
                 _window?.Dispatcher.BeginInvoke(() =>
                 {
-                    if (_alive && !ct.IsCancellationRequested && ReferenceEquals(proofEdit, _session.Pending.LastOrDefault(e => e.Ref == key)))
+                    if (check is null && _alive && !ct.IsCancellationRequested && ReferenceEquals(proofEdit, _session.Pending.LastOrDefault(e => e.Ref == key)))
                         _session.ArmReported(key, "dependencies");
                 });
                 return trials.ProveAsync(edit, n, contact: true, ct, stagedBefore);
@@ -3051,6 +3075,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Say(FormattableString.Invariant($"NUDGE PROOF of {key} ended {pressed.Elapsed.TotalSeconds:0.0} s after the press: {r.Word}"));
             Show(said);
             return said;
+        }
+        // A right-click proves the displayed pose on a private trial, keeping the session unchanged.
+        if (check is { } preview)
+        {
+            var pose = preview.Set.Choices[preview.Index].Pose;
+            NudgeProving = FinishGhostAsync(preview, lane.ProveStaged(key, name, home, pose, ok, stop.Token));
+            NudgeChanged?.Invoke();
+            return $"Checking position {preview.Index + 1}. You can still accept a manual move or press Esc to dismiss.";
         }
         if (action == "prove")
         {
@@ -3167,6 +3199,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var pressed = System.Diagnostics.Stopwatch.StartNew();
         if (ReadOnly) throw new InvalidOperationException(ReadOnlyWhy);
         if (NudgeRunning is { IsCompleted: false }) throw new InvalidOperationException($"Wait for Nudge to finish searching for {_batchLabel ?? _nudgeKey?.ToString()} or choose Abort nudge.");
+        DismissGhosts();
         if (NudgeProving is { IsCompleted: false }) throw new InvalidOperationException($"Wait for checks on {_batchLabel ?? _nudgeKey?.ToString()} or choose Stop nudge check.");
         if (_trials?.Running is { IsCompleted: false }) throw new InvalidOperationException("Wait for the current position search to finish before nudging.");
         if (scope is not ("cell" or "plugin")) throw new InvalidOperationException($"'{scope}' is not a batch nudge; nudge a cell or a plugin.");
@@ -3647,12 +3680,17 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             UpdateStatus(); Invalidate();
         });
         var nudge = new Button { Content = "Nudge", Margin = new Thickness(4),
-            ToolTip = $"Stage a move within {NudgeRule.Cap:0} units, then check dependencies, overlap, support and walking routes." };
+            ToolTip = "Show suggested positions. Left-click a ghost to accept, right-click to validate, or press Esc to dismiss." };
         nudge.Click += async (_, _) =>
         {
             if (NudgeRunning is { IsCompleted: false } || NudgeProving is { IsCompleted: false }) { var a = AbortNudge(); Say(a); Shell.SetBanner(a); return; }
             if (_session.Selected is not { } k) { Shell.SetBanner("select an object first"); return; }
-            try { var s = await NudgeAsync(k); Say(s); Shell.SetBanner(s); }
+            if (_ghosts is not null) { DismissGhosts(true); return; }
+            try
+            {
+                var s = NudgeRule.Press(_session, k).Action == "search" ? await ShowGhostsAsync(k) : await NudgeAsync(k);
+                Say(s); Shell.SetBanner(s);
+            }
             catch (InvalidOperationException ex) { Say("nudge refused: " + ex.Message); Shell.SetBanner(ex.Message); }
             UpdateStatus(); Invalidate();
         };
@@ -3675,6 +3713,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             catch (InvalidOperationException ex) { Say("nudge refused: " + ex.Message); Shell.SetBanner(ex.Message); }
             UpdateStatus(); Invalidate();
         };
+        var automatic = new MenuItem { Header = "Find and check a position automatically",
+            ToolTip = "Search for one position, stage it and run the complete checks." };
+        automatic.Click += async (_, _) =>
+        {
+            if (_session.Selected is not { } k) { Shell.SetBanner("Select an object first."); return; }
+            try { Shell.SetBanner(await NudgeAsync(k)); }
+            catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
+        };
+        options.Opened += (_, _) => automatic.IsEnabled = !NudgeBusy;
+        options.Items.Add(automatic);
         options.Items.Add(again);
         options.Items.Add(new Separator());
         // Gate D: the scene's cell, or the selected object's plugin, nudged as one batch
