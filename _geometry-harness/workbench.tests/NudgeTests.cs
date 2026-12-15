@@ -441,6 +441,19 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         Assert.False(ro.Meshes[0].IsHiddenByHost);
     }
     [Fact]
+    public void A_move_only_trial_selects_move_and_route_checks_and_a_real_disable_keeps_its_key()
+    {
+        var move = new PendingEdit(Subject, P(1200, 0, 0), P(1192, 0, 0));
+        var second = new PendingEdit(DisableWorld.Persistent, P(20, 0, 0), P(26, 0, 0));
+        var off = new PendingEdit(DisableWorld.Plain, P(0, 0, 0), P(0, 0, 0), Disable: true);
+        Assert.Null(NudgeProofLayout.Disabled(null));
+        Assert.Null(NudgeProofLayout.Disabled(Array.Empty<PendingEdit>()));
+        Assert.Null(NudgeProofLayout.Disabled(NudgeProofLayout.Compose(Array.Empty<PendingEdit>(), new[] { move })));
+        Assert.Null(NudgeProofLayout.Disabled(NudgeProofLayout.Compose(new[] { move }, new[] { second })));
+        Assert.Equal(new[] { off.Ref.ToString() }, NudgeProofLayout.Disabled(NudgeProofLayout.Compose(new[] { off }, new[] { move, second })));
+    }
+
+    [Fact]
     public async Task A_nudge_trial_writes_staged_neighbour_rotations_and_disables()
     {
         var id = Guid.NewGuid().ToString("N");

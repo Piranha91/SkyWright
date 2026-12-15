@@ -2760,7 +2760,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var r = await Task.Run(() => Recheck.RunAll(b.Dir, b.Arm, open.Row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
             buildDirs, harness, s => { if (population == "not read" && s.Contains("population", StringComparison.OrdinalIgnoreCase)) population = s.Split('\n')[0].Trim();
                                        _window?.Dispatcher.BeginInvoke(() => Say("trial re-check: " + s)); },
-            disabled: contact ? _trials?.ProvingEdits?.Where(e => e.Disable).Select(e => e.Ref.ToString()).ToArray() : null,
+            disabled: contact ? NudgeProofLayout.Disabled(_trials?.ProvingEdits) : null,
             moved: contact ? _trials?.ProvingEdits?.Where(e => !e.Disable).Select(e => e.Ref.ToString()).ToArray() : null, ct: ct,
             routeAt: contact && _trials?.Proving is { } pe ? new[] { (key, pe.Before.Position, pe.After.Position) } : null,
             armReported: contact && FormKey.TryFactory(key, out var pk) ? arm => _window?.Dispatcher.BeginInvoke(() => _session.ArmReported(pk, arm)) : null,
@@ -3439,7 +3439,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var dir = folder + "-recheck";
         var r = await Task.Run(() => Recheck.RunAll(b.Dir, b.Arm, row, plugin, mod, t.Instance, t.Profile, game, dir, engine, conflictdiff, buildDirs, harness,
             s => _window?.Dispatcher.BeginInvoke(() => Say("batch proof: " + s)), moved: keys,
-            disabled: layout.Where(e => e.Disable).Select(e => e.Ref.ToString()).ToList(), ct: ct,
+            disabled: NudgeProofLayout.Disabled(layout), ct: ct,
             routeAt: edits.Select(e => (e.Ref.ToString(), e.Before.Position, e.After.Position)).ToList(),
             armReported: arm => _window?.Dispatcher.BeginInvoke(() => { foreach (var e in edits) _session.ArmReported(e.Ref, arm); }), batch: true,
             asked: layout.Select(Recheck.Asked).ToList(), pairReuse: _proofPairs, scanPairs: b.PairResults), ct);   // bind reuse to the full staged trial layout
