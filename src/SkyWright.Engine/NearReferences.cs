@@ -195,7 +195,8 @@ public static class NearReferences
             }
 
         // ---- the bases' bounds, gathered once -----------------------------------------------------------------
-        var baseKeys = seedRefs.Select(s => s.Ref.Base).Concat(versions.Select(v => v.Ref?.Base))
+        // ArmBase also covers the Hazard and Projectile links on placements with no Base property.
+        var baseKeys = seedRefs.Select(s => s.Ref.ArmBase).Concat(versions.Select(v => v.Ref?.ArmBase))
                                .Where(b => b is { IsNull: false }).Select(b => b!.Value).Distinct().ToList();
         var baseRadius = new Dictionary<FormKey, double>();
         foreach (var (bk, body) in Winners(baseKeys, null))
@@ -208,7 +209,7 @@ public static class NearReferences
                             best = Math.Max(best, Math.Sqrt((double)x * x + (double)y * y + (double)z * z));
                 baseRadius[bk] = best;
             }
-        var seeds = seedRefs.Select(s => new SeedRef(s.Key, s.Space, s.Ref.Position, RadiusOf(s.Ref))).ToList();
+        var seeds = seedRefs.Select(s => new SeedRef(s.Key, s.Space, s.Ref.Position, RadiusOf(s.Ref, out _))).ToList();
 
         // ---- how far the answer is complete: an exterior seed reads the grid cells within GridReach of its own, so the
         // nearest record it cannot see stands at least as far as the nearest edge of that square, less its own extent ----
@@ -231,8 +232,8 @@ public static class NearReferences
         var hits = new Dictionary<FormKey, List<NearHit>>();
         foreach (var (fk, where, provider, placedRef) in versions)
         {
-            double placedRadius = placedRef is { } sized ? RadiusOf(sized) : 0;
-            bool byPrimitive = placedRef is { } shaped && SizedByPrimitive(shaped);
+            bool byPrimitive = false;
+            double placedRadius = placedRef is { } sized ? RadiusOf(sized, out byPrimitive) : 0;
             foreach (var seed in seeds)
             {
                 if (seed.Space != where.Space) continue;
@@ -279,23 +280,20 @@ public static class NearReferences
                    $" A plugin that moves a reference in from further than {GridReach} cells away without winning it is not read.";
         return new NearAnswer(ordered, frozen, note, unread.ToList(), null, winners, completeWithin, withinIsComplete);
 
-        bool SizedByPrimitive(PlacedRef r)
-        {
-            if (r.Primitive is not { } prim) return false;
-            double baseR = r.Base is { IsNull: false } bk && baseRadius.TryGetValue(bk, out var br) ? br : 0;
-            return PrimitiveHalf(prim) > baseR;
-        }
-
         static double PrimitiveHalf(PlacedPrimitiveInfo prim) =>
             0.5 * Math.Sqrt((double)prim.Bounds.X * prim.Bounds.X + (double)prim.Bounds.Y * prim.Bounds.Y + (double)prim.Bounds.Z * prim.Bounds.Z);
 
-        double RadiusOf(PlacedRef r)
+        double RadiusOf(PlacedRef r, out bool byPrimitive)
         {
+            byPrimitive = false;
             double radius = 0; bool known = false;
-            if (r.Base is { IsNull: false } bk && baseRadius.TryGetValue(bk, out var br)) { radius = br; known = true; }
+            if (r.ArmBase is { IsNull: false } bk && baseRadius.TryGetValue(bk, out var br)) { radius = br; known = true; }
             if (r.Primitive is { } prim)
             {
-                radius = Math.Max(radius, PrimitiveHalf(prim)); known = true;
+                double half = PrimitiveHalf(prim);
+                byPrimitive = half > radius;
+                radius = Math.Max(radius, half);
+                known = true;
             }
             if (!known) unsized.Add(r.FormKey);
             return radius * r.Scale;
