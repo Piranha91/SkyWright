@@ -17,7 +17,7 @@ using Mutagen.Bethesda.Plugins;
 static class RouteStationProof
 {
     /// <summary>Cases run below, excluding this count's own check.</summary>
-    public const int DeclaredCases = 52;
+    public const int DeclaredCases = 61;
 
     static readonly ModKey Master = ModKey.FromNameAndExtension("Master.esm");
     static readonly ModKey City = ModKey.FromNameAndExtension("City.esp");
@@ -657,6 +657,118 @@ static class RouteStationProof
               deckFills.Count >= 1 && deckFills.All(s => s.Verdict!.Covering is { } c && c.Mesh == w3.Deck
                                                          && MathF.Abs(s.Verdict.Env.NavZ - 300f) < 1e-3f),
               $"{deckFills.Count} candidate(s): " + string.Join("; ", deckFills.Take(6).Select(Say)));
+        }
+
+        // RT19 characterizes the sealed plan distances separately from RT18's choice of cover.
+        // The two door paths cross at their first station. Distinct directions prevent path
+        // deduplication from hiding the station test. Only the upper path is shorter.
+        {
+            MeshB Deck()
+            {
+                var b = new MeshB();
+                b.Grid(0, 0, 128, 128, 10, 4, 300);
+                b.Door(20); b.Door(34);
+                return b;
+            }
+            var street = new MeshB();
+            street.Grid(128, -128, 128, 128, 4, 11);
+            street.Door(2, 0xE00); street.Door(66, 0xE00);
+            var upper = FK(0x82A);
+            var lower = FK(0x82B);
+            var change = new[] { Defined(0xB2, 400, 400) };
+            var a = RouteStations.Classify(World([Deck().Build(upper), street.Build(lower)], change));
+            var sampled = RouteStations.Sample(a, Env(a));
+            Dump("cross", sampled);
+            string Describe(RouteStation s) => $"{s.Id} ({s.X:0.###},{s.Y:0.###}) {s.Verdict?.Covering} {s.Drop} accepted={s.Accepted}";
+            var streetOnly = RouteStations.Classify(World([street.Build(lower)], change));
+            var control = RouteStations.Sample(streetOnly, Env(streetOnly));
+            Dump("street", control);
+            var starts = sampled.Stations.Where(s => s.Family == RouteFamily.Route && s.WalkedAt == 256).ToArray();
+            bool together = starts.Length == 2 && Math.Abs(starts[0].X - starts[1].X) < .01 && Math.Abs(starts[0].Y - starts[1].Y) < .01;
+            C("RT19 both crossings reach candidate spacing at the same XY", together && starts[0].Accepted
+              && starts[0].Verdict?.Covering?.Mesh == upper, string.Join(" | ", starts.Select(Describe)));
+            if (starts.Length == 2)
+            {
+                var top = starts[0];
+                var under = starts[1];
+                var direct = RouteStations.Test(a, Env(a), under.X, under.Y, 0);
+                var own = control.Stations.Where(s => s.Accepted && s.Family == RouteFamily.Route).ToArray();
+                C("RT19 street alone accepts the same XY and the next station at exactly 512",
+                  own.Length == 2 && Vector2.Distance(P(under.X, under.Y), P(own[0].X, own[0].Y)) < .01f
+                  && Math.Abs(Vector2.Distance(P(own[0].X, own[0].Y), P(own[1].X, own[1].Y)) - 512) < .01f,
+                  string.Join(" | ", own.Select(Describe)));
+                C("RT19 the lower route candidate is valid but plan spacing drops it",
+                  direct.Reason == StationRejection.None && direct.Covering?.Mesh == lower && under.Drop == RouteDrop.Deduplicated,
+                  $"{Describe(under)}, lower alone {direct.Reason} {direct.Covering}");
+
+                var xy = P(top.X, top.Y);
+                var grid = new RouteGeometry.PointGrid(512);
+                grid.Add(xy);
+                C("RT19 AnyWithin is planar and strict at both radii", grid.AnyWithin(xy, 128)
+                  && grid.AnyWithin(xy + P(127,0), 128) && !grid.AnyWithin(xy + P(128,0), 128)
+                  && grid.AnyWithin(xy + P(511,0), 512) && !grid.AnyWithin(xy + P(512,0), 512), "0, 127/128 and 511/512");
+                var only = new RouteResult();
+                only.Stations.Add(top);
+                var one = RouteStations.Coverage(a, new[] { xy });
+                var l1 = RouteStations.CoverageL1(a, only);
+                double On(RouteCoverage cov, FormKey k) => cov.CoveredPerTriangle.Where(x => x.Key.Mesh == k).Sum(x => x.Value);
+                C("RT19 one deck station earns plan coverage on the street in Coverage and CoverageL1",
+                  On(one, upper) > 0 && On(one, lower) > 0 && Math.Abs(l1.Covered - one.Covered) < .001
+                  && Math.Abs(On(one, lower) - On(l1, lower)) < .001,
+                  $"deck {On(one, upper):F3}, street {On(one, lower):F3}, L1 street {On(l1, lower):F3}, total {l1.Covered:F3}/{l1.AreaA:F3}");
+            }
+
+            // A single lower triangle is completely within the first deck station's disc.
+            // It disappears before greedy spacing. A longer one needs fill, but its centre is close.
+            RouteResult Below(float endY, bool wet, string tag)
+            {
+                var pad = new MeshB();
+                pad.Tri(P(220,100), P(460,100), P(340,endY));
+                pad.Door(0, 0xE00);
+                var area = RouteStations.Classify(World([Deck().Build(upper), pad.Build(FK(0x830))], change));
+                var dry = Env(area);
+                var flooded = Env(area, Surface(500));
+                var r = RouteStations.Sample(area, (x,y,z) => wet && z < 1 && y > 600 ? flooded(x,y,z) : dry(x,y,z));
+                Dump(tag, r);
+                return r;
+            }
+            bool PadStation(RouteStation s) => s.SourceTri?.Mesh == FK(0x830);
+            var small = Below(460, false, "small");
+            C("RT19 the fully covered lower triangle creates no fill candidate", !small.Stations.Any(PadStation),
+              $"lower candidates {small.Stations.Count(PadStation)}");
+            var longPad = Below(1200, false, "long");
+            var fill = longPad.Stations.FirstOrDefault(PadStation);
+            C("RT19 greedy fill skips the lower centroid near the deck", fill?.Drop == RouteDrop.SkippedNearAccepted,
+              fill is null ? "no candidate" : Describe(fill));
+
+            // Centre (340,704) is 533 u from the deck station and underwater. Seeded j=1
+            // (353.13,388.34) is dry but near that upper station. No path on the lower triangle.
+            var wetPad = Below(1912, true, "retry");
+            var wet = wetPad.Stations.FirstOrDefault(PadStation);
+            var retry = wetPad.Stations.FirstOrDefault(s => PadStation(s) && s.RetryJ == 1);
+            C("RT19 after a wet refusal, plan spacing skips the dry retry under the deck",
+              wet?.Refusal == StationRejection.StationUnderwater && retry?.Drop == RouteDrop.SkippedNearAccepted,
+              $"{wet?.Refusal} then {(retry is null ? "no retry" : Describe(retry))}");
+
+            // A continuous uphill walk gains 288 u inside the disc. A fixed z cut would lose it.
+            var ramp = Deck();
+            for (int i = 0; i < ramp.V.Count; i++)
+            {
+                var p = ramp.V[i];
+                ramp.V[i] = new Vec3(p.X, p.Y, .75f * p.X);
+            }
+            var slope = RouteStations.Classify(World([ramp.Build(upper)], change));
+            var walk = RouteStations.Sample(slope, Env(slope));
+            Dump("slope", walk);
+            var first = walk.Stations.First(s => s.Accepted && s.Family == RouteFamily.Route);
+            var single = new RouteResult();
+            single.Stations.Add(first);
+            var tri = new NavGraph.TriRef(upper, 30);
+            var rise = slope.Nodes[tri].Centroid.Z - first.Verdict!.Env.NavZ;
+            var areaOnRamp = RouteStations.CoverageL1(slope, single).CoveredPerTriangle[tri];
+            C("RT19 a continuous ramp keeps same-path coverage despite the rise",
+              rise > 250 && Math.Abs(areaOnRamp - slope.Triangles[tri].AreaFull) < .001,
+              $"{Describe(first)}, rise {rise:0.#}, uphill area {areaOnRamp:F3}");
         }
 
         check("stationrule: route declared case count", ran == DeclaredCases,
