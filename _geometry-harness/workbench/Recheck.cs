@@ -17,6 +17,10 @@ internal sealed record RecheckResult(RowVerdict Row, IReadOnlyList<RowVerdict> N
 {
     /// <summary>What the patch actually changes, read back from the bytes the probes measured (proposal 03 R0, R1).</summary>
     public PatchDelta? Delta { get; init; }
+    internal SceneCheck? Scene { get; init; }
+    internal string? Refusal => Lines.FirstOrDefault(l => l.Contains("! REFUSED", StringComparison.Ordinal))
+        ?? (Verdict.Contains("UNJUDGED", StringComparison.Ordinal) || Verdict.Contains("REFUSED", StringComparison.Ordinal)
+            || Verdict.Contains("no verdict line", StringComparison.Ordinal) ? Verdict : null);
     /// <summary>A merged row's re-check (item 34): the sentence for what it holds (<see cref="ClashMerge.Recheck"/>) and,
     /// in the modder's words, what was re-checked ("overlapping objects"); null for a row that holds no other.</summary>
     public string? Held { get; init; }
@@ -67,7 +71,7 @@ internal static class Recheck
 
     /// <summary>Compare the two runs: conflictdiff's lines and verdict (a refusal by its gates is the re-check's refusal), then
     /// the row's outcome and every created row by the frozen rule.</summary>
-    internal static (RowVerdict Row, IReadOnlyList<RowVerdict> New, string Verdict, List<string> Lines) Compare(ProbeRun unpatched, ProbeRun patched, string rowId, string conflictdiffExe,
+    internal static (RowVerdict Row, IReadOnlyList<RowVerdict> New, string Verdict, List<string> Lines, DifferentialRows.Credited Rows) Compare(ProbeRun unpatched, ProbeRun patched, string rowId, string conflictdiffExe,
         CancellationToken ct = default)
     {
         SameBuildOrRefuse(unpatched, patched);
@@ -80,7 +84,7 @@ internal static class Recheck
             throw new InvalidOperationException($"conflictdiff refused the comparison (exit {exit}): " + (lines.FirstOrDefault(l => l.Contains("REFUSED") || l.Contains("! ")) ?? lines.LastOrDefault() ?? "no output").Trim());
         var verdict = lines.FirstOrDefault(l => l.TrimStart().StartsWith("verdict :"))?.Trim() ?? "no verdict line";
         var credited = DifferentialRows.Credit(ConflictIo.Read(unpatched.Emit), ConflictIo.Read(patched.Emit));
-        return (RecheckRule.Of(credited, rowId), RecheckRule.NewRows(credited), verdict, lines);
+        return (RecheckRule.Of(credited, rowId), RecheckRule.NewRows(credited), verdict, lines, credited);
     }
 
     /// <summary>The bundle receipt's adapter for the check on the arm, and the arm's candidate file.</summary>
@@ -264,7 +268,7 @@ internal static class Recheck
             + $" ({delta.Plugin} {delta.Sha256[..12]})");
         if (asked is not null && RecheckDelta.Against(delta, asked) is { Exact: false } off && (off.Missing.Count + off.Displaced.Count > 0 || batch))
             throw new InvalidOperationException(off.Sentence);
-        var (rv, news, verdict, lines) = Compare(un, pa, row.Identity, conflictdiffExe, ct);
+        var (rv, news, verdict, lines, primary) = Compare(un, pa, row.Identity, conflictdiffExe, ct);
         File.WriteAllLines(Path.Combine(workDir, "conflictdiff.txt"), lines);
         armReported?.Invoke("probe");
         // contactprobe's two runs: bound to the same patch bytes, and to the load order the row probe measured
@@ -277,6 +281,7 @@ internal static class Recheck
         // R1: the patch is the bytes every arm measured until the proof's end, and the receipt says what was measured
         RecheckResult Finish(RecheckResult r, string? routeNote)
         {
+            ct.ThrowIfCancellationRequested();
             foreach (var job in pairJobs) RecheckPairReuse.VerifyInputs(job);
             var now = RecheckDelta.Sha256Of(pluginPath);
             if (!string.Equals(now, delta.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -292,80 +297,63 @@ internal static class Recheck
             var path = RecheckSnapshot.WriteReceipt(workDir, delta, unFile, receipts, routeNote, coverage, routeReceipts);
             return r with { Delta = delta, Receipt = path, Coverage = coverage };
         }
-        if (disabled is null && moved is { Count: > 0 } && probe != "contactprobe")
-        {
-            // R2: the arms read by object judge every reference the patch moves, not only the ones asked for (an edit staged
-            // earlier rides in the same patch), each at the two places the read-back gives where the caller gave none
-            var grown = RecheckDelta.Enlarge(moved, routeAt, delta);
-            if (grown.Added.Count > 0)
-                say($"the patch also moves {string.Join(", ", grown.Added)}, which this proof was not asked about; every arm judges it too");
-            moved = grown.Moved; routeAt = grown.At;
-            // A nudge (Gate C) also re-runs contactprobe: whatever the move leaves in the air is a created placement-contact
-            // row, kept apart (ContactNew) so the proof's word and the banner both see it.
-            var (madapter, mwhy) = ContactArm(bundleDir, arm, moved);
-            IReadOnlyList<RowVerdict>? cnew = null;
-            if (mwhy is not null) say(mwhy);
-            else
-            {
-                var (cu, cp, cbuild) = Arms("contactprobe", madapter!.Value, "contact-");
-                Bind(cu, cp);
-                var (_, _, cverdict, clines) = Compare(cu, cp, row.Identity, conflictdiffExe, ct);
-                File.WriteAllLines(Path.Combine(workDir, "contact-conflictdiff.txt"), clines);
-                cnew = RecheckRule.NewRows(DifferentialRows.Credit(ConflictIo.Read(cu.Emit), ConflictIo.Read(cp.Emit)));
-                buildSentence += " " + cbuild;
-                verdict += "; contactprobe " + cverdict;
-                lines = lines.Concat(clines.Where(l => l.Contains("! REFUSED", StringComparison.Ordinal)).Select(l => "contactprobe " + l.Trim())).ToList();
-            }
-            armReported?.Invoke("contact");
-            // the third arm (Gate E): blockprobe --near on each nudged object, unpatched and patched
-            // Gate D: a batch's route arm is one blockprobe --near-file pair over every moved object, read per object
-            IReadOnlyDictionary<string, RouteArmResult>? routeEach = batch
-                ? RouteArmBatch(bundleDir, arm, moved, routeAt, unOrder, paOrder, instance, profile, game, workDir, engine, localProbesRoot, say, ct, unFile.Configuration!, paFile.Configuration!) : null;
-            var route = routeEach is null ? RouteArmAll(bundleDir, arm, moved, routeAt, unOrder, paOrder, instance, profile, game, workDir, engine, buildDirs, localProbesRoot, say, ct, unFile.Configuration!, paFile.Configuration!)
-                : routeEach.Values.FirstOrDefault(r => r.Word != "held") ?? RouteCutProof.HeldTogether(routeEach.Values.ToList(), $"no walking route cut by the nudge's {routeEach.Count} moves", routeEach.Values.Select(r => r.Seconds).DefaultIfEmpty(0).Max());
-            if (route.Word != "not run") buildSentence += " blockprobe: one build for both arms.";
-            say(FormattableString.Invariant($"route cut: {route.Word}: {route.Sentence} ({route.Seconds:0.0} s)"));
-            armReported?.Invoke("route");
-            // what the nudged object still touches, and whether each was there before the move (the proof's own rule)
-            var others = moved.SelectMany(k => ClearRule.OthersOfRef(un.Emit, pa.Emit, rv.Id, k)).ToList();
-            var stillHolding = moved.SelectMany(k => ClearRule.StillHolding(pa.Emit, k)).ToList();
-            var held = moved.SelectMany(k => NudgeProofRule.HeldPairs(un.Emit, k)).ToHashSet(StringComparer.Ordinal);
-            var touches = others.Where(o => o.Word != "resolved").Select(o => o.Id).Concat(stillHolding)
-                .Select(NudgeProofRule.PairOf).Where(p => p is not null).SelectMany(p => p!.Split('|'))
-                .Where(k => !moved.Contains(k, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            string? touchesWhy = touches.Count == 0 ? null
-                : NudgeProofRule.NotThereBefore(new TrialRecheck(new RecheckResult(rv, news, verdict, lines, buildSentence, 0), others, stillHolding, "", cnew, held));
-            clock.Stop();
-            return Finish(new RecheckResult(rv, news, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds, null, null, mwhy, string.Join(", ", moved), cnew ?? Array.Empty<RowVerdict>(),
-                                     route, touches, touchesWhy, routeEach),
-                          route.Word == "not run" ? null : route.Word == "not confirmed"
-                              ? "route inputs or verdicts were not fully confirmed; see the route result and available routeArms receipts"
-                              : "route receipts bind configuration, requested positions, consumed assets and one build; route verdict comparison judges lost coverage per reference");
-        }
-        if (disabled is null)
-        {
-            clock.Stop();
-            return Finish(new RecheckResult(rv, news, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds), null);
-        }
-        // A disable also re-runs contactprobe (Gate B step 1): what rested on the disabled object is judged there, and
-        // whatever it strands is a created row, shown as new. Every word is the frozen rule's (DisableRecheck).
-        DifferentialRows.Credited? contact = null;
+        var result = new RecheckResult(rv, news, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds);
+        if (disabled is not { Count: > 0 } && moved is not { Count: > 0 })
+            return Finish(result, null);
+
+        var edits = SceneEdits.From(delta, moved, disabled, routeAt);
+        var added = edits.Moves.Except(moved ?? [], StringComparer.OrdinalIgnoreCase).ToList();
+        if (added.Count > 0)
+            say($"the patch also moves {string.Join(", ", added)}. The checks include these changes too.");
         string? contactNote = null;
-        var (cadapterOrNull, why) = probe != "contactprobe" ? ContactArm(bundleDir, arm, disabled) : (null, null);
-        if (why is not null) { contactNote = why; say(why); }
-        else if (cadapterOrNull is { } cadapter)
+        DifferentialRows.Credited? Support(IReadOnlyList<string> keys)
         {
-            var (cu, cp, cbuild) = Arms("contactprobe", cadapter, "contact-");
+            var (adapter, why) = ContactArm(bundleDir, arm, keys);
+            if (why is not null) { contactNote = why; say(why); return null; }
+            var (cu, cp, cbuild) = Arms("contactprobe", adapter!.Value, "contact-");
             Bind(cu, cp);
-            var (_, _, cverdict, clines) = Compare(cu, cp, row.Identity, conflictdiffExe, ct);
+            var (_, _, cverdict, clines, contact) = Compare(cu, cp, row.Identity, conflictdiffExe, ct);
             File.WriteAllLines(Path.Combine(workDir, "contact-conflictdiff.txt"), clines);
-            contact = DifferentialRows.Credit(ConflictIo.Read(cu.Emit), ConflictIo.Read(cp.Emit));
             buildSentence += " " + cbuild;
             verdict += "; contactprobe " + cverdict;
+            lines.AddRange(clines.Where(l => l.Contains("! REFUSED", StringComparison.Ordinal)).Select(l => "contactprobe " + l.Trim()));
+            return contact;
         }
-        var d = DisableRecheck.Of(DifferentialRows.Credit(ConflictIo.Read(un.Emit), ConflictIo.Read(pa.Emit)), contact, disabled, row.Identity);
-        clock.Stop();
-        return Finish(new RecheckResult(d.Row, d.New, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds, d.Others, string.Join(", ", disabled), contactNote), null);
+        IReadOnlyDictionary<string, RouteArmResult> Routes(IReadOnlyList<string> keys)
+        {
+            armReported?.Invoke("contact");
+            if (batch || keys.Count > 1 || edits.Disables.Count > 0)
+                return RouteArmBatch(bundleDir, arm, keys, edits.Places, unOrder, paOrder, instance, profile, game, workDir,
+                    engine, localProbesRoot, say, ct, unFile.Configuration!, paFile.Configuration!);
+            var one = RouteArmAll(bundleDir, arm, keys, edits.Places, unOrder, paOrder, instance, profile, game, workDir,
+                engine, buildDirs, localProbesRoot, say, ct, unFile.Configuration!, paFile.Configuration!);
+            return new Dictionary<string, RouteArmResult>(StringComparer.OrdinalIgnoreCase) { [keys.Single()] = one };
+        }
+        result = edits.Check(result, primary, row.CheckId == "geometry.placement-contact", Support, Routes, ct,
+            checksOverlap: row.CheckId == "geometry.object-overlap");
+        var route = result.Route!;
+        if (route.Word != "not run") buildSentence += " blockprobe: one build for both arms.";
+        say(FormattableString.Invariant($"route cut: {route.Word}: {route.Sentence} ({route.Seconds:0.0} s)"));
+        armReported?.Invoke("route");
+
+        // Check each move against its own old pairs. A crossing between two movers must not disappear
+        // from the proof just because both keys would be removed from the list of neighbours.
+        var touches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? touchesWhy = null;
+        foreach (var key in edits.Moves)
+        {
+            ct.ThrowIfCancellationRequested();
+            var trial = TrialRecheck.ForMove(result, primary, un.Emit, pa.Emit, key, [rv.Id], "");
+            touchesWhy ??= NudgeProofRule.NotThereBefore(trial);
+            foreach (var id in trial.OthersOfRef.Where(o => o.Word != "resolved").Select(o => o.Id).Concat(trial.StillHolding))
+                if (NudgeProofRule.PairOf(id) is { } pair)
+                    foreach (var k in pair.Split('|').Where(k => !k.Equals(key, StringComparison.OrdinalIgnoreCase))) touches.Add(k);
+        }
+        return Finish(result with { Verdict = verdict, BuildSentence = buildSentence, ContactNote = contactNote,
+                WallSeconds = clock.Elapsed.TotalSeconds, StillTouches = touches.ToList(), TouchesWhy = touchesWhy },
+            route.Word == "not run" ? null : route.Word == "not confirmed"
+                ? "route inputs or verdicts were not fully confirmed; see the route result and available routeArms receipts"
+                : "route receipts bind configuration, requested positions, consumed assets and one build; route verdict comparison judges lost coverage per reference");
     }
 
     /// <summary>For each nudged object, where the load order places it and where the session shows it now (the staged or written
@@ -470,7 +458,7 @@ internal static class Recheck
         var places = moved.Select(k => at!.First(x => string.Equals(x.Key, k, StringComparison.OrdinalIgnoreCase))).ToList();
         var targets = moved.Select(k => Mutagen.Bethesda.Plugins.FormKey.Factory(k).ModKey.FileName.String).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var exe = Path.Combine(local, "blockprobe.exe");
-        say($"blockprobe: the local build {Short(digest)} for both runs, one run each for the nudge's {moved.Count} moved object(s) (--near-file)");
+        say($"blockprobe: the local build {Short(digest)} for both runs, one run each for {moved.Count} edited object(s) (--near-file)");
         (int Exit, string Rows, string Log) Go(string label, string order, bool atBatch)
         {
             var file = Path.Combine(workDir, $"route-batch-{label}.near.json");
@@ -483,7 +471,7 @@ internal static class Recheck
             psi.Environment["SKYWRIGHT_MO2_INSTANCE"] = instance; psi.Environment["SKYWRIGHT_MO2_PROFILE"] = profile; psi.Environment["SKYWRIGHT_GAME_PATH"] = game;
             var sw = Stopwatch.StartNew();
             var (x, _) = Run(psi, log, ct);
-            say(FormattableString.Invariant($"blockprobe {label} (near {moved.Count} moved object(s)): exit {x}, {sw.Elapsed.TotalSeconds:0.0} s"));
+            say(FormattableString.Invariant($"blockprobe {label} (near {moved.Count} edited object(s)): exit {x}, {sw.Elapsed.TotalSeconds:0.0} s"));
             return (x, rows, log);
         }
         var u = Go("unpatched", unOrder, atBatch: true);
@@ -548,7 +536,8 @@ internal static class Recheck
     /// conflict's own probe, placement contact and walking routes when the scan included the route-cut check).</summary>
     internal static string RunningBanner(string kind, string plugin, bool disabled, bool nudged, bool routeInScan)
         => $"Rechecking {FindingWords.KindTitle(kind)} in this cell with and without {plugin}."
-           + (disabled ? " Checking support for objects that rested on the disabled object."
+           + (disabled && nudged ? " Checking support and walking paths near the moved and disabled objects."
+              : disabled ? " Checking support and nearby walking paths."
               : nudged ? " Checking object support" + (routeInScan ? " and nearby walking routes." : ". The original scan did not check walking routes.")
               : "");
 
@@ -561,6 +550,16 @@ internal static class Recheck
     /// disabled object and, beside the word, the sentence when what rested on it was not judged.</summary>
     internal static string Banner(RecheckResult r, Func<string, string>? nameOf = null)
     {
+        if (r.Scene is { Edits.Disables.Count: > 0 } scene)
+        {
+            var describe = scene.Describe(nameOf ?? (k => k));
+            var outcome = NudgeOutcome(r);
+            if (scene.Incomplete is not null || scene.Findings.Count > 0 || r.Route?.Word == "cut")
+                return $"The changes need attention. {describe}";
+            string otherRows = r.Others is { Count: > 0 } rows
+                ? $" Other findings for the disabled objects include {string.Join(", ", rows.GroupBy(x => x.Word).Select(g => $"{g.Count()} {g.Key}"))}." : "";
+            return $"Re-check of {Which(r, nameOf ?? (k => k))} — {outcome.TrimEnd('.')}. {describe}" + otherRows + (r.Held is { } held ? " " + held : "");
+        }
         if (r.Nudged is not null) return NudgeBanner(r, nameOf ?? (k => k));
         string what = r.Disabled is not null ? $"the disabled object(s) {r.Disabled}" : r.Nudged is not null ? $"the nudged object(s) {r.Nudged}" : "the moved reference";
         var created = r.New.Concat(r.ContactNew ?? Array.Empty<RowVerdict>()).ToList();
@@ -580,6 +579,8 @@ internal static class Recheck
     /// <summary>A nudge's re-check in a few words, for the Edits line (review E2); the same conditions as <see cref="NudgeBanner"/>.</summary>
     internal static string NudgeOutcome(RecheckResult r)
     {
+        if (r.Refusal is not null) return "not confirmed. SkyWright could not compare the two checks.";
+        if (r.Scene?.Incomplete is { } incomplete) return "not confirmed. " + incomplete;
         if (r.New.Concat(r.ContactNew ?? Array.Empty<RowVerdict>()).Any()) return "not resolved: it made a new conflict or left something in the air";
         if (!ClashMerge.ResolvedHere(r.Row.Word)) return r.Row.Word == "still there" ? "not resolved: the conflict is still there" : $"not resolved: the conflict reads {r.Row.Word}";
         if (r.Route?.Word == "cut") return "not resolved: it blocks a walking route";
@@ -661,6 +662,7 @@ internal static class Recheck
         bool contactOk = r.ContactNote is null && r.ContactNew is not null;
         bool routeOk = r.Route?.Word == "held";
         var oldCut = r.Route is { Remains.Count: > 0 } rr ? $"; {string.Join(" and ", rr.Remains.Select(nameOf))} already blocked a walking route before the move and still {(rr.Remains.Count == 1 ? "does" : "do")}" : "";
+        if (r.Refusal is not null || r.Scene?.Incomplete is not null) return $"{head} — {NudgeOutcome(r)}";
         if (contactOk && routeOk && r.TouchesWhy is null && r.Delta is not { Class: PatchClass.Outside } && LostWords(r) is null)
             return $"{head}: {ClashMerge.Said(r.Row.Word, r.Own)}. {me} is clear of {them}, nothing is left in the air and no walking route is cut{touches}{oldCut}.{(r.Held is { } h ? " " + h : "")}";
         var missing = NudgeMissing(r);

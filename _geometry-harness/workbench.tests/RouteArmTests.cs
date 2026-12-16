@@ -130,7 +130,7 @@ public sealed class RouteArmTests : IDisposable
         Assert.Equal("held", all.Word);
         Assert.Equal(first.Unjudged, all.Unjudged);
         Assert.Empty(all.Remains);
-        var rc = new TrialRecheck(new RecheckResult(new RowVerdict("open", "resolved", "resolved", "ok"), [], "diff", [], "build", 1), [], [], "cell", Route: all);
+        var rc = new TrialRecheck(new RecheckResult(new RowVerdict("open", "resolved", "resolved", "ok"), [], "diff", [], "build", 1), [], [], "cell", ContactNew: [], Route: all);
         var pose = new ViewProbe.RefPlacementEdit.Pose(new SkyWright.Engine.Vec3(1, 2, 3), new SkyWright.Engine.Vec3(0, 0, 0), 1);
         var proved = NudgeLane.Outcome(default, pose, "1 unit", new TrialVerdict("clear", "clear", []), rc, "sack", "building", k => k);
         Assert.Contains(first.Unjudged[0] + " could not be judged for walking routes before or after the move", proved.Banner);
@@ -217,6 +217,8 @@ public sealed class RouteArmTests : IDisposable
     {
         var proved = new List<int>(); var staged = new List<string>();
         var pr = await Proved(Lane(_ => Proof(new RouteArmResult("not run", "this scan did not include the route-cut check", Array.Empty<string>())), proved, staged));
+        Assert.False(pr.Confirmed);
+        Assert.True(NudgeRule.Unproven(pr.Note));
         Assert.True(staged.Count == 1 && pr.Note.Contains(NudgeRule.RoutesNotChecked), $"the proved note: {pr.Note}");
         Assert.Contains("Walking routes were not checked", pr.Banner);
         var e = new PendingEdit(FormKey.Factory(Moved), P(0, 0, 0), P(-8, 0, 0), Nudge: pr.Note);

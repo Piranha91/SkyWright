@@ -28,12 +28,32 @@ Right-click uses the existing single-position dependency rules and trial
 checks. A refusal can end the check before any trial. A trial may report
 existing contacts, incomplete evidence or unavailable walking-route checks.
 “A path stays blocked” means it was already blocked before the move.
-“Blocks a walking path” means this move creates a blockage. While the check
+“Blocks a walking path” means the trial adds a blockage nearby. While the check
 runs, you can still accept or cancel. Right-click returns when the check ends.
 The result is advisory. Left-click remains an explicit manual edit, even
 after a warning, and carries no claim of validation. Selection, row or edit
 changes discard the suggestions. The picker never writes a plugin to the
 output folder.
+
+## Check a move with other edits
+
+Suppose you disable a crate and want a sack in its place. Leave the crate
+disabled in **Edits**. Open the sack’s overlap, choose **Nudge** and
+right-click a suggestion. SkyWright checks that position together with
+your staged changes in one temporary patch. You can keep editing without
+writing a patch to your output folder.
+
+SkyWright checks the sack for new overlaps, looks for objects that lost
+support and checks nearby walking paths around both objects. For example,
+the sack might fit while a cup that rested on the crate would float.
+**Check the other edits** means the proposed scene still has a problem.
+Hover over **?** to see which objects are involved.
+
+An old blockage is listed separately. A new blockage near several edits
+can affect all of them. If SkyWright cannot finish a required check, the
+move stays unconfirmed. Include **Overlapping objects**, **Floating or sunken
+objects** and **Blocked NPC paths** in the scan. Left-click still accepts a position as a manual
+edit. Undo takes back that move.
 
 ## Automatic search and Try another position
 

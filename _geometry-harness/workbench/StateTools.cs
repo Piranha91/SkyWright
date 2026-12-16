@@ -1071,7 +1071,9 @@ internal sealed class StateTools
             {
                 running = sc.Rechecking, refused = sc.RecheckRefusal,
                 row = sc.LastRecheck is { } lr ? V(lr.Row) : null,
-                created = sc.LastRecheck?.New.Select(V).ToList(),
+                created = sc.LastRecheck is { } result ? result.New.Concat(result.ContactNew ?? []).Select(V).ToList() : null,
+                findings = sc.LastRecheck?.Scene?.Findings, incomplete = sc.LastRecheck?.Scene?.Incomplete,
+                routes = sc.LastRecheck?.RouteEach?.ToDictionary(p => p.Key, p => p.Value.Word),
                 disabled = sc.LastRecheck?.Disabled, othersNamingDisabled = sc.LastRecheck?.Others?.Select(V).ToList(),
                 verdict = sc.LastRecheck?.Verdict, build = sc.LastRecheck?.BuildSentence, wallSeconds = sc.LastRecheck?.WallSeconds,
             };

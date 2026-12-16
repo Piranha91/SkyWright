@@ -68,8 +68,13 @@ internal static class RouteCutProof
             {
                 static string? S(JsonElement x, string k) => x.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                 var fk = S(e, "FormKey");
-                if (fk is null) continue;
-                map[fk.ToLowerInvariant()] = new RouteJudged(fk, S(e, "Verdict") ?? "NotJudged", S(e, "Cell") ?? "?",
+                if (string.IsNullOrWhiteSpace(fk))
+                    return new(map, near, rowsPath, "a walking path result does not name the object it checked");
+                var verdict = S(e, "Verdict");
+                if (verdict is not ("NotMeasured" or "NotJudged") && !Enum.GetNames<RouteCutVerdict>().Contains(verdict)
+                    || map.ContainsKey(fk.ToLowerInvariant()))
+                    return new(map, near, rowsPath, $"the walking path result for {fk} is missing, unknown or repeated");
+                map[fk.ToLowerInvariant()] = new RouteJudged(fk, verdict!, S(e, "Cell") ?? "?",
                                                              e.TryGetProperty("Navcut", out var nc) && nc.ValueKind == JsonValueKind.True, S(e, "Why"));
                 if (e.TryGetProperty("NearOf", out var no) && no.ValueKind == JsonValueKind.Array)
                     (nearOf ??= new(StringComparer.Ordinal))[fk.ToLowerInvariant()] = no.EnumerateArray().Select(x => (x.GetString() ?? "").ToLowerInvariant()).Where(x => x.Length > 0).ToList();

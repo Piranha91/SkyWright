@@ -59,11 +59,11 @@ public sealed class NudgeGhostTests
     [Theory]
     [InlineData("held", false, "Clears the overlap", false)]
     [InlineData("held", true, "Clears the overlap. A path stays blocked.", true)]
-    [InlineData("not run", false, "Clears the overlap. Paths unchecked.", true)]
+    [InlineData("not run", false, "Couldn’t fully verify this position", true)]
     public void Checked_tips_distinguish_existing_blocks_from_unchecked_routes(string route, bool blocked, string headline, bool warning)
     {
         var rc = new TrialRecheck(new RecheckResult(new RowVerdict("open", "resolved", "resolved", "ok"),
-            [], "diff", [], "build", 1), [], [], "cell",
+            [], "diff", [], "build", 1), [], [], "cell", ContactNew: [],
             Route: new RouteArmResult(route, "route", blocked ? ["object"] : []));
         var p = NudgeLane.Outcome(default, Candidate.Pose, NudgeRule.Move(Home, Candidate.Pose),
             new TrialVerdict("clear", "clear", []), rc, "sack", "building", _ => "column");
@@ -81,7 +81,9 @@ public sealed class NudgeGhostTests
         var named = NudgeGhosts.Feedback.From(unjudged);
         Assert.Equal(headline, named.Headline);
         Assert.Equal(route == "held", named.Detail.Contains("Crate01 could not be judged for walking routes before or after the move"));
-        Assert.Contains("quest", NudgeGhosts.Feedback.From(p with { HasAdvisory = true }).Headline);
+        Assert.Equal(route == "held", p.Confirmed);
+        Assert.Equal(route == "held", NudgeRule.Proved(p.Note));
+        Assert.Equal(route == "held", NudgeGhosts.Feedback.From(p with { HasAdvisory = true }).Headline.Contains("quest"));
         Assert.True(NudgeGhosts.Feedback.From(p with { Word = "resolved here, but" }).Warning);
     }
 

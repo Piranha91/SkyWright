@@ -125,7 +125,40 @@ internal sealed record TrialPlacement(int N, RefPlacementEdit.Pose Pose, string 
 /// the carried predicates still holding for it, and the population line.</summary>
 internal sealed record TrialRecheck(RecheckResult Result, IReadOnlyList<RowVerdict> OthersOfRef, IReadOnlyList<string> StillHolding, string Population,
                                    IReadOnlyList<RowVerdict>? ContactNew = null, IReadOnlySet<string>? HeldBefore = null,
-                                   RouteArmResult? Route = null);
+                                   RouteArmResult? Route = null)
+{
+    internal bool ProblemElsewhere { get; init; }
+
+    // Both single and batch proofs use the same rows. Keep new findings with every edit they
+    // involve and preserve the distinction between no new support rows and no support check.
+    internal static TrialRecheck ForMove(RecheckResult whole, DifferentialRows.Credited rows,
+        string unpatched, string patched, string key, IReadOnlyList<string> rowIds, string population,
+        IReadOnlySet<string>? batch = null, RouteArmResult? route = null)
+    {
+        bool Mine(RowVerdict r) => whole.Scene?.Owns(r.Id, key)
+            ?? (NudgeProofRule.PairOf(r.Id) is { } pair && pair.Split('|').Contains(key, StringComparer.OrdinalIgnoreCase));
+        bool Is(string? k) => string.Equals(k, key, StringComparison.OrdinalIgnoreCase);
+        var own = rowIds.Select(id => RecheckRule.Of(rows, id)).ToArray();
+        var row = own.FirstOrDefault(r => r.Word != "resolved") ?? own.FirstOrDefault()
+            ?? new RowVerdict("", "unmeasured", "absent", "The move has no overlap to check.");
+        var others = rows.Before.Where(kv => !rowIds.Contains(kv.Key) && (Is(kv.Value.FormKey) || Is(kv.Value.Other)))
+            .OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => RecheckRule.Of(rows, kv.Key)).ToArray();
+        var result = whole with { Row = row, New = whole.New.Where(Mine).ToArray(), ContactNew = whole.ContactNew?.Where(Mine).ToArray() };
+        var group = batch ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { key };
+        if (whole.Scene is not null)
+        {
+            route = whole.RouteEach?.GetValueOrDefault(key);
+            // A single suggestion reports old problems across the whole scene. A cut still
+            // belongs to the windows that actually saw it. Never fill in a missing result.
+            if (batch is null && route?.Word == "held" && whole.Route?.Word == "held") route = whole.Route;
+        }
+        return new(result, others, ClearRule.StillHolding(patched, key), population, result.ContactNew,
+            NudgeProofRule.HeldPairs(unpatched, key), route)
+        {
+            ProblemElsewhere = whole.Scene?.ProblemOutside(group) == true
+        };
+    }
+}
 
 /// <summary>Item 8's trial lane: each candidate written as its own patch under the Work Folder's trials folder from a made-up
 /// net edit (load-order pose to candidate pose), never through the edit session, and judged by the re-check, one at a time.</summary>
@@ -245,6 +278,7 @@ internal sealed class TrialLane
         Proving = edit;
         ProvingEdits = NudgeProofLayout.Compose(staged ?? Array.Empty<PendingEdit>(), new[] { edit });
         await _write(ProvingEdits, patch, folder).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         return await _recheck(patch, folder, folder + "-recheck", contact, ct).ConfigureAwait(false);
     }
 

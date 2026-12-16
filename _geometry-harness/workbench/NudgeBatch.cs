@@ -83,24 +83,9 @@ internal static class NudgeBatchProof
         IReadOnlyList<NudgeMover> movers, IReadOnlyDictionary<FormKey, RouteArmResult>? route, string population)
     {
         var credited = HarnessShared.DifferentialRows.Credit(HarnessShared.ConflictIo.Read(unpatchedEmit), HarnessShared.ConflictIo.Read(patchedEmit));
-        static bool Names(string id, string key) => NudgeProofRule.PairOf(id) is { } p && p.Split('|').Contains(key.ToLowerInvariant());
-        var per = new Dictionary<FormKey, TrialRecheck>();
-        foreach (var m in movers)
-        {
-            string k = m.Key.ToString();
-            var own = m.RowIds.Select(id => RecheckRule.Of(credited, id)).ToList();
-            var row = own.FirstOrDefault(v => v.Word != "resolved") ?? own.FirstOrDefault() ?? whole.Row;
-            var news = whole.New.Where(n => Names(n.Id, k)).ToList();
-            var contact = whole.ContactNew?.Where(n => Names(n.Id, k)).ToList();
-            bool Is(string? x) => string.Equals(x, k, StringComparison.OrdinalIgnoreCase);
-            var ownIds = m.RowIds.ToHashSet(StringComparer.Ordinal);
-            var others = credited.Before.Where(kv => !ownIds.Contains(kv.Key) && (Is(kv.Value.FormKey) || Is(kv.Value.Other)))
-                                        .OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => RecheckRule.Of(credited, kv.Key)).ToList();
-            var result = whole with { Row = row, New = news, ContactNew = contact };
-            per[m.Key] = new TrialRecheck(result, others, ClearRule.StillHolding(patchedEmit, k), population, contact,
-                                          NudgeProofRule.HeldPairs(unpatchedEmit, k), route?.GetValueOrDefault(m.Key));
-        }
-        return per;
+        var group = movers.Select(m => m.Key.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return movers.ToDictionary(m => m.Key, m => TrialRecheck.ForMove(whole, credited, unpatchedEmit, patchedEmit,
+            m.Key.ToString(), m.RowIds, population, group, route?.GetValueOrDefault(m.Key)));
     }
 
     /// <summary>The notes that replace the batch's quick ones after its proof: each object's word (the proof's words, or the
@@ -339,7 +324,7 @@ internal sealed record NudgeBatchProofRun(RecheckResult Whole, string UnpatchedE
 /// <summary>The batch's proof as the session takes it: each object's note, the places proved, whether every line was confirmed,
 /// its word and the banner.</summary>
 internal sealed record NudgeBatchProved(string Batch, IReadOnlyDictionary<FormKey, string> Notes, IReadOnlyDictionary<FormKey, RefPlacementEdit.Pose> Poses,
-                                        bool Confirmed, string Word, string Banner, NudgeDropEvidence? Evidence = null);
+                                        bool Confirmed, string Word, string Banner, NudgeDropEvidence? Evidence = null, string? Detail = null);
 
 /// <summary>A cell's or a plugin's nudge as one batch (Gate D): the movers judged one after another, most crowded first, by the
 /// quick judge with the places already chosen applied (and what is staged outside the batch); the re-judge at the staged places;
@@ -568,39 +553,48 @@ internal sealed class NudgeBatchLane
         string? failure = null;
         IReadOnlyDictionary<FormKey, (TrialVerdict V, TrialRecheck Rc)>? proved = null;
         NudgeDropEvidence? evidence = null;
+        string? detail = null;
         try
         {
             var run = await _prove(edits, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             evidence = NudgeDropEvidence.Read(Path.GetDirectoryName(Path.GetFullPath(run.UnpatchedEmit))!);
-            var refused = run.Whole.Lines.FirstOrDefault(l => l.Contains("! REFUSED", StringComparison.Ordinal))
-                          ?? (run.Whole.Verdict.Contains("UNJUDGED", StringComparison.Ordinal) || run.Whole.Verdict.Contains("REFUSED", StringComparison.Ordinal) ? run.Whole.Verdict : null);
-            if (refused is not null) failure = $"conflictdiff refused a gate ({refused.Trim().Replace("! REFUSED: ", "")}), so the probes could not measure part of what the nudge changed";
+            var scene = run.Whole.Scene;
+            detail = scene?.Describe(_nameOf);
+            if (run.Whole.Refusal is { } refused) failure = $"SkyWright could not compare all the changes. {refused.Trim()}";
+            else if (scene?.Incomplete is { } missing) failure = missing;
             else
             {
                 var movers = edits.Select(e => new NudgeMover(e.Ref, Array.Empty<FormKey>(), RowIdsOf?.Invoke(e.Ref) ?? Array.Empty<string>(), 0)).ToList();
                 var per = NudgeBatchProof.PerObject(run.Whole, run.UnpatchedEmit, run.PatchedEmit, movers, run.Route, run.Population);
-                // a created row naming no moved object cannot be attributed: the proof fails as a whole
-                var unowned = run.Whole.New.Concat(run.Whole.ContactNew ?? Array.Empty<RowVerdict>())
-                                 .Where(r => !edits.Any(e => NudgeProofRule.PairOf(r.Id) is { } p && p.Split('|').Contains(e.Ref.ToString().ToLowerInvariant()))).ToList();
-                if (unowned.Count > 0) failure = $"the probes found {unowned.Count} new row(s) naming no moved object ({string.Join(", ", unowned.Take(3).Select(u => u.Id))})";
+                // Keep a mover's own rejection even when a different edit also needs attention.
+                if (scene is null && run.Whole.New.Concat(run.Whole.ContactNew ?? []).Any(r =>
+                    !per.Values.Any(p => p.Result.New.Contains(r) || p.ContactNew?.Contains(r) == true)))
+                    failure = "A new problem could not be traced to a staged move.";
                 else proved = per.ToDictionary(kv => kv.Key, kv => (NudgeProofRule.Verdict(kv.Value), kv.Value));
+                ct.ThrowIfCancellationRequested();
             }
         }
-        catch (OperationCanceledException) { failure = "its proof was stopped"; }
+        catch (OperationCanceledException) { proved = null; failure = "its proof was stopped"; }
         catch (Exception ex) { failure = (ex is AggregateException ae ? ae.GetBaseException() : ex).Message.TrimEnd('.'); }
         var notes = NudgeBatchProof.Notes(edits, proved, failure, _nameOf);
-        int rejected = proved?.Count(p => p.Value.V.Word is not ("clear" or "resolved here, but")) ?? 0;
+        int rejected = notes.Values.Count(NudgeRule.Rejected);
+        if (failure is null && rejected == 0 && notes.Values.Any(n => !NudgeRule.Proved(n)))
+            failure = "The checks could not confirm every move.";
         bool confirmed = failure is null && rejected == 0;
         string word = failure is not null ? (failure == "its proof was stopped" ? "stopped" : "not checked") : rejected > 0 ? "rejected" : "proved";
         _log?.Invoke(FormattableString.Invariant($"nudge of {label}: the proof of the batch ({edits.Count} objects), {clock.Elapsed.TotalSeconds:0.0} s: {word}{(failure is null ? "" : ": " + failure)}"));
         if (proved is not null) foreach (var (k, p) in proved) _log?.Invoke($"nudge of {label}: proof of {_nameOf(k.ToString())}: {p.V.Sentence}");
-        string banner = failure is not null
+        string banner = failure is not null && proved?.Values.Any(p => p.V.Word == "other edit") == true
+            ? $"Check the other edits before writing the moves in {label}."
+            : failure is not null
             ? $"Checks incomplete for {label} — repeat the same Nudge command to check the staged moves or choose Undo."
             : rejected > 0
                 ? $"Rejected {rejected} of {edits.Count} moves in {label} — choose Nudge options › Drop rejected moves."
                 : $"{edits.Count} staged {(edits.Count == 1 ? "move" : "moves")} in {label} passed the checks.";
         Phase = "done";
-        return new NudgeBatchProved(batch, notes, poses, confirmed, word, banner, evidence);
+        return new NudgeBatchProved(batch, notes, poses, confirmed, word, banner, evidence,
+            word == "stopped" ? null : string.IsNullOrWhiteSpace(detail) ? failure : detail);
     }
 
     /// <summary>Prove a staged batch again (a restored session's, one whose proof was stopped, or one whose object was reverted).</summary>

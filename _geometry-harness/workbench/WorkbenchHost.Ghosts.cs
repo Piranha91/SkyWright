@@ -34,7 +34,7 @@ internal sealed partial class WorkbenchHost
         internal NudgeGhosts.HoverTip Tip(int i) => Choices[i].Tip(i + 1, Home, Results[i], Checking);
     }
 
-    sealed record GhostCheck(GhostSet Set, int Index);
+    sealed record GhostCheck(GhostSet Set, int Index, IReadOnlyList<PendingEdit> Layout);
     GhostSet? _ghosts;
     (GhostSet Set, int Index, ViewGestures.Button Button, Vector2 Start)? _ghostPress;
 
@@ -276,7 +276,7 @@ internal sealed partial class WorkbenchHost
         HoverMarker(g.Mouse);
         try
         {
-            var message = await NudgeAsync(g.Key, check: new GhostCheck(g, i));
+            var message = await NudgeAsync(g.Key, check: new GhostCheck(g, i, _session.Net().ToArray()));
             if (CurrentGhosts(g) && g.Checking == i) Shell.SetBanner(message);
         }
         catch (Exception e)
@@ -299,12 +299,12 @@ internal sealed partial class WorkbenchHost
 
     async Task<string> FinishGhostAsync(GhostCheck check, Task<NudgeProved> work)
     {
-        var (g, i) = check;
+        var (g, i, layout) = check;
         NudgeGhosts.Feedback result;
         try { result = NudgeGhosts.Feedback.From(await work); }
         catch (Exception ex) { result = NudgeGhosts.Feedback.Failed(ex); }
         if (!_alive) return result.Detail;
-        if (CurrentGhosts(g))
+        if (CurrentGhosts(g) && NudgeProofLayout.Same(layout, _session.Net()))
         {
             ShowGhostResult(g, i, result);
             HoverMarker(g.Mouse);

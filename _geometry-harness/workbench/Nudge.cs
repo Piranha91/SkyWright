@@ -219,7 +219,7 @@ internal static class NudgeRule
             if (reason.EndsWith(NextOrRevert, StringComparison.Ordinal)) reason = reason[..^NextOrRevert.Length];
             return "Move rejected (" + reason + ") — choose Nudge for the next place or Discard edit.";
         }
-        if (!Proved(note)) return "awaiting checks";
+        if (!Proved(note)) return note.Contains(RoutesNotChecked, StringComparison.Ordinal) ? $"awaiting checks, {RoutesNotChecked}" : "awaiting checks";
         return Words(note.Contains(CheckedAll, StringComparison.Ordinal));
     }
     const string Try = "try moving the other object of the conflict, or move this one by hand";
@@ -612,23 +612,26 @@ internal static class NudgeProofRule
 
     internal static TrialVerdict Verdict(TrialRecheck rc)
     {
-        // A trial that also holds a staged disable is re-checked as a disable (Recheck.RunAll): what the move leaves in the air
-        // and the walking routes it may cut are not judged, so the move is not confirmed and the words say what to do.
-        if (rc.Result.Disabled is { } off && rc.Result.Nudged is null)
-            return new TrialVerdict("not confirmed", $"not confirmed: {off} is staged to be disabled in the same trial, so the check judged the disable and not what this move leaves in the air or the walking routes it may cut; write or undo the disable, then check the move again", Array.Empty<string>());
-        var refused = rc.Result.Lines.FirstOrDefault(l => l.Contains("! REFUSED", StringComparison.Ordinal))
-                      ?? (rc.Result.Verdict.Contains("UNJUDGED", StringComparison.Ordinal) || rc.Result.Verdict.Contains("REFUSED", StringComparison.Ordinal) ? rc.Result.Verdict : null);
-        if (refused is not null)
+        static TrialVerdict Missing(string why) => new("not confirmed", why, []);
+        if (rc.Result.Disabled is { } off && (rc.Result.Nudged is null || rc.Result.Scene is null))
+            return Missing($"SkyWright could not check the move together with disabling {off}. Check the staged changes again.");
+        if (rc.Result.ContactNote is not null || rc.ContactNew is null)
+            return Missing("SkyWright could not check what rests on these objects. Run the Floating or sunken objects check and try again.");
+        if (rc.Result.Scene?.Incomplete is { } reason) return Missing(reason);
+        if (rc.Result.Delta is { Class: PatchClass.Outside } || rc.Result.Coverage is { Lost.Count: > 0 })
+            return Missing("The checks could not cover every change in the trial. Review the edits and try again.");
+        if (rc.Result.Refusal is { } refused)
             return new TrialVerdict("not confirmed", $"not confirmed: conflictdiff refused a gate ({refused.Trim().Replace("! REFUSED: ", "")}), so the probe could not measure part of what the move changed", Array.Empty<string>());
         var v = ClearRule.Judge(rc.Result.Row, rc.OthersOfRef, rc.Result.New.Concat(rc.ContactNew ?? Array.Empty<RowVerdict>()).ToList(), rc.StillHolding);
         if (v.Word == "resolved here, but" && NotThereBefore(rc) is { } why)
             return new TrialVerdict("not confirmed", $"not confirmed: {v.Sentence.TrimEnd('.')}; and {why}", v.Rows);
-        // the third arm (Gate E): a move that cuts a walking route is rejected; one the route arm cannot show uncut confirms
-        // nothing. "not run" (the scan did not include the route-cut check) leaves the word, and the words say it was not checked.
-        if (v.Word is "clear" or "resolved here, but" && rc.Route is { } route)
+        if (v.Word is "clear" or "resolved here, but")
         {
-            if (route.Word == "cut") return new TrialVerdict("route cut", $"route cut: {route.Sentence}", v.Rows);
-            if (route.Word == "not confirmed") return new TrialVerdict("not confirmed", $"not confirmed: {route.Sentence}", v.Rows);
+            if (rc.Route?.Word == "cut") return new TrialVerdict("route cut", rc.Route.Sentence, v.Rows);
+            if (rc.Route?.Word != "held")
+                return Missing("Walking routes were not checked successfully. Include Blocked NPC paths in the scan and try again.");
+            if (rc.ProblemElsewhere) return new("other edit", "Another staged edit needs attention.", []);
+            if (rc.Result.TouchesWhy is not null) return Missing("An overlap elsewhere in the changes could not be ruled out.");
         }
         return v;
     }
@@ -818,6 +821,20 @@ internal sealed class NudgeLane
     /// <summary>A proof's word as the staged line's note and the banner (the one-object nudge's, and each object's of a batch, Gate D).</summary>
     internal static NudgeProved Outcome(FormKey key, RefPlacementEdit.Pose pose, string move, TrialVerdict v, TrialRecheck? rc, string me, string them, Func<string, string> _nameOf)
     {
+        // The note controls whether the staged edit can be written. A positive word alone
+        // cannot substitute for the evidence, even if a caller kept an earlier verdict.
+        if (v.Word is "clear" or "resolved here, but")
+            v = rc is null ? new("not confirmed", "The check did not finish.", []) : NudgeProofRule.Verdict(rc);
+        var scene = rc?.Result.Scene;
+        string details = scene?.Describe(_nameOf) ?? "";
+        if (v.Word is "other edit" or "not confirmed" or "not checked" or "unmeasured" or "not in either run")
+        {
+            var detail = v.Word == "other edit" ? $"{me} clears {them}. {details}"
+                : $"Could not confirm that {me} clears {them} safely. " + (details.Length > 0 && scene?.Incomplete is not null ? details : v.Sentence);
+            string noteText = $"moved {move} from where the load order places it; {NudgeRule.QuickChosen}";
+            if (rc?.Route?.Word == "not run") noteText += "; " + NudgeRule.RoutesNotChecked;
+            return new NudgeProved(key, pose, false, v.Word, noteText, detail);
+        }
         // confirmed: the open row resolved and nothing was created ("clear"), or the same with only crossings shown to have been
         // there before the move still there ("resolved here, but", checked by NudgeProofRule.NotThereBefore)
         if (v.Word is not ("clear" or "resolved here, but") || rc is null)
@@ -826,30 +843,24 @@ internal sealed class NudgeLane
             {
                 "new conflict" => "it would make a new clash or leave something in the air",
                 "route cut" => "it would block a walking route",
-                "not confirmed" or "unmeasured" or "not checked" => "SkyWright could not check the whole move",
                 _ => $"it did not clear {them}",
             };
             return new NudgeProved(key, pose, false, v.Word, FormattableString.Invariant($"moved {move} from where the load order places it; {NudgeRule.RejectedNote(why)}"),
-                $"Move rejected for {me} ({why}) — try Nudge again or choose Discard edit.");
+                $"Move rejected for {me} ({why}) — try Nudge again or choose Discard edit." + (details.Length > 0 ? " " + details : ""));
         }
         var stillKeys = (rc.OthersOfRef.Where(o => o.Word != "resolved").Select(o => o.Id).Concat(rc.StillHolding))
             .Select(NudgeProofRule.PairOf).Where(p => p is not null).SelectMany(p => p!.Split('|'))
             .Where(k => !string.Equals(k, key.ToString(), StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var still = v.Word == "clear" ? "" : $"; still there from before the move, as the probes say it: {v.Sentence.Replace("resolved here, but: ", "").TrimEnd('.')}";
-        var route = rc.Route;
-        bool routesHeld = route?.Word == "held";
-        var routeNote = route is null ? "" : $"; route cut: {route.Sentence}";
-        var note = NudgeRule.ProvedNote(move, still + routeNote, routesHeld);
-        var touches = stillKeys.Count == 0 ? "" : $", and it still touches {string.Join(" and ", stillKeys.Select(_nameOf))}, as it did before the move";
-        var oldCut = route is { Remains.Count: > 0 } ? $"; {string.Join(" and ", route.Remains.Select(_nameOf))} already blocked a walking route before the move and still {(route.Remains.Count == 1 ? "does" : "do")}" : "";
-        // an uncertainty that was there before the move too: not a warning, but the details name it
-        var unjudged = route is { Unjudged.Count: > 0 } ? $"; {string.Join(" and ", route.Unjudged.Select(_nameOf))} could not be judged for walking routes before or after the move" : "";
-        var banner = routesHeld
-            ? $"Staged move for {me} ({move}): it clears {them}, nothing is left in the air and no new walking route is cut{touches}{oldCut}{unjudged}."
-            : $"Staged move for {me} ({move}): it clears {them} and nothing is left in the air{touches}. Walking routes were not checked{(route is null ? "" : $" ({route.Sentence})")}.";
-        return new NudgeProved(key, pose, true, v.Word, note, banner)
+        var route = rc.Route!;
+        var note = NudgeRule.ProvedNote(move, still + $"; route cut: {route.Sentence}", true);
+        var touches = stillKeys.Count == 0 ? "" : $" It still touches {string.Join(" and ", stillKeys.Select(_nameOf))}, as it did before the move.";
+        var oldCut = route.Remains.Count > 0 ? $" {string.Join(" and ", route.Remains.Select(_nameOf))} already blocked a walking route before the move and still {(route.Remains.Count == 1 ? "does" : "do")}." : "";
+        var unjudged = route.Unjudged.Count > 0 ? $" {string.Join(" and ", route.Unjudged.Select(_nameOf))} could not be judged for walking routes before or after the move." : "";
+        var banner = $"Staged move for {me} ({move}) clears {them}. Nothing new is left in the air and no new walking route is cut.{touches}{oldCut}{unjudged}";
+        return new NudgeProved(key, pose, true, v.Word, note, banner + (details.Length > 0 ? " " + details : ""))
         {
-            RoutesChecked = routesHeld, PathStillBlocked = route is { Remains.Count: > 0 }
+            RoutesChecked = true, PathStillBlocked = route.Remains.Count > 0
         };
     }
 

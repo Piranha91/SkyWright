@@ -33,7 +33,8 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
     static TrialRecheck Proof(string word, RowVerdict[]? created = null, RowVerdict[]? contactNew = null) =>
         new(new RecheckResult(new RowVerdict("open", word, word, word + ": as the re-run measured it."), created ?? Array.Empty<RowVerdict>(), "verdict : DIFFERENTIAL",
                               Array.Empty<string>(), "overlapprobe: one build for both arms", 70),
-            Array.Empty<RowVerdict>(), Array.Empty<string>(), "population: 1 plugin(s), 1 cell", contactNew ?? Array.Empty<RowVerdict>());
+            Array.Empty<RowVerdict>(), Array.Empty<string>(), "population: 1 plugin(s), 1 cell", contactNew ?? Array.Empty<RowVerdict>(),
+            Route: new RouteArmResult("held", "No new walking path was blocked.", []));
 
     /// <summary>A lane over fake judge and proof: what was asked, proved and staged.</summary>
     sealed class Fakes
@@ -124,7 +125,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         var (said, proved) = await RunAndProve(f.Lane());
         Assert.True(f.Proved.Count == 1 && f.Staged.Count == 1 && proved is { Confirmed: true }, $"a proof whose only remaining row was there before the move was not taken ({said}; {proved?.Note})");
         Assert.Contains("000B5C:Ultimate Markarth.esp", proved!.Note);
-        Assert.Contains("walking routes not checked", proved.Note);
+        Assert.Contains(NudgeRule.CheckedAll, proved.Note);
     }
 
     // ---- round 1, C1: "resolved here, but" confirms only what was there before the move --------------------------------
@@ -187,7 +188,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         await lane.RunAsync(FormKey.Factory(Sack), "MiscSack02SmallFlat", Home, SubjectBox, OtherBox, CancellationToken.None, FormKey.Factory("000848:Ultimate Markarth.esp"));
         var said = (await lane.Proof!).Banner;                                   // Gate F: the proof's banner says what held
         Assert.True(said.Contains("MiscSack02SmallFlat (JKs Skyrim.esp)") && said.Contains("MrkArnleifTrading01 (Ultimate Markarth.esp)") && said.Contains("MrkPillar (Ultimate Markarth.esp)")
-                    && said.Contains("Walking routes were not checked", StringComparison.Ordinal), $"the banner does not name what moved, what it is clear of, what it still touches and what was not checked: {said}");
+                    && said.Contains("no new walking route is cut", StringComparison.Ordinal), $"the banner does not name what moved, what it is clear of, what it still touches and what was not checked: {said}");
         foreach (var jargon in new[] { "|", "triangle", "render", "reclassified", "°", "resolved here" })
             Assert.False(said.Contains(jargon, StringComparison.Ordinal), $"the banner says '{jargon}': {said}");
         Assert.True(System.Text.RegularExpressions.Regex.Matches(said, @"\.\s").Count <= 2, $"more than three sentences: {said}");
@@ -247,10 +248,9 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         Assert.True(said.TrimEnd().EndsWith('.') && System.Text.RegularExpressions.Regex.Matches(said, @"\.\s").Count <= 2, $"not two or three plain sentences: '{said}'");
     }
 
-    /// <summary>A trial patch that also holds a staged disable is re-checked as a disable: the move's contact and route arms do
-    /// not run, so a "resolved" row confirms nothing about the move.</summary>
+    /// <summary>A legacy disable-only result still cannot prove the move.</summary>
     [Fact]
-    public void A_move_checked_beside_a_staged_disable_is_not_confirmed()
+    public void A_disable_result_without_the_moves_checks_is_not_confirmed()
     {
         var alone = Proof("resolved");
         Assert.Equal("clear", NudgeProofRule.Verdict(alone).Word);
@@ -258,8 +258,9 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         var v = NudgeProofRule.Verdict(beside);
         Assert.Equal("not confirmed", v.Word);
         Assert.Contains("000848:Other.esp", v.Sentence);
-        Assert.Contains("write or undo the disable", v.Sentence);
-        // the move's own arms ran (Recheck.RunAll's move branch names what it moved): the usual rule decides
+        Assert.DoesNotContain("write or undo", v.Sentence);
+        Assert.Equal("not confirmed", NudgeProofRule.Verdict(beside with
+            { Result = beside.Result with { Nudged = Sack } }).Word);
         Assert.Equal("clear", NudgeProofRule.Verdict(alone with { Result = alone.Result with { Nudged = "001FBB:Mover.esp" } }).Word);
     }
 

@@ -187,17 +187,18 @@ public sealed partial class InProcessStrictTests
         var game = Path.GetDirectoryName(w.DataDir)!;
         var after = Drawn with { Position = new Vec3(560f, -256f, 64f) };
         var rc = new TrialRecheck(new RecheckResult(new RowVerdict("row", "resolved", "resolved", "resolved"), Array.Empty<RowVerdict>(), "clear", Array.Empty<string>(), "", 0),
-                                  Array.Empty<RowVerdict>(), Array.Empty<string>(), "", Route: new RouteArmResult("held", "no walking route cut", Array.Empty<string>()));
+                                  Array.Empty<RowVerdict>(), Array.Empty<string>(), "", ContactNew: [], Route: new RouteArmResult("held", "no walking route cut", Array.Empty<string>()));
         NudgeProved Proof(string word, TrialRecheck? r) => NudgeLane.Outcome(TiltedRefWorld.Ref, after, "48 units", new TrialVerdict(word, word, Array.Empty<string>()), r, "the object", "the other", s => s);
         await using var p = Open(w, o);
         var before = Contents(w.Instance, game, o);
-        foreach (var (word, r) in new[] { ("route cut", rc with { Route = new RouteArmResult("cut", "the move cuts a walking route", Array.Empty<string>()) }), ("not confirmed", (TrialRecheck?)null) })
+        foreach (var (word, r) in new[] { ("route cut", rc with { Route = new RouteArmResult("cut", "the move cuts a walking route", Array.Empty<string>()) }), ("not confirmed", (TrialRecheck?)null), ("clear", rc with { ContactNew = null }), ("clear", rc with { Route = null }) })
         {
             var proof = Proof(word, r);
             Assert.False(proof.Confirmed);
             var net = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after, Nudge: proof.Note) };
             var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CommitStagedAsync(net, "WbT1Blocked", dryRun: false, _ => false));
-            Assert.StartsWith($"Patch not written — {TiltedRefWorld.Ref} failed its checks", refused.Message);
+            if (word == "route cut") Assert.StartsWith($"Patch not written — {TiltedRefWorld.Ref} failed its checks", refused.Message);
+            else Assert.Equal($"Patch not written — choose Nudge to check {TiltedRefWorld.Ref}.", refused.Message);
             Assert.Empty(Diff(before, Contents(w.Instance, game, o)));
         }
         var held = Proof("clear", rc);

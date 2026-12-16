@@ -25,6 +25,7 @@ internal static class NudgeGhosts
                 return new(proof.Word switch
                 {
                     "route cut" => "Blocks a walking path",
+                    "other edit" => "Check the other edits",
                     "new conflict" => "Creates a new conflict",
                     "still there" or "reclassified" => "Still overlaps",
                     "dependency refused" => "This object may need to stay here",

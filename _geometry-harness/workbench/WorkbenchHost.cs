@@ -2782,17 +2782,22 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var game = Path.GetDirectoryName(Path.GetFullPath(t.DataDir.TrimEnd('\\', '/')))!;
         string population = "not read";
         var key = _trials?.Key?.ToString() ?? open.Row.RefKey;
+        var layout = _trials?.ProvingEdits;
+        var proving = _trials?.Proving;
         var r = await Task.Run(() => Recheck.RunAll(b.Dir, b.Arm, open.Row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
             buildDirs, harness, s => { if (population == "not read" && s.Contains("population", StringComparison.OrdinalIgnoreCase)) population = s.Split('\n')[0].Trim();
                                        _window?.Dispatcher.BeginInvoke(() => Say("trial re-check: " + s)); },
-            disabled: contact ? NudgeProofLayout.Disabled(_trials?.ProvingEdits) : null,
-            moved: contact ? _trials?.ProvingEdits?.Where(e => !e.Disable).Select(e => e.Ref.ToString()).ToArray() : null, ct: ct,
-            routeAt: contact && _trials?.Proving is { } pe ? new[] { (key, pe.Before.Position, pe.After.Position) } : null,
+            disabled: contact ? NudgeProofLayout.Disabled(layout) : null,
+            moved: contact ? layout?.Where(e => !e.Disable).Select(e => e.Ref.ToString()).ToArray() : null, ct: ct,
+            routeAt: contact && proving is { } pe ? new[] { (key, pe.Before.Position, pe.After.Position) } : null,
             armReported: contact && FormKey.TryFactory(key, out var pk) ? arm => _window?.Dispatcher.BeginInvoke(() => _session.ArmReported(pk, arm)) : null,
-            asked: _trials?.ProvingEdits?.Select(Recheck.Asked).ToArray(), pairReuse: _proofPairs, scanPairs: b.PairResults), ct);   // reuse is bound to every edit actually written to the trial patch
+            asked: layout?.Select(Recheck.Asked).ToArray(), pairReuse: _proofPairs, scanPairs: b.PairResults), ct);   // reuse is bound to every edit actually written to the trial patch
         var un = Path.Combine(work, "unpatched.json"); var pa = Path.Combine(work, "patched.json");
-        return new TrialRecheck(r, ClearRule.OthersOfRef(un, pa, r.Row.Id, key), ClearRule.StillHolding(pa, key), population, r.ContactNew,
-                                contact ? NudgeProofRule.HeldPairs(un, key) : null, r.Route);
+        ct.ThrowIfCancellationRequested();
+        if (contact)
+            return TrialRecheck.ForMove(r, HarnessShared.DifferentialRows.Credit(HarnessShared.ConflictIo.Read(un),
+                HarnessShared.ConflictIo.Read(pa)), un, pa, key, [r.Row.Id], population);
+        return new TrialRecheck(r, ClearRule.OthersOfRef(un, pa, r.Row.Id, key), ClearRule.StillHolding(pa, key), population);
     }
 
     // ---- Gate C, F: nudge one object (stage first, prove after) ---------------------------------------------------------
@@ -2976,7 +2981,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var candidate = Recheck.FromBundle(b.Dir, open.Row.CheckId, b.Arm).Candidate;
         mark?.Invoke("fromBundle");
         var stop = new CancellationTokenSource();
-        if (check is not null && (!CurrentGhosts(check.Set) || action != "search" || check.Set.Home != home))
+        if (check is not null && (!CurrentGhosts(check.Set) || !NudgeProofLayout.Same(check.Layout, _session.Net()) || action != "search" || check.Set.Home != home))
             throw new InvalidOperationException("The selection or scene changed. Open Nudge again.");
         var replacing = action == "next" ? _session.Pending.Last(e => e.Ref == key) : null;
         var context = NudgeChoices.Context(_session, key);
@@ -3051,10 +3056,18 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             NameOf,
             s => _window?.Dispatcher.BeginInvoke(() => Say(s)));
         _nudge = lane; _nudgeStop = stop; _nudgeKey = key; _nudgeSaid = null; _nudgeScopeSeconds = null; _batch = null; _batchLabel = null;
-        void Show(string said)
+        void Show(string said, NudgeProved? result = null)
         {
             _nudgeSaid = said;
-            _window?.Dispatcher.BeginInvoke(() => { Say(said); Shell.SetBanner(said); UpdateStatus(); NudgeChanged?.Invoke(); });
+            _window?.Dispatcher.BeginInvoke(() =>
+            {
+                Say(said);
+                if (result is not null)
+                    Shell.SetBanner($"Move for {name ?? key.ToString()} · {NudgeGhosts.Feedback.From(result).Headline}", said);
+                else Shell.SetBanner(said);
+                UpdateStatus();
+                NudgeChanged?.Invoke();
+            });
         }
         async Task<string> Proven(Task<NudgeProved> proof)
         {
@@ -3079,7 +3092,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                     : $"Check result discarded because the move for {name ?? key.ToString()} changed or was undone.";
             });
             Say(FormattableString.Invariant($"NUDGE PROOF of {key} ended {pressed.Elapsed.TotalSeconds:0.0} s after the press: {r.Word}"));
-            Show(said);
+            Show(said, said == r.Banner ? r : null);
             return said;
         }
         // A right-click proves the displayed pose on a private trial, keeping the session unchanged.
@@ -3278,10 +3291,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             s => _window?.Dispatcher.BeginInvoke(() => Shell.SetBanner(s)), NameOf, s => _window?.Dispatcher.BeginInvoke(() => Say(s)))
             { RowIdsOf = k => mv.FirstOrDefault(m => m.Key == k)?.RowIds ?? Array.Empty<string>() };
         }
-        void Show(string said)
+        void Show(string said, string? detail = null)
         {
             _nudgeSaid = said;
-            _window?.Dispatcher.BeginInvoke(() => { Say(said); Shell.SetBanner(said); UpdateStatus(); NudgeChanged?.Invoke(); });
+            _window?.Dispatcher.BeginInvoke(() => { Say(said); Shell.SetBanner(said, detail); UpdateStatus(); NudgeChanged?.Invoke(); });
         }
         async Task<string> Proven(Task<NudgeBatchProved> proof)
         {
@@ -3306,7 +3319,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 return r.Banner;
             });
             Say(FormattableString.Invariant($"NUDGE BATCH PROOF of {label} ended {pressed.Elapsed.TotalSeconds:0.0} s after the press: {r.Word}"));
-            Show(said);
+            Show(said, said == r.Banner ? r.Detail : null);
             return said;
         }
         // a staged batch of this scope not yet proven: the press proves it again (a restored session, a stopped proof, a revert)
@@ -4672,10 +4685,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 .OrderBy(k => string.Equals(k, open.Row.RefKey, StringComparison.OrdinalIgnoreCase) || string.Equals(k, open.Row.OtherKey, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
                 .ThenBy(k => k, StringComparer.Ordinal).ToList();
             IReadOnlyList<string>? disabled = disabledHere.Count > 0 ? disabledHere : null;
-            // every object this patch moved by a nudge (Gate C): contactprobe judges what the move left in the air, and the banner
-            // says walking routes were not checked
+            // Include nudges even when the same patch also disables objects.
             var nudgedHere = _session.NudgedIn(plugin);
-            IReadOnlyList<string>? nudged = nudgedHere.Count > 0 && disabled is null ? nudgedHere : null;
+            IReadOnlyList<string>? nudged = nudgedHere.Count > 0 ? nudgedHere : null;
             // The view shows the edited reference where this patch puts it (read back from the patch), never silently
             // where the load order still has it (stage-4 review M-1); the open row's own object, when it is the one this
             // patch disables, has no new place to show.
