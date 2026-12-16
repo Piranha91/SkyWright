@@ -41,7 +41,14 @@ static class SelfTestDoors
 
         const string diffCase = "doors: the real conflictdiff credits KD22's row created on the arm, and the reverse makes it a new defect";
         string dp = Checkout.Program("doorprobe"), cd = Checkout.Program("conflictdiff");
-        if (!File.Exists(dp) || !File.Exists(cd)) { Skip(diffCase, $"no built {(File.Exists(dp) ? "conflictdiff" : "doorprobe")} in this build"); return; }
+        if (!File.Exists(dp) || !File.Exists(cd))
+        {
+            string why = $"no built {(File.Exists(dp) ? "conflictdiff" : "doorprobe")} in this build";
+            // The suite guard runs the aggregate in place of --doors-self-test, which requires both children.
+            if (Environment.GetEnvironmentVariable("SKYWRIGHT_REQUIRE_BUILT") == "1") Case(diffCase, () => why);
+            else Skip(diffCase, why);
+            return;
+        }
         Case(diffCase, () =>
         {
             string dir = Path.Combine(Path.GetTempPath(), "runcontrol-doors-" + Guid.NewGuid().ToString("N")[..8]);

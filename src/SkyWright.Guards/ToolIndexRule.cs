@@ -64,9 +64,8 @@ internal static class ToolIndexRule
 
     // Share the argument comparisons with the suite guard. Keep each syntax node so a caller can
     // distinguish two labels for one branch from two branches that run different checks.
-    internal static IEnumerable<SyntaxNode> ArgumentValues(string source, bool includeContains)
+    internal static IEnumerable<SyntaxNode> ArgumentValues(SyntaxTree tree, bool includeContains)
     {
-        var tree = CSharpSyntaxTree.ParseText(source);
         if (tree.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error))
             throw new InvalidDataException("C# parser errors: flag coverage unknown");
         static bool Direct(ExpressionSyntax e) => e is ElementAccessExpressionSyntax a && a.Expression.ToString() == "args";
@@ -118,7 +117,7 @@ internal static class ToolIndexRule
                 foreach (var l in n.DescendantNodesAndSelf().OfType<LiteralExpressionSyntax>())
                     if (l.IsKind(SyntaxKind.StringLiteralExpression) && l.Token.ValueText.StartsWith("--")) flags.Add(l.Token.ValueText);
             }
-            foreach (var value in ArgumentValues(source, includeContains: false)) Add(value);
+            foreach (var value in ArgumentValues(CSharpSyntaxTree.ParseText(source), includeContains: false)) Add(value);
         }
         else if (parser == "argparse")
         {
