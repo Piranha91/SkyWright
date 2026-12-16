@@ -1696,11 +1696,11 @@ bool IsControlEditorId(string ed) =>
                 // A shape is solid by its own data. Not solid: an effect-shader shape (cloud, glow card, flame, editor
                 // marker); a shape hidden by APP_CULLED on itself or its node chain (the game does not draw it); a lit
                 // shape whose shader has the Refraction flag (heat haze, a screen distortion, not a surface). Their
-                // triangles leave the soup these queries test; drawing is unchanged. A shape with no shader stays solid.
-                var refraction = RefractionShapeBlocks(bytes);
+                // triangles leave the soup these queries test. Drawing is unchanged. NoShader records the absence of a
+                // shader. A visible shaderless shape stays solid, and Hidden still excludes a hidden one.
                 bool IsEffect(int si) => si >= 0 && si < shapes.Count && shapes[si].Effect;
                 bool NotSolid(int si) => si >= 0 && si < shapes.Count
-                                         && (shapes[si].Effect || shapes[si].Hidden || refraction.Contains(shapes[si].BlockIndex));
+                                         && (shapes[si].Effect || shapes[si].Hidden || shapes[si].Refraction);
                 var keep = Enumerable.Range(0, map.Count).Where(t => !NotSolid(map[t])).ToArray();
                 if (keep.Length < map.Count)
                 {
@@ -1734,25 +1734,6 @@ TriangleSoup? InsideSoupFor(string rel) => InsideMeshFor(rel).Soup;
 bool InsideEffectOnly(string rel) { InsideMeshFor(rel); return insideEffectOnly.Contains(rel); }
 // A mesh with no solid shape, not all of them effect shapes (hidden or refraction shapes among them): never solid either.
 bool InsideNoSolidShape(string rel) { InsideMeshFor(rel); return insideNoSolidShape.Contains(rel); }
-// Block indices of the shapes whose shader is a BSLightingShaderProperty with SLSF1 Refraction set. Read here with
-// NiflySharp (as housecarl-core's NifGeometry and SurfaceTexcoords read shaders); matched to NifShapeGeometry.BlockIndex.
-// A mesh nifly cannot load yields none, so nothing is dropped on a guess.
-static HashSet<int> RefractionShapeBlocks(byte[] bytes)
-{
-    var set = new HashSet<int>();
-    var nif = new NiflySharp.NifFile();
-    try
-    {
-        using var ms = new MemoryStream(bytes, writable: false);
-        if (nif.Load(ms) != 0) return set;
-        for (int i = 0; i < nif.Blocks.Count; i++)
-            if (nif.Blocks[i] is NiflySharp.INiShape s && nif.GetShader(s) is NiflySharp.Blocks.BSLightingShaderProperty ls
-                && ls.ShaderFlags_SSPF1.HasFlag(NiflySharp.Enums.SkyrimShaderPropertyFlags1.Refraction))
-                set.Add(i);
-    }
-    catch (Exception) { set.Clear(); }
-    return set;
-}
 // A FLOOR candidate's solid, for --stations. Not InsideMeshFor's soup: that is the RENDER mesh,
 // and a floor is what an actor stands on — the collision soup on the actor-solid layers, with ITS
 // own box for the broad phase. navprobe's Geometry(), restated here over viewprobe's own resolver,

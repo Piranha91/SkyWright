@@ -80,6 +80,8 @@ public readonly record struct NifTransform(Matrix4x4 Rotation, float Scale, Vect
 /// <param name="DoubleSided">The shape's shader draws both sides (SLSF2 Double_Sided): its back faces are not culled.</param>
 /// <param name="Mirrored">The shape's node chain has a negative determinant, which flips its triangles' winding.</param>
 /// <param name="Effect">The shape's shader is a BSEffectShaderProperty: an effect (cloud, glow, flame, editor marker), not a lit surface.</param>
+/// <param name="NoShader">Nifly found no shader for this shape.</param>
+/// <param name="Refraction">The lighting shader has the SLSF1 Refraction flag (for example, heat haze).</param>
 public sealed record NifShapeGeometry(
     string Name,
     string BlockType,
@@ -98,7 +100,9 @@ public sealed record NifShapeGeometry(
     int InvalidTriangleCount = 0,
     bool DoubleSided = false,
     bool Mirrored = false,
-    bool Effect = false);
+    bool Effect = false,
+    bool NoShader = false,
+    bool Refraction = false);
 
 /// <summary>The stored sphere, separately from the bounds of the vertices. Model coordinates
 /// apply every below-root node transform, using the same placed-mesh root convention as the
@@ -391,13 +395,17 @@ public static class NifGeometry
                 }
                 catch { }
             }
+            var shader = nif.GetShader(shape);
             shapes.Add(new NifShapeGeometry(shape.Name?.String ?? "", shape.GetType().Name,
                                             vc, tc, box, radius, positions is not null,
                                             blockIndices.GetValueOrDefault(shape, -1), bound, boundIssue, poseIssue,
                                             hidden, lod, trianglesRead, invalidTriangles,
-                                            IsDoubleSided(nif.GetShader(shape)),
+                                            IsDoubleSided(shader),
                                             xf.Rotation.GetDeterminant() * xf.Scale * xf.Scale * xf.Scale < 0f,
-                                            nif.GetShader(shape) is BSEffectShaderProperty));
+                                            Effect: shader is BSEffectShaderProperty,
+                                            NoShader: shader is null,
+                                            Refraction: shader is BSLightingShaderProperty lit
+                                                && lit.ShaderFlags_SSPF1.HasFlag(NiflySharp.Enums.SkyrimShaderPropertyFlags1.Refraction)));
             if (!excludeStaticallyHidden || !hidden)
             {
                 total = total.Union(box);

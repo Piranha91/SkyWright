@@ -5,6 +5,8 @@ most one more saying how to check it.
 
 ## Unreleased
 
+- **Nearby searches now use the recorded size of placed hazards and projectiles, even when their centers lie outside the search area.** Missing or all-zero bounds count by origin only unless a primitive supplies the size.
+
 - **A SkyWright evaluation no longer searches for existing patches: a new plan has no `patch.discovery-installed`, `-fomod` or `-pool` row, the `patchfind`, `fomodprobe` and `poolprobe` programs are gone, and the evaluation's discovery block names the instance, the installers and the download folder as not searched.** Search with SkySteward's patch-discovery tools and report what they find beside the evaluation; a plan that still carries such a row accounts it unassessed. Run `evalcontrol --self-test` and `integration/housecarl/tests/test_evalcontrol_run.py`.
 - **A SkyWright evaluation no longer reads or imports author pages: a new plan has no author-advice row, and `evalcontrol import` refuses an author reading and says to read the pages with SkySteward.** An evaluation made earlier still shows the reading it credited. Run `evalcontrol --self-test`.
 - **SkyWright no longer searches Nexus for patches or fetches a mod's Nexus page: the review reel reads a patch-search file recorded with SkySteward and the names of pages already stored, and an entry that still sets `nexusNames: "fetch"` is refused with what to do instead.** A patch-search file recorded earlier through houseCARL is still read. Run `integration/housecarl/tests/test_evalpipeline.py` and `test_reel_vignettes.py --case names`.

@@ -62,21 +62,44 @@ internal static class ToolIndexRule
         return result;
     }
 
+    // Share the argument comparisons with the suite guard. Keep each syntax node so a caller can
+    // distinguish two labels for one branch from two branches that run different checks.
+    internal static IEnumerable<SyntaxNode> ArgumentValues(SyntaxTree tree, bool includeContains)
+    {
+        if (tree.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error))
+            throw new InvalidDataException("C# parser errors: flag coverage unknown");
+        static bool Direct(ExpressionSyntax e) => e is ElementAccessExpressionSyntax a && a.Expression.ToString() == "args";
+        // A local that holds args[...] (`string flag = args[i];`) stands for it within the block that declares it.
+        var aliases = tree.GetRoot().DescendantNodes().OfType<VariableDeclaratorSyntax>()
+            .Where(v => v.Initializer?.Value is ExpressionSyntax init && Direct(init) && v.Parent?.Parent is LocalDeclarationStatementSyntax)
+            .Select(v => (Name: v.Identifier.ValueText, Scope: v.Parent!.Parent!.Parent is GlobalStatementSyntax g ? g.Parent! : v.Parent!.Parent!.Parent!)).ToArray();
+        bool Arg(ExpressionSyntax e) => Direct(e) || e is IdentifierNameSyntax id &&
+            aliases.Any(a => a.Name == id.Identifier.ValueText && a.Scope.Span.Contains(id.Span));
+        foreach (var b in tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>())
+            if (b.IsKind(SyntaxKind.EqualsExpression))
+            { if (Arg(b.Left)) yield return b.Right; if (Arg(b.Right)) yield return b.Left; }
+        foreach (var p in tree.GetRoot().DescendantNodes().OfType<IsPatternExpressionSyntax>())
+            if (Arg(p.Expression)) yield return p.Pattern;
+        foreach (var s in tree.GetRoot().DescendantNodes().OfType<SwitchStatementSyntax>())
+            if (Arg(s.Expression))
+                foreach (var label in s.Sections.SelectMany(x => x.Labels))
+                    if (label is CaseSwitchLabelSyntax c) yield return c.Value;
+                    else if (label is CasePatternSwitchLabelSyntax cp) yield return cp.Pattern;
+        foreach (var s in tree.GetRoot().DescendantNodes().OfType<SwitchExpressionSyntax>())
+            if (Arg(s.GoverningExpression))
+                foreach (var arm in s.Arms) yield return arm.Pattern;
+        if (includeContains)
+            foreach (var call in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+                if (call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax id, Name.Identifier.ValueText: "Contains" }
+                    && id.Identifier.ValueText == "args" && call.ArgumentList.Arguments.Count > 0)
+                    yield return call.ArgumentList.Arguments[0].Expression;
+    }
+
     internal static HashSet<string> Flags(string source, string parser, string? sourceDirectory = null)
     {
         var flags = new HashSet<string>(StringComparer.Ordinal);
         if (parser == "csharp-args")
         {
-            var tree = CSharpSyntaxTree.ParseText(source);
-            if (tree.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error))
-                throw new InvalidDataException("C# parser errors: flag coverage unknown");
-            static bool Direct(ExpressionSyntax e) => e is ElementAccessExpressionSyntax a && a.Expression.ToString() == "args";
-            // A local that holds args[...] (`string flag = args[i];`) stands for it within the block that declares it.
-            var aliases = tree.GetRoot().DescendantNodes().OfType<VariableDeclaratorSyntax>()
-                .Where(v => v.Initializer?.Value is ExpressionSyntax init && Direct(init) && v.Parent?.Parent is LocalDeclarationStatementSyntax)
-                .Select(v => (Name: v.Identifier.ValueText, Scope: v.Parent!.Parent!.Parent is GlobalStatementSyntax g ? g.Parent! : v.Parent!.Parent!.Parent!)).ToArray();
-            bool Arg(ExpressionSyntax e) => Direct(e) || e is IdentifierNameSyntax id &&
-                aliases.Any(a => a.Name == id.Identifier.ValueText && a.Scope.Span.Contains(id.Span));
             void Add(SyntaxNode n)
             {
                 if (n is MemberAccessExpressionSyntax member)
@@ -94,19 +117,7 @@ internal static class ToolIndexRule
                 foreach (var l in n.DescendantNodesAndSelf().OfType<LiteralExpressionSyntax>())
                     if (l.IsKind(SyntaxKind.StringLiteralExpression) && l.Token.ValueText.StartsWith("--")) flags.Add(l.Token.ValueText);
             }
-            foreach (var b in tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>())
-                if (b.IsKind(SyntaxKind.EqualsExpression))
-                { if (Arg(b.Left)) Add(b.Right); if (Arg(b.Right)) Add(b.Left); }
-            foreach (var p in tree.GetRoot().DescendantNodes().OfType<IsPatternExpressionSyntax>())
-                if (Arg(p.Expression)) Add(p.Pattern);
-            foreach (var s in tree.GetRoot().DescendantNodes().OfType<SwitchStatementSyntax>())
-                if (Arg(s.Expression))
-                    foreach (var label in s.Sections.SelectMany(x => x.Labels))
-                        if (label is CaseSwitchLabelSyntax c) Add(c.Value);
-                        else if (label is CasePatternSwitchLabelSyntax cp) Add(cp.Pattern);
-            foreach (var s in tree.GetRoot().DescendantNodes().OfType<SwitchExpressionSyntax>())
-                if (Arg(s.GoverningExpression))
-                    foreach (var arm in s.Arms) Add(arm.Pattern);
+            foreach (var value in ArgumentValues(CSharpSyntaxTree.ParseText(source), includeContains: false)) Add(value);
         }
         else if (parser == "argparse")
         {

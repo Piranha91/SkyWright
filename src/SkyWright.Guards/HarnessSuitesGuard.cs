@@ -1,4 +1,8 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using HarnessShared;
 
 namespace SkyWright.Guards;
@@ -6,7 +10,7 @@ namespace SkyWright.Guards;
 /// <summary>
 /// Runs SkyWright's own known-answer suites that the build and the unit tests do not reach, and fails on any nonzero
 /// exit. These are the Python test runners under the geometry harness and planeassess, and the probes' synthetic
-/// self-tests. Moved from houseCARL's generator in the split's M2, with its rule unchanged.
+/// self-tests. A dedicated wrapper or a larger self-test can cover a dispatch instead of a second direct run.
 ///
 /// Runners are FOUND, not listed: every <c>test_*.py</c> in the named folders, every probe whose Program.cs carries a
 /// self-test flag, and the whole-run synthetic suites. A runner that cannot run here is excluded BY NAME, with the
@@ -23,13 +27,15 @@ namespace SkyWright.Guards;
 /// It needs the solution built first (probe exes, conflictdiff), and runs the probes of the build it sits in. It counts
 /// nothing and keeps no baseline: a suite's own exit code is its verdict. Every runner gets SKYWRIGHT_REQUIRE_BUILT=1, so
 /// a suite that would skip its cases for want of a built program fails instead (buildlayout.require_built).
+/// The default viewprobe checks (occlusion query and resident key) need a desktop with OpenGL 3.3.
 /// </summary>
 internal static class HarnessSuitesGuard
 {
-    internal sealed record Config(string[] PythonFolders, string[] PythonSingles, string[] SelfTestFlags,
+    internal sealed record Config(string[] PythonFolders, string[] PythonSingles, string[] RequiredSelfTestFlags,
                                   string[] SuiteProbes, (string Path, string Why)[] Excluded, (string Path, string Why)[] FullOnly,
                                   (string Path, string[] Args, string Why)[]? WithArgs = null, string[]? ProbeRoots = null,
-                                  (string Path, string Why)[]? Alone = null, string ModuleRoot = "integration/housecarl");
+                                  (string Path, string Why)[]? Alone = null, string ModuleRoot = "integration/housecarl",
+                                  (string Name, string Runner)[]? CoveredBy = null);
 
     /// <summary>One runner: <paramref name="Source"/> is the file or probe folder it comes from, relative to the checkout
     /// (its area is read from it); <paramref name="Alone"/> runs it with nothing beside it.</summary>
@@ -57,7 +63,8 @@ internal static class HarnessSuitesGuard
     internal static readonly Config SkyWright = new(
         PythonFolders: new[] { "_geometry-harness/tests", "_geometry-harness/viewprobe/tools", "_geometry-harness/planeassess", "integration/housecarl/tests" },
         PythonSingles: new[] { "scripts/test_runlog.py", "scripts/test_runlog_store.py", "_geometry-harness/workbench.tests/test_real_data_runner.py" },
-        SelfTestFlags: new[] { "--self-test", "--moved-ref-selftest", "--render-driver-selftest" },
+        // These flags must still exist. Discovery also plans every other self-test dispatch.
+        RequiredSelfTestFlags: new[] { "--self-test", "--moved-ref-selftest", "--render-driver-selftest" },
         SuiteProbes: new[] { "crossprobe", "proofprobe" },
         Excluded: new[]
         {
@@ -83,6 +90,23 @@ internal static class HarnessSuitesGuard
         },
         // the probes: SkyWright's, and the houseCARL integration module's (lookprobe), each run from its own build
         ProbeRoots: new[] { "_geometry-harness", "integration/housecarl" },
+        // These wrappers supply scratch paths or check the answers. The navgrid wrapper has a named
+        // data exclusion above. The five focused runcontrol switches call subsets of SelfTest.Run().
+        CoveredBy: new[]
+        {
+            ("viewprobe --mask-evidence-selftest", "_geometry-harness/tests/test_mask_evidence.py"),
+            ("viewprobe --report-sink-selftest", "_geometry-harness/tests/test_report_sink.py"),
+            ("viewprobe --occlusion-rule-selftest", "_geometry-harness/viewprobe/tools/test_occlusion_rule.py"),
+            ("viewprobe --resident-key-selftest", "_geometry-harness/viewprobe/tools/test_resident_key.py"),
+            ("navedit --selftest", "_geometry-harness/tests/test_navedit.py"),
+            ("navownprobe --navrepair-selftest", "_geometry-harness/tests/test_navmesh_repair_rules.py"),
+            ("navownprobe --navgrid-selftest", "_geometry-harness/tests/test_navgrid_rebuild.py"),
+            ("runcontrol --names-self-test", "runcontrol --self-test"),
+            ("runcontrol --doors-self-test", "runcontrol --self-test"),
+            ("runcontrol --occlusion-self-test", "runcontrol --self-test"),
+            ("runcontrol --pairs-self-test", "runcontrol --self-test"),
+            ("runcontrol --groups-self-test", "runcontrol --self-test"),
+        },
         Alone: new[]
         {
             ("_geometry-harness/tests/test_contact_memory_route.py", "its case CR-16 needs the unlimited contactprobe run to take the fast memory route, which the probe takes only while the machine's free physical memory covers the fast route's need; a runner beside it that holds memory turns that run lean and the case red"),
@@ -130,6 +154,9 @@ internal static class HarnessSuitesGuard
         foreach (var (path, reason) in SkyWright.Excluded) Console.WriteLine($"  excluded  {path} — {reason}");
         foreach (var (path, a, reason) in SkyWright.WithArgs ?? Array.Empty<(string, string[], string)>()) Console.WriteLine($"  with args {path} {string.Join(" ", a)} — {reason}");
         foreach (var (path, reason) in SkyWright.Alone ?? Array.Empty<(string, string)>()) Console.WriteLine($"  alone     {path} — {reason}");
+
+        foreach (var (name, owner) in SkyWright.CoveredBy ?? [])
+            Console.WriteLine($"  {(SkyWright.Excluded.Any(e => e.Path == owner) ? "excluded" : "via")}  {name} — {owner}");
 
         var chosen = InArea(runners, SkyWright, area);
         Console.WriteLine("  area      " + AreaSentence(area, runners, chosen, SkyWright));
@@ -182,20 +209,20 @@ internal static class HarnessSuitesGuard
     }
 
     /// <summary>Whether a runner is the module's: its source sits under the module's root.</summary>
-    static bool InModule(Runner r, Config cfg) => Norm(r.Source).StartsWith(cfg.ModuleRoot.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
+    static bool InModule(string source, Config cfg) => Norm(source).StartsWith(cfg.ModuleRoot.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The runners of one area, in plan order: app is every runner outside the module's root, module every one inside it.</summary>
     internal static List<Runner> InArea(IReadOnlyList<Runner> runners, Config cfg, Area area) => area switch
     {
-        Area.App => runners.Where(r => !InModule(r, cfg)).ToList(),
-        Area.Module => runners.Where(r => InModule(r, cfg)).ToList(),
+        Area.App => runners.Where(r => !InModule(r.Source, cfg)).ToList(),
+        Area.Module => runners.Where(r => InModule(r.Source, cfg)).ToList(),
         _ => runners.ToList(),
     };
 
     /// <summary>One plain sentence for the header: which area runs, and what the other area holds.</summary>
     internal static string AreaSentence(Area area, IReadOnlyList<Runner> all, IReadOnlyList<Runner> chosen, Config cfg)
     {
-        int module = all.Count(r => InModule(r, cfg)), app = all.Count - module;
+        int module = all.Count(r => InModule(r.Source, cfg)), app = all.Count - module;
         return area switch
         {
             Area.App => $"app only: the {chosen.Count} runners outside {cfg.ModuleRoot}; the module's {module} runners are not run here, so this is not the whole check (--area all runs both).",
@@ -247,6 +274,62 @@ internal static class HarnessSuitesGuard
             foreach (var line in o.Tail) w.WriteLine("        | " + line);
         }
         return fail;
+    }
+
+    // Aliases share a dispatch branch. Group by syntax, not by the name of the method called:
+    // BlockSelfTest.Run() and BlockSelfTest.Run(prepared: true) are different tests.
+    static IEnumerable<string[]> SelfTests(string source)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var branches = new Dictionary<SyntaxNode, HashSet<string>>();
+        var recognized = new HashSet<int>();
+        foreach (var value in ToolIndexRule.ArgumentValues(tree, includeContains: true))
+        {
+            var branch = value.Ancestors().FirstOrDefault(n => n switch
+            {
+                IfStatementSyntax i => i.Condition.Span.Contains(value.Span),
+                ConditionalExpressionSyntax c => c.Condition.Span.Contains(value.Span),
+                SwitchSectionSyntax s => s.Labels.Any(label => label.Span.Contains(value.Span)),
+                SwitchExpressionArmSyntax a => a.Pattern.Span.Contains(value.Span),
+                _ => false,
+            }) ?? value.Ancestors().OfType<BinaryExpressionSyntax>().LastOrDefault(b => b.IsKind(SyntaxKind.LogicalOrExpression))
+               ?? value; // a comparison held in a local bool or used as a statement guard
+            foreach (var literal in value.DescendantNodesAndSelf().OfType<LiteralExpressionSyntax>())
+            {
+                var flag = literal.Token.ValueText;
+                if (!SelfTestFlag(flag)) continue;
+                recognized.Add(literal.SpanStart);
+                if (!branches.TryGetValue(branch, out var flags)) branches[branch] = flags = new(StringComparer.Ordinal);
+                flags.Add(flag);
+            }
+        }
+
+        // A new parser must never silently drop a probe. Check each occurrence, even when another
+        // probe (or another line here) already accounts for the same spelling. Comments are trivia.
+        foreach (var literal in tree.GetRoot().DescendantNodes().OfType<LiteralExpressionSyntax>())
+        {
+            if (recognized.Contains(literal.SpanStart) || !SelfTestFlag(literal.Token.ValueText)) continue;
+            if (literal.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call }
+                && call.Expression.ToString() is "Console.WriteLine" or "Console.Write" or "Console.Error.WriteLine" or "Console.Error.Write")
+                continue;
+            int line = literal.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            throw new InvalidDataException($"line {line}: unrecognized self-test flag {literal.Token.ValueText}. Check the dispatch or extend the argument reader.");
+        }
+
+        // A second read of an alias (for instance to select quiet output) is not another test.
+        // Inconsistent alias sets need a decision, since either guessing or dropping one can hide a test.
+        var groups = new List<HashSet<string>>();
+        foreach (var group in branches.Values)
+        {
+            if (branches.Values.Any(group.IsProperSubsetOf) || groups.Any(group.SetEquals)) continue;
+            if (groups.Any(group.Overlaps))
+                throw new InvalidDataException($"ambiguous self-test aliases: {string.Join(", ", group)}");
+            groups.Add(group);
+        }
+        return groups.Select(g => g.Order(StringComparer.Ordinal).ToArray());
+
+        static bool SelfTestFlag(string text) => text.StartsWith("--", StringComparison.Ordinal)
+            && Regex.IsMatch(text, @"\A--[a-zA-Z0-9_-]*self-?test\z");
     }
 
     /// <summary>The runners a tree holds under a configuration, and every reason the plan itself is unsound.</summary>
@@ -301,15 +384,62 @@ internal static class HarnessSuitesGuard
             if (dirs.Count == 0) { problems.Add($"no probe (a folder with a Program.cs) found under {probeRoots[k]}"); continue; }
             probeDirs.AddRange(dirs.Select(d => (d, k > 0)));
         }
-        foreach (var flag in cfg.SelfTestFlags)
+        var required = cfg.RequiredSelfTestFlags.ToHashSet(StringComparer.Ordinal);
+        var covered = (cfg.CoveredBy ?? []).ToDictionary(e => e.Name, e => e.Runner, StringComparer.Ordinal);
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        var checks = new List<Runner>();
+        foreach (var (d, module) in probeDirs)
         {
-            var hits = probeDirs.Where(p => File.ReadAllText(Path.Combine(p.Dir, "Program.cs")).Contains($"\"{flag}\"")).ToList();
-            if (hits.Count == 0) { problems.Add($"no probe carries the self-test flag {flag}"); continue; }
-            foreach (var (d, module) in hits)
+            var probe = Path.GetFileName(d);
+            var source = Norm(Path.GetRelativePath(root, d));
+            try
             {
-                var probe = Path.GetFileName(d);
-                runners.Add(new Runner($"{probe} {flag}", module ? ModuleProbeExe(moduleBuild, probe) : ProbeExe(build, probe), new[] { flag }, fullOnly.Contains(probe),
-                                       Norm(Path.GetRelativePath(root, d)), alone.Contains(probe)));
+                foreach (var flags in SelfTests(File.ReadAllText(Path.Combine(d, "Program.cs"))))
+                {
+                    required.ExceptWith(flags);
+                    var flag = flags[0];
+                    var name = $"{probe} {flag}";
+                    if (!found.TryAdd(name, source)) problems.Add($"{name} appears in both {found[name]} and {source}");
+                    if (covered.ContainsKey(name)) continue;
+                    checks.Add(new Runner(name, module ? ModuleProbeExe(moduleBuild, probe) : ProbeExe(build, probe),
+                                          new[] { flag }, fullOnly.Contains(probe), source, alone.Contains(probe)));
+                }
+            }
+            catch (InvalidDataException e) { problems.Add($"{source}/Program.cs: {e.Message}"); }
+        }
+        foreach (var flag in required) problems.Add($"no probe carries the self-test flag {flag}");
+
+        // Keep the existing flag groups in plan order, then the newly discovered checks in probe order.
+        int Group(Runner r)
+        {
+            int index = Array.IndexOf(cfg.RequiredSelfTestFlags, r.Args[0]);
+            return index < 0 ? int.MaxValue : index;
+        }
+        runners.AddRange(checks.OrderBy(Group));
+        foreach (var (name, owner) in covered)
+        {
+            if (!found.TryGetValue(name, out var source))
+            {
+                problems.Add($"the coverage row for {name} names no self-test dispatch");
+                continue;
+            }
+            var runner = runners.FirstOrDefault(r => r.Name == owner && !r.FullOnly);
+            if (runner is null && !excluded.Contains(owner))
+            {
+                problems.Add($"the runner covering {name} is missing from the default plan: {owner}");
+                continue;
+            }
+            if (InModule(source, cfg) != InModule(runner?.Source ?? owner, cfg))
+                problems.Add($"{owner} covers {name} in a different area");
+            if (owner.EndsWith(".py", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(root, owner)))
+            {
+                // Require the wrapper's actual run([program, "flag", ...]) form. A comment or
+                // a mention in a usage message does not establish that the wrapper calls it.
+                var flag = name[(name.LastIndexOf(' ') + 1)..];
+                var call = @"(?m)^[ \t]*(?:\w+\s*=\s*)?(?:subprocess\.)?run\(\s*\[[^,\]\r\n]+,\s*[""']"
+                         + Regex.Escape(flag) + @"[""']\s*[,\]]";
+                if (!Regex.IsMatch(File.ReadAllText(Path.Combine(root, owner)), call))
+                    problems.Add($"{owner} has no recognized run call for {name}");
             }
         }
         var harness = Path.Combine(root, "_geometry-harness");
@@ -545,7 +675,7 @@ internal static class HarnessSuitesGuard
             yield return (noRootProblems.Any(p => p.Contains("no probe (a folder with a Program.cs) found under empty")),
                           "a probe root that holds no probe fails the plan: " + string.Join("; ", noRootProblems));
 
-            var (_, flagProblems) = Plan(root, cfg with { SelfTestFlags = new[] { "--no-such-selftest" } });
+            var (_, flagProblems) = Plan(root, cfg with { RequiredSelfTestFlags = new[] { "--no-such-selftest" } });
             yield return (flagProblems.Any(p => p.Contains("no probe carries the self-test flag --no-such-selftest")),
                           "a self-test flag that no probe carries fails the plan: " + string.Join("; ", flagProblems));
 
@@ -572,6 +702,83 @@ internal static class HarnessSuitesGuard
                           && AreaSentence(Area.App, whole, app, areaCfg).Contains($"the module's {module.Count} runners are not run here"),
                           $"each area selects by root and the two make the whole: app {string.Join(", ", app.Select(r => r.Name))} | module {string.Join(", ", module.Select(r => r.Name))} | whole {whole.Count}"
                           + (areaProblems.Count > 0 ? " | " + string.Join("; ", areaProblems) : ""));
+
+            Touch("_geometry-harness/probe1/Program.cs", """
+                // if (args[0] == "--comment-selftest") return 1;
+                Console.WriteLine("--help-self-test");
+                if (args[0] == "--self-test" || args[0] == "--selftest") return MainCheck();
+                if (args[0] == "--fresh-selftest") return AnotherCheck();
+                if (args.Contains("--other-self-test")) return LastCheck();
+                """);
+            var (extra, extraProblems) = Plan(root, cfg);
+            var flags = extra.Where(r => r.Source == "_geometry-harness/probe1").Select(r => r.Name).ToList();
+            yield return (extraProblems.Count == 0 && flags.Count == 3 && flags.Contains("probe1 --self-test")
+                          && flags.Contains("probe1 --fresh-selftest") && flags.Contains("probe1 --other-self-test"),
+                          "discover unlisted dispatches, count aliases once and ignore comments and help: " + string.Join(", ", flags));
+
+            Touch("t/test_a.py", "result = subprocess.run([exe, '--fresh-selftest'])");
+            var via = cfg with { CoveredBy = [("probe1 --fresh-selftest", "t/test_a.py")] };
+            var (wrapped, wrapperProblems) = Plan(root, via);
+            var (_, staleFlag) = Plan(root, cfg with { CoveredBy = [("probe1 --gone-selftest", "t/test_a.py")] });
+            var (_, staleWrapper) = Plan(root, cfg with { CoveredBy = [("probe1 --fresh-selftest", "t/test_gone.py")] });
+            yield return (wrapperProblems.Count == 0 && !wrapped.Any(r => r.Name == "probe1 --fresh-selftest")
+                          && staleFlag.Any(p => p.Contains("probe1 --gone-selftest")) && staleWrapper.Any(p => p.Contains("t/test_gone.py")),
+                          "a wrapper replaces one direct run and both ends of its coverage row must exist");
+
+            Touch("t/test_a.py", "# run([exe, '--fresh-selftest'])\nprint('--fresh-selftest')");
+            var (_, dropped) = Plan(root, via);
+            Touch("mod/tests/test_m.py", "result = run([exe, '--fresh-selftest'])");
+            var (_, crossed) = Plan(root, areaCfg with { CoveredBy = [("probe1 --fresh-selftest", "mod/tests/test_m.py")] });
+            yield return (dropped.Any(p => p.Contains("no recognized run call for probe1 --fresh-selftest"))
+                          && crossed.Any(p => p.Contains("different area")),
+                          "coverage fails if a wrapper stops calling the flag or runs in the other area");
+
+            Touch("_geometry-harness/probe1/Program.cs", """
+                // if (args[0] == "--self-test") return Removed();
+                Console.WriteLine("--self-test");
+                switch (args[0])
+                {
+                    case "--selftest": return Primary();
+                    case "--another-self-test": return Secondary();
+                }
+                """);
+            var (switched, missing) = Plan(root, cfg);
+            yield return (missing.Any(p => p.Contains("no probe carries the self-test flag --self-test"))
+                          && switched.Any(r => r.Name == "probe1 --selftest") && switched.Any(r => r.Name == "probe1 --another-self-test"),
+                          "switch labels are dispatches and help text cannot satisfy a required flag");
+
+            // A dispatch can be recorded before the branch that uses it. The surrounding switch
+            // is unrelated to those two booleans. Re-reading one alias must not schedule another run.
+            Touch("_geometry-harness/probe1/Program.cs", """
+                if (args[0] == "--self-test" || args[0] == "--selftest") return MainCheck();
+                if (args.Contains("--selftest")) quiet = true;
+                switch (mode)
+                {
+                    case 1:
+                        bool first = args[0] == "--first-selftest";
+                        bool second = args.Contains("--v2-self-test");
+                        return first ? First() : second ? Second() : 0;
+                }
+                """);
+            var (held, heldProblems) = Plan(root, cfg);
+            var names = held.Where(r => r.Source == "_geometry-harness/probe1").Select(r => r.Args[0]).ToArray();
+            yield return (heldProblems.Count == 0 && names.Length == 3 && names.Contains("--self-test")
+                          && names.Contains("--first-selftest") && names.Contains("--v2-self-test"),
+                          "held flags remain distinct and a repeated alias runs once: " + string.Join(", ", names));
+
+            Touch("_geometry-harness/probe1/Program.cs", """
+                if (args[0] == "--self-test" || args[0] == "--selftest") return First();
+                if (args[0] == "--selftest" || args[0] == "--other-selftest") return Second();
+                """);
+            var (_, ambiguous) = Plan(root, cfg);
+            yield return (ambiguous.Any(p => p.Contains("ambiguous self-test aliases")),
+                          "partly overlapping sets of aliases fail the plan");
+
+            // A good dispatch in a second probe cannot hide an unsupported parser in this one.
+            Touch("_geometry-harness/probe1/Program.cs", """if (CustomParser("--self-test")) return Run();""");
+            var (_, unknown) = Plan(root, areaCfg);
+            yield return (unknown.Any(p => p.Contains("probe1/Program.cs") && p.Contains("--self-test")),
+                          "an unrecognized use of a self-test flag names the probe and flag in a plan failure");
 
             // the run itself, on stand-in runners that each take a moment and note when they ran
             (Outcome?[] Results, List<(string Name, double Start, double End)> Spans, int Most, List<string> Order) Fake(IReadOnlyList<Runner> rs, int jobs, string? failing = null)
