@@ -1696,7 +1696,8 @@ bool IsControlEditorId(string ed) =>
                 // A shape is solid by its own data. Not solid: an effect-shader shape (cloud, glow card, flame, editor
                 // marker); a shape hidden by APP_CULLED on itself or its node chain (the game does not draw it); a lit
                 // shape whose shader has the Refraction flag (heat haze, a screen distortion, not a surface). Their
-                // triangles leave the soup these queries test; drawing is unchanged. A shape with no shader stays solid.
+                // triangles leave the soup these queries test. Drawing is unchanged. NoShader records the absence of a
+                // shader. A visible shaderless shape stays solid, and Hidden still excludes a hidden one.
                 bool IsEffect(int si) => si >= 0 && si < shapes.Count && shapes[si].Effect;
                 bool NotSolid(int si) => si >= 0 && si < shapes.Count
                                          && (shapes[si].Effect || shapes[si].Hidden || shapes[si].Refraction);
