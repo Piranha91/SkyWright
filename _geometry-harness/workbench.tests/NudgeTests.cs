@@ -247,6 +247,22 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         Assert.True(said.TrimEnd().EndsWith('.') && System.Text.RegularExpressions.Regex.Matches(said, @"\.\s").Count <= 2, $"not two or three plain sentences: '{said}'");
     }
 
+    /// <summary>A trial patch that also holds a staged disable is re-checked as a disable: the move's contact and route arms do
+    /// not run, so a "resolved" row confirms nothing about the move.</summary>
+    [Fact]
+    public void A_move_checked_beside_a_staged_disable_is_not_confirmed()
+    {
+        var alone = Proof("resolved");
+        Assert.Equal("clear", NudgeProofRule.Verdict(alone).Word);
+        var beside = alone with { Result = alone.Result with { Disabled = "000848:Other.esp" } };
+        var v = NudgeProofRule.Verdict(beside);
+        Assert.Equal("not confirmed", v.Word);
+        Assert.Contains("000848:Other.esp", v.Sentence);
+        Assert.Contains("write or undo the disable", v.Sentence);
+        // the move's own arms ran (Recheck.RunAll's move branch names what it moved): the usual rule decides
+        Assert.Equal("clear", NudgeProofRule.Verdict(alone with { Result = alone.Result with { Nudged = "001FBB:Mover.esp" } }).Word);
+    }
+
     [Fact]
     public async Task A_candidate_that_strands_something_is_rejected()
     {

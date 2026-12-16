@@ -612,6 +612,10 @@ internal static class NudgeProofRule
 
     internal static TrialVerdict Verdict(TrialRecheck rc)
     {
+        // A trial that also holds a staged disable is re-checked as a disable (Recheck.RunAll): what the move leaves in the air
+        // and the walking routes it may cut are not judged, so the move is not confirmed and the words say what to do.
+        if (rc.Result.Disabled is { } off && rc.Result.Nudged is null)
+            return new TrialVerdict("not confirmed", $"not confirmed: {off} is staged to be disabled in the same trial, so the check judged the disable and not what this move leaves in the air or the walking routes it may cut; write or undo the disable, then check the move again", Array.Empty<string>());
         var refused = rc.Result.Lines.FirstOrDefault(l => l.Contains("! REFUSED", StringComparison.Ordinal))
                       ?? (rc.Result.Verdict.Contains("UNJUDGED", StringComparison.Ordinal) || rc.Result.Verdict.Contains("REFUSED", StringComparison.Ordinal) ? rc.Result.Verdict : null);
         if (refused is not null)
