@@ -1691,38 +1691,20 @@ bool IsControlEditorId(string ed) =>
             // ray can meet: no solid shape, not "could not be read" (2026-11-22, when the FX editor-id rule went).
             if (o.Model is { } m0 && (m0.Soup is null || m0.Soup.TriangleCount == 0) && got.Bounds is null)
                 insideNoSolidShape.Add(rel);
-            if (got.Soup is { } gs && o.Model is { SoupShapeOfTriangle: { } map, Shapes: { } shapes } && map.Count == gs.TriangleCount)
+            if (got.Soup is not null && o.Model is { } model)
             {
-                // A shape is solid by its own data. Not solid: an effect-shader shape (cloud, glow card, flame, editor
-                // marker); a shape hidden by APP_CULLED on itself or its node chain (the game does not draw it); a lit
-                // shape whose shader has the Refraction flag (heat haze, a screen distortion, not a surface). Their
-                // triangles leave the soup these queries test. Drawing is unchanged. NoShader records the absence of a
-                // shader. A visible shaderless shape stays solid, and Hidden still excludes a hidden one.
-                bool IsEffect(int si) => si >= 0 && si < shapes.Count && shapes[si].Effect;
-                bool NotSolid(int si) => si >= 0 && si < shapes.Count
-                                         && (shapes[si].Effect || shapes[si].Hidden || shapes[si].Refraction);
-                var keep = Enumerable.Range(0, map.Count).Where(t => !NotSolid(map[t])).ToArray();
-                if (keep.Length < map.Count)
+                var render = RenderShapes.Select(model);
+                got = (got.Bounds, render.Soup);
+                if (render.EffectOnly) insideEffectOnly.Add(rel);
+                else if (render.HasSurface == false) insideNoSolidShape.Add(rel);
+                if (render.Soup is { } soup && model.SoupShapeOfTriangle is { } map && map.Count == model.Soup!.TriangleCount)
                 {
-                    if (keep.Length == 0)
-                    {
-                        // "effect-only" keeps its meaning (every left-out triangle is an effect shape's); otherwise the
-                        // mesh has no solid shape for another reason, said separately.
-                        if (Enumerable.Range(0, map.Count).All(t => IsEffect(map[t]))) insideEffectOnly.Add(rel);
-                        else insideNoSolidShape.Add(rel);
-                        got = (got.Bounds, null);
-                    }
-                    else
-                    {
-                        var idx = keep.SelectMany(t => new[] { gs.Indices[t * 3], gs.Indices[t * 3 + 1], gs.Indices[t * 3 + 2] }).ToArray();
-                        got = (got.Bounds, new TriangleSoup(gs.Vertices, idx,
-                                                            gs.TriangleMaterials is { } tm ? keep.Select(t => tm[t]).ToArray() : null,
-                                                            gs.TriangleRadii is { } tr ? keep.Select(t => tr[t]).ToArray() : null));
-                    }
+                    var shapes = model.Shapes;
+                    insideFaceKind[rel] = Enumerable.Range(0, soup.TriangleCount)
+                        .Select(t => map[render.OriginalTriangles?[t] ?? t])
+                        .Select(si => si < 0 || si >= shapes.Count || shapes[si].Mirrored ? (byte)2
+                                      : shapes[si].DoubleSided ? (byte)1 : (byte)0).ToArray();
                 }
-                if (got.Soup is not null)
-                    insideFaceKind[rel] = keep.Select(t => map[t]).Select(si => si < 0 || si >= shapes.Count || shapes[si].Mirrored ? (byte)2
-                                                       : shapes[si].DoubleSided ? (byte)1 : (byte)0).ToArray();
             }
         }
     }

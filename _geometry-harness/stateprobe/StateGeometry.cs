@@ -33,19 +33,14 @@ sealed class StateGeometry
                 if (bytes is not null && NifGeometry.Measure(bytes, includeTriangles: true) is { Model: { } m })
                 {
                     Interlocked.Increment(ref MeshesMeasured);
-                    var hc = m.CollisionSoupFor(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer));
-                    var dc = m.CollisionSoupFor(b => b.Solid && b.Layer != "SKYL_NONCOLLIDABLE");
-                    TriangleSoup host, dep; char hs, ds;
-                    if (m.CollisionComplete && hc is { TriangleCount: > 0 }) { host = hc; hs = 'c'; }
-                    else if (m.Soup is { TriangleCount: > 0 }) { host = m.Soup; hs = 'r'; }
-                    else { host = TriangleSoup.Empty; hs = '-'; }
-                    if (m.CollisionComplete && dc is { TriangleCount: > 0 }) { dep = dc; ds = 'c'; }
-                    else if (m.Soup is { TriangleCount: > 0 }) { dep = m.Soup; ds = 'r'; }
-                    else { dep = TriangleSoup.Empty; ds = '-'; }
+                    var (host, hs, dep, ds) = CollisionLayers.RoleSoups(m, out var renderSurface);
                     var box = SpatialOverlap.SoupBounds(host).Union(SpatialOverlap.SoupBounds(dep));
                     var bodies = m.CollisionBodies?.Where(b => b.Solid).Select(b => (b.Layer, b.MotionSystem)).ToList() ?? new List<(string, string)>();
                     bool phantom = m.HasCollision && !m.HasSolidCollision;
-                    g = box.IsEmpty ? null : new RefGeometry(box, host, dep, hs, ds, HostUsable: hs == 'c', bodies, phantom);
+                    // A decoded exclusion must not come back as an OBND dependent.
+                    g = box.IsEmpty && renderSurface != false ? null :
+                        new RefGeometry(box, host, dep, hs, ds, HostUsable: hs == 'c', bodies, phantom)
+                        { HasRenderSurface = renderSurface };
                 }
                 _byMesh[full] = g;
             }

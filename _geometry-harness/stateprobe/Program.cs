@@ -77,7 +77,8 @@ const string ActorLine = "changed placed actors";
 // state-contact-route-v7 (2026-12-09): near over-cut ground or a navcut sphere an obstacle "never enters" only when it stands
 // in the actor band over none of the navmesh heights under it (V1-1, RouteGate.NothingInBand); before, the route measured
 // on the whole navmesh and on the cut decided, and one that only the kept ground finds on a floor was dropped.
-const string StatePolicyBase = "state-contact-route-v7|state-overlap-unmeasured-v1";
+// v8: shape-filtered render fallback, unmeasured v2 counts scope by shape rather than folder.
+const string StatePolicyBase = "state-contact-route-v8|state-overlap-unmeasured-v2";
 
 string Instance = HarnessTarget.Instance;
 string GamePath = HarnessTarget.Game;
@@ -631,7 +632,7 @@ if (population is not null)
 try { cidx.RefreshAutomaticBudget(); }
 catch (CacheBudget.AutomaticBudgetUnavailableException ex) { Console.Error.WriteLine(ex.Message + "; " + ex.Selection.Describe()); return 2; }
 Console.WriteLine("   memory after state geometry preparation: " + cidx.AutomaticBudgetReport());
-Console.WriteLine($"evaluator: {ev.Boxed:N0} refs boxed (meshes measured {geo.MeshesMeasured:N0}, OBND fallback {geo.ObndFallback:N0}, no geometry {geo.NoGeometry:N0}; markers set aside {ev.BoxedMarkers:N0}, effect volumes kept out of the overlap role {ev.BoxedFxVolumes:N0})  ({sw.Elapsed.TotalSeconds:0.0}s)");
+Console.WriteLine($"evaluator: {ev.Boxed:N0} refs boxed (meshes measured {geo.MeshesMeasured:N0}, OBND fallback {geo.ObndFallback:N0}, no geometry {geo.NoGeometry:N0}; markers set aside {ev.BoxedMarkers:N0}, meshes without eligible render surfaces kept out of the overlap role {ev.BoxedFxVolumes:N0})  ({sw.Elapsed.TotalSeconds:0.0}s)");
 // The placed lights, activators and doors whose base record has no model (ContactIndex.IsBodiless): no body, so never a
 // dependent or host; counted by type, not judged.
 var (bodilessLights, bodilessActivators, bodilessDoors) = cidx.BodilessReferences();
@@ -701,7 +702,7 @@ Console.WriteLine($"   set aside (rule 6): {tally.NoBox:N0} changed refs without
 if (!cutNotModelled.IsEmpty)
     Console.WriteLine($"   navcut primitives that are not boxes, left out of the cut (B14, R43; objects near one are Not tested): "
                     + string.Join(", ", cutNotModelled.GroupBy(x => x.Key.State).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count():N0}")));
-Console.WriteLine($"   changed references without a box, by cause: {tally.PlacedTrap:N0} placed hazards or traps (body not measured), {tally.EffectVolume:N0} effects meshes in no role, {tally.TypeOutsideRoles:N0} of a type in no role, {tally.OverSizeCap:N0} over the volume cap in no role (unjudged); {tally.Decal:N0} decals (set aside); {tally.NoBox:N0} with no geometry (NoBox)");
+Console.WriteLine($"   changed references without a box, by cause: {tally.PlacedTrap:N0} placed hazards or traps (body not measured), {tally.EffectVolume:N0} meshes without eligible render surfaces in no role, {tally.TypeOutsideRoles:N0} of a type in no role, {tally.OverSizeCap:N0} over the volume cap in no role (unjudged); {tally.Decal:N0} decals (set aside); {tally.NoBox:N0} with no geometry (NoBox)");
 // The placed hazards and traps above, by the arm's own base link (PlacedRef.ArmBase; Base is empty on those arms). Unjudged
 // still: this names the HAZD or PROJ for attribution, it does not judge a body. Never in --emit; the --json dump has every entry.
 var placedTrapBases = tally.PlacedTrapCensus

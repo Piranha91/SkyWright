@@ -549,7 +549,7 @@ RefGeometry? DecodeMesh(string full, byte[] bytes, bool first)
         // The HOST surface: the solid bodies on the layers an actor (and a dropped item) meets — a canopy
         // leaves, a trunk stays. The DEPENDENT solid: every solid body but NONCOLLIDABLE (an item's WEAPON
         // or CLUTTER body is its shape). Either falls back to the render soup, labelled 'r'.
-        var (host, hs, dep, ds) = CollisionLayers.RoleSoups(m);
+        var (host, hs, dep, ds) = CollisionLayers.RoleSoups(m, out var renderSurface);
         if (first) { if (hs == 'c') hostColl++; else if (hs == 'r') hostRender++; if (ds == 'c') depColl++; else if (ds == 'r') depRender++; }
         var box = SpatialOverlap.SoupBounds(host).Union(SpatialOverlap.SoupBounds(dep));
         var bodies = m.CollisionBodies?.Where(b => b.Solid).Select(b => (b.Layer, b.MotionSystem)).ToList() ?? new List<(string, string)>();
@@ -558,8 +558,11 @@ RefGeometry? DecodeMesh(string full, byte[] bytes, bool first)
         if (first && box.IsEmpty) meshNoSoup++;
         // A host must be real collision: the engine rests nothing on a mesh without it, and the inside test
         // needs a closed solid. A render fallback still serves as a DEPENDENT, labelled.
-        g = box.IsEmpty ? null : new RefGeometry(box, host, dep, hs, ds, HostUsable: hs == 'c', bodies, phantom);
-        if (g is not null && radiusOn)
+        // Keep decoded exclusions distinct from missing meshes, which may still use OBND.
+        g = box.IsEmpty && renderSurface != false ? null :
+            new RefGeometry(box, host, dep, hs, ds, HostUsable: hs == 'c', bodies, phantom)
+            { HasRenderSurface = renderSurface };
+        if (g is { HasGeometry: true } && radiusOn)
         {
             // --radius on: the same soups read again with every Havok radius grown (box, convex vertices, compressed mesh),
             // the same role choice; the rule reads its gap from these and everything else from the core above

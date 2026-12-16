@@ -13,7 +13,8 @@ static class ContactCredit
     /// --reverse-of refuses a baseline measured under another. Bump the version when the sweep's contact rule changes.</summary>
     /// v2 (2026-10-24): a light whose base record has no model is no dependent (ContactIndex.IsBodiless).
     /// v3 (2026-10-25): nor is an activator or a door whose base record has no model, and such a door is no host (station AD).
-    public const string SweepPolicyVersion = "placement_contact_v3";
+    /// v4: exclude hidden, effect and refractive shapes from the labelled render fallback.
+    public const string SweepPolicyVersion = "placement_contact_v4";
 
     public static string SweepPolicy(float eps, float reach, bool radius, bool bos, bool allRows, IEnumerable<string> forceEnable)
     {

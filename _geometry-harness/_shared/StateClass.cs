@@ -83,7 +83,7 @@ public sealed class StateTally
     public int MarkerPrimitiveSolid, MarkerPrimitiveNotSolid;
     /// <summary>The rest of the changed references without a box, by cause. Set aside: a decal (a placed TextureSet: a projected
     /// texture, no model and no collision). Unjudged, by name: a placed actor (the check judges objects), a placed hazard or trap
-    /// (Base is empty on those arms; the arm's own link is ArmBase, named in PlacedTrapCensus), an effects mesh in no role, a type in none of the check's role
+    /// (Base is empty on those arms; the arm's own link is ArmBase, named in PlacedTrapCensus), a mesh with no eligible render surface or contact role, a type in none of the check's role
     /// sets, and a box over the volume cap in no role.</summary>
     public int Decal, PlacedTrap, EffectVolume, TypeOutsideRoles, OverSizeCap;
     /// <summary>Placed actors a state changes (never a row: what happens to an enabled actor is not measured in game). Set aside:
@@ -215,26 +215,28 @@ public sealed class StateEvaluator
             // A light, activator or door with no model has no body: nothing to box, and nothing the check failed to judge.
             if (cidx.IsBodiless(b)) { _bodiless[key] = cidx.BodilessType(b); continue; }
             string type = Index.BaseInfo.TryGetValue(b, out var bi) ? bi.Type : "?";
-            // Preserve the state class's declared effects exclusion while counting every other obstructing
-            // reference as unmeasured, including missing geometry and formerly size-filtered surfaces.
-            bool fx = Index.BaseMesh.TryGetValue(b, out var mesh) && mesh.Replace('/', '\\').Contains(@"effects\", StringComparison.OrdinalIgnoreCase);
-            if (Obstructing.Contains(type) && !fx) _stateOverlapScope.Add(key);
+            // Unknowns (including OBND fallback) still belong to the unmeasured population.
+            // Only a decoded exclusion can remove a base from it. Collision has separate roles.
             var g = cidx.GeomOf(b);
+            bool excluded = g?.HasRenderSurface == false;
+            if (Obstructing.Contains(type) && !excluded) _stateOverlapScope.Add(key);
+            if (excluded)
+            {
+                BoxedFxVolumes++;
+                if (!g!.HasGeometry) { _why[key] = Why.EffectVolume; continue; }
+            }
             if (g is null || !g.HasGeometry) { BoxedNoGeometry++; continue; }
             var box = cidx.WorldBox(b, s);
             if (box.IsEmpty) { BoxedNoGeometry++; continue; }
             var role = Role.None;
             float dim = MathF.Max(box.Max.X - box.Min.X, MathF.Max(box.Max.Y - box.Min.Y, box.Max.Z - box.Min.Z));
-            // An effect volume (a mesh under effects\ — a magic barrier, a mist, a glow) fills a room by design and
-            // obstructs nothing; the renderer drops the same files. Set aside from the overlap role, counted.
-            if (fx) BoxedFxVolumes++;
-            if (Obstructing.Contains(type) && dim <= MaxDim && !fx) role |= Role.Obstructing;
+            if (Obstructing.Contains(type) && dim <= MaxDim && !excluded) role |= Role.Obstructing;
             if (cidx.IsDependentType(b) && g.CanDepend && dim <= cidx.MaxDependentDim) role |= Role.Dependent;
             if (cidx.IsPhysicalType(b) && g.CanHost) role |= Role.Physical;
             if (cidx.IsHostType(b) && g.CanHost && dim >= cidx.MinHostDim && dim <= cidx.MaxHostDim) role |= Role.Host;
             if (role == Role.None)
             {
-                _why[key] = fx ? Why.EffectVolume : dim > MaxDim ? Why.OverSizeCap
+                _why[key] = excluded ? Why.EffectVolume : dim > MaxDim ? Why.OverSizeCap
                     : !Obstructing.Contains(type) && !cidx.IsDependentType(b) && !cidx.IsPhysicalType(b) && !cidx.IsHostType(b) ? Why.TypeOutsideRoles : Why.None;
                 continue;
             }

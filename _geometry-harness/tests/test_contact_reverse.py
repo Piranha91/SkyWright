@@ -147,7 +147,7 @@ def same_as_full_reverse(scope):
         assert f.get("Predicates"), "the fixture's reverse re-measured no --base row: the case proves nothing"
         assert f.get("Conflicts"), "the fixture's baseline has no row: the case proves nothing"
         # the sweep policy's version (v3 since 2026-10-25: activators and doors with no model are no dependent, no host)
-        assert f.get("MeasurementPolicy", "").startswith("placement_contact_v3|"), f"no sweep policy recorded: {f.get('MeasurementPolicy')}"
+        assert f.get("MeasurementPolicy", "").startswith("placement_contact_v4|"), f"no sweep policy recorded: {f.get('MeasurementPolicy')}"
     return t
 
 
@@ -211,7 +211,7 @@ def diff_gate_policy():
     cd = exe(PROBES, "conflictdiff")
     b, c, full, fast, pop = L.runs[("whole", "paths")]
     same = run([cd, b, c])
-    assert same.returncode == 0 and "measurement policy: placement_contact_v3|" in same.stdout, f"equal policies: exit {same.returncode}: {same.stdout[-400:]}"
+    assert same.returncode == 0 and "measurement policy: placement_contact_v4|" in same.stdout, f"equal policies: exit {same.returncode}: {same.stdout[-400:]}"
     for name, mutate in (("other", lambda d: d.__setitem__("MeasurementPolicy", "placement_contact_v0|eps 4")),
                          ("missing", lambda d: d.pop("MeasurementPolicy"))):
         doc = load(c); mutate(doc)

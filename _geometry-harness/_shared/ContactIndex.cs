@@ -51,6 +51,9 @@ public sealed record RefGeometry(Aabb Box, TriangleSoup HostSoup, TriangleSoup D
                                  IReadOnlyList<(string Layer, string MotionSystem)> SolidBodies, bool PhantomOnly,
                                  TriangleSoup? HostShell = null, TriangleSoup? DepShell = null)
 {
+    /// <summary>False means the decoded mesh had no eligible render surface. Null means unknown
+    /// (including an unreadable mesh on record bounds). Independent of the collision roles.</summary>
+    public bool? HasRenderSurface { get; init; }
     public bool HasGeometry => !Box.IsEmpty && (HostSrc != '-' || DepSrc != '-');
     public bool CanHost => HasGeometry && HostUsable && HostSoup.TriangleCount > 0;
     public bool CanDepend => HasGeometry && DepSoup.TriangleCount > 0;
