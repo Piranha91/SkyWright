@@ -25,7 +25,7 @@ public sealed class WhenGameFactAttribute : FactAttribute
 /// an ordinary plugin mod, not ticked. X and M are ticked on the Start tab and the main path runs: <see cref="Launcher.Run()"/>
 /// starts this build's runcontrol, whose scope stage writes the line, the Launcher reads it from the scan's output, and the
 /// Start tab's Details shows it. Nothing is typed in for the scan: the line on the tab is what the scope stage said.</summary>
-[Collection("Shell"), Trait("tier", "real-run")]
+[Collection("Shell"), Trait("tier", "integration")]
 public sealed class AssetOnlyScopeLineTests
 {
     const BindingFlags Any = BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
