@@ -118,6 +118,24 @@ public sealed class RouteArmTests : IDisposable
         Assert.True(r.Sentence.Contains(Near) && r.Sentence.Contains("could not be judged before or after"), $"the sentence does not name the neighbour that could not be judged: {r.Sentence}");
     }
 
+    /// <summary>The re-check reads several held moves as one result (Recheck.RouteArmAll, and the batch): the neighbour judged
+    /// neither before nor after one of them is still named after that, and the proof's details say it.</summary>
+    [Fact]
+    public void Held_moves_read_together_keep_the_neighbour_that_could_not_be_judged()
+    {
+        var first = Judge(new[] { (Moved, "None"), (Near, "NoLine") }, new[] { (Moved, "None"), (Near, "NoLine") });
+        var second = Judge(new[] { (Moved, "None") }, new[] { (Moved, "None") });
+        Assert.Contains(Near, Assert.Single(first.Unjudged));
+        var all = RouteCutProof.HeldTogether(new[] { first, second }, first.Sentence + "; " + second.Sentence, 3);
+        Assert.Equal("held", all.Word);
+        Assert.Equal(first.Unjudged, all.Unjudged);
+        Assert.Empty(all.Remains);
+        var rc = new TrialRecheck(new RecheckResult(new RowVerdict("open", "resolved", "resolved", "ok"), [], "diff", [], "build", 1), [], [], "cell", Route: all);
+        var pose = new ViewProbe.RefPlacementEdit.Pose(new SkyWright.Engine.Vec3(1, 2, 3), new SkyWright.Engine.Vec3(0, 0, 0), 1);
+        var proved = NudgeLane.Outcome(default, pose, "1 unit", new TrialVerdict("clear", "clear", []), rc, "sack", "building", k => k);
+        Assert.Contains(first.Unjudged[0] + " could not be judged for walking routes before or after the move", proved.Banner);
+    }
+
     // ---- absent is not fine ------------------------------------------------------------------------------------------
 
     [Fact]

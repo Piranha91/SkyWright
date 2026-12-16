@@ -322,7 +322,7 @@ internal static class Recheck
             IReadOnlyDictionary<string, RouteArmResult>? routeEach = batch
                 ? RouteArmBatch(bundleDir, arm, moved, routeAt, unOrder, paOrder, instance, profile, game, workDir, engine, localProbesRoot, say, ct, unFile.Configuration!, paFile.Configuration!) : null;
             var route = routeEach is null ? RouteArmAll(bundleDir, arm, moved, routeAt, unOrder, paOrder, instance, profile, game, workDir, engine, buildDirs, localProbesRoot, say, ct, unFile.Configuration!, paFile.Configuration!)
-                : routeEach.Values.FirstOrDefault(r => r.Word != "held") ?? new RouteArmResult("held", $"no walking route cut by the nudge's {routeEach.Count} moves", routeEach.Values.SelectMany(r => r.Remains).Distinct().ToList(), routeEach.Values.Select(r => r.Seconds).DefaultIfEmpty(0).Max());
+                : routeEach.Values.FirstOrDefault(r => r.Word != "held") ?? RouteCutProof.HeldTogether(routeEach.Values.ToList(), $"no walking route cut by the nudge's {routeEach.Count} moves", routeEach.Values.Select(r => r.Seconds).DefaultIfEmpty(0).Max());
             if (route.Word != "not run") buildSentence += " blockprobe: one build for both arms.";
             say(FormattableString.Invariant($"route cut: {route.Word}: {route.Sentence} ({route.Seconds:0.0} s)"));
             armReported?.Invoke("route");
@@ -404,8 +404,7 @@ internal static class Recheck
         var folder = local;
         say($"blockprobe: the local build {Short(digest)} for both runs (the route arm compares its own two runs; the scan's build is not used)");
         var exe = Path.Combine(folder, "blockprobe.exe");
-        var remains = new List<string>();
-        var sentences = new List<string>();
+        var held = new List<RouteArmResult>();
         var routeReceipts = new List<ArmReceipt>();
         foreach (var key in moved)
         {
@@ -444,9 +443,9 @@ internal static class Recheck
             if (pr.Refused is null) routeReceipts.Add(RouteCutProof.Receipt(pr, tag + "-patched", digest));
             var r = RouteCutProof.Judge(ur, pr, key);
             if (r.Word != "held") return r with { Seconds = clock.Elapsed.TotalSeconds, Receipts = routeReceipts.ToArray() };
-            remains.AddRange(r.Remains); sentences.Add(r.Sentence);
+            held.Add(r);
         }
-        return new("held", string.Join("; ", sentences), remains, clock.Elapsed.TotalSeconds) { Receipts = routeReceipts.ToArray() };
+        return RouteCutProof.HeldTogether(held, string.Join("; ", held.Select(r => r.Sentence)), clock.Elapsed.TotalSeconds, routeReceipts.ToArray());
     }
 
     /// <summary>Gate D: the route arm of a batch: one blockprobe <c>--near-file</c> run on the unpatched order (each moved object also

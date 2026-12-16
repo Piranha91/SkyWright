@@ -132,6 +132,15 @@ internal static class RouteCutProof
         return Judge(Of(unpatched), Of(patched), moved, nameOf);
     }
 
+    /// <summary>Several moves that each held, read as one result: what stays cut and what could be judged neither before nor
+    /// after are carried from every one of them, so the words after the proof can still name them.</summary>
+    internal static RouteArmResult HeldTogether(IReadOnlyCollection<RouteArmResult> held, string sentence, double seconds, IReadOnlyList<ArmReceipt>? receipts = null)
+        => new("held", sentence, held.SelectMany(r => r.Remains).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), seconds)
+        {
+            Receipts = receipts ?? Array.Empty<ArmReceipt>(),
+            Unjudged = held.SelectMany(r => r.Unjudged).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+        };
+
     internal static RouteArmResult Judge(RouteRun unpatched, RouteRun patched, string moved, Func<string, string>? nameOf = null)
     {
         nameOf ??= k => k;
