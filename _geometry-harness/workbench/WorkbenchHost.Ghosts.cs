@@ -270,16 +270,24 @@ internal sealed partial class WorkbenchHost
         try
         {
             var message = await NudgeAsync(g.Key, check: new GhostCheck(g, i));
-            if (CurrentGhosts(g)) Shell.SetBanner(message);
+            if (CurrentGhosts(g) && g.Checking == i) Shell.SetBanner(message);
         }
         catch (Exception e)
         {
             if (!CurrentGhosts(g)) return;
-            g.Results[i] = NudgeGhosts.Feedback.Failed(e);
-            g.Checking = -1;
-            Shell.SetBanner(g.Results[i]!.Detail);
+            ShowGhostResult(g, i, NudgeGhosts.Feedback.Failed(e));
         }
         if (CurrentGhosts(g)) HoverMarker(g.Mouse);
+    }
+
+    void ShowGhostResult(GhostSet g, int i, NudgeGhosts.Feedback result)
+    {
+        g.Checking = -1;
+        g.Results[i] = result;
+        _nudgeSaid = $"Position {i + 1} · {result.Detail}";
+        Say(_nudgeSaid);
+        // Keep the viewport steady under the pointer. The banner's ? holds the full report.
+        Shell.SetBanner($"Position {i + 1} · {result.Headline}", result.Detail);
     }
 
     async Task<string> FinishGhostAsync(GhostCheck check, Task<NudgeProved> work)
@@ -288,19 +296,14 @@ internal sealed partial class WorkbenchHost
         NudgeGhosts.Feedback result;
         try { result = NudgeGhosts.Feedback.From(await work); }
         catch (Exception ex) { result = NudgeGhosts.Feedback.Failed(ex); }
-        var text = result.Detail;
-        if (!_alive) return text;
-        g.Checking = -1;
+        if (!_alive) return result.Detail;
         if (CurrentGhosts(g))
         {
-            g.Results[i] = result;
-            _nudgeSaid = $"Position {i + 1} · {text}";
-            Say(_nudgeSaid);
-            Shell.SetBanner(_nudgeSaid);
+            ShowGhostResult(g, i, result);
             HoverMarker(g.Mouse);
         }
         else if (ReferenceEquals(_ghosts, g)) DismissGhosts();
         _ = _window.Dispatcher.BeginInvoke(() => NudgeChanged?.Invoke());
-        return text;
+        return result.Detail;
     }
 }

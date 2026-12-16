@@ -12,7 +12,7 @@ are listed separately. The closest ghost under the pointer gets the click.
 | Control | Effect |
 |---|---|
 | Left-click a ghost | Stage exactly that position as an ordinary manual move. Undo restores the original. Writing the edit is a separate action. |
-| Right-click a ghost | Check that position in the background. Hover for a short result. Read the banner for details. No edit is staged. |
+| Right-click a ghost | Check that position in the background. Hover over the **?** in the result banner for details. No edit is staged. |
 | Right-drag | Look around the scene. |
 | Esc | Dismiss the choices and cancel an active suggestion check. |
 | Stop nudge check | Stop the check and keep the choices. |
