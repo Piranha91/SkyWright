@@ -115,7 +115,14 @@ internal sealed partial class WorkbenchHost
         try
         {
             var set = PrepareGhosts(key);
-            var ranked = await set.Choices;
+            List<NudgeGhosts.Choice> ranked;
+            try { ranked = await set.Choices; }
+            catch (Exception ex) when (ex is not InvalidOperationException)
+            {
+                // the button's handler answers a refusal in one sentence; anything else would end the app
+                if (ReferenceEquals(set, _preparedGhosts)) _preparedGhosts = null;
+                throw new InvalidOperationException($"Could not suggest positions for {key} ({ex.GetBaseException().Message.TrimEnd('.')}); move the object by hand, or try Nudge again.");
+            }
             if (!_askingForGhosts || !_alive || !ReferenceEquals(set, _preparedGhosts) || _session.Selected != key
                 || _viewState.ShowingOriginal || set.Row != Shell.CurrentRow?.Row.Identity || (_nudgeScopes?.Generation ?? 0) != set.Generation)
                 return "Suggestions dismissed. Nothing was staged.";
