@@ -1,3 +1,4 @@
+using Mutagen.Bethesda.Plugins;
 using ViewProbe;
 using Workbench;
 using Xunit;
@@ -38,6 +39,19 @@ public sealed class RecheckEvidenceTests
         internal readonly Dictionary<string, ManualResetEventSlim> Release = new();
         internal readonly HashSet<string> Refuses = new();
         internal void Let(RankedRow r) => Release[r.Row.Identity].Set();
+
+        // The cases that replace a plugin need both row positions in the scene. With neither place known,
+        // LandOnRecordPlace starts the index and world preparation. Both can still be reading this lab's
+        // plugin when LandingSaid ends. Keep the real landing and the re-check's own plugin read.
+        internal void SupplyRowPositions()
+        {
+            var opt = (InteractiveOptions)typeof(WorkbenchHost).GetField("_opt", Own)!.GetValue(H)!;
+            opt.UndrawnAt = new Dictionary<FormKey, UndrawnPlace>
+            {
+                [FormKey.Factory(KeyA)] = new(new(0, 0, 0), default, WorldTreeWorld.Rock),
+                [FormKey.Factory(KeyB)] = new(new(100, 0, 0), default, WorldTreeWorld.Rock),
+            };
+        }
 
         /// <summary>A windowless host of <paramref name="cell"/>, made the shown scene.</summary>
         internal WorkbenchHost NewHost(string cell)
@@ -126,10 +140,13 @@ public sealed class RecheckEvidenceTests
     /// opened. Returns A's banner.</summary>
     static Task<string> AfterAChange(string tag, Action<Lab> change) => InLab(tag, OpenCell, async l =>
     {
+        l.SupplyRowPositions();
+        int reads = LoadOrderIndexes.OrderReadsHere;
         await Open(l.A);
         var t = l.H.StartRecheck("WbM5");
         await Open(l.B);
         l.Let(l.A); Assert.Equal("resolved", await t);
+        Assert.Equal(reads, LoadOrderIndexes.OrderReadsHere);
         change(l);
         return await Open(l.A);
     });
@@ -347,7 +364,10 @@ public sealed class RecheckEvidenceTests
     /// shown; then A is opened through the real landing. Returns A's banner.</summary>
     static Task<string> AfterAKeptRefusal(string tag, Func<Lab, Task<RecheckPlugins?>> plugins) => InLab(tag, OpenCell, async l =>
     {
+        l.SupplyRowPositions();
+        int reads = LoadOrderIndexes.OrderReadsHere;
         await Open(l.A); await Open(l.B);
+        Assert.Equal(reads, LoadOrderIndexes.OrderReadsHere);
         Shell.Rechecks.Keep(new RecheckOutcome(l.A.Row.Identity, "conflict 1", "WbM5.esp", null, KeptRefusal, "re-check refused: " + KeptRefusal,
                                                l.H.RecheckStampNow("WbM5.esp"), plugins(l), false));
         return await Open(l.A);
