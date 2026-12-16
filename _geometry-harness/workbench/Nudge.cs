@@ -656,7 +656,13 @@ internal sealed record NudgeProofRun(int N, string Word, string Sentence, double
 
 /// <summary>What the background proof of a staged nudge found: the staged place, the proof's word, the note that replaces the
 /// staged one (the proof's words, or the rejection and what to try) and the banner's sentences.</summary>
-internal sealed record NudgeProved(FormKey Key, RefPlacementEdit.Pose Pose, bool Confirmed, string Word, string Note, string Banner);
+internal sealed record NudgeProved(FormKey Key, RefPlacementEdit.Pose Pose, bool Confirmed, string Word, string Note, string Banner)
+{
+    // Keep the brief hover result independent of the wording of the detailed banner.
+    internal bool RoutesChecked { get; init; }
+    internal bool PathStillBlocked { get; init; }
+    internal bool HasAdvisory { get; init; }
+}
 
 /// <summary>The nudge for one object (Gate F: stage first, prove after). Off the UI thread: the search, settled by the scene's
 /// drop and judged by the quick judge (in the app's process, on the shapes overlapprobe judges on), stops at the first acceptable
@@ -802,7 +808,7 @@ internal sealed class NudgeLane
         _log?.Invoke(FormattableString.Invariant($"nudge {what}: the proof of the staged place ({move}), {clock.Elapsed.TotalSeconds:0.0} s: {v.Sentence}"));
         Phase = "done";
         var outcome = Outcome(key, pose, move, v, rc, me, them, _nameOf);
-        return advisory is null ? outcome : outcome with { Banner = outcome.Banner + " " + advisory };
+        return advisory is null ? outcome : outcome with { Banner = outcome.Banner + " " + advisory, HasAdvisory = true };
     }
 
     /// <summary>A proof's word as the staged line's note and the banner (the one-object nudge's, and each object's of a batch, Gate D).</summary>
@@ -835,7 +841,10 @@ internal sealed class NudgeLane
         var banner = routesHeld
             ? $"Staged move for {me} ({move}): it clears {them}, nothing is left in the air and no new walking route is cut{touches}{oldCut}."
             : $"Staged move for {me} ({move}): it clears {them} and nothing is left in the air{touches}. Walking routes were not checked{(route is null ? "" : $" ({route.Sentence})")}.";
-        return new NudgeProved(key, pose, true, v.Word, note, banner);
+        return new NudgeProved(key, pose, true, v.Word, note, banner)
+        {
+            RoutesChecked = routesHeld, PathStillBlocked = route is { Remains.Count: > 0 }
+        };
     }
 
     string Done(string said, string detail) { _log?.Invoke(detail); Say("done", said); return said; }

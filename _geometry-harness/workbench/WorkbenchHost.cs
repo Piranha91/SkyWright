@@ -2546,6 +2546,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     // ---- the hover tip over a marker (item 7): its kind, its FormKey and its base, in a popup by the mouse ------------
     // A WPF tooltip cannot show over the view (a native child window draws above WPF), so the tip is a popup window.
     System.Windows.Controls.Primitives.Popup? _tip; TextBlock? _tipText;
+    NudgeGhosts.HoverTip? _shownGhostTip;
     internal MarkerPlace? Hovered { get; private set; }
 
     /// <summary>The Markers layer's kinds (the arrow's menu), the place the mouse names, and a few shown places with their
@@ -2577,10 +2578,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     void HoverMarker(Vector2? at)
     {
-        var tip = GhostHover(at);
-        var hit = tip is null && at is { } p ? _markerGizmos?.At(p, Project, 14f) : null;
-        tip ??= hit?.Tip;
-        if (tip is null)
+        var ghost = GhostHover(at);
+        var hit = ghost is null && at is { } p ? _markerGizmos?.At(p, Project, 14f) : null;
+        if (ghost is null && hit?.Tip is null)
         {
             Hovered = null;
             if (_tip is not null) _tip.IsOpen = false;
@@ -2588,11 +2588,17 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         if (_tip is null)
         {
-            _tipText = new TextBlock { Foreground = Theme.Brush(Theme.Text), FontSize = 12, MaxWidth = 360, TextWrapping = TextWrapping.Wrap };
             _tip = new System.Windows.Controls.Primitives.Popup { PlacementTarget = _view, Placement = System.Windows.Controls.Primitives.PlacementMode.Relative, AllowsTransparency = false, IsHitTestVisible = false,
-                               Child = new Border { Background = Theme.Brush(Theme.Tile), BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), Padding = new Thickness(6, 3, 6, 3), Child = _tipText } };
+                               Child = new Border { Background = Theme.Brush(Theme.Tile), BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), Padding = new Thickness(6, 3, 6, 3) } };
         }
-        if (_tipText!.Text != tip) _tipText.Text = tip;
+        if (_tipText is null || ghost != _shownGhostTip)
+        {
+            _shownGhostTip = ghost;
+            _tipText = ghost is not null ? GhostTipView(ghost)
+                : new TextBlock { Foreground = Theme.Brush(Theme.Text), FontSize = 12, MaxWidth = 360, TextWrapping = TextWrapping.Wrap };
+            ((Border)_tip.Child).Child = _tipText;
+        }
+        if (hit is not null && _tipText.Text != hit.Tip) _tipText.Text = hit.Tip;
         Hovered = hit;
         var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(_view);
         _tip.HorizontalOffset = at!.Value.X / dpi.DpiScaleX + 16;

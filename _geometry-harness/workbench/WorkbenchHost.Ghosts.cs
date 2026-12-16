@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Windows.Threading;
 using System.Numerics;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
@@ -19,7 +22,7 @@ internal sealed partial class WorkbenchHost
         internal readonly Pose Home = home;
         internal readonly Vector3 Centre = centre;
         internal readonly List<NudgeGhosts.Choice> Choices = choices;
-        internal readonly string?[] Results = new string?[choices.Count];
+        internal readonly NudgeGhosts.Feedback?[] Results = new NudgeGhosts.Feedback?[choices.Count];
         internal readonly Stopwatch Clock = clock;
         internal readonly int Generation = generation;
         internal double? FirstFrameMs;
@@ -28,7 +31,7 @@ internal sealed partial class WorkbenchHost
         internal int Hot = -1;
         internal Vector2? Mouse;
         internal Vector3 Offset(int i) => ToV(Choices[i].Pose.Position) - ToV(Home.Position);
-        internal string Tip(int i) => Choices[i].Tip(i + 1, Home, Results[i]);
+        internal NudgeGhosts.HoverTip Tip(int i) => Choices[i].Tip(i + 1, Home, Results[i], Checking);
     }
 
     sealed record GhostCheck(GhostSet Set, int Index);
@@ -41,11 +44,13 @@ internal sealed partial class WorkbenchHost
         return new
         {
             @ref = g.Key.ToString(), readyMs = g.ReadyMs, firstFrameMs = g.FirstFrameMs, viewInWindow = ViewInWindow(),
-            hovered = g.Hot < 0 ? (int?)null : g.Hot + 1, tip = g.Hot < 0 || _tip?.IsOpen != true ? null : _tipText?.Text,
+            hovered = g.Hot < 0 ? (int?)null : g.Hot + 1,
+            tip = g.Hot >= 0 && _tip?.IsOpen == true && _tipText is not null ? AutomationProperties.GetName(_tipText) : null,
             checking = g.Checking < 0 ? (int?)null : g.Checking + 1,
             choices = g.Choices.Select((choice, i) => new
             {
-                n = i + 1, move = NudgeRule.Move(g.Home, choice.Pose), result = g.Results[i],
+                n = i + 1, move = NudgeRule.Move(g.Home, choice.Pose),
+                result = g.Checking == i ? "Checking this position…" : g.Results[i]?.Detail,
                 position = new[] { choice.Pose.Position.X, choice.Pose.Position.Y, choice.Pose.Position.Z },
                 px = Project(g.Centre + g.Offset(i)) is { } px ? new[] { px.X, px.Y } : null
             }).ToArray()
@@ -176,7 +181,29 @@ internal sealed partial class WorkbenchHost
         return found;
     }
 
-    string? GhostHover(Vector2? at)
+    // The status is the first thing under the pointer. Only the banner gets the full explanation.
+    internal static TextBlock GhostTipView(NudgeGhosts.HoverTip tip)
+    {
+        var text = new TextBlock { Foreground = Theme.Brush(Theme.Text), FontSize = 12, LineHeight = 20,
+                                   Margin = new System.Windows.Thickness(4, 1, 4, 2) };
+        var bold = System.Windows.FontWeights.SemiBold;
+        text.Inlines.Add(new Run(tip.Headline) { FontWeight = bold, FontSize = 14,
+            Foreground = Theme.Brush(tip.Warning ? Theme.HeldBack : Theme.Text) });
+        text.Inlines.Add(new Run("\n" + tip.Move + "\n") { Foreground = Theme.Brush("#C8C8D0") });
+        void Hint(string key, string action)
+        {
+            text.Inlines.Add(new Run(key) { FontWeight = bold });
+            text.Inlines.Add(new Run(" to " + action));
+        }
+        Hint("Left-click", "accept");
+        if (tip.CheckAction is { } action) Hint("     Right-click", action);
+        Hint("     Esc", tip.CheckAction is null ? "cancel" : "close");
+        // TextBlock.Text can be empty with formatted runs. Expose the same text to UI Automation and the state tool.
+        AutomationProperties.SetName(text, string.Concat(text.Inlines.OfType<Run>().Select(r => r.Text)));
+        return text;
+    }
+
+    NudgeGhosts.HoverTip? GhostHover(Vector2? at)
     {
         if (_ghosts is not { } g) return null;
         g.Mouse = at;
@@ -239,7 +266,7 @@ internal sealed partial class WorkbenchHost
     {
         if (NudgeBusy) { Shell.SetBanner("A check is running. Stop it before checking another position."); return; }
         g.Checking = i;
-        g.Results[i] = "Checking this position…";
+        HoverMarker(g.Mouse);
         try
         {
             var message = await NudgeAsync(g.Key, check: new GhostCheck(g, i));
@@ -248,9 +275,9 @@ internal sealed partial class WorkbenchHost
         catch (Exception e)
         {
             if (!CurrentGhosts(g)) return;
-            g.Results[i] = "Could not validate. " + e.GetBaseException().Message;
+            g.Results[i] = NudgeGhosts.Feedback.Failed(e);
             g.Checking = -1;
-            Shell.SetBanner(g.Results[i]!);
+            Shell.SetBanner(g.Results[i]!.Detail);
         }
         if (CurrentGhosts(g)) HoverMarker(g.Mouse);
     }
@@ -258,21 +285,15 @@ internal sealed partial class WorkbenchHost
     async Task<string> FinishGhostAsync(GhostCheck check, Task<NudgeProved> work)
     {
         var (g, i) = check;
-        string text;
-        try
-        {
-            var outcome = await work;
-            text = outcome.Word == "stopped" ? "Check stopped · Unchecked"
-                : NudgeRule.DependencyIssue(outcome.Note) is { } issue ? "Dependency check blocked this move. " + issue
-                : outcome.Banner.Replace("Staged move for ", "Candidate for ", StringComparison.Ordinal)
-                    .Replace(" — try Nudge again or choose Discard edit.", ".", StringComparison.Ordinal);
-        }
-        catch (Exception ex) { text = "Could not validate. " + ex.GetBaseException().Message; }
+        NudgeGhosts.Feedback result;
+        try { result = NudgeGhosts.Feedback.From(await work); }
+        catch (Exception ex) { result = NudgeGhosts.Feedback.Failed(ex); }
+        var text = result.Detail;
         if (!_alive) return text;
         g.Checking = -1;
         if (CurrentGhosts(g))
         {
-            g.Results[i] = text;
+            g.Results[i] = result;
             _nudgeSaid = $"Position {i + 1} · {text}";
             Say(_nudgeSaid);
             Shell.SetBanner(_nudgeSaid);

@@ -5,14 +5,14 @@ and click **Nudge**. The original stays in place while the workbench draws
 translucent suggestions. **Settings → Nudge suggestions** controls how many
 to show, from one to six. The default is three.
 
-Hover over a suggestion to highlight its mesh and see the distance,
-direction, check status and available controls. Choices stay in place while
-you inspect them. The closest ghost under the pointer gets the click.
+Hover over a suggestion to highlight it. The tooltip shows the result first,
+then the distance and compass direction, then the controls. Height changes
+are listed separately. The closest ghost under the pointer gets the click.
 
 | Control | Effect |
 |---|---|
 | Left-click a ghost | Stage exactly that position as an ordinary manual move. Undo restores the original. Writing the edit is a separate action. |
-| Right-click a ghost | Check that position in the background. The result appears in its tooltip and in the banner. No edit is staged. |
+| Right-click a ghost | Check that position in the background. Hover for a short result. Read the banner for details. No edit is staged. |
 | Right-drag | Look around the scene. |
 | Esc | Dismiss the choices and cancel an active suggestion check. |
 | Stop nudge check | Stop the check and keep the choices. |
@@ -27,6 +27,9 @@ visible even inside a clash. Inspect from another angle when needed.
 Right-click uses the existing single-position dependency rules and trial
 checks. A refusal can end the check before any trial. A trial may report
 existing contacts, incomplete evidence or unavailable walking-route checks.
+“A path stays blocked” means it was already blocked before the move.
+“Blocks a walking path” means this move creates a blockage. While the check
+runs, you can still accept or cancel. Right-click returns when the check ends.
 The result is advisory. Left-click remains an explicit manual edit, even
 after a warning, and carries no claim of validation. Selection, row or edit
 changes discard the suggestions. The picker never writes a plugin to the

@@ -10,12 +10,57 @@ namespace Workbench;
 /// allow space for nearby walls. A rank is never evidence that the object fits.</summary>
 internal static class NudgeGhosts
 {
+    internal sealed record Feedback(string Headline, bool Warning, string Detail)
+    {
+        internal static Feedback Failed(Exception ex) =>
+            new("Couldn’t check this position", true, "Could not validate. " + ex.GetBaseException().Message);
+
+        internal static Feedback From(NudgeProved proof)
+        {
+            var detail = proof.Word == "stopped" ? "Check stopped · Unchecked"
+                : NudgeRule.DependencyIssue(proof.Note) is { } issue ? "Dependency check blocked this move. " + issue
+                : proof.Banner.Replace("Staged move for ", "Candidate for ", StringComparison.Ordinal)
+                    .Replace(" — try Nudge again or choose Discard edit.", ".", StringComparison.Ordinal);
+            if (!proof.Confirmed)
+                return new(proof.Word switch
+                {
+                    "route cut" => "Blocks a walking path",
+                    "new conflict" => "Creates a new conflict",
+                    "still there" or "reclassified" => "Still overlaps",
+                    "dependency refused" => "This object may need to stay here",
+                    "dependencies not checked" => "Couldn’t check linked objects",
+                    "stopped" => "Check stopped",
+                    _ => "Couldn’t verify this position"
+                }, true, detail);
+
+            if (proof.HasAdvisory) return new("Clears the overlap. Check quest links.", true, detail);
+            if (proof.PathStillBlocked) return new("Clears the overlap. A path stays blocked.", true, detail);
+            if (!proof.RoutesChecked) return new("Clears the overlap. Paths unchecked.", true, detail);
+            if (proof.Word == "resolved here, but") return new("Clears this overlap. Other issues remain.", true, detail);
+            return new("Clears the overlap", false, detail);
+        }
+    }
+
+    internal sealed record HoverTip(string Headline, bool Warning, string Move, string? CheckAction);
+
     internal sealed record Choice(Pose Pose, bool Supported)
     {
-        internal string Tip(int n, Pose home, string? result) =>
-            $"Position {n}   ·   {NudgeRule.Move(home, Pose)}\n" +
-            (result ?? (Supported ? "Suggested position · Unchecked" : "No clear support found · Unchecked")) +
-            "\nLeft-click to accept as a manual move\nRight-click to validate this position\nEsc to dismiss";
+        static readonly string[] Compass = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+                                            "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+
+        internal HoverTip Tip(int n, Pose home, Feedback? result, int checking = -1)
+        {
+            // Horizontal distance and height are separate. The full XYZ offset stays in the details.
+            var d = new Vector2(Pose.Position.X - home.Position.X, Pose.Position.Y - home.Position.Y);
+            var dz = Pose.Position.Z - home.Position.Z;
+            int bearing = ((int)MathF.Round(MathF.Atan2(d.X, d.Y) * 8 / MathF.PI) + 16) % 16;
+            var move = $"Position {n}";
+            if (d.Length() >= .05f) move += FormattableString.Invariant($"   ·   {d.Length():0.#} units {Compass[bearing]}");
+            if (MathF.Abs(dz) >= .05f) move += FormattableString.Invariant($"   ·   {MathF.Abs(dz):0.#} {(dz > 0 ? "up" : "down")}");
+            if (checking == n - 1) return new("Checking…", false, move, null);
+            return new(result?.Headline ?? (Supported ? "Unchecked" : "May float · Unchecked"),
+                result?.Warning ?? !Supported, move, checking >= 0 ? null : result is null ? "check" : "recheck");
+        }
     }
 
     internal readonly record struct Triangle(Vector3 A, Vector3 B, Vector3 C, bool Partner);
