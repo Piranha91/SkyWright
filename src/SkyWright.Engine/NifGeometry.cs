@@ -158,6 +158,9 @@ public sealed record NifGeometryModel(
     IReadOnlyList<string>? RenderUnread = null,
     IReadOnlyList<int>? SoupShapeOfTriangle = null)
 {
+    /// <summary>Only populated for point queries that request cutout data. Keys are indices into Shapes.</summary>
+    public IReadOnlyDictionary<int, CutoutShape>? Cutouts { get; init; }
+
     /// <summary>Every parsed NiShape block was returned by Nifly's render-shape enumerator.</summary>
     public bool RenderComplete => RenderUnread is null || RenderUnread.Count == 0;
     /// <summary>At least one solid (non-phantom) body decoded to geometry.</summary>
@@ -263,8 +266,12 @@ public static class NifGeometry
         => MeasureCore(bytes, includeTriangles, havokUnitScale: null, excludeStaticallyHidden: true,
                        validateRenderTransforms: true);
 
+    /// <summary>Raw triangles plus alpha-test data for downward visual rays. No extra mesh load.</summary>
+    public static NifGeometryOutcome MeasurePointRays(byte[] bytes)
+        => MeasureCore(bytes, true, null, false, false, readCutouts: true);
+
     static NifGeometryOutcome MeasureCore(byte[] bytes, bool includeTriangles, float? havokUnitScale,
-                                          bool excludeStaticallyHidden, bool validateRenderTransforms, bool collisionRadius = false)
+                                          bool excludeStaticallyHidden, bool validateRenderTransforms, bool collisionRadius = false, bool readCutouts = false)
     {
         if (bytes is null || bytes.Length == 0)
             return new NifGeometryOutcome(null, "the mesh is empty (0 bytes) — nothing to measure.",
@@ -287,7 +294,7 @@ public static class NifGeometry
         }
 
         try { return new NifGeometryOutcome(Build(nif, includeTriangles, havokUnitScale, excludeStaticallyHidden,
-                                                  validateRenderTransforms, collisionRadius), null); }
+                                                  validateRenderTransforms, collisionRadius, readCutouts), null); }
         catch (NifTransformException ex)
         {
             return new NifGeometryOutcome(null, $"the mesh has an invalid render transform — {ex.Message}",
@@ -301,8 +308,9 @@ public static class NifGeometry
     }
 
     static NifGeometryModel Build(NifFile nif, bool includeTriangles, float? havokUnitScale,
-                                  bool excludeStaticallyHidden, bool validateRenderTransforms, bool collisionRadius = false)
+                                  bool excludeStaticallyHidden, bool validateRenderTransforms, bool collisionRadius = false, bool readCutouts = false)
     {
+        Dictionary<int, CutoutShape>? cutouts = null;
         var shapes = new List<NifShapeGeometry>();
         var total = Aabb.Empty;
         int verts = 0, tris = 0;
@@ -330,10 +338,14 @@ public static class NifGeometry
             bool lod = chain.Any(n => n.GetType().Name.Contains("LOD", StringComparison.OrdinalIgnoreCase));
             var box = Aabb.Empty;
 
+            var shader = nif.GetShader(shape);
             var positions = TryGetVertexPositions(nif, shape);
             if (positions is not null)
             {
                 int baseIdx = soupV?.Count ?? 0;
+                if (readCutouts && !hidden && shader is BSLightingShaderProperty &&
+                    SurfaceTexcoords.Cutout(nif, shape, shader, shapes.Count, baseIdx) is { } cutout)
+                    (cutouts ??= new()).Add(shapes.Count, cutout);
                 foreach (var v in positions)
                 {
                     var w = xf.Apply(v);
@@ -395,7 +407,6 @@ public static class NifGeometry
                 }
                 catch { }
             }
-            var shader = nif.GetShader(shape);
             shapes.Add(new NifShapeGeometry(shape.Name?.String ?? "", shape.GetType().Name,
                                             vc, tc, box, radius, positions is not null,
                                             blockIndices.GetValueOrDefault(shape, -1), bound, boundIssue, poseIssue,
@@ -453,7 +464,7 @@ public static class NifGeometry
 
         return new NifGeometryModel(shapes, total, verts, tris,
                                     havok.Stats.CollisionObjects > 0, cbox, types.Distinct().ToList(), unread.Distinct().ToList(),
-                                    soup, csoup, bodies, havok.Stats, unit, havok.StreamVersion, renderUnread, soupShape);
+                                    soup, csoup, bodies, havok.Stats, unit, havok.StreamVersion, renderUnread, soupShape) { Cutouts = cutouts };
     }
 
     static bool IsIdentity(NifTransform t) =>

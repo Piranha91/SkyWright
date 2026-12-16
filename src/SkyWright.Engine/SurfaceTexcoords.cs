@@ -33,8 +33,40 @@ public readonly record struct TriangleTexcoords(int Shape, float U0, float V0, f
 /// Triangles is index-aligned with the soup the caller passed.</summary>
 public sealed record SurfaceTexcoordSet(string Status, string? Reason, IReadOnlyList<TriangleTexcoords>? Triangles, IReadOnlyList<ShapeAlphaRule>? Shapes);
 
+/// <summary>Vertex data for a lit cutout in the raw render soup, indexed before shape filtering.</summary>
+public sealed record CutoutShape(ShapeAlphaRule Rule, int FirstVertex, IReadOnlyList<Vector2>? UV, IReadOnlyList<float>? Alpha)
+{
+    /// <summary>True only for the passing side of the alpha test. An unreadable sample is unknown.</summary>
+    public bool? Passes(AlphaPlane? plane, int a, int b, int c, double u, double v)
+    {
+        if (plane is null || Rule.Refusal is not null || Rule.TestFunction is not (4 or 6) || UV is null) return null;
+        a -= FirstVertex; b -= FirstVertex; c -= FirstVertex;
+        int hi = Math.Max(a, Math.Max(b, c));
+        if (Math.Min(a, Math.Min(b, c)) < 0 || hi >= UV.Count || (Rule.UsesVertexAlpha && hi >= (Alpha?.Count ?? 0))) return null;
+        double At(double x, double y, double z) => (1 - u - v) * x + u * y + v * z;
+        double s = At(UV[a].X, UV[b].X, UV[c].X) * Rule.UScale + Rule.UOffset;
+        double t = At(UV[a].Y, UV[b].Y, UV[c].Y) * Rule.VScale + Rule.VOffset;
+        double vertex = Rule.UsesVertexAlpha ? At(Alpha![a], Alpha[b], Alpha[c]) : 1;
+        double x = s * plane.Width - .5, y = t * plane.Height - .5;
+        if (!(x >= int.MinValue && x < int.MaxValue && y >= int.MinValue && y < int.MaxValue)) return null;
+        int i = (int)Math.Floor(x), j = (int)Math.Floor(y);
+        double Row(int r) => (1 - (x - i)) * plane.At(i, r, Rule.WrapU, Rule.WrapV) + (x - i) * plane.At(i + 1, r, Rule.WrapU, Rule.WrapV);
+        double alpha = ((1 - (y - j)) * Row(j) + (y - j) * Row(j + 1)) * Rule.MaterialAlpha * vertex;
+        if (!double.IsFinite(alpha)) return null;
+        return Rule.TestFunction == 4 ? alpha > Rule.Threshold : alpha >= Rule.Threshold;
+    }
+}
+
 public static class SurfaceTexcoords
 {
+    // Called during the original geometry walk. Do not reopen a NIF to sample one ray.
+    internal static CutoutShape? Cutout(NifFile nif, INiShape shape, INiShader shader, int index, int firstVertex)
+    {
+        if (!shape.HasAlphaProperty || nif.GetBlock<NiAlphaProperty>(shape.AlphaPropertyRef) is not { Flags.AlphaTest: true }) return null;
+        var rule = RuleOf(nif, shape, shader, index, shape.Name?.String ?? "", SurfaceMaterial.AlphaTest);
+        return new(rule, firstVertex, Uvs(shape), rule.UsesVertexAlpha ? VertexAlphas(shape) : null);
+    }
+
     /// <summary>Texture coordinates for every triangle of <paramref name="modelSoup"/>, which must be the stored-pose model-space render
     /// soup of the same bytes (<see cref="MeshSurface.ModelSurface"/>'s, or <see cref="NifGeometry.MeasureVisibleRender"/>'s for a member
     /// whose live pose refuses the former). A posed soup from <see cref="NifMotion.Pose"/> keeps that triangle order and reuses the result.</summary>
@@ -67,7 +99,7 @@ public static class SurfaceTexcoords
         for (int i = 0; i < shapes.Count; i++)
         {
             var shape = shapes[i];
-            rules.Add(RuleOf(nif, shape, i, classes[i].Name, classes[i].Class));
+            rules.Add(RuleOf(nif, shape, nif.GetShader(shape), i, classes[i].Name, classes[i].Class));
             bool hidden = false;
             for (NiAVObject? cur = shape as NiAVObject; cur is not null; cur = nif.GetParentNode(cur))
                 if (((cur.Flags_ui | cur.Flags_us) & 1) != 0) { hidden = true; break; }
@@ -99,7 +131,7 @@ public static class SurfaceTexcoords
     }
 
     // The alpha rule of one shape (class from MeshVolume.ShapeMaterials; flags and values from the properties).
-    static ShapeAlphaRule RuleOf(NifFile nif, INiShape shape, int index, string name, string cls)
+    static ShapeAlphaRule RuleOf(NifFile nif, INiShape shape, INiShader? shader, int index, string name, string cls)
     {
         var refusals = new List<string>();
         bool test = false, blend = false; byte threshold = 0; int func = 0;
@@ -108,7 +140,6 @@ public static class SurfaceTexcoords
             test = ap.Flags.AlphaTest; blend = ap.Flags.AlphaBlend; threshold = ap.Threshold; func = (ap.Flags.Value >> 10) & 7;
             if (ControllerNames(nif, ap.Controller?.Index ?? -1).FirstOrDefault() is { } c) refusals.Add($"animated alpha: {c} on the alpha property");
         }
-        var shader = nif.GetShader(shape);
         float material = 1f, us = 1, vs = 1, uo = 0, vo = 0;
         bool vertexAlpha = false, effect = false;
         var wu = TextureWrap.Repeat; var wv = TextureWrap.Repeat;

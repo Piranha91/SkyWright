@@ -586,6 +586,8 @@ class Probe:
                     "unread": int(m[7]), "no_box": int(m[8]), "no_mesh": int(m[9]),
                     "obnd_only": int(m[10]), "obnd_would_miss": int(m[11]),
                     "terrain": m[12], "axes": {}})
+                if "; downward alpha unresolved" in ln:
+                    cur["down_alpha_unknown"] = True
                 continue
             if cur is None:
                 continue
@@ -1526,6 +1528,8 @@ def support_verdict(entry, eye, floor_z, args):
     """
     if entry is None:
         return "unknown", "no --clear-at answer for this point"
+    if entry.get("down_alpha_unknown"):
+        return "unresolved", "the nearest downward hit has an unreadable or unsupported alpha test"
     band = args.storey_tol
     reach = entry["reach"]
     # Coverage the absence would have to survive to mean anything.

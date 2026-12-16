@@ -1668,6 +1668,7 @@ bool IsControlEditorId(string ed) =>
 // behind all hit within arm's reach, a room's walls do not. The distances are printed per axis
 // and the caller applies its reach and count; a mesh that cannot be read is said, and the box
 // stands alone as the weaker answer.
+var downCutouts = clearAt.Count == 0 ? null : new ViewProbe.DownRayCutouts(assets);
 (Aabb? Bounds, TriangleSoup? Soup) InsideMeshFor(string rel)
 {
     if (insideMesh.TryGetValue(rel, out var cached)) return cached;
@@ -1679,7 +1680,7 @@ bool IsControlEditorId(string ed) =>
         var (bytes, _) = AssetResolver.ReadPlacementSource(res.Sources[0]);
         if (bytes is not null)
         {
-            var o = NifGeometry.Measure(bytes, includeTriangles: true);
+            var o = downCutouts is null ? NifGeometry.Measure(bytes, includeTriangles: true) : NifGeometry.MeasurePointRays(bytes);
             // The BOUNDS survive the triangle cap: a mesh too big to hold as a soup can still say
             // how far it reaches, and that is exactly what the broad phase needs. Keeping the two
             // apart is what lets an over-cap ref be reported as UNREADABLE for the ray test while
@@ -1699,6 +1700,7 @@ bool IsControlEditorId(string ed) =>
                 else if (render.HasSurface == false) insideNoSolidShape.Add(rel);
                 if (render.Soup is { } soup && model.SoupShapeOfTriangle is { } map && map.Count == model.Soup!.TriangleCount)
                 {
+                    downCutouts?.Note(rel, model, render.OriginalTriangles);
                     var shapes = model.Shapes;
                     insideFaceKind[rel] = Enumerable.Range(0, soup.TriangleCount)
                         .Select(t => map[render.OriginalTriangles?[t] ?? t])
@@ -1741,8 +1743,10 @@ var floorGeo = new Dictionary<string, (Aabb Box, TriangleSoup Soup)?>(StringComp
     => r.Base is { } b && baseMesh.TryGetValue(b, out var rel) ? FloorSolidFor(rel) : null;
 // Nearest hit along a ray against a world-space soup (Möller–Trumbore, both faces), or null
 // when nothing is hit within `limit`.
-static float? NearestHit(Vector3 o, Vector3 d, Vector3[] v, int[] idx, float limit)
+static float? NearestHit(Vector3 o, Vector3 d, Vector3[] v, int[] idx, float limit,
+                         Func<int, float, float, bool?>? passes, out bool unknown)
 {
+    unknown = false;
     float? best = null;
     for (int i = 0; i + 2 < idx.Length; i += 3)
     {
@@ -1760,7 +1764,13 @@ static float? NearestHit(Vector3 o, Vector3 d, Vector3[] v, int[] idx, float lim
         float w = Vector3.Dot(d, q) * inv;
         if (w < 0f || u + w > 1f) continue;
         float t = Vector3.Dot(e2, q) * inv;
-        if (t > 1e-3f && t <= limit && (best is null || t < best)) best = t;
+        if (t > 1e-3f && t <= limit && (best is null || t < best))
+        {
+            bool? drawn = passes is null ? true : passes(i / 3, u, w);
+            if (drawn == false) continue;
+            unknown = drawn is null;
+            best = t;
+        }
     }
     return best;
 }
@@ -3695,6 +3705,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             var best = new float?[dirs.Length];
             var owner = new PlacedRef?[dirs.Length];
             var groundIsNearest = new bool[dirs.Length];
+            bool downUnknown = false;
             var sweep = Aabb.Empty;
             foreach (var d in dirs) { sweep = sweep.Add(o); sweep = sweep.Add(o + d.D * clearReach); }
             // Three populations, all reported: what the broad phase offered, what carried readable
@@ -3755,9 +3766,10 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 meshed++;
                 var world = SpatialOverlap.TransformSoup(soup, r.Position, r.Rotation, r.Scale);
                 for (int k = 0; k < dirs.Length; k++)
-                    if (NearestHit(o, dirs[k].D, world.Vertices, world.Indices, best[k] ?? clearReach) is { } h
+                    if (NearestHit(o, dirs[k].D, world.Vertices, world.Indices, best[k] ?? clearReach,
+                                   k == 5 ? downCutouts?.For(bm) : null, out bool unknown) is { } h
                         && (best[k] is null || h < best[k]))
-                    { best[k] = h; owner[k] = r; }
+                    { best[k] = h; owner[k] = r; if (k == 5) downUnknown = unknown; }
             }
             // TERRAIN. Outdoors the ground is not a placed reference — it is the LAND heightmap the
             // renderer builds separately — so a probe that casts only against refs reports "nothing
@@ -3782,7 +3794,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 terrainNote = $"terrain: ground at z {gz:0.0}";
                 float dz = qz - gz;
                 if (dz > 1e-3f && dz <= clearReach && (best[5] is null || dz < best[5]))
-                { best[5] = dz; owner[5] = null; groundIsNearest[5] = true; }
+                { best[5] = dz; owner[5] = null; groundIsNearest[5] = true; downUnknown = false; }
                 float uz = gz - qz;
                 if (uz > 1e-3f && uz <= clearReach && (best[4] is null || uz < best[4]))
                 { best[4] = uz; owner[4] = null; groundIsNearest[4] = true; }
@@ -3796,6 +3808,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                             + $"(broad phase: {(clearBounds == "obnd" ? "RECORD OBND \u2014 the legacy arm, kept for comparison; a wrong box drops a ref silently" : "the mesh's own NIF bounds, with record OBND only as a counted fallback")}; "
                             + "the four lateral rays ignore terrain)"
                             + $"; {effectOnly} effect-only ref(s) in reach not tested, not solid (drawn geometry only: an effect shape's own collision is not tested)"
+                            + (downUnknown ? "; downward alpha unresolved" : "")
                             + (noSolid > 0 ? $"; {noSolid} ref(s) in reach with no solid shape (hidden, refraction or effect shapes only) not tested, not solid" : ""));
             for (int k = 0; k < dirs.Length; k++)
             {
@@ -5268,7 +5281,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         withCollision++;
                         var world = SpatialOverlap.TransformSoup(soup, r.Position, r.Rotation, r.Scale);
                         foreach (var s0 in starts)
-                            if (NearestHit(s0, far, world.Vertices, world.Indices, MathF.Min(planesReach, best)) is { } h && h < best)
+                            if (NearestHit(s0, far, world.Vertices, world.Indices, MathF.Min(planesReach, best), null, out _) is { } h && h < best)
                             { best = h; bestRef = r; }
                     }
                     string behind;

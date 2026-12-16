@@ -104,7 +104,7 @@ public static class CaptureFixture
         Tower = Ids("CfTower", 0x8E0), Cloud = Ids("CfCloud", 0x8F0), Roofed = Ids("CfRoofed", 0x900),
         RoofTouch = Ids("CfRoofTouch", 0x910), TallFocus = Ids("CfTallFocus", 0x920), FxLit = Ids("CfFxLit", 0x930),
         FxMissing = Ids("CfFxMissing", 0x940), Ledge = Ids("CfLedge", 0x950),
-        LedgeGap = Ids("CfLedgeGap", 0x960);
+        LedgeGap = Ids("CfLedgeGap", 0x960), Web = Ids("CfWeb", 0x970), Bare = Ids("CfBare", 0x980);
     /// <summary>CfLedge's upper and side navmeshes (its lower one is <c>Ledge.Nav</c>): LedgeLinkFixture.cs.</summary>
     public static readonly FormKey LedgeUpper = K(0x958), LedgeSide = K(0x959);
     /// <summary>CfFxMissing's second base: an FX-named activator whose vanilla mesh reads but holds no triangles (C1728).</summary>
@@ -115,7 +115,7 @@ public static class CaptureFixture
     /// <summary>The second plugin (master CfFixture.esp): it places CfCutMod's B, so a setup without it has no B.</summary>
     public static readonly ModKey ModKeyB = new("CfFixtureMod", ModType.Plugin);
     public static readonly FormKey CutModB = new(ModKeyB, 0x801);
-    public static readonly CellIds[] All = { Cutaway, Touch, Buried, Glow, Focus, NoNav, Disabled, CutMod, Open, FocusLow, Void, Thick, ThickWalls, Tower, Cloud, Roofed, RoofTouch, TallFocus, FxLit, FxMissing, Ledge, LedgeGap };
+    public static readonly CellIds[] All = { Cutaway, Touch, Buried, Glow, Focus, NoNav, Disabled, CutMod, Open, FocusLow, Void, Thick, ThickWalls, Tower, Cloud, Roofed, RoofTouch, TallFocus, FxLit, FxMissing, Ledge, LedgeGap, Web, Bare };
 
     static CellIds Ids(string edid, uint b)
         => new(edid, K(b), K(b + 1), K(b + 2), K(b + 3), Enumerable.Range(0, 32).Select(n => K(0x2000 + (b - 0x810) / 0x10 * 0x40 + (uint)n)).ToArray(),
@@ -295,6 +295,13 @@ public static class CaptureFixture
         fxLit.Temporary.Add(Ref(FxLit.Walls[3], CraterBase, 1050, 0, 0));
         fxLit.Temporary.Add(Ref(FxLit.Walls[4], WaterfallBase, 0, 700, 2100));
         fxLit.Temporary.Add(Ref(FxLit.Walls[5], IceFxBase, 0, -700, 100));
+        // Identical floors, one with both layers of a lit, alpha-tested web 200 u above the tiles.
+        var web = NewCell(Web, true);
+        var bare = NewCell(Bare, true);
+        m.Statics.Add(new Static(K(0x974), Rel) { EditorID = "CfWebCard",
+            Model = new Model { File = @"DLC02\Effects\DLC2ExpSpiderSnotKitWall01.nif" },
+            ObjectBounds = new ObjectBounds { First = new P3Int16(-142, -136, -4), Second = new P3Int16(141, 195, 5) } });
+        web.Temporary.Add(Ref(Web.Walls[0], K(0x974), 0, 0, 200));
         var fxMissing = NewCell(FxMissing, true);
         fxMissing.Temporary.Add(Ref(FxMissing.Walls[0], MissingFxBase, 0, 0, 0));
         fxMissing.Temporary.Add(Ref(FxMissing.Walls[1], EmptyFxBase, 0, 0, 0));
@@ -309,7 +316,7 @@ public static class CaptureFixture
                      () => new CellNavmeshParent { Parent = new FormLink<ICellGetter>(LedgeGap.Cell) }))
             ledgeGap.NavigationMeshes.Add(nav);
         foreach (var c in new[] { cut, touch, buried, glow, focus, nonav, dis, cutMod, open, focusLow, voidCell, thick, thickWalls, tower, cloud,
-                                  roofed, roofTouch, tall, fxLit, fxMissing, ledge, ledgeGap })
+                                  roofed, roofTouch, tall, fxLit, fxMissing, ledge, ledgeGap, web, bare })
             MovedRefFixture.FileInterior(m, c);
 
         var path = Path.Combine(dir, Key.FileName.String);

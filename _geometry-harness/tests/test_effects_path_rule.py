@@ -1,4 +1,4 @@
-"""Known answers on a real render: a shape is solid by its own data, not by its folder (C1720-C1726).
+"""Known answers on a real render: a shape is solid by its own data, not by its folder (C1720-C1728, WEB1-WEB3).
 
     python tests/test_effects_path_rule.py [--vp VIEWPROBE.exe] [--keep DIR]
 
@@ -19,6 +19,9 @@ effects\\ folder; CfCloud holds the vanilla burning campfire. Without game data 
            inside-at header counts it (1 by record OBND alone, 1 unreadable) and the clear-at header counts it (1 unreadable)
     C1728  the same cell's FX-named ref whose vanilla mesh (Effects\\FXEmptyObject.nif) reads but holds no triangles is no
            solid shape, not unreadable: C1727's counts stay 1 with it standing there, and the queries list it "no solid shape"
+
+    WEB1/2  the downward support ray through a web hole reaches the bare floor, a strand still stops it
+    WEB3    unreadable diffuse alpha leaves the nearest hit unresolved
 
 Exit 0: every case passed; 1: a case failed; 3: not run.
 """
@@ -43,7 +46,7 @@ os.environ["PYTHONUTF8"] = "1"
 import capture_fixture_lab as LAB  # noqa: E402
 
 PROD_VP = buildlayout.program("viewprobe")
-CASES = ("C1720", "C1721", "C1722", "C1723", "C1724", "C1725", "C1726", "C1727", "C1728")
+CASES = ("C1720", "C1721", "C1722", "C1723", "C1724", "C1725", "C1726", "C1727", "C1728", "WEB1", "WEB2", "WEB3")
 FAILS: list[str] = []
 RESULTS: list[tuple[str, str, str]] = []
 
@@ -84,15 +87,15 @@ ON_LOGS = (600, 0, 400)               # C1712's point: the logs
 AT_MISSING = (0, 0, 50)               # CfFxMissing: inside the missing mesh's record box
 
 
-def probe(rig, cell, inside, clear):
+def probe(rig, cell, inside, clear, tag=None):
     flags = []
     for p in inside:
         flags += ["--inside-at", ",".join(str(c) for c in p)]
     for p in clear:
         flags += ["--clear-at", ",".join(str(c) for c in p)]
-    r = rig.lab.render(rig.tmp / "renders" / cell, cell, "--eye", "0,-1700,500", "--look", "0,0,80",
+    r = rig.lab.render(rig.tmp / "renders" / (tag or cell), cell, "--eye", "0,-1700,500", "--look", "0,0,80",
                        "--size", "64", "--msaa", "0", "--nav", "off", "--report-mode", "--clear-reach", "1024", *flags)
-    (rig.tmp / f"console-{cell}.txt").write_text(r.stdout, encoding="utf-8")
+    (rig.tmp / f"console-{tag or cell}.txt").write_text(r.stdout, encoding="utf-8")
     pr = S.Probe([], echo=False)
     pr.stdout = r.stdout
     return pr.inside(), pr.clear(), r.stdout
@@ -182,6 +185,42 @@ def run_all(rig):
     # C1728
     check("C1728", "no solid shape" in out3, "the empty FX mesh (no triangles) is not listed as no solid shape", out3[:400])
 
+    # shine02, VeinsTile01.dds, mip zero. Both layers fail the 168 threshold at the
+    # first XY (90 and 89 after material and vertex alpha) and pass at the second (184 and 186).
+    gap, strand = (-57, -2, 264), (-13, 54, 264)
+    _, bare, _ = probe(rig, "CfBare", [], [gap, strand])
+    _, web, _ = probe(rig, "CfWeb", [], [gap, strand])
+    for case, point in (("WEB1", gap), ("WEB2", strand)):
+        ground, bg = down(bare, point)
+        hit, entry = down(web, point)
+        if not check(case, bg and entry and ground.get("formkey") in LAB.ids("CfBare")["floor"]
+                     and abs(point[2] - ground["dist"]) < 10, "missing bare floor", str(ground)):
+            continue
+        low = S.support_verdict(entry, point, 0.0, ARGS)[0]
+        high = S.support_verdict(entry, point, 200.0, ARGS)[0]
+        print(case, "bare", ground, "web", hit, "ground", low, "web height", high)
+        if point == gap:
+            check(case, hit.get("formkey") in LAB.ids("CfWeb")["floor"] and hit["dist"] == ground["dist"]
+                  and (low, high) == ("supported", "contradicted"), "web hole blocks the floor ray", str(hit))
+        else:
+            check(case, hit.get("formkey") == LAB.ids("CfWeb")["walls"]["W"][0]
+                  and abs(point[2] - hit["dist"] - 203.9) < .2 and (low, high) == ("contradicted", "supported"),
+                  "the drawn strand must still stop the visual ray", str(hit))
+
+    # Only this private instance sees the unreadable winner. Keep the original renders separate.
+    texture = rig.lab.inst / "mods/CfFixture/textures/dlc02/effects/veinstile01.dds"
+    texture.parent.mkdir(parents=True, exist_ok=True)
+    with texture.open("xb") as stream:
+        stream.write(b"unreadable test texture")
+    try:
+        _, broken, _ = probe(rig, "CfWeb", [], [gap], tag="CfUnreadable")
+        hit, entry = down(broken, gap)
+        check("WEB3", entry and entry.get("down_alpha_unknown") and
+              S.support_verdict(entry, gap, 200.0, ARGS)[0] == "unresolved",
+              "unreadable alpha was decisive", str(hit))
+    finally:
+        texture.unlink()
+
 
 class Rig:
     def __init__(self, tmp: Path, vp: Path, game: Path):
@@ -206,7 +245,7 @@ def main(argv=None) -> int:
         FAILS.append("CRASH")
         RESULTS.append(("CRASH", "CRASH", f"{type(exc).__name__}: {exc} | {traceback.format_exc().splitlines()[-3:]}"))
     for case in CASES:
-        if case not in FAILS:
+        if "CRASH" not in FAILS and case not in FAILS:
             RESULTS.append((case, "GREEN", ""))
     for case, verdict, text in RESULTS:
         print(f"{case:5} {verdict:5} {text}")
