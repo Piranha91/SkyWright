@@ -75,6 +75,12 @@ public sealed class NudgeGhostTests
         Assert.Contains("building", result.Detail);
         Assert.DoesNotContain("Staged", result.Detail);
         if (blocked) Assert.Contains("column", result.Detail);
+        // an object the route rule could judge neither before nor after stays out of the hover line and is in the details
+        var unjudged = NudgeLane.Outcome(default, Candidate.Pose, NudgeRule.Move(Home, Candidate.Pose), new TrialVerdict("clear", "clear", []),
+            rc with { Route = rc.Route! with { Unjudged = ["crate"] } }, "sack", "building", k => k == "crate" ? "Crate01" : "column");
+        var named = NudgeGhosts.Feedback.From(unjudged);
+        Assert.Equal(headline, named.Headline);
+        Assert.Equal(route == "held", named.Detail.Contains("Crate01 could not be judged for walking routes before or after the move"));
         Assert.Contains("quest", NudgeGhosts.Feedback.From(p with { HasAdvisory = true }).Headline);
         Assert.True(NudgeGhosts.Feedback.From(p with { Word = "resolved here, but" }).Warning);
     }
@@ -84,7 +90,7 @@ public sealed class NudgeGhostTests
     [InlineData("still there", "Still overlaps")]
     [InlineData("new conflict", "Creates a new conflict")]
     [InlineData("dependency refused", "This object may need to stay here")]
-    [InlineData("not confirmed", "Couldn’t verify this position")]
+    [InlineData("not confirmed", "Couldn’t fully verify this position")]
     [InlineData("unknown", "Couldn’t verify this position")]
     public void Unsuccessful_checks_never_copy_diagnostics_into_hover_text(string word, string headline)
     {

@@ -842,8 +842,10 @@ internal sealed class NudgeLane
         var note = NudgeRule.ProvedNote(move, still + routeNote, routesHeld);
         var touches = stillKeys.Count == 0 ? "" : $", and it still touches {string.Join(" and ", stillKeys.Select(_nameOf))}, as it did before the move";
         var oldCut = route is { Remains.Count: > 0 } ? $"; {string.Join(" and ", route.Remains.Select(_nameOf))} already blocked a walking route before the move and still {(route.Remains.Count == 1 ? "does" : "do")}" : "";
+        // an uncertainty that was there before the move too: not a warning, but the details name it
+        var unjudged = route is { Unjudged.Count: > 0 } ? $"; {string.Join(" and ", route.Unjudged.Select(_nameOf))} could not be judged for walking routes before or after the move" : "";
         var banner = routesHeld
-            ? $"Staged move for {me} ({move}): it clears {them}, nothing is left in the air and no new walking route is cut{touches}{oldCut}."
+            ? $"Staged move for {me} ({move}): it clears {them}, nothing is left in the air and no new walking route is cut{touches}{oldCut}{unjudged}."
             : $"Staged move for {me} ({move}): it clears {them} and nothing is left in the air{touches}. Walking routes were not checked{(route is null ? "" : $" ({route.Sentence})")}.";
         return new NudgeProved(key, pose, true, v.Word, note, banner)
         {

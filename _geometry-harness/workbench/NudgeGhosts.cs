@@ -30,6 +30,7 @@ internal static class NudgeGhosts
                     "dependency refused" => "This object may need to stay here",
                     "dependencies not checked" => "Couldn’t check linked objects",
                     "stopped" => "Check stopped",
+                    "not confirmed" => "Couldn’t fully verify this position",
                     _ => "Couldn’t verify this position"
                 }, true, detail);
 

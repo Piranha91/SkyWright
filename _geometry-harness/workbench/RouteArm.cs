@@ -26,6 +26,8 @@ internal sealed record RouteRun(IReadOnlyDictionary<string, RouteJudged> Judged,
 internal sealed record RouteArmResult(string Word, string Sentence, IReadOnlyList<string> Remains, double Seconds = 0)
 {
     internal IReadOnlyList<ArmReceipt> Receipts { get; init; } = Array.Empty<ArmReceipt>();
+    /// <summary>Neighbours the route rule could judge neither before nor after the move: not held against it, but named.</summary>
+    internal IReadOnlyList<string> Unjudged { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>Gate E's route arm: blockprobe (the owner of the route-cut rule) judges, with <c>--near</c>, the moved object and every
@@ -166,6 +168,7 @@ internal static class RouteCutProof
         // a neighbour that could be judged neither before nor after is not held against the move, but it is named
         var unknown = neither.Count == 0 ? "" : $"; {List(neither.Select(Name))} could not be judged before or after the move";
         return new("held", (rem.Count == 0 ? $"no walking route cut ({keys.Count} object(s) near it judged before and after the move)"
-                                           : $"no walking route cut by the move; {List(rem.Select(nameOf))} already {(rem.Count == 1 ? "blocked" : "block")} a walking route before the move and still {(rem.Count == 1 ? "does" : "do")}") + unknown, rem);
+                                           : $"no walking route cut by the move; {List(rem.Select(nameOf))} already {(rem.Count == 1 ? "blocked" : "block")} a walking route before the move and still {(rem.Count == 1 ? "does" : "do")}") + unknown, rem)
+            { Unjudged = neither.Select(k => unpatched.Judged[k].FormKey).ToList() };
     }
 }
