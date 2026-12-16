@@ -276,7 +276,7 @@ public static class NearReferences
                    "sized by its base's ObjectBounds or its own primitive, times its scale (rotation-free, a superset of the model, so a match is a place to look, " +
                    "not an overlap); a sphere set by the reference's own primitive (an occlusion plane or box, a trigger) is labelled 'primitive'; " +
                    "terrain and navmesh take their cell's square." +
-                   (unsized.Count > 0 ? $" {unsized.Count} reference(s) had no bounds the load order could read and count by their origin only." : "") +
+                   (unsized.Count > 0 ? $" {unsized.Count} reference(s) had missing or all-zero bounds and count by their origin only." : "") +
                    $" A plugin that moves a reference in from further than {GridReach} cells away without winning it is not read.";
         return new NearAnswer(ordered, frozen, note, unread.ToList(), null, winners, completeWithin, withinIsComplete);
 
@@ -286,16 +286,15 @@ public static class NearReferences
         double RadiusOf(PlacedRef r, out bool byPrimitive)
         {
             byPrimitive = false;
-            double radius = 0; bool known = false;
-            if (r.ArmBase is { IsNull: false } bk && baseRadius.TryGetValue(bk, out var br)) { radius = br; known = true; }
+            double radius = r.ArmBase is { IsNull: false } bk ? baseRadius.GetValueOrDefault(bk) : 0;
             if (r.Primitive is { } prim)
             {
                 double half = PrimitiveHalf(prim);
                 byPrimitive = half > radius;
                 radius = Math.Max(radius, half);
-                known = true;
             }
-            if (!known) unsized.Add(r.FormKey);
+            // Empty ObjectBounds supply no extent. A primitive can still give this reference a size.
+            if (radius == 0) unsized.Add(r.FormKey);
             return radius * r.Scale;
         }
     }

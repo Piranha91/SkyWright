@@ -5,7 +5,7 @@ most one more saying how to check it.
 
 ## Unreleased
 
-- **Nearby searches now include placed hazards and projectiles when their recorded bounds reach the search area, even if their centers lie outside it.**
+- **Nearby searches now use the recorded size of placed hazards and projectiles, even when their centers lie outside the search area.** Missing or all-zero bounds count by origin only unless a primitive supplies the size.
 
 - **A SkyWright evaluation no longer searches for existing patches: a new plan has no `patch.discovery-installed`, `-fomod` or `-pool` row, the `patchfind`, `fomodprobe` and `poolprobe` programs are gone, and the evaluation's discovery block names the instance, the installers and the download folder as not searched.** Search with SkySteward's patch-discovery tools and report what they find beside the evaluation; a plan that still carries such a row accounts it unassessed. Run `evalcontrol --self-test` and `integration/housecarl/tests/test_evalcontrol_run.py`.
 - **A SkyWright evaluation no longer reads or imports author pages: a new plan has no author-advice row, and `evalcontrol import` refuses an author reading and says to read the pages with SkySteward.** An evaluation made earlier still shows the reading it credited. Run `evalcontrol --self-test`.

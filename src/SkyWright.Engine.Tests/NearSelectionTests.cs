@@ -39,7 +39,7 @@ public sealed class NearSelectionTests : IClassFixture<NearSelectionTests.World>
         public static readonly FormKey Touching = new(A, 0x800), AcrossBorder = new(A, 0x801), SixCellsAway = new(A, 0x802),
             LargeFar = new(A, 0x803), InteriorSame = new(A, 0x804), InteriorOther = new(A, 0x805), NoBounds = new(A, 0x806);
         public static readonly FormKey HazardNear = new(A, 0x807), HazardFar = new(A, 0x808), Arrow = new(A, 0x809),
-            MissingHazard = new(A, 0x80A);
+            MissingHazard = new(A, 0x80A), EmptyHazard = new(A, 0x80B), EmptyArrow = new(A, 0x80C);
         // Terrain mod.
         public static readonly FormKey LandHere = new(C, 0x800), LandNext = new(C, 0x801), NavHere = new(C, 0x802),
             Occluder = new(C, 0x803);
@@ -65,6 +65,10 @@ public sealed class NearSelectionTests : IClassFixture<NearSelectionTests.World>
                 { ObjectBounds = new ObjectBounds { First = new(-50, 0, 0), Second = new(50, 0, 0) } });
             master.Projectiles.Add(new Projectile(projectile, SkyrimRelease.SkyrimSE)
                 { ObjectBounds = new ObjectBounds { First = new(-100, 0, 0), Second = new(100, 0, 0) } });
+            var emptyHazard = new FormKey(M, 0x804);
+            var emptyProjectile = new FormKey(M, 0x805);
+            master.Hazards.Add(new Hazard(emptyHazard, SkyrimRelease.SkyrimSE) { ObjectBounds = new ObjectBounds() });
+            master.Projectiles.Add(new Projectile(emptyProjectile, SkyrimRelease.SkyrimSE) { ObjectBounds = new ObjectBounds() });
             var ws = Worldspace(Wrld);
             ws.TopCell = new Cell(Top, SkyrimRelease.SkyrimSE) { EditorID = "hcNearPersistent" };
             var c60 = ExteriorCell(C60, 6, 0);
@@ -117,6 +121,9 @@ public sealed class NearSelectionTests : IClassFixture<NearSelectionTests.World>
             AddHazard(MissingHazard, new FormKey(M, 0xFFE), 38);
             ai1.Temporary.Add(new PlacedArrow(Arrow, SkyrimRelease.SkyrimSE)
                 { Placement = new Placement { Position = new(-137, 0, 0) }, Projectile = new FormLink<IProjectileGetter>(projectile) });
+            AddHazard(EmptyHazard, emptyHazard, 38);
+            ai1.Temporary.Add(new PlacedArrow(EmptyArrow, SkyrimRelease.SkyrimSE)
+                { Placement = new Placement { Position = new(-38, 0, 0) }, Projectile = new FormLink<IProjectileGetter>(emptyProjectile) });
             FileInterior(a, ai1);
             var ai2 = new Cell(I2, SkyrimRelease.SkyrimSE) { EditorID = "hcNearI2", Flags = Cell.Flag.IsInteriorCell };
             ai2.Temporary.Add(Ref(InteriorOther, Small, new P3Float(0, 0, 0)));
@@ -295,7 +302,6 @@ public sealed class NearSelectionTests : IClassFixture<NearSelectionTests.World>
         var hit = Assert.Single(answer.Hits[candidate]);
         Assert.Equal(137 - 100 - Math.Sqrt(3 * 16 * 16), hit.Gap, 6);
         Assert.Contains("sphere", hit.Rule);
-        Assert.Contains("1 reference(s) had no bounds", answer.Note);
     }
 
     [Fact]
@@ -308,12 +314,20 @@ public sealed class NearSelectionTests : IClassFixture<NearSelectionTests.World>
     }
 
     [Fact]
-    public void UnresolvedHazardCountsByOriginOnly()
+    public void MissingAndAllZeroBoundsCountByOriginOnly()
     {
-        Assert.DoesNotContain(World.MissingHazard, Near(new[] { World.SeedInterior }, within: 10).Keys);
-        var answer = Near(new[] { World.SeedInterior }, within: 11);
-        Assert.Equal(38 - Math.Sqrt(3 * 16 * 16), Assert.Single(answer.Hits[World.MissingHazard]).Gap, 6);
-        Assert.Contains("origin only", answer.Note);
+        var outside = Near(new[] { World.SeedInterior }, within: 10);
+        var inside = Near(new[] { World.SeedInterior }, within: 11);
+        foreach (var key in new[] { World.MissingHazard, World.EmptyHazard, World.EmptyArrow })
+        {
+            Assert.DoesNotContain(key, outside.Keys);
+            Assert.Equal(38 - Math.Sqrt(3 * 16 * 16), Assert.Single(inside.Hits[key]).Gap, 6);
+        }
+        Assert.Contains("3 reference(s)", inside.Note);
+        Assert.Contains("origin only", inside.Note);
+        var reversed = Near(new[] { World.EmptyHazard }, within: 11);
+        Assert.Contains(World.SeedInterior, reversed.Keys);
+        Assert.Contains("3 reference(s)", reversed.Note);
     }
 
     // 486: "an isolated seed selects nothing, and the response says what was read".
