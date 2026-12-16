@@ -1681,5 +1681,10 @@ CASES = [
 if __name__ == "__main__":
     for name, fn in CASES:
         check(name, fn)
+    # The executable can have more cases than this wrapper names. Keep its verdict on an unfiltered run.
+    if not ONLY and SELF is not None and SELF.returncode:
+        FAILURES.append("self-test exit")
+        print(f"FAIL  {SELF.args[1]} exited {SELF.returncode}")
+        print("\n".join(line for line in SELF.stdout.splitlines() if line.startswith("FAIL")) or SELF.stderr[-500:])
     print(f"\n{len(PASSED)} passed, {len(FAILURES)} failed")
     sys.exit(1 if FAILURES else 0)
