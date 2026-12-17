@@ -45,8 +45,9 @@ namespace SkyWright.Engine;
 /// are walked is <see cref="LinkPolicy"/>. The default walks Ledge Down and holds Ledge Up, from an in-game test
 /// (2026-11-08, a commanded walker on two vanilla ledges in each direction): going up, the pathfinder took the long
 /// way round every time although the ledge was the short way; going down, it walked off the ledge edge and dropped
-/// every time, through the drop's own animation, with no warp. Enable/Disable Portal links stay held: no in-game
-/// evidence yet. Held links are recorded and counted, like doors.
+/// every time. On 2026-11-11 the Highpoint walker stopped on top and the Snowhawk track needed a second command.
+/// Keep the link as a possible descent. The portal trials also support holding Enable/Disable Portal links.
+/// Held links are recorded and counted, like doors.
 /// </summary>
 public static class NavGraph
 {
@@ -96,8 +97,8 @@ public static class NavGraph
     /// whose record carries it, so a one-way policy gives a one-way step.</summary>
     public sealed record LinkPolicy(bool LedgeUp, bool LedgeDown, bool EnableDisablePortal)
     {
-        /// <summary>What a walking actor was seen to do in game: it drops down a ledge but never climbs one; Type 3 is
-        /// held until it is tested.</summary>
+        /// <summary>Candidate paths may descend a ledge. Arrival is uncertain even on an only-exit link.
+        /// Ascents and Type 3 links stay held.</summary>
         public static readonly LinkPolicy Default = new(LedgeUp: false, LedgeDown: true, EnableDisablePortal: false);
         /// <summary>Every typed link walked: the graph as it was before 2026-11-08.</summary>
         public static readonly LinkPolicy AllLinks = new(true, true, true);
@@ -664,6 +665,17 @@ public static class NavGraph
         => i >= 0 && i + 1 < channel.Count && nodes.TryGetValue(channel[i], out var n)
            && n.LinkTypes.TryGetValue(channel[i + 1], out int t)
            && (t == (int)EdgeLinkType.LedgeDown || t == (int)EdgeLinkType.LedgeUp);
+
+    /// <summary>Read the selected channel, including ledges with no gap in plan. An ordinary detour in
+    /// a cell with ledges needs no warning.</summary>
+    public static string? LedgeNote(IReadOnlyDictionary<TriRef, Node> nodes, IReadOnlyList<TriRef> channel)
+    {
+        for (int i = 0; i + 1 < channel.Count; i++)
+            if (nodes.TryGetValue(channel[i], out var node)
+                && node.LinkTypes.TryGetValue(channel[i + 1], out int type) && type == (int)EdgeLinkType.LedgeDown)
+                return "This route uses a ledge link. An NPC may stop at the edge or partway down.";
+        return null;
+    }
 
     /// <summary>How far each interior corner of a taut path is nudged off the mesh boundary.</summary>
     public const float CornerInsetDistance = 6f;

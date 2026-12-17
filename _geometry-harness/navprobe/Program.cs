@@ -491,7 +491,7 @@ foreach (var cp in PlacementExtract.FromMod(mod))
                 routeBlocked.Add((cp.CellEditorId ?? cp.Cell.ToString(), bm.Mesh, bm.Type, r.FormKey, v64.Why));
 
             var line = facts.Line;
-            var vc = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN, cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
+            var vc = DetectorModel.RouteCut(facts);
             int ccol = vc.Verdict switch { RouteCutVerdict.Blocked => 0, RouteCutVerdict.LikelyBlocked => 1, RouteCutVerdict.Clipped => 2, RouteCutVerdict.NoLine => 3, RouteCutVerdict.None => 4, _ => 5 };
             var cC = RouteRow(cutByClass, cls); cC[ccol]++; cC[6]++;
             var cT = RouteRow(cutByType, bm.Type); cT[ccol]++; cT[6]++;

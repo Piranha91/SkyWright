@@ -10,7 +10,7 @@ CfLedgeGap (LedgeLinkFixture.GapMeshes): the same drop with the two sides 48 u a
 notch deleted from L that a path must bend round; and P, joined to L by Portal links across a 48 u gap that no actor
 crosses. Without game data (SKYWRIGHT_FIXTURE_GAME) the cases are NOT RUN, exit 3.
 
-    C2250  CfLedge, U (128,0) to L (-128,0), the 200 u drop: solved, not refused, and the leg's z span reads 0..200
+    C2250  CfLedge, U (128,0) to L (-128,0), the 200 u drop: solved, not refused, with z span 0..200 and a warning that an NPC may stop
     C2251  CfLedgeGap, U (176,-96) to L (-224,-96), the drop across the 48 u gap: solved, z 0..200, and the leg line
            says how many samples are in the air over the walked ledge link and that the longest run is 48 u
     C2252  CfLedgeGap, L (-224,-96) to P (-224,304), a Portal across a 48 u gap: still refused as leaving walkable
@@ -46,6 +46,7 @@ os.environ["PYTHONUTF8"] = "1"
 import capture_fixture_lab as LAB  # noqa: E402
 
 PROD_VP = buildlayout.program("viewprobe")
+LEDGE_NOTE = "This route uses a ledge link. An NPC may stop at the edge or partway down."
 CASES = ("C2250", "C2251", "C2252", "C2253", "C2254")
 TOP = ["--eye", "0,0,1500", "--look", "0,1,0", "--size", "64", "--msaa", "0", "--nav", "off", "--route-solve"]
 # C2253's leg lines as viewprobe printed them at fork cad3fb1d, before this change. The notch line was re-pinned on
@@ -122,16 +123,16 @@ def run_all(rig):
 
     code, out, err = solve(rig, "C2250", "CfLedge", 200, "128,0", "-128,0")
     line = leg_line(out)
-    check("C2250", code == 0 and line is not None and "route REFUSED" not in err and z_span(line) == (0, 200),
-          "the 200 u Ledge Down leg is not solved with z span 0..200",
+    check("C2250", code == 0 and line is not None and "route REFUSED" not in err and z_span(line) == (0, 200) and LEDGE_NOTE in line,
+          "expected a solved 200 u drop, z span 0..200 and a warning about the uncertain descent",
           f"exit {code}; leg {line!r}; refusal {refusal(err)[:400]!r}")
 
     code, out, err = solve(rig, "C2251", "CfLedgeGap", 200, "176,-96", "-224,-96")
     line = leg_line(out)
     m = re.search(r"(\d+) sample\(s\) in the air over a walked ledge link, longest (\d+) u", line or "")
-    check("C2251", code == 0 and line is not None and "route REFUSED" not in err and z_span(line) == (0, 200)
+    check("C2251", code == 0 and line is not None and "route REFUSED" not in err and z_span(line) == (0, 200) and LEDGE_NOTE in line
           and m is not None and int(m.group(1)) >= 1 and 47 <= int(m.group(2)) <= 49,
-          "the drop across the 48 u ledge gap is not solved with z span 0..200 and its air run named as 48 u",
+          "expected z span 0..200, a 48 u air run and the ledge warning",
           f"exit {code}; leg {line!r}; refusal {refusal(err)[:400]!r}")
 
     code, out, err = solve(rig, "C2252", "CfLedgeGap", 0, "-224,-96", "-224,304")

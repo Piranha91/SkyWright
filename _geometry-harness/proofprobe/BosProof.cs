@@ -420,7 +420,7 @@ static class BosProof
             var w = new Vector3[v.Length];
             for (int i = 0; i < w.Length; i++) w[i] = Vector3.Transform(v[i] * e.Scale, m) + t;
             var facts = RouteConnectivity.Measure(corridor, MeshColumnIndex.Build(w, idx), world, 256f, 16f, 32f, 112f, ladder);
-            return DetectorModel.RouteCut(facts.Judged, facts.Touched, facts.Line?.Found ?? false, facts.Line?.Why ?? "", facts.Line?.Cut ?? false, facts.Line?.Passage ?? float.NaN).Verdict;
+            return DetectorModel.RouteCut(facts).Verdict;
         }
 
         var off = new BosFeed(false); var offRep = new BosApplyReport(); var rep = new BosApplyReport();

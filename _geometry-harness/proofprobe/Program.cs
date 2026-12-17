@@ -3051,10 +3051,8 @@ Console.WriteLine("\nPROOF — the band on the physical floor (FloorField; Route
         RouteConnectivity.Measure(navs, BoxColumns(lo, hi), BoxOf(lo, hi), 256f, 16f, ActorBand.PhysicalStep, top, ladder, floorAt: floorAt);
     RouteFacts RouteCols(MeshColumnIndex cols, Aabb box, Func<float, float, float, float>? floorAt) =>
         RouteConnectivity.Measure(navs, cols, box, 256f, 16f, ActorBand.PhysicalStep, top, ladder, floorAt: floorAt);
-    static RouteCutVerdict Verdict(RouteFacts f) =>
-        DetectorModel.RouteCut(f.Judged, f.Touched, f.Line?.Found ?? false, f.Line?.Why ?? "", f.Line?.Cut ?? false, f.Line?.Passage ?? float.NaN, cutRise: f.Line?.CutRise ?? float.NaN, cutFloat: f.Line?.CutFloat ?? float.NaN).Verdict;
-    static string Why(RouteFacts f) =>
-        DetectorModel.RouteCut(f.Judged, f.Touched, f.Line?.Found ?? false, f.Line?.Why ?? "", f.Line?.Cut ?? false, f.Line?.Passage ?? float.NaN, cutRise: f.Line?.CutRise ?? float.NaN, cutFloat: f.Line?.CutFloat ?? float.NaN).Why;
+    static RouteCutVerdict Verdict(RouteFacts f) => DetectorModel.RouteCut(f).Verdict;
+    static string Why(RouteFacts f) => DetectorModel.RouteCut(f).Why;
     var beamLo = new Vector3(0, -20, 0); var beamHi = new Vector3(16, 148, 55);
     Check("band: the physical band above the feet is 58.4 .. 122.5 u for the 1.03 Nord (the measured 48..112 above the navmesh + 10.4)",
           MathF.Abs(ActorBand.PhysicalStep - 58.4f) < 1e-3f && MathF.Abs(top - (131.84f * 0.85f + 10.4f)) < 1e-2f, $"{ActorBand.PhysicalStep} .. {top}");

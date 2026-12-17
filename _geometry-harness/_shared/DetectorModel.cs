@@ -16,7 +16,7 @@ namespace HarnessShared;
 // The probes keep the I/O: reading plugins, building provider lists, resolving names. These
 // functions own the DECISIONS.
 
-public static class DetectorModel
+public static partial class DetectorModel
 {
     /// <summary>Transitive closure over declared masters. <paramref name="direct"/>[p] holds the
     /// indices of p's DECLARED masters, each strictly less than p (masters load first — the caller
@@ -1115,20 +1115,22 @@ public static class DetectorModel
     /// and pace, and the why names it with the measured rates.</para></summary>
     public static (RouteCutVerdict Verdict, string Why) RouteCut(bool judged, int touched, bool lineFound, string lineWhy,
                                                                   bool cut, float passage, float blockedBelow = BlockedBelow, float cutRise = float.NaN,
-                                                                  float cutFloat = float.NaN, bool cutOnStairs = false)
+                                                                  float cutFloat = float.NaN, bool cutOnStairs = false, string? ledgeNote = null)
     {
         if (!judged) return (RouteCutVerdict.Unjudgeable, "the window could not be measured");
         if (touched <= 0) return (RouteCutVerdict.None, "the object never enters an actor column over walkable ground");
         if (!lineFound) return (RouteCutVerdict.NoLine, $"on walkable ground ({touched} cells), but the window has no path line to test: {lineWhy}");
+        // No cut selects a decisive line. The first of several uncut lines can be arbitrary.
         if (!cut) return (RouteCutVerdict.Clipped, $"stands on walkable ground ({touched} cells) beside the corridor's path line, not across it");
+        string note = ledgeNote is null ? "" : ". " + ledgeNote;
         if (cutOnStairs && cutRise < PhysicalStepBandTop && float.IsFinite(cutRise) && float.IsFinite(cutFloat) && cutFloat < FloatWall)
             return (RouteCutVerdict.None, $"stairs-material contact rises {cutRise:0.###} u above the feet, below {PhysicalStepBandTop:0} u: a step");
         string band = cutFloat >= FloatWall ? FloatWallClause(cutFloat)
             + (cutOnStairs ? "; the float rule is unchanged on stairs materials (unproven in game)" : "")
             : cutOnStairs ? "" : StepBandClause(cutRise);
         if (passage < blockedBelow)
-            return (RouteCutVerdict.Blocked, $"cuts the path line at capsule width with {passage:0} u open beside it (under {blockedBelow:0} u){band}");
-        return (RouteCutVerdict.LikelyBlocked, $"cuts the path line at capsule width with {passage:0} u open beside it — the engine takes such a passage {LikelyBlockedPassageShare}{band}");
+            return (RouteCutVerdict.Blocked, $"cuts the path line at capsule width with {passage:0} u open beside it (under {blockedBelow:0} u){band}{note}");
+        return (RouteCutVerdict.LikelyBlocked, $"cuts the path line at capsule width with {passage:0} u open beside it — the engine takes such a passage {LikelyBlockedPassageShare}{band}{note}");
     }
 
     /// <summary>The route-cut rule's passage boundary: a cut that leaves less room than this beside the object is Blocked,

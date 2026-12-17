@@ -75,9 +75,7 @@ static class MaterialScaleProof
             var cols=MeshColumnIndex.Build(v.Select(p=>p+center).ToArray(),i.ToArray(),triangleMaterials:mats);
             var facts=RouteConnectivity.Measure(navs,cols,Aabb.Empty.Add(lo).Add(hi),256,16,ActorBand.PhysicalStep,130,new[]{0f,32,64,96,128},
                 floorAt: (_,_,_)=>0, isStairsMaterial: DetectorModel.IsStairsMaterial);
-            var l=facts.Line;
-            var c=DetectorModel.RouteCut(facts.Judged,facts.Touched,l?.Found??false,l?.Why??"",l?.Cut??false,l?.Passage??float.NaN,
-                cutRise:l?.CutRise??float.NaN,cutFloat:l?.CutFloat??float.NaN,cutOnStairs:l?.CutOnStairs??false);
+            var c = DetectorModel.RouteCut(facts);
             return (facts,c.Verdict,c.Why);
         }
         foreach(float rise in new[]{68f,72f,74f,75.99f,76f,80f})

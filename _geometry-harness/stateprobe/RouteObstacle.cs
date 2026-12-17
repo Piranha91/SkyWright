@@ -62,9 +62,7 @@ static class RouteObstacle
         {
             var facts = RouteConnectivity.Measure(ground, columns!, world, RouteGate.RouteMargin, RouteGate.RouteStep, ActorBand.PhysicalStep, cutTop, ladder,
                                                   graph: graph, floorAt: floorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
-            var line = facts.Line;
-            return (DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN,
-                                           cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false), line);
+            return (DetectorModel.RouteCut(facts), facts.Line);
         }
         var (vc, cutLine) = MeasureOn(ni.Index, ni.Graph.Value);
         if (gated == RouteGate.Outcome.OverCut)

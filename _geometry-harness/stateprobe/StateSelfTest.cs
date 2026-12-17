@@ -289,6 +289,23 @@ static class StateSelfTest
         PlacedRef Prim(uint id, string kind, float x, float y, float z, float ex, float ey, float ez) => new(new FormKey(ModKey.FromNameAndExtension("NavOwner.esp"), id), "PlacedObject", null,
             new Vec3(x, y, z), new Vec3(0, 0, 0), 1f, null, false, false, false, Primitive: new PlacedPrimitiveInfo(kind, new Vec3(ex, ey, ez)));
         var ladder5 = new[] { 0f, 32f, 64f, 96f, 128f };
+        // Run the oracle on a two-triangle corridor. Only the label at the central join changes.
+        var strip = new[] { Quad(0x831, -600, 3, 600, 131, 0) };
+        var ledgeCell = RouteObstacle.CutOf(strip, Array.Empty<PlacedRef>(), 138f);
+        var wall = PostSoup(45, 80, 0, 160);
+        RouteObstacle.StepResult WalkStrip() => RouteObstacle.Step(strip, Array.Empty<PlacedRef>(), 138f, null,
+            new Vec3(0, 67, 0), new Vec3(0, 0, 0), 1f, wall.Model, wall.Soup, "", "Static", ladder5, (_, _) => ledgeCell);
+        var flat = WalkStrip();
+        foreach (var node in ledgeCell.Graph.Value.Values)
+            foreach (var link in node.Links)
+                node.LinkTypes[link.To] = (int)NavGraph.EdgeLinkType.LedgeDown;
+        var drop = WalkStrip();
+        t.Check("ST-Ledge the oracle warns only on a descent and keeps the blocked verdict",
+                flat.Outcome == RouteObstacle.StepOutcome.Measured && flat.Verdict == RouteCutVerdict.Blocked
+                && drop.Outcome == flat.Outcome && drop.Verdict == flat.Verdict
+                && drop.Why == flat.Why + ". This route uses a ledge link. An NPC may stop at the edge or partway down.",
+                $"flat {flat}, descent {drop}");
+
         RouteObstacle.StepResult StepIn(IReadOnlyList<NavmeshGeometry> navs, IReadOnlyList<PlacedRef> cuts, Vec3 at, (TriangleSoup Soup, Aabb Model) o)
             => RouteObstacle.Step(navs, cuts, 138f, null, at, new Vec3(0, 0, 0), 1f, o.Model, o.Soup, "", "Static", ladder5);
         // what each measurement reads of an obstacle in a cell, for the fixtures' own figures (the oracle's settings)

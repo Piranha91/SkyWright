@@ -86,7 +86,7 @@ static class BlockNavcutRuleSelfTest
     static RouteCutVerdict Judge(NavmeshIndex index, MeshColumnIndex columns, Aabb world)
     {
         var facts = RouteConnectivity.Measure(index, columns, world, 256f, 16f, ActorBand.PhysicalStep, Top, Ladder);
-        return DetectorModel.RouteCut(facts.Judged, facts.Touched, facts.Line?.Found ?? false, facts.Line?.Why ?? "", facts.Line?.Cut ?? false, facts.Line?.Passage ?? float.NaN).Verdict;
+        return DetectorModel.RouteCut(facts).Verdict;
     }
 
     /// <summary>How many walkable (not removed) triangles of <paramref name="index"/> a solid's face enters the actor column of:
@@ -205,6 +205,28 @@ static class BlockNavcutRuleSelfTest
         t.Check("BN-C9 a box on an ordinary collision layer is no navcut box, is judged as an obstacle, and blocks the path on the cell's cut ground",
                 cellCut.Select(c => c.Key).SequenceEqual(new[] { cellRefs[0].FormKey }) && NavcutRule.Obstacle(plain, IsNavcut) && plainVerdict == RouteCutVerdict.Blocked,
                 $"cutting {string.Join(",", cellCut.Select(c => c.Key.ToString()))}; obstacle {NavcutRule.Obstacle(plain, IsNavcut)}; verdict {plainVerdict}");
+
+        // Hold the corridor and obstacle fixed. Mark just the central join in the test graph as a
+        // ledge in either traversal direction to exercise the selected line, independent of raster height.
+        var (ledgeStrip, _) = BlockRoute.CutOf(new[] { corridor }, Array.Empty<PlacedRef>(), null, Top, false);
+        var pathGraph = ledgeStrip.GraphOf(ledgeStrip.Index);
+        var ordinary = BlockRoute.Step(ledgeStrip, "Static", plainBox.Columns, plainBox.World, Ladder, ledgeStrip.GraphOf);
+        foreach (var (_, node) in pathGraph)
+            foreach (var link in node.Links)
+                if ((node.Centroid.X < 0) != (pathGraph[link.To].Centroid.X < 0))
+                    node.LinkTypes[link.To] = (int)NavGraph.EdgeLinkType.LedgeDown;
+        var descent = BlockRoute.Step(ledgeStrip, "Static", plainBox.Columns, plainBox.World, Ladder, ledgeStrip.GraphOf);
+        t.Check("An NPC may stop on a route through a ledge, with the same passage and blockage verdict",
+                ordinary.Cut is { } beforeLink && descent.Cut is { } afterLink && beforeLink.Verdict == RouteCutVerdict.Blocked
+                && beforeLink.Verdict == afterLink.Verdict && ordinary.Facts?.Line?.Passage == descent.Facts?.Line?.Passage
+                && afterLink.Why == beforeLink.Why + ". This route uses a ledge link. An NPC may stop at the edge or partway down.",
+                $"ordinary {ordinary.Cut}, descent {descent.Cut}");
+
+        // No cut means no decisive route. The order of uncut candidates must not supply a warning.
+        var uncutLine = DetectorModel.RouteCut(true, 1, true, "", false, float.NaN, ledgeNote: descent.Facts?.Line?.LedgeNote);
+        t.Check("An uncut line never assigns a descent to the object",
+                descent.Facts?.Line?.LedgeNote is not null && uncutLine.Verdict == RouteCutVerdict.Clipped
+                && uncutLine == DetectorModel.RouteCut(true, 1, true, "", false, float.NaN), uncutLine.Why);
 
         // BN-B14 (B14): only a box primitive is a navcut solid. A navcut sphere (its X the size, Y and Z zero) was read as a box
         // and became a flat slab; it is now left out and said, as is any other kind that is not a box

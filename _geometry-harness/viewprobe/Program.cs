@@ -4275,6 +4275,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     // it was meant to. Samples in the air over a ledge gap are counted, with the longest
                     // run, so a long gap is visible without a bound having to guess one.
                     float lz0 = leg.Min(q => q.Z), lz1 = leg.Max(q => q.Z);
+                    string? ledgeNote = NavGraph.LedgeNote(gnodes, channel);
                     Console.WriteLine($"      leg {li + 1}: {channel.Count} triangle(s) crossed, {corners.Count} corner(s) after the funnel"
                                     + $" — {walked:0} u to walk vs {straight:0} u straight line"
                                     + (straight > 1f ? $"  (x{walked / straight:0.00})" : "")
@@ -4282,7 +4283,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                                     + (airborne > 0 ? $", {airborne} sample(s) in the air over a walked ledge link, longest {longestAir:0} u" : "")
                                     + (taut.Reroutes > 0 ? $", re-routed round {(taut.Reroutes == 1 ? "an interior vertex" : $"{taut.Reroutes} interior vertices")}" : "")
                                     + (taut.OtherSides > 0 ? $", round the other side of {(taut.OtherSides == 1 ? "a hole" : $"{taut.OtherSides} holes")}" : "")
-                                    + (taut.Reroutes + taut.OtherSides > 0 ? $", {taut.Saved:0} u shorter" : ""));
+                                    + (taut.Reroutes + taut.OtherSides > 0 ? $", {taut.Saved:0} u shorter" : "")
+                                    + (ledgeNote is null ? "" : ". " + ledgeNote));
                     legs.Add(leg);
                 }
                 if (unreachable.Count > 0)

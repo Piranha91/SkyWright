@@ -410,7 +410,7 @@ if (mode == "arms" || mode == "cut")
             for (int i = 0; i < w.Length; i++) w[i] = Vector3.Transform(g.Soup.Vertices[i] * sc, m) + t;
             var columns = MeshColumnIndex.Build(w, g.Soup.Indices, triangleMaterials: g.Soup.TriangleMaterials);
             var fr = RouteConnectivity.Measure(navs, columns, world, 256f, 16f, ActorBand.PhysicalStep, top, ladder, graph: gnodes, keepRaster: true, floorAt: floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
-            var vc = DetectorModel.RouteCut(fr.Judged, fr.Touched, fr.Line?.Found ?? false, fr.Line?.Why ?? "", fr.Line?.Cut ?? false, fr.Line?.Passage ?? float.NaN, cutRise: fr.Line?.CutRise ?? float.NaN, cutFloat: fr.Line?.CutFloat ?? float.NaN, cutOnStairs: fr.Line?.CutOnStairs ?? false);
+            var vc = DetectorModel.RouteCut(fr);
             Console.WriteLine($"   verdict {vc.Verdict}: {vc.Why}");
             Console.WriteLine($"   facts: {Facts(fr)}; judged={fr.Judged} storeys {fr.Storeys} (storey z {fr.StoreyZ:0.#}); band {fr.BandBottom:0.#}..{fr.BandTop:0.#} u above the floor; raster step {fr.Step:0}");
             Console.WriteLine($"   collision materials: {string.Join(", ", (g.Soup.TriangleMaterials ?? new string?[] { null }).Select(x => x ?? "unknown").Distinct().OrderBy(x => x))}; cut on stairs: {fr.Line?.CutOnStairs ?? false}");
@@ -580,7 +580,7 @@ if (mode == "arms" || mode == "cut")
     }
 
     static RouteCutVerdict Verdict(RouteFacts f) =>
-        DetectorModel.RouteCut(f.Judged, f.Touched, f.Line?.Found ?? false, f.Line?.Why ?? "", f.Line?.Cut ?? false, f.Line?.Passage ?? float.NaN, cutRise: f.Line?.CutRise ?? float.NaN, cutFloat: f.Line?.CutFloat ?? float.NaN, cutOnStairs: f.Line?.CutOnStairs ?? false).Verdict;
+        DetectorModel.RouteCut(f).Verdict;
     static string Facts(RouteFacts? f) => f is null ? "-" : f.Line is { } l
         ? $"touched {f.Touched,3} {l.Status,-10} cut={(l.Cut ? "Y" : "n")} passage {(float.IsNaN(l.Passage) ? "  -" : l.Passage >= l.PassageCap ? $"≥{l.PassageCap:0}" : $"{l.Passage,3:0}")} (L {(float.IsNaN(l.PassageLeft) ? "-" : l.PassageLeft.ToString("0")),3} / R {(float.IsNaN(l.PassageRight) ? "-" : l.PassageRight.ToString("0")),3})" + (l.Status == LineStatus.JunctionLine ? $" [{l.Ends} ends, {l.PairsCut}/{l.Pairs} pairs cut]" : l.Found ? "" : $" [{l.Ends} ends: {l.Why}]")
         : $"judged={f.Judged} {f.Why}";

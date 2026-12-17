@@ -112,6 +112,10 @@ public sealed record RouteLine(
     float CutFloat,
     float CapsuleRadius, bool CutOnStairs = false)
 {
+    /// <summary>Applies only to the graph path selected by a cut. A supplied polyline has no channel to inspect.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LedgeNote { get; init; }
+
     public bool Found => Status is LineStatus.Line or LineStatus.JunctionLine or LineStatus.Supplied;
     public static RouteLine None(LineStatus status, string why, int ends, float capsuleRadius) =>
         new(status, why, ends, 0, 0, Array.Empty<Vector2>(), false, float.NaN, float.NaN, 0f, float.NaN, float.NaN, float.NaN, 0f, float.NaN, float.NaN, capsuleRadius);
@@ -532,11 +536,11 @@ public static class RouteConnectivity
         var d2Values = new SortedSet<int>();
         for (int k = 0; k < freeMask.Length; k++) if (freeMask[k] && distFree[k] > 0) d2Values.Add(Math.Min(distFree[k], far));
 
-        var candidates = new List<Vector2[]>();
+        var candidates = new List<(Vector2[] Points, string? LedgeNote)>();
         LineStatus status; string why = ""; int ends;
         if (lineOverride is { Length: >= 2 })
         {
-            candidates.Add(lineOverride); status = LineStatus.Supplied; why = "line supplied by the caller"; ends = 2;
+            candidates.Add((lineOverride, null)); status = LineStatus.Supplied; why = "line supplied by the caller"; ends = 2;
         }
         else
         {
@@ -582,7 +586,7 @@ public static class RouteConnectivity
                     if (tris[a] is not { } ta || tris[b] is not { } tb) continue;
                     var taut = NavGraph.TautPath(nodes, ta.Tri, tb.Tri, new Vector2(mids[a].X, mids[a].Y), new Vector2(mids[b].X, mids[b].Y));
                     if (taut is null) { noPath++; continue; }
-                    candidates.Add(taut.Corners.ToArray());
+                    candidates.Add((taut.Corners.ToArray(), NavGraph.LedgeNote(nodes, taut.Channel)));
                 }
             if (candidates.Count == 0)
                 return offMesh > 0 && noPath == 0
@@ -594,16 +598,16 @@ public static class RouteConnectivity
 
         // (d) sweep every candidate line; keep the worst — cut with the narrowest passage, else any uncut one.
         var freeLabels = Label(freeMask, nx, ny);
-        Vector2[]? bestPts = null; Sweep best = default; int pairsCut = 0;
-        foreach (var pts in candidates)
+        Vector2[]? bestPts = null; string? bestNote = null; Sweep best = default; int pairsCut = 0;
+        foreach (var (pts, note) in candidates)
         {
             var sw = SweepLine(pts);
             if (sw.Cut) pairsCut++;
             bool better = bestPts is null || (sw.Cut && (!best.Cut || sw.Passage < best.Passage));
-            if (better) { bestPts = pts; best = sw; }
+            if (better) { bestPts = pts; bestNote = note; best = sw; }
         }
         return new RouteLine(status, why, ends, candidates.Count, pairsCut, bestPts!, best.Cut, best.CutFrom, best.CutTo, best.Length,
-                             best.Passage, best.Left, best.Right, cap, best.CutRise, best.CutFloat, r, best.CutOnStairs);
+                             best.Passage, best.Left, best.Right, cap, best.CutRise, best.CutFloat, r, best.CutOnStairs) { LedgeNote = best.Cut ? bestNote : null };
 
         // The sweep: a disc of the capsule radius every few units along the line, inside the band over the floor the
         // raster read under that point. Samples off the raster or off the ground are skipped — the object's own cells

@@ -60,9 +60,7 @@ static class BlockRoute
         {
             var f = RouteConnectivity.Measure(ground, columns, world, RouteGate.RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder,
                                               graph: graph, floorAt: floor.Value, isStairsMaterial: DetectorModel.IsStairsMaterial);
-            var line = f.Line;
-            return (f, DetectorModel.RouteCut(f.Judged, f.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN,
-                                              cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false));
+            return (f, DetectorModel.RouteCut(f));
         }
         var (facts, cutVerdict) = MeasureOn(cut.Index, graphOf(cut.Index));
         if (gate == RouteGate.Outcome.OverCut)

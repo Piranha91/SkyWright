@@ -65,14 +65,35 @@ public sealed class NavGraphLinkTypeTests
         Assert.Equal(2, report.Components);
     }
 
-    // The default follows the in-game test (2026-11-08): a walker drops down a ledge but never climbs one.
+    // A candidate descent can stop on top or partway down. Its reverse stays held.
     [Fact]
-    public void The_default_drops_down_a_ledge_and_never_climbs_it()
+    public void The_default_allows_a_possible_descent_and_holds_the_climb()
     {
         FormKey l = K(0xA05), u = K(0xA06);
         var (nodes, _) = NavGraph.Build(Pair(l, u, up: 1, down: 2));
         Assert.Null(NavGraph.FindChannel(nodes, new(l, 0), new(u, 1)));
         Assert.Equal(new NavGraph.TriRef[] { new(u, 1), new(u, 0), new(l, 1), new(l, 0) }, NavGraph.FindChannel(nodes, new(u, 1), new(l, 0)));
+    }
+
+    [Fact]
+    public void Only_a_channel_crossing_the_ledge_carries_the_warning()
+    {
+        FormKey l = K(0xA05), u = K(0xA06);
+        var (nodes, _) = NavGraph.Build(Pair(l, u, up: 1, down: 2));
+        Assert.NotNull(NavGraph.LedgeNote(nodes, NavGraph.FindChannel(nodes, new(u, 1), new(l, 0))!));
+        Assert.Null(NavGraph.LedgeNote(nodes, NavGraph.FindChannel(nodes, new(u, 1), new(u, 0))!));
+        Assert.Null(NavGraph.LedgeNote(nodes, new[] { new NavGraph.TriRef(l, 1) }));
+    }
+
+    [Fact]
+    public void An_opt_in_climb_is_not_a_descent()
+    {
+        FormKey l = K(0xA05), u = K(0xA06);
+        var (nodes, _) = NavGraph.Build(Pair(l, u, up: 1, down: 2), NavGraph.LinkPolicy.AllLinks);
+        var climb = NavGraph.FindChannel(nodes, new(l, 0), new(u, 1))!;
+        Assert.True(NavGraph.LedgeStep(nodes, climb, 1));
+        Assert.Null(NavGraph.LedgeNote(nodes, climb));
+        Assert.NotNull(NavGraph.LedgeNote(nodes, NavGraph.FindChannel(nodes, new(u, 1), new(l, 0))!));
     }
 
     // A one-way step joins two pieces whichever triangle the count starts from (a one-way search split them when it
