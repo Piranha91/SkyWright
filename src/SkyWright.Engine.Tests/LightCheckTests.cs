@@ -234,9 +234,53 @@ public sealed class LightCheckTests
         Assert.Empty(row.OtherMods);
         Assert.DoesNotContain(" moves ", row.Summary);
         Assert.Contains("299 units apart", row.Summary);
-        Assert.Contains("The records do not show which mod moved the light or fixture", row.Summary);
+        Assert.Contains("The records do not show what changed", row.Summary);
         Assert.DoesNotContain("nothing burns", row.Summary);
         Assert.Null(row.Readings.GetValueOrDefault("moved"));
+    }
+
+    [Theory]
+    [InlineData("fixture", 64.49f, "just over 64")]
+    [InlineData("fixture", 64.50f, "65")]
+    [InlineData("light", 64.49f, "just over 64")]
+    [InlineData("light", 64.50f, "65")]
+    [InlineData(null, 64.49f, "just over 64")]
+    [InlineData(null, 64.50f, "65")]
+    public void KF4_the_merged_row_reports_the_emitter_gap_even_when_both_origins_stay_put(string? moved, float gap, string shown)
+    {
+        string candle = K(0x801, Base), room = K(0x803, Base), light = K(0x802, Sel);
+        var at = new Vector3(0, 0, 10);
+        var offset = new Vector3(gap + 1, 0, 0);
+        var touchers = new[] { Base, RestB };
+        var fixture = Candle(candle, At0);
+        var shifted = Candle(candle, offset, touchers: touchers);
+        var combined = moved switch
+        {
+            "fixture" => shifted,
+            "light" => fixture,
+            // Only the burning part shifts. A record touches the fixture but neither origin moves.
+            _ => Candle(candle, At0, touchers: touchers) with { Emitters = shifted.Emitters },
+        };
+        var d = D().Add(fixture).Add(Solid(room, At0));
+        var s = Light(S().Add(fixture).Add(Solid(room, At0)), light, at, litBy: new Dictionary<string, double> { [room] = 100 });
+        var r = R().Add(combined).Add(Solid(room, At0, on: false, touchers: touchers));
+        var c = Light(C().Add(combined).Add(Solid(room, At0, on: false, touchers: touchers)), light, moved == "light" ? at + offset : at,
+                      facing: new FacingResult(64, 0, 0, 64), lit: 0, touchers: moved == "light" ? new[] { Sel, RestB } : null);
+        var result = Eval(d, s, r, c);
+        var stranded = Assert.Single(Rows(result, LightCheck.LightNoFixture));
+        Assert.Equal(moved, stranded.Readings.GetValueOrDefault("moved"));
+        var nothing = Assert.Single(Rows(result, LightCheck.LightLightsNothing));
+        string clause = moved switch
+        {
+            "fixture" => "CandleHornTable01, which Rest Mod B moves.",
+            "light" => "CandleHornTable01 in its own setup. Rest Mod B moves the light.",
+            _ => "CandleHornTable01 in its own setup.",
+        };
+        clause += $" The light and the nearest emitting part of the fixture are {shown} units apart.";
+        if (moved is null) clause += " The records do not show what changed.";
+        Assert.Contains(clause, stranded.Summary);
+        Assert.EndsWith(clause + " With Rest Mod B installed, the light reaches no measured surface.",
+                        Assert.IsType<string>(nothing.Readings["strandedSummary"]));
     }
 
     [Fact]

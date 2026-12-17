@@ -395,7 +395,9 @@ public static class LightCheck
                             var fixMover = hostOwn is not null && Dist(hostOwn.Pos, hostC.Pos) > Moved ? ChangedBy(hostC, own) : null;
                             var lightMover = lightC is not null && Dist(lo.Pos, lc.Pos) > Moved ? ChangedBy(lightC, own) : null;
                             // DistHere measures the gap to the current emitting box, never the distance a record moved.
-                            string distance = rc.DistHere > o.HostRadius && rc.DistHere < o.HostRadius + 0.5 ? $"just over {o.HostRadius:0.##}" : $"{rc.DistHere:N0}";
+                            // Round half units up so that 64.50 cannot read as 64 on a listed row.
+                            string distance = rc.DistHere > o.HostRadius && rc.DistHere < o.HostRadius + 0.5
+                                ? $"just over {o.HostRadius:0.##}" : $"{rc.DistHere:#,##0}";
                             string gap = $"The light and the nearest emitting part of the fixture are {distance} units apart";
                             if (fixMover is not null)
                             {
@@ -410,7 +412,7 @@ public static class LightCheck
                             else
                             {
                                 other = null;
-                                clause = $"{who} sat at {fx} in its own setup. {gap}. The records do not show which mod moved the light or fixture";
+                                clause = $"{who} sat at {fx} in its own setup. {gap}. The records do not show what changed";
                             }
                         }
                         // finding 4: what was measured of the light's reach, and no more (never "it still lights the room")
