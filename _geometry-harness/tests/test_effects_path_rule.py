@@ -22,6 +22,7 @@ effects\\ folder; CfCloud holds the vanilla burning campfire. Without game data 
 
     WEB1/2  the downward support ray through a web hole reaches the bare floor, a strand still stops it
     WEB3    unreadable diffuse alpha leaves the nearest hit unresolved
+    WEB4    an alternate texture on another base sharing the same web makes both samples unresolved
 
 Exit 0: every case passed; 1: a case failed; 3: not run.
 """
@@ -46,7 +47,7 @@ os.environ["PYTHONUTF8"] = "1"
 import capture_fixture_lab as LAB  # noqa: E402
 
 PROD_VP = buildlayout.program("viewprobe")
-CASES = ("C1720", "C1721", "C1722", "C1723", "C1724", "C1725", "C1726", "C1727", "C1728", "WEB1", "WEB2", "WEB3")
+CASES = ("C1720", "C1721", "C1722", "C1723", "C1724", "C1725", "C1726", "C1727", "C1728", "WEB1", "WEB2", "WEB3", "WEB4")
 FAILS: list[str] = []
 RESULTS: list[tuple[str, str, str]] = []
 
@@ -189,7 +190,14 @@ def run_all(rig):
     # first XY (90 and 89 after material and vertex alpha) and pass at the second (184 and 186).
     gap, strand = (-57, -2, 264), (-13, 54, 264)
     _, bare, _ = probe(rig, "CfBare", [], [gap, strand])
-    _, web, _ = probe(rig, "CfWeb", [], [gap, strand])
+    swapped = [(x + 350, y, z) for x, y, z in (gap, strand)]
+    _, web, _ = probe(rig, "CfWeb", [], [gap, strand, *swapped])
+    for point in swapped:
+        hit, entry = down(web, point)
+        check("WEB4", entry and entry.get("down_alpha_unknown")
+              and hit.get("formkey") == LAB.ids("CfWeb")["walls"]["W"][1]
+              and S.support_verdict(entry, point, 200.0, ARGS)[0] == "unresolved",
+              "the swapped base inherited the NIF diffuse verdict", str((point, hit)))
     for case, point in (("WEB1", gap), ("WEB2", strand)):
         ground, bg = down(bare, point)
         hit, entry = down(web, point)

@@ -1,4 +1,4 @@
-# viewprobe — the "see what the tester will see" renderer
+﻿# viewprobe — the "see what the tester will see" renderer
 
 **Class:** LIVING. Must reflect current HEAD — update it in the same commit that changes viewprobe's
 behaviour, per `standards/HOUSECARL_DOC_HYGIENE.md` §1.
@@ -569,7 +569,7 @@ A successful save or size check alone does not establish clean pixels.
 
 All repeatable, all print to the console.
 
-For camera support, the downward `--clear-at` ray checks lit cutouts at the actual hit. It samples the mesh's diffuse texture at mip zero with bilinear filtering, shader UV transforms, wrapping, material alpha and vertex alpha. A discarded hit lets the ray continue. An unresolved alpha test on the nearest hit leaves shotplan support unresolved. This is a static mesh estimate. It does not simulate mip selection, texture swaps or runtime animation. Other directions, enclosure tests and station collision are unchanged.
+For camera support, the downward `--clear-at` ray checks lit cutouts at the actual hit. It samples the mesh's diffuse texture at mip zero with bilinear filtering, shader UV transforms, wrapping, material alpha and vertex alpha. A discarded hit lets the ray continue. An unresolved alpha test on the nearest hit leaves shotplan support unresolved. This is a static mesh estimate. When the winning base may swap that shape's textures, the query leaves support unresolved. Mip selection and runtime animation are outside this estimate. Other directions, enclosure tests and station collision are unchanged.
 
 The four point queries (`--nav-at`, `--refs-at`, `--inside-at`, `--clear-at`) are answered by the first-person pass, so
 they need `--eye` or `--eye-ref` (or a worklist shot); a run without one refuses in one sentence (exit 2) rather than

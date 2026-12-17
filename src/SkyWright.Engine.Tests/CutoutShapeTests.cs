@@ -28,6 +28,18 @@ public sealed class CutoutShapeTests
     }
 
     [Fact]
+    public void BilinearCellAndWrapUseTheTexelCentre()
+    {
+        var plane = new AlphaPlane(2, 2, [0, 255, 255, 0]);
+        var middle = Shape with { UV = [new(.5f, .5f), new(.5f, .5f), new(.5f, .5f)] };
+        Assert.False(middle.Passes(plane, 4, 5, 6, 0, 0));
+        Assert.True((middle with { Rule = Rule with { Threshold = 127 } }).Passes(plane, 4, 5, 6, 0, 0));
+        var edge = Shape with { UV = [new(-.25f, -.25f), new(0, 0), new(0, 0)] };
+        Assert.True(edge.Passes(plane, 4, 5, 6, 0, 0));
+        Assert.False((edge with { Rule = Rule with { WrapU = TextureWrap.Clamp } }).Passes(plane, 4, 5, 6, 0, 0));
+    }
+
+    [Fact]
     public void UnavailableSamplesDoNotDecide()
     {
         Assert.Null(Shape.Passes(null, 4, 5, 6, 1, 0));

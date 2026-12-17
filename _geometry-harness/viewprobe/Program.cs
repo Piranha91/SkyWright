@@ -1519,6 +1519,7 @@ ViewProbe.NavmeshLinks? navLinks = null;
 if (navVersionSpecs.Count > 0 && (navPlugin is not null || compare is not null))
 { Console.Error.WriteLine("--nav-version cannot be combined with --nav-plugin or --compare."); return 2; }
 var baseMesh = new Dictionary<FormKey, string>();
+var baseAlternates = new Dictionary<FormKey, ViewProbe.AlternateShape[]>();
 // The Base Object Swapper reader's inputs, filled once during the load-order walk below (the same pass that
 // collects meshes): the form index the ini ids resolve against, each plugin's light flag for the runtime FormID
 // table, and each winning ref's cell for the filters. The layer itself is loaded after the first walk.
@@ -1877,7 +1878,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     winNav.Clear(); navByPlugin.Clear();
     navVersionPlugins.Clear(); foreach (var plugin in cliNavVersionPlugins) navVersionPlugins.Add(plugin);
     refCellOf.Clear();
-    baseMesh.Clear(); baseIsMarker.Clear(); dragonInteractions.Clear(); baseEditorId.Clear(); baseType.Clear(); baseObnd.Clear(); baseLight.Clear(); navcutLayers.Clear();
+    baseAlternates.Clear(); baseMesh.Clear(); baseIsMarker.Clear(); dragonInteractions.Clear(); baseEditorId.Clear(); baseType.Clear(); baseObnd.Clear(); baseLight.Clear(); navcutLayers.Clear();
     ltexToTxst.Clear(); ltexEditorId.Clear(); txstDiffuse.Clear(); txstNormal.Clear();
     baseMato.Clear(); matoRec.Clear(); watrRec.Clear(); cellWater.Clear();
     wsWater = null; wsDefaultWaterHeight = float.MaxValue;
@@ -2275,7 +2276,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 }
                 // Preserve known model-less bases and winning removals; BaseModel owns the
                 // world-model choice and the header flag alone identifies editor markers.
-                ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd, baseLight, dragonInteractions);
+                ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd, baseLight,
+                    dragonInteractions, downCutouts is null ? null : baseAlternates);
                 // STAT.Material -> MATO, with STAT.MaxAngle beside it. This is the ONLY path a
                 // covering reaches the world by (Static is the only modeled record type carrying
                 // a FormLink<IMaterialObjectGetter>), so this one line is the whole wiring.
@@ -2390,6 +2392,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         foreach (var x in f.Navigation.Winners) winNav[x.Key] = x.Value;
         foreach (var x in f.Navigation.Versions) navByPlugin[x.Key] = x.Value;
         foreach (var x in navSelection.Overrides.Values) navVersionPlugins.Add(x);
+        foreach (var x in f.BaseAlternates) baseAlternates[x.Key] = x.Value;
         foreach (var x in f.BaseMeshes) baseMesh[x.Key] = x.Value;
         foreach (var x in f.MarkerBases) baseIsMarker.Add(x);
         foreach (var x in f.DragonInteractions) dragonInteractions[x.Key] = x.Value;
@@ -2448,6 +2451,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             Doors = doorWhere.ToDictionary(x => x.Key,
                 x => (x.Value.Cell, x.Value.CellEd, ViewProbe.CellWalkFacts.Copy(x.Value.Ref))),
             Navigation = navGraph,
+            BaseAlternates = new(baseAlternates),
             BaseMeshes = new(baseMesh), MarkerBases = baseIsMarker.ToHashSet(), DragonInteractions = new(dragonInteractions),
             BaseEditorIds = new(baseEditorId), BaseTypes = new(baseType), BaseLights = new(baseLight), NavcutLayers = navcutLayers.Copy(), BaseBounds = new(baseObnd),
             LtexToTxst = new(ltexToTxst), LtexEditorIds = new(ltexEditorId), TxstDiffuse = new(txstDiffuse), TxstNormal = new(txstNormal),
@@ -3767,7 +3771,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 var world = SpatialOverlap.TransformSoup(soup, r.Position, r.Rotation, r.Scale);
                 for (int k = 0; k < dirs.Length; k++)
                     if (NearestHit(o, dirs[k].D, world.Vertices, world.Indices, best[k] ?? clearReach,
-                                   k == 5 ? downCutouts?.For(bm) : null, out bool unknown) is { } h
+                                   k == 5 ? downCutouts?.For(bm, baseAlternates.GetValueOrDefault(bk)) : null, out bool unknown) is { } h
                         && (best[k] is null || h < best[k]))
                     { best[k] = h; owner[k] = r; if (k == 5) downUnknown = unknown; }
             }

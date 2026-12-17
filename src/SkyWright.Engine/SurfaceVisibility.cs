@@ -240,6 +240,35 @@ public static class SurfaceVisibility
         }
     }
 
+    // Point queries and crossing segments use the same mip-zero texel centres, wrapping,
+    // bilinear polynomial and threshold convention. A point uses just its constant term.
+    static double Texel(double uv, int size) => uv * size - 0.5;
+    static (double A, double B, double C) Bilinear(AlphaPlane plane, TextureWrap wrapU, TextureWrap wrapV,
+        int i, int j, double g0, double h0, double gw, double hw)
+    {
+        double c00 = plane.At(i, j, wrapU, wrapV) / 255.0, c10 = plane.At(i + 1, j, wrapU, wrapV) / 255.0;
+        double c01 = plane.At(i, j + 1, wrapU, wrapV) / 255.0, c11 = plane.At(i + 1, j + 1, wrapU, wrapV) / 255.0;
+        double d1 = c10 - c00, d2 = c01 - c00, d3 = c00 - c10 - c01 + c11;
+        return (c00 + d1 * g0 + d2 * h0 + d3 * g0 * h0,
+                d1 * gw + d2 * hw + d3 * (g0 * hw + gw * h0), d3 * gw * hw);
+    }
+
+    static (bool Strict, bool Inclusive) Bounds(double difference) =>
+        (difference > ZeroAlpha, difference >= -ZeroAlpha);
+
+    // A crossing can report an interval. A point must decline an unsupported comparison.
+    internal static bool? PassesAt(ShapeAlphaRule rule, AlphaPlane plane, double u, double v, double vertex)
+    {
+        double x = Texel(u, plane.Width), y = Texel(v, plane.Height);
+        if (!(x >= int.MinValue && x < int.MaxValue && y >= int.MinValue && y < int.MaxValue)) return null;
+        int i = (int)Math.Floor(x), j = (int)Math.Floor(y);
+        double alpha = Bilinear(plane, rule.WrapU, rule.WrapV, i, j, x - i, y - j, 0, 0).A;
+        double difference = rule.MaterialAlpha * alpha * vertex - rule.Threshold / 255.0;
+        if (!double.IsFinite(difference)) return null;
+        var (strict, inclusive) = Bounds(difference);
+        return rule.TestFunction switch { 4 => strict, 6 => inclusive, _ => null };
+    }
+
     // A piece's straight line in texture space, with vertex alpha linear along it and a constant material alpha.
     sealed record Segment(double U0, double V0, double U1, double V1, double Va0, double Va1, double Material, AlphaPlane Plane, TextureWrap WrapU, TextureWrap WrapV)
     {
@@ -247,7 +276,7 @@ public static class SurfaceVisibility
         public (List<(double, double)> Lo, List<(double, double)> Hi) Drawn(double threshold)
         {
             int W = Plane.Width, H = Plane.Height;
-            double x0 = U0 * W - 0.5, x1 = U1 * W - 0.5, y0 = V0 * H - 0.5, y1 = V1 * H - 0.5;
+            double x0 = Texel(U0, W), x1 = Texel(U1, W), y0 = Texel(V0, H), y1 = Texel(V1, H);
             var cuts = new List<double> { 0, 1 };
             void Grid(double a, double b)
             {
@@ -264,14 +293,9 @@ public static class SurfaceVisibility
                 if (!(sb > sa)) continue;
                 double sm = 0.5 * (sa + sb);
                 int i = (int)Math.Floor(x0 + (x1 - x0) * sm), j = (int)Math.Floor(y0 + (y1 - y0) * sm);
-                double c00 = Plane.At(i, j, WrapU, WrapV) / 255.0, c10 = Plane.At(i + 1, j, WrapU, WrapV) / 255.0;
-                double c01 = Plane.At(i, j + 1, WrapU, WrapV) / 255.0, c11 = Plane.At(i + 1, j + 1, WrapU, WrapV) / 255.0;
                 // local parameter w = s - sa
                 double g0 = x0 + (x1 - x0) * sa - i, gw = x1 - x0, h0 = y0 + (y1 - y0) * sa - j, hw = y1 - y0;
-                double d1 = c10 - c00, d2 = c01 - c00, d3 = c00 - c10 - c01 + c11;
-                double A = c00 + d1 * g0 + d2 * h0 + d3 * g0 * h0;
-                double B = d1 * gw + d2 * hw + d3 * (g0 * hw + gw * h0);
-                double C = d3 * gw * hw;
+                var (A, B, C) = Bilinear(Plane, WrapU, WrapV, i, j, g0, h0, gw, hw);
                 double V0 = Va0 + (Va1 - Va0) * sa, Vw = Va1 - Va0, m = Material;
                 double k0 = m * A * V0 - threshold, k1 = m * (A * Vw + B * V0), k2 = m * (B * Vw + C * V0), k3 = m * C * Vw;
                 double F(double w) => ((k3 * w + k2) * w + k1) * w + k0;
@@ -298,9 +322,9 @@ public static class SurfaceVisibility
                 {
                     double a = bounds[q], b = bounds[q + 1];
                     if (!(b > a)) continue;
-                    double f = F(0.5 * (a + b));
-                    if (f > ZeroAlpha) { Add(lo, sa + a, sa + b); Add(hiSet, sa + a, sa + b); }
-                    else if (f >= -ZeroAlpha) Add(hiSet, sa + a, sa + b);
+                    var (strict, inclusive) = Bounds(F(0.5 * (a + b)));
+                    if (strict) Add(lo, sa + a, sa + b);
+                    if (inclusive) Add(hiSet, sa + a, sa + b);
                 }
             }
             return (lo, hiSet);

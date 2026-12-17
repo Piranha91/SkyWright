@@ -39,7 +39,7 @@ public sealed record CutoutShape(ShapeAlphaRule Rule, int FirstVertex, IReadOnly
     /// <summary>True only for the passing side of the alpha test. An unreadable sample is unknown.</summary>
     public bool? Passes(AlphaPlane? plane, int a, int b, int c, double u, double v)
     {
-        if (plane is null || Rule.Refusal is not null || Rule.TestFunction is not (4 or 6) || UV is null) return null;
+        if (plane is null || Rule.Refusal is not null || UV is null) return null;
         a -= FirstVertex; b -= FirstVertex; c -= FirstVertex;
         int hi = Math.Max(a, Math.Max(b, c));
         if (Math.Min(a, Math.Min(b, c)) < 0 || hi >= UV.Count || (Rule.UsesVertexAlpha && hi >= (Alpha?.Count ?? 0))) return null;
@@ -47,13 +47,7 @@ public sealed record CutoutShape(ShapeAlphaRule Rule, int FirstVertex, IReadOnly
         double s = At(UV[a].X, UV[b].X, UV[c].X) * Rule.UScale + Rule.UOffset;
         double t = At(UV[a].Y, UV[b].Y, UV[c].Y) * Rule.VScale + Rule.VOffset;
         double vertex = Rule.UsesVertexAlpha ? At(Alpha![a], Alpha[b], Alpha[c]) : 1;
-        double x = s * plane.Width - .5, y = t * plane.Height - .5;
-        if (!(x >= int.MinValue && x < int.MaxValue && y >= int.MinValue && y < int.MaxValue)) return null;
-        int i = (int)Math.Floor(x), j = (int)Math.Floor(y);
-        double Row(int r) => (1 - (x - i)) * plane.At(i, r, Rule.WrapU, Rule.WrapV) + (x - i) * plane.At(i + 1, r, Rule.WrapU, Rule.WrapV);
-        double alpha = ((1 - (y - j)) * Row(j) + (y - j) * Row(j + 1)) * Rule.MaterialAlpha * vertex;
-        if (!double.IsFinite(alpha)) return null;
-        return Rule.TestFunction == 4 ? alpha > Rule.Threshold : alpha >= Rule.Threshold;
+        return SurfaceVisibility.PassesAt(Rule, plane, s, t, vertex);
     }
 }
 

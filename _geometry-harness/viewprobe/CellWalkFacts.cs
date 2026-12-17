@@ -55,6 +55,7 @@ internal sealed class CellWalkFacts
 
     internal required NavmeshSelection.OwnedGraph Navigation { get; init; }
     internal required Dictionary<FormKey, string> BaseMeshes { get; init; }
+    internal Dictionary<FormKey, AlternateShape[]> BaseAlternates { get; init; } = new();
     internal required HashSet<FormKey> MarkerBases { get; init; }
     internal required Dictionary<FormKey, string> BaseEditorIds { get; init; }
     internal required Dictionary<FormKey, string> BaseTypes { get; init; }
@@ -122,6 +123,7 @@ internal sealed class CellWalkFacts
                 y => (y.Value.Cell, y.Value.CellEd, Copy(y.Value.Ref)))),
             Doors = Doors.ToDictionary(x => x.Key, x => (x.Value.Cell, x.Value.CellEd, Copy(x.Value.Ref))),
             Navigation = nav,
+            BaseAlternates = BaseAlternates.ToDictionary(x => x.Key, x => x.Value.ToArray()),
             BaseMeshes = new(BaseMeshes), MarkerBases = MarkerBases.ToHashSet(), DragonInteractions = new(DragonInteractions),
             BaseEditorIds = new(BaseEditorIds), BaseTypes = new(BaseTypes), BaseLights = new(BaseLights), NavcutLayers = NavcutLayers.Copy(), BaseBounds = new(BaseBounds),
             LtexToTxst = new(LtexToTxst), LtexEditorIds = new(LtexEditorIds), TxstDiffuse = new(TxstDiffuse), TxstNormal = new(TxstNormal),

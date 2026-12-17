@@ -13,7 +13,8 @@ static class RenderBaseFacts
     internal static void Note(IMajorRecordGetter record, Dictionary<FormKey, string> meshes,
         HashSet<FormKey> markers, Dictionary<FormKey, string> editorIds, Dictionary<FormKey, string> types,
         Dictionary<FormKey, (Vec3 Min, Vec3 Max)> bounds, Dictionary<FormKey, string>? lights = null,
-        Dictionary<FormKey, string>? dragonInteractions = null)
+        Dictionary<FormKey, string>? dragonInteractions = null,
+        Dictionary<FormKey, AlternateShape[]>? alternates = null)
     {
         if (record is not IModeledGetter && record is not IArmorGetter)
         {
@@ -37,8 +38,15 @@ static class RenderBaseFacts
                 dragonInteractions[rec.FormKey] = SkyWright.Core.DragonLandingCatalog.Words(kind);
             else dragonInteractions.Remove(rec.FormKey);
         }
-        if (BaseModel.Of(record) is { } mesh) meshes[rec.FormKey] = mesh;
+        var model = BaseModel.WorldModelOf(record);
+        if (model is not null) meshes[rec.FormKey] = model.File.GivenPath;
         else meshes.Remove(rec.FormKey);
+        if (alternates is not null)
+        {
+            if (model?.AlternateTextures is { Count: > 0 } swaps)
+                alternates[rec.FormKey] = swaps.Select(a => new AlternateShape(a.Name ?? "", a.Index)).ToArray();
+            else alternates.Remove(rec.FormKey);
+        }
         if ((rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0) markers.Add(rec.FormKey);
         else markers.Remove(rec.FormKey);
         if (!string.IsNullOrWhiteSpace(rec.EditorID)) editorIds[rec.FormKey] = rec.EditorID;
@@ -70,11 +78,18 @@ static class RenderBaseFacts
         var meshes = new Dictionary<FormKey, string>(); var markers = new HashSet<FormKey>();
         var edids = new Dictionary<FormKey, string>(); var types = new Dictionary<FormKey, string>();
         var bounds = new Dictionary<FormKey, (Vec3 Min, Vec3 Max)>();
-        void Observe(IMajorRecordGetter r) => Note(r, meshes, markers, edids, types, bounds);
+        var swaps = new Dictionary<FormKey, AlternateShape[]>();
+        void Observe(IMajorRecordGetter r) => Note(r, meshes, markers, edids, types, bounds, alternates: swaps);
         var first = new Static(key, SkyrimRelease.SkyrimSE) { Model = new Model { File = "old.nif" },
             EditorID = "old", MajorRecordFlagsRaw = (int)EnableState.IsMarkerFlag };
         Observe(first);
         check("RB1 modeled base and marker are recorded", meshes[key] == "old.nif" && markers.Contains(key), true);
+        first.Model!.AlternateTextures = [new Mutagen.Bethesda.Skyrim.AlternateTexture { Name = "cut", Index = 2 }];
+        Observe(first);
+        check("RB10 the winning base carries a shape swap", swaps.GetValueOrDefault(key) is [{ Name: "cut", Index: 2 }], true);
+        first.Model.AlternateTextures = null;
+        Observe(first);
+        check("RB11 a later record can clear a swap on the same mesh", swaps.ContainsKey(key), false);
         var cleared = new Static(key, SkyrimRelease.SkyrimSE); Observe(cleared);
         check("RB2 cleared winning model cannot inherit an older mesh", meshes.ContainsKey(key), false);
         check("RB3 a cleared marker flag and editor id replace old values", markers.Contains(key) || edids.ContainsKey(key), false);

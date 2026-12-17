@@ -302,6 +302,15 @@ public static class CaptureFixture
             Model = new Model { File = @"DLC02\Effects\DLC2ExpSpiderSnotKitWall01.nif" },
             ObjectBounds = new ObjectBounds { First = new P3Int16(-142, -136, -4), Second = new P3Int16(141, 195, 5) } });
         web.Temporary.Add(Ref(Web.Walls[0], K(0x974), 0, 0, 200));
+        // Same mesh, different base. The NIF diffuse cannot answer the swapped shape's test.
+        var replacement = new TextureSet(K(0x976), Rel) { EditorID = "CfWebReplacement", Diffuse = @"textures\dungeons\imperial\ImpDirt01.dds" };
+        m.TextureSets.Add(replacement);
+        var alternate = new Mutagen.Bethesda.Skyrim.AlternateTexture
+            { Name = "shine02", Index = 0, NewTexture = new FormLink<ITextureSetGetter>(replacement.FormKey) };
+        m.Statics.Add(new Static(K(0x975), Rel) { EditorID = "CfWebSwap",
+            Model = new Model { File = @"DLC02\Effects\DLC2ExpSpiderSnotKitWall01.nif", AlternateTextures = [alternate] },
+            ObjectBounds = new ObjectBounds { First = new P3Int16(-142, -136, -4), Second = new P3Int16(141, 195, 5) } });
+        web.Temporary.Add(Ref(Web.Walls[1], K(0x975), 350, 0, 200));
         var fxMissing = NewCell(FxMissing, true);
         fxMissing.Temporary.Add(Ref(FxMissing.Walls[0], MissingFxBase, 0, 0, 0));
         fxMissing.Temporary.Add(Ref(FxMissing.Walls[1], EmptyFxBase, 0, 0, 0));
