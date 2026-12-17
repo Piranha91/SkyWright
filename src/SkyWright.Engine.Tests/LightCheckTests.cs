@@ -108,7 +108,57 @@ public sealed class LightCheckTests
         Assert.Equal(new LightCheckMod("Selected Mod", Sel), row.SubjectMod);
         Assert.Equal(new LightCheckMod("Rest Mod B", RestB), Assert.Single(row.OtherMods));
         Assert.Contains("Rest Mod B removes", row.Summary);
+        Assert.DoesNotContain("nothing burns", row.Summary);
         Assert.Equal(At0, row.FixtureAt);   // the view marks where the removed candle stood
+    }
+
+    [Fact]
+    public void Disabled_fixture_has_no_current_distance_or_claim_about_visible_flames()
+    {
+        string candle = K(0x801, Base), light = K(0x802, Sel);
+        var disabled = Candle(candle, At0, on: false, touchers: new[] { Base, RestB });
+        var row = Assert.Single(Rows(Eval(D().Add(Candle(candle, At0)), Light(S().Add(Candle(candle, At0)), light, Above),
+            R().Add(disabled), Light(C().Add(disabled), light, Above)), LightCheck.LightNoFixture));
+        Assert.Equal("listed", row.Verdict);
+        Assert.Equal(RestB, Assert.Single(row.OtherMods).Plugin);
+        Assert.Null(row.Readings["distanceCombined"]);
+        Assert.Contains("Rest Mod B disables", row.Summary);
+        Assert.DoesNotContain("units", row.Summary);
+        Assert.DoesNotContain("nothing burns", row.Summary);
+    }
+
+    [Theory]
+    [InlineData(63.99f, false)]
+    [InlineData(64f, false)]
+    [InlineData(64.01f, true)]
+    [InlineData(70f, true)]
+    [InlineData(102f, true)]
+    [InlineData(299.99f, true)]
+    [InlineData(300f, true)]
+    [InlineData(300.01f, true)]
+    public void Host_radius_includes_the_boundary_and_uses_the_emitting_box(float gap, bool listed)
+    {
+        string candle = K(0x801, Base), light = K(0x802, Sel);
+        // The emitter spans x = centre ± 1. The light is level with its centre.
+        var at = new Vector3(0, 0, 10);
+        var moved = Candle(candle, new Vector3(gap + 1, 0, 0), touchers: new[] { Base, RestB });
+        var own = Light(S().Add(Candle(candle, At0)), light, at);
+        var combined = Light(C().Add(moved), light, at);
+        var rows = Rows(Eval(D().Add(Candle(candle, At0)), own, R().Add(moved), combined), LightCheck.LightNoFixture);
+        Assert.Equal(listed ? 1 : 0, rows.Count);
+        var distance = Assert.IsType<double>(LightCheck.Stranded(light, own, combined).DistHere);
+        Assert.Equal(gap, distance, 4);
+        Assert.False(LightCheck.Stranded(light, own, combined, new LightCheckOptions(distance)).Positive);
+        Assert.True(LightCheck.Stranded(light, own, combined, new LightCheckOptions(distance - .001)).Positive);
+        if (listed)
+        {
+            var row = Assert.Single(rows);
+            Assert.Equal("listed", row.Verdict);
+            Assert.Equal("fixture", row.Readings["moved"]);
+            Assert.DoesNotContain("nothing burns", row.Summary);
+            Assert.Contains("units apart", row.Summary);
+            if (gap < 64.5f) Assert.Contains("just over 64 units apart", row.Summary);
+        }
     }
 
     [Fact]
@@ -142,6 +192,9 @@ public sealed class LightCheckTests
         Assert.DoesNotContain("another mod", row.Summary);
         Assert.DoesNotContain("moves the light", row.Summary);
         Assert.Equal("fixture", row.Readings.GetValueOrDefault("moved"));
+        Assert.Contains("The light and the nearest emitting part of the fixture are 299 units apart.", row.Summary);
+        Assert.DoesNotContain("nothing burns", row.Summary);
+        Assert.DoesNotContain("units away", Assert.IsType<string>(row.Readings["fixtureClause"]));
     }
 
     [Fact]
@@ -161,6 +214,9 @@ public sealed class LightCheckTests
         Assert.DoesNotContain("another mod", row.Summary);
         Assert.DoesNotContain("which Rest Mod B moves", row.Summary);
         Assert.Equal("light", row.Readings.GetValueOrDefault("moved"));
+        Assert.Contains("The light and the nearest emitting part of the fixture are 299 units apart.", row.Summary);
+        Assert.DoesNotContain("nothing burns", row.Summary);
+        Assert.DoesNotContain("units away", Assert.IsType<string>(row.Readings["fixtureClause"]));
         Assert.Null(row.FixtureAt);   // the candle still stands where it did: no marker for a gone fixture
     }
 
@@ -178,6 +234,8 @@ public sealed class LightCheckTests
         Assert.Empty(row.OtherMods);
         Assert.DoesNotContain(" moves ", row.Summary);
         Assert.Contains("299 units apart", row.Summary);
+        Assert.Contains("The records do not show which mod moved the light or fixture", row.Summary);
+        Assert.DoesNotContain("nothing burns", row.Summary);
         Assert.Null(row.Readings.GetValueOrDefault("moved"));
     }
 

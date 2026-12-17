@@ -382,12 +382,11 @@ public static class LightCheck
                         // reference the other side's record changed (the fixture's, else the light's); with no such record it names no mover
                         LightCheckMod? other;
                         string? moved = null;
-                        string listed, clause;
+                        string clause;
                         if (hostC is null || !hostC.On)
                         {
                             other = ModOrNull(ChangedBy(hostC, own));
                             string what = hostC is null || hostC.Deleted ? "removes" : "disables";
-                            listed = $"{who} sits at {fx}, which {Name(other)} {what}; the light now glows where nothing burns.";
                             clause = $"{who} sat at {fx}, which {Name(other)} {what}";
                         }
                         else
@@ -395,29 +394,30 @@ public static class LightCheck
                             var lightC = c.Refs.GetValueOrDefault(k);
                             var fixMover = hostOwn is not null && Dist(hostOwn.Pos, hostC.Pos) > Moved ? ChangedBy(hostC, own) : null;
                             var lightMover = lightC is not null && Dist(lo.Pos, lc.Pos) > Moved ? ChangedBy(lightC, own) : null;
+                            // DistHere measures the gap to the current emitting box, never the distance a record moved.
+                            string distance = rc.DistHere > o.HostRadius && rc.DistHere < o.HostRadius + 0.5 ? $"just over {o.HostRadius:0.##}" : $"{rc.DistHere:N0}";
+                            string gap = $"The light and the nearest emitting part of the fixture are {distance} units apart";
                             if (fixMover is not null)
                             {
                                 other = Mod(fixMover); moved = "fixture";
-                                listed = $"{who} sits at {fx}, which {other.Mod} moves {rc.DistHere:N0} units away; the light now glows where nothing burns.";
-                                clause = $"{who} sat at {fx}, which {other.Mod} moves {rc.DistHere:N0} units away";
+                                clause = $"{who} sat at {fx}, which {other.Mod} moves. {gap}";
                             }
                             else if (lightMover is not null)
                             {
                                 other = Mod(lightMover); moved = "light";
-                                listed = $"{who} sits at {fx} in its own setup, and {other.Mod} moves the light {rc.DistHere:N0} units away from it; the light now glows where nothing burns.";
-                                clause = $"{who} sat at {fx} in its own setup, and {other.Mod} moves the light {rc.DistHere:N0} units away from it";
+                                clause = $"{who} sat at {fx} in its own setup. {other.Mod} moves the light. {gap}";
                             }
                             else
                             {
                                 other = null;
-                                listed = $"{who} sits at {fx} in its own setup, but with both sides installed the two stand {rc.DistHere:N0} units apart and no record of either says why; the light now glows where nothing burns.";
-                                clause = $"{who} sat at {fx} in its own setup, and with both sides installed the two stand {rc.DistHere:N0} units apart";
+                                clause = $"{who} sat at {fx} in its own setup. {gap}. The records do not show which mod moved the light or fixture";
                             }
                         }
                         // finding 4: what was measured of the light's reach, and no more (never "it still lights the room")
+                        string listed = clause + ".";
                         int? lhits = lc.Facing is { } lf ? lf.Front + lf.Back : null;
                         if (lhits is int nh)
-                            listed = listed.TrimEnd('.') + $"; {nh} of {lc.Facing!.Rays} checks from the light hit a surface" + (nh < MinFacingHits ? "; it reaches very little." : ".");
+                            listed += $" {nh} of {lc.Facing!.Rays} checks from the light hit a surface" + (nh < MinFacingHits ? "; it reaches very little." : ".");
                         string summary = att == NotJudged
                             ? refusal ?? (rc.Unknown.Count > 0
                                 ? $"Not judged: a model within {o.HostRadius:0} units of {who} could not be read ({string.Join(", ", rc.Unknown)}), so whether it sits at a fixture is unknown; check that the mesh is installed and readable."
