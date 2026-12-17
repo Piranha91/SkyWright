@@ -9,12 +9,15 @@ static class RenderRoleTests
     public static void Run(ProbeSelfTest t, F.Written order)
     {
         // Same contact bodies in both runs. Only the path of the arriving cup changes.
-        (int Scope, int Pairs, int Contacts) Flip(string mesh, bool missing = false)
+        (int Scope, int Pairs, int Contacts, int Effects) Flip(string mesh, bool missing = false, bool excluded = false, bool collision = false)
         {
             var box = new Aabb(new(-72, -72, -72), new(72, 72, 72), false);
             var body = ContactIndex.BoxSoup(box);
-            var c = new ContactIndex(b => missing && b == F.Cup ? null :
-                new RefGeometry(box, body, body, 'r', 'r', false, [], false));
+            var plainBody = new RefGeometry(box, body, body, 'r', 'r', false, [], false);
+            var cup = missing ? null : !excluded ? plainBody : collision
+                ? new RefGeometry(box, body, body, 'c', 'c', true, [], false) { HasRenderSurface = false }
+                : new RefGeometry(Aabb.Empty, TriangleSoup.Empty, TriangleSoup.Empty, '-', '-', false, [], false) { HasRenderSurface = false };
+            var c = new ContactIndex(b => b == F.Cup ? cup : plainBody);
             for (int i = 0; i < order.Order.Count; i++)
             {
                 using var mod = SkyrimMod.CreateFromBinaryOverlay(order.Order[i], SkyrimRelease.SkyrimSE);
@@ -32,13 +35,34 @@ static class RenderRoleTests
                 return tally;
             }
             var normal = Measure(false);
-            return (normal.StateOverlapUnmeasured, Measure(true).PairsTested, normal.DepsArriving);
+            if (excluded || missing)
+            {
+                var trace = new ProbeTraceCollector([F.S1, F.C1]);
+                c.Trace = trace;
+                var skips = new ContactSkips();
+                c.DependentSnaps(skips);
+                // The slab's old mesh in the reshaped-host pass is the test cup's mesh.
+                c.ReshapedHost(F.S1, F.Cup, order.Order.Count, order.Order.Select(_ => new HashSet<int>()).ToArray(), skips);
+                bool Event(bool host, string outcome, string rule) => trace.For(host ? F.S1 : F.C1)
+                    .Any(e => e.Role == (host ? TraceRole.MovedHost : TraceRole.Dependent) && e.Outcome == outcome && e.Rule == rule);
+                bool Expected(bool host) => missing ? Event(host, TraceOutcome.Unjudgeable, "NoGeometry")
+                    : collision ? Event(host, TraceOutcome.Entered, host ? "Reshaped" : "Hashed")
+                    : Event(host, TraceOutcome.SetAside, "NoEligibleSurface");
+                t.Check($"FX8 contact host and dependent trace on {mesh}", Expected(true) && Expected(false),
+                    string.Join(", ", trace.Events.Select(e => $"{e.Role} {e.Outcome}/{e.Rule}")));
+            }
+            return (normal.StateOverlapUnmeasured, Measure(true).PairsTested, normal.DepsArriving, normal.EffectVolume);
         }
         var plain = Flip(@"st\cup.nif");
         var fx = Flip(@"DLC01\Effects\cup.nif");
         t.Check("FX1 a render dependent has the same state scope under Effects", plain.Scope == 2 && plain.Pairs == 1 && fx == plain && fx.Contacts == 1, $"plain {plain}, effects {fx}");
         var missing = Flip("effects/missing.nif", true);
         t.Check("FX2 unreadable changed effects stay unmeasured", missing.Scope == plain.Scope && missing.Contacts == 0, $"{missing}");
+
+        var empty = Flip("st/hidden.nif", excluded: true);
+        t.Check("FX9 decoded exclusion leaves overlap scope and counts as an effect", empty == (1, 0, 0, 1), $"{empty}");
+        var hiddenSolid = Flip("st/hidden-solid.nif", excluded: true, collision: true);
+        t.Check("FX10 hidden collision keeps the contact role outside overlap scope", hiddenSolid == (1, 0, 1, 0), $"{hiddenSolid}");
 
         NifShapeGeometry shape = new("lit", "BSTriShape", 3, 1, Aabb.Empty, null, true, TrianglesRead: true);
         var excluded = new[] { shape with { Hidden = true, NoShader = true }, shape with { Effect = true }, shape with { Refraction = true } };

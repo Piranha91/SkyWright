@@ -14,7 +14,8 @@ static class ContactCredit
     /// v2 (2026-10-24): a light whose base record has no model is no dependent (ContactIndex.IsBodiless).
     /// v3 (2026-10-25): nor is an activator or a door whose base record has no model, and such a door is no host (station AD).
     /// v4: exclude hidden, effect and refractive shapes from the labelled render fallback.
-    public const string SweepPolicyVersion = "placement_contact_v4";
+    /// v5: report decoded exclusions separately from unjudgeable geometry in coverage.
+    public const string SweepPolicyVersion = "placement_contact_v5";
 
     public static string SweepPolicy(float eps, float reach, bool radius, bool bos, bool allRows, IEnumerable<string> forceEnable)
     {
@@ -27,7 +28,8 @@ static class ContactCredit
 
     /// <summary>The rule the --terrain emit was measured under (task 2026-10-21-contactprobe-terrain-empty-space-policy). Its own
     /// version, so conflictdiff never compares a terrain emit with a sweep or empty-space one.</summary>
-    public const string TerrainPolicyVersion = "terrain_support_v1";
+    /// v2: terrain uses the shape-filtered dependent body and its bottom.
+    public const string TerrainPolicyVersion = "terrain_support_v2";
 
     public static string TerrainPolicy(float eps, float floatThreshold, float burialThreshold, float burialShare, int sample, bool absolute,
                                        float supportReach, bool radius, bool bos, IEnumerable<string> forceEnable)
@@ -39,7 +41,8 @@ static class ContactCredit
     /// gate's stated parameters.</summary>
     /// v2 (2026-10-24): a light whose base record has no model is no fixture and no member of an assembly (ContactIndex.IsBodiless).
     /// v3 (2026-10-25): nor is an activator or a door whose base record has no model (station AD).
-    public const string EmptySpacePolicyVersion = "empty_space_v3";
+    /// v4: assembly membership and geometry include only eligible render fallback shapes.
+    public const string EmptySpacePolicyVersion = "empty_space_v4";
 
     public static string EmptySpacePolicy(float eps, float reach, float minAnchorDim, int maxMembers, float anchorReport, bool radius, bool bos,
                                           IEnumerable<string> forceEnable)

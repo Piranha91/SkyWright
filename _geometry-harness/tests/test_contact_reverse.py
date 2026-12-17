@@ -147,7 +147,7 @@ def same_as_full_reverse(scope):
         assert f.get("Predicates"), "the fixture's reverse re-measured no --base row: the case proves nothing"
         assert f.get("Conflicts"), "the fixture's baseline has no row: the case proves nothing"
         # the sweep policy's version (v3 since 2026-10-25: activators and doors with no model are no dependent, no host)
-        assert f.get("MeasurementPolicy", "").startswith("placement_contact_v4|"), f"no sweep policy recorded: {f.get('MeasurementPolicy')}"
+        assert f.get("MeasurementPolicy", "").startswith("placement_contact_v5|"), f"no sweep policy recorded: {f.get('MeasurementPolicy')}"
     return t
 
 
@@ -211,8 +211,8 @@ def diff_gate_policy():
     cd = exe(PROBES, "conflictdiff")
     b, c, full, fast, pop = L.runs[("whole", "paths")]
     same = run([cd, b, c])
-    assert same.returncode == 0 and "measurement policy: placement_contact_v4|" in same.stdout, f"equal policies: exit {same.returncode}: {same.stdout[-400:]}"
-    for name, mutate in (("other", lambda d: d.__setitem__("MeasurementPolicy", "placement_contact_v0|eps 4")),
+    assert same.returncode == 0 and "measurement policy: placement_contact_v5|" in same.stdout, f"equal policies: exit {same.returncode}: {same.stdout[-400:]}"
+    for name, mutate in (("other", lambda d: d.__setitem__("MeasurementPolicy", d["MeasurementPolicy"].replace("placement_contact_v5|", "placement_contact_v4|"))),
                          ("missing", lambda d: d.pop("MeasurementPolicy"))):
         doc = load(c); mutate(doc)
         bad = L.tmp / f"diff-{name}.json"
@@ -223,9 +223,9 @@ def diff_gate_policy():
 
 TERRAIN_FLAGS = ["--terrain", "--float-threshold", "8", "--burial-threshold", "8", "--burial-share", "0.5"]
 MODE_POLICY = {
-    "terrain": "terrain_support_v1|eps 4|float 8|burial 8|burial-share 0.5|sample 1|absolute off|support-reach 256|radius on|bos on|force-enable none",
-    # v3 since 2026-10-25: activators and doors with no model are no fixture and no assembly member (station AD)
-    "empty-space": "empty_space_v3|eps 4|reach 128|min-anchor 64|max-members 256|anchor-report 512|radius on|bos on|force-enable none",
+    "terrain": "terrain_support_v2|eps 4|float 8|burial 8|burial-share 0.5|sample 1|absolute off|support-reach 256|radius on|bos on|force-enable none",
+    # Both modes now exclude hidden, effect and refractive shapes from fallback geometry.
+    "empty-space": "empty_space_v4|eps 4|reach 128|min-anchor 64|max-members 256|anchor-report 512|radius on|bos on|force-enable none",
 }
 # a real run under one changed option per mode, and the words its policy then carries
 MODE_OTHER = {"terrain": (["--float-threshold", "16"], "|float 16|"), "empty-space": (["--eps", "6"], "|eps 6|")}
@@ -269,6 +269,13 @@ def mode_diff_gate(mode):
         # another rule measured for real (one option changed), and an emit written before the policy existed
         r = run([cd, mode_emit(mode, "with", MODE_OTHER[mode][0]), b])
         assert r.returncode == 3 and refusal in r.stdout, f"other option: exit {r.returncode}: {r.stdout[-500:]}"
+        previous = {"terrain": "terrain_support_v1", "empty-space": "empty_space_v3"}[mode]
+        old = load(b)
+        old["MeasurementPolicy"] = old["MeasurementPolicy"].replace(version, previous)
+        prior = L.tmp / f"{mode}-previous.json"
+        prior.write_text(json.dumps(old), encoding="utf-8")
+        r = run([cd, a, prior])
+        assert r.returncode == 3 and refusal in r.stdout, f"prior policy: exit {r.returncode}: {r.stdout[-500:]}"
         doc = load(b); doc.pop("MeasurementPolicy")
         bad = L.tmp / f"{mode}-no-policy.json"
         bad.write_text(json.dumps(doc, indent=1), encoding="utf-8")

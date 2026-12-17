@@ -1131,7 +1131,7 @@ Console.WriteLine($"   hosts (physical, furniture-scale or larger, whose last pl
 foreach (var ch in Enum.GetValues<HostChange>())
     Console.WriteLine($"      {ch,-10} {hosts.Count(h => h.Change == ch),8:N0}   by mover class: " + string.Join(", ", new[] { "Bethesda", "USSEP", "mod" }.Select(c => $"{c} {hosts.Count(h => h.Change == ch && ClassOf(h.Mover) == c):N0}"))
                     + (ch == HostChange.Removed ? $"   (of which through an enable parent a later plugin disabled — R1: {hosts.Count(h => h.RemovedViaParent):N0})" : ""));
-Console.WriteLine($"      set aside (rule 6): {skips.HostNoGeometry:N0} without geometry, {skips.HostNoCollision:N0} without solid collision (nothing rests on them in the engine either), {skips.HostVolume:N0} volume-scale, {skips.HostTooSmall:N0} under {cidx.MinHostDim:0}u (clutter that moved — a dependent, not a host)");
+Console.WriteLine($"      unjudgeable geometry: {skips.HostNoGeometry:N0}. Set aside (rule 6): {skips.HostNoEligibleSurface:N0} without an eligible surface, {skips.HostNoCollision:N0} without solid collision (nothing rests on them in the engine either), {skips.HostVolume:N0} volume-scale, {skips.HostTooSmall:N0} under {cidx.MinHostDim:0}u (clutter that moved — a dependent, not a host)");
 Console.WriteLine($"      runtime state (R1): {skips.HostRuntimeDisabled:N0} hosts disabled at runtime in the arm without their mover (never there to hold anything), {skips.HostEnableUnresolved:N0} whose enable chain the order cannot follow");
 Console.WriteLine($"   top movers: " + string.Join(", ", hosts.GroupBy(h => h.Mover).OrderByDescending(g => g.Count()).Take(10).Select(g => $"{PluginName(g.Key)} {g.Count():N0}")));
 {
@@ -1165,7 +1165,7 @@ if (population is not null && Environment.GetEnvironmentVariable("WB_CONTACT_DOM
     Console.WriteLine($"   contact dependencies: {contactDomain.Queries:N0} actual-body queries, {contactDomain.Dependents.Count:N0} affected dependents; "
         + $"{contactDomain.WholeSpaces.Count:N0} whole spaces retained for uncertain or oversized bounds/assets (whole order: {contactDomain.WholeOrder})");
 }
-Console.WriteLine($"   dependents hashed: {depHash.Count:N0} undeleted snaps of clutter- and furniture-scale physical refs — the arm decides which exist at runtime ({skips.DepNoGeometry:N0} winning refs without geometry, {skips.DepVolume:N0} over {cidx.MaxDependentDim:0}u set aside)");
+Console.WriteLine($"   dependents hashed: {depHash.Count:N0} undeleted snaps of clutter- and furniture-scale physical refs — the arm decides which exist at runtime ({skips.DepNoGeometry:N0} winning refs with unjudgeable geometry, {skips.DepNoEligibleSurface:N0} without an eligible surface, {skips.DepVolume:N0} over {cidx.MaxDependentDim:0}u set aside)");
 // The refs left out as no body (ContactIndex.IsBodiless), by type: no coverage key, so they are counted here (station AD).
 Console.WriteLine($"   no body, not judged: dependents {skips.DepBodilessLight:N0} lights, {skips.DepBodilessActivator:N0} activators, {skips.DepBodilessDoor:N0} doors with no model; moved hosts {skips.HostBodilessLight:N0} lights, {skips.HostBodilessActivator:N0} activators, {skips.HostBodilessDoor:N0} doors with no model");
 Console.WriteLine($"   winner arm: {winHash.Count:N0} physical refs placed, undeleted and enabled at runtime under the winner, any size (R3); left out: {skips.WinnerRuntimeDisabled:N0} disabled at runtime (R1), {skips.WinnerEnableUnresolved:N0} with an unresolved chain  ({sw.Elapsed.TotalSeconds:0.0}s)");
@@ -1180,8 +1180,8 @@ List<CoverageLine> PreLoopLines() => new()
     // A host whose mesh could not be read at all stays unjudgeable.
     new("moved hosts", hosts.Count,
         new Dictionary<string, long> { ["NoGeometry"] = skips.HostNoGeometry, ["EnableChainUnresolved"] = skips.HostEnableUnresolved },
-        new Dictionary<string, long> { ["NoSolidCollision"] = skips.HostNoCollision, ["VolumeScale"] = skips.HostVolume, ["TooSmallToHost"] = skips.HostTooSmall, ["RuntimeDisabledInArm"] = skips.HostRuntimeDisabled }),
-    new("dependent snaps hashed", depHash.Count, new Dictionary<string, long> { ["NoGeometry"] = skips.DepNoGeometry }, new Dictionary<string, long> { ["OverDependentSize"] = skips.DepVolume }),
+        new Dictionary<string, long> { ["NoEligibleSurface"] = skips.HostNoEligibleSurface, ["NoSolidCollision"] = skips.HostNoCollision, ["VolumeScale"] = skips.HostVolume, ["TooSmallToHost"] = skips.HostTooSmall, ["RuntimeDisabledInArm"] = skips.HostRuntimeDisabled }),
+    new("dependent snaps hashed", depHash.Count, new Dictionary<string, long> { ["NoGeometry"] = skips.DepNoGeometry }, new Dictionary<string, long> { ["NoEligibleSurface"] = skips.DepNoEligibleSurface, ["OverDependentSize"] = skips.DepVolume }),
     new("winner-arm physical refs", winHash.Count, new Dictionary<string, long> { ["EnableChainUnresolved"] = skips.WinnerEnableUnresolved }, new Dictionary<string, long> { ["RuntimeDisabled"] = skips.WinnerRuntimeDisabled }),
 };
 
@@ -1770,7 +1770,7 @@ if (emitPath is not null)
     };
     foreach (var (k, v) in meshUnjudged) meshUnj[k] = v;
     coverage.Add(new("mesh responsibility", meshHosts + meshDeps, meshUnj.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value),
-        new Dictionary<string, long> { ["HostNoSolidCollision"] = meshSkips.HostNoCollision, ["HostVolumeScale"] = meshSkips.HostVolume,
+        new Dictionary<string, long> { ["HostNoEligibleSurface"] = meshSkips.HostNoEligibleSurface, ["HostNoSolidCollision"] = meshSkips.HostNoCollision, ["HostVolumeScale"] = meshSkips.HostVolume,
                                        ["HostTooSmall"] = meshSkips.HostTooSmall, ["HostRuntimeDisabled"] = meshSkips.HostRuntimeDisabled,
                                        ["MeshEqualsReplaced"] = meshOwners.Answered.Count(x => x.Shape == MeshShape.EqualBytes),
                                        ["NewMeshNoFallback"] = meshOwners.Answered.Count(x => x.Shape == MeshShape.NoFallback),

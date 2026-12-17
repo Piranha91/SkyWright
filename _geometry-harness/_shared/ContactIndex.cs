@@ -71,8 +71,11 @@ public sealed record GeomSummary(Aabb Box, char HostSrc, char DepSrc, bool HostU
     public bool HasGeometry => !Box.IsEmpty && (HostSrc != '-' || DepSrc != '-');
     public bool CanHost => HasGeometry && HostUsable && HostTriangles > 0;
     public bool CanDepend => HasGeometry && DepTriangles > 0;
+    // Keep the decoded exclusion even after the soup cache has evicted the mesh.
+    public bool NoEligibleSurface { get; init; }
     public static GeomSummary Of(RefGeometry g) => new(g.Box, g.HostSrc, g.DepSrc, g.HostUsable, g.HostSoup.TriangleCount, g.DepSoup.TriangleCount,
-                                                       g.HostRadiusMax, g.DepRadiusMax, g.SolidBodies, g.PhantomOnly);
+                                                       g.HostRadiusMax, g.DepRadiusMax, g.SolidBodies, g.PhantomOnly)
+        { NoEligibleSurface = !g.HasGeometry && g.HasRenderSurface == false };
 }
 
 /// <summary>Why a host's placement changed under its last plugin: moved within its space, relocated to another, or
@@ -247,6 +250,7 @@ public sealed record ContactRow(MovedHost Host, FormKey Dependent, Snap DepAutho
 public sealed class ContactSkips
 {
     public long HostNoGeometry, HostNoCollision, HostVolume, HostTooSmall, DepNoGeometry, DepVolume, DepIntroducedByMover, DepAbsentInArm, DepOtherSpace, BoxesApart;
+    public long HostNoEligibleSurface, DepNoEligibleSurface;
     public long HostRuntimeDisabled, HostEnableUnresolved, DepEnableUnresolved, WinnerRuntimeDisabled, WinnerEnableUnresolved;
     /// <summary>Moved hosts and last dependent snaps left out because their base has no body (ContactIndex.IsBodiless), by the
     /// base's type: no coverage key (as for lights), counted for the console so they leave NoGeometry visibly.</summary>
@@ -1299,7 +1303,20 @@ public sealed class ContactIndex
         if (!armEn.Resolved) { skips.HostEnableUnresolved++; if (tw) Te(key, MH, TraceOutcome.Unjudgeable, "EnableChainUnresolved"); return null; }
         if (!armEn.Enabled) { skips.HostRuntimeDisabled++; if (tw) Te(key, MH, TraceOutcome.SetAside, "RuntimeDisabledInArm"); return null; }   // it did not exist before either
         var box = WorldBox(prevBase, prev);
-        if (box.IsEmpty) { skips.HostNoGeometry++; if (tw) Te(key, MH, TraceOutcome.Unjudgeable, "NoGeometry"); return null; }
+        if (box.IsEmpty)
+        {
+            if (Summary(prevBase) is { NoEligibleSurface: true })
+            {
+                skips.HostNoEligibleSurface++;
+                if (tw) Te(key, MH, TraceOutcome.SetAside, "NoEligibleSurface");
+            }
+            else
+            {
+                skips.HostNoGeometry++;
+                if (tw) Te(key, MH, TraceOutcome.Unjudgeable, "NoGeometry");
+            }
+            return null;
+        }
         if (Summary(prevBase) is not { CanHost: true }) { skips.HostNoCollision++; if (tw) Te(key, MH, TraceOutcome.SetAside, "NoSolidCollision"); return null; }
         float dim = MaxDim(box);
         if (dim > MaxHostDim) { skips.HostVolume++; if (tw) Te(key, MH, TraceOutcome.SetAside, "VolumeScale", values: Tv("maxDim", dim, "limit", MaxHostDim)); return null; }
@@ -1359,7 +1376,21 @@ public sealed class ContactIndex
                     continue;
                 }
                 var box = WorldBox(b, s);
-                if (box.IsEmpty) { if (last) { skips.DepNoGeometry++; (lastOutcome, lastRule) = (TraceOutcome.Unjudgeable, "NoGeometry"); } continue; }
+                if (box.IsEmpty)
+                {
+                    if (!last) continue;
+                    if (Summary(b) is { NoEligibleSurface: true })
+                    {
+                        skips.DepNoEligibleSurface++;
+                        (lastOutcome, lastRule) = (TraceOutcome.SetAside, "NoEligibleSurface");
+                    }
+                    else
+                    {
+                        skips.DepNoGeometry++;
+                        (lastOutcome, lastRule) = (TraceOutcome.Unjudgeable, "NoGeometry");
+                    }
+                    continue;
+                }
                 if (MaxDim(box) > MaxDependentDim)
                 {
                     if (last) { skips.DepVolume++; (lastOutcome, lastRule) = (TraceOutcome.SetAside, "OverDependentSize"); if (tw) lastValues = Tv("maxDim", MaxDim(box), "limit", MaxDependentDim); }

@@ -30,12 +30,14 @@ static class ContactTraceWriter
     /// <summary>The coverage-block counters and the trace (role, outcome, rule) each must equal (GATE-A §2.3 invariant).</summary>
     public static IEnumerable<(string Counter, long Coverage, long Trace)> Consistency(ContactSkips s, ProbeTraceCollector t) => new[]
     {
+        ("HostNoEligibleSurface", s.HostNoEligibleSurface, t.Count(TraceRole.MovedHost, TraceOutcome.SetAside, "NoEligibleSurface")),
         ("HostNoGeometry", s.HostNoGeometry, t.Count(TraceRole.MovedHost, TraceOutcome.Unjudgeable, "NoGeometry")),
         ("HostEnableUnresolved", s.HostEnableUnresolved, t.Count(TraceRole.MovedHost, TraceOutcome.Unjudgeable, "EnableChainUnresolved")),
         ("HostNoCollision", s.HostNoCollision, t.Count(TraceRole.MovedHost, TraceOutcome.SetAside, "NoSolidCollision")),
         ("HostVolume", s.HostVolume, t.Count(TraceRole.MovedHost, TraceOutcome.SetAside, "VolumeScale")),
         ("HostTooSmall", s.HostTooSmall, t.Count(TraceRole.MovedHost, TraceOutcome.SetAside, "TooSmallToHost")),
         ("HostRuntimeDisabled", s.HostRuntimeDisabled, t.Count(TraceRole.MovedHost, TraceOutcome.SetAside, "RuntimeDisabledInArm")),
+        ("DepNoEligibleSurface", s.DepNoEligibleSurface, t.Count(TraceRole.Dependent, TraceOutcome.SetAside, "NoEligibleSurface")),
         ("DepNoGeometry", s.DepNoGeometry, t.Count(TraceRole.Dependent, TraceOutcome.Unjudgeable, "NoGeometry")),
         ("DepVolume", s.DepVolume, t.Count(TraceRole.Dependent, TraceOutcome.SetAside, "OverDependentSize")),
         ("BoxesApart", s.BoxesApart, t.Count(TraceRole.Dependent, TraceOutcome.SetAside, "BoxesApart")),
