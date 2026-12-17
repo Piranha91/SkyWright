@@ -195,12 +195,19 @@ public static class MeshReach
     // v56: limit the door load rule to a clamped Open and Close pair.
     // v57: refuse duplicate animation names in meshes without a graph.
     // v58: cover raw skin sums about points throughout the mesh.
-    public const string PolicyVersion = "reach_region_v58";
+    // v59: Torch01 at scale one uses the physical body for the tilt allowance.
+    public const string PolicyVersion = "reach_region_v59";
+
+    // Gate B, 2026-12-16. In the paired upright and horizontal Torch01 trial, both
+    // particle systems rose in world Z. The observation covers these exact bytes.
+    // A billboard or lag controller alone cannot establish the same behaviour.
+    const string UprightTorchSha256 = "0BD6724619E59AC6D9185470E026AD038AF5813FBE90E877B9D223CBE158AE8E";
     public const string WindLabel = "uncertified: wind amplitude";
     public const string ParticleLabel = "uncertified: particle dynamics model";
     public const string ParticleModelLabel = "uncertified: particle extent from the file's modifiers (particle_model_v11: speed, lifetime, gravity x 1.6, a planar bomb along its axis, turbulence 500 x Turbulence x Scale per axis, drag per 1/30 s, a 1/30 s explicit-Euler drift, controller keys, size; laws from the Gamebryo 2.3/2.6 SDK source, not read from Skyrim's binary)";
     public const string SettledGravityLabelPrefix = "uncertified: gravity frame and sign settled by in-game observation";
     public const string BookClosedLabel = "rest: closed (modelling rule)";
+    public const string TorchTiltLabel = "rest: tilt on landing not modelled. On the tested Torch01 at scale one, the flame and embers rose when tipped. The landed box still includes the particles. Its tilt margin is the half-diagonal minus the smallest half-extent of the combined render and collision box.";
     /// <summary>The rest rule's tilt margin on a landed body (the drop translates rigidly; a body that tilts or turns on landing
     /// stays inside the landed box grown by the half-diagonal minus the smallest half-extent of its placed box, bottom on the
     /// support). The margin is the per-case tolerance for comparing a landing with the game.</summary>
@@ -507,6 +514,15 @@ public static class MeshReach
             box = box.Union(w); parts.Add(new ReachPart(plabel, w));
             if (!labels.Contains(plabel)) labels.Add(plabel);
         }
+        // Keep the particle box separate only for the measured mesh. The full box
+        // still participates in the support query, drop, prism and landed region.
+        var uprightParticles = Aabb.Empty;
+        if (!box.IsEmpty && rules.Rest && rules.Particles && scale == 1f &&
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(nif)) == UprightTorchSha256)
+        {
+            uprightParticles = box;
+            box = Aabb.Empty;
+        }
         NoteParticlesAside(nif, options, labels);
         if (motion.Status == "refused") return Refuse(motion.Reason ?? "motion refused");
         Aabb Stored()
@@ -575,6 +591,8 @@ public static class MeshReach
                 if (!labels.Contains(WindLabel)) labels.Add(WindLabel);
             }
         }
+        var renderForTilt = box;
+        if (!uprightParticles.IsEmpty) box = uprightParticles.Union(box);
         if (phys is { Kind: not ("none" or "fixed") } ph)
         {
             // the crossing marks (drop-crossing lane 2, 2026-10-13; no labels): a drop that pushed the body off a piece it overlapped at
@@ -686,7 +704,8 @@ public static class MeshReach
                 {
                     // tilt on landing (the rule drops rigidly): the landed box grown by the most a rotation about the placed
                     // box's centre can move a face (half-diagonal minus the smallest half-extent), bottom kept on the support
-                    var h = d.Placed.Size;
+                    bool bodyTilt = !uprightParticles.IsEmpty && !renderForTilt.IsEmpty;
+                    var h = bodyTilt ? renderForTilt.Union(SpatialOverlap.SoupBounds(mc.World)).Size : d.Placed.Size;
                     double hx = h.X / 2.0, hy = h.Y / 2.0, hz = h.Z / 2.0;
                     tilt = Math.Sqrt(hx * hx + hy * hy + hz * hz) - Math.Min(hx, Math.Min(hy, hz));
                     if (tilt > 0)
@@ -697,7 +716,7 @@ public static class MeshReach
                         float below = d.Status == "lifted" ? m : 0f;
                         box = box.Union(new Aabb(new Vec3(L.Min.X - m, L.Min.Y - m, L.Min.Z - below), new Vec3(L.Max.X + m, L.Max.Y + m, L.Max.Z + 2 * m), false));
                     }
-                    labels.Add(TiltLabel);
+                    labels.Add(bodyTilt ? TorchTiltLabel : TiltLabel);
                 }
                 labels.Add(d.Status == "touching" ? PhysicsReach.DropTouchingLabel : d.Status == "lifted" ? PhysicsReach.LiftedLabel : PhysicsReach.DropLabel);
                 if (d.Status == "dropped-range") labels.Add(PhysicsReach.TerrainDiagonalLabel);

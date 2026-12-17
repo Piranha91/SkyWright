@@ -11,7 +11,8 @@ using SkyWright.RunLog;
 
 // SYNTHETIC PROOF for the load-order-integrity probes.
 //
-// NO GAME DATA, NO ARCHIVES, NO MO2 INSTANCE. Every case is hand-built and its right answer is known
+// By default no game data, archives or MO2 instance. Only --only reach --meshes-from GAME_DATA
+// adds the Torch01 archive checks. Every synthetic case is hand-built and its right answer is known
 // by construction, so this runs on a fresh checkout — the shape CONTRIBUTING.md asks proof to take,
 // and the shape `crossprobe` (37 cases) already set for the geometry work.
 //
@@ -155,6 +156,14 @@ if (args.Length >= 2 && args[0] == "--only" && args[1] == "particles")
 // whole run's order, for a change to MeshReach.
 if (args.Length >= 2 && args[0] == "--only" && args[1] == "reach")
 {
+    if (args is ["--only", "reach", "--meshes-from", var data])
+        MotionProof.RunTorchTilt(Check, data);
+    else if (args.Length != 2)
+    {
+        Console.Error.WriteLine("usage: proofprobe --only reach [--meshes-from GAME_DATA]");
+        return 2;
+    }
+    else Console.WriteLine("NOT RUN  Torch01 archive cases (add --meshes-from GAME_DATA)");
     MotionProof.RunReachRules(Check);
     OverlapSurfaceProof.RunStageA7(Check);
     MotionProof.RunReachMemory(Check);
