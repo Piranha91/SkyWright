@@ -760,15 +760,22 @@ static class RouteStationProof
             var slope = RouteStations.Classify(World([ramp.Build(upper)], change));
             var walk = RouteStations.Sample(slope, Env(slope));
             Dump("slope", walk);
-            var first = walk.Stations.First(s => s.Accepted && s.Family == RouteFamily.Route);
-            var single = new RouteResult();
-            single.Stations.Add(first);
+            var first = walk.Stations.FirstOrDefault(s => s.Accepted && s.Family == RouteFamily.Route);
             var tri = new NavGraph.TriRef(upper, 30);
-            var rise = slope.Nodes[tri].Centroid.Z - first.Verdict!.Env.NavZ;
-            var areaOnRamp = RouteStations.CoverageL1(slope, single).CoveredPerTriangle[tri];
-            C("RT19 a continuous ramp keeps same-path coverage despite the rise",
-              rise > 250 && Math.Abs(areaOnRamp - slope.Triangles[tri].AreaFull) < .001,
-              $"{Describe(first)}, rise {rise:0.#}, uphill area {areaOnRamp:F3}");
+            const string rampCase = "RT19 a continuous ramp keeps same-path coverage despite the rise";
+            if (first?.Verdict is not { Covering: not null } verdict)
+                C(rampCase, false, first is null ? "no accepted route station on the ramp" : $"{first.Id} has no covering verdict");
+            else if (!slope.Nodes.TryGetValue(tri, out var node) || !slope.Triangles.TryGetValue(tri, out var uphill))
+                C(rampCase, false, $"missing uphill triangle {tri}");
+            else
+            {
+                var single = new RouteResult();
+                single.Stations.Add(first);
+                var rise = node.Centroid.Z - verdict.Env.NavZ;
+                bool measured = RouteStations.CoverageL1(slope, single).CoveredPerTriangle.TryGetValue(tri, out double areaOnRamp);
+                C(rampCase, measured && rise > 250 && Math.Abs(areaOnRamp - uphill.AreaFull) < .001,
+                  $"{Describe(first)}, rise {rise:0.#}, uphill area {areaOnRamp:F3}, measured {measured}");
+            }
         }
 
         check("stationrule: route declared case count", ran == DeclaredCases,
