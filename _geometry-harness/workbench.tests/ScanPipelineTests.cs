@@ -902,8 +902,8 @@ public sealed class ScanPipelineTests : IDisposable
     {
         var unj = Launcher.Unjudged(DispositionFixtures.Real("route-reasons"), new[] { "state.conditional-geometry" });
         var line = StartPage.UnjudgedLine(unj, null)!;
-        Assert.Contains("2,286 objects near NPC paths it could not test for blocking them (1,197 not judged, 945 no navmesh under it, 117 partly under a navcut box, 27 near ground a navcut box takes away more of than the game does)", line);
-        Assert.EndsWith(" SkyWright cannot tell whether a character gets past the 144 objects whose route a navcut box decides: it takes out whole navmesh triangles where the game cuts only the box's footprint. Walk those routes in the game to see.", line);
+        Assert.Contains("2,286 objects near NPC paths it could not test for blocking them (1,197 not judged, 945 no navmesh under it, 117 partly under a navcut box, 27 near a navcut box where the result depends on how much ground is removed)", line);
+        Assert.EndsWith(" SkyWright cannot tell whether a character gets past the 144 objects near navcut boxes. SkyWright removes whole navmesh triangles, so it may miss a path past a box. Check these routes in the game.", line);
     }
 
     /// <summary>Review of round 5, should-fix 1: Details' tally said "6 checks found something … 6 checks did not complete"

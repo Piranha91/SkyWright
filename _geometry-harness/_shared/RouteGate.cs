@@ -195,9 +195,8 @@ static class RouteGate
     };
 
     /// <summary>R41's fallback, amended: do the route measured as cut and measured with the over-cut triangles kept whole give
-    /// one answer? The game takes away at least the triangles a box covers whole and at most every triangle a box touches,
-    /// so the ground as cut is taken to lie inside the game's and the game's inside the kept. A-2, the lower bound is an
-    /// assumption, not a fact: the cut (<see cref="NavcutRule.Cut"/>) removes a triangle only when a box face enters its
+    /// one answer? The two models approximate a range of possible cuts. The mill trials did not establish either
+    /// bound in game. A-2: the cut (<see cref="NavcutRule.Cut"/>) removes a triangle only when a box face enters its
     /// 12 u-inset actor column between the step and the top, or a box holds its centre, so a box that meets a triangle only
     /// in that rim or outside that band cuts nothing in either measurement, and two that agree can both keep ground the game
     /// removes (ST-R112's strip). The true lower bound needs the game's cut height, which is undecided: it is on the docket

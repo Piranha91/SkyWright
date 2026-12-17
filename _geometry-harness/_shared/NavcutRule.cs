@@ -4,7 +4,8 @@ using SkyWright.Engine;
 
 // THE NAVCUT RULE (item 46, 2026-12-08), the one owner of it. A navcut box is a placed reference whose XTRI collision layer
 // is a COLL record flagged NavmeshObstacle (XTRI holds the layer's INDEX into the COLL table, not a form ID) and that
-// carries an XPRM box. It is a navmesh edit, not an obstacle: the game takes the walkable ground under it away. So it is
+// carries an XPRM box. SkyWright treats it as a navmesh edit. The mill walks show a route change with the boxes on,
+// but do not distinguish planning from physical obstruction or measure the exact cut. The box is
 // never judged as a blocker, and the ground it cuts is not walkable when a test path is found for any other object.
 // Shared (B11, B12): blockprobe's route test and stateprobe's (the switch check's) both call it; proofprobe links it with
 // the state classifier. Which references are navcut boxes is SkyWright.Engine.NavcutLayers'.
@@ -16,7 +17,7 @@ static class NavcutRule
     public const float CutInset = 12f;
 
     /// <summary>What the rows file says of a navcut box (its Judged entry), in plain words.</summary>
-    public const string NeverObstacle = "a navcut box: the game takes the walkable ground under it away, so it is never an obstacle";
+    public const string NeverObstacle = "SkyWright uses this navcut box to adjust the walking area and excludes it from the list of obstacles";
 
     /// <summary>The bit a removed triangle carries (NavTri.Flags 0x08, Deleted): every reader of the walkable ground —
     /// RouteConnectivity's raster and NavGraph — already leaves such a triangle out.</summary>
@@ -123,8 +124,8 @@ static class NavcutRule
         return false;
     }
 
-    /// <summary>What the rows say of an object under a navcut box: the walkable ground under it is gone (B13).</summary>
-    public const string UnderWhy = "it stands on ground a navcut box takes away";
+    /// <summary>What the rows say of an object under a navcut box: SkyWright excludes the ground under it (B13).</summary>
+    public const string UnderWhy = "it stands on ground SkyWright excludes under a navcut box";
 
     /// <summary>Why an object beside a navcut box, on a triangle the box cuts only part of, was not tested (B13), in a
     /// modder's words: the cut is taken a whole triangle at a time, so the ground it stands on was taken out with it.</summary>
@@ -132,11 +133,11 @@ static class NavcutRule
 
     /// <summary>Why an object standing partly inside a navcut box and partly beside it was not tested (B25, B26), in a modder's
     /// words: the part beside the box may stand on ground the cut took out with a whole triangle, so the path left beside it
-    /// is not the game's.</summary>
-    public const string StraddlesWhy = "it stands partly on ground a navcut box takes away and partly beside the box, where SkyWright takes whole navmesh triangles out, so it was not tested";
+    /// may differ from the path in game.</summary>
+    public const string StraddlesWhy = "it stands partly under a navcut box and partly beside it on a triangle SkyWright removes, so it was not tested";
 
-    /// <summary>Why an object over ground a navcut box takes away was not tested when its shape could not be read (R40).</summary>
-    public const string UnreadableWhy = "a navcut box takes away ground under it, and SkyWright could not read its shape to tell where it stands, so it was not tested";
+    /// <summary>Why an object over ground SkyWright excludes was not tested when its shape could not be read (R40).</summary>
+    public const string UnreadableWhy = "SkyWright could not read the object's shape to tell whether it stands under the navcut box, so it was not tested";
 
     /// <summary>R76: an object whose shape could not be read (no triangles to build its columns from), wherever it stands. Kept
     /// here beside the other Not tested reasons, so their coverage keys have one owner (R115); the route gate says it as
@@ -152,10 +153,10 @@ static class NavcutRule
     public const string ModelNotFoundWhy = "its model file was not found, so it was not tested";
 
     /// <summary>R41's fallback: why an object was not tested when a triangle the cut removed within its route window is
-    /// over-cut (<see cref="OverCut"/>): the game cuts only the box's footprint, so the ground left around the object is not
-    /// the game's. Amended: said only when the route measured with the over-cut ground taken away and with it kept whole
+    /// over-cut (<see cref="OverCut"/>). The exact area removed in the game is unknown. Use this reason
+    /// only when the route measured with the over-cut ground taken away and with it kept whole
     /// gives two answers (RouteGate.Agree).</summary>
-    public const string OverCutWhy = "a navcut box removes more walking ground here than the game does, and the answer depends on it";
+    public const string OverCutWhy = "SkyWright couldn't test this object reliably because the two navcut checks disagree, so check the path beside the box in game.";
 
     /// <summary>Whether a triangle the cut removed is over-cut (R41): the game may keep some of it. A-3: it is not over-cut
     /// only when one present box holds the whole triangle, its three true corners inside that box (<see cref="Stand"/>'s own
@@ -210,7 +211,7 @@ static class NavcutRule
     {
         /// <summary>No column of it stands inside a box or on ground the cut took away: the cut changes nothing for it.</summary>
         None,
-        /// <summary>Every column of it stands inside a navcut box: the ground under it is truly gone.</summary>
+        /// <summary>Every column of it stands inside a navcut box: SkyWright excludes the ground under it.</summary>
         Under,
         /// <summary>No column of it stands inside a box, but one stands on a triangle the cut took out whole.</summary>
         Beside,

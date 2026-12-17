@@ -2060,9 +2060,9 @@ Outputs: Route widths, blocked routes and conflict-file evidence.
 
 Limit: Not covered: whether several changes, each passable alone, together cut a route NPCs need between two places. This probe judges one placed obstacle at a time: whether that object's solid cuts the walkable path line through a window around it. The collective check (functional.collective-route-connectivity in the world-edit-compatibility check registry) is unbuilt, and evaluation-reporting's SKILL.md records that the local connectivity engine does not certify NPC access between destinations.
 
-Limit: Not covered (B14): a navcut collision primitive that is not a box, such as a navcut sphere. Only boxes are modelled; each other kind is counted and named in the log ("navcut primitives that are not boxes") and the ground it cuts is not taken out.
+Limit: SkyWright models only placed navcut boxes. It counts other shapes, such as spheres, in the log and withholds a result for affected objects.
 
-Limit: Not covered (B14): a navcut layer inside a mesh's own collision. Only placed navcut boxes take out the walkable ground; a navcut layer in a mesh's own collision is not read as one, so the ground under it is not taken out.
+Limit: SkyWright does not read a navcut layer inside a mesh's own collision as a placed navcut box. It leaves that ground in the route graph.
 
 Source: [_geometry-harness/blockprobe/Program.cs](../_geometry-harness/blockprobe/Program.cs) — `// Milestone 4, second half: the KNOWN-POSITIVE test.`
 
@@ -2083,7 +2083,7 @@ Modifiers (do not select a separate mode):
 - `--near-file` — --near-file FILE (Gate D, a batch nudge's proof): --near for several references in one run; FILE is JSON [{key, alsoAt: [[x,y,z]]}]. The set is the union of each reference's --near set over the cells holding any of them, and each Judged row's NearOf names the listed references whose route window admitted it. Does not combine with --near or --also-at.
 - `--order` — Set order for this invocation; consult the linked parser for accepted values.
 - `--profile` — Refused: blockprobe reads the profile from SKYWRIGHT_MO2_PROFILE for this run; the argument exits 2 with that sentence.
-- `--rows` — --rows FILE: also write every listed route-cut row (Blocked, LikelyBlocked, NoLine, Unjudgeable; objects only: a navcut box is never an obstacle, it takes the walkable ground under it away before any path is found, blockprobe/NavcutRule.cs) to FILE as JSON, uncapped by --list (blockprobe/RouteCutRows.cs); the route-cut check's adapter passes it. Since Gate E the file also lists every reference the run judged with its verdict (Judged: the six, NotMeasured or NotJudged with the reason), so a reference judged fine is told from one never tested.
+- `--rows` — --rows FILE writes all listed route-cut results (Blocked, LikelyBlocked, NoLine and Unjudgeable) to JSON, regardless of --list. SkyWright uses navcut boxes to adjust the walking area before it looks for a path and excludes the boxes from obstacle rows (_shared/NavcutRule.cs). The route-cut adapter passes this option. The Judged list covers every reference the run judged and distinguishes a clear result from NotMeasured or NotJudged with a reason (blockprobe/RouteCutRows.cs).
 - `--self-test` — Run the known-answer self-test over the probe's synthetic fixtures (the per-reference decisions, and --near on RouteCutFixture's near fixture run as a child process); exit 0 when every case passes.
 - `--space-read-selftest` — Run the moved-reference known answers through the prepared world reader over synthetic fixtures; no live load order is read.
 - `--state` — Set state for this invocation; consult the linked parser for accepted values.

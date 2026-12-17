@@ -15,7 +15,7 @@ public sealed class CheckCoverageWordsTests
     [Fact]
     public void The_most_common_reason_is_said_in_words_never_as_its_key()
     {
-        Assert.Equal("it compared no field: 4 fields could not be judged (most: near ground a navcut box takes away more of than the game does)",
+        Assert.Equal("it compared no field: 4 fields could not be judged (most: near a navcut box where the result depends on how much ground is removed)",
                      Why("{\"NavcutOverCutNear\":3,\"NoNavmesh\":1}"));
         Assert.Equal("it compared no field: 2 fields could not be judged", Why("{\"SomeNewKey\":2}"));
         // R115: the route gate's keys for a navcut sphere near it and an unread shape

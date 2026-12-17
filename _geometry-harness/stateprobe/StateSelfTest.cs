@@ -255,7 +255,7 @@ static class StateSelfTest
         var sA1 = RouteObstacle.Step(new[] { corridorNav, island }, new[] { islandBox, a1Sphere }, 138f, null, new Vec3(0, 67, 0), new Vec3(0, 0, 0), 1f,
                                      agreeWall.Model, agreeWall.Soup, "", "Static", new[] { 0f, 32f, 64f, 96f, 128f });
         t.Check("ST-A1 an object near both over-cut ground and a navcut sphere is not tested, the sphere named, through the oracle's step (without the sphere, measured both ways)",
-                sA1.Outcome == RouteObstacle.StepOutcome.NotTested && sA1.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
+                sA1.Outcome == RouteObstacle.StepOutcome.NotTested && sA1.Why == "a navcut sphere is nearby. SkyWright models only navcut boxes, so it could not test this object"
                 && sAgree.Outcome == RouteObstacle.StepOutcome.Measured && sAgree.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
                 $"with the sphere {sA1}; without {sAgree}");
         // ST-A5: a post in a 2000 u plaza (open ground, no line both ways for the same reason) with an over-cut ledge 50 u past
@@ -300,8 +300,8 @@ static class StateSelfTest
             return $"judged {m.Judged} storeys {m.Storeys} middle {m.StoreyZ:0.#} touched {(m.Touched > 0 ? "some" : "0")}";
         }
         string Three(RouteGate.CellCut c, Vec3 at, (TriangleSoup Soup, Aabb Model) o) => $"as cut {Said(c.Index, at, o)}; kept {Said(c.Kept!.Value, at, o)}; whole {Said(c.Whole!.Value, at, o)}";
-        const string OverCutSentence = "a navcut box removes more walking ground here than the game does, and the answer depends on it";
-        const string SphereSentence = "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested";
+        const string OverCutSentence = "SkyWright couldn't test this object reliably because the two navcut checks disagree, so check the path beside the box in game.";
+        const string SphereSentence = "a navcut sphere is nearby. SkyWright models only navcut boxes, so it could not test this object";
         // ST-A4: floor z 0, a balcony z 100 over a crate z 0..95, low ground z -30 and a raised triangle z 150 over-cut by a
         // box at its corner: touched as cut (the storey's middle 35), under the balcony with the raised triangle back
         // (middle 60): two answers
@@ -387,7 +387,7 @@ static class StateSelfTest
         var sphereCell = NavCell.Cut(new[] { big }, Array.Empty<(MeshColumnIndex, Aabb)>(), NavcutRule.NotModelled(new[] { sphere }), top, false);
         var nearSphere = Gate(sphereCell, fence);
         t.Check("ST-R43 a fence on uncut ground 140 u from a navcut sphere the cut leaves out is not tested, the sphere named",
-                nearSphere == (RouteCutVerdict.Unjudgeable, "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"),
+                nearSphere == (RouteCutVerdict.Unjudgeable, "a navcut sphere is nearby. SkyWright models only navcut boxes, so it could not test this object"),
                 $"{nearSphere}");
         // R74: the same sphere's kind held in the west neighbour (grid (-1,0)) at x -30, through the oracle's own selection for
         // exterior grid (0,0) (NavcutRule.Present, then NotModelled and NavCell.Cut, as Program.cs calls them): its reach (40 x
@@ -401,7 +401,7 @@ static class StateSelfTest
         var nearWest = Gate(westCell, Block(new(100, 190, 0), new(120, 210, 100)));
         t.Check("ST-R74 a navcut sphere held in the west neighbour whose reach crosses into the exterior cell is picked by the oracle's selection and a post 130 u from it is not tested, naming it; one whose reach stops short is not picked",
                 picked.Count == 1 && picked[0].FormKey == west.FormKey
-                && nearWest == (RouteCutVerdict.Unjudgeable, "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"),
+                && nearWest == (RouteCutVerdict.Unjudgeable, "a navcut sphere is nearby. SkyWright models only navcut boxes, so it could not test this object"),
                 $"picked {string.Join(", ", picked.Select(r => r.FormKey.ToString()))}; post {nearWest}");
         var fu = Gate(uncut, fence);
         t.Check("ST-B24 control: on the uncut navmesh the fence goes on to the route measurement (it is the cut, read by the gate, that makes it not tested)",

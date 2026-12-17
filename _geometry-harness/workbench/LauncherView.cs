@@ -1285,7 +1285,7 @@ internal static class StartPage
         long navcut = unjudged.SelectMany(u => u.Populations).Where(p => p.Population == RouteObstacles)
                               .SelectMany(p => p.Reasons).Where(r => r.Key.StartsWith("Navcut", StringComparison.Ordinal)).Sum(r => r.Count);
         return "What some checks could not judge, so those were not checked for clashes: " + string.Join("; ", each) + "."
-               + (navcut > 0 ? $" SkyWright cannot tell whether a character gets past the {N(navcut)} object{(navcut == 1 ? "" : "s")} whose route a navcut box decides: it takes out whole navmesh triangles where the game cuts only the box's footprint. Walk those routes in the game to see." : "")
+               + (navcut > 0 ? $" SkyWright cannot tell whether a character gets past the {N(navcut)} object{(navcut == 1 ? "" : "s")} near navcut boxes. SkyWright removes whole navmesh triangles, so it may miss a path past a box. Check these routes in the game." : "")
                + (status is null ? "" : $" {status} lists each by the check's own reason.");
     }
 

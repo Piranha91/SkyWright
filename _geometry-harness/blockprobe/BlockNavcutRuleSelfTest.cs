@@ -139,7 +139,8 @@ static class BlockNavcutRuleSelfTest
 
         // BN-C3: never an obstacle
         t.Check("BN-C3 the rule never judges a navcut box as an obstacle; a box on an ordinary layer still is one",
-                !NavcutRule.Obstacle(navcut, IsNavcut) && NavcutRule.Obstacle(plain, IsNavcut) && IsNavcut(navcut) && !IsNavcut(plain),
+                NavcutRule.NeverObstacle == "SkyWright uses this navcut box to adjust the walking area and excludes it from the list of obstacles"
+                && !NavcutRule.Obstacle(navcut, IsNavcut) && NavcutRule.Obstacle(plain, IsNavcut) && IsNavcut(navcut) && !IsNavcut(plain),
                 $"navcut obstacle {NavcutRule.Obstacle(navcut, IsNavcut)}, plain obstacle {NavcutRule.Obstacle(plain, IsNavcut)}");
 
         // the triangles a set of boxes removes from a navmesh, by index
@@ -294,7 +295,7 @@ static class BlockNavcutRuleSelfTest
             var gCorr = Gate(corridorCell, onCorridor.Columns, onCorridor.World);
             t.Check("BN-R41 a post on kept ground with an over-cut triangle in its route window is not tested, with the over-cut reason (7 u from the edge and at (400, 400)); with the box not present it is measured; a wall across the corridor whose window holds no removed triangle is measured",
                     gNear == (RouteGate.Outcome.OverCut, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
-                    && NavcutRule.OverCutWhy == "a navcut box removes more walking ground here than the game does, and the answer depends on it"
+                    && NavcutRule.OverCutWhy == "SkyWright couldn't test this object reliably because the two navcut checks disagree, so check the path beside the box in game."
                     && NavcutRule.CoverageKey(gNear.Why) == "NavcutOverCutNear"
                     && gT1 == (RouteGate.Outcome.OverCut, NavcutRule.OverCutWhy, NavcutRule.CutStand.None)
                     && gNearUncut.G == RouteGate.Outcome.Measure && gCorr.G == RouteGate.Outcome.Measure,
@@ -451,7 +452,7 @@ static class BlockNavcutRuleSelfTest
             var (a1Cut, _) = BlockRoute.CutOf(new[] { corridor, island }, new[] { islandBox, a1Sphere }, null, Top, false);
             var sA1 = BlockRoute.Step(a1Cut, "Static", agreeCols, agreeWorld, Ladder, ix => NavGraph.Build(ix).Nodes);
             t.Check("BN-A1 an object near both over-cut ground and a navcut sphere is not tested, the sphere named, through the loop's step (without the sphere, measured both ways)",
-                    sA1.Gate == RouteGate.Outcome.NotTested && sA1.Cut is null && sA1.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
+                    sA1.Gate == RouteGate.Outcome.NotTested && sA1.Cut is null && sA1.Why == "a navcut sphere is nearby. SkyWright models only navcut boxes, so it could not test this object"
                     && sAgree.Gate == RouteGate.Outcome.Measure && sAgree.Cut is { } a1c && a1c.Why.EndsWith(RouteGate.BothWaysNote, StringComparison.Ordinal),
                     $"with the sphere ({sA1.Gate}, {sA1.Why}, {sA1.Cut}); without ({sAgree.Gate}, {sAgree.Cut})");
             // BN-A5: a post in a 2000 u plaza (open ground: no line, both ways, for the same reason) with a ledge triangle 50 u
@@ -503,7 +504,7 @@ static class BlockNavcutRuleSelfTest
             t.Check("BN-A4 a crate the measurement on the cut touches is not 'never enters' though the whole navmesh's one storey puts it under a balcony: through the loop's step it is Not tested, over-cut (two answers)",
                     a4Cut.CutPerBox[0] > 0 && a4Whole.Judged && a4Whole.Storeys == 1 && a4Whole.Touched == 0 && a4AsCut.Touched > 0
                     && gA4.G == RouteGate.Outcome.OverCut
-                    && sA4.Gate == RouteGate.Outcome.NotTested && sA4.Why == "a navcut box removes more walking ground here than the game does, and the answer depends on it" && sA4.Facts is null,
+                    && sA4.Gate == RouteGate.Outcome.NotTested && sA4.Why == "SkyWright couldn't test this object reliably because the two navcut checks disagree, so check the path beside the box in game." && sA4.Facts is null,
                     $"cut {a4Cut.CutPerBox[0]}; crate {a4World.Min}..{a4World.Max}; whole judged {a4Whole.Judged} storeys {a4Whole.Storeys} touched {a4Whole.Touched}; as cut judged {a4AsCut.Judged} storeys {a4AsCut.Storeys} touched {a4AsCut.Touched}; gate {gA4}; step ({sA4.Gate}, {sA4.Why})");
             // BN-V1-1 (the reviewer's three heights, all inside the crate's probe range, which ends at 65 - 58.4 + 128 = 134.6):
             // a crate z 0..65 on a floor at z 0 under a balcony at z 70; elsewhere in its window ground at z 100, a triangle
@@ -539,7 +540,7 @@ static class BlockNavcutRuleSelfTest
                 && v11Whole is { Judged: true, Storeys: 1, Touched: 0 } && MathF.Abs(v11Whole.StoreyZ - 40f) < 0.01f;
             var sV11 = BlockRoute.Step(v11Cut, "Static", v11Cols, v11World, Ladder, ix => NavGraph.Build(ix).Nodes);
             t.Check("BN-V1-1 a crate on a floor under a balcony, which only the measurement with the over-cut ground kept finds on ground, is not 'never enters': through the loop's step it is measured both ways and Not tested, over-cut (two answers)",
-                    v11Built && sV11.Gate == RouteGate.Outcome.NotTested && sV11.Why == "a navcut box removes more walking ground here than the game does, and the answer depends on it" && sV11.Facts is null,
+                    v11Built && sV11.Gate == RouteGate.Outcome.NotTested && sV11.Why == "SkyWright couldn't test this object reliably because the two navcut checks disagree, so check the path beside the box in game." && sV11.Facts is null,
                     $"boxes cut {v11Cut.CutPerBox[0]} and {v11Cut.CutPerBox[1]}; crate {v11World.Min}..{v11World.Max}; as cut {Said(v11AsCut)}; kept {Said(v11Kept)}; whole {Said(v11Whole)}; step ({sV11.Gate}, {sV11.Why})");
             // BN-V1-1b (the one-storey guard, gone): a rug 4 u high, under the step, 115 u from a navcut sphere the cut
             // leaves out, in a window with a second storey 200 u below. The old test said "never enters" only when the whole
@@ -556,7 +557,7 @@ static class BlockNavcutRuleSelfTest
             var v11bRug = BoxSoup(10, 10, 0, 4);
             var v11bWhole = On(v11bCut.Whole!.Value, BlockRoute.Columns(v11bRug.Soup, new Vec3(265, 265, 0), new Vec3(0, 0, 0), 1f)!, SpatialOverlap.ToWorld(v11bRug.Model, new Vec3(265, 265, 0), new Vec3(0, 0, 0), 1f));
             var sV11bRug = StepNearSphere(v11bRug); var sV11bPost = StepNearSphere(BoxSoup(10, 10, 0, 100));
-            const string SphereWhy = "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested";
+            const string SphereWhy = "a navcut sphere is nearby. SkyWright models only navcut boxes, so it could not test this object";
             t.Check("BN-V1-1b a rug under the step near a navcut sphere, in a window with two storeys, never enters (it stands in the band over no floor); a post in its place is Not tested, the sphere named; both through the loop's step",
                     v11bCut.Boxes.Count == 0 && v11bCut.NotModelled.Count == 1 && v11bWhole.Storeys == 2
                     && sV11bRug.Gate == RouteGate.Outcome.NeverEnters && sV11bRug.Why == "never enters an actor column over walkable ground"
@@ -685,6 +686,7 @@ static class BlockNavcutRuleSelfTest
             t.Check("BN-R40 a wall of vertical faces only stands Beside in the fence's place and Under beneath the box; with its shape unread it is Unreadable over the cut ground and None over kept ground",
                     Stand(sheet) == NavcutRule.CutStand.Beside && Stand(sheetUnder) == NavcutRule.CutStand.Under
                     && unreadT0 == NavcutRule.CutStand.Unreadable && unreadT1 == NavcutRule.CutStand.None
+                    && NavcutRule.UnreadableWhy == "SkyWright could not read the object's shape to tell whether it stands under the navcut box, so it was not tested"
                     && NavcutRule.NotTested(unreadT0) == NavcutRule.UnreadableWhy && NavcutRule.CoverageKey(NavcutRule.UnreadableWhy) == "NavcutUnreadable",
                     $"sheet {Stand(sheet)}, sheet under the box {Stand(sheetUnder)}; unread over T0 {unreadT0}, over T1 {unreadT1}");
             // BN-R40b: a second storey over T0 at 150 u (kept: the box reaches 129 u) listed first; a 300 u fence in the fence's
@@ -716,7 +718,7 @@ static class BlockNavcutRuleSelfTest
             var gAway = Gate(corridorSphere, far.Columns, far.World);
             t.Check("BN-R43 a navcut sphere the cut leaves out lies within the fence's route window: the gate says it is not tested, naming the sphere, counted as NavcutNotModelled; a wall across the corridor 850 u away is measured",
                     left.Count == 1 && left[0].Ref.FormKey == navSphere.FormKey
-                    && gNearSphere.G == RouteGate.Outcome.NotTested && gNearSphere.Why == "a navcut sphere near it takes away ground SkyWright does not model (it models only boxes), so it was not tested"
+                    && gNearSphere.G == RouteGate.Outcome.NotTested && gNearSphere.Why == "a navcut sphere is nearby. SkyWright models only navcut boxes, so it could not test this object"
                     && NavcutRule.CoverageKey(gNearSphere.Why) == "NavcutNotModelled" && gAway.G == RouteGate.Outcome.Measure,
                     $"left out {left.Count}; near {gNearSphere} ({NavcutRule.CoverageKey(gNearSphere.Why)}); away {gAway}");
             // BN-B25: a wall across T0's long edge (x + y = 500) stands partly on T0, which the cut took out whole beside the box,
