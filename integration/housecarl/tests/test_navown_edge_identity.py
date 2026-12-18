@@ -339,7 +339,10 @@ def t1402():
 # named in the emit). Its Conflicts and Predicates are unchanged; in Coverage only: "changed references with a box" drops the
 # Unjudgeable keys Actor and MarkerPrimitiveSolid (both 0 here) and gains the note that no primitive table was given, and a new
 # line "changed placed actors" (all 0 here) follows it. The base emit with exactly those changes hashes to this value.
-STATE_ROWS_SHA = "32771cec94bc5b94496b8f782bb99c6309eb5dc88038ba619bd95e126d53c458"
+# Was 32771cec... until bba9a801 (render surfaces by shape). The six states change nine model-less switches
+# and ten collision-only children. Only the switches remain unmeasured for render overlap. The children still
+# participate in contact. Changing only ActualSurfacePredicateUnavailable from 19 to 9 reproduces this digest.
+STATE_ROWS_SHA = "9622243ba119fba58e6016119b5a40aa809909f97d7c55d2b20601a5584972f3"
 
 
 def t1403():
