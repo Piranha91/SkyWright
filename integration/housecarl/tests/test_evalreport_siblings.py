@@ -267,7 +267,7 @@ def lantern_plan(multi=False, sibling=False, comparison="extra", *, mixed=False,
     present = overlap(DEP, NB1, f"000803:{DEP}", f"000903:{BASE}")
     order.insert(2, NB1)
     rows = [overlap(addon, town, lamp, wall),
-            overlap(town, market if multi else DEP, f"000802:{town}", f"000902:{market if multi else DEP}"),
+            overlap(town, market if multi else DEP, f"000802:{BASE}", f"000902:{BASE}"),
             overlap(DEP, town, f"000803:{DEP}", f"000903:{BASE}")]
     base = T.arm("baseline", order, kind="baseline")
     removed = [BASE, DEP, NB1] + ([addon] if comparison in ("exact", "predicate", "prefer") else [])
@@ -280,12 +280,16 @@ def lantern_plan(multi=False, sibling=False, comparison="extra", *, mixed=False,
         arms += [T.arm("only-town", [BASE, DEP, NB1, addon, town]), T.arm("only-market", [*removed, market])]
         results[T.OVERLAP, "only-town"] = [rows[0], rows[2]]
         results[T.OVERLAP, "only-market"] = results.get((T.OVERLAP, "without-town"), [present])
-    kw = {}
-    if comparison == "predicate":
-        kw["predicates"] = {(T.OVERLAP, "without-town"): [
-            {"Kind": "OVERLAP", "A": addon, "B": town, "FormKey": lamp, "Other": wall, "Physical": "Unmeasured"}]}
-        if multi:
-            kw["predicates"][T.OVERLAP, "only-market"] = kw["predicates"][T.OVERLAP, "without-town"]
+    # The positive control uses two existing objects and measured separations. No inference from an
+    # empty list, a record's namespace or the missing lantern. The companion cases remain uncertain.
+    if mixed:
+        rows.append(overlap(addon, town, f"000804:{BASE}", f"000904:{BASE}"))
+    kw = {"predicates": {}}
+    for check, aid in results:
+        if aid != "baseline":
+            kw["predicates"][check, aid] = [T.overlap_measurement(r, "Gone") for r in [rows[1], *rows[3:]]]
+            if comparison == "predicate" and aid != "only-town":
+                kw["predicates"][check, aid].append(T.overlap_measurement(rows[0], "Unmeasured"))
     siblings = []
     if sibling:
         siblings.append(("eval-town", [base, *arms], results, targets, {"plan_id": "sibtown00000", **kw}))
@@ -296,29 +300,29 @@ def lantern_plan(multi=False, sibling=False, comparison="extra", *, mixed=False,
             arms.append(T.arm("without-both", [BASE, DEP, NB1]))
             results[T.OVERLAP, "without-both"] = [present]
     patched = T.arm("patched", order + [PATCH])
-    if mixed:
-        rows.append(overlap(addon, town, f"000804:{town}", f"000904:{BASE}"))
+    kw.setdefault("predicates", {})[T.OVERLAP, "patched"] = [
+        T.overlap_measurement(r, "Holds" if persists and r is rows[0] else "Gone") for r in rows]
     main = ("main", [base, patched, *arms], {**results, (T.OVERLAP, "patched"): rows[:1] if persists else []},
             targets, {"patches": [PATCH], **kw})
     return run_plan(main, siblings)
 
 
 def lantern_detail(mixed=False, persists=False):
-    res = lantern_plan(mixed=mixed, persists=persists)
+    res = lantern_plan(comparison="predicate", mixed=mixed, persists=persists)
     if refused(res):
         return False, refused(res)
     phrase = "1 with an uncertain cause"
     detail = res["md"].split("## What the checks found")[-1].split("\n## ")[0]
     ok = all(res[k].count(phrase) == 1 + int(persists) for k in ("md", "html"))
     return (ok and "1 set aside" in detail and (not mixed or "1 counted at the top" in detail)
-            and T.reader(res["plan"])["validation"]["hits"] == 1 + int(mixed)), detail[:700]
+            and T.reader(res["plan"])["validation"]["hits"] == 2 + int(mixed) - int(persists)), detail[:700]
 
 
 def lantern_advice_limits():
     """An uncertain clash must neither erase limited advice nor earn a recommendation by itself."""
     import copy
     import readerdoc
-    original = lantern_plan(True)["plan"]
+    original = lantern_plan(True, comparison="predicate")["plan"]
     answers = []
     for case in ("partial", "patch-problem", "uncertain-only"):
         plan = copy.deepcopy(original)
@@ -349,10 +353,25 @@ def lantern_check(multi, sibling, comparison):
     lamp = rows["000801"]
     detail = f"{pred['withoutArm']} {admissions} {pred['verdict']}"
     val = T.reader(res["plan"])["validation"]
+    uncertain = comparison in ("extra", "unmeasured")
+    control = rows["000802"]
+    # With the companion missing even a measured separation does not isolate both targets.
+    # The otherwise identical exact comparison remains a credited positive control.
+    if uncertain:
+        positive = (control.get("attribution") == ("not-separable" if multi else "uncertain-origin")
+                    and not pred["verdictCounts"])
+    else:
+        positive = control["admission"] == "admitted" and [v["count"] for v in pred["verdictCounts"]] == [1]
+    # Every pair actually measured Gone with the patch gets credit, regardless of the cause.
+    credited = {"000802"}
+    if comparison not in ("exact", "prefer"):
+        credited.add("000801")
+    if comparison == "unmeasured":
+        credited.add("000803")
+    resolved = {k for k, entry in rows.items() if entry.get("withPatch") == "resolved"}
     ok = (len(pred["record"]) == 3 and lamp["formKey"] == "000801:Lanterns.esp" and lamp["other"] == ["000901:Skyrim.esm"]
           and pred["withoutArm"] == ("sibling:" if sibling else "") + "without-town"
-          and rows["000802"]["admission"] == "admitted" and rows["000802"]["withPatch"] == "resolved"
-          and [v["count"] for v in pred["verdictCounts"]] == [1] and val["hits"] == 1 and "withPatch" not in lamp
+          and positive and resolved == credited and val["hits"] == len(credited)
           and rows["000803"]["admission"] == ("uncertainOrigin" if comparison == "unmeasured" else "alreadyPresent"))
     if comparison in ("exact", "prefer"):
         return ok and lamp["admission"] == "alreadyPresent", detail
@@ -361,13 +380,13 @@ def lantern_check(multi, sibling, comparison):
         import readerdoc
         page = readerdoc.build(res["plan"], T.priorities()["readerDoc"], {}, None, None, None, "evidence-index.html")[0]
         ok = (ok and "Clashes with an uncertain cause" in page and "exclude clashes" in page
-              and "Install the patch" in page and "fixes all of these problems" not in page
-              and "It fixes 1 pair of objects affected only when both mods are present." in page
+              and ("Install the patch" in page) == (not uncertain) and "fixes all of these problems" not in page
+              and ("It fixes 1 pair of objects affected only when both mods are present." in page) == (not uncertain)
               and page.count(reason) == (2 if comparison == "unmeasured" else 1))
     return (ok and lamp["admission"] == "uncertainOrigin"
             and lamp["comparisonArm"] == pred["withoutArm"]
-            and lamp["comparisonMeasured"] == (comparison == "extra")
-            and all(res[k].count(reason) == (2 if comparison == "unmeasured" else 1)
+            and lamp["comparisonMeasured"] is False
+            and all(res[k].count(reason) == (2 if comparison == "unmeasured" else 1) + int(comparison == "extra" and not multi)
                     and lamp["findingId"] in res[k] for k in ("md", "html"))), detail
 
 
@@ -598,7 +617,9 @@ def main():
         if not isinstance(recs, list) or len(recs) != 2:
             return False, f"siblings recorded: {recs!r}; attributions {got}"
         joins = {c_.get("checkId"): (c_.get("joined"), c_.get("buildBasis")) for c_ in recs[0].get("checks") or []}
-        ok = (got == {"000801": "single-mod", "000802": "needs-both", "000803": "with-target"}
+        ok = (got == {"000801": "single-mod", "000802": "needs-both"}
+              and any(r["formKey"].startswith("000803:") and r.get("attribution") == "uncertain-origin"
+                      for r in prediction(res)["record"])
               and joins.get(C, (None,))[0] is True and joins.get(ov) == (False, "not-comparable"))
         return ok, f"attributions {got}; its checks {joins}"
 
@@ -653,7 +674,9 @@ def main():
             return False, f"siblings recorded: {recs!r}; attributions {got}"
         joins = {c_.get("checkId"): (c_.get("joined"), c_.get("why")) for c_ in recs[0].get("checks") or []}
         prim_ = {c_.get("checkId"): c_.get("joined") for c_ in recs[1].get("checks") or []}
-        ok = (got.get("000801") == "single-mod" and got.get("000803") == "with-target" and prim_.get(ov) is False
+        ok = (got.get("000801") == "single-mod" and prim_.get(ov) is False
+              and any(r["formKey"].startswith("000803:") and r.get("attribution") == "uncertain-origin"
+                      for r in prediction(res)["record"])
               and joins.get(C, (None,))[0] is True and joins.get(ov, (None,))[0] is False
               and "shared setup" in str(joins.get(ov, (None, ""))[1] or ""))
         return ok, f"attributions {got}; shared-setup sibling joined {prim_}; sub-order sibling checks {joins}"

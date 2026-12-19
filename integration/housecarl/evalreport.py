@@ -1233,6 +1233,59 @@ class Bundle:
             self._emits[path] = load_json(self.dir / path)
         return self._emits[path]
 
+    def overlap_dependencies(self, arm_id):
+        """Consume the comparator's answer only for the exact accepted files in this bundle.
+        Never infer an introducing plugin from the key or from the absence of a conflict."""
+        cid = "geometry.object-overlap"
+        diff = self.receipt_by_key.get((cid, arm_id, "diff")) or {}
+        proof = diff.get("overlapDependencies")
+        if (not isinstance(proof, dict) or proof.get("version") != 1 or not proof.get("omitted")
+                or not isinstance(proof.get("rows"), list)):
+            return set()
+        plans = {a["armId"]: a for a in self.plan.get("arms") or []}
+        if (plans.get(arm_id, {}).get("kind") != "candidate" or
+                (self.disposition.get("evaluation", {}).get("integrity") or {}).get("ok") is not True):
+            return set()
+
+        def pinned(path, digest):
+            return (path and digest and self.by_path.get(path, {}).get("sha256") == digest
+                    and sha256_file(self.dir / path) == digest)
+
+        def order(plugins):
+            return [(p.get("name"), p.get("sha256")) for p in plugins]
+
+        orders = {}
+        for aid, part in (("baseline", "arm"), (arm_id, "arm"), (arm_id, "diff")):
+            rc = self.receipt_by_key.get((cid, aid, part)) or {}
+            entry = (self.ledger.get("entries") or {}).get(f"{cid}__{aid}__{part}") or {}
+            path = self.receipt_paths.get(rc.get("receiptId"))
+            if (entry.get("status") not in ("completed", "reused") or entry.get("receiptId") != rc.get("receiptId")
+                    or (rc.get("validation") or {}).get("accepted") is not True
+                    or (rc.get("validation") or {}).get("identityLimits")
+                    or not pinned(path, self.by_path.get(path, {}).get("sha256"))):
+                return set()
+            if part == "diff":
+                continue
+            digest = proof.get("baseSha256" if aid == "baseline" else "armSha256")
+            emit_path = self.output_emit_path(cid, aid, part)
+            if not pinned(emit_path, digest) or not any(o.get("sha256") == digest for o in rc.get("outputs") or []):
+                return set()
+            consumed = rc.get("consumed") or {}
+            if aid == arm_id and consumed.get("baseEmitSha256") != proof.get("baseSha256"):
+                return set()
+            requested = (plans.get(aid, {}).get("requested") or {}).get("plugins") or []
+            actual = (consumed.get("configuration") or {}).get("plugins") or []
+            if not actual or order(requested) != order(actual):
+                return set()
+            orders[aid] = order(actual)
+        base = orders["baseline"]
+        if (len(base) != len(orders[arm_id]) + 1
+                or [x for x in base if x[0] != proof["omitted"]] != orders[arm_id]):
+            return set()
+        fields = ("A", "B", "FormKey", "Other")
+        return {("OVERLAP", *(x[k] for k in fields)) for x in proof["rows"]
+                if isinstance(x, dict) and all(isinstance(x.get(k), str) for k in fields)}
+
     def check_title(self, cid: str) -> str:
         c = self.checks.get(cid) or {}
         return c.get("title") or cid
@@ -2223,6 +2276,11 @@ def order_geometry(ctx: dict, p_arm: str, words: dict, *, patched: bool) -> tupl
     return lines, fact
 
 
+def uncertain_overlap(row):
+    return (row.get("checkId") == "geometry.object-overlap" and row.get("kind") == "OVERLAP"
+            and row.get("attribution") == "uncertain-origin")
+
+
 def build_prediction(ctx: dict) -> dict:
     """The prediction, coverage and validation blocks a report leads with.
 
@@ -2724,6 +2782,7 @@ def build_prediction(ctx: dict) -> dict:
     # not list can still be there: with one mod alone its partner may be a base-game object at its own position, which
     # no pair listing names (third blind review). Holds is there; Gone, Unmeasured or no re-measure is not.
     remeasure_cache = {}
+    dependency_rows = {}
 
     def remeasured(arm_id, check_id):
         key = (arm_id, check_id)
@@ -2744,6 +2803,8 @@ def build_prediction(ctx: dict) -> dict:
                 path = bundle.output_emit_path(check_id, a, "arm") or bundle.output_emit_path(check_id, a, None)
                 emit = bundle.emit(path) if path else None
                 preds = emit.get("Predicates") if isinstance(emit, dict) else None
+                if check_id == "geometry.object-overlap" and isinstance(preds, list):
+                    dependency_rows[key] = bundle.overlap_dependencies(a)
                 if isinstance(preds, list):
                     remeasure_cache[key] = {(x.get("Kind"), x.get("A"), x.get("B"), x.get("FormKey"), x.get("Other")):
                                             str(x.get("Physical")) for x in preds if isinstance(x, dict)}
@@ -3776,6 +3837,9 @@ def build_prediction(ctx: dict) -> dict:
         arm_m_ = without_other(m_.lower())
         if arm_m_ is None or (rk[0], arm_m_) not in measured or there(arm_m_, rk):
             return None
+        if rk[:2] == ("geometry.object-overlap", "OVERLAP") and (
+                p_set - lower(all_orders[arm_m_]) != {m_.lower()} or not comparison_measured(arm_m_, rk)):
+            return None
         partner_alone_mods.setdefault(m_, None)
         return m_
 
@@ -3793,7 +3857,11 @@ def build_prediction(ctx: dict) -> dict:
             return False
         preds = remeasured(arm, rk[0]) or {}
         other = (p_rows[rk]["row"].get("other") or [None])[0]
-        return preds.get((*rk[1:5], other)) != "Unmeasured"
+        pair = (*rk[1:5], other)
+        if rk[:2] == ("geometry.object-overlap", "OVERLAP"):
+            return preds.get(pair) in ("Gone", "Holds") or (
+                preds.get(pair) == "Unmeasured" and pair in dependency_rows.get((arm, rk[0]), ()))
+        return preds.get(pair) != "Unmeasured"
 
     def admission(rk, history, other=()):
         a, b = rk[2], rk[3]
@@ -3913,6 +3981,9 @@ def build_prediction(ctx: dict) -> dict:
     def partner_owns(rk, other):
         """(round 2, F1) whether the row's other side is the other mod's own record (a form it adds, so the clash
         cannot exist without it): the row's object or a partner object whose FormKey names that plugin."""
+        # The namespace alone cannot prove who first placed a reference (including injections).
+        if rk[:2] == ("geometry.object-overlap", "OVERLAP"):
+            return False
         row_ = (p_rows.get(rk) or {}).get("row") or {}
         keys_ = [rk[4], *(row_.get("other") or [])]
         return any(":" in str(k_) and str(k_).split(":", 1)[1].lower() == str(other).lower() for k_ in keys_)
@@ -3966,6 +4037,10 @@ def build_prediction(ctx: dict) -> dict:
                 if any((a_, rk[0]) in sib_disagree for a_ in alt_):
                     return "not-separable", None, words["notSeparableWhy"]["siblingsDisagree"]
                 decider_ = next((a_ for a_ in alt_ if there(a_, rk)), None)
+                if rk[:2] == ("geometry.object-overlap", "OVERLAP") and not decider_:
+                    alt_ = [a_ for a_ in alt_ if comparison_measured(a_, rk)]
+                    if not alt_:
+                        return "with-target", t, None
                 partner_arms.setdefault(others[0], decider_ or alt_[0])
                 # the page names the setup that decided: it leaves out more than the other mod (item 21, A2)
                 fewer_setup_of[rk] = decider_ or alt_[0]
@@ -3977,6 +4052,8 @@ def build_prediction(ctx: dict) -> dict:
                 if fewer_m_:
                     fewer_setup_of[rk] = arm_m
                 return "single-mod", t, None
+            if rk[:2] == ("geometry.object-overlap", "OVERLAP") and not comparison_measured(arm_m, rk):
+                return "with-target", t, None
             # (seventh review, BPT r6 S3) a lost record change where the measured setup without the other mod also lacks
             # other plugins: judged by the prediction setup's own versions with the other mod's version left out. Where
             # a later plugin's different value still wins over the losing value there, it does not need the other mod.
@@ -4018,6 +4095,10 @@ def build_prediction(ctx: dict) -> dict:
                        {rk[2].lower(), rk[3].lower()})
         if alone:
             return "single-mod", alone[0], None
+        if rk[:2] == ("geometry.object-overlap", "OVERLAP"):
+            for t in p_targets:
+                if not comparison_measured(s_arms[t], rk):
+                    return "not-separable", None, bind(words["notSeparableWhy"]["notMeasured"], {"mod": t})
         # (only-t overclaim) a mod is shown needed where it owns a record on the row or another "only" setup lacks just it
         p_all_ = {x.lower() for x in all_orders.get(p_arm) or []}
         left_ = {u: p_all_ - {x.lower() for x in all_orders.get(s_arms[u]) or []} for u in p_targets}
@@ -4173,6 +4254,9 @@ def build_prediction(ctx: dict) -> dict:
             why = bind(words["originAbsent" if uncertain[rk] else "originUnknown"], {
                 "targets": and_list(p_targets), "extra": and_list(extra_removed) if extra_removed else "",
                 "setup": setup_phrase(w_arm)})
+            if not uncertain[rk] and extra_removed and rk[:2] == ("geometry.object-overlap", "OVERLAP"):
+                why += " " + bind(words["originCompanions"], {"targets": and_list(p_targets),
+                                                              "extra": and_list(extra_removed)})
         else:
             attr, attr_mod, why = attribution(rk)
         entry.update({"attribution": attr, "attributionMod": attr_mod})
@@ -4188,6 +4272,8 @@ def build_prediction(ctx: dict) -> dict:
         g = groups.setdefault(gk, {"checkId": rk[0], "kind": base_kind, "mods": mods, "count": 0, "attribution": attr,
                                    "attributionMod": attr_mod, "attributionWhy": why, "findingIds": [], "examples": [],
                                    "_subjects": set()})
+        if uncertain_overlap(entry):
+            g["comparisonMeasured"] = entry["comparisonMeasured"]
         g["count"] += 1
         g["_subjects"].add(rk[4] if rk[4] is not None else ("row", rk[5]))
         if pair_ is not None and pair_ not in pair_owner:
@@ -6757,10 +6843,11 @@ def build_prediction(ctx: dict) -> dict:
         # patches" in each sentence after (P53: six names repeated in every line took a page)
         patch = (", ".join(patch_labels.get(str(n).lower(), str(n)) for n in patch_names) if len(patch_names) <= 2
                  else bind(words["patchesShort"], {"count": len(patch_names)}))
-        admitted = [e for e in record if e["admission"] == "admitted"]
+        # Patch validation asks whether this pair still crosses. The original cause may remain unknown.
+        for_patch = [e for e in record if e["admission"] == "admitted" or uncertain_overlap(e)]
         keyof = lambda e: (e["checkId"], e["kind"], e["A"], e["B"], e["formKey"], e["summary"])  # noqa: E731
-        not_measured = [e for e in admitted if (e["checkId"], patched_arm) not in measured]
-        judged = [e for e in admitted if (e["checkId"], patched_arm) in measured]
+        not_measured = [e for e in for_patch if (e["checkId"], patched_arm) not in measured]
+        judged = [e for e in for_patch if (e["checkId"], patched_arm) in measured]
         patched_rows = {k: v for (c, a), rs in rows_by.items() if a == patched_arm for k, v in rs.items()}
 
         def reads_same_patched(rk, h_):
@@ -6886,12 +6973,21 @@ def build_prediction(ctx: dict) -> dict:
 
         diff_arm = patched_arm if p_arm == "baseline" else (p_arm if patched_arm == "baseline" else None)
 
+        def overlap_outcome(e, arm, preds):
+            # Presence is positive evidence. Only this setup's own measured separation can earn credit.
+            if there(arm, keyof(e)):
+                return "left"
+            key = (e["kind"], e["A"], e["B"], e["formKey"], (e.get("other") or [None])[0])
+            return {"Gone": "resolved", "Holds": "left"}.get((preds or {}).get(key), "cannot-tell")
+
         def geometry_outcome(e):
             # (eighth review, Snazzy 13 / 75) a comparison that refused its verdict still re-measured each row: the row's
             # own predicate decides (Gone or Holds is a measurement; anything else cannot be told); only a refused
             # comparison with no re-measure leaves its rows untold
             refused_ = ((ctx.get("comparisonState") or {}).get((e["checkId"], diff_arm)) or {}).get("refused")
             preds = predicates(e["checkId"])
+            if e["checkId"] == "geometry.object-overlap" and e["kind"] == "OVERLAP":
+                return overlap_outcome(e, patched_arm, preds)
             if refused_ and preds is None:
                 return "cannot-tell"           # the comparison with and without the patch refused a verdict
             if preds is None:
@@ -6986,10 +7082,10 @@ def build_prediction(ctx: dict) -> dict:
         placed = [e for e in judged if outcome[id(e)] == "patchPlaced"]
         untold = [e for e in judged if outcome[id(e)] == "cannot-tell"]
         untold_value = [e for e in judged if outcome[id(e)] == "cannot-tell-value"]
-        # by item: every judged clash; the totals: only the clashes the prediction counts. With two evaluated mods, a
+        # Validation includes independently measured overlaps of uncertain origin. With two evaluated mods, a
         # clash already there with one mod alone is not credited to the patch (third blind review): it has its own
         # line. With one evaluated mod, a clash that comes from it alone is counted in the headline, so the patch is
-        # credited with it too (fourth blind review, S1): the totals add up to the headline.
+        # credited with it too (fourth blind review, S1).
         all_ = {"hits": hits, "switched": switched, "own": own, "kept": kept, "open": open_, "placed": placed,
                 "untold": untold + untold_value}
 
@@ -6997,8 +7093,6 @@ def build_prediction(ctx: dict) -> dict:
             return [e for e in xs if not multi or e.get("attribution") != "single-mod"]
         hits, switched, own, kept, open_, placed, untold, untold_value = (credit(x) for x in (
             hits, switched, own, kept, open_, placed, untold, untold_value))
-        for e in admitted:
-            e["withPatch"] = outcome.get(id(e), "not-measured")
         # (BPT review 1) a lost change still there with the patch, on an object the winning version in the setup with
         # the patch sets off for good: it has no effect in game while the object is off. Read from the record import's
         # chain of that setup (the one off-for-good rule); every count of these sits next to the count it is part of.
@@ -7151,7 +7245,7 @@ def build_prediction(ctx: dict) -> dict:
         all_["open"] = [e for e in all_["open"] if outcome[id(e)] == "left"]
         stands = credit(all_["stands"])
         open_ = [e for e in open_ if outcome[id(e)] == "left"]
-        for e in admitted:
+        for e in for_patch:
             e["withPatch"] = outcome.get(id(e), "not-measured")
         problems, choices, problem_finding, no_body_new, problem_seen = [], 0, {}, set(), set()
         support_new = set()
@@ -8058,10 +8152,15 @@ def build_prediction(ctx: dict) -> dict:
 
         def item_of(e):
             return (e["checkId"], e.get("itemKind") or e["kind"], tuple(sorted([e["A"], e["B"]], key=str.lower)),
-                    e.get("attribution"), e.get("attributionMod"))
+                    e.get("attribution"), e.get("attributionMod"), e.get("comparisonMeasured") if uncertain_overlap(e) else None)
+
+        def group_key(g):
+            return (g["checkId"], g["kind"], tuple(g["mods"]), g["attribution"], g["attributionMod"],
+                    g.get("comparisonMeasured"))
+
         by_item = []
         for g in prediction["items"]:
-            k = (g["checkId"], g["kind"], tuple(g["mods"]), g["attribution"], g["attributionMod"])
+            k = group_key(g)
             by_item.append({"hits": sum(1 for e in all_["hits"] if item_of(e) == k),
                             # (blind round 1, Snazzy S1) resolved / own by the patch switching an object off
                             "hitsOff": sum(1 for e in all_["hits"] if item_of(e) == k and patch_switches_off(e)),
@@ -8247,6 +8346,11 @@ def build_prediction(ctx: dict) -> dict:
         item_lines, alone_total = [], collections.Counter()
         for g, bi in zip(prediction["items"], by_item):
             if g["attribution"] == "uncertain-origin":
+                if uncertain_overlap(g):
+                    g["patchOutcome"] = bind(words["uncertainPatchResult"], {"outcomes": outcome_text(bi)})
+                    item_lines.append(bind(words["validationItemLine"], {
+                        "title": words["uncertainPairs"], "modA": g["mods"][0], "modB": g["mods"][1],
+                        "count": fmt_n(g["count"]), "outcomes": outcome_text(bi)}))
                 continue
             if g.get("shownAs") == "alone" or (multi and g.get("attribution") == "single-mod"):
                 # many losing mods in one line: their changes are counted together, said as the losing mod's
@@ -8266,15 +8370,15 @@ def build_prediction(ctx: dict) -> dict:
                                                                                             if "_kept" not in k_})}))
         # what stays with the patch, said at the top under the prediction (third blind review, W-S6 / S-S5)
         # the clashes the totals divide: every item credit() keeps (the counted ones and those not separated)
-        counted_items = [g for g in prediction["items"] if g["attribution"] != "uncertain-origin"
-                         and (not multi or g.get("attribution") != "single-mod")]
+        counted_items = [g for g in prediction["items"] if uncertain_overlap(g) or
+                         (g["attribution"] != "uncertain-origin" and (not multi or g.get("attribution") != "single-mod"))]
         # each kind in its own unit (blind review of the BPT report: overlap pairs were added to record fields in one
         # total): one line per check and kind with its total and outcomes, then what stays, in plain words
         kind_lines, by_kind = [], collections.OrderedDict()
         for g, bi in zip(prediction["items"], by_item):
             if g in counted_items:
-                by_kind.setdefault((g["checkId"], g["kind"]), []).append((g, bi))
-        for (check_id, kind), gs in by_kind.items():
+                by_kind.setdefault((g["checkId"], g["kind"], uncertain_overlap(g)), []).append((g, bi))
+        for (check_id, kind, uncertain_cause), gs in by_kind.items():
             agg = collections.Counter()
             sw_by, kp_by, ok_by = (collections.Counter() for _ in range(3))
             ob_by = []
@@ -8287,7 +8391,8 @@ def build_prediction(ctx: dict) -> dict:
             total = sum(g["count"] for g, _ in gs)
             eff_t_ = sum(int(g.get("effectPairs") or 0) for g, _ in gs)
             kind_lines.append(bind(words["withPatchKindLine"], {
-                "title": title_of(check_id), "total": fmt_n(total), "unit": unit_noun(check_id, kind, total)
+                "title": words["uncertainPairs"] if uncertain_cause else title_of(check_id),
+                "total": fmt_n(total), "unit": unit_noun(check_id, kind, total)
                 + (", " + bind(words["stillThereEffect"], {"count": fmt_n(eff_t_)}) if eff_t_ and words.get("stillThereEffect") else "")
                 + (bind(words["kindLineSameObjects"], {"titles": shared_kinds[(check_id, kind)]})
                    if (check_id, kind) in shared_kinds and words.get("kindLineSameObjects") else ""),
@@ -8297,7 +8402,7 @@ def build_prediction(ctx: dict) -> dict:
         reused_moved, reused_base = collections.OrderedDict(), collections.OrderedDict()
         stay_groups = collections.OrderedDict()
         for g in counted_items:
-            k = (g["checkId"], g["kind"], tuple(g["mods"]), g["attribution"], g["attributionMod"])
+            k = group_key(g)
             stay_groups.setdefault((g["checkId"], g["kind"], tuple(g["mods"])), (g, []))[1].extend(
                 e for e in all_["open"] if item_of(e) == k)
         # (third review, Winterhold S1, Snazzy S2) still there is what no patch touches: a value a patch keeps is the
@@ -8414,6 +8519,12 @@ def build_prediction(ctx: dict) -> dict:
         # undercuts them (Pilgrim review S1; BPT review S2: every check with new problems is named)
         sum_parts = [bind(words["validationSummaryResolved"], {"count": by_unit(hits, True)}) if hits
                      else words["validationSummaryNoneResolved"]]
+        unknown_pairs = [e for e in untold + not_measured
+                         if e["checkId"] == "geometry.object-overlap" and e["kind"] == "OVERLAP"]
+        if unknown_pairs:
+            if not hits:
+                sum_parts.clear()
+            sum_parts.append(bind(words["overlapUntold"], {"count": by_unit(unknown_pairs, True)}))
         if switched:
             sum_parts.append(bind(words["validationSummarySwitched"], {"count": by_unit(switched, True)}))
         if own:
@@ -8498,11 +8609,20 @@ def build_prediction(ctx: dict) -> dict:
                     continue
                 rows_alone_ = []
                 for g in prediction["items"]:
-                    k = (g["checkId"], g["kind"], tuple(g["mods"]), g["attribution"], g["attributionMod"])
-                    es_ = [e for e in admitted if item_of(e) == k]
-                    meas_ = [e for e in es_ if (e["checkId"], a_) in measured]
-                    left_a_ = sum(1 for e in meas_ if there(a_, keyof(e)))
-                    rows_alone_.append({"hits": len(meas_) - left_a_, "left": left_a_, "unknown": len(es_) - len(meas_)})
+                    k = group_key(g)
+                    tally = dict(hits=0, left=0, unknown=0)
+                    for e in for_patch:
+                        if item_of(e) != k:
+                            continue
+                        if (e["checkId"], a_) not in measured:
+                            result = "unknown"
+                        elif e["checkId"] == "geometry.object-overlap" and e["kind"] == "OVERLAP":
+                            state = overlap_outcome(e, a_, remeasured(a_, e["checkId"]))
+                            result = {"resolved": "hits", "left": "left", "cannot-tell": "unknown"}[state]
+                        else:
+                            result = "left" if there(a_, keyof(e)) else "hits"
+                        tally[result] += 1
+                    rows_alone_.append(tally)
                 alone_[str(p_)] = {"arm": a_, "byItem": rows_alone_}
         validation = {"status": "compared", "summary": summary_, "headline": old_, "alone": alone_,
                       "headlineShown": " ".join(ctx.get("refusedLines") or []),
@@ -8708,21 +8828,36 @@ def what_to_do(lead: dict, masters: dict | None, words: dict, ev: dict, missing:
                         if len(it.get("mods") or []) >= 2 and {str(m).lower() for m in it["mods"]} <= set(pm)]
             # a clash the headline counts once, under an earlier check, is not counted again in a patch's tally
             mine = [k for k in mine if not items[k].get("countedElsewhere")]
-            count = sum(int(items[k].get("count") or 0) for k in mine)
-            hits = sum(hits_of(k) for k in mine)
-            unknown = sum(unknown_of(k) for k in mine)
-            left = sum(left_of(k) for k in mine)
             al_ = (val.get("alone") or {}).get(str(p))
-            if al_ and len(patches) > 1:
-                # measured on the setup with this patch alone, every row of its items in one of three counts
-                bi_ = al_["byItem"]
-                hits = sum(int(bi_[k]["hits"]) for k in mine if k < len(bi_))
-                left = sum(int(bi_[k]["left"]) for k in mine if k < len(bi_))
-                unknown = sum(int(bi_[k]["unknown"]) for k in mine if k < len(bi_))
-                count = hits + left + unknown
+
+            def tally(indices):
+                if al_ and len(patches) > 1:
+                    rows = al_["byItem"]
+                    return tuple(sum(int(rows[k][field]) for k in indices if k < len(rows))
+                                 for field in ("hits", "left", "unknown"))
+                return tuple(sum(f(k) for k in indices) for f in (hits_of, left_of, unknown_of))
+
+            # Never turn joint evidence into an individual recommendation, or credit the cause of
+            # an uncertain overlap to the two mods just because the patch separated its objects.
+            overlaps = [k for k in mine if items[k]["checkId"] == "geometry.object-overlap" and items[k]["kind"] == "OVERLAP"]
+            note = ""
+            if overlaps and len(patches) > 1 and not al_:
+                note = bind(ww["overlapJoint"], {"patch": p})
+                mine = [k for k in mine if k not in overlaps]
+            elif unclear := [k for k in overlaps if uncertain_overlap(items[k])]:
+                fixed, stayed, unsure = tally(unclear)
+                note = bind(ww["overlapUncertain"], {"patch": p, "hits": fixed, "left": stayed, "unknown": unsure})
+                mine = [k for k in mine if k not in unclear]
+            hits, left, unknown = tally(mine)
+            count = (hits + left + unknown if al_ and len(patches) > 1 else
+                     sum(int(items[k].get("count") or 0) for k in mine))
             pair = and_list([name(m) for m in sorted(pm or []) if not is_base_game(name(m), words)])
             vals = {"patch": p, "pair": pair, "count": count, "hits": hits, "clashNoun": noun[0 if count == 1 else 1]}
-            if pm is None:
+            if note and not mine:
+                s, note = note, ""
+            elif unknown and not hits and any(k in overlaps for k in mine):
+                s = bind(ww["unknownResult"], {"patch": p, "left": left, "unknown": unknown})
+            elif pm is None:
                 s = bind(ww["noPair"] if hits or not ww.get("noPairNone") else ww["noPairNone"], vals)
             elif not mine:
                 s = bind(ww["notItsPair"], vals)
@@ -8751,6 +8886,8 @@ def what_to_do(lead: dict, masters: dict | None, words: dict, ev: dict, missing:
                 s = bind(ww["resolvesNone"], vals)
                 if unknown:
                     s = s[:-1] + bind(ww["unknown"], {"count": unknown}) + "."
+            if note:
+                s += " " + note
             # what the patch puts back of another mod's changes, beside its verdict and never as "no new clash" alone
             for u_ in [u for u in val.get("undoneByPatch") or [] if str(u.get("patch")).lower() == str(p).lower()]:
                 if ww.get("sideEffect"):
@@ -8763,7 +8900,7 @@ def what_to_do(lead: dict, masters: dict | None, words: dict, ev: dict, missing:
                       else ww["noNew"])
             elif mine and not (val.get("alone") or {}).get(str(p)):
                 s += bind(ww["joint"], {"patches": and_list(patches)})
-            elif mine and ww.get("aloneMeasured"):
+            elif mine and ww.get("aloneMeasured") and not (overlaps and unknown and not hits):
                 s += bind(ww["aloneMeasured"], {"patch": p})
             out.append(s)
         if len(patches) > 1:

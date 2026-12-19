@@ -74,7 +74,8 @@ for (int i = 0; i < args.Length; i++)
 if (basePath is null || changedPath is null) { Console.Error.WriteLine("usage: conflictdiff <base.json> <changed.json> [--tolerance PCT] [--compare-states]"); return 2; }
 
 ConflictFile baseFile, changedFile;
-try { baseFile = ConflictIo.Read(basePath); changedFile = ConflictIo.Read(changedPath); }
+string baseHash, armHash;
+try { baseFile = ConflictIo.ReadPinned(basePath, out baseHash); changedFile = ConflictIo.ReadPinned(changedPath, out armHash); }
 catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 2; }
 
 // Rows keyed and credited by the shared function (DifferentialRows: conflictdiff's own keying and DetectorModel.Credit), so a
@@ -220,6 +221,8 @@ if (nondeterministic)
 Console.WriteLine();
 Console.WriteLine($"   verdict : {verdict}{(identitySame ? "" : "   [POPULATION/STATE DIFFERENCE — not repair credit]")}  (repaired {N(CreditOutcome.Repaired):N0} - created {N(CreditOutcome.Created):N0} = net {N(CreditOutcome.Repaired) - N(CreditOutcome.Created):+#;-#;0}; reclassified {N(CreditOutcome.Reclassified):N0}, unmeasured {N(CreditOutcome.Unmeasured):N0})");
 Console.WriteLine();
+if (identitySame && verdict != "DIFFERENTIAL-UNJUDGED" && N(CreditOutcome.Unmeasured) > 0)
+    OverlapDependencies.Print(baseFile, changedFile, credited, baseHash, armHash);
 Console.WriteLine("   A verdict here outranks --verify's CONFIRMED: coverage says a patch touches the broken records;");
 Console.WriteLine("   only the differential says what happens to the conflict set — and only a row whose physical predicate");
 Console.WriteLine("   went away is credited as repaired. A row that changed hands with the defect intact is reclassified.");

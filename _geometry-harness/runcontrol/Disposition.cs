@@ -206,6 +206,21 @@ public static class Disposition
                         object? cause = PyValue.Truthy(e.Get("cause")) ? e["cause"]
                             : terminal && detector == null ? "detector-undetermined"
                             : "the check did not produce an accepted detector result";
+                        if (terminal && Ev.Eq(cid, "geometry.object-overlap") && Ev.Eq(e.Get("part"), "diff") &&
+                            r.Get("overlapDependencies") is PyDict answer && answer.Get("version") is 1L &&
+                            answer.Get("rows") is List<object?> { Count: > 0 } rows && answer.Get("omitted") is string plugin)
+                        {
+                            string subject = rows.Count == 1 ? "1 pair depends" : $"{rows.Count} pairs depend";
+                            cause = $"{subject} on {plugin}. Removing that plugin removed an object in each pair. "
+                                + "The overlap could not be measured in this setup. No repair credit for those pairs.";
+                            var diff = Ev.OrEmpty(Ev.OrEmpty(r.Get("orderEvaluation")).Get("diff"));
+                            if (Ev.OrEmpty(diff.Get("counts")).Get("unmeasured") is long total && total > rows.Count)
+                            {
+                                long rest = total - rows.Count;
+                                cause += rest == 1 ? " 1 other pair could not be measured."
+                                    : $" {rest} other pairs could not be measured.";
+                            }
+                        }
                         missing.Add(new PyDict
                         {
                             ["checkId"] = cid, ["armId"] = aid, ["part"] = e.Get("part"), ["status"] = status, ["cause"] = cause,

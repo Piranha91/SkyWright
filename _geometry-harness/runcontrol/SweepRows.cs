@@ -614,6 +614,28 @@ public static class SweepRows
         return Positive(created, "newDefect") || Positive(counts, "created") ? "finding" : "no-finding";
     }
 
+    // A comparison may answer a dependency without measuring the geometry. Do not subtract these rows
+    // from DiffDetector's unmeasured count or promote the arm to a patch success or a clean scan.
+    internal static PyDict? DependencyEvidence(string log, string baseSha, string armSha, PyDict diff)
+    {
+        const string prefix = "   overlap dependencies ";
+        var lines = PyText.SplitLines(log).Where(l => l.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+        if (lines.Count != 1 || diff.Get("verdict") is null or "DIFFERENTIAL-UNJUDGED" ||
+            PyValue.Truthy(diff.Get("refusals"))) return null;
+        try
+        {
+            if (PyJson.Loads(lines[0][prefix.Length..]) is not PyDict doc ||
+                doc.Get("version") is not 1L || doc.Get("omitted") is not string { Length: > 0 } ||
+                !Ev.Eq(doc.Get("baseSha256"), baseSha) || !Ev.Eq(doc.Get("armSha256"), armSha) ||
+                doc.Get("rows") is not List<object?> { Count: > 0 } rows ||
+                Ev.OrEmpty(diff.Get("counts")).Get("unmeasured") is not long n || rows.Count > n ||
+                rows.Any(r => r is not PyDict pair || pair.Get("FormKey") is not string || pair.Get("Other") is not string))
+                return null;
+            return doc;
+        }
+        catch (FormatException) { return null; }
+    }
+
     /// <summary>One (check, arm)'s parts, each decided on its own from this launch's job records (evalrun.py's
     /// split_sweep_receipts). The plan decides which receipts exist. A part accepted by an earlier invocation stays
     /// reused unless this launch produced different bytes for it. Credit rests only on accepted emits: a candidate's
@@ -867,6 +889,13 @@ public static class SweepRows
         foreach (var (part, p) in new[] { ("arm", armPath), ("reverse", reversePath) })
             if (p != null) diffInputs.Add(new PyDict { ["part"] = part, ["path"] = PyPath.RelTo(run, p), ["sha256"] = Hashing.Sha256FileOrNull(p) });
         var extra = SweepBlock(diffJob, drec);
+        if (cid == "geometry.object-overlap" && probe == "overlapprobe" && Ev.Eq(arm.Get("kind"), "candidate") &&
+            rejections.Count == 0 && baseCredit is { sha: string baseHash } && armCredit is { sha: string armHash } &&
+            Ev.Eq(drec?.Get("emitSha256"), Hashing.Sha256FileOrNull(diffLog)) &&
+            Ev.Eq(baseHash, Hashing.Sha256FileOrNull(baseCredit.Value.path)) &&
+            armPath != null && Ev.Eq(armHash, Hashing.Sha256FileOrNull(armPath)) &&
+            DependencyEvidence(TextOf(diffLog), baseHash, armHash, diff) is { } dependencies)
+            extra["overlapDependencies"] = dependencies;
         extra["orderEvaluation"] = new PyDict
         {
             ["classification"] = classification, ["probes"] = new List<object?> { probe }, ["diff"] = diff, ["created"] = created,

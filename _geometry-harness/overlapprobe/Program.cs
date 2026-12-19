@@ -197,6 +197,11 @@ See overlapprobe/Program.cs usage documentation. Help performs no load-order sca
 using var __run = RunLog.BeginProcess("overlapprobe", args);
 // Known answers for the by-name population split over a synthetic order (_shared/BaseGameFixture.cs).
 if (args.Length >= 1 && args[0] == "--self-test") return OverlapSelfTest.Run();
+if (args.Length == 2 && args[0] == "--write-overlap-dependency-fixture")
+{
+    OverlapClassFixture.Write(args[1], dependency: true);
+    return 0;
+}
 if (args.Length is 2 or 3 && args[0] == "--write-transform-fixture")
     return TransformFixture.Write(args[1], args.Length == 3 && args[2] == "older-master");
 if (args.Length is >= 2 and <= 4 && args[0] == "--write-contact-scope-fixture")
@@ -1542,8 +1547,6 @@ IReadOnlyList<SettledGravity> SettledGravities()
 
 // Pair-loop timers (P0): observation only; the console and the run record carry them after each stage.
 var sameTimer = new PairTimer(); var crossTimer = new PairTimer(); var provenanceTimer = new PairTimer(); var reconcileTimer = new PairTimer();
-(PhysicalState State, string Detail) OverlapPredicate(FormKey laterKey, FormKey otherKey)   // overlapprobe/OverlapCredit.cs
-    => new OverlapCredit(idx, popMode, resolvedArms, SurfaceGeometryOf, surfaceTolerance, maxTrianglePairs, pairSeconds, reconcileTimer, pairResults).Predicate(laterKey, otherKey);
 void WritePairCache()
 {
     if (pairResults is null) return;
@@ -1781,9 +1784,11 @@ CoverageLine? PopulationScopeLine()
         $"pairs measured only where a reference is in the plan's population; {population.Describe()}");
 }
 string populationIdentity = (population?.Identity(pop.Identity) ?? pop.Identity) + meshRule.IdentitySuffix;
+var credit = new OverlapCredit(idx, popMode, resolvedArms, SurfaceGeometryOf, surfaceTolerance, maxTrianglePairs, pairSeconds, reconcileTimer, pairResults);
 List<Predicate> MeasureBasePredicates(string path)
 {
-    var baseFile = ConflictIo.Read(path);
+    var baseFile = ConflictIo.ReadPinned(path, out string baseSha);
+    var current = cfg.Identity(populationIdentity, pop.StateName);
     var list = new List<Predicate>();
     foreach (var c in baseFile.Conflicts)
     {
@@ -1793,8 +1798,15 @@ List<Predicate> MeasureBasePredicates(string path)
             reconciliationPredicates++;
             __run.Advance();
             if (c.Kind != "OVERLAP" || other is null) { list.Add(new Predicate(c.Kind, c.A, c.B, rec.FormKey, other, PhysicalState.Unmeasured, "not an overlap row with two refs")); continue; }
-            var (st, why) = OverlapPredicate(FormKey.Factory(rec.FormKey), FormKey.Factory(other));
-            list.Add(new Predicate(c.Kind, c.A, c.B, rec.FormKey, other, st, why));
+            var first = FormKey.Factory(rec.FormKey);
+            var second = FormKey.Factory(other);
+            var (st, why) = credit.Predicate(first, second);
+            list.Add(new Predicate(c.Kind, c.A, c.B, rec.FormKey, other, st, why)
+            {
+                OverlapEvidence = st != PhysicalState.Unmeasured || c.Mesh is not null ? null :
+                    new(1, baseSha, current.Fingerprint, populationIdentity, pop.StateName, MeasurementPolicy(),
+                        credit.Endpoint(first, declarableOwners), credit.Endpoint(second, declarableOwners))
+            });
         }
     }
     Console.WriteLine($"\n   --base {Path.GetFileName(path)}: {list.Count:N0} base-row predicate(s) re-measured under this order — "
@@ -2046,17 +2058,19 @@ if (emitPath is not null)
     var conflicts = new List<Conflict>();
     foreach (var r in cls)
     {
-        var (st, why) = OverlapPredicate(r.LaterRef.Key, r.OtherRef.Key);
+        var (st, why) = credit.Predicate(r.LaterRef.Key, r.OtherRef.Key);
         conflicts.Add(new Conflict(
             "OVERLAP", PluginName(r.Earlier), PluginName(r.Later), Describe(r),
-            new List<ConflictRecord> { new(r.LaterRef.Key.ToString(), "placed-ref", CellOf(r.LaterRef.Win.Cell), st, why) },
-            new List<ConflictRecord> { new(r.OtherRef.Key.ToString(), "placed-ref", null) }));
+            new List<ConflictRecord> { new(r.LaterRef.Key.ToString(), "placed-ref", CellOf(r.LaterRef.Win.Cell), st, why)
+                { PlacementOrigin = credit.Origin(r.LaterRef.Key, cfg.Plugins) } },
+            new List<ConflictRecord> { new(r.OtherRef.Key.ToString(), "placed-ref", null)
+                { PlacementOrigin = credit.Origin(r.OtherRef.Key, cfg.Plugins) } }));
         reconciliationPredicates++;
         __run.Advance();
     }
     foreach (var v in meshClass)
     {
-        var (st, why) = OverlapPredicate(v.Necessary.Key, v.Other.Key);
+        var (st, why) = credit.Predicate(v.Necessary.Key, v.Other.Key);
         conflicts.Add(new Conflict("OVERLAP", PluginName(v.Other.Win.Plugin), v.Folder!, DescribeMesh(v),
             new List<ConflictRecord> { new(v.Necessary.Key.ToString(), "placed-ref", CellOf(v.Necessary.Win.Cell), st, why) },
             new List<ConflictRecord> { new(v.Other.Key.ToString(), "placed-ref", null) }, CauseOf(v)));

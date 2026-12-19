@@ -59,7 +59,7 @@ public static class OverlapClassFixture
 
     /// <summary>Write the order under <paramref name="dir"/>\ovc, the loose files under dir\ovc\mods and the base emit
     /// dir\ovc\base.json.</summary>
-    public static Written Write(string dir)
+    public static Written Write(string dir, bool dependency = false)
     {
         var d = Path.Combine(dir, "ovc"); Directory.CreateDirectory(d);
         var paths = new List<string>();
@@ -89,6 +89,20 @@ public static class OverlapClassFixture
         sk.Statics.Add(new Static(Box2, Rel) { EditorID = "OcBox2", Model = new Model { File = MeshRel } });
         var skPath = Save(sk);
         using var skOv = SkyrimMod.CreateFromBinaryOverlay(skPath, Rel);
+
+        if (dependency)
+        {
+            // Two independent plugins, one crossing. Moving the first object is the positive repair control.
+            var first = Save(Plugin(OcA, (Cell1, "OcCell", new[] { Ref(A1, Box, 0, 0, 0) })), skOv);
+            Save(Plugin(OcB, (Cell1, "OcCell", new[] { Ref(B1, Box, 50, 30, 20) })), skOv);
+            using var parent = SkyrimMod.CreateFromBinaryOverlay(first, Rel);
+            Save(Plugin(OcMover, (Cell1, "OcCell", new[] { Ref(A1, Box, -500, 0, 0) })), skOv, parent);
+            Save(Plugin(OcSeen, (Cell1, "OcCell", new[] { Ref(A1, Bare, 0, 0, 0) })), skOv, parent);
+            string body = Path.Combine(d, "mods", Skyrim.Name, "meshes", MeshRel);
+            Directory.CreateDirectory(Path.GetDirectoryName(body)!);
+            File.WriteAllBytes(body, BaseGameFixture.RenderBox(50f));
+            return new Written(paths, Path.Combine(d, "mods"), "");
+        }
 
         Save(Plugin(Dawnguard, (Cell1, "OcCell", new[] { Ref(D1, Box, 2000, 0, 0) })), skOv);
         Save(Plugin(HearthFires, (Cell1, "OcCell", new[] { Ref(E1, Box, 2050, 30, 20) })), skOv);

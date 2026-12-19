@@ -270,7 +270,8 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
         md.append("")
     if uncertain:
         md += [f"## {h['uncertain']}", ""]
-        md += ["- " + it["plain"] for it in uncertain] + [""]
+        md += ["- " + it["plain"] + (" " + it["patchOutcome"] if it.get("patchOutcome") else "")
+               for it in uncertain] + [""]
     # the patch
     if has_patch:
         md += [f"## {h['patch']}", ""]

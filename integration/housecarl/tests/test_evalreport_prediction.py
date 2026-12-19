@@ -85,6 +85,12 @@ def row(kind, a, b, form_key, label=None, other=None):
             **({"Alternative": [{"FormKey": other, "Role": "placed-ref"}]} if other else {})}
 
 
+def overlap_measurement(row, physical):
+    """A measured comparison in fixtures where the list of new clashes alone cannot say what happened."""
+    return dict(Kind="OVERLAP", A=row["A"], B=row["B"], FormKey=row["Necessary"][0]["FormKey"],
+                Other=row["Alternative"][0]["FormKey"], Physical=physical)
+
+
 def lost_row(a, b, form_key, field, lost, winner, overridden, label=None, before=None):
     """A record lane row: `a`'s authored value of `field` (a change from `overridden`) is lost to `b`'s `winner`.
     before: the plugin whose value `overridden` is (the one before `a` in the record's chain); with it the row carries
@@ -231,6 +237,16 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
         evidence.append({"id": f"{2 * n + 1:016x}", "kind": "emit", "path": f"evidence/{rid}.json",
                          "sha256": evidence_hash(f"evidence/{rid}.json"),
                          "checkId": check_id, "armId": arm_id, "recordedBy": rid, "strength": "geometric-measurement"})
+        # Reverse is the actual remeasurement with the patch when the baseline includes it.
+        if (check_id, arm_id, "reverse") in (predicates or {}):
+            reverse = f"{check_id}__{arm_id}__reverse"
+            for folder, kind, doc in [
+                    ("receipts", "receipt", dict(receipt, receiptId=reverse, part="reverse")),
+                    ("evidence", "emit", dict(emit, Conflicts=[], Predicates=predicates[check_id, arm_id, "reverse"]))]:
+                path = f"{folder}/{reverse}.json"
+                (root / path).write_text(json.dumps(doc), encoding="utf-8")
+                evidence.append(dict(id=f"ff{2*n + int(kind == 'emit'):014x}", kind=kind, path=path, sha256=evidence_hash(path),
+                                     checkId=check_id, armId=arm_id, recordedBy=reverse))
         if rows:
             findings.append({"checkId": check_id, "armId": arm_id, "part": part_, "findings": len(rows),
                              "verdict": None, "strength": "geometric-measurement"})
@@ -2179,11 +2195,12 @@ def main():
     # C497. The headline calls overlaps candidates, never inconsistencies; and the scope line says when clashes with a
     # third mod are counted because they appear only with both evaluated mods
     def c497_headline_candidates_and_scope():
-        p_rows = [row("OVERLAP", MOD_B, MOD_A, f"000X01:{MOD_A}", other=f"000Y01:{MOD_B}"),
-                  row("OVERLAP", OTHER, MOD_A, f"000X02:{MOD_A}", other=f"000Y02:{OTHER}")]
+        p_rows = [row("OVERLAP", MOD_B, MOD_A, f"000X01:{BASE}", other=f"000Y01:{BASE}"),
+                  row("OVERLAP", OTHER, MOD_A, f"000X02:{BASE}", other=f"000Y02:{OTHER}")]
         results = {(OVERLAP, a): [] for a in ("dependency-only", "plus-a", "plus-b")}
+        preds = {key: [overlap_measurement(r, "Gone") for r in p_rows] for key in results}
         results[(OVERLAP, "baseline")] = p_rows
-        plan, md, html = compile_and_render(four_arms(), results, [MOD_A, MOD_B])
+        plan, md, html = compile_and_render(four_arms(), results, [MOD_A, MOD_B], predicates=preds)
         v, scope = reader(plan).get("verdict") or "", reader(plan).get("scopeLine") or ""
         ok = ("pairs of objects" in v and "inconsistenc" not in v and OTHER in scope and "counted" in scope
               and scope in md)
@@ -2206,8 +2223,8 @@ def main():
     # pair listing: X2 still Holds with ModA alone (listed nowhere there, because its partner is a base-game object at
     # its own position), so it is already there with ModA alone, not "needs both", and the patch is not credited with it
     def c499_attribution_from_single_mod_remeasure():
-        X1, X2 = f"000X01:{MOD_A}", f"000X02:{MOD_A}"
-        Y1, Y2 = f"000Y01:{MOD_B}", f"000Y02:{BASE}"
+        X1, X2 = f"000X01:{BASE}", f"000X02:{BASE}"
+        Y1, Y2 = f"000Y01:{BASE}", f"000Y02:{BASE}"
         p_rows = [row("OVERLAP", MOD_B, MOD_A, X1, other=Y1), row("OVERLAP", MOD_B, MOD_A, X2, other=Y2)]
 
         def preds(p1, p2):
@@ -2217,8 +2234,8 @@ def main():
         results = {(OVERLAP, a): [] for a in ("dependency-only", "plus-a", "plus-b", "with-patch")}
         results[(OVERLAP, "baseline")] = p_rows
         plan, md, html = compile_and_render(arms, results, [MOD_A, MOD_B], patches=[PATCH], predicates={
-            (OVERLAP, "plus-a"): preds("Unmeasured", "Holds"), (OVERLAP, "plus-b"): preds("Unmeasured", "Unmeasured"),
-            (OVERLAP, "dependency-only"): preds("Unmeasured", "Unmeasured"), (OVERLAP, "with-patch"): preds("Gone", "Gone")})
+            (OVERLAP, "plus-a"): preds("Gone", "Holds"), (OVERLAP, "plus-b"): preds("Gone", "Unmeasured"),
+            (OVERLAP, "dependency-only"): preds("Gone", "Gone"), (OVERLAP, "with-patch"): preds("Gone", "Gone")})
         p, val = reader(plan).get("prediction") or {}, reader(plan).get("validation") or {}
         attr = {(e.get("formKey") or "")[:6]: e.get("attribution") for e in p.get("record") or []
                 if e.get("admission") == "admitted"}
@@ -4190,7 +4207,8 @@ def main():
     def c823_detail_count_reconciled_with_the_top():
         arms = [arm("baseline", [BASE, OTHER, MOD_A], kind="baseline"), arm("without-a", [BASE, OTHER])]
         rows_ = [row("OVERLAP", OTHER, MOD_A, f"000X6{i}:{BASE}", other=f"000Y6{i}:{OTHER}") for i in range(3)]
-        plan, md, _ = compile_and_render(arms, {(OVERLAP, "baseline"): rows_, (OVERLAP, "without-a"): rows_[:1]}, [MOD_A])
+        plan, md, _ = compile_and_render(arms, {(OVERLAP, "baseline"): rows_, (OVERLAP, "without-a"): rows_[:1]}, [MOD_A],
+                                         predicates={(OVERLAP, "without-a"): [overlap_measurement(r, "Gone") for r in rows_[1:]]})
         found = section_text(md, "What the checks found")
         line = next((ln for ln in found.splitlines() if "3 overlap pairs" in ln), "")
         return "(2 counted at the top; 1 set aside)" in line, line[:260]
@@ -6498,6 +6516,7 @@ def main():
         enr = {(RECORDS, "baseline"): [q_], (RECORDS, "without-patch"): [q_]}
         plan2, md2, _ = compile_and_render(arms, {(OVERLAP, "baseline"): [], (OVERLAP, "without-patch"): rows_,
                                                   (OVERLAP, "without-b"): []}, [MOD_A], patches=[PATCH],
+                                           predicates={(OVERLAP, "without-patch", "reverse"): [overlap_measurement(rows_[0], "Gone")]},
                                            enrichment=enr, transcripts=tr, count_only={k_: 1 for k_ in enr})
         kl2 = next((x for x in (reader(plan2).get("prediction") or {}).get("withPatchLines") or [] if x.startswith("Objects")), "")
         ov_ok = re.search(r"resolved 1 \(1 by the patch switching an object off\)", kl2) is not None
@@ -8593,7 +8612,7 @@ def main():
     # item whose pairs include visual-effect models leads its meaning with "for the other N pairs", which that line does
     # not split: the line says the shared meaning once, never "In game, from X: in game, for the other N ...".
     def c1149_alone_line_meaning_without_effect_lead():
-        X1, X2, Y1 = f"000X49:{MOD_A}", f"000Y49:{MOD_A}", f"000Z49:{MOD_B}"
+        X1, X2, Y1 = f"000X49:{BASE}", f"000Y49:{BASE}", f"000Z49:{BASE}"
         O1, O2, O3 = f"000A49:{OTHER}", f"000B49:{OTHER}", f"000C49:{OTHER}"
         rows_ = [row("OVERLAP", OTHER, MOD_A, X1, other=O1), row("OVERLAP", OTHER, MOD_A, X2, other=O2),
                  row("OVERLAP", OTHER, MOD_B, Y1, other=O3)]
@@ -8605,7 +8624,8 @@ def main():
                             for x_ in (X1, X2, Y1, O1, O2, O3)}}
         plan, md, _ = compile_and_render(arms, {(OVERLAP, "baseline"): rows_, (OVERLAP, "only-a"): rows_[:2],
                                                 (OVERLAP, "only-b"): rows_[2:], (OVERLAP, "neither"): []},
-                                         [MOD_A, MOD_B], names=names_)
+                                         [MOD_A, MOD_B], names=names_,
+                                         predicates={(OVERLAP, "neither"): [overlap_measurement(r, "Gone") for r in rows_]})
         ln = next((x for x in md.splitlines() if "Objects occupying the same space** (overlap pairs)" in x), "")
         return (bool(ln) and "for the other" not in ln and "In game" in ln), ln[-400:]
 
@@ -8841,7 +8861,8 @@ def main():
                            {MOD_B: fb_, PATCH: fp_, MOD_A: plugin_file_of(MOD_A, [BASE], [], group="CELL")})
         r_ = row("OVERLAP", MOD_B, MOD_A, X, other=Y)
         plan, md, _ = compile_and_render(arms_, {(OVERLAP, "baseline"): [], (OVERLAP, "without-patch"): [r_]}, [MOD_A],
-                                         patches=[PATCH])
+                                         patches=[PATCH], predicates={(OVERLAP, "without-patch", "reverse"):
+                                                                      [overlap_measurement(r_, "Gone")]})
         kl = next((x for x in (reader(plan).get("prediction") or {}).get("withPatchLines") or []
                    if x.startswith("Objects occupying")), "")
         return ("resolved 1 (1 by the patch switching an object off)" in kl), kl[:300]

@@ -52,6 +52,10 @@ namespace HarnessShared;
 public sealed record ConflictRecord(string FormKey, string Role, string? Label, PhysicalState? Physical = null, string? PhysicalDetail = null,
                                     string? Wind = null, int? Triangle = null, string? At = null)
 {
+    // A placement read from its defining plugin. An override or the spelling of a FormKey alone is insufficient.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PlacementOrigin? PlacementOrigin { get; init; }
+
     // Record comparisons travel with the hashed emit. The diagnostic rows file stays optional.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyDictionary<string, string?>? Values { get; init; }
@@ -111,7 +115,16 @@ public sealed record MeshSwap(string Reference, string Model, string Sha256, str
 /// row's attribution, carried so a reader can print it. <paramref name="OtherTriangle"/> is the base row's
 /// <see cref="ConflictRecord.Triangle"/> (an EDGE-IDX link's target triangle); null, and omitted, otherwise.</summary>
 public sealed record Predicate(string Kind, string A, string B, string FormKey, string? Other, PhysicalState Physical, string? Detail,
-                               int? OtherTriangle = null);
+                               int? OtherTriangle = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OverlapEvidence? OverlapEvidence { get; init; }
+}
+
+public sealed record PlacementOrigin(string Reference, string Plugin, string Sha256);
+public sealed record OverlapEndpoint(string Reference, string Reason);
+public sealed record OverlapEvidence(int Version, string BaseSha256, string Configuration, string Population,
+                                     string State, string Policy, OverlapEndpoint First, OverlapEndpoint Second);
 
 /// <summary>One population a probe judged. <paramref name="Judged"/> and <paramref name="Unjudgeable"/> share the
 /// unit <paramref name="Population"/> names; <paramref name="SetAside"/> lists what the class excludes by
@@ -200,6 +213,16 @@ public static class ConflictIo
     public static ConflictFile Read(string path)
         => JsonSerializer.Deserialize<ConflictFile>(File.ReadAllText(path), Opts)
            ?? throw new InvalidDataException($"empty or unreadable conflict file: {path}");
+
+    // Hash exactly the bytes decoded, including any BOM. A second path read could bind a stale predicate to a new emit.
+    public static ConflictFile ReadPinned(string path, out string sha256)
+    {
+        var bytes = File.ReadAllBytes(path);
+        sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+        using var reader = new StreamReader(new MemoryStream(bytes));
+        return JsonSerializer.Deserialize<ConflictFile>(reader.ReadToEnd(), Opts)
+               ?? throw new InvalidDataException($"empty or unreadable conflict file: {path}");
+    }
 
     /// <summary>What a row IS, for the diff: the records its predicate is about, never the plugin pair. A clobber is
     /// (the navmesh, the loser plugin) — the winner is attribution; a dangling link is its two ends; an overlap is its two

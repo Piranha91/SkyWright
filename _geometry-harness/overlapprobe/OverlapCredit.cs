@@ -10,6 +10,39 @@ sealed record OverlapCredit(OverlapIndex Index, PopulationMode Mode, EnableArms?
                             double Tolerance, long MaxTrianglePairs, double PairSeconds, PairTimer? Timer = null,
                             PairResultCache? Results = null)
 {
+    // An actual placement in the plugin's own namespace proves origin even if a later override moved it.
+    public PlacementOrigin? Origin(FormKey key, IReadOnlyList<ConfigPlugin> plugins)
+    {
+        if (!Index.Touchers.TryGetValue(key, out var ids) || ids.Count == 0 ||
+            Index.History.Of(key) is not { Count: > 0 } history ||
+            ids[0] != history[0].Plugin || history[0].Deleted || (uint)ids[0] >= (uint)plugins.Count) return null;
+        var plugin = plugins[ids[0]];
+        return plugin.Name.Equals(key.ModKey.FileName.String, StringComparison.OrdinalIgnoreCase)
+            ? new PlacementOrigin(key.ToString(), plugin.Name, plugin.Sha256) : null;
+    }
+
+    // Retain separate reasons even if the pair test stopped at the first missing placement.
+    public OverlapEndpoint Endpoint(FormKey key, ISet<string> declarable)
+    {
+        OverlapEndpoint Result(string reason) => new(key.ToString(), reason);
+        if (Index.WinningGeometryPose(key) is not { } pose)
+            return Result(!declarable.Contains(key.ModKey.FileName.String) && !Index.Touchers.ContainsKey(key)
+                ? "owner-absent" : "placement-unknown");
+        if (pose.Deleted || Index.IsDeletedNow(key)) return Result("deleted");
+        if (Mode != PopulationMode.Flags && !Arms!.Winner(key).Resolved) return Result("enable-unknown");
+        if (Mode == PopulationMode.Flags ? pose.Disabled : !Arms!.Winner(key).Enabled) return Result("disabled");
+        if (AmbiguousSwap(key)) return Result("swap-unknown");
+        if (!Index.RefBase.TryGetValue(key, out var b)) return Result("base-unknown");
+        var (model, source, _) = Geometry(b);
+        if (source == '-' || model is not { TriangleCount: > 0 }) return Result("geometry-unavailable");
+        var bounds = SpatialOverlap.SoupBounds(SpatialOverlap.TransformSoup(model, pose.Pos, pose.Rot, pose.Scale));
+        return Result(pose.Scale == 0 || bounds.IsEmpty || !SpatialOverlap.IsFinite(bounds)
+            ? "transform-unknown" : "present");
+    }
+
+    bool AmbiguousSwap(FormKey key) => Index.BosSwaps.TryGetValue(key, out var s)
+        && (s.Random || s.PerSession || s.PropertiesRandom || s.Alternatives.Count != 1);
+
     public (PhysicalState State, string Detail) Predicate(FormKey laterKey, FormKey otherKey)
     {
         var sl = Index.WinningGeometryPose(laterKey); var so = Index.WinningGeometryPose(otherKey);
@@ -22,8 +55,7 @@ sealed record OverlapCredit(OverlapIndex Index, PopulationMode Mode, EnableArms?
             if (!el.Enabled || !eo.Enabled) return (PhysicalState.Gone, "a ref is disabled at runtime under this state");
         }
         else if (sl.Value.Disabled || so.Value.Disabled) return (PhysicalState.Gone, "a ref is initially disabled under this order");
-        if ((Index.BosSwaps.TryGetValue(laterKey, out var bosLater) && (bosLater.Random || bosLater.PerSession || bosLater.PropertiesRandom || bosLater.Alternatives.Count != 1))
-         || (Index.BosSwaps.TryGetValue(otherKey, out var bosOther) && (bosOther.Random || bosOther.PerSession || bosOther.PropertiesRandom || bosOther.Alternatives.Count != 1)))
+        if (AmbiguousSwap(laterKey) || AmbiguousSwap(otherKey))
             return (PhysicalState.Unmeasured, "a ref has more than one possible BOS runtime outcome");
         if (sl.Value.Space != so.Value.Space) return (PhysicalState.Gone, "the refs are no longer in the same space");
         if (!Index.RefBase.TryGetValue(laterKey, out var bl) || !Index.RefBase.TryGetValue(otherKey, out var bo)) return (PhysicalState.Unmeasured, "a ref has no base record");

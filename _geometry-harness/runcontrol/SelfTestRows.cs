@@ -29,6 +29,30 @@ public static partial class SelfTestFinalize
     // Two cases of tests/test_evalrun.py that call a Python function directly, with the suite's own expected values.
     static void SuiteCases()
     {
+        Case("overlap: the status keeps unmeasured pairs without an omission answer", () =>
+        {
+            using var t = new Temp();
+            var plan = D(PyJson.Loads("""
+                {"planId":"p37","registry":{"registryVersion":"test"},"explicitDecisions":[],"states":{"notExplored":[]},
+                 "budgets":{"candidatesHeldBack":[]},"scope":{"unmeasured":[]},
+                 "checks":[{"checkId":"geometry.object-overlap","family":"geometry","applicability":"yes",
+                    "required":true,"arms":[{"armId":"candidate-01"}],"adapter":{"kind":"ordersweep-probe"}}],
+                 "arms":[{"armId":"candidate-01","kind":"candidate","candidateFile":null,"loadedInGameNote":""}]}
+                """));
+            var receipts = D(PyJson.Loads("""
+                {"geometry.object-overlap__candidate-01__diff":{"validation":{"accepted":true},"result":{},
+                 "orderEvaluation":{"diff":{"counts":{"unmeasured":3}}},
+                 "overlapDependencies":{"version":1,"omitted":"Town.esp","rows":[{"FormKey":"X","Other":"Y"}]}}}
+                """));
+            t.Write("ledger.json", PyJson.Utf8("""
+                {"planId":"p37","entries":{"geometry.object-overlap__candidate-01__diff":{
+                 "checkId":"geometry.object-overlap","armId":"candidate-01","part":"diff","status":"completed",
+                 "detector":"inconclusive"}}}
+                """));
+            var ev = D(Disposition.Build(t.Root, plan, new Ledger(t.Root, plan), receipts, new PyDict(), new PyDict())["evaluation"]);
+            var cause = S(D(L(ev["missing"]).Single())["cause"]);
+            return cause.Contains("1 pair depends on Town.esp") && cause.Contains("2 other pairs") ? null : cause;
+        });
         Case("case 55 the headline claim on a complete evaluation", () =>
         {
             using var t = new Temp();

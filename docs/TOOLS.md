@@ -116,6 +116,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does patch.candidate-qualification qualify a supplied patch by its bytes without discovery, and read not-applicable on a plan with no supplied patch?](#tool-_geometry-harness-tests-test_candidate_qualification.py) — `_geometry-harness/tests/test_candidate_qualification.py`
 - [Does planeassess class plane edits, read placed primitives and test the frustum and rule shapes correctly?](#tool-_geometry-harness-planeassess-test_planeassess.py) — `_geometry-harness/planeassess/test_planeassess.py`
 - [Does reading a capture's arms side by side keep each arm's evidence its own, choose workers from memory, and report failure, stop and resume as one worker does?](#tool-integration-housecarl-tests-test_records_parallel.py) — `integration/housecarl/tests/test_records_parallel.py`
+- [Does removing a plugin prove why an object is missing without crediting a repair?](#tool-integration-housecarl-tests-test_overlap_dependency.py) — `integration/housecarl/tests/test_overlap_dependency.py`
 - [Does render-batch readiness enforce the offline planning and refusal contracts?](#tool-_geometry-harness-viewprobe-tools-test_renderbatch.py) — `_geometry-harness/viewprobe/tools/test_renderbatch.py`
 - [Does runcontrol plan refuse an arm that overlapprobe's scene preflight would refuse?](#tool-_geometry-harness-tests-test_plan_scene_preflight.py) — `_geometry-harness/tests/test_plan_scene_preflight.py`
 - [Does runcontrol population write, byte for byte, the population file the schema names for the delta, print its identity, refuse a delta mod folder with a Base Object Swapper ini in one sentence, and write nothing but --out?](#tool-_geometry-harness-tests-test_evalrun_population_verb.py) — `_geometry-harness/tests/test_evalrun_population_verb.py`
@@ -4185,6 +4186,21 @@ Outputs: Assertion results or generated fixture data for: Do a whole-order pass'
 Source: [integration/housecarl/tests/test_orderpass_records.py](../integration/housecarl/tests/test_orderpass_records.py) — `Known answers for orderpass_records.py`
 
 
+<a id="tool-integration-housecarl-tests-test_overlap_dependency.py"></a>
+
+### integration/housecarl/tests/test_overlap_dependency.py
+
+**Does removing a plugin prove why an object is missing without crediting a repair?**
+
+Check overlap evidence through the probe, comparison, controller and readers after a change to plugin attribution or patch credit.
+
+Inputs: Synthetic files in a fresh directory. Requires built overlapprobe, conflictdiff, scopeprobe and runcontrol.
+
+Outputs: Pass or failure for the comparison, sweep receipts, bundle and reader controls. Supply a new directory to retain evidence.
+
+Source: [integration/housecarl/tests/test_overlap_dependency.py](../integration/housecarl/tests/test_overlap_dependency.py) — `One crossing through real plugin files`
+
+
 <a id="tool-integration-housecarl-tests-test_overlap_triage.py"></a>
 
 ### integration/housecarl/tests/test_overlap_triage.py
@@ -5538,6 +5554,7 @@ Modifiers (do not select a separate mode):
 - `--world-read` — With --nudge-scope only: on (the default, or SKYWRIGHT_WORLD_READ) reads the neighbourhood from the shared world read's prepared files instead of indexing every reference of the load order, and writes the same file byte for byte; off indexes every reference as before. One line says which; --state, --force-enable, --scene-cell, a swapper line giving a base an absolute position, or a plugin holding a reference twice read every plugin instead, said in one line.
 - `--world-read-cache` — With --nudge-scope only: the folder of the world read's prepared files (default SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read); the app passes its own world-read folder so its views and the probe share one set.
 - `--write-contact-scope-fixture` — DIR: write the synthetic plugin and mesh fixture for test_contact_scope_closure.py; --restore-support restores the giant support and --base-only makes its shape change a base-record edit. Test-only; no installed load order is changed.
+- `--write-overlap-dependency-fixture` — DIR writes isolated test plugins for one crossing, separate omissions, a patch and unreadable geometry.
 - `--write-transform-fixture` — DIR writes synthetic meshes and plugins for test_transform_reporting.py in an isolated instance.
 
 <a id="tool-patchprobe"></a>

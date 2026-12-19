@@ -1407,6 +1407,7 @@
         "--scene-space": "Refused: an exterior worldspace is unbounded; use bounded --scene-cell FormKeys.",
         "--scene-preflight": "Validate the scene setup (MO2 names, folders, which providers the candidate re-orders, and meshes the arm's plugins name that its Mods lack while an installed folder outside them has them) against --order without capturing; with --json, write the verdict (code, reason, what to try).",
         "--self-check-imported-accounting": "Run the imported-reference accounting on a fixture and print its receipt; needs no load order.",
+        "--write-overlap-dependency-fixture": "DIR writes isolated test plugins for one crossing, separate omissions, a patch and unreadable geometry.",
         "--write-transform-fixture": "DIR writes synthetic meshes and plugins for test_transform_reporting.py in an isolated instance.",
         "--write-contact-scope-fixture": "DIR: write the synthetic plugin and mesh fixture for test_contact_scope_closure.py; --restore-support restores the giant support and --base-only makes its shape change a base-record edit. Test-only; no installed load order is changed.",
         "--self-check-declared-cells": "Run the declared-cell presence rule on a fixture and print each cell's outcome; needs no load order.",
@@ -8771,6 +8772,27 @@
       ],
       "outputs": [
         "Assertion results or generated fixture data for: Does a report join several separate evaluations of the same order, each lending the setups it can stand in for, and refuse one it cannot use by name?"
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_overlap_dependency.py",
+      "path": "integration/housecarl/tests/test_overlap_dependency.py",
+      "kind": "script",
+      "answers": [
+        "Does removing a plugin prove why an object is missing without crediting a repair?"
+      ],
+      "useWhen": "Check overlap evidence through the probe, comparison, controller and readers after a change to plugin attribution or patch credit.",
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_overlap_dependency.py",
+          "anchor": "One crossing through real plugin files"
+        }
+      ],
+      "inputs": [
+        "Synthetic files in a fresh directory. Requires built overlapprobe, conflictdiff, scopeprobe and runcontrol."
+      ],
+      "outputs": [
+        "Pass or failure for the comparison, sweep receipts, bundle and reader controls. Supply a new directory to retain evidence."
       ]
     },
     {
