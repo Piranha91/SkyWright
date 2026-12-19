@@ -371,7 +371,7 @@ def lost_edits(rtype, formid, plugin, authored_lines, vs_winner_lines, winner, p
         if a[4] == "value" and scope.masked_equal(rtype, field, own, prev):
             continue
         top = field.split(".")[0].split("[")[0]
-        row = rows.setdefault(top, {"Kind": "LOST-EDIT", "A": plugin, "B": winner, "Field": top,
+        row = rows.setdefault(top, {"Kind": "LOST-EDIT", "A": plugin, "B": winner, "Field": top, "RecordType": rtype,
                                     "Summary": f"{rtype} {formid}: {top} - {plugin}'s value lost to {winner}'s",
                                     "Necessary": [{"FormKey": formid, "Label": None, "Values": {}, "Paths": []}]})
         n = row["Necessary"][0]

@@ -271,9 +271,19 @@ def case_L14_stage_unknown(M, tmp):
     assert "not run" in M.build(d).render(whole=True), "with a complete stage record, a missing stage isn't 'not run'"
 
 
+def case_L15_placement_history(M, tmp):
+    d = write_pass(tmp / "p")
+    key, a, b = "000912:Skyrim.esm", "ModC.esp", "ModD.esp"
+    rows = [lost("PlacedObject", key, field, a, b) for field in ("Placement", "Scale", "Base")]
+    rows.append(dict(lost("Static", key, "Scale", a, b), RecordType="Static"))
+    (d / "records.json").write_text(json.dumps({"records.contested-fields": {"rows": rows}}), encoding="utf-8")
+    found = [r["src"] for r in M.rows(d) if r.get("lost")]
+    assert found == rows[2:], found
+
+
 CASES = [case_L1_mod, case_L2_place, case_L3_pair, case_L4_one_plugin, case_L5_compressed, case_L6_dummy, case_L7_edge,
          case_L8_unassessed, case_L9_default, case_L10_wording, case_L11_no_hit, case_L12_unmatched_said, case_L13_self_described,
-         case_L14_stage_unknown]
+         case_L14_stage_unknown, case_L15_placement_history]
 
 
 def main():

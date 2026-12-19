@@ -1,6 +1,15 @@
 # {{ p.reader.title }}
 
 {{ p.reader.scopeLine }}
+{% if p.get("archiveNotice") %}
+**{{ p.archiveNotice }}**
+
+{% endif %}
+{% if p.get("recordContext") or p.get("physicalGaps") %}
+
+{% if p.get("recordContext") %}{{ p.contextCount }} placement and scale differences are available in [record details](evidence-index.md#placement-history). {% endif %}{% if p.get("physicalGaps") %}{% if p.get("physicalIncomplete") %}Required physical checks are incomplete. {% endif %}{{ p.physicalGaps|join(" · ") }}. See [physical coverage by setup](evidence-index.md#physical-coverage).{% endif %}
+
+{% endif %}
 
 {% set figshown = namespace(ids=[]) %}{% set pred = p.reader.prediction %}{% set cov = p.reader.coverage %}{% set val = p.reader.validation %}
 ## {{ p.reader.sectionHeadings.prediction }}

@@ -552,7 +552,7 @@ public sealed class ContactTimer
 /// and merges in host order. Setting <see cref="State"/>, <see cref="Trace"/> or <see cref="Timer"/>, and the budget refresh, stay single-threaded.</summary>
 public sealed class ContactIndex
 {
-    public OverlapIndex Index { get; } = new();
+    public OverlapIndex Index { get; } = new(trackShape: true);
     /// <summary>Opt-in per-object trace (src/housecarl-core/ProbeTrace.cs). Null by default; attaching it never changes a verdict.
     /// Called at every exit of <see cref="MovedHosts"/>, <see cref="DependentSnaps"/>, <see cref="PhysicalWinners"/>,
     /// <see cref="PhysicalWithout"/> and <see cref="Judge"/>; each counted exit emits under the coverage key it counts.</summary>
@@ -1249,7 +1249,9 @@ public sealed class ContactIndex
                 if (prev.Deleted) { found = false; notFound = "NotPresentBefore"; }       // it was not there before either
                 else if (win.Deleted || Index.IsDeletedNow(key) || !WinnerEnable(key).Enabled) change = HostChange.Removed;
                 else if (win.Space != prev.Space) change = HostChange.Relocated;
-                else if (PlacementHistory.Dist(prev.Pos, win.Pos) > MoveThreshold) change = HostChange.Moved;
+                // Translation still has a distance gate. A turn or change of scale can remove support
+                // at zero displacement. Judge still requires contact before and loss of support after.
+                else if (prev.ShapeChanged(win) || PlacementHistory.Dist(prev.Pos, win.Pos) > MoveThreshold) change = HostChange.Moved;
                 else { found = false; notFound = "NotMovedOverThreshold"; moved = PlacementHistory.Dist(prev.Pos, win.Pos); }
             }
             // The second way a host leaves (R1): disabled at runtime through its parent chain by a plugin whose step

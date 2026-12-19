@@ -781,7 +781,7 @@ if (populationFeed is not null)
 int bosPlugin = bosOn ? paths.Count : -1;
 if (bosOn) masterIdx[bosPlugin] = BosHook.PseudoMasters(paths.Count);
 var closure = DetectorModel.MasterClosure(masterIdx);
-Console.WriteLine($"indexed {idx.History.Count:N0} refs ({idx.Placements:N0} placements; {idx.SilentRePlacements:N0} rotation/scale-only overrides not recorded; {idx.Deletions.EverCount:N0} refs deleted somewhere)  ({sw.Elapsed.TotalSeconds:0.0}s)");
+Console.WriteLine($"indexed {idx.History.Count:N0} refs ({idx.Placements:N0} placements; {idx.SilentRePlacements:N0} rotation/scale-only steps; {idx.Deletions.EverCount:N0} refs deleted somewhere)  ({sw.Elapsed.TotalSeconds:0.0}s)");
 Console.WriteLine($"   plugins that could not be read (contribute nothing, counted per rule 6): {unreadable.Count:N0}" + (unreadable.Count > 0 ? "  — " + string.Join(", ", unreadable) : ""));
 if (bosOn)
 {
@@ -1880,7 +1880,7 @@ if (traceSink is not null)
 
 Console.WriteLine($"\nA Stranded / Orphaned row says the dependent touched its host in the order without the mover and touches nothing within ε now, both of them existing at runtime in their arm;");
 Console.WriteLine($"a Fixed Stranded row FLOATS IN AIR (in game 2026-09-03, 3 of 3 runtime-real rows); a Fixed Orphaned row's appearance in game is unseen. These rows are not watched in game.");
-Console.WriteLine($"Limits: ε {eps:0.#}u and the 30° bands are chosen numbers; rotation- and scale-only host moves are invisible ({idx.SilentRePlacements:N0} such overrides);");
+Console.WriteLine($"Limits: ε {eps:0.#}u and the 30° bands are chosen numbers; rotation and scale changes are tested ({idx.SilentRePlacements:N0} such overrides);");
 Console.WriteLine($"        terrain is not a reference (exterior rows are split out); the arm without the mover steps back ONE placement; a render-soup row ('r') is labelled, a box row ('o') is a box;");
 Console.WriteLine($"        runtime existence is the enable chain as the records state it (R1) — a script that enables or disables a reference is invisible here; a marker is the Is-Marker flag (R2).");
 WriteGeomReport();

@@ -319,7 +319,7 @@ static class LostEditCheck
                         ["lost"] = f.Lost, ["winner"] = f.Winner, ["overridden"] = f.MadeWith
                     }
                 } },
-                new[] { new ConflictRecord(identity, "field", f.Field) }) { Field = f.Field });
+                new[] { new ConflictRecord(identity, "field", f.Field) }) { Field = f.Field, RecordType = v.Type });
             detail.Add(new
             {
                 check = registration ? RegistrationCheck.Id : cells ? CellsId : FieldsId, formid = v.FormId, item = f.Item,

@@ -832,7 +832,7 @@ def rows_for_setup(reads: list[dict], plugins: list[dict], scope: Scope, contain
                     a, b = names[i], names[win_i]
                     eid = rec["editorId"]
                     conflicts.append({
-                        "Kind": "LOST-EDIT", "A": a, "B": b, "Field": top,
+                        "Kind": "LOST-EDIT", "A": a, "B": b, "Field": top, "RecordType": rtype,
                         "Summary": f"{rtype} {eid or fk}: {top} - {a}'s value lost to {b}'s",
                         # a cell is a place and is labelled by its editor ID, as placed-object rows label theirs;
                         # any other record names no place

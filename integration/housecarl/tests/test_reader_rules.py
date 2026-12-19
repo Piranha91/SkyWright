@@ -887,7 +887,7 @@ def case_item18_masters_unread_fields_are_listed():
 
 # ------------------------------------------------------------------ item 18, phase 3: the order of the two mods
 
-def p3_bundle(flags=None, masters=None, variant=None, patch=False, patch_variant=None):
+def p3_bundle(flags=None, masters=None, variant=None, patch=False, patch_variant=None, third="Scale"):
     """The four setups (A before B on the setup with both); A's change to one record lost to B. `flags`/`masters`:
     the header facts the emits record (masters=False: none recorded). `variant`: the reversed order's rows on the
     baseline. `patch`: the bundle is the setup with a declared patch after both, measured against this one as its
@@ -897,9 +897,9 @@ def p3_bundle(flags=None, masters=None, variant=None, patch=False, patch_variant
     # the base game's header as the real file records it: no masters and the master flag (Codex Q39: a record with
     # neither, and no read mark, is a header the scan did not show as read)
     flags = {BASE: {"MasterFlag": True}, **(flags or {})}
-    # A's Name on one record and Scale on a third are lost to B in the measured order
+    # The third field is normally Scale. An eligible field on the same record supplies the positive control.
     rows = [P.lost_row(A, B, f"000801:{BASE}", "Name", "a1", "b1", "v1"),
-            P.lost_row(A, B, f"000803:{BASE}", "Scale", "a3", "b3", "v3")]
+            P.lost_row(A, B, f"000803:{BASE}", third, "a3", "b3", "v3")]
     enr = {(RECORDS, "baseline"): rows, (RECORDS, "dependency-only"): [], (RECORDS, "plus-a"): [], (RECORDS, "plus-b"): []}
     results = {(CONTACT, a_): [] for a_ in ("baseline", "dependency-only", "plus-a", "plus-b")}
     kw = dict(count_only={k: max(1, len(v)) for k, v in enr.items()}, enrichment=enr,
@@ -968,16 +968,20 @@ def case_item18_p3_no_header_facts_no_claim():
 
 def case_item18_p3_reverse_counts_fields_that_change_hands():
     """Free pair with the reversed order derived: B's change to the same record's Name and to a second record's Model
-    are lost to A there. Fields that change hands are the union over both orders (the measured order also loses A's Scale on a third record): 3 fields on 3 records; both orders
-    weighed; each order's losses stated; no order ranked."""
+    are lost to A there. The union counts Name once plus Model. Only an eligible third field adds a third
+    record. Both orders are weighed without ranking them."""
     rev = [P.lost_row(B, A, f"000801:{BASE}", "Name", "b1", "a1", "v1"),
            P.lost_row(B, A, f"000802:{BASE}", "Model", "b2", "a2", "v2")]
     plan, md, html = p3_bundle(flags={A: {"MasterFlag": False}, B: {"MasterFlag": False}}, variant=rev)
     lo = lo_of(plan)
     ch = lo.get("changeHands") or {}
     s = str(lo.get("sentence") or "")
+    control, _, _ = p3_bundle(flags={A: {"MasterFlag": False}, B: {"MasterFlag": False}}, variant=rev, third="Base")
+    positive = lo_of(control)["changeHands"]
+    history = [(row["formKey"], row["field"]) for g in plan["recordContext"] for row in g["contextRows"]]
     ok = (lo.get("bothWeighed") is True and sorted(lo.get("ordersEvaluated") or []) == sorted([f"{A} before {B}", f"{B} before {A}"])
-          and ch.get("fields") == 3 and ch.get("records") == 3 and s in md
+          and ch.get("fields") == 2 and ch.get("records") == 2 and s in md
+          and history == [(f"000803:{BASE}", "Scale")] and positive["fields"] == positive["records"] == 3
           and not re.search(r"\b(better|recommend|prefer|fewer|safer)\b", s, re.I))
     return ok, f"loadOrder {lo}"
 
@@ -1116,7 +1120,7 @@ def case_item18_p3_reader_page_says_the_plans_order_fact():
     sec = page.split(f"## {rd['headings']['order']}", 1)[-1].split("## ", 1)[0] if rd.get("headings") else page
     not_checked = R.bind(rd["order"]["free"], {"first": "Mod B"}) if "{first}" in rd["order"]["free"] else rd["order"]["free"]
     ok = (bool(lo_of(plan)) and rd["order"]["unknown"] not in sec and "not checked" not in sec
-          and re.search(r"\b3 changes in the game\b", sec) is not None
+          and re.search(r"\b2 changes in the game\b", sec) is not None
           # the page's jargon lint (L3): no record words in the reader's words
           and re.search(r"\brecords?\b", sec, re.I) is None)
     return ok, f"order paragraph {sec.strip()[:300]!r}"
@@ -1346,6 +1350,9 @@ def kept_remainder_bundle():
               P.lost_row(A, B, D5, "LocationReference", "a5", "b5", "v5", before=BASE)]
     w_rows = [P.lost_row(A, PATCH, D1, "Placement", txt(a_off), txt(b_), txt(offs(0)), before=BASE),
               P.lost_row(A, PATCH, D5, "LocationReference", "a5", "b5", "v5", before=BASE)]
+    # The flag still qualifies. Placement explains the state without adding a third field.
+    for rows, winner in ((p_rows, B), (w_rows, PATCH)):
+        rows.append(P.lost_row(A, winner, D1, "SkyrimMajorRecordFlags", "InitiallyDisabled", "0", "0", before=BASE))
     p_ch = [(D1, "PlacedObject", [(BASE, offs(0)), (A, a_off), (B, b_)]),
             (D5, "PlacedObject", [(BASE, {"LocationReference": "v5"}), (A, {"LocationReference": "a5"}),
                                   (B, {"LocationReference": "b5"})])]

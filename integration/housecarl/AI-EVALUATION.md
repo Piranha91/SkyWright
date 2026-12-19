@@ -34,6 +34,20 @@ Lux owns the stored height. COTN carries Skyrim's zero, which can still overwrit
 The evaluation reads the app's recorded result for every field. It ignores the retired water comparison
 in older scans. A stored height alone cannot establish whether the player encountered water.
 
+**Placement history.** The compiler verifies the inputs and applies the
+[shared reporting rule](../../docs/placement-reporting.md) before it groups findings. In
+`presentation.json`, `recordContext` holds placement and scale differences with their source evidence.
+Each group gives the setup, plugin pair, raw field count and retained rows. In a mixed finding
+`rawRows` includes both sets and `allRows` contains the remaining candidates for the existing
+admission rules. Do not add the history count to the raw count or count a link as a new defect.
+A history-only group has no finding ID. Patch and order comparisons use the same distinction.
+
+`physicalCoverage` records the populations and any explicit subjects and predicates for each setup.
+`physicalIncomplete` lists setups with required gaps. The controller's original verification claim
+is preserved in `source.verify`. Neither the verifier nor a count of zero establishes that a particular
+pair was measured. Recompile older plans from the verified bundle in a new folder. A historical
+summary can include transforms and cannot recover current admission decisions by itself.
+
 **Reading old findings.** The display counts admitted clashes and compression differences separately.
 F-514 shows `0 clashes · 2 other differences · 30 compression differences` because the other two rows
 are between plugins of the same mod. If the prediction recorded no admission decisions for a finding,

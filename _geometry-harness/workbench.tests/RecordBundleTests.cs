@@ -18,7 +18,7 @@ public sealed class RecordBundleTests : IDisposable
     string Dir => Path.Combine(_root, "bundle");
     string Verify => Path.Combine(_root, "verify.json");
     readonly JsonArray _outputs = new();
-    const string Sentence = "Base.esp (mod Base Mod) changed the Scale of the placed object 000801 in Skyrim.esm to 2; Other.esp (mod Other Mod) wins with 1 and was not made with Base.esp, so the change is lost in game.";
+    const string Sentence = "Base.esp (mod Base Mod) changed the Base of the placed object 000801 in Skyrim.esm to 2; Other.esp (mod Other Mod) wins with 1 and was not made with Base.esp, so the change is lost in game.";
 
     void Receipt(string key, string check, string rel, object file, string kind)
     {
@@ -52,9 +52,10 @@ public sealed class RecordBundleTests : IDisposable
         Receipt("records.contested-fields__baseline", "records.contested-fields", "outputs/cf/baseline.json", new ConflictFile("recordprobe", "i", T, Array.Empty<Conflict>(),
             new[] { new CoverageLine("versions", 0), new CoverageLine("plugins and mod folders of the selection, looked for in this load order", 1) }), "probe-emit");
         var row = new Conflict("LOST-EDIT", "Base.esp", "Other.esp", Sentence,
-            new[] { new ConflictRecord("000801:Skyrim.esm", "record", null, PhysicalState.Holds, "its Scale field") },
-            new[] { new ConflictRecord("000801:Skyrim.esm#Scale#Base.esp", "field", "Scale") });
-        Receipt("records.contested-fields__candidate-01", "records.contested-fields", "outputs/cf/candidate-01.json", new ConflictFile("recordprobe", "i", T, new[] { row },
+            new[] { new ConflictRecord("000801:Skyrim.esm", "record", null, PhysicalState.Holds, "its Base field") },
+            new[] { new ConflictRecord("000801:Skyrim.esm#Base#Base.esp", "field", "Base") });
+        var history = row with { Alternative = [new ConflictRecord("000801:Skyrim.esm#Scale#Base.esp", "field", "Scale")] };
+        Receipt("records.contested-fields__candidate-01", "records.contested-fields", "outputs/cf/candidate-01.json", new ConflictFile("recordprobe", "i", T, new[] { history, row },
             new[] { new CoverageLine("versions", 1) }), "probe-emit");
         // an AI-side evaluation's import of the missing-assets id, which the app now runs itself
         var imported = new Conflict("MISSING-ASSET", "Base.esp", "", "meshes/x.nif has no provider in this view", new[] { new ConflictRecord("000802:Base.esp", "record", null, PhysicalState.Holds) });
@@ -76,6 +77,13 @@ public sealed class RecordBundleTests : IDisposable
     {
         var b = BundleConflicts.Read(Dir, "candidate-01", Verify, "verify: fixture verdict");
         Assert.True(b.Manual);
+        Assert.Equal("Scale", Assert.Single(b.PlacementHistory).Field);
+        foreach (var mode in Enum.GetValues<ReportMode>())
+        {
+            var view = b.In(mode);
+            Assert.Single(view.PlacementHistory);
+            Assert.DoesNotContain(view.Findings, f => f.Identity.Contains("#scale#"));
+        }
         var f = Assert.Single(b.Findings, x => x.CheckId == "records.contested-fields");
         Assert.True(f.NewOnArm);
         var ranked = Assert.Single(FindingRanking.Rank(b.Findings.Where(x => x.CheckId == "records.contested-fields"), null));

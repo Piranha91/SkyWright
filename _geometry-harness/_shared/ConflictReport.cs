@@ -58,6 +58,13 @@ public sealed record ConflictRecord(string FormKey, string Role, string? Label, 
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Paths { get; init; }
+    // Older enrichments can put the field and type on the individual subject.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Field { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RecordType { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Type { get; init; }
 }
 
 /// <summary>One detected conflict between two plugins, with the records that carry it.</summary>
@@ -79,6 +86,12 @@ public sealed record Conflict(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Field { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RecordType { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Type { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Paths { get; init; }
 }
 
 /// <summary>On a row a mod folder's mesh alone creates (mesh-responsibility): <see cref="Conflict.B"/> is then the folder, and

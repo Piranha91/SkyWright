@@ -1,0 +1,4 @@
+{
+  "description": "Full match against kind|record type|field and each supplied path. Empty type is the pre-type record comparison format. Unqualified position and rotation require a placed record type.",
+  "contextOnly": "LOST-EDIT\\|(?:(?:PlacedObject|PlacedNpc|PlacedArrow|PlacedBarrier|PlacedBeam|PlacedCone|PlacedFlame|PlacedHazard|PlacedMissile|PlacedTrap|REFR|ACHR|PARW|PBAR|PBEA|PCON|PFLA|PHZD|PMIS|PGRE|PTL2)\\|(?:Placement|Scale|XSCL|(?:Placement\\.|DATA\\.)?(?:Position|Rotation)(?:\\.[XYZ])?)|\\|(?:Placement|Scale|XSCL|(?:Placement|DATA)\\.(?:Position|Rotation)(?:\\.[XYZ])?))"
+}

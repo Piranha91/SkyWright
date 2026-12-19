@@ -32,6 +32,7 @@
     <!-- the run log every probe and tool records its runs with; every project that builds on the engine gets it too -->
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.RunLog\SkyWright.RunLog.csproj" />
     <!-- the lost-edit checks' field scope, SkyWright's data/record-field-scope.json, built in (RecordFieldScope.Shipped) -->
+    <EmbeddedResource Include="..\..\data\record-reporting.json" LogicalName="record-reporting.json" />
     <EmbeddedResource Include="..\..\data\record-field-scope.json" LogicalName="record-field-scope.json" />
   </ItemGroup>
 

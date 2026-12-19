@@ -16,7 +16,7 @@ public sealed class ResultsFixture : IDisposable
 {
     public const string Pair = "pair-a", SubA = "ModA.esp", SubA2 = "ModA2.esp", Partner = "ModB.esp", Patch = "Patch.esp", Master = "Base.esm";
     public const string Cell = "000A01:Base.esm", PersistentCell = "000B00:Base.esm", NavCell = "000A02:Base.esm";
-    public const string DupId = "pair-a-rec-records.contested-fields-000101:Base.esm-Placement";
+    public const string DupId = "pair-a-rec-records.contested-fields-000101:Base.esm-Base";
 
     public string Root { get; } = Path.Combine(Path.GetTempPath(), "hc-wb-results-" + Guid.NewGuid().ToString("N"));
     public string Results => Path.Combine(Root, "results");
@@ -64,7 +64,7 @@ public sealed class ResultsFixture : IDisposable
         return o.ToJsonString();
     }
 
-    public ResultsFixture()
+    public ResultsFixture(bool historical = false)
     {
         // the run that made the predictions
         Write(Names, new
@@ -88,10 +88,10 @@ public sealed class ResultsFixture : IDisposable
         {
             Conflicts = new[]
             {
-                Lost(SubA, Partner, "PlacedObject", "000101:Base.esm", "Placement", "Position=1,1,1", "Position=3,3,3", "Position=0,0,0"),
-                Lost(Master, SubA, "PlacedObject", "000101:Base.esm", "Placement", "not a pair row", "x", "y"),
-                Lost(SubA2, Partner, "PlacedObject", "000101:Base.esm", "Placement", "Position=2,2,2", "Position=3,3,3", "Position=1,1,1"),
-                Lost(SubA, Partner, "PlacedObject", "000102:Base.esm", "Scale", "1.5", "2", null),
+                Lost(SubA, Partner, "PlacedObject", "000101:Base.esm", "Base", "Position=1,1,1", "Position=3,3,3", "Position=0,0,0"),
+                Lost(Master, SubA, "PlacedObject", "000101:Base.esm", "Base", "not a pair row", "x", "y"),
+                Lost(SubA2, Partner, "PlacedObject", "000101:Base.esm", "Base", "Position=2,2,2", "Position=3,3,3", "Position=1,1,1"),
+                Lost(SubA, Partner, "PlacedObject", "000102:Base.esm", "Owner", "1.5", "2", null),
                 Lost(Partner, SubA, "NavigationMesh", "000301:Base.esm", "Data", "tris 10", "tris 12", "tris 8"),
             },
         });
@@ -188,10 +188,10 @@ public sealed class ResultsFixture : IDisposable
             },
             findings = new[]
             {
-                Finding(DupId, "record", "Placement", true, ("000101:Base.esm", "record")),
-                Finding(DupId, "record", "Placement", true, ("000101:Base.esm", "record")),
+                Finding(DupId, "record", historical ? "Placement" : "Base", true, ("000101:Base.esm", "record")),
+                Finding(DupId, "record", historical ? "Placement" : "Base", true, ("000101:Base.esm", "record")),
                 Finding($"{Pair}-rec-records.cell-attributes-{Cell}-WaterHeight", "record", "WaterHeight", false, (Cell, "record")),
-                Finding($"{Pair}-rec-records.contested-fields-000102:Base.esm-Scale", "record", "Scale", false, ("000102:Base.esm", "record")),
+                Finding($"{Pair}-rec-records.contested-fields-000102:Base.esm-Owner", "record", historical ? "Scale" : "Owner", false, ("000102:Base.esm", "record")),
                 Finding($"{Pair}-contactprobe-002", "contact", null, true, ("000103:ModA.esp", "dependent"), ("000104:Base.esm", "host")),
                 Finding($"{Pair}-navownprobe-001", "navmesh", null, false, ("000301:Base.esm", "navmesh"), ("000302:Base.esm", "navmesh")),
                 Finding($"{Pair}-rec-records.contested-fields-000301:Base.esm-Data", "record", "Data", false, ("000301:Base.esm", "record")),
@@ -324,6 +324,18 @@ public sealed class ResultsTests
     }
 
     [Fact]
+    public void Historical_transform_scores_are_explained_and_excluded()
+    {
+        using var fx = new ResultsFixture(historical: true);
+        var pair = EvaluationResults.Open(fx.Results).Pairs[0];
+        Assert.Equal(4, pair.Counts.Addressed + pair.Counts.NotAddressed);
+        Assert.Contains(pair.Notes, n => n.Contains("3 historical"));
+        Assert.DoesNotContain(pair.LoadRows(), row => row.Lane == "record" && row.Field is "Placement" or "Scale");
+        Assert.Equal(new[] { "Placement", "Placement", "Scale" }, pair.PlacementHistory.Select(r => r.Field));
+        Assert.Empty(pair.LoadRows().Select(r => r.Key).Intersect(pair.PlacementHistory.Select(r => r.Key)));
+    }
+
+    [Fact]
     public void A_finding_id_that_occurs_twice_shows_the_two_source_rows_with_their_own_losing_plugin()
     {
         using var fx = new ResultsFixture();
@@ -334,7 +346,7 @@ public sealed class ResultsTests
         Assert.Equal((ResultsFixture.SubA2, "Position=2,2,2"), (second.Values[0].Plugin, second.Values[0].Text));
         Assert.Equal(ResultsFixture.Partner, second.Values[1].Plugin);
         Assert.Equal("REFR", first.RecordType);
-        Assert.Equal("Placement", first.Field);
+        Assert.Equal("Base", first.Field);
         Assert.Equal((ResultsFixture.Cell, "000101:Base.esm"), (first.Place.Cell, first.Place.RefKey));
     }
 
@@ -731,6 +743,11 @@ public sealed class RealResultsTests
         var ev = EvaluationResults.Open(Folder());
         var report = new JsonObject { ["openSeconds"] = Math.Round(clock.Elapsed.TotalSeconds, 2) };
         var times = new JsonObject(); var notes = new JsonObject();
+        // The pinned oracle counts every historical finding. Reconcile it against both lists
+        // and check the current counts independently against only the eligible rows.
+        static ResultCounts Recorded(ResultCounts c, IEnumerable<ResultRow> history) => c with {
+            Addressed = c.Addressed + history.Count(x => x.Group == ResultGroup.Addressed),
+            NotAddressed = c.NotAddressed + history.Count(x => x.Group == ResultGroup.NotAddressed) };
         var all = new List<ResultRow>();
         foreach (var pair in ev.Pairs)
         {
@@ -740,7 +757,10 @@ public sealed class RealResultsTests
             notes[pair.Id] = new JsonArray(pair.Notes.Select(n => (JsonNode?)n).ToArray());
             all.AddRange(rows);
 
-            if (expect.GetProperty("pairs").TryGetProperty(pair.Id, out var want)) Same(want, pair.Counts, pair.Id);
+            all.AddRange(pair.PlacementHistory);
+            Assert.All(pair.PlacementHistory, row => Assert.Contains(row.Field, new[] { "Placement", "Scale" }));
+            Assert.DoesNotContain(rows, row => row.Lane == "record" && row.Field is "Placement" or "Scale");
+            if (expect.GetProperty("pairs").TryGetProperty(pair.Id, out var want)) Same(want, Recorded(pair.Counts, pair.PlacementHistory), pair.Id);
             var c = pair.Counts;
             Assert.Equal(c.Addressed, rows.Count(r => r.Group == ResultGroup.Addressed));
             Assert.Equal(c.NotAddressed, rows.Count(r => r.Group == ResultGroup.NotAddressed));
@@ -752,7 +772,9 @@ public sealed class RealResultsTests
                 Assert.All(rows.Where(r => r.Lane == "record"), r => Assert.True(r.Values.Count == 3, $"{r.Key} has {r.Values.Count} values: {r.Note}"));
         }
         Assert.Equal(expect.GetProperty("pairs").EnumerateObject().Select(p => p.Name).OrderBy(x => x), ev.Pairs.Select(p => p.Id).OrderBy(x => x));
-        Same(expect.GetProperty("totals"), ev.Totals, "totals");
+        Same(expect.GetProperty("totals"), Recorded(ev.Totals, ev.Pairs.SelectMany(x => x.PlacementHistory)), "totals");
+        report["current"] = JsonSerializer.SerializeToNode(ev.Totals);
+        report["history"] = ev.Pairs.Sum(x => x.PlacementHistory.Count);
         Assert.Equal(all.Count, all.Select(r => r.Key).Distinct().Count());
 
         var places = new JsonObject();

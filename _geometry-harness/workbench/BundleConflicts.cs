@@ -35,6 +35,8 @@ internal sealed record ConflictRow(
 {
     /// <summary>Where the two objects are, by <see cref="CellRule.PairKey"/>; the cell part of item 34's fold key.</summary>
     internal string? PairCells { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    internal IReadOnlyList<PlacementEvidence> History { get; init; } = [];
     /// <summary>A lighting row's own facts (class, verdict, scene, where the view opens); null on every other check's row.</summary>
     internal LightDetail? Light { get; init; }
     internal OcclusionWitness? Occlusion { get; init; }
@@ -101,6 +103,7 @@ internal static class CheckStatusWords
     /// <summary>A check that ran, as its line on the Other issues list says it: how many are new, or found; the counts
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
     internal static string Short(CheckStatus c, int held = 0) =>
+        c.Rows == 0 && c.Lines.Any(l => l.StartsWith("coverage ", StringComparison.Ordinal)) ? string.Join(" · ", c.Lines) :
         Word(Math.Max(0, (c.Rows ?? 0) - c.OwnShown - (c.UnsortedListed ? c.Unsorted : 0)), c.Own, c.Unsorted, held,
              c.Before is not null, c.ComparedNothing, unfinished: c.Unfinished, nowhere: c.Nowhere) + string.Concat(c.Lines.Select(l => "; " + l));
 
@@ -249,6 +252,8 @@ internal sealed class BundleConflicts
     internal required string VerifyPath { get; init; }
     internal required string VerifySummary { get; init; }
     internal required IReadOnlyList<ConflictRow> Rows { get; init; }
+    internal IReadOnlyList<PlacementEvidence> PlacementHistory { get; init; } = [];
+    internal IReadOnlyList<PhysicalCoverage> Coverage { get; init; } = [];
     /// <summary>The Findings tab's rows: every other check's accepted receipt outputs on the arm.</summary>
     internal IReadOnlyList<FindingRow> Findings { get; init; } = Array.Empty<FindingRow>();
     /// <summary>Each ticked check on the arm: ran with its row count, or why it did not (rejected, blocked, not applicable).</summary>
@@ -291,6 +296,7 @@ internal sealed class BundleConflicts
             Dir = whole.Dir, PlanId = whole.PlanId, Arm = whole.Arm, Targets = whole.Targets, Scope = whole.Scope, VerifyPath = whole.VerifyPath,
             VerifySummary = whole.VerifySummary, Rows = rows, Findings = findings, Checks = checks, OcclusionPending = whole.OcclusionPending,
             PairResults = whole.PairResults, Manual = whole.Manual, RowsBefore = whole.RowsBefore, FindingsBefore = whole.FindingsBefore, PlacedBefore = whole.PlacedBefore,
+            PlacementHistory = whole.PlacementHistory, Coverage = whole.Coverage,
             Notes = whole.Notes, EmitsRead = whole.EmitsRead, Mode = mode, Whole = whole, ModeRecorded = recorded,
         };
     }
@@ -441,6 +447,10 @@ internal sealed class BundleConflicts
                     foreach (var (_, full) in Outputs(key, SkyWright.Engine.PairResultCache.FileSuffix))
                         pairResults.Add(new(digest, full, verifiedHashes[full], new FileInfo(full).Length));
         }
+        var history = new List<PlacementEvidence>();
+        var byRef = new Dictionary<(string Order, string Key), List<PlacementEvidence>>();
+        var orders = new Dictionary<string, string?>();
+        var coverage = new List<PhysicalCoverage>();
         var notes = new List<string>();
         if (names is null) notes.Add("the bundle carries no names enrichment, so no base type is known and every row's severity reads 'unread'");
         var rows = new List<ConflictRow>();
@@ -456,12 +466,13 @@ internal sealed class BundleConflicts
             // The arm's measurement receipt of this check: <check>__<arm>__arm.json, or <check>__<arm>.json for a check
             // with no parts (empty space). Diff and reverse receipts are not rows.
             var keys = new[] { $"{check}__{arm}__arm", $"{check}__{arm}" }.Where(k => File.Exists(Path.Combine(dir, "receipts", k + ".json"))).ToList();
-            if (keys.Count == 0) { notes.Add($"no {check} receipt on arm '{arm}'"); continue; }
+            if (keys.Count == 0) { coverage.Add(new(check, "unknown", "no receipt")); continue; }
             var key = keys[0];
             using var rdoc = ReceiptJson(Path.Combine(dir, "receipts", key + ".json"));
             var rec = rdoc.RootElement;
+            coverage.Add(PhysicalCoverage.Read(check, rec));
             if (!(rec.TryGetProperty("validation", out var val) && val.TryGetProperty("accepted", out var acc) && acc.GetBoolean()))
-            { notes.Add($"{key} was not accepted, so its rows are not shown"); continue; }
+            { continue; }
             if (check == OcclusionRows.CheckId)
             {
                 var (relative, full) = Outputs(key).FirstOrDefault();
@@ -504,10 +515,11 @@ internal sealed class BundleConflicts
                 read.Add((key, rel));
                 var file = ConflictIo.Read(full);
                 config ??= file.Configuration;
-                {
-                    foreach (var row in PlacedRowsOf(file, check, names, strength.GetValueOrDefault(check, "unknown"), compared))
-                        if (seen.Add(row.Identity)) rows.Add(row);
-                }
+                coverage[^1] = coverage[^1].WithSubjects(file);
+                var order = PlacementEvidence.Order(file.Configuration);
+                if (!orders.TryAdd(check, order) && orders[check] != order) orders[check] = null;
+                foreach (var row in PlacedRowsOf(file, check, names, strength.GetValueOrDefault(check, "unknown"), compared))
+                    if (seen.Add(row.Identity)) rows.Add(row);
             }
         }
         // a receipt of a check this SkyWright's registry does not list (an AI-side evaluation's row, in a bundle made before
@@ -546,11 +558,21 @@ internal sealed class BundleConflicts
                 {
                     var file = ConflictIo.Read(full);
                     config ??= file.Configuration;
-                    if (baseFile is { } bf) before = DifferentialRows.Of(ConflictIo.Read(bf)).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    if (baseFile is { } bf) before = DifferentialRows.Of(PlacementEvidence.Project(ConflictIo.Read(bf))).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     // a switch-on row says whether its switch is on when a game starts and what flips it: the census of the same arm
                     Dictionary<string, SwitchFacts>? census = check == SwitchWords.CheckId && ReceiptKey("state.switch-census", arm) is { } ck
                         && ArmEmit(ck) is { } cf ? SwitchWords.Census(cf) : null;
-                    got = FindingRowsOf(file, check, names, census is null ? null : k => census.GetValueOrDefault(k));
+                    var order = PlacementEvidence.Order(file.Configuration);
+                    var plugins = file.Configuration?.Plugins.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    got = FindingRowsOf(file, check, names, census is null ? null : k => census.GetValueOrDefault(k), (c, r, field) =>
+                    {
+                        var item = new PlacementEvidence(check, rel, r.FormKey, field, c.A, c.B, r.Values, r.Paths ?? c.Paths);
+                        history.Add(item);
+                        if (order is null || r.Values is null || plugins?.Contains(c.A) != true || !plugins.Contains(c.B)) return;
+                        var id = (order, r.FormKey.ToLowerInvariant());
+                        if (!byRef.TryGetValue(id, out var list)) byRef[id] = list = [];
+                        list.Add(item);
+                    });
                 }
                 else
                 {
@@ -563,6 +585,18 @@ internal sealed class BundleConflicts
                     findings.Add(f with { Arm = arm, Source = rel, EvidenceStrength = ev, NewOnArm = before is null ? null : !before.Contains(f.Identity) });
             }
         }
+        IEnumerable<PlacementEvidence> Linked(ConflictRow row)
+        {
+            if (!orders.TryGetValue(row.CheckId, out var order) || order is null) yield break;
+            foreach (var key in new[] { row.RefKey, row.OtherKey }.Distinct(StringComparer.OrdinalIgnoreCase))
+                if (key is not null && byRef.TryGetValue((order, key.ToLowerInvariant()), out var list))
+                    foreach (var item in list)
+                        if (item.Winner.Equals(row.A, StringComparison.OrdinalIgnoreCase)
+                            || (row.Mesh is null && item.Winner.Equals(row.B, StringComparison.OrdinalIgnoreCase))) yield return item;
+        }
+        if (history.Count > 0) rows = rows.Select(r => r with { History = Linked(r).ToList() }).ToList();
+        foreach (var group in coverage.Where(c => c.Status != "measured").GroupBy(c => (c.Status, c.Why)))
+            notes.Add($"{arm} · {group.Count()} physical checks {group.Key.Status} ({string.Join(", ", group.Select(c => c.Check))}). {group.Key.Why}");
         var checks = new List<CheckStatus>();
         foreach (var f in Directory.EnumerateFiles(Path.Combine(dir, "receipts"), $"*__{arm}*.json").OrderBy(x => x, StringComparer.Ordinal))
         {
@@ -586,6 +620,12 @@ internal sealed class BundleConflicts
             // "new with the selected mods" only when every row of the check was compared with the setup without them
             bool compared = !rows.Any(x => x.CheckId == check && x.NewOnArm is null) && !findings.Any(x => x.CheckId == check && x.NewOnArm is null && x.Role != "counted, not a clash");
             string? nothingWhy = state == "ran" && res.ValueKind == JsonValueKind.Object && res.TryGetProperty("coverage", out var cov) ? CheckCoverage.NothingComparedReason(cov) : null;
+            var physical = coverage.FirstOrDefault(x => x.Check == check);
+            if (state == "ran" && physical is { Status: "incomplete" or "unknown" or "out of scope" })
+            {
+                if (!checkLines.TryGetValue(check, out var details)) checkLines[check] = details = [];
+                details.Add($"coverage {physical.Status}");
+            }
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, state == "ran" && manual && compared && !checkLines.ContainsKey(check) ? before : null)
                        { Lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? new List<string>() : new List<string>(), Execution = exec,
                          ComparedNothing = nothingWhy is not null, ComparedNothingWhy = nothingWhy,
@@ -615,7 +655,7 @@ internal sealed class BundleConflicts
         if (scope.BlindNote is { } blindNote) notes.Add(blindNote);   // Codex Q30: its one owner says why the masters are not known
         return new BundleConflicts
         {
-            Scope = scope,
+            Scope = scope, PlacementHistory = history, Coverage = coverage,
             Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
             PlacedBefore = placedBefore,
             Dir = dir, PlanId = planId, Arm = arm, Targets = targets, VerifyPath = verifyPath, VerifySummary = verifySummary,
@@ -720,8 +760,10 @@ internal sealed class BundleConflicts
     /// <summary>The bundle's names enrichment: per reference its winning cell and base, per base its type and EditorID.</summary>
     /// <summary>The Findings rows of a check whose emit is a conflict file (the bundle's findings path): one per differential
     /// row, its cell from the names read.</summary>
-    internal static List<FindingRow> FindingRowsOf(ConflictFile file, string check, Names? names, Func<string, SwitchFacts?>? census = null)
+    internal static List<FindingRow> FindingRowsOf(ConflictFile file, string check, Names? names, Func<string, SwitchFacts?>? census = null,
+        Action<Conflict, ConflictRecord, string>? retain = null)
     {
+        file = PlacementEvidence.Project(file, retain);
         var summaries = SummariesById(file);
         var records = RecordsById(file);
         var linkTri = LinkTriangleById(file);

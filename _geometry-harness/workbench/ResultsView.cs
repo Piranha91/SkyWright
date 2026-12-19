@@ -83,6 +83,7 @@ internal static class ResultsView
     static readonly TextBlock Header = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 4, 6, 2) };
     // the held-back checks the shown pairs' runs ran, in the held-back colour (item 33)
     static readonly TextBlock HeldLine = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 2), Foreground = Theme.Brush(Theme.HeldBack), FontSize = 11 };
+    static readonly Expander HistoryDetails = new() { Visibility = Visibility.Collapsed };
     static readonly TextBlock NotesLine = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 2), Foreground = Theme.Brush(Theme.Dim), FontSize = 11 };
     static readonly ComboBox PairBox = new() { Margin = new Thickness(6, 2, 6, 2) };
     static readonly Dictionary<ResultGroup, CheckBox> GroupBoxes = new();
@@ -216,7 +217,7 @@ internal static class ResultsView
                     + "; cyan: the row's object, magenta: its other object. " + NotScoredMeans;
         // the finer filters, the notes and the marks' legend fold away, so the rows keep the height
         var about = new StackPanel { Margin = new Thickness(6, 2, 6, 2) };
-        about.Children.Add(cats); about.Children.Add(NotesLine); about.Children.Add(Legend);
+        about.Children.Add(cats); about.Children.Add(NotesLine); about.Children.Add(HistoryDetails); about.Children.Add(Legend);
         var aboutBox = new Expander { Header = "More filters and scene legend", IsExpanded = false, Content = about, Margin = new Thickness(6, 0, 6, 2) };
         var panel = new DockPanel();
         // the pair list with its label, so it reads as a choice and not as a summary line
@@ -318,6 +319,13 @@ internal static class ResultsView
         Header.ToolTip = $"{r.Folder}{Environment.NewLine}Verified evaluation files: {r.Checked.Count}.{Environment.NewLine}All pairs: {CountsText(r.Totals)}"
                        + (CountLine.Text is { Length: > 0 } listed ? Environment.NewLine + listed + "." : "");
         var notes = r.Notes.Concat(Pair is null ? Enumerable.Empty<string>() : r.Pairs.Where(p => p.Id == Pair).SelectMany(p => p.Notes)).Distinct().ToList();
+        var history = r.Pairs.Where(p => Pair is null || p.Id == Pair).SelectMany(p => p.PlacementHistory).ToList();
+        HistoryDetails.Visibility = history.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        HistoryDetails.Header = $"{history.Count} historical placement and scale differences · record details";
+        HistoryDetails.Content = history.Count == 0 ? null : new TextBox { IsReadOnly = true,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 200, TextWrapping = TextWrapping.Wrap,
+            Text = string.Join("\n", history.Select(x => $"{x.Pair} · {x.FormKey} · {x.Field}   "
+                + string.Join("   ", x.Values.Select(v => $"{v.Label} {v.Plugin} {v.Text}")) + "   " + x.Note)) };
         NotesLine.Text = string.Join(" ", notes.Select(n => n.TrimEnd('.') + "."));
         NotesLine.Visibility = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         var held = ResultRules.HeldRan(r.Pairs.Where(p => Pair is null || p.Id == Pair).SelectMany(p => p.ChecksRan));
@@ -575,6 +583,7 @@ internal static class ResultsView
             {
                 id = p.Id, patch = p.PatchPlugin, subject = p.Subject, partner = p.Partner, counts = Counts(p.Counts), rowsRead = Loaded.ContainsKey(p.Id),
                 sealedRun = p.SealedRun, patchedRun = p.PatchedRun, before = p.Before?.OrderFile, after = p.After?.OrderFile, profile = p.Before?.Profile, notes = p.Notes,
+                placementHistory = p.PlacementHistory.Select(x => new { x.FormKey, x.Field, x.Values, x.JoinedEdits, x.Note }),
             }).ToList(),
             pair = Pair ?? "all", groups = Shown.OrderBy(g => g).Select(g => g.ToString()).ToList(), categories = Categories.OrderBy(c => c).ToList(), setup = Setup, text = TextFilter,
             legend = Legend.Text,

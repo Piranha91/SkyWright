@@ -126,7 +126,7 @@ public sealed class OverlapIndex
     /// the one rule, <see cref="BaseModel.Of"/> in the Engine.</summary>
     public static string? ModelOf(Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter rec) => BaseModel.Of(rec);
 
-    public PlacementHistory History { get; } = new();
+    public PlacementHistory History { get; }
     /// <summary>base record -> its Mutagen type name and editor id, winner wins. Modeled records only.</summary>
     public Dictionary<FormKey, (string Type, string? Edid)> BaseInfo { get; } = new();
     /// <summary>Light bases carrying the Can Be Carried flag (torches, lanterns): loose items under overlapprobe's rest rule.</summary>
@@ -149,9 +149,8 @@ public sealed class OverlapIndex
     public Dictionary<FormKey, FormKey> RefBase { get; } = new();
     public Dictionary<FormKey, (string? Edid, bool Interior)> CellName { get; } = new();
     public long Placements { get; private set; }
-    /// <summary>Overrides that changed ONLY rotation or scale — same position, cell and flags as the latest snap. The
-    /// history does not record them (driftprobe's rule), so they are not a step and do not make the plugin responsible.
-    /// Counted so the limit is a number in the output, not a sentence.</summary>
+    /// <summary>Overrides that changed only rotation or scale beyond tolerance, with the same position,
+    /// cell and flags. Physical probes retain these steps for counterfactual testing.</summary>
     public long SilentRePlacements { get; private set; }
     /// <summary>ref -> every plugin carrying a record of it, in load order, whether or not the placement changed. What
     /// "the mover's side overrode it without moving it" is read from (the contact pass; DependencyIndex keeps the same).</summary>
@@ -168,7 +167,11 @@ public sealed class OverlapIndex
     /// a later record restored the reference where it already stood.</summary>
     public DeletionHistory Deletions { get; }
 
-    public OverlapIndex() => Deletions = new DeletionHistory(Touchers);
+    public OverlapIndex(bool trackShape = false)
+    {
+        History = new PlacementHistory(trackShape);
+        Deletions = new DeletionHistory(Touchers);
+    }
     /// <summary>Bases carrying the Is-Marker header flag (0x00800000) under the winner — the engine renders no mesh for
     /// them, whatever the record type or the mesh name says (JK's sit-marker chairs: Furniture, CommonChair01.nif, the
     /// flag set). Winner-takes-all like the mesh path; an override that clears the flag removes the entry. The marker
@@ -252,9 +255,8 @@ public sealed class OverlapIndex
     /// not the last plugin that ever deleted it, and not the last plugin to change its placement (Q34).</summary>
     public bool IsDeletedNow(FormKey key) => Deletions.AtWinner(key);
 
-    /// <summary>The effective winning geometry pose with the responsible placement plugin retained in
-    /// <see cref="Snap.Plugin"/>. Returns null when the reference has no placement history. A rotation-only or scale-only
-    /// override therefore changes geometry without taking placement responsibility.</summary>
+    /// <summary>Winning values, with the last distinct step in the selected history as Plugin.
+    /// A step alone proves neither edit ownership nor that it caused an intersection.</summary>
     public Snap? WinningGeometryPose(FormKey key)
     {
         if (History.Winning(key) is not { } responsible || !_effectivePose.TryGetValue(key, out var effective)) return null;
@@ -399,8 +401,7 @@ public sealed class OverlapIndex
         Deletions.Note(plugin, r.FormKey, r.Deleted, hasPlacement: true);
         var snap = new Snap(plugin, r.Position, cell, r.InitiallyDisabled, r.Deleted, worldspace, r.Rotation, r.Scale);
         if (History.Winning(r.FormKey) is { } prev && prev.SameAs(snap)
-            && (MathF.Abs(prev.Rot.X - snap.Rot.X) > 1e-4f || MathF.Abs(prev.Rot.Y - snap.Rot.Y) > 1e-4f
-             || MathF.Abs(prev.Rot.Z - snap.Rot.Z) > 1e-4f || MathF.Abs(prev.Scale - snap.Scale) > 1e-3f))
+            && prev.ShapeChanged(snap))
             SilentRePlacements++;
         History.Record(r.FormKey, snap);
         _effectivePose[r.FormKey] = snap;

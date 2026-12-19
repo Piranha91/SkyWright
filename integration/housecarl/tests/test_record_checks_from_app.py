@@ -488,6 +488,61 @@ def case_rc12():
         return "a new measurement must leave legacy imports and their index intact"
 
 
+def case_rc16():
+    import recordreporting as policy
+    for typ, field, expected in [("PlacedObject", "Scale", True), ("REFR", "Rotation.Z", True),
+                                 ("ACHR", "DATA.Position", True), ("Static", "Scale", False),
+                                 (None, "Placement.Rotation", True), (None, "XSCL", True),
+                                 ("PlacedObject", "Primitive", False), ("Light", "Position", False)]:
+        row = dict(Kind="LOST-EDIT", Type=typ, Summary="Scale", Alternative=[dict(Role="field", FormKey="x#" + field + "#a")])
+        assert policy.is_context(row, {}) is expected
+        assert not policy.is_context(dict(row, Kind="MISSING-ASSET"), {})
+        assert not policy.is_context(row, {"Paths": [field, "Base"]})
+
+
+def case_rc17():
+    import physicalreport as report
+    config = dict(State="baseline", Plugins=[dict(Name=x, Sha256=x * 10) for x in ("a", "b")])
+    order = report.setup(dict(Configuration=config))
+    counts = dict(A="a", B="b")
+    rows = [dict(formKey="k", field=f, values=dict(lost="1", winner="2")) for f in ("Placement", "Scale")]
+    history = dict(armId="base", counts=counts, contextRows=rows)
+    for arm, part, key, winner, cfg, match in [
+            ("base", "arm", "K", "B", order, True), ("base", "arm", "other", "B", order, False),
+            ("other", "arm", "K", "B", order, False), ("base", "reverse", "K", "B", order, False),
+            ("base", "arm", "K", "C", order, False), ("base", "arm", "K", "B", None, False),
+            ("base", "arm", "K", "B", ("baseline", tuple(reversed(order[1]))), False)]:
+        group = dict(armId=arm, part=part, counts=dict(A="p", B=winner), rows=[dict(formKey=key, other=["partner"])])
+        report.attach([(group, cfg)], [(history, order)])
+        assert len(group["rows"]) == 1
+        assert len(group["rows"][0].get("placementHistory", [])) == (2 if match else 0)
+
+
+def case_rc18():
+    from types import SimpleNamespace
+    import evalreport
+    import physicalreport as report
+    cid = "geometry.object-overlap"
+    arms, receipts = [], {}
+    for arm, code, accepted, coverage in [
+            ("unknown", "completed", True, []), ("skipped", "skipped-user", False, []),
+            ("refused", "completed", False, []), ("out of scope", "not-applicable", False, []),
+            ("incomplete", "completed", True, [dict(Judged=3, Unjudgeable=dict(NoGeometry=2))]),
+            ("measured", "completed", True, [dict(Population="candidate refs", Judged=3)])]:
+        arms.append(dict(armId=arm))
+        receipts[cid, arm, None] = dict(result=dict(execution=code, coverage=coverage),
+                                         validation=dict(accepted=accepted))
+    bundle = SimpleNamespace(plan=dict(checks=[dict(checkId=cid, required=True, arms=arms)]),
+                             receipt_by_key=receipts, output_emit_path=lambda *args: None)
+    lines = report.coverage(bundle)
+    assert len(lines) == 6 and all(x["armId"] == x["status"] for x in lines)
+    assert {x["status"] for x in lines if x["required"]} == {"unknown", "measured", "refused", "incomplete"}
+    summary = report.summary(lines, evalreport.load_priorities()["reader"]["prediction"])
+    assert any("no geometry to measure" in s for s in summary)
+    assert all("NoGeometry" not in s for s in summary)
+    assert next(x for x in lines if x["status"] == "incomplete")["unjudgeable"] == {"NoGeometry": 2}
+
+
 def main() -> int:
     check("RC1 the measuring entry opts in the record checks SkyWright's registry holds back", case_rc1)
     check("RC2 an accepted receipt's rows are the emit's rows, as written", case_rc2)
@@ -504,6 +559,9 @@ def main() -> int:
     check("RC13 any supplying master match carries, including C1797", case_rc13)
     check("RC14 verified per-arm gaps keep their reasons in the report", case_rc14)
     check("RC15 distinguish unassessed findings from zero admitted clashes", case_rc15)
+    check("RC16 structured placement history including older field identities", case_rc16)
+    check("RC17 same verified setup, reference and plugin without merging partners", case_rc17)
+    check("RC18 a completed empty receipt cannot establish physical coverage", case_rc18)
     print(f"\nrecord checks from the app: {len(PASSED)} passed, {len(FAILURES)} failed")
     return 1 if FAILURES else 0
 

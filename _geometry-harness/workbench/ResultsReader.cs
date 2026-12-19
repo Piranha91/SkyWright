@@ -79,7 +79,7 @@ internal sealed record ResultSources(
 /// <summary>One pair of a finished held-out evaluation: its counts from the result file, and its rows read on demand.</summary>
 internal sealed class ResultPair
 {
-    sealed record Finding(string Id, string Lane, IReadOnlyList<(string Key, string Role)> Subjects, string? Field, bool ActedOn);
+    sealed record Finding(string Id, string Lane, IReadOnlyList<(string Key, string Role)> Subjects, string? Field, bool ActedOn, bool ContextOnly);
     sealed record Edit(string FormKey, string Kind, string RecordType, int Category, string? Rule, IReadOnlyList<string> Joined, string? Cell);
     sealed record SourceRow(string A, string B, string Summary, string? Lost, string? Winner, string? Overridden);
     sealed record ProbeRecord(string FormKey, string? Label, string? Physical, string? PhysicalDetail);
@@ -109,6 +109,8 @@ internal sealed class ResultPair
     readonly string? _sealedRecorded, _overlapPin, _overlapPinWhy;
     readonly HashSet<string> _subject, _partner;
     IReadOnlyList<ResultRow>? _rows;
+    IReadOnlyList<ResultRow> _history = [];
+    internal IReadOnlyList<ResultRow> PlacementHistory { get { lock (_state) return _history; } }
     int? _notScored;
 
     internal string Id { get; }
@@ -167,14 +169,21 @@ internal sealed class ResultPair
         _arm = governing is { } g && ResultFiles.S(g, "armId") is { Length: > 0 } a ? a : "baseline";
         string? setupName = governing is { } g2 ? ResultFiles.S(g2, "setup") : null;
 
-        _findings = r.GetProperty("findings").EnumerateArray().Select(f => new Finding(
+        var recordedFindings = r.GetProperty("findings").EnumerateArray().ToList();
+        _findings = recordedFindings.Select(f => new Finding(
             ResultFiles.S(f, "id") ?? "", ResultFiles.S(f, "lane") ?? "",
             ResultFiles.O(f, "subjects") is { } s ? s.EnumerateObject().Select(x => (x.Name, x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString()! : "")).ToList() : new List<(string, string)>(),
-            ResultFiles.S(f, "field"), f.GetProperty("actedOn").GetBoolean())).ToList();
+            ResultFiles.S(f, "field"), f.GetProperty("actedOn").GetBoolean(),
+            ResultFiles.S(f, "lane") == "record" && SkyWright.Engine.RecordReporting.ContextOnly(
+                ResultFiles.S(f, "kind") ?? "LOST-EDIT", ResultFiles.S(f, "recordType"), ResultFiles.S(f, "field"),
+                ResultFiles.A(f, "paths").Select(x => x.GetString()!).ToList()))).ToList();
+        var context = _findings.Count(f => f.ContextOnly);
+        if (context > 0)
+            _notes.Add($"{context} historical placement or scale differences are in record details. Patch categories are historical and have not been reassessed.");
         _edits = r.GetProperty("edits").EnumerateArray().Select(e => new Edit(
             ResultFiles.S(e, "formKey") ?? "", ResultFiles.S(e, "kind") ?? "", ResultFiles.S(e, "recordType") ?? "", e.GetProperty("category").GetInt32(),
             ResultFiles.S(e, "rule"), ResultFiles.A(e, "joined").Select(x => x.GetString()!).ToList(), ResultFiles.S(e, "cell"))).ToList();
-        _counts = new ResultCounts(_findings.Count(f => f.ActedOn), _findings.Count(f => !f.ActedOn), _edits.Count(e => e.Category is 3 or 4 or 5),
+        _counts = new ResultCounts(_findings.Count(f => !f.ContextOnly && f.ActedOn), _findings.Count(f => !f.ContextOnly && !f.ActedOn), _edits.Count(e => e.Category is 3 or 4 or 5),
             _edits.Count(e => e.Category == 3), _edits.Count(e => e.Category == 4), _edits.Count(e => e.Category == 5), null);
 
         var geometry = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase);
@@ -281,7 +290,7 @@ internal sealed class ResultPair
             try { rows = b.Build(); }
             catch (Exception x) when (x is IOException or UnauthorizedAccessException)
             { throw new InvalidOperationException($"a file of pair {Id} could not be read ({x.Message.TrimEnd('.')}), so its rows are not listed."); }
-            lock (_state) { _notes.AddRange(b.Notes.Where(n => !_notes.Contains(n)).ToList()); _checked.AddRange(b.Checked); _notScored = b.NotScored; _rows = rows; }
+            lock (_state) { _notes.AddRange(b.Notes.Where(n => !_notes.Contains(n)).ToList()); _checked.AddRange(b.Checked); _notScored = b.NotScored; _history = b.History; _rows = rows; }
             return rows;
         }
     }
@@ -292,6 +301,7 @@ internal sealed class ResultPair
         readonly ResultPair _p;
         readonly CancellationToken _ct;
         internal readonly List<string> Notes = new();
+        internal readonly List<ResultRow> History = new();
         internal readonly List<(string, string)> Checked = new();
         internal int? NotScored;
 
@@ -332,7 +342,8 @@ internal sealed class ResultPair
                 var f = _p._findings[i];
                 int n = nth.GetValueOrDefault(f.Id); nth[f.Id] = n + 1;
                 var mine = joined.TryGetValue(f.Id, out var j) ? (IReadOnlyList<string>)j : Array.Empty<string>();
-                rows.Add(f.Lane == "record" ? RecordRow(i, f, n, mine) : ProbeFinding(i, f, mine));
+                // Keep source indices and occurrences stable for value and patch-edit joins.
+                (f.ContextOnly ? History : rows).Add(f.Lane == "record" ? RecordRow(i, f, n, mine) : ProbeFinding(i, f, mine));
             }
             _ct.ThrowIfCancellationRequested();
             for (int i = 0; i < _p._edits.Count; i++)

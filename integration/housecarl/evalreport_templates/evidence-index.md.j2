@@ -1,4 +1,8 @@
 <a id="top"></a>
+{% if p.get("archiveNotice") %}
+**{{ p.archiveNotice }}**
+
+{% endif %}
 # Evidence index - plan `{{ p.source.planId }}`, presentation `{{ p.presentationId }}`
 
 Complete in every mode: every finding with all of its rows, every evidence file with its sha256, every media row. Generated {{ p.generatedUtc }} from the bundle at `{{ p.source.bundleDir }}` (manifest `{{ p.source.manifestSha256 }}`, disposition `{{ p.source.dispositionSha256 }}`, ledger `{{ p.source.ledgerSha256 }}`). Back to [report.md](report.md).
@@ -41,9 +45,9 @@ Complete in every mode: every finding with all of its rows, every evidence file 
 {{ lo.sentence }} Rule: {{ lo.rule or "not established" }}; orders evaluated: {{ (lo.ordersEvaluated or [])|join("; ") }}.{% if lo.changeHands %} Fields that change hands: {{ lo.changeHands.fields }} on {{ lo.changeHands.records }} records; the rows read, both orders: {% for x_ in lo.changeHands.rowsPaths or [] %}`{{ x_|md }}`{{ "; " if not loop.last else "" }}{% endfor %}.{% endif %}{% if lo.withPatch %} With the patch: {{ lo.withPatch.changeHands }} fields change hands.{% endif %}{% for m in lo.missing or [] %} {{ m }}.{% endfor %}{% if lo.get("geometry") %}{% for pr_, g_ in lo.geometry.byProbe.items() %} Geometry in both orders, {{ pr_ }}: {{ g_.measuredOnly }} rows in the measured order only, {{ g_.reversedOnly }} in the reversed order only, {{ g_.both }} in both, {{ g_.unjudged }} not judged; `{{ g_.path|md }}`.{% endfor %}{% endif %}
 
 {% endif %}<a id="prediction-record"></a>
-## Prediction record ({{ p.reader.prediction.record|length }})
+## Prediction record ({% if p.get("predictionUnavailable") %}no assessment available{% else %}{{ p.reader.prediction.record|length }}{% endif %})
 
-Every record on the setup the prediction reads ({{ p.reader.prediction.predictionArm }}), with whether it counts as a clash between mods (`admitted`) or why it is set aside, and how an admitted one is attributed.
+{% if p.get("predictionUnavailable") %}This plan contains no prediction. The recorded rows do not establish a clash count.{% else %}Every record on the setup the prediction reads ({{ p.reader.prediction.predictionArm }}), with whether it counts as a clash between mods (`admitted`) or why it is set aside, and how an admitted one is attributed.{% endif %}
 
 {% for r in p.reader.prediction.record %}- {{ r.checkId }} {{ r.kind }} {{ r.A }} x {{ r.B }} `{{ r.formKey|txt }}`: {{ r.admission }}{% if r.get("attribution") %}, {{ r.attribution }}{% if r.get("attributionMod") %} ({{ r.attributionMod }}){% endif %}{% endif %}{% if r.findingId %} — [{{ r.findingId }}](#{{ r.findingId }}){% endif %}{{ "
 " }}{% endfor %}
@@ -144,6 +148,26 @@ evidence came from; a note says what was done with it, which is a different ques
 No result in this bundle was imported: every accepted receipt was written by a check this runner ran itself.
 {% endif %}
 
+{% if p.get("physicalCoverage") %}<a id="physical-coverage"></a>
+## Physical coverage
+
+Counts describe the named populations. An individual pair needs its own evidence.
+
+{% for x in p.physicalCoverage %}- {{ x.armId }} · {{ x.check }} · **{{ x.status }}** · {{ x.reason|md }} · measured {{ x.judged|tojson }} · unchecked {{ x.unjudgeable|tojson }} · outside scope {{ x.excluded|tojson }}
+{% for s in x.get("subjects") or [] %}  - {{ s.FormKey|md }} · {{ s.Other|tojson|md }} · {{ s.Physical|md }} · {{ s.Detail|md }}
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% if p.get("recordContext") %}<a id="placement-history"></a>
+## Placement history
+
+{% for g in p.recordContext %}### {{ g.armId }} · {{ g.counts.A|md }} and {{ g.counts.B|md }}
+
+{{ g.contextRows|length }} of {{ g.rawCount }} recorded differences kept for reference.
+
+{% for r in g.contextRows %}- `{{ r.formKey|md }}` {{ r.field|md }} · {{ (r.get("values") or {})|tojson|md }} {% if r.evidenceId %}[{{ r.evidenceId }}](#{{ r.evidenceId }}){% endif %}
+{% endfor %}
+{% endfor %}{% endif %}
 ## Findings ({{ p.findings|length }})
 
 {% for f in p.findings %}
@@ -166,7 +190,7 @@ No result in this bundle was imported: every accepted receipt was written by a c
 | form key | label | physical | detail | summary | evidence |
 |---|---|---|---|---|---|
 {% for r in f.allRows %}
-| `{{ r.formKey|md }}` | {{ r.label|md }} | {{ r.physical|md }} | {{ r.physicalDetail|md }} | {{ r.summary|md }} | {% if r.evidenceId %}[{{ r.evidenceId }}](#{{ r.evidenceId }}){% endif %} |
+| `{{ r.formKey|md }}` | {{ r.label|md }} | {{ r.physical|md }} | {{ r.physicalDetail|md }} | {{ r.summary|md }}{% for x in r.get("placementHistory") or [] %} · {{ x.formKey|md }} {{ x.field|md }} · {{ x.earlier|md }} {{ x["values"].get("lost")|md }} · {{ x.winner|md }} wins with {{ x["values"].get("winner")|md }} [record](#{{ x.evidenceId }}){% endfor %} | {% if r.evidenceId %}[{{ r.evidenceId }}](#{{ r.evidenceId }}){% endif %} |
 {% endfor %}
 {% endif %}
 

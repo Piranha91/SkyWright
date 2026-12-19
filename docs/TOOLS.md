@@ -35,6 +35,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do probes require explicit run inputs and ignore old and new harness configuration files?](#tool-_geometry-harness-tests-test_explicit_instance.py) — `_geometry-harness/tests/test_explicit_instance.py`
 - [Do quest targets and their supporting placement relationships still match the winning world?](#tool-driftprobe) — `driftprobe`
 - [Do real renderer run records report their stages and workload correctly?](#tool-_geometry-harness-tests-test_run_records.py) — `_geometry-harness/tests/test_run_records.py`
+- [Do rotation and scale overrides reach the physical checks?](#tool-_geometry-harness-tests-test_transform_reporting.py) — `_geometry-harness/tests/test_transform_reporting.py`
 - [Do shotplan's camera conventions and INI resolution match their known answers?](#tool-_geometry-harness-viewprobe-tools-test_shotplan_camera.py) — `_geometry-harness/viewprobe/tools/test_shotplan_camera.py`
 - [Do simultaneous runs of the same render command produce the same output?](#tool-renderagree) — `renderagree`
 - [Do stateprobe, contactprobe and its empty-space mode leave out a light whose base record has no model, and keep a light with a model or with a model that could not be read?](#tool-_geometry-harness-tests-test_modelless_light.py) — `_geometry-harness/tests/test_modelless_light.py`
@@ -447,6 +448,8 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which occlusion-plane edits does this patch make, and over whose version?](#tool-planeassess.patch) — `planeassess.patch`
 - [Which of the controller suite's record cases (imports and rows derived from them) hold on the AI-side overlay?](#tool-integration-housecarl-tests-evalrun_record_cases.py) — `integration/housecarl/tests/evalrun_record_cases.py`
 - [Which patches sit on disk not enabled, which runtime files point at plugins or records the order lacks, which two mods' swaps meet on one base, which scripts lack a parent or called class, and what names an empty dummy plugin?](#tool-lookprobe) — `lookprobe`
+- [Which physical checks covered the setup?](#tool-physicalreport) — `physicalreport`
+- [Which placed fields are kept only for reference?](#tool-recordreporting) — `recordreporting`
 - [Which placed objects overlap across mods under this configuration?](#tool-overlapprobe) — `overlapprobe`
 - [Which placement and navmesh types and members exist in the pinned Mutagen API?](#tool-mutagenprobe) — `mutagenprobe`
 - [Which planes, of any owner, hide which shapes in each rendered view, by owner and 16:9 band pixels?](#tool-planeassess.rescore) — `planeassess.rescore`
@@ -1785,6 +1788,21 @@ Inputs: The Release motionprobe and contactprobe (or HC_OOM_HARNESS); the test_c
 Outputs: Assertion results for: When motionprobe sweep or deltacheck, or contactprobe's swept review, runs out of memory, does it say so in one sentence that says what to try, and does that advice work?
 
 Source: [_geometry-harness/tests/test_swept_oom_sentence.py](../_geometry-harness/tests/test_swept_oom_sentence.py) — `Running out of memory on the swept paths ends in one sentence that says what to try (cases 1880-1885).`
+
+
+<a id="tool-_geometry-harness-tests-test_transform_reporting.py"></a>
+
+### _geometry-harness/tests/test_transform_reporting.py
+
+**Do rotation and scale overrides reach the physical checks?**
+
+Test placement, rotation and scale against actual synthetic meshes.
+
+Inputs: Built overlap and contact probes.
+
+Outputs: Exact intersection and support pairs with and without the overrides.
+
+Source: [_geometry-harness/tests/test_transform_reporting.py](../_geometry-harness/tests/test_transform_reporting.py) — `Put actual meshes and plugins through both physical executables`
 
 
 <a id="tool-_geometry-harness-tests-test_verify_old_kinds.py"></a>
@@ -5518,6 +5536,7 @@ Modifiers (do not select a separate mode):
 - `--world-read` — With --nudge-scope only: on (the default, or SKYWRIGHT_WORLD_READ) reads the neighbourhood from the shared world read's prepared files instead of indexing every reference of the load order, and writes the same file byte for byte; off indexes every reference as before. One line says which; --state, --force-enable, --scene-cell, a swapper line giving a base an absolute position, or a plugin holding a reference twice read every plugin instead, said in one line.
 - `--world-read-cache` — With --nudge-scope only: the folder of the world read's prepared files (default SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read); the app passes its own world-read folder so its views and the probe share one set.
 - `--write-contact-scope-fixture` — DIR: write the synthetic plugin and mesh fixture for test_contact_scope_closure.py; --restore-support restores the giant support and --base-only makes its shape change a base-record edit. Test-only; no installed load order is changed.
+- `--write-transform-fixture` — DIR writes synthetic meshes and plugins for test_transform_reporting.py in an isolated instance.
 
 <a id="tool-patchprobe"></a>
 
@@ -5541,6 +5560,21 @@ Modifiers (do not select a separate mode):
 - `--pair` — Refused in one sentence: finding the patches for a pair is SkySteward's patchfind.
 - `--roots` — Set roots for this invocation; consult the linked parser for accepted values.
 - `--verify` — Set verify for this invocation; consult the linked parser for accepted values.
+
+<a id="tool-physicalreport"></a>
+
+### physicalreport
+
+**Which physical checks covered the setup?**
+
+Review physical coverage and attach verified placement evidence.
+
+Inputs: Verified receipts, emit files and record groups.
+
+Outputs: Coverage by setup and check, with recorded pair measurements and linked histories.
+
+Source: [integration/housecarl/physicalreport.py](../integration/housecarl/physicalreport.py) — `Evidence projection after bundle verification`
+
 
 <a id="tool-placeprobe"></a>
 
@@ -5948,6 +5982,21 @@ Modifiers (do not select a separate mode):
 - `--profile` — MO2 profile name (supplied for this run).
 - `--self-test` — Run the known answers and exit.
 - `--write-self-test-emit` — Write the self-test's cross-mod emit into a folder, for runcontrol's self-test, and exit.
+
+<a id="tool-recordreporting"></a>
+
+### recordreporting
+
+**Which placed fields are kept only for reference?**
+
+Classify a structured lost edit using the shared reporting policy.
+
+Inputs: Record type, kind, field and property paths.
+
+Outputs: Placement history classification.
+
+Source: [_geometry-harness/recordreporting.py](../_geometry-harness/recordreporting.py) — `Read-only projection of the engine`
+
 
 <a id="tool-recordrows"></a>
 

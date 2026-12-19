@@ -196,6 +196,8 @@ See overlapprobe/Program.cs usage documentation. Help performs no load-order sca
 using var __run = RunLog.BeginProcess("overlapprobe", args);
 // Known answers for the by-name population split over a synthetic order (_shared/BaseGameFixture.cs).
 if (args.Length >= 1 && args[0] == "--self-test") return OverlapSelfTest.Run();
+if (args.Length is 2 or 3 && args[0] == "--write-transform-fixture")
+    return TransformFixture.Write(args[1], args.Length == 3 && args[2] == "older-master");
 if (args.Length is >= 2 and <= 4 && args[0] == "--write-contact-scope-fixture")
     return ContactScopeFixture.Write(args[1], args.Contains("--restore-support"), args.Contains("--base-only"));
 
@@ -659,7 +661,7 @@ __run.Feature("plugins", paths.Count, "plugins").Stage("scan", "reading plugins"
 
 void Pass1()
 {
-    idx = new OverlapIndex { Bos = bosOn ? new BosFormIndex() : null };
+    idx = new OverlapIndex(trackShape: true) { Bos = bosOn ? new BosFormIndex() : null };
     lightness.Clear(); unreadablePlugins.Clear();
     for (int p = 0; p < paths.Count; p++)
     {
@@ -692,7 +694,7 @@ void IndexedLines()
     Console.WriteLine($"\nindexed {idx.History.Count:N0} winning refs ({idx.Placements:N0} placements)  ({sw.Elapsed.TotalSeconds:0.0}s)");
     Console.WriteLine($"   plugins that could not be read (contribute nothing, counted per rule 6): {unreadablePlugins.Count:N0}"
                     + (unreadablePlugins.Count > 0 ? "  — " + string.Join(", ", unreadablePlugins) : ""));
-    Console.WriteLine($"   overrides that changed only rotation or scale (not a step in the history; the plugin is not responsible): {idx.SilentRePlacements:N0}");
+    Console.WriteLine($"   overrides that changed only rotation or scale (included in the geometry history): {idx.SilentRePlacements:N0}");
 }
 BosLayer? activeBosLayer = null;
 void LoadBos()
@@ -2627,7 +2629,7 @@ if (geometryManifestPath is not null)
 WritePairCache();
 __run.Stage("finalize", "finalizing overlap run", 1, "runs").Advance();
 Console.WriteLine($"\nActual render-surface relations are geometry evidence, not compatibility severity, intent or a game-verified defect.");
-Console.WriteLine($"Limits: this measures static render surfaces; collision and runtime animation are unassessed; rotation- and scale-only re-placements are not provenance steps ({idx.SilentRePlacements:N0} counted above);");
+Console.WriteLine($"Limits: this measures static render surfaces; collision and runtime animation are unassessed; rotation- and scale-only changes are tested ({idx.SilentRePlacements:N0} counted above);");
 Console.WriteLine($"        the arm without the later plugin uses the last placement and base outside that plugin's downstream side; unavailable historical geometry stays unknown.");
 Console.WriteLine($"elapsed {sw.Elapsed.TotalSeconds:0.0}s");
 return 0;

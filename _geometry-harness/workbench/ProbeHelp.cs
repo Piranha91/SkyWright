@@ -55,7 +55,7 @@ internal static class ProbeHelp
 
             For each placed object that is present when the area loads, it takes the visible surface of the object's 3D model at its real position, turn and size, and tests it against nearby objects' surfaces. It tells apart surfaces that cross, lie flat against each other, just touch, or stay apart. Rough boxes are used only to skip pairs that are clearly far apart.
 
-            For each overlap between two mods, it finds the later mod to have placed or moved either object and rebuilds the scene without that mod's change. If the overlap was not there before, that mod brought it in. It then asks whether that mod could have seen the other object when it was made, because the other object comes from one of its masters. The findings are the overlaps a mod brought in without being able to see the other object.
+            For each overlap between two mods, it finds the last plugin to place, move, turn or resize either object and rebuilds the scene without that mod's change. If the overlap was not there before, that mod brought it in. It then asks whether that mod could have seen the other object when it was made, because the other object comes from one of its masters. The findings are the overlaps a mod brought in without being able to see the other object.
 
             An overlap is a measurement, not a verdict: in the game it may be hidden or harmless. Objects whose models cannot be read are counted as not judged.
             """),
@@ -65,7 +65,7 @@ internal static class ProbeHelp
             """
             Nothing in the game's data says that a plate sits on a table or a lantern hangs on a wall, so the check works it out from the shapes.
 
-            For every placed object that a mod moved, sent to another area or removed, it rebuilds the scene as it was without that mod and finds what was touching the object there: things resting on it or fixed against it, judged by their solid shapes. Then it looks at the same things in your load order. Is the object still holding them up, has something else taken its place, or is there nothing within a hair's breadth? Nothing means the thing is left floating where its support used to be.
+            For every placed object that a mod moved, turned, resized, sent to another area or removed, it rebuilds the scene as it was without that mod and finds what was touching the object there: things resting on it or fixed against it, judged by their solid shapes. Then it looks at the same things in your load order. Is the object still holding them up, has something else taken its place, or is there nothing within a hair's breadth? Nothing means the thing is left floating where its support used to be.
 
             Only fixed objects count. Loose items such as cups and books drop to the floor when the area loads, so they are listed apart as information. Something that already floated before the mod made its change is not counted against it.
 
@@ -99,7 +99,9 @@ internal static class ProbeHelp
 
             The check reads every record a mod you ticked changes that another mod's plugin also changes. It compares each copy that does not win with what its own plugin was made with, to find what that mod really changed, then with the copy that wins. A field is listed when one mod changed it, the winning value differs in game, the two plugins are in different mods, and the winning plugin was not made with the other (it does not list it among its masters). It looks both ways, and says whether the winning mod changed the field itself or only carries an older value.
 
-            Values are compared as the game reads them; two positions less than half a unit apart are the same. Changes within one mod, the game's own files, cells and navmesh are not listed; quests, dialogue and form lists are the {Named("records.registration-and-dialogue")} check's.
+            A value matching any master that supplies it counts as carried forward. A plugin can carry an older value even when another mod changed it. Position, rotation and scale stay in record details. The physical checks report problems such as an intersection or lost support. Check their coverage to see what went unchecked.
+
+            Positions less than half a unit apart count as the same. Changes within one mod, the game's own files, cells and navmesh are not listed; quests, dialogue and form lists are the {Named("records.registration-and-dialogue")} check's.
             """),
 
         ["records.cell-attributes"] = new(

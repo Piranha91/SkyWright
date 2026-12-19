@@ -4,6 +4,17 @@
 
 SkyWright finds where Skyrim mods clash in the 3D world and lets you look at each clash and fix it by hand. It reads a Mod Organizer 2 instance and profile, runs a set of probes over the load order (object overlap, placement contact, navmesh ownership, route cuts and others), shows each conflict in a 3D view, and writes your fixes into a patch plugin in an Output Folder you choose. The patch does nothing until you enable it in MO2.
 
+### Reading placement changes
+
+Open **Findings** and expand **record details** to see which position, rotation or scale won.
+An object can change height and still fit. If a barrel intersects a shelf, the overlap appears once
+for that pair. A second shelf can produce a separate finding. A different base or a changed enable
+parent can still appear as a record issue on the same barrel.
+
+**Physical coverage** shows which checks ran on the selected setup, what they measured and where
+evidence was missing. No warning for the barrel does not establish that the shelf was checked.
+A skipped check or a missing mesh leaves the pair unresolved. See [how to read the evidence](docs/placement-reporting.md).
+
 ### Writing into a mod's own plugin
 
 By default every fix goes into a new patch and no mod's own file is touched. To write into a mod's plugin instead, open

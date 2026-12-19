@@ -5,6 +5,7 @@
    The index is read in a browser, not printed: let the wide tables use the window. */
 @media screen { body.index { max-width: none; margin: 8mm 10mm; padding: 0; } body.index table { table-layout: auto; } }
 :target { background: #fffbcc; }</style></head><body class="index {{ p.layout }}"><main>
+{% if p.get("archiveNotice") %}<p>{{ p.archiveNotice }}</p>{% endif %}
 <h1 id="top">Evidence index - plan <code>{{ p.source.planId }}</code>, presentation <code>{{ p.presentationId }}</code></h1>
 
 <p>Complete in every mode: every finding with all of its rows, every evidence file with its sha256, every media row. Generated {{ p.generatedUtc }} from the bundle at <code>{{ p.source.bundleDir }}</code> (manifest <code>{{ p.source.manifestSha256 }}</code>, disposition <code>{{ p.source.dispositionSha256 }}</code>, ledger <code>{{ p.source.ledgerSha256 }}</code>). Back to <a href="report.html">report.html</a>; the same index as data is <a href="evidence-index.md">evidence-index.md</a>.</p>
@@ -41,9 +42,9 @@
 </ul>
 
 {% set pcards_ = (p.reader.get("validation") or {}).get("precedentCards") or [] %}{% if pcards_ %}<h2 id="precedent-cards">Precedent cards ({{ pcards_|length }})</h2><p>Each group of a patch's own edits, as its precedent card reads it: what the patch did, where, and a model-written reason (a reading, not a measurement).</p><ul>{% for c in pcards_ %}<li>{{ c.patch }}: {{ c.what }}{% if c.place %} In {{ c.place }}.{% endif %} Reason: {{ c.reason }}{% if c.constraint %} ({{ c.constraint }}){% endif %}</li>{% endfor %}</ul>{% endif %}{% if p.reader.get("enrichment") %}<h2 id="derived-after-measurement">Derived after measurement ({{ p.reader.enrichment|length }})</h2><p>{{ p.reader.enrichmentLine }}</p><ul>{% for e in p.reader.enrichment %}<li><code>{{ e.path }}</code> ({{ e.enrichment }}{% if e.checkId %}, <code>{{ e.checkId }}</code> on {{ e.armId }}{% endif %}), sha256 <code>{{ e.sha256 }}</code>; derived from {% for d in e.derivedFrom or [] %}<code>{{ d.path }}</code> (<code>{{ d.sha256 }}</code>){{ ", " if not loop.last else "" }}{% else %}nothing recorded{% endfor %}</li>{% endfor %}</ul>{% endif %}{% include "_mod-names.html.j2" %}
-{% set lo = p.reader.prediction.get("loadOrder") %}{% if lo %}<h2 id="load-order-pair">Load order of the evaluated pair</h2><p>{{ lo.sentence }} Rule: {{ lo.rule or "not established" }}; orders evaluated: {{ (lo.ordersEvaluated or [])|join("; ") }}.{% if lo.changeHands %} Fields that change hands: {{ lo.changeHands.fields }} on {{ lo.changeHands.records }} records; the rows read, both orders: {% for x_ in lo.changeHands.rowsPaths or [] %}<code>{{ x_ }}</code>{{ "; " if not loop.last else "" }}{% endfor %}.{% endif %}{% if lo.withPatch %} With the patch: {{ lo.withPatch.changeHands }} fields change hands.{% endif %}{% for m in lo.missing or [] %} {{ m }}.{% endfor %}{% if lo.get("geometry") %}{% for pr_, g_ in lo.geometry.byProbe.items() %} Geometry in both orders, {{ pr_ }}: {{ g_.measuredOnly }} rows in the measured order only, {{ g_.reversedOnly }} in the reversed order only, {{ g_.both }} in both, {{ g_.unjudged }} not judged; <code>{{ g_.path }}</code>.{% endfor %}{% endif %}</p>{% endif %}<h2 id="prediction-record">Prediction record ({{ p.reader.prediction.record|length }})</h2>
+{% set lo = p.reader.prediction.get("loadOrder") %}{% if lo %}<h2 id="load-order-pair">Load order of the evaluated pair</h2><p>{{ lo.sentence }} Rule: {{ lo.rule or "not established" }}; orders evaluated: {{ (lo.ordersEvaluated or [])|join("; ") }}.{% if lo.changeHands %} Fields that change hands: {{ lo.changeHands.fields }} on {{ lo.changeHands.records }} records; the rows read, both orders: {% for x_ in lo.changeHands.rowsPaths or [] %}<code>{{ x_ }}</code>{{ "; " if not loop.last else "" }}{% endfor %}.{% endif %}{% if lo.withPatch %} With the patch: {{ lo.withPatch.changeHands }} fields change hands.{% endif %}{% for m in lo.missing or [] %} {{ m }}.{% endfor %}{% if lo.get("geometry") %}{% for pr_, g_ in lo.geometry.byProbe.items() %} Geometry in both orders, {{ pr_ }}: {{ g_.measuredOnly }} rows in the measured order only, {{ g_.reversedOnly }} in the reversed order only, {{ g_.both }} in both, {{ g_.unjudged }} not judged; <code>{{ g_.path }}</code>.{% endfor %}{% endif %}</p>{% endif %}<h2 id="prediction-record">Prediction record ({% if p.get("predictionUnavailable") %}no assessment available{% else %}{{ p.reader.prediction.record|length }}{% endif %})</h2>
 
-<p>Every record on the setup the prediction reads ({{ p.reader.prediction.predictionArm }}), with whether it counts as a clash between mods (<code>admitted</code>) or why it is set aside, and how an admitted one is attributed.</p>
+<p>{% if p.get("predictionUnavailable") %}This plan contains no prediction. The recorded rows do not establish a clash count.{% else %}Every record on the setup the prediction reads ({{ p.reader.prediction.predictionArm }}), with whether it counts as a clash between mods (<code>admitted</code>) or why it is set aside, and how an admitted one is attributed.{% endif %}</p>
 <ul>
 {% for r in p.reader.prediction.record %}<li>{{ r.checkId }} {{ r.kind }} {{ r.A }} x {{ r.B }} <code>{{ r.formKey|txt }}</code>: {{ r.admission }}{% if r.get("attribution") %}, {{ r.attribution }}{% if r.get("attributionMod") %} ({{ r.attributionMod }}){% endif %}{% endif %}{% if r.findingId %} — <a href="#{{ r.findingId }}">{{ r.findingId }}</a>{% endif %}</li>
 {% endfor %}
@@ -84,6 +85,15 @@
 <p>No result in this bundle was imported: every accepted receipt was written by a check this runner ran itself.</p>
 {% endif %}
 
+{% if p.get("physicalCoverage") %}<h2 id="physical-coverage">Physical coverage</h2>
+<p>Counts describe the named populations. An individual pair needs its own evidence.</p>
+{% for x in p.physicalCoverage %}<p>{{ x.armId }} · {{ x.check }} · <strong>{{ x.status }}</strong> · {{ x.reason }} · measured {{ x.judged|tojson }} · unchecked {{ x.unjudgeable|tojson }} · outside scope {{ x.excluded|tojson }}</p>
+{% if x.get("subjects") %}<details><summary>Recorded subjects and pairs</summary>{% for s in x.subjects %}<p>{{ s.FormKey }} · {{ s.Other|tojson }} · {{ s.Physical }} · {{ s.Detail }}</p>{% endfor %}</details>{% endif %}{% endfor %}
+{% endif %}
+{% if p.get("recordContext") %}<h2 id="placement-history">Placement history</h2>
+{% for g in p.recordContext %}<details><summary>{{ g.armId }} · {{ g.counts.A }} and {{ g.counts.B }} · {{ g.contextRows|length }} of {{ g.rawCount }} recorded differences kept for reference</summary>
+{% for r in g.contextRows %}<p><code>{{ r.formKey }}</code> {{ r.field }} · {{ (r.get("values") or {})|tojson }} {% if r.evidenceId %}<a href="#{{ r.evidenceId }}">{{ r.evidenceId }}</a>{% endif %}</p>{% endfor %}
+</details>{% endfor %}{% endif %}
 <h2>Findings ({{ p.findings|length }})</h2>
 
 {% for f in p.findings %}
@@ -107,7 +117,7 @@
 <thead><tr><th>form key</th><th>label</th><th>physical</th><th>detail</th><th>summary</th><th>evidence</th></tr></thead>
 <tbody>
 {% for r in f.allRows %}
-<tr><td><code>{{ r.formKey|txt }}</code></td><td>{{ r.label|txt }}</td><td>{{ r.physical|txt }}</td><td>{{ r.physicalDetail|txt }}</td><td>{{ r.summary|txt }}</td><td>{% if r.evidenceId %}<a href="#{{ r.evidenceId }}">{{ r.evidenceId }}</a>{% endif %}</td></tr>
+<tr><td><code>{{ r.formKey|txt }}</code></td><td>{{ r.label|txt }}</td><td>{{ r.physical|txt }}</td><td>{{ r.physicalDetail|txt }}</td><td>{{ r.summary|txt }}{% for x in r.get("placementHistory") or [] %}<br>{{ x.formKey }} {{ x.field }} · {{ x.earlier }} {{ x["values"].get("lost") }} · {{ x.winner }} wins with {{ x["values"].get("winner") }} <a href="#{{ x.evidenceId }}">record</a>{% endfor %}</td><td>{% if r.evidenceId %}<a href="#{{ r.evidenceId }}">{{ r.evidenceId }}</a>{% endif %}</td></tr>
 {% endfor %}
 </tbody>
 </table>

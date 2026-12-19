@@ -403,6 +403,7 @@ internal static class Shell
         + $"  [physical {r.PhysicalLabel}; check's evidence grade {r.EvidenceLabel}; {r.NewLabel}; severity {r.Severity} ({r.SeverityLabel})]"
         + (r.Row.MeshSentence is { } ms ? "\n      " + ms : "")
         + (StrandedWords.Sentence(r.Row.CheckId, r.Row.Summary) is { } st ? "\n      " + st : "")
+        + string.Concat(r.Row.History.Select(x => "\n      " + x.Detail))
         + (DoorWords.Sentence(r.Row.CheckId, r.Row.Summary) is { } dw ? "\n      " + dw : "");
 
     /// <summary>A row as the list shows it: rank, what clashes, the two mods and the object; the grades are in its tooltip.</summary>
@@ -1093,6 +1094,29 @@ internal static class Shell
         var view = ViewNow();
         var heldRanks = (view?.Holding.Values ?? Enumerable.Empty<RankedRow>()).SelectMany(r => r.Also).Select(a => a.Rank).ToHashSet();
         var byCheck = Findings.Where(f => !heldRanks.Contains(f.Rank)).GroupBy(f => f.Row.CheckId).ToDictionary(g => g.Key, g => g.ToList());
+        if (Bundle is { } opened)
+        {
+            foreach (var group in opened.Coverage.Where(c => c.Status != "measured").GroupBy(c => c.Status))
+                FindingList.Items.Add(new ListBoxItem { Content = Wrapped($"Physical checks {group.Key} ({group.Count()}) · "
+                    + string.Join(", ", group.Select(c => ProbeNames.Of(c.Check)))), ToolTip = string.Join("\n", group.Select(c => c.Check + " · " + c.Why)) });
+            if (opened.Coverage.Count > 0)
+            {
+                var details = new Expander { Header = $"Physical coverage · {opened.Arm}" };
+                details.Expanded += (_, _) => details.Content ??= new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                    MaxHeight = 270, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Text = string.Join("\n", opened.Coverage.SelectMany(c => new[] { $"{ProbeNames.Of(c.Check)} · {c.Status} · {c.Why}" }
+                        .Concat(c.Subjects.Select(p => $"  {p.FormKey} {p.Other} · {p.Physical} · {p.Detail}")))) };
+                FindingList.Items.Add(new ListBoxItem { Content = details });
+            }
+            if (opened.PlacementHistory.Count > 0)
+            {
+                var details = new Expander { Header = $"{opened.PlacementHistory.Count} placement and scale differences · record details" };
+                details.Expanded += (_, _) => details.Content ??= new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                    MaxHeight = 270, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Text = string.Join("\n", opened.PlacementHistory.Select(x => x.Detail + "   " + x.Source)) };
+                FindingList.Items.Add(new ListBoxItem { Content = details });
+            }
+        }
         foreach (var c in Bundle?.Checks ?? Array.Empty<CheckStatus>())
         {
             FindingList.Items.Add(CheckItem(c, view?.Held));
@@ -1633,7 +1657,7 @@ internal static class Shell
         bundle = Bundle is null ? null : new
         {
             dir = Bundle.Dir, planId = Bundle.PlanId, arm = Bundle.Arm, targets = Bundle.Targets, verify = Bundle.VerifyPath,
-            verifySummary = Bundle.VerifySummary, notes = Bundle.Notes,
+            verifySummary = Bundle.VerifySummary, notes = Bundle.Notes, placementHistory = Bundle.PlacementHistory, physicalCoverage = Bundle.Coverage,
             emitsRead = Bundle.EmitsRead.Select(e => new { receipt = e.Receipt, path = e.Path }),
             severityTable = Severity?.Source, severityStatus = Severity?.Status,
         },

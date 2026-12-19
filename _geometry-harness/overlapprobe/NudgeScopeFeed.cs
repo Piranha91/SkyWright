@@ -89,7 +89,7 @@ public sealed class NudgeScopeFeed
             // phase 1: the seeds alone, with the swapper applied, for the squares the scope reads by
             var seedKeys = seeds.ToHashSet();
             if (Duplicate(seedKeys) is { } dupSeed) return dupSeed;
-            var scratch = new OverlapIndex { Bos = idx.Bos };
+            var scratch = new OverlapIndex(trackShape: true) { Bos = idx.Bos };
             Feed(scratch, seedKeys);
             if (layer is not null) BosHook.Apply(scratch, layer, bosPlugin);
             var interiors = new HashSet<FormKey>();

@@ -1365,6 +1365,10 @@ def row_identity(row: dict) -> tuple:
     return ("row", row.get("formKey"), tuple(row.get("other") or ()), row.get("summary"))
 
 
+import recordreporting
+import physicalreport
+
+
 def conflict_rows(conflict: dict, evidence_id: str | None) -> list[dict]:
     rows = []
     # the partner objects a geometry row is measured against (an overlap's other object, a fixture's removed host):
@@ -1379,7 +1383,7 @@ def conflict_rows(conflict: dict, evidence_id: str | None) -> list[dict]:
                      "physical": n.get("Physical"), "physicalDetail": n.get("PhysicalDetail"),
                      "evidenceId": evidence_id,
                      **({"other": other} if other is not None else {}),
-                     **({"field": conflict.get("Field"), "values": n.get("Values"), "reads": n.get("Reads")}
+                     **({**recordreporting.metadata(conflict, n), "values": n.get("Values"), "reads": n.get("Reads")}
                         if conflict.get("Kind") == "LOST-EDIT" else {})})
     if not rows:
         rows.append({"formKey": None, "label": None, "summary": conflict.get("Summary"), "physical": None,
@@ -1978,7 +1982,9 @@ def _pair_lost_keys(b: "Bundle", arm_id: str, pair: list, variant: bool = False)
             if r.get("Kind") != "LOST-EDIT" or {str(r.get("A")).lower(), str(r.get("B")).lower()} != low:
                 continue
             for n in r.get("Necessary") or []:
-                k = (str(n.get("FormKey")), str(r.get("Field")))
+                if recordreporting.is_context(r, n):
+                    continue
+                k = (str(n.get("FormKey")), str(recordreporting.metadata(r, n)["field"]))
                 if k not in keys:
                     keys.add(k)
                     by_loser[str(r.get("A"))] += 1
@@ -2339,7 +2345,26 @@ def build_prediction(ctx: dict) -> dict:
             return (check_id, kind, fk, other)
         return (check_id, kind, fk)
 
-    def collect(fs, prefix=""):
+    # A placement can explain a different field on this exact record. Keep the ordered providers
+    # and the setup (including sibling prefix) separate from the rows eligible for admission.
+    placement_values = collections.defaultdict(list)
+
+    def collect(fs, prefix="", histories=()):
+        for group in histories:
+            if group.get("part") in ("arm", None):
+                key = (group["checkId"], prefix + group["armId"])
+                measured.add(key)
+                pair = group["counts"]
+                if not (pair.get("A") and pair.get("B")):
+                    continue
+                providers = (pair["A"].lower(), pair["B"].lower())
+                for row in group["contextRows"]:
+                    # Only position evidence can show burial. The reporting policy has already
+                    # established that these fields and paths describe a placed reference.
+                    paths = [row.get("field"), *(row.get("paths") or [])]
+                    if row.get("formKey") and any(str(path).lower() in (
+                            "placement", "position", "placement.position", "data.position") for path in paths):
+                        placement_values[key + providers + (row["formKey"],)].append(row.get("values") or {})
         for f in fs:
             if f.get("part") not in ("arm", None):
                 continue
@@ -2355,6 +2380,8 @@ def build_prediction(ctx: dict) -> dict:
                     count_only[key] = count_only.get(key, 0) + int(c.get("findings") or 0)
                     continue
                 for r in f.get("allRows") or f.get("rows") or []:
+                    if c.get("groupKind") == "LOST-EDIT" and physicalreport.context(r):
+                        continue
                     # one entry per reported row (a record can carry several conflicts); presence elsewhere is read
                     # on the record and its pair, the first five parts of the key
                     rk = (f.get("checkId"), str(c.get("groupKind") or ""), str(c.get("A")), str(c.get("B")),
@@ -2369,7 +2396,7 @@ def build_prediction(ctx: dict) -> dict:
                     ident = identity(rk[0], rk[1], rk[2], rk[3], r)
                     ident_of.setdefault(rk, ident)
                     prefixes.setdefault(key, set()).add(ident)
-    collect(findings)
+    collect(findings, histories=ctx.get("recordContext") or [])
 
     # --- the siblings: separate evaluations of the same order without the patch, whose setups stand in for the ones
     #     this bundle lacks. Strict by design. The first sibling holding this bundle's P plugin for plugin, hash for
@@ -2483,7 +2510,7 @@ def build_prediction(ctx: dict) -> dict:
         sibling, sib_b, anchor, pp = primary["s"], primary["s"]["bundle"], primary["anchor"], primary["s"]["prefix"]
         ctx["sibling"] = sibling
         sib_idents = primary["idents"]
-        collect(sibling["findings"], pp)
+        collect(sibling["findings"], pp, sibling.get("recordContext") or [])
         setups_seen.extend({x[0].lower() for x in v[0]} for v in sib_idents.values())
         all_orders.update({pp + a_: [x[0] for x in v_[0]] for a_, v_ in sib_idents.items()})
         # a further sibling's setups that are P or P with plugins left out (the others are never read)
@@ -2610,7 +2637,7 @@ def build_prediction(ctx: dict) -> dict:
             if i_ is primary:
                 continue
             pre_, s_b2, anc2 = i_["s"]["prefix"], i_["s"]["bundle"], i_["anchor"]
-            collect(i_["s"]["findings"], pre_)
+            collect(i_["s"]["findings"], pre_, i_["s"].get("recordContext") or [])
             ok2, recs2 = {}, []
             for check_id in sorted({c for c, a_ in measured if c and str(a_).startswith(pre_)}):
                 why, basis, note = None, None, None
@@ -2921,15 +2948,12 @@ def build_prediction(ctx: dict) -> dict:
         What a load-time statement reads ("brings back", "switches back on"); never what has no effect in game."""
         text = " ".join(str(x) for x in v) if isinstance(v, list) else str(v or "")
         return disables(v) or dis_flag in text
-    both_disabled_cache = []
+    both_disabled_cache = set()
 
     def both_disabled(rk):
-        if not both_disabled_cache:
-            both_disabled_cache.append({(k_[2].lower(), k_[3].lower(), k_[4]) for k_, h_ in p_rows.items()
-                                        if k_[1] == "LOST-EDIT"
-                                        and disables((h_["row"].get("values") or {}).get("lost"))
-                                        and disables((h_["row"].get("values") or {}).get("winner"))})
-        if (rk[2].lower(), rk[3].lower(), rk[4]) in both_disabled_cache[0]:
+        key = (rk[0], p_of(rk[0]), rk[2].lower(), rk[3].lower(), rk[4])
+        if key in both_disabled_cache or any(disables(v.get("lost")) and disables(v.get("winner"))
+                                             for v in placement_values.get(key, ())):
             return True
         # judged from each side's whole record, not only the row's field (Clockwork review S3)
         return bool(side_disables(rk, rk[2]) and side_disables(rk, rk[3]))
@@ -3969,6 +3993,11 @@ def build_prediction(ctx: dict) -> dict:
     for (check_id, arm_id), rs in rows_by.items():
         if arm_id == p_of(check_id):
             p_rows.update(rs)
+    for k_, hit in p_rows.items():
+        if k_[1] == "LOST-EDIT":
+            values = hit["row"].get("values") or {}
+            if disables(values.get("lost")) and disables(values.get("winner")):
+                both_disabled_cache.add((k_[0], p_of(k_[0]), k_[2].lower(), k_[3].lower(), k_[4]))
     # A world-state row is one clash however many world states show it: the same object against the same other
     # object between the same two mods is counted once, its states listed on it (P72); each further state's row is kept
     # in the record as the same clash. Rows against different objects stay separate clashes (P93).
@@ -4378,18 +4407,7 @@ def build_prediction(ctx: dict) -> dict:
         return (ph_.get("unitSingular") if one else ph_.get("unitPlural")) or ("clash" if one else "clashes")
 
     def reason_words(code, check_id=None):
-        # a probe's reason in the skill's words; a reason already written in words passes through; a code the skill
-        # does not name gets one generic phrase, never the code (the code stays in the evidence index). A count the
-        # adapter reads with no reason ("unjudgeable") is worded for its check where the skill names it.
-        code = str(code or "").strip()
-        if code in ("", "unjudgeable") and check_id and (words.get("unjudgeableByCheck") or {}).get(check_id):
-            return words["unjudgeableByCheck"][check_id]
-        known = (words.get("unjudgeableWords") or {}).get(code)
-        if known:
-            return known
-        if " " in code:
-            return code
-        return words["unjudgeableUnnamed"]
+        return physicalreport.reason_words(words, code, check_id)
     items, subjects_of, subject_rows_of, pair_objects_of, field_names_of, lost_keys_of = [], {}, {}, {}, {}, {}
     names_fields = set(words.get("verdictNamesFields") or [])
 
@@ -6151,6 +6169,8 @@ def build_prediction(ctx: dict) -> dict:
                         or (p_pos[al] < p_pos[bl]) == (o_pos[al] < o_pos[bl])):
                     continue                   # a pair whose order did not change, or no evaluated mod in it
                 for n_ in r_.get("Necessary") or []:
+                    if recordreporting.is_context(r_, n_):
+                        continue
                     v_ = n_.get("Values") or {}
                     if same_but_path_case(v_.get("lost"), v_.get("winner")):
                         continue
@@ -6257,7 +6277,9 @@ def build_prediction(ctx: dict) -> dict:
                                    + (" " + bind(words["setAsidePathCase"], aside) if aside["pathCase"] else "")
                                    + (" " + bind(words["setAsideBodyUnread"], {**aside, "examples": unread_examples()})
                                       if aside["bodyUnread"] else "")
-                                   + (" " + bind(words["setAsideBothDisabled"], aside) if aside["bothDisabled"] else "")
+                                   + (" " + bind(words["setAsideBothDisabled"], {**aside,
+                                       "fieldNoun": "field" if aside["bothDisabled"] == 1 else "fields"})
+                                      if aside["bothDisabled"] else "")
                                    + (" " + bind(words["setAsideOffUnreferenced"], aside) if aside["offUnreferenced"] else "")
                                    + (" " + bind(words["setAsideOffUnreferencedWinner"], {**aside, "winners": " and ".join(unref_winners)})
                                       if aside["offUnreferencedWinner"] else "")
@@ -6840,6 +6862,9 @@ def build_prediction(ctx: dict) -> dict:
         # still there between them crosses at the patch's position (Clockwork review S5)
         patch_placed = {str(k_[4]) for k_, h_ in patched_rows.items()
                         if k_[1] == "LOST-EDIT" and k_[3].lower() in patch_lower and h_["row"].get("field") == "Placement"}
+
+        patch_placed.update(str(fk) for cid, arm, _, winner, fk in placement_values
+                            if arm == patched_arm and winner in patch_lower and sib_check_ok(arm, cid))
 
         def chain_patch_places(fk):
             """A declared patch's version of the object loads last in a record import's chain of the setup with the
@@ -9084,6 +9109,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
         sib_plan = compile_plan(Path(s_dir), verify, settings, pr, str(s_dir))
         k_ = len(sibling_list)
         sibling_list.append({"bundle": s_b, "findings": sib_plan.get("findings") or [],
+                             "recordContext": sib_plan.get("recordContext") or [],
                              "planId": s_b.plan.get("planId"), "manifestSha256": s_sha, "pathAsGiven": s_given,
                              "prefix": "sibling:" if k_ == 0 else f"sibling{k_ + 1}:"})
     sibling = sibling_list[0] if sibling_list else None
@@ -9533,6 +9559,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
         return groups[key]
 
     findings: list[dict] = []
+    record_context, physical_groups = [], []
     mode = settings["mode"]
     rows_per_group = settings["rowsPerGroup"]
     reverse_rule = (pr.get("concise") or {}).get("reversePartRows", "index-only")
@@ -9827,11 +9854,27 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                     for c in (emit.get("Coverage") or []) if isinstance(c, dict)]
         ordered = sorted(by_key.items(), key=lambda kv: (-sum(len(c.get("Necessary") or []) or 1 for c in kv[1]),
                                                          kv[0][1] or "", kv[0][2] or "", kv[0][0] or ""))
+        reported_count = sum(1 for c in conflicts if isinstance(c, dict) and
+                       (c.get("Kind") != "LOST-EDIT" or not c.get("Necessary") or
+                        any(not recordreporting.is_context(c, n) for n in c["Necessary"])))
         for (kind, a_, b_), cs in ordered:
-            rows = []
+            rows, history = [], []
+            kept = 0
             for c in cs:
-                rows.extend(conflict_rows(c, eid_by_path.get(emit_path)))
+                before = len(rows)
+                for row in conflict_rows(c, eid_by_path.get(emit_path)):
+                    if kind == "LOST-EDIT" and physicalreport.context(row):
+                        history.append(row)
+                    else:
+                        rows.append(row)
+                kept += len(rows) > before
             rows.sort(key=lambda x: (x.get("formKey") or "", x.get("summary") or ""))
+            if history:
+                group = dict(checkId=check_id, armId=arm_id, part=part, counts=dict(A=a_, B=b_),
+                             contextRows=history, rawCount=len(rows)+len(history), evidenceIds=base_eids)
+                record_context.append((group, physicalreport.setup(emit)))
+                if not rows:
+                    continue
             g = group_for(check_id, kind, a_, b_)
             # a row a mod folder's mesh alone creates carries Mesh, and B is then that folder (mesh-responsibility)
             mesh_ = [c.get("Mesh") for c in cs if isinstance(c.get("Mesh"), dict)]
@@ -9845,13 +9888,13 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
             else:
                 plain_ = bind(templates.get("finding", ""), {"rowsTotal": len(rows), "groupKind": kind, "A": a_, "B": b_,
                                                              "armId": arm_id, "part": part or "arm",
-                                                             "findingsInPart": r.get("findings"), "strength": r.get("strength")})
+                                                             "findingsInPart": reported_count, "strength": r.get("strength")})
             f = add({"id": None, "kind": "finding", "priority": 3, "checkId": check_id, "family": b.check_family(check_id),
                      "armId": arm_id, "part": part, "title": b.check_title(check_id), "strength": r.get("strength"),
                      "verdict": verdict,
                      "plain": plain_,
-                     "counts": {"groupKind": kind, "A": a_, "B": b_, "conflicts": len(cs), "rows": len(rows),
-                                "findingsInPart": r.get("findings"), "coverage": coverage,
+                     "counts": {"groupKind": kind, "A": a_, "B": b_, "conflicts": kept, "rows": len(rows),
+                                "findingsInPart": reported_count, "coverage": coverage,
                                 "population": emit.get("Population"), "state": emit.get("State")},
                      "evidenceIds": base_eids, "mediaIds": media_for(check_id, arm_id, {x["formKey"] for x in rows}, part),
                      "rows": rows})
@@ -9859,6 +9902,16 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
             if not f["readerRelevant"]:
                 f["readerEvidenceReason"] = "context-only-kind"
             f["_group"] = g
+            if history:
+                f["contextCount"] = len(history)
+                f["rawRows"] = rows + history
+            if check_id in physicalreport.CHECKS:
+                physical_groups.append((f, physicalreport.setup(emit)))
+
+    physicalreport.attach(physical_groups, record_context)
+    history_groups = [group for group, _ in record_context]
+    physical_coverage = physicalreport.coverage(b)
+    required_gaps = {x["armId"] for x in physical_coverage if x["required"] and x["status"] != "measured"}
 
     # (5) completed null checks with their coverage lines from the receipt
     def judged_elsewhere(check_id, cov):
@@ -11141,6 +11194,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                  if f.get("kind") == "null" and f.get("part") == "diff" and holding_sentence(f)}
     # one status source: a check and setup with no accepted result is never also listed as having found no problem
     no_result_ = {(str(m.get("checkId")), str(m.get("armId"))) for m in reader_missing}
+    coverage_gaps = {(x["checkId"], x["armId"]) for x in physical_coverage if x["status"] != "measured"}
     for f in findings:
         if f.get("kind") != "null":
             continue
@@ -11157,6 +11211,10 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
             # comparison (its own line carries the sentence; a check whose comparison has no line gets one here)
             if (f.get("checkId"), f.get("armId")) not in diff_said:
                 comparison_summary.append(f"{subject} — {f.get('readerArmLabel')}:{holding_sentence(f)}")
+            continue
+        # Missing arm coverage cannot give an all-clear. Explicit comparison evidence above
+        # still establishes that a particular defect persisted.
+        if (f.get("checkId"), f.get("armId")) in coverage_gaps:
             continue
         context = (f.get("readerPlain") or ("the comparison found no additional issue" if f.get("part") == "diff" else
                                             "no problem was found in the records examined")).rstrip(".")
@@ -11214,7 +11272,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
     names_early = load_json(bundle_dir / names_early_row["path"]) if names_early_row else None
     labels_ = record_labels(b)
     lead = build_prediction(pctx_ := {
-        "findings": findings, "recordLabels": labels_, "armOrders": arm_orders, "armIds": arm_ids, "targets": target_names,
+        "findings": findings, "recordContext": history_groups, "recordLabels": labels_, "armOrders": arm_orders, "armIds": arm_ids, "targets": target_names,
         "declared": declared_patches, "patchLabels": patch_labels, "replacedPatches": {
             a_: {side_: [n for n in arm_replaced.get(a_) or [] if replaced_patch_side(a_, n) == side_]
                  for side_ in ("arm", "baseline")} for a_ in arm_changes}, "comparisonKinds": comparison_kinds, "armChanges": arm_changes, "armReplaced": arm_replaced,
@@ -11283,6 +11341,12 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
     for fact_ in import_narrowed_facts(imports["rows"], pr, lambda c_: check_titles.get(c_) or b.check_title(c_)):
         if fact_ not in (lead["prediction"].get("missingFacts") or []):
             lead["prediction"].setdefault("missingFacts", []).append(fact_)
+    # A verified receipt can still say that a required population was not judged.
+    if required_gaps:
+        if p_arm_r2 in required_gaps and not lead["prediction"].get("items"):
+            lead["prediction"]["verdict"] = "Required physical checks are incomplete. Unchecked objects remain unresolved."
+        if required_gaps.intersection(others_r2):
+            lead["validation"]["noRegressionLine"] = pw_.get("noRegressionUnknown")
     verdict = lead["prediction"]["verdict"]
     # The scope line names the evaluated pair when the counted clashes need both of them, never the third mod with
     # the most rows; the third mods of single-mod clashes shown are named after it.
@@ -11607,6 +11671,11 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                               "evaluationComplete": bool((verify.get("evaluation") or {}).get("complete")),
                               "claim": (verify.get("evaluation") or {}).get("claim")},
                    "verifiedFiles": (verify.get("bundle") or {}).get("verified")},
+        "recordContext": history_groups,
+        "contextCount": sum(len(x["contextRows"]) for x in history_groups),
+        "physicalIncomplete": sorted(required_gaps),
+        "physicalCoverage": physical_coverage,
+        "physicalGaps": physicalreport.summary(physical_coverage, reader_data["prediction"]),
         "compiler": {"name": "evalreport", "version": COMPILER_VERSION, "sourceSha256": compiler_hashes()},
         "settings": settings,
         "scope": scope_out,
@@ -11889,6 +11958,9 @@ def compiler_hashes() -> dict:
     out["report-priorities.json"] = sha256_file(PRIORITIES)
     out["scene-policy.json"] = sha256_file(SCENE_POLICY)
     out["data/scene-policy.json"] = sha256_file(reporting_data.GROUPS)
+    out["physicalreport.py"] = sha256_file(HERE / "physicalreport.py")
+    out["recordreporting.py"] = sha256_file(SW.HARNESS / "recordreporting.py")
+    out["data/record-reporting.json"] = sha256_file(recordreporting.POLICY)
     out["reel_plan.py"] = sha256_file(HERE / "reel_plan.py")
     return out
 
@@ -12510,8 +12582,15 @@ def effective_view(plan: dict, rows_per_group: int, figures_per_finding: int, pr
                     groups.append(f)
                 part["groups"] = groups
     view = dict(plan)
+    if physicalreport.archived(plan):
+        view["archiveNotice"] = ("Historical counts may include placement and scale. Recompile from a verified bundle "
+                                 "to reassess them. This plan alone cannot establish physical coverage.")
     if mode != "exhaustive":
         view["reader"] = once_on_page(plan.get("reader") or {}, pr)
+    # Historical indexes can still be inspected without a prediction. Never fabricate admission decisions.
+    if not prediction:
+        view["predictionUnavailable"] = True
+        view["reader"] = dict(view.get("reader") or {}, prediction={"record": [], "predictionArm": None})
     view["missingRows"] = missing_rows
     view["findingBlocks"] = finding_blocks
     view["detailAside"] = detail_aside
@@ -12965,6 +13044,9 @@ def load_presentation(path: Path):
     if not all(isinstance(plan["reader"].get(k), dict) for k in ("prediction", "coverage", "validation")):
         return None, ("presentation-needs-replan: run evalreport plan again so the report leads with what adding "
                       "the mods will break")
+    if physicalreport.archived(plan):
+        return None, ("presentation-needs-replan: historical counts can include placement and scale. "
+                      "Run evalreport plan on the verified bundle to reassess them.")
     if not isinstance(plan.get("imports"), dict):
         # a plan made before imported evidence was described cannot say whether a result was measured for this
         # evaluation, and a report that stays silent about that would read as if it had been

@@ -7,6 +7,34 @@ static class OverlapSelfTest
 {
     public static int Run() => ProbeSelfTest.Run("overlapprobe", "BaseGameFixture (base-game plugin names)", t =>
     {
+        var start = new Snap(0, default, default, false, false, default);
+        var noise = start with { Plugin = 1, Rot = new(1e-4f, -1e-4f, 0), Scale = 1.0009f };
+        var turn = noise with { Plugin = 2, Rot = new(0, 0, -1.01e-4f) };
+        var resize = turn with { Plugin = 3, Scale = 1.002f };
+        var physical = new PlacementHistory(trackShape: true);
+        var census = new PlacementHistory();
+        foreach (var step in new[] { start, noise, turn, resize })
+        {
+            physical.Record(default, step);
+            census.Record(default, step);
+        }
+        t.Check("Turn and resize thresholds suppress jitter and retain real steps only in geometry history",
+            !start.ShapeChanged(noise) && start.ShapeChanged(turn) && turn.ShapeChanged(resize)
+            && physical.Of(default)!.Select(s => s.Plugin).SequenceEqual(new[] { 0, 2, 3 })
+            && census.Of(default)!.Count == 1, string.Join(",", physical.Of(default)!.Select(s => s.Plugin)));
+
+        // 104BB3:Skyrim.esm in the Markarth lab. Only the representation of the angle changed.
+        var first = start with { Rot = new(-1.5707964f, 0.78539836f, 4.1887903f) };
+        var wrapped = first with { Plugin = 1, Rot = new(4.712389f, 0.7853982f, 4.1887903f) };
+        var turned = wrapped with { Plugin = 2, Rot = wrapped.Rot with { X = wrapped.Rot.X + 0.01f } };
+        var angles = new PlacementHistory(trackShape: true);
+        foreach (var step in new[] { first, wrapped, turned }) angles.Record(default, step);
+        t.Check("A full turn forwards the pose but a further turn still changes it",
+            !first.ShapeChanged(wrapped) && first.ShapeChanged(turned)
+            && !start.ShapeChanged(start with { Rot = new(MathF.Tau, -MathF.Tau, 2 * MathF.Tau) })
+            && angles.Of(default)!.Select(s => s.Plugin).SequenceEqual(new[] { 0, 2 }),
+            string.Join(",", angles.Of(default)!.Select(s => s.Plugin)));
+
         var w = F.Write(t.Root);
         t.Check("CR-F0 the fixture writes Skyrim.esm, Dawnguard.esm, HearthFires.esm, CrMod.esp, CrA.esp, CrB.esp and the render box",
                 w.Overlap.Count == 6 && w.Overlap.All(File.Exists) && File.Exists(Path.Combine(w.OverlapMods, F.SkyrimKey.Name, "meshes", F.MeshRel)),

@@ -1407,6 +1407,7 @@
         "--scene-space": "Refused: an exterior worldspace is unbounded; use bounded --scene-cell FormKeys.",
         "--scene-preflight": "Validate the scene setup (MO2 names, folders, which providers the candidate re-orders, and meshes the arm's plugins name that its Mods lack while an installed folder outside them has them) against --order without capturing; with --json, write the verdict (code, reason, what to try).",
         "--self-check-imported-accounting": "Run the imported-reference accounting on a fixture and print its receipt; needs no load order.",
+        "--write-transform-fixture": "DIR writes synthetic meshes and plugins for test_transform_reporting.py in an isolated instance.",
         "--write-contact-scope-fixture": "DIR: write the synthetic plugin and mesh fixture for test_contact_scope_closure.py; --restore-support restores the giant support and --base-only makes its shape change a base-record edit. Test-only; no installed load order is changed.",
         "--self-check-declared-cells": "Run the declared-cell presence rule on a fixture and print each cell's outcome; needs no load order.",
         "--order": "Evaluate this candidate configuration (CandidateFile) instead of the profile's order.",
@@ -4154,6 +4155,56 @@
       ],
       "outputs": [
         "reader.md, reader.html, reader.pdf, summary.txt and reader-manifest.json."
+      ]
+    },
+    {
+      "id": "recordreporting",
+      "path": "_geometry-harness/recordreporting.py",
+      "kind": "script",
+      "lang": "python",
+      "adapter": "none",
+      "stageSource": "unknown",
+      "exempt": "Imported reporting library with no entry point or child process. Its caller owns the run log.",
+      "answers": [
+        "Which placed fields are kept only for reference?"
+      ],
+      "useWhen": "Classify a structured lost edit using the shared reporting policy.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/recordreporting.py",
+          "anchor": "Read-only projection of the engine"
+        }
+      ],
+      "inputs": [
+        "Record type, kind, field and property paths."
+      ],
+      "outputs": [
+        "Placement history classification."
+      ]
+    },
+    {
+      "id": "physicalreport",
+      "path": "integration/housecarl/physicalreport.py",
+      "kind": "script",
+      "lang": "python",
+      "adapter": "none",
+      "stageSource": "unknown",
+      "exempt": "Imported reporting library with no entry point or child process. Its caller owns the run log.",
+      "answers": [
+        "Which physical checks covered the setup?"
+      ],
+      "useWhen": "Review physical coverage and attach verified placement evidence.",
+      "evidence": [
+        {
+          "path": "integration/housecarl/physicalreport.py",
+          "anchor": "Evidence projection after bundle verification"
+        }
+      ],
+      "inputs": [
+        "Verified receipts, emit files and record groups."
+      ],
+      "outputs": [
+        "Coverage by setup and check, with recorded pair measurements and linked histories."
       ]
     },
     {
@@ -9838,6 +9889,27 @@
       ],
       "outputs": [
         "Assertion results for: Does ordersweep carry contactprobe's memory route (route, unattended default, warning) into summary.json and its job records, and record a run without one as not reported rather than fast?"
+      ]
+    },
+    {
+      "id": "_geometry-harness/tests/test_transform_reporting.py",
+      "path": "_geometry-harness/tests/test_transform_reporting.py",
+      "kind": "script",
+      "answers": [
+        "Do rotation and scale overrides reach the physical checks?"
+      ],
+      "useWhen": "Test placement, rotation and scale against actual synthetic meshes.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/tests/test_transform_reporting.py",
+          "anchor": "Put actual meshes and plugins through both physical executables"
+        }
+      ],
+      "inputs": [
+        "Built overlap and contact probes."
+      ],
+      "outputs": [
+        "Exact intersection and support pairs with and without the overrides."
       ]
     },
     {

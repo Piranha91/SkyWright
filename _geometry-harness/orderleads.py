@@ -27,6 +27,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import recordreporting  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "scripts"))
 from runlog import Run  # noqa: E402
 
@@ -138,6 +140,10 @@ def rows(d):
         for c in v["rows"]:
             k = c.get("Kind")
             nec = c.get("Necessary") or []
+            if k == "LOST-EDIT":
+                nec = [n for n in (nec or [{}]) if not recordreporting.is_context(c, n)]
+                if not nec:
+                    continue
             fk = nec[0].get("FormKey") if nec else None
             text = c.get("Summary") or ""
             if k == "LOST-EDIT" or " lost to " in text:

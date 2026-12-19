@@ -27,14 +27,21 @@ namespace HarnessShared;
 /// persistent cell whatever its coordinates). Not part of <see cref="SameAs"/>: a ref's space follows its
 /// cell, so the changed-only rule is unaffected. <paramref name="Rot"/> and <paramref name="Scale"/> ride along
 /// for consumers that need the whole transform (the overlap pass rebuilds a world box at a previous snap); they
-/// are NOT part of <see cref="SameAs"/>, so a rotation- or scale-only override is not a step in the story — the
-/// same rule driftprobe has always run on, unchanged. The overlap pass counts those silent re-placements and
-/// reports them as a limit.</summary>
+/// are separate from <see cref="SameAs"/> so a distance census can still ignore changes in shape.</summary>
 public readonly record struct Snap(int Plugin, Vec3 Pos, FormKey Cell, bool Disabled, bool Deleted, FormKey Worldspace,
                                    Vec3 Rot = default, float Scale = 1f)
 {
     public bool Interior => Worldspace.IsNull;
     public FormKey Space => Worldspace.IsNull ? Cell : Worldspace;
+    // The same thresholds govern silent changes, geometry history and support candidates.
+    // Geometry itself uses the winning record's unrounded transform.
+    // A forwarded angle can differ by a whole turn (for example -90 and 270 degrees).
+    static bool Turned(float a, float b) =>
+        a != b && MathF.Abs(MathF.IEEERemainder(a - b, MathF.Tau)) > 1e-4f;
+
+    public bool ShapeChanged(Snap o) =>
+        Turned(Rot.X, o.Rot.X) || Turned(Rot.Y, o.Rot.Y) || Turned(Rot.Z, o.Rot.Z)
+        || MathF.Abs(Scale - o.Scale) > 1e-3f;
     public bool SameAs(Snap o) => Cell == o.Cell && Disabled == o.Disabled && Deleted == o.Deleted
                                && MathF.Abs(Pos.X - o.Pos.X) < 0.01f
                                && MathF.Abs(Pos.Y - o.Pos.Y) < 0.01f
@@ -44,7 +51,7 @@ public readonly record struct Snap(int Plugin, Vec3 Pos, FormKey Cell, bool Disa
 /// <summary>How far a reference travelled between two snaps, on driftprobe's generic-census rule.</summary>
 public enum Movement { Minor, MovedFar, Relocated }
 
-public sealed class PlacementHistory
+public sealed class PlacementHistory(bool trackShape = false)
 {
     /// <summary>driftprobe's "moved" threshold: a within-cell displacement at or under this is jitter, not a move.</summary>
     public const float MoveThreshold = 16f;
@@ -60,7 +67,7 @@ public sealed class PlacementHistory
     public void Record(FormKey key, Snap snap)
     {
         if (!_history.TryGetValue(key, out var h)) _history[key] = h = new List<Snap>(1);
-        if (h.Count == 0 || !h[^1].SameAs(snap)) h.Add(snap);
+        if (h.Count == 0 || !h[^1].SameAs(snap) || (trackShape && h[^1].ShapeChanged(snap))) h.Add(snap);
     }
 
     public IReadOnlyList<Snap>? Of(FormKey key) => _history.TryGetValue(key, out var h) ? h : null;

@@ -390,6 +390,21 @@ def compile_and_render(arms, results, targets, want_index=False, sibling=None, s
             settings["alsoBundles"] = [str(make_bundle(Path(td) / f"also{i_}", a_[0], a_[1], a_[2], **a_[3]))
                                        for i_, a_ in enumerate(also)]
         plan = R.compile_plan(bdir, {"bundle": {"complete": True}}, settings, pr, str(bdir), **extra)
+        # The raw comparisons survive with their plugin pair, setup, reference, field and values.
+        def identity(check, setup, a, b, fk, field, values, reads):
+            return check, setup, a, b, fk, field, json.dumps([values, reads], sort_keys=True)
+        expected = sorted(identity(check, setup, c["A"], c["B"], n["FormKey"], c["Field"], n.get("Values"), n.get("Reads"))
+                          for (check, setup), rows in (kw.get("enrichment") or {}).items() for c in rows
+                          if c.get("Kind") == "LOST-EDIT" and c.get("Field") in ("Placement", "Placement.Position", "DATA.Position", "Scale")
+                          for n in c["Necessary"])
+        actual = sorted(identity(g["checkId"], g["armId"], g["counts"]["A"], g["counts"]["B"],
+                                 r["formKey"], r["field"], r["values"], r.get("reads"))
+                        for g in plan["recordContext"] for r in g["contextRows"])
+        assert expected == actual, (expected[:2], actual[:2])
+        if expected:
+            transforms = {"Placement", "Placement.Position", "DATA.Position", "Placement.Rotation", "Scale"}
+            assert not any(e.get("field") in transforms for e in reader(plan)["prediction"]["record"])
+            assert not any(r.get("field") in transforms for f in plan["findings"] for r in f.get("allRows", []))
         view = R.effective_view(plan, settings["rowsPerGroup"], settings["figuresPerFinding"], pr, "normal")
         out = R.render_all(plan, view, Path(td) / "out", "")
     if want_index == "all":
@@ -647,8 +662,8 @@ def record_rows_bundle():
     sit beside each count: ModA's change lost to ModB on the setup with both (needs both), OtherMod's change lost to
     ModA on the setups with ModA (one mod alone), and ModA's change lost to the base game (set aside)."""
     nb = [lost_row(MOD_A, MOD_B, f"00070{i}:{BASE}", "LocationReference", f"a{i}", f"b{i}", "v") for i in (1, 2)]
-    alone = [lost_row(OTHER, MOD_A, f"000711:{BASE}", "Placement.Position", "o", "a", "v")]
-    base = [lost_row(MOD_A, BASE, f"000721:{BASE}", "Scale", "a", "v", "w")]
+    alone = [lost_row(OTHER, MOD_A, f"000711:{BASE}", "Owner", "o", "a", "v")]
+    base = [lost_row(MOD_A, BASE, f"000721:{BASE}", "Base", "a", "v", "w")]
     enr = {(RECORDS, "baseline"): nb + alone + base, (RECORDS, "dependency-only"): [],
            (RECORDS, "plus-a"): alone + base, (RECORDS, "plus-b"): []}
     count_only = {(RECORDS, a): max(1, len(r)) for (_, a), r in enr.items()}
@@ -833,10 +848,10 @@ def object_identity_bundle():
 
 def field_identity_bundle():
     """C461. The four setups. OtherMod's changes to two fields of one record are lost to ModA with both mods loaded;
-    with ModA alone only the Scale field is lost. Placement needs both mods; Scale comes from ModA alone."""
-    p_rows = [lost_row(OTHER, MOD_A, f"000771:{BASE}", "Placement", "o1", "a1", "v1"),
-              lost_row(OTHER, MOD_A, f"000771:{BASE}", "Scale", "o2", "a2", "v2")]
-    a_rows = [lost_row(OTHER, MOD_A, f"000771:{BASE}", "Scale", "o2", "a2", "v2")]
+    with ModA alone only the Base field is lost. Owner needs both mods. Base comes from ModA alone."""
+    p_rows = [lost_row(OTHER, MOD_A, f"000771:{BASE}", "Owner", "o1", "a1", "v1"),
+              lost_row(OTHER, MOD_A, f"000771:{BASE}", "Base", "o2", "a2", "v2")]
+    a_rows = [lost_row(OTHER, MOD_A, f"000771:{BASE}", "Base", "o2", "a2", "v2")]
     enr = {(RECORDS, "baseline"): p_rows, (RECORDS, "dependency-only"): [], (RECORDS, "plus-a"): a_rows,
            (RECORDS, "plus-b"): []}
     count_only = {(RECORDS, a): max(1, len(r)) for (_, a), r in enr.items()}
@@ -1001,6 +1016,27 @@ def route_cut_two_arm_bundle():
     missing = [(ROUTE_CUT, "baseline", "completed", None), (ROUTE_CUT, "without-patch", "completed", None)]
     return compile_and_render(PATCHED_ARMS, results, [MOD_A, MOD_B], patches=[PATCH], want_index=True, missing=missing,
                               route_rows={"baseline": (doc_b, None), "without-patch": (doc_w, None)})
+
+
+def only_placements(plan, subjects, patch_value=None, *, patch_sources=None):
+    """Known answers for pure movement fixtures. Raw identities, reads and values are checked at compilation."""
+    pred = reader(plan)["prediction"]
+    validation = reader(plan)["validation"]
+    groups = plan["recordContext"]
+    before = [r["formKey"] for g in groups if g["armId"] == "without-patch" for r in g["contextRows"]]
+    assert sorted(before) == sorted(f"{key}:{BASE}" for key in subjects.split()), before
+    after = [(g["counts"], r) for g in groups if g["armId"] == "baseline" for r in g["contextRows"]]
+    if patch_value is not None:
+        assert after and all(c["B"] == PATCH and r["values"]["winner"] == patch_value for c, r in after), after
+        if patch_sources:
+            assert sorted(c["A"] for c, _ in after) == sorted(patch_sources)
+    else:
+        assert sorted(r["formKey"] for _, r in after) == sorted(before)
+    assert pred["status"] == "none-found" and not pred["record"] and not pred["items"]
+    assert not any(pred["counts"].values()) and not pred["withPatchLines"] and not pred["withPatchStays"]
+    assert not any(validation[k] for k in ("hits", "open", "patchProblems")), validation
+    assert not validation.get("blindSpots") and not validation.get("undone")
+    return True, f"{subjects} kept in both setups with no prediction or patch score"
 
 
 def main():
@@ -1616,7 +1652,7 @@ def main():
         plan, md, html = field_identity_bundle()
         rec = {e.get("field"): e.get("attribution") for e in (reader(plan).get("prediction") or {}).get("record") or []
                if e.get("admission") == "admitted"}
-        ok = rec == {"Placement": "needs-both", "Scale": "single-mod"}
+        ok = rec == {"Owner": "needs-both", "Base": "single-mod"}
         return ok, f"attribution by field {rec}"
 
     # C462. A predicted overlap is resolved by its own pair's predicate with the patch, not by any row on its object
@@ -1987,17 +2023,16 @@ def main():
               and all(nb in i.get("plain", "") for i in items) and len(items) == 2)
         return ok, f"once line printed {sec.count(priorities()['concise']['onceNeedsBoth'])}; per-item left {nb in sec}"
 
-    # C491. A record item's first example is a field skill data prefers (a placed object's position), not whatever
-    # record sorts first
-    def c491_examples_prefer_placement():
+    # C491. The example preference for position must never displace an eligible field.
+    def c491_examples_skip_placement():
         rows_ = [lost_row(MOD_A, MOD_B, f"00003C:{BASE}", "HdLodDiffuseTexture", "a", "(the winner's value)", "x"),
                  lost_row(MOD_A, MOD_B, f"000702:{BASE}", "Placement", "1,2,3", "(the winner's value)", "x")]
         enr = {(RECORDS, a): (rows_ if a == "baseline" else []) for a in ("baseline", "dependency-only", "plus-a", "plus-b")}
         count_only = {(RECORDS, a): max(1, len(r)) for (_, a), r in enr.items()}
         results = {(CONTACT, a): [] for a in ("baseline", "dependency-only", "plus-a", "plus-b")}
         plan, md, html = compile_and_render(four_arms(), results, [MOD_A, MOD_B], count_only=count_only, enrichment=enr)
-        # after-review (Winterhold review 5): the field in plain words; the preference is unchanged
-        ok = f"For example: 000702:{BASE} (position); 00003C:{BASE} (HdLodDiffuseTexture)" in md
+        ok = (f"00003C:{BASE} (HdLodDiffuseTexture)" in md and f"000702:{BASE} (position)" not in md
+              and [e["field"] for e in reader(plan)["prediction"]["record"]] == ["HdLodDiffuseTexture"])
         return ok, f"examples line: {[x for x in md.splitlines() if 'For example' in x][:1]}"
 
     def body_rows():
@@ -2033,7 +2068,7 @@ def main():
     for name, fn in [("w2-round3/C481-place-counts-from-listed-rows", c481_place_counts_from_listed_rows),
                      ("w2-round3/C492-no-enrichment-says-body-not-read", c492_no_enrichment_says_body_not_read),
                      ("w2-round3/C493-base-not-read-is-cannot-tell", c493_base_not_read_is_cannot_tell),
-                     ("w2-round3/C491-examples-prefer-placement", c491_examples_prefer_placement),
+                     ("w2-round3/C491-examples-skip-placement", c491_examples_skip_placement),
                      ("w2-round3/C490-concise-page-says-repeats-once", c490_concise_page_says_repeats_once),
                      ("w2-round3/C486-setup-without-partner-named", c486_setup_without_partner_named),
                      ("w2-round3/C487-headline-counts-each-object-once", c487_headline_counts_each_object_once),
@@ -2242,8 +2277,8 @@ def main():
               and "Cannot tell, so not counted: 1 fixtures whose nearest floor or wall" in md)
         return ok, f"admission {adm}"
 
-    # C503. A lost edit on an object both mods disable (moved below the world) has no effect in game and is not counted;
-    # an item whose winning value disables the object the losing mod's value leaves in place says so
+    # C503. The existing both-disabled rule still applies to the enable parent on a buried object.
+    # The second object contributes history only. Neither placement can become a prediction item.
     def c503_disables_said_and_both_disabled_set_aside():
         rows_ = [lost_row(MOD_A, MOD_B, f"000801:{BASE}", "Placement", "Position=1,2,-30000; Rotation=0,0,0",
                           "Position=5,6,-30000; Rotation=0,0,0", "Position=1,2,3; Rotation=0,0,0"),
@@ -2257,15 +2292,41 @@ def main():
         count_only = {(RECORDS, a): max(1, len(r)) for (_, a), r in enr.items()}
         results = {(CONTACT, a): [] for a in ("baseline", "dependency-only", "plus-a", "plus-b")}
         plan, md, html = compile_and_render(four_arms(), results, [MOD_A, MOD_B], count_only=count_only, enrichment=enr)
-        p = reader(plan).get("prediction") or {}
-        adm = sorted(((e.get("formKey") or "")[:6], e.get("field"), e.get("admission")) for e in p.get("record") or [])
-        item = next((i for i in p.get("items") or [] if i["checkId"] == RECORDS), {})
-        ok = (adm == [("000801", "EnableParent", "bothDisabled"), ("000801", "Placement", "bothDisabled"),
-                      ("000802", "Placement", "admitted")]
-              # blind review (0A0315): said as off for good
-              and "sets the object off for good" in item.get("plain", "")
-              and "2 record fields on objects both mods set off for good" in md)
-        return ok, f"admission {adm}; item {item.get('plain', '')[:200]!r}"
+        p = reader(plan)["prediction"]
+        adm = [(e["formKey"], e["field"], e["admission"]) for e in p["record"]]
+        ok = (adm == [(f"000801:{BASE}", "EnableParent", "bothDisabled")]
+              and not any(i["checkId"] == RECORDS for i in p["items"])
+              and "1 record field on objects both mods set off for good" in md)
+        return ok, f"admission {adm}, lines {[s[:240] for s in md.splitlines() if 'both mods set off' in s]}"
+
+    def c503b_burial_is_specific_to_the_object_order_and_setup():
+        fk = f"000801:{BASE}"
+        parent = lost_row(MOD_A, MOD_B, fk, "EnableParent", "Reference=000014:Skyrim.esm; Unknown=1",
+                          "Reference=000014:Skyrim.esm; Unknown=0", "x")
+        arms = ("baseline", "dependency-only", "plus-a", "plus-b")
+        buried, surface = "Position=1,2,-30000; Rotation=0,0,0", "Position=1,2,3; Rotation=0,0,0"
+        for arm_id, a, b, obj, winner in [
+                ("baseline", MOD_A, MOD_B, fk, surface),
+                ("baseline", MOD_A, MOD_B, f"000802:{BASE}", buried),
+                ("baseline", MOD_B, MOD_A, fk, buried),
+                ("plus-a", MOD_A, MOD_B, fk, buried)]:
+            enr = {(RECORDS, a_): [] for a_ in arms}
+            enr[RECORDS, "baseline"].append(parent)
+            enr[RECORDS, arm_id].append(lost_row(a, b, obj, "Placement", buried, winner, "Position=1,2,4"))
+            plan, _, _ = compile_and_render(four_arms(), {(CONTACT, x): [] for x in arms}, [MOD_A, MOD_B],
+                                            count_only={k: max(1, len(v)) for k, v in enr.items()}, enrichment=enr)
+            adm = [(e["field"], e["admission"]) for e in reader(plan)["prediction"]["record"]]
+            if adm != [("EnableParent", "admitted")]:
+                return False, f"{arm_id} {a} {b} {obj} {winner}: {adm}"
+        for field in ("Placement.Position", "DATA.Position"):
+            enr = {(RECORDS, a_): [] for a_ in arms}
+            enr[RECORDS, "baseline"] = [parent, lost_row(MOD_A, MOD_B, fk, field, buried,
+                                                        "Position=4,5,-30000", surface)]
+            plan, _, _ = compile_and_render(four_arms(), {(CONTACT, x): [] for x in arms}, [MOD_A, MOD_B],
+                                            count_only={k: max(1, len(v)) for k, v in enr.items()}, enrichment=enr)
+            assert [(e["field"], e["admission"]) for e in reader(plan)["prediction"]["record"]] == [
+                ("EnableParent", "bothDisabled")]
+        return True, "both position aliases match. One-sided burial, other reference, reversed pair and other setup stay separate"
 
     # C504. What stays with the patch is said at the top, in the prediction section; a value a patch sets or keeps is
     # never called "still lost"
@@ -2300,21 +2361,21 @@ def main():
         # window 2, lane core: whose edit a value is reads the record's chain in the setup (the import's transcripts)
         # and the plugin's masters; R3's chain is not in the transcripts, so only its row's own values say anything
         R1, R2, R3 = f"000901:{BASE}", f"000902:{BASE}", f"000903:{BASE}"
-        p_rows = [lost_row(OTHER, MOD_B, R1, "Placement", "v1", "a1", "a1", before=MOD_A),   # OTHER undoes ModA's change
-                  lost_row(OTHER, MOD_B, R2, "Placement", "o2", "a2", "a2", before=MOD_A),   # OTHER's own edit
-                  lost_row(OTHER, MOD_B, R3, "Placement", "v3", "a3", "a3", before=MOD_A)]   # base value not known
-        a_rows = [lost_row(MOD_A, OTHER, R1, "Placement", "a1", "v1", "v1", before=BASE),
-                  lost_row(MOD_A, OTHER, R2, "Placement", "a2", "o2", "v2", before=BASE)]
+        p_rows = [lost_row(OTHER, MOD_B, R1, "Owner", "v1", "a1", "a1", before=MOD_A),   # OTHER undoes ModA's change
+                  lost_row(OTHER, MOD_B, R2, "Owner", "o2", "a2", "a2", before=MOD_A),   # OTHER's own edit
+                  lost_row(OTHER, MOD_B, R3, "Owner", "v3", "a3", "a3", before=MOD_A)]   # base value not known
+        a_rows = [lost_row(MOD_A, OTHER, R1, "Owner", "a1", "v1", "v1", before=BASE),
+                  lost_row(MOD_A, OTHER, R2, "Owner", "a2", "o2", "v2", before=BASE)]
         enr = {(RECORDS, "baseline"): p_rows, (RECORDS, "plus-a"): a_rows, (RECORDS, "plus-b"): [],
                (RECORDS, "dependency-only"): []}
         count_only = {(RECORDS, a): max(1, len(r)) for (_, a), r in enr.items()}
         results = {(CONTACT, a): [] for a in ("baseline", "dependency-only", "plus-a", "plus-b")}
         arms = [arm("baseline", [BASE, MOD_A, OTHER, MOD_B], kind="baseline"), arm("dependency-only", [BASE, OTHER]),
                 arm("plus-a", [BASE, MOD_A, OTHER]), arm("plus-b", [BASE, OTHER, MOD_B])]
-        chains = [(R1, "PlacedObject", [(BASE, {"Placement": "v1"}), (MOD_A, {"Placement": "a1"}),
-                                        (OTHER, {"Placement": "v1"}), (MOD_B, {"Placement": "a1"})]),
-                  (R2, "PlacedObject", [(BASE, {"Placement": "v2"}), (MOD_A, {"Placement": "a2"}),
-                                        (OTHER, {"Placement": "o2"}), (MOD_B, {"Placement": "a2"})])]
+        chains = [(R1, "PlacedObject", [(BASE, {"Owner": "v1"}), (MOD_A, {"Owner": "a1"}),
+                                        (OTHER, {"Owner": "v1"}), (MOD_B, {"Owner": "a1"})]),
+                  (R2, "PlacedObject", [(BASE, {"Owner": "v2"}), (MOD_A, {"Owner": "a2"}),
+                                        (OTHER, {"Owner": "o2"}), (MOD_B, {"Owner": "a2"})])]
         plan, md, html = compile_and_render(arms, results, [MOD_A, MOD_B], count_only=count_only, enrichment=enr,
                                             transcripts={(RECORDS, "baseline"): records_transcript(chains)},
                                             masters={OTHER: [BASE], MOD_A: [BASE], MOD_B: [BASE]})
@@ -2501,18 +2562,22 @@ def main():
                   # (eighth review) the patch puts back the value ModB's change replaced: undone (C1179's rule)
                   lost_row(MOD_B, PATCH, f"000703:{BASE}", "Placement", "Position=1,2,3; Rotation=0,0,0",
                            "Position=4,5,6; Rotation=0,0,0", "Position=4,5,6; Rotation=0,0,0")]
+        # A second eligible field keeps the two-mod denominator. The move alone contributes nothing.
+        w_rows.append(lost_row(MOD_B, PATCH, f"000704:{BASE}", "Base", "001002:Skyrim.esm",
+                               "001000:Skyrim.esm", "001000:Skyrim.esm"))
         enr = {(RECORDS, "baseline"): p_rows, (RECORDS, "with-patch"): w_rows}
-        count_only = {(RECORDS, "baseline"): 1, (RECORDS, "with-patch"): 3}
+        count_only = {(RECORDS, "baseline"): 1, (RECORDS, "with-patch"): len(w_rows)}
         results = {(CONTACT, "baseline"): [], (CONTACT, "with-patch"): []}
         plan, md, html = compile_and_render(PATCH_ADDED_ARMS, results, [MOD_A, MOD_B], patches=[PATCH],
                                             count_only=count_only, enrichment=enr)
         val = reader(plan).get("validation") or {}
         line = next((ln for ln in md.splitlines() if ln.startswith(f"- Undone by {PATCH}")), "")
+        assert "000703:" not in line
         new = next((ln for ln in md.splitlines() if ln.startswith("- New clashes in the setup")), "")
         ok = (val.get("undone") == 2 and val.get("undoneBy") == {MOD_A: 1, MOD_B: 1}
               # (fifth review) its unit named; (seventh review, BPT S1) each plugin's fields and records named
-              and f"2 record fields the mods changed ({MOD_A} 1: record flags of 000702:{BASE}; {MOD_B} 1: position of "
-                  f"000703:{BASE})" in line
+              and f"2 record fields the mods changed ({MOD_A} 1: record flags of 000702:{BASE}; {MOD_B} 1: model (base object) of "
+                  f"000704:{BASE})" in line
               and f"1 of the 2, on 1 object, switch the object back on, for example 000702:{BASE}" in line   # round 2 item 5
               and new.endswith(": 0.") and "undo" not in new and val.get("patchProblems") == 0)
         return ok, f"undone {val.get('undone')} {val.get('undoneBy')}; line {line!r}; new clashes {new!r}"
@@ -2549,6 +2614,7 @@ def main():
                      ("w2-round5/C500-navmesh-comparison-names-its-unit", c500_navmesh_comparison_names_its_unit),
                      ("w2-round5/C501-shared-objects-keep-their-total", c501_shared_objects_keep_their_total),
                      ("w2-round5/C502-fixture-at-zero-is-cannot-tell", c502_fixture_at_zero_is_cannot_tell),
+                     ("w2-round5/C503b-burial-scope", c503b_burial_is_specific_to_the_object_order_and_setup),
                      ("w2-round5/C503-disables-said-and-both-disabled-set-aside", c503_disables_said_and_both_disabled_set_aside),
                      ("w2-round5/C504-with-patch-line-at-top", c504_with_patch_line_at_top)]:
         cell(name, fn)
@@ -3068,21 +3134,42 @@ def main():
                                   count_only=count_only, enrichment=enr, transcripts=tr, masters=masters,
                                   **({"names": names} if names is not None else {}))
 
+    def add_locations(rows, chains, patch_own=False):
+        """Keep the moves, and give the same providers an independent contested location on each object.
+        A patch normally carries the winning location. One fixture gives it a third value."""
+        locations = {BASE: f"001000:{BASE}", MOD_A: f"001001:{BASE}", MOD_B: f"001002:{BASE}",
+                     OTHER: f"001003:{BASE}", PATCH: f"001004:{BASE}" if patch_own else f"001002:{BASE}"}
+        extra = []
+        for row_ in rows:
+            a, b = row_["A"], row_["B"]
+            fk = row_["Necessary"][0]["FormKey"]
+            extra.append(lost_row(a, b, fk, "LocationReference", locations[a], locations[b], locations[BASE], before=BASE))
+            extra[-1]["Summary"] = row_["Summary"].replace(": Placement -", ": LocationReference -")
+        for _, _, chain in chains:
+            for provider, fields in chain:
+                fields["LocationReference"] = locations[provider]
+        return [*rows, *extra]
+
+    def location_bundle(p_rows, w_rows=(), *, patch_own=False, **kw):
+        return core_bundle(add_locations(p_rows, kw.get("p_chains", []), patch_own),
+                           add_locations(w_rows, kw.get("w_chains", []), patch_own), **kw)
+
+
     # C620 (Pilgrim's second blind review, B1). Where the winning mod's value equals the value the losing mod changed
     # (winner = overridden: it carries the earlier value, no change of its own), a patch that takes the losing mod's
     # value restores that change: resolved, never "the winning mod's change is dropped". Only a genuine change counts as
     # dropped.
     def c620_no_change_never_dropped():
         R1, R2 = f"00C201:{BASE}", f"00C202:{BASE}"
-        p_rows = [lost_row(OTHER, MOD_A, R1, "Placement", "o1", "v1", "v1"),      # ModA restates the earlier value
-                  lost_row(OTHER, MOD_A, R2, "Placement", "o2", "a2", "v2")]      # ModA's own move
-        w_rows = [lost_row(MOD_A, PATCH, R1, "Placement", "v1", "o1", "o1"),
-                  lost_row(MOD_A, PATCH, R2, "Placement", "a2", "o2", "o2")]
+        p_rows = [lost_row(OTHER, MOD_A, R1, "Owner", "o1", "v1", "v1"),      # ModA restates the earlier value
+                  lost_row(OTHER, MOD_A, R2, "Owner", "o2", "a2", "v2")]      # ModA's own move
+        w_rows = [lost_row(MOD_A, PATCH, R1, "Owner", "v1", "o1", "o1"),
+                  lost_row(MOD_A, PATCH, R2, "Owner", "a2", "o2", "o2")]
         # window 2, lane core: the record's chain (the import's transcripts) and ModA's masters say whose change it is
-        chains = [(R1, "PlacedObject", [(BASE, {"Placement": "v1"}), (OTHER, {"Placement": "o1"}),
-                                        (MOD_A, {"Placement": "v1"})]),
-                  (R2, "PlacedObject", [(BASE, {"Placement": "v2"}), (OTHER, {"Placement": "o2"}),
-                                        (MOD_A, {"Placement": "a2"})])]
+        chains = [(R1, "PlacedObject", [(BASE, {"Owner": "v1"}), (OTHER, {"Owner": "o1"}),
+                                        (MOD_A, {"Owner": "v1"})]),
+                  (R2, "PlacedObject", [(BASE, {"Owner": "v2"}), (OTHER, {"Owner": "o2"}),
+                                        (MOD_A, {"Owner": "a2"})])]
         plan, md, html = core_bundle(p_rows, w_rows, p_chains=chains,
                                      masters={OTHER: [BASE], MOD_A: [BASE], MOD_B: [BASE]})
         w1 = [e.get("withPatch") for e in rec_of(plan, R1)]
@@ -3366,14 +3453,14 @@ def main():
     # (resolved); where ModB's value is its own, the patch drops it (switched).
     def c662_dropped_only_an_own_change():
         S1, S2 = f"00C621:{BASE}", f"00C622:{BASE}"
-        p_rows = [lost_row(MOD_A, MOD_B, S1, "Placement", "a1", "v1", "o1", before=OTHER),
-                  lost_row(MOD_A, MOD_B, S2, "Placement", "a2", "b2", "o2", before=OTHER)]
-        w_rows = [lost_row(MOD_B, PATCH, S1, "Placement", "v1", "a1", "a1"),
-                  lost_row(MOD_B, PATCH, S2, "Placement", "b2", "a2", "a2")]
-        chains = [(S1, "PlacedObject", [(BASE, {"Placement": "v1"}), (OTHER, {"Placement": "o1"}),
-                                        (MOD_A, {"Placement": "a1"}), (MOD_B, {"Placement": "v1"})]),
-                  (S2, "PlacedObject", [(BASE, {"Placement": "v2"}), (OTHER, {"Placement": "o2"}),
-                                        (MOD_A, {"Placement": "a2"}), (MOD_B, {"Placement": "b2"})])]
+        p_rows = [lost_row(MOD_A, MOD_B, S1, "Owner", "a1", "v1", "o1", before=OTHER),
+                  lost_row(MOD_A, MOD_B, S2, "Owner", "a2", "b2", "o2", before=OTHER)]
+        w_rows = [lost_row(MOD_B, PATCH, S1, "Owner", "v1", "a1", "a1"),
+                  lost_row(MOD_B, PATCH, S2, "Owner", "b2", "a2", "a2")]
+        chains = [(S1, "PlacedObject", [(BASE, {"Owner": "v1"}), (OTHER, {"Owner": "o1"}),
+                                        (MOD_A, {"Owner": "a1"}), (MOD_B, {"Owner": "v1"})]),
+                  (S2, "PlacedObject", [(BASE, {"Owner": "v2"}), (OTHER, {"Owner": "o2"}),
+                                        (MOD_A, {"Owner": "a2"}), (MOD_B, {"Owner": "b2"})])]
         masters = {OTHER: [BASE], MOD_A: [BASE], MOD_B: [BASE], PATCH: [BASE, MOD_A, MOD_B]}
         plan, md, _ = core_bundle(p_rows, w_rows, masters=masters, p_chains=chains)
         w1, w2 = [e.get("withPatch") for e in rec_of(plan, S1)], [e.get("withPatch") for e in rec_of(plan, S2)]
@@ -3576,9 +3663,9 @@ def main():
     # as "a plugin's value over its own master's".
     def c723_putting_back_mod_masters_earlier_value_is_counted():
         M1 = f"00C726:{BASE}"
-        chains = [(M1, "PlacedObject", [(BASE, {"Placement": "v"}), (OTHER, {"Placement": "o"}),
-                                        (MOD_A, {"Placement": "v"})])]
-        p_rows = [lost_row(OTHER, MOD_A, M1, "Placement", "o", "v", "v", before=BASE)]
+        chains = [(M1, "PlacedObject", [(BASE, {"Owner": "v"}), (OTHER, {"Owner": "o"}),
+                                        (MOD_A, {"Owner": "v"})])]
+        p_rows = [lost_row(OTHER, MOD_A, M1, "Owner", "o", "v", "v", before=BASE)]
         plan, md, _ = core_bundle(p_rows, p_chains=chains, masters={OTHER: [BASE], MOD_A: [BASE, OTHER], MOD_B: [BASE]})
         got = [e["admission"] for e in rec_of(plan, M1)]
         said = f"{MOD_A} undoes its master {OTHER}'s fix" in md
@@ -3768,32 +3855,29 @@ def main():
         said = "not decided from the records" in md and "still fits" in md
         return got == ["admitted"] and said, f"{got}; said {said}"
 
+    # Names following "history-only" describe the former scoring scenarios. Each now tests
+    # the recorded inputs and their absence from both findings and prediction.
     # C802: OtherMod seats a candle 0.33 u lower; ModA moves it 97 u across to another spot (text reads).
-    def c802_seat_then_relocation_supersedes():
+    def c802_history_only_vertical_adjustment_then_relocation():
         P = f"00C802:{BASE}"
         b_, o_, a_ = pl(-9153.3, 5547.1, -241.065), pl(-9153.3, 5547.1, -241.395), pl(-9170.2, 5452.3, -227.85)
         chains = [(P, "PlacedObject", [(BASE, b_), (OTHER, o_), (MOD_A, a_)])]
         p_rows = [pl_row(P, OTHER, MOD_A, b_, o_, a_)]
         plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
-        got = [e["admission"] for e in rec_of(plan, P)]
-        line = superseded_line(md)
-        ok = got == ["superseded"] and "00C802" in line and "0.33 u" in line and "96 u" in line
-        return ok, f"{got}; {line[:300]!r}"
+        return only_placements(plan, "00C802")
 
     # C803: the same in a tree capture, where the winner's value is only in each difference's parenthesis.
-    def c803_seat_then_relocation_tree_capture():
+    def c803_history_only_tree_capture_after_relocation():
         P = f"00C803:{BASE}"
         b_, o_, a_ = pl(-9153.3, 5547.1, -241.065), pl(-9153.3, 5547.1, -241.395), pl(-9170.2, 5452.3, -227.85)
         p_rows = [lost_row(OTHER, MOD_A, P, "Placement", [f"Placement.Position={o_['Placement.Position']}"], PH,
                            [f"Placement.Position={b_['Placement.Position']}"])]
         plan, md, _ = core_bundle(p_rows, list(p_rows), masters=MASTERS_,
                                   p_tr=tree_transcript([(P, "PlacedObject", [(BASE, b_), (OTHER, o_), (MOD_A, a_)])]))
-        got = [e["admission"] for e in rec_of(plan, P)]
-        return got == ["superseded"], f"{got}"
+        return only_placements(plan, "00C803")
 
-    # C804 (the counter-example): the winner only flags the record and carries the earlier position; OtherMod's move is
-    # a real lost change on a record the winner barely touched. Counted.
-    def c804_winner_barely_touched_stays_counted():
+    # C804. A later provider forwards the position and changes a flag.
+    def c804_history_only_position_carried_with_flag_changes():
         P = f"00C804:{BASE}"
         b_, o_ = pl(1561.1, 133.0, 0), pl(1561.1, 133.0, 12.0)
         a_ = dict(b_, SkyrimMajorRecordFlags="1024")
@@ -3801,11 +3885,10 @@ def main():
                                        (OTHER, dict(o_, SkyrimMajorRecordFlags="0")), (MOD_A, a_)])]
         p_rows = [pl_row(P, OTHER, MOD_A, b_, o_, b_)]
         plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
-        got = [e["admission"] for e in rec_of(plan, P)]
-        return got == ["admitted"], f"{got}"
+        return only_placements(plan, "00C804")
 
-    # C805: the winner disables the object (below the world, or initially disabled): not a relocation. Counted.
-    def c805_winner_disables_stays_counted():
+    # C805. The two winning versions bury one object and mark another initially disabled.
+    def c805_history_only_winner_disables_object():
         P1, P2 = f"00C805:{BASE}", f"00C806:{BASE}"
         b_, o_ = pl(100, 100, 0), pl(100, 100, -0.5)
         NOPARENT = {"EnableParent.Reference": "has no EnableParent.Reference", "EnableParent.Flags": "has no EnableParent.Flags"}
@@ -3816,11 +3899,10 @@ def main():
                   (P2, "PlacedObject", [(BASE, dict(b_, **NOPARENT)), (OTHER, dict(o_, **NOPARENT)), (MOD_A, a2)])]
         p_rows = [pl_row(P1, OTHER, MOD_A, b_, o_, a1), pl_row(P2, OTHER, MOD_A, b_, o_, a2)]
         plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
-        got = [rec_of(plan, x)[0]["admission"] for x in (P1, P2)]
-        return got == ["admitted", "admitted"], f"{got}"
+        return only_placements(plan, "00C805 00C806")
 
-    # C806: OtherMod's change is no seat: it turns the object, or moves it sideways. Counted.
-    def c806_turned_or_sideways_stays_counted():
+    # C806. Keep both a turn and a sideways move in the history.
+    def c806_history_only_rotation_or_sideways_movement():
         P1, P2 = f"00C807:{BASE}", f"00C808:{BASE}"
         b_ = pl(100, 100, 0)
         o1, o2, a_ = pl(100, 100, -0.5, rz="0.3"), pl(103, 100, 0), pl(600, 100, 0)
@@ -3828,34 +3910,28 @@ def main():
                   (P2, "PlacedObject", [(BASE, b_), (OTHER, o2), (MOD_A, a_)])]
         p_rows = [pl_row(P1, OTHER, MOD_A, b_, o1, a_), pl_row(P2, OTHER, MOD_A, b_, o2, a_)]
         plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
-        got = [rec_of(plan, x)[0]["admission"] for x in (P1, P2)]
-        return got == ["admitted", "admitted"], f"{got}"
+        return only_placements(plan, "00C807 00C808")
 
-    # C807: the winner moves the object under ten times as far as OtherMod's seat: it stands near the spot OtherMod
-    # fixed. Counted.
-    def c807_winner_under_ten_times_stays_counted():
+    # C807. A short move follows a vertical adjustment.
+    def c807_history_only_short_move_after_vertical_adjustment():
         P = f"00C809:{BASE}"
         b_, o_, a_ = pl(100, 100, 0), pl(100, 100, -12.6), pl(186, 100, 0)
         chains = [(P, "PlacedObject", [(BASE, b_), (OTHER, o_), (MOD_A, a_)])]
         p_rows = [pl_row(P, OTHER, MOD_A, b_, o_, a_)]
         plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
-        got = [e["admission"] for e in rec_of(plan, P)]
-        return got == ["admitted"], f"{got}"
+        return only_placements(plan, "00C809")
 
-    # C808: the winner buries the object (moved down farther than across): hiding it, not a new spot. Counted.
-    def c808_winner_buries_stays_counted():
+    # C808. The winning position is far below the earlier one.
+    def c808_history_only_winner_buries_object():
         P = f"00C80A:{BASE}"
         b_, o_, a_ = pl(100, 100, -9027), pl(100, 100, -9046.6), pl(2375, 0, -29576)
         chains = [(P, "PlacedObject", [(BASE, b_), (OTHER, o_), (MOD_A, a_)])]
         p_rows = [pl_row(P, OTHER, MOD_A, b_, o_, a_)]
         plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
-        got = [e["admission"] for e in rec_of(plan, P)]
-        return got == ["admitted"], f"{got}"
+        return only_placements(plan, "00C80A")
 
-    # C809 (coordinator, plan gate): an object moved less than its own size sits on the same spot, so the seat may still
-    # apply: a 0.04 u seat against a 0.5 u move stays counted (64 u when the object's bounds are not read); with its
-    # bounds read (half-extent 200 u) a 150 u move stays counted, and a 300 u move supersedes.
-    def c809_winner_within_object_size_stays_counted():
+    # C809. The three moves straddle the former size rule. All three stay in the record.
+    def c809_history_only_movement_around_object_size_threshold():
         P1, P2, P3 = f"00C80B:{BASE}", f"00C80C:{BASE}", f"00C80D:{BASE}"
         b_, o_ = pl(100, 100, 0), pl(100, 100, -0.04)
         a1 = pl(100.5, 100, 0)
@@ -3872,20 +3948,19 @@ def main():
                  "bases": {big: {"type": "Static", "editorId": "BigRock", "model": "rock.nif",
                                  "bounds": {"first": "-200,-150,-50", "second": "200,150,50"}}}}
         plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_, names=names)
-        got = [rec_of(plan, x)[0]["admission"] for x in (P1, P2, P3)]
-        return got == ["admitted", "admitted", "superseded"], f"{got}"
+        return only_placements(plan, "00C80B 00C80C 00C80D")
 
     for name, fn in [("after-final/C800-kind-change-supersedes", c800_kind_change_supersedes),
                      ("after-final/C801-kind-kept-stays-counted-and-says-why", c801_kind_kept_stays_counted_and_says_why),
-                     ("after-final/C802-seat-then-relocation-supersedes", c802_seat_then_relocation_supersedes),
-                     ("after-final/C803-seat-then-relocation-tree-capture", c803_seat_then_relocation_tree_capture),
-                     ("after-final/C804-winner-barely-touched-stays-counted", c804_winner_barely_touched_stays_counted),
-                     ("after-final/C805-winner-disables-stays-counted", c805_winner_disables_stays_counted),
-                     ("after-final/C806-turned-or-sideways-stays-counted", c806_turned_or_sideways_stays_counted),
-                     ("after-final/C807-winner-under-ten-times-stays-counted", c807_winner_under_ten_times_stays_counted),
-                     ("after-final/C808-winner-buries-stays-counted", c808_winner_buries_stays_counted),
-                     ("after-final/C809-winner-within-object-size-stays-counted",
-                      c809_winner_within_object_size_stays_counted)]:
+                     ("after-final/C802-history-only-vertical-adjustment-then-relocation", c802_history_only_vertical_adjustment_then_relocation),
+                     ("after-final/C803-history-only-tree-capture-after-relocation", c803_history_only_tree_capture_after_relocation),
+                     ("after-final/C804-history-only-position-carried-with-flag-changes", c804_history_only_position_carried_with_flag_changes),
+                     ("after-final/C805-history-only-winner-disables-object", c805_history_only_winner_disables_object),
+                     ("after-final/C806-history-only-rotation-or-sideways-movement", c806_history_only_rotation_or_sideways_movement),
+                     ("after-final/C807-history-only-short-move-after-vertical-adjustment", c807_history_only_short_move_after_vertical_adjustment),
+                     ("after-final/C808-history-only-winner-buries-object", c808_history_only_winner_buries_object),
+                     ("after-final/C809-history-only-movement-around-object-size-threshold",
+                      c809_history_only_movement_around_object_size_threshold)]:
         cell(name, fn)
     # ---------------------------------------- after the final round, group A: whose change a row is, and what disables
     HF_, CC_ = "HearthFires.esm", "ccFish.esm"
@@ -3931,7 +4006,7 @@ def main():
             return f"Position={v['Placement.Position']}; Rotation=0,0,0"
         p_rows = [lost_row(OTHER, MOD_A, D1, "Placement", txt(gone_), txt(off_), txt(base_), before=BASE),
                   lost_row(OTHER, MOD_A, D2, "Placement", txt(moved_), txt(off_), txt(base_), before=BASE)]
-        plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
+        plan, md, _ = location_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
         got = (rec_of(plan, D1)[0]["admission"], rec_of(plan, D2)[0]["admission"])
         # blind review (Winterhold 0A0315): ModA's version is only initially disabled, with no parent: it starts off and
         # a script or quest may enable it, so neither row is set aside and the items say it starts disabled
@@ -4017,9 +4092,9 @@ def main():
         names = {"schema": "names-v1", "places": {}, "objects": {}, "mods": {}, "missing": [],
                  "refs": {R2: {"base": f"0BC001:{BASE}", "carriedBy": [BASE]}},
                  "bases": {f"0BC001:{BASE}": {"type": "Static", "editorId": "COCMarkerHeading", "model": "MarkerCOCHeading.nif"}}}
-        plan, md, _ = core_bundle([r1, r2], [], names=names)
+        plan, md, _ = location_bundle([r1, r2], [], names=names)
         # after-review (Pilgrim review 3): the base's kind, from its record type, is said before its editor ID
-        ok = f"{R1} (RorlundREF, position)" in md and "a static object (COCMarker Heading, position)" in md and R2 not in md
+        ok = f"{R1} (RorlundREF, LocationReference)" in md and "a static object (COCMarker Heading, LocationReference)" in md and R2 not in md
         return ok, next((ln for ln in md.splitlines() if "For example" in ln), "")[-220:]
 
     # C817 (Missives review 6, BPT review S6): an overlap item names its objects by their bases, and rows that are all
@@ -4242,6 +4317,18 @@ def main():
     def off_txt(v):
         return f"Position={v['Placement.Position']}; Rotation=0,0,0"
 
+    def parent_loss(a, b, fk, lost, win):
+        """The losing mod also disables the object through its parent, an eligible change in its own right."""
+        lost["EnableParent.Reference"] = f"000014:{BASE}"
+        lost["EnableParent.Flags"] = "SetEnableStateToOppositeOfParent"
+
+        def text(fields):
+            if fields["EnableParent.Reference"].startswith("has no"):
+                return "has no EnableParent"
+            return f"Reference={fields['EnableParent.Reference']}; Flags={fields['EnableParent.Flags']}"
+
+        return lost_row(a, b, fk, "EnableParent", text(lost), text(win), text(offs(0)), before=BASE)
+
     # C830: initially disabled with no parent on both sides: counted, and the item says it starts disabled and may be
     # enabled by a script or quest.
     def c830_initially_disabled_without_parent_stays_counted():
@@ -4250,7 +4337,7 @@ def main():
         o_["Placement.Position"], a_["Placement.Position"] = "300,100,5", "900,100,40"
         chains = [(D, "PlacedObject", [(BASE, offs(0, "InitiallyDisabled")), (OTHER, o_), (MOD_A, a_)])]
         p_rows = [lost_row(OTHER, MOD_A, D, "Placement", off_txt(o_), off_txt(a_), off_txt(b_), before=BASE)]
-        plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
+        plan, md, _ = location_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
         got = [e["admission"] for e in rec_of(plan, D)]
         said = "starts disabled" in md and "script or quest" in md
         return got == ["admitted"] and said, f"{got}; said {said}"
@@ -4262,7 +4349,7 @@ def main():
         o_["Placement.Position"], a_["Placement.Position"] = "300,100,5", "900,100,40"
         chains = [(D, "PlacedObject", [(BASE, offs(0)), (OTHER, o_), (MOD_A, a_)])]
         p_rows = [lost_row(OTHER, MOD_A, D, "Placement", off_txt(o_), off_txt(a_), off_txt(offs(0)), before=BASE)]
-        plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
+        plan, md, _ = location_bundle(p_rows, list(p_rows), p_chains=chains, masters=MASTERS_)
         got = [e["admission"] for e in rec_of(plan, D)]
         return got == ["bothDisabled"], f"{got}"
 
@@ -4309,7 +4396,7 @@ def main():
         w_ch = [(D1, "PlacedObject", [(BASE, offs(0)), (OTHER, b_off), (MOD_A, a_), (MOD_B, b_off)]),
                 (D2, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_mv)]),
                 (D3, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_low), (PATCH, b_low)])]
-        return core_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch,
+        return location_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch,
                            masters={**MASTERS_, MOD_B: [BASE, OTHER], PATCH: [BASE]})
 
     def c900_offwin_said_where_still_there():
@@ -4440,7 +4527,7 @@ def main():
     def c906_further_results_counted_at_top_said():
         R1 = f"00C906:{BASE}"
         p_rows = [lost_row(OTHER, MOD_A, R1, "Placement", "Position=5,5,5", "Position=9,9,9", "Position=0,0,0")]
-        plan, md, _ = core_bundle(p_rows, list(p_rows), masters=MASTERS_)
+        plan, md, _ = location_bundle(p_rows, list(p_rows), masters=MASTERS_)
         adm = [e["admission"] for e in rec_of(plan, R1)]
         line = next((ln for ln in md.splitlines() if "further record result" in ln), "")
         m_ = re.match(r"^(\d+) further record results?", line)
@@ -4465,6 +4552,8 @@ def main():
                (RECORDS, "plus-a"): [lost_row(MOD_A, LATE, R1, "Placement", "Position=1,1,1", "Position=2,2,2",
                                               "Position=0,0,0")],
                (RECORDS, "plus-b"): [], (RECORDS, "dependency-only"): []}
+        for setup, later in (("baseline", MOD_B), ("plus-a", LATE)):
+            enr[RECORDS, setup].append(lost_row(MOD_A, later, R1, "LocationReference", "a", later, "v"))
         results = {(CONTACT, a_["armId"]): [] for a_ in arms}
         plan, md, _ = compile_and_render(arms, results, [MOD_A, MOD_B], enrichment=enr,
                                          count_only={k: max(1, len(v)) for k, v in enr.items()})
@@ -4650,7 +4739,7 @@ def main():
         plan, md, _ = core_bundle([r1], [], extra_results=extra, names=names)
         # (reviewer) the kind is the record type, never a role read from a model's path
         ok = ("a movable static TestMist01" in md and "a container TestChest" in md
-              and "the NPC (Test Priest REF" in md)
+              and "Test Priest REF" not in md and len(reader(plan)["prediction"]["items"]) == 1)
         lines = [ln for ln in md.splitlines() if "TestMist01" in ln or "TestPriestREF" in ln]
         return ok, " | ".join(x[-160:] for x in lines[:2])
 
@@ -4692,7 +4781,7 @@ def main():
                           R2: {"base": f"0BC096:{BASE}", "carriedBy": [BASE]}},
                  "bases": {f"0BC095:{BASE}": {"type": "Static", "editorId": "TestPost", "model": "Marker_Post.nif"},
                            f"0BC096:{BASE}": {"type": "Static", "editorId": "TestGlow", "model": "Effects\\TestGlow.nif"}}}
-        plan, md, _ = core_bundle(p_rows, [], names=names)
+        plan, md, _ = location_bundle(p_rows, [], names=names)
         ok = ("editor marker" not in md and "visual effect" not in md and "a static object TestPost" in md
               and "a static object TestGlow" in md)
         return ok, next((ln for ln in md.splitlines() if "For example" in ln), "")[-220:]
@@ -4948,6 +5037,8 @@ def main():
                   for D in (D1, D2)]
         w_rows = [lost_row(MOD_A, MOD_B, D1, "Placement", off_txt(a_), off_txt(b_), off_txt(offs(0)), before=BASE),
                   lost_row(MOD_A, PATCH, D2, "Placement", off_txt(a_), off_txt(b_), off_txt(offs(0)), before=BASE)]
+        p_rows.extend(parent_loss(MOD_A, MOD_B, d, a_, b_) for d in (D1, D2))
+        w_rows.extend([parent_loss(MOD_A, MOD_B, D1, a_, b_), parent_loss(MOD_A, PATCH, D2, a_, b_)])
         p_ch = [(D, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_)]) for D in (D1, D2)]
         w_ch = [(D1, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_)]),
                 (D2, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_), (PATCH, b_)])]
@@ -5083,7 +5174,7 @@ def main():
                  lost_row(MOD_A, MOD_B, D2, "Placement", off_txt(a_low), off_txt(b_low), off_txt(offs(0)), before=BASE)]
         ch_ = [(D1, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_)]),
                (D2, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_low), (MOD_B, b_low)])]
-        plan, md, _ = core_bundle(rows_, list(rows_), p_chains=ch_, w_chains=ch_, masters={**MASTERS_, PATCH: [BASE]},
+        plan, md, _ = location_bundle(rows_, list(rows_), p_chains=ch_, w_chains=ch_, masters={**MASTERS_, PATCH: [BASE]},
                                   targets=(MOD_A, MOD_B))
         adm = sorted((e["formKey"][:6], e["admission"]) for e in (reader(plan).get("prediction") or {}).get("record") or [])
         found = md.split("## What the checks found", 1)[-1].split("\n## ", 1)[0]
@@ -5101,7 +5192,7 @@ def main():
         a_low["Placement.Position"] = "300,100,-30000"
         rows_ = [lost_row(MOD_A, MOD_B, D2, "Placement", off_txt(a_low), off_txt(b_low), off_txt(offs(0)), before=BASE)]
         ch_ = [(D2, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_low), (MOD_B, b_low)])]
-        plan, md, _ = core_bundle(rows_, list(rows_), p_chains=ch_, w_chains=ch_, masters={**MASTERS_, PATCH: [BASE]},
+        plan, md, _ = location_bundle(rows_, list(rows_), p_chains=ch_, w_chains=ch_, masters={**MASTERS_, PATCH: [BASE]},
                                   targets=(MOD_A, MOD_B))
         found = md.split("## What the checks found", 1)[-1].split("\n## ", 1)[0]
         line = next((ln for ln in found.splitlines() if "Tested alternative setup" in ln and "record field" in ln), "")
@@ -5370,7 +5461,7 @@ def main():
                 for pl_ in a__["requested"]["plugins"]:
                     if pl_["name"] == OTHER:
                         pl_["path"], pl_["sha256"] = str(plugin_path), sha_
-        plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=ch_, w_chains=ch_, arms=arms,
+        plan, md, _ = location_bundle(p_rows, list(p_rows), p_chains=ch_, w_chains=ch_, arms=arms,
                                   masters={**MASTERS_, PATCH: [BASE]})
         return plan, md, D1
 
@@ -5405,6 +5496,7 @@ def main():
         if win_parent:
             win_["EnableParent.Flags"] = "0"
         rows_ = [lost_row(MOD_B, MOD_A, D1, "Placement", off_txt(lost_), off_txt(win_), off_txt(offs(0)), before=BASE)]
+        rows_.append(parent_loss(MOD_B, MOD_A, D1, lost_, win_))
         ch_ = [(D1, "PlacedObject", [(BASE, offs(0)), (MOD_B, lost_), (MOD_A, win_)])]
         plan, md, _ = core_bundle(rows_, list(rows_), p_chains=ch_, w_chains=ch_, masters={**MASTERS_, PATCH: [BASE]},
                                   targets=(MOD_A, MOD_B))
@@ -5421,12 +5513,11 @@ def main():
         return ("is drawn" not in md and f"{MOD_B}'s value switches the object off" in it
                 and f"{MOD_A}'s own record does not switch it off" in it), it[-400:]
 
-    # C958 (Snazzy review S1): a record item that is mostly one field gives that field's in-game meaning from skill data
-    # (position: where the object stands).
+    # C958. The item explains the eligible enable parent even when the position changes.
     def c958_main_field_in_game():
-        plan, md, _ = offwin_bundle()
+        plan, md = switch_off_bundle()
         it = next((ln for ln in md.splitlines() if ln.startswith("- **Record fields")), "")
-        return "where the object stands" in it, it[-300:]
+        return "where the object stands" not in it and "what switches the object on or off" in it, it[-300:]
 
     # C961 (Pilgrim review S4): the load-order risk line says what its main fields do in game (lighting, image space).
     def c961_order_risk_fields_in_game():
@@ -6051,9 +6142,8 @@ def main():
     for name, fn in [("fifth-review/C1082-effect-pairs-in-game-and-still-there", c1082_effect_pairs_in_game_and_still_there)]:
         cell(name, fn)
 
-    # C1083 (BPT S3): a height difference between the two values is said with how far apart they are across the floor
-    # where that is at least an object's spot (here 1,000 u), never as a height alone.
-    def c1083_height_diff_with_across():
+    # C1083. A vertical and a horizontal move on one object are still history.
+    def c1083_history_only_vertical_and_horizontal_movement():
         rows_ = []
         for i_ in (1, 2):
             D_ = f"00CA8{i_}:{BASE}"
@@ -6061,10 +6151,9 @@ def main():
                                   f"Position=1100,{i_}00,288; Rotation=0,0,0", f"Position=100,{i_}00,288; Rotation=0,0,0",
                                   before=BASE))
         plan, md, _ = core_bundle(rows_, list(rows_), targets=(MOD_A, MOD_B), masters={**MASTERS_, PATCH: [BASE]})
-        it = next((ln for ln in md.splitlines() if ln.startswith("- **Record fields")), "")
-        return ("288 u higher" in it and "1,000 u away across the floor" in it), it[-400:]
+        return only_placements(plan, "00CA81 00CA82")
 
-    for name, fn in [("fifth-review/C1083-height-diff-with-across", c1083_height_diff_with_across)]:
+    for name, fn in [("fifth-review/C1083-history-only-vertical-and-horizontal-movement", c1083_history_only_vertical_and_horizontal_movement)]:
         cell(name, fn)
 
     # C1084 (BPT S5): the new problems a patch brings, by check, carry that check's in-game meaning as a candidate for a
@@ -6387,7 +6476,7 @@ def main():
                   lost_row(MOD_B, PATCH, D, "Placement", off_txt(b_), off_txt(pt_), off_txt(offs(0)), before=BASE)]
         p_ch = [(D, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_)])]
         w_ch = [(D, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_), (PATCH, pt_)])]
-        plan, md, _ = core_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch, masters={**MASTERS_, PATCH: [BASE]},
+        plan, md, _ = location_bundle(p_rows, w_rows, patch_own=True, p_chains=p_ch, w_chains=w_ch, masters={**MASTERS_, PATCH: [BASE]},
                                   targets=(MOD_A, MOD_B))
         kl = next((x for x in (reader(plan).get("prediction") or {}).get("withPatchLines") or [] if x.startswith("Record fields")), "")
         own_ok = re.search(r"the patch's own value 1 \(1 where the patch switches off an object both mods have on\)", kl) is not None
@@ -6455,7 +6544,7 @@ def main():
     # second) holds 000F02; the fixture entry (000F01, 000F02, third) shares both.
     def c981_shared_objects_complete():
         F1, F2 = f"000F01:{MOD_A}", f"000F02:{MOD_A}"
-        rec_rows = [lost_row(MOD_B, MOD_A, fk_, "Placement", "b", "a", "v") for fk_ in (F1, f"000F03:{MOD_A}",
+        rec_rows = [lost_row(MOD_B, MOD_A, fk_, "Owner", "b", "a", "v") for fk_ in (F1, f"000F03:{MOD_A}",
                                                                                          f"000F04:{MOD_A}", f"000F05:{MOD_A}")]
         fx = [row("EMPTY-SPACE", MOD_B, MOD_A, fk_, other=f"000H0{i}:{MOD_B}") for i, fk_ in ((1, F1), (2, F2))]
         ct = [row("CONTACT", MOD_B, MOD_A, fk_, other=f"000H09:{MOD_B}") for fk_ in (F2, f"000F06:{MOD_A}", f"000F07:{MOD_A}")]
@@ -6604,11 +6693,7 @@ def main():
         cell(name, fn)
 
     # ------------------------------------------------ third review, round 3 (C1000-C1019): the re-reviews of regen-r2b
-    # C1000-C1002 (round 3, B1: BPT re-review Blocking 1): which plugins' values lose to the patch is decided by the same
-    # equality rule the prediction sets rows aside by (the import's chain reads both values the same: case, unused
-    # bytes, rounding). OtherMod moves the object; the patch carries OtherMod's position with the rotation rounded in
-    # the last float digit. Where ModA kept the base game's value, the patch resolves the clash; where ModA moved it
-    # too, the patch keeps OtherMod's value over ModA's change; a patch value that really differs stays its own.
+    # C1000-C1002. Retain the exact patch values for rounded and distinct turns. None can score a resolution.
     def rounding_bundle(a_moves, patch_rz, patch_z="0"):
         P = f"00CA00:{BASE}"
         b_ = pl(100, 100, 0, "1.5707963")
@@ -6621,29 +6706,27 @@ def main():
         w_rows = [pl_row(P, OTHER, PATCH, b_, o_, w_), pl_row(P, MOD_A, PATCH, b_, a_, w_)]
         plan, md, _ = core_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch,
                                   masters={**MASTERS_, PATCH: [BASE, OTHER, MOD_A]})
-        return [e.get("withPatch") for e in rec_of(plan, P) if e.get("admission") == "admitted"]
+        return plan
 
-    def c1000_rounding_only_patch_value_resolves():
-        got = rounding_bundle(False, "1.5707964", "2.5E-05")
-        return got == ["resolved"], f"{got}"
+    def c1000_history_only_patch_keeps_rounded_turn_and_height():
+        return only_placements(rounding_bundle(False, '1.5707964', '2.5E-05'), "00CA00",
+                               "Position=160,100,2.5E-05; Rotation=0,0,1.5707964", patch_sources=[MOD_A, OTHER])
 
-    def c1001_rounding_only_patch_value_keeps_losing_value():
-        got = rounding_bundle(True, "1.5707964")
-        return got == ["switched"], f"{got}"
+    def c1001_history_only_patch_follows_two_prior_moves():
+        return only_placements(rounding_bundle(True, '1.5707964'), "00CA00",
+                               "Position=160,100,0; Rotation=0,0,1.5707964", patch_sources=[MOD_A, OTHER])
 
-    def c1002_patch_value_really_different_stays_own():
-        got = rounding_bundle(False, "1.6")
-        return got == ["own"], f"{got}"
+    def c1002_history_only_patch_supplies_distinct_rotation():
+        return only_placements(rounding_bundle(False, '1.6'), "00CA00",
+                               "Position=160,100,0; Rotation=0,0,1.6", patch_sources=[MOD_A, OTHER])
 
-    for name, fn in [("round-3/C1000-rounding-only-patch-value-resolves", c1000_rounding_only_patch_value_resolves),
-                     ("round-3/C1001-rounding-only-patch-value-keeps-losing-value",
-                      c1001_rounding_only_patch_value_keeps_losing_value),
-                     ("round-3/C1002-patch-value-really-different-stays-own", c1002_patch_value_really_different_stays_own)]:
+    for name, fn in [("round-3/C1000-history-only-patch-keeps-rounded-turn-and-height", c1000_history_only_patch_keeps_rounded_turn_and_height),
+                     ("round-3/C1001-history-only-patch-follows-two-prior-moves",
+                      c1001_history_only_patch_follows_two_prior_moves),
+                     ("round-3/C1002-history-only-patch-supplies-distinct-rotation", c1002_history_only_patch_supplies_distinct_rotation)]:
         cell(name, fn)
 
-    # C1005, C1006 (round 3b, review finding 1): where neither side's value loses to the patch (only a third plugin's
-    # does), the recorded values decide by the same read-same rule: the patch's value read the same as the losing mod's
-    # (rounding in the last digit) is resolved, as the winning mod's is kept; a real difference stays the patch's own.
+    # C1005, C1006. Only a third provider loses to the patch. Preserve its values including the final digit.
     def fallback_bundle(patch_rz):
         P, T3 = f"00CA05:{BASE}", "ThirdMod.esp"
         b_ = pl(100, 100, 0, "0")
@@ -6657,18 +6740,18 @@ def main():
         w_rows = [pl_row(P, T3, PATCH, b_, t_, w_)]
         plan, md, _ = core_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch,
                                   masters={**MASTERS_, T3: [BASE], PATCH: [BASE, T3, OTHER, MOD_A]})
-        return [e.get("withPatch") for e in rec_of(plan, P) if e.get("admission") == "admitted"]
+        return plan
 
-    def c1005_fallback_rounding_only_resolves():
-        got = fallback_bundle("1.5707964")
-        return got == ["resolved"], f"{got}"
+    def c1005_history_only_rounded_turn_from_third_provider():
+        return only_placements(fallback_bundle('1.5707964'), "00CA05",
+                               "Position=160,100,0; Rotation=0,0,1.5707964")
 
-    def c1006_fallback_real_difference_stays_own():
-        got = fallback_bundle("1.6")
-        return got == ["own"], f"{got}"
+    def c1006_history_only_different_turn_from_third_provider():
+        return only_placements(fallback_bundle('1.6'), "00CA05",
+                               "Position=160,100,0; Rotation=0,0,1.6")
 
-    for name, fn in [("round-3b/C1005-fallback-rounding-only-resolves", c1005_fallback_rounding_only_resolves),
-                     ("round-3b/C1006-fallback-real-difference-stays-own", c1006_fallback_real_difference_stays_own)]:
+    for name, fn in [("round-3b/C1005-history-only-rounded-turn-from-third-provider", c1005_history_only_rounded_turn_from_third_provider),
+                     ("round-3b/C1006-history-only-different-turn-from-third-provider", c1006_history_only_different_turn_from_third_provider)]:
         cell(name, fn)
 
     # C1003, C1004 (round 3, B2: Clockwork re-review Blocking 1): a navmesh comparison counts what its sentence names,
@@ -6732,6 +6815,7 @@ def main():
         if win_base:
             win_["Base"] = win_base
         rows_ = [lost_row(MOD_A, MOD_B, D, "Placement", off_txt(lost_), off_txt(win_), off_txt(base_), before=BASE)]
+        rows_.append(parent_loss(MOD_A, MOD_B, D, lost_, win_))
         ch_ = [(D, "PlacedObject", [(BASE, base_), (MOD_A, lost_), (MOD_B, win_)])]
         plan, md, _ = core_bundle(rows_, list(rows_), p_chains=ch_, w_chains=ch_, masters={**MASTERS_, PATCH: [BASE]})
         st = str((reader(plan).get("prediction") or {}).get("withPatchStays") or "")
@@ -6773,7 +6857,7 @@ def main():
             w_rows = list(p_rows)
             w_ch = [(D, "PlacedObject", [(BASE, offs(0)), (OTHER, b_), (MOD_A, a_), (MOD_B, b_)])]
         p_ch = [(D, "PlacedObject", [(BASE, offs(0)), *([] if kept else [(OTHER, b_)]), (MOD_A, a_), (MOD_B, b_)])]
-        plan, md, _ = core_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch,
+        plan, md, _ = location_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch,
                                   masters={**MASTERS_, PATCH: [BASE], **({} if kept else {MOD_B: [BASE, OTHER]})})
         pr_ = reader(plan).get("prediction") or {}
         kl = next((x for x in pr_.get("withPatchLines") or [] if x.startswith("Record fields")), "")
@@ -6816,6 +6900,13 @@ def main():
                                            "EnableParent.Flags=SetEnableStateToOppositeOfParent"]
         chains = [(R, "PlacedObject", [(BASE, b0), (UPD, u0), (MOD_A, a0)])]
         p_rows = [lost_row(UPD, MOD_A, R, field, lost, PH, PH)]
+        if kind == "base":
+            # The same master also changed the location. Reverting it remains eligible for the undo rule.
+            master_location = f"001001:{BASE}"
+            u0["LocationReference"] = master_location
+            a0["LocationReference"] = b0["LocationReference"] = f"001000:{BASE}"
+            p_rows.append(lost_row(UPD, MOD_A, R, "LocationReference", master_location,
+                                   a0["LocationReference"], b0["LocationReference"]))
         plan, md, _ = core_bundle(p_rows, list(p_rows), arms=arms, p_chains=chains, w_chains=chains,
                                   masters={UPD: [BASE], OTHER: [BASE], MOD_A: [BASE, UPD], MOD_B: [BASE], PATCH: [BASE]})
         adm = [e["admission"] for e in rec_of(plan, R)]
@@ -6848,7 +6939,7 @@ def main():
         b_ = offs(-30000)
         rows_ = [lost_row(MOD_A, MOD_B, D, "Placement", off_txt(a_), off_txt(b_), off_txt(offs(0)), before=BASE)]
         ch_ = [(D, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_)])]
-        plan, md, _ = core_bundle(rows_, list(rows_), p_chains=ch_, w_chains=ch_, masters={**MASTERS_, PATCH: [BASE]})
+        plan, md, _ = location_bundle(rows_, list(rows_), p_chains=ch_, w_chains=ch_, masters={**MASTERS_, PATCH: [BASE]})
         return str((reader(plan).get("prediction") or {}).get("withPatchStays") or "")
 
     def c1061_parent_loser_worded_apart():
@@ -6883,6 +6974,7 @@ def main():
         D1 = f"00CA29:{BASE}"
         lost_, win_ = offs(-30000), offs(0)
         rows_ = [lost_row(MOD_B, MOD_A, D1, "Placement", off_txt(lost_), off_txt(win_), off_txt(offs(0)), before=BASE)]
+        rows_.append(parent_loss(MOD_B, MOD_A, D1, lost_, win_))
         ch_ = [(D1, "PlacedObject", [(BASE, offs(0)), (MOD_B, lost_), (MOD_A, win_)])]
         names = {"refs": {D1: {"base": f"00001F:{BASE}"}},
                  "bases": {f"00001F:{BASE}": {"type": "Static", "editorId": "RoomMarker", "model": ""}}}
@@ -7123,9 +7215,8 @@ def main():
               and "(1 new with the patch)" in det)
         return ok, f"{summ[:200]} || {det[-200:]}"
 
-    # C1051 (Pilgrim S4): Placement rows where the winner puts the objects far lower than the loser (a straight vertical
-    # difference) say the height difference, and that what it puts them inside or below was not measured.
-    def c1051_height_difference_said():
+    # C1051. Large changes in height stay in details.
+    def c1051_history_only_height_differences():
         rows_ = []
         for i_ in (1, 2):
             D_ = f"00CA5{i_}:{BASE}"
@@ -7133,8 +7224,7 @@ def main():
                                   f"Position=100,{i_}00,0; Rotation=0,0,0", f"Position=100,{i_}00,0; Rotation=0,0,0",
                                   before=BASE))
         plan, md, _ = core_bundle(rows_, list(rows_), targets=(MOD_A, MOD_B), masters={**MASTERS_, PATCH: [BASE]})
-        it = next((ln for ln in md.splitlines() if ln.startswith("- **Record fields")), "")
-        return ("1,424 u lower" in it and "not measured" in it), it[-400:]
+        return only_placements(plan, "00CA51 00CA52")
 
     # C1050 (Pilgrim S2): an overlap pair one of whose objects has a model in the effects folder (mist, fog, light beams)
     # is said as a visual effect, not a solid body, whose crossing may not show; the pair stays counted.
@@ -7205,21 +7295,17 @@ def main():
     for name, fn in [("fourth-review/C1056-land-flags-with-patch-status", c1056_land_flags_with_patch_status)]:
         cell(name, fn)
 
-    # C1051b (found on regen-r4a): where the rows carry the winner's value as a placeholder (a tree answer), the height
-    # difference is read from the record chain's positions.
-    def c1051b_height_difference_from_chain():
+    # C1051b. Tree captures may have a placeholder for the winning height.
+    def c1051b_history_only_height_placeholder():
         D_ = f"00CA5B:{BASE}"
         lo_, wi_ = offs(1424), offs(0)
         rows_ = [lost_row(MOD_A, MOD_B, D_, "Placement", ["Placement.Position=100,100,1424"], PH, PH)]
         ch_ = [(D_, "PlacedObject", [(BASE, offs(0)), (MOD_A, lo_), (MOD_B, wi_)])]
         plan, md, _ = core_bundle(rows_, list(rows_), targets=(MOD_A, MOD_B), p_chains=ch_, w_chains=ch_,
                                   masters={**MASTERS_, PATCH: [BASE]})
-        it = next((ln for ln in md.splitlines() if ln.startswith("- **Record fields")), "")
-        return "1,424 u lower" in it, it[-300:]
+        return only_placements(plan, "00CA5B")
 
-    # C1051c, C1051d (found on regen-r4c: Pilgrim's priests also moved across): every Placement row of the pair lower by
-    # 64 u or more in the winner's value is a level difference, said with its range whatever the horizontal move (C1051c);
-    # rows differing in height both ways are not (C1051d).
+    # C1051c, C1051d. Both same-direction and mixed height changes stay out of the report headline.
     def height_pair_bundle(zs):
         rows_ = []
         for i_, (zl_, zw_) in enumerate(zs):
@@ -7228,21 +7314,20 @@ def main():
                                   f"Position=150,{i_}00,{zw_}; Rotation=0,0,0", f"Position=150,{i_}00,{zw_}; Rotation=0,0,0",
                                   before=BASE))
         plan, md, _ = core_bundle(rows_, list(rows_), targets=(MOD_A, MOD_B), masters={**MASTERS_, PATCH: [BASE]})
-        return next((ln for ln in md.splitlines() if ln.startswith("- **Record fields")), "")
+        assert not any(ln.startswith("- **Record fields") for ln in md.splitlines())
+        return only_placements(plan, "00CA60 00CA61")
 
     def c1051c_level_difference_with_horizontal_move():
-        it = height_pair_bundle([(1424, 0), (1712, 0)])
-        return "1,424 u to 1,712 u lower" in it, it[-300:]
+        return height_pair_bundle([(1424, 0), (1712, 0)])
 
     def c1051d_mixed_heights_not_said():
-        it = height_pair_bundle([(1424, 0), (-500, 0)])
-        return "lower" not in it and "higher" not in it, it[-300:]
+        return height_pair_bundle([(1424, 0), (-500, 0)])
 
     for name, fn in [("fourth-review/C1051c-level-difference-with-horizontal-move", c1051c_level_difference_with_horizontal_move),
                      ("fourth-review/C1051d-mixed-heights-not-said", c1051d_mixed_heights_not_said),
-                     ("fourth-review/C1051b-height-difference-from-chain", c1051b_height_difference_from_chain),
+                     ("fourth-review/C1051b-history-only-height-placeholder", c1051b_history_only_height_placeholder),
                      ("fourth-review/C1050-effect-model-pairs-said", c1050_effect_model_pairs_said),
-                     ("fourth-review/C1051-height-difference-said", c1051_height_difference_said)]:
+                     ("fourth-review/C1051-history-only-height-differences", c1051_history_only_height_differences)]:
         cell(name, fn)
 
     for name, fn in [("fourth-review/C1038-alias-pair-one-clash", c1038_alias_pair_one_clash)]:
@@ -7384,7 +7469,7 @@ def main():
                 for pl_ in a__["requested"]["plugins"]:
                     if pl_["name"] == MOD_A:
                         pl_["path"], pl_["sha256"] = str(plugin_path), sha_
-        plan, md, _ = core_bundle(p_rows, list(p_rows), p_chains=ch_, w_chains=ch_, arms=arms,
+        plan, md, _ = location_bundle(p_rows, list(p_rows), p_chains=ch_, w_chains=ch_, arms=arms,
                                   masters={**MASTERS_, PATCH: [BASE]})
         return plan, md, D1
 
@@ -7442,6 +7527,7 @@ def main():
             b_ = f"0B{fk_[2:6]}:{BASE}"
             lost_, win_ = offs(-30000), offs(0)
             rows_.append(lost_row(MOD_B, MOD_A, fk_, "Placement", off_txt(lost_), off_txt(win_), off_txt(offs(0)), before=BASE))
+            rows_.append(parent_loss(MOD_B, MOD_A, fk_, lost_, win_))
             ch_.append((fk_, "PlacedObject", [(BASE, offs(0)), (MOD_B, lost_), (MOD_A, win_)]))
             refs_[fk_] = {"base": b_}
             bases_[b_] = {"type": typ_, "editorId": eid_, "model": "" if fk_ not in drawn else "clutter\\crate01.nif"}
@@ -7522,7 +7608,7 @@ def main():
         if inherited:
             arms = [arm("baseline", [BASE, OTHER, MOD_A, MOD_B, PATCH], kind="baseline"),
                     arm("without-patch", [BASE, OTHER, MOD_A, MOD_B])]
-        plan, md, _ = core_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch, masters=mas_, arms=arms)
+        plan, md, _ = location_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch, masters=mas_, arms=arms)
         pr_ = reader(plan).get("prediction") or {}
         kl = next((x for x in pr_.get("withPatchLines") or [] if x.startswith("Record fields")), "")
         return kl, str(pr_.get("withPatchStays") or ""), plan, md
@@ -7590,9 +7676,8 @@ def main():
         plan, md, _ = core_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch, masters={**MASTERS_, PATCH: [BASE]})
         pr_ = reader(plan).get("prediction") or {}
         kl = next((x for x in pr_.get("withPatchLines") or [] if x.startswith("Record fields")), "")
-        return (re.search(r"\b2 drawn though the losing mod switches them off\b", kl) is not None
-                and re.search(r"\b1 drawn at the patch's own spot though the losing mod switches them off", kl) is not None
-                and re.search(r"\b1 in the base, so the object is the winning mod's", kl) is not None), kl[:500]
+        return ("1 drawn though the losing mod switches them off" in kl and "1 in the base, so the object is the winning mod's" in kl
+                and "at the patch's own spot" not in kl), kl[:500]
 
     for name, fn in [("fifth-review/C1077-kept-rows-meaning", c1077_kept_rows_meaning),
                      ("fifth-review/C1078-own-removal-at-the-top", c1078_own_removal_at_the_top),
@@ -7812,10 +7897,10 @@ def main():
     # from a patch carrying the winner's value (kept): "restores", never the kept wording.
     def c1114_switched_worded_apart_from_kept():
         R2_ = f"00C214:{BASE}"
-        p_rows = [lost_row(OTHER, MOD_A, R2_, "Placement", "o2", "a2", "v2")]
-        w_rows = [lost_row(MOD_A, PATCH, R2_, "Placement", "a2", "o2", "o2")]
-        chains = [(R2_, "PlacedObject", [(BASE, {"Placement": "v2"}), (OTHER, {"Placement": "o2"}),
-                                         (MOD_A, {"Placement": "a2"})])]
+        p_rows = [lost_row(OTHER, MOD_A, R2_, "Owner", "o2", "a2", "v2")]
+        w_rows = [lost_row(MOD_A, PATCH, R2_, "Owner", "a2", "o2", "o2")]
+        chains = [(R2_, "PlacedObject", [(BASE, {"Owner": "v2"}), (OTHER, {"Owner": "o2"}),
+                                         (MOD_A, {"Owner": "a2"})])]
         plan, md, html = core_bundle(p_rows, w_rows, p_chains=chains, masters={OTHER: [BASE], MOD_A: [BASE], MOD_B: [BASE]})
         kl = next((x for x in (reader(plan).get("prediction") or {}).get("withPatchLines") or [] if x.startswith("Record fields")), "")
         return ([e.get("withPatch") for e in rec_of(plan, R2_)] == ["switched"] and "restores" in kl
@@ -7914,9 +7999,7 @@ def main():
         return ("1 of the pairs with a visual-effect model" in v and kl.count("1 with a visual-effect model") == 2
                 and "1 with a visual-effect model" in summ), f"{v[-200:]} || {kl} || {summ[-200:]}"
 
-    # C1112, C1113 (Pilgrim r5 S1): where the winner's value is the base game's on some of an item's rows only, the item
-    # says so with its count (it puts back what the losing mod changed); and an item whose rows are all one field with a
-    # meaning said ("All of them are the position: ...") is not listed as one whose in-game effect is not described.
+    # C1112, C1113. A change of base gives the object a different model. The winner restores the original base on two of three objects.
     def base_some_bundle():
         Rs = [f"00CA1{i}:{BASE}" for i in (2, 3, 4)]
         rows_, ch_ = [], []
@@ -7926,7 +8009,12 @@ def main():
             if i_ == 2:
                 b_["Placement.Position"] = "900,100,0"
             rows_.append(lost_row(MOD_A, MOD_B, R, "Placement", off_txt(a_), off_txt(b_), off_txt(offs(0)), before=BASE))
-            ch_.append((R, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_)]))
+            v_ = offs(0)
+            v_["Base"] = f"000123:{BASE}"
+            a_["Base"] = f"000124:{BASE}"
+            b_["Base"] = v_["Base"] if i_ < 2 else f"000125:{BASE}"
+            rows_.append(lost_row(MOD_A, MOD_B, R, "Base", a_["Base"], b_["Base"], v_["Base"], before=BASE))
+            ch_.append((R, "PlacedObject", [(BASE, v_), (MOD_A, a_), (MOD_B, b_)]))
         plan, md, _ = core_bundle(rows_, list(rows_), p_chains=ch_, w_chains=ch_, masters={**MASTERS_, PATCH: [BASE]},
                                   targets=(MOD_A, MOD_B))
         return plan, md
@@ -7940,7 +8028,7 @@ def main():
         plan, md = base_some_bundle()
         bad = [ln for ln in md.splitlines() if "show in game is not described" in ln and "Record fields" in ln]
         it = next((ln for ln in md.splitlines() if ln.startswith("- **Record fields")), "")
-        return ("of them are the position" in it and not bad
+        return ("which object is placed" in it and not bad
                 and "Its in-game effect is not described" not in it), f"{bad} || {it[-200:]}"
 
     # C1115 (BPT r5 S3): an overlap pair the probe reports as coplanar is said apart, like a touching pair, and the
@@ -7987,6 +8075,7 @@ def main():
         for fk_ in (M, D):
             lost_, win_ = offs(-30000), offs(0)
             rows_.append(lost_row(MOD_B, MOD_A, fk_, "Placement", off_txt(lost_), off_txt(win_), off_txt(offs(0)), before=BASE))
+            rows_.append(parent_loss(MOD_B, MOD_A, fk_, lost_, win_))
             ch_.append((fk_, "PlacedObject", [(BASE, offs(0)), (MOD_B, lost_), (MOD_A, win_)]))
         names_ = {"refs": {M: {"base": f"000B18:{BASE}"}, D: {"base": f"000B19:{BASE}"}},
                   "bases": {f"000B18:{BASE}": {"type": "Static", "editorId": "XMarker", "model": "MarkerX.nif"},
@@ -8154,15 +8243,23 @@ def main():
         arms = [arm("baseline", [BASE, MOD_B, MOD_A, PATCH], kind="baseline"), arm("without-patch", [BASE, MOD_B, MOD_A]),
                 arm("without-b", [BASE, MOD_A])]
         ch_ = [(T, "PlacedObject", [(BASE, offs(0)), (MOD_B, b_), (MOD_A, a_)])]
-        plan, md, _ = compile_and_render(arms, {(OVERLAP, "baseline"): [], (OVERLAP, "without-patch"): [ov_],
-                                                (OVERLAP, "without-b"): [], (CONTACT, "without-patch"): [],
-                                                (CONTACT, "without-b"): []}, [MOD_A], patches=[PATCH],
-                                         count_only={(RECORDS, "without-patch"): 1, (RECORDS, "without-b"): 1},
-                                         enrichment={(RECORDS, "without-patch"): [lr_], (RECORDS, "without-b"): []},
-                                         transcripts={(RECORDS, "without-patch"): records_transcript(ch_)},
-                                         masters={MOD_A: [BASE], MOD_B: [BASE], PATCH: [BASE]})
-        it = next((ln for ln in md.splitlines() if ln.startswith("- **Objects occupying the same space")), "")
-        adm = [e["admission"] for e in rec_of(plan, T)]
+        records = [lr_]
+        for mixed in (False, True):
+            if mixed:
+                records = add_locations(records, ch_)
+            plan, md, _ = compile_and_render(arms, {(OVERLAP, "baseline"): [], (OVERLAP, "without-patch"): [ov_],
+                                                    (OVERLAP, "without-b"): [], (CONTACT, "without-patch"): [],
+                                                    (CONTACT, "without-b"): []}, [MOD_A], patches=[PATCH],
+                                             count_only={(RECORDS, "without-patch"): len(records), (RECORDS, "without-b"): 1},
+                                             enrichment={(RECORDS, "without-patch"): records, (RECORDS, "without-b"): []},
+                                             transcripts={(RECORDS, "without-patch"): records_transcript(ch_)},
+                                             masters={MOD_A: [BASE], MOD_B: [BASE], PATCH: [BASE]})
+            it = next((ln for ln in md.splitlines() if ln.startswith("- **Objects occupying the same space")), "")
+            adm = [e["admission"] for e in rec_of(plan, T)]
+            pairs = [(e["formKey"], e["other"][0]) for e in reader(plan)["prediction"]["record"]
+                     if e["kind"] == "OVERLAP" and e["admission"] == "admitted"]
+            if sorted(pairs) != [(T, W)] or not it or (not mixed and "whose own record change" in it):
+                return False, f"mixed {mixed}, pairs {pairs}, line {it[-500:]}"
         return re.search(r"\b1 of these pairs is on an object whose own record change between the two mods is lost", it) is not None, f"{adm}; {it[-400:]}"
 
     for name, fn in [("sixth-review/C1127-overlap-linked-to-lost-field", c1127_overlap_linked_to_lost_field)]:
@@ -8170,6 +8267,14 @@ def main():
 
     # C1128 (Clockwork r5 S2): where another plugin carries the master's value the mod undoes (its row set aside as no
     # edit of its own), the undo line names it, so the loss is not read as the master's alone.
+    def add_carried_locations(rows, base, update, winner):
+        """Carry the same master edit on an eligible field. The provider chain shares the update dictionaries."""
+        base["LocationReference"] = winner["LocationReference"] = f"001000:{BASE}"
+        update["LocationReference"] = f"001001:{BASE}"
+        for row_ in list(rows):
+            rows.append(lost_row(row_["A"], row_["B"], row_["Necessary"][0]["FormKey"], "LocationReference",
+                                 update["LocationReference"], winner["LocationReference"], base["LocationReference"]))
+
     def c1128_undo_line_names_carrier():
         R = f"00CA28:{BASE}"
         arms = [arm("baseline", [BASE, UPD, OTHER, MOD_A, MOD_B, PATCH], kind="baseline"),
@@ -8179,6 +8284,7 @@ def main():
         chains = [(R, "PlacedObject", [(BASE, b0), (UPD, u0), (OTHER, u0), (MOD_A, a0)])]
         p_rows = [lost_row(UPD, MOD_A, R, "Placement", ["Placement.Position=100,100,12"], PH, PH),
                   lost_row(OTHER, MOD_A, R, "Placement", ["Placement.Position=100,100,12"], PH, PH)]
+        add_carried_locations(p_rows, b0, u0, a0)
         plan, md, _ = core_bundle(p_rows, list(p_rows), arms=arms, p_chains=chains, w_chains=chains,
                                   masters={UPD: [BASE], OTHER: [BASE, UPD], MOD_A: [BASE, UPD], MOD_B: [BASE], PATCH: [BASE]})
         adm = {e["A"]: e["admission"] for e in rec_of(plan, R)}
@@ -8334,6 +8440,7 @@ def main():
         p_rows = [lost_row(UPD, MOD_A, R1, "Placement", ["Placement.Position=100,100,12"], PH, PH),
                   lost_row(UPD, MOD_A, R2, "Placement", ["Placement.Position=100,100,12"], PH, PH),
                   lost_row(OTHER, MOD_A, R1, "Placement", ["Placement.Position=100,100,12"], PH, PH)]
+        add_carried_locations(p_rows, b0, u0, a0)
         plan, md, _ = core_bundle(p_rows, list(p_rows), arms=arms, p_chains=chains, w_chains=chains,
                                   masters={UPD: [BASE], OTHER: [BASE, UPD], THIRD: [BASE, UPD], MOD_A: [BASE, UPD],
                                            MOD_B: [BASE], PATCH: [BASE]})
@@ -8511,11 +8618,10 @@ def main():
         plan, md, _ = core_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch, masters={**MASTERS_, PATCH: [BASE]})
         kl = next((x for x in (reader(plan).get("prediction") or {}).get("withPatchLines") or []
                    if x.startswith("Record fields")), "")
-        return ("2 (1 object) drawn though the losing mod switches them off" in kl), kl[:400]
+        return ("1 drawn though the losing mod switches them off" in kl), kl[:400]
 
-    # C1159 (BPT S3): every kept row of the with-patch line has its meaning: a kept position (both versions have the
-    # object on; ModA moved it, the patch keeps ModB's spot) is said as the object standing where the winning mod puts it.
-    def c1159_kept_position_has_meaning():
+    # C1159. A patch that keeps one position does not earn a record score.
+    def c1159_history_only_patch_carries_winning_position():
         D = f"00CA59:{BASE}"
         a_, b_ = offs(0), offs(0)
         a_["Placement.Position"], b_["Placement.Position"] = "300,100,0", "500,100,0"
@@ -8524,9 +8630,8 @@ def main():
         p_ch = [(D, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_)])]
         w_ch = [(D, "PlacedObject", [(BASE, offs(0)), (MOD_A, a_), (MOD_B, b_), (PATCH, b_)])]
         plan, md, _ = core_bundle(p_rows, w_rows, p_chains=p_ch, w_chains=w_ch, masters={**MASTERS_, PATCH: [BASE]})
-        kl = next((x for x in (reader(plan).get("prediction") or {}).get("withPatchLines") or []
-                   if x.startswith("Record fields")), "")
-        return ("1 in the position, the winning mod's spot" in kl), kl[:400]
+        return only_placements(plan, "00CA59",
+                               "Position=500,100,0; Rotation=0,0,0")
 
     # C1158 (BPT S1): the line of record changes the patch undoes names, per plugin, the fields and the records they are
     # on, so a modder can find them; the counts stay.
@@ -8537,13 +8642,17 @@ def main():
                   lost_row(MOD_A, PATCH, f"000782:{BASE}", "Primitive", "Bounds=1,2,3", "Bounds=4,5,6", "Bounds=4,5,6"),
                   lost_row(MOD_B, PATCH, f"000783:{BASE}", "Placement", "Position=1,2,3; Rotation=0,0,0",
                            "Position=4,5,6; Rotation=0,0,0", "Position=4,5,6; Rotation=0,0,0")]
+        # A second eligible field keeps the two-mod denominator. The move alone contributes nothing.
+        w_rows.append(lost_row(MOD_B, PATCH, f"000784:{BASE}", "Base", "001002:Skyrim.esm",
+                               "001000:Skyrim.esm", "001000:Skyrim.esm"))
         enr = {(RECORDS, "baseline"): p_rows, (RECORDS, "with-patch"): w_rows}
         plan, md, html = compile_and_render(PATCH_ADDED_ARMS, {(CONTACT, "baseline"): [], (CONTACT, "with-patch"): []},
                                             [MOD_A, MOD_B], patches=[PATCH],
-                                            count_only={(RECORDS, "baseline"): 1, (RECORDS, "with-patch"): 3}, enrichment=enr)
+                                            count_only={(RECORDS, "baseline"): 1, (RECORDS, "with-patch"): len(w_rows)}, enrichment=enr)
         line = next((ln for ln in md.splitlines() if ln.startswith(f"- Undone by {PATCH}")), "")
+        assert "000783:" not in line
         return (f"{MOD_A} 1: " in line and f"000782:{BASE}" in line and f"{MOD_B} 1: " in line
-                and f"000783:{BASE}" in line), line[:400]
+                and f"000784:{BASE}" in line), line[:400]
 
     # C1160 (Missives S2): a lost value that names a record (a location) is said with that record's editor ID, read
     # from its defining plugin file, so a modder can tell what is lost without looking the FormID up.
@@ -8703,7 +8812,7 @@ def main():
                       c1152_shared_objects_counted_once_in_comparison),
                      ("seventh-review/C1151-switch-depth-on-its-object", c1151_switch_depth_on_its_object),
                      ("seventh-review/C1158-undone-line-itemised", c1158_undone_line_itemised),
-                     ("seventh-review/C1159-kept-position-has-meaning", c1159_kept_position_has_meaning),
+                     ("seventh-review/C1159-history-only-patch-carries-winning-position", c1159_history_only_patch_carries_winning_position),
                      ("seventh-review/C1150-kept-note-says-objects", c1150_kept_note_says_objects),
                      ("seventh-review/C1149-alone-line-meaning-without-effect-lead", c1149_alone_line_meaning_without_effect_lead),
                      ("seventh-review/C1155-set-aside-carried-one-explanation", c1155_set_aside_carried_one_explanation),
@@ -9068,14 +9177,14 @@ def main():
     # where it keeps the losing mod's value (switched) as well as the resolved one: 2 record fields, never 1.
     def c1197_removing_brings_back_switched_too():
         R1, R2 = f"00C297:{BASE}", f"00C298:{BASE}"
-        p_rows = [lost_row(OTHER, MOD_A, R1, "Placement", "o1", "v1", "v1"),
-                  lost_row(OTHER, MOD_A, R2, "Placement", "o2", "a2", "v2")]
-        w_rows = [lost_row(MOD_A, PATCH, R1, "Placement", "v1", "o1", "o1"),
-                  lost_row(MOD_A, PATCH, R2, "Placement", "a2", "o2", "o2")]
-        chains = [(R1, "PlacedObject", [(BASE, {"Placement": "v1"}), (OTHER, {"Placement": "o1"}),
-                                        (MOD_A, {"Placement": "v1"})]),
-                  (R2, "PlacedObject", [(BASE, {"Placement": "v2"}), (OTHER, {"Placement": "o2"}),
-                                        (MOD_A, {"Placement": "a2"})])]
+        p_rows = [lost_row(OTHER, MOD_A, R1, "Owner", "o1", "v1", "v1"),
+                  lost_row(OTHER, MOD_A, R2, "Owner", "o2", "a2", "v2")]
+        w_rows = [lost_row(MOD_A, PATCH, R1, "Owner", "v1", "o1", "o1"),
+                  lost_row(MOD_A, PATCH, R2, "Owner", "a2", "o2", "o2")]
+        chains = [(R1, "PlacedObject", [(BASE, {"Owner": "v1"}), (OTHER, {"Owner": "o1"}),
+                                        (MOD_A, {"Owner": "v1"})]),
+                  (R2, "PlacedObject", [(BASE, {"Owner": "v2"}), (OTHER, {"Owner": "o2"}),
+                                        (MOD_A, {"Owner": "a2"})])]
         plan, md, _ = core_bundle(p_rows, w_rows, p_chains=chains, masters={OTHER: [BASE], MOD_A: [BASE], MOD_B: [BASE]})
         w = sorted(str(e.get("withPatch")) for e in (reader(plan).get("prediction") or {}).get("record") or [])
         ln = (reader(plan).get("validation") or {}).get("noRegressionLine") or ""
@@ -9210,7 +9319,7 @@ def main():
                   lost_row(MOD_A, MOD_B, D2, "Placement", off_txt(a_), off_txt(b_mv), off_txt(o_), before=BASE)]
         p_ch = [(D1, "PlacedObject", [(BASE, o_), (MOD_A, a_), (MOD_B, b_off)]),
                 (D2, "PlacedObject", [(BASE, o_), (MOD_A, a_), (MOD_B, b_mv)])]
-        plan, md, _ = core_bundle(p_rows, [], p_chains=p_ch, masters=MASTERS_)
+        plan, md, _ = location_bundle(p_rows, [], p_chains=p_ch, masters=MASTERS_)
         ex = next((m.group(0) for ln in md.splitlines() for m in [re.search(r"For example: .*?\)\.", ln)] if m and D1 in m.group(0)), "")
         return (re.search(re.escape(D1) + r" \([^)]*off for good", ex) is not None), ex[:300] or md[:1500]
 
@@ -9497,11 +9606,15 @@ def main():
         w_rows = [lost_row(MOD_A, PATCH, f"000719:{BASE}", "SkyrimMajorRecordFlags", "InitiallyDisabled", "0", "0"),
                   lost_row(MOD_B, PATCH, f"000729:{BASE}", "Placement", "Position=1,2,3; Rotation=0,0,0",
                            "Position=4,5,6; Rotation=0,0,0", "Position=4,5,6; Rotation=0,0,0")]
+        # A second eligible field keeps the two-mod denominator. The move alone contributes nothing.
+        w_rows.append(lost_row(MOD_B, PATCH, f"000739:{BASE}", "Base", "001002:Skyrim.esm",
+                               "001000:Skyrim.esm", "001000:Skyrim.esm"))
         enr = {(RECORDS, "baseline"): p_rows, (RECORDS, "with-patch"): w_rows}
         plan, md, _ = compile_and_render(PATCH_ADDED_ARMS, {(CONTACT, "baseline"): [], (CONTACT, "with-patch"): []},
                                          [MOD_A, MOD_B], patches=[PATCH],
-                                         count_only={(RECORDS, "baseline"): 1, (RECORDS, "with-patch"): 2}, enrichment=enr)
+                                         count_only={(RECORDS, "baseline"): 1, (RECORDS, "with-patch"): len(w_rows)}, enrichment=enr)
         line = next((ln for ln in md.splitlines() if ln.startswith(f"- Undone by {PATCH}")), "")
+        assert "000729:" not in line
         return ("1 of the 2, on 1 object, switch the object back on" in line and "1 of them" not in line), line[:400]
 
     # C1210 (round 2 item 6, Winterhold 154 / 159): the patch-wins line says how its rows relate to its fields.
@@ -10014,10 +10127,7 @@ def main():
                      ("tenth-review/C1228-door-link-files-unread-not-decided", c1228_door_link_files_unread_not_decided)]:
         cell(name, fn)
 
-    # C1229-C1230 (Snazzy S2): a row set aside because ModA rebuilt the record (OtherMod only seated the object; ModA moved
-    # it across) whose losing value the supplied patch puts back. The superseded line says the patch puts that value
-    # back, names the record, and does not call the change one that "no longer applies"; the patch comparison names the
-    # record (C1229). Where the patch keeps ModA's value, the line has no such clause (C1230).
+    # C1229-C1230. The patch selects one of two positions. Verify the exact position and the other provider in each order.
     def superseded_patch_bundle(patch_back=True):
         P = f"00C229:{BASE}"
         b_, o_, a_ = pl(-9153.3, 5547.1, -241.065), pl(-9153.3, 5547.1, -241.395), pl(-9170.2, 5452.3, -227.85)
@@ -10031,23 +10141,18 @@ def main():
         plan, md, _ = core_bundle(p_rows, w_rows, p_chains=chains, w_chains=w_chains, masters=MASTERS_, arms=arms_)
         return plan, md, P
 
-    def c1229_superseded_put_back_by_patch_said():
+    def c1229_history_only_patch_restores_earlier_position():
         plan, md, P = superseded_patch_bundle()
-        got = [e["admission"] for e in rec_of(plan, P)]
-        line = superseded_line(md)
-        cmp_ = md.split("## How the patch compares", 1)[1] if "## How the patch compares" in md else ""
-        ok = (got == ["superseded"] and PATCH in line and P[:6] in line and "no longer applies" not in line
-              and P[:6] in cmp_)
-        return ok, f"{got}; line {line[:400]!r}; comparison names it {P[:6] in cmp_}"
+        return only_placements(plan, "00C229",
+                               "Position=-9153.3,5547.1,-241.395; Rotation=0,0,0", patch_sources=[MOD_A])
 
-    def c1230_superseded_kept_by_patch_no_clause():
+    def c1230_history_only_patch_keeps_later_position():
         plan, md, P = superseded_patch_bundle(patch_back=False)
-        got = [e["admission"] for e in rec_of(plan, P)]
-        line = superseded_line(md)
-        return got == ["superseded"] and PATCH not in line and "rebuilt" in line, f"{got}; {line[:300]!r}"
+        return only_placements(plan, "00C229",
+                               "Position=-9170.2,5452.3,-227.85; Rotation=0,0,0", patch_sources=[OTHER])
 
-    for name, fn in [("tenth-review/C1229-superseded-put-back-by-patch-said", c1229_superseded_put_back_by_patch_said),
-                     ("tenth-review/C1230-superseded-kept-by-patch-no-clause", c1230_superseded_kept_by_patch_no_clause)]:
+    for name, fn in [("tenth-review/C1229-history-only-patch-restores-earlier-position", c1229_history_only_patch_restores_earlier_position),
+                     ("tenth-review/C1230-history-only-patch-keeps-later-position", c1230_history_only_patch_keeps_later_position)]:
         cell(name, fn)
 
     # C1231 (Snazzy S4): the set-aside says the door links the navmesh replacements drop are "said in their own line
@@ -10143,15 +10248,23 @@ def main():
             ch_.append((T, "PlacedObject", [(BASE, offs(0)), (MOD_B, b_), (MOD_A, a_)]))
         arms = [arm("baseline", [BASE, MOD_B, MOD_A, PATCH], kind="baseline"), arm("without-patch", [BASE, MOD_B, MOD_A]),
                 arm("without-b", [BASE, MOD_A])]
-        plan, md, _ = compile_and_render(arms, {(OVERLAP, "baseline"): [], (OVERLAP, "without-patch"): [],
-                                                (OVERLAP, "without-b"): [], (CONTACT, "baseline"): [],
-                                                (CONTACT, "without-patch"): ct_, (CONTACT, "without-b"): []},
-                                         [MOD_A], patches=[PATCH],
-                                         count_only={(RECORDS, "without-patch"): 2, (RECORDS, "without-b"): 1},
-                                         enrichment={(RECORDS, "without-patch"): lrs_, (RECORDS, "without-b"): []},
-                                         transcripts={(RECORDS, "without-patch"): records_transcript(ch_)},
-                                         masters={MOD_A: [BASE], MOD_B: [BASE], PATCH: [BASE]})
-        it = next((ln for ln in md.splitlines() if ln.startswith("- **Objects left without their supporting surface")), "")
+        records = lrs_
+        for mixed in (False, True):
+            if mixed:
+                records = add_locations(records, ch_)
+            plan, md, _ = compile_and_render(arms, {(OVERLAP, "baseline"): [], (OVERLAP, "without-patch"): [],
+                                                    (OVERLAP, "without-b"): [], (CONTACT, "baseline"): [],
+                                                    (CONTACT, "without-patch"): ct_, (CONTACT, "without-b"): []},
+                                             [MOD_A], patches=[PATCH],
+                                             count_only={(RECORDS, "without-patch"): len(records), (RECORDS, "without-b"): 1},
+                                             enrichment={(RECORDS, "without-patch"): records, (RECORDS, "without-b"): []},
+                                             transcripts={(RECORDS, "without-patch"): records_transcript(ch_)},
+                                             masters={MOD_A: [BASE], MOD_B: [BASE], PATCH: [BASE]})
+            it = next((ln for ln in md.splitlines() if ln.startswith("- **Objects left without their supporting surface")), "")
+            pairs = [(e["formKey"], e["other"][0]) for e in reader(plan)["prediction"]["record"]
+                     if e["kind"] == "CONTACT" and e["admission"] == "admitted"]
+            if sorted(pairs) != [(X1, S1), (X2, S2)] or not it or (not mixed and "whose own record change" in it):
+                return False, f"mixed {mixed}, pairs {pairs}, line {it[-500:]}"
         ok = (re.search(r"\b2 of these pairs are on an object whose own record change", it) is not None
               and re.search(r"\b1 the object itself\b", it) is not None and re.search(r"\b1 only\b", it) is not None)
         return ok, it[-500:]
@@ -10198,6 +10311,7 @@ def main():
         chains = [(R1, "PlacedObject", [(BASE, b0), (UPD, u0), (DG, u0), (OTHER, u0), (MOD_A, a0)])]
         p_rows = [lost_row(UPD, MOD_A, R1, "Placement", ["Placement.Position=100,100,12"], PH, PH),
                   lost_row(OTHER, MOD_A, R1, "Placement", ["Placement.Position=100,100,12"], PH, PH)]
+        add_carried_locations(p_rows, b0, u0, a0)
         plan, md, _ = core_bundle(p_rows, list(p_rows), arms=arms, p_chains=chains, w_chains=chains,
                                   masters={UPD: [BASE], DG: [BASE, UPD], OTHER: [BASE, UPD], MOD_A: [BASE, UPD],
                                            MOD_B: [BASE], PATCH: [BASE]})
