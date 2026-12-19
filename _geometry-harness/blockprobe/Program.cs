@@ -609,7 +609,8 @@ foreach (var (nkey, nearAlso) in nears)
     if (winRef.TryGetValue(nkey, out var kr) && !kr.Deleted && winRefCell.TryGetValue(nkey, out var kc))
     {
         var keff = bos.Effective(kr, kc, new BosApplyReport());
-        if (baseMesh.TryGetValue(keff.Base, out var kbm) && Geometry(kbm.Mesh) is { Ok: true } kg && !kg.Box.IsEmpty && kg.Source != "none")
+        // As in the full pass, a BOS-resolved trap link supplies no measured obstacle.
+        if (kr.Base is not null && baseMesh.TryGetValue(keff.Base, out var kbm) && Geometry(kbm.Mesh) is { Ok: true } kg && !kg.Box.IsEmpty && kg.Source != "none")
             foreach (var at in new[] { keff.Position }.Concat(nearAlso))
                 nearBoxes.Add(SpatialOverlap.ToWorld(kg.Box, at, keff.Rotation, keff.Scale));
     }
@@ -619,7 +620,7 @@ foreach (var (nkey, nearAlso) in nears)
         {
             if (r.FormKey == nkey || r.Deleted) continue;
             var eff = bos.Effective(r, cellKey, new BosApplyReport());
-            if (!baseMesh.TryGetValue(eff.Base, out var bm0)) continue;
+            if (r.Base is null || !baseMesh.TryGetValue(eff.Base, out var bm0)) continue;
             var g0 = Geometry(bm0.Mesh);
             if (!g0.Ok || g0.Box.IsEmpty || g0.Source == "none") continue;
             if (Reaches(SpatialOverlap.ToWorld(g0.Box, eff.Position, eff.Rotation, eff.Scale))) Admit(r.FormKey, nkey);

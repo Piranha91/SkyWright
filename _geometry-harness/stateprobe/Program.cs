@@ -78,7 +78,9 @@ const string ActorLine = "changed placed actors";
 // in the actor band over none of the navmesh heights under it (V1-1, RouteGate.NothingInBand); before, the route measured
 // on the whole navmesh and on the cut decided, and one that only the kept ground finds on a floor was dropped.
 // v8: shape-filtered render fallback, unmeasured v2 counts scope by shape rather than folder.
-const string StatePolicyBase = "state-contact-route-v8|state-overlap-unmeasured-v2";
+// v9: measured horizontal box tops can support loose items. No attachment or NPC movement test.
+// v10: an unmeasured potential replacement can withhold an item support loss.
+const string StatePolicyBase = "state-contact-route-v10|state-overlap-unmeasured-v2";
 
 string Instance = HarnessTarget.Instance;
 string GamePath = HarnessTarget.Game;
@@ -677,6 +679,7 @@ ParallelArms.Run(arms, stateThreads, arm =>
 });
 static void Merge(StateTally a, StateTally b)
 {
+    a.UnmeasuredSupports.AddRange(b.UnmeasuredSupports);
     a.States += b.States; a.Changes += b.Changes; a.Arrivals += b.Arrivals; a.Departures += b.Departures; a.SwitchesThemselves += b.SwitchesThemselves;
     a.NoGeometry += b.NoGeometry; a.NoBox += b.NoBox; a.NoBody += b.NoBody; a.NoBodyActivator += b.NoBodyActivator; a.NoBodyDoor += b.NoBodyDoor; a.EditorMarker += b.EditorMarker; a.MarkerPrimitive += b.MarkerPrimitive; a.MarkerPrimitiveSolid += b.MarkerPrimitiveSolid; a.MarkerPrimitiveNotSolid += b.MarkerPrimitiveNotSolid; a.Decal += b.Decal; a.PlacedTrap += b.PlacedTrap; a.ActorDeparts += b.ActorDeparts; a.ActorClear += b.ActorClear; a.ActorOffNavmesh += b.ActorOffNavmesh; a.ActorInSolid += b.ActorInSolid; a.ActorFloating += b.ActorFloating; a.ActorBuried += b.ActorBuried; a.ActorUnmeasured += b.ActorUnmeasured; a.ActorCensus.AddRange(b.ActorCensus); a.PlacedTrapCensus.AddRange(b.PlacedTrapCensus); a.EffectVolume += b.EffectVolume; a.TypeOutsideRoles += b.TypeOutsideRoles; a.OverSizeCap += b.OverSizeCap; a.NotObstructing += b.NotObstructing; a.Volume += b.Volume; a.PairsTested += b.PairsTested; a.SameSetPairs += b.SameSetPairs; a.Unchanged += b.Unchanged; a.StateOverlapUnmeasured += b.StateOverlapUnmeasured;
     a.HostsLeaving += b.HostsLeaving; a.HostsArriving += b.HostsArriving; a.DepsArriving += b.DepsArriving; a.DepsLeaving += b.DepsLeaving; a.ReSupported += b.ReSupported; a.FloatingOnArrival += b.FloatingOnArrival; a.TouchingOnArrival += b.TouchingOnArrival; a.ContactUnmeasured += b.ContactUnmeasured;
@@ -717,7 +720,7 @@ if (placedTrapBases.Count > 0)
                     + (placedTrapBases.Count > 12 ? $"; {placedTrapBases.Count - 12:N0} more in --json" : ""));
 Console.WriteLine(primitiveTable is null
     ? $"   marker primitives: no --primitive-solidity table given, so all {tally.MarkerPrimitive:N0} stay unjudged (MarkerPrimitive)"
-    : $"   marker primitives by station Q's table ({primitiveTable.Count} entries): {tally.MarkerPrimitiveNotSolid:N0} measured not solid (set aside), {tally.MarkerPrimitiveSolid:N0} measured solid (boxed: route obstacles), {tally.MarkerPrimitive:N0} not in the measurement (unjudged)");
+    : $"   marker primitives by station Q's table ({primitiveTable.Count} entries): {tally.MarkerPrimitiveNotSolid:N0} measured not solid (set aside), {tally.MarkerPrimitiveSolid:N0} measured solid, {tally.MarkerPrimitive:N0} outside the measurement (unjudged)");
 Console.WriteLine($"   placed actors: {tally.ActorDeparts:N0} leave (set aside); of those arriving, {tally.ActorClear:N0} judged from placement (over the navmesh, on the floor, no solid in the body; not checked in game), {tally.ActorOffNavmesh:N0} off the navmesh, {tally.ActorInSolid:N0} with a solid in the body, {tally.ActorFloating:N0} floating, {tally.ActorBuried:N0} buried, {tally.ActorUnmeasured:N0} not measured (unjudged); {actorColumnsBuilt:N0} solids read, {actorSolidTests:N0} body tests, {actorSeconds:0.0} s summed over threads");
 Console.WriteLine($"   state overlap: unmeasured for {tally.StateOverlapUnmeasured:N0} changed obstructing reference-state(s); strict placed render-surface migration is pending, so no box overlap is a finding or repair predicate");
 
@@ -827,6 +830,7 @@ void PrintRow(StateRow r)
     string detail = r.Kind switch
     {
         StateRowKind.Overlap => $"boxes {r.Depth:0}u deep, {r.Frac:0.00} of the smaller",
+        StateRowKind.Contact when float.IsNaN(r.Distance) => $"{r.ContactVerdict} {r.Relation} {r.Motion}, {r.PhysicalDetail}",
         StateRowKind.Contact => $"{r.ContactVerdict} {r.Relation} {r.Motion}; nearest {r.Distance:0.#}u, penetration {r.Penetration:0.#}u",
         _ => $"{r.Route}{(r.Navcut ? " (navcut box)" : r.PrimitiveBox ? " (collision marker box)" : "")}",
     };
@@ -868,6 +872,8 @@ if (jsonPath is not null)
         tally = new { tally.Changes, tally.Arrivals, tally.Departures, tally.NoBox, tally.NoBody, tally.NoBodyActivator, tally.NoBodyDoor, tally.EditorMarker, tally.MarkerPrimitive, tally.MarkerPrimitiveSolid, tally.MarkerPrimitiveNotSolid, tally.Decal, tally.PlacedTrap, tally.ActorDeparts, tally.ActorClear, tally.ActorOffNavmesh, tally.ActorInSolid, tally.ActorFloating, tally.ActorBuried, tally.ActorUnmeasured, tally.EffectVolume, tally.TypeOutsideRoles, tally.OverSizeCap, tally.PairsTested, tally.SameSetPairs, tally.StateOverlapUnmeasured, tally.HostsLeaving, tally.HostsArriving, tally.DepsArriving, tally.ReSupported, tally.FloatingOnArrival, tally.TouchingOnArrival, tally.ContactUnmeasured, tally.MergedContactRows, tally.RouteAsked, tally.RouteUnjudged, tally.RouteNoLine, tally.RouteClipped, tally.RouteNone, tally.RouteNavcutNeverObstacle, routeNoNav, routeNoGeo, routeSetAside, routeNoCross },
         placedTrapBases,
         actorCensus = tally.ActorCensus.Select(a => new { state = a.State, actor = a.Key.ToString(), placement = a.Placement.ToString(), detail = a.Detail }),
+        unmeasuredSupports = tally.UnmeasuredSupports.Select(s => new { state = s.State, host = s.Host.ToString(),
+            item = s.Item.ToString(), candidate = s.Candidate.ToString(), reason = s.Reason }),
         actorColumnsBuilt, actorSolidTests, actorSeconds,
         navcutNotModelled = cutNotModelled.OrderBy(x => x.Key.State, StringComparer.Ordinal).ThenBy(x => x.Key.Ref, StringComparer.Ordinal).Select(x => new { state = x.Key.State, reference = x.Key.Ref, primitive = x.Value }).ToList(),
         routeNotTested = routeNotTested.OrderBy(x => x.State, StringComparer.Ordinal).ThenBy(x => x.Ref, StringComparer.Ordinal).Select(x => new { state = x.State, reference = x.Ref, why = x.Why }).ToList(),
@@ -894,9 +900,28 @@ if (emitPath is not null)
     // record (a patch re-parents, moves or removes it); the other side the alternative. The kind carries the state so a
     // row in one state never collides with the same pair in another (ConflictIo.RowIdentity keys on kind + records).
     var conflicts = new List<Conflict>();
+    string StateSummary(StateRow r)
+    {
+        // The desktop translates the old "host leaves" sentence as a penetration. Give a support change
+        // its own complete sentence so even a reader without that distinction can show the measured result.
+        if (r.Kind == StateRowKind.Contact && !r.Arrives && r.Motion == DependentMotion.Movable && r.Other is { } item)
+        {
+            string trigger = TriggerOf(r.Switch) switch
+            {
+                "Triggered" => "SkyWright found a trigger for this switch.",
+                "(no map)" => "The switch trigger was not checked.",
+                _ => "The switch trigger is uncertain."
+            };
+            string verb = r.ContactVerdict == ContactVerdict.Sunk ? "sits" : "has";
+            string host = r.PrimitiveBox ? "the invisible collision box" : r.Relation == ContactRelation.Supported ? "the supporting object" : "the object";
+            return $"If {sx.Switches[r.Switch].Label} ({PluginName(r.SwitchOwner)}) flips in {CellOf(r.Cell)}, {host} {RefLabel(r.Member)} disappears. "
+                 + $"{RefLabel(item)} {verb} {r.PhysicalDetail}. Item movement was not tested. {trigger}";
+        }
+        return $"{r.Kind} {r.Verdict} under {sx.Switches[r.Switch].Label} ({PluginName(r.SwitchOwner)}): {RefLabel(r.Member)} {(r.Arrives ? "arrives" : "leaves")} — {r.Why} in {CellOf(r.Cell)}";
+    }
     foreach (var r in StateFindings.Emitted(cls))
         conflicts.Add(new Conflict($"STATE-{r.Kind.ToString().ToUpperInvariant()}@{r.State}@{TriggerOf(r.Switch)}", PluginName(r.MemberResponsible), r.Other is null ? PluginName(r.SwitchOwner) : PluginName(r.OtherResponsible),
-            $"{r.Kind} {r.Verdict} under {sx.Switches[r.Switch].Label} ({PluginName(r.SwitchOwner)}): {RefLabel(r.Member)} {(r.Arrives ? "arrives" : "leaves")} — {r.Why} in {CellOf(r.Cell)}",
+            StateSummary(r),
             new List<ConflictRecord> { new(r.Member.ToString(), "placed-ref", CellOf(r.Cell), r.Physical, r.PhysicalDetail) },
             r.Other is { } o ? new List<ConflictRecord> { new(o.ToString(), "placed-ref", null) } : null));
     foreach (var r in esRows.Where(r => r.Verdict == EmptySpaceVerdict.LeftInEmptySpace))
@@ -916,7 +941,7 @@ if (emitPath is not null)
                                            ["MarkerPrimitiveNotSolid"] = tally.MarkerPrimitiveNotSolid, ["Decal"] = tally.Decal },
             primitiveTable is null
                 ? "no primitive table given (--primitive-solidity): every collision marker's primitive stays unjudged (MarkerPrimitive)"
-                : $"collision-marker primitives decided by station Q's table (sha256 {primitiveTableSha}, {primitiveTable.Count} entries): {tally.MarkerPrimitiveSolid:N0} measured solid are judged as route obstacles by their box"),
+                : $"Solid boxes found with Station Q's collision table (sha256 {primitiveTableSha}, {primitiveTable.Count} entries) total {tally.MarkerPrimitiveSolid:N0}. Player collision informs route checks. Level box tops can support loose items where the table records item collision. Attachments and NPC movement were not tested."),
         new(ActorLine, tally.ActorClear,
             new Dictionary<string, long> { ["ActorOffNavmesh"] = tally.ActorOffNavmesh, ["ActorInSolid"] = tally.ActorInSolid, ["ActorFloating"] = tally.ActorFloating,
                                            ["ActorBuried"] = tally.ActorBuried, ["ActorUnmeasured"] = tally.ActorUnmeasured },
@@ -926,7 +951,8 @@ if (emitPath is not null)
             new Dictionary<string, long> { ["ActualSurfacePredicateUnavailable"] = tally.StateOverlapUnmeasured }, null,
             "STATE-OVERLAP is withheld: this evaluator does not yet carry strict placed render surfaces; diagnostic boxes provide no finding or repair credit"),
         new("route obstacles", routeMeasured, new Dictionary<string, long> { ["NoNavmesh"] = routeNoNav, ["NoGeometry"] = routeNoGeo, ["Unjudged"] = tally.RouteUnjudged - tally.RouteCutStand.Values.Sum() }.Concat(tally.RouteCutStand.Where(kv => kv.Value > 0).Select(kv => KeyValuePair.Create(kv.Key, (long)kv.Value))).ToDictionary(kv => kv.Key, kv => kv.Value), new Dictionary<string, long> { ["DoorOrMovable"] = routeSetAside, ["NeverEntersColumn"] = routeNoCross }),
-        new("contact pairs", tally.HostsLeaving + tally.HostsArriving + tally.DepsArriving, new Dictionary<string, long> { ["Unmeasured"] = tally.ContactUnmeasured }, new Dictionary<string, long> { ["ReSupported"] = tally.ReSupported, ["TouchingOnArrival"] = tally.TouchingOnArrival, ["FloatingOnArrival"] = tally.FloatingOnArrival }),
+        new("contact pairs", tally.HostsLeaving + tally.HostsArriving + tally.DepsArriving, new Dictionary<string, long> { ["Unmeasured"] = tally.ContactUnmeasured }, new Dictionary<string, long> { ["ReSupported"] = tally.ReSupported, ["TouchingOnArrival"] = tally.TouchingOnArrival, ["FloatingOnArrival"] = tally.FloatingOnArrival },
+            tally.UnmeasuredSupports.Count == 0 ? null : "Some support changes could not be assessed because a nearby collision primitive might still support the item. See unmeasuredSupports in the state details."),
     };
     if (es is not null)
         coverage.Add(new("empty-space arriving-fixture x mover pairs", esPairs - esAbsent,

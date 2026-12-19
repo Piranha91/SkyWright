@@ -199,6 +199,31 @@ static class LostEditSelfTest
 
     public static readonly (string Name, Func<string?> Check)[] Cases =
     {
+        ("LE-P1 White River Watch 0E1F81 loses padding alone, with no skills warning", () =>
+        {
+            var fx = Skills();
+            var r = Run(fx);
+            return r.Coverage[0] is { Judged: 1, Compared: 0 } && r.Rows.Count == 0 && r.Detail!.Count == 0
+                && r.Coverage[0].SetAside?.GetValueOrDefault(LostEditRule.Padding) == 2
+                && r.Coverage[0].Unjudgeable?.Count == 0 && Run(fx, instrument: true).Rows.Count == 1
+                ? null : $"rows {r.Rows.Count}, coverage {JsonSerializer.Serialize(r.Coverage)}";
+        }),
+        ("LE-P2 zero health amid padding remains a single change with its own evidence", () =>
+        {
+            var r = Run(Skills(health: true));
+            return r.Rows.Count == 1 && r.Coverage[0].Compared == 1 && PathsOf(r, 0).SequenceEqual(["PlayerSkills.Health"])
+                && Value(r, 0, "lost") == "Health=0" && Value(r, 0, "winning") == "Health=90"
+                && Value(r, 0, "madeWithValue") == "Health=80"
+                ? null : JsonSerializer.Serialize(r.Detail);
+        }),
+        ("LE-P3 an incomplete read beside padding still prevents a verdict", () =>
+        {
+            var fx = Skills(health: true);
+            fx.AuthIncomplete.Add(("Base.esp", "Skyrim.esm", SkillsId));
+            var r = Run(fx);
+            return r.Rows.Count == 0 && r.Coverage[0].Judged == 0 && r.Coverage[0].Unjudgeable?.GetValueOrDefault(LostEditRule.Incomplete) == 1
+                ? null : JsonSerializer.Serialize(r.Coverage);
+        }),
         ("LE0 both lost-edit checks count candidates before excluding the winner’s masters", () =>
         {
             foreach (bool cells in new[] { false, true })
@@ -490,6 +515,16 @@ static class LostEditSelfTest
                 ? null : $"want 0 rows, 1 judged, nothing not judged for disagreement; got {r.Rows.Count} rows, judged {r.Coverage[0].Judged}, not judged: {Show(un)}";
         }),
     };
+
+    // Original WRW baseline, with plugin names shortened. Health is the mixed-edit control.
+    const string SkillsId = "0E1F81:Skyrim.esm";
+    static Fx Skills(bool health = false)
+    {
+        string[] Lines(string plugin, int unused, string bytes, int hp) =>
+            [$"PlayerSkills.Unused=16743 ({plugin} {unused})", $"PlayerSkills.Unused2=A08700 ({plugin} {bytes})",
+             .. health ? new[] { $"PlayerSkills.Health=0 ({plugin} {hp})" } : Array.Empty<string>()];
+        return OneRecord(SkillsId, "Npc", Lines("Other.esp", 16748, "977147", 90), Lines("Skyrim.esm", 14, "7E5400", 80));
+    }
 
     const string HutId = "0138CB:Skyrim.esm";
     static Fx Hut(bool reverse, string height = "0")

@@ -12,7 +12,7 @@ namespace HarnessShared;
 // tests/test_state_marker_box_and_actors.py, which runs the real stateprobe and conflictdiff on it, route on). Test-only,
 // written with Mutagen, the meshes with NifBoxFixture, the navmeshes with BlockFixture.Grid. Every cell is interior and
 // holds one switch MxSw<X> (a static with no model, enabled, at (0,0,400)); its one member arrives when the switch flips,
-// except AD's, which leaves.
+// except AD's actor and IT's support, which leave.
 //
 // Plugins: MxRoom.esm (bases, races, keyword, collision layers, cells, navmeshes, floors); MxObjects.esp [MxRoom] (switches
 // and members).
@@ -24,10 +24,16 @@ namespace HarnessShared;
 //                                                 carries a Box primitive 40 x 300 x 120 u, no layer, at (0,0,60)
 //   RN    the same corridor                       the same marker box, stating L_NONCOLLIDABLE (measured not solid)
 //   RS    the same corridor                       the same marker base with a Sphere primitive of radius 150 (not measured)
+//   IT    same floor as AC                        the marker leaves. A loose item centred at z 122 loses its support.
+//   IS    same item on a mesh support             the mesh leaves, no other support
+//   IU/IX same item on mesh/marker               a scaled marker remains underneath, outside the measurement
 //   AC    20 x 20 squares of 64 u, -640..640;     a humanoid (race MxHumanRace, keyword ActorTypeNPC) at (0,0,0): clear
-//         a floor slab (box 700 x 700 x 10 u
+//         a floor slab (box 700 x 1100 x 10 u
 //         half extents) at (0,0,-10), top z 0
 //   AO    the same                                the humanoid at (0,940,0): 300 u beyond the navmesh's edge
+//   AO150 the same                                at (0,790,0): 150 u off, still over the same physical floor
+//   AF64  the same                                at (0,0,64): floating, exactly at the vertical navmesh band
+//   AH    barrier as in AS                        at (20,0,0): half the body inside the wall
 //   AF    the same                                the humanoid at (0,0,200): 200 u above the floor
 //   AB    the same                                the humanoid at (0,0,-200): 200 u below the floor, its body under the slab
 //   AS    the same, and the barrier at (0,0,60)   the humanoid at (0,0,0), its body through the barrier
@@ -48,13 +54,14 @@ public static class StateLaneFixture
     static FormKey KO(uint id) => new(ObjectsKey, id);
     public static readonly FormKey Switch = K(0x801), Barrier = K(0x802), Floor = K(0x803), CollisionBox = K(0x804),
         HumanRace = K(0x805), GoatRace = K(0x806), ActorTypeNpc = K(0x807), Human = K(0x808), Goat = K(0x809), Leveled = K(0x80A),
-        LayerNc = K(0x80B);
+        LayerNc = K(0x80B), Item = K(0x80C), ItemRef = K(0x80D);
+    const string ItemMesh = "mx\\item.nif";
     public const string BarrierMesh = "mx\\barrier.nif", FloorMesh = "mx\\floor.nif";
     public static readonly string[] Order = { "MxRoom.esm", "MxObjects.esp" };
     public const uint NoncollidableIndex = 15;
     const int IsMarkerFlag = 0x00800000;
 
-    public static readonly string[] Cells = { "RW", "RB", "RN", "RS", "AC", "AO", "AF", "AS", "AD", "AK", "AL", "AB" };
+    public static readonly string[] Cells = { "RW", "RB", "RN", "RS", "AC", "AO", "AF", "AS", "AD", "AK", "AL", "AB", "IT", "AO150", "AF64", "AH", "IS", "IU", "IX" };
     public static FormKey CellKey(int j) => K(0x820u + (uint)j);
     public static FormKey NavKey(int j) => K(0x840u + (uint)j);
     public static FormKey FloorRef(int j) => K(0x860u + (uint)j);
@@ -102,14 +109,20 @@ public static class StateLaneFixture
         var key = MemberRef(j);
         if (c[0] == 'A')
         {
-            var (x, y, z) = c switch { "AO" => (0f, 940f, 0f), "AF" => (0f, 0f, 200f), "AB" => (0f, 0f, -200f), _ => (0f, 0f, 0f) };
+            var (x, y, z) = c switch
+            {
+                "AO" => (0f, 940f, 0f), "AO150" => (0f, 790f, 0f),
+                "AF" => (0f, 0f, 200f), "AF64" => (0f, 0f, 64f), "AB" => (0f, 0f, -200f),
+                "AH" => (20f, 0f, 0f), _ => (0f, 0f, 0f)
+            };
             var n = new PlacedNpc(key, Rel) { Placement = At(x, y, z), EnableParent = Parent(sw, opposite: c != "AD") };
             n.Base.SetTo(c switch { "AK" => Goat, "AL" => Leveled, _ => Human });
             return n;
         }
-        var r = Ref(key, c == "RW" ? Barrier : CollisionBox, 0, 0, 60);
-        r.EnableParent = Parent(sw, opposite: true);
-        if (c != "RW")
+        bool mesh = c is "RW" or "IS" or "IU";
+        var r = Ref(key, mesh ? Barrier : CollisionBox, 0, 0, 60);
+        r.EnableParent = Parent(sw, opposite: c[0] != 'I');
+        if (!mesh)
             r.Primitive = new PlacedPrimitive { Type = c == "RS" ? PlacedPrimitive.TypeEnum.Sphere : PlacedPrimitive.TypeEnum.Box,
                                                 Bounds = c == "RS" ? new P3Float(300, 300, 300) : new P3Float(40, 300, 120),
                                                 Color = System.Drawing.Color.FromArgb(255, 0, 255, 0), Unknown = 0.15f };
@@ -143,8 +156,9 @@ public static class StateLaneFixture
         room.Statics.Add(new Static(Barrier, Rel) { EditorID = "MxBarrier", Model = new Model { File = BarrierMesh },
                                                     ObjectBounds = new ObjectBounds { First = new P3Int16(-20, -150, -60), Second = new P3Int16(20, 150, 60) } });
         room.Statics.Add(new Static(Floor, Rel) { EditorID = "MxFloor", Model = new Model { File = FloorMesh },
-                                                  ObjectBounds = new ObjectBounds { First = new P3Int16(-700, -700, -10), Second = new P3Int16(700, 700, 10) } });
+                                                  ObjectBounds = new ObjectBounds { First = new P3Int16(-700, -1100, -10), Second = new P3Int16(700, 1100, 10) } });
         room.Statics.Add(new Static(CollisionBox, Rel) { EditorID = "MxCollisionMarker", MajorRecordFlagsRaw = IsMarkerFlag });
+        room.MiscItems.Add(new MiscItem(Item, Rel) { EditorID = "MxLooseItem", Model = new Model { File = ItemMesh } });
         room.Keywords.Add(new Keyword(ActorTypeNpc, Rel) { EditorID = "ActorTypeNPC" });
         var human = new Race(HumanRace, Rel) { EditorID = "MxHumanRace", Flags = Race.Flag.Playable,
                                                 Keywords = new ExtendedList<IFormLinkGetter<IKeywordGetter>> { new FormLink<IKeywordGetter>(ActorTypeNpc) } };
@@ -166,7 +180,17 @@ public static class StateLaneFixture
             {
                 cell.NavigationMeshes.Add(BlockFixture.Grid(NavKey(j), CellKey(j), 20, 20, 64f, -640f, -640f));
                 cell.Temporary.Add(Ref(FloorRef(j), Floor, 0, 0, -10));
-                if (c == "AS") cell.Temporary.Add(Ref(BarrierRef(j), Barrier, 0, 0, 60));
+                if (c is "AS" or "AH") cell.Temporary.Add(Ref(BarrierRef(j), Barrier, 0, 0, 60));
+                if (c == "IT") cell.Temporary.Add(Ref(ItemRef, Item, 0, 0, 122));
+                if (c is "IS" or "IU" or "IX")
+                    cell.Temporary.Add(Ref(K(0x8B0u + (uint)j), Item, 0, 0, 122));
+                if (c is "IU" or "IX")
+                {
+                    var spare = Ref(K(0x8D0u + (uint)j), CollisionBox, 0, 0, 110);
+                    spare.Scale = 2;
+                    spare.Primitive = new PlacedPrimitive { Type = PlacedPrimitive.TypeEnum.Box, Bounds = new P3Float(16, 16, 10) };
+                    cell.Temporary.Add(spare);
+                }
             }
             MovedRefFixture.FileInterior(room, cell);
         }
@@ -207,7 +231,8 @@ public static class StateLaneFixture
         var meshes = Path.Combine(mods, "MxRoom", "meshes", "mx");
         Directory.CreateDirectory(meshes);
         File.WriteAllBytes(Path.Combine(mods, "MxRoom", "meshes", BarrierMesh), BoxMesh(20, 150, 60));
-        File.WriteAllBytes(Path.Combine(mods, "MxRoom", "meshes", FloorMesh), BoxMesh(700, 700, 10));
+        File.WriteAllBytes(Path.Combine(mods, "MxRoom", "meshes", ItemMesh), BoxMesh(2, 2, 2));
+        File.WriteAllBytes(Path.Combine(mods, "MxRoom", "meshes", FloorMesh), BoxMesh(700, 1100, 10));
         return new Written(paths, mods);
     }
 }

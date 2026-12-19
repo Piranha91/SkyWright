@@ -70,7 +70,8 @@ sealed class DriftIndex
                 // "rotation/scale-only" tally compares an override against the record's values, not against zero.
                 aliasTargets.Placed(p, cp, r);
 
-                if (r.Base is { } bk)
+                // Drift uses the name and placement history only. Keep the BOS-off walk unchanged.
+                if ((bos.On ? BosHook.Source(r) : r.Base) is { } bk)
                 {
                     refBase[r.FormKey] = bk;
                     if (r.RecordType.Contains("PlacedNpc", StringComparison.Ordinal))
@@ -79,6 +80,8 @@ sealed class DriftIndex
                         if (!l.Contains(r.FormKey)) l.Add(r.FormKey);
                     }
                 }
+                else if (bos.On && BosHook.IsTrap(r.RecordType))
+                    refBase.Remove(r.FormKey);
             }
         }
 

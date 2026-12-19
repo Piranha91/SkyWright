@@ -50,7 +50,13 @@ public static class PrimitiveSolidity
     /// reason naming base, layer and evidence; no entry → refused with <paramref name="refusal"/> plus "; no measurement for this
     /// base and layer".</summary>
     public static ReachRegion Decide(PrimitiveFacts facts, IReadOnlyList<PrimitiveMeasurement> table, string refusal)
+        => Decide(facts, table, refusal, out _);
+
+    /// <summary>Return the matching evidence for callers that distinguish player and item collision.</summary>
+    public static ReachRegion Decide(PrimitiveFacts facts, IReadOnlyList<PrimitiveMeasurement> table, string refusal,
+                                     out PrimitiveMeasurement? measured)
     {
+        measured = null;
         string layer = facts.LayerName ?? "none";
         bool LayerIs(PrimitiveMeasurement m) => string.Equals(m.Layer, layer, StringComparison.OrdinalIgnoreCase);
         var hit = table.FirstOrDefault(m => m.Kind == "base" && facts.BaseKey is not null && string.Equals(m.Value, facts.BaseKey, StringComparison.OrdinalIgnoreCase) && LayerIs(m))
@@ -60,6 +66,7 @@ public static class PrimitiveSolidity
             return new("refused", refusal + $"; primitive shape {facts.Shape} was not measured (station Q measured Box and PortalBox)", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
         if (hit is null)
             return new("refused", refusal + "; no measurement for this base and layer", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
+        measured = hit;
         if (hit.Verdict == "not_solid")
             return new("no_geometry", $"primitive ({who}): not solid (measured: {hit.Evidence})", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
         var h = facts.HalfExtents;

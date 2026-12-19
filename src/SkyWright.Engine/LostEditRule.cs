@@ -71,6 +71,7 @@ public static class LostEditRule
     public const string OrderRead = "a list whose order the game reads, reordered";
     public const string MastersUnread = "a plugin whose masters' headers could not all be read";
     public const string RemovalUnsettled = "a removal whose master's copy could not be settled";
+    public const string Padding = "unused bytes in NPC skills (counted per path)";
     public const string Derived = "a field the field scope names derived data (a cell's occlusion data and height map), which the editor regenerates: no change a modder acts on (counted per field)";
 
     public const string ExteriorUnread = "a cell's water height between two values that are one value outdoors (the worldspace's default) but not indoors, where whether the cell is exterior could not be read (counted per field)";
@@ -301,10 +302,13 @@ public static class LostEditRule
         if (scope.FlagsField is { } ff && authored.Contains(ff))
             foreach (var view in scope.FlagsViews) authored.Remove(view);   // the same header bits under a per-type name: judged once
         var rows = new Ordered<List<(string Field, string? Own, string? Winner, string? Prev)>>();
+        var aside = new Dictionary<string, long>(StringComparer.Ordinal);
         long judged = 0;
         foreach (var (field, a) in authored.Items)
         {
             if (scope.Excluded(rtype, field) is not null) continue;
+            // Preserve the instrument's historical answer. An incomplete read still refuses above.
+            if (tolerances && scope.Padding(rtype, field)) { aside[Padding] = aside.GetValueOrDefault(Padding) + 1; continue; }
             judged++;
             if (!against.TryGet(field, out var w)) continue;   // the winner keeps this plugin's value
             string? own = a.Own, prev = a.Prev;
@@ -332,7 +336,6 @@ public static class LostEditRule
             parts.Add((field, own, w.OtherValue, prev));
         }
         var lost = new List<LostField>();
-        var aside = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var (top, parts) in rows.Items)
         {
             if (tolerances && scope.Derived(rtype, top)) { aside[Derived] = aside.GetValueOrDefault(Derived) + 1; continue; }

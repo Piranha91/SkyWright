@@ -33,7 +33,7 @@ public sealed class RecordFieldScope
     static readonly Regex Number = new(@"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", RegexOptions.CultureInvariant);
 
     readonly HashSet<string> _file;
-    readonly Dictionary<string, HashSet<string>> _group, _merged, _generated, _derived;
+    readonly Dictionary<string, HashSet<string>> _group, _merged, _generated, _derived, _padding;
     readonly Dictionary<string, double> _tolerance;
     readonly HashSet<string> _mergedRecords, _angles, _registration;
     readonly Dictionary<string, HashSet<string>> _itemLists;
@@ -67,6 +67,7 @@ public sealed class RecordFieldScope
         _mergedRecords = Set(G("runtimeMergedRecords"));
         _angles = Set(G("anglesRadians"));
         _derived = Map(G("derivedData"));
+        _padding = Map(G("paddingPaths"));
         _registration = Set(G("registrationTypes"));
         _itemLists = Map(G("itemLists"));
         _tolerance = G("positionTolerance").ValueKind == JsonValueKind.Object
@@ -205,6 +206,9 @@ public sealed class RecordFieldScope
     /// <summary>A top-level field of a record type the scope names derived data (derivedData: the editor regenerates it from
     /// other data), which the shipped rule counts and never lists.</summary>
     public bool Derived(string rtype, string top) => _derived.TryGetValue(rtype, out var d) && d.Contains(top);
+
+    /// <summary>Exact leaf paths only. A new field with a similar name still needs a comparison.</summary>
+    public bool Padding(string rtype, string path) => _padding.TryGetValue(rtype, out var paths) && paths.Contains(path);
 
     /// <summary>Two positions of a field the scope gives a tolerance (positionTolerance) that are one position in game: the
     /// same text between their numbers, as many numbers on each side, and the straight-line distance between them under the

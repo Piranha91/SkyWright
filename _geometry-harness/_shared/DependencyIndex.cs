@@ -277,6 +277,8 @@ public sealed class DependencyIndex
     /// <summary>ref -> its RECORD base, kept when BosHook replaced <see cref="RefBase"/>. Empty when BOS was not applied.</summary>
     public Dictionary<FormKey, FormKey> RecordBase { get; } = new();
     public Dictionary<FormKey, BaseObjectSwaps.BosResolution> BosSwaps { get; } = new();
+    // Winning HAZD/PROJ links for the swapper only. Dependency classification still uses RefBase.
+    internal Dictionary<FormKey, FormKey> BosArmBase { get; } = new();
     public int BosPlugin { get; set; } = -1;
 
     readonly Dictionary<(FormKey Dep, HostEdgeKind Kind, FormKey Host), int> _author = new();
@@ -347,6 +349,11 @@ public sealed class DependencyIndex
         Enable.Note(plugin, r.FormKey, r.InitiallyDisabled, r.EnableParent, r.EnableParentOpposite, r.Deleted, hasPlacement: true);
         RefCell[r.FormKey] = (cell, worldspace);
         Bos?.NotePlaced(r.FormKey, r.Persistent);
+        if (Bos is not null && BosHook.IsTrap(r.RecordType))
+        {
+            if (BosHook.Source(r) is { } source) BosArmBase[r.FormKey] = source;
+            else BosArmBase.Remove(r.FormKey);
+        }
         // Rotation and scale ride along (not part of SameAs, so no step changes) — the BOS hook's rotation/scale-only
         // tally then compares an override against the record's values rather than against zero and one (2026-09-04).
         History.Record(r.FormKey, new Snap(plugin, r.Position, cell, r.InitiallyDisabled, r.Deleted, worldspace, r.Rotation, r.Scale));

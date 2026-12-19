@@ -487,6 +487,7 @@ static class StateSelfTest
                 $"class {Rows(split.Class)} | resolved {Rows(split.Resolved)} | own floor {Rows(split.OwnFloor)}");
         var emitted = StateFindings.Emitted(split.Class).ToList();
         RouteChecks(t, pl);
+        ItemSupportCases.Run(t);
         RouteGateChecks(t);
         t.Check("PD4-S-E  the emit carries C1 and W1; C2 and W3 (Bethesda floor) are withheld",
                 string.Join(" ", emitted.Select(r => r.Member.ToString()).OrderBy(x => x)) == string.Join(" ", new[] { F.C1, F.W1 }.Select(k => k.ToString()).OrderBy(x => x)),

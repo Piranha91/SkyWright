@@ -144,7 +144,8 @@ public sealed class BosFeed
         rep.Direct = true;
         rep.Considered++;
         if (!BaseObjectSwaps.Swappable(r.RecordType)) { rep.NotSwappable++; return plain; }
-        if (r.Base is not { } recordBase) { rep.NoBase++; return plain; }
+        if (BosHook.Source(r) is not { } recordBase) { rep.NoBase++; return plain; }
+        plain = plain with { Base = recordBase };
         var res = BaseObjectSwaps.Resolve(Layer, Index, r.FormKey, r.RecordType, recordBase, cell, r.EncounterZone);
         if (!res.Swapped && res.Properties is null && !res.Random) return plain;
         if (res.Random) rep.Random++;
@@ -197,6 +198,19 @@ public sealed class BosFeed
 
 public static class BosHook
 {
+    // PHZD and PARW have their own NAME links. A swap changes the reference's metadata
+    // even if its 3D is unavailable. Never opt a trap into the ordinary RefBase mesh maps.
+    internal static bool IsTrap(string arm) => arm is "PlacedHazard" or "PlacedArrow";
+
+    internal static FormKey? Source(PlacedRef r) => Valid(IsTrap(r.RecordType) ? r.ArmBase : r.Base);
+
+    static FormKey? Valid(FormKey? key) => key is { IsNull: false } ? key : null;
+
+    internal static FormKey? Source(OverlapIndex idx, FormKey key) =>
+        IsTrap(idx.RefArm.GetValueOrDefault(key, ""))
+            ? Valid(idx.RefArmBase.GetValueOrDefault(key).Base)
+            : Valid(idx.RefBase.GetValueOrDefault(key));
+
     /// <summary>Read the discovered inis against the index the caller filled during ingest (OverlapIndex.Bos /
     /// DependencyIndex.Bos), after <paramref name="index"/>.SetLoadOrder.</summary>
     public static BosLayer Load(IReadOnlyList<(string Name, string Dir)> looseRoots, BosFormIndex index)
@@ -232,7 +246,7 @@ public static class BosHook
             if (win is not { } w || w.Deleted || idx.Deletions.AtWinner(key)) continue;
             rep.Considered++;
             if (!idx.RefArm.TryGetValue(key, out var arm) || !BaseObjectSwaps.Swappable(arm)) { rep.NotSwappable++; continue; }
-            if (!idx.RefBase.TryGetValue(key, out var recordBase)) { rep.NoBase++; continue; }
+            if (Source(idx, key) is not { } recordBase) { rep.NoBase++; continue; }
             if (!idx.RefCell.TryGetValue(key, out _)) { rep.NoCell++; continue; }
             idx.RefEncounterZone.TryGetValue(key, out var ez);
             var res = Step(idx.History, key, w, arm, recordBase, ez == default ? null : ez, idx.Bos, layer, bosPlugin, rep);
@@ -243,7 +257,7 @@ public static class BosHook
                 var (pos, rot, scale, disabled) = res.Apply(w.Pos, w.Rot, w.Scale, w.Disabled);
                 idx.NoteEffectivePose(key, new Snap(bosPlugin, pos, w.Cell, disabled, w.Deleted, w.Worldspace, rot, scale));
             }
-            if (res.Swapped)
+            if (res.Swapped && arm == "PlacedObject")
             {
                 idx.RecordBase[key] = recordBase;
                 idx.RefBase[key] = res.EffectiveBase;
@@ -280,9 +294,11 @@ public static class BosHook
             if (win is not { } w || w.Deleted || idx.Deletions.AtWinner(key)) continue;
             rep.Considered++;
             if (!idx.RefInfo.TryGetValue(key, out var info) || !BaseObjectSwaps.Swappable(info.Type)) { rep.NotSwappable++; continue; }
-            if (!idx.RefBase.TryGetValue(key, out var recordBase)) { rep.NoBase++; continue; }
+            var arm = info.Type;
+            var bases = IsTrap(arm) ? idx.BosArmBase : idx.RefBase;
+            if (!bases.TryGetValue(key, out var recordBase) || recordBase.IsNull) { rep.NoBase++; continue; }
             if (!idx.RefCell.TryGetValue(key, out _)) { rep.NoCell++; continue; }
-            var res = Step(idx.History, key, w, info.Type, recordBase, null, idx.Bos, layer, bosPlugin, rep);
+            var res = Step(idx.History, key, w, arm, recordBase, null, idx.Bos, layer, bosPlugin, rep);
             if (res is null) continue;
             if (res.Properties is { IsValid: true })
             {
@@ -290,7 +306,7 @@ public static class BosHook
                 idx.Enable.NoteBos(bosPlugin, key, disabled);
             }
             idx.BosSwaps[key] = res;
-            if (res.Swapped)
+            if (res.Swapped && arm == "PlacedObject")
             {
                 idx.RecordBase[key] = recordBase;
                 idx.RefBase[key] = res.EffectiveBase;

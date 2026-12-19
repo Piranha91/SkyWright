@@ -308,10 +308,12 @@ void Row(FormKey key, bool onlySwapped)
     for (int i = snaps.Count - 1; i >= 0; i--) if (snaps[i].Plugin != bosPlugin) { recordSnap = snaps[i]; break; }
     if (recordSnap is not { } w) { Console.WriteLine($"   {key}: only a BOS placement step in this order"); return; }
     idx.BosSwaps.TryGetValue(key, out var res);
-    var recordBase = idx.RecordBase.TryGetValue(key, out var rb) ? rb : idx.RefBase.GetValueOrDefault(key);
+    var recordBase = res?.RecordBase ?? BosHook.Source(idx, key) ?? FormKey.Null;
     if (onlySwapped && res is null) return;
     var arm = idx.RefArm.GetValueOrDefault(key, "?");
-    string status = res is null ? (BaseObjectSwaps.Swappable(arm) ? "unchanged" : $"not swappable ({arm})")
+    string status = !BaseObjectSwaps.Swappable(arm) ? $"not swappable ({arm})"
+                  : recordBase.IsNull ? "not assessed (missing base)"
+                  : res is null ? "unchanged"
                   : res.Swapped ? (res.Random ? "SWAPPED (random — first alternative shown)" : "SWAPPED")
                   : res.Random ? "MAY SWAP (record base is the first alternative)" : "properties only";
     var (pos, rot, scale, dis) = res?.Apply(w.Pos, w.Rot, w.Scale, w.Disabled) ?? (w.Pos, w.Rot, w.Scale, w.Disabled);

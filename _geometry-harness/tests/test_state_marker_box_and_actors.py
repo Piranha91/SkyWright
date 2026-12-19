@@ -10,7 +10,7 @@ primitive table naming the fixture's CollisionMarker-shaped base: solid with no 
 The table's identity:
     1734  the "changed references with a box" line's note names the table (its sha256) when one is given, and says no table
           was given otherwise.
-    1735  the emit's measurement policy carries the table: state-contact-route-v8|...|primitive-table=<sha12> or =none.
+    1735  the emit's measurement policy carries the table: state-contact-route-v10|...|primitive-table=<sha12> or =none.
     1736  conflictdiff refuses an emit measured with the table against one measured without it, both ways round.
 Collision-marker boxes (station Q measured Box primitives with no layer to stop the player):
     1737  the route row for the solid marker box says it is a collision marker's box and that NPC pathing is not measured.
@@ -55,7 +55,7 @@ PROBES = Path(os.environ.get("HC_SL_HARNESS") or buildlayout.root())
 FAILURES, PASSED = [], []
 
 ORDER = ["MxRoom.esm", "MxObjects.esp"]
-CELLS = ["RW", "RB", "RN", "RS", "AC", "AO", "AF", "AS", "AD", "AK", "AL", "AB"]   # StateLaneFixture.Cells
+CELLS = ["RW", "RB", "RN", "RS", "AC", "AO", "AF", "AS", "AD", "AK", "AL", "AB", "IT", "AO150", "AF64", "AH", "IS", "IU", "IX"]   # StateLaneFixture.Cells
 EXTERIOR = ["EN", "EO"]   # StateLaneFixture.ExteriorCases
 COLLISION_BOX = "000804:MxRoom.esm"                                            # StateLaneFixture.CollisionBox
 TABLE = [{"kind": "base", "value": COLLISION_BOX, "layer": "none", "verdict": "solid", "stops": ["player", "items"], "evidence": "fixture"},
@@ -138,7 +138,7 @@ class Lab:
             go("tab-" + c, "--state", f"MxSw{c}", "--primitive-solidity", self.table)
         for c in EXTERIOR:
             go("tab-" + c, "--state", f"MxSw{c}", "--primitive-solidity", self.table)
-        for c in ("RB", "AC"):
+        for c in ("RB", "AC", "IT"):
             go("none-" + c, "--state", f"MxSw{c}")
         go("off-AC", "--state", "MxSwAC", "--primitive-solidity", self.table, "--route", "off")
         states = [x for c in CELLS for x in ("--state", f"MxSw{c}")]
@@ -182,8 +182,8 @@ def main() -> int:
         def c1735():
             # Rejects: a policy that does not change with the table, so emits measured differently compare silently.
             a, b = str(L.doc("tab-RB").get("MeasurementPolicy")), str(L.doc("none-RB").get("MeasurementPolicy"))
-            assert a.startswith("state-contact-route-v8|") and a.endswith(f"|primitive-table={L.table_sha12}"), a
-            assert b.startswith("state-contact-route-v8|") and b.endswith("|primitive-table=none"), b
+            assert a.startswith("state-contact-route-v10|") and a.endswith(f"|primitive-table={L.table_sha12}"), a
+            assert b.startswith("state-contact-route-v10|") and b.endswith("|primitive-table=none"), b
 
         def c1736():
             # Rejects: a with-table emit diffed against a without-table one, crediting the marker rows as created or repaired.
@@ -216,6 +216,43 @@ def main() -> int:
             # Rejects: a box given to a marker the table calls not solid, does not measure (a Sphere), or with no table at all.
             bad = {k: show(naming(L.doc(k), c)) for k, c in (("tab-RN", "RN"), ("tab-RS", "RS"), ("none-RB", "RB")) if naming(L.doc(k), c)}
             assert not bad, f"rows name markers that have no measured body: {bad}"
+
+        def item_support():
+            rows = [r for r in naming(L.doc("tab-IT"), "IT") if r["Kind"].startswith("STATE-CONTACT@")]
+            assert len(rows) == 1 and "invisible collision box" in rows[0]["Summary"], show(rows)
+            # SwitchWords interprets a generic departing host as penetration. Keep this new summary self-contained.
+            assert rows[0]["Summary"].startswith("If MxSwIT ") and "00080D:MxRoom.esm" in rows[0]["Summary"]
+            assert "no other measured contact" in rows[0]["Summary"] and "inside" not in rows[0]["Summary"]
+            assert "movement was not tested" in rows[0]["Summary"] and "cell load" not in rows[0]["Summary"], show(rows)
+            assert "nearest 128" not in str(rows[0]), "the search limit is not a measured nearest surface"
+            raw = L.rows_json("tab-IT")
+            contact, = [r for r in raw["rows"] if r["kind"] == "Contact"]
+            assert contact["primitiveBox"] and contact["distance"] is None and contact["penetration"] is None, contact
+            assert "00080d:mxroom.esm" in keys(rows[0])
+            assert "Attachments and NPC movement were not tested" in cov(L.doc("tab-IT"), BOX_LINE)["Note"]
+            assert not naming(L.doc("none-IT"), "IT")
+            assert cov(L.doc("none-IT"), BOX_LINE)["Unjudgeable"]["MarkerPrimitive"] == 1
+
+        def possible_replacement(cell):
+            # The scaled marker never changes. Its absence from the changed-marker tally is no clearance.
+            doc = L.doc("tab-" + cell)
+            assert not naming(doc, cell), show(naming(doc, cell))
+            assert cov(doc, "contact pairs")["Unjudgeable"]["Unmeasured"] == 1
+            raw = L.rows_json("tab-" + cell)
+            assert raw["tally"]["ContactUnmeasured"] == 1
+            gap, = raw["unmeasuredSupports"]
+            assert gap["state"] == "MxSw" + cell and gap["host"].lower() == member(cell), gap
+            assert gap["item"] == f"{0x8B0 + CELLS.index(cell):06X}:MxRoom.esm", gap
+            assert gap["candidate"] == f"{0x8D0 + CELLS.index(cell):06X}:MxRoom.esm" and "scale" in gap["reason"], gap
+
+        def shelf():
+            row, = naming(L.doc("tab-IS"), "IS")
+            contact, = [r for r in L.rows_json("tab-IS")["rows"] if r["kind"] == "Contact"]
+            for text in (row["Summary"], contact["Why"]):
+                assert "Item movement was not tested" in text and "no other measured contact" in text, text
+                assert not any(x in text for x in ("cell load", "drops", "shoves", "invisible", "inside", "128u")), text
+            assert row["Summary"].startswith("If MxSwIS ") and "0008C0:MxRoom.esm" in row["Summary"]
+            assert not contact["primitiveBox"] and contact["distance"] is None and contact["penetration"] is None
 
         def actor(key):
             c = cov(L.doc(key), ACTOR_LINE)
@@ -257,11 +294,18 @@ def main() -> int:
                          ("1737 the marker-box row says what it is and what is not measured", c1737),
                          ("1738 a solid marker box across a corridor reads as the barrier does", c1738),
                          ("1739 guard: no box for markers without a measured body", c1739),
+                         ("item loses one measured support, an unknown box stays unjudged", item_support),
+                         ("unknown replacement under item when mesh leaves", lambda: possible_replacement("IU")),
+                         ("unknown replacement under item when box leaves", lambda: possible_replacement("IX")),
+                         ("mesh support loss describes contact without predicting movement", shelf),
                          ("1741 an actor that leaves is set aside", lambda: one("tab-AD", "ActorDeparts", "aside")),
                          ("1742 a clear arrival is judged from placement, and says so", c1742),
                          ("1743 an arrival off the navmesh is unjudged by name", lambda: one("tab-AO", "ActorOffNavmesh", "unj")),
                          ("1744 a floating arrival is unjudged by name", lambda: (one("tab-AF", "ActorFloating", "unj"), one("tab-AB", "ActorBuried", "unj"))),
                          ("1745 an arrival inside a solid is unjudged by name", lambda: one("tab-AS", "ActorInSolid", "unj")),
+                         ("150 units beyond the mesh with floor below", lambda: one("tab-AO150", "ActorOffNavmesh", "unj")),
+                         ("64 units above the floor", lambda: one("tab-AF64", "ActorFloating", "unj")),
+                         ("half inside a wall", lambda: one("tab-AH", "ActorInSolid", "unj")),
                          ("1746 a creature, a leveled actor and the route off are unmeasured", c1746),
                          ("1747 guard: no row names an actor", c1747),
                          ("1748 an exterior arrival over the neighbouring cell's navmesh is judged", c1748),

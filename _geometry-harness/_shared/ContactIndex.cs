@@ -1055,6 +1055,13 @@ public sealed class ContactIndex
         return DetectorModel.ClassifyMotion(t == "?" ? null : t, g?.SolidBodies);
     }
 
+    // Station Q dropped items. A dynamic MoveableStatic, render fallback or wall hanging is outside that test.
+    public bool IsCollisionItem(FormKey basis) =>
+        DetectorModel.ClassifyMotion(BaseInfoOf(basis).Type, null) == DependentMotion.Movable && Summary(basis)?.DepSrc == 'c';
+
+    /// <summary>One marker at its winning pose. The reference owns its XPRM, never the base or its mesh cache.</summary>
+    public sealed record ItemSupportBox(FormKey Reference, FormKey Base, Snap Pose, Aabb Model);
+
     public static OverlapScale ScaleOf(Aabb world) =>
         DetectorModel.ClassifyOverlapScale(MathF.Max(world.Max.X - world.Min.X, MathF.Max(world.Max.Y - world.Min.Y, world.Max.Z - world.Min.Z)));
 
@@ -1552,7 +1559,7 @@ public sealed class ContactIndex
                                    BoxHash<FormKey> hash, Func<FormKey, (Snap Snap, int SnapIndex)?> placementOf, Func<FormKey, int, FormKey> baseOf,
                                    out int neighboursTested, Func<FormKey, float>? preexistingDepth = null,
                                    Func<FormKey, DirectionalCoverageResult, CoverageInputs, AuthoredCoverageReading>? authoredCoverage = null,
-                                   bool coverageMaySelect = true)
+                                   bool coverageMaySelect = true, IReadOnlyDictionary<FormKey, ItemSupportBox>? supports = null)
     {
         var tm = ActiveTimer;
         var e = tm is null ? null : _thread.Value!.JudgeDepth > 0 ? tm.BestInJudge : tm.Best;
@@ -1581,6 +1588,22 @@ public sealed class ContactIndex
             if (npq is not { } np) { if (e is not null) e.PlacementNulls++; continue; }
             var nBase = baseOf(nKey, np.Snap.Plugin);
             if (e is not null) e.Lap(ref e.BaseOfTicks);
+            if (supports is not null && supports.TryGetValue(nKey, out var box))
+            {
+                // Allow replacement support only. Side contacts and penetration cannot establish a new role.
+                var support = PairContact(depKey, depSnapIndex, depBase, depSnap, nKey, np.SnapIndex, nBase, np.Snap, support: box);
+                if (support is null) continue;
+                neighboursTested++;
+                var hit = support.Contact;
+                if (!(hit.NormalUp >= SupportCos && hit.FacingDistance <= Epsilon && hit.EffectivePenetration <= Epsilon)) continue;
+                if (hit.Distance < bestRaw) { bestRaw = hit.Distance; rawAgainst = nKey; }
+                if (best is null || Better(hit.EffectivePenetration, hit.FacingDistance, bestRank, best.Contact.FacingDistance, Epsilon))
+                {
+                    best = support;
+                    bestRank = hit.EffectivePenetration;
+                }
+                continue;
+            }
             if (ReadRadius && SpatialOverlap.BoxDistance(depBox, nBox) > BoxBand + depPad + HostPadW(nBase, np.Snap)) { if (e is not null) { e.Lap(ref e.OtherTicks); e.RadiusRejects++; } continue; }
             if (e is not null) e.Lap(ref e.OtherTicks);
             var grid = HostGrid(nKey, np.SnapIndex, nBase, np.Snap);
@@ -1720,8 +1743,20 @@ public sealed class ContactIndex
     /// the surface under test (labelled 'r' on the row) — for the overlap ranker, which asks whether two surfaces meet,
     /// never for the rule, where a host must be able to hold something.</summary>
     public ArmContact? PairContact(FormKey depKey, int depSnapIndex, FormKey depBase, Snap depSnap,
-                                   FormKey hostKey, int hostSnapIndex, FormKey hostBase, Snap hostSnap, bool anySurface = false)
+                                   FormKey hostKey, int hostSnapIndex, FormKey hostBase, Snap hostSnap, bool anySurface = false,
+                                   ItemSupportBox? support = null)
     {
+        if (support is not null)
+        {
+            if (support.Reference != hostKey || support.Base != hostBase || support.Pose != hostSnap ||
+                !IsCollisionItem(depBase) || DepSoup(depKey, depSnapIndex, depBase, depSnap) is not { } item) return null;
+            // Keep these twelve triangles out of the mesh grids and pair memo, even for a shared base.
+            var world = SpatialOverlap.TransformSoup(BoxSoup(support.Model), hostSnap.Pos, hostSnap.Rot, hostSnap.Scale);
+            var surface = TriangleGrid.BuildAdaptive(world, targetBucketApproxBytes: GridBucketTarget);
+            var hit = SpatialOverlap.Contact(item, surface, Reach, NearBand);
+            float span = hit.Normal.LengthSquared() > 1e-12f ? surface.ExtentAlong(Vector3.Normalize(hit.Normal)) : float.NaN;
+            return new ArmContact(hit, hostKey, 'c', 'c', span, RawDistance: hit.Distance, RawAgainst: hostKey) { CoreGap = hit.FacingDistance };
+        }
         var tm = ActiveTimer;
         var e = tm is null ? null : _thread.Value!.JudgeDepth > 0 ? tm.PairInJudge : tm.Pair;
         long wall0 = 0;

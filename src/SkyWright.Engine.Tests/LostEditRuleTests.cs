@@ -10,6 +10,29 @@ namespace SkyWright.Engine.Tests;
 [Trait("tier", "unit")]
 public sealed class LostEditRuleTests
 {
+    [Theory]
+    [InlineData("Npc", "PlayerSkills.Unused", false)]
+    [InlineData("Npc", "PlayerSkills.Unused2", false)]
+    [InlineData("Npc", "PlayerSkills.Unused3", true)]
+    [InlineData("Npc", "Other.Unused", true)]
+    [InlineData("Npc", "PlayerSkills.GearedUpWeapons", true)]
+    [InlineData("Npc", "PlayerSkills.FarAwayModelDistance", true)]
+    [InlineData("Npc", "PlayerSkills.SkillOffsets", true)]
+    [InlineData("Npc", "PlayerSkills.SkillValues", true)]
+    [InlineData("Npc", "PlayerSkills.Stamina", true)]
+    [InlineData("Npc", "PlayerSkills.Magicka", true)]
+    [InlineData("Npc", "PlayerSkills.Health", true)]
+    [InlineData("Other", "PlayerSkills.Unused", true)]
+    [InlineData("PlacedNpc", "SkyrimMajorRecordFlags", true)]
+    public void Only_known_Npc_padding_leaves_are_set_aside(string type, string path, bool keep)
+    {
+        var r = LostEditRule.Judge(type, [$"{path}=0 (Base.esm 1)"], [$"{path}=0 (B.esp 1)"],
+            ["Base.esm", "A.esp", "B.esp"], RecordFieldScope.Shipped);
+        Assert.Equal(keep ? 1 : 0, r.FieldsJudged);
+        Assert.Equal(keep ? new[] { path } : [], r.Lost.SelectMany(f => f.Paths));
+        Assert.Empty(r.NotJudged);
+    }
+
     [Fact]
     public void Direct_master_and_winner_pairs_keep_the_original_path_and_precision()
     {
