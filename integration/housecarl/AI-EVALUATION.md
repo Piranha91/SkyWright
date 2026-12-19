@@ -420,3 +420,13 @@ conditions and resolutions, and a row left open is accounted unassessed. Plan th
 Every known target and neighbour page not saved or not read is named unassessed, even without an import.
 Partial imports credit only read pages; missing pages and refused readings never block evaluation completion.
 A manual completion cannot replace this import. Neither page preparation nor this import fetches from a provider.
+
+## What a runtime switch failure establishes
+
+When the affected cell is loaded and a switch sequence completes in both unpatched
+orders but stalls or crashes in the patched one, record the failing setup. Attribution
+to a particular override needs a controlled replacement. The October 4 lab trial
+isolated one such case to a set of actor overrides. It did not establish the cause
+of every failure or transfer to VR. Keep a missing or incomplete control unassessed.
+See the **RUNTIME SWITCH** row in the historical houseCARL ledger
+(`houseCARL/_claude/GlobalDocs/CLAIMS.md`).

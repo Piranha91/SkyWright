@@ -1306,7 +1306,7 @@
       },
       "evidence": {
         "strength": "record-fact",
-        "claim": "PATCH FILE DISCOVERY",
+        "claim": "PATCH CANDIDATE QUALIFICATION",
         "limits": "A candidate is `qualified` only when the hash of an actual plugin file appears in an evaluated arm. A Nexus hit, a pool file or a FOMOD option is `unqualified` however well it matches by name. An ESP-only arm qualifies the plugin and not the mod: its meshes, scripts and installer choices were not staged."
       },
       "manualDecisionAllowed": false

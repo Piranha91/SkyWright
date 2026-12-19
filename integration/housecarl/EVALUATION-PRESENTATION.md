@@ -792,3 +792,14 @@ directory as given, and the report prints plugin names and form keys only as the
   carry it, and no reader presents such a result as measured for this setup.
 - The compiler reads the emits' `Conflicts[].Necessary[]` rows; a probe output of another shape is presented
   as a count with its receipt, never as invented rows.
+
+## Limits of an exterior camera
+
+An eye-level station uses walkable navmesh on its own level and an eye 120 units
+above it. Check the first surface below the eye. The placement queries can ignore
+an effect shape while retaining the lit body of a mixed mesh. That says nothing
+about an effect’s collision or whether terrain without navmesh can support an actor.
+In the White River Watch trial, none of eight requests converted to eye-level.
+The bearings that showed both objects had no suitable navmesh. Keep a missing
+station distinct from a measured clear view. See the **CAPTURE CAMERA PLACEMENT, outdoors and through effects**
+row in the historical houseCARL ledger (`houseCARL/_claude/GlobalDocs/CLAIMS.md`).
