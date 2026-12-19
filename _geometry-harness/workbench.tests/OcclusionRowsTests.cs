@@ -139,6 +139,58 @@ public sealed class OcclusionRowsTests
     }
 
     [Fact]
+    public void A_possible_view_says_what_was_measured_and_how_to_check_it()
+    {
+        using var f = new Fixture(); f.Bundle();
+        var bundle = BundleConflicts.Read(f.Root, "candidate-01", f.Verify, "fixture verified");
+        var row = Assert.Single(bundle.Rows);
+        Assert.Contains("1 pixel", row.Summary);
+        Assert.Contains("same viewpoint", row.Summary);
+        Assert.Contains("without the plane", row.Summary);
+        Assert.Contains("Coverage is incomplete", CheckStatusWords.Short(Assert.Single(bundle.Checks)));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, false, "No possible disappearance in the assessed views")]
+    [InlineData(1, 0, 0, false, "Coverage is incomplete")]
+    [InlineData(0, 1, 0, false, "Coverage is incomplete")]
+    [InlineData(0, 0, 1, false, "Coverage is incomplete")]
+    [InlineData(0, 0, 0, true, "Coverage is incomplete")]
+    public void A_finished_search_distinguishes_assessed_views_from_gaps(int pairs, int records, int dependencies, bool refused, string expected)
+    {
+        using var f = new Fixture();
+        f.Report = f.Report with { SearchFinished = true, Stop = "finite search completed", Witnesses = [],
+            Coverage = new(true, 2, 2, pairs, 0, true, 1, 0, 1, records, dependencies),
+            UnassessedViews = refused ? [new("view-1", "missing blocker mesh")] : [] };
+        f.Write(); f.Bundle();
+        var bundle = BundleConflicts.Read(f.Root, "candidate-01", f.Verify, "fixture verified");
+        Assert.Empty(bundle.Rows); Assert.False(bundle.OcclusionPending);
+        var check = Assert.Single(bundle.Checks);
+        foreach (var line in new[] { CheckStatusWords.Short(check), CheckStatusWords.Rows(check) })
+        {
+            Assert.Contains(expected, line);
+            Assert.Contains(refused ? "0 assessed" : "1 assessed", line);
+            Assert.DoesNotContain("Finished checking the selected views", line);
+            if (refused) Assert.Contains("missing blocker mesh", line);
+            if (pairs + records + dependencies > 0 || refused)
+                Assert.DoesNotContain("No possible disappearance in the assessed views", line);
+        }
+    }
+
+    [Fact]
+    public void Finished_without_a_render_does_not_claim_a_clear_view()
+    {
+        using var f = new Fixture();
+        f.Report = f.Report with { SearchFinished = true, Stop = "finite search completed", Witnesses = [],
+            UnassessedViews = [], Coverage = new(true, 1, 1, 0, 0, true, 0, 0, 0, 0, 0) };
+        f.Write();
+        var (_, lines, pending) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.False(pending);
+        Assert.Contains(lines, x => x.Contains("No view required a pixel check"));
+        Assert.DoesNotContain(lines, x => x.Contains("No possible disappearance in the assessed views"));
+    }
+
+    [Fact]
     public void Finite_completion_keeps_the_held_limit()
     {
         using var f = new Fixture(); f.Report = f.Report with { SearchFinished = true, Stop = "finite search completed", Coverage = new(true, 10, 10, 1, 0, true, 2, 0, 2, 2, 1) }; f.Write();

@@ -26,17 +26,29 @@ internal static class OcclusionRows
     {
         var report = OcclusionCheckReport.Read(path);
         var c = report.Coverage;
+        // Geometry refusals never reached the renderer. Only a failed measurement is
+        // included in the returned view count, and neither kind is a negative finding.
+        int refused = report.UnassessedViews.Count(v => v.Phase == "measurement");
+        int assessed = c.MeasuredViews - refused;
+        bool gaps = !report.SearchFinished || c.UnassessedPairs > 0 || c.UnknownRecords > 0
+            || c.MissingDependencies > 0 || report.UnassessedViews.Count > 0;
+        string result = report.Witnesses.Count > 0
+            ? $"Possible cases of objects disappearing: {report.Witnesses.Count}. Verify in game."
+            : report.NowhereToLook ? "No outdoor area to check."
+            : gaps ? "No possible disappearance recorded."
+            : assessed == 0 ? "No view required a pixel check."
+            : "No possible disappearance in the assessed views.";
         var lines = new List<string>
         {
-            $"Experimental visibility check · Possible cases of objects disappearing: {report.Witnesses.Count}. Verify in game.",
-            report.SearchFinished ? "Finished checking the selected views. Other viewpoints may still show problems."
+            "Experimental visibility check · " + result + (gaps && !report.NowhereToLook ? " Coverage is incomplete." : ""),
+            report.SearchFinished ? "The search has no more viewpoints to try. Other viewpoints may still show problems."
                 : SearchLeft(report.Stop, report.Checkpoint is not null),
             !c.RecordInventoryKnown ? "The check could not count the plane and object pairs. It may have missed visibility issues."
                 : c.PotentialPairs is { } total
                     ? $"Plane and object pairs: {c.CompletedPairs} of {total} visited, {c.UnassessedPairs} unassessed, {c.NotAttempted} not attempted"
                     // The records were read but the stop came while the search was still listing its pairs.
                     : "Pairs: the search stopped while it was still listing which plane and object pairs to look at, so no pair has been looked at yet",
-            $"Views: {c.MeasuredViews} returned, {c.PendingViews} pending, {report.UnassessedViews.Count} unassessed",
+            $"Views: {assessed} assessed, {c.PendingViews} pending, {report.UnassessedViews.Count} unassessed",
             $"Unread records: {c.UnknownRecords}; missing dependencies: {c.MissingDependencies}",
             report.ScopePolicy.StartsWith("selected-plugin-and-holder-worlds/1;", StringComparison.Ordinal)
                 ? "The search covers outdoor areas and changes to placed objects. Base-record edits and loose meshes alone can be missed."
@@ -48,7 +60,9 @@ internal static class OcclusionRows
         var rows = report.Witnesses.Select(w => new ConflictRow(
             "occlusion:" + JsonSerializer.Serialize(new[] { w.ViewId, w.Plane, w.Content }), CheckId, "OCCLUSION-POSSIBLE",
             w.PlaneMod, w.ContentMod,
-            $"{w.PlaneMod}'s occlusion plane {w.Plane} may hide {w.ContentMod}'s object {w.Content} from this viewpoint. Check in game.",
+            $"{w.PlaneMod}'s occlusion plane {w.Plane} may hide {w.ContentMod}'s object {w.Content} from this viewpoint. "
+            + $"The search counted {w.InBandPixels:N0} pixel{(w.InBandPixels == 1 ? "" : "s")} across the affected shapes in the measured part of the image. "
+            + "Check in game from the same viewpoint with and without the plane.",
             w.Content, w.Plane, null, w.Cell, null, null, null, null, strength, null) { Occlusion = w }).ToList();
         return (rows, lines, !report.SearchFinished && !report.NowhereToLook, report.NowhereToLook);
     }

@@ -105,6 +105,19 @@ internal static partial class SelfTestOcclusion
             return PyValue.Truthy(v.Get("accepted")) && Ev.Eq(pairs.Get("Judged"), 2L) && Ev.Eq(unknown.Get("unassessed pairs"), 1L)
                 && Ev.Eq(unknown.Get("not attempted pairs"), 7L) ? null : PyJson.Dumps(pairs);
         });
+        Case("occlusion: finishing the available pairs retains unread input counts", () =>
+        {
+            using var f = new Fixture();
+            f.Report = f.Report with { SearchFinished = true, Stop = OcclusionCheckReport.FinishedWithUnknownInventory,
+                Coverage = new(true, 3, 3, 0, 0, true, 1, 0, 1, 2, 1) };
+            f.Write();
+            var v = f.Validate(0);
+            var pairs = PyValue.Dict(Ev.Items(v.Get("coverage")).First());
+            var gaps = Ev.OrEmpty(pairs.Get("Unjudgeable"));
+            return PyValue.Truthy(v.Get("accepted")) && Ev.Eq(pairs.Get("Judged"), 3L)
+                && Ev.Eq(gaps.Get("unread records"), 2L) && Ev.Eq(gaps.Get("missing dependencies"), 1L)
+                ? null : PyJson.Dumps(pairs);
+        });
         Case("occlusion: zero exit cannot conceal a partial search", () =>
         { using var f = new Fixture(); return PyValue.Truthy(f.Validate(0).Get("accepted")) ? "accepted partial as zero exit" : null; });
         Case("occlusion: finite completion still has no clean-world credit", () =>

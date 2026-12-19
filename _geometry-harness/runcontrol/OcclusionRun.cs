@@ -21,7 +21,11 @@ internal static class OcclusionRun
     internal static List<object?> Coverage(OcclusionCheckReport report)
     {
         var c = report.Coverage;
+        // An exhausted worklist can omit subjects whose records or dependencies were unreadable.
+        // Keep those reasons separate from the number of pairs actually visited.
         var unknown = new PyDict { ["unassessed pairs"] = c.UnassessedPairs };
+        if (c.UnknownRecords > 0) unknown["unread records"] = (long)c.UnknownRecords;
+        if (c.MissingDependencies > 0) unknown["missing dependencies"] = (long)c.MissingDependencies;
         if (c.NotAttempted is { } n) unknown["not attempted pairs"] = n;
         else unknown["unknown inventory"] = 1L;
         return [new PyDict

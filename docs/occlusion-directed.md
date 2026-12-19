@@ -1,5 +1,47 @@
 # Directed occlusion search
 
+## Reading a selected-mod search
+
+**Try search** runs the experimental exterior check separately from **Run all**.
+Use the result to choose a place to inspect. The check cannot confirm that
+something disappeared in Skyrim.
+
+* A possible disappearance names the plane and the object. Open the row to
+  preview its saved viewpoint. The pixel count sums the visible pixels of
+  predicted hidden shapes in rows 262 through 937 of the 1200-square image.
+  Overlapping shapes can count the same pixel twice. This is neither a
+  percentage of the screen nor an in-game measurement.
+* With complete input and no witness, a negative result covers the assessed
+  views only. Geometry can also rule out every candidate before a pixel check.
+  In that case there are no measured views. A selection with no outdoor
+  placements has nowhere to search.
+* Coverage can be incomplete even after the search runs out of work. A
+  returned view with an unreadable blocker was never assessed. A failure to
+  find a standing place happens before rendering. Neither counts as an
+  assessed view. Unread records and missing dependencies can also leave
+  objects off the worklist. New receipts carry these gaps even when all
+  known pairs were visited. Earlier receipts may lack these counts. Check
+  the original search result for its input counts.
+* Continue advances unfinished work. If the list is exhausted and inputs
+  were missing, restore them and start a new search. A completed search
+  cannot rule out a problem at an untested viewpoint.
+
+### Checking a proposed fix
+
+For example, if a wall moved and the old plane now crosses a doorway, keep
+the wall and the visible object fixed. Record the observer cell, eye, aim
+and field of view from the evidence. Compare the same view in the same
+load order with just that plane disabled in a disposable test patch.
+Check that the object is actually visible with the plane off. If a wall
+still hides it, that view cannot demonstrate a benefit. If disabling the
+plane restores the object, try aligning the plane with the new wall in a
+separate patch and repeat the comparison from both sides. Recheck nearby
+views and the unpatched control. Keep the edit separate until verified.
+The witness preview is read-only. The search does not write a fix, prove
+a performance benefit or mark a repair as resolved.
+
+## Search inputs and scope
+
 `occlprobe --directed REQUEST.json --occlusion-rule RULE.json --out RESULT.json`
 investigates a finite exterior scope using the existing attribution and station
 proof owners. `--measure-directed` adds exact-camera rendering of proven
