@@ -60,20 +60,24 @@ def geo_doc(check_id, rows, measured=MEASURED, reversed_=REVERSED, shas=None, dr
             "rows": rows, "derivedFrom": [{"path": f"sweep/{PROBE_OF[check_id]}/baseline.json", "sha256": "1" * 64}]}
 
 
-def compile_geo(docs, want_index=False):
+def compile_geo(docs, want_index=False, patched=False):
     """The real compiler and templates on a two-mod bundle carrying one order-geometry enrichment per doc."""
     arms = [TP.arm("baseline", MEASURED, kind="baseline")]
     results = {(CONTACT, "baseline"): [], (NAVOWN, "baseline"): []}
+    patches = [TP.PATCH] if patched else []
+    if patched:
+        arms.append(TP.arm("patched", MEASURED + patches))
+        results.update({(CONTACT, "patched"): [], (NAVOWN, "patched"): []})
     pr = json.loads(TP.PRIORITIES.read_text(encoding="utf-8"))
     conc, page = pr.get("concise") or {}, pr.get("page") or {}
     settings = {"mode": "concise", "layout": conc.get("layout", "normal"), "maxPages": conc.get("maxPages", 8),
                 "page": {"size": page.get("size", "A4"), "marginMm": page.get("marginMm", 16),
                          "baseFontPt": page.get("baseFontPt", 10.5)},
-                "declaredPatches": [], "rowsPerGroup": conc.get("rowsPerGroup", 3),
+                "declaredPatches": patches, "rowsPerGroup": conc.get("rowsPerGroup", 3),
                 "figuresPerFinding": conc.get("figuresPerFinding", 1),
                 "reel": {k: (pr.get("reel") or {}).get(k) for k in ("maxSeconds", "fps", "width", "height")}}
     with tempfile.TemporaryDirectory() as td:
-        bdir = TP.make_bundle(Path(td) / "bundle", arms, results, [MOD_A, MOD_B])
+        bdir = TP.make_bundle(Path(td) / "bundle", arms, results, [MOD_A, MOD_B], patches=patches)
         man = json.loads((bdir / "manifest.json").read_text(encoding="utf-8"))
         for n, doc in enumerate(docs):
             rel = f"enrichment/order-geometry/{doc['checkId']}.json"
@@ -105,6 +109,17 @@ def refusal(docs):
     except R.InputRefused as ex:
         return str(ex)
     return ""
+
+
+def order_page(patched, states=(("Holds", "Gone"), ("Gone", "Holds"))):
+    import readerdoc as RD
+    rows = [geo_row(f"000A0{i}:{BASE}", m, r, label=label)
+            for i, ((m, r), label) in enumerate(zip(states, ("Bench", "Barrel")), 1)]
+    plan, md, html, index = compile_geo([geo_doc(CONTACT, rows, shas={DRIFT: "9" * 64}, drifted=[DRIFT])],
+                                        want_index=True, patched=patched)
+    page = RD.build(plan, TP.priorities()["readerDoc"], {MOD_A: "Mod A", MOD_B: "Mod B"},
+                    None, None, None, "evidence-index.html")[0]
+    return plan, md, html, index, page
 
 
 def main() -> int:
@@ -225,7 +240,57 @@ def main() -> int:
         want = {k1: ("Holds", "Gone"), k2: ("Holds", "Holds"), k3: ("Gone", "Holds"), k4: ("Unmeasured", "Holds")}
         return got == want, f"got {got}"
 
-    for name, fn in [("order-geometry/unreadable-plain-header", unreadable_plain_header),
+    def both_directions(patched):
+        plan, md, html, index, page = order_page(patched)
+        lines, fact = geo_lines(plan), geo_fact(plan)
+        qualifier = "with the patch disabled"
+        ok = ([x["direction"] for x in lines] == ["measured", "reversed"]
+              and fact["measuredOnly"] == fact["reversedOnly"] == 1 and fact["unjudged"] == 0
+              and (qualifier in fact["sentence"].lower()) == patched
+              and (qualifier in page.lower()) == patched and DRIFT in md and DRIFT in html
+              and fact["armId"] == "baseline" and fact["patchDisabled"] == patched
+              and "1 pair of objects out of contact" in page and "Curios" in page)
+        for line, (first, second) in zip(lines, (("Mod A", "Mod B"), ("Mod B", "Mod A"))):
+            expected = f"{first} loaded before {second}"
+            ok &= (line["rows"] == 1 and line["path"] in index and line["text"] in md and line["text"] in html
+                   and (qualifier in line["text"].lower()) == patched and expected in page)
+        return ok, f"{[x['text'] for x in lines]} / {fact['sentence']}"
+
+    def clear():
+        plan, md, html, _, page = order_page(True, [("Holds", "Holds")])
+        ok = (not geo_lines(plan) and geo_fact(plan)["unjudged"] == 0
+              and "None of the measured problems changed" in page
+              and all("No measured problem differed" in x and "with the patch disabled" in x for x in (md, html)))
+        return ok, geo_fact(plan)["sentence"]
+
+    def incomplete():
+        plan, md, html, _, page = order_page(True, [("Holds", "Unmeasured")])
+        ok = (not geo_lines(plan) and geo_fact(plan)["unjudged"] == 1 and
+              all("could not be judged" in text and "No measured problem differed" not in text
+                  and "None of the measured problems changed" not in text
+                  for text in (md, html, page)))
+        return ok, geo_fact(plan)["sentence"]
+
+    def reader_parties_and_gaps():
+        import readerdoc as RD
+        plan, _, _ = compile_geo([geo_doc(CONTACT, [
+            geo_row(f"000A01:{BASE}", "Holds", "Gone", a=MOD_A, b=OTHER)])], patched=True)
+        TP.reader(plan)["coverage"] = {"lines": [{"subject": "Missing meshes and textures"},
+                                                 {"subject": "AI reading of requirements"}]}
+        rd = TP.priorities()["readerDoc"]
+        page = RD.build(plan, rd, {MOD_A: "Town", MOD_B: "Market", OTHER: "Community Fixes"},
+                        None, None, None, "evidence-index.html")[0]
+        ok = ("between Town and Community Fixes only when Town loaded before Market" in page
+              and "missing meshes and textures" in page
+              and ". missing" not in page and "AI reading" in page)
+        return ok, page
+
+    for name, fn in [("order-geometry/reader-parties-and-gaps", reader_parties_and_gaps),
+                     ("order-geometry/patched-both-directions", lambda: both_directions(True)),
+                     ("order-geometry/unpatched-both-directions", lambda: both_directions(False)),
+                     ("order-geometry/patched-unmeasured", incomplete),
+                     ("order-geometry/patched-clear", clear),
+                     ("order-geometry/unreadable-plain-header", unreadable_plain_header),
                      ("order-geometry/C1770-holds-in-measured-order-only", c1770_holds_measured_only),
                      ("order-geometry/C1771-holds-in-reversed-order-only", c1771_holds_reversed_only),
                      ("order-geometry/C1772-holds-in-both-no-line", c1772_both_orders_no_line),

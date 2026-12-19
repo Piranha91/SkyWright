@@ -120,6 +120,10 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
         else:
             disp[m], mod_sources[m] = re.sub(r"\.(esp|esm|esl)$", "", m, flags=re.I), "plugin-name"
     mod_a, mod_b = disp[mods[0]], disp[mods[1]]
+    def ordinary(name):
+        return (disp.get(name) or mod_names.get(name) or (p_mods.get(name) or {}).get("name")
+                or re.sub(r"\.(esp|esm|esl)$", "", name, flags=re.I))
+
     has_patch = val.get("status") == "compared"
     if has_patch and not isinstance(val.get("byItem"), list):
         raise Refused("the plan predates per-item patch counts (validation.byItem); recompile it with evalreport plan")
@@ -200,16 +204,18 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
     title = bind(rd["title"] if has_patch else rd["titleNoPatch"], modA=mod_a, modB=mod_b)
     h = rd["headings"]
     md = [f"# {title}", ""]
+    geo_ = (pred.get("loadOrder") or {}).get("geometry")
+    order_risks = pred.get("orderGeometryLines") or []
     # the short answer
     if d_both:
         summary = join_words([d["phrase"] for d in d_both])
         opening = bind(rd["opening"] if has_patch else rd["openingNoPatch"], modA=mod_a, modB=mod_b, summary=summary)
         places = join_words(list(dict.fromkeys(p for d in d_both for p in d["perPlace"])))
         answer = [opening] + ([bind(rd["where"], places=places)] if places else [])
-    elif uncertain:
+    elif uncertain and not order_risks:
         answer = [rd["openingUncertain"]]
     else:
-        answer = [bind(rd["openingNone"], modA=mod_a, modB=mod_b)]
+        answer = [bind(rd["openingOrder" if order_risks else "openingNone"], modA=mod_a, modB=mod_b)]
     ins = rd["install"]
     if not has_patch:
         install = ins["noPatch"]
@@ -226,6 +232,8 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
         left = sum(by[i]["open"] + by[i]["notMeasured"] + by[i].get("cannotTell", 0) for i, _ in fixable)
         if fixable and hits == total and left == 0:
             install = ins["allTogether" if uncertain else "all"]
+        elif not fixable and order_risks and (geo_ or {}).get("patchDisabled"):
+            install = rd["order"]["patchUnknown"]
         elif not fixable and uncertain:
             install = ins["unknown"]
         elif not fixable:
@@ -257,7 +265,7 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
             oth = [m for m in it["mods"] if m != am]
             md.append("- " + bind(rd["aloneLine"], n=ER.fmt_n(d["n"]), units=plural(d["unit"], d["n"]),
                                   mod=disp.get(am, re.sub(r"\.(esp|esm|esl)$", "", str(am))),
-                                  other=re.sub(r"\.(esp|esm|esl)$", "", oth[0] if oth else "another mod"))
+                                  other=ordinary(oth[0]) if oth else "another mod")
                       + (f" Where: {d['places']}." if d["places"] else ""))
         md.append("")
     if uncertain:
@@ -322,11 +330,38 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
         o = bind(od["free"], first=disp.get(order.get("first"), str(order.get("first"))))
     else:
         o = od["unknown"]
-    geo_ = (lo_ or {}).get("geometry")
     if geo_ and od.get("geometry"):
         # item 10: placed-object geometry measured in both orders
         n_ = int(geo_.get("measuredOnly") or 0) + int(geo_.get("reversedOnly") or 0)
-        o += " " + (bind(od["geometry"], count=ER.fmt_n(n_)) if n_ else od["geometryNone"])
+        # The file-order question may be unanswered even when a physical comparison ran.
+        if o == od["unknown"]:
+            o = ""
+        if geo_.get("patchDisabled"):
+            o += " " + od["geometrySetup"]
+        if n_:
+            o += " " + bind(od["geometry"], count=ER.fmt_n(n_))
+        elif not geo_.get("unjudged"):
+            o += " " + od["geometryNone"]
+        for line in order_risks:
+            if line.get("appearsOnlyWhen"):
+                first, second = line["appearsOnlyWhen"]
+                nouns = od["geometryNouns"].get(line["probe"], ["problem", "problems"])
+                # The plugins whose order changed can differ from the two involved in the clash.
+                parties = line.get("between") or []
+                distinct = (len(parties) == 2 and all(x and x != "None" for x in parties)
+                            and {x.lower() for x in parties} != {first.lower(), second.lower()})
+                pair = {"a": ordinary(parties[0]), "b": ordinary(parties[1])} if distinct else {}
+                o += " " + bind(od["geometryParties" if distinct else "geometryDirection"],
+                                count=ER.fmt_n(line["rows"]), noun=plural(nouns, line["rows"]),
+                                first=ordinary(first), second=ordinary(second), **pair)
+        if geo_.get("unjudged"):
+            o += " " + bind(od["geometryUnjudged"], count=ER.fmt_n(geo_["unjudged"]))
+        if geo_.get("notMeasured"):
+            skipped = [od["geometryNouns"][p][1] for p in geo_["notMeasured"]]
+            o += " " + bind(od["geometrySkipped"], checks=join_words(skipped))
+        if geo_.get("drifted"):
+            o += " " + bind(od["geometryDrift"], names=join_words([ordinary(x) for x in geo_["drifted"]]))
+        o = o.strip()
     md += [f"## {h['order']}", "", o, ""]
     # how sure
     subjects = []
@@ -342,9 +377,10 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
     plain_t = rd.get("plainTitles") or {}
     subjects = [plain_t.get(s, s) for s in subjects]
     shown = subjects[:6]
-    lst = "; ".join([s[0].lower() + s[1:] for s in shown]
+    lst = "; ".join([s if s[:2].isupper() else s[0].lower() + s[1:] for s in shown]
                     + ([bind(rd["sureMore"], n=len(subjects) - len(shown))] if len(subjects) > len(shown) else []))
-    md += [f"## {h['sure']}", "", rd["sureFirst"]] + ([bind(rd["sureNotChecked"], list=lst)] if shown else []) + [""]
+    gap = rd["order"]["mainGaps"] if geo_ else rd["sureNotChecked"]
+    md += [f"## {h['sure']}", "", rd["sureFirst"]] + ([bind(gap, list=lst)] if shown else []) + [""]
     aside_n = sum(int(v or 0) for v in (pred.get("setAside") or {}).values())
     aside_n += sum(int(it.get("count") or 0) for _, it in other if it.get("attribution") != "uncertain-origin")
     if single_mod == "aside":

@@ -2131,7 +2131,7 @@ def with_geometry(lo: dict | None, geo: dict | None) -> dict | None:
 ORDER_GEOMETRY_PROBES = ("contactprobe", "overlapprobe", "navownprobe")
 
 
-def order_geometry(ctx: dict, p_arm: str, words: dict) -> tuple[list, dict | None]:
+def order_geometry(ctx: dict, p_arm: str, words: dict, *, patched: bool) -> tuple[list, dict | None]:
     """Item 10: placed-object geometry in both orders of a free pair, from the bundle's order-geometry enrichment. A
     row holding in one order and gone in the other is a load-order risk: one line per probe and direction. A row in
     both orders is not; a row either order could not measure is counted as not judged. The two orders must hold the
@@ -2144,7 +2144,8 @@ def order_geometry(ctx: dict, p_arm: str, words: dict) -> tuple[list, dict | Non
                    and e.get("role") is None), key=lambda e: str(e.get("path")))
     if not ents:
         return [], None
-    w = words.get("orderGeometryWords") or {}
+    w = words["orderGeometryWords"]
+    setup = w["withoutPatch"] if patched else ""
     arm = next((a for a in main_b.plan.get("arms") or [] if a.get("armId") == p_arm), {}) or {}
     p_plugs = {str(x.get("name")).lower(): str(x.get("sha256") or "").lower()
                for x in (arm.get("requested") or {}).get("plugins") or []}
@@ -2190,12 +2191,13 @@ def order_geometry(ctx: dict, p_arm: str, words: dict) -> tuple[list, dict | Non
             ex = ", ".join(labs) if len(labs) <= 4 else bind(w.get("more") or "{shown} and {count} more",
                                                             {"shown": ", ".join(labs[:3]), "count": fmt_n(len(labs) - 3)})
             lines.append({"path": e["path"], "probe": probe, "direction": key_, "rows": len(rows_), "between": list(pr_),
+                          "appearsOnlyWhen": [first, second] if key_ == "measured" else [second, first],
                           "records": [{"formKey": x.get("FormKey"), "other": x.get("Other"), "kind": x.get("Kind"),
                                        "A": x.get("A"), "B": x.get("B"), "label": x.get("Label")} for x in rows_],
                           "text": bind(w["line"] if key_ == "measured" else w["lineReversed"], {
                               "check": (w.get("checks") or {}).get(probe) or probe, "count": fmt_n(len(rows_)),
                               "noun": nouns[0 if len(rows_) == 1 else 1], "verb": "is" if len(rows_) == 1 else "are",
-                              "first": first, "second": second, "examples": ex,
+                              "first": first, "second": second, "examples": ex, "setup": setup,
                               "between": f"{pr_[0]} and {pr_[1]}"})})
     order_ = {p: i for i, p in enumerate(ORDER_GEOMETRY_PROBES)}
     lines.sort(key=lambda x: (order_.get(x["probe"], 9), x["direction"] != "measured"))
@@ -2203,9 +2205,9 @@ def order_geometry(ctx: dict, p_arm: str, words: dict) -> tuple[list, dict | Non
     not_measured = [p for p in ORDER_GEOMETRY_PROBES if p not in by and p in main_b.exe_to_check]
     flips = sum(v["measuredOnly"] + v["reversedOnly"] for v in by.values())
     chk = ", ".join((w.get("checks") or {}).get(p) or p for p in probes)
-    s_ = (bind(w["sentence"], {"checks": chk, "flips": fmt_n(flips), "flipNoun": "row" if flips == 1 else "rows",
-                               "flipVerb": "holds" if flips == 1 else "hold"}) if flips
-          else bind(w["sentenceNone"], {"checks": chk}))
+    sentence = "sentence" if flips else "sentenceIncomplete" if unj else "sentenceNone"
+    s_ = bind(w[sentence], {"setup": setup, "checks": chk, "flips": fmt_n(flips),
+                            "flipNoun": "row" if flips == 1 else "rows", "flipVerb": "holds" if flips == 1 else "hold"})
     if unj:
         s_ += bind(w.get("unjudged") or "", {"count": fmt_n(unj), "rowNoun": "row" if unj == 1 else "rows"})
     if not_measured:
@@ -2214,7 +2216,7 @@ def order_geometry(ctx: dict, p_arm: str, words: dict) -> tuple[list, dict | Non
                                                  "why": ctx.get("orderGeometryWhyNot") or ""})
     if drifted:
         s_ += bind(w.get("drifted") or "", {"names": ", ".join(sorted(drifted))})
-    fact = {"measured": True, "probes": probes, "notMeasured": not_measured, "byProbe": by,
+    fact = {"measured": True, "armId": p_arm, "patchDisabled": patched, "probes": probes, "notMeasured": not_measured, "byProbe": by,
             "measuredOnly": sum(v["measuredOnly"] for v in by.values()),
             "reversedOnly": sum(v["reversedOnly"] for v in by.values()), "unjudged": unj,
             "drifted": sorted(drifted), "sentence": s_}
@@ -6204,7 +6206,7 @@ def build_prediction(ctx: dict) -> dict:
     # plugins, same bytes), whose record rows hold changes lost between a pair whose order differs, that the measured
     # order does not lose. Said as a measured record fact, one line per pair; no claim of how it shows in game.
     order_lines, order_record = [], []
-    geo_lines, geo_fact = order_geometry(ctx, p_arm, words)
+    geo_lines, geo_fact = order_geometry(ctx, p_arm, words, patched=patched_arm is not None)
     if ctx.get("orderSetups"):
         main_b = ctx.get("mainBundle")
         p_req = next((x for x in (main_b.plan.get("arms") if main_b else None) or [] if x.get("armId") == p_arm), {})
@@ -6272,6 +6274,7 @@ def build_prediction(ctx: dict) -> dict:
                     for x_, d_, ps_ in moved_plugins([n for n, _ in p_plugs], [n for n, _ in o_plugs], p_targets))
                 order_lines.append({"path": "evidence/order-setup-" + str(o_.get("armId")) + ".json",
                                     "text": bind(words["orderRiskLine"], {
+                    "setup": words["orderGeometryWords"]["withoutPatch"] if patched_arm is not None else "",
                     "loser": a_, "winner": b_, "count": fmt_n(g_["n"]), "moved": moved_,
                     "noun": words["fieldNoun"][1], "verb": "is" if g_["n"] == 1 else "are",
                     "records": f"{fmt_n(n_rec)} {'record' if n_rec == 1 else 'records'}" + (
