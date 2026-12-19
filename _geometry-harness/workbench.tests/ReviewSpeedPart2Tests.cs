@@ -234,13 +234,13 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
     }
 
     [Fact]
-    public async Task C5d_what_rests_on_it_is_said_to_fall_stay_or_be_unknown_by_the_motion_rule()
+    public async Task C5d_resting_objects_keep_their_motion_class_without_predicting_a_fall()
     {
         var a = await ContextRead.ReadAsync(TownSource(), Town(), K(Building), NoNav, _ => null);
         Assert.Equal(3, a.Resting.Count);
         var basket = a.Resting.Single(r => r.Key == K(Crate));
         Assert.Equal(DependentMotion.Movable, basket.Motion);
-        Assert.Contains("falls when the cell loads", basket.Sentence);
+        Assert.Equal($"{K(Crate)} (Basket) rests on it. Item movement was not tested", basket.Sentence);
         Assert.Equal(DependentMotion.Fixed, a.Resting.Single(r => r.Key == K(Plank)).Motion);
         Assert.Contains("stays in the air", a.Resting.Single(r => r.Key == K(Plank)).Sentence);
         var statue = a.Resting.Single(r => r.Key == K(Statue));
@@ -290,7 +290,7 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
         var none = ContextRead.StaysBehind(a, Array.Empty<string>());
         Assert.StartsWith("Nothing moves with it on its own.", none);
         Assert.Contains(K(DoorNear), none);
-        Assert.Contains(K(Crate), none);
+        Assert.Contains($"{K(Crate)} (Basket) rests on it. Item movement was not tested", none);
         var ticked = ContextRead.StaysBehind(a, new[] { K(DoorTouching) });
         Assert.Contains("000AAA:HcWbTest.esp", ticked);
         Assert.Contains("00BBBB:HcWbTest.esp", ticked);

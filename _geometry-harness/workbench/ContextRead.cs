@@ -133,7 +133,7 @@ internal static class ContextRead
             string name = g.Refs.TryGetValue(r, out var gr) ? gr.Name : r;
             resting.Add(new RestFact(r, motion, motion switch
             {
-                DependentMotion.Movable => $"{r} ({name}) rests on it and falls when the cell loads if this moves",
+                DependentMotion.Movable => $"{r} ({name}) rests on it. Item movement was not tested",
                 DependentMotion.Fixed => $"{r} ({name}) rests on it and stays in the air if this moves",
                 _ => $"{r} ({name}) rests on it; what physics does with it at load is unknown (record type {type ?? "not read"})",
             }));
