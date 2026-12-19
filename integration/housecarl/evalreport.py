@@ -10341,7 +10341,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
             location_missing = "; ".join(str(x) for x in supplied_location_scope.get("missing") or [])
         if not location_missing and supplied_location_scope.get("limits"):
             location_missing = " ".join(str(x) for x in supplied_location_scope.get("limits") or [])
-        if not selected_plugins:
+        if not selected_plugins and not (location_complete and isinstance(supplied_location_scope.get("locations"), list)):
             selected_plugins = {n.lower() for n in evidence_plugins_by_arm.get(arm_id, set()) if n}
             location_basis = "plugins named by accepted target-conflict evidence"
             location_complete = False
@@ -10368,7 +10368,8 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                                                  "locations": [((f"{x.get('worldspace')} ({x.get('x')}, {x.get('y')})"
                                                                   if x.get('worldspace') and x.get('x') is not None and x.get('y') is not None
                                                                   else x.get('name') or x.get('cell')))
-                                                               for x in supplied_locations if isinstance(x, dict)] or scope_locations},
+                                                               for x in supplied_locations if isinstance(x, dict)]
+                                                              if "locations" in supplied_location_scope else scope_locations},
                          "orderEvaluation": da.get("orderEvaluation"),
                          "identity": {"pluginCount": len(names), "unstatedRows": unstated, "identityLimits": limits}})
     # Setups that differ only by a declared patch load the same plugins at these locations: one without its own
@@ -12796,6 +12797,62 @@ def render_all(plan: dict, view: dict, out: Path, css: str) -> dict:
 
 # -------------------------------------------------------------------------------------- commands --
 
+def location_scope_arm(doc, source, arms, explicit=None):
+    """The bundle freezes a scope file, not its role. Match the configuration the probe actually read."""
+    if not isinstance(doc, dict) or doc.get("probe") != "scopeprobe" or not isinstance(doc.get("locationContributors"), dict):
+        raise InputRefused(f"location-scope-invalid: {source} is not a scopeprobe document with locationContributors")
+
+    def identity(config):
+        if not isinstance(config, dict) or not config.get("population") or not config.get("plugins"):
+            return None
+        parts = []
+        for key in ("plugins", "providers", "overlays"):
+            rows = config.get(key)
+            if not isinstance(rows, list):
+                return None
+            part = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    return None
+                name = row.get("name") or row.get("Name")
+                digest = row.get("sha256") or row.get("Sha256")
+                kind = row.get("kind") or row.get("Kind")
+                if not name or not (digest if key == "plugins" else kind):
+                    return None
+                part.append((name, digest) if key == "plugins" else (name, kind, digest))
+            parts.append(part)
+        return (*parts, config["population"])
+
+    config = doc.get("configuration")
+    got = identity(config)
+    if got is None or not config.get("state"):
+        raise InputRefused(f"location-scope-missing: {source} lacks a complete setup identity. Run scopeprobe again.")
+    candidates = []
+    for key, arm in arms.items():
+        if not key or (explicit is not None and key != explicit):
+            continue
+        requested = arm.get("requested") or {}
+        states = requested.get("states") or (arm.get("expected") or {}).get("states")
+        want = identity(requested)
+        if want is not None and isinstance(states, list) and states:
+            candidates.append((key, want, states))
+    if not candidates:
+        raise InputRefused(f"location-scope-missing: no complete planned setup can identify {source}. Rebuild the plan.")
+    # Keep only candidates that still match, so a refusal names the first input that rules out the last setup.
+    for i, reason in enumerate(("plugin order or hashes do not match", "providers do not match",
+                                "overlays do not match", "population does not match", "state does not match")):
+        candidates = [(key, want, states) for key, want, states in candidates
+                      if (got[i] == want[i] if i < len(got) else config["state"] in states)]
+        if not candidates:
+            which = f"arm {explicit}" if explicit is not None else "any planned setup"
+            raise InputRefused(f"location-scope-foreign: {source} {reason} {which}. Check the selected scope file.")
+    if len(candidates) != 1:
+        names = ", ".join(key for key, _, _ in candidates)
+        raise InputRefused(f"location-scope-ambiguous: {source} matches several setups ({names}). "
+                           "Specify the measured one with --location-scope ARM=FILE.")
+    return candidates[0][0]
+
+
 def cmd_plan(a) -> int:
     pr = load_priorities()
     bundle = Path(a.bundle)
@@ -12844,40 +12901,28 @@ def cmd_plan(a) -> int:
         bundle_plan = load_json(bundle / manifest["plan"])
         plan_arms = {x.get("armId"): x for x in bundle_plan.get("arms") or []}
         location_scopes = {}
-        requested_scopes = list(getattr(a, "location_scope", None) or [])
-        normal_scope = load_json(bundle / manifest["scope"]) if manifest.get("scope") else None
-        if isinstance(normal_scope, dict) and normal_scope.get("locationContributors"):
-            requested_scopes.insert(0, "baseline=" + str(bundle / manifest["scope"]))
-        for binding in requested_scopes:
-            if "=" not in binding:
-                return refuse(r, f"location-scope-invalid: {binding!r} must be ARM=FILE")
-            arm_id, source = binding.split("=", 1)
-            if arm_id not in plan_arms:
-                return refuse(r, f"location-scope-arm-unknown: {arm_id!r} is not a planned arm")
-            doc = load_json(Path(source))
-            if not isinstance(doc, dict) or doc.get("probe") != "scopeprobe" or not isinstance(doc.get("locationContributors"), dict):
-                return refuse(r, f"location-scope-invalid: {source} is not a scopeprobe document with locationContributors")
-            req_plugins = [(p.get("name") or p.get("Name"), p.get("sha256") or p.get("Sha256"))
-                           for p in ((plan_arms[arm_id].get("requested") or {}).get("plugins") or [])]
-            got_plugins = [(p.get("name") or p.get("Name"), p.get("sha256") or p.get("Sha256"))
-                           for p in ((doc.get("configuration") or {}).get("plugins") or [])]
-            if req_plugins != got_plugins:
-                return refuse(r, f"location-scope-foreign: {source} plugin order or hashes do not match arm {arm_id}")
-            requested = plan_arms[arm_id].get("requested") or {}
-            config = doc.get("configuration") or {}
-            def named(rows):
-                return [(x.get("name") or x.get("Name"), x.get("kind") or x.get("Kind"),
-                         x.get("sha256") or x.get("Sha256")) for x in rows or []]
-            if named(requested.get("providers")) != named(config.get("providers")):
-                return refuse(r, f"location-scope-foreign: {source} providers do not match arm {arm_id}")
-            if named(requested.get("overlays")) != named(config.get("overlays")):
-                return refuse(r, f"location-scope-foreign: {source} overlays do not match arm {arm_id}")
-            if requested.get("population") not in (None, config.get("population")):
-                return refuse(r, f"location-scope-foreign: {source} population does not match arm {arm_id}")
-            requested_states = requested.get("states") or []
-            if requested_states and config.get("state") not in requested_states:
-                return refuse(r, f"location-scope-foreign: {source} state does not match arm {arm_id}")
-            location_scopes[arm_id] = doc
+        scope_file = bundle / manifest["scope"] if manifest.get("scope") else None
+        try:
+            bound_manifest = False
+            for binding in getattr(a, "location_scope", None) or []:
+                if "=" not in binding:
+                    return refuse(r, f"location-scope-invalid: {binding!r} must be ARM=FILE")
+                arm_id, source = binding.split("=", 1)
+                if arm_id not in plan_arms:
+                    return refuse(r, f"location-scope-arm-unknown: {arm_id!r} is not a planned arm")
+                doc = load_json(Path(source))
+                location_scope_arm(doc, source, plan_arms, arm_id)
+                if scope_file and Path(source).resolve() == scope_file.resolve():
+                    if bound_manifest:
+                        return refuse(r, "location-scope-ambiguous: specify the measured setup only once.")
+                    bound_manifest = True
+                location_scopes[arm_id] = doc
+            normal_scope = load_json(scope_file) if scope_file and not bound_manifest else None
+            if isinstance(normal_scope, dict) and normal_scope.get("locationContributors"):
+                arm_id = location_scope_arm(normal_scope, scope_file, plan_arms)
+                location_scopes.setdefault(arm_id, normal_scope)
+        except InputRefused as ex:
+            return refuse(r, str(ex))
         # the record lane's rows on the setup without the patch with its plugins in another order (an order risk): the
         # plan that describes that setup and the rows measured there; build_prediction checks the plugins and bytes
         order_setups = []

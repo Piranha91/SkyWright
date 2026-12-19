@@ -86,7 +86,7 @@ BLOCK = [BASE, DEP, NB1, NB2, A]                 # the Missives shape: the mod a
 ONE_NEIGHBOUR = [BASE, DEP, NB1, A]              # the mod alone is P without the one neighbour, exactly
 
 
-def run_plan(main, siblings, declare=(PATCH,)):
+def run_plan(main, siblings, declare=(PATCH,), scopes=()):
     """The real `plan` command on hand-built bundles, then the real templates: a dict with the exit code, the refusal
     text, the plan, report.md, report.html and the evidence index (None when refused)."""
     with tempfile.TemporaryDirectory() as td:
@@ -103,6 +103,8 @@ def run_plan(main, siblings, declare=(PATCH,)):
                     (dirs[name] / rel_).write_text(json.dumps(doc_), encoding="utf-8")
         out = td / "out"
         args = ["plan", "--bundle", str(dirs[main[0]]), "--out", str(out)]
+        for arm, path in scopes:
+            args += ["--location-scope", f"{arm}={dirs[main[0]] / path}"]
         for p_ in declare:
             args += ["--declare-patch", p_]
         for s_ in siblings:
@@ -151,6 +153,78 @@ def sibling_records(res):
 
 
 WANT = {"000801": "single-mod", "000802": "needs-both"}
+
+
+def scope_case(owner, explicit=False, change=None):
+    """The manifest names a file, not the setup. The location list must stay with its exact configuration."""
+    import copy
+    arms = [T.arm("baseline", [BASE, DEP], kind="baseline"), T.arm("town-plus", [BASE, DEP, A])]
+    for arm in arms:
+        arm["requested"].update(states=["baseline"], providers=[{"name": "Data", "kind": "data"}],
+                                overlays=[{"name": "Extra", "kind": "mod", "sha256": "a" * 64}])
+    config = copy.deepcopy(arms[owner]["requested"])
+    config["state"] = config.pop("states")[0]
+    if change in ("ambiguous", "bound"):
+        arms.append(T.arm("duplicate", [BASE, DEP, A]))
+        arms[-1]["requested"] = copy.deepcopy(arms[owner]["requested"])
+    elif change == "missing":
+        config.clear()
+    elif change == "order":
+        config["plugins"].reverse()
+    elif change == "hash":
+        config["plugins"][0]["sha256"] = "f" * 64
+    elif change in ("providers", "overlays"):
+        config[change][0]["name"] = "elsewhere"
+    elif change in ("population", "state"):
+        config[change] = "other"
+    doc = {"probe": "scopeprobe", "configuration": config, "locationContributors": {"complete": True, "locations":
+           [{"name": "Town", "plugins": [{"name": DEP}]}]}}
+    if change == "zero":
+        doc["locationContributors"]["locations"] = []
+    path = "scope/scope.json"
+    name = arms[owner]["armId"]
+    spec = ("main", arms, {(C, a["armId"]): [] for a in arms}, [A],
+            {"manifest_extra": {} if explicit and change != "bound" else {"scope": path}, "_files": {path: doc}})
+    res = run_plan(spec, [], declare=(), scopes=[("baseline" if change == "wrong" else name, path)] if explicit else [])
+    if change and change not in ("bound", "zero"):
+        reason = {"ambiguous": "ambiguous", "missing": "missing", "order": "plugin order", "hash": "hashes",
+                  "wrong": "plugin order"}.get(change, change)
+        return res["code"] == 2 and "location-scope-" in res["err"] and reason in res["err"], res["err"]
+    if refused(res):
+        return False, refused(res)
+    ids = [e["armId"] for e in res["plan"]["evidence"] if e.get("strength") == "measured-scope"]
+    located = [a["armId"] for a in res["plan"]["scope"]["arms"] if a["locationPluginScope"]["complete"]]
+    measured = next(a for a in res["plan"]["scope"]["arms"] if a["armId"] == name)
+    return (ids == located == [name] and measured["locationPluginOrder"] == ([] if change == "zero" else [DEP]),
+            f"evidence {ids}, measured locations {located}")
+
+
+def location_patch_plan():
+    order = [BASE, DEP, A]
+    arms = [T.arm("baseline", order, kind="baseline"), T.arm("patched", order + [PATCH]),
+            T.arm("different", order + [NB2, PATCH])]
+    doc = {"probe": "scopeprobe", "configuration": dict(arms[0]["requested"], state="baseline"),
+           "locationContributors": {"complete": True, "locations": [{"name": "Town", "plugins": [{"name": DEP}]}]}}
+    path = "scope/scope.json"
+    return run_plan(("main", arms, {(C, a["armId"]): [] for a in arms}, [A],
+                     {"patches": [PATCH], "manifest_extra": {"scope": path}, "_files": {path: doc}}), [])
+
+
+def location_patch_list():
+    res = location_patch_plan()
+    if refused(res):
+        return False, refused(res)
+    arms = {a["armId"]: a for a in res["plan"]["scope"]["arms"]}
+    base, patch, different = (arms[k] for k in ("baseline", "patched", "different"))
+    ids = [e["armId"] for e in res["plan"]["evidence"] if e.get("strength") == "measured-scope"]
+    why = f"whether {PATCH} changes these locations was not measured"
+    ok = (ids == ["baseline"] and base["locationPluginOrder"] == [DEP] and base["locationPluginScope"]["complete"]
+          and patch.get("sameListAs") == base["displayLabel"] and patch["locationPluginOrder"] == [DEP, PATCH]
+          and not patch["locationPluginScope"]["complete"] and patch["locationPluginScope"]["locations"] == ["Town"]
+          and why in patch["locationPluginScope"]["missingInput"] and all(why in res[k] for k in ("md", "html"))
+          and not different.get("sameListAs") and DEP not in different["locationPluginOrder"]
+          and not different["locationPluginScope"]["complete"])
+    return ok, f"{ids} {patch['locationPluginOrder']} {patch['locationPluginScope']} {different['locationPluginOrder']}"
 
 
 def main():
@@ -666,6 +740,13 @@ def main():
               and got == {"000801": "with-target", "000802": "with-target"})
         return ok, f"sibling roles {s_.get('roles')}; siblings key present: {'siblings' in p}; attributions {got}"
 
+    cell("scope/disambiguated", lambda: scope_case(1, True, "bound"))
+    cell("scope/declared-patch-list", location_patch_list)
+    cell("scope/measured-zero", lambda: scope_case(1, change="zero"))
+    for owner, explicit in [(0, False), (1, False), (1, True)]:
+        cell(f"scope/owner-{owner}-explicit-{explicit}", lambda: scope_case(owner, explicit))
+    for fault in ("ambiguous", "missing", "order", "hash", "providers", "overlays", "population", "state", "wrong"):
+        cell(f"scope/{fault}", lambda: scope_case(1, fault == "wrong", fault))
     for name, fn in [("siblings/S1-second-sibling-fills-the-partner-role", second_sibling_fills_the_partner_role),
                      ("siblings/S2-sibling-order-does-not-change-the-report", sibling_order_does_not_change_the_report),
                      ("siblings/S3-second-sibling-fills-the-setup-without-the-partner",

@@ -331,8 +331,10 @@ def required_missing(disp: dict) -> list[dict]:
 AI_OF: dict = {}
 
 
-def do_plan(bundle: Path, out: Path, exhaustive=False, declare_patches=()):
+def do_plan(bundle: Path, out: Path, exhaustive=False, declare_patches=(), scope_arm=None):
     args = ["plan", "--bundle", bundle, "--out", out] + (["--exhaustive"] if exhaustive else [])
+    if scope_arm:
+        args += ["--location-scope", f"{scope_arm}={bundle / 'scope' / 'scope.json'}"]
     if str(bundle) in AI_OF:
         args += ["--ai-bundle", AI_OF[str(bundle)]]
     for name in declare_patches:
@@ -340,9 +342,9 @@ def do_plan(bundle: Path, out: Path, exhaustive=False, declare_patches=()):
     return evalreport(args)
 
 
-def compile_case(case: str, bundle: Path, out: Path, exhaustive=False, declare_patches=()):
+def compile_case(case: str, bundle: Path, out: Path, exhaustive=False, declare_patches=(), scope_arm=None):
     """plan + report + verify; returns (presentation, plan result, report result, verify result)."""
-    p = do_plan(bundle, out, exhaustive, declare_patches)
+    p = do_plan(bundle, out, exhaustive, declare_patches, scope_arm)
     if p.returncode != 0:
         print(p.stdout[-2000:]); print(p.stderr[-2000:])
     expect(p.returncode, 0, f"{case}: plan exits 0", "D1")
@@ -1643,9 +1645,16 @@ def import_origin_control(tmp: Path, index: dict):
     legacy_arm, blocked_arm = arms["candidate-02-legacy"], arms["candidate-03-missing-master"]
     check_id, prerequisite = fixture["importCheck"], fixture["prerequisite"]
     out = tmp / case
-    pres, _, _, v = compile_case(case, bundle, out)
+    # import_case_dir copies the baseline scope before making candidates. The legacy candidate
+    # repeats its inputs, so the compiler needs that information from the fixture producer.
+    ambiguous = do_plan(bundle, tmp / "R7-unbound")
+    check(ambiguous.returncode == 2 and "location-scope-ambiguous" in ambiguous.stdout + ambiguous.stderr,
+          f"{label}: an unlabelled scope cannot distinguish baseline from the legacy arm")
+    pres, _, _, v = compile_case(case, bundle, out, scope_arm=fresh_arm)
     if pres is None:
         return
+    expect([e["armId"] for e in pres["evidence"] if e.get("strength") == "measured-scope"], [fresh_arm],
+           f"{label}: only the fixture's baseline has measured location evidence")
     md, html, idx = text(out / "report.md"), text(out / "report.html"), text(out / "evidence-index.md")
     expect(v.returncode, 0, f"{label}: premise - verify exits 0 on the report built from the import fixture", "D5")
 
