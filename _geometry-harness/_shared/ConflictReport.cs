@@ -50,7 +50,15 @@ namespace HarnessShared;
 /// swap-remove, an add, a cut); the place does not, so a before/after comparison of one navmesh keys on this
 /// (navownprobe's --base summary, 2026-11-22). Not part of <c>ConflictIo.RowIdentity</c>.</param>
 public sealed record ConflictRecord(string FormKey, string Role, string? Label, PhysicalState? Physical = null, string? PhysicalDetail = null,
-                                    string? Wind = null, int? Triangle = null, string? At = null);
+                                    string? Wind = null, int? Triangle = null, string? At = null)
+{
+    // Record comparisons travel with the hashed emit. The diagnostic rows file stays optional.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string?>? Values { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Paths { get; init; }
+}
 
 /// <summary>One detected conflict between two plugins, with the records that carry it.</summary>
 /// <param name="Kind">CLOBBERED / DOOR-IDX / EDGE-IDX / SPLIT / OVERLAP / CONTACT — the detector's own class name.</param>
@@ -67,7 +75,11 @@ public sealed record Conflict(
     string Summary,
     IReadOnlyList<ConflictRecord> Necessary,
     IReadOnlyList<ConflictRecord>? Alternative = null,
-    MeshCause? Mesh = null);
+    MeshCause? Mesh = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Field { get; init; }
+}
 
 /// <summary>On a row a mod folder's mesh alone creates (mesh-responsibility): <see cref="Conflict.B"/> is then the folder, and
 /// <see cref="Conflict.A"/> the plugin that placed the other object. Its presence, never the name's shape, says B is a folder.

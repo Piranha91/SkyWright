@@ -176,18 +176,22 @@ def settings_at(text):
     return p
 
 
+# Known answer independent of the registry lookup in measuring_entry. The live check belongs to the overlay.
+MEASURED = dict(ENTRY, evaluation={"depth": "deep", "optIn": [
+    "loadability.dangling-references", "loadability.missing-assets", "records.registration-and-dialogue"]})
+
+
 def asks_nothing_opted():
     folded, said = EP.measuring_entry(json.loads(json.dumps(ENTRY)), ES.load(str(settings_at(ASK))))
-    return None if folded == ENTRY and len(said) == 1 and "set to ask each evaluation and was not opted in" in said[0] \
+    return None if folded == MEASURED and len(said) == 1 and "set to ask each evaluation and was not opted in" in said[0] \
         and "--opt-in runtime.state-switch-flip" in said[0] else f"folded {folded}, said {said}"
 
 
 def asks_flag_opts_in():
     entry = dict(json.loads(json.dumps(ENTRY)), evaluation={"depth": "deep", "optIn": ["runtime.state-switch-flip"]})
     folded, said = EP.measuring_entry(json.loads(json.dumps(entry)), ES.load(str(settings_at(ASK))))
-    want = dict(json.loads(json.dumps(entry)), evaluation={"depth": "deep", "optIn": []})
     ai = EP.overlay_opt_in(json.loads(json.dumps(entry)), ES.load(str(settings_at(ASK))))
-    return None if folded == want and said == [] and ai == ["runtime.state-switch-flip"] else f"folded {folded}, said {said}, overlay {ai}"
+    return None if folded == MEASURED and said == [] and ai == ["runtime.state-switch-flip"] else f"folded {folded}, said {said}, overlay {ai}"
 
 
 def invalid_file():

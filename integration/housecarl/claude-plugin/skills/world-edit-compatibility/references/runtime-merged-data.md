@@ -7,6 +7,10 @@ findings, and assuming a merge that does not exist silently skips a patch that w
 There is no Bethesda specification for any of this. The evidence is engine reverse-engineering plus
 controlled in-game testing, cited per row below.
 
+For SkyWright scans, `data/record-field-scope.json` owns the machine-readable exclusions in
+`runtimeMerged` and `runtimeMergedRecords`. Both `RecordFieldScope` and the older transcript
+reader load that file. Use the table below for the supporting observations.
+
 ## The mechanism
 
 When the game loads an override, it asks the existing form to clear its data — but only the data

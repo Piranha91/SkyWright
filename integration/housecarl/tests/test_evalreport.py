@@ -398,6 +398,23 @@ def assert_common(case: str, bundle: Path, out: Path, pres: dict, common: dict, 
     req = required_missing(disp)
     if str(bundle) in AI_OF:      # an overlay's missing rows are the evaluation's too (the report joins them)
         req += required_missing(load(Path(AI_OF[str(bundle)]) / "disposition.json") or {})
+        if case in ("R1-intact-incomplete", "R5-media-mismatch-same-basenames"):
+            # The old required import IDs are the independent expectation. Neither two-arm
+            # fixture schedules a scan for them. The joined evaluation must account for all ten
+            # absences in addition to every required row from the two dispositions.
+            former = load(Path(__file__).parent / "fixtures" / "ai-checks-with-record-rows.json")
+            required_ids = [c["id"] for c in former["checks"] if c.get("required") and c["adapter"]["kind"] == "mcp-only"]
+            arms = [a["armId"] for a in load(bundle / "plan.json")["arms"]]
+            entries = load(bundle / "ledger.json")["entries"]
+            expect((len(required_ids), len(arms)), (5, 2), f"{case}: five required record checks on two arms")
+            for cid in required_ids:
+                for arm in arms:
+                    check(f"{cid}__{arm}" not in entries, f"{case}: fixture has no {cid} on {arm}")
+                    req.append(dict(checkId=cid, armId=arm, required=True, status="absent"))
+                    items = [f for f in pres["findings"] if f["checkId"] == cid and f["armId"] == arm]
+                    expect([(f["kind"], f["counts"].get("status"), f["counts"].get("required")) for f in items],
+                           [("missing", "absent", True)], f"{case}: one gap for {cid} on {arm}")
+                    check(all("absent" in f["plain"] for f in items), f"{case}: missing reason for {cid} on {arm}")
     expect(comp_.get("missingRequired"), len(req), f"{case}: scope.completion.missingRequired", "D1/D2")
     by = {}
     for m in req:

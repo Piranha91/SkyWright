@@ -64,7 +64,7 @@ class Lab:
         (self.profile / "skyrim.ini").write_text("[General]\n", encoding="utf-8")
         self.plugins = ["Base.esm", "Win.esp", *evaluated]
         for p in self.plugins:
-            (self.data / p).write_bytes(p.encode())
+            write_plugin(self.data / p, [] if p == "Base.esm" else ["Base.esm"], esm=p.endswith(".esm"))
         self.run_dir = tmp / "run"
         self.run_dir.mkdir()
         (tmp / "prep.json").write_text(json.dumps({"baseline": ["Base.esm", "Win.esp"]}), encoding="utf-8")
@@ -211,7 +211,7 @@ def write_plugin(path: Path, masters, esm=False):
 
 REMOVAL_MASTERS = {"Base.esm": [], "Mid.esm": ["Base.esm"], "Solo.esm": [], "Lux.esp": ["Base.esm"],
                    "Late.esp": ["Mid.esm"], "Other.esp": ["Solo.esm"], "Win.esp": ["Base.esm"]}
-REMOVED_BY_NAME = "a removal by a plugin whose masters' headers could not all be read"
+REMOVED_BY_NAME = "a plugin whose masters' headers could not all be read"
 
 
 class RemovalLab(Lab):

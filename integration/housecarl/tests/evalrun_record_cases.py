@@ -23,6 +23,7 @@ from test_evalrun import *  # noqa: E402,F401,F403  the suite's engine: fixtures
 sys.path.insert(0, str(HERE))
 
 EVALCONTROL = SW.tool("evalcontrol")
+WITH_RECORD_ROWS = Path(__file__).resolve().parent / "fixtures" / "ai-checks-with-record-rows.json"
 _APP = ER.evalrun
 #: app plan id -> the app bundle an overlay was planned over (a relocated overlay bundle is verified against it)
 APP_BUNDLES: dict[str, Path] = {}
@@ -87,7 +88,7 @@ def to_overlay(run: Path, scen: Path | None = None, tag: str = "overlay", name: 
     ai, app = run / name, run / f"{name}-app-bundle"
     ER.expect(_APP(["finalize", "--run", run], scen).returncode, 0, f"{tag}: the app run finalizes", "setup")
     ER.expect(_APP(["bundle", "--run", run, "--out", app, "--no-names"], scen).returncode, 0, f"{tag}: the app run bundles", "setup")
-    for step in (["plan", "--app", run, "--app-bundle", app, "--out", ai], ["evaluate", "--run", ai]):
+    for step in (["plan", "--app", run, "--app-bundle", app, "--out", ai, "--list", WITH_RECORD_ROWS], ["evaluate", "--run", ai]):
         r = _evalcontrol(step)
         ER.expect(r.returncode, 0, f"{tag}: evalcontrol {step[0]} ({r.stderr.strip()[-200:]})", "setup")
     APP_BUNDLES[str((ER.load(run / "plan.json") or {}).get("planId"))] = app

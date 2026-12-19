@@ -46,6 +46,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+import recordbundle  # noqa: E402
 import scanjson  # noqa: E402
 from runlog import Run, no_window  # noqa: E402
 import evalsettings  # noqa: E402
@@ -847,6 +848,16 @@ def fmt_units(v: float) -> str:
     return f"{v:.2f} u" if v < 1 else f"{v:.1f} u" if v < 10 else f"{fmt_n(round(v))} u"
 
 
+def record_gap_detail(gap):
+    """Short reason for each missing scan result. Keep the controller's full reason in the evidence index."""
+    if gap.get("source") != "required-app-check":
+        return ""
+    reason = gap.get("cause") or gap.get("status")
+    if "zero assessed subjects" in reason:
+        return "the check assessed no records"
+    return reason.rstrip(".")
+
+
 def missing_everywhere(missing, arm_ids) -> set:
     """(Missives r3 report review, finding 3) the checks with no result of their own on every tested setup (a missing
     comparison part does not count): said once as such, never as a gap of only the setups a section happens to list."""
@@ -1117,7 +1128,12 @@ class Bundle:
                     self.receipt_paths[rc["receiptId"]] = e["path"]
         self.receipt_by_key = {}
         for rid, rc in self.receipts.items():
-            self.receipt_by_key[(rc.get("checkId"), rc.get("armId"), rc.get("part"))] = rc
+            key = rc.get("checkId"), rc.get("armId"), rc.get("part")
+            if key[0] in recordbundle.RECORD_CHECKS:
+                entry = (self.ledger.get("entries") or {}).get(f"{key[0]}__{key[1]}") or {}
+                if entry.get("receiptId") and entry["receiptId"] != rid:
+                    continue
+            self.receipt_by_key[key] = rc
         self._emits = {}
 
     def _join(self, o: Path) -> None:
@@ -1131,10 +1147,43 @@ class Bundle:
               if isinstance(e, dict) and e.get("path") and e.get("kind") not in ("control", "registry", "scope", "search")]
         self.manifest = dict(self.manifest, evidence=list(self.manifest.get("evidence") or []) + ev,
                              unassessedMedia=om.get("unassessedMedia") or [], overlay=dict(om.get("overlay") or {}, dir=str(o)))
+        # Transitional bundles may have both a scan and an old import for the same arm.
+        # Retain both files as evidence. Select one ledger entry and its disposition together.
+        entries = dict(self.ledger.get("entries") or {})
+        use_app, use_overlay = set(), set()
+
+        def key(row):
+            return row.get("checkId"), row.get("armId")
+
+        def accepted(row):
+            return (row.get("status") in ("completed", "reused") and row.get("receiptId")
+                    and (row.get("validation") or {}).get("accepted") is True)
+
+        def reason(row):
+            return " ".join(str(row[k]) for k in ("status", "cause", "detail") if row.get(k))
+
+        unresolved = {}
+        for name, row in (ol.get("entries") or {}).items():
+            app = entries.get(name)
+            if app and row.get("checkId") in recordbundle.RECORD_CHECKS:
+                if accepted(app):
+                    use_app.add(key(row))
+                    continue
+                if not accepted(row):
+                    unresolved[key(row)] = dict(checkId=app["checkId"], armId=app["armId"], required=True,
+                                                status=app.get("status"), part=None,
+                                                cause=f"Scan {reason(app)}. Earlier import {reason(row)}.")
+                    continue
+                use_overlay.add(key(row))
+            entries[name] = row
         disp = json.loads(json.dumps(self.disposition))
         de, oe = disp.setdefault("evaluation", {}), od.get("evaluation") or {}
         for k in ("missing", "findings", "completedNullChecks", "completedCatalogues", "unknownApplicability"):
-            de[k] = list(de.get(k) or []) + list(oe.get(k) or [])
+            de[k] = ([r for r in de.get(k) or [] if not isinstance(r, dict) or
+                      (key(r) not in use_overlay and key(r) not in unresolved)] +
+                     [r for r in oe.get(k) or [] if not isinstance(r, dict) or
+                      (key(r) not in use_app and key(r) not in unresolved)])
+        de["missing"].extend(unresolved.values())
         de["complete"], de["claim"] = None, None     # the AI-side evaluation's: evalcontrol verify decides it
         du, ou = disp.setdefault("unassessed", {}), od.get("unassessed") or {}
         for k in ("mediaUnassessed", "runtimeObservations"):
@@ -1143,14 +1192,19 @@ class Bundle:
         du["familiesUnsupportedOrManual"] = sorted(set(du.get("familiesUnsupportedOrManual") or []) |
                                                    set(ou.get("familiesUnsupportedOrManual") or []))
         if isinstance(od.get("importedEvidence"), list):     # the imports an overlay credited are its own
-            disp["importedEvidence"] = list(disp.get("importedEvidence") or []) + od["importedEvidence"]
+            disp["importedEvidence"] = list(disp.get("importedEvidence") or []) + [
+                r for r in od["importedEvidence"] if key(r) not in use_app and key(r) not in unresolved]
         if isinstance(od.get("discovery"), dict):     # the overlay's block is the app's with the AI side's discovery added
             disp["discovery"] = od["discovery"]
         self.disposition = disp
-        self.plan = dict(self.plan, checks=list(self.plan.get("checks") or []) + list(op.get("checks") or []))
-        self.ledger = dict(self.ledger, entries={**(self.ledger.get("entries") or {}), **(ol.get("entries") or {})})
+        def joined_checks(left, right, id_field):
+            existing = {c.get(id_field) for c in left.get("checks") or []}
+            return list(left.get("checks") or []) + [c for c in right.get("checks") or [] if c.get(id_field) not in existing]
+
+        self.plan = dict(self.plan, checks=joined_checks(self.plan, op, "checkId"))
+        self.ledger = dict(self.ledger, entries=entries)
         fams = {f.get("id") for f in self.registry.get("families") or [] if isinstance(f, dict)}
-        self.registry = dict(self.registry, checks=list(self.registry.get("checks") or []) + list(oreg.get("checks") or []),
+        self.registry = dict(self.registry, checks=joined_checks(self.registry, oreg, "id"),
                              families=list(self.registry.get("families") or []) +
                              [f for f in oreg.get("families") or [] if isinstance(f, dict) and f.get("id") not in fams])
 
@@ -1158,8 +1212,14 @@ class Bundle:
         """The joined bundle's evaluation completeness and claim, as evalcontrol verify stated them (never recomputed)."""
         if self.overlay is not None:
             v = verify.get("evaluation") or {}
-            self.disposition["evaluation"]["complete"] = v.get("complete")
-            self.disposition["evaluation"]["claim"] = v.get("claim")
+            evaluation = self.disposition["evaluation"]
+            evaluation["complete"] = v.get("complete")
+            evaluation["claim"] = v.get("claim")
+            # Required by this evaluation only. Desktop dispositions omit these optional failures.
+            seen = {(r["checkId"], r["armId"], r.get("part")) for r in evaluation["missing"]}
+            for gap in v.get("missing") or []:
+                if gap.get("source") == "required-app-check" and (gap["checkId"], gap["armId"], gap.get("part")) not in seen:
+                    evaluation["missing"].append(gap)
 
     def emit(self, path: str):
         if path not in self._emits:
@@ -1201,6 +1261,8 @@ class Bundle:
         rows = [x for x in emits if x.removesuffix(".gz").endswith("-rows.json")]
         if rows:
             return rows[0]
+        if check_id in recordbundle.RECORD_CHECKS and (rc.get("adapter") or {}).get("exe") == "recordprobe":
+            return emits[0] if emits else None  # an old import's enrichment cannot replace the selected scan
         if part in (None, "arm"):
             for e in self.evidence:
                 if (e.get("kind") == "enrichment" and e.get("enrichment") == "record-rows"
@@ -2789,8 +2851,7 @@ def build_prediction(ctx: dict) -> dict:
         return provs_[k_] if k_ != w_ else None
 
     def owner_of(provs_, vals_, k_):
-        """(seventh review round 2) (index, name) of the one owner of provider k_'s value: the first provider holding it
-        as a change of its own; "the base game" for the record's original value."""
+        """Follow matching masters to the owner. Independent plugins can own equal values."""
         o_ = recordrows.attribute(provs_, vals_, k_, masters)["owner"]
         return o_, ((words.get("baseGameOwner") or "the base game") if o_ == 0 and is_base_game(provs_[0], words)
                     else provs_[o_])
@@ -2897,7 +2958,7 @@ def build_prediction(ctx: dict) -> dict:
 
     # Whose edit a value is (window 2, lane core; Pilgrim's review B1): the one rule, recordrows.own_change, asked of
     # the record's provider chain in that setup, read from the record import's own transcripts. A plugin changed a field
-    # only if its value differs from the one it inherits from its nearest master; a value equal to it is no edit of
+    # only if its value differs from every supplying master. A matching value is no edit of
     # that plugin's, whoever loaded before it changed the field. Every lost, kept, dropped and undone change asks this.
     unrecorded_values = {str(x) for x in words.get("unrecordedValues") or []}
 
@@ -2966,18 +3027,14 @@ def build_prediction(ctx: dict) -> dict:
             return None
         provs, vals, items = got
         i = [str(x).lower() for x in provs].index(str(plugin).lower())
-        ms = (masters or {}).get(str(plugin).lower()) if masters is not None else None
+        ms = recordrows.supplying_masters(masters, plugin)
         changed, j = recordrows.own_change(provs, vals, i, ms)
-        kept = (recordrows.list_change_kept(items[j], items[i], items[-1])
+        kept = (recordrows.list_change_kept(items[j], items[i], items[-1],
+                    [items[k] for k in recordrows.supplier_indices(provs, i, ms) if k != j])
                 if items and j is not None and len(items) == len(provs) else None)
-        # (third review, Missives S1) a value equal to the one an earlier base-game plugin set itself is that plugin's
-        # change carried or restored, not the plugin's own: the latest such base-game provider, and whether it is the
-        # record's first (the base game's original value) or a later fix
-        # (fourth review, Clockwork r3 S1) the EARLIEST such provider: the plugin that set the value; a later base-game
-        # plugin holding the same value (a Creation Club plugin carrying an update's value) only carries it
-        base_k = next((k for k in range(1, i) if is_base_game(provs[k], words) and vals[k] == vals[i]
-                       and recordrows.own_change(provs, vals, k, (masters or {}).get(str(provs[k]).lower())
-                                                 if masters is not None else None)[0]), None)
+        # A base-game fix is carried only along a matching master chain.
+        origin = recordrows.attribute(provs, vals, i, masters)["origin"]
+        base_k = origin if 0 < origin < i and is_base_game(provs[origin], words) else None
         return {"changed": changed, "inherits": provs[j] if j is not None else None,
                 "restoresBase": provs[base_k] if base_k is not None else None, "restoresBaseFix": bool(base_k),
                 "before": provs[i - 1] if i > 0 else None,
@@ -2985,12 +3042,9 @@ def build_prediction(ctx: dict) -> dict:
                 "lostIsOriginal": vals[i] == vals[0]}
 
     def puts_back(arm_id, rk):
-        """Whose change, against the nearest master that carries the record (Missives' review B2): the winning plugin
-        lists the losing one as a master, its value differs from that master's (its own change), and it is the value
-        that master changed away from: the winner puts back the value from before its master's change. None where the
-        chain cannot tell."""
+        """A winner can undo its nearer master's edit by carrying an older master's value."""
         a, b = str(rk[2]), str(rk[3])
-        ms_b = (masters or {}).get(b.lower()) if masters is not None else None
+        ms_b = recordrows.supplying_masters(masters, b)
         if not ms_b or a.lower() not in {str(m).lower() for m in ms_b}:
             return False
         got = field_chain(arm_id, rk, b)
@@ -3001,9 +3055,9 @@ def build_prediction(ctx: dict) -> dict:
         if a.lower() not in low or b.lower() not in low:
             return None
         ib, ia = low.index(b.lower()), low.index(a.lower())
-        changed_b, jb = recordrows.own_change(provs, vals, ib, ms_b)
-        _, ja = recordrows.own_change(provs, vals, ia, (masters or {}).get(a.lower()))
-        return bool(changed_b and jb == ia and ja is not None and vals[ib] == vals[ja])
+        jb = recordrows.inherited_index(provs, ib, ms_b)
+        changed_a, ja = recordrows.own_change(provs, vals, ia, recordrows.supplying_masters(masters, a))
+        return bool(changed_a and jb == ia and ja is not None and vals[ib] == vals[ja] and vals[ib] != vals[ia])
 
     # A rebuilt record supersedes the loser's small fix (Pilgrim final review B1): the losing value describes a record
     # or a spot that no longer exists in that form, so forwarding it would undo the winner's rebuild. Decided from the
@@ -3291,8 +3345,7 @@ def build_prediction(ctx: dict) -> dict:
         if rk[2].lower() not in provs or rk[3].lower() not in provs:
             return None
         ia, ib = provs.index(rk[2].lower()), provs.index(rk[3].lower())
-        _, j = recordrows.own_change(ch["providers"], [0] * len(provs), ia,
-                                     (masters or {}).get(rk[2].lower()) if masters is not None else None)
+        j = recordrows.inherited_index(ch["providers"], ia, recordrows.supplying_masters(masters, rk[2]))
         if j is None:
             return None
         bases_ = (ch.get("values") or {}).get(lm_words.get("baseField") or "Base")
@@ -3315,8 +3368,7 @@ def build_prediction(ctx: dict) -> dict:
             return []
         ia, ib = provs.index(rk[2].lower()), provs.index(rk[3].lower())
         field_ = str(((p_rows.get(rk) or {}).get("row") or {}).get("field") or "")
-        _, ja = recordrows.own_change(ch["providers"], [0] * len(provs), ia,
-                                      (masters or {}).get(rk[2].lower()) if masters is not None else None)
+        ja = recordrows.inherited_index(ch["providers"], ia, recordrows.supplying_masters(masters, rk[2]))
         out_ = []
         for t_ in lm_words.get("reworkFields") or []:
             vals_ = (ch.get("values") or {}).get(t_)
@@ -3345,8 +3397,8 @@ def build_prediction(ctx: dict) -> dict:
         if str(plugin).lower() not in low_:
             return False
         i_ = low_.index(str(plugin).lower())
-        _, j_ = recordrows.own_change(ch["providers"], [0] * len(low_), i_,
-                                      (masters or {}).get(str(plugin).lower()) if masters is not None else None)
+        _, j_ = recordrows.own_change(ch["providers"], [provider_disables(ch, k) for k in range(len(low_))],
+                                      i_, recordrows.supplying_masters(masters, plugin))
         return j_ is not None and provider_disables(ch, i_) and not provider_disables(ch, j_)
 
     def side_disables(rk, plugin, arm_id=None):
@@ -3379,8 +3431,7 @@ def build_prediction(ctx: dict) -> dict:
         if rk[2].lower() not in provs or rk[3].lower() not in provs:
             return None
         ia, ib = provs.index(rk[2].lower()), provs.index(rk[3].lower())
-        _, j = recordrows.own_change(ch["providers"], [0] * len(provs), ia,
-                                             (masters or {}).get(rk[2].lower()) if masters is not None else None)
+        j = recordrows.inherited_index(ch["providers"], ia, recordrows.supplying_masters(masters, rk[2]))
         if j is None or ib <= ia:
             return None
         spec = sup_kinds.get(ch.get("type")) or {}
@@ -3715,7 +3766,7 @@ def build_prediction(ctx: dict) -> dict:
             return "baseGame"
         if (rk[1] == "LOST-EDIT" and {a.lower(), b.lower()} & pt_lower and not is_base_game(b, words)
                 and puts_back(p_of(rk[0]), rk)):
-            # the winner puts back the value from before its own master's change (Missives review B2): its own change,
+            # the winner puts back the value from before its own master's change (Missives review B2),
             # whose effect is that master's fix lost in game. A plugin built on its master is no clash between mods
             # (P63; coordinator D1): said on its own line as undoing that master's fix, never in the clash counts
             put_back.add(rk)
@@ -3758,10 +3809,6 @@ def build_prediction(ctx: dict) -> dict:
             oe = own_edit(p_of(rk[0]), rk, rk[2])
             if oe is not None and not oe["changed"]:
                 return "notOwnEdit"            # the losing value is the one it inherits: no edit of that mod's
-            if oe is not None and oe.get("restoresBaseFix"):
-                # a later base-game plugin's own change (a DLC, update or CC value) it carries or restores (Missives S1);
-                # the record's first value put back over one's own master stays that mod's change (C968, lane core)
-                return "notOwnEdit"
             if oe is not None and oe.get("listKept"):
                 return "listKept"              # every item it added or removed the winning list keeps so
             if (supersede(rk) or {}).get("kind") in ("kind", "place"):
@@ -4256,7 +4303,7 @@ def build_prediction(ctx: dict) -> dict:
                         g.setdefault("_winnerCarriesEx", {}).setdefault(
                             (rk[3], org_), (str(rk[4]), field_word(hit["row"].get("field"))))
                     if (vals3[w3] == vals3[0] and not recordrows.own_change(
-                            provs3, vals3, w3, (masters or {}).get(low3[w3]) if masters is not None else None)[0]):
+                            provs3, vals3, w3, recordrows.supplying_masters(masters, low3[w3]))[0]):
                         g.setdefault("_winnerBase", collections.Counter())[field_word(hit["row"].get("field"))] += 1
                         # (fifth review, Winterhold R2-3) the sentence names a record of its own field as its example
                         g.setdefault("_winnerBaseEx", {}).setdefault(field_word(hit["row"].get("field")), str(rk[4]))
@@ -6328,6 +6375,10 @@ def build_prediction(ctx: dict) -> dict:
                                                                                for _, pt in setups)
                      and not (check_id in sib_counted and any(a == p_arm for a, _ in setups)) else
                      " (for " + "; ".join(place(a, part) for a, part in setups) + ")")
+            details = [f"{m['armId']} — {record_gap_detail(m)}" for m in ctx["missing"]
+                       if m.get("checkId") == check_id and m.get("armId") in relevant_arms and record_gap_detail(m)]
+            if details:
+                where += " (" + "; ".join(details) + ")"
             # a comparison not accepted for rows measured on one side: its row count beside its check
             rows_said = (ctx.get("missingRowsSaid") or (lambda _s: ""))(first_status(
                 statuses_of[check_id], words.get("missingReasonPrecedence")))
@@ -7271,8 +7322,11 @@ def build_prediction(ctx: dict) -> dict:
             if str(rk[3]).lower() not in low_:
                 return "unread", None
             i_, w_ = low_.index(str(rk[2]).lower()), low_.index(str(rk[3]).lower())
-            _, j_ = recordrows.own_change(provs_, vals_, i_, (masters or {}).get(str(rk[2]).lower())
-                                          if masters is not None else None)
+            _, j_ = recordrows.own_change(provs_, vals_, i_, recordrows.supplying_masters(masters, rk[2]))
+            # With no transcript the row itself records the overridden value but may omit its plugin.
+            # The patch can restore those bytes without establishing who originally authored them.
+            if j_ is None and i_ == 1 and not provs_[0]:
+                j_ = 0
             if j_ is not None and vals_[w_] == vals_[j_]:
                 return "putBack", None
             return "replaced", owner_of(provs_, vals_, w_)[1]
@@ -9719,7 +9773,9 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
     # (3) findings on each arm: one per conflict group per (check, arm, part); a diff part with findings
     #     and no regression row; a non-conflict-file finding as one count
     regression_keys = {(f["checkId"], f["armId"]) for f in findings if f["kind"] == "regression"}
-    for r in sorted(ev.get("findings") or [], key=lambda r: (r.get("checkId") or "", arm_sort_key(r.get("armId") or "", kinds),
+    reported = ev.get("findings") or []
+    nulls = ev.get("completedNullChecks") or []
+    for r in sorted(reported, key=lambda r: (r.get("checkId") or "", arm_sort_key(r.get("armId") or "", kinds),
                                                              PART_ORDER.get(r.get("part"), 9))):
         check_id, arm_id, part = r.get("checkId"), r.get("armId"), r.get("part")
         oe = ((arms_disp.get(arm_id) or {}).get("orderEvaluation") or {}).get("perProbe") or {}
@@ -9822,7 +9878,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                     "title": ((pr.get("reader") or {}).get("checkTitles") or {}).get(j_.get("check")) or j_.get("check")}))
         return "".join(out_)
 
-    for r in ev.get("completedNullChecks") or []:
+    for r in nulls:
         check_id, arm_id, part = r.get("checkId"), r.get("armId"), r.get("part")
         rc = b.receipt_by_key.get((check_id, arm_id, part)) or {}
         cov = [{"population": c.get("Population"), "judged": c.get("Judged"), "unjudgeable": c.get("Unjudgeable"),
@@ -10086,6 +10142,8 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                                        if c.get("readerRepairedNoBody") else "")
                                     + " and changed which mod owns "
                                     f"{fmt_n(reclassified_count)} still-present {noun(reclassified_count, 'problem')}.")
+        elif f["kind"] == "missing" and f.get("checkId") in recordbundle.RECORD_CHECKS:
+            f["readerPlain"] = f"No accepted result for {f['armId']}. {c.get('cause') or c.get('status')}"
         elif f["kind"] == "null":
             diff_null = ((pr.get("reader") or {}).get("differentialNullPhrases") or {}).get(f.get("checkId"))
             f["readerPlain"] = (diff_null or "This comparison found no additional problem in the records it examined; "
@@ -10988,8 +11046,10 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                 if tuple(sorted(statuses_by_check[(str(m.get("checkId")), str(m.get("armId")))])) != status_set:
                     continue
                 title = check_titles.get(str(m.get("checkId")), b.check_title(m.get("checkId")))
-                rows_.append((title, arm_order.get(m.get("armId"), len(arm_order)),
-                              arm_labels.get(m.get("armId"), "Measured setup")))
+                setup = arm_labels.get(m.get("armId"), "Measured setup")
+                if detail := record_gap_detail(m):
+                    setup += f" ({m['armId']} — {detail})"
+                rows_.append((title, arm_order.get(m.get("armId"), len(arm_order)), setup))
             subjects = [f"{title} — {setup}" for title, _, setup in sorted(dict.fromkeys(rows_))]
             reason_ = missing_reason(first_status(status_set, (reader_data.get("prediction") or {}).get(
                 "missingReasonPrecedence")), "has no accepted result")
@@ -12037,6 +12097,38 @@ def media_unaccounted(plan: dict, view: dict, report_md: str) -> list[str]:
     return out
 
 
+def explain_recorded_flags(f: dict, admitted: set | None) -> dict:
+    """Summarise a complete group. None means no admission decisions were recorded for this finding."""
+    if (f.get("counts") or {}).get("groupKind") != "LOST-EDIT":
+        return f
+    rows = f.get("allRows") or f.get("rows") or []
+    if len(rows) != f.get("rowsTotal"):
+        return f
+    compressed = 0
+    clashes = set()
+    for row in rows:
+        field, values = row.get("field"), row.get("values") or {}
+        a, b = values.get("lost"), values.get("winner")
+        key = (row.get("formKey"), field)
+        if storage_flag_only(field, a, b) and record_flags_value(field, a) != record_flags_value(field, b):
+            compressed += 1
+        elif admitted and key in admitted:
+            clashes.add(key)
+    if not compressed:
+        return f
+    if admitted is None:
+        parts = [f"{len(rows)} recorded row{'s' if len(rows) != 1 else ''}"]
+    else:
+        n = len(clashes)
+        other = len(rows) - compressed - n
+        parts = [f"{n} {'clash' if n == 1 else 'clashes'}"]
+        if other:
+            parts.append(f"{other} other difference{'s' if other != 1 else ''}")
+    parts.append(f"{compressed} compression difference{'s' if compressed != 1 else ''}")
+    note = " \u00b7 ".join(parts)
+    return dict(f, readerPlain=note, plain=note, compressionOnly=compressed)
+
+
 def effective_view(plan: dict, rows_per_group: int, figures_per_finding: int, pr: dict, layout: str = "normal") -> dict:
     """The plan as the templates see it at one ladder step: rows shown per finding, figures per finding,
     omissions recomputed for the effective settings (exhaustive mode: everything, no ladder)."""
@@ -12048,8 +12140,16 @@ def effective_view(plan: dict, rows_per_group: int, figures_per_finding: int, pr
     findings = []
     omissions = []
     figures_by_finding: dict = {}
+    prediction = (plan.get("reader") or {}).get("prediction") or {}
+    # A finding with decisions but no admitted rows has an empty set. An unassessed finding has no entry.
+    admitted_by_finding = collections.defaultdict(set)
+    for e in prediction.get("record") or []:
+        if e.get("kind") == "LOST-EDIT" and e.get("findingId") and e.get("admission"):
+            admitted = admitted_by_finding[e["findingId"]]
+            if e["admission"] == "admitted":
+                admitted.add((e.get("formKey"), e.get("field")))
     for f in plan["findings"]:
-        g = dict(f)
+        g = explain_recorded_flags(dict(f), admitted_by_finding.get(f.get("id")))
         if mode == "exhaustive":
             shown = f["rowsTotal"]
         elif f.get("part") == "reverse" and reverse_rule == "index-only" and f["rowsTotal"] > 0:

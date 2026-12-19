@@ -76,9 +76,11 @@ def evalcontrol(args, env):
 
 
 def overlay_list(folder: Path) -> Path:
-    """The shipped ai-checks.json less the live switch check: its app prerequisite (state.switch-census) is not in this
-    suite's trimmed app scan, and an overlay refuses a row whose app prerequisite the app plan lacks."""
-    lst = json.loads((SW.MODULE / "evalcontrol" / "ai-checks.json").read_text(encoding="utf-8"))
+    """ai-checks.json as it stood with its mcp-only record rows (the frozen copy in fixtures/: Gate D moved those rows to
+    the app scan, and this suite is about evalcontrol's import lane), less the live switch check: its app prerequisite
+    (state.switch-census) is not in this suite's trimmed app scan, and an overlay refuses a row whose app prerequisite
+    the app plan lacks."""
+    lst = json.loads((SW.MODULE / "tests" / "fixtures" / "ai-checks-with-record-rows.json").read_text(encoding="utf-8"))
     lst["checks"] = [c for c in lst["checks"] if c["id"] != "runtime.state-switch-flip"]
     used = {c["family"] for c in lst["checks"]}
     lst["families"] = [f for f in lst["families"] if f["id"] in used]

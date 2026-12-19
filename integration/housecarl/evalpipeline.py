@@ -8,9 +8,9 @@ controller made.
 What this is for. Census to bundle (census, prepare, scope, plan, evaluate, scenes, bundle) are run by the
 built-in controller, runcontrol (_geometry-harness/runcontrol), which derives the arms and their order from the entry and
 writes RUN/stages.json, RUN/arms.json and RUN/prepare/preparation.json. For a lab entry this driver starts runcontrol
-itself through the bundle, then the AI-side overlay over it (evalcontrol plan and evaluate), the record capture (the
-overlay's mcp-only rows read with houseCARL's record reader and imported with evalcontrol import), and evalcontrol's
-finalize, bundle and verify of the overlay. An in-place entry (the app's) is carried through
+itself through the bundle (the record checks opted in: recordprobe runs them in the app scan), reads the record checks'
+rows from the app bundle (RUN/records/records.json), then the AI-side overlay over it (evalcontrol plan and evaluate)
+and evalcontrol's finalize, bundle and verify of the overlay. An in-place entry (the app's) is carried through
 the bundle by the app. This driver then runs what follows on the same run folder: precedent, report-plan, capture,
 image-observations, report, reel, deliver.
 
@@ -53,6 +53,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+from recordbundle import RECORD_CHECKS, record_rows  # noqa: E402
 import mo2folders  # noqa: E402  the Core owner of configured MO2 folders
 ROOT = HERE.parent.parent  # the checkout this driver sits in (integration/housecarl/ is two folders down)
 from runlog import Run, Runner  # noqa: E402
@@ -584,7 +585,7 @@ def capture_python(ctx) -> str:
 
 
 def capture_records(ctx, res: dict, sdir: Path, run: Path | None = None) -> tuple[dict, list]:
-    """A lab run's record capture, in the AI-side overlay between evalcontrol's evaluate and its finalize: every arm
+    """Legacy record capture, in the AI-side overlay between evalcontrol's evaluate and its finalize: every arm
     with an mcp-only row open in the overlay's ledger is read by evalrecords.py capture under the machine slot, then
     each document of a row that was open is imported by evalcontrol import. Writes RUN/records/records.json.
     Returns (bound, outputs)."""
@@ -656,6 +657,36 @@ def capture_records(ctx, res: dict, sdir: Path, run: Path | None = None) -> tupl
     return {"imports": len(results), "refused": len(bad) + len(refusals)}, [sdir / "records.json", cap, sdir / "checkpoints"]
 
 
+def record_opt_ins(registry: Path | None = None) -> list[str]:
+    """The record checks SkyWright's registry holds back unless ticked (`optIn`): the measuring entry opts them in, so
+    the app scan runs all five. Which are held is the registry's to say (its one owner), read each time."""
+    reg = read_json(registry or SW.DATA / "check-registry.json")
+    by_id = {c.get("id"): c for c in reg.get("checks") or [] if isinstance(c, dict)}
+    absent = [c for c in RECORD_CHECKS if c not in by_id]
+    if absent:
+        raise Refusal(f"SkyWright's check registry lists no {', '.join(absent)}, so the app scan cannot give the "
+                      f"evaluation those rows; build the module against a SkyWright whose registry has them.")
+    return [c for c in RECORD_CHECKS if by_id[c].get("optIn") is True]
+
+
+def stage_record_rows(ctx) -> dict:
+    """The record checks' rows of a measured lab run, read from its app bundle (record_rows) into RUN/records/records.json,
+    one line printed per check. Returns the reading."""
+    got = record_rows(bundle_dir(ctx))
+    write_json(ctx.out / "records" / "records.json",
+               {"source": "the app bundle's recordprobe receipts and emits", "bundle": fwd(bundle_dir(ctx)), "checks": got})
+    for cid, arms in got.items():
+        said = []
+        for arm, r in arms.items():
+            if r["judged"]:
+                nj = sum(r["notJudged"].values())
+                said.append(f"{arm} {len(r['rows'])} row(s), judged {r['judgedCount']}" + (f", not judged {nj}" if nj else ""))
+            else:
+                said.append(f"{arm} not judged: {r['why']}")
+        print(f"records: {cid}: " + "; ".join(said))
+    return got
+
+
 #: the live check's row (this module's ai-checks.json), opted in by the settings' liveSwitchCheck always
 LIVE_CHECK = "runtime.state-switch-flip"
 MEASURING_ENTRY = "measuring-entry.json"
@@ -666,9 +697,10 @@ def measuring_entry(entry: dict, settings) -> tuple[dict, list[str]]:
     """The entry runcontrol measures a lab run from: the entry as written, with the measuring choice of the user's
     evaluation settings folded in only when it differs from runcontrol's default and the entry does not state it itself
     (evaluation.reverseComparison false), and without the live check in evaluation.optIn: that row is this module's,
-    so the overlay opts it in (overlay_opt_in), never runcontrol's plan. Every other key, model, report, video and
-    narration settings among them, stays out: they change what is presented, not what is measured. Returns (the
-    entry, the sentences to print)."""
+    so the overlay opts it in (overlay_opt_in), never runcontrol's plan; with the record checks SkyWright's registry
+    holds back (record_opt_ins) opted in after the entry's own, since the evaluation reads all five from the app scan.
+    Every other key, model, report, video and narration settings among them, stays out: they change what is presented,
+    not what is measured. Returns (the entry, the sentences to print)."""
     out = json.loads(json.dumps(entry))
     said = []
     ev = out.get("evaluation") or {}
@@ -677,6 +709,9 @@ def measuring_entry(entry: dict, settings) -> tuple[dict, list[str]]:
     opted = list(ev.get("optIn") or [])
     if LIVE_CHECK in opted:
         out["evaluation"]["optIn"] = [c for c in opted if c != LIVE_CHECK]
+    held = [c for c in record_opt_ins() if c not in opted]
+    if held:
+        out.setdefault("evaluation", {})["optIn"] = list(out["evaluation"].get("optIn") or []) + held
     if settings.value("evaluation.liveSwitchCheck") == "ask" and LIVE_CHECK not in opted:
         said.append(f"The live switch check is set to ask each evaluation and was not opted in (put {LIVE_CHECK} in the "
                     f"entry's evaluation.optIn, or plan the overlay with `evalcontrol plan --opt-in {LIVE_CHECK}`, to opt in).")
@@ -698,10 +733,15 @@ def settings_record(settings) -> dict:
 
 
 def measure(ctx, through: str) -> None:
-    """A lab entry's census to bundle: runcontrol as far as `through`, then, when that is the bundle, the AI-side
-    overlay with its record capture (measure_overlay). runcontrol reuses every stage whose inputs and outputs are
+    """A lab entry's census to bundle: runcontrol as far as `through`, then, when that is the bundle, the record checks'
+    rows read from the app bundle (stage_record_rows) and the AI-side overlay (measure_overlay). runcontrol reuses every stage whose inputs and outputs are
     unchanged, so a run folder already measured starts no probe again. Raises Refusal with runcontrol's own sentence
     when it stops."""
+    # Protect earlier imports before the controller or the record index can replace anything.
+    plan_path = ai_dir(ctx) / "plan.json"
+    plan = read_json(plan_path) if plan_path.is_file() else None
+    if plan is not None and any(c.get("checkId") in RECORD_CHECKS for c in plan.get("checks") or []):
+        raise Refusal("This run contains legacy record imports. Keep it for replay and measure in a fresh folder.")
     last = STAGES[min(STAGES.index(through), STAGES.index("bundle"))]
     rc = [fwd(runcontrol_exe(ctx.machine)), "run", "--entry", fwd(ctx.entry_path), "--out", fwd(ctx.out)]
     if ctx.machine_path:
@@ -715,6 +755,7 @@ def measure(ctx, through: str) -> None:
             raise Refusal(f"the built-in controller stopped before {upto} (exit {r.get('exitCode')}): {said}")
     controller(last)
     if last == "bundle":
+        stage_record_rows(ctx)
         measure_overlay(ctx)
 
 
@@ -744,8 +785,8 @@ def ai_bundle_dir(ctx) -> Path:
 def measure_overlay(ctx) -> None:
     """The AI-side rows of a lab run, after the app's bundle: evalcontrol plans them over the app plan (once per app
     bundle and opt-in set: an overlay bound to an earlier app bundle, or opted in otherwise, is planned again; the
-    live check is opted in as overlay_opt_in says), evaluates, the record capture reads and
-    imports the record rows it left open, and evalcontrol finalizes, bundles beside the app bundle and verifies the pair.
+    live check is opted in as overlay_opt_in says), evaluates, and finalizes, bundles beside the app bundle and verifies
+    the pair. The record checks are not the overlay's: the app scan ran them (stage_record_rows read them).
     Raises Refusal with evalcontrol's sentence when a step stops."""
     run, app = ai_dir(ctx), bundle_dir(ctx)
     opt_in = list(getattr(ctx, "overlay_opt_in", None) or [])
@@ -760,16 +801,10 @@ def measure_overlay(ctx) -> None:
     if ai_bundle_dir(ctx).exists():
         shutil.rmtree(ai_bundle_dir(ctx))
     steps += [("overlay-evaluate", evalcontrol_argv(ctx.machine, "evaluate", "--run", run)),
-              ("records", None),
               ("overlay-finalize", evalcontrol_argv(ctx.machine, "finalize", "--run", run)),
               ("overlay-bundle", evalcontrol_argv(ctx.machine, "bundle", "--run", run, "--out", ai_bundle_dir(ctx))),
               ("overlay-verify", evalcontrol_argv(ctx.machine, "verify", ai_bundle_dir(ctx)))]
     for name, argv in steps:
-        if argv is None:
-            sdir = ctx.out / "records"
-            sdir.mkdir(parents=True, exist_ok=True)
-            capture_records(ctx, {}, sdir, run)
-            continue
         r = child(ctx, ctx.out / "measure", name, argv)
         if r.get("exitCode") != 0:
             raise Refusal(f"evalcontrol stopped at {name} (exit {r.get('exitCode')}); read {fwd(ctx.out / 'measure' / (name + '.txt'))}.")

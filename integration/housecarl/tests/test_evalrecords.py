@@ -319,7 +319,7 @@ def cell_capture(lines_of, subject="COTN - Morthal.esp", tree_subject=None, summ
     try:
         with tempfile.TemporaryDirectory() as t:
             res = ER.capture_arm({"planId": "p1"}, arm, ["Skyrim.esm", USSEP], "reader.exe", {}, Path(t),
-                                 ER.FieldScope(), lambda m: None, masters_of=masters_of)
+                                 ER.FieldScope(), lambda m: None, masters_of=masters_of or (lambda p: {USSEP}))
     finally:
         ER.Session = real
     return res["records.cell-attributes"][1][0]
@@ -327,8 +327,8 @@ def cell_capture(lines_of, subject="COTN - Morthal.esp", tree_subject=None, summ
 
 def case_54_a_winning_cells_fields_are_judged_against_a_partner_in_its_disk_spelling():
     cov = cell_capture(CELL_LINES)
-    # Grid.Flags and Regions on the first, WaterHeight on the second: the authored fields in scope
-    assert cov["Judged"] == 3, f"the winner's authored fields are judged, got Judged {cov['Judged']}"
+    # Regions and WaterHeight. Grid.Flags differs only outside the compared bits.
+    assert cov["Judged"] == 2, f"the winner's authored fields are judged, got Judged {cov['Judged']}"
     assert cov["Unjudgeable"] == {}, f"every line was read, got {cov['Unjudgeable']}"
     assert cov["Members"] == 2, cov
 
@@ -338,7 +338,7 @@ def case_55_a_line_the_winner_branch_cannot_read_is_counted_not_dropped():
     odd = "SubCells: NOT COMPARED on both sides (here (not compared: element [0] passed))"
     lines = {f: v + [odd] for f, v in CELL_LINES.items()}
     cov = cell_capture(lines)
-    assert cov["Judged"] == 3 and cov["Unjudgeable"] == {why: 2}, (cov["Judged"], cov["Unjudgeable"])
+    assert cov["Judged"] == 2 and cov["Unjudgeable"] == {why: 2}, (cov["Judged"], cov["Unjudgeable"])
     # a real failed read: nothing readable at all is still judged 0 with its lines counted, so it stays refused
     cov = cell_capture({f: [odd] for f in CELL_LINES})
     assert cov["Judged"] == 0 and cov["Unjudgeable"] == {why: 2}, (cov["Judged"], cov["Unjudgeable"])
@@ -350,16 +350,16 @@ def case_64_a_winning_records_flags_in_both_views_are_judged_once():
                                    f"WaterHeight=0 ({p} 5)"],
              "0138CB:Skyrim.esm": [f"MajorFlags=Persistent ({p} 0)"]}
     cov = cell_capture(lines)
-    # the first cell: its flags once and its water height; the second carries only the per-type view, judged on its own
-    assert cov["Judged"] == 3, f"want Judged 3 (flags once + water height + the lone view), got {cov['Judged']}"
+    # Compression is storage only. The first keeps WaterHeight, the second a meaningful flag.
+    assert cov["Judged"] == 2, f"want Judged 2 (water height + the meaningful flag), got {cov['Judged']}"
 
 
 def case_56_an_evaluated_plugin_the_reader_spells_by_its_disk_name_is_still_read():
     # the tree's touchers, its nodes and its winner all carry the reader's spelling of the evaluated plugin
     cov = cell_capture(CELL_LINES, tree_subject="cotn - morthal.esp")
     assert cov["Members"] == 2, f"both CELLs the evaluated plugin touches are members, got {cov['Members']}"
-    # 3, not 2: it wins, so its reordered Regions is its kept edit, not a lost-edit comparison against itself
-    assert cov["Judged"] == 3 and cov["Unjudgeable"] == {}, (cov["Judged"], cov["Unjudgeable"])
+    # It wins, so its reordered Regions is its kept edit, not a lost-edit comparison against itself
+    assert cov["Judged"] == 2 and cov["Unjudgeable"] == {}, (cov["Judged"], cov["Unjudgeable"])
     trees = {"a": {"type": "Cell", "touchers": ["Skyrim.esm", "cotn - morthal.esp"]}}
     got = ER.population_members({"a"}, trees, {}, ["COTN - Morthal.esp"])
     assert got["records.cell-attributes"] == 1, got
@@ -594,6 +594,45 @@ def case_67_isolated_inputs_do_not_infer_overwrite():
         (root / "overwrite").mkdir()
         got = ER.arm_inputs({"mods": []}, None, root / "mods", {})
         assert "overwrite" not in got["assetView"], "an isolated view inferred overwrite from the mods parent"
+
+
+def case_1797_lux_and_cotn_against_all_supplying_masters():
+    """The hut, guardhouse and jail have the same four stored heights. The master graph decides each owner."""
+    sk, patch, lux, cotn = "Skyrim.esm", USSEP, "Lux.esp", "COTN - Morthal.esp"
+    ids = ["0138CB:Skyrim.esm", "0138CD:Skyrim.esm", "05D010:Skyrim.esm"]
+    values = {sk: "0", patch: "-2.1474836E+09", lux: "-2.1474836E+09", cotn: "0"}
+    scope = ER.FieldScope()
+
+    def delta(a, b):
+        return [] if values[a] == values[b] else [f"WaterHeight={values[a]} ({b} {values[b]})"]
+
+    class Reader:
+        missing = None
+
+        def tool(self, name, args):
+            a, b = args["source"], args["versus"]
+            if b == "previous_provider":
+                b = plugins[plugins.index(a) - 1]
+            return {"rows": [{"formid": fid, "complete": b != self.missing, "deltas": delta(a, b)}
+                             for fid in args["formids"]]}
+
+    for mine, winner, masters, height, missing, expected in (
+            (lux, cotn, {sk}, values[lux], None, "owned"),
+            (cotn, lux, {sk, patch}, "0", None, "carried"),
+            (cotn, lux, {sk, patch}, "17", None, "owned"),
+            (cotn, lux, {sk, patch}, "17", sk, "unknown"),
+            (cotn, lux, {sk, patch}, "0", patch, "carried")):
+        values[mine] = height
+        plugins = [sk, patch, mine, winner]
+        trees = {fid: {"touchers": plugins, "nodes": [{"plugin": p} for p in plugins]} for fid in ids}
+        reader = Reader()
+        reader.missing = missing
+        reads = ER.master_deltas(reader, mine, trees, ids, plugins, masters)
+        for fid in ids:
+            lines, unknown = ER.owned_lines(reads[fid], "Cell", plugins, scope)
+            rows, _, _ = ER.lost_edits("Cell", fid, mine, lines, delta(mine, winner), winner, plugins, scope, masters=masters)
+            got = "unknown" if unknown else "owned" if rows else "carried"
+            assert got == expected, (fid, mine, height, missing, expected, got)
 
 
 def main():

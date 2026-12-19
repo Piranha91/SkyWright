@@ -3619,11 +3619,9 @@ def main():
         plan, md, _ = core_bundle(p_rows, list(p_rows), check=CELLATTR, arms=arms, p_chains=chains,
                                   masters={HF: [BASE], OTHER: [BASE], MOD_A: [BASE], MOD_B: [BASE]})
         got = {e["A"]: e["admission"] for e in rec_of(plan, L1)}
-        # (third review, Missives S1) OtherMod only carries HearthFires' own change (it is built without HearthFires): the
-        # loss is ModA's against HearthFires, said once on its own line, not OtherMod's change counted as a clash
-        line = next((ln for ln in md.splitlines() if f"wins over {HF}'s own change of" in ln), "")
-        ok = got == {HF: "baseGame", OTHER: "notOwnEdit"} and OTHER in line and MOD_A in line
-        return ok, f"{got}; {line[:200]!r}"
+        # The matching DLC value belongs to a non-master. OtherMod owns its edit independently.
+        ok = got == {HF: "baseGame", OTHER: "admitted"} and f"{OTHER} only carries" not in md
+        return ok, f"{got}"
 
     # C726 (Clockwork review S6). "Undone by the patch" applies the same set-aside rules and counts a field once: a list
     # whose items the patch only reorders is no change undone, and a field two record checks both list is one field.
@@ -4102,7 +4100,7 @@ def main():
         p_rows = [lost_row(HF_, MOD_A, L1, "Location", ["Location=018A59:Skyrim.esm"], PH, PH),
                   lost_row(OTHER, MOD_A, L1, "Location", ["Location=018A59:Skyrim.esm"], PH, PH)]
         plan, md, _ = core_bundle(p_rows, list(p_rows), check=CELLATTR, arms=arms, p_chains=chains,
-                                  masters={HF_: [BASE], OTHER: [BASE], MOD_A: [BASE], MOD_B: [BASE]})
+                                  masters={HF_: [BASE], OTHER: [BASE, HF_], MOD_A: [BASE], MOD_B: [BASE]})
         # (third review, Missives S1) the value's origin is said on the base-fix line: ModA drops HearthFires' fix, which
         # OtherMod only carries
         line = next((ln for ln in md.splitlines() if f"wins over {HF_}'s own change of" in ln), "")
@@ -5031,7 +5029,7 @@ def main():
         p_rows = [lost_row(HF_, MOD_A, L1, "Location", ["Location=018A59:Skyrim.esm"], PH, PH),
                   lost_row(OTHER, MOD_A, L1, "Location", [f"Location={other_value}"], PH, PH)]
         plan, md, _ = core_bundle(p_rows, list(p_rows), check=CELLATTR, arms=arms, p_chains=chains,
-                                  masters={HF_: [BASE], OTHER: [BASE], MOD_A: [BASE], MOD_B: [BASE]})
+                                  masters={HF_: [BASE], OTHER: [BASE, HF_], MOD_A: [BASE], MOD_B: [BASE]})
         return plan, md, L1
 
     def c937_base_fix_carried_is_not_a_clash():
@@ -5275,11 +5273,8 @@ def main():
     for name, fn in [("third-review/C954-shared-objects-named", c954_shared_objects_named)]:
         cell(name, fn)
 
-    # C968 (guard for C937, the lane-core ruling on 077E16/17): OtherMod is built on Update.esm and puts the record's
-    # original (Skyrim.esm) value back over Update.esm's change; ModA, which wins, carries Update.esm's value. Restoring
-    # the base game's first value over one's own master is that mod's own change: it stays counted. Only a later
-    # base-game plugin's own change (a DLC or update value) is set aside as carried (C937).
-    def c968_restoring_first_value_over_master_stays_counted():
+    # Restoring Skyrim's original value over Update carries a supplying master's value.
+    def c968_restoring_first_value_is_carried():
         L1 = f"00C968:{BASE}"
         UPD_ = "Update.esm"
         arms = [arm("baseline", [BASE, UPD_, OTHER, MOD_A, MOD_B, PATCH], kind="baseline"),
@@ -5290,10 +5285,10 @@ def main():
         plan, md, _ = core_bundle(p_rows, list(p_rows), check=CELLATTR, arms=arms, p_chains=chains,
                                   masters={UPD_: [BASE], OTHER: [BASE, UPD_], MOD_A: [BASE, UPD_], MOD_B: [BASE]})
         adm = [(e["A"], e["admission"]) for e in rec_of(plan, L1)]
-        return (OTHER, "admitted") in adm, f"{adm}"
+        return (OTHER, "notOwnEdit") in adm, f"{adm}"
 
-    for name, fn in [("third-review/C968-restoring-first-value-over-master-stays-counted",
-                      c968_restoring_first_value_over_master_stays_counted)]:
+    for name, fn in [("third-review/C968-restoring-first-value-is-carried",
+                      c968_restoring_first_value_is_carried)]:
         cell(name, fn)
 
     # C943 (Sewers review S1, Gate A answer 3 option b): a broken link from a base-game navmesh record that the other mod
@@ -5605,7 +5600,7 @@ def main():
     # Location; OtherMod.esp (built on Skyrim.esm only) sets the same value as its own change.
     FIX_ = "Fix.esp"
 
-    def mod_master_bundle(win_value, win_masters):
+    def mod_master_bundle(win_value, win_masters, carries=True):
         L1 = f"00C972:{BASE}"
         arms = [arm("baseline", [BASE, FIX_, MID_, OTHER, MOD_A, MOD_B, PATCH], kind="baseline"),
                 arm("without-patch", [BASE, FIX_, MID_, OTHER, MOD_A, MOD_B])]
@@ -5615,7 +5610,7 @@ def main():
         p_rows = [lost_row(FIX_, MOD_A, L1, "Location", ["Location=022222:Skyrim.esm"], PH, PH),
                   lost_row(OTHER, MOD_A, L1, "Location", ["Location=022222:Skyrim.esm"], PH, PH)]
         plan, md, _ = core_bundle(p_rows, list(p_rows), check=CELLATTR, arms=arms, p_chains=chains,
-                                  masters={FIX_: [BASE], MID_: [BASE], OTHER: [BASE, FIX_, MID_], MOD_A: win_masters,
+                                  masters={FIX_: [BASE], MID_: [BASE], OTHER: [BASE, FIX_, MID_] if carries else [BASE, MID_], MOD_A: win_masters,
                                            MOD_B: [BASE]})
         return plan, md, L1
     MID_ = "Mid.esp"
@@ -5623,25 +5618,25 @@ def main():
     # C972 (was C725's arm): ModA builds on Fix.esp with a value of its own, so Fix.esp's row is a value over its own
     # master (set aside); OtherMod's same value is its own change and stays counted, never folded into the set-aside row.
     def c972_status_before_fold_mod_master():
-        plan, md, L1 = mod_master_bundle("033333:Skyrim.esm", [BASE, FIX_])
+        plan, md, L1 = mod_master_bundle("033333:Skyrim.esm", [BASE, FIX_], carries=False)
         got = {e["A"]: e["admission"] for e in rec_of(plan, L1)}
         return got.get(OTHER) == "admitted" and got.get(FIX_) not in (None, "admitted"), f"{got}"
 
     # C973 (was C810's arm): ModA puts back the value from before its master Fix.esp's change; OtherMod carries Fix.esp's
-    # value as its own change (its nearest master Mid.esp restored the old one). One value is lost: said once, on the
+    # value even though its nearer master Mid.esp restored the old one. One value is lost, said once on the
     # undoes-its-master line; OtherMod's row is not counted again.
     def c973_carried_master_fix_said_once_mod_master():
         plan, md, L1 = mod_master_bundle("011111:Skyrim.esm", [BASE, FIX_])
         got = {e["A"]: e["admission"] for e in rec_of(plan, L1)}
-        ok = (got.get(FIX_) == "undoesMaster" and got.get(OTHER) == "sameValue"
+        ok = (got.get(FIX_) == "undoesMaster" and got.get(OTHER) == "notOwnEdit"
               and f"undoes its master {FIX_}'s fix" in md)
         return ok, f"{got}"
 
-    # C974 (was C822's arm): the counted item says where OtherMod's lost value was first set (Fix.esp, a mod).
+    # The nearer Mid.esp differs. The matching Fix.esp is the source, and OtherMod loses no edit.
     def c974_carried_value_origin_mod_master():
         plan, md, L1 = mod_master_bundle("033333:Skyrim.esm", [BASE, FIX_])
-        line = next((ln for ln in md.splitlines() if ln.startswith("- **") and f"{OTHER}'s value is lost" in ln), "")
-        return f"was first set by {FIX_}" in line, line[-300:]
+        e = next(e for e in rec_of(plan, L1) if e["A"] == OTHER)
+        return e["admission"] == "notOwnEdit" and e["inherits"] == FIX_, str(e)
 
     for name, fn in [("third-review/C972-status-before-fold-mod-master", c972_status_before_fold_mod_master),
                      ("third-review/C973-carried-master-fix-said-once-mod-master",
@@ -7256,11 +7251,7 @@ def main():
     for name, fn in [("fourth-review/C1044-base-value-named-by-its-origin", c1044_base_value_named_by_its_origin)]:
         cell(name, fn)
 
-    # C1066 (correction of 1dd9c3d9, found by claimaudit BGVALUE on regen-r4b): the origin of a carried base-game value is
-    # searched from the first plugin after the record's own first value: Skyrim.esm holds u, Update.esm changes it to v,
-    # HearthFires.esm (built on Update.esm) puts u back as its own change, and OtherMod (also built on Update.esm) carries
-    # u. OtherMod's value is HearthFires' change it carries: set aside, the loss said as HearthFires.esm's; never the
-    # record's first value counted as OtherMod's own change.
+    # Both later plugins match Skyrim. HearthFires does not supply OtherMod.
     def c1066_base_origin_after_first_value():
         W = f"00CA66:{BASE}"
         arms = [arm("baseline", [BASE, UPD, HF_, OTHER, MOD_A, MOD_B, PATCH], kind="baseline"),
@@ -7272,7 +7263,7 @@ def main():
                                   masters={UPD: [BASE], HF_: [BASE, UPD], OTHER: [BASE, UPD], MOD_A: [BASE], MOD_B: [BASE],
                                            PATCH: [BASE]})
         got = {e["A"]: (e["admission"], e.get("baseValueOf")) for e in rec_of(plan, W)}
-        return got.get(OTHER) == ("notOwnEdit", HF_), f"{got}"
+        return got.get(OTHER) == ("notOwnEdit", None), f"{got}"
 
     for name, fn in [("fourth-review/C1066-base-origin-after-first-value", c1066_base_origin_after_first_value)]:
         cell(name, fn)
@@ -8366,7 +8357,7 @@ def main():
         w_rows = [lost_row(MOD_A, PATCH, L1, "Location", ["Location="], ["Location=018A5A:Skyrim.esm"], PH)]
         plan, md, _ = core_bundle(p_rows, w_rows, check=CELLATTR, arms=arms, p_chains=p_ch, w_chains=w_ch,
                                   masters={HF_: [BASE], LF: [BASE, HF_], OTHER: [BASE, HF_], MOD_A: [BASE], MOD_B: [BASE],
-                                           PATCH: [BASE, MOD_A]})
+                                           PATCH: [BASE, MOD_A, LF]})
         line = next((ln for ln in md.splitlines() if f"wins over {HF_}'s own change of" in ln), "")
         tail_ = line.split("; with ", 1)[1] if "; with " in line else ""
         return (LF in tail_ and re.search(r"replac|supersed", tail_) is not None), line[-400:]
@@ -8567,7 +8558,7 @@ def main():
         p_rows = [lost_row(HF_, MOD_A, L1, "Location", ["Location=018A59:Skyrim.esm"], PH, PH),
                   lost_row(OTHER, MOD_A, L1, "Location", ["Location=018A59:Skyrim.esm"], PH, PH)]
         plan, md, _ = core_bundle(p_rows, list(p_rows), check=CELLATTR, arms=arms, p_chains=chains,
-                                  masters={HF_: [BASE], OTHER: [BASE], MOD_A: [BASE], MOD_B: [BASE]})
+                                  masters={HF_: [BASE], OTHER: [BASE, HF_], MOD_A: [BASE], MOD_B: [BASE]})
         line = next((ln for ln in md.splitlines() if f"wins over {HF_}'s own change of" in ln), "")
         return ("Location: Test City Location" in line and "018A59" not in line), line[:400]
 
@@ -8740,8 +8731,7 @@ def main():
                    if x.startswith("Objects occupying")), "")
         return ("resolved 1 (1 by the patch switching an object off)" in kl), kl[:300]
 
-    # C1164-C1166 (round 2, the attribution class): one value has one owner, the first plugin that holds it as a change of
-    # its own; a later plugin holding the same bytes carries it, whether it inherits them from a master or not.
+    # C1164-C1166. Independent edits can match. A carrier follows the matching master's origin.
     def owner_bundle(chain_vals, loser, winner, ms):
         R_ = f"00CA64:{BASE}"
         mh_ = lambda x: {"MaxHeight.CellData": x}  # noqa: E731
@@ -8757,12 +8747,12 @@ def main():
         st = str((reader(plan).get("prediction") or {}).get("withPatchStays") or "")
         return it, st
 
-    def c1164_same_bytes_have_one_owner():
+    def c1164_nonmasters_own_equal_values():
         E_, L_ = "Earlier.esp", "LaterSame.esp"
         it, st = owner_bundle([(BASE, "00"), (E_, "0B"), (MOD_A, "0A"), (L_, "0B")], MOD_A, L_,
                               {E_: [BASE], MOD_A: [BASE], L_: [BASE]})
-        return (f"{L_} only carries a value {E_} made first" in it
-                and f"{L_} changed the field itself" not in it and f"one {E_} made first" in st), f"{it[-400:]} || {st[:200]}"
+        return (f"{L_} changed the field itself" in it and f"{L_} only carries" not in it
+                and f"one {E_} made first" not in st), f"{it[-400:]} || {st[:200]}"
 
     def c1165_others_carry_the_losers_value():
         G_, P1_, P2_ = "GrandWalls.esp", "GrandPatchOne.esp", "GrandPatchTwo.esp"
@@ -8774,7 +8764,7 @@ def main():
     def c1166_value_used_without_winner_named_by_owner():
         E_, M_, L_ = "Earlier.esp", "Middle.esp", "LaterOwn.esp"
         it, _ = owner_bundle([(BASE, "00"), (MOD_A, "0A"), (E_, "0B"), (M_, "0B"), (L_, "0C")], MOD_A, L_,
-                             {MOD_A: [BASE], E_: [BASE], M_: [BASE], L_: [BASE]})
+                             {MOD_A: [BASE], E_: [BASE], M_: [BASE, E_], L_: [BASE]})
         return (f"Without {L_}, the value used is {E_}'s, which {M_} carries" in it), it[-400:]
 
     # C1167 (round 2, Snazzy 28 / 73): with the patch the winning version holds none of the field: the base-fix line says
@@ -8846,7 +8836,7 @@ def main():
             r_["Summary"] = f"Worldspace {R_[:6]}: MaxHeight - {MOD_A}'s value lost to {L_}'s"
             rows_.append(r_)
         plan, md, _ = core_bundle(rows_, rows_, arms=arms, p_chains=ch_, w_chains=ch_,
-                                  masters={E_: [BASE], MOD_A: [BASE], L_: [BASE], PATCH: [BASE]})
+                                  masters={E_: [BASE], MOD_A: [BASE], L_: [BASE, E_], PATCH: [BASE]})
         it = next((ln for ln in md.splitlines() if ln.startswith("- **Record fields")), "")
         s_ = next((x for x in re.split(r"(?<=\.) ", it) if "only carries a value" in x), "")
         nxt_ = it.split(s_, 1)[-1].lstrip()[:12] if s_ else ""
@@ -8899,7 +8889,7 @@ def main():
         return ("the base game's change" not in md_ and "Later.esp's change" in un_
                 and "also fix" not in md_), un_[:500]
 
-    for name, fn in [("round2/C1164-same-bytes-have-one-owner", c1164_same_bytes_have_one_owner),
+    for name, fn in [("round2/C1164-nonmasters-own-equal-values", c1164_nonmasters_own_equal_values),
                      ("round2/C1167-patch-without-the-field-holds-no-later-change",
                       c1167_patch_without_the_field_holds_no_later_change),
                      ("round2/C1165-others-carry-the-losers-value", c1165_others_carry_the_losers_value),
@@ -9882,7 +9872,7 @@ def main():
         r2["Summary"] = f"Worldspace 00C223: MaxHeight - {OTHER}'s value lost to {MOD_A}'s"
         p_rows = [r1, r2]
         plan, md, _ = core_bundle(p_rows, list(p_rows), check=CELLATTR, arms=arms, p_chains=chains,
-                                  masters={HF_: [BASE], OTHER: [BASE], MOD_A: [BASE], MOD_B: [BASE]})
+                                  masters={HF_: [BASE], OTHER: [BASE, HF_], MOD_A: [BASE], MOD_B: [BASE]})
         line = next((ln for ln in md.splitlines() if f"wins over {HF_}'s own change of" in ln), "")
         mean = priorities()["reader"]["prediction"]["fieldInGame"]["Cell|Location"]
         return (f"In game, Location is {mean}." in line

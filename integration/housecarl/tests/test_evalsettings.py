@@ -130,7 +130,10 @@ def t2(root):
     check(r.returncode == 0 and b.file.exists(), f"2: set writes the choices ({(r.stdout + r.stderr)[-300:]!r})")
     flags, entry, record, opt = folded_flags(b.file)
     run = b.dir / "plan-with-file"
-    p = ctl.plan(run, scen, flags, env_extra={"HOUSECARL_EVAL_SETTINGS": str(b.dir / "none" / NAME)})
+    # Use the registry that defines the evaluation's record checks. The fixture only defines state checks.
+    registry = SW.DATA / "check-registry.json"
+    check(entry["evaluation"]["optIn"] == EP.record_opt_ins(), "2: live overlay leaves the app's record checks selected")
+    p = ctl.plan(run, scen, flags, registry=registry, env_extra={"HOUSECARL_EVAL_SETTINGS": str(b.dir / "none" / NAME)})
     o, ai = ctl.overlay(run, scen, opt) if p.returncode == 0 else (p, None)
     if p.returncode or o.returncode:
         check(False, f"2: the plan from the folded measuring entry ({(p.stdout + p.stderr + o.stdout + o.stderr)[-300:]!r})")
@@ -146,12 +149,13 @@ def t2(root):
           "2: the run's settings record carries the file's hash and schema")
     absent = b.dir / "plan-no-file"
     flags0, entry0, _, opt0 = folded_flags(b.dir / "none" / NAME)
-    p0 = ctl.plan(absent, scen, flags0, env_extra={"HOUSECARL_EVAL_SETTINGS": str(b.file)})
+    p0 = ctl.plan(absent, scen, flags0, registry=registry, env_extra={"HOUSECARL_EVAL_SETTINGS": str(b.file)})
     o0, ai0 = ctl.overlay(absent, scen, opt0) if p0.returncode == 0 else (p0, None)
     if p0.returncode == 0 and o0.returncode == 0:
         row0 = next((c for c in load(ai0 / "plan.json")["checks"] if c["checkId"] == LIVE), None)
-        check(row0 is not None and {a["status"] for a in row0["arms"]} == {"not-opted-in"} and entry0 == ENTRY,
-              "2 (red arm): with the file absent nothing is folded, and the plan shows the live check not opted in "
+        check(row0 is not None and {a["status"] for a in row0["arms"]} == {"not-opted-in"}
+              and entry0 == dict(ENTRY, evaluation={"optIn": EP.record_opt_ins()}),
+              "2 (red arm): with the file absent only the evaluation record checks are added, and the plan shows the live check not opted in "
               "(even with the settings variable naming the file, which the plan does not read)")
     else:
         check(False, f"2 (red arm): plan without the file ({(p0.stdout + p0.stderr)[-300:]!r})")

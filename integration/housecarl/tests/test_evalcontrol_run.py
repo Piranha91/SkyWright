@@ -193,34 +193,32 @@ def plan_oracles(tmp):
         ER.assert_plan(plan, {"plan": {"checks": {"runtime.supplied-observations": oracle}}}, case)
 
 
-RECORD_IDS = ("loadability.dangling-references", "records.cell-attributes")
-RECORD_EXTRAS = {"case-02-select-three-probes": ["--select", "navownprobe,overlapprobe,contactprobe"],
-                 "case-04-blocked-and-budget": ["--max-candidates", "1", "--exclude",
-                                                "geometry.placement-contact=not-relevant-to-this-review"]}
+RECORD_IDS = ("loadability.dangling-references", "loadability.missing-assets", "records.contested-fields",
+              "records.cell-attributes", "records.registration-and-dialogue")
 
 
 def record_oracles(tmp):
-    """The oracles the app suite held for its trim's two record rows (fixtures/evalrun/expected, before 9B; rules 1-3 of
-    work/rerecord_evalrun_oracles_9b.py took them out), under the same labels, on the overlay over each case's app run:
-    plan (cases 01, 02, 04: applicability yes, status mcp-only; the overlay takes no --select, and an mcp-only row is
-    planned mcp-only under the app's --select as before), ledger (case 01's baseline: execution mcp-only) and missing
-    (every case whose oracle listed them: required and never completable without an import). Each case's app run is
-    test_evalrun's full_run with that case's plan arguments (cases 08 and 10 included: their own flows after the plan
-    do not touch the overlay's rows)."""
-    plan_oracle = {"applicability": "yes", "status": "mcp-only"}
-    for case in ("case-01-geometry-and-quest", "case-02-select-three-probes", "case-03-null-and-extraction",
-                 "case-04-blocked-and-budget", "case-05-rejections", "case-06-attribution", "case-07-combined-regression",
-                 "case-08-interrupt-resume", "case-10-discovery-media"):
-        run = tmp / f"records-{case}"
-        ER.full_run(run, case, plan_extra=RECORD_EXTRAS.get(case))
-        ai = overlay(run)
-        if case in ("case-01-geometry-and-quest", "case-02-select-three-probes", "case-04-blocked-and-budget"):
-            ER.assert_plan(load(ai / "plan.json") or {}, {"plan": {"checks": {i: plan_oracle for i in RECORD_IDS}}}, case)
-        if case == "case-01-geometry-and-quest":
-            ER.assert_ledger(load(ai / "ledger.json") or {},
-                             {"ledger": {f"{i}__baseline": {"execution": "mcp-only", "detector": None, "rejection": None}
-                                         for i in RECORD_IDS}}, case)
-        ER.assert_disposition(load(ai / "disposition.json") or {}, {"disposition": {"missingIncludes": list(RECORD_IDS)}}, case)
+    """The record checks are not the overlay's (Gate D of the record checks, 2026-11-27): SkyWright's own scan runs them
+    through recordprobe and the module's evaluation reads their rows from the app bundle. On the overlay over case 01's
+    app run, no row of the five ids is planned, none has a ledger entry, and none is missing from the disposition. Wrong
+    answer: the overlay planning them again (two receipts of one id on one arm, one in each bundle), or a record row
+    waiting for an import no step makes. (Before Gate D this held the app suite's oracles for its trim's two record rows:
+    planned mcp-only, required, missing without an import.)"""
+    case = "case-01-geometry-and-quest"
+    run = tmp / f"records-{case}"
+    ER.full_run(run, case)
+    ai = overlay(run)
+    planned = [c.get("checkId") for c in (load(ai / "plan.json") or {}).get("checks") or []]
+    entries = list(((load(ai / "ledger.json") or {}).get("entries") or {}))
+    missing = [m.get("checkId") for m in ((load(ai / "disposition.json") or {}).get("evaluation") or {}).get("missing") or []]
+    check(planned and not set(RECORD_IDS) & set(planned), f"{case}: the overlay plans none of the record checks ({len(planned)} rows planned)")
+    check(not [k for k in entries if k.split("__")[0] in RECORD_IDS], f"{case}: the overlay's ledger has no record check")
+    check(not set(RECORD_IDS) & set(missing), f"{case}: no record check is missing from the overlay's disposition")
+
+
+RECORD_EXTRAS = {"case-02-select-three-probes": ["--select", "navownprobe,overlapprobe,contactprobe"],
+                 "case-04-blocked-and-budget": ["--max-candidates", "1", "--exclude",
+                                                "geometry.placement-contact=not-relevant-to-this-review"]}
 
 
 ADVICE = "patch.author-advice"

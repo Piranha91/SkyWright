@@ -4157,6 +4157,31 @@
       ]
     },
     {
+      "id": "recordbundle",
+      "path": "integration/housecarl/recordbundle.py",
+      "kind": "script",
+      "lang": "python",
+      "adapter": "none",
+      "stageSource": "unknown",
+      "exempt": "Imported bundle reader with no executable entry point or child process. Its caller owns the run log.",
+      "answers": [
+        "Which app record receipts can the evaluation credit on each arm?"
+      ],
+      "useWhen": "Check the link between an arm, its receipt and the conflict emit.",
+      "evidence": [
+        {
+          "path": "integration/housecarl/recordbundle.py",
+          "anchor": "App record receipts and the evaluation view of their rows."
+        }
+      ],
+      "inputs": [
+        "App plan, ledger, receipts and conflict emits."
+      ],
+      "outputs": [
+        "Record rows and reasons for unassessed checks by arm."
+      ]
+    },
+    {
       "id": "recordrows",
       "kind": "script",
       "lang": "python",
@@ -9582,6 +9607,27 @@
       ],
       "outputs": [
         "Assertion results or generated fixture data for: Does the runtime switch reading rule classify crashes, stalls and completions correctly?"
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_record_checks_from_app.py",
+      "path": "integration/housecarl/tests/test_record_checks_from_app.py",
+      "kind": "script",
+      "answers": [
+        "Does the evaluation use each accepted record scan once and explain missing or refused evidence?"
+      ],
+      "useWhen": "Test receipt identity, coverage, legacy imports and the water comparison.",
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_record_checks_from_app.py",
+          "anchor": "Known answers for how the module's AI-driven evaluation gets the five record checks"
+        }
+      ],
+      "inputs": [
+        "Synthetic bundles and the two check registries."
+      ],
+      "outputs": [
+        "Assertions for the evaluation reader."
       ]
     },
     {

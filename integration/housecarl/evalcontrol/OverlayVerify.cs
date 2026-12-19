@@ -8,7 +8,7 @@ namespace EvalControl;
 /// manifest and plan are the ones the overlay plan froze, and the list copy is the plan's; (4) every media row's
 /// identity against what the app bundle's accepted receipts measured. Writes verify.json (or FILE) with the overlay's
 /// own verdict, the app's, the binding's and aiEvaluation.complete, the one owner of that rule:
-///     complete = app bundle complete and its evaluation complete, and overlay bundle complete and its evaluation complete.
+///     complete = both bundles and evaluations complete, with all required app checks accepted on each arm.
 /// Exit 0 when both bundles verify and the binding holds, else 3; 2 for a folder that is not an overlay bundle.</summary>
 public static class OverlayVerify
 {
@@ -94,7 +94,30 @@ public static class OverlayVerify
         b["complete"] = complete;
         var overlayEval = Ev.OrEmpty(verify.Get("evaluation"));
         var appEval = Ev.OrEmpty(Ev.OrEmpty(PyJson.LoadEvalFile(appVerifyFile)).Get("evaluation"));
-        var ai = AiEvaluation(appComplete, appEvaluation, complete, overlayEval.Get("complete"));
+        // A desktop-optional check can be required by this evaluation. Use only the bound bundle,
+        // including on a different machine where the original run's records index is unavailable.
+        var recordGaps = new List<object?>();
+        if (complete && appComplete)
+        {
+            var registry = Ev.OrEmpty(PyJson.LoadEvalFile(PyPath.Join(d, "registry", "check-registry.json")));
+            var required = Ev.Items(registry.Get("requiredAppChecks")).Select(Ev.Str).ToList();
+            // The first version-2 overlays predate the explicit list. They used all five recordprobe checks.
+            // Version 1 accounts for its own imports through the original required overlay rows.
+            if (required.Count == 0 && Ev.Eq(registry.Get("registryVersion"), 2L))
+            {
+                var frozen = Ev.OrEmpty(PyJson.LoadEvalFile(PyPath.Join(app, "plan.json")));
+                required = Ev.Items(frozen.Get("checks")).Select(PyValue.Dict)
+                    .Where(c => Ev.Eq(Ev.OrEmpty(c.Get("adapter")).Get("exe"), "recordprobe"))
+                    .Select(c => Ev.Str(c.Get("checkId"))).ToList();
+            }
+            if (required.Count > 0)
+            {
+                var ledger = Ev.OrEmpty(PyJson.LoadEvalFile(PyPath.Join(app, "ledger.json")));
+                recordGaps = RequiredAppGaps(required, Ev.Items(plan.Get("arms")).Select(a => Ev.Str(Ev.G(a, "armId"))),
+                                             Ev.OrEmpty(ledger.Get("entries")));
+            }
+        }
+        var ai = AiEvaluation(appComplete, appEvaluation, complete, overlayEval.Get("complete"), recordGaps.Count == 0);
         bool aiComplete = ai["complete"] is true;
         bool anyFinding = Ev.Eq(appEval.Get("claim"), "findings") || Ev.Eq(overlayEval.Get("claim"), "findings");
         verify["app"] = new PyDict { ["dir"] = app, ["complete"] = appComplete, ["evaluationComplete"] = appEvaluation, ["verify"] = PyPath.Name(appVerifyFile) };
@@ -103,7 +126,9 @@ public static class OverlayVerify
         verify["evaluation"] = new PyDict
         {
             ["complete"] = aiComplete, ["claim"] = !aiComplete ? "incomplete" : anyFinding ? "findings" : "no-findings-in-completed-checks",
-            ["missing"] = Ev.Items(appEval.Get("missing")).Concat(Ev.Items(overlayEval.Get("missing"))).ToList(),
+            ["missing"] = Ev.Items(appEval.Get("missing")).Concat(Ev.Items(overlayEval.Get("missing")))
+                .Where(m => !recordGaps.Any(g => Ev.Eq(Ev.G(m, "checkId"), Ev.G(g, "checkId")) &&
+                    Ev.Eq(Ev.G(m, "armId"), Ev.G(g, "armId")) && Ev.G(m, "part") is null)).Concat(recordGaps).ToList(),
         };
         verify["aiEvaluation"] = ai;
         PyJson.WriteEvalFile(outFile != null ? PyPath.Resolve(outFile) : PyPath.Join(d, "verify.json"), verify);
@@ -115,15 +140,45 @@ public static class OverlayVerify
         return complete && appComplete ? Exit.Ok : Exit.Judgement;
     }
 
-    /// <summary>aiEvaluation: complete only when the app bundle verifies and its evaluation is complete, and this
-    /// overlay verifies and its evaluation is complete (the one owner of that rule; evalreport reads it).</summary>
-    public static PyDict AiEvaluation(bool appBundle, object? appEvaluation, bool overlayBundle, object? overlayEvaluation) => new()
+    /// <summary>Required scan results missing from the AI evaluation, even if optional on the desktop.
+    /// The app bundle verifier already checked the ledger's binding to its receipts.</summary>
+    internal static List<object?> RequiredAppGaps(IEnumerable<string> required, IEnumerable<string> arms, PyDict entries)
     {
-        ["complete"] = appBundle && appEvaluation is true && overlayBundle && overlayEvaluation is true,
-        ["rule"] = "the app bundle verifies and its evaluation is complete, and this overlay verifies and its evaluation is complete",
+        var gaps = new List<object?>();
+        foreach (string arm in arms)
+        foreach (string cid in required)
+        {
+            var entry = Ev.OrEmpty(entries.Get($"{cid}__{arm}"));
+            var validation = Ev.OrEmpty(entry.Get("validation"));
+            if (Ev.Eq(entry.Get("status"), "completed") && validation.Get("accepted") is true &&
+                PyValue.Truthy(entry.Get("receiptId"))) continue;
+            string status = entry.Get("status") as string ?? "absent";
+            var reasons = new List<string>();
+            void AddReason(PyDict source)
+            {
+                foreach (string key in new[] { "cause", "detail" })
+                    if (source.Get(key) is string text && text.Length > 0 && !reasons.Contains(text)) reasons.Add(text);
+            }
+            AddReason(entry);
+            foreach (var rejection in Ev.Items(validation.Get("rejections"))) AddReason(Ev.OrEmpty(rejection));
+            gaps.Add(new PyDict {
+                ["checkId"] = cid, ["armId"] = arm, ["part"] = null, ["family"] = cid.Split('.')[0],
+                ["status"] = status, ["cause"] = reasons.Count > 0 ? string.Join(". ", reasons) : $"No accepted result ({status}).",
+                ["required"] = true, ["source"] = "required-app-check",
+            });
+        }
+        return gaps;
+    }
+
+    /// <summary>The sole owner of the joined evaluation verdict. This does not change the app's claim.</summary>
+    public static PyDict AiEvaluation(bool appBundle, object? appEvaluation, bool overlayBundle, object? overlayEvaluation, bool requiredAppChecks = true) => new()
+    {
+        ["complete"] = appBundle && appEvaluation is true && overlayBundle && overlayEvaluation is true && requiredAppChecks,
+        ["rule"] = "both bundles verify, both evaluations are complete and every required app check has an accepted result on each arm",
         ["parts"] = new PyDict
         {
             ["appBundle"] = appBundle, ["appEvaluation"] = appEvaluation, ["overlayBundle"] = overlayBundle, ["overlayEvaluation"] = overlayEvaluation,
+            ["requiredAppChecks"] = requiredAppChecks,
         },
     };
 }

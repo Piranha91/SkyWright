@@ -268,9 +268,10 @@ def case_measure_order():
         def child(ctx_, ledger_dir, op, argv, **kw):
             order.append(op if op != "records-capture" else "capture")
             return {"exitCode": 0}
-        saved_child, saved_capture = EP.child, EP.capture_records
+        saved_child, saved_capture, saved_rows = EP.child, EP.capture_records, EP.stage_record_rows
         EP.child = child
         EP.capture_records = lambda *a: order.append("capture") or ({}, [])
+        EP.stage_record_rows = lambda *a: order.append("record-rows") or {}
         try:
             EP.measure(ctx, "deliver")
             whole = list(order)
@@ -285,10 +286,10 @@ def case_measure_order():
             except EP.Refusal as r:
                 stopped = str(r)
         finally:
-            EP.child, EP.capture_records = saved_child, saved_capture
+            EP.child, EP.capture_records, EP.stage_record_rows = saved_child, saved_capture, saved_rows
     finally:
         root.close()
-    return same("through the reel", whole, ["runcontrol-through-bundle", "overlay-plan", "overlay-evaluate", "capture",
+    return same("through the reel", whole, ["runcontrol-through-bundle", "record-rows", "overlay-plan", "overlay-evaluate",
                                                  "overlay-finalize", "overlay-bundle", "overlay-verify"]) \
         or same("through the plan", short, ["runcontrol-through-plan"]) \
         or (None if stopped and "the census scope is incomplete." in stopped and "bundle" in stopped else f"a runcontrol stop said: {stopped}")
@@ -317,7 +318,7 @@ def case_measure_lab_entry():
         m = json.loads((root.path / "run" / "measuring-entry.json").read_text(encoding="utf-8"))
         rec = json.loads((root.path / "run" / "evaluation-settings.json").read_text(encoding="utf-8"))
         return same("handed to runcontrol", handed, [(str(root.path / "run" / "measuring-entry.json"), "deliver")]) \
-            or same("the measuring entry", m, dict(LAB, evaluation={"reverseComparison": False})) \
+            or same("the measuring entry", m, dict(LAB, evaluation={"reverseComparison": False, "optIn": EP.record_opt_ins()})) \
             or same("the record's model choice", ((rec.get("options") or {}).get("models.recordChecks") or {}).get("value"), "session") \
             or same("the returned context's entry", str(got.entry_path), str(root.path / "run" / "measuring-entry.json"))
     finally:
@@ -369,7 +370,7 @@ def main() -> int:
     check("case 58 the records stage keeps finished arms and scales its deadline", case_58)
     check("case 59 the records stage takes the machine slot for its backstop", case_59)
     check("records stage: the capture's Python is the machine file's, else this driver's own", case_capture_python)
-    check("measure: a lab entry runs runcontrol through the bundle, then the overlay with the capture between its evaluate and its finalize", case_measure_order)
+    check("measure: a lab entry runs runcontrol through the bundle, reads the record rows from its bundle, then the overlay", case_measure_order)
     check("measure: a lab run is measured from its measuring entry, its settings recorded beside it", case_measure_lab_entry)
     check("measure: an in-place entry is not measured by the module", case_in_place_not_measured)
     print(f"\n{len(PASSED)} passed, {len(FAILURES)} failed")

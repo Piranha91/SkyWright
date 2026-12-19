@@ -6,7 +6,9 @@
     M1  reverseComparison off reaches the measuring entry (evaluation.reverseComparison false) and the live check
         always reaches the overlay's opt-ins (overlay_opt_in), never the entry runcontrol plans from; every other key of the entry, its id, its relative paths and its
         presentation keys, is unchanged. Wrong answer: a fold that rewrites, reorders into new values or drops a key.
-    M2  default settings leave the measuring entry equal to the entry, so a run folder measured before is reused.
+    M2  default settings leave the measuring entry equal to the entry, so a run folder measured before is reused; the
+        one fold it always makes is the opt-in of the record checks SkyWright's registry holds back (Gate D: the
+        evaluation reads all five record checks from the app scan), after the entry's own opt-ins.
     M3  a model setting changes the run's settings record and not the measuring entry. Wrong answer: the model choice
         recorded nowhere (I1 to I8 hold that runcontrol's plan no longer records it; this holds that the module does).
     M4  a measuring choice the entry states itself wins over the settings.
@@ -33,6 +35,13 @@ ENTRY = {"schema": 1, "id": "lab-alpha", "subject": {"plugin": "Alpha.esp", "mod
          "source": {"instance": "S:/src", "profile": "P"}, "lab": {"instance": "L:/lab", "game": "G:/game"},
          "evaluation": {"depth": "deep", "budgetMinutes": 30, "optIn": [], "primitiveSolidity": "tables/solid.json"},
          "modNames": {"Alpha.esp": "Alpha"}, "patchSearch": "searches/alpha.json", "report": {"mode": "concise"}}
+
+
+# the record checks SkyWright's registry holds back: the measuring entry opts them in (Gate D of the record checks), so
+# "as it is" below is the entry with those opt-ins after its own
+HELD = EP.record_opt_ins() if callable(getattr(EP, "record_opt_ins", None)) else []
+AS_MEASURED = copy.deepcopy(ENTRY)
+AS_MEASURED["evaluation"]["optIn"] = list(ENTRY["evaluation"]["optIn"]) + HELD
 
 
 def check(name, ok, why):
@@ -66,6 +75,7 @@ def main() -> int:
                                                                        "liveSwitchCheck": {"instance": "X:/i", "shortcut": "X:/s.lnk", "gameExe": "X:/g.exe"}}))
     want = copy.deepcopy(ENTRY)
     want["evaluation"]["reverseComparison"] = False
+    want["evaluation"]["optIn"] = HELD
     others_same = all(folded.get(k) == ENTRY.get(k) for k in ENTRY if k != "evaluation") and set(folded) == set(ENTRY)
     ev_same = all(folded["evaluation"].get(k) == ENTRY["evaluation"].get(k) for k in ENTRY["evaluation"] if k != "optIn")
     ai = EP.overlay_opt_in(copy.deepcopy(ENTRY), settings({"evaluation": {"liveSwitchCheck": "always"},
@@ -74,7 +84,8 @@ def main() -> int:
           f"folded {json.dumps(folded)[:300]}")
     plain, _ = EP.measuring_entry(copy.deepcopy(ENTRY), settings(None))
     plain2, _ = EP.measuring_entry(copy.deepcopy(ENTRY), settings({"evaluation": {"reverseComparison": True, "liveSwitchCheck": "off"}}))
-    check("M2", json.dumps(plain) == json.dumps(ENTRY) and json.dumps(plain2) == json.dumps(ENTRY), "default settings leave the entry as it is")
+    check("M2", json.dumps(plain) == json.dumps(AS_MEASURED) and json.dumps(plain2) == json.dumps(AS_MEASURED),
+          "default settings leave the entry as it is, but for the held record checks it opts in")
     m1, _ = EP.measuring_entry(copy.deepcopy(ENTRY), settings({"models": {"rewriteExplanations": "off"}}))
     m2, _ = EP.measuring_entry(copy.deepcopy(ENTRY), settings({"models": {"rewriteExplanations": "session"}}))
     r1 = EP.settings_record(settings({"models": {"rewriteExplanations": "off"}}))
@@ -88,7 +99,7 @@ def main() -> int:
     kept, _ = EP.measuring_entry(copy.deepcopy(own), settings({"evaluation": {"reverseComparison": False}}))
     check("M4", kept["evaluation"].get("reverseComparison") is True, f"the entry's own reverseComparison true, the settings false: {kept['evaluation']}")
     asked, said = EP.measuring_entry(copy.deepcopy(ENTRY), settings({"evaluation": {"liveSwitchCheck": "ask"}}))
-    check("M5", json.dumps(asked) == json.dumps(ENTRY) and len(said) == 1 and "--opt-in" in said[0] and "\n" not in said[0],
+    check("M5", json.dumps(asked) == json.dumps(AS_MEASURED) and len(said) == 1 and "--opt-in" in said[0] and "\n" not in said[0],
           f"said {said}")
     print(f"\n{'all checks passed' if not FAILURES else f'{len(FAILURES)} failed'}")
     return 1 if FAILURES else 0

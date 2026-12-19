@@ -141,9 +141,6 @@ public sealed class LostEditRuleTests
 
     static readonly string[] Lists = { "Skyrim.esm", "A.esp", "B.esp", "X.esp", "Z.esp" };
 
-    static Dictionary<string, (IReadOnlyList<string> Lines, bool Complete)> Providers(params (string Plugin, string[] Lines)[] ps) =>
-        ps.ToDictionary(p => p.Plugin.ToLowerInvariant(), p => ((IReadOnlyList<string>)p.Lines, true));
-
     /// <summary>Batch B, 2026-12-08 (the run copy's "Reverted record changes: could judge nothing"): the base game's copy of
     /// Tamriel and of WhiterunWorld read "incomplete" only because a worldspace's child cells passed the comparison read's
     /// bound. The scope leaves child cells out, so that read is complete for this check and its line is dropped; a field the
@@ -239,93 +236,66 @@ public sealed class LostEditRuleTests
         Assert.False(LostEditRule.ForCheck("Worldspace", d.Deltas.Append(subCells).ToArray(), d.Complete, RecordFieldScope.Shipped, 1, d.Capped).Complete);
     }
 
-    /// <summary>Batch B, 2026-12-08: the plugins Tamriel was built on (Skyrim to Dragonborn) hold its group bookkeeping and
-    /// offset table differently, which the check never compares (and MaxHeight, derived data, is set aside); only a field it compares can be one it leaves unjudged for
-    /// that (the run copy counted 38 such fields of bookkeeping before).</summary>
+    static LostEditRule.MasterDelta Against(params string[] lines) => new("A.esp", lines, true, Lists);
+
     [Fact]
-    public void Only_a_compared_field_is_unjudged_for_built_on_disagreement()
+    public void A_match_settles_ownership_in_either_order_and_unreadable_values_cannot_prove_an_edit()
     {
-        var p = Providers(("Skyrim.esm", new[] { "SubCellsTimestamp=10869 (Z.esp 9802)", "OffsetData=AA (Z.esp BB)", "TopCell.Timestamp=10869 (Z.esp 9802)", "DistantLodMultiplier=1 (Z.esp 2)", "MaxHeight=AA (Z.esp BB)" }),
-                          ("A.esp", new[] { "SubCellsTimestamp=2322950 (Z.esp 9802)", "OffsetData=CC (Z.esp BB)", "TopCell.Timestamp=2322950 (Z.esp 9802)", "DistantLodMultiplier=1.5 (Z.esp 2)", "MaxHeight=CC (Z.esp BB)" }));
-        var d = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, p, Lists, RecordFieldScope.Shipped, "Worldspace");
-        Assert.Equal(new[] { "DistantLodMultiplier" }, d!.ToArray());
-        // without the scope every field they hold differently counts: the scope is what leaves the rest out, MaxHeight (derived
-        // data, B19: the half of the rule no test held) among them
-        var all = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, p, Lists)!;
-        Assert.Equal(5, all.Count);
-        Assert.Contains("MaxHeight", all);
+        var scope = RecordFieldScope.Shipped;
+        var changed = Against("Scale=2 (A.esp 1)");
+        var unknown = new LostEditRule.MasterDelta("B.esp", [], false, Lists);
+        bool? Own(params LostEditRule.MasterDelta[] ds) => LostEditRule.Owns("Scale", ds, "PlacedObject", scope);
+        Assert.True(Own());
+        Assert.True(Own(changed, Against("Scale=2 (B.esp 3)")));
+        Assert.False(Own(changed, Against()));
+        Assert.False(Own(Against(), changed));
+        Assert.False(Own(unknown, Against()));
+        Assert.Null(Own(changed, unknown));
+        Assert.Null(Own(changed, Against("Scale=5 (NotLoaded.esp 1")));
+        Assert.Null(Own(Against("~ a line of no known shape")));
     }
 
-    /// <summary>B20: two plugins built on that hold a cell's grid flags differently only in the bits the game does not read (his run:
-    /// Tamriel's persistent cell, 5576960 in Dragonborn.esm and -410465792 in SurWR.esp's master chain, both 0 in the low byte) hold
-    /// them alike, as the judge reads them (LE8); a difference in the byte the game reads is still a disagreement.</summary>
     [Fact]
-    public void Built_on_copies_differing_only_in_unread_flag_bits_agree()
+    public void Only_a_changed_leaf_counts_and_a_winner_can_carry_different_leaves_from_different_masters()
     {
-        IReadOnlySet<string>? D(string a, string b) => LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" },
-            Providers(("Skyrim.esm", new[] { $"Grid.Flags={a} (Z.esp -1462371584)" }), ("A.esp", new[] { $"Grid.Flags={b} (Z.esp -1462371584)" })),
-            Lists, RecordFieldScope.Shipped, "Cell");
-        Assert.Empty(D("5576960", "-410465792")!);
-        Assert.Equal(new[] { "Grid.Flags" }, D("5576960", "-410465791")!.ToArray());
+        var scope = RecordFieldScope.Shipped;
+        string[] both = ["Data.One=3 (A.esp 2)", "Data.Two=5 (A.esp 4)"];
+        string[] vsWinner = ["Data.One=3 (Z.esp 1)", "Data.Two=5 (Z.esp 1)"];
+        var r = LostEditRule.Judge("PlacedObject", both, vsWinner, Lists, scope, otherMasters: [Against(both[0])]);
+        Assert.Equal(new[] { "Data.One" }, Assert.Single(r.Lost).Paths);
+        var field = new LostField("Data", ["Data.One", "Data.Two"], null, null, null);
+        Assert.False(LostEditRule.WinnerChanged(field, [Against(both[0]), Against(both[1])], "PlacedObject", scope, null));
+        Assert.True(LostEditRule.WinnerChanged(field, [Against(both[0]), Against(both)], "PlacedObject", scope, null));
     }
 
-    /// <summary>B20: a field the plugins built on hold differently is not judged only where the version can lose it. When the winner
-    /// holds this version's value (no line against the winner names the field: his run, SurWR.esp's Regions on Tamriel's persistent
-    /// cell) it cannot be lost whatever it was made with, so it is compared; a line naming it, or a line naming no field, leaves it not judged.</summary>
     [Fact]
-    public void A_disagreed_field_the_winner_holds_alike_is_compared_not_unjudged()
+    public void A_matching_masked_value_counts_and_equal_list_lengths_alone_do_not()
     {
-        VersionResult J(params string[] vsWinner) => LostEditRule.Judge("PlacedObject", new[] { "Scale=2 (Skyrim.esm 1)" }, vsWinner, Lists, RecordFieldScope.Shipped,
-            builtOnDisagree: new HashSet<string> { "Scale" });
-        var kept = J();
-        Assert.Equal(1, kept.FieldsJudged);
-        Assert.False(kept.NotJudged.ContainsKey(LostEditRule.BuiltOnDisagree));
-        Assert.Empty(kept.Lost);
-        var differs = J("Scale=2 (Z.esp 3)");
-        Assert.Equal(0, differs.FieldsJudged);
-        Assert.Equal(1, differs.NotJudged[LostEditRule.BuiltOnDisagree]);
-        Assert.Equal(1, J("Wiggle~ a line of no known shape").NotJudged[LostEditRule.BuiltOnDisagree]);
+        var scope = RecordFieldScope.Shipped;
+        Assert.False(Against("Grid.Flags=5576960 (A.esp -410465792)").Changed("Grid.Flags", "Cell", scope, null));
+        Assert.True(Against("Grid.Flags=5576960 (A.esp -410465791)").Changed("Grid.Flags", "Cell", scope, null));
+        Assert.True(Against("Regions: 1 vs A.esp 1 item(s), contents differ").Changed("Regions", "Cell", scope, null));
     }
 
-    /// <summary>B19: a field only the winner holds ("&lt;f&gt; only in &lt;winner&gt;: &lt;value&gt;", the plugin built on lacks it) is that
-    /// plugin's value "none": two plugins that both lack it agree, and one that lacks it disagrees with one that holds it.</summary>
     [Fact]
-    public void A_field_only_the_winner_holds_is_none_for_each_plugin_built_on()
+    public void A_removal_matching_another_master_is_carried()
     {
-        var bothLack = Providers(("Skyrim.esm", new[] { "Climate only in Z.esp: 00ABCD" }), ("A.esp", new[] { "Climate only in Z.esp: 00ABCD" }));
-        Assert.Empty(LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, bothLack, Lists, RecordFieldScope.Shipped, "Worldspace")!);
-        var oneHolds = Providers(("Skyrim.esm", new[] { "Climate only in Z.esp: 00ABCD" }), ("A.esp", new[] { "Climate=001234 (Z.esp 00ABCD)" }));
-        Assert.Equal(new[] { "Climate" }, LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, oneHolds, Lists, RecordFieldScope.Shipped, "Worldspace")!.ToArray());
+        string[] mine = ["Climate only in A.esp: 00ABCD"];
+        VersionResult J(LostEditRule.MasterDelta d) => LostEditRule.Judge("Worldspace", mine, ["Climate only in Z.esp: 00ABCD"],
+            Lists, RecordFieldScope.Shipped, masters: new HashSet<string> { "A.esp" }, otherMasters: [d]);
+        Assert.Empty(J(Against()).Lost);
+        Assert.Single(J(Against("Climate only in Skyrim.esm: 001234")).Lost);
     }
 
-    /// <summary>Codex's review of core 3, MF2: the cell's regions in Skyrim, A and B are [R0], [R1] and [R2], and Z wins with
-    /// [R3]; each built-on copy's line against Z reads "1 vs Z.esp 1 item(s), contents differ". The counts agree; the lists
-    /// do not, so the field is one the built-on copies hold differently (not judged), never one they agree on.</summary>
     [Fact]
-    public void Built_on_lists_of_the_same_count_are_never_taken_to_agree()
+    public void Worldspace_bookkeeping_stays_out_of_ownership_and_derived_data_is_set_aside()
     {
-        string[] line = { "Regions: 1 vs Z.esp 1 item(s), contents differ" };
-        var d = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp", "B.esp" },
-            Providers(("Skyrim.esm", line), ("A.esp", line), ("B.esp", line), ("Z.esp", Array.Empty<string>())), Lists);
-        Assert.NotNull(d);
-        Assert.Contains("Regions", d!);
-        // a scalar the built-on copies hold alike is still agreement
-        string[] scalar = { "WaterHeight=5 (Z.esp 1)" };
-        var same = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, Providers(("Skyrim.esm", scalar), ("A.esp", scalar)), Lists);
-        Assert.DoesNotContain("WaterHeight", same!);
-    }
-
-    /// <summary>MF2's second part: a provider line this reader cannot parse is unknown for the field it names, not "the
-    /// winner's value"; a line that names no field leaves every field unknown (the version is not judged).</summary>
-    [Fact]
-    public void An_unreadable_built_on_line_is_unknown_never_the_winners_value()
-    {
-        var d = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" },
-            Providers(("Skyrim.esm", Array.Empty<string>()), ("A.esp", new[] { "WaterHeight=5 (NotLoaded.esp 1" })), Lists);
-        Assert.NotNull(d);
-        Assert.Contains("WaterHeight", d!);
-        Assert.Null(LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" },
-            Providers(("Skyrim.esm", Array.Empty<string>()), ("A.esp", new[] { "~ a line of no known shape" })), Lists));
+        string[] fields = ["SubCellsTimestamp=10869 (Z.esp 9802)", "OffsetData=AA (Z.esp BB)", "TopCell.Timestamp=10869 (Z.esp 9802)",
+            "DistantLodMultiplier=1 (Z.esp 2)", "MaxHeight=AA (Z.esp BB)"];
+        var r = LostEditRule.Judge("Worldspace", fields, fields, Lists, RecordFieldScope.Shipped, otherMasters: [Against(fields)]);
+        Assert.Equal("DistantLodMultiplier", Assert.Single(r.Lost).Field);
+        Assert.Empty(r.NotJudged);
+        Assert.Equal(1, r.SetAside![LostEditRule.Derived]);
     }
 
     /// <summary>The water-height rule's values in the lost-edit check (the coordinator's ruling of 2026-11-30, measured in
@@ -367,10 +337,10 @@ public sealed class LostEditRuleTests
     [Fact]
     public void Built_on_default_water_markers_agree_outdoors_only()
     {
-        var providers = Providers(("Skyrim.esm", new[] { "WaterHeight=4.2949532E+09 (Z.esp -13600)" }), ("A.esp", new[] { "WaterHeight=3.4028235E+38 (Z.esp -13600)" }));
-        IReadOnlySet<string>? D(bool? outdoors) => LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, providers, Lists, RecordFieldScope.Shipped, "Cell", () => outdoors);   // [contract]
-        Assert.DoesNotContain("WaterHeight", D(true)!);   // [contract]
-        Assert.Contains("WaterHeight", D(false)!);   // [contract]
-        Assert.Contains("WaterHeight", D(null)!);   // [contract]
+        var d = Against("WaterHeight=4.2949532E+09 (A.esp 3.4028235E+38)");
+        bool? Changed(bool? outdoors) => d.Changed("WaterHeight", "Cell", RecordFieldScope.Shipped, () => outdoors);   // [contract]
+        Assert.False(Changed(true));
+        Assert.True(Changed(false));
+        Assert.Null(Changed(null));
     }
 }

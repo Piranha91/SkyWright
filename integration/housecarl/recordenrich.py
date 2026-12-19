@@ -2,8 +2,7 @@
 
     python integration/housecarl/recordenrich.py --bundle DIR --kind record-rows|order-variant
 
-The record checks are the houseCARL integration module's (evalcontrol/ai-checks.json), so their imports, and the rows
-derived from them, are in the overlay bundle evalcontrol made beside the app's bundle. The derivations (record-rows: one rows
+New recordprobe emits already carry their rows. Older imports and the rows derived from them live in the overlay. The derivations (record-rows: one rows
 file per credited record import, from that import's own transcripts; order-variant: the same with the evaluated pair's
 order swapped) are given the plugin header facts the bound app bundle's
 probe emits recorded, since an overlay bundle carries no emit. The bundle is checked with `evalcontrol verify` (the
@@ -70,6 +69,23 @@ def enrich(d: Path, kind: str) -> tuple[int, str]:
         if verify(d) != 0:
             return 2, (f"REFUSED: enrich refused: {d} does not verify (see its verify.json); an enrichment is added only "
                        f"to an intact bundle")
+        if kind == "record-rows":
+            import recordbundle
+            from evalbase import Refusal
+            plan = load(d / manifest.get("plan", "plan.json")) or {}
+            if not any(c.get("checkId") in recordbundle.RECORD_CHECKS for c in plan.get("checks") or []):
+                app = (d / manifest["overlay"]["appBundleFromBundle"]).resolve()
+                try:
+                    readings = recordbundle.record_rows(app)
+                except Refusal as ex:
+                    raise bundleenrich.Refused(str(ex)) from ex
+                credited = [v for arms in readings.values() for v in arms.values() if v["judged"]]
+                if not credited or any(r.get("Kind") == "LOST-EDIT" and not r.get("Field")
+                                       for v in credited for r in v["rows"]):
+                    raise bundleenrich.Refused("No usable inline record rows. Check the paired app bundle and its receipts.")
+                return 0, json.dumps({"kind": kind, "alreadyInline": len(credited), "written": 0,
+                                      "unassessed": [v["why"] for arms in readings.values() for v in arms.values()
+                                                     if not v["judged"]]})
         headers = app_headers(d, manifest)
         out = (enrich_record_rows(d, headers) if kind == "record-rows"
                else enrich_order_variant(d, headers))

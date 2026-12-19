@@ -93,7 +93,7 @@
     [
      [
       "checks",
-      6,
+      1,
       "required"
      ],
      "set",
@@ -110,7 +110,7 @@
     [
      [
       "checks",
-      6,
+      1,
       "optIn"
      ],
      "del"

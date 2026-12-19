@@ -146,6 +146,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the edit-kind classifier give one edit per record per kind, absorb the disable idiom and drop bookkeeping?](#tool-_geometry-harness-tests-test_editkinds.py) — `_geometry-harness/tests/test_editkinds.py`
 - [Does the equivalence comparator reject its deliberately unequal fixture outputs?](#tool-renderequiv.selftest) — `renderequiv.selftest`
 - [Does the evaluation controller match the oracle through its real workflow?](#tool-_geometry-harness-tests-test_evalrun.py) — `_geometry-harness/tests/test_evalrun.py`
+- [Does the evaluation use each accepted record scan once and explain missing or refused evidence?](#tool-integration-housecarl-tests-test_record_checks_from_app.py) — `integration/housecarl/tests/test_record_checks_from_app.py`
 - [Does the flip-plan generator keep branches apart, keep source order and name every call it does not plan?](#tool-integration-housecarl-tests-test_flipplan.py) — `integration/housecarl/tests/test_flipplan.py`
 - [Does the idle gate refuse probes by command line and blockers by name?](#tool-integration-housecarl-tests-test_machineidle.py) — `integration/housecarl/tests/test_machineidle.py`
 - [Does the interrupted report publication diagnostic satisfy its expected contract?](#tool-viewprobe.report-sink-kill-arm) — `viewprobe.report-sink-kill-arm`
@@ -395,6 +396,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which Mutagen members expose the quest-to-objective-to-alias dependency graph?](#tool-questprobe) — `questprobe`
 - [Which NIF transform and collision types and members exist in the pinned Nifly API?](#tool-niflyprobe) — `niflyprobe`
 - [Which agent runs the model an evaluation's models.* setting names?](#tool-evalsettings.route) — `evalsettings.route`
+- [Which app record receipts can the evaluation credit on each arm?](#tool-recordbundle) — `recordbundle`
 - [Which arms and load orders does an entry derive?](#tool-runcontrol.arms) — `runcontrol.arms`
 - [Which base-object swaps apply, and how do the parsed rules compare with the game's log?](#tool-bosprobe) — `bosprobe`
 - [Which bounded alternative load orders satisfy the stated constraints?](#tool-orderprobe) — `orderprobe`
@@ -4284,6 +4286,21 @@ Outputs: Assertion results or generated fixture data for: Does a lab run's recor
 Source: [integration/housecarl/tests/test_record_capture.py](../integration/housecarl/tests/test_record_capture.py) — `Known answers for a lab run's record capture`
 
 
+<a id="tool-integration-housecarl-tests-test_record_checks_from_app.py"></a>
+
+### integration/housecarl/tests/test_record_checks_from_app.py
+
+**Does the evaluation use each accepted record scan once and explain missing or refused evidence?**
+
+Test receipt identity, coverage, legacy imports and the water comparison.
+
+Inputs: Synthetic bundles and the two check registries.
+
+Outputs: Assertions for the evaluation reader.
+
+Source: [integration/housecarl/tests/test_record_checks_from_app.py](../integration/housecarl/tests/test_record_checks_from_app.py) — `Known answers for how the module's AI-driven evaluation gets the five record checks`
+
+
 <a id="tool-integration-housecarl-tests-test_record_reference.py"></a>
 
 ### integration/housecarl/tests/test_record_reference.py
@@ -5861,6 +5878,21 @@ Inputs: An evalreport presentation plan, optional ordinary mod names, in-game na
 Outputs: reader.md, reader.html, reader.pdf, summary.txt and reader-manifest.json.
 
 Source: [integration/housecarl/readerdoc.py](../integration/housecarl/readerdoc.py) — `readerdoc - the reader's document: one or two pages in ordinary words, rendered from a presentation plan.`
+
+
+<a id="tool-recordbundle"></a>
+
+### recordbundle
+
+**Which app record receipts can the evaluation credit on each arm?**
+
+Check the link between an arm, its receipt and the conflict emit.
+
+Inputs: App plan, ledger, receipts and conflict emits.
+
+Outputs: Record rows and reasons for unassessed checks by arm.
+
+Source: [integration/housecarl/recordbundle.py](../integration/housecarl/recordbundle.py) — `App record receipts and the evaluation view of their rows.`
 
 
 <a id="tool-recordenrich"></a>

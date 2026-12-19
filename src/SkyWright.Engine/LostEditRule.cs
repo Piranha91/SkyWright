@@ -9,10 +9,9 @@ namespace SkyWright.Engine;
 //                    the registration and dialogue check's, and only that check's), record types the field scope leaves out; then by RecordClashRule.LostEdit: outside the selection, a game file on
 //                    either side, one mod, a winner made with the loser. A plugin whose masters' headers could not all
 //                    be read is not judged.
-//   made with what   the loser's own change is read against what it was made with: the highest-priority plugin among its
-//                    masters (transitively) that has the record (R5). A plugin that has none of them beneath it defines
-//                    the record and authored every field it holds. The rule is SkyWright.Core.MadeFrom.Pole; the
-//                    parent-record rule measures per element against all of them (MadeFrom.BuiltOn), a second rule.
+//   ownership        compare each path against every full copy supplied by a transitive master. A single match
+//                    means the plugin carries that value. Only a difference from every supplier establishes
+//                    ownership. A plugin with no supplying master defines the record.
 //   lost             a field the loser changed (its value differs in game from what it was made with, or it removed a field
 //                    what it was made with has) whose winning value differs in game from the loser's. In game: the field
 //                    scope's exclusions, numbers at four decimals, record flags without the storage bit, masked integers,
@@ -34,7 +33,10 @@ public sealed record LostField(string Field, IReadOnlyList<string> Paths, string
 
 /// <summary>One copy's items of a list judged item by item, each an item's text (an element's leaves joined); the loser's,
 /// what it was made with (null when it defines the record: nothing beneath it), and the winner's.</summary>
-public sealed record ListItems(IReadOnlyList<string> Mine, IReadOnlyList<string>? MadeWith, IReadOnlyList<string> Winner);
+public sealed record ListItems(IReadOnlyList<string> Mine, IReadOnlyList<string>? MadeWith, IReadOnlyList<string> Winner)
+{
+    public IReadOnlyList<IReadOnlyList<string>?> OtherMasters { get; init; } = [];
+}
 
 /// <summary>What one version gives: its lost fields, how many authored fields were compared, what was not judged, and the
 /// lost fields set aside by the scope (derived data), counted and never rows.</summary>
@@ -56,8 +58,6 @@ public static class LostEditRule
     public const string MastersUnread = "a plugin whose masters' headers could not all be read";
     public const string RemovalUnsettled = "a removal whose master's copy could not be settled";
     public const string Derived = "a field the field scope names derived data (a cell's occlusion data and height map), which the editor regenerates: no change a modder acts on (counted per field)";
-
-    public const string BuiltOnDisagree = "a field the plugins a version was built on hold differently, which is not judged for that version: SkyWright does not guess which of them it was made from (counted per field)";
 
     public const string ExteriorUnread = "a cell's water height between two values that are one value outdoors (the worldspace's default) but not indoors, where whether the cell is exterior could not be read (counted per field)";
 
@@ -107,76 +107,56 @@ public static class LostEditRule
     /// <summary>The field a delta line begins with, for a line of no shape <see cref="RecordDelta.Parse"/> knows.</summary>
     static readonly System.Text.RegularExpressions.Regex FieldNamed = new(@"^([A-Za-z0-9_.\[\]]+)(?:=|:| only in )", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    /// <summary>The fields the plugins a version was built on (<c>MadeFrom.BuiltOn</c>, the parent rule's measure: the final
-    /// review's SF4) hold differently, read off the record's tree (each provider's lines against the winner; no line is the
-    /// winner's value). The version's own change to such a field depends on which of them it took, so it is not judged. With
-    /// one plugin (or none) built on, none. A provider the tree marks incomplete, or one it does not list, counts as holding
-    /// every field differently from the others it names (null: none can be told). A field the scope leaves out or names
-    /// derived data is never among them: the check does not judge it either way.</summary>
-    public static IReadOnlySet<string>? Disagreeing(IReadOnlyList<string> builtOn,
-        IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)> providers, IReadOnlyList<string> plugins,
-        RecordFieldScope? scope = null, string? rtype = null, Func<bool?>? exterior = null)
+    /// <summary>One direct comparison with a full copy supplied by a master. A missing path on a complete
+    /// comparison means identical values. A list delta proves difference even when its two counts agree.</summary>
+    public sealed class MasterDelta
     {
-        var fields = new HashSet<string>(StringComparer.Ordinal);
-        if (builtOn.Count < 2) return fields;
-        var held = new List<Dictionary<string, string>>();
-        var winnerOf = new Dictionary<string, string?>(StringComparer.Ordinal);   // the winner's value, where a line names it
-        foreach (var p in builtOn)
+        public string Plugin { get; }
+        public IReadOnlyList<string> Lines { get; }
+        public bool Complete { get; }
+        readonly Dictionary<string, DeltaLine> _byPath = new(StringComparer.Ordinal);
+        readonly HashSet<string> _unread = new(StringComparer.Ordinal);
+        readonly bool _unknownPath;
+
+        public MasterDelta(string plugin, IReadOnlyList<string> lines, bool complete, IReadOnlyList<string> plugins)
         {
-            if (!providers.TryGetValue(p.ToLowerInvariant(), out var pr) || !pr.Complete) return null;
-            var d = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var line in pr.Lines)
+            Plugin = plugin;
+            Lines = lines;
+            Complete = complete;
+            foreach (var line in lines)
             {
-                // Codex's review of core 3 (MF2): agreement is never inferred from what a line does not say. A list line
-                // says only that the list differs from the winner's and its count, not its contents, so two of them are
-                // never taken to agree; a line this reader cannot parse is unknown for the field it names (and for every
-                // field when it names none), never "the winner's value".
-                var x = RecordDelta.Parse(line, plugins);
-                if (x is null)
-                {
-                    if (FieldNamed.Match(line) is not { Success: true } fm) return null;
-                    d[fm.Groups[1].Value] = "\u0000unread:" + p;
-                    continue;
-                }
-                if (x.Kind == DeltaKind.Order) continue;
-                if (x.Kind is DeltaKind.Value or DeltaKind.OwnAbsent) winnerOf[x.Field] = x.OtherValue;
-                else if (x.Kind == DeltaKind.Absent) winnerOf[x.Field] = null;
-                d[x.Field] = x.Kind switch
-                {
-                    DeltaKind.OwnAbsent => "\u0000absent",
-                    DeltaKind.List => "\u0000list:" + p,
-                    _ => x.Own ?? "",
-                };
+                if (RecordDelta.Parse(line, plugins) is { } p) _byPath[p.Field] = p;
+                else if (FieldNamed.Match(line) is { Success: true } m) _unread.Add(m.Groups[1].Value);
+                else _unknownPath = true;
             }
-            held.Add(d);
         }
-        // an exterior cell's default markers (the scope's exteriorSameValues) are one value among the built-on copies too
-        // (the round-4 review's should-fix 5): asked whether the cell is exterior only for such a set
-        string? Resolve(string f, string v) => v == "\u0000absent" ? null
-            : v == "\u0000winner" ? (winnerOf.TryGetValue(f, out var w) ? w : "\u0000unknown") : v;
-        // two copies hold a field alike when the judge would call the values equal (B20): bits of a flags field the game does
-        // not read, a rotation equal in game, a number within its tolerance; never two values this reader could not read
-        bool Same(string f, string a, string b)
+
+        public bool? Changed(string path, string rtype, RecordFieldScope scope, Func<bool?>? exterior)
         {
-            if (a == b) return true;
-            string? x = Resolve(f, a), y = Resolve(f, b);
-            if (x is null || y is null || x.StartsWith('\u0000') || y.StartsWith('\u0000')) return false;
-            return RecordFieldScope.SameValue(x, y) || scope is not null && rtype is not null
-                   && (scope.AngleEqual(f, x, y) || scope.Near(f, x, y) || scope.MaskedEqual(rtype, f, x, y));
+            if (!Complete || _unknownPath || _unread.Contains(path)) return null;
+            if (!_byPath.TryGetValue(path, out var d)) return false;
+            if (d.Kind == DeltaKind.Order) return RecordFieldScope.OrderIsRead(rtype, path) ? null : false;
+            if (d.Kind == DeltaKind.List) return true;
+            string? a = d.Kind == DeltaKind.OwnAbsent ? null : d.Own, b = d.Kind == DeltaKind.Absent ? null : d.OtherValue;
+            if (d.Kind == DeltaKind.Value && (RecordFieldScope.SameValue(a, b) || scope.AngleEqual(path, a, b)
+                || scope.Near(path, a, b) || scope.MaskedEqual(rtype, path, a, b))) return false;
+            return scope.ExteriorSame(rtype, path, a, b) ? !exterior?.Invoke() : true;
         }
-        bool AllDefault(string f, IEnumerable<string> vs) => scope is not null && rtype is not null
-            && vs.All(v => Resolve(f, v) is var r && (r is null || !r.StartsWith('\u0000')) && scope.ExteriorSame(rtype, f, r, r));
-        foreach (var f in held.SelectMany(d => d.Keys).Distinct(StringComparer.Ordinal))
+    }
+
+    /// <summary>False on any match, even if another comparison was unavailable. A missing comparison can
+    /// never establish a new edit. Different leaves of the same field can match different masters.</summary>
+    public static bool? Owns(string path, IEnumerable<MasterDelta> comparisons, string rtype, RecordFieldScope scope,
+                             Func<bool?>? exterior = null)
+    {
+        bool unsure = false;
+        foreach (var d in comparisons)
         {
-            // a field the check does not compare (left out by the scope) or sets aside (derived data) is never one it leaves
-            // unjudged for disagreement (Batch B, 2026-12-08: a worldspace's group bookkeeping counted as 38 unjudged fields)
-            if (scope is not null && rtype is not null && (scope.Excluded(rtype, f) is not null || scope.Derived(rtype, RecordDelta.Top(f)))) continue;
-            var vals = held.Select(d => d.TryGetValue(f, out var v) ? v : "\u0000winner").ToList();
-            if (vals.All(x => vals.All(y => Same(f, x, y)))) continue;
-            if (AllDefault(f, vals) && exterior?.Invoke() == true) continue;
-            fields.Add(f);
+            bool? changed = d.Changed(path, rtype, scope, exterior);
+            if (changed == false) return false;
+            if (changed is null) unsure = true;
         }
-        return fields;
+        return unsure ? null : true;
     }
 
     /// <summary>Whether one version (the loser's copy, the winner's on top) is judged. <paramref name="mastersUnread"/>:
@@ -243,7 +223,7 @@ public static class LostEditRule
     public static VersionResult Judge(string rtype, IReadOnlyList<string> authoredLines, IReadOnlyList<string> vsWinnerLines, IReadOnlyList<string> plugins,
         RecordFieldScope scope, bool complete = true, bool defines = false, IReadOnlySet<string>? masters = null,
         IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)>? providers = null, bool mastersUnread = false, bool angles = true,
-        bool tolerances = true, IReadOnlyDictionary<string, ListItems>? items = null, IReadOnlySet<string>? builtOnDisagree = null,
+        bool tolerances = true, IReadOnlyDictionary<string, ListItems>? items = null, IReadOnlyList<MasterDelta>? otherMasters = null,
         Func<bool?>? exterior = null)
     {
         // an exterior cell's special values (the scope's exteriorSameValues) are one value: equal when the cell is exterior,
@@ -262,14 +242,6 @@ public static class LostEditRule
         var unjudged = new Dictionary<string, long>(StringComparer.Ordinal);
         void Count(string why) => unjudged[why] = unjudged.GetValueOrDefault(why) + 1;
         if (!complete) { Count(Incomplete); return new VersionResult(Array.Empty<LostField>(), 0, unjudged); }
-        // a field the plugins it was built on hold differently: not judged, once per field (Disagreeing), unless the winner holds
-        // this version's value (no line against the winner names it): then it cannot be lost, whatever it was made with (B20)
-        var disagree = builtOnDisagree ?? new HashSet<string>();
-        var namedVsWinner = vsWinnerLines.Select(l => RecordDelta.Parse(l, plugins)?.Field ?? (FieldNamed.Match(l) is { Success: true } fm ? fm.Groups[1].Value : null))
-            .ToList();
-        bool Named(string f) => namedVsWinner.Any(n => n is null || n == f || RecordDelta.Top(n) == RecordDelta.Top(f));
-        long keptAlike = 0;
-        foreach (var f in disagree) if (Named(f)) Count(BuiltOnDisagree); else keptAlike++;
         var authored = new Ordered<Authored>();
         var against = new Ordered<DeltaLine>();
         var lacking = new List<DeltaLine>();
@@ -288,7 +260,6 @@ public static class LostEditRule
         {
             var p = RecordDelta.Parse(line, plugins);
             if (p is null) { Count(Unreadable); continue; }
-            if (disagree.Contains(p.Field)) continue;
             if (p.Kind == DeltaKind.Order)
             {
                 if (RecordFieldScope.OrderIsRead(rtype, p.Field) && scope.Excluded(rtype, p.Field) is null) Count(OrderRead);
@@ -317,7 +288,7 @@ public static class LostEditRule
         if (scope.FlagsField is { } ff && authored.Contains(ff))
             foreach (var view in scope.FlagsViews) authored.Remove(view);   // the same header bits under a per-type name: judged once
         var rows = new Ordered<List<(string Field, string? Own, string? Winner, string? Prev)>>();
-        long judged = keptAlike;
+        long judged = 0;
         foreach (var (field, a) in authored.Items)
         {
             if (scope.Excluded(rtype, field) is not null) continue;
@@ -337,6 +308,12 @@ public static class LostEditRule
                 _ => false,
             };
             if (noChange == true || winnerSame == true) continue;
+            if (otherMasters is { Count: > 0 })
+            {
+                var owned = Owns(field, otherMasters, rtype, scope, exterior);
+                if (owned == false) { judged--; continue; }
+                if (owned is null) { judged--; Count(Incomplete); continue; }
+            }
             if (noChange is null || winnerSame is null) { Count(ExteriorUnread); continue; }
             string top = RecordDelta.Top(field);
             if (!rows.TryGet(top, out var parts)) rows.Set(top, parts = new());
@@ -361,7 +338,12 @@ public static class LostEditRule
             if (items is null || !items.TryGetValue(top, out var li)) { Count(ItemsUnread); continue; }
             judged++;
             foreach (var (item, added) in LostItems(defines ? null : li.MadeWith, li.Mine, li.Winner))
+            {
+                int CountOf(IReadOnlyList<string> xs) => xs.Count(x => StringComparer.OrdinalIgnoreCase.Equals(item, x));
+                if (li.OtherMasters.Any(m => m is not null && CountOf(m) == CountOf(li.Mine))) continue;
+                if (li.OtherMasters.Any(m => m is null)) { Count(ItemsUnread); continue; }
                 lost.Add(new LostField(top, new[] { top }, added ? item : "(removed)", added ? "(absent)" : item, added ? "(absent)" : item) { Item = item, Added = added });
+            }
         }
         return new VersionResult(lost, judged, unjudged, aside);
     }
@@ -390,23 +372,17 @@ public static class LostEditRule
         return lost;
     }
 
-    /// <summary>Whether the winner changed a top-level field itself, against what it was made with: yes when it defines the
-    /// record or a line of its own changes is on the field (in game), no when none is, null when its read is incomplete or a
-    /// line on the field could not be read.</summary>
-    public static bool? WinnerChanged(string top, IReadOnlyList<string> winnerLines, bool complete, bool defines, string rtype, IReadOnlyList<string> plugins, RecordFieldScope scope)
+    /// <summary>Does the winner own any of the lost paths? An edit to a sibling path cannot claim them.</summary>
+    public static bool? WinnerChanged(LostField field, IReadOnlyList<MasterDelta> comparisons, string rtype,
+                                      RecordFieldScope scope, Func<bool?>? exterior)
     {
-        if (defines) return true;
-        if (!complete) return null;
-        bool unsure = false;
-        foreach (var line in winnerLines)
+        bool unknown = false;
+        foreach (string path in field.Paths)
         {
-            var p = RecordDelta.Parse(line, plugins);
-            if (p is null) { if (line.StartsWith(top, StringComparison.Ordinal)) unsure = true; continue; }
-            if (RecordDelta.Top(p.Field) != top || p.Kind == DeltaKind.Order) continue;
-            if (p.Kind == DeltaKind.Value && (RecordFieldScope.SameValue(p.Own, p.OtherValue) || scope.AngleEqual(p.Field, p.Own, p.OtherValue)
-                                              || scope.Near(p.Field, p.Own, p.OtherValue) || scope.MaskedEqual(rtype, p.Field, p.Own, p.OtherValue))) continue;
-            return true;
+            bool? owned = Owns(path, comparisons, rtype, scope, exterior);
+            if (owned == true) return true;
+            if (owned is null) unknown = true;
         }
-        return unsure ? null : false;
+        return unknown ? null : false;
     }
 }

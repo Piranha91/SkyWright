@@ -279,6 +279,7 @@ static class LostEditSelfTest
             {
                 var fx = new Fx { Order = Order("Patch.esp"), Recs = { new Rec(id, "PlacedObject", new[] { "Skyrim.esm", "Base.esp", "Patch.esp", "Other.esp" },
                     new() { ["Patch.esp"] = new[] { "Scale=2 (Other.esp 1)" }, ["Base.esp"] = new[] { baseLine } }) { Incomplete = new() { "Base.esp" } } } };
+                fx.Auth[("Patch.esp", "Skyrim.esm", id)] = ["Scale=2 (Skyrim.esm 1)"];
                 fx.Auth[("Patch.esp", "Base.esp", id)] = new[] { "Scale=2 (Base.esp 1)" };
                 return fx;
             }
@@ -420,6 +421,38 @@ static class LostEditSelfTest
             var full = Run(fx, cells: true);
             return full.Rows.Count == 1 ? null : $"full-copy control reported {full.Rows.Count} rows, not 1";
         }),
+        ("LE30 C1797 Lux matches USSEP, which it does not master. COTN carries Skyrim's height but undoes Lux's change", () =>
+        {
+            var result = Run(Hut(false), cells: true);
+            var row = result.Rows.SingleOrDefault();
+            var detail = DetailOf(result, 0);
+            return row?.A == "Lux.esp" && row.Field == "WaterHeight" && row.Necessary[0].Values?["lost"] == "-2.1474836E+09" &&
+                   detail.GetProperty("winnerChangedIt").GetString() == "no"
+                ? null : "Lux owns the height, COTN carries it from Skyrim";
+        }),
+        ("LE31 C1797 reversed. COTN matches Skyrim even though its nearer master USSEP differs", () =>
+        {
+            var result = Run(Hut(true), cells: true);
+            return result.Rows.Count == 0 && result.Coverage[0].Unjudgeable?.Count is null or 0
+                ? null : "the match against Skyrim settles ownership";
+        }),
+        ("LE32 different from both masters owns the field even when they disagree", () =>
+        {
+            var result = Run(Hut(true, "17"), cells: true);
+            return result.Rows.SingleOrDefault()?.A == "COTN - Morthal.esp" ? null : "expected the new height";
+        }),
+        ("LE33 a missing comparison leaves ownership open unless another master matches", () =>
+        {
+            foreach (string value in new[] { "17", "0" })
+            {
+                var fx = Hut(true, value);
+                fx.AuthIncomplete.Add(("COTN - Morthal.esp", "USSEP.esp", HutId));
+                var result = Run(fx, cells: true);
+                if (result.Rows.Count != 0 || (result.Coverage[0].Unjudgeable?.GetValueOrDefault(LostEditRule.Incomplete) ?? 0) != (value == "17" ? 1 : 0))
+                    return $"incomplete nearer master, value {value}";
+            }
+            return null;
+        }),
         ("LE25 review U2-F1: the setup without the selected mods gives 0 rows and says what it looked at, the selection's plugin and mod folder, neither loaded", () =>
         {
             var r = Run(Without(), sel: BaseSelected);
@@ -430,21 +463,39 @@ static class LostEditSelfTest
             return looked.Judged == 2 && sa.Count == 2 && sa.GetValueOrDefault(RecordChecks.PluginNotLoaded) == 1 && sa.GetValueOrDefault(RecordChecks.ModNoPlugin) == 1
                 ? null : $"judged {looked.Judged}, no row: {Show(sa)}; not judged 2 with the plugin 1 and the mod folder 1";
         }),
-        ("LE-SF4 the final review's example: X masters Lux and WaterMod and keeps vanilla, Z masters Lux only and wins; the plugins X was built on hold the field differently, so X's version of it is not judged (no guess), and no row", () =>
+        ("LE-SF4 X carries Skyrim and WaterMod's Scale even though Lux differs", () =>
         {
             var r = Run(BuiltOnExample(partialLux: false));
             var un = r.Coverage[0].Unjudgeable ?? new Dictionary<string, long>();
-            return r.Rows.Count == 0 && un.GetValueOrDefault(LostEditRule.BuiltOnDisagree) == 1
-                ? null : $"want 0 rows and '{LostEditRule.BuiltOnDisagree}' 1; got {r.Rows.Count} rows, not judged: {Show(un)}";
+            return r.Rows.Count == 0 && un.Count == 0
+                ? null : $"want 0 rows and no unknowns, got {r.Rows.Count} rows, not judged: {Show(un)}";
         }),
         ("LE-SF5 a partial-form copy is not a plugin X was built on (MadeFrom.FullCopies, the parent rule's predicate): with Lux's copy partial, X is measured against WaterMod alone and changed nothing", () =>
         {
             var r = Run(BuiltOnExample(partialLux: true));
             var un = r.Coverage[0].Unjudgeable ?? new Dictionary<string, long>();
-            return r.Rows.Count == 0 && !un.ContainsKey(LostEditRule.BuiltOnDisagree) && r.Coverage[0].Judged == 1
+            return r.Rows.Count == 0 && un.Count == 0 && r.Coverage[0].Judged == 1
                 ? null : $"want 0 rows, 1 judged, nothing not judged for disagreement; got {r.Rows.Count} rows, judged {r.Coverage[0].Judged}, not judged: {Show(un)}";
         }),
     };
+
+    const string HutId = "0138CB:Skyrim.esm";
+    static Fx Hut(bool reverse, string height = "0")
+    {
+        const string sk = "Skyrim.esm", patch = "USSEP.esp", lux = "Lux.esp", cotn = "COTN - Morthal.esp";
+        var values = new Dictionary<string, string> { [sk] = "0", [patch] = "-2.1474836E+09", [lux] = "-2.1474836E+09", [cotn] = height };
+        var plugins = new[] { sk, patch, reverse ? cotn : lux, reverse ? lux : cotn };
+        string[] Diff(string a, string b) => values[a] == values[b] ? [] : [$"WaterHeight={values[a]} ({b} {values[b]})"];
+        var fx = new Fx
+        {
+            Order = plugins.Select(p => P(p, p == sk ? null : p, p == plugins[2],
+                p == sk ? [] : p == cotn ? [sk, patch] : [sk])).ToList(),
+            Recs = { new Rec(HutId, "Cell", plugins, plugins.ToDictionary(p => p, p => Diff(p, plugins[^1]))) }
+        };
+        foreach (var a in plugins)
+            foreach (var b in plugins.TakeWhile(p => p != a)) fx.Auth[(a, b, HutId)] = Diff(a, b);
+        return fx;
+    }
 
     /// <summary>The final review's SF4 example on a placed object's Scale: Skyrim.esm 1, Lux.esp 2, WaterMod.esp 1 (unchanged),
     /// X.esp (masters Lux and WaterMod) 1, Z.esp (masters Lux only) 2 and wins; X is the selection. With
@@ -463,6 +514,7 @@ static class LostEditSelfTest
                              new() { ["Skyrim.esm"] = new[] { "Scale=1 (Z.esp 2)" }, ["WaterMod.esp"] = new[] { "Scale=1 (Z.esp 2)" }, ["X.esp"] = new[] { "Scale=1 (Z.esp 2)" } },
                              Partials: partialLux ? new HashSet<string> { "Lux.esp" } : null) },
         };
+        fx.Auth[("X.esp", "Lux.esp", id)] = ["Scale=1 (Lux.esp 2)"];
         fx.Auth[("X.esp", "WaterMod.esp", id)] = Array.Empty<string>();
         return fx;
     }

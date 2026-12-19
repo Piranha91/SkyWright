@@ -5,7 +5,7 @@ using SkyWright.Engine;
 
 /// <summary>records.contested-fields and records.cell-attributes: a field one mod changed whose winning value is another
 /// mod's, where the winner was not made with the loser. houseCARL's record tool, called in process, says what differs (the
-/// tree of each contested record the selection touches, and each loser's delta against what it was made with: R2, R5);
+/// tree of each contested record the selection touches, and each loser's deltas against its supplying masters: R2, R5);
 /// SkyWright.Engine owns the rest: the delta-line parser (RecordDelta), the field scope and equality (RecordFieldScope),
 /// which versions are judged and what is lost (LostEditRule), and between which mods (RecordClashRule). This file reads and
 /// writes; it decides nothing.
@@ -76,7 +76,7 @@ static class LostEditCheck
     }
 
     sealed record Version(string FormId, string Type, string? EditorId, string Loser, string Winner, IReadOnlyList<string> Touchers,
-                          List<string> VsWinner, bool NodeComplete, string? Versus, IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)> Providers);
+                          List<string> VsWinner, bool NodeComplete, IReadOnlyList<string> Suppliers, IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)> Providers);
 
     /// <summary>Each item of each listed list in one copy of a record, read as houseCARL's fields form gives it
     /// (<c>Items[0]</c>, <c>Items[1].X</c> ...; an element's leaves joined): null when the copy is absent, its read errs or is
@@ -135,25 +135,29 @@ static class LostEditCheck
         }
 
         // the selection: every record a selected plugin touches; contested ones (override depth above one) are read
-        var summary = Ask(ctx, new() { ["plugins"] = new Dictionary<string, object?> { ["names"] = selected }, ["project"] = new Dictionary<string, object?> { ["form"] = "summary" } }, "the selection's records");
-        matches = summary.TryGetProperty("matches", out var ms) && ms.ValueKind == JsonValueKind.Array ? ms.EnumerateArray().ToList() : new List<JsonElement>();
-        long total = summary.TryGetProperty("total", out var tot) && tot.ValueKind == JsonValueKind.Number ? tot.GetInt64() : -1;
-        if (total != matches.Count)
-            throw new CheckRefused($"houseCARL listed {matches.Count} of the {total} records the selection touches, so the check cannot be complete; scan again, and report it if it repeats.");
-        if (matches.Count == 0)
-            throw new CheckRefused($"houseCARL found no record in {string.Join(", ", selected)}, which the load order loads, so it did not read them; scan again, and report it if it repeats.");
-        var contested = new List<string>();
-        foreach (var m in matches)
+        List<string> contested;
+        Dictionary<string, JsonElement> trees;
         {
-            bool isCell = S(m, "type") == "Cell";
-            if (isCell != cells) continue;
-            if (registration && !scope.Registration(S(m, "type") ?? "")) continue;   // the other two checks read these and set them aside
-            if (!m.TryGetProperty("override_depth", out var d) || d.ValueKind != JsonValueKind.Number) { Add(unjudged, NoDepth); continue; }
-            if (d.GetInt32() > 1 && S(m, "formid") is { } f) contested.Add(f);
-        }
+            var summary = Ask(ctx, new() { ["plugins"] = new Dictionary<string, object?> { ["names"] = selected }, ["project"] = new Dictionary<string, object?> { ["form"] = "summary" } }, "the selection's records");
+            matches = summary.TryGetProperty("matches", out var ms) && ms.ValueKind == JsonValueKind.Array ? ms.EnumerateArray().ToList() : new List<JsonElement>();
+            long total = summary.TryGetProperty("total", out var tot) && tot.ValueKind == JsonValueKind.Number ? tot.GetInt64() : -1;
+            if (total != matches.Count)
+                throw new CheckRefused($"houseCARL listed {matches.Count} of the {total} records the selection touches, so the check cannot be complete; scan again, and report it if it repeats.");
+            if (matches.Count == 0)
+                throw new CheckRefused($"houseCARL found no record in {string.Join(", ", selected)}, which the load order loads, so it did not read them; scan again, and report it if it repeats.");
+            contested = new List<string>();
+            foreach (var m in matches)
+            {
+                bool isCell = S(m, "type") == "Cell";
+                if (isCell != cells) continue;
+                if (registration && !scope.Registration(S(m, "type") ?? "")) continue;   // the other two checks read these and set them aside
+                if (!m.TryGetProperty("override_depth", out var d) || d.ValueKind != JsonValueKind.Number) { Add(unjudged, NoDepth); continue; }
+                if (d.GetInt32() > 1 && S(m, "formid") is { } f) contested.Add(f);
+            }
 
-        // who touches each contested record, who wins, and what each version differs from the winner by
-        var trees = Rows(ctx, contested, b => new() { ["formids"] = b, ["project"] = new Dictionary<string, object?> { ["form"] = "tree" } }, "the contested records' trees");
+            // who touches each contested record, who wins, and what each version differs from the winner by
+            trees = Rows(ctx, contested, b => new() { ["formids"] = b, ["project"] = new Dictionary<string, object?> { ["form"] = "tree" } }, "the contested records' trees");
+        }
         var pending = new List<Version>();
         foreach (var fid in contested)
         {
@@ -181,28 +185,40 @@ static class LostEditCheck
                 var lm = MastersOf(loser); var wm = MastersOf(winner);
                 var admit = LostEditRule.Admit(type, End(byName, loser), End(byName, winner), wm.Closure.Contains(loser), lm.Blind || wm.Blind, ctx.Instrument, scope, registration);
                 if (!admit.Judge) { if (admit.SetAside is { } sa) Add(setAside, sa); if (admit.NotJudged is { } nj) Add(unjudged, nj); continue; }
-                string? versus = ctx.Instrument ? "previous_provider" : MadeFrom.Pole(touchers, loser, lm.Closure);
+                IReadOnlyList<string> suppliers = ctx.Instrument ? ["previous_provider"] : MadeFrom.BuiltOn(touchers, loser, lm.Closure);
                 var own = Read(n, type);
-                pending.Add(new Version(fid, type, S(tree, "editorid"), loser, winner, touchers, own.Lines.ToList(), own.Complete, versus, providers));
+                pending.Add(new Version(fid, type, S(tree, "editorid"), loser, winner, touchers, own.Lines.ToList(), own.Complete, suppliers, providers));
             }
         }
 
-        // each judged version's own changes: against what it was made with (R5), or the plugin beneath it (--instrument)
-        var deltas = new Dictionary<(string Loser, string Versus, string FormId), JsonElement>();
-        foreach (var g in pending.Where(v => v.Versus is not null).GroupBy(v => (v.Loser, v.Versus!)))
-            foreach (var (fid, row) in Rows(ctx, g.Select(v => v.FormId), b => new() { ["formids"] = b, ["source"] = g.Key.Loser, ["versus"] = g.Key.Item2, ["project"] = new Dictionary<string, object?> { ["form"] = "delta" } },
-                                             $"{g.Key.Loser}'s changes"))
-                deltas[(g.Key.Loser, g.Key.Item2, fid)] = row;
+        // Direct comparisons retain list contents and path identity. Batch each source/master pair once.
+        var deltas = new Dictionary<(string Source, string Master, string FormId), JsonElement>();
+        void ReadDeltas(IEnumerable<(string Source, string Master, string FormId)> requests)
+        {
+            foreach (var g in requests.Where(k => !deltas.ContainsKey(k)).GroupBy(x => (x.Source, x.Master)))
+                foreach (var (fid, row) in Rows(ctx, g.Select(v => v.FormId), b => new()
+                    {
+                        ["formids"] = b, ["source"] = g.Key.Source, ["versus"] = g.Key.Master,
+                        ["project"] = new Dictionary<string, object?> { ["form"] = "delta" }
+                    }, $"{g.Key.Source}'s changes against {g.Key.Master}"))
+                    deltas[(g.Key.Source, g.Key.Master, fid)] = row;
+        }
+        ReadDeltas(pending.SelectMany(v => v.Suppliers.Select(m => (v.Loser, m, v.FormId))));
+        LostEditRule.MasterDelta Comparison(Version v, string source, string master)
+        {
+            if (!deltas.TryGetValue((source, master, v.FormId), out var row) || S(row, "error") is not null)
+                return new(master, [], false, names);
+            var read = Read(row, v.Type);
+            bool full = ctx.Instrument || v.Providers.TryGetValue(master.ToLowerInvariant(), out var provider) && provider.Complete;
+            return new(master, read.Lines, full && read.Complete, names);
+        }
 
-        // the item lists' three copies (the loser, what it was made with, the winner) where the loser's lines name a list the
-        // scope judges item by item; the instrument compares a list as one value, as the Python capture did
+        // Form lists need the actual items in each full copy, including all supplying masters.
         var itemCopies = new Dictionary<(string Plugin, string FormId), Dictionary<string, List<string>>?>();
         bool NamesItemList(Version v, IEnumerable<string> lines) => scope.ItemLists(v.Type).Count > 0
             && lines.Any(l => scope.ItemList(v.Type, RecordDelta.Top(l.Split(':', '=', ' ')[0])));
-        IEnumerable<string> OwnLines(Version v) => v.Versus is null ? v.VsWinner
-            : deltas.TryGetValue((v.Loser, v.Versus, v.FormId), out var dr) ? Lines(dr, "deltas") : Enumerable.Empty<string>();
-        var itemVersions = ctx.Instrument ? new List<Version>() : pending.Where(v => NamesItemList(v, OwnLines(v))).ToList();
-        foreach (var g in itemVersions.SelectMany(v => new[] { (v.Loser, v), (v.Winner, v) }.Concat(v.Versus is null ? Array.Empty<(string, Version)>() : new[] { (v.Versus, v) }))
+        var itemVersions = ctx.Instrument ? new List<Version>() : pending.Where(v => NamesItemList(v, v.VsWinner)).ToList();
+        foreach (var g in itemVersions.SelectMany(v => v.Suppliers.Append(v.Loser).Append(v.Winner).Select(p => (p, v)))
                      .GroupBy(x => x.Item1, StringComparer.OrdinalIgnoreCase))
         {
             var ids = g.Select(x => x.Item2.FormId).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.Ordinal).ToList();
@@ -218,15 +234,19 @@ static class LostEditCheck
                 foreach (var rec in recs) if (S(rec, "formid") is { } f) itemCopies[(g.Key.ToLowerInvariant(), f.ToLowerInvariant())] = ItemsOf(rec, lists);
             }
         }
-        Dictionary<string, ListItems>? ItemsFor(Version v)
+        Dictionary<string, ListItems>? ItemsFor(Version v, string? primary)
         {
             if (!registration || ctx.Instrument) return null;
             var got = new Dictionary<string, ListItems>(StringComparer.Ordinal);
             Dictionary<string, List<string>>? Copy(string? p) => p is null ? null : itemCopies.GetValueOrDefault((p.ToLowerInvariant(), v.FormId.ToLowerInvariant()));
-            var mine = Copy(v.Loser); var theirs = Copy(v.Winner); var made = Copy(v.Versus);
+            var mine = Copy(v.Loser); var theirs = Copy(v.Winner); var made = Copy(primary);
             foreach (var l in scope.ItemLists(v.Type))
-                if (mine?.GetValueOrDefault(l) is { } m && theirs?.GetValueOrDefault(l) is { } w && (v.Versus is null || made?.GetValueOrDefault(l) is not null))
-                    got[l] = new ListItems(m, v.Versus is null ? null : made![l], w);
+                if (mine?.GetValueOrDefault(l) is { } m && theirs?.GetValueOrDefault(l) is { } w && (primary is null || made?.GetValueOrDefault(l) is not null))
+                    got[l] = new ListItems(m, primary is null ? null : made![l], w)
+                    {
+                        OtherMasters = v.Suppliers.Where(p => p != primary)
+                            .Select(p => (IReadOnlyList<string>?)Copy(p)?.GetValueOrDefault(l)).ToList()
+                    };
             return got;   // a list missing here, while a line names it, is not judged
         }
 
@@ -250,69 +270,63 @@ static class LostEditCheck
             return exteriorOf[v.FormId] = answer;
         }
 
-        var found = new List<(Version V, LostField F)>();
+        var found = new List<(Version V, LostField F, string? Primary)>();
         long judged = 0, fields = 0;
         foreach (var v in pending)
         {
-            bool defines = v.Versus is null, complete = v.NodeComplete;
-            var authored = new List<string>();
-            if (!defines)
-            {
-                if (!deltas.TryGetValue((v.Loser, v.Versus!, v.FormId), out var row)) complete = false;
-                else if (S(row, "error") is { } err)
-                {
-                    if (ctx.Instrument && err.Contains("DEFINES", StringComparison.Ordinal)) defines = true;
-                    else { Add(unjudged, NoCompare); continue; }
-                }
-                else { var made = Read(row, v.Type); authored = made.Lines.ToList(); complete &= made.Complete; }
-            }
             var lm = MastersOf(v.Loser);
-            // the parent rule's measure (the final review's SF4): the version's change is read against its newest master's copy
-            // only where every plugin it was built on holds that field alike; a field they hold differently is not judged
-            IReadOnlySet<string>? disagree = ctx.Instrument || defines ? new HashSet<string>()
-                : LostEditRule.Disagreeing(MadeFrom.BuiltOn(v.Touchers, v.Loser, lm.Closure), v.Providers, names, scope, v.Type, v.Type == "Cell" ? () => Exterior(v) : null);
-            if (disagree is null) { Add(unjudged, LostEditRule.Incomplete); continue; }
-            // the instrument is the Python capture's rule, which compared rotations and positions as plain numbers and listed derived data
-            var r = LostEditRule.Judge(v.Type, authored, v.VsWinner, names, scope, complete, defines, lm.Closure, v.Providers, lm.Blind, angles: !ctx.Instrument, tolerances: !ctx.Instrument,
-                                       items: ItemsFor(v), builtOnDisagree: disagree, exterior: v.Type == "Cell" ? () => Exterior(v) : null);
+            bool defines = v.Suppliers.Count == 0 || ctx.Instrument &&
+                deltas.TryGetValue((v.Loser, "previous_provider", v.FormId), out var prev) &&
+                S(prev, "error")?.Contains("DEFINES", StringComparison.Ordinal) == true;
+            var comparisons = v.Suppliers.Reverse().Select(m => Comparison(v, v.Loser, m)).ToList();
+            // A readable comparison supplies the displayed old value. Every other master still gets a vote.
+            var primary = comparisons.FirstOrDefault(d => d.Complete);
+            bool complete = v.NodeComplete && (defines || primary is not null);
+            var r = LostEditRule.Judge(v.Type, primary?.Lines ?? [], v.VsWinner, names, scope, complete, defines,
+                lm.Closure, v.Providers, lm.Blind, angles: !ctx.Instrument, tolerances: !ctx.Instrument,
+                items: ItemsFor(v, primary?.Plugin), otherMasters: comparisons.Where(d => d != primary).ToList(),
+                exterior: v.Type == "Cell" ? () => Exterior(v) : null);
             foreach (var (why, n) in r.NotJudged) Add(unjudged, why, n);
             foreach (var (why, n) in r.SetAside ?? new Dictionary<string, long>()) Add(setAside, why, n);
             if (!complete) continue;
             judged++; fields += r.FieldsJudged;
-            foreach (var f in r.Lost) found.Add((v, f));
+            foreach (var f in r.Lost) found.Add((v, f, primary?.Plugin));
         }
 
-        // whether the winner changed each lost field itself, against what it was made with, or only carries an older value
-        var winnerPole = found.Select(x => x.V).Distinct().ToDictionary(v => v, v => MadeFrom.Pole(v.Touchers, v.Winner, MastersOf(v.Winner).Closure));
-        var winnerDeltas = new Dictionary<(string, string, string), JsonElement>();
-        foreach (var g in winnerPole.Where(kv => kv.Value is not null).GroupBy(kv => (kv.Key.Winner, kv.Value!)))
-            foreach (var (fid, row) in Rows(ctx, g.Select(kv => kv.Key.FormId), b => new() { ["formids"] = b, ["source"] = g.Key.Winner, ["versus"] = g.Key.Item2, ["project"] = new Dictionary<string, object?> { ["form"] = "delta" } },
-                                             $"{g.Key.Winner}'s changes"))
-                winnerDeltas[(g.Key.Winner, g.Key.Item2, fid)] = row;
+        var winners = found.Select(x => x.V).Distinct().ToDictionary(v => v,
+            v => MadeFrom.BuiltOn(v.Touchers, v.Winner, MastersOf(v.Winner).Closure));
+        ReadDeltas(winners.SelectMany(g => g.Value.Select(m => (g.Key.Winner, m, g.Key.FormId))));
+        var winnerReads = winners.ToDictionary(g => g.Key, g => g.Value.Select(m => Comparison(g.Key, g.Key.Winner, m)).ToList());
 
         var rows = new List<Conflict>();
         var detail = new List<object>();
-        foreach (var (v, f) in found)
+        foreach (var (v, f, primary) in found)
         {
-            string? wPole = winnerPole[v];
-            bool? changed;
-            if (wPole is null) changed = LostEditRule.WinnerChanged(f.Field, Array.Empty<string>(), true, true, v.Type, names, scope);
-            else if (!winnerDeltas.TryGetValue((v.Winner, wPole, v.FormId), out var wr) || S(wr, "error") is not null) changed = null;
-            else { var wl = Read(wr, v.Type); changed = LostEditRule.WinnerChanged(f.Field, wl.Lines.ToList(), wl.Complete, false, v.Type, names, scope); }
+            var reads = winnerReads[v];
+            bool? changed = LostEditRule.WinnerChanged(f, reads, v.Type, scope, v.Type == "Cell" ? () => Exterior(v) : null);
+            string? wPole = reads.LastOrDefault(d => changed != false || f.Paths.All(path =>
+                d.Changed(path, v.Type, scope, () => Exterior(v)) == false))?.Plugin;
             var lp = byName.GetValueOrDefault(v.Loser); var wp = byName.GetValueOrDefault(v.Winner);
             string sentence = f.Item is not null ? ItemSentence(lp, v.Loser, wp, v.Winner, v.Type, v.EditorId, v.FormId, f)
                                                  : Sentence(lp, v.Loser, wp, v.Winner, v.Type, v.EditorId, v.FormId, f, changed, ctx.Instrument);
             string identity = $"{v.FormId}#{f.Field}#{v.Loser}" + (f.Item is null ? "" : $"#{(f.Added == true ? "+" : "-")}{f.Item}");
             rows.Add(new Conflict(Kind, v.Loser, v.Winner, sentence,
-                new[] { new ConflictRecord(v.FormId, "record", v.EditorId, PhysicalState.Holds, $"its {f.Field} field") },
-                new[] { new ConflictRecord(identity, "field", f.Field) }));
+                new[] { new ConflictRecord(v.FormId, "record", v.EditorId, PhysicalState.Holds, $"its {f.Field} field")
+                {
+                    Paths = f.Paths,
+                    Values = new Dictionary<string, string?>
+                    {
+                        ["lost"] = f.Lost, ["winner"] = f.Winner, ["overridden"] = f.MadeWith
+                    }
+                } },
+                new[] { new ConflictRecord(identity, "field", f.Field) }) { Field = f.Field });
             detail.Add(new
             {
                 check = registration ? RegistrationCheck.Id : cells ? CellsId : FieldsId, formid = v.FormId, item = f.Item,
                 added = f.Added switch { true => "yes", false => "no", null => null }, type = v.Type, editorid = v.EditorId, field = f.Field, paths = f.Paths,
                 loser = v.Loser, loserMod = lp is null ? null : RecordClashRule.ModName(lp.Mod), lost = f.Lost,
                 winner = v.Winner, winnerMod = wp is null ? null : RecordClashRule.ModName(wp.Mod), winning = f.Winner,
-                madeWith = v.Versus, madeWithValue = f.MadeWith, winnerMadeWith = wPole,
+                madeWith = primary, madeWithValue = f.MadeWith, winnerMadeWith = wPole,
                 winnerChangedIt = changed switch { true => "yes", false => "no", null => "unknown" },
             });
         }

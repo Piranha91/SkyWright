@@ -112,7 +112,7 @@ def _removal(fid, dropper, base_lacks=False, absent_wording=False):
                        {"plugin": "Lux.esp", "deltas": [], "complete": True},
                        {"plugin": dropper, "deltas": [lacks("Win.esp")], "complete": True},
                        {"plugin": "Win.esp", "is_winner": True, "deltas": [], "complete": True}]},
-            {"formid": fid, "deltas": [lacks("Lux.esp")], "complete": True})
+            {"formid": fid, "deltas": [] if base_lacks else [lacks("Base.esm")], "complete": True})
 
 
 REMOVAL = {"0000B1:Base.esm": _removal("0000B1:Base.esm", "Late.esp"),
@@ -133,6 +133,7 @@ def answer_removal(a, name):
     if form == "tree":
         return {"rows": [REMOVAL[f][0] for f in a["formids"] if f in REMOVAL]}
     if form == "delta":
+        assert a.get("versus") == "Base.esm", "the record comes from Late.esp's transitive master"
         return {"rows": [REMOVAL[f][1] for f in a["formids"] if f in REMOVAL and a.get("source") in REMOVAL[f][0]["touchers"]]}
     if form == "everything":
         return {"records": [{"formid": f, "fields": []} for f in a["formids"]]}

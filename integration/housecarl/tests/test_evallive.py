@@ -305,7 +305,7 @@ def main():
               "K15: no receipt -> incomplete, naming the check")
 
         bad = ec(["plan", "--app", app, "--app-bundle", app / "app-bundle", "--out", tmp / "bad",
-                  "--opt-in", "records.cell-attributes"])
+                  "--opt-in", "runtime.supplied-observations"])
         check(bad.returncode == 2 and "not opt-in" in (bad.stdout + bad.stderr),
               "K15: --opt-in on a default check is refused by name")
 

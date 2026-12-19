@@ -494,7 +494,7 @@ def _items(fields: dict, angles=frozenset(), masks=None) -> dict[str, collection
     return dict(out)
 
 
-def list_change_kept(inherited, mine, winner) -> bool | None:
+def list_change_kept(inherited, mine, winner, others=()) -> bool | None:
     """Whether a plugin's change to a list survives in the winning list, item by item (Pilgrim's review B1): every item
     it added (against the list it inherits) the winner still holds as often, every item it removed the winner still
     lacks as much. A changed item is one removed and one added. None where it changed no item."""
@@ -502,6 +502,9 @@ def list_change_kept(inherited, mine, winner) -> bool | None:
     changed = [x for x in set(inherited) | set(mine) if inherited[x] != mine[x]]
     if not changed:
         return None
+    for other in others:
+        counts = collections.Counter(other or {})
+        changed = [x for x in changed if counts[x] != mine[x]]
     return all(winner[x] >= mine[x] if mine[x] > inherited[x] else winner[x] <= mine[x] for x in changed)
 
 
@@ -606,27 +609,40 @@ def persistent_cells(response: Path) -> set[str]:
     return set(TOPCELL.findall(Path(response).read_text(encoding="utf-8")))
 
 
-def inherited_index(providers: list, i: int, masters=None):
-    """The provider whose value provider i inherits: the nearest provider before it that is one of its masters (the
-    plugin it is built on). With no master list, or none of its masters before it, the provider just before it."""
-    if i <= 0:
+def supplying_masters(masters, plugin):
+    """All direct and transitive masters. None distinguishes a legacy chain with no header data."""
+    key = str(plugin).lower()
+    if masters is None or key not in masters:
         return None
-    if masters is not None:
-        ms = {str(m).lower() for m in masters}
-        for j in range(i - 1, -1, -1):
-            if str(providers[j]).lower() in ms:
-                return j
-    return i - 1
+    seen, todo = set(), list(masters[key] or ())
+    while todo:
+        name = str(todo.pop()).lower()
+        if name not in seen:
+            seen.add(name)
+            todo.extend(masters.get(name) or ())
+    return seen
+
+
+def supplier_indices(providers, i, masters):
+    """Newest first. Only old captures without master metadata use their predecessor as a reference."""
+    if masters is None:
+        return [i - 1] if i > 0 else []
+    names = {str(m).lower() for m in masters}
+    return [j for j in range(i - 1, -1, -1) if str(providers[j]).lower() in names]
+
+
+def inherited_index(providers: list, i: int, masters=None):
+    """The nearest supplying master, for comparisons that need a reference without a field value."""
+    return next(iter(supplier_indices(providers, i, masters)), None)
 
 
 def own_change(providers: list, values: list, i: int, masters=None) -> tuple[bool, int | None]:
-    """Whose edit a value is: provider i changed the field only if its value differs from the value it inherits (its
-    nearest master's, `inherited_index`). (changed, index of the provider it inherits from). The first provider defines
-    the record, so its value is its own. Every row, count and sentence that names a plugin's change goes through this."""
-    j = inherited_index(providers, i, masters)
-    if j is None:
-        return True, None
-    return values[i] != values[j], j
+    """Any matching master settles carry-forward. Otherwise give the nearest supplier for display."""
+    suppliers = supplier_indices(providers, i, masters)
+    for j in suppliers:
+        if values[i] == values[j]:
+            return False, j
+    return True, suppliers[0] if suppliers else None
 
 
 def attribute(providers: list, values: list, i: int, masters_of=None) -> dict:
@@ -637,7 +653,7 @@ def attribute(providers: list, values: list, i: int, masters_of=None) -> dict:
     identical value as a change of their own (the same change made independently, earliest first), carriers: later
     providers whose origin is that one}. masters_of: {plugin lower: [masters]}, or None (the provider before)."""
     def ms(k):
-        return (masters_of or {}).get(str(providers[k]).lower()) if masters_of is not None else None
+        return supplying_masters(masters_of, providers[k])
     own_ = [own_change(providers, values, k, ms(k)) for k in range(len(providers))]
 
     def origin(k):
@@ -648,10 +664,9 @@ def attribute(providers: list, values: list, i: int, masters_of=None) -> dict:
         return k
     o_ = origin(i)
     same_ = [k for k in range(o_) if values[k] == values[o_] and own_[k][0]]
-    # (seventh review round 2) one value, one owner: the first provider holding it as a change of its own; a later
-    # holder, whether it inherits the value or sets the same bytes itself, carries it
+    # Two independent plugins can own the same value. Follow only matching masters to its origin.
     return {"own": own_[i][0], "inherits": own_[i][1], "origin": o_, "sameAs": same_,
-            "owner": same_[0] if same_ else o_,
+            "owner": o_,
             "carriers": [k for k in range(o_ + 1, len(providers)) if k != o_ and not own_[k][0] and origin(k) == o_]}
 
 
@@ -793,7 +808,9 @@ def rows_for_setup(reads: list[dict], plugins: list[dict], scope: Scope, contain
             partial = top in (rec.get("partial") or ())
             unsure = False
             for i in range(1, win_i):
-                if masters_unread and names[i].lower() in masters_unread:
+                ms = supplying_masters(masters, names[i])
+                changed, j = own_change(names, vals, i, ms)
+                if masters_unread and names[i].lower() in masters_unread and (changed or ms is None):
                     # whose value it inherits cannot be told without its masters: counted by name, never guessed from
                     # the plugin loaded before it
                     if vals[win_i] != vals[i]:
@@ -802,16 +819,16 @@ def rows_for_setup(reads: list[dict], plugins: list[dict], scope: Scope, contain
                         unjudged.append({"FormKey": fk, "Type": rtype, "Field": top, "Reason": MASTERS_UNREAD,
                                          "Plugins": names})
                     continue
-                changed, j = own_change(names, vals, i, (masters or {}).get(names[i].lower()) if masters else None)
                 its = (rec.get("items") or {}).get(top)
-                if its and j is not None and list_change_kept(its[j], its[i], its[win_i]):
+                if its and j is not None and list_change_kept(its[j], its[i], its[win_i],
+                        [its[k] for k in supplier_indices(names, i, ms) if k != j]):
                     continue           # every item it added or removed the winning list keeps so: nothing of it is lost
                 if partial and not (changed and vals[win_i] != vals[i]):
                     unsure = True      # the part read agrees; the part printed without values may not
                     continue
                 if changed and vals[win_i] != vals[i]:
                     reads_ = ([{"batch": picked[k]["batch"], "id": picked[k]["id"], "plugin": names[k]}
-                               for k in (i - 1, i, win_i)] if picked else None)
+                               for k in (j, i, win_i) if k is not None] if picked else None)
                     a, b = names[i], names[win_i]
                     eid = rec["editorId"]
                     conflicts.append({
@@ -821,7 +838,7 @@ def rows_for_setup(reads: list[dict], plugins: list[dict], scope: Scope, contain
                         # any other record names no place
                         "Necessary": [{"FormKey": fk, "Label": (eid if rtype == "Cell" and eid else None),
                                        "Values": {"lost": _show_field(vals[i]), "winner": _show_field(vals[win_i]),
-                                                  "overridden": _show_field(vals[i - 1])},
+                                                  "overridden": _show_field(vals[j]) if j is not None else None},
                                        **({"Reads": reads_} if reads_ else {})}]})
             if unsure:
                 line(rtype)["Unjudgeable"][REASON_UNEXPANDED] += 1

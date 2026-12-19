@@ -21,7 +21,7 @@ The checks:
   records.registration-and-dialogue the same on registration and dialogue records, plus the dialogue and script
                                     findings housecarl_check reports for the evaluated plugins' quests and topics.
                                     A lost edit is a field an evaluated plugin authored (its value differs from the
-                                    provider beneath it) whose winning value differs from its own (recordrows' rule),
+                                    value of every supplying master) whose winning value differs from its own (recordrows' rule),
                                     at the top-level field, file, group and runtime-merged bookkeeping excluded by the
                                     app data's data/record-field-scope.json. Record flags are one
                                     field (recordFlags there): a difference only in the Compressed storage bit is none.
@@ -639,6 +639,60 @@ def arm_masters(arm: dict, recorded: dict | None = None):
     return evalbase.arm_masters(arm, recorded)
 
 
+def master_deltas(session, plugin, trees, formids, plugins, masters):
+    """Read every full supplying copy directly. An intervening plugin may have made the same edit independently."""
+    by_master = {}
+    by_record = {}
+    masters = {str(m).casefold() for m in masters}
+    for fid in formids:
+        tree = trees[fid]
+        nodes = {str(n.get("plugin")).casefold(): n for n in tree.get("nodes") or []}
+        by_record[fid] = {}
+        for name in tree.get("touchers") or []:
+            key = name.casefold()
+            if key == plugin.casefold():
+                break
+            if key not in masters or (nodes.get(key) or {}).get("is_partial"):
+                continue
+            master = arm_name(name, plugins) or name
+            by_record[fid][master] = None
+            if key in nodes and nodes[key].get("complete", True):
+                by_master.setdefault(master, []).append(fid)
+    for master, ids in by_master.items():
+        for batch in batched(ids):
+            dd = session.tool("housecarl_records", {"formids": batch, "source": plugin, "versus": master,
+                              "project": {"form": "delta"}, "format": "json", "limit": BIG, "max_chars": MAX_CHARS})
+            for row in dd.get("rows") or []:
+                if row["formid"] in batch and not row.get("error") and row.get("complete", True):
+                    by_record[row["formid"]][master] = row.get("deltas") or []
+    return by_record
+
+
+def owned_lines(comparisons, rtype, plugins, scope, blind=False):
+    """Intersect changed paths, never top-level labels or printed list counts. A match beats an unknown."""
+    known = [lines for lines in comparisons.values() if lines is not None]
+    incomplete = blind or len(known) < len(comparisons)
+    if not known:
+        return [], incomplete
+    common = None
+    for lines in known:
+        changed = set()
+        for line in lines:
+            part = parse_delta(line, plugins)
+            if part is None:
+                # A complete but unfamiliar line cannot establish either equality or ownership.
+                if lines is not known[-1]:
+                    incomplete = True
+                continue
+            field, own, _, other, kind = part
+            if kind == "value" and (same_value(own, other) or scope.masked_equal(rtype, field, own, other)):
+                continue
+            changed.add(field)
+        common = changed if common is None else common & changed
+    kept = [line for line in known[-1] if (part := parse_delta(line, plugins)) is None or part[0] in common]
+    return kept, bool(incomplete and kept)
+
+
 def capture_arm(plan, arm, baseline, reader_cmd, env, out: Path, scope: FieldScope, log, deadline_s=None, counters=None,
                 masters_of=None, masters_unread=None):
     token = f"evalrun:{plan['planId']}:{arm['armId']}"
@@ -687,7 +741,9 @@ def capture_arm(plan, arm, baseline, reader_cmd, env, out: Path, scope: FieldSco
             for row in t.get("rows") or []:
                 trees[row["formid"]] = row
         missing_trees = contested - set(trees)
-        # each evaluated plugin's own changes against the provider beneath it, where it does not win
+        # Production callers supply the arm's transitive header closure. Derive it for standalone reads too.
+        if masters_of is None:
+            masters_of, masters_unread = arm_masters(arm)
         lost_rows = {"records.contested-fields": [], "records.cell-attributes": [], "records.registration-and-dialogue": []}
         judged = {k: 0 for k in lost_rows}
         unj = {k: {} for k in lost_rows}
@@ -695,13 +751,9 @@ def capture_arm(plan, arm, baseline, reader_cmd, env, out: Path, scope: FieldSco
             # every contested record this plugin touches: where it wins its authored fields are judged and kept,
             # where it does not they are judged against the winner
             mine = [fid for fid, t in trees.items() if p.casefold() in {str(x).casefold() for x in t.get("touchers") or []}]
-            authored = {}
-            for batch in batched(mine):
-                dd = s.tool("housecarl_records", {"formids": batch, "source": p, "versus": "previous_provider",
-                                                  "project": {"form": "delta"}, "format": "json", "limit": BIG,
-                                                  "max_chars": MAX_CHARS})
-                for row in dd.get("rows") or []:
-                    authored[row["formid"]] = row
+            masters = masters_of(p)
+            blind = bool(masters_unread and masters_unread(p))
+            authored = master_deltas(s, p, trees, mine, arm["plugins"], masters)
             for fid in mine:
                 t = trees[fid]
                 rtype = t.get("type")
@@ -710,9 +762,17 @@ def capture_arm(plan, arm, baseline, reader_cmd, env, out: Path, scope: FieldSco
                 node = next((n for n in t.get("nodes") or [] if str(n.get("plugin")).casefold() == p.casefold()), None)
                 winner = next((n.get("plugin") for n in t.get("nodes") or [] if n.get("is_winner")), None)
                 winner = arm_name(winner, arm["plugins"]) or winner
-                arow = authored.get(fid)
-                if winner == p and arow is not None and arow.get("complete", True):
-                    read = [parse_delta(l, arm["plugins"]) for l in arow.get("deltas") or []]
+                if node is not None and node.get("is_partial"):
+                    continue
+                comparisons = authored[fid]
+                lines, unsure = owned_lines(comparisons, rtype, arm["plugins"], scope, blind)
+                if unsure or node is None or not node.get("complete", True):
+                    why = ("a plugin whose masters' headers could not all be read" if blind else
+                           "a provider read the reader marked incomplete or did not return")
+                    unj[key][why] = unj[key].get(why, 0) + 1
+                    continue
+                if winner == p:
+                    read = [parse_delta(l, arm["plugins"]) for l in lines]
                     if any(x and x[0] == scope.flags_field for x in read):
                         read = [x for x in read if not (x and x[0] in scope.flags_views)]  # one header, judged once
                     judged[key] += sum(1 for x in read if x and not scope.excluded(rtype, x[0]))
@@ -722,24 +782,8 @@ def capture_arm(plan, arm, baseline, reader_cmd, env, out: Path, scope: FieldSco
                         why = "a delta line the comparator could not read"
                         unj[key][why] = unj[key].get(why, 0) + unread
                     continue
-                defines = arow is not None and "DEFINES" in str(arow.get("error") or "")
-                if defines and node is not None and node.get("complete", True):
-                    rows, n_judged, n_unj = lost_edits(rtype, fid, p, [], node.get("deltas") or [], winner,
-                                                       arm["plugins"], scope, defines=True)
-                    lost_rows[key] += rows
-                    judged[key] += n_judged
-                    for k, v in n_unj.items():
-                        unj[key][k] = unj[key].get(k, 0) + v
-                    continue
-                if node is None or arow is None or not node.get("complete", True) or not arow.get("complete", True):
-                    unj[key]["a provider read the reader marked incomplete or did not return"] = \
-                        unj[key].get("a provider read the reader marked incomplete or did not return", 0) + 1
-                    continue
-                rows, n_judged, n_unj = lost_edits(rtype, fid, p, arow.get("deltas") or [], node.get("deltas") or [],
-                                                   winner, arm["plugins"], scope,
-                                                   masters=masters_of(p) if masters_of else None,
-                                                   masters_unread=bool(masters_unread and masters_unread(p)),
-                                                   providers={n["plugin"].lower(): (n.get("deltas") or [], n.get("complete", True)) for n in t.get("nodes") or []})
+                rows, n_judged, n_unj = lost_edits(rtype, fid, p, lines, node.get("deltas") or [], winner,
+                                                   arm["plugins"], scope, defines=not comparisons, masters=masters)
                 lost_rows[key] += rows
                 judged[key] += n_judged
                 for k, v in n_unj.items():

@@ -5,10 +5,8 @@ namespace SkyWright.Core;
 /// <item><see cref="BuiltOn"/>: the plugins a copy was built on, its masters (transitively) that hold the record. The
 /// parent-record rule (<see cref="ParentDelta"/>, the coordinator's M1 ruling of 2026-11-30) measures a plugin's change to
 /// each element against what those plugins together give for it, not against one of them.</item>
-/// <item><see cref="Pole"/>: the newest of them, the one version houseCARL's whole-record delta compares a copy with. The
-/// lost-edit check reads that delta only on fields every plugin in <see cref="BuiltOn"/> holds alike (there the pole's
-/// value is what they give together) and does not judge the rest (LostEditRule.Disagreeing: the final review's SF4), so
-/// the check and the parent rule measure a plugin's change the same way.</item>
+/// <item><see cref="Pole"/> gives the newest supplier for a single comparison. The lost-edit check compares
+/// against every supplier from <see cref="BuiltOn"/>. Matching any one of them carries the field.</item>
 /// </list></summary>
 public static class MadeFrom
 {

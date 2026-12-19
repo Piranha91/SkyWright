@@ -67,7 +67,8 @@ def make_import_origin_case(root: Path) -> dict:
     exits["finalize"] = _must(T.evalrun(["finalize", "--run", run], scen), "the controller's finalize").returncode
     exits["bundle"] = _must(T.evalrun(["bundle", "--run", run, "--no-names"], scen), "the controller's bundle").returncode
     app_bundle, ai, ai_bundle = run / "bundle", run / "ai", run / "ai-bundle"
-    _must(evalcontrol("plan", "--app", run, "--app-bundle", app_bundle, "--out", ai), "evalcontrol plan")
+    _must(evalcontrol("plan", "--app", run, "--app-bundle", app_bundle, "--out", ai,
+                      "--list", RC.WITH_RECORD_ROWS), "evalcontrol plan")
     _must(evalcontrol("evaluate", "--run", ai), "evalcontrol evaluate")
     plan = T.load(ai / "plan.json")
     arms = {stem: RC.arm_by_stem(plan, stem) for stem in IMPORT_STEMS}

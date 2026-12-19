@@ -3,13 +3,46 @@
 **Class: LIVING.** The houseCARL integration module's part of the bundle contract. SkyWright's own part, what the
 app's controller (`runcontrol`) plans, runs, finalizes, bundles and verifies, is
 [`docs/evaluation-bundle.md`](../../docs/evaluation-bundle.md); this document holds only what an evaluation driven by a
-language model adds to it: record and asset reads from SkyWright's reader (or an explicitly named server), the live switch-flip check, the
-record rows derived from those reads, and supplied media. Paths are relative to a SkyWright checkout. The evaluation
-that produces them is run by `integration/housecarl/evalpipeline.py` and driven by the `world-edit-compatibility`
-skill (`integration/housecarl/claude-plugin/skills/`).
+language model adds to it. Paths are relative to a SkyWright checkout. The evaluation starts with
+`integration/housecarl/evalpipeline.py`.
 
-**Where the checks are today.** The record import (§1), the live receipts' rule (§2) and the media rule are applied
-by this module's `evalcontrol` (`import`, `bundle --media`) on the AI-side overlay.
+**Where the checks run.** For a new lab measurement, the driver reads the five record checks from the app registry.
+It adds only their held IDs to the entry’s opt-ins, retaining the caller’s choices. Desktop defaults stay as they are.
+The controller runs `recordprobe --check` once per scheduled check and arm. The probe reads the selected order in process.
+It does not need the integration module, Python or a running server. The overlay supplies media and live evidence.
+
+The overlay registry names the five required app checks in `requiredAppChecks`. For each arm, `evalcontrol verify`
+checks the bound app ledger for each accepted receipt. Missing, skipped and rejected checks keep the evaluation
+incomplete even when the desktop scan treats them as optional. The joined report takes each gap and its reason
+from that verdict. For example, a check that assessed no records appears as a gap on that specific setup.
+The bundle can verify successfully while its evaluation remains incomplete.
+
+`RUN/records/records.json` indexes the app receipts. Each completed reading includes the original conflicts, coverage,
+configuration fingerprint, emit path and receipt ID. Skipped, missing or rejected evidence carries a reason. A completed
+check may still have individual unjudged subjects. Keep those reasons with its judged count. The optional field paths and
+values live in the emit so the diagnostic `.rows.json` file need not travel separately. For a verified overlay,
+`recordenrich.py --kind record-rows` reports inline rows without adding a second copy. A reverse-order enrichment still
+requires recorded transcripts. One scan cannot establish the other order.
+
+**Who owns a field.** A plugin carries a value if it matches any master supplying that field, including
+a master of a master. It owns the edit if it differs from all of them. A match settles the question even if
+another comparison is unavailable. Without a match, an incomplete comparison leaves ownership open.
+Two plugins can own the same value independently.
+
+In cell `0138CB:Skyrim.esm`, Lux matches the Unofficial Patch but does not use it as a master.
+Lux owns the stored height. COTN carries Skyrim's zero, which can still overwrite Lux's edit.
+The evaluation reads the app's recorded result for every field. It ignores the retired water comparison
+in older scans. A stored height alone cannot establish whether the player encountered water.
+
+**Reading old findings.** The display counts admitted clashes and compression differences separately.
+F-514 shows `0 clashes · 2 other differences · 30 compression differences` because the other two rows
+are between plugins of the same mod. If the prediction recorded no admission decisions for a finding,
+the summary gives only the recorded and compression counts, as in `32 recorded rows · 30 compression differences` on F-518.
+The underlying rows, totals and evidence links stay intact.
+
+**Older evidence.** Use a fresh folder for a new measurement. Frozen overlays can still replay the imports in §1.
+When both sources cover an arm, the report credits one accepted scan and retains the original evidence links.
+The capture and transcript readers also serve order analysis and replay. Removing them would break those consumers.
 
 **What else is this module's.** `evalcontrol evaluate` launches no program: no row of the list runs one. Finding
 patches (in the instance, in other MO2 instances, in installers already run and in the download folder) and reading
@@ -57,7 +90,7 @@ folder so the previous run's reports, checkpoints and evidence remain available 
 
 
 `evalcontrol import --run RUN/ai --file result.json` completes one planned check of the AI-side overlay whose adapter
-kind is `mcp-only` (the record checks of `evalcontrol/ai-checks.json`). It is a generic evidence lane, not an adapter
+kind is `mcp-only` in its frozen registry. It is a generic evidence lane, not an adapter
 for a particular tool. Runnable checks and checks whose detector is genuinely unsupported cannot be imported through
 it. Besides the row's own prerequisites, its `appPrerequisites` (app checks such as `loadability.masters-and-order`)
 must be settled on the arm in the app bundle the overlay is bound to; an import is refused, by name, until they are.

@@ -235,6 +235,19 @@ public static partial class SelfTest
             ("the app evaluation unknown", true, null, true, true, false),
         };
         var bad = new List<string>();
+        const string check = "records.cell-attributes";
+        var entries = new PyDict
+        {
+            [check + "__baseline"] = new PyDict { ["status"] = "completed", ["receiptId"] = "ok", ["validation"] = new PyDict { ["accepted"] = true } },
+            [check + "__candidate-01"] = new PyDict { ["status"] = "skipped-user" },
+            [check + "__candidate-02"] = new PyDict { ["status"] = "rejected(extraction-failed)", ["cause"] = "extraction-failed", ["detail"] = "zero assessed subjects" },
+        };
+        var gaps = OverlayVerify.RequiredAppGaps([check], ["baseline", "candidate-01", "candidate-02", "candidate-03"], entries);
+        if (gaps.Count != 3 || !Ev.Eq(Ev.G(gaps[0], "status"), "skipped-user") ||
+            !Ev.Eq(Ev.G(gaps[1], "cause"), "extraction-failed. zero assessed subjects") ||
+            !Ev.Eq(Ev.G(gaps[2], "status"), "absent")) bad.Add("a missing record check must retain its arm and reason");
+        if (!Ev.Eq(OverlayVerify.AiEvaluation(true, true, true, true, gaps.Count == 0)["complete"], false))
+            bad.Add("an otherwise complete pair needs every required app result");
         foreach (var (what, app, appEval, overlay, overlayEval, want) in rows)
         {
             var ai = OverlayVerify.AiEvaluation(app, appEval, overlay, overlayEval);
