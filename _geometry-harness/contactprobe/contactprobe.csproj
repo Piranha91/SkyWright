@@ -19,6 +19,7 @@
   <ItemGroup>
     <Compile Include="..\_shared\HarnessTarget.cs" Link="HarnessTarget.cs" />
     <Compile Include="..\_shared\ConflictReport.cs" Link="ConflictReport.cs" />
+    <Compile Include="..\_shared\MotionCacheReporting.cs" Link="MotionCacheReporting.cs" />
     <Compile Include="..\_shared\ReverseFromBaseline.cs" Link="ReverseFromBaseline.cs" />
     <Compile Include="..\_shared\PopulationScope.cs" Link="PopulationScope.cs" />
     <Compile Include="..\_shared\PopulationReadFeed.cs" Link="PopulationReadFeed.cs" />

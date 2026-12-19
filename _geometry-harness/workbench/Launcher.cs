@@ -678,6 +678,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         Weather = WeatherChoice.Current, Clouds = WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds,
         DragonLanding = DragonLandingChoice.Word(DragonLandingChoice.Current),
+        MotionCache = MotionCache ? null : false,
         Report = Report == ReportMode.Everything ? ReportChoice.Word(Report) : null,
         NavColours = Workbench.NavColours.Word(Workbench.NavColours.Current), Colours = Palette.ToSettings(), Controls = ViewGestures.ToSettings(), View = ViewChoices.ToSettings(),
     };
@@ -737,6 +738,13 @@ internal sealed class Launcher : IAsyncDisposable
     }
     bool _switchNotKeptSaid;
 
+    internal bool MotionCache { get; private set; } = true;
+    internal KeptNote? SetMotionCache(bool enabled)
+    {
+        MotionCache = enabled;
+        return Remember("motion cache preference");
+    }
+
     /// <summary>What the next scan reports (items 61 (a) and 49): only conflicts with the load order (the default) or
     /// everything; the scan records it in its folder as it starts.</summary>
     internal ReportMode Report { get; private set; } = ReportMode.LoadOrder;
@@ -784,6 +792,7 @@ internal sealed class Launcher : IAsyncDisposable
         if (ViewChoices.FromSettings(s.View) is { } badView) { refused.Add(badView.TrimEnd('.')); said.Add(refused[^1]); }
         else if (s.View is not null) said.Add("the 3D view's layers and switches as you left them");
         // what a scan reports, before opening the profile writes the settings back (no saved choice is the default)
+        MotionCache = s.MotionCache ?? true;
         Report = ReportChoice.Parse(s.Report) ?? ReportMode.LoadOrder;
         if (Report == ReportMode.Everything) said.Add("scans report everything, the mod's own issues too");
     }
@@ -1446,6 +1455,9 @@ internal sealed class Launcher : IAsyncDisposable
         ReportChoice.Write(dir, Report);   // the results open in the choice the scan was made with
         var run = Path.Combine(dir, "run");
         var psi = engine.Pipeline(entry, machine, run, WorkFolder, Path.Combine(dir, "runlog"));
+        // The Start page requests the same analysis either way. Keep the inherited global opt-out.
+        psi.Environment["SKYWRIGHT_SCAN_DOOR_REACH"] = "1";
+        if (!MotionCache) psi.Environment["SKYWRIGHT_MOTION_CACHE"] = "off";
         lock (_gate)
         {
             RunState = "running"; RunRefusal = null; RunRefusedByScan = false; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunUnjudged = new(); RunFolder = dir;
@@ -1745,7 +1757,7 @@ internal sealed class Launcher : IAsyncDisposable
                     progress = RunChecks.Contains(c.Id) && ProgressOf(c.Id) is { } pr ? new { state = pr.State, fraction = pr.Fraction, line = pr.Line, eta = pr.Eta } : null,
                 }).ToList(),
                 notProbes = Registry().Where(c => !ProbeKinds.Contains(c.Kind)).Select(c => new { checkId = c.Id, name = ProbeNames.Of(c.Id), why = ProbeNames.NotAProbe(c.Kind) }).ToList(),
-                settings = new { path = SettingsPath, note = SettingsNote },
+                settings = new { path = SettingsPath, note = SettingsNote, motionCache = MotionCache },
                 output = Output, outputVerdict = verdict, workFolder = WorkFolder,
                 depth = Depth,
                 run = new { state = RunState, refusal = RunRefusal, line = RunLine, folder = RunFolder, bundle = RunBundle, preparation = PrepNote, scope = ScopeNote, tally = TallyNow(), canContinue = CanContinue },

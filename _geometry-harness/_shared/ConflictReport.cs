@@ -159,7 +159,9 @@ public sealed record ConflictFile(string Probe, string Instance, string Generate
                                   string? State = null,
                                   ConfigurationIdentity? Configuration = null,
                                   string? MeasurementPolicy = null,
-                                  PairLimits? PairLimits = null)
+                                  PairLimits? PairLimits = null,
+                                  DoorReachReport? DoorReach = null,
+                                  MotionCacheReport? MotionCache = null)
 {
     /// <summary>How this emit's population and state read for a human, and for the diff's refusal message. "unknown"
     /// is a real answer: an emit written before Q27 says nothing about either, and pretending otherwise is the silent
@@ -169,6 +171,15 @@ public sealed record ConflictFile(string Probe, string Instance, string Generate
 
 /// <summary>The per-pair limits an actual-shape query ran under: the triangle-pair work cap and the seconds per pair.</summary>
 public sealed record PairLimits(long MaxTrianglePairs, double PairSeconds);
+
+// Supplemental leads only. These never participate in conflict identities or repair proofs.
+public sealed record MotionCacheReport(bool Enabled, long Hits, long Misses, long Writes, long Errors, long BusyWrites = 0);
+// Examples in old bundles are box neighbours only. They cannot establish a new crossing.
+public sealed record DoorReachReport(string Policy, int Checked, int Bounded, int Nearby, IReadOnlyList<DoorNeighbour> Examples,
+                                      IReadOnlyList<DoorCrossing>? Crossings = null, int PairsSampled = 0, int Incomplete = 0);
+public sealed record DoorCrossing(string Door, string Other, string Cell, string DoorPlugin, string OtherPlugin,
+                                  string Animation, float Start, float Time);
+public sealed record DoorNeighbour(string Door, string Other, string Cell);
 
 public static class ConflictIo
 {

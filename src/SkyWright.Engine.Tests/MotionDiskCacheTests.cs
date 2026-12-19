@@ -10,6 +10,25 @@ public sealed class MotionDiskCacheTests : IDisposable
     public void Dispose() => directory.Delete(true);
 
     [Fact]
+    public void BusyWriterLeavesTheAnswerIntactWithoutReportingAnError()
+    {
+        var cache = Cache();
+        var leases = new List<FileStream>();
+        try
+        {
+            foreach (char bucket in "0123456789ABCDEF")
+                leases.Add(File.Open(Path.Combine(directory.CreateSubdirectory(Path.Combine("motion-v2", bucket.ToString())).FullName, ".writer"),
+                    FileMode.CreateNew, FileAccess.Write, FileShare.None));
+            Assert.Equal(7, cache.GetOrCompute("busy", [1], 1, null, _ => 7, v => v == 7));
+            Assert.Equal(1, cache.Misses);
+            Assert.Equal(0, cache.Writes);
+            Assert.Equal(1, cache.BusyWrites);
+            Assert.Equal(0, cache.Errors);
+        }
+        finally { foreach (var lease in leases) lease.Dispose(); }
+    }
+
+    [Fact]
     public void DefaultsAreLazyAndEitherOptOutDoesNoDiskWork()
     {
         MotionDiskCache? Select(string? path = null, bool off = false, string? setting = null, string? folder = null) =>

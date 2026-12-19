@@ -71,6 +71,12 @@ internal static class LauncherView
         Margin = new Thickness(0, 10, 0, 4), Background = Theme.Brush(Theme.AccentFill), Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left,
     };
     // what a scan reports (items 61 (a) and 49), beside the scan button; with results open it lists them in the choice at once
+    static readonly CheckBox MotionCacheBox = new()
+    {
+        Content = "Reuse motion calculations between scans",
+        Margin = new Thickness(4, 6, 0, 6),
+        ToolTip = "Keep up to 512 MiB of motion results in your local profile. Turning this off skips reads and writes. The same checks still run."
+    };
     internal static readonly ComboBox ReportBox = new()
     {
         Margin = new Thickness(0, 10, 0, 4), VerticalAlignment = VerticalAlignment.Center, MinWidth = 230,
@@ -366,6 +372,8 @@ internal static class LauncherView
         System.Windows.Automation.AutomationProperties.SetName(Output, "Patch output folder");
         settings.Children.Add(WorkSays);
         settings.Children.Add(DiskLine);
+        settings.Children.Add(MotionCacheBox);
+        MotionCacheBox.Click += (_, _) => ApplyMotionCache();
         var editing = Heading("Editing"); editing.Margin = new Thickness(0, 16, 0, 8);
         settings.Children.Add(editing);
         settings.Children.Add(EditingSwitches.AllowEditing());
@@ -732,6 +740,15 @@ internal static class LauncherView
                 var box = name!.Trim().ToLowerInvariant() == "output" ? Output : Work;
                 box.Text = text ?? "";
                 return box == Output ? ApplyOutput() : ApplyWork();
+            case "motion cache":
+                if (!MotionCacheBox.IsEnabled) throw new InvalidOperationException("Wait for the scan to finish before changing motion reuse.");
+                MotionCacheBox.IsChecked = text switch
+                {
+                    "on" => true, "off" => false,
+                    _ => throw new InvalidOperationException("Choose on or off for motion cache.")
+                };
+                ApplyMotionCache();
+                return L.MotionCache ? "Motion reuse on." : "Motion reuse off.";
             case "report":
                 var want = (text ?? "").Trim().ToLowerInvariant() switch
                 {
@@ -745,6 +762,13 @@ internal static class LauncherView
             default: throw new InvalidOperationException($"'{name}' is not a button of the Start page or a folder box of the Settings tab; press takes scan, check again, output, work folder or report.");
         }
         return Callout.Shown is { } c ? "refused, in a popup at the button: " + c : (FullCheck.Content as TextBlock)?.Text is { } t ? $"pressed; the main button now reads \"{t}\"" : "pressed";
+    }
+
+    static void ApplyMotionCache()
+    {
+        var kept = L.SetMotionCache(MotionCacheBox.IsChecked == true);
+        if (kept is { Held: false }) Say(Callout.Sentence(kept.Line), kept.More);
+        Refresh();
     }
 
     static string? _startedFolder, _followFolder;
@@ -802,6 +826,8 @@ internal static class LauncherView
         try { ReportBox.SelectedIndex = L.Report == ReportMode.Everything ? 1 : 0; } finally { _syncingReport = false; }
         ReportBox.ToolTip = ReportChoice.Tip(L.Report);
         ReportBox.IsEnabled = !running;
+        MotionCacheBox.IsChecked = L.MotionCache;
+        MotionCacheBox.IsEnabled = !running;
         var own = L.RunState == "done" ? L.OwnIssues() : null;
         var b = Buttons(running, done, clashes?.Total ?? 0, one, running ? null : L.RunBlocker?.Invoke(), own ?? 0);
         if ((FullCheck.Content as TextBlock)?.Text != b.Main)

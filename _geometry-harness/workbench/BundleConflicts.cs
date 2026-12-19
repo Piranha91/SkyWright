@@ -458,6 +458,7 @@ internal sealed class BundleConflicts
         var rows = new List<ConflictRow>();
         var seen = new HashSet<string>();
         var checkLines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        bool motionCompared = false;
         var lightCounted = new List<FindingRow>();
         var read = new List<(string, string)>();
         bool occlusionPending = false, occlusionNowhere = false;
@@ -517,6 +518,14 @@ internal sealed class BundleConflicts
                 read.Add((key, rel));
                 var file = ConflictIo.Read(full);
                 config ??= file.Configuration;
+                if (check == "geometry.object-overlap" && (file.DoorReach != null || file.MotionCache != null)
+                    && !checkLines.ContainsKey(check))
+                {
+                    var baseline = manual && arm != baselineArm && BaselineEmit(check) is { } path ? ConflictIo.Read(path) : null;
+                    motionCompared = manual && compared?.Before != null;
+                    checkLines[check] = DoorMovement.Lines(file, baseline, ScopeOf(plan, targets, file.Configuration),
+                        motionCompared, manual ? "With the selected mods" : arm);
+                }
                 coverage[^1] = coverage[^1].WithSubjects(file);
                 var order = PlacementEvidence.Order(file.Configuration);
                 if (!orders.TryAdd(check, order) && orders[check] != order) orders[check] = null;
@@ -628,7 +637,7 @@ internal sealed class BundleConflicts
                 if (!checkLines.TryGetValue(check, out var details)) checkLines[check] = details = [];
                 details.Add($"coverage {physical.Status}");
             }
-            checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, state == "ran" && manual && compared && !checkLines.ContainsKey(check) ? before : null)
+            checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, state == "ran" && manual && compared && (!checkLines.ContainsKey(check) || check == "geometry.object-overlap" && motionCompared) ? before : null)
                        { Lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? new List<string>() : new List<string>(), Execution = exec,
                          ExclusionReason = state == "rejected" && v.TryGetProperty("recordExclusions", out var reasons)
                              && reasons.TryGetProperty(name, out var reason) ? reason.GetProperty("detail").GetString() : null,

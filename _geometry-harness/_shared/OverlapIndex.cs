@@ -500,7 +500,7 @@ public sealed class OverlapIndex
         Func<FormKey, (TriangleSoup? Soup, char Src, string? Reason)> geometryOf,
         ISet<string> obstructing, Func<int, bool> excludeResponsible, out CandidateSkips skips,
         Func<FormKey, bool>? enabledOf = null, Func<FormKey, Snap, bool>? includeReference = null,
-        Func<FormKey, bool>? markerModel = null)
+        Func<FormKey, bool>? markerModel = null, Action<FormKey, Snap, FormKey>? missingSurface = null)
     {
         skips = new CandidateSkips();
         var list = new List<SurfaceOverlapCandidate>();
@@ -519,7 +519,7 @@ public sealed class OverlapIndex
                 || (markerModel?.Invoke(bk) ?? false))
             { skips.MarkerMesh++; continue; }
             var (model, src, _) = geometryOf(bk);
-            if (src == '-' || model is not { TriangleCount: > 0 }) { skips.NoGeometry++; continue; }
+            if (src == '-' || model is not { TriangleCount: > 0 }) { skips.NoGeometry++; missingSurface?.Invoke(key, s, bk); continue; }
             if (s.Scale == 0) { skips.DegenerateGeometry++; continue; }
             var world = SpatialOverlap.TransformSoup(model, s.Pos, s.Rot, s.Scale);
             var bounds = SpatialOverlap.SoupBounds(world);

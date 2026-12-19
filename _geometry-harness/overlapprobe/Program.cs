@@ -134,6 +134,7 @@ Legacy mode: --responsible-pair PLUGIN_A PLUGIN_B with --geometry-manifest OUTPU
 the manifest reads every reference of the responsible pairs, whatever its cell (a note on stderr says so when it is given).
 --mesh-folder NAME (repeatable; * = every folder): the folders whose mesh a whole-order run may name as the cause of a crossing;
 with --population, the population's folders are named instead; with neither, no folder is named. A folder row's B is the folder.
+--door-reach: with --emit and --population, report possible neighbours of doors missing strict surfaces.
 Motion proxies and reach boxes are cached by default. --motion-cache DIR sets the folder.
 --no-motion-cache disables motion cache reads and writes.
 --motion swept [--motion-delta U]: a base refused for its pose alone (unsupported_pose, or partial_geometry when every
@@ -216,6 +217,7 @@ bool motionSwept = false; double motionDelta = 0.5;
 MotionDiskCache? motionDisk = null;
 string? motionCacheDir = null;
 bool noMotionCache = false;
+bool doorReach = false;
 bool reachOn = false;   // --reach (G1 build list, Stage A): a reach region for every record without a render box
 HashSet<string>? reachRules = null;   // --reach-rules physics,graph,switch,book (unbounded neighbour classes)
 string? poseConfirmationsPath = null;   // --pose-confirmations FILE (with --reach-rules)
@@ -309,6 +311,7 @@ try
         else if (flag == "--motion-cache") { motionCacheDir = NeedValue(i, flag); i++; }
         else if (flag == "--no-motion-cache") noMotionCache = true;
         else if (flag == "--reach") reachOn = true;
+        else if (flag == "--door-reach") doorReach = true;
         else if (flag == "--pose-confirmations") { poseConfirmationsPath = NeedValue(i, flag); i++; }
         else if (flag == "--settle-exemptions") { settleExemptionsPath = NeedValue(i, flag); i++; }
         else if (flag == "--primitive-solidity") { primitiveSolidityPath = NeedValue(i, flag); i++; }
@@ -394,7 +397,9 @@ try
         else if (flag == "--profile") { profileName = NeedValue(i, flag); i++; }
         else throw new ArgumentException($"unknown argument: {flag}");
     }
-    if (motionSwept || reachOn || motionCacheDir != null || noMotionCache)
+    if (doorReach && (emitPath is null || populationPath is null || motionSwept))
+        throw new ArgumentException("Use --door-reach with --emit and --population and without swept proxies.");
+    if (motionSwept || reachOn || doorReach || motionCacheDir != null || noMotionCache)
         motionDisk = MotionDiskCache.ForProbe(motionCacheDir, noMotionCache);
 }
 catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
@@ -1658,8 +1663,15 @@ if (nudgeScopePath is not null)
     Console.WriteLine(FormattableString.Invariant($"nudge scope geometry: {renderCache.Misses:N0} model file(s) measured ({renderCache.Hits:N0} by content already measured), {geometryByPath.Count:N0} path(s); resolve {S(geometryResolveTicks):0.00} s, read {S(geometryReadTicks):0.00} s ({geometryReadBytes / 1048576.0:0.0} MiB), measure {S(geometryMeasureTicks):0.00} s"));
     return scopeExit;
 }
+var doors = new DoorReachScan();
+void MissingSurface(FormKey key, Snap pose, FormKey baseKey)
+{
+    if (idx.BaseInfo[baseKey].Type != "Door" || !population!.KeyInScope(key, pose.Cell)
+        || !NudgeJudge.StateGate(idx, arms, popMode, key, doors.Skips)) return;
+    doors.Add(key, pose, GeometryOf(baseKey));
+}
 var candidates = idx.SurfaceCandidates(CandidateGeometryOf, Obstructing, ExcludeResponsible, out var skips, enabledOf,
-    sceneCapture ? InSceneScope : null, MarkerModel);
+    sceneCapture ? InSceneScope : null, MarkerModel, doorReach ? MissingSurface : null);
 candidates = candidates.Where(BoundsInSceneScope).ToList();
 var sceneUnknownScope = new Dictionary<FormKey, string>();
 var sceneUnlocalizedExterior = new Dictionary<FormKey, string>();
@@ -1707,6 +1719,11 @@ if (meshMode && meshRule.Active)
     }
     meshRule.SetTargets(candidates);
 }
+// Keep motion bounds out of the strict geometry caches and all counterfactuals.
+var doorReport = doorReach ? doors.Measure(candidates, assets, CellOf, motionDisk, PluginName, TypeOf,
+    (a, b) => !IsVanilla(a) && !IsVanilla(b) && a != bosPlugin && b != bosPlugin
+        && !closure[a].Contains(b) && !closure[b].Contains(a),
+    surfaceTolerance, maxTrianglePairs, TimeSpan.FromSeconds(pairSeconds)) : null;
 __run.ReviseTotal(candidateGeometryLookups, "candidate source and state gates established the exact geometry lookup count");
 Console.WriteLine("\n" + pop.Describe());
 Console.WriteLine($"mesh responsibility: credited {meshRule.Scope}" + (meshMode ? $"; {meshRule.Targets.Count:N0} target reference(s), "
@@ -1810,7 +1827,8 @@ if (reverseOfPath is not null)
         __run.Stage("emit-artifact", "writing overlap conflict artifact", 1, "artifacts");
         ConflictIo.Write(emitPath!, new ConflictFile("overlapprobe", Instance,
             DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), baseline.Conflicts, baseline.Coverage, basePredicatesMeasured, basePath,
-            populationIdentity, pop.StateName, identity, MeasurementPolicy: policy, PairLimits: limits));
+            populationIdentity, pop.StateName, identity, MeasurementPolicy: policy, PairLimits: limits,
+            DoorReach: doorReport, MotionCache: doorReach ? MotionCacheReporting.Snapshot(motionDisk) : null));
         __run.Advance().Artifact(emitPath!);
         Console.WriteLine($"configuration: {identity.Short}");
         Console.WriteLine($"\nreverse of {Path.GetFileName(reverseOfPath)}: its {baseline.Conflicts.Count:N0} Introduced + Blind conflicts and coverage "
@@ -2070,7 +2088,8 @@ if (emitPath is not null)
     ConflictIo.Write(emitPath, new ConflictFile("overlapprobe", Instance,
         DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage, predicates, basePath,
         populationIdentity, pop.StateName, identity, MeasurementPolicy: MeasurementPolicy(),
-        PairLimits: new PairLimits(maxTrianglePairs, pairSeconds)));
+        PairLimits: new PairLimits(maxTrianglePairs, pairSeconds),
+        DoorReach: doorReport, MotionCache: doorReach ? MotionCacheReporting.Snapshot(motionDisk) : null));
     __run.Advance().Artifact(emitPath);
     Console.WriteLine($"configuration: {identity.Short}");
     Console.WriteLine($"\nemitted {conflicts.Count:N0} Introduced + Blind conflicts -> {emitPath}");
@@ -2478,6 +2497,7 @@ if (geometryManifestPath is not null)
         readerVersion = NifOverlapGeometry.ReaderVersion,
         policyVersion = OverlapIndex.SurfaceCandidateIdentity(surfaceTolerance),
         job = "nif-overlap-actual-shape",
+        motionCache = motionSwept || reachOn ? MotionCacheReporting.Snapshot(motionDisk) : null,
         scope = new
         {
             responsiblePairs = responsiblePairs.Select(p => new[] { p.AName, p.BName }).ToArray(),

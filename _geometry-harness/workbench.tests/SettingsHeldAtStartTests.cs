@@ -18,6 +18,26 @@ public class SettingsHeldAtStartTests : IDisposable
     public void Dispose() { Reset(); Directory.Delete(_root, recursive: true); }
     static void Reset() { ViewChoices.FromSettings(null); Palette.FromSettings(null); ViewGestures.FromSettings(null); }
 
+    [Fact]
+    public void MotionReuseDefaultsOnAndSurvivesRestartAndUnrelatedWrites()
+    {
+        var first = new Launcher { SettingsPath = SettingsFile };
+        Assert.True(first.MotionCache);
+        first.SetMotionCache(false);
+        Assert.False(LauncherSettings.Load(SettingsFile).Settings!.MotionCache);
+        var second = new Launcher { SettingsPath = SettingsFile };
+        second.RestoreChoicesOnly();
+        Assert.False(second.MotionCache);
+        second.SetReport(ReportMode.Everything);
+        Assert.False(LauncherSettings.Load(SettingsFile).Settings!.MotionCache);
+        second.SetMotionCache(true);
+        Assert.Null(LauncherSettings.Load(SettingsFile).Settings!.MotionCache);
+        var third = new Launcher { SettingsPath = SettingsFile };
+        third.RestoreChoicesOnly();
+        Assert.True(third.MotionCache);
+        Assert.Equal(ReportMode.Everything, third.Report);
+    }
+
     /// <summary>The last session, through the app's own save: a colour, a control, a view switch and the report choice.</summary>
     void LastSession()
     {

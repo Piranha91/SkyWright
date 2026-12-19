@@ -389,8 +389,13 @@ public static class OrderSweep
         string diffKey = ProgramKey(harness, "conflictdiff", overrides);
         string logs = PyPath.Join(outDir, "logs");
 
+        // Include a per-probe argument in exactly the request whose output it changes.
+        var scanDoors = Environment.GetEnvironmentVariable("SKYWRIGHT_SCAN_DOOR_REACH") == "1";
+        IEnumerable<string> ProbeArguments(string probe) =>
+            scanDoors && probe == "overlapprobe" && popProbes.Contains(probe) ? shared.Append("--door-reach") : shared;
+
         string KeyFor(string probe, string orderFile, string? baseEmit, string? reverseOf) =>
-            RequestKey(probe, exeSha[probe], Hashing.Sha256File(orderFile), baseEmit != null ? Hashing.Sha256File(baseEmit) : null, shared,
+            RequestKey(probe, exeSha[probe], Hashing.Sha256File(orderFile), baseEmit != null ? Hashing.Sha256File(baseEmit) : null, ProbeArguments(probe),
                        popProbes.Contains(probe) ? popSha : null, reverseOf != null ? Hashing.Sha256File(reverseOf) : null,
                        meshProbes.Contains(probe) ? string.Join("\n", meshFolders) : null);
 
@@ -415,7 +420,7 @@ public static class OrderSweep
             var argv = new List<string>(exes[probe]) { "--order", orderFile };
             if (baseEmit != null) argv.AddRange(["--base", baseEmit]);
             argv.AddRange(["--emit", emit]);
-            argv.AddRange(shared);
+            argv.AddRange(ProbeArguments(probe));
             if (reverseOf != null) argv.AddRange([ReconcileReverse[probe], reverseOf]);
             string? pairOutput = null;
             if (PairResults.Contains(probe) && !a.NoPairResults)

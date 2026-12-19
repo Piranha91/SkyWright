@@ -5069,6 +5069,26 @@ static partial class MotionProof
             return (d.Decision == "witness", ShowMD(d));
         });
 
+        // A moving inner piece stays 0.1 units from a face. Use a genuine positive
+        // motion allowance to force the screened path to check containment at zero.
+        Case(check, "S3-1c sliding second piece just inside a face remains a witness under screening", () =>
+        {
+            var (nif, model, _, why) = Moving(Join(outside, MrQuadX(9.9f, -1, 1, -1, 1)));
+            if (why is not null) return (false, why);
+            foreach (var (bisect, screen) in new[] { (false, false), (true, false), (false, true) })
+            {
+                var capture = new MemberCapture();
+                var (predicate, pwhy) = MemberPredicates.Contact(partner, null, true, render, capture, screenWitness: screen);
+                if (predicate is null) return (false, pwhy ?? "no predicate");
+                double largest = 0;
+                var d = MemberMotion.Decide(nif, model, render, V0, V0, 1, new MemberSweep { EndpointBisection = bisect },
+                    (soup, tags, bound, open) => { largest = Math.Max(largest, bound); return predicate(soup, tags, bound, open); });
+                if (d.Decision != "witness" || capture.ScreenedPoses != 0 || (screen && largest <= 0.1))
+                    return (false, $"{ShowMD(d)}, screen={screen}, bisect={bisect}, bound={largest}, skipped={capture.ScreenedPoses}");
+            }
+            return (true, "three witnesses, positive allowance, no skipped containment");
+        });
+
         // 2. Vertex 0 is (30, 0, 0), used by no triangle; the only triangles are the buried quad's (vertices 1 to 4). Expected:
         // witness. Unfixed: the probe is vertex 0 (FirstVertex takes Vertices[0] when the drawn view is the whole soup): never.
         Case(check, "S3-2 an unused vertex 0 outside, the only piece buried: witness", () =>

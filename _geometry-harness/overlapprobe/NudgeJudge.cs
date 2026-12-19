@@ -103,8 +103,13 @@ public static class NudgeJudge
     /// the end, or a Base Object Swapper resolution that is random or not one base, sets it aside, counted.</summary>
     public static bool StateGate(OverlapIndex idx, EnableArms arms, PopulationMode popMode, SurfaceOverlapCandidate c, CandidateSkips s)
     {
-        if (popMode != PopulationMode.Flags && !arms.Winner(c.Key).Resolved) { s.EnableStateUnresolved++; return false; }
-        if (idx.BosSwaps.TryGetValue(c.Key, out var bos) && (bos.Random || bos.PerSession || bos.PropertiesRandom || bos.Alternatives.Count != 1))
+        return StateGate(idx, arms, popMode, c.Key, s);
+    }
+
+    public static bool StateGate(OverlapIndex idx, EnableArms arms, PopulationMode popMode, FormKey key, CandidateSkips s)
+    {
+        if (popMode != PopulationMode.Flags && !arms.Winner(key).Resolved) { s.EnableStateUnresolved++; return false; }
+        if (idx.BosSwaps.TryGetValue(key, out var bos) && (bos.Random || bos.PerSession || bos.PropertiesRandom || bos.Alternatives.Count != 1))
         { s.BosUnresolved++; return false; }
         return true;
     }

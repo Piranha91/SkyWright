@@ -88,6 +88,13 @@ def exe(root, probe):
 
 
 def run(argv, env=None, **kw):
+    # Also used by test_swept_oom_sentence. Never inherit the real profile's motion cache.
+    env = dict(os.environ if env is None else env)
+    if scratch := os.environ.get("SKYWRIGHT_TEST_MOTION_CACHE"):
+        env["SKYWRIGHT_MOTION_CACHE_DIR"] = scratch
+        env["SKYWRIGHT_MOTION_CACHE"] = "on"
+    else:
+        env["SKYWRIGHT_MOTION_CACHE"] = "off"
     return subprocess.run([str(a) for a in argv], capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=900, env=env, **kw)
 

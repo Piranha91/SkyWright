@@ -5477,6 +5477,7 @@ Modifiers (do not select a separate mode):
 - `--contact-evidence-pairs` — Pair keys to read with contact evidence in a scene capture; the input's sha256 is recorded.
 - `--depth` — Refused: actual-shape discovery has no box depth gate.
 - `--disable` — Disable this plugin for the run (repeatable).
+- `--door-reach` — With --population and --emit, check motion bounds for enabled in-scope doors missing a usable strict surface. Report possible neighbours separately from confirmed conflicts.
 - `--dump` — Write one diagnostic line per candidate (key, plugin, base type, mesh, geometry source, transform, world box) to this path.
 - `--emit` — Write the conflict report (the emit file a differential compares) to this path.
 - `--enable` — Enable this plugin for the run (repeatable).

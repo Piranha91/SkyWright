@@ -45,6 +45,23 @@ still happens, the description stays as it was, and SkyWright says so and to wha
 
 SkyWright is in development. It is not released, and this repository is not yet public.
 
+### Checking moving doors
+
+A Start page scan with **Overlapping objects** on also checks how far doors can move when the
+probe cannot read a usable fixed surface. The check covers enabled, in-scope doors admitted
+by the overlap check's plugin and state rules. For an independently placed prop,
+look for a pair whose surfaces start apart and cross at a sampled door pose. A lead
+requires a selected mod to add a reference absent from the baseline. For example, a
+new cabinet in the swing of another mod's door can merit inspection. The ordinary
+surface test, its conflict count and its repair checks stay unchanged.
+
+**Settings → Reuse motion calculations between scans** starts on. Turn it off to run the
+same checks without reading or saving motion results. Free mode remembers the choice.
+Existing entries remain in %LOCALAPPDATA%\SkyWright\motion-v2. The cache holds at most
+512 MiB of entries in 16 buckets and evicts the oldest writes first. The prepared world and
+overlap pair caches are independent. The global SKYWRIGHT_MOTION_CACHE=off also prevents
+reuse. See [scan coverage and cache diagnostics](docs/scan-motion.md).
+
 ## Build and run
 
 Requirements: Windows, the .NET 10 SDK, the .NET 9 runtime (the rulebook generator, `SkyWright.Rulebook`, runs on it), and git.

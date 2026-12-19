@@ -149,6 +149,7 @@ static class OverlapSurfaceReview
                             "Every render triangle carries its shape's material class; only opaque x opaque contributions may decide an attribution.",
                             "Buried area is given only against a validated closed solid, as an interval and a fraction; never a midpoint.",
                             "A member whose live pose is not established or whose geometry cannot be read refuses with its reason; nothing is estimated." },
+            motionCache = motion?.Options.Mode == "swept" ? MotionCacheReporting.Snapshot(motion.Options.Disk) : null,
             pairs = pairs.Count, measured, incomplete, refused, unavailable, records,
         };
         var full = Path.GetFullPath(outputPath);

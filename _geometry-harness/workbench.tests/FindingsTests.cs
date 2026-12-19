@@ -112,8 +112,12 @@ public sealed class FindingsBundle : IDisposable
             var created = Enumerable.Range(0, 7).Select(i => new Conflict("OVERLAP", Sel, Base, "an overlap",
                 new[] { new ConflictRecord($"0008{i:X2}:{Sel}", "placed-ref", null, PhysicalState.Holds) },
                 new[] { new ConflictRecord("000900:" + Base, "placed-ref", null) })).ToList();
-            Receipt("geometry.object-overlap__baseline__arm", "geometry.object-overlap", "conflict-file", "outputs/ov/baseline.json", new ConflictFile("overlapprobe", "i", T, Array.Empty<Conflict>()), "conflict-file");
-            Receipt("geometry.object-overlap__candidate-01__arm", "geometry.object-overlap", "conflict-file", "outputs/ov/candidate-01.json", new ConflictFile("overlapprobe", "i", T, created), "conflict-file");
+            Receipt("geometry.object-overlap__baseline__arm", "geometry.object-overlap", "conflict-file", "outputs/ov/baseline.json", new ConflictFile("overlapprobe", "i", T, Array.Empty<Conflict>(),
+                DoorReach: variant == "motion" ? new("policy", 36, 36, 35, [new("04816B:Skyrim.esm", "041247:Skyrim.esm", CellA)]) : null,
+                MotionCache: variant == "motion" ? new(true, 8, 0, 0, 0) : null), "conflict-file");
+            Receipt("geometry.object-overlap__candidate-01__arm", "geometry.object-overlap", "conflict-file", "outputs/ov/candidate-01.json", new ConflictFile("overlapprobe", "i", T, created,
+                DoorReach: variant == "motion" ? new("policy", 6, 5, 4, [new("04816B:Skyrim.esm", "041247:Skyrim.esm", CellA)]) : null,
+                MotionCache: variant == "motion" ? new(true, 3, 2, 2, 0) : null), "conflict-file");
             var ids = created.Take(2).Select(c => ConflictIo.RowIdentity(c.Kind, c.Necessary[0].FormKey, c.Alternative![0].FormKey, c.A, null)).ToArray();
             File.WriteAllText(Path.Combine(Dir, "receipts", "geometry.object-overlap__candidate-01__diff.json"), JsonSerializer.Serialize(new
             { validation = new { accepted = true }, orderEvaluation = new { created = new { created = 7, newDefect = 7, unmeasured = 0, newExamples = ids } } }));
@@ -182,6 +186,102 @@ public sealed class FindingsBundle : IDisposable
 [Collection("Shell"), Trait("tier", "integration")]
 public sealed class FindingsTests
 {
+    [Fact]
+    public void Motion_diagnostics_preserve_comparison_counts_and_measured_rows()
+    {
+        using var fixture = new FindingsBundle(variant: "motion");
+        var bundle = BundleConflicts.Read(fixture.Dir, "candidate-01", fixture.Verify, "verify: fixture verdict");
+        var overlap = bundle.Checks.Single(c => c.CheckId == "geometry.object-overlap");
+        Assert.Equal(7, overlap.Rows);
+        Assert.Equal(0, overlap.Before);
+        Assert.Equal(7, bundle.Rows.Count(r => r.CheckId == overlap.CheckId));
+        string status = CheckStatusWords.Rows(overlap);
+        Assert.DoesNotContain("Inspect 04816B", status);
+        Assert.DoesNotContain("may reach", status);
+        Assert.Contains("not assessed", status);
+        Assert.Contains("Without the selected mods", status);
+        Assert.Contains("8 reused, 0 missed", status);
+        Assert.Contains("With the selected mods", status);
+        Assert.Contains("5 of 6 doors", status);
+        Assert.Contains("3 reused, 2 missed, 2 saved", CheckStatusWords.Rows(overlap));
+    }
+
+    [Fact]
+    public void Only_an_added_cross_mod_crossing_is_shown_once()
+    {
+        ConfigPlugin P(string name, string folder) => new(name, "", "hash", 10, folder, false, false, []);
+        var old = new ConfigurationIdentity(1, "old", "", [P("B.esp", "B")], [], [], "pop", "baseline", [], new Dictionary<string, string>());
+        var now = old with { Plugins = [P("A.esp", "A"), P("B.esp", "B"), P("Frame.esp", "A")] };
+        var pair = new DoorCrossing("000800:A.esp", "000801:B.esp", "cell", "A.esp", "B.esp", "Open", 0, .5f);
+        ConflictFile FileOf(ConfigurationIdentity cfg, params DoorCrossing[] hits) =>
+            new("overlapprobe", "", "", [], Configuration: cfg, DoorReach: new("p", 1, 1, 1, [], hits, 3),
+                MotionCache: new(false, 0, 0, 0, 0));
+        string Read(ConflictFile file, ConflictFile? baseline, string selected = "A.esp") =>
+            string.Join(" ", DoorMovement.Lines(file, baseline, new ScanScope([selected], _ => [],
+                p => now.Plugins.FirstOrDefault(x => x.Name == p)?.Provider), true, "With the selected mods"));
+        var current = FileOf(now, pair, pair, pair with { Other = "000802:Frame.esp", OtherPlugin = "Frame.esp" });
+        var text = Read(current, FileOf(old));
+        Assert.Equal(2, text.Split("Inspect ").Length);
+        Assert.Contains("000801:B.esp", text);
+        Assert.Contains("Motion cache off", text);
+        Assert.DoesNotContain("Frame.esp", text);
+        Assert.DoesNotContain("Inspect", Read(current, FileOf(old, pair)));
+        Assert.DoesNotContain("Inspect", Read(current, FileOf(now)));
+        Assert.DoesNotContain("Inspect", Read(current, FileOf(old), "C.esp"));
+        Assert.Contains("not assessed", Read(current, null));
+        Assert.Contains("No new crossing", Read(FileOf(now), FileOf(old)));
+        Assert.Contains("not assessed", Read(current, FileOf(old with { State = "other" })));
+        Assert.Contains("not assessed", Read(current, FileOf(old with { Population = "other" })));
+        Assert.Contains("not assessed", Read(current, FileOf(old) with { DoorReach = null }));
+        // Older files have nearby boxes but no list of sampled crossings. They cannot be
+        // treated as a measured, empty baseline even when the candidate has a real hit.
+        var legacy = FileOf(old) with { DoorReach = new("p", 1, 1, 1, [new(pair.Door, pair.Other, pair.Cell)]) };
+        var unassessed = Read(current, legacy);
+        Assert.Contains("New door crossings not assessed", unassessed);
+        Assert.DoesNotContain("Inspect", unassessed);
+        Assert.DoesNotContain("No new crossing", unassessed);
+        var empty = FileOf(now) with { DoorReach = new("p", 3, 3, 2, [], [], 0) };
+        Assert.Contains("No eligible", Read(empty, FileOf(old)));
+        Assert.DoesNotContain("No new crossing", Read(empty, FileOf(old)));
+        var refused = FileOf(now) with { DoorReach = new("p", 3, 2, 2, [], [], 1, 1) };
+        Assert.Contains("not assessed", Read(refused, FileOf(old)));
+        Assert.DoesNotContain("No new crossing", Read(refused, FileOf(old)));
+    }
+
+    [Theory]
+    [InlineData("A", "04816B:Skyrim.esm")]
+    [InlineData("", "000800:A.esp")]
+    [InlineData("overwrite", "000800:A.esp")]
+    [InlineData("B", "000800:A.esp")]
+    public void Unattributed_crossings_are_counted_once_even_alongside_an_inspection(string folder, string door)
+    {
+        ConfigPlugin P(string name, string provider) => new(name, "", "hash", 10, provider, false, false, []);
+        var old = new ConfigurationIdentity(1, "old", "", [P("B.esp", "B"), P("Skyrim.esm", "Data")],
+            [], [], "pop", "baseline", [], new Dictionary<string, string>());
+        var now = old with { Plugins = [.. old.Plugins, P("A.esp", folder), P("C.esp", "C")] };
+        using var plan = JsonDocument.Parse("""{"targets":[{"name":"A.esp"},{"name":"C.esp"}]}""");
+        var scope = BundleConflicts.ScopeOf(plan.RootElement, ["A.esp", "C.esp"], now);
+        var hit = new DoorCrossing(door, "000801:B.esp", "cell", "A.esp", "B.esp", "Open", 0, .5f);
+        var duplicate = hit with { Door = door.ToUpperInvariant(), Animation = "Close" };
+        var other = hit with { Other = "000802:B.esp" };
+        var lead = hit with { Door = "000803:C.esp", DoorPlugin = "C.esp" };
+        var unchanged = hit with { Door = "04816C:Skyrim.esm" };
+        ConflictFile FileOf(ConfigurationIdentity cfg, params DoorCrossing[] hits) =>
+            new("overlapprobe", "", "", [], Configuration: cfg, DoorReach: new("p", 3, 3, 3, [], hits, 5, 1));
+        List<string> Read(params DoorCrossing[] hits) => DoorMovement.Lines(FileOf(now, hits),
+            FileOf(old, unchanged), scope, true, "With the selected mods");
+
+        var single = Read(hit, duplicate, unchanged);
+        Assert.Contains(single, s => s.StartsWith("1 door crossing seen.") && s.Contains("could not confirm"));
+        Assert.DoesNotContain(single, s => s.Contains("Inspect") || s.Contains("No new crossing"));
+        var mixed = Read(unchanged, hit, lead, other, duplicate, lead);
+        Assert.Contains(mixed, s => s.StartsWith("2 other door crossings seen.") && s.Contains("could not confirm"));
+        Assert.Single(mixed, s => s.StartsWith("Inspect 000803:C.esp"));
+        Assert.DoesNotContain(mixed, s => s.Contains("No new crossing"));
+        Assert.Contains(mixed, s => s.Contains("incomplete poses"));
+        Assert.DoesNotContain(Read(unchanged), s => s.Contains("could not confirm") || s.Contains("Inspect"));
+    }
+
     static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
 
     static Dispatcher UiThread()

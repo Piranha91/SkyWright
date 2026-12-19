@@ -43,7 +43,8 @@ public sealed class MotionDiskCache
     const int MaxDependencies = 4096;
     readonly int bucketBytes, bucketFiles;
     readonly string root;
-    long hits, misses, writes, errors;
+    long hits, misses, writes, errors, busy;
+    public long BusyWrites => Interlocked.Read(ref busy);
     public long Hits => Interlocked.Read(ref hits);
     public long Misses => Interlocked.Read(ref misses);
     public long Writes => Interlocked.Read(ref writes);
@@ -154,8 +155,8 @@ public sealed class MotionDiskCache
             if (!Plain(bucket)) return value;
             // Serialize publication and pruning across processes, never the
             // computation. If another writer owns this bucket, skip the write.
-            using var lease = new FileStream(Path.Combine(bucket, ".writer"), FileMode.OpenOrCreate,
-                                             FileAccess.Write, FileShare.None);
+            using var lease = TryLease(bucket);
+            if (lease is null) return value;
             if (File.Exists(path) && !Plain(path)) return value;
             MakeRoom(bucket, key, size);
             string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -173,6 +174,16 @@ public sealed class MotionDiskCache
         }
         catch (Exception ex) when (Unavailable(ex)) { Interlocked.Increment(ref errors); }
         return value;
+    }
+
+    FileStream? TryLease(string bucket)
+    {
+        try { return new FileStream(Path.Combine(bucket, ".writer"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None); }
+        catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020)) // ERROR_SHARING_VIOLATION
+        {
+            Interlocked.Increment(ref busy);
+            return null;
+        }
     }
 
     static bool Plain(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0;
