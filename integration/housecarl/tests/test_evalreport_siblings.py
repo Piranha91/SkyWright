@@ -227,6 +227,122 @@ def location_patch_list():
     return ok, f"{ids} {patch['locationPluginOrder']} {patch['locationPluginScope']} {different['locationPluginOrder']}"
 
 
+def lantern_plan(multi=False, sibling=False, comparison="extra", *, mixed=False, persists=False):
+    """The add-on places the lantern. Town overrides the wall, which is still in the same place without it."""
+    town, addon, market = "Town.esp", "Lanterns.esp", "Market.esp"
+    targets = [town, market] if multi else [town]
+    order = [BASE, DEP, addon, *targets]
+    def overlap(a, b, obj, wall):
+        return T.row("OVERLAP", a, b, obj, label="Lantern", other=wall)
+    lamp = f"000801:{addon}"
+    wall = f"000901:{BASE}"
+    present = overlap(DEP, NB1, f"000803:{DEP}", f"000903:{BASE}")
+    order.insert(2, NB1)
+    rows = [overlap(addon, town, lamp, wall),
+            overlap(town, market if multi else DEP, f"000802:{town}", f"000902:{market if multi else DEP}"),
+            overlap(DEP, town, f"000803:{DEP}", f"000903:{BASE}")]
+    base = T.arm("baseline", order, kind="baseline")
+    removed = [BASE, DEP, NB1] + ([addon] if comparison in ("exact", "predicate", "prefer") else [])
+    arms = [T.arm("without-town", removed)]
+    results = {(T.OVERLAP, "baseline"): rows}
+    if comparison != "unmeasured":
+        results[T.OVERLAP, "without-town"] = [present] + (
+            [overlap(addon, BASE, lamp, wall)] if comparison in ("exact", "prefer") else [])
+    if multi:
+        arms += [T.arm("only-town", [BASE, DEP, NB1, addon, town]), T.arm("only-market", [*removed, market])]
+        results[T.OVERLAP, "only-town"] = [rows[0], rows[2]]
+        results[T.OVERLAP, "only-market"] = results.get((T.OVERLAP, "without-town"), [present])
+    kw = {}
+    if comparison == "predicate":
+        kw["predicates"] = {(T.OVERLAP, "without-town"): [
+            {"Kind": "OVERLAP", "A": addon, "B": town, "FormKey": lamp, "Other": wall, "Physical": "Unmeasured"}]}
+        if multi:
+            kw["predicates"][T.OVERLAP, "only-market"] = kw["predicates"][T.OVERLAP, "without-town"]
+    siblings = []
+    if sibling:
+        siblings.append(("eval-town", [base, *arms], results, targets, {"plan_id": "sibtown00000", **kw}))
+        kw = {}
+        arms = []
+        results = {(T.OVERLAP, "baseline"): rows}
+        if comparison == "prefer":
+            arms.append(T.arm("without-both", [BASE, DEP, NB1]))
+            results[T.OVERLAP, "without-both"] = [present]
+    patched = T.arm("patched", order + [PATCH])
+    if mixed:
+        rows.append(overlap(addon, town, f"000804:{town}", f"000904:{BASE}"))
+    main = ("main", [base, patched, *arms], {**results, (T.OVERLAP, "patched"): rows[:1] if persists else []},
+            targets, {"patches": [PATCH], **kw})
+    return run_plan(main, siblings)
+
+
+def lantern_detail(mixed=False, persists=False):
+    res = lantern_plan(mixed=mixed, persists=persists)
+    if refused(res):
+        return False, refused(res)
+    phrase = "1 with an uncertain cause"
+    detail = res["md"].split("## What the checks found")[-1].split("\n## ")[0]
+    ok = all(res[k].count(phrase) == 1 + int(persists) for k in ("md", "html"))
+    return (ok and "1 set aside" in detail and (not mixed or "1 counted at the top" in detail)
+            and T.reader(res["plan"])["validation"]["hits"] == 1 + int(mixed)), detail[:700]
+
+
+def lantern_advice_limits():
+    """An uncertain clash must neither erase limited advice nor earn a recommendation by itself."""
+    import copy
+    import readerdoc
+    original = lantern_plan(True)["plan"]
+    answers = []
+    for case in ("partial", "patch-problem", "uncertain-only"):
+        plan = copy.deepcopy(original)
+        reader = T.reader(plan)
+        items, val = reader["prediction"]["items"], reader["validation"]
+        i = next(i for i, it in enumerate(items) if it["attribution"] == "needs-both")
+        if case == "partial":
+            val["byItem"][i].update(hits=0, open=1)
+        elif case == "patch-problem":
+            val["patchProblems"] = 1
+        else:
+            items.pop(i)
+            val["byItem"].pop(i)
+        _, answer, _ = readerdoc.build(plan, T.priorities()["readerDoc"], {}, None, None, None, None)
+        answers.append(answer)
+    return (all("Install the patch" not in a and "exclude clashes" in a for a in answers)
+            and "0 of 1" in answers[0] and "does not recommend" in answers[1]
+            and "cannot tell us whether to recommend" in answers[2] and "0 of 0" not in answers[2]), answers
+
+
+def lantern_check(multi, sibling, comparison):
+    res = lantern_plan(multi, sibling, comparison)
+    if refused(res):
+        return False, refused(res)
+    pred = prediction(res)
+    rows = {e["formKey"][:6]: e for e in pred["record"]}
+    admissions = {k: e["admission"] for k, e in rows.items()}
+    lamp = rows["000801"]
+    detail = f"{pred['withoutArm']} {admissions} {pred['verdict']}"
+    val = T.reader(res["plan"])["validation"]
+    ok = (len(pred["record"]) == 3 and lamp["formKey"] == "000801:Lanterns.esp" and lamp["other"] == ["000901:Skyrim.esm"]
+          and pred["withoutArm"] == ("sibling:" if sibling else "") + "without-town"
+          and rows["000802"]["admission"] == "admitted" and rows["000802"]["withPatch"] == "resolved"
+          and [v["count"] for v in pred["verdictCounts"]] == [1] and val["hits"] == 1 and "withPatch" not in lamp
+          and rows["000803"]["admission"] == ("uncertainOrigin" if comparison == "unmeasured" else "alreadyPresent"))
+    if comparison in ("exact", "prefer"):
+        return ok and lamp["admission"] == "alreadyPresent", detail
+    reason = "also left out Lanterns.esp" if comparison == "extra" else "was not measured for this clash"
+    if multi:
+        import readerdoc
+        page = readerdoc.build(res["plan"], T.priorities()["readerDoc"], {}, None, None, None, "evidence-index.html")[0]
+        ok = (ok and "Clashes with an uncertain cause" in page and "exclude clashes" in page
+              and "Install the patch" in page and "fixes all of these problems" not in page
+              and "It fixes 1 pair of objects affected only when both mods are present." in page
+              and page.count(reason) == (2 if comparison == "unmeasured" else 1))
+    return (ok and lamp["admission"] == "uncertainOrigin"
+            and lamp["comparisonArm"] == pred["withoutArm"]
+            and lamp["comparisonMeasured"] == (comparison == "extra")
+            and all(res[k].count(reason) == (2 if comparison == "unmeasured" else 1)
+                    and lamp["findingId"] in res[k] for k in ("md", "html"))), detail
+
+
 def main():
     cells = []
 
@@ -740,6 +856,15 @@ def main():
               and got == {"000801": "with-target", "000802": "with-target"})
         return ok, f"sibling roles {s_.get('roles')}; siblings key present: {'siblings' in p}; attributions {got}"
 
+    cell("lantern/detail", lantern_detail)
+    cell("lantern/advice-limits", lantern_advice_limits)
+    cell("lantern/detail-mixed", lambda: lantern_detail(mixed=True))
+    cell("lantern/detail-with-patch", lambda: lantern_detail(persists=True))
+    for multi in (False, True):
+        for sib in (False, True):
+            for kind in ("extra", "exact", "unmeasured", "predicate"):
+                cell(f"lantern/multi-{multi}-sibling-{sib}-{kind}", lambda: lantern_check(multi, sib, kind))
+    cell("lantern/prefer-exact-sibling", lambda: lantern_check(False, True, "prefer"))
     cell("scope/disambiguated", lambda: scope_case(1, True, "bound"))
     cell("scope/declared-patch-list", location_patch_list)
     cell("scope/measured-zero", lambda: scope_case(1, change="zero"))

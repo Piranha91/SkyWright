@@ -152,6 +152,9 @@
         "coverage": "What the checks could not judge",
         "validation": "How the patch compares"
       },
+      "originAbsent": "This clash was absent with {setup}. Removing {targets} also left out {extra}. That comparison cannot tell which plugin caused it.",
+      "originUnknown": "The comparison with {setup} was not measured for this clash. Whether it needs {targets} is unknown.",
+      "verdictOrigin": "The cause remains uncertain for {kinds}.",
       "verdictFound": "The checks that completed find that adding {subject} introduces these clashes between mods unless a patch resolves them: {kinds}.",
       "verdictNone": "Adding {subject} will not introduce inconsistencies between mods that the completed checks can see.",
       "headlineUnit": "relationships",
@@ -203,6 +206,7 @@
         "single-mod-target-base-fewer": "It does not need {other}: these are {mod}'s objects against base-game objects that {other} only edits, and they clash on the setup measured with {setup}, which leaves out {other} and more, too.",
         "single-mod-target-base-replaced-fewer": "It does not need {other}: these are {mod}'s objects against base-game objects whose model {other} replaces on {replaced} of them, so with {other} the crossing is against its model; they also clash with the base-game objects on the setup measured with {setup}, which leaves out {other} and more.",
         "single-mod-elsewhere": "The same object is already in this state with {mod} alone, so it is not a clash the pair adds.",
+        "uncertain-origin": "{why}",
         "not-separable": "Which evaluated mod causes it could not be separated: {why}"
       },
       "notSeparableWhy": {
@@ -1072,7 +1076,7 @@
     "countedAboveNote": " ({counted} counted at the top; {rest} set aside)",
     "countedAboveAloneNote": " ({counted} at the top; {alone} with one mod alone{rest})",
     "countedAboveRest": "; {rest} set aside",
-    "withPatchSplitParts": {"counted": "{count} counted at the top", "aside": "{count} set aside", "case": "{count} naming the same file but for letter case, no change in game", "new": "{count} new with the patch"},
+    "withPatchSplitParts": {"counted": "{count} counted at the top", "alone": "{count} with one mod alone", "uncertain": "{count} with an uncertain cause", "aside": "{count} set aside", "case": "{count} naming the same file but for letter case, no change in game", "new": "{count} new with the patch"},
     "compactGroupsOver": 1,
     "provenanceAgain": "Reused, as above.",
     "onceWithTarget": "For {all} above: it appears when {mod} is added; whether it also needs the other mod it names was not measured, because no setup without that mod was measured for its check.",
@@ -1308,12 +1312,14 @@
       "problems": "What goes wrong without the patch",
       "problemsNoPatch": "What goes wrong when you use both",
       "alone": "Already there with one of these mods alone",
+      "uncertain": "Clashes with an uncertain cause",
       "patch": "What the patch does",
       "order": "Load order",
       "sure": "How sure this is"
     },
     "opening": "If you use {modA} and {modB} together without the patch, {summary}.",
     "openingNoPatch": "If you use {modA} and {modB} together, {summary}.",
+    "openingUncertain": "We found clashes, but the comparison could not tell whether they need both mods.",
     "openingNone": "Using {modA} and {modB} together, the checks that ran found no problem caused by the two of them together.",
     "where": "This happens in {places}.",
     "placeWord": ["place", "places"],
@@ -1408,6 +1414,9 @@
     "causeLine": "{mod} removed or moved what {count} of them rested on or hung from.",
     "aloneLine": "{mod} and {other} also clash over {n} {units}. This comes from {mod} alone, not from using these two mods together.",
     "install": {
+      "uncertain": "The patch results below exclude clashes whose cause is uncertain.",
+      "allTogether": "Install the patch if you use both mods. It fixes every problem the checks traced to using them together.",
+      "unknown": "The comparison cannot tell us whether to recommend the patch.",
       "noPatch": "No patch was evaluated.",
       "patchProblems": "The patch itself causes {count} {noun} of its own in the checks that ran, so this page does not recommend it.",
       "all": "Install the patch if you use both mods: it fixes all of these problems and causes none of its own in the checks that ran.",
@@ -1416,6 +1425,7 @@
     "patchFixes": "It fixes {phrase}.",
     "patchSetsFields": "Of the {total} changes above that one mod loses to the other, the patch sets {sets} to a value of its own choosing and leaves {left} as they are; whether its choice is the one you want is a matter of taste, so this page does not count them as fixed.",
     "patchFixesItem": "all {n} {units} listed above",
+    "patchFixesTogether": "{n} {units} affected only when both mods are present",
     "patchLeaves": "It does not change the {n} {units} that come from {mod} alone.",
     "patchNone": "It causes no new problem of its own in the checks that ran.",
     "order": {

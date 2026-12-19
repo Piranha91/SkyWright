@@ -6,7 +6,8 @@
 
 The plan (`evalreport plan`) owns every join and count; this renders it. Only prediction items the plan attributes
 to both evaluated mods together (`needs-both`) are listed as problems. Clashes one evaluated mod has with a third
-mod on its own are shown under their own heading (or set aside with --single-mod aside); every other result stays
+mod on its own are shown under their own heading (or set aside with --single-mod aside). Clashes with an uncertain
+origin get a separate explanation and no patch credit. Every other result stays
 in the evidence index and is counted in one sentence. All wording is the reporting skill's `readerDoc` block.
 
 Names come from the plan (`reader.names`, which the compiler copies from the bundle's names enrichment) unless
@@ -192,6 +193,7 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
     both = [(i, it) for i, it in enumerate(items) if it.get("attribution") == "needs-both"]
     alone = [(i, it) for i, it in enumerate(items) if it.get("attribution") == "single-mod"]
     other = [(i, it) for i, it in enumerate(items) if it.get("attribution") not in ("needs-both", "single-mod")]
+    uncertain = [it for _, it in other if it.get("attribution") == "uncertain-origin"]
     d_both = [describe(i, it) for i, it in both]
     d_alone = [describe(i, it, rd.get("aloneMaxPlaces") or 3) for i, it in alone]
 
@@ -204,6 +206,8 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
         opening = bind(rd["opening"] if has_patch else rd["openingNoPatch"], modA=mod_a, modB=mod_b, summary=summary)
         places = join_words(list(dict.fromkeys(p for d in d_both for p in d["perPlace"])))
         answer = [opening] + ([bind(rd["where"], places=places)] if places else [])
+    elif uncertain:
+        answer = [rd["openingUncertain"]]
     else:
         answer = [bind(rd["openingNone"], modA=mod_a, modB=mod_b)]
     ins = rd["install"]
@@ -221,11 +225,15 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
         total = sum(int(it.get("count") or 0) for _, it in fixable)
         left = sum(by[i]["open"] + by[i]["notMeasured"] + by[i].get("cannotTell", 0) for i, _ in fixable)
         if fixable and hits == total and left == 0:
-            install = ins["all"]
+            install = ins["allTogether" if uncertain else "all"]
+        elif not fixable and uncertain:
+            install = ins["unknown"]
         elif not fixable:
             install = ins["noPatch"] if not has_patch else bind(ins["some"], hits=0, total=0, left=0)
         else:
             install = bind(ins["some"], hits=ER.fmt_n(hits), total=ER.fmt_n(total), left=ER.fmt_n(left))
+    if has_patch and uncertain:
+        install += " " + ins["uncertain"]
     answer.append(install)
     md += [f"## {h['answer']}", ""] + [f"> {s}" for s in answer] + [""]
     # the problems
@@ -252,12 +260,16 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
                                   other=re.sub(r"\.(esp|esm|esl)$", "", oth[0] if oth else "another mod"))
                       + (f" Where: {d['places']}." if d["places"] else ""))
         md.append("")
+    if uncertain:
+        md += [f"## {h['uncertain']}", ""]
+        md += ["- " + it["plain"] for it in uncertain] + [""]
     # the patch
     if has_patch:
         md += [f"## {h['patch']}", ""]
         sents = []
         if d_both:
-            fixed = [bind(rd["patchFixesItem"], n=ER.fmt_n(d["n"]), units=plural(d["unit"], d["n"]))
+            fixed_item = rd["patchFixesTogether" if uncertain else "patchFixesItem"]
+            fixed = [bind(fixed_item, n=ER.fmt_n(d["n"]), units=plural(d["unit"], d["n"]))
                      for (i, it), d in zip(both, d_both) if it.get("kind") != "LOST-EDIT"
                      and val["byItem"][i]["open"] == 0 and val["byItem"][i]["notMeasured"] == 0
                      and val["byItem"][i].get("cannotTell", 0) == 0]
@@ -334,7 +346,7 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
                     + ([bind(rd["sureMore"], n=len(subjects) - len(shown))] if len(subjects) > len(shown) else []))
     md += [f"## {h['sure']}", "", rd["sureFirst"]] + ([bind(rd["sureNotChecked"], list=lst)] if shown else []) + [""]
     aside_n = sum(int(v or 0) for v in (pred.get("setAside") or {}).values())
-    aside_n += sum(int(it.get("count") or 0) for _, it in other)
+    aside_n += sum(int(it.get("count") or 0) for _, it in other if it.get("attribution") != "uncertain-origin")
     if single_mod == "aside":
         aside_n += sum(int(it.get("count") or 0) for _, it in alone)
     if aside_n:

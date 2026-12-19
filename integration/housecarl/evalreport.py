@@ -2548,9 +2548,10 @@ def build_prediction(ctx: dict) -> dict:
                         return i_["s"]["prefix"] + found
             return None
         sib_role_ref.append(sib_role)
-        if w_arm is None:
+        if p_targets and (w_arm is None or lower(orders[w_arm]) != p_set - pt_lower):
+            # An exact comparison in a sibling is stronger than a local comparison missing extra plugins.
             w_sib = sib_role(pt_lower)
-            if w_sib:
+            if w_sib and (w_arm is None or lower(all_orders[w_sib]) == p_set - pt_lower):
                 w_arm = sib_roles["without the evaluated mods"] = w_sib
         for t in list(s_arms):
             if s_arms[t] is None:
@@ -3778,6 +3779,20 @@ def build_prediction(ctx: dict) -> dict:
 
     partner_alone_mods = collections.OrderedDict()
 
+    # Co-occurrence identifies a possible comparison, never ownership. Keep the plugins actually removed.
+    without_plugins = lower(all_orders.get(w_arm, []))
+    extra_removed = [x for x in all_orders.get(p_arm, []) if x.lower() not in pt_lower | without_plugins] if w_arm else []
+    uncertain = {}
+
+    def comparison_measured(arm, rk):
+        key = (rk[0], arm)
+        if (arm is None or key not in measured or key in count_only or not sib_check_ok(arm, rk[0])
+                or (arm, rk[0]) in sib_disagree):
+            return False
+        preds = remeasured(arm, rk[0]) or {}
+        other = (p_rows[rk]["row"].get("other") or [None])[0]
+        return preds.get((*rk[1:5], other)) != "Unmeasured"
+
     def admission(rk, history, other=()):
         a, b = rk[2], rk[3]
         if history:
@@ -3864,6 +3879,20 @@ def build_prediction(ctx: dict) -> dict:
         if lay_:
             own_layout_by[str(rk[4])] = lay_
             return "ownLayout"
+        # Only an isolated removal, or an object the target adds, shows that at least one target is
+        # necessary. The separate "only one" comparisons below decide whether *both* are necessary.
+        # With no such comparison, the separate patch-only and partner tests keep their own evidence.
+        # A lost field is keyed by the losing plugin itself, regardless of the winner.
+        target_record = rk[1] == "LOST-EDIT" and rk[2].lower() in pt_lower
+        if w_arm and not target_record and not any(partner_owns(rk, t) for t in p_targets):
+            checked = comparison_measured(w_arm, rk)
+            if extra_removed or not checked:
+                exact = any(p_set - lower(all_orders[arm]) == {t.lower()}
+                            and comparison_measured(arm, rk) and not there(arm, rk)
+                            for arm in s_arms.values() if arm for t in p_targets)
+                if not exact:
+                    uncertain[rk] = checked
+                    return "uncertainOrigin"
         return "admitted"
 
     without_cache, partner_arms, put_back = {}, {}, set()
@@ -4046,6 +4075,7 @@ def build_prediction(ctx: dict) -> dict:
     # review S1: a scaffold in 13 Sewers objects was 13 overlaps and 13 world-state clashes); the first check's item
     # says the other found it too
     pair_owner = {}
+    shown_admissions = ("admitted", "uncertainOrigin")
     for rk in sorted(p_rows, key=lambda k: tuple(str(x) for x in k)):
         hit = p_rows[rk]
         adm = adm_of[rk]
@@ -4053,7 +4083,7 @@ def build_prediction(ctx: dict) -> dict:
             adm = "sameValue"
         pair_ = (frozenset([str(rk[4]), str((hit["row"].get("other") or [None])[0])])
                  if rk[1] != "LOST-EDIT" and rk[0] not in by_object and hit["row"].get("other") else None)
-        if adm == "admitted" and pair_ is not None and pair_ in pair_owner and pair_owner[pair_][0] != rk[0]:
+        if adm in shown_admissions and pair_ is not None and pair_ in pair_owner and pair_owner[pair_][0] != rk[0]:
             g_owner = pair_owner[pair_][1]
             g_owner.setdefault("_alsoFoundBy", collections.Counter())[rk[0]] += 1
             if rk[0] in sib_only:
@@ -4075,7 +4105,7 @@ def build_prediction(ctx: dict) -> dict:
         ident_ = ident_of.get(rk, tuple(rk[:5]))
         other0 = (hit["row"].get("other") or [None])[0]
         obj_key = (ident_, tuple(hit["row"].get("other") or ()), rk[2].lower(), rk[3].lower())
-        if adm == "admitted" and in_state is not None:
+        if adm in shown_admissions and in_state is not None:
             rep_ = obj_rep.get(obj_key)
             if rep_ is not None:
                 if in_state is not None and in_state not in rep_["states"]:
@@ -4092,7 +4122,7 @@ def build_prediction(ctx: dict) -> dict:
                  "findingId": hit["finding"].get("id")}
         if in_state is not None:
             entry.update({"itemKind": base_kind, "states": [in_state], "rows": [[rk[1], rk[2], rk[3], other0]]})
-            if adm == "admitted":
+            if adm in shown_admissions:
                 obj_rep[obj_key] = entry
         if rk[0] in sib_only:
             # its finding lives in the sibling's plan, not this one: named, never linked as if it were here
@@ -4113,7 +4143,7 @@ def build_prediction(ctx: dict) -> dict:
                     and same in lost_seen):
                 adm = entry["admission"] = "repeat"
             lost_seen.add(same)
-        if adm != "admitted":
+        if adm not in shown_admissions:
             set_aside[adm] += 1
             if adm == "baseLink" and rk[2] not in base_link_by:
                 base_link_by.append(rk[2])
@@ -4135,7 +4165,14 @@ def build_prediction(ctx: dict) -> dict:
                     carried_notown.append(f"{rk[4]} {entry.get('field')}")
             record.append(entry)
             continue
-        attr, attr_mod, why = attribution(rk)
+        if adm == "uncertainOrigin":
+            entry.update(comparisonArm=w_arm, comparisonMeasured=uncertain[rk], extraRemoved=extra_removed)
+            attr, attr_mod = "uncertain-origin", None
+            why = bind(words["originAbsent" if uncertain[rk] else "originUnknown"], {
+                "targets": and_list(p_targets), "extra": and_list(extra_removed) if extra_removed else "",
+                "setup": setup_phrase(w_arm)})
+        else:
+            attr, attr_mod, why = attribution(rk)
         entry.update({"attribution": attr, "attributionMod": attr_mod})
         if attr == "single-mod" and multi and single_mode == "aside":
             # a clash one evaluated mod has with a third mod on its own: set aside by the switch (Piranha's R1)
@@ -4970,7 +5007,8 @@ def build_prediction(ctx: dict) -> dict:
             g["inGameText"] = ("" if n_eff_ >= g["count"] else bind(words.get("inGameOthers") or "In game, for the other {count} {unit}: {what}.", {
                 "count": fmt_n(g["count"] - n_eff_), "unit": unit_noun(g["checkId"], g["kind"], g["count"] - n_eff_),
                 "what": g["inGame"]}))
-        g["shownAs"] = ("pair" if not multi or g["attribution"] == "needs-both" else
+        g["shownAs"] = ("unseparated" if g["attribution"] == "uncertain-origin" else
+                        "pair" if not multi or g["attribution"] == "needs-both" else
                         "alone" if g["attribution"] == "single-mod" else "unseparated")
         items.append(g)
     # the pair's clashes first, then the ones that could not be separated, then those of one mod alone (own heading)
@@ -5936,7 +5974,8 @@ def build_prediction(ctx: dict) -> dict:
                for k in ("needs-both", "single-mod", "not-separable", "with-target")}
     counts = {key: per_kind(by_attr[a])
               for key, a in (("needsBoth", "needs-both"), ("singleMod", "single-mod"), ("notSeparable", "not-separable"))}
-    counted = by_attr["needs-both"] if multi else items
+    uncertain_items = [g for g in items if g["attribution"] == "uncertain-origin"]
+    counted = by_attr["needs-both"] if multi else [g for g in items if g["attribution"] != "uncertain-origin"]
     verdict_counts = stated(per_kind(counted))
     # Snazzy review 2: an object a check names as a state of its own (identityByObject: a fixture left hanging, an
     # object left without support) is counted once in the headline, in the first such check that names it; a later
@@ -5992,8 +6031,14 @@ def build_prediction(ctx: dict) -> dict:
     checks_on_p = sorted({c for (c, a) in measured if a == p_of(c)})
     if verdict_counts:
         verdict = bind(words["verdictFound"], {"subject": subject, "kinds": listed([e["phrase"] for e in verdict_counts])})
+    elif uncertain_items:
+        verdict = ""
     else:
         verdict = bind(words["verdictNone"], {"subject": subject})
+    if uncertain_items:
+        counts["uncertainOrigin"] = per_kind(uncertain_items)
+        uncertain_kinds = listed([e["phrase"] for e in stated(counts["uncertainOrigin"])])
+        verdict = (verdict + " " + bind(words["verdictOrigin"], {"kinds": uncertain_kinds})).strip()
     if unseparated:
         verdict += " " + bind(words["verdictNotSeparable"], {"kinds": listed([e["phrase"] for e in unseparated])})
     if ground_lost and words.get("verdictNavmeshLoss"):
@@ -7185,7 +7230,7 @@ def build_prediction(ctx: dict) -> dict:
                 o_ = problem_objects.setdefault(rk[0], collections.OrderedDict()).setdefault(str(rk[4]), None)
                 if gap_ is not None and (o_ is None or gap_ < o_):
                     problem_objects[rk[0]][str(rk[4])] = gap_
-        spot_rows = [e for e in record if e["admission"] not in ("admitted", "repeat", "sameClash", "sameValue", "samePair",
+        spot_rows = [e for e in record if e["admission"] not in (*shown_admissions, "repeat", "sameClash", "sameValue", "samePair",
                                                                  "undoesMaster", "superseded",
                                                                  *NOISE_ADMISSIONS)
                      and (e["checkId"], patched_arm) in measured
@@ -8198,6 +8243,8 @@ def build_prediction(ctx: dict) -> dict:
 
         item_lines, alone_total = [], collections.Counter()
         for g, bi in zip(prediction["items"], by_item):
+            if g["attribution"] == "uncertain-origin":
+                continue
             if g.get("shownAs") == "alone" or (multi and g.get("attribution") == "single-mod"):
                 # many losing mods in one line: their changes are counted together, said as the losing mod's
                 alone_total.update({k: v for k, v in bi.items() if isinstance(v, int)})
@@ -8216,7 +8263,8 @@ def build_prediction(ctx: dict) -> dict:
                                                                                             if "_kept" not in k_})}))
         # what stays with the patch, said at the top under the prediction (third blind review, W-S6 / S-S5)
         # the clashes the totals divide: every item credit() keeps (the counted ones and those not separated)
-        counted_items = [g for g in prediction["items"] if not multi or g.get("attribution") != "single-mod"]
+        counted_items = [g for g in prediction["items"] if g["attribution"] != "uncertain-origin"
+                         and (not multi or g.get("attribution") != "single-mod")]
         # each kind in its own unit (blind review of the BPT report: overlap pairs were added to record fields in one
         # total): one line per check and kind with its total and outcomes, then what stays, in plain words
         kind_lines, by_kind = [], collections.OrderedDict()
@@ -12319,6 +12367,8 @@ def effective_view(plan: dict, rows_per_group: int, figures_per_finding: int, pr
     pred_ = (plan.get("reader") or {}).get("prediction") or {}
     counted_by_fid = collections.Counter(e.get("findingId") for e in pred_.get("record") or []
                                          if e.get("admission") == "admitted" and e.get("findingId"))
+    uncertain_by_fid = collections.Counter(e["findingId"] for e in pred_.get("record") or []
+                                           if e.get("admission") == "uncertainOrigin" and e.get("findingId"))
     # (fifth review, Winterhold S1) with two evaluated mods, rows already there with one mod alone are not counted at the top
     alone_by_fid = (collections.Counter(e.get("findingId") for e in pred_.get("record") or []
                                         if e.get("admission") == "admitted" and e.get("findingId")
@@ -12339,11 +12389,22 @@ def effective_view(plan: dict, rows_per_group: int, figures_per_finding: int, pr
     for e_ in pred_.get("record") or []:
         k_ = ident_(e_["checkId"], e_["formKey"], e_.get("field") if e_["kind"] == "LOST-EDIT" else None,
                     e_.get("other"), e_["A"], e_["B"])
-        pred_ident[k_] = pred_ident.get(k_, False) or (e_.get("admission") == "admitted"
-                                                       and not (multi_ and e_.get("attribution") == "single-mod"))
+        # A repeated or filtered copy must not hide a row shown in the prediction.
+        if e_.get("admission") == "admitted" and not (multi_ and e_.get("attribution") == "single-mod"):
+            pred_ident[k_] = "counted"
+        elif e_.get("admission") == "uncertainOrigin" and pred_ident.get(k_) != "counted":
+            pred_ident[k_] = "uncertain"
+        else:
+            pred_ident.setdefault(k_, "aside")
 
     case_rows_ = {tuple(x) for x in ((plan.get("reader") or {}).get("validation") or {}).get("caseOnlyRows") or []}
     sym_checks_ = set(((pr.get("reader") or {}).get("prediction") or {}).get("symmetricPairChecks") or [])
+
+    def split_note(counts):
+        parts = conc["withPatchSplitParts"]
+        return " (" + "; ".join(bind(parts[key], {"count": fmt_n(counts[key])})
+                                for key in ("counted", "alone", "uncertain", "aside", "case", "new")
+                                if counts.get(key)) + ")"
 
     def with_patch_note(fids, n_rows):
         got_ = collections.Counter()
@@ -12368,12 +12429,11 @@ def effective_view(plan: dict, rows_per_group: int, figures_per_finding: int, pr
                 case_ = k_ not in pred_ident and (same_but_path_case(lv_, wv_) or (
                     str(f_.get("checkId")), str(r_.get("formKey")), str(r_.get("field")), str(c_.get("A")), str(c_.get("B")))
                     in case_rows_)
-                got_["counted" if pred_ident.get(k_) else "aside" if k_ in pred_ident else "case" if case_ else "new"] += 1
+                got_[pred_ident.get(k_, "case" if case_ else "new")] += 1
         n_rows -= n_dup_
         if sum(got_.values()) != n_rows or got_["counted"] == n_rows or not conc.get("withPatchSplitParts"):
             return ""
-        return " (" + "; ".join(bind(conc["withPatchSplitParts"][w_], {"count": fmt_n(got_[w_])})
-                                for w_ in ("counted", "aside", "case", "new") if got_[w_]) + ")"
+        return split_note(got_)
 
     placed_seen_ = set()
 
@@ -12406,11 +12466,17 @@ def effective_view(plan: dict, rows_per_group: int, figures_per_finding: int, pr
                                                                  for x in fids):
             return with_patch_note(fids, n_rows)
         k_ = sum(counted_by_fid.get(x, 0) for x in fids)
+        al_ = sum(alone_by_fid.get(x, 0) for x in fids)
+        uncertain_ = sum(uncertain_by_fid.get(x, 0) for x in fids)
+        if uncertain_ and conc.get("withPatchSplitParts"):
+            if k_ + uncertain_ > n_rows:
+                return ""
+            return split_note({"counted": k_ - al_, "alone": al_, "uncertain": uncertain_,
+                               "aside": n_rows - k_ - uncertain_})
         if (pred_arm_ and not k_ and n_rows and conc.get("withPatchSplitParts")
                 and all((f_by_id.get(x) or {}).get("armId") == pred_arm_ for x in fids)):
             # every row set aside: said, so the list adds up with the top (third review, Clockwork S2)
             return " (" + bind(conc["withPatchSplitParts"]["aside"], {"count": fmt_n(n_rows)}) + ")"
-        al_ = sum(alone_by_fid.get(x, 0) for x in fids)
         # said where the line mixes rows counted at the top with ones already there with one mod alone (page budget)
         if pred_arm_ and k_ and al_ and k_ > al_ and conc.get("countedAboveAloneNote") and k_ <= n_rows:
             return bind(conc["countedAboveAloneNote"], {"counted": fmt_n(k_ - al_), "alone": fmt_n(al_),
