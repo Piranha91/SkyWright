@@ -10423,16 +10423,12 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                                                               if "locations" in supplied_location_scope else scope_locations},
                          "orderEvaluation": da.get("orderEvaluation"),
                          "identity": {"pluginCount": len(names), "unstatedRows": unstated, "identityLimits": limits}})
-    # Setups that differ only by a declared patch load the same plugins at these locations: one without its own
-    # measured list shows the measured setup's list, with the patch where it loads, and says so (blind reviews of the
-    # Pilgrim and Sewers reports: the fallback list of conflict partners read as a different load order). The measured
-    # list names any plugin the findings name that it does not cover.
+    # The measured list names any plugin the findings name that it does not cover.
     plugins_of_arm = {aid: [p.get("name") for p in ((plan_arms.get(aid) or {}).get("requested") or {}).get("plugins") or []]
                       for aid in arm_ids}
     measured_ = next((a for a in arms_out if a["locationPluginScope"]["basis"] == "measured per-location contributors"), None)
     if measured_ is not None:
         m_names = plugins_of_arm.get(measured_["armId"]) or []
-        m_low = {str(n).lower() for n in m_names}
         m_list = {str(n).lower() for n in measured_["locationPluginOrder"]}
         uncovered = [n for n in m_names if n and n.lower() in {x.lower() for x in evidence_plugins_by_arm.get(measured_["armId"], set()) if x}
                      and n.lower() not in m_list]
@@ -10440,26 +10436,6 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
             # (fifth review, Missives line 107) the evidence names them, set-aside rows included: never "the findings above"
             measured_["locationPluginScope"]["note"] = ("The evidence index also names " + ", ".join(uncovered)
                                                         + ", at locations this list does not cover.")
-        for a in arms_out:
-            if a is measured_ or a["locationPluginScope"]["basis"] == "measured per-location contributors":
-                continue
-            a_names = plugins_of_arm.get(a["armId"]) or []
-            diff_ = {str(n).lower() for n in a_names} ^ m_low
-            if not diff_ or not diff_ <= {str(x).lower() for x in supplied}:
-                continue
-            extra_ = [n for n in a_names if n and n.lower() in diff_]
-            gone_ = [n for n in m_names if n and n.lower() in diff_]
-            a["locationPluginOrder"] = [n for n in a_names if n and (n.lower() in m_list or n.lower() in diff_)]
-            a["sameListAs"] = measured_["displayLabel"]      # said in one sentence, not printed again (page budget)
-            a["locationPluginScope"] = dict(measured_["locationPluginScope"], complete=False, note=None,
-                                            basis="the measured load order's per-location contributors",
-                                            missingInput=("This setup loads the same plugins as the measured load order"
-                                                          + (", with " + ", ".join(extra_) if extra_ else "")
-                                                          + (", without " + ", ".join(gone_) if gone_ else "")
-                                                          + ", so its list is the one shown for the measured load order"
-                                                          + (" with " + ", ".join(extra_) + " where it loads; whether "
-                                                             + ", ".join(extra_) + " changes these locations was not measured."
-                                                             if extra_ else ".")))
     # every setup with its own measured list says the plugins it loads that this report names (a clash party, a patch the
     # setup adds) and its list leaves out, so a list of locations never reads as the whole order of the setup
     for a in arms_out:
@@ -10520,12 +10496,40 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                                  + ("this change" if words else "no plugin change"))
             a["readerLabel"] = f"{a['displayLabel']} ({words + '; ' if words else ''}{a['setupOrdinal']})"
     arm_labels = {a["armId"]: a["readerLabel"] for a in arms_out}
-    # a list of locations several setups share is printed once, at the first setup that has it; later ones point at it
+    # Pilgrim and Sewers: share the list across declared patch differences only. Name its actual
+    # source after labels are unique, since the measurement can belong to a later, patched setup.
+    if measured_ is not None:
+        m_low = {str(n).lower() for n in m_names}
+        patches = {str(x).lower() for x in supplied}
+        for a in arms_out:
+            if a["locationPluginScope"]["basis"] == "measured per-location contributors":
+                continue
+            a_names = plugins_of_arm.get(a["armId"]) or []
+            diff_ = {str(n).lower() for n in a_names} ^ m_low
+            if not diff_ or not diff_ <= patches:
+                continue
+            extra_ = [n for n in a_names if n and n.lower() in diff_]
+            gone_ = [n for n in m_names if n and n.lower() in diff_]
+            a["locationPluginOrder"] = [n for n in a_names if n and (n.lower() in m_list or n.lower() in diff_)]
+            a["sameListAs"] = measured_["readerLabel"]
+            note = f'See “{a["sameListAs"]}” for the measured list. This setup loads'
+            if gone_:
+                note += " without " + and_list(gone_)
+            if extra_:
+                note += (" and" if gone_ else "") + " with " + and_list(extra_)
+                verb = "changes" if len(extra_) == 1 else "change"
+                note += f" (whether {and_list(extra_)} {verb} these locations was not measured)."
+            else:
+                note += ". Its list was not measured separately."
+            a["locationPluginScope"] = dict(measured_["locationPluginScope"], complete=False, note=None,
+                                            basis="per-location contributors from another setup", missingInput=note)
+    # A shared-list note replaces the whole section for that setup. Only a section that
+    # actually prints the locations can be the destination of a "same locations" reference.
     first_with = {}
     for a in arms_out:
         locs = tuple(a["locationPluginScope"].get("locations") or [])
-        a["locationPluginScope"]["sameAs"] = first_with.get(locs) if locs else None
-        if locs:
+        a["locationPluginScope"]["sameAs"] = (a.get("sameListAs") or first_with.get(locs)) if locs else None
+        if locs and not a.get("sameListAs"):
             first_with.setdefault(locs, a["readerLabel"])
     # the page prints a list up to the skill's bound and counts the rest, which the evidence index lists in full
     # (Gate C round 1, H2: one footprint's list took about seven pages)

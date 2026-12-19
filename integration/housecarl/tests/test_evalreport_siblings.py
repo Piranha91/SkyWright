@@ -199,12 +199,17 @@ def scope_case(owner, explicit=False, change=None):
             f"evidence {ids}, measured locations {located}")
 
 
-def location_patch_plan():
+def location_patch_plan(owner="baseline"):
     order = [BASE, DEP, A]
+    # When the patch owns the measurement, give another setup the same display label.
+    other = [BASE, A, PATCH] if owner == "patched" else order + [NB2, PATCH]
     arms = [T.arm("baseline", order, kind="baseline"), T.arm("patched", order + [PATCH]),
-            T.arm("different", order + [NB2, PATCH])]
-    doc = {"probe": "scopeprobe", "configuration": dict(arms[0]["requested"], state="baseline"),
-           "locationContributors": {"complete": True, "locations": [{"name": "Town", "plugins": [{"name": DEP}]}]}}
+            T.arm("different", other)]
+    measured = next(a for a in arms if a["armId"] == owner)
+    contributors = [DEP, PATCH] if owner == "patched" else [DEP]
+    doc = {"probe": "scopeprobe", "configuration": dict(measured["requested"], state="baseline"),
+           "locationContributors": {"complete": True, "locations": [
+               {"name": "Town", "plugins": [{"name": n} for n in contributors]}]}}
     path = "scope/scope.json"
     return run_plan(("main", arms, {(C, a["armId"]): [] for a in arms}, [A],
                      {"patches": [PATCH], "manifest_extra": {"scope": path}, "_files": {path: doc}}), [])
@@ -225,6 +230,29 @@ def location_patch_list():
           and not different.get("sameListAs") and DEP not in different["locationPluginOrder"]
           and not different["locationPluginScope"]["complete"])
     return ok, f"{ids} {patch['locationPluginOrder']} {patch['locationPluginScope']} {different['locationPluginOrder']}"
+
+
+def location_patch_owner():
+    # The first setup borrows its list. Its short note cannot be the place that prints Town.
+    res = location_patch_plan("patched")
+    if refused(res):
+        return False, refused(res)
+    arms = {a["armId"]: a for a in res["plan"]["scope"]["arms"]}
+    base, patch = arms["baseline"], arms["patched"]
+    borrowed, measured = base["locationPluginScope"], patch["locationPluginScope"]
+    note = borrowed["missingInput"]
+    ids = [e["armId"] for e in res["plan"]["evidence"] if e.get("strength") == "measured-scope"]
+    heading = T.reader(res["plan"])["locationOrder"]["heading"]
+    pages = (T.section_text(res["md"], heading), T.html_section(res["html"], heading))
+    ok = (ids == ["patched"] and measured["complete"] and not measured["sameAs"]
+          and patch["locationPluginOrder"] == [DEP, PATCH] and base["locationPluginOrder"] == [DEP]
+          and patch["readerLabel"] != patch["displayLabel"]
+          and not borrowed["complete"] and base.get("sameListAs") == borrowed["sameAs"] == patch["readerLabel"]
+          and patch["readerLabel"] in note and "without " + PATCH in note and "not measured" in note
+          and not arms["different"].get("sameListAs")
+          and all(note in page and page.count("Town") == 1 and page.index(note) < page.index("Town")
+                  for page in pages))
+    return ok, f"{ids} {note!r} {measured} {pages[0]}"
 
 
 def lantern_plan(multi=False, sibling=False, comparison="extra", *, mixed=False, persists=False):
@@ -867,6 +895,7 @@ def main():
     cell("lantern/prefer-exact-sibling", lambda: lantern_check(False, True, "prefer"))
     cell("scope/disambiguated", lambda: scope_case(1, True, "bound"))
     cell("scope/declared-patch-list", location_patch_list)
+    cell("scope/patched-owner", location_patch_owner)
     cell("scope/measured-zero", lambda: scope_case(1, change="zero"))
     for owner, explicit in [(0, False), (1, False), (1, True)]:
         cell(f"scope/owner-{owner}-explicit-{explicit}", lambda: scope_case(owner, explicit))
