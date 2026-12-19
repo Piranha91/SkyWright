@@ -13,7 +13,7 @@ using Noggog;
 // decides "Bethesda" by file name) defines the worldspace, every case's cell (k, 0) with flat LAND at z 0, and the bases; each
 // case adds its own plugins. Geometry is injected per base by construction: collision boxes, a render-only box, a movable crate.
 // Every case's expected answer was written before the rule (GATE-A.md §2).
-static class TerrainSupportProof
+static partial class TerrainSupportProof
 {
     const SkyrimRelease Rel = SkyrimRelease.SkyrimSE;
     static readonly ModKey SkyK = new("Skyrim", ModType.Master);
@@ -180,12 +180,13 @@ static class TerrainSupportProof
         return marked;
     }
 
-    sealed record Read(ContactIndex Cidx, CellBoundaryIndex Land, IReadOnlyList<HashSet<int>> Closure, List<string> Names);
+    sealed record Read(ContactIndex Cidx, CellBoundaryIndex Land, IReadOnlyList<HashSet<int>> Closure, List<string> Names, List<BurialPlugin> Files);
 
-    static Read ReadOrder(IReadOnlyList<string> paths)
+    static Read ReadOrder(IReadOnlyList<string> paths, Func<FormKey, RefGeometry?>? geometry = null)
     {
+        var files = new List<BurialPlugin>();
         ContactIndex? cidx = null;
-        cidx = new ContactIndex(k => Geometry(cidx!, k));
+        cidx = new ContactIndex(geometry ?? (k => Geometry(cidx!, k)));
         var land = new CellBoundaryIndex();
         var keys = new List<ModKey>(); var masterIdx = new List<IReadOnlySet<int>>(); var names = new List<string>();
         for (int p = 0; p < paths.Count; p++)
@@ -193,11 +194,14 @@ static class TerrainSupportProof
             using var mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], Rel);
             keys.Add(mod.ModKey); names.Add(mod.ModKey.FileName.String);
             var m = mod.ModHeader.MasterReferences.Select(x => x.Master).ToHashSet();
+            using var file = File.OpenRead(paths[p]);
+            files.Add(new(names[p], Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file)),
+                m.Select(k => k.FileName.String).Order(StringComparer.Ordinal).ToArray()));
             masterIdx.Add(Enumerable.Range(0, p).Where(q => m.Contains(keys[q])).ToHashSet());
             cidx.Index.Ingest(p, mod);
             land.Ingest(p, mod);
         }
-        return new Read(cidx, land, DetectorModel.MasterClosure(masterIdx), names);
+        return new Read(cidx, land, DetectorModel.MasterClosure(masterIdx), names, files);
     }
 
     static RefGeometry? Geometry(ContactIndex cidx, FormKey baseKey)
@@ -388,6 +392,7 @@ static class TerrainSupportProof
             opened.Clear();
 
             var full = ReadOrder(paths);
+            PairedBurial(Check, root, paths, full, keys);
             int P(Read r, string name) => r.Names.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
             foreach (var (F, B) in new[] { (8f, 8f), (32f, 32f) })
                 Cases(Check, full, keys, P, F, B, paths.Where(p => p != k16ePath && p != k16e2Path).ToList());

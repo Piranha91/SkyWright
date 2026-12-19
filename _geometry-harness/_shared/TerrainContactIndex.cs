@@ -48,7 +48,7 @@ public sealed record TerrainRow(FormKey Key, FormKey Base, FormKey Worldspace, S
                                 float BurialD0 = float.NaN, float BurialD1 = float.NaN, float CoreGap = float.NaN, float? Landing = null,
                                 DetectorModel.TerrainSupportFacts? Facts = null);
 
-public sealed class TerrainContactIndex
+public sealed partial class TerrainContactIndex
 {
     readonly ContactIndex _cidx;
     readonly CellBoundaryIndex _land;
@@ -286,8 +286,11 @@ public sealed class TerrainContactIndex
         return r;
     }
 
-    TerrainRow ExplainCore(FormKey key, bool absolute)
+    // Both the historical support reader and the paired surface reader must resolve the same body.
+    TerrainRow ResolveBody(FormKey key, out RefGeometry? geometry, out FormKey space, bool requireKnownRender = false)
     {
+        geometry = null;
+        space = FormKey.Null;
         var snaps = Idx.History.Of(key);
         if (snaps is null || snaps.Count == 0) return new(key, FormKey.Null, FormKey.Null, default, -1, -1, TerrainStatus.NotObject, "not placed in this order");
         var win = snaps[^1];
@@ -309,20 +312,34 @@ public sealed class TerrainContactIndex
         var g = _cidx.GeomOf(b);
         if (g is null || !g.CanDepend || g.DepSrc is not ('c' or 'r'))
             return R(TerrainStatus.NoBody, g is null ? "no geometry" : g.DepSrc == 'o' ? "an OBND box only, not a body" : "no body soup", owner);
-        if (g.DepSrc == 'r' && RenderClasses is { } rc)
+        if (g.DepSrc == 'r' && (RenderClasses != null || requireKnownRender))
         {
-            var classes = rc(b);
+            var classes = RenderClasses?.Invoke(b);
+            if (requireKnownRender && (classes is null || classes.Count == 0))
+                return R(TerrainStatus.NoBody, "unknown render material classes", owner);
             if (classes is null) Count("render body kept: its shapes' material classes could not be read");
             else if (DetectorModel.TerrainEffectOnly(classes))
                 return R(TerrainStatus.NoBody, $"a render body made only of {string.Join(" / ", classes.Distinct().OrderBy(c => c))} shapes: not an object standing on the ground", owner);
         }
         var motion = _cidx.MotionOf(b);
         var pose = Idx.WinningGeometryPose(key) ?? win;
+        geometry = g;
+        space = win.Space;
+        return new(key, b, win.Worldspace, pose, step, owner, TerrainStatus.Row, "", g.DepSrc, motion);
+    }
+
+    TerrainRow ExplainCore(FormKey key, bool absolute)
+    {
+        var resolved = ResolveBody(key, out var g, out var space);
+        if (g is null) return resolved;
+        var pose = resolved.Pose;
+        var owner = resolved.Owner;
+        var motion = resolved.Motion;
         var bodyModel = g.DepShell ?? g.DepSoup;
         var body = SpatialOverlap.TransformSoup(bodyModel, pose.Pos, pose.Rot, pose.Scale);
         var core = g.DepShell is null ? null : SpatialOverlap.TransformSoup(g.DepSoup, pose.Pos, pose.Rot, pose.Scale);
         var bodyBox = SpatialOverlap.SoupBounds(body);
-        TerrainRow B(TerrainStatus s, string why) => new(key, b, win.Worldspace, pose, step, owner, s, why, g.DepSrc, motion);
+        TerrainRow B(TerrainStatus s, string why) => resolved with { Status = s, Why = why };
 
         // the footprint cells, each with its own authored and winning ground (K14)
         var cells = FootprintCells(bodyBox);
@@ -330,7 +347,7 @@ public sealed class TerrainContactIndex
         var cellKeys = new List<FormKey>();
         foreach (var (gx, gy) in cells)
         {
-            var at = _land.AtGrid(win.Worldspace, gx, gy);
+            var at = _land.AtGrid(resolved.Worldspace, gx, gy);
             if (at is { Count: > 1 }) return B(TerrainStatus.DuplicateGrid, $"more than one CELL record at ({gx},{gy})");
             if (at is not { Count: 1 }) { views.Add((gx, gy, NoStatement, NoStatement)); cellKeys.Add(FormKey.Null); continue; }
             var ci = _land.Cells[at[0]];
@@ -374,7 +391,7 @@ public sealed class TerrainContactIndex
 
         // the winning arm's reference supports, read only when the ground alone does not hold it
         bool groundHolds = winGround && r0.Win.Clearance <= Epsilon && r1.Win.Clearance <= Epsilon;
-        var (held, by, refGap, overCost, readN, work) = groundHolds ? (false, (FormKey?)null, float.PositiveInfinity, false, 0, 0L) : ReferenceSupport(key, win.Space, body, bodyBox);
+        var (held, by, refGap, overCost, readN, work) = groundHolds ? (false, (FormKey?)null, float.PositiveInfinity, false, 0, 0L) : ReferenceSupport(key, space, body, bodyBox);
         if (overCost) return B(TerrainStatus.UnjudgedCost, $"not judged: its support reading passed the work limit ({work:N0} > {WorkLimit:N0} triangle pairs after {readN} supports; body {body.TriangleCount:N0} triangles)") with { Cells = readings, Authored = auth };
         var facts = facts0 with { OnReference = held, ReferenceGap = refGap };
         var (verdict, gap, burial, why) = DetectorModel.TerrainSupport(facts, Epsilon, FloatThreshold, BurialThreshold, BurialShare);
@@ -498,19 +515,25 @@ public sealed class TerrainContactIndex
     /// ground); NaN for a point already below it, which counts nothing (F0 try 5, K18).</summary>
     static float InView(float z, float ta, float tw) => z >= ta ? tw - z : float.NaN;
 
+    // One traversal for both surface denominators. Count triangles in 3D, including vertical faces.
+    static IEnumerable<(Vector3 A, Vector3 B, Vector3 C)> Surface(TriangleSoup body)
+    {
+        var v = body.Vertices; var ix = body.Indices;
+        for (int t = 0; t + 2 < ix.Length; t += 3)
+            yield return (v[ix[t]], v[ix[t + 1]], v[ix[t + 2]]);
+    }
+
     /// <summary>The body's surface at or above the authored ground, sampled by area: each triangle on a barycentric grid whose step
     /// is at least 16 u and at most 64 per edge, the spacing widened so a body reads at most about 250,000 points; each point
     /// weighs its triangle's area over its point count. Points over a cell with no ground in either view are left out.</summary>
     static (DetectorModel.TerrainCover Profile, float MaxDepth) CoverOf(TriangleSoup body, List<(int GX, int GY, View A, View W)> views, int diag)
     {
         var cover = new DetectorModel.TerrainCover(); float max = 0f;
-        var v = body.Vertices; var ix = body.Indices;
         double total = 0;
-        for (int t = 0; t + 2 < ix.Length; t += 3) total += Vector3.Cross(v[ix[t + 1]] - v[ix[t]], v[ix[t + 2]] - v[ix[t]]).Length() * 0.5;
+        foreach (var (A, B, C) in Surface(body)) total += Vector3.Cross(B - A, C - A).Length() * 0.5;
         float step = MathF.Max(16f, (float)Math.Sqrt(total / 250_000.0));
-        for (int t = 0; t + 2 < ix.Length; t += 3)
+        foreach (var (A, B, C) in Surface(body))
         {
-            var A = v[ix[t]]; var B = v[ix[t + 1]]; var C = v[ix[t + 2]];
             double area = Vector3.Cross(B - A, C - A).Length() * 0.5; if (area <= 0) continue;
             float le = MathF.Max((B - A).Length(), MathF.Max((C - B).Length(), (A - C).Length()));
             int m = Math.Clamp((int)MathF.Ceiling(le / step), 1, 64);
@@ -559,10 +582,15 @@ public static class TerrainClearance
         int ix = Math.Min((int)MathF.Floor(fx), 31), iy = Math.Min((int)MathF.Floor(fy), 31);
         float tx = fx - ix, ty = fy - iy;
         float h00 = h[ix, iy], h10 = h[ix + 1, iy], h01 = h[ix, iy + 1], h11 = h[ix + 1, iy + 1];
-        if (diag == 0)
-            return tx >= ty ? h00 + tx * (h10 - h00) + ty * (h11 - h10) : h00 + ty * (h01 - h00) + tx * (h11 - h01);
-        return tx + ty <= 1f ? h00 + tx * (h10 - h00) + ty * (h01 - h00) : h11 + (1f - tx) * (h01 - h11) + (1f - ty) * (h10 - h11);
+        return Plane(h00, h10, h01, h11, tx, ty, 1f, diag, diag == 0 ? tx >= ty : tx + ty <= 1f);
     }
+
+    // Return height times span. The paired reader also needs the linear extension of a chosen
+    // half quad to the three body vertices so it can clip without rounding intersection points.
+    internal static T Plane<T>(T h00, T h10, T h01, T h11, T x, T y, T span, int diag, bool first) where T : INumber<T>
+        => diag == 0
+            ? first ? span*h00 + x*(h10-h00) + y*(h11-h10) : span*h00 + y*(h01-h00) + x*(h11-h01)
+            : first ? span*h00 + x*(h10-h00) + y*(h01-h00) : span*h11 + (span-x)*(h01-h11) + (span-y)*(h10-h11);
 
     /// <summary>The critical points of a world-space soup over one cell (origin <paramref name="ox"/>, <paramref name="oy"/>), in the
     /// cell's local frame with the body's height there: body vertices; heightmap vertices under a body triangle; body edges
