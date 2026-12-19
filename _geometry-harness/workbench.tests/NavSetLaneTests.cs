@@ -267,6 +267,119 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         Assert.True(gone >= 1 && int.Parse(m.Groups[1].Value) == gone, $"the sentence says {m.Groups[1].Value} gone, the re-check's file {gone}");
     }
 
+    [Fact]
+    public async Task Restart_takes_back_only_the_original_disabled_repair_through_the_state_tool()
+    {
+        var output = Path.Combine(_w.Root, "out-restart");
+        Directory.CreateDirectory(output);
+        var (desk, _) = Desk(output, "restart");
+        await desk.PreviewAsync(Row());
+        var written = await desk.WriteAsync(Row(), "Restart");
+        var extra = Path.Combine(Path.GetDirectoryName(written.Patch)!, "notes.txt");
+        File.WriteAllText(extra, "keep");
+        var profile = Path.Combine(_w.Instance, "profiles", "P");
+
+        async Task Refused()
+        {
+            var before = Listing(output);
+            var (fresh, _) = Desk(output, "restart");
+            await Assert.ThrowsAsync<InvalidOperationException>(fresh.TakeBackAsync);
+            Assert.Equal(before, Listing(output));
+        }
+        foreach (var (name, line) in new[] { ("plugins.txt", "*Restart.esp"), ("modlist.txt", "+SkyWright - Restart") })
+        {
+            var file = Path.Combine(profile, name);
+            var saved = File.ReadAllBytes(file);
+            try { File.AppendAllText(file, line + "\n"); await Refused(); }
+            finally { File.WriteAllBytes(file, saved); }
+        }
+        var hold = Path.Combine(output, "original");
+        File.Move(written.Patch, hold);
+        await Refused();
+        File.Copy(hold, written.Patch);
+        File.AppendAllText(written.Patch, "different");
+        await Refused();
+        File.Copy(hold, written.Patch, overwrite: true);
+        await Refused();   // same bytes, different file
+        File.Delete(written.Patch);
+        File.Move(hold, written.Patch);
+        var (restart, _) = Desk(output, "restart");
+        Assert.Equal("Restart.esp", restart.Made?.Plugin);   // controls the window button
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = restart });
+        await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
+        Assert.False(File.Exists(written.Patch));
+        Assert.Equal("keep", File.ReadAllText(extra));
+        Assert.Null(restart.Made);
+        Assert.Null(Desk(output, "restart").Desk.Made);
+    }
+
+    [Fact]
+    public async Task Same_bytes_in_a_different_file_are_not_the_repair_even_in_the_same_session()
+    {
+        var output = Path.Combine(_w.Root, "out-replaced");
+        Directory.CreateDirectory(output);
+        var (desk, _) = Desk(output, "replaced");
+        await desk.PreviewAsync(Row());
+        var written = await desk.WriteAsync(Row(), "Replaced");
+        File.Move(written.Patch, written.Patch + ".old");
+        File.Copy(written.Patch + ".old", written.Patch);
+        var before = Listing(output);
+        await Assert.ThrowsAsync<InvalidOperationException>(desk.TakeBackAsync);
+        Assert.Equal(before, Listing(output));
+    }
+
+    [Theory]
+    [InlineData("modlist.txt", false)]
+    [InlineData("plugins.txt", false)]
+    [InlineData("loadorder.txt", false)]
+    [InlineData("loadorder.txt", true)]
+    public async Task A_restart_must_establish_that_the_profile_does_not_load_the_patch(string list, bool implicitPlugin)
+    {
+        var output = Path.Combine(_w.Root, "out-profile-" + list);
+        Directory.CreateDirectory(output);
+        var tag = "profile-" + list;
+        var (desk, _) = Desk(output, tag);
+        await desk.PreviewAsync(Row());
+        await desk.WriteAsync(Row(), "ProfileCheck");
+        var path = Path.Combine(_w.Instance, "profiles", "P", list);
+        var original = File.ReadAllBytes(path);
+        try
+        {
+            if (implicitPlugin) File.AppendAllText(path, "ProfileCheck.esp\n");
+            else File.Delete(path);
+            var before = Listing(output);
+            await Assert.ThrowsAsync<InvalidOperationException>(Desk(output, tag).Desk.TakeBackAsync);
+            Assert.Equal(before, Listing(output));
+        }
+        finally { File.WriteAllBytes(path, original); }
+        await desk.TakeBackAsync();
+    }
+
+    [Fact]
+    public async Task A_different_order_or_an_unreadable_restart_receipt_cannot_authorize_removal()
+    {
+        var output = Path.Combine(_w.Root, "out-receipt");
+        Directory.CreateDirectory(output);
+        var (desk, _) = Desk(output, "receipt");
+        await desk.PreviewAsync(Row());
+        await desk.WriteAsync(Row(), "Receipt");
+        var before = Listing(output);
+        var saved = File.ReadAllBytes(_w.Candidate);
+        try
+        {
+            File.AppendAllText(_w.Candidate, " ");
+            await Assert.ThrowsAsync<InvalidOperationException>(Desk(output, "receipt").Desk.TakeBackAsync);
+        }
+        finally { File.WriteAllBytes(_w.Candidate, saved); }
+        var file = Path.Combine(_w.Root, "work-receipt", "last-navmesh-repair.dat");
+        var receipt = File.ReadAllBytes(file);
+        File.WriteAllText(file, "not a receipt");
+        await Assert.ThrowsAsync<InvalidOperationException>(Desk(output, "receipt").Desk.TakeBackAsync);
+        Assert.Equal(before, Listing(output));
+        File.WriteAllBytes(file, receipt);
+        await desk.TakeBackAsync();
+    }
+
     /// <summary>C2699 (r12, defect 2): a written repair is taken back from the window's state tools with no scene open: only
     /// the file the write made and the folder it made are removed, everything else under the Output Folder stays byte for
     /// byte, and a second take-back says there is nothing to take back.</summary>
@@ -290,7 +403,7 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         Assert.True(P(await tools.Ok("workbench_state", A(("project", new[] { "repair" }))), "repair", "written").ValueKind == JsonValueKind.Null, "the state still shows the patch as written");
         var again = await tools.Call("workbench_act", A(("verb", "repair_take_back")));
         Assert.True(again.Error, $"a second take-back was not refused: {again.Text}");
-        Assert.Equal("there is no written repair to take back: none was written in this session, or it was taken back already.", again.Text);
+        Assert.Equal("there is no written repair to take back that can be verified for these results and this Output Folder. Nothing was removed.", again.Text);
         Assert.Equal(before, Listing(output));
     }
 

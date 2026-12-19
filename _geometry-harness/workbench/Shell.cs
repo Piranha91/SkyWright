@@ -531,6 +531,13 @@ internal static class Shell
         var repairBar = new WrapPanel();
         repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite); repairBar.Children.Add(repairParents); repairBar.Children.Add(repairTakeBack);
         var findingsTab = new DockPanel();
+        // A reopened bundle can have an undo receipt before the user selects a row.
+        findingsTab.IsVisibleChanged += (_, _) => { if (findingsTab.IsVisible) UpdateRepairActions(); };
+        ((System.Collections.Specialized.INotifyCollectionChanged)FindingList.Items).CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+                findingsTab.Dispatcher.BeginInvoke(UpdateRepairActions);
+        };
         DockPanel.SetDock(FindingsChoice, Dock.Top); findingsTab.Children.Add(FindingsChoice);
         DockPanel.SetDock(repairBar, Dock.Top);
         findingsTab.Children.Add(repairBar); findingsTab.Children.Add(FindingList);

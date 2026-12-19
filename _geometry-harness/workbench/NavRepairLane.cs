@@ -34,7 +34,10 @@ internal sealed record RepairWritten(string Patch, bool ReadBackHolds, string Re
 
 /// <summary>What one write of a repair made, recorded at the write so it can be taken back: the plugin, the folder holding
 /// it, whether the write made that folder, and each file the write made with its sha256, on the target it was written for.</summary>
-internal sealed record RepairWriteRecord(string Plugin, string Folder, bool MadeFolder, IReadOnlyList<(string Path, string Sha256)> Files, WriteTarget Target);
+internal sealed record RepairWriteRecord(string Plugin, string Folder, bool MadeFolder, IReadOnlyList<(string Path, string Sha256)> Files, WriteTarget Target)
+{
+    internal RepairReceipt? Receipt { get; init; }
+}
 
 /// <summary>THE NAVMESH REPAIR LANE (task 2026-11-16-navmesh-repair): preview, write, read back and re-check a navmesh
 /// Findings row's repair (<see cref="RepairDesk"/> holds the app's). Nothing here decides a repair: navownprobe owns the rows and runs NavRepair's plan (<c>--repair-plan</c>).
@@ -373,13 +376,17 @@ internal static class NavRepairLane
         ? Directory.EnumerateDirectories(t.PatchRoot).Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase)
         : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>What the write of <paramref name="patch"/> made: its folder, and every file in it when the write made the
-    /// folder (it was not among <paramref name="before"/>), else the patch alone; each with its hash now.</summary>
+    /// <summary>Record only the patch and the writer's ownership mark in a new folder. Never adopt a bystander's files.</summary>
     internal static RepairWriteRecord Record(WriteTarget t, string patch, IReadOnlySet<string> before)
     {
         var folder = Path.GetFullPath(Path.GetDirectoryName(patch)!);
         bool made = !before.Contains(folder);
-        var files = made ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToList() : new List<string> { Path.GetFullPath(patch) };
+        var files = new List<string> { Path.GetFullPath(patch) };
+        if (made)
+        {
+            var meta = Path.Combine(folder, "meta.ini");
+            if (SkyWright.Core.HousecarlOwnerMeta.MarksOwned(folder)) files.Add(meta);
+        }
         return new RepairWriteRecord(Path.GetFileName(patch), folder, made, files.Select(f => (f, Sha256(f))).ToList(), t);
     }
 
@@ -387,12 +394,13 @@ internal static class NavRepairLane
 
     /// <summary>A patch written (it is in the Output Folder at <paramref name="patch"/>) whose read-back or re-check could not
     /// finish: said in one sentence, the plugin and its mod folder, why the check did not finish, and that Take back removes it.</summary>
-    internal static RepairWritten NotChecked(string patch, string route, string reason)
+    internal static RepairWritten NotChecked(string patch, string route, string reason, bool recorded = true)
     {
         var why = Why(reason);
+        var next = recorded ? "use Take back repair to remove it." : "Take back is unavailable because the write receipt could not be saved. Check the file in the Output Folder.";
         return new RepairWritten(patch, false, "the check could not finish: " + why, Array.Empty<(string, bool)>(), Array.Empty<string>(),
                                  Array.Empty<(string, string, string)>(), Array.Empty<string>(),
-                                 $"{Path.GetFileName(patch)} was written in the mod folder '{Path.GetFileName(Path.GetDirectoryName(patch))}' in the Output Folder, but its check could not finish ({why}); use Take back repair to remove it.",
+                                 $"{Path.GetFileName(patch)} was written in the mod folder '{Path.GetFileName(Path.GetDirectoryName(patch))}' in the Output Folder, but its check could not finish ({why}); {next}",
                                  route, why);
     }
 
@@ -422,9 +430,16 @@ internal static class NavRepairLane
         var folderName = Path.GetFileName(r.Folder);
         SkyWright.Core.Mo2Composition comp;
         // the profile as MO2 has it now, not the check's order the session reads records on (round 2, point 1)
-        try { comp = SkyWright.Core.Mo2LoadOrder.ReadComposition(r.Target.OwnProfileDir); }
-        catch (IOException ex) { throw new InvalidOperationException($"profile '{r.Target.Profile}' could not be read ({ex.Message.TrimEnd('.')}), {kept}; close what holds it and try again."); }
-        if (comp.ActivePluginNames.Contains(r.Plugin))
+        try
+        {
+            // ReadComposition treats a missing list as empty. Undo needs positive evidence of a disabled patch.
+            foreach (var list in new[] { "plugins.txt", "modlist.txt", "loadorder.txt" })
+                if (!File.Exists(Path.Combine(r.Target.OwnProfileDir, list)))
+                    throw new IOException($"Cannot read {list}");
+            comp = SkyWright.Core.Mo2LoadOrder.ReadComposition(r.Target.OwnProfileDir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.DecoderFallbackException) { throw new InvalidOperationException($"profile '{r.Target.Profile}' could not be read ({ex.Message.TrimEnd('.')}), {kept}; close what holds it and try again."); }
+        if (comp.ActivePluginNames.Contains(r.Plugin) || comp.ImplicitPluginNames.Contains(r.Plugin, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException($"{r.Plugin} is enabled in profile '{r.Target.Profile}', {kept}; untick it in Mod Organizer 2 first.");
         if (comp.EnabledMods.Contains(folderName, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException($"the mod '{folderName}' is enabled in profile '{r.Target.Profile}', {kept}; untick it in Mod Organizer 2 first.");
@@ -435,14 +450,14 @@ internal static class NavRepairLane
             if (!string.Equals(Sha256(file), hash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"{name} has changed since the repair wrote it, {kept}; delete it yourself if you mean to.");
         }
-        foreach (var (file, _) in r.Files) File.Delete(file);
+        if (r.Receipt is null) throw new InvalidOperationException("The repair's original file identity is missing, so nothing was removed.");
+        try { r.Receipt.RemoveFiles(); }
+        catch (Exception ex) when (RepairReceipt.Unavailable(ex))
+        { throw new InvalidOperationException($"The repair could not be taken back ({ex.Message.TrimEnd('.')}). Check its files in the Output Folder.", ex); }
         RepairLedger.Forget(Path.GetDirectoryName(r.Folder)!, Path.Combine(r.Folder, r.Plugin));
         bool folderGone = false;
         if (r.MadeFolder && Directory.Exists(r.Folder))
         {
-            // the folders under it the write made, deepest first, when they hold nothing now; then the folder itself
-            foreach (var d in Directory.EnumerateDirectories(r.Folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
-                if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d);
             if (!Directory.EnumerateFileSystemEntries(r.Folder).Any()) { Directory.Delete(r.Folder); folderGone = true; }
         }
         return $"took back the repair: removed {r.Plugin}"
@@ -466,8 +481,33 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
     readonly NavRepairLane.State _state = new();
     PatchWriter? _writer;
     /// <summary>What the last write made, until it is taken back; a later preview does not forget it.</summary>
-    RepairWriteRecord? _made;
-    internal RepairWriteRecord? Made => _made;
+    RepairReceipt? _made;
+    internal RepairWriteRecord? Made => LastRepair().Record;
+
+    (RepairWriteRecord? Record, string Work) LastRepair()
+    {
+        try
+        {
+            var (candidate, target, _, work) = inputs();
+            var last = RepairReceipt.Read(work);
+            if (last is null || !last.Matches(target, candidate)) return default;
+            // If another instance replaces the receipt while the button is visible, don't undo its write.
+            if (_made is not null && _made.WriteId != last.WriteId) return default;
+            _made = last;
+            return (last.Record(target), work);
+        }
+        catch (Exception ex) when (RepairReceipt.Unavailable(ex)) { return default; }
+    }
+
+    void Remember(WriteTarget target, string candidate, string work, string esp, IReadOnlySet<string> before)
+    {
+        _made = null;
+        RepairReceipt.Forget(work);
+        var receipt = RepairReceipt.From(NavRepairLane.Record(target, esp, before), candidate);
+        receipt.Save(work);
+        _made = receipt;
+        Changed?.Invoke();
+    }
     /// <summary>Raised when the available repair actions change.</summary>
     internal event Action? Changed;
     internal RepairPreview? Preview => _state.Preview;
@@ -504,12 +544,17 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
     {
         Check(f);
         var p = _state.ForWrite(f.Row.Identity);
-        var (_, t, probe, work) = inputs();
+        var (candidate, t, probe, work) = inputs();
         var before = NavRepairLane.FoldersOf(t);
         var route = p.Set is not null ? "navedit" : "houseCARL";
         OpenParents = null;
         string? placed = null;
-        void Placed(string esp) { placed = esp; _made = NavRepairLane.Record(t, esp, before); Changed?.Invoke(); }
+        void Placed(string esp)
+        {
+            if (placed is not null) return; // The read-back moves out. Never adopt later changes as our write.
+            placed = esp;
+            Remember(t, candidate, work, esp, before);
+        }
         RepairWritten w;
         try
         {
@@ -546,20 +591,16 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         }
         catch (Exception ex) when (placed is not null)
         {
-            // written, its check not finished: the record follows the files as they are now (a step that failed may have changed them)
-            try { _made = NavRepairLane.Record(t, placed, before); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            // A failed check must not bless a changed file or an unrelated addition.
             Changed?.Invoke();
-            return _state.Wrote(NavRepairLane.NotChecked(placed, route, ex.Message));
+            return _state.Wrote(NavRepairLane.NotChecked(placed, route, ex.Message, _made is not null));
         }
         catch (Exception ex) when (NavRepairLane.LeftBehind(t, WorkbenchHost.PluginName(patch), route, before) is { } left)
         {
             // the write stopped part-way and left its new folder: recorded, so Take back removes it, and said
-            _made = NavRepairLane.Record(t, Path.Combine(left, WorkbenchHost.PluginName(patch)), before);
-            Changed?.Invoke();
+            Remember(t, candidate, work, Path.Combine(left, WorkbenchHost.PluginName(patch)), before);
             throw new InvalidOperationException(NavRepairLane.PartWay(WorkbenchHost.PluginName(patch), left, ex.Message), ex);
         }
-        _made = NavRepairLane.Record(t, w.Patch, before);
-        Changed?.Invoke();
         return _state.Wrote(w);
     }
 
@@ -579,8 +620,10 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
     /// forgets it, so a second take-back says there is nothing to take back.</summary>
     internal async Task<string> TakeBackAsync()
     {
-        var r = _made ?? throw new InvalidOperationException("there is no written repair to take back: none was written in this session, or it was taken back already.");
+        var (r, work) = LastRepair();
+        if (r is null) throw new InvalidOperationException("there is no written repair to take back that can be verified for these results and this Output Folder. Nothing was removed.");
         var said = await Task.Run(() => NavRepairLane.TakeBack(r));
+        RepairReceipt.Forget(work);
         _made = null; _state.TookBack();
         Changed?.Invoke();
         return said;

@@ -287,6 +287,22 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         Assert.Equal(before, Listing(_w.Output));
     }
 
+    [Fact]
+    public async Task A_relink_can_be_taken_back_after_reopening_without_starting_a_writer()
+    {
+        var before = Listing(_w.Output);
+        await Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        await Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "Reopen")));
+        Assert.Equal("Reopen.esp", _surface.Desk.Made?.Plugin);
+        await _surface.Desk.DisposeWriterAsync();
+        _surface.Desk = new RepairDesk(() => (_w.Candidate, new WriteTarget(_w.Instance, "P", _w.DataDir, _w.Output),
+            NavRepairWorld.Probe, Path.Combine(_w.Root, "work")), _ => throw new InvalidOperationException("No writer needed"));
+        Assert.Equal("Reopen.esp", _surface.Desk.Made?.Plugin);
+        await Ok("workbench_act", A(("verb", "repair_take_back")));
+        Assert.Equal(before, Listing(_w.Output));
+        Assert.Null(_surface.Desk.Made);
+    }
+
     /// <summary>C2706: the read-back holds, then the re-check cannot run (a stand-in probe passes only read-back).
     /// The recorded first write includes RpD's cell, and Take back removes the patch whole.</summary>
     [Fact]
