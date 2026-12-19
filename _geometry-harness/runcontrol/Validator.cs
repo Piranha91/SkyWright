@@ -360,12 +360,20 @@ public sealed class Validator
                         rej.Add(Rejection("identity-missing", "the emit carries no Configuration: what it consumed cannot be stated"));
                     else
                         rej.AddRange(IdentityChecks(identity, arm, d, adapter, part, identityLimits));
+                    findings = (long)(PyValue.Truthy(d.Get("Conflicts")) ? PyValue.Len(d["Conflicts"]) : 0);
                     coverage = CoverageLines(d);
                     if (coverage.Count == 0)
                         rej.Add(Rejection("coverage-missing", "the emit declares no Coverage: what was judged is unknown"));
+                    else if (rej.Count == 0 && part is null && outputs.Count == 1 && exitCode == 0 && exe is "recordprobe" && d.Get("Probe") is "recordprobe"
+                        && d.Get("Conflicts") is List<object?> { Count: 0 } && !d.ContainsKey("coverage")
+                        && RecordExclusions.Describe(check.Get("checkId"), coverage) is { } excluded)
+                        rej.Add(Rejection(RecordExclusions.Cause, excluded.Detail));
+                    else if (RecordExclusions.Applies(check.Get("checkId"))
+                        && !RecordExclusions.Readable(check.Get("checkId"), coverage)
+                        && !(findings is 0L && RecordExclusions.EmptySelection(check.Get("checkId"), coverage)))
+                        rej.Add(Rejection("extraction-failed", "The record coverage lines do not establish what was compared."));
                     else if (NothingAssessed(coverage) is { } none)
                         rej.Add(Rejection("extraction-failed", none));
-                    findings = (long)(PyValue.Truthy(d.Get("Conflicts")) ? PyValue.Len(d["Conflicts"]) : 0);
                 }
             }
             else if (Ev.Eq(adapter.Get("kind"), "scopeprobe") && d.ContainsKey("complete"))

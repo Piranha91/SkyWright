@@ -604,10 +604,14 @@ public sealed class Executor
         Ledger.Transition(Ev.Str(check["checkId"]), Ev.Str(arm["armId"]), part, status,
             cause: first == null ? null : Ev.Str(first["cause"]), receiptId: Ev.Str(receipt["receiptId"]), detector: v["detector"] as string,
             rejections: rej, detail: first == null ? null : Ev.Str(first["detail"]),
-            nextAction: first == null ? null : "re-run this check once the cause above is fixed",
+            nextAction: NextAction(first),
             extra: carried);
         return receipt;
     }
+
+    internal static string? NextAction(PyDict? first) => first is null ? null
+        : first.Get("cause") is RecordExclusions.Cause ? "Review the exclusion reasons for this setup."
+        : "re-run this check once the cause above is fixed";
 
     // ---- argv assembly
 

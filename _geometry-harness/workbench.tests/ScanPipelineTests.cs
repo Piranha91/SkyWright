@@ -1077,6 +1077,19 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Contains("found 5,896 placed objects whose shape or placement it could not measure", c.End.Sentence);
     }
 
+    [Fact]
+    public void ARequiredGapFromExcludedVersionsKeepsItsOwnWordsOnTheSetupThatFailed()
+    {
+        Pipe("evaluate", ended: true);
+        Row("records.cell-attributes", "baseline", "completed", "no-finding");
+        Row("records.cell-attributes", "candidate-01", "rejected(all-versions-excluded)");
+        var c = Read(1500, ended: true).Checks.Single(x => x.Id == "records.cell-attributes");
+        Assert.Equal("failed", c.State);
+        Assert.Equal("versions-excluded", c.End!.Kind);
+        Assert.Contains("compared no fields", c.End.Sentence);
+        Assert.DoesNotContain("again", c.End.Sentence);
+    }
+
     /// <summary>Review of round 7, must-fix 2: the sentence names the load order the row it is read from is on. On an equal
     /// rank the row without the ticked mods is the one shown (ScanPipeline's pick), and then no advice to tick a mod is given.</summary>
     [Fact]

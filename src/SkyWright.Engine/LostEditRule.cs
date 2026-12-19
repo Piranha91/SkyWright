@@ -48,6 +48,20 @@ public sealed record Admission(bool Judge, string? SetAside = null, string? NotJ
 
 public static class LostEditRule
 {
+    public const string FieldsCheck = "records.contested-fields";
+    public const string CellsCheck = "records.cell-attributes";
+    public const string FieldsPopulation = "versions of contested records other than cells that do not win (one plugin's copy of one record)";
+    public const string CellsPopulation = "versions of contested cells that do not win (one plugin's copy of one cell)";
+    public const string SelectionLooked = "plugins and mod folders of the selection, looked for in this load order";
+    public const string PluginNotLoaded = "a plugin of the selection this load order does not load, so nothing here can involve it";
+    public const string ModNoPlugin = "a mod folder of the selection with no plugin in this load order, so nothing here can involve it";
+    public const string PartialCopy = "a partial-form copy with no fields to compare";
+    public const string CoverageNote = "a version is judged when its plugin or the winner is in the selection, against what its plugin was made with";
+
+    public static bool VersionExclusion(string reason) => reason is Registration or Navmesh or RuntimeMerged
+        or PartialCopy or RecordClashRule.NotSelected or RecordClashRule.GameFileSide or RecordClashRule.SameModEdit
+        or RecordClashRule.MadeWith;
+
     public const string Registration = "registration and dialogue records: the registration and dialogue check's (records.registration-and-dialogue)";
     public const string ItemsUnread = "a list judged item by item whose items houseCARL did not list in full";
     public const string Navmesh = "navmesh: the navmesh check's";
@@ -138,8 +152,7 @@ public static class LostEditRule
             if (d.Kind == DeltaKind.Order) return RecordFieldScope.OrderIsRead(rtype, path) ? null : false;
             if (d.Kind == DeltaKind.List) return true;
             string? a = d.Kind == DeltaKind.OwnAbsent ? null : d.Own, b = d.Kind == DeltaKind.Absent ? null : d.OtherValue;
-            if (d.Kind == DeltaKind.Value && (RecordFieldScope.SameValue(a, b) || scope.AngleEqual(path, a, b)
-                || scope.Near(path, a, b) || scope.MaskedEqual(rtype, path, a, b))) return false;
+            if (d.Kind == DeltaKind.Value && scope.EqualValue(rtype, path, a, b)) return false;
             return scope.ExteriorSame(rtype, path, a, b) ? !exterior?.Invoke() : true;
         }
     }
@@ -238,7 +251,7 @@ public static class LostEditRule
         bool ItemMode(string field) => items is not null && scope.ItemList(rtype, RecordDelta.Top(field));
         var itemFields = new List<string>();
         void ItemField(string field) { string t = RecordDelta.Top(field); if (!itemFields.Contains(t)) itemFields.Add(t); }
-        bool Same(string field, string? x, string? y) => RecordFieldScope.SameValue(x, y) || (angles && scope.AngleEqual(field, x, y)) || (tolerances && scope.Near(field, x, y));
+        bool Same(string field, string? x, string? y) => scope.EqualValue(rtype, field, x, y, angles, tolerances);
         var unjudged = new Dictionary<string, long>(StringComparer.Ordinal);
         void Count(string why) => unjudged[why] = unjudged.GetValueOrDefault(why) + 1;
         if (!complete) { Count(Incomplete); return new VersionResult(Array.Empty<LostField>(), 0, unjudged); }
@@ -296,8 +309,7 @@ public static class LostEditRule
             if (!against.TryGet(field, out var w)) continue;   // the winner keeps this plugin's value
             string? own = a.Own, prev = a.Prev;
             if (a.How == "Value" && Same(field, own, prev)) continue;   // no change from what it was made with
-            if (w.Kind == DeltaKind.Value && (Same(field, w.Own, w.OtherValue) || scope.MaskedEqual(rtype, field, w.Own, w.OtherValue))) continue;
-            if (a.How == "Value" && scope.MaskedEqual(rtype, field, own, prev)) continue;
+            if (w.Kind == DeltaKind.Value && Same(field, w.Own, w.OtherValue)) continue;
             // an exterior cell's special values: the loser's change, and its difference from the winner, as the game reads them
             bool? noChange = a.How is "Value" or "Absent" or "removed" ? ExteriorEqual(field, own, prev) : false;
             bool? winnerSame = w.Kind switch

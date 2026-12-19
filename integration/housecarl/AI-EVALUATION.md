@@ -293,6 +293,35 @@ refuses a live import for an arm the same rule reads as not applicable: an impor
   `configuration` it used, `order {pair, reversedFrom, rule}` and `readForm` (`text`, or `tree` when the rows come
   from tree answers and cite the transcripts rather than single reads).
 
+### Comparing earlier captures
+
+The transcript reader and the delta reader ask the paired `evalcontrol record-values` process
+to compare scalar leaves through `RecordFieldScope.EqualValue`. Rebuild the paired tools
+before using these readers. Each line gives a record type, a path and the two values.
+Only identical requests share a cached answer. Tree differences retain both the provider
+and winner values, even for a near match. Reordering providers can change the pair that
+needs comparing. See [placement history](../../docs/placement-reporting.md).
+
+### A required record check with no comparison
+
+The cell and contested-field checks count nonwinning versions, one copy of one record
+per losing plugin. New outputs give `CandidateVersions` from the sum of override depths
+minus one winner per contested record when the summary, trees and reads agree.
+The controller requires a single matching population, a positive total exactly covered by
+known version exclusions, and zero judged versions, compared fields, unreadable subjects
+and findings. A count of derived fields cannot fill a gap in the version count. An empty
+selection has its own proof that the named plugins and mod folders are absent.
+
+A proven exclusion gives `rejected(all-versions-excluded)`. The detector has no verdict.
+Review which plugins were selected and why the rules set them aside. For example, a winner
+may depend on the other plugin. The evaluation still requires both checks on every setup.
+Each missing result keeps its own reason, even when the desktop treats that check as optional.
+
+For a historical rejection, verification can link the ledger, receipt and output to show
+the recorded exclusions. Without a candidate total the report cannot say all versions were
+excluded. The saved status and original advice stay in the archive. Verification writes
+the supported explanation separately under `recordExclusions`.
+
 ## 4. Supplied media
 
 **Media — media item schema 2.** `media.json` is a list (or `{items: [...]}`) of

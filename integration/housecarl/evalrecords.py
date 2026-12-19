@@ -56,6 +56,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
 ROOT = SW.CHECKOUT
+from recordvalues import equal_value
 from runlog import Run, no_window  # noqa: E402
 
 SCOPE_FILE = ROOT / "data/record-field-scope.json"
@@ -177,19 +178,6 @@ def parse_delta(line: str, plugins: list[str]):
     return None
 
 
-_NUM = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
-
-
-def same_value(a, b) -> bool:
-    """recordrows' number rule: numbers at four decimals, -0 equal to 0; other text exactly."""
-    if a is None or b is None:
-        return a is b
-    na, nb = _NUM.findall(str(a)), _NUM.findall(str(b))
-    if na and nb and len(na) == len(nb) and _NUM.sub("#", str(a)) == _NUM.sub("#", str(b)):
-        return all(round(float(x), 4) == round(float(y), 4) or abs(float(x) - float(y)) < 1e-4 for x, y in zip(na, nb))
-    return str(a) == str(b)
-
-
 class FieldScope:
     """The fields the comparator does not compare, from the skill's record-field-scope.json."""
 
@@ -200,28 +188,9 @@ class FieldScope:
         self.merged = {k: set(v) for k, v in d["runtimeMerged"].items()}
         self.generated = {k: set(v) for k, v in d["generatedBookkeeping"].items() if k != "about"}
         self.merged_records = set(d["runtimeMergedRecords"])
-        self.masks = d.get("integerMasks", {})
-        self.enum_names = d.get("integerEnumNames", {})
         rf = d.get("recordFlags") or {}
         self.flags_field = rf.get("field")
         self.flags_views = set(rf.get("sameBitsAs") or [])
-        self.flag_bits = {k: int(v) for k, v in (rf.get("bits") or {}).items()}
-        self.storage_bits = sum(self.flag_bits[n] for n in rf.get("storageOnly") or [])
-
-    def record_flags(self, field, v):
-        """A record-flags value as an int: a number, or (on the base field) comma-separated known names; else None."""
-        s = str(v).strip() if v is not None else ""
-        if re.fullmatch(r"-?\d+", s):
-            return int(s) & 0xFFFFFFFF
-        if field != self.flags_field or not s:
-            return None  # the per-type view's names are not in the table
-        total = 0
-        for part in s.split(","):
-            part = part.strip()
-            if part not in self.flag_bits:
-                return None
-            total |= self.flag_bits[part]
-        return total
 
     def excluded(self, rtype: str, field: str) -> str | None:
         top = field.split(".")[0].split("[")[0]
@@ -239,24 +208,6 @@ class FieldScope:
         if top in CHILD_GROUPS:
             return "child records"
         return None
-
-    def masked_equal(self, rtype, field, a, b) -> bool:
-        if self.flags_field and (field == self.flags_field or field in self.flags_views):
-            x, y = self.record_flags(field, a), self.record_flags(field, b)
-            return x is not None and y is not None and (x & ~self.storage_bits) == (y & ~self.storage_bits)
-        mask = (self.masks.get(rtype) or {}).get(field)
-        if mask is None:
-            return False
-        names = (self.enum_names.get(rtype) or {}).get(field, {})
-
-        def num(v):
-            v = str(v).strip()
-            return names[v] if v in names else int(float(v))
-        try:
-            return (num(a) & mask) == (num(b) & mask)
-        except (ValueError, TypeError):
-            return False
-
 
 # Lists whose order the game reads or may read, each unassessed when reordered. By list name, on any record: a condition chain's
 # OR grouping, an actor's package stack, a response's spoken lines, a navmesh's tables that triangles and search name by position, a
@@ -364,11 +315,9 @@ def lost_edits(rtype, formid, plugin, authored_lines, vs_winner_lines, winner, p
         if w is None:
             continue  # the winner keeps this plugin's value
         own, prev = a[1], a[3]
-        if a[4] == "value" and same_value(own, prev):
+        if a[4] == "value" and equal_value(rtype, field, own, prev):
             continue
-        if w[4] == "value" and (same_value(w[1], w[3]) or scope.masked_equal(rtype, field, w[1], w[3])):
-            continue
-        if a[4] == "value" and scope.masked_equal(rtype, field, own, prev):
+        if w[4] == "value" and equal_value(rtype, field, w[1], w[3]):
             continue
         top = field.split(".")[0].split("[")[0]
         row = rows.setdefault(top, {"Kind": "LOST-EDIT", "A": plugin, "B": winner, "Field": top, "RecordType": rtype,
@@ -670,27 +619,36 @@ def master_deltas(session, plugin, trees, formids, plugins, masters):
 
 def owned_lines(comparisons, rtype, plugins, scope, blind=False):
     """Intersect changed paths, never top-level labels or printed list counts. A match beats an unknown."""
-    known = [lines for lines in comparisons.values() if lines is not None]
-    incomplete = blind or len(known) < len(comparisons)
-    if not known:
-        return [], incomplete
     common = None
-    for lines in known:
-        changed = set()
+    incomplete = blind
+    unread = {}
+    for lines in comparisons.values():
+        if lines is None:
+            incomplete = True
+            continue
+        changed = {}
         for line in lines:
             part = parse_delta(line, plugins)
             if part is None:
-                # A complete but unfamiliar line cannot establish either equality or ownership.
-                if lines is not known[-1]:
+                # Preserve a named unread leaf for coverage. Other leaves can still be settled.
+                named = re.match(r"^([A-Za-z0-9_.\[\]]+)(?:=|:| only in )", line)
+                if not named:
                     incomplete = True
-                continue
-            field, own, _, other, kind = part
-            if kind == "value" and (same_value(own, other) or scope.masked_equal(rtype, field, own, other)):
-                continue
-            changed.add(field)
-        common = changed if common is None else common & changed
-    kept = [line for line in known[-1] if (part := parse_delta(line, plugins)) is None or part[0] in common]
-    return kept, bool(incomplete and kept)
+                    break
+                field = named.group(1)
+                unread[field] = line
+            else:
+                field, own, _, other, kind = part
+                if kind == "value" and equal_value(rtype, field, own, other):
+                    continue
+            changed[field] = line
+        else:
+            common = {k: unread.get(k, v) for k, v in changed.items() if common is None or k in common}
+            if not common:
+                return [], False
+    if incomplete or common is None:
+        return [], incomplete
+    return list(common.values()), False
 
 
 def capture_arm(plan, arm, baseline, reader_cmd, env, out: Path, scope: FieldScope, log, deadline_s=None, counters=None,

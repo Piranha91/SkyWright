@@ -10,6 +10,45 @@ namespace SkyWright.Engine.Tests;
 [Trait("tier", "unit")]
 public sealed class LostEditRuleTests
 {
+    [Fact]
+    public void Direct_master_and_winner_pairs_keep_the_original_path_and_precision()
+    {
+        var scope = RecordFieldScope.Shipped;
+        string[] names = ["Base.esm", "A.esp", "B.esp"];
+        using var pairs = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "record-pairs.json")));
+        foreach (var row in pairs.RootElement.EnumerateArray())
+        {
+            string type = row[0].GetString()!, path = row[1].GetString()!;
+            string[] authored = [$"{path}={row[3]} (Base.esm {row[2]})"];
+            string[] winning = [$"{path}={row[3]} (B.esp {row[4]})"];
+            var master = new LostEditRule.MasterDelta(names[0], authored, true, names);
+            Assert.Equal(row[5].GetBoolean(), master.Changed(path, type, scope, null));
+            var result = LostEditRule.Judge(type, authored, winning, names, scope);
+            Assert.Equal(row[6].GetBoolean() ? new[] { path } : [], result.Lost.SelectMany(r => r.Paths));
+        }
+    }
+
+    [Fact]
+    public void Placement_paths_can_have_different_suppliers_and_only_a_readable_match_settles_a_carry()
+    {
+        const string pos = "Placement.Position", rot = "Placement.Rotation", type = "PlacedObject";
+        string[] names = ["Base.esm", "C.esp", "A.esp", "B.esp"];
+        string[] AgainstPose(string name, string x, string turn) =>
+            [$"{pos}=0.49,0,0 ({name} {x},0,0)", $"{rot}=0.0002,0,0 ({name} {turn},0,0)"];
+        var first = new LostEditRule.MasterDelta(names[0], AgainstPose(names[0], "0", "0"), true, names);
+        var next = new LostEditRule.MasterDelta(names[1], AgainstPose(names[1], "2", "0.00021"), true, names);
+        var unknown = new LostEditRule.MasterDelta(names[1], [], false, names);
+        var scope = RecordFieldScope.Shipped;
+        var winner = AgainstPose(names[3], "0.8", "1");
+        Assert.False(LostEditRule.Owns(pos, [unknown, first], type, scope));
+        Assert.Null(LostEditRule.Owns(rot, [unknown, first], type, scope));
+        Assert.False(LostEditRule.Owns(rot, [first, next], type, scope));
+        Assert.False(LostEditRule.Owns(pos, [first, next], type, scope));
+        Assert.Empty(LostEditRule.Judge(type, first.Lines, winner, names, scope, otherMasters: [next]).Lost);
+        Assert.Empty(LostEditRule.Judge(type, next.Lines, winner, names, scope).Lost);
+        Assert.Equal(new[] { rot }, Assert.Single(LostEditRule.Judge(type, first.Lines, winner, names, scope).Lost).Paths);
+    }
+
     static readonly string[] Um = { "Skyrim.esm", "Unofficial Skyrim Special Edition Patch.esp", "Ultimate Markarth.esp", "Ultimate Markarth Expanded.esp", "JKs Skyrim.esp" };
 
     [Fact]

@@ -1230,6 +1230,7 @@ internal static class Shell
         return c.State switch
         {
             "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
+            "rejected" when c.ExclusionReason is { } reason => (reason, true),
             "not-applicable" => ($"does not apply here: {c.Why}", false),
             "unsupported" => ($"cannot be checked yet: {c.Why}", false),
             "manual" => ($"a step done by hand: {c.Why}", false),

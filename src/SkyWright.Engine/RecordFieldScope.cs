@@ -179,6 +179,12 @@ public sealed class RecordFieldScope
         return p is not null && q is not null && (p.Value & mask) == (q.Value & mask);
     }
 
+    /// <summary>Compare the original pair at its full path. Proximity is not transitive.
+    /// The historical probe instrument can disable the two placement rules.</summary>
+    public bool EqualValue(string rtype, string path, string? a, string? b, bool angles = true, bool tolerances = true) =>
+        SameValue(a, b) || (angles && AngleEqual(path, a, b)) || (tolerances && Near(path, a, b))
+        || MaskedEqual(rtype, path, a, b);
+
     /// <summary>Two values of an angle field (the scope's anglesRadians) that are one rotation: the same text between their
     /// numbers, and each pair of numbers equal modulo a full turn at four decimals (a patch that writes -1.0614327 as
     /// 5.2217526 has not turned anything). False for any other field.</summary>

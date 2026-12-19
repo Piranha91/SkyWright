@@ -82,6 +82,8 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     internal bool UnsortedListed { get; init; }
     /// <summary>B21: it judged records but compared no field (<see cref="CheckCoverage"/>): it says "nothing compared", never "nothing found".</summary>
     internal bool ComparedNothing { get; init; }
+    /// <summary>Explanation of a rejected record check, bound by verify-bundle to its receipt and output.</summary>
+    internal string? ExclusionReason { get; init; }
     /// <summary>R32: why it compared nothing, from its own coverage counts (<see cref="CheckCoverage.NothingComparedReason(JsonElement)"/>).</summary>
     internal string? ComparedNothingWhy { get; init; }
     /// <summary>O4b-2: its search stopped before it had searched everywhere (the search for wrongly hidden objects, whose
@@ -628,6 +630,8 @@ internal sealed class BundleConflicts
             }
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, state == "ran" && manual && compared && !checkLines.ContainsKey(check) ? before : null)
                        { Lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? new List<string>() : new List<string>(), Execution = exec,
+                         ExclusionReason = state == "rejected" && v.TryGetProperty("recordExclusions", out var reasons)
+                             && reasons.TryGetProperty(name, out var reason) ? reason.GetProperty("detail").GetString() : null,
                          ComparedNothing = nothingWhy is not null, ComparedNothingWhy = nothingWhy,
                          Unfinished = state == "ran" && check == OcclusionRows.CheckId && occlusionPending,
                          Nowhere = state == "ran" && check == OcclusionRows.CheckId && occlusionNowhere });

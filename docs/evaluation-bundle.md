@@ -393,7 +393,8 @@ A normal exit is not enough. Every cause below is decided from evidence on disk:
 | `foreign-run` | the receipt's `planId` is not this plan's |
 | `population-mismatch` | the emit's `Population` is not the arm's, or its `State` is not one the plan selected |
 | `coverage-missing` | a conflict file declaring no `Coverage`: what was judged is unknown |
-| `extraction-failed` | the primary population was judged 0 while unjudgeable > 0, or every population was judged 0 — zero findings there is zero assessed subjects |
+| `all-versions-excluded` | The contested-fields or cell-attributes check read the whole population and set every candidate version aside. Review the reasons for this setup. |
+| `extraction-failed` | The primary population had no judged subjects and some unreadable subjects, all populations had none judged without a proven exclusion, or record coverage was inconsistent. Check the inputs and try again. |
 | `stale-inputs` | on re-validation, a consumed input is gone or no longer hashes to its recorded value, or cannot be verified at all (§6) |
 | `mixed-snapshot` | two accepted receipts of one arm consumed different content for one plugin |
 | `budget-exhausted` | the budget's deadline was reached before this check launched (`skipped-budget`), or while its child was still running (`stopped(deadline)`, §4.7 "The budget is a deadline") |

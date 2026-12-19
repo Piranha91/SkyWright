@@ -199,6 +199,18 @@ static class LostEditSelfTest
 
     public static readonly (string Name, Func<string?> Check)[] Cases =
     {
+        ("LE0 both lost-edit checks count candidates before excluding the winner’s masters", () =>
+        {
+            foreach (bool cells in new[] { false, true })
+            {
+                var fx = Moved("Patch.esp", "Base.esp");
+                if (cells) fx.Recs[0] = fx.Recs[0] with { Type = "Cell" };
+                var c = Run(fx, cells).Coverage.Single();
+                if (c.CandidateVersions != 2 || c.Judged != 0 || c.Compared != 0 || c.SetAside?.Values.Sum() != 2)
+                    return "excluded versions did not reconcile";
+            }
+            return null;
+        }),
         ("LE1 a winner made with the plugin whose change it overrides gives 0 rows, counted as made with it", () =>
             Expect(Run(Moved("Patch.esp", "Base.esp")), [], [(RecordClashRule.MadeWith, 1), (RecordClashRule.NotSelected, 1)])),
         ("LE2 made with, through another master: Hub.esp masters Patch.esp, which masters Base.esp, so 0 rows, counted as made with it", () =>

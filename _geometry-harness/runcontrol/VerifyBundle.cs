@@ -44,6 +44,7 @@ public static class VerifyBundle
         long ok = 0, identityCount = 0;
         var memo = new HashMemo();
         object? guarantee = null;
+        var recordExclusions = new PyDict();
         var receiptOutputs = new List<object?>();
         var unjudged = new List<(object? path, string kind)>();
         var notChecked = new List<object?>();
@@ -139,7 +140,14 @@ public static class VerifyBundle
             foreach (var (k, eRaw) in entries)
             {
                 var e = PyValue.Dict(eRaw);
-                if (!EvalStore.IsTerminalOk(e.Get("status"))) continue;
+                if (!EvalStore.IsTerminalOk(e.Get("status")))
+                {
+                    if (RecordExclusions.VerifiedReason(d, k, e, plan, manifest, memo) is { } reason)
+                        recordExclusions[k] = new PyDict { ["summary"] = reason.Summary, ["detail"] = reason.Detail };
+                    else if (e.Get("status") is RecordExclusions.Rejected)
+                        Defect("receipt-mismatch", $"receipts/{k}.json", "The receipt and its output do not establish that all versions were excluded.");
+                    continue;
+                }
                 if (PyJson.LoadEvalFile(At($"receipts/{k}.json")) is not PyDict rec)
                 {
                     Defect("receipt-missing", $"receipts/{k}.json",
@@ -296,6 +304,7 @@ public static class VerifyBundle
                 + "integrity and evaluation completion are two states and both are written here",
         };
         // only a bundle that has such rows says so: every other bundle's verify.json is as it was
+        if (complete && recordExclusions.Count > 0) verify["recordExclusions"] = recordExclusions;
         if (notChecked.Count > 0) PyValue.Dict(verify["bundle"])["notChecked"] = notChecked;
         PyJson.WriteEvalFile(PyValue.Truthy(outFile) ? outFile! : At("verify.json"), verify);
         if (!quiet)

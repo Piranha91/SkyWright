@@ -248,6 +248,18 @@ public static partial class SelfTest
             !Ev.Eq(Ev.G(gaps[2], "status"), "absent")) bad.Add("a missing record check must retain its arm and reason");
         if (!Ev.Eq(OverlayVerify.AiEvaluation(true, true, true, true, gaps.Count == 0)["complete"], false))
             bad.Add("an otherwise complete pair needs every required app result");
+        const string fields = "records.contested-fields";
+        entries[fields + "__candidate-02"] = new PyDict { ["status"] = "rejected(all-versions-excluded)" };
+        var reasons = new PyDict
+        {
+            [check + "__candidate-02"] = new PyDict { ["summary"] = "no total", ["detail"] = "170 recorded" },
+            [fields + "__candidate-02"] = new PyDict { ["summary"] = "all excluded", ["detail"] = "5,583 excluded" },
+        };
+        var two = OverlayVerify.RequiredAppGaps([check, fields], ["candidate-02"], entries, reasons);
+        if (two.Count != 2 || !Ev.Eq(Ev.G(two[0], "cause"), "170 recorded") || !Ev.Eq(Ev.G(two[1], "cause"), "5,583 excluded")
+            || !Ev.Eq(Ev.G(two[0], "status"), "rejected(extraction-failed)") || !Ev.Eq(Ev.G(two[1], "summary"), "all excluded")
+            || !Ev.Eq(OverlayVerify.AiEvaluation(true, true, true, true, two.Count == 0)["complete"], false))
+            bad.Add("both required gaps must survive a verified explanation");
         foreach (var (what, app, appEval, overlay, overlayEval, want) in rows)
         {
             var ai = OverlayVerify.AiEvaluation(app, appEval, overlay, overlayEval);

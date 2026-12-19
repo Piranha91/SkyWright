@@ -592,6 +592,133 @@ def case_49_a_tree_chain_holds_no_winner_value_for_an_unjudged_field():
     assert not direct, f"evalreport reads allListed directly, past the unjudged rule: {direct}"
 
 
+def case_53_engine_pairs_through_delta_fields_and_tree():
+    import evalrecords as er
+    fk = "000801:Skyrim.esm"
+    sc, ds = RR.load_scope(), er.FieldScope()
+    cases = json.loads((ROOT / "src/SkyWright.Engine.Tests/fixtures/record-pairs.json").read_bytes())
+    for typ, key, base, mine, winner, own, lost in cases:
+        names = [BASE, A, B]
+        delta = [f"{key}={mine} ({BASE} {base})"]
+        against = [f"{key}={mine} ({B} {winner})"]
+        lines, unsure = er.owned_lines({BASE: delta}, typ, names, ds)
+        expected = [key] if lost else []
+        assert not unsure and bool(lines) == own, (key, mine, lines)
+        rows = er.lost_edits(typ, fk, A, lines, against, B, names, ds)[0]
+        assert [k for r in rows for k in r["Necessary"][0]["Paths"]] == expected, (key, mine, rows)
+        for form in ("fields", "tree"):
+            with tempfile.TemporaryDirectory() as td:
+                pair = records_transcript(Path(td), list(zip(names, [{key: x} for x in (base, mine, winner)])), fk, typ, form)
+                ch = RR.read_chains(*pair, ORDER, sc)[fk]
+                top = key.split(".")[0]
+                vals = ch["values"][top]
+                assert RR.provider_fields(ch, top, 1)[key] == mine, (form, key, vals)
+                attr = RR.attribute(names, vals, 1)
+                assert (attr["own"], attr["origin"]) == (own, int(own)), (form, key, attr)
+                rows = RR.derive(*pair, {"plugins": ORDER}, sc)["Conflicts"]
+                assert [k for r in rows for k in r["Necessary"][0]["Paths"]] == expected, (form, key, mine, rows)
+
+
+def case_55_different_leaves_match_different_masters_and_the_winner():
+    import evalrecords as er
+    pos, rot = "Placement.Position", "Placement.Rotation"
+    fk, typ = "000801:Skyrim.esm", "PlacedObject"
+    sc, ds = RR.load_scope(), er.FieldScope()
+    names = [BASE, C, A, B]
+    for masters, expected in [([BASE, C], []), ([BASE], [rot]), ([C], [])]:
+        # Position is carried from BASE and kept by B. Rotation is carried only from C.
+        vals = [{pos: x + ",0,0", rot: y + ",0,0"} for x, y in
+                [("0", "0"), ("2", "0.00021"), ("0.49", "0.0002"), ("0.8", "1")]]
+        def lines(j):
+            return [f"{k}={vals[2][k]} ({names[j]} {vals[j][k]})" for k in (pos, rot)]
+        authored, unsure = er.owned_lines({m: lines(names.index(m)) for m in masters}, typ, names, ds)
+        assert not unsure
+        rows = er.lost_edits(typ, fk, A, authored, lines(3), B, names, ds)[0]
+        assert [p for row in rows for p in row["Necessary"][0]["Paths"]] == expected
+        for form in ("fields", "tree"):
+            with tempfile.TemporaryDirectory() as td:
+                pair = records_transcript(Path(td), list(zip(names, vals)), fk, typ, form)
+                headers = {BASE.lower(): [], C.lower(): [], A.lower(): masters, B.lower(): [BASE]}
+                ch = RR.read_chains(*pair, ORDER_C, sc)[fk]
+                att = RR.attribute(names, ch["values"]["Placement"], 2, headers)
+                assert att["own"] == (len(masters) == 1), (att, masters)
+                if len(masters) == 2:
+                    assert att["owner"] is None  # no single plugin supplied both
+                rows = RR.derive(*pair, {"plugins": ORDER_C}, sc, masters=headers)["Conflicts"]
+                assert [p for row in rows if row["A"] == A for p in row["Necessary"][0]["Paths"]] == expected
+
+
+def case_57_matching_a_nearby_value_is_not_transitive_and_unknown_is_not_an_edit():
+    import evalrecords as er
+    key, typ = "Placement.Position", "PlacedObject"
+    values = [RR.Field(typ, {key: f"{x},0,0"}) for x in (0, 0.4, 0.8)]
+    providers = [BASE, C, A]
+    assert RR.attribute(providers, values, 2)["origin"] is None
+    assert RR.attribute(providers, values, 0)["carriers"] == [1]
+    for j, expected in [(0, None), (1, False)]:
+        incomplete = [values[j], None, values[2]]
+        assert RR.own_change(providers, incomplete, 2, [BASE, C])[0] is expected
+        line = f"{key}=0.8,0,0 ({BASE} {values[j][key]})"
+        lines, unsure = er.owned_lines({BASE: [line], C: None}, typ, providers, er.FieldScope())
+        assert not lines and unsure == (expected is None)
+        for pair in ({C: ["~ unknown"], BASE: [line]}, {BASE: [line], C: ["~ unknown"]}):
+            assert er.owned_lines(pair, typ, providers, er.FieldScope()) == ([], expected is None)
+
+        odd = f"{key}: NOT COMPARED"
+        kept, unsure = er.owned_lines({C: [odd], BASE: [line]}, typ, providers, er.FieldScope())
+        assert not unsure and kept == ([odd] if expected is None else [])
+        rows, _, unread = er.lost_edits(typ, "000801:Skyrim.esm", A, kept, [], B, providers, er.FieldScope())
+        assert not rows and bool(unread) == (expected is None)
+
+
+def case_59_legacy_text_and_current_trees_keep_the_same_paths_in_both_orders():
+    pos, rot = "Placement.Position", "Placement.Rotation"
+    fk, typ = "000801:Skyrim.esm", "PlacedObject"
+    sc = RR.load_scope()
+    fields = [{pos: x + ",0,0", rot: y + ",0,0"} for x, y in
+              [("0", "0"), ("0.49", "0.0002"), ("0.51", "6.283185307")]]
+    masters = {BASE.lower(): [], A.lower(): [BASE], B.lower(): [BASE]}
+    with tempfile.TemporaryDirectory() as td:
+        old = write_transcript(Path(td)/"legacy", three(fk, *fields))
+        fresh = records_transcript(Path(td)/"current", list(zip([BASE, A, B], fields)), fk, typ, "tree")
+        for config, expected in [(ORDER, [(A, [rot])]), ([ORDER[0], ORDER[2], ORDER[1]], [])]:
+            # B owns the position but A keeps it, and B carries the rotation.
+            for pair in (old, fresh):
+                chains = RR.chains_for_setup(*pair, config, sc)
+                vals = chains[fk]["values"]["Placement"]
+                names = chains[fk]["providers"]
+                out = RR.rows_for_setup([], config, sc, chains=chains, masters=masters)
+                assert [(r["A"], r["Necessary"][0]["Paths"]) for r in out["Conflicts"]] == expected
+                for name in (A, B):
+                    i = names.index(name)
+                    assert RR.attribute(names, vals, i, masters)["owner"] == i
+
+
+def case_61_a_single_leaf_beside_a_list_is_compared_like_any_other():
+    """A field that holds single leaves beside a list (a model's file beside its alternate textures). ModA's file
+    differs from the base game's only as the game does not read it (letter case, a fifth decimal, minus zero) and
+    ModB changes the list: ModA made no change, so it loses none. A real change of the file is still ModA's."""
+    fk, typ, file_, data = "000801:Skyrim.esm", "Static", "Model.File", "Model.Data"
+    alt = {"Model.AlternateTextures[0].Name": "n", "Model.AlternateTextures[0].Index": "0",
+           "Model.AlternateTextures[0].NewTexture": "000900:Skyrim.esm"}
+    alt_b = {**alt, "Model.AlternateTextures[0].Index": "1"}
+    sc = RR.load_scope()
+    for key, base, mine, own in [(file_, "meshes\\foo.nif", "Meshes\\Foo.nif", False), (data, "0.5", "0.50001", False),
+                                 (data, "0", "-0", False), (file_, "meshes\\foo.nif", "meshes\\bar.nif", True),
+                                 (data, "0.5", "0.6", True)]:
+        chain = [(BASE, {key: base, **alt}), (A, {key: mine, **alt}), (B, {key: base, **alt_b})]
+        for form in ("fields", "tree"):
+            with tempfile.TemporaryDirectory() as td:
+                pair = records_transcript(Path(td), chain, fk, typ, form)
+                ch = RR.read_chains(*pair, ORDER, sc)[fk]
+                vals = ch["values"]["Model"]
+                assert RR.own_change([BASE, A, B], vals, 1)[0] is own, (form, key, mine, vals)
+                assert RR.same(vals[0], vals[1]) is not own, (form, key, mine, vals)
+                assert not RR.same(vals[2], vals[1]), (form, key, mine, vals)   # the winner's list differs
+                rows = conflicts(RR.derive(*pair, {"plugins": ORDER}, sc))
+                assert [(r["A"], r["Field"]) for r in rows] == ([(A, "Model")] if own else []), (form, key, mine, rows)
+
+
 def main():
     for name, fn in sorted(((k, v) for k, v in globals().items() if k.startswith("case_")),
                            key=lambda kv: int(kv[0].split("_")[1])):

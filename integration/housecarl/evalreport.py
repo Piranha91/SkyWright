@@ -852,7 +852,7 @@ def record_gap_detail(gap):
     """Short reason for each missing scan result. Keep the controller's full reason in the evidence index."""
     if gap.get("source") != "required-app-check":
         return ""
-    reason = gap.get("cause") or gap.get("status")
+    reason = gap.get("summary") or gap.get("cause") or gap.get("status")
     if "zero assessed subjects" in reason:
         return "the check assessed no records"
     return reason.rstrip(".")
@@ -1216,9 +1216,16 @@ class Bundle:
             evaluation["complete"] = v.get("complete")
             evaluation["claim"] = v.get("claim")
             # Required by this evaluation only. Desktop dispositions omit these optional failures.
-            seen = {(r["checkId"], r["armId"], r.get("part")) for r in evaluation["missing"]}
+            def key(r):
+                return r["checkId"], r["armId"], r.get("part")
+            seen = {key(r): i for i, r in enumerate(evaluation["missing"])}
             for gap in v.get("missing") or []:
-                if gap.get("source") == "required-app-check" and (gap["checkId"], gap["armId"], gap.get("part")) not in seen:
+                if gap.get("source") != "required-app-check":
+                    continue
+                if key(gap) in seen:
+                    evaluation["missing"][seen[key(gap)]] = gap
+                else:
+                    seen[key(gap)] = len(evaluation["missing"])
                     evaluation["missing"].append(gap)
 
     def emit(self, path: str):
@@ -2875,11 +2882,13 @@ def build_prediction(ctx: dict) -> dict:
         """The plugin whose own change provider w_'s value is, walking back through the versions it only carries; None
         where w_'s value is its own change."""
         k_ = recordrows.attribute(provs_, vals_, w_, masters)["owner"]
-        return provs_[k_] if k_ != w_ else None
+        return provs_[k_] if k_ is not None and k_ != w_ else None
 
     def owner_of(provs_, vals_, k_):
         """Follow matching masters to the owner. Independent plugins can own equal values."""
-        o_ = recordrows.attribute(provs_, vals_, k_, masters)["owner"]
+        o_ = recordrows.attribute(provs_, vals_, k_, masters)["owner"] if k_ is not None else None
+        if o_ is None:
+            return None, None
         return o_, ((words.get("baseGameOwner") or "the base game") if o_ == 0 and is_base_game(provs_[0], words)
                     else provs_[o_])
 
@@ -2973,7 +2982,7 @@ def build_prediction(ctx: dict) -> dict:
         low_ = [str(x).lower() for x in provs_]
         if str(a).lower() not in low_ or str(b).lower() not in low_:
             return None
-        return vals_[low_.index(str(a).lower())] == vals_[low_.index(str(b).lower())]
+        return recordrows.same(vals_[low_.index(str(a).lower())], vals_[low_.index(str(b).lower())])
 
     def same_in_chain(arm_id, rk):
         """The losing plugin's value of the row's field reads equal to the winner's in the record import's own chain
@@ -3039,7 +3048,13 @@ def build_prediction(ctx: dict) -> dict:
         three = [v.get("overridden"), v.get("lost"), v.get("winner")]
         if not all(value_recorded(x) for x in three) or str(plugin).lower() not in (str(rk[2]).lower(), str(rk[3]).lower()):
             return None
-        return [before or "", rk[2], rk[3]], [path_folded(x) for x in three], None
+        values = [path_folded(x) for x in three]
+        leaves = [value_leaves(x, field) for x in values] if field else []
+        if leaves and all(leaves):
+            values = [recordrows.Field(row_.get("recordType"), x) for x in leaves]
+        elif field and all(isinstance(x, str) for x in values):
+            values = [recordrows.Field(row_.get("recordType"), {field: x}) for x in values]
+        return [before or "", rk[2], rk[3]], values, None
 
     def own_edit(arm_id, rk, plugin):
         """Whether `plugin`'s value of the row's field is a change of its own in that setup: {changed, inherits (the
@@ -3053,17 +3068,19 @@ def build_prediction(ctx: dict) -> dict:
         i = [str(x).lower() for x in provs].index(str(plugin).lower())
         ms = recordrows.supplying_masters(masters, plugin)
         changed, j = recordrows.own_change(provs, vals, i, ms)
+        if changed is None:
+            return None
         kept = (recordrows.list_change_kept(items[j], items[i], items[-1],
                     [items[k] for k in recordrows.supplier_indices(provs, i, ms) if k != j])
                 if items and j is not None and len(items) == len(provs) else None)
         # A base-game fix is carried only along a matching master chain.
         origin = recordrows.attribute(provs, vals, i, masters)["origin"]
-        base_k = origin if 0 < origin < i and is_base_game(provs[origin], words) else None
+        base_k = origin if origin is not None and 0 < origin < i and is_base_game(provs[origin], words) else None
         return {"changed": changed, "inherits": provs[j] if j is not None else None,
                 "restoresBase": provs[base_k] if base_k is not None else None, "restoresBaseFix": bool(base_k),
                 "before": provs[i - 1] if i > 0 else None,
-                "beforeWins": i > 0 and vals[-1] == vals[i - 1], "listKept": bool(kept),
-                "lostIsOriginal": vals[i] == vals[0]}
+                "beforeWins": i > 0 and recordrows.same(vals[-1], vals[i - 1]), "listKept": bool(kept),
+                "lostIsOriginal": recordrows.same(vals[i], vals[0])}
 
     def puts_back(arm_id, rk):
         """A winner can undo its nearer master's edit by carrying an older master's value."""
@@ -3081,7 +3098,7 @@ def build_prediction(ctx: dict) -> dict:
         ib, ia = low.index(b.lower()), low.index(a.lower())
         jb = recordrows.inherited_index(provs, ib, ms_b)
         changed_a, ja = recordrows.own_change(provs, vals, ia, recordrows.supplying_masters(masters, a))
-        return bool(changed_a and jb == ia and ja is not None and vals[ib] == vals[ja] and vals[ib] != vals[ia])
+        return bool(changed_a and jb == ia and ja is not None and recordrows.same(vals[ib], vals[ja]) and not recordrows.same(vals[ib], vals[ia]))
 
     # A rebuilt record supersedes the loser's small fix (Pilgrim final review B1): the losing value describes a record
     # or a spot that no longer exists in that form, so forwarding it would undo the winner's rebuild. Decided from the
@@ -3398,7 +3415,7 @@ def build_prediction(ctx: dict) -> dict:
             vals_ = (ch.get("values") or {}).get(t_)
             if t_ == field_ or not vals_:
                 continue
-            if vals_[ib] != vals_[ia] and (ja is None or vals_[ib] != vals_[ja]):
+            if not recordrows.same(vals_[ib], vals_[ia]) and (ja is None or not recordrows.same(vals_[ib], vals_[ja])):
                 out_.append(t_)
         return out_
 
@@ -3461,8 +3478,8 @@ def build_prediction(ctx: dict) -> dict:
         spec = sup_kinds.get(ch.get("type")) or {}
         kinds = [k_ for k_ in spec.get("fields") or [] if k_ in (ch.get("values") or {})]
         if spec and field_ not in (spec.get("fields") or []):
-            moved = [k_ for k_ in kinds if ch["values"][k_][ib] != ch["values"][k_][j]]
-            kept = all(ch["values"][k_][ia] == ch["values"][k_][j] for k_ in kinds)
+            moved = [k_ for k_ in kinds if not recordrows.same(ch["values"][k_][ib], ch["values"][k_][j])]
+            kept = all(recordrows.same(ch["values"][k_][ia], ch["values"][k_][j]) for k_ in kinds)
             if moved and kept:
                 changes = []
                 for k_ in moved + [x for x in spec.get("alsoSay") or [] if x in (ch.get("values") or {})]:
@@ -3940,7 +3957,7 @@ def build_prediction(ctx: dict) -> dict:
                     low_ = [str(x).lower() for x in provs_]
                     rest_ = [k_ for k_ in range(len(low_)) if low_[k_] != others[0].lower()]
                     i_ = low_.index(rk[2].lower())
-                    if rest_ and rest_[-1] > i_ and vals_[rest_[-1]] != vals_[i_]:
+                    if rest_ and rest_[-1] > i_ and not recordrows.same(vals_[rest_[-1]], vals_[i_]):
                         miss_ = sorted((x for x in all_orders.get(p_arm) or [] if x.lower() not in
                                         {str(y).lower() for y in all_orders.get(arm_m) or []} and x.lower() != others[0].lower()),
                                        key=str.lower)
@@ -4300,7 +4317,7 @@ def build_prediction(ctx: dict) -> dict:
                 ia4_, ib4_ = low4_.index(rk[2].lower()), low4_.index(rk[3].lower())
                 f4_ = str(hit["row"].get("field") or "")
                 la_, lb_ = (recordrows.provider_fields(ch4_, f4_, k_) for k_ in (ia4_, ib4_))
-                diff4_ = sorted(k_ for k_ in set(la_) | set(lb_) if la_.get(k_) != lb_.get(k_))
+                diff4_ = sorted(k_ for k_ in set(la_) | set(lb_) if not recordrows.equal_value(ch4_.get("type"), k_, la_.get(k_), lb_.get(k_)))
                 g.setdefault("_leafDiff", {}).setdefault(f4_, []).append(
                     (tuple(diff4_), la_.get(diff4_[0]) if len(diff4_) == 1 else None,
                      lb_.get(diff4_[0]) if len(diff4_) == 1 else None))
@@ -4320,7 +4337,7 @@ def build_prediction(ctx: dict) -> dict:
                     # carry it, whether by a master or by the same bytes
                     if owner_of(provs3, vals3, i3)[0] == i3:
                         for j3 in range(i3 + 1, w3):
-                            if vals3[j3] == vals3[i3] and not is_base_game(provs3[j3], words):
+                            if recordrows.same(vals3[j3], vals3[i3]) and not is_base_game(provs3[j3], words):
                                 g.setdefault("_sameBy", collections.Counter())[provs3[j3]] += 1
                     # (sixth review, BPT r6 S3, Missives) the winner's value is an earlier, not base-game plugin's
                     # own change it only carries: that plugin is named as the value's own
@@ -4331,8 +4348,8 @@ def build_prediction(ctx: dict) -> dict:
                         # (round 3, Winterhold 17) its example is a record of its own rows
                         g.setdefault("_winnerCarriesEx", {}).setdefault(
                             (rk[3], org_), (str(rk[4]), field_word(hit["row"].get("field"))))
-                    if (vals3[w3] == vals3[0] and not recordrows.own_change(
-                            provs3, vals3, w3, recordrows.supplying_masters(masters, low3[w3]))[0]):
+                    if (recordrows.same(vals3[w3], vals3[0]) and recordrows.own_change(
+                            provs3, vals3, w3, recordrows.supplying_masters(masters, low3[w3]))[0] is False):
                         g.setdefault("_winnerBase", collections.Counter())[field_word(hit["row"].get("field"))] += 1
                         # (fifth review, Winterhold R2-3) the sentence names a record of its own field as its example
                         g.setdefault("_winnerBaseEx", {}).setdefault(field_word(hit["row"].get("field")), str(rk[4]))
@@ -4354,11 +4371,11 @@ def build_prediction(ctx: dict) -> dict:
                         i_ = low_.index(rk[2].lower())
                         # (seventh review round 2) the one owner of the value
                         k_ = recordrows.attribute(provs_, vals_, i_, masters)["owner"]
-                        if k_ != i_ and k_ > 0:
+                        if k_ is not None and k_ != i_ and k_ > 0:
                             g["_carriedFrom"] = (named(rk[4], rk[5]), hit["row"].get("field"),
                                                  shown_value((hit["row"].get("values") or {}).get("lost")),
                                                  provs_[k_], [p_ for j_, p_ in enumerate(provs_[k_ + 1:i_ + 1], k_ + 1)
-                                                              if vals_[j_] == vals_[i_]])
+                                                              if recordrows.same(vals_[j_], vals_[i_])])
         if rk[1] == "LOST-EDIT" and rk[4]:
             # examples: a field skill data prefers (a placed object's position) before any other (Snazzy review 3:
             # a worldspace texture path is no example a modder can act on)
@@ -5406,9 +5423,9 @@ def build_prediction(ctx: dict) -> dict:
             read_ += 1
             b_, d_ = low_.index(str(base_).lower()), low_.index(str(mod_).lower())
             for k_ in range(b_ + 1, d_):
-                if vals_[k_] == vals_[b_] and not is_base_game(provs_[k_], words):
+                if recordrows.same(vals_[k_], vals_[b_]) and not is_base_game(provs_[k_], words):
                     per_[provs_[k_]] = per_.get(provs_[k_], 0) + 1
-                elif vals_[k_] == vals_[b_]:
+                elif recordrows.same(vals_[k_], vals_[b_]):
                     base_c_.add(str(provs_[k_]).lower())
         if not read_:
             return collections.OrderedDict((c_, len(rks_)) for c_ in fallback), len(rks_)
@@ -5618,7 +5635,7 @@ def build_prediction(ctx: dict) -> dict:
                 low_ = [str(x).lower() for x in (ch_ or {}).get("providers") or []]
                 if ch_ and str(base_).lower() in low_ and recordrows.chain_holds(ch_, f_):
                     vs_ = (ch_.get("values") or {}).get(f_) or [()] * len(low_)
-                    kept_ += int(vs_[low_.index(str(base_).lower())] == vs_[-1])  # the chain's read-same values
+                    kept_ += int(recordrows.same(vs_[low_.index(str(base_).lower())], vs_[-1]))  # the chain's read-same values
                     # (seventh review, Clockwork S1) a winning value that is neither the base plugin's nor the mod's but
                     # a later change replacing it: who first made it (the earliest provider after the base plugin
                     # holding it as its own change, by the attribution read; decision 1 at Gate A)
@@ -5630,11 +5647,11 @@ def build_prediction(ctx: dict) -> dict:
                     if not held_last_ and any(recordrows.provider_fields(ch_, f_, j_) for j_ in range(len(low_) - 1)):
                         # (eighth review, Missives 30) whose version holds none: the winning one, a patch or not
                         none_[str(ch_["providers"][-1])] += 1
-                    elif (vs_[-1] != vs_[b_] and (str(mod_).lower() not in low_
-                                                  or vs_[-1] != vs_[low_.index(str(mod_).lower())])):
+                    elif (not recordrows.same(vs_[-1], vs_[b_]) and (str(mod_).lower() not in low_
+                                                  or not recordrows.same(vs_[-1], vs_[low_.index(str(mod_).lower())]))):
                         # the value's one owner (round 2), where it comes after the base plugin
                         o_ = owner_of(ch_["providers"], vs_, len(low_) - 1)
-                        if o_[0] > b_:
+                        if o_[0] is not None and o_[0] > b_:
                             later_[o_[1]] = later_.get(o_[1], 0) + 1
             if not any((chains_of(rk_[0], patched_arm) or {}).get(str(rk_[4])) for rk_ in (d_.get("rows") or {}).values()):
                 kept_ = None
@@ -5763,7 +5780,7 @@ def build_prediction(ctx: dict) -> dict:
         low_ = [str(x).lower() for x in ch_["providers"]]
         vals_ = ch_["values"][e["field"]]
         return (str(e["A"]).lower() in low_ and low_[-1] in {str(x).lower() for x in patch_names}
-                and low_[-1] != str(e["A"]).lower() and vals_[low_.index(str(e["A"]).lower())] == vals_[-1])
+                and low_[-1] != str(e["A"]).lower() and recordrows.same(vals_[low_.index(str(e["A"]).lower())], vals_[-1]))
     sup_back_ = collections.OrderedDict()      # winner -> the superseded rows a patch puts back
 
     def u_range(xs):
@@ -6725,7 +6742,7 @@ def build_prediction(ctx: dict) -> dict:
                 return False
             low_ = [str(x).lower() for x in got_[0]]
             i_ = low_.index(str(rk[2]).lower())
-            return owner_of(got_[0], got_[1], i_)[0] != i_
+            return owner_of(got_[0], got_[1], i_)[0] not in (None, i_)
         patch_carried = sorted([str(rk[0]), str(rk[4]), str(h_["row"].get("field")), str(rk[2]), str(rk[3])]
                                for rk, h_ in patched_rows.items()
                                if rk[1] == "LOST-EDIT" and str(rk[3]).lower() in {str(x).lower() for x in patch_names}
@@ -6873,7 +6890,7 @@ def build_prediction(ctx: dict) -> dict:
                 ch_ = (chains_of(c_, a_) or {}).get(str(fk))
                 if ch_ and str(ch_["providers"][-1]).lower() in patch_lower and len(ch_["providers"]) > 1:
                     v_ = (ch_.get("values") or {}).get("Placement")
-                    if v_ and v_[-1] != v_[-2]:
+                    if v_ and not recordrows.same(v_[-1], v_[-2]):
                         return True
             return False
 
@@ -7352,7 +7369,7 @@ def build_prediction(ctx: dict) -> dict:
             # The patch can restore those bytes without establishing who originally authored them.
             if j_ is None and i_ == 1 and not provs_[0]:
                 j_ = 0
-            if j_ is not None and vals_[w_] == vals_[j_]:
+            if j_ is not None and recordrows.same(vals_[w_], vals_[j_]):
                 return "putBack", None
             return "replaced", owner_of(provs_, vals_, w_)[1]
 
@@ -8515,8 +8532,8 @@ def build_prediction(ctx: dict) -> dict:
             vals_ = (ch_ or {}).get("values", {}).get(sp_.get("field") or "Placement")
             if not vals_:
                 continue
-            k_ = next(i_ for i_ in range(len(vals_)) if vals_[i_] == vals_[-1])
-            if 0 < k_ < len(vals_) - 1:
+            k_ = recordrows.attribute(ch_["providers"], vals_, len(vals_) - 1, masters)["owner"]
+            if k_ is not None and 0 < k_ < len(vals_) - 1:
                 origins_[(ch_["providers"][k_], ch_["providers"][-1])] += 1
         c_ = f_.get("counts") or {}
         ex_ = str(rows_[0].get("summary") or "")

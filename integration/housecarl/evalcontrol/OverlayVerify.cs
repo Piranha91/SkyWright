@@ -93,7 +93,8 @@ public static class OverlayVerify
         b["structurallyValid"] = PyValue.Truthy(b.Get("structurallyValid")) && defects.Count == 0;
         b["complete"] = complete;
         var overlayEval = Ev.OrEmpty(verify.Get("evaluation"));
-        var appEval = Ev.OrEmpty(Ev.OrEmpty(PyJson.LoadEvalFile(appVerifyFile)).Get("evaluation"));
+        var verifiedApp = Ev.OrEmpty(PyJson.LoadEvalFile(appVerifyFile));
+        var appEval = Ev.OrEmpty(verifiedApp.Get("evaluation"));
         // A desktop-optional check can be required by this evaluation. Use only the bound bundle,
         // including on a different machine where the original run's records index is unavailable.
         var recordGaps = new List<object?>();
@@ -114,7 +115,7 @@ public static class OverlayVerify
             {
                 var ledger = Ev.OrEmpty(PyJson.LoadEvalFile(PyPath.Join(app, "ledger.json")));
                 recordGaps = RequiredAppGaps(required, Ev.Items(plan.Get("arms")).Select(a => Ev.Str(Ev.G(a, "armId"))),
-                                             Ev.OrEmpty(ledger.Get("entries")));
+                                             Ev.OrEmpty(ledger.Get("entries")), verifiedApp.Get("recordExclusions") as PyDict);
             }
         }
         var ai = AiEvaluation(appComplete, appEvaluation, complete, overlayEval.Get("complete"), recordGaps.Count == 0);
@@ -142,7 +143,7 @@ public static class OverlayVerify
 
     /// <summary>Required scan results missing from the AI evaluation, even if optional on the desktop.
     /// The app bundle verifier already checked the ledger's binding to its receipts.</summary>
-    internal static List<object?> RequiredAppGaps(IEnumerable<string> required, IEnumerable<string> arms, PyDict entries)
+    internal static List<object?> RequiredAppGaps(IEnumerable<string> required, IEnumerable<string> arms, PyDict entries, PyDict? exclusions = null)
     {
         var gaps = new List<object?>();
         foreach (string arm in arms)
@@ -161,11 +162,17 @@ public static class OverlayVerify
             }
             AddReason(entry);
             foreach (var rejection in Ev.Items(validation.Get("rejections"))) AddReason(Ev.OrEmpty(rejection));
-            gaps.Add(new PyDict {
+            var gap = new PyDict {
                 ["checkId"] = cid, ["armId"] = arm, ["part"] = null, ["family"] = cid.Split('.')[0],
                 ["status"] = status, ["cause"] = reasons.Count > 0 ? string.Join(". ", reasons) : $"No accepted result ({status}).",
                 ["required"] = true, ["source"] = "required-app-check",
-            });
+            };
+            if (exclusions?.Get($"{cid}__{arm}") is PyDict explanation)
+            {
+                gap["cause"] = explanation["detail"];
+                gap["summary"] = explanation["summary"];
+            }
+            gaps.Add(gap);
         }
         return gaps;
     }

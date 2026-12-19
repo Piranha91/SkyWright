@@ -145,6 +145,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the configuration fingerprint have one owner, runcontrol, that the Python tools ask?](#tool-_geometry-harness-tests-test_fingerprint_owner.py) — `_geometry-harness/tests/test_fingerprint_owner.py`
 - [Does the driver of the stages after the bundle reuse a stage only when nothing changed, continue a run folder the built-in controller carried through the bundle, and refuse one it did not?](#tool-integration-housecarl-tests-test_evalpipeline.py) — `integration/housecarl/tests/test_evalpipeline.py`
 - [Does the edit-kind classifier give one edit per record per kind, absorb the disable idiom and drop bookkeeping?](#tool-_geometry-harness-tests-test_editkinds.py) — `_geometry-harness/tests/test_editkinds.py`
+- [Does the engine treat these two recorded values as equal at this field path?](#tool-recordvalues) — `recordvalues`
 - [Does the equivalence comparator reject its deliberately unequal fixture outputs?](#tool-renderequiv.selftest) — `renderequiv.selftest`
 - [Does the evaluation controller match the oracle through its real workflow?](#tool-_geometry-harness-tests-test_evalrun.py) — `_geometry-harness/tests/test_evalrun.py`
 - [Does the evaluation use each accepted record scan once and explain missing or refused evidence?](#tool-integration-housecarl-tests-test_record_checks_from_app.py) — `integration/housecarl/tests/test_record_checks_from_app.py`
@@ -6011,6 +6012,21 @@ Inputs: A record import's request and response transcripts and the setup's plugi
 Outputs: A conflict-file emit of LOST-EDIT rows with coverage, citing the transcripts by sha256.
 
 Source: [integration/housecarl/recordrows.py](../integration/housecarl/recordrows.py) — `recordrows - record-lane rows derived from a record import's own MCP transcripts.`
+
+
+<a id="tool-recordvalues"></a>
+
+### recordvalues
+
+**Does the engine treat these two recorded values as equal at this field path?**
+
+Compare a scalar leaf with a supplying master or the winner in an older capture.
+
+Inputs: Record type, field path and both original values.
+
+Outputs: One boolean per pair.
+
+Source: [integration/housecarl/recordvalues.py](../integration/housecarl/recordvalues.py) — `Ask the paired engine about explicit leaf pairs.`
 
 
 <a id="tool-reel-plan"></a>

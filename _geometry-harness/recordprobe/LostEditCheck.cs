@@ -15,12 +15,12 @@ using SkyWright.Engine;
 /// (previous_provider), with no between-mods clause.</para></summary>
 static class LostEditCheck
 {
-    public const string FieldsId = "records.contested-fields";
-    public const string CellsId = "records.cell-attributes";
+    public const string FieldsId = LostEditRule.FieldsCheck;
+    public const string CellsId = LostEditRule.CellsCheck;
     public const string Kind = "LOST-EDIT";
     public const string NoDepth = "a record houseCARL gave no override depth";
     public const string NoTree = "a contested record whose tree houseCARL did not return";
-    public const string PartialCopy = "a partial-form copy with no fields to compare";
+    public const string PartialCopy = LostEditRule.PartialCopy;
     public const string NoCompare = "a version houseCARL could not compare";
     const int Batch = 400;
 
@@ -123,8 +123,7 @@ static class LostEditCheck
         var unjudged = new Dictionary<string, long>(StringComparer.Ordinal);
         void Add(Dictionary<string, long> d, string why, long n = 1) => d[why] = d.GetValueOrDefault(why) + n;
         string population = registration ? RegistrationCheck.Population
-                           : cells ? "versions of contested cells that do not win (one plugin's copy of one cell)"
-                                  : "versions of contested records other than cells that do not win (one plugin's copy of one record)";
+                           : cells ? LostEditRule.CellsPopulation : LostEditRule.FieldsPopulation;
 
         var selected = order.Where(p => p.Selected).Select(p => p.Name).ToList();
         if (selected.Count == 0)
@@ -136,6 +135,8 @@ static class LostEditCheck
 
         // the selection: every record a selected plugin touches; contested ones (override depth above one) are read
         List<string> contested;
+        var depths = new Dictionary<string, (int Depth, string Type)>(StringComparer.OrdinalIgnoreCase);
+        bool accounted = !ctx.Instrument && !registration;
         Dictionary<string, JsonElement> trees;
         {
             var summary = Ask(ctx, new() { ["plugins"] = new Dictionary<string, object?> { ["names"] = selected }, ["project"] = new Dictionary<string, object?> { ["form"] = "summary" } }, "the selection's records");
@@ -148,11 +149,16 @@ static class LostEditCheck
             contested = new List<string>();
             foreach (var m in matches)
             {
+                if (S(m, "type") is null or "" or "?") accounted = false;
                 bool isCell = S(m, "type") == "Cell";
                 if (isCell != cells) continue;
                 if (registration && !scope.Registration(S(m, "type") ?? "")) continue;   // the other two checks read these and set them aside
                 if (!m.TryGetProperty("override_depth", out var d) || d.ValueKind != JsonValueKind.Number) { Add(unjudged, NoDepth); continue; }
-                if (d.GetInt32() > 1 && S(m, "formid") is { } f) contested.Add(f);
+                if (!d.TryGetInt32(out int depth) || depth < 1 || S(m, "formid") is not { Length: > 0 } f)
+                { Add(unjudged, NoDepth); continue; }
+                if (depth <= 1) continue;
+                if (!depths.TryAdd(f, (depth, S(m, "type") ?? ""))) accounted = false;
+                contested.Add(f);
             }
 
             // who touches each contested record, who wins, and what each version differs from the winner by
@@ -169,6 +175,13 @@ static class LostEditCheck
             if (winner is null) { Add(unjudged, NoTree); continue; }
             winner = RecordDelta.Spelling(winner, names) ?? winner;
             bool Partial(JsonElement n) => n.TryGetProperty("is_partial", out var p) && p.ValueKind == JsonValueKind.True;
+            // Only attest to the population when the tree accounts for the full summary depth.
+            if (nodes.Count != depths[fid].Depth || touchers.Count != nodes.Count || type != depths[fid].Type
+                || nodes.Count(n => n.TryGetProperty("is_winner", out var w) && w.ValueKind == JsonValueKind.True) != 1
+                || touchers.Distinct(StringComparer.OrdinalIgnoreCase).Count() != touchers.Count
+                || !touchers.All(byName.ContainsKey)
+                || !touchers.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(nodes.Select(n => S(n, "plugin") ?? "")))
+                accounted = false;
             var fullProviders = nodes.Where(n => !Partial(n) && S(n, "plugin") is not null).ToList();
             var fullNames = fullProviders.Select(n => S(n, "plugin")!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             // the providers by the parent rule's own predicate (MadeFrom.FullCopies; the final review's SF5): no partial copy
@@ -333,7 +346,11 @@ static class LostEditCheck
         var line = new CoverageLine(population, judged, unjudged, setAside,
             $"rows {rows.Count}; fields compared {fields}; " + (ctx.Instrument
                 ? "INSTRUMENT: the earlier Python capture's rule (selected plugins as losers, against the plugin beneath, no between-mods clause), never a scan"
-                : "a version is judged when its plugin or the winner is in the selection, against what its plugin was made with")) { Compared = fields };
+                : LostEditRule.CoverageNote))
+        {
+            Compared = fields,
+            CandidateVersions = accounted && unjudged.Count == 0 ? depths.Values.Sum(record => (long)record.Depth - 1) : null,
+        };
         return new CheckResult(rows, new[] { line }, detail);
     }
 

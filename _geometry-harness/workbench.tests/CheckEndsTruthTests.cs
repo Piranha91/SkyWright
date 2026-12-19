@@ -11,6 +11,21 @@ public sealed class CheckEndsTruthTests
 {
     const string T = "Overlapping objects";
 
+    [Fact]
+    public void ExcludedVersionsStayRejectedWithoutRetryAdvice()
+    {
+        const string reason = "rejected(all-versions-excluded)";
+        var end = CheckEnds.For(reason, "Cell attributes", side: CheckEnds.With);
+        Assert.Equal("no fields compared", end.Word);
+        Assert.Contains("All candidate versions were excluded", end.Sentence);
+        Assert.DoesNotContain("again", end.Sentence);
+        var check = new CheckStatus("records.cell-attributes", "rejected", null, null) { Execution = reason };
+        Assert.DoesNotContain("nothing found", Shell.CheckStateWords(check).Words);
+        const string old = "No fields compared. The check recorded 170 versions set aside by its rules.";
+        Assert.Equal(old, Shell.CheckStateWords(check with { Execution = "rejected(extraction-failed)", ExclusionReason = old }).Words);
+        Assert.DoesNotContain("excluded", Shell.CheckStateWords(check with { Execution = "rejected(extraction-failed)" }).Words);
+    }
+
     /// <summary>Must-fix 1. runcontrol writes rejected(extraction-failed) when a check judged nothing it read (Validator.cs
     /// NothingAssessed and NoneJudgedSomeNot: "judged 0 with N unjudgeable"): it is not a damaged mod file. What it could not
     /// judge is named in the words Details uses for the same population.</summary>

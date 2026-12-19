@@ -39,6 +39,22 @@ public sealed class PlacementReportingTests
         foreach (var input in File.ReadLines(Path.Combine(folder, "examples.txt")))
         {
             var (name, dir) = (input.Split('|')[0], input.Split('|')[1]);
+            if (name is "mark" or "fresh")
+            {
+                var arm = BundleConflicts.Open(dir, "candidate-02", Path.Combine(folder, name + "-candidate-verify.json"), RunEngine.OfBuiltIn(R3Bundle.Runcontrol));
+                foreach (var id in new[] { LostEditRule.CellsCheck, LostEditRule.FieldsCheck })
+                {
+                    var c = Assert.Single(arm.Checks, c => c.CheckId == id);
+                    Assert.Equal("rejected", c.State);
+                    Assert.Null(c.Rows);
+                    var (words, actOn) = Shell.CheckStateWords(c);
+                    Assert.True(actOn);
+                    Assert.Contains("No fields compared", words);
+                    Assert.Contains(id == LostEditRule.CellsCheck ? "170" : "4,875", words);
+                    Assert.Contains(name == "mark" ? "no candidate total" : "All candidate versions", words);
+                    Assert.DoesNotContain("re-run", words);
+                }
+            }
             var b = BundleConflicts.Open(dir, "baseline", Path.Combine(folder, name + "-verify.json"), RunEngine.OfBuiltIn(R3Bundle.Runcontrol));
             foreach (var mode in Enum.GetValues<ReportMode>())
             {
@@ -46,6 +62,8 @@ public sealed class PlacementReportingTests
                 if (name == "inn" && mode == ReportMode.Everything)
                 {
                     Assert.Equal(6, view.Rows.Count);
+                    var pair = Assert.Single(view.Rows, r => r.RefKey == "000820:Skyrim.esm" && r.OtherKey == "000830:Inn.esp");
+                    Assert.Equal(2, pair.History.Count);
                     Assert.Equal(2, view.Rows.Count(r => r.History.Count == 2));
                     Assert.Equal(4, view.Rows.Count(r => r.History.Count == 0));
                     Assert.Equal(3, view.PlacementHistory.Count);

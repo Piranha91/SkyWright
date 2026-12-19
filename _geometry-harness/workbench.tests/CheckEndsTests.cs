@@ -30,6 +30,9 @@ public sealed class CheckEndsTests
             foreach (Match m in Regex.Matches(s, @"\bTransition\([^\n;]*?part(?:""\))?(?: as string)?, *\$?""([a-z-]+)(\(\{\w+\}\))?""")) got.Add(m.Groups[1].Value + (m.Groups[2].Success ? "(x)" : ""));
             foreach (Match m in Regex.Matches(s, @"execution \?\? ""([a-z-]+)""")) got.Add(m.Groups[1].Value);
             foreach (Match m in Regex.Matches(s, @"\bReject(?:ion)?\(""([a-z-]+)""|\[""cause""\] = ""([a-z-]+)""")) got.Add($"rejected({(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)})");
+            // Validator passes RecordExclusions.Cause, shared by the writer and receipt verifier.
+            if (Path.GetFileName(f) == "RecordExclusions.cs")
+                foreach (Match m in Regex.Matches(s, @"\bconst string Cause = ""([a-z-]+)""")) got.Add($"rejected({m.Groups[1].Value})");
             // any rejected(…) or stopped(…) literal, wherever it is written
             foreach (Match m in Regex.Matches(s, @"""((?:rejected|stopped)\([a-z-]+\))""")) got.Add(m.Groups[1].Value);
             // a status passed through a variable: for each local this file hands Account, every literal assigned to it (a value
@@ -65,7 +68,7 @@ public sealed class CheckEndsTests
     // the places today, each read by hand: EvaluateRun hands (string)st only where st is "unsupported"; GenericRows' placeholder and argv rules return ("blocked(…)", why) tuples;
     // SweepRows' status is $"blocked(prerequisite:{pre})", a literal (status, cause) tuple or a ternary of literals, st a
     // ternary of blocked(…) literals, and gate a ("blocked(…)", why) tuple
-    static readonly string[] ReadByHand = { "EvaluateRun.cs:st", "GenericRows.cs:refused.status", "GenericRows.cs:unfilled.status", "SweepRows.cs:gate.Value.status", "SweepRows.cs:st", "SweepRows.cs:status" };
+    static readonly string[] ReadByHand = { "EvaluateRun.cs:st", "GenericRows.cs:refused.status", "GenericRows.cs:unfilled.status", "SweepRows.cs:gate.Value.status", "SweepRows.cs:st", "SweepRows.cs:status", "Validator.cs:RecordExclusions.Cause" };
 
     /// <summary>Lane 7, item 10: the completeness test also reads a status passed through a variable (every literal assigned
     /// to a local named status or st, and the first of a (status, cause) tuple) and any rejected(…) or stopped(…) literal, and
@@ -105,7 +108,7 @@ public sealed class CheckEndsTests
     {
         var reasons = ReasonsRuncontrolWrites();
         // the source was read: its prerequisite block, a missing program, a crash's exit, the deadline and the lighting refusal
-        foreach (var known in new[] { "blocked(prerequisite:loadability.masters-and-order)", "blocked(tool-missing)", "rejected(exit-nonzero)", "stopped(deadline)", "blocked(lighting-arrangements)", "failed", "interrupted" })
+        foreach (var known in new[] { "blocked(prerequisite:loadability.masters-and-order)", "blocked(tool-missing)", "rejected(exit-nonzero)", "rejected(all-versions-excluded)", "stopped(deadline)", "blocked(lighting-arrangements)", "failed", "interrupted" })
             Assert.Contains(known, reasons);
         Assert.True(reasons.Count >= 45, $"read only {reasons.Count} reasons from runcontrol's source: {string.Join(", ", reasons)}");
         var missing = reasons.Where(r => !NotAnEnding.Contains(r) && !ScanPipeline.RefusedByDesign(r) && !CheckEnds.Knows(r)).ToList();

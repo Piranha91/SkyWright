@@ -207,6 +207,7 @@ internal static class CheckEnds
         // the mods' files
         ["blocked(payload-missing)"] = "input-missing", ["blocked(no-target)"] = "no-plugin",
         // it judged nothing of what it read: "judged 0 with N unjudgeable" (Validator.NothingAssessed, NoneJudgedSomeNot)
+        ["rejected(all-versions-excluded)"] = "versions-excluded",
         ["rejected(extraction-failed)"] = "judged-nothing",
         // the load order or an input changed while the scan ran
         ["blocked(candidate-missing)"] = "input-changed", ["blocked(candidate-changed)"] = "input-changed", ["blocked(population-changed)"] = "input-changed",
@@ -299,6 +300,8 @@ internal static class CheckEnds
             // load order with the ticked mods. Nothing is said of Details: its list (Launcher.Unjudged) is the review arm's
             // alone (the load order with the ticked mods) and is made only once the scan has its bundle, which this row
             // cannot tell (review of round 8, must-fix 1)
+            "versions-excluded" => new(kind, "no fields compared",
+                $"On {Setup(side)}, {t} compared no fields. All candidate versions were excluded by the check’s rules."),
             "judged-nothing" => new("judged-nothing", "could judge nothing", (Unjudged(d) is { } u
                 ? u.Count > 0
                     ? $"On {Setup(side)}, {t} found {u.Count.ToString("N0", CultureInfo.InvariantCulture)} {(u.Population is { } p && ProbeNames.Population(p) is { } words ? words : "things it could not judge")}, and judged none of them, so it has no result."

@@ -4509,14 +4509,20 @@ def main():
                                                      + [(other_, "PlacedObject", [(BASE, {"Owner": "v"}),
                                                                                   (OTHER, {"Owner": "o"}),
                                                                                   (PATCH, {"Owner": "p"})])])}
-        plan, md, html = compile_and_render(arms, {**results, (CONTACT, "baseline"): [], (CONTACT, "without-patch"): []},
-                                            [MOD_A], patches=[PATCH], enrichment=enr,
-                                            count_only={k: max(1, len(v)) for k, v in enr.items()}, transcripts=tr)
-        sec_ = md.split("### Quest aliases split between mods", 1)[-1].split("###", 1)[0]
-        line = next((ln for ln in sec_.splitlines() if "Measured load order" in ln), "")
+        def line_for(patch_masters):
+            _, md, _ = compile_and_render(arms, {**results, (CONTACT, "baseline"): [], (CONTACT, "without-patch"): []},
+                                          [MOD_A], patches=[PATCH], enrichment=enr, transcripts=tr,
+                                          masters={OTHER2: [BASE], MOD_A: [BASE], PATCH: patch_masters},
+                                          count_only={k: max(1, len(v)) for k, v in enr.items()})
+            sec_ = md.split("### Quest aliases split between mods", 1)[-1].split("###", 1)[0]
+            return next((ln for ln in sec_.splitlines() if "Measured load order" in ln), "")
+
+        line = line_for([BASE, MOD_A, OTHER2])
+        independent = line_for([BASE, MOD_A])
         ok = ("2 quest scenes" in line and "first set by " + OTHER2 in line and "carried by " + PATCH in line
-              and "1,800u apart" in line and "records show" not in line)
-        return ok, line[:400]
+              and "1,800u apart" in line and "records show" not in line
+              and "1,800u apart" in independent and "first set by " + OTHER2 not in independent)
+        return ok, (line, independent)
 
     for name, fn in [("after-review/C905-alias-split-names-placement-origin", c905_alias_split_names_placement_origin)]:
         cell(name, fn)

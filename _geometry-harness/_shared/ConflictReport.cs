@@ -126,6 +126,8 @@ public sealed record CoverageLine(string Population, long Judged,
                                   string? Note = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? Compared { get; init; }
+    /// <summary>Nonwinning copies counted before admission. SetAside alone can include field counts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? CandidateVersions { get; init; }
     [JsonIgnore] public long UnjudgeableTotal => Unjudgeable?.Values.Sum() ?? 0;
     /// <summary>unjudgeable / (judged + unjudgeable); 0 when nothing was in the population.</summary>
     [JsonIgnore] public double UnjudgeableFraction => Judged + UnjudgeableTotal == 0 ? 0 : (double)UnjudgeableTotal / (Judged + UnjudgeableTotal);

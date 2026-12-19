@@ -19,8 +19,10 @@ treated as equal (a difference in the part that was read is still a row), and li
 On a houseCARL 2.0 capture the same holds for its by-name reads (a failed answer, or one without the record, is a failed
 read) and its tree answers (a plugin the tree could not compare in full, a narrowed tree's unselected fields, a cut-off
 plugin list).
-Generated bookkeeping (a worldspace's LargeReferences) is named in the same skill data and not compared. Lists are compared as multisets, and a plugin's change to a list is lost only where the winning list does not keep it item by item (`list_change_kept`); numbers at four decimals with -0 equal to 0; an integer
-field the game reads only in part (a cell's Grid flags) on the bytes it reads, by a mask named in the same skill data.
+The field scope leaves out generated bookkeeping such as LargeReferences. Lists are compared as multisets.
+A plugin's change to a list is lost only where the winning list drops an item change (list_change_kept).
+For scalar leaves the paired engine compares the two raw values at the original field path. Each master
+and the winner get their own comparison.
 """
 from __future__ import annotations
 
@@ -28,7 +30,6 @@ import argparse
 import collections
 import hashlib
 import json
-import math
 import re
 import sys
 from pathlib import Path
@@ -36,6 +37,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is
+from recordvalues import equal_value
+from evalrecords import parse_delta
+
 REF_DIR = SW.reference_dir()
 SCOPE_FILE = SW.DATA / "record-field-scope.json"
 HEAD = re.compile(r"^type=(\S+)\s+formid=(\S+)\s+editorid=(.*)$")
@@ -399,20 +403,38 @@ def _norm(v: str) -> str:
     return _fold_paths(v)
 
 
-TWO_PI = 2 * math.pi
+class Field(dict):
+    """Scalar leaves of one provider. Keep paths and values intact even for a near match with the winner."""
+
+    def __init__(self, rtype, leaves):
+        super().__init__(leaves)
+        self.rtype = rtype
 
 
-def _angle(v: str) -> str:
-    """Radians compared modulo a full turn (-0.6104 and 5.6728 are one rotation), at three decimals: a patch that
-    stores -1.7884 as 4.4947 (one ten-thousandth of a radian off a full turn) has not turned anything."""
-    out = []
-    for p in str(v).split(","):
-        try:
-            x = round(float(p) % TWO_PI, 3)
-        except ValueError:
-            return _norm(v)
-        out.append("0" if x == 0 or abs(x - round(TWO_PI, 3)) < 1e-3 else f"{x:.3f}".rstrip("0").rstrip("."))
-    return ",".join(out)
+class Mixed(tuple):
+    """A field that holds single leaves beside a list. The tuple is the value as recorded. `scalars` holds its single
+    leaves, compared pair by pair like a Field's, and `rest` its list content, compared whole."""
+
+    def __new__(cls, shown, scalars, rest):
+        self = super().__new__(cls, shown)
+        self.scalars, self.rest = scalars, rest
+        return self
+
+
+def different_paths(a, b):
+    """List deltas keep their content semantics. Numeric proximity applies to single leaves only."""
+    if isinstance(a, Mixed) and isinstance(b, Mixed):
+        return {None} if a.rest != b.rest or different_paths(a.scalars, b.scalars) else set()
+    if isinstance(a, Field) and isinstance(b, Field):
+        def compared(val):
+            return _fold_paths(val) if val is not None else None
+        return {path for path in a.keys() | b.keys()
+                if not equal_value(a.rtype, path, compared(a.get(path)), compared(b.get(path)))}
+    return set() if a == b else {None}
+
+
+def same(a, b):
+    return not different_paths(a, b)
 
 
 class _Mask(int):
@@ -453,8 +475,8 @@ def _masked(v: str, mask: int) -> str:
         return _norm(v)
 
 
-def _keyed(fields: dict, angles=frozenset(), masks=None) -> dict[str, tuple]:
-    """Stripped field path -> the multiset of its normalised leaf values (list order and summary lines ignored)."""
+def _keyed(fields: dict) -> dict[str, tuple]:
+    """Stripped field path -> the multiset of its raw leaf values (list order and summary lines ignored)."""
     parents = set()
     for p in fields:
         for i, ch in enumerate(p):
@@ -467,14 +489,14 @@ def _keyed(fields: dict, angles=frozenset(), masks=None) -> dict[str, tuple]:
         if p in parents:
             continue  # a struct's or list's own summary line; its leaves are compared
         k = INDEX.sub("", p)
-        out[k].append(_angle(v) if k in angles else _masked(v, masks[k]) if masks and k in masks else _norm(v))
+        out[k].append(_norm(v) if k != p else str(v))
     return {k: tuple(sorted(v)) for k, v in out.items()}
 
 
 ITEM = re.compile(r"^([A-Za-z0-9_]+)\[(\d+)\](.*)$")
 
 
-def _items(fields: dict, angles=frozenset(), masks=None) -> dict[str, collections.Counter]:
+def _items(fields: dict, masks=None) -> dict[str, collections.Counter]:
     """Each list field's items as wholes: field -> the multiset of its items, an item being all of its normalised leaves
     (`Conditions[1].Data.Function = IsUndead` and its siblings are one item). Only fields read as a list."""
     parents = {p[:i] for p in fields for i, ch in enumerate(p) if ch in ".[" and i}
@@ -486,7 +508,7 @@ def _items(fields: dict, angles=frozenset(), masks=None) -> dict[str, collection
         if not m:
             continue
         k = INDEX.sub("", p)
-        nv = _angle(v) if k in angles else _masked(v, masks[k]) if masks and k in masks else _norm(v)
+        nv = _masked(v, masks[k]) if masks and k in masks else _norm(v)
         per[(m.group(1), m.group(2))].append(INDEX.sub("", m.group(3)) + "=" + nv)
     out = collections.defaultdict(collections.Counter)
     for (top, _), leaves in per.items():
@@ -512,9 +534,18 @@ def _show(vals) -> str:
     return "; ".join(vals) if vals else "(absent)"
 
 
-def _show_field(val) -> str:
+def _show_field(val, paths=None, masks=None) -> str:
     """A field's value for the record: its own value, or `leaf=value` for each leaf of a struct or list. A 2.0 tree
     answer's value is the provider's differences from the winner (strings); none is the winner's value."""
+    if isinstance(val, Field):
+        def show(k):
+            if val.get(k) is None:
+                return "(absent)"
+            # a field the game reads in part is said as it is compared: record flags without their storage bits
+            return _masked(val[k], masks[k]) if masks and k in masks else val[k]
+        if len(paths) == 1 and "." not in paths[0]:
+            return show(paths[0])
+        return "; ".join(f"{k.partition('.')[2] or k}={show(k)}" for k in paths)
     if any(isinstance(x, str) for x in val):
         return "; ".join(val)
     if not val:
@@ -533,10 +564,8 @@ class _View:
     was not cut off before it (a text dump prints every top-level field, absent ones included, so a read cut off at its line limit
     covers every name it printed in full, that is every name but the one it was cut off in). A field is taken from the narrowest covering read."""
 
-    def __init__(self, reads, angles=frozenset(), masks=None, kind=None):
+    def __init__(self, reads, kind=None):
         self.reads = reads
-        self.angles = angles
-        self.masks = masks or {}
         self.kind = kind            # path -> the schema's category of the field (Scope.field_kind), or None
         self._k = {}
         self._u = {}
@@ -552,7 +581,7 @@ class _View:
 
     def keyed(self, r):
         if id(r) not in self._k:
-            self._k[id(r)] = _keyed({k: v for k, v in r["fields"].items() if k != TRUNCATED}, self.angles, self.masks)
+            self._k[id(r)] = _keyed({k: v for k, v in r["fields"].items() if k != TRUNCATED})
         return self._k[id(r)]
 
     def covers(self, r, top) -> bool:
@@ -636,44 +665,61 @@ def inherited_index(providers: list, i: int, masters=None):
     return next(iter(supplier_indices(providers, i, masters)), None)
 
 
-def own_change(providers: list, values: list, i: int, masters=None) -> tuple[bool, int | None]:
-    """Any matching master settles carry-forward. Otherwise give the nearest supplier for display."""
+def _ownership(providers, values, i, masters):
+    """Return (owned paths, reference). None means an unread comparison. A split carry has no single source."""
+    mine = values[i]
+    if mine is None:
+        return None, None
     suppliers = supplier_indices(providers, i, masters)
+    if not suppliers:
+        return set(mine) if isinstance(mine, Field) else {None}, None
+    common = None
+    unread = False
     for j in suppliers:
-        if values[i] == values[j]:
-            return False, j
-    return True, suppliers[0] if suppliers else None
+        if values[j] is None:
+            unread = True
+            continue
+        changed = different_paths(mine, values[j])
+        if not changed:
+            return set(), j
+        common = changed if common is None else common & changed
+    if common == set():
+        return set(), None
+    return (None, None) if unread else (common, suppliers[0])
+
+
+def own_change(providers: list, values: list, i: int, masters=None) -> tuple[bool | None, int | None]:
+    """Any matching supplier settles a leaf, even if another supplier was unreadable."""
+    paths, j = _ownership(providers, values, i, masters)
+    return (None if paths is None else bool(paths)), j
 
 
 def attribute(providers: list, values: list, i: int, masters_of=None) -> dict:
-    """Whose change provider i's value is, the one attribution read every sentence naming a plugin as the source of a
-    value, a removal or a placement asks (values may be field values, off-for-good flags or spots). {own: i changed it
-    (own_change), inherits: index it inherits from, origin: index of the provider that made the change i carries
-    (walking back through the versions it inherits while the value is unchanged), sameAs: earlier providers holding the
-    identical value as a change of their own (the same change made independently, earliest first), carriers: later
-    providers whose origin is that one}. masters_of: {plugin lower: [masters]}, or None (the provider before)."""
-    def ms(k):
-        return supplying_masters(masters_of, providers[k])
-    own_ = [own_change(providers, values, k, ms(k)) for k in range(len(providers))]
+    """Follow explicit carries. Check the target against each ancestor before crediting a single origin."""
+    own = [own_change(providers, values, k, supplying_masters(masters_of, p)) for k, p in enumerate(providers)]
 
     def origin(k):
-        for _ in range(len(providers)):
-            if own_[k][0] or own_[k][1] is None:
-                return k
-            k = own_[k][1]
-        return k
-    o_ = origin(i)
-    same_ = [k for k in range(o_) if values[k] == values[o_] and own_[k][0]]
-    # Two independent plugins can own the same value. Follow only matching masters to its origin.
-    return {"own": own_[i][0], "inherits": own_[i][1], "origin": o_, "sameAs": same_,
-            "owner": o_,
-            "carriers": [k for k in range(o_ + 1, len(providers)) if k != o_ and not own_[k][0] and origin(k) == o_]}
+        target = values[k]
+        while own[k][0] is False:
+            k = own[k][1]
+            if k is None or not same(target, values[k]):
+                return None
+        return k if own[k][0] else None
+
+    source = origin(i)
+    independent, carriers = [], []
+    if source is not None:
+        independent = [k for k in range(source) if own[k][0] and same(values[k], values[i])]
+        carriers = [k for k in range(source + 1, len(values))
+                    if origin(k) == source and same(values[k], values[i])]
+    return {"own": own[i][0], "inherits": own[i][1], "origin": source, "owner": source,
+            "sameAs": independent, "carriers": carriers}
 
 
 def _record_chains(reads: list[dict], plugins: list[dict], scope: Scope, containers=None, line=None, unjudged=None,
                    formkeys=None):
     """Each record's provider chain in this setup: {formKey: {type, editorId, providers [names, load order],
-    values {field: [comparable value per provider]}, reads {field: [the read each value came from]}}}. A record or
+    values {field: [raw value per provider]}, reads {field: [the read each value came from]}}}. A record or
     field that cannot be compared is reported through `line` / `unjudged` (coverage) and left out."""
     order = {}
     for i, p in enumerate(plugins):
@@ -714,7 +760,7 @@ def _record_chains(reads: list[dict], plugins: list[dict], scope: Scope, contain
             continue
         if c is not None:
             c["Judged"] += 1
-        views = [_View(rs, scope.angles, scope.masks_for(rtype), lambda p, t=rtype: scope.field_kind(t, p))
+        views = [_View(rs, lambda p, t=rtype: scope.field_kind(t, p))
                  for _, _, rs in chain]
         keys = sorted(set().union(*[set(v.keys) for v in views]))
         # The unit is one top-level field of the record, as the schema names it: a struct or list is one field whose
@@ -752,14 +798,24 @@ def _record_chains(reads: list[dict], plugins: list[dict], scope: Scope, contain
                 unjudge(top, REASON_DEPTH)
                 continue
             # what is known of a part printed without values is how many items it has
-            rec["values"][top] = [tuple((k, g.get(k, ())) for k in leaves)
-                                  + tuple((b + "#items", (str(bl.get(b, 0)),)) for b in blind)
-                                  for g, bl in zip(got, blinds)]
+            indexed = any("[" in key and key.split(".")[0].split("[")[0] == top for x in picked for key in x["fields"])
+            if blind or indexed:
+                # a single leaf beside the list is still one value the engine compares; the list keeps its multiset
+                listed = {INDEX.sub("", key) for x in picked for key in x["fields"] if "[" in key}
+                single = [k for k in leaves if k not in listed and all(len(g.get(k, ())) <= 1 for g in got)]
+                rec["values"][top] = [
+                    Mixed(tuple((k, g.get(k, ())) for k in leaves) + counts,
+                          Field(rtype, {k: g[k][0] if k in g else None for k in single}),
+                          tuple((k, g.get(k, ())) for k in leaves if k not in single) + counts)
+                    for g, counts in ((g, tuple((b + "#items", (str(bl.get(b, 0)),)) for b in blind))
+                                      for g, bl in zip(got, blinds))]
+            else:
+                rec["values"][top] = [Field(rtype, {k: g[k][0] if k in g else None for k in leaves}) for g in got]
             rec["reads"][top] = picked
             if blind:
                 rec.setdefault("partial", set()).add(top)
                 continue
-            its = [_items({k: v for k, v in x["fields"].items() if k.startswith(top + "[")}, scope.angles,
+            its = [_items({k: v for k, v in x["fields"].items() if k.startswith(top + "[")},
                           scope.masks_for(rtype)).get(top) for x in picked]
             if any(its):
                 rec.setdefault("items", {})[top] = [i or collections.Counter() for i in its]
@@ -809,11 +865,13 @@ def rows_for_setup(reads: list[dict], plugins: list[dict], scope: Scope, contain
             unsure = False
             for i in range(1, win_i):
                 ms = supplying_masters(masters, names[i])
-                changed, j = own_change(names, vals, i, ms)
-                if masters_unread and names[i].lower() in masters_unread and (changed or ms is None):
+                owned, j = _ownership(names, vals, i, ms)
+                lost = different_paths(vals[win_i], vals[i])
+                changed = bool(owned)
+                if owned is None or (masters_unread and names[i].lower() in masters_unread and (changed or ms is None)):
                     # whose value it inherits cannot be told without its masters: counted by name, never guessed from
                     # the plugin loaded before it
-                    if vals[win_i] != vals[i]:
+                    if lost:
                         line(rtype)["Unjudgeable"][MASTERS_UNREAD] += 1
                         # listed as well as counted, so a report can say how many lie on records both mods change
                         unjudged.append({"FormKey": fk, "Type": rtype, "Field": top, "Reason": MASTERS_UNREAD,
@@ -823,10 +881,12 @@ def rows_for_setup(reads: list[dict], plugins: list[dict], scope: Scope, contain
                 if its and j is not None and list_change_kept(its[j], its[i], its[win_i],
                         [its[k] for k in supplier_indices(names, i, ms) if k != j]):
                     continue           # every item it added or removed the winning list keeps so: nothing of it is lost
-                if partial and not (changed and vals[win_i] != vals[i]):
+                if partial and not (owned & lost):
                     unsure = True      # the part read agrees; the part printed without values may not
                     continue
-                if changed and vals[win_i] != vals[i]:
+                if owned & lost:
+                    paths = sorted(owned & lost) if isinstance(vals[i], Field) else None
+                    shown = scope.masks_for(rtype)
                     reads_ = ([{"batch": picked[k]["batch"], "id": picked[k]["id"], "plugin": names[k]}
                                for k in (j, i, win_i) if k is not None] if picked else None)
                     a, b = names[i], names[win_i]
@@ -837,8 +897,9 @@ def rows_for_setup(reads: list[dict], plugins: list[dict], scope: Scope, contain
                         # a cell is a place and is labelled by its editor ID, as placed-object rows label theirs;
                         # any other record names no place
                         "Necessary": [{"FormKey": fk, "Label": (eid if rtype == "Cell" and eid else None),
-                                       "Values": {"lost": _show_field(vals[i]), "winner": _show_field(vals[win_i]),
-                                                  "overridden": _show_field(vals[j]) if j is not None else None},
+                                       **({"Paths": paths} if paths else {}),
+                                       "Values": {"lost": _show_field(vals[i], paths, shown), "winner": _show_field(vals[win_i], paths, shown),
+                                                  "overridden": _show_field(vals[j], paths, shown) if j is not None else None},
                                        **({"Reads": reads_} if reads_ else {})}]})
             if unsure:
                 line(rtype)["Unjudgeable"][REASON_UNEXPANDED] += 1
@@ -1000,29 +1061,29 @@ def _tree_chains(request: Path, response: Path, scope: Scope, formkeys=None, unj
                 val = d[len(key):]
                 if TREE_ORDER_ONLY.match(val):
                     continue                   # the winner's items in another order: the same multiset
-                # (eighth review) "<field> only in <winner>: <value>": the winner holds the leaf and this provider does
-                # not; the winner's value is that value
-                if val.startswith(" only in " + winner + ": "):
-                    k0 = INDEX.sub("", key)
-                    v0 = val[len(" only in " + winner + ": "):]
-                    won_vals.setdefault(key, _masked(v0, masks[k0]) if k0 in masks else _angle(v0)
-                                        if k0 in scope.angles else _norm(v0))
-                cut = val.rfind(" (" + winner)
-                won = val[cut + len(" (" + winner):].rstrip(")").strip() if cut > 0 else None
-                if cut > 0:
-                    val = val[:cut]
-                if val.startswith("="):
-                    k = INDEX.sub("", key)
-                    v = val[1:]
-                    def norm(x):
-                        return _masked(x, masks[k]) if k in masks else _angle(x) if k in scope.angles else _norm(x)
-                    if won is not None:
-                        won_vals.setdefault(key, norm(won))
-                    if won is not None and norm(v) == norm(won):
-                        continue               # the winner's value as the game reads it (unread bytes, path case)
-                    val = "=" + norm(v)
-                per[key.split(".")[0].split("[")[0]].append(key + val)
-            per_node.append({k: tuple(sorted(v)) for k, v in per.items()})
+                top = key.split(".")[0].split("[")[0]
+                part = parse_delta(d, names)
+                if part and part[4] in ("value", "absent", "own-absent"):
+                    _, own, other, won, _ = part
+                    if other.lower() != winner.lower() or (key in won_vals and won_vals[key] != won):
+                        left_out[top] = REASON_TREE_PART
+                    won_vals[key] = won
+                    if "[" in key:
+                        # Keep the list representation used by provider_fields. Compare the original pair first.
+                        path = INDEX.sub("", key)
+                        if not equal_value(rtype, path, own, won):
+                            if own is None:
+                                per[top].append(d)
+                            else:
+                                item = _masked(own, masks[path]) if path in masks else _norm(own)
+                                per[top].append(key + "=" + item)
+                    else:
+                        per[top].append((key, own))
+                elif "UNREADABLE" in d or "NOT COMPARED" in d or (val.startswith("=") and not part):
+                    left_out[top] = REASON_TREE_PART
+                else:
+                    per[top].append(d)
+            per_node.append(per)
             # a plugin the tree could not compare in full: a field it lists was compared (a difference, or the winner's
             # value by the read-same rules above), any other is not known
             if not n.get("is_winner") and n.get("complete") is False:
@@ -1036,8 +1097,28 @@ def _tree_chains(request: Path, response: Path, scope: Scope, formkeys=None, unj
             unjudge(fk, rtype, t, left_out[t], names)
         # a field no provider differs in is absent: every provider holds the winner's value (`allListed`), except the
         # fields named in `unjudged`
+        values = {}
+        for top in tops:
+            parts = [v.get(top, ()) for v in per_node]
+            if all(isinstance(p, tuple) for group in parts for p in group):
+                # Missing deltas are exact copies. A near value is still needed against every other provider.
+                won = {k: v for k, v in won_vals.items() if k.split(".")[0] == top}
+                values[top] = [Field(rtype, {**won, **dict(group)}) for group in parts]
+            else:
+                def display(leaf):
+                    if isinstance(leaf, str):
+                        return leaf
+                    key, own = leaf
+                    return f"{key}={own}" if own is not None else f"{key} only in {winner}: {won_vals[key]}"
+                # a single leaf beside the list is compared like any other, so a value the game reads as the
+                # winner's (path case, a rounding) is no difference
+                won = {k: v for k, v in won_vals.items() if "[" not in k and k.split(".")[0] == top}
+                values[top] = [Mixed(tuple(sorted(map(display, group))),
+                                     Field(rtype, {**won, **dict(p for p in group if isinstance(p, tuple))}),
+                                     tuple(sorted(p for p in group if isinstance(p, str))))
+                               for group in parts]
         out[fk] = {"type": rtype, "editorId": r.get("editorid"), "providers": names,
-                   "values": {t: [v.get(t, ()) for v in per_node] for t in tops}, "reads": {}, "allListed": True,
+                   "values": values, "reads": {}, "allListed": True,
                    "winnerValues": won_vals, **({"unjudged": left_out} if left_out else {})}
     return out
 
@@ -1049,9 +1130,11 @@ def provider_fields(rec: dict, top: str, i: int) -> dict:
     vals = (rec.get("values") or {}).get(top)
     if not vals or i >= len(vals):
         return {}
+    if isinstance(vals[i], Field):
+        return {k: v for k, v in vals[i].items() if v is not None}
     if not rec.get("allListed"):
         return {k: ",".join(str(x) for x in v) for k, v in vals[i]}
-    out = {k: v for k, v in (rec.get("winnerValues") or {}).items() if k.split(".")[0].split("[")[0] == top}
+    out = {k: v for k, v in (rec.get("winnerValues") or {}).items() if k.split(".")[0].split("[")[0] == top and v is not None}
     for d in vals[i]:
         m = TREE_KEY.match(d)
         if m and m.group(2) == "=":
@@ -1070,9 +1153,7 @@ def _plugin_rows(plugins) -> list[dict]:
 def read_chains(request: Path, response: Path, plugins: list[dict], scope: Scope, formkeys=None,
                 unjudged: list | None = None) -> dict:
     """Each record's provider chain in one setup, from a record import's own transcripts in any capture form:
-    {formKey: {type, providers, values {field: [value per provider]}}}. Values compare equal exactly when the
-    providers hold the same value (a tree answer's values are differences from the winner, so only equality is
-    meaningful). A field no provider differs in is absent (every provider holds the winner's value). `unjudged`, if
+    {formKey: {type, providers, values {field: [value per provider]}}}. Use same() to compare pairs. A field no provider differs in is absent (every provider holds the winner's value). `unjudged`, if
     given, receives what the source used for each record could not judge (a record's by-name chain replaces its tree
     chain, and its entries the tree's); a record no source gives a chain for keeps every entry."""
     fks = set(formkeys) if formkeys is not None else None

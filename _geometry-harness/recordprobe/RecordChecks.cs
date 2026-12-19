@@ -57,9 +57,9 @@ static class RecordChecks
     public static string Named(OrderPlugin? p, string name) =>
         p is not null && p.Mod.StartsWith("folder:", StringComparison.Ordinal) ? $"{name} (mod {RecordClashRule.ModName(p.Mod)})" : name;
 
-    public const string SelectionLooked = "plugins and mod folders of the selection, looked for in this load order";
-    public const string PluginNotLoaded = "a plugin of the selection this load order does not load, so nothing here can involve it";
-    public const string ModNoPlugin = "a mod folder of the selection with no plugin in this load order, so nothing here can involve it";
+    public const string SelectionLooked = LostEditRule.SelectionLooked;
+    public const string PluginNotLoaded = LostEditRule.PluginNotLoaded;
+    public const string ModNoPlugin = LostEditRule.ModNoPlugin;
 
     /// <summary>When no plugin of the order is in the selection (the arm without the selected mods), what was looked at: each
     /// plugin and mod folder the selection names, none of it loaded here, so no record fact on this arm can involve it and

@@ -990,6 +990,7 @@
       "held-back": "is held back until it has been confirmed, so it was not run",
       "unknown-applicability": "may apply, but the available data could not decide",
       "unsupported": "cannot yet be measured by this evaluator",
+      "rejected(all-versions-excluded)": "compared no fields because its rules excluded all candidate versions",
       "rejected(extraction-failed)": "ran without producing an accepted result",
       "rejected(exit-nonzero)": "failed to run: the tool stopped with an error",
       "completed(undetermined)": "ran, but could not decide",

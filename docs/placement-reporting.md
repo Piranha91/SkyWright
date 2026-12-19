@@ -23,6 +23,21 @@ greater than 0.001 can change which plugin supplied the pose. The probes compare
 modulo a full turn. For example, a record that writes 270° in place of −90° leaves that
 axis unchanged. The underlying values stay available in record details.
 
+## Who changed a record
+
+For record ownership the engine compares each original field path separately. A position
+0.49 units from a master's position counts as a carry. At 0.50 units it differs. Moving
+0.36 units on each of two axes also differs because the straight-line distance exceeds
+0.50. For rotation, each component must differ by less than 0.0001 radians after whole turns
+are removed. Scale follows the ordinary number rule for record fields. The separate scale
+threshold above applies to the physical probes.
+
+Each comparison uses the original values. With positions 0, 0.4 and 0.8 on one axis,
+both neighbouring pairs are close, but the ends differ. A plugin can carry its position
+from one master and its rotation from another. Only paths that the plugin changed and
+the winner lost explain a lost edit. If a master comparison is missing and no readable
+master matches, ownership remains unknown.
+
 ## Reopening evidence
 
 Open a copy of the verified bundle. The desktop reads its receipts and conflict files and applies

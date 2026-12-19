@@ -24,6 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="fixtures\record-pairs.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- RunLogMoveTests' oracle: the bytes the pinned houseCARL run log wrote for the same calls (fixtures/runlog-oracle/README.md) -->
     <None Include="fixtures\runlog-oracle\*" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\runlog-oracle" />
   </ItemGroup>

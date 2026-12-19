@@ -14,6 +14,7 @@
 //   evalcontrol import   --run AI --file DOC
 //                        bind a record reader's evidence (houseCARL's record tools), or a live game driver's export
 //                        (switchflip.py export), or a quoted model reading of author pages, to one arm the overlay left open
+//   evalcontrol record-values   one [record type, path, left, right] per line, one boolean back
 //   evalcontrol switchflip-outcome
 //                        read one JSON request on standard input ({"classify": {events, flipStart, windowSeconds?}},
 //                        {"armReading": [...]} or {"rules": true}); print the switch-flip reading rule's answer, for
@@ -48,17 +49,39 @@ public static class Program
         return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, rel));
     }
 
+    // Keep one pipe open per reader. Like the switch queries, no scan, settings or run log.
+    static int RecordValues()
+    {
+        var scope = SkyWright.Engine.RecordFieldScope.Shipped;
+        while (Console.ReadLine() is { } line)
+        {
+            try
+            {
+                if (System.Text.Json.JsonSerializer.Deserialize<string?[]>(line) is [string type, string path, var a, var b])
+                {
+                    Console.WriteLine(scope.EqualValue(type, path, a, b) ? "true" : "false");
+                    continue;
+                }
+            }
+            catch (System.Text.Json.JsonException) { }
+            Console.Error.WriteLine("Supply one JSON array of record type, field path and two values per line.");
+            return Exit.Refused;
+        }
+        return Exit.Ok;
+    }
+
     public static int Main(string[] args)
     {
         Console.OutputEncoding = new System.Text.UTF8Encoding(false);
         ChildLaunch.LogLabel = "evalcontrol";
         if (args.Length == 1 && args[0] == "--self-test") return SelfTest.Run();
+        if (args.Length == 1 && args[0] == "record-values") return RecordValues();
         // a pure answer the live driver asks once a second: before the run-log record, whose opening costs seconds
         if (args.Length == 1 && args[0] == "switchflip-outcome") return RuleQueries.Answer(args[0], SwitchFlipOutcome.Answer);
         if (args.Length == 1 && args[0] == "switchflip-scope") return RuleQueries.Answer(args[0], SwitchFlipScope.Answer);
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("REFUSED: evalcontrol needs a command: plan, evaluate, import, finalize, bundle, verify, switchflip-outcome, switchflip-scope or --self-test (see Program.cs).");
+            Console.Error.WriteLine("REFUSED: evalcontrol needs a command: plan, evaluate, import, finalize, bundle, verify, record-values, switchflip-outcome, switchflip-scope or --self-test (see Program.cs).");
             return Exit.Refused;
         }
         using var record = RunLog.BeginProcess("evalcontrol", args);
