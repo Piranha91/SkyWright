@@ -135,11 +135,21 @@ public sealed class SwitchWordsTests
     public void Surface_coverage_separates_missing_geometry_from_clear_pairs()
     {
         HarnessShared.CoverageLine a = new("state-overlap changed obstructing references", 435,
-            new Dictionary<string, long> { ["unsupported live pose"] = 32 }, new Dictionary<string, long> { ["OnlyEditorMarkers"] = 4 });
+            new Dictionary<string, long> { ["2 visible shape(s) have unsupported live pose"] = 17,
+                ["3 visible shape(s) have unsupported live pose"] = 10,
+                ["2 visible shape(s) have unsupported live pose; 2 visible shape(s) have unreadable vertices; 2 visible shape(s) have incomplete triangles"] = 5 },
+            new Dictionary<string, long> { ["OnlyEditorMarkers"] = 4 });
         HarnessShared.CoverageLine b = new("state-overlap placed surface pairs", 4375,
             new Dictionary<string, long> { ["self_intersecting_or_self_touching_mesh"] = 79, ["inconsistent_surface_orientation"] = 2 });
         var text = CheckStatusWords.SurfaceLine([b, a]);
         Assert.Contains("32", text);
+        Assert.Contains("27", text);
+        Assert.Contains("position in game", text);
+        Assert.Contains("5", text);
+        Assert.Contains("incomplete geometry", text);
+        Assert.DoesNotContain("shape(s)", text);
+        var status = new CheckStatus(SwitchWords.CheckId, "ran", 2, null, 1) { Lines = ["1 contact could not be assessed.", text] };
+        Assert.DoesNotContain(".;", CheckStatusWords.Rows(status));
         Assert.Contains("81", text);
         Assert.Contains("79", text);
         Assert.Contains("face", text);

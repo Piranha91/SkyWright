@@ -108,7 +108,28 @@ internal static class CheckStatusWords
         if (coverage?.FirstOrDefault(c => c.Population == "joint switch requests")?.Note is { Length: > 0 } stageNote)
             parts.Add(stageNote);
         if (changes.UnjudgeableTotal > 0)
-            parts.Add($"For {changes.UnjudgeableTotal:N0} changes the model or its position could not be read reliably.");
+        {
+            // The counts inside a saved reason describe shapes in one mesh. Count the
+            // affected changes once, including those with both pose and geometry gaps.
+            static string Cause(string reason)
+            {
+                bool pose = reason.Contains("unsupported live pose", StringComparison.Ordinal);
+                bool partial = reason.Contains("unreadable vertices", StringComparison.Ordinal)
+                    || reason.Contains("incomplete triangles", StringComparison.Ordinal)
+                    || reason.Contains("decode no vertices", StringComparison.Ordinal);
+                return (pose, partial) switch
+                {
+                    (true, true) => "the position in game is uncertain and the model has incomplete geometry",
+                    (true, false) => "the position in game is uncertain",
+                    (false, true) => "the model has incomplete geometry",
+                    _ => reason.TrimEnd('.')
+                };
+            }
+            parts.Add(changes.UnjudgeableTotal == 1 ? "SkyWright could not check 1 more change."
+                : $"SkyWright could not check {changes.UnjudgeableTotal:N0} more changes.");
+            foreach (var group in changes.Unjudgeable!.Where(pair => pair.Value > 0).GroupBy(pair => Cause(pair.Key)))
+                parts.Add($"For {group.Sum(pair => pair.Value):N0}, {group.Key}.");
+        }
         if (changes.SetAside?.GetValueOrDefault("OnlyEditorMarkers") is > 0 and var skipped)
             parts.Add($"{skipped:N0} changes involved only editor markers.");
         if (pairs.UnjudgeableTotal > 0)
@@ -145,19 +166,20 @@ internal static class CheckStatusWords
         return [note.Length > 0 ? message + " " + note : message];
     }
 
-    internal static string Rows(CheckStatus c) => (c.Before is { } b
+    internal static string Rows(CheckStatus c) => Punctuate(c, (c.Before is { } b
         ? $"{c.Rows} new with the selected mods; {b} already there without them (not listed)"
         : $"{c.Rows} row(s)") + (c.OwnShown > 0 ? $", {c.OwnShown} of them in the mod itself" : "") + (c.Own > c.OwnShown ? $"; {c.Own - c.OwnShown} {(c.OwnShown > 0 ? "more " : "")}in the mod itself (not listed)" : "") + (c.UnsortedListed && c.Unsorted > 0 ? $", {c.Unsorted} of them not sorted" : "")
-        + string.Concat(c.Lines.Select(l => "; " + l)) + (c.ComparedNothing ? "; " + (c.ComparedNothingWhy ?? CheckCoverage.NothingComparedWhy) : "");
+        + string.Concat(c.Lines.Select(l => "; " + l)) + (c.ComparedNothing ? "; " + (c.ComparedNothingWhy ?? CheckCoverage.NothingComparedWhy) : ""));
+
+    static string Punctuate(CheckStatus c, string line) => c.CheckId == SwitchWords.CheckId
+        ? line.Replace(".; ", ". ", StringComparison.Ordinal).Replace("; ", ". ", StringComparison.Ordinal) : line;
 
     /// <summary>A check that ran, as its line on the Other issues list says it: how many are new, or found; the counts
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
     internal static string Short(CheckStatus c, int held = 0)
     {
         if (c.State == "rejected" && c.CheckId == DoorWords.CheckId && c.Lines.Count == 1) return c.Lines[0];
-        var summary = Counts(c, held);
-        if (c.CheckId == SwitchWords.CheckId)
-            return summary.Replace(".; ", ". ", StringComparison.Ordinal).Replace("; ", ". ", StringComparison.Ordinal);
+        var summary = Punctuate(c, Counts(c, held));
         if (c.CheckId != StrandedWords.CheckId || c.NotTested == 0 || c.NotTestedWhy is not { Length: > 0 } why)
             return summary;
         bool onlyGaps = c.Rows == 0 && c.Own == 0 && c.Unsorted == 0 && held == 0 && c.Lines.Count == 0 && !c.ComparedNothing;
