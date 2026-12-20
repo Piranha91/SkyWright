@@ -31,6 +31,10 @@ public sealed class StrandedWordsTests
             HarnessShared.PhysicalState.Unmeasured, "SfRoom01", "Static", "SfStatic", null, null, "", true)
             { Standing = RowScope.NotTested };
         Assert.Contains("animation", ScanScope.NotTestedWhy(row));
+        Assert.DoesNotContain("animation sets", ScanScope.NotTestedWhy(row));
+        Assert.Contains("a switch", ScanScope.NotTestedWhy(row));
+        Assert.DoesNotContain("animation", StrandedWords.Reason(NotJudged(
+            "the shape of another object nearby is uncertain (its shape is posed at run time)")));
         Assert.Contains("SfStatic", StrandedWords.Sentence(row.CheckId, row.Summary));
         var reported = row with { Identity = "clash", Physical = HarnessShared.PhysicalState.Holds,
             Standing = RowScope.Conflict, Summary = Reported("decoration (light)") };

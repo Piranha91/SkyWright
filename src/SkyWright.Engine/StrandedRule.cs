@@ -102,6 +102,13 @@ public static class StrandedRule
     /// <summary>A not-judged reason without its numbers and names (the part before the first ':' or ' ('), for counting.</summary>
     public static string ReasonKey(string reason)
     {
+        const string unread = "its shape could not be read: ";
+        if (reason.StartsWith(unread, StringComparison.Ordinal))
+        {
+            string cause = reason[unread.Length..];
+            return cause == "its shape is posed at run time"
+                ? "its position or visible parts depend on animation or a switch in game" : cause;
+        }
         if (reason.StartsWith("it touches ", StringComparison.Ordinal)) return "it touches another mod's object";
         if (reason.StartsWith("the shape of ", StringComparison.Ordinal)) return "the shape of another mod's object near it could not be settled";
         int cut = reason.Length;

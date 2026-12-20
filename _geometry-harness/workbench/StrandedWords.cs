@@ -13,8 +13,8 @@ internal static partial class StrandedWords
     internal static string? Reason(string summary) =>
         NotJudged().Match(summary) is { Success: true } match ? Explain(match.Groups["why"].Value) : null;
 
-    static string Explain(string reason) => reason.Contains("its shape is posed at run time", StringComparison.OrdinalIgnoreCase)
-        ? "animation sets the object's position in game, so its distance from walkable ground could not be measured"
+    static string Explain(string reason) => reason.StartsWith("its shape could not be read: ", StringComparison.Ordinal)
+        ? "its shape could not be read because " + SkyWright.Engine.StrandedRule.ReasonKey(reason) + ", so its distance from walkable ground could not be measured"
         : reason;
 
     [GeneratedRegex(@"^(?<type>\S+) (?<edid>.*?) from (?<a>.+?) in (?<cell>[^:]+): (?<w>[\d.]+) u from walkable ground with (?<b>.+?)'s navmesh, (?<o>[\d.]+) u with the navmesh its mod was made with; (?<cls>.+)$")]

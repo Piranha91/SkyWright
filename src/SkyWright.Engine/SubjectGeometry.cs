@@ -32,10 +32,26 @@ public static class SubjectGeometry
             if (g?.Model is { Soup: { TriangleCount: > 0 } soup } m && m.RenderComplete && m.Shapes.Where(x => !x.Hidden).All(x => x.PoseIssue is null))
                 return new(SpatialOverlap.TransformSoup(soup, r.Position, r.Rotation, r.Scale), anchor, "render (stored pose)", null, null);
             return new(null, anchor, "position", "render geometry partial or posed at runtime: the position is used",
-                       g?.Model is null ? "its model could not be read" : !g.Model.RenderComplete ? "its model was read only in part" : "its shape is posed at run time");
+                       g?.Model is null ? "its model could not be read" : !g.Model.RenderComplete ? "its model was read only in part" :
+                       PoseLimit(g.Model.Shapes.Where(x => !x.Hidden).Select(x => x.PoseIssue)));
         }
         if (r.Primitive is { } prim && NavmeshReach.PrimitiveBoxSoup(prim.Type, new Vector3(prim.Bounds.X, prim.Bounds.Y, prim.Bounds.Z)) is { } boxSoup)
             return new(SpatialOverlap.TransformSoup(boxSoup, r.Position, r.Rotation, r.Scale), anchor, "primitive box", null, null);
         return new(null, anchor, "position", r.Primitive is { } pr2 ? $"primitive {pr2.Type} is not a box: the position is used" : "no model: the position is used", null);
+    }
+
+    static string PoseLimit(IEnumerable<string?> issues)
+    {
+        // Preserve what stopped the shape measurement. A switch can select another
+        // visible part even when neither part moves. A controller need not move it.
+        var causes = issues.OfType<string>().Select(issue => issue switch
+        {
+            _ when issue.StartsWith("switch node ", StringComparison.Ordinal) => "a switch determines which part of the model is visible",
+            _ when issue.StartsWith("controller ", StringComparison.Ordinal) => "the model has an animation controller and its position in game is uncertain",
+            _ when issue.StartsWith("behaviour graph ", StringComparison.Ordinal) => "the model has an animation graph and its position in game is uncertain",
+            _ when issue.StartsWith("skinned ", StringComparison.Ordinal) => "the shape follows bones whose positions are set in game",
+            _ => "its shape is posed at run time"
+        }).Distinct().Order(StringComparer.Ordinal).ToList();
+        return causes.Count == 0 ? "its shape is posed at run time" : string.Join(" and ", causes);
     }
 }

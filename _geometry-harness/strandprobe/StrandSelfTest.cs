@@ -271,6 +271,16 @@ static class StrandSelfTest
             Console.WriteLine($"   {(problem is null ? "PASS" : "FAIL")}  {id,-6} {what}{(problem is null ? "" : "  -- " + problem)}");
         }
         var res = Scan(full);
+        Line("A19-position", "keep a runtime pose distinct from a missing model in the saved counts",
+            StrandedRule.ReasonKey("its shape could not be read: its shape is posed at run time").Contains("position", StringComparison.Ordinal)
+            && StrandedRule.ReasonKey("its shape could not be read: its model file could not be found").Contains("model file", StringComparison.Ordinal)
+            && !StrandedRule.ReasonKey("the shape of some other object (its shape is posed at run time)").Contains("position", StringComparison.Ordinal)
+                ? null : "the count lost the reason or named the wrong object");
+        Line("A19-switch", "a switch can change which part is visible without moving a model",
+            !StrandedRule.ReasonKey("its shape could not be read: a switch determines which part of the model is visible")
+                .Contains("animation", StringComparison.Ordinal)
+            && StrandedRule.ReasonKey("its shape could not be read: a switch determines which part of the model is visible")
+                .Contains("switch", StringComparison.Ordinal) ? null : "switch reason lost");
         var legacy = StrandScan.Run(new ScanInput(full, StrandFamily.ByName, _ => null, table, Mirror: true, Cells: null, KeepAll: true, DemandClearance: false));
         Line("KS34", "all emitted geometry, verdicts, no-row reasons and unknown coverage match the full clearance path",
             System.Text.Json.JsonSerializer.Serialize(res.Rows) == System.Text.Json.JsonSerializer.Serialize(legacy.Rows)
