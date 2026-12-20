@@ -188,6 +188,13 @@ public static class Bundle
             Console.Error.WriteLine(ScanRefusal.Line($"{bad}"));
             return Exit.Judgement;
         }
+        var table = Ev.OrEmpty(Ev.OrEmpty(plan.Get("inputs")).Get("primitiveSolidity"));
+        string? tablePath = PyValue.Truthy(table.Get("given")) ? PyPath.Join(run, PrimitiveTable.FileName) : null;
+        if (tablePath != null && (!File.Exists(tablePath) || !Ev.Eq(Hashing.Sha256File(tablePath), table.Get("sha256"))))
+        {
+            Console.Error.WriteLine(ScanRefusal.Line("The plan's marker measurements are missing or changed. Restore the original file before saving this scan."));
+            return Exit.Judgement;
+        }
         var (premises, premiseBad, code) = PremiseSources(plan, new Dictionary<string, string?> { ["registry"] = a.Registry, ["scope"] = a.Scope, ["search"] = a.Search });
         if (premiseBad != null)
         {
@@ -202,7 +209,7 @@ public static class Bundle
             try
             {
                 record.Stage("bundle", total: 1, unit: "bundles");
-                Assemble(run, outDir, plan, ledger, receipts, decisions, premises, evidence, a.LinkedFolders);
+                Assemble(run, outDir, plan, ledger, receipts, decisions, premises, evidence, a.LinkedFolders, tablePath, table);
                 record.Advance();
                 if (a.CopyOnly)
                 {
@@ -258,7 +265,7 @@ public static class Bundle
 
     // The copies and the manifest.
     static void Assemble(string run, string outDir, PyDict plan, Ledger ledger, PyDict receipts, List<object?> decisions,
-        Dictionary<string, string> premises, List<object?> evidence, IReadOnlyList<string> linkedFolders)
+        Dictionary<string, string> premises, List<object?> evidence, IReadOnlyList<string> linkedFolders, string? tablePath, PyDict table)
     {
         Directory.CreateDirectory(outDir);
         var copied = new Dictionary<string, PyDict>(StringComparer.Ordinal);
@@ -362,6 +369,11 @@ public static class Bundle
         foreach (string p in PyOrder.SortedPaths(PyPath.RGlob(sweep)))
             if (File.Exists(p) && SweepSuffixes.Contains(PyText.Lower(PyPath.Suffix(p))))
                 CopyIn(p, $"sweep/{PyPath.RelativeTo(p, sweep)}", kind: "sweep");
+        if (tablePath != null)
+        {
+            CopyIn(tablePath, PrimitiveTable.FileName, kind: "primitive-solidity", recordedSha: table["sha256"]);
+            Require(PrimitiveTable.FileName);
+        }
         string Dest(string label) => EvalStore.PremiseCopies.First(c => c.label == label).dest;
         foreach (string label in new[] { "scope", "registry" })   // checked against the plan's frozen hashes above; manifest order kept
             if (premises.TryGetValue(label, out string? file)) CopyIn(file, Dest(label), kind: label);
@@ -428,6 +440,7 @@ public static class Bundle
             ["search"] = searchRel,
         };
         manifest.Update(searchNote);
+        if (tablePath != null) manifest["primitiveSolidity"] = PrimitiveTable.FileName;
         manifest["scope"] = "scope/scope.json";
         manifest["excluded"] = new List<object?>
         {

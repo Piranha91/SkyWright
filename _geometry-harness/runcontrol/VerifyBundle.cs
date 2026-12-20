@@ -83,8 +83,16 @@ public static class VerifyBundle
                 else ok++;
             }
 
-            // (3) the plan's own immutability and the planId every document agrees on
             var plan = Loaded(At("plan.json"));
+            // Older bundles did not copy this input. Do not reject them for lacking it.
+            if (manifest.ContainsKey("primitiveSolidity") || Ev.Exists(At(PrimitiveTable.FileName)))
+            {
+                var frozen = Ev.OrEmpty(Ev.OrEmpty(plan.Get("inputs")).Get("primitiveSolidity"));
+                if (!Ev.Exists(At(PrimitiveTable.FileName)) || !Ev.Eq(memo.Sha256(At(PrimitiveTable.FileName)), frozen.Get("sha256")))
+                    Defect("primitive-solidity-mismatch", PrimitiveTable.FileName, "The marker measurements differ from the saved scan.");
+            }
+
+            // (3) the plan's own immutability and the planId every document agrees on
             guarantee = IdentityChecks.Guarantee(plan)["guarantee"];
             object? version = Ev.OrEmpty(plan.Get("registry")).Get("registryVersion");
             bool older = !PyValue.IsIntOrBool(version) || PyValue.Int(version) < OldBundleBelow;
