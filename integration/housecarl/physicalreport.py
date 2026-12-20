@@ -133,6 +133,13 @@ def coverage(bundle):
 def reason_words(words, code, check_id=None):
     """Use reader wording for probe reasons. Preserve the original keys in the evidence index."""
     code = str(code or "").strip()
+    if check_id == "state.conditional-geometry":
+        # Counts inside the saved reason are shapes in one model. The report counts changes.
+        pose = "unsupported live pose" in code
+        partial = any(why in code for why in ("unreadable vertices", "incomplete triangles", "decode no vertices"))
+        if pose or partial:
+            key = "state-position-partial" if pose and partial else "state-position" if pose else "state-partial"
+            return (words.get("unjudgeableWords") or {}).get(key) or code
     if code in ("", "unjudgeable") and (words.get("unjudgeableByCheck") or {}).get(check_id):
         return words["unjudgeableByCheck"][check_id]
     return (words.get("unjudgeableWords") or {}).get(code) or (

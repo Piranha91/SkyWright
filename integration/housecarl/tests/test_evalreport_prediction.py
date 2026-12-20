@@ -3093,7 +3093,45 @@ def main():
 
     cell("audit19/state-conditions", audit_state_conditions)
 
-    def audit_coverage(legacy):
+    def audit_profile(provenance):
+        # For a manual scan the baseline removes both selections. Only the combined
+        # setup has the scaffold's partner, and two unreadable objects in the cellar.
+        arms = [arm("baseline", [BASE, OTHER], kind="baseline"), arm("candidate-01", [BASE, MOD_A, OTHER, MOD_B])]
+        for a, role in zip(arms, ("without-selection", "combined")):
+            if provenance:
+                a["provenance"].update(arm=role, entry="manual")
+        strand = "geometry.stranded-object"
+        results = {(c, "baseline"): [] for c in (STATE, strand)}
+        results[STATE, "candidate-01"] = [state_row(k, OTHER, MOD_B, "000821:" + OTHER, Y)
+                                               for k in ["Rebuilt", "stage:Rebuild:10", "stage:Rebuild:20", "stage:Rebuild:30"]]
+        why = "its shape could not be read: its shape is posed at run time"
+        results[strand, "candidate-01"] = []
+        for fid in ("000802", "000809"):
+            r = row("STRANDED", MOD_A, MOD_B, f"{fid}:{MOD_A}", label="Cellar")
+            r["Necessary"][0].update(Physical="Unmeasured", PhysicalDetail=why, Role="object")
+            r["Summary"] = f"Door Hatch from {MOD_A} in Cellar: not judged, {why}"
+            results[strand, "candidate-01"].append(r)
+        cov = {(strand, "candidate-01"): [dict(Population="interior objects there at load (stranded)",
+               Judged=17, Unjudgeable={"its shape could not be read": 2})]}
+        plan, pages = compile_and_render(arms, results, [MOD_A, MOD_B], coverage_pops=cov, want_index="all")
+        md, html = pages["report.md"], pages["report.html"]
+        p = reader(plan)["prediction"]
+        n = [(it["checkId"], it["count"]) for it in p["items"]]
+        actual = (p["predictionArm"], p["withoutArm"], n)
+        missing = [s for s in ("000802", "000809", "simulated switch changes", "animation or a switch")
+                   if not all(s in t for t in (md, html))]
+        if not provenance:
+            return actual[0] == "baseline", str(actual)
+        for name in ("evidence-index.md", "evidence-index.html"):
+            if not any("000821:" + OTHER in line and Y in line for line in pages[name].splitlines()):
+                missing.append("both IDs in " + name)
+        return (actual == ("candidate-01", "baseline", [(STATE, 1)]) and not missing
+                and "2 records show reported conflicts" not in md), f"{actual} missing {missing}"
+
+    cell("audit19/manual", lambda: audit_profile(True))
+    cell("audit19/unmarked-candidate", lambda: audit_profile(False))
+
+    def audit_coverage(legacy, damaged=False):
         strand = "geometry.stranded-object"
         results = {(check, arm_["armId"]): [] for check in (strand, STATE) for arm_ in STATE_ARMS}
         for fid, obj in (("000802", "Door FarmBTrapdoor01"), ("000809", "Static RuinsFloorCandleLampSmallOn")):
@@ -3111,8 +3149,14 @@ def main():
                                                Note="For 1, the measured overlap exceeded the object's size.")]}
         if not legacy:
             cov[STATE, "without-patch"].extend([
-                dict(Population="state-overlap changed obstructing references", Judged=35, Unjudgeable={}),
-                dict(Population="state-overlap placed surface pairs", Judged=46, Unjudgeable={},
+                dict(Population="state-overlap changed obstructing references", Judged=35,
+                     Unjudgeable={"2 visible shape(s) have unsupported live pose": 17,
+                                  "3 visible shape(s) have unsupported live pose": 7,
+                                  "2 visible shape(s) have unsupported live pose; 2 visible shape(s) have unreadable vertices; 2 visible shape(s) have incomplete triangles": 5} if damaged else {},
+                     SetAside={"OnlyEditorMarkers": 4 if damaged else 0}),
+                dict(Population="state-overlap placed surface pairs", Judged=46,
+                     Unjudgeable={"self_intersecting_or_self_touching_mesh": 79,
+                                  "inconsistent_surface_orientation": 2} if damaged else {},
                      Note="Visible surfaces only. SkyWright could not tell which were nearby."),
                 dict(Population="joint switch requests", Judged=1, Unjudgeable={},
                      Note="SkyWright read the requested switch changes for Rebuild.")])
@@ -3122,11 +3166,20 @@ def main():
                 "distance from walkable ground", "measured overlap exceeded"]
         need += (["no surface measurements"] if legacy else ["46 pairs", "which were nearby", "requested switch changes"])
         missing = [s for s in need if not all(s in t for t in (text, md, html))]
+        if damaged:
+            missing.extend(s for s in ("1 contact (", "4 changes involved only editor markers", "24 where the position in game is uncertain", "incomplete geometry",
+                                        "79 where a model touches or cuts through itself", "2 where faces point in inconsistent directions")
+                           if not all(s in t for t in (text, md, html)))
+            if "shape(s)" in text or "self_intersecting" in text:
+                missing.append("reader wording for surface limits")
+        elif "changes involved only editor markers" in text:
+            missing.append("omit empty categories")
         if not legacy and text.count(why) != 1:
             missing.append("one reason for the two positions")
         return not missing, f"missing {missing}, coverage {text[:1000]}"
 
     cell("audit19/measurements", lambda: audit_coverage(False))
+    cell("audit19/surface-limits", lambda: audit_coverage(False, True))
     cell("audit19/earlier-measurements", lambda: audit_coverage(True))
 
     # C581 (coordinator ruling on Pilgrim's blind review). A world-state clash is the pair of objects: with ModB removed,

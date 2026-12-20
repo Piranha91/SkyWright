@@ -2324,6 +2324,10 @@ def build_prediction(ctx: dict) -> dict:
     if comparisons:
         main = max(comparisons, key=lambda c: len(c["patches"]))
         p_arm, patched_arm, patch_names = main["withoutPatch"], main["withPatch"], main["patches"]
+    elif ctx.get("profileArm"):
+        # A desktop scan compares against the profile with the selection removed.
+        # The baseline therefore cannot describe what happens with those mods.
+        p_arm = ctx["profileArm"]
     p_set = lower(orders.get(p_arm) or [])
     p_targets = [t for t in ctx["targets"] if str(t).lower() in p_set]
     pt_lower = lower(p_targets)
@@ -4140,7 +4144,9 @@ def build_prediction(ctx: dict) -> dict:
     p_rows = {}
     for (check_id, arm_id), rs in rows_by.items():
         if arm_id == p_of(check_id):
-            p_rows.update(rs)
+            # Keep failed measurements on the evidence side of every comparison.
+            # They belong in coverage and cannot supply a positive prediction.
+            p_rows.update((k, hit) for k, hit in rs.items() if hit["row"].get("physical") != "Unmeasured")
     for k_, hit in p_rows.items():
         if k_[1] == "LOST-EDIT":
             values = hit["row"].get("values") or {}
@@ -4215,7 +4221,13 @@ def build_prediction(ctx: dict) -> dict:
         if adm in shown_admissions and in_state is not None:
             change = change_pattern.match(str(rk[5]))
             evidence = (adm, str(hit["row"].get("physical")), rk[1].rsplit("@", 1)[-1])
-            obj_key += (evidence, str(hit["row"].get("summary") or ""))
+            # Some saved summaries start with the entire condition-qualified kind.
+            # A and B still require two independent repair measurements. Ignore
+            # only that repeated label when deciding which problem they explain.
+            summary = str(hit["row"].get("summary") or "")
+            if summary.startswith(rk[1] + " "):
+                summary = base_kind + summary[len(rk[1]):]
+            obj_key += (evidence, summary)
             if change and other0 is not None:
                 pair_state = (rk[0], in_state, rk[2:5], other0, evidence, change.group(1))
                 if base_kind == "STATE-CONTACT" and "encloses the dependent" in change.group(2):
@@ -6696,13 +6708,20 @@ def build_prediction(ctx: dict) -> dict:
                 return n if type(n) is int and n >= 0 else None
             if check_id == "state.conditional-geometry":
                 pop = "state-overlap placed surface pairs"
-                changes = judged("state-overlap changed obstructing references")
+                changed = "state-overlap changed obstructing references"
+                changes = judged(changed)
                 count = judged(pop)
                 limits = []
                 if count is None or changes is None:
                     limits.append("This scan saved no surface measurements for switch changes.")
                 else:
                     limits.append(f"SkyWright measured placed surfaces for {fmt_n(changes)} changes across switch conditions and checked {fmt_n(count)} pairs.")
+                    limits.append(note(changed))
+                    skipped = by_name[changed].get("SetAside") or by_name[changed].get("setAside")
+                    markers = skipped.get("OnlyEditorMarkers") if isinstance(skipped, dict) else None
+                    if type(markers) is int and markers > 0:
+                        limits.append("1 change involved only editor markers." if markers == 1 else
+                                      f"{fmt_n(markers)} changes involved only editor markers.")
                     limits.extend([note(pop), note("joint switch requests")])
                 limits.append(note("contact pairs"))
                 coverage_detail[check_id] = " ".join(x for x in limits if x)
@@ -6826,12 +6845,28 @@ def build_prediction(ctx: dict) -> dict:
 
         def detail_of(per):
             top = per.most_common()
+            if check_id == "state.conditional-geometry" and len(top) > 1:
+                return ", ".join(f"{fmt_n(n)} where {r}" for r, n in top)
             shown = top[:3]
             text = "; ".join(r if len(top) == 1 else f"{r} {fmt_n(n)}" for r, n in shown)
             if len(top) > len(shown):
                 text += "; " + bind(reasons["unjudgeableMore"], {"count": len(top) - len(shown)})
             return text
-        if len(pops) == 1:
+        if check_id == "state.conditional-geometry" and len(pops) > 1:
+            parts = [title_of(check_id)]
+            for population, per in pops:
+                total = sum(per.values())
+                if population == "contact pairs":
+                    label = "contact" if total == 1 else "contacts"
+                elif population == "state-overlap changed obstructing references":
+                    label = "change with unreadable surfaces" if total == 1 else "changes with unreadable surfaces"
+                elif population == "state-overlap placed surface pairs":
+                    label = "pair of visible surfaces" if total == 1 else "pairs of visible surfaces"
+                else:
+                    label = plain_population(population, words) if population else "items"
+                parts.append(f"{fmt_n(total)} {label} ({detail_of(per)})")
+            lines.append({"reason": reasons["unjudgeable"], "count": None, "subject": ". ".join(parts) + "."})
+        elif len(pops) == 1:
             total_n = sum(pops[0][1].values())
             # the count beside what the check did judge, so the reader can weigh it
             judged_ = judged_seen.get((check_id, pops[0][0]))
@@ -9495,6 +9530,14 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
         added = [n for n in names if n and n.lower() not in base_set] if arm_id != "baseline" else []
         removed = [n for n in base_names if n and n.lower() not in {x.lower() for x in names if x}] if (arm_id != "baseline" and names) else []
         arm_changes[arm_id] = (added, removed)
+    # The plan records the logical arm separately from the numbered candidate.
+    # Do not guess from order, filenames or an unrelated load-order alternative.
+    provenance = {k: v.get("provenance") or {} for k, v in plan_arms.items()}
+    before_selection = provenance.get("baseline", {})
+    combined = [k for k, v in provenance.items() if v.get("arm") == "combined"
+                and v.get("entry") == before_selection.get("entry") and k != "baseline"]
+    profile_arm = (combined[0] if before_selection.get("arm") == "without-selection"
+                   and len(combined) == 1 and arm_orders.get(combined[0]) else None)
     # SW2: a plugin is the same plugin only with the same NAME and the same BYTES. An arm can keep every name and still
     # load a different file under one of them (an author's same-named "compatible" variant). A row whose hash is
     # unstated on either side cannot be compared, and is said to be so rather than taken as equal.
@@ -9976,6 +10019,9 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
             # rows whose object (or partner) has no model: not counted on the page, kept in the evidence index
             f["rowsNoBody"] = sum(1 for r in f["rows"] if row_has_no_body(names_doc0, r, bodiless_types))
         f["readerRows"] = f["rowsTotal"] - int(f.get("rowsNoBody") or 0)
+        if f.get("kind") == "finding":
+            f["readerRows"] -= sum(1 for row in f["rows"] if row.get("physical") == "Unmeasured"
+                                   and not (f.get("rowsNoBody") and row_has_no_body(names_doc0, row, bodiless_types)))
         f.setdefault("mediaIds", [])
         f.setdefault("evidenceIds", [])
         f.setdefault("groupId", None)
@@ -10261,6 +10307,9 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
             f["readerRelevant"] = not context_only(check_id, kind)
             if not f["readerRelevant"]:
                 f["readerEvidenceReason"] = "context-only-kind"
+            elif rows and all(row.get("physical") == "Unmeasured" for row in rows):
+                f["readerRelevant"] = False
+                f["readerEvidenceReason"] = "unmeasured"
             f["_group"] = g
             if history:
                 f["contextCount"] = len(history)
@@ -10493,8 +10542,11 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                         "count": fmt_n(n_), "folder": folder_,
                         "effect": ("rest on nothing" if f.get("checkId") == "geometry.placement-contact" else "pass through another object"),
                         "without": ("they rest as placed" if f.get("checkId") == "geometry.placement-contact" else "they do not touch")})
+        elif f.get("readerEvidenceReason") == "unmeasured":
+            f["readerPlain"] = "These objects could not be assessed. The coverage lists the reasons."
         elif f["kind"] == "finding" and c.get("A") and c.get("B"):
             sample = next((r.get("label") for r in f.get("rows") or [] if r.get("label")
+                           and r.get("physical") != "Unmeasured"
                            and not (f.get("rowsNoBody") and row_has_no_body(names_doc0, r, bodiless_types))
                            and " tris" not in str(r.get("label")).lower()
                            and not re.match(r"^[0-9a-f]{6}:", str(r.get("label")), re.I)), None)
@@ -11637,6 +11689,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
     names_early = load_json(bundle_dir / names_early_row["path"]) if names_early_row else None
     labels_ = record_labels(b)
     lead = build_prediction(pctx_ := {
+        "profileArm": profile_arm,
         "findings": findings, "recordContext": history_groups, "recordLabels": labels_, "armOrders": arm_orders, "armIds": arm_ids, "targets": target_names,
         "declared": declared_patches, "patchLabels": patch_labels, "replacedPatches": {
             a_: {side_: [n for n in arm_replaced.get(a_) or [] if replaced_patch_side(a_, n) == side_]

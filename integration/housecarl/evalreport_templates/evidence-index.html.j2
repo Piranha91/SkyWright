@@ -117,7 +117,7 @@
 <thead><tr><th>form key</th><th>label</th><th>physical</th><th>detail</th><th>summary</th><th>evidence</th></tr></thead>
 <tbody>
 {% for r in f.allRows %}
-<tr><td><code>{{ r.formKey|txt }}</code></td><td>{{ r.label|txt }}</td><td>{{ r.physical|txt }}</td><td>{{ r.physicalDetail|txt }}</td><td>{{ r.summary|txt }}{% for x in r.get("placementHistory") or [] %}<br>{{ x.formKey }} {{ x.field }} · {{ x.earlier }} {{ x["values"].get("lost") }} · {{ x.winner }} wins with {{ x["values"].get("winner") }} <a href="#{{ x.evidenceId }}">record</a>{% endfor %}</td><td>{% if r.evidenceId %}<a href="#{{ r.evidenceId }}">{{ r.evidenceId }}</a>{% endif %}</td></tr>
+<tr><td><code>{{ r.formKey|txt }}</code>{% for key in r.get("other") or [] %} · <code>{{ key|txt }}</code>{% endfor %}</td><td>{{ r.label|txt }}</td><td>{{ r.physical|txt }}</td><td>{{ r.physicalDetail|txt }}</td><td>{{ r.summary|txt }}{% for x in r.get("placementHistory") or [] %}<br>{{ x.formKey }} {{ x.field }} · {{ x.earlier }} {{ x["values"].get("lost") }} · {{ x.winner }} wins with {{ x["values"].get("winner") }} <a href="#{{ x.evidenceId }}">record</a>{% endfor %}</td><td>{% if r.evidenceId %}<a href="#{{ r.evidenceId }}">{{ r.evidenceId }}</a>{% endif %}</td></tr>
 {% endfor %}
 </tbody>
 </table>

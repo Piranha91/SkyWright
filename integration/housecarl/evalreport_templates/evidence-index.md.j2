@@ -190,7 +190,7 @@ Counts describe the named populations. An individual pair needs its own evidence
 | form key | label | physical | detail | summary | evidence |
 |---|---|---|---|---|---|
 {% for r in f.allRows %}
-| `{{ r.formKey|md }}` | {{ r.label|md }} | {{ r.physical|md }} | {{ r.physicalDetail|md }} | {{ r.summary|md }}{% for x in r.get("placementHistory") or [] %} · {{ x.formKey|md }} {{ x.field|md }} · {{ x.earlier|md }} {{ x["values"].get("lost")|md }} · {{ x.winner|md }} wins with {{ x["values"].get("winner")|md }} [record](#{{ x.evidenceId }}){% endfor %} | {% if r.evidenceId %}[{{ r.evidenceId }}](#{{ r.evidenceId }}){% endif %} |
+| `{{ r.formKey|md }}`{% for key in r.get("other") or [] %} · `{{ key|md }}`{% endfor %} | {{ r.label|md }} | {{ r.physical|md }} | {{ r.physicalDetail|md }} | {{ r.summary|md }}{% for x in r.get("placementHistory") or [] %} · {{ x.formKey|md }} {{ x.field|md }} · {{ x.earlier|md }} {{ x["values"].get("lost")|md }} · {{ x.winner|md }} wins with {{ x["values"].get("winner")|md }} [record](#{{ x.evidenceId }}){% endfor %} | {% if r.evidenceId %}[{{ r.evidenceId }}](#{{ r.evidenceId }}){% endif %} |
 {% endfor %}
 {% endif %}
 
