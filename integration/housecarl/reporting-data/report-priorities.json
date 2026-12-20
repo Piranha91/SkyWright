@@ -989,6 +989,7 @@
       "geometry.object-overlap": "Objects occupying the same space",
       "geometry.placement-contact": "Objects left without their supporting surface",
       "geometry.fixture-empty-space": "Fixtures left hanging in empty space",
+      "geometry.stranded-object": "Distance from NPC walking ground",
       "functional.collective-route-connectivity": "Whether several changes together disconnect an NPC route",
       "functional.linked-dependencies": "Connected doors, cells, quests and scripts",
       "loadability.dangling-references": "Missing or broken record links",

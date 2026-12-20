@@ -3093,6 +3093,42 @@ def main():
 
     cell("audit19/state-conditions", audit_state_conditions)
 
+    def audit_coverage(legacy):
+        strand = "geometry.stranded-object"
+        results = {(check, arm_["armId"]): [] for check in (strand, STATE) for arm_ in STATE_ARMS}
+        for fid, obj in (("000802", "Door FarmBTrapdoor01"), ("000809", "Static RuinsFloorCandleLampSmallOn")):
+            r = row("STRANDED", MOD_A, MOD_B, f"{fid}:{MOD_A}", label="Cellar")
+            reason = "its shape could not be read: its shape is posed at run time"
+            if not legacy:
+                reason = "its shape could not be read: the model has an animation controller and its position in game is uncertain"
+            r["Necessary"][0].update(Physical="Unmeasured", PhysicalDetail=reason, Role="object")
+            r["Summary"] = f"{obj} from {MOD_A} in Cellar: not judged, {reason}"
+            results[strand, "without-patch"].append(r)
+        why = "its shape could not be read" if legacy else "the model has an animation controller and its position in game is uncertain"
+        cov = {(strand, "without-patch"): [dict(Population="interior objects there at load (stranded)",
+                                                Judged=17, Unjudgeable={why: 2})],
+               (STATE, "without-patch"): [dict(Population="contact pairs", Judged=7, Unjudgeable={"Unmeasured": 1},
+                                               Note="For 1, the measured overlap exceeded the object's size.")]}
+        if not legacy:
+            cov[STATE, "without-patch"].extend([
+                dict(Population="state-overlap changed obstructing references", Judged=35, Unjudgeable={}),
+                dict(Population="state-overlap placed surface pairs", Judged=46, Unjudgeable={},
+                     Note="Visible surfaces only. SkyWright could not tell which were nearby."),
+                dict(Population="joint switch requests", Judged=1, Unjudgeable={},
+                     Note="SkyWright read the requested switch changes for Rebuild.")])
+        plan, md, html = compile_and_render(STATE_ARMS, results, [MOD_A], patches=[PATCH], coverage_pops=cov)
+        text = str(reader(plan)["coverage"]["lines"])
+        need = ["animation or a switch" if legacy else "an animation controller", "FarmBTrapdoor01", "RuinsFloorCandleLampSmallOn", "000802", "000809",
+                "distance from walkable ground", "measured overlap exceeded"]
+        need += (["no surface measurements"] if legacy else ["46 pairs", "which were nearby", "requested switch changes"])
+        missing = [s for s in need if not all(s in t for t in (text, md, html))]
+        if not legacy and text.count(why) != 1:
+            missing.append("one reason for the two positions")
+        return not missing, f"missing {missing}, coverage {text[:1000]}"
+
+    cell("audit19/measurements", lambda: audit_coverage(False))
+    cell("audit19/earlier-measurements", lambda: audit_coverage(True))
+
     # C581 (coordinator ruling on Pilgrim's blind review). A world-state clash is the pair of objects: with ModB removed,
     # ModA's object X sunk into a base-game object is a different clash, so X sunk into ModB's Y needs ModB; with ModB
     # removed and X still in Y's place (the same pair), it does not

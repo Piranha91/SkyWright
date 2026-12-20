@@ -6685,6 +6685,52 @@ def build_prediction(ctx: dict) -> dict:
         if bundle is not None:
             rc = bundle.receipt_by_key.get((check_id, arm_id, "arm")) or bundle.receipt_by_key.get((check_id, arm_id, None))
         cov = ((rc or {}).get("result") or {}).get("coverage") if rc else None
+        if check_id in ("state.conditional-geometry", "geometry.stranded-object") and isinstance(cov, list):
+            by_name = {c.get("Population", c.get("population")): c for c in cov if isinstance(c, dict)}
+            def note(name):
+                c = by_name.get(name, {})
+                return str(c.get("Note") or c.get("note") or "").strip()
+            def judged(name):
+                c = by_name.get(name, {})
+                n = c.get("Judged", c.get("judged"))
+                return n if type(n) is int and n >= 0 else None
+            if check_id == "state.conditional-geometry":
+                pop = "state-overlap placed surface pairs"
+                changes = judged("state-overlap changed obstructing references")
+                count = judged(pop)
+                limits = []
+                if count is None or changes is None:
+                    limits.append("This scan saved no surface measurements for switch changes.")
+                else:
+                    limits.append(f"SkyWright measured placed surfaces for {fmt_n(changes)} changes across switch conditions and checked {fmt_n(count)} pairs.")
+                    limits.extend([note(pop), note("joint switch requests")])
+                limits.append(note("contact pairs"))
+                coverage_detail[check_id] = " ".join(x for x in limits if x)
+            else:
+                path = bundle.output_emit_path(check_id, arm_id, "arm") or bundle.output_emit_path(check_id, arm_id, None)
+                emit = bundle.emit(path) if path else None
+                subjects = collections.defaultdict(list)
+                entries = emit.get("Conflicts") if isinstance(emit, dict) else None
+                for entry in entries if isinstance(entries, list) else []:
+                    if not isinstance(entry, dict) or entry.get("Kind") != "STRANDED":
+                        continue
+                    objects = entry.get("Necessary")
+                    for obj in objects if isinstance(objects, list) else []:
+                        if not isinstance(obj, dict) or obj.get("Physical") != "Unmeasured" or not obj.get("FormKey"):
+                            continue
+                        head, _, gap = str(entry.get("Summary") or "").partition(": not judged, ")
+                        because = obj.get("PhysicalDetail") or gap
+                        if not isinstance(because, str) or not because:
+                            continue
+                        shape = because.startswith("its shape could not be read: ")
+                        if shape:
+                            because = because.split(": ", 1)[1]
+                            if because == "its shape is posed at run time":
+                                because = "the position or visible parts depend on animation or a switch in game"
+                        name = head.split(" from ", 1)[0] if gap else ""
+                        label = f"{name} ({obj['FormKey']})" if name else str(obj["FormKey"])
+                        subjects[because, shape].append(label)
+                reach_subjects[check_id] = subjects
         own = [(c.get("Population", c.get("population")), c.get("Unjudgeable", c.get("unjudgeable")))
                for c in cov if isinstance(c, dict)] if isinstance(cov, list) else []
         for c in cov if isinstance(cov, list) else []:
@@ -6702,6 +6748,8 @@ def build_prediction(ctx: dict) -> dict:
                     judged_seen[(check_id, u.get("population"))] = u.get("judged")
         return out
     judged_seen = {}
+    coverage_detail = {}
+    reach_subjects = {}
     unjudged_checks = list(dict.fromkeys(
         [str(u.get("checkId")) for u in ctx["unassessed"].get("unjudgeablePopulations") or [] if u.get("armId") == p_arm]
         + list(checks_on_p)))
@@ -6758,6 +6806,21 @@ def build_prediction(ctx: dict) -> dict:
                 per[reason_words(k, check_id)] += v
             if per:
                 pops.append((population, per))
+        extra = coverage_detail.get(check_id)
+        if subjects := reach_subjects.get(check_id):
+            parts = []
+            for (cause, shape), labels in subjects.items():
+                same = (not fields_line and len(pops) == 1 and len(pops[0][1]) == 1
+                        and pops[0][1].get(cause) == len(labels))
+                if shape:
+                    prefix = "SkyWright could not measure the distance from walkable ground for "
+                else:
+                    prefix = "SkyWright could not assess "
+                suffix = "" if same else " because " + cause.rstrip(".")
+                parts.append(prefix + ", ".join(labels) + suffix + ".")
+            extra = " ".join(parts)
+        if extra and (not pops or fields_line):
+            lines.append({"reason": title_of(check_id), "count": None, "subject": extra})
         if not pops or fields_line:
             continue
 
@@ -6782,6 +6845,8 @@ def build_prediction(ctx: dict) -> dict:
                           "subject": f"{title_of(check_id)}: " + "; ".join(
                               f"{fmt_n(sum(per.values()))} {plain_population(population, words) if population else 'items'} ({detail_of(per)})"
                               for population, per in pops)})
+        if extra:
+            lines[-1]["subject"] = lines[-1]["subject"].rstrip(".") + ". " + extra
     if elsewhere:
         lines.append({"reason": reasons["judgedElsewhere"], "count": sum(elsewhere.values()),
                       "unit": "item" if sum(elsewhere.values()) == 1 else "items",
