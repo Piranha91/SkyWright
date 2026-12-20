@@ -170,6 +170,13 @@ public sealed class Validator
     public static string? NothingAssessed(IReadOnlyList<object?> coverage)
     {
         var first = PyValue.Dict(coverage[0]);
+        // Door returns and walking are independent. Older door emits listed walking first.
+        if (Ev.Str(Either(first, "Population", "population")) == "load doors: characters walking on from where the door puts them")
+        {
+            var returns = coverage.Select(PyValue.Dict).Where(line =>
+                Ev.Str(Either(line, "Population", "population")) == "load doors: the far door leads back").ToList();
+            if (returns.Count == 1 && Judged(returns[0]) > 0) return null;
+        }
         bool allZero = coverage.All(c => Judged(c).IsZero);
         if (!((Judged(first).IsZero && Unjudgeable(first) > 0) || allZero)) return null;
         return $"population '{Ev.Str(Either(first, "Population", "population"))}' judged {Judged(first)} with {Unjudgeable(first)} "

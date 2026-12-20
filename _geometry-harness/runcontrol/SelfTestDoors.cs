@@ -68,6 +68,8 @@ static class SelfTestDoors
                     if (Validator.NothingAssessed(lines) is { } none) return $"{file}: {none}";
                     var walk = lines.Single(line => PyText.Str(PyValue.Dict(line)["Population"]).Contains("characters walking", StringComparison.Ordinal));
                     if (Validator.NothingAssessed([walk]) is null) return "walking alone must still fail the receipt gate";
+                    if (Validator.NothingAssessed([walk, .. lines.Where(l => l != walk)]) is not null)
+                        return "older files with walking first still measured the return links";
                 }
                 var (dcode, dtext) = Launch(cd, b, a);
                 var diff = OrderSweep.ParseDiff(dtext);
