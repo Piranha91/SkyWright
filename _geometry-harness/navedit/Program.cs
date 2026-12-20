@@ -690,8 +690,12 @@ static class NavEditCli
         if (rows.Any(r => (string?)r!["status"] != "planned")) throw new Refusal("navedit write: the plan has refused edits; fix or drop them and plan again, so a patch never carries half an edit set.");
         var again = Compute(t, order, new JsonArray(rows.Select(r => r!["edit"]!.DeepClone()).ToArray()));
         for (int i = 0; i < rows.Count; i++)
+        {
             if (!again[i].Ok || again[i].Row["ops"]!.ToJsonString() != rows[i]!["ops"]!.ToJsonString())
-                throw new Refusal($"navedit write: {rows[i]!["navmesh"]} no longer plans the same on this load order; run navedit plan again.");
+                throw new Refusal($"navedit write: {rows[i]!["navmesh"]} no longer plans the same on this load order. {again[i].Row["why"]} Run navedit plan again.");
+            if (NavUseVersionPlan.ChangedDoors(rows[i]!["useVersion"], again[i].Row["useVersion"]) is { } problem)
+                throw new Refusal($"navedit write: {problem} Run navedit plan again.");
+        }
 
         var layout = CheckoutLayout.Locate(null, out var noLayout) ?? throw new Refusal($"navedit write: {noLayout}, so the rulebook cannot be located.");
         var corpus = layout.PathOf(CheckoutLayout.Piece.Corpus);
@@ -836,6 +840,8 @@ static class NavEditCli
                         : NavUseVersionPlan.PlanSet(uvView, uvNavi, order, new[] { key }, from, UseVersionSetMode.Grown, () => inbound ??= InboundIndex(order), (geom, w!.Value.WinnerPlugin));
                     if (!u.Planned || NavRepairRunJson.OpsJson(u.Ops).ToJsonString() != row["edits"]!.ToJsonString())
                         throw new Refusal($"navedit write: carrying {from}'s version of {key} no longer plans the same on this load order ({u.Refuse ?? (u.Why.Count > 0 ? string.Join(" ", u.Why) : "other ops")}); plan again.");
+                    if (NavUseVersionPlan.ChangedDoors(row["useVersion"], u.Row) is { } problem)
+                        throw new Refusal($"navedit write: {problem} Make a new repair plan.");
                     uv.Add((row, u));
                 }
             }
@@ -965,6 +971,12 @@ static class NavEditCli
         var extra = raw.Keys.Where(k => !expect.ContainsKey(k)).ToList();
         if (extra.Count > 0) { Console.WriteLine($"FAIL the patch carries navmeshes the plan does not: {string.Join(", ", extra)}"); failed++; }
         var (recs, fixes, bad) = NavRepairReadBack.Carried(patch, order, naviPlanned: navi is not null, takes: takes);
+        var versions = planned.Where(p => p.Ok).Select(p => p.Row["useVersion"]).OfType<JsonObject>().ToList();
+        foreach (string problem in NavUseVersionPlan.CheckWrittenDoors(order, patchPath, versions))
+        {
+            Console.WriteLine($"FAIL {problem}");
+            failed++;
+        }
         if (navi is not null)
         {
             var (ndiff, ncompared) = NavRepairReadBack.NaviCheck(navi, patch);

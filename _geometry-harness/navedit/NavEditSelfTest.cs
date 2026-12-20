@@ -74,6 +74,56 @@ static class NavEditSelfTest
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         });
 
+        Case("a door can move or redirect without changing the mesh operations", () =>
+        {
+            const string key = "048C17:Clockwork.esp";
+            JsonObject Entry() => new() { ["door"] = key, ["destination"] = "001234:Other.esp",
+                ["near"] = new JsonObject { ["arrival"] = new JsonArray(0, 1, 2) },
+                ["far"] = new JsonObject { ["arrival"] = new JsonArray(3, 4, 5) } };
+            JsonObject Row(params JsonObject[] entries) => new() { ["doorConnections"] = new JsonArray(entries) };
+            var original = JsonNode.Parse(Row(Entry()).ToJsonString());
+            if (NavUseVersionPlan.ChangedDoors(original, Row(Entry())) is { } issue) return issue;
+            var moved = Entry(); moved["far"]!["arrival"]![1] = 9;
+            var outgoing = Entry(); outgoing["near"]!["arrival"]![0] = 25;
+            var redirected = Entry(); redirected["destination"] = "001235:Other.esp";
+            foreach (var bad in new[] { Row(), Row(moved), Row(outgoing), Row(redirected), Row(Entry(), Entry()) })
+                if (NavUseVersionPlan.ChangedDoors(original, bad)?.Contains(key) != true) return $"missed {bad}";
+            return NavUseVersionPlan.ChangedDoors(new JsonObject(), Row(Entry())) == null ? "old plan credited" : null;
+        });
+
+        Case("a return can land beside the named door triangle", () =>
+        {
+            var door = new FormKey(new ModKey("Clock", ModType.Plugin), 0x48C17);
+            var v = new List<Vec3> { new(0,0,0), new(100,0,0), new(0,100,0), new(100,100,0) };
+            var start = new NavTri(0,1,2,0x400);
+            var other = new NavTri(1,3,2,0);
+            NavmeshGeometry Floor(params NavTri[] triangles) => Geom(v, triangles.ToList()) with { DoorTriangles = [new(door, 0)] };
+            string Check(NavmeshGeometry b) => NavEdit.UseVersionSet([new SetMember(Floor(start, other), b)], "Ver.esp",
+                new Dictionary<FormKey, NavmeshGeometry>(), NavRuleDefaults.Edge, landing: _ => new Vec3(80,80,2)).Status;
+            if (Check(Floor(start, other)) != "planned") return "existing adjacent floor refused";
+            if (Check(Floor(start, other, other)) != "refused") return "ambiguous landing accepted";
+            return Check(Floor(start)) == "refused" ? null : "removed landing accepted";
+        });
+
+        Case("a split landing needs a measured return point and linked floor on both sides", () =>
+        {
+            var door = new FormKey(new ModKey("Clock", ModType.Plugin), 0x48C17);
+            var vertices = new List<Vec3> { new(0,0,0), new(100,0,0), new(0,100,0), new(50,0,0) };
+            NavmeshGeometry Floor(params NavTri[] triangles) => Geom(vertices, triangles.ToList()) with { DoorTriangles = [new(door, 0)] };
+            var a = Floor(new NavTri(0,1,2,0x400));
+            var left = new NavTri(0,3,2,0x400,-1,1,-1);
+            var right = new NavTri(3,1,2,0,-1,-1,0);
+            string Check(NavmeshGeometry b, Vec3? landing) =>
+                NavEdit.UseVersionSet([new SetMember(a, b)], "Ver.esp", new Dictionary<FormKey, NavmeshGeometry>(), NavRuleDefaults.Edge,
+                    landing: _ => landing).Status;
+            Vec3 marker = new(10,20,2);
+            if (Check(Floor(left, right), marker) != "planned") return "connected split refused";
+            if (Check(Floor(left, right), new Vec3(70,10,2)) != "refused") return "redirected door accepted";
+            if (Check(Floor(left, right), null) != "refused") return "missing return point accepted";
+            if (Check(Floor(left, right with { EdgeLink20 = -1 }), marker) != "refused") return "one-way link accepted";
+            return Check(Floor(left with { EdgeLink12 = -1 }), marker) == "refused" ? null : "lost floor accepted";
+        });
+
         // A memory failure that reaches navedit still wrapped (an InvalidOperationException around it, as a library rethrows
         // it) is the machine's, never a refusal: the memory sentence and its own exit code, not the wrapper's message and 2.
         Case("wrapped-memory-failure-is-not-a-refusal", () =>
@@ -855,6 +905,22 @@ static class NavEditSelfTest
                 ?? UseRefused(Try(With(w, 2)), "different")
                 ?? UseRefused(Try(With(w, 5, 5)), "ambiguous")
                 ?? UseRefused(Try(With(w, 19)), "cannot read");
+        });
+
+        Case("door approach preserves an enlarged floor but rejects ambiguous entries and lost footing", () =>
+        {
+            var door = new FormKey(new ModKey("Clock", ModType.Plugin), 0x48C17);
+            var v = new List<Vec3> { new(0,0,0), new(100,0,0), new(0,100,0), new(0,200,0), new(100,100,0), new(50,0,0) };
+            NavmeshGeometry Floor(params NavTri[] t) => Geom(v, t.ToList()) with { DoorTriangles = [new(door, 0)] };
+            NavTri original = new(0, 1, 2, 0x400);
+            var basis = Floor(original);
+            UseVersionResult Change(NavmeshGeometry next) =>
+                NavEdit.UseVersion(basis, next, "Ver.esp", new Dictionary<FormKey, NavmeshGeometry>(), tol);
+            return UsePlanned(Change(Floor(new NavTri(0,1,3,0x400))))
+                ?? UseRefused(Change(Floor(new NavTri(0,2,1,0x400))), "different")
+                ?? UseRefused(Change(Floor(new NavTri(0,1,5,0x400))), "cannot read")
+                ?? UseRefused(Change(Floor(original with { Flags = 0x600 })), "different")
+                ?? UseRefused(Change(Floor(original, new(1,4,2,0x400)) with { DoorTriangles = [new(door,0), new(door,1)] }), "ambiguous");
         });
 
         // C2565: a door goes on the triangle under its arrival marker, nearest in height (a bridge 200 u over the square: a marker

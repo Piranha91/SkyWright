@@ -607,6 +607,9 @@ public static class NavRepairReadBack
         try { (carried, fixes, carriedFailed) = Carried(patch, order, naviPlanned, takes); }
         catch (Exception ex) { Console.Error.WriteLine($"the plan's order could not be read to find the carried records' winners ({ex.Message}); check the plugins it names are on disk."); return 2; }
         failed += carriedFailed;
+        var connections = NavUseVersionPlan.CheckWrittenDoors(order, patchPath,
+            UseVersionRows(plan).Select(p => p["useVersion"]).OfType<JsonObject>());
+        failed += connections.Count;
         if (naviPlanned)
         {
             var (naviDiff, compared) = NaviCheck(navi!, patch);
@@ -631,6 +634,7 @@ public static class NavRepairReadBack
         var doc = new JsonObject
         {
             ["patch"] = patchPath, ["plan"] = planPath, ["holds"] = failed == 0, ["records"] = results,
+            ["doorFailures"] = new JsonArray(connections.Select(x => (JsonNode)x).ToArray()),
             ["unplannedNavmeshes"] = new JsonArray(extra.Select(k => (JsonNode)k.ToString()).ToArray()),
             ["carried"] = carried, ["carriedFixes"] = fixes,
         };

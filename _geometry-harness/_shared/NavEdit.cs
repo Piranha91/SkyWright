@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using SkyWright.Core;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
@@ -774,27 +775,90 @@ public static class NavEdit
                                      : UseVersionResult.Refused(s.Why.ToArray()) with { DoorsAdded = m.DoorsAdded, DoorsDropped = m.DoorsDropped };
     }
 
-    static void CheckDoorApproaches(IReadOnlyList<SetMember> members, List<string> why)
+    // A split can preserve a landing. The linked triangle must still cover the landing
+    // and the same connected floor must cover the whole original approach. A build
+    // without the return marker can only accept a single face covering that approach.
+    internal readonly record struct Approach(Vec3 A, Vec3 B, Vec3 C, int Flags)
     {
-        var before = new List<(FormKey Door, string At, Vec3[] Floor)>();
-        var after = new List<(FormKey Door, string At, Vec3[] Floor)>();
+        public static double Side(Vec3 a, Vec3 b, Vec3 p) =>
+            ((double)b.X-a.X)*(p.Y-(double)a.Y) - ((double)b.Y-a.Y)*(p.X-(double)a.X);
+        public double Area => Side(A, B, C);
+        public bool Inside(Vec3 p) => Side(A,B,p)*Area >= 0 && Side(B,C,p)*Area >= 0 && Side(C,A,p)*Area >= 0;
+        public double Height(Vec3 p) => (A.Z*Side(B,C,p) + B.Z*Side(C,A,p) + C.Z*Side(A,B,p)) / Area;
+        public bool OnPlane(Vec3 p) => Math.Abs(Height(p)-p.Z) <= 0.001;
+        public bool SamePlane(Approach other) => Area * other.Area > 0 && ((Flags ^ other.Flags) & ~(7 | 0x400)) == 0
+            && OnPlane(other.A) && OnPlane(other.B) && OnPlane(other.C);
+        public static Approach? Read(NavmeshGeometry g, int index)
+        {
+            if (g.Deleted || index < 0 || index >= g.Triangles.Count) return null;
+            var t = g.Triangles[index];
+            if ((t.Flags & 8) != 0 || new[] { t.A, t.B, t.C }.Any(i => i < 0 || i >= g.Vertices.Count)) return null;
+            var f = new Approach(g.Vertices[t.A], g.Vertices[t.B], g.Vertices[t.C], t.Flags);
+            bool Finite(Vec3 v) => double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z);
+            return Finite(f.A) && Finite(f.B) && Finite(f.C) && Math.Abs(f.Area) > 0 ? f : null;
+        }
+    }
+
+    static bool Covers(Approach before, NavmeshGeometry g, int at, Approach target, Vec3? landing)
+    {
+        if (!before.SamePlane(target) || ((before.Flags ^ target.Flags) & 0x400) != 0) return false;
+        if (landing is { } p && before.Inside(p) && !target.Inside(p)) return false;
+        if (target.Inside(before.A) && target.Inside(before.B) && target.Inside(before.C)) return true;
+        if (landing is not { } point || !before.Inside(point) || !target.Inside(point)) return false;
+        // A path from an interior point to an uncovered part of the old triangle
+        // would cross an open edge inside it. Follow each such edge in both tables,
+        // without counting overlaps twice. Edges on the old boundary need no link.
+        if (!CrossesInterior(point, point)) return false;
+        bool CrossesInterior(Vec3 start, Vec3 end)
+        {
+            double low = 0, high = 1;
+            foreach (var (a, b) in new[] { (before.A,before.B), (before.B,before.C), (before.C,before.A) })
+            {
+                double left = Approach.Side(a,b,start) * Math.Sign(before.Area);
+                double right = Approach.Side(a,b,end) * Math.Sign(before.Area);
+                if (left <= 0 && right <= 0) return false;
+                if (left <= 0) low = Math.Max(low, left / (left - right));
+                if (right <= 0) high = Math.Min(high, left / (left - right));
+            }
+            return low < high;
+        }
+        var seen = new HashSet<int> { at };
+        var q = new Queue<int>(); q.Enqueue(at);
+        while (q.TryDequeue(out int i))
+        {
+            if (Approach.Read(g, i) is not { } face || !before.SamePlane(face)) return false;
+            var t = g.Triangles[i];
+            for (int e = 0; e < 3; e++)
+            {
+                var (a,b) = NavBorderMatch.EdgeVerts(t,e);
+                if (!CrossesInterior(g.Vertices[a], g.Vertices[b])) continue;
+                int j = Field(t,e);
+                if (Linked(t,e) || j < 0 || j >= g.Triangles.Count || j == i) return false;
+                var u = g.Triangles[j];
+                bool back = false;
+                for (int k = 0; k < 3; k++)
+                    if (!Linked(u,k) && Field(u,k) == i && NavBorderMatch.EdgeVerts(u,k) == (b,a)) back = true;
+                if (!back) return false;
+                if (seen.Add(j)) q.Enqueue(j);
+            }
+        }
+        return true;
+    }
+
+    static void CheckDoorApproaches(IReadOnlyList<SetMember> members, List<string> why, Func<FormKey, Vec3?>? landing)
+    {
+        var before = new List<(FormKey Door, string At, Approach Floor, NavmeshGeometry Mesh, int Index)>();
+        var after = new List<(FormKey Door, string At, Approach Floor, NavmeshGeometry Mesh, int Index)>();
         void Read(NavmeshGeometry g, bool proposed)
         {
             foreach (var d in g.DoorTriangles ?? Array.Empty<NavDoorTriangle>())
             {
                 int i = d.TriangleBeforeDoor;
                 string at = $"{g.FormKey} triangle {i}";
-                string unread = $"SkyWright cannot read the {(proposed ? "proposed" : "current")} approach to door {d.Door} on {at}.";
-                if (g.Deleted || d.Door.IsNull || i < 0 || i >= g.Triangles.Count)
-                { why.Add(unread); continue; }
-                var t = g.Triangles[i];
-                var indices = new[] { t.A, t.B, t.C };
-                if ((t.Flags & 8) != 0 || indices.Any(v => v < 0 || v >= g.Vertices.Count))
-                { why.Add(unread); continue; }
-                var floor = indices.Select(v => g.Vertices[v]).OrderBy(p => p.X).ThenBy(p => p.Y).ThenBy(p => p.Z).ToArray();
-                if (floor.Distinct().Count() != 3 || floor.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z)))
-                { why.Add(unread); continue; }
-                (proposed ? after : before).Add((d.Door, at, floor));
+                if (d.Door.IsNull || Approach.Read(g, i) is not { } floor)
+                    why.Add($"SkyWright cannot read the {(proposed ? "proposed" : "current")} approach to door {d.Door} on {at}.");
+                else if (proposed) after.Add((d.Door, at, floor, g, i));
+                else before.Add((d.Door, at, floor, g, i));
             }
         }
         foreach (var m in members)
@@ -805,14 +869,35 @@ public static class NavEdit
         foreach (var row in before)
         {
             var targets = after.Where(t => t.Door == row.Door).ToList();
-            var matches = targets.Count(t => row.Floor.SequenceEqual(t.Floor));
             if (targets.Count == 0)
                 why.Add($"The change would remove door {row.Door} from the walking surface at {row.At}.");
-            else if (matches == 0)
-                why.Add($"Door {row.Door} would use a different surface. SkyWright could not match {row.At} to {string.Join(", ", targets.Select(t => t.At))}.");
-            else if (matches > 1 || before.Count(t => t.Door == row.Door && row.Floor.SequenceEqual(t.Floor)) != 1)
-                why.Add($"The approach to door {row.Door} at {row.At} is ambiguous. Several entries cover the same surface.");
+            else if (targets.Count != 1 || before.Count(t => t.Door == row.Door) != 1)
+                why.Add($"The approach to door {row.Door} at {row.At} is ambiguous. More than one triangle names this door.");
+            else
+            {
+                var dest = targets[0];
+                var marker = landing?.Invoke(row.Door);
+                if (!Covers(row.Floor, dest.Mesh, dest.Index, dest.Floor, marker))
+                    why.Add($"Door {row.Door} would use a different surface. SkyWright could not match {row.At} to {dest.At}.");
+                if (marker is not { } point) continue;
+                // XTEL may land beyond the triangle listed for the door. Preserve each level
+                // at that position without making assumptions about which level the game picks.
+                for (int i = 0; i < row.Mesh.Triangles.Count; i++)
+                {
+                    if (Approach.Read(row.Mesh, i) is not { } old || !old.Inside(point)) continue;
+                    int matches = 0;
+                    for (int j = 0; j < dest.Mesh.Triangles.Count; j++)
+                    {
+                        if (Approach.Read(dest.Mesh, j) is not { } next || !next.Inside(point)) continue;
+                        if (Covers(old, dest.Mesh, j, next, point)) matches++;
+                    }
+                    if (matches != 1)
+                        why.Add($"The return to door {row.Door} would have {(matches == 0 ? "no matching floor" : "more than one matching floor")} at {row.Mesh.FormKey} triangle {i}.");
+                }
+            }
         }
+        foreach (var added in after.GroupBy(d => d.Door).Where(g => g.Count() > 1 && !before.Any(t => t.Door == g.Key)))
+            why.Add($"The new approach to door {added.Key} is ambiguous. More than one triangle names this door.");
     }
 
     /// <summary>CARRY A SET OF NAVMESHES (R10, Gate A C:/hc-runs/2026-11-27-navmesh-r10/GATE-A.md section 1): every member's
@@ -828,7 +913,7 @@ public static class NavEdit
     /// neighbour in Need. In a set of more than one, each sentence starts with its member.</summary>
     public static UseVersionSetResult UseVersionSet(IReadOnlyList<SetMember> members, string fromPlugin, IReadOnlyDictionary<FormKey, NavmeshGeometry> near,
                                                     EdgeTolerance tol, Func<FormKey, string?>? winnerOf = null, Func<FormKey, bool>? pWins = null,
-                                                    Func<FormKey, FormKey, string>? ending = null)
+                                                    Func<FormKey, FormKey, string>? ending = null, Func<FormKey, Vec3?>? landing = null)
     {
         var set = new Dictionary<FormKey, SetMember>();
         foreach (var m in members) set[m.Winner.FormKey] = m;
@@ -964,7 +1049,7 @@ public static class NavEdit
 
         // Triangle numbers and even the mesh owning a doorway can change. Compare the actual floor before
         // each door across the whole set. An unrecognised retriangulation needs a landing check.
-        CheckDoorApproaches(members, why);
+        CheckDoorApproaches(members, why, landing);
 
         // per member: the neighbours and doors the navmesh info map records
         var results = new List<UseVersionResult>();
@@ -1175,6 +1260,123 @@ public sealed record UseVersionPlan(string? Refuse, IReadOnlyList<string> Why, L
 /// into and of every navmesh linking into the winner, each door's reference, and the navmesh info map.</summary>
 public static class NavUseVersionPlan
 {
+    sealed record DoorReview(Vec3? Arrival, FormKey? Far, string? Why, JsonObject? Near = null, JsonObject? Remote = null)
+    {
+        public JsonObject Evidence(FormKey key) => new()
+        {
+            ["door"] = key.ToString(), ["destination"] = Far?.ToString(),
+            ["returnPosition"] = Arrival is { } a ? Vector(a) : null, ["problem"] = Why,
+            ["near"] = Near?.DeepClone(), ["far"] = Remote?.DeepClone()
+        };
+    }
+
+    static JsonArray Vector(Vec3 p) => new(p.X, p.Y, p.Z);
+
+    static DoorReview ReadDoor(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, FormKey key)
+    {
+        JsonObject Pose(Mutagen.Bethesda.Skyrim.IPlacedObjectGetter door)
+        {
+            var trip = LoadDoors.LinkOf(door);
+            var cell = view.ParentOf(door.FormKey) ?? throw new InvalidDataException($"no parent cell for {door.FormKey}");
+            var p = door.Placement!;
+            return new JsonObject
+            {
+                ["door"] = door.FormKey.ToString(), ["cell"] = cell.ToString(), ["base"] = door.Base.FormKey.ToString(),
+                ["position"] = Vector(Vec3.From(p.Position)), ["rotation"] = Vector(Vec3.From(p.Rotation)),
+                ["scale"] = door.Scale ?? 1, ["to"] = trip?.Door.ToString(),
+                ["arrival"] = trip is { } t ? Vector(t.Arrival) : null,
+                ["facing"] = trip is { } link ? Vector(link.Rotation) : null
+            };
+        }
+        Mutagen.Bethesda.Skyrim.IPlacedObjectGetter? PlacedDoor(FormKey id)
+        {
+            if (view.ResolveWinner(id) is not { } w
+                || view.GetRecord(session, w.WinnerPlugin, id, typeof(Mutagen.Bethesda.Skyrim.IPlacedObjectGetter))
+                    is not Mutagen.Bethesda.Skyrim.IPlacedObjectGetter { IsDeleted: false, Placement: not null } obj
+                || view.ResolveWinner(obj.Base.FormKey) is not { } bw
+                || view.GetRecord(session, bw.WinnerPlugin, obj.Base.FormKey, typeof(Mutagen.Bethesda.Skyrim.IDoorGetter))
+                    is not Mutagen.Bethesda.Skyrim.IDoorGetter { IsDeleted: false }) return null;
+            return obj;
+        }
+        try
+        {
+            if (PlacedDoor(key) is not { } door)
+                return new(null, null, $"SkyWright cannot read door {key} or its base record.");
+            if (LoadDoors.LinkOf(door) is not { } trip)
+                return new(null, null, null, Pose(door));
+            if (trip.Door.IsNull || PlacedDoor(trip.Door) is not { } far || LoadDoors.LinkOf(far) is not { } back)
+                return new(null, trip.Door, $"SkyWright cannot read a return from {trip.Door} to door {key}.");
+            if (!LoadDoors.LeadsBack(key, back.Door))
+                return new(null, trip.Door, $"Door {key} leads to {trip.Door}, which returns to {back.Door} instead.");
+            bool Valid(Vec3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+            if (!Valid(trip.Arrival) || !Valid(back.Arrival) || !Valid(trip.Rotation) || !Valid(back.Rotation))
+                return new(null, trip.Door, $"The trip between {key} and {trip.Door} has an unreadable destination.");
+            return new(back.Arrival, trip.Door, null, Pose(door), Pose(far));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return new(null, null, $"SkyWright cannot read the connection at door {key}. {ex.Message}");
+        }
+    }
+
+    /// <summary>Check every endpoint, including its destination and return placement, even when
+    /// the mesh operations are byte-for-byte identical. Keep unreadable plans out of the writer.</summary>
+    public static string? ChangedDoors(JsonNode? before, JsonNode? now)
+    {
+        var expected = before?["doorConnections"] as JsonArray;
+        var current = now?["doorConnections"] as JsonArray;
+        if (expected == null && current == null) return null;
+        if (expected == null && current?.Count == 0 && before?["doorsChecked"]?.GetValue<int>() == 0) return null;
+        if (expected == null || current == null)
+            return "The original door connections cannot be compared. Make a fresh plan.";
+        foreach (var item in expected.Concat(current))
+        {
+            if (item?["door"]?.GetValue<string>() is not { } key) return "A door in the plan has no identifier.";
+            var saved = expected.Where(x => (string?)x?["door"] == key).ToArray();
+            var found = current.Where(x => (string?)x?["door"] == key).ToArray();
+            if (saved.Length != 1 || found.Length != 1) return $"Door {key} is missing or appears more than once.";
+            if (found[0]!["problem"] is { } why) return why.ToString();
+            if (!JsonNode.DeepEquals(saved[0], found[0]))
+                return $"Door {key}, its destination or its return placement changed since the preview.";
+        }
+        return null;
+    }
+
+    public static List<string> CheckWrittenDoors(IReadOnlyList<string> order, string patchPath, IEnumerable<JsonNode> versions)
+    {
+        var planned = versions.Where(v => v["doorConnections"] is JsonArray { Count: > 0 }
+            || ((int?)v["doorsChecked"] ?? 0) > 0).ToList();
+        var errors = new List<string>();
+        if (planned.Count == 0) return errors;
+        try
+        {
+            using var resolver = LoadOrderResolver.Build(order.Append(patchPath).ToList());
+            var view = resolver.Capture();
+            using var session = view.OpenSession();
+            foreach (var v in planned)
+            {
+                if (v["doorConnections"] is not JsonArray { Count: > 0 } entries)
+                {
+                    errors.Add("The plan has no recorded door connections. Make a fresh plan.");
+                    continue;
+                }
+                var live = new JsonArray();
+                foreach (var item in entries)
+                {
+                    var door = FormKey.Factory((string)item!["door"]!);
+                    live.Add(ReadDoor(view, session, door).Evidence(door));
+                }
+                if (ChangedDoors(v, new JsonObject { ["doorConnections"] = live }) is { } problem) errors.Add(problem);
+            }
+        }
+        catch (Exception ex)
+        {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
+            errors.Add($"The written door connections could not be checked. {ex.Message}");
+        }
+        return errors;
+    }
+
     /// <summary>Plan carrying <paramref name="from"/>'s version of <paramref name="key"/> over its winner
     /// <paramref name="geom"/> (from <paramref name="winnerPlugin"/>). <paramref name="inbound"/> gives every navmesh's
     /// winning link table on the order (read once per run, by the caller's cache).</summary>
@@ -1235,6 +1437,10 @@ public static class NavUseVersionPlan
             : stated ? $"add {m} to the set, or keep the winner's version of {k}."
             : $"keep the winner's version, or carry {from}'s version of {m} with it (\"with_neighbours\": true).";
 
+        using var session = view.OpenSession();
+        var doorReviews = new Dictionary<FormKey, DoorReview>();
+        DoorReview ReviewDoor(FormKey key)
+            => doorReviews.TryGetValue(key, out var read) ? read : doorReviews[key] = ReadDoor(view, session, key);
         // planned, and grown, until nothing more can join
         var inboundIndex = inbound();
         var incoming = InboundSources(inboundIndex);
@@ -1252,7 +1458,7 @@ public static class NavUseVersionPlan
                         if (!members.Contains(fk) && !near.ContainsKey(fk) && Game(fk) is { } g) near[fk] = g;
             }
             r = NavEdit.UseVersionSet(members.Select(k => new SetMember(winners[k].Geom, VersionOf(k)!)).ToList(), Path.GetFileName(fromPath), near,
-                                      NavRuleDefaults.Edge, m => view.ResolveWinner(m)?.WinnerPlugin, PWins, Ending);
+                                      NavRuleDefaults.Edge, m => view.ResolveWinner(m)?.WinnerPlugin, PWins, Ending, d => ReviewDoor(d).Arrival);
             if (mode != UseVersionSetMode.Grown || r.Status == "planned") break;
             var join = r.Need.Where(m => !members.Contains(m) && CanGrow(m)).ToList();
             if (join.Count == 0) break;
@@ -1270,7 +1476,17 @@ public static class NavUseVersionPlan
                 var k = members[i]; var u = r.Members[i];
                 var badDoors = u.Doors.Where(d => view.ResolveWinner(d) is null).ToList();
                 if (badDoors.Count > 0) { memberWhy.Add($"{Of(k)}{from}'s version stands before door(s) {string.Join(", ", badDoors)}, which no plugin of this order provides."); continue; }
+                foreach (var door in u.Doors)
+                    if (ReviewDoor(door).Why is { } problem) memberWhy.Add(Of(k) + problem);
                 if (navi.Problem is not null) continue;
+                if (navi.Effective.TryGetValue(k, out var originalIndex))
+                {
+                    var indexed = originalIndex.Src.Map.MapInfos[originalIndex.Index].LinkedDoors;
+                    var originalDoors = (winners[k].Geom.DoorTriangles ?? []).Select(d => d.Door).ToHashSet();
+                    foreach (var link in indexed)
+                        if (!originalDoors.Contains(link.Door.FormKey) && !u.Doors.Contains(link.Door.FormKey))
+                            memberWhy.Add($"The index still links door {link.Door.FormKey} to {k}. The replacement would remove it without a matching approach.");
+                }
                 var taken = navi.Effective.TryGetValue(k, out var tk) ? NavIsland.Of(tk.Src.Map.MapInfos[tk.Index]) : new NavIslandEntry(0, null);
                 var ve = navi.Stated(k, Path.GetFileName(fromPath));
                 var verE = ve is null ? null : NavIsland.Of(ve);
@@ -1306,7 +1522,6 @@ public static class NavUseVersionPlan
         var masters = members.SelectMany(m => MastersOf(m)).Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(n => order.ToList().FindIndex(p => string.Equals(Path.GetFileName(p), n, StringComparison.OrdinalIgnoreCase))).ToList();
 
-        using var session = view.OpenSession();
         static System.Text.Json.Nodes.JsonArray Arr<T>(IEnumerable<T> xs) => new(xs.Select(x => (System.Text.Json.Nodes.JsonNode?)System.Text.Json.Nodes.JsonValue.Create(x)).ToArray());
         System.Text.Json.Nodes.JsonObject Doors(UseVersionResult u) => new()
         {
@@ -1327,6 +1542,8 @@ public static class NavUseVersionPlan
             ["gainedNeighbours"] = Arr(r.Members.SelectMany(u => u.Gained).Distinct().Select(k => k.ToString())),
             ["lostNeighbours"] = Arr(r.Members.SelectMany(u => u.Lost).Distinct().Select(k => k.ToString())),
             ["navi"] = naviRow?.DeepClone(), ["grid"] = "rebuilt",
+            ["doorConnections"] = new JsonArray(doorReviews.Select(pair =>
+                (JsonNode)pair.Value.Evidence(pair.Key)).ToArray()),
             ["masters"] = Arr(masters),
             // R10: how the set was named, what growth added, and each member as it is carried
             ["set"] = new System.Text.Json.Nodes.JsonObject { ["mode"] = mode.ToString().ToLowerInvariant(), ["asked"] = Arr(asked.Select(k => k.ToString())), ["grown"] = Arr(members.Skip(asked.Count).Select(k => k.ToString())) },
@@ -1375,11 +1592,13 @@ public static class NavUseVersionPlan
     /// link of the version that meets no edge (or several) of its neighbour; a neighbour's link into the navmesh that cannot be
     /// re-pointed; a navmesh info map entry that cannot follow the version (<see cref="NavUseVersionPlan.Plan"/>'s sentence for
     /// NavRepairNavi.ForVersion's refusal); a dropped neighbour that still links in (a one-way border); or another reason (a
-    /// broken table, a missing navmesh, a ledge). A different door table (item 2) and a neighbour dropped on both sides (item 3)
-    /// are no longer reasons: both are carried. A repair plan names the kinds of a refused row in its one sentence, so a
+    /// broken table, a missing navmesh, a ledge). Lost or ambiguous approaches are separate from a change in table order.
+    /// A repair plan names the kinds of a refused row in its one sentence, so a
     /// reader sees every cause, not only the first (the master's condition, 2026-11-22).</summary>
     public static string ReasonKind(string why) =>
-        why.Contains("so carrying it would leave that border one-way") ? "neighbour link into it the version does not return"
+        why.Contains("remove door ") ? "lost door approach"
+        : why.Contains("door ", StringComparison.OrdinalIgnoreCase) && (why.Contains("approach") || why.Contains("matching floor") || why.Contains("different surface")) ? "changed or unreadable door approach"
+        : why.Contains("so carrying it would leave that border one-way") ? "neighbour link into it the version does not return"
         : why.Contains("whose edge there does not link back to") ? "border link the neighbour does not return"
         : why.Contains("no edge of its winning version lies along it") || why.Contains(" of its triangles lie along it") || why.Contains("'s version of it lies along it") ? "border link meeting no edge"
         : why.Contains("lies along it") || why.Contains("triangles of ") && why.Contains("'s version lie along it") || why.Contains("cannot be re-pointed") ? "neighbour link into it that cannot be re-pointed"
