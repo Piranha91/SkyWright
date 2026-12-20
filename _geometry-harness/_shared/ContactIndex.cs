@@ -1069,6 +1069,9 @@ public sealed class ContactIndex
     /// <summary>One marker at its winning pose. The reference owns its XPRM, never the base or its mesh cache.</summary>
     public sealed record ItemSupportBox(FormKey Reference, FormKey Base, Snap Pose, Aabb Model);
 
+    public bool SupportsItem(SoupContact hit) =>
+        hit.NormalUp >= SupportCos && hit.FacingDistance <= Epsilon && hit.EffectivePenetration <= Epsilon;
+
     public static OverlapScale ScaleOf(Aabb world) =>
         DetectorModel.ClassifyOverlapScale(MathF.Max(world.Max.X - world.Min.X, MathF.Max(world.Max.Y - world.Min.Y, world.Max.Z - world.Min.Z)));
 
@@ -1602,7 +1605,7 @@ public sealed class ContactIndex
                 if (support is null) continue;
                 neighboursTested++;
                 var hit = support.Contact;
-                if (!(hit.NormalUp >= SupportCos && hit.FacingDistance <= Epsilon && hit.EffectivePenetration <= Epsilon)) continue;
+                if (!SupportsItem(hit)) continue;
                 if (hit.Distance < bestRaw) { bestRaw = hit.Distance; rawAgainst = nKey; }
                 if (best is null || Better(hit.EffectivePenetration, hit.FacingDistance, bestRank, best.Contact.FacingDistance, Epsilon))
                 {

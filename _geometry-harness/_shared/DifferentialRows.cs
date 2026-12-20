@@ -47,12 +47,26 @@ public static class DifferentialRows
             .Select(Reading).GroupBy(p => ConflictIo.RowIdentity(p.Kind, p.FormKey, p.Other, p.A, p.OtherTriangle))
             .ToDictionary(g => g.Key, g => g.FirstOrDefault(p => p.Physical == PhysicalState.Holds)
                 ?? g.FirstOrDefault(p => p.Physical == PhysicalState.Unmeasured) ?? g.First());
+        var earlier = (baseFile.OutsideClass ?? Array.Empty<Predicate>()).Select(Reading)
+            .ToLookup(p => ConflictIo.RowIdentity(p.Kind, p.FormKey, p.Other, p.A, p.OtherTriangle), p => p.Physical);
         var outcome = new Dictionary<string, CreditOutcome>();
         foreach (var id in before.Keys.Union(after.Keys))
         {
             bool inB = before.TryGetValue(id, out var b), inA = after.TryGetValue(id, out var a);
             PhysicalState? changedPhys = inA ? a!.Physical : predicates.TryGetValue(id, out var p) ? p.Physical : null;
             outcome[id] = DetectorModel.Credit(inB, inB ? b!.Physical : null, inA, changedPhys);
+            if (outcome[id] == CreditOutcome.Created && earlier.Contains(id))
+            {
+                // A fact kept outside the original warning list can rule out fresh damage.
+                // Conflicting measurements establish neither outcome. Never grant a repair here.
+                var prior = earlier[id].Distinct().ToArray();
+                outcome[id] = prior switch
+                {
+                    [PhysicalState.Holds] => CreditOutcome.Reclassified,
+                    [PhysicalState.Gone] => CreditOutcome.Created,
+                    _ => CreditOutcome.Unmeasured
+                };
+            }
         }
         return new Credited(before, after, predicates, outcome);
     }

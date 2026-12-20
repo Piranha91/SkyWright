@@ -100,7 +100,7 @@ const string ActorLine = "changed placed actors";
 // v10: an unmeasured potential replacement can withhold an item support loss.
 // v11: arrival and departure both account for possible marker and unreadable mesh supports.
 // v12: explicit read failures and collision-body motion on both sides of a switch.
-string StatePolicyBase = "state-contact-route-v12|state-surfaces-v1|" + OverlapIndex.SurfaceCandidateIdentity(StateEvaluator.SurfaceTolerance);
+string StatePolicyBase = "state-contact-route-v14|state-surfaces-v3|" + OverlapIndex.SurfaceCandidateIdentity(StateEvaluator.SurfaceTolerance);
 
 string Instance = HarnessTarget.Instance;
 string GamePath = HarnessTarget.Game;
@@ -181,9 +181,9 @@ string StateMeasurementPolicy() => StatePolicyBase + "|primitive-table=" + (prim
 if (primitiveSolidityPath is not null)
 {
     if (!File.Exists(primitiveSolidityPath)) { Console.Error.WriteLine($"--primitive-solidity {primitiveSolidityPath}: no such file"); return 2; }
-    primitiveTableSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(primitiveSolidityPath))).ToLowerInvariant();
-    try { primitiveTable = PrimitiveSolidity.Read(File.ReadAllText(primitiveSolidityPath)); }
-    catch (Exception ex) when (ex is ArgumentException or System.Text.Json.JsonException) { Console.Error.WriteLine($"--primitive-solidity {primitiveSolidityPath}: {ex.Message}; fix the table or leave the flag out."); return 2; }
+    try { (primitiveTable, primitiveTableSha) = PrimitiveSolidity.ReadFile(primitiveSolidityPath); }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
+    { Console.Error.WriteLine($"The marker measurements in {primitiveSolidityPath} could not be read ({ex.Message}). Check --primitive-solidity."); return 2; }
 }
 if (stateSpecs.Count == 0 && cellFilters.Count == 0 && !all) { Console.Error.WriteLine("nothing to evaluate: give --state, --cell or --all"); return 2; }
 
@@ -280,7 +280,15 @@ Console.WriteLine($"switches: {sx.Switches.Count:N0} ({sx.Switches.Values.Sum(s 
 var arms = new List<StateArm>();
 try
 {
-    foreach (var spec in stateSpecs) arms.Add(StateArm.Parse(spec, sx, map));
+    foreach (var spec in stateSpecs)
+    {
+        try { arms.Add(StateArm.Parse(spec, sx, map)); }
+        catch (ArgumentException ex) when (basePath != null)
+        {
+            // Keep the other conditions. StateRecheck will mark every pair in this condition unmeasured.
+            Console.Error.WriteLine($"Could not repeat {spec}. {ex.Message}");
+        }
+    }
     foreach (var cf in cellFilters)
     {
         var cells = idx.CellName.Where(kv => (kv.Value.Edid ?? "").StartsWith(cf, StringComparison.OrdinalIgnoreCase) || kv.Key.ToString().Equals(cf, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToHashSet();
@@ -295,7 +303,24 @@ try
             if (!arms.Any(a => a.Flips.Count == 1 && a.Flips[0] == s.Key)) arms.Add(new StateArm(s.Label, new[] { s.Key }));
         if (map is not null)
             foreach (var st in map.Stages.Keys.OrderBy(k => k))
-                try { var a = StateArm.Parse("stage:" + st, sx, map); if (a.Flips.Count >= 2) arms.Add(a); } catch { }
+                try
+                {
+                    var a = StateArm.Parse("stage:" + st, sx, map);
+                    if (a.Flips.Count >= 2 && !arms.Any(x => x.Name == a.Name)) arms.Add(a);
+                }
+                catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); }
+    }
+    if (map != null)
+    {
+        // A single change is already covered by the single-switch scan. Also check every
+        // smaller joint set requested by the stage, even if a full reversal is harmless.
+        foreach (var arm in arms.Where(a => a.Name.StartsWith("stage:", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            string stage = arm.Name[6..], spec = "calls:" + stage;
+            if (map.Requested.TryGetValue(stage, out var changes) && changes.Count >= 2 && changes.Count < arm.Flips.Count
+                && !arms.Any(a => a.Name == spec))
+                arms.Add(StateArm.Parse(spec, sx, map));
+        }
     }
 }
 catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
@@ -729,6 +754,7 @@ static void Merge(StateTally a, StateTally b)
     a.SurfacePairs.AddRange(b.SurfacePairs);
     a.SurfaceGaps.AddRange(b.SurfaceGaps);
     a.UnmeasuredSupports.AddRange(b.UnmeasuredSupports);
+    a.MarkerContacts.AddRange(b.MarkerContacts);
     a.UnboundedSupports.AddRange(b.UnboundedSupports);
     a.MissingContactGeometry += b.MissingContactGeometry;
     a.IndeterminateContact += b.IndeterminateContact;
@@ -921,6 +947,8 @@ if (jsonPath is not null)
     {
         generated = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), instance = Instance, profile = profileName, plugins = paths.Count,
         measurementPolicy = StateMeasurementPolicy(),
+        stageRequests = map?.Requested,
+        unreadableStageRequests = map?.RequestGaps,
         surfaceChanges = tally.LocatedChanges.Select(p => new { p.State, member = p.Key.ToString(), p.Arrives }),
         editorOnlyChanges = tally.EditorOnlyChanges.Select(p => new { p.State, member = p.Key.ToString() }),
         surfacePairs = tally.SurfacePairs.Select(p => new { p.State, member = p.Key.ToString(), other = p.Other.ToString(), verdict = p.Verdict.ToString(), p.Reason }),
@@ -930,6 +958,8 @@ if (jsonPath is not null)
         tally = new { tally.Changes, tally.Arrivals, tally.Departures, tally.NoBox, tally.NoBody, tally.NoBodyActivator, tally.NoBodyDoor, tally.EditorMarker, tally.MarkerPrimitive, tally.MarkerPrimitiveSolid, tally.MarkerPrimitiveNotSolid, tally.Decal, tally.PlacedTrap, tally.ActorDeparts, tally.ActorClear, tally.ActorOffNavmesh, tally.ActorInSolid, tally.ActorFloating, tally.ActorBuried, tally.ActorUnmeasured, tally.EffectVolume, tally.TypeOutsideRoles, tally.OverSizeCap, tally.PairsTested, tally.SameSetPairs, tally.StateOverlapUnmeasured, tally.HostsLeaving, tally.HostsArriving, tally.DepsArriving, tally.ReSupported, tally.FloatingOnArrival, tally.TouchingOnArrival, tally.ContactUnmeasured, tally.MergedContactRows, tally.RouteAsked, tally.RouteUnjudged, tally.RouteNoLine, tally.RouteClipped, tally.RouteNone, tally.RouteNavcutNeverObstacle, routeNoNav, routeNoGeo, routeSetAside, routeNoCross },
         placedTrapBases,
         actorCensus = tally.ActorCensus.Select(a => new { state = a.State, actor = a.Key.ToString(), placement = a.Placement.ToString(), detail = a.Detail }),
+        markerContacts = tally.MarkerContacts.Select(m => new { state = m.State, host = m.Host?.ToString(),
+            item = m.Item.ToString(), marker = m.Marker.ToString(), result = m.Result, gap = m.Gap }),
         unmeasuredSupports = tally.UnmeasuredSupports.Select(s => new { state = s.State, host = s.Host?.ToString(),
             item = s.Item.ToString(), candidate = s.Candidate.ToString(), reason = s.Reason }),
         unboundedSupports = tally.UnboundedSupports.Select(s => new { state = s.State, reference = s.Reference.ToString(),
@@ -1025,6 +1055,18 @@ if (emitPath is not null)
                                            ["FloatsAsShipped"] = esRows.Count(r => r.Verdict == EmptySpaceVerdict.FloatsAsShipped), ["FloorPopulation"] = esRows.Count(r => r.Verdict == EmptySpaceVerdict.FloorPopulation) },
             $"class {esRows.Count(r => r.Verdict == EmptySpaceVerdict.LeftInEmptySpace):N0}"));
     string populationIdentity = population?.Identity("load-time") ?? "load-time";
+    if (map != null)
+    {
+        var joint = arms.Where(a => a.Name.StartsWith("stage:", StringComparison.OrdinalIgnoreCase))
+            .Select(a => a.Name[6..]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var gaps = joint.Where(k => !map.Requested.ContainsKey(k))
+            .Select(k => $"{k} ({map.RequestGaps.GetValueOrDefault(k) ?? "no readable stage instructions"})").ToList();
+        if (joint.Count > 0)
+            coverage.Add(new("joint switch requests", joint.Count - gaps.Count,
+                gaps.Count == 0 ? null : new Dictionary<string, long> { ["UnresolvedDirections"] = gaps.Count }, null,
+                $"SkyWright read which switches the scripts ask to turn on or off for {joint.Count - gaps.Count:N0} of {joint.Count:N0} joint changes."
+                + (gaps.Count == 0 ? "" : $" Only the full reversal was simulated for {string.Join(", ", gaps)}.")));
+    }
     if (population is not null)
         coverage.Add(new("population scope", keyRule.Count - keysDropped, new Dictionary<string, long>(),
             new Dictionary<string, long> { ["ChangedReferenceOutsidePopulation"] = keysDropped, ["ReferenceStateOutsidePopulation"] = tally.OutsidePopulation,
@@ -1033,13 +1075,22 @@ if (emitPath is not null)
             + $"); {population.Describe()}"));
     // Every row of this emit is a DIFFERENTIAL between the baseline and one flipped state, so the emit's own state is
     // the baseline it differs from; the state each row belongs to is in the row's own kind (STATE-<kind>@<state>@<trigger>).
+    // A patch can make a same-author or same-set crossing count between plugins. Preserve
+    // the measurement for exactly that pair and condition without emitting another warning.
+    var outside = rows.Where(r => r.Kind == StateRowKind.Overlap && r.Other != null
+                          && r.Verdict == StateVerdict.StateConditional
+                          && (r.SameSet || r.SameAuthor || r.Population == StatePopulation.BethesdaFloor))
+        .Select(r => new Predicate($"STATE-OVERLAP@{r.State}@{TriggerOf(r.Switch)}",
+            PluginName(r.MemberResponsible), PluginName(r.OtherResponsible),
+            r.Member.ToString(), r.Other!.Value.ToString(), r.Physical, r.PhysicalDetail)).ToList();
     ConflictIo.Write(emitPath, new ConflictFile("stateprobe", Instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage,
                                                 Predicates: priorState is null ? null : StateRecheck.Read(priorState, ev, arms,
                                                     paths.Select(p => Path.GetFileName(p)!).ToHashSet(StringComparer.OrdinalIgnoreCase)),
                                                 BaseEmit: basePath,
                                                 Population: populationIdentity, State: EnablePopulation.BaselineStateName,
                                                 Configuration: cfg.Identity(populationIdentity, EnablePopulation.BaselineStateName),
-                                                MeasurementPolicy: StateMeasurementPolicy()));
+                                                MeasurementPolicy: StateMeasurementPolicy())
+        { OutsideClass = outside.Count == 0 ? null : outside });
     Console.WriteLine($"emitted {conflicts.Count:N0} StateConditional conflicts -> {emitPath}");
 }
 

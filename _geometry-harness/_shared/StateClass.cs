@@ -65,6 +65,7 @@ public sealed class StateTally
     // Keep every candidate, counting each unresolved arrival or host/item pair once.
     // An arriving item has no departing host.
     public readonly List<(string State, FormKey? Host, FormKey Item, FormKey Candidate, string Reason)> UnmeasuredSupports = new();
+    public readonly List<(string State, FormKey? Host, FormKey Item, FormKey Marker, string Result, float? Gap)> MarkerContacts = new();
     public readonly List<(string State, FormKey Reference)> UnboundedSupports = new();
     public int RouteAsked, RouteUnjudged, RouteNoLine, RouteClipped, RouteNone;
     /// <summary>Of <see cref="RouteUnjudged"/>, those the route oracle left Unjudgeable for where they stand against the state's
@@ -163,12 +164,18 @@ public sealed class StateEvaluator
             {
                 if (Measurement(key) is not { } measurement || !Index.RefPrimitive.TryGetValue(key, out var prim)) continue;
                 if (measurement.Verdict == "not_solid") { _nonSolid.Add(key); continue; }
-                var model = NavcutGeometry.ModelBox(prim);
+                var sample = measurement.ItemSurface;
+                var model = sample == null ? NavcutGeometry.ModelBox(prim) :
+                    new Aabb(new(-prim.Bounds.X/2, -prim.Bounds.Y/2, -prim.Bounds.Z/2),
+                             new(prim.Bounds.X/2, prim.Bounds.Y/2, prim.Bounds.Z/2), false);
                 if (model.IsEmpty || !(prim.Bounds.X > 0 && prim.Bounds.Y > 0 && prim.Bounds.Z > 0) ||
                     !Finite(prim.Bounds) || !Finite(m.Pose.Pos) || !Finite(m.Pose.Rot)) continue;
-                var box = SpatialOverlap.ToWorld(model, m.Pose.Pos, m.Pose.Rot, m.Pose.Scale);
-                if (box.IsEmpty) continue;
-                var roles = measurement.Stops.Contains("player") ? Role.PrimitiveBox : Role.None;
+                var box = SpatialOverlap.ToWorld(model, m.Pose.Pos, sample?.Shape == "Sphere" ? default : m.Pose.Rot, m.Pose.Scale);
+                if (box.IsEmpty || !SpatialOverlap.IsFinite(box)) continue;
+                if (sample != null) _measuredExtents[key] = box;
+                // A cap or sloping edge can exclude a remote candidate. It supplies no level top here.
+                if (sample?.Use == "extent") continue;
+                var roles = sample == null && measurement.Stops.Contains("player") ? Role.PrimitiveBox : Role.None;
                 if (measurement.Stops.Contains("items") && m.Pose.Rot.X == 0 && m.Pose.Rot.Y == 0)
                 {
                     _supports[key] = new(key, m.Base, m.Pose, model);
@@ -278,12 +285,51 @@ public sealed class StateEvaluator
             return (PhysicalState.Gone, "the objects share no space while both are enabled", false);
         static SurfaceQueryOutcome.Placed Placed(Surface s) => new(s.Model, s.Pose.Pos, s.Pose.Rot, s.Pose.Scale);
         static TriangleSoup World(Surface s) => SpatialOverlap.TransformSoup(s.Model, s.Pose.Pos, s.Pose.Rot, s.Pose.Scale);
-        var q = SurfaceQueryOutcome.QueryPlaced(World(sa), Placed(sa), World(sb), Placed(sb), SurfaceTolerance,
+        var worldA = World(sa);
+        var worldB = World(sb);
+        var q = SurfaceQueryOutcome.QueryPlaced(worldA, Placed(sa), worldB, Placed(sb), SurfaceTolerance,
             2_000_000, TimeSpan.FromSeconds(120));
+        // The triangle test finished but containment needed a closed, consistently oriented model.
+        // A plane strictly between all vertices excludes containment even on that model.
+        if (q.Unknown && q.SurfaceRelation == "separated"
+            && q.Reason is "self_intersecting_or_self_touching_mesh" or "inconsistent_surface_orientation"
+            && Separation(worldA, worldB) is { } distance)
+            return (PhysicalState.Gone, $"a plane separates the placed triangles by {distance:G4} units", false);
         if (q.Unknown) return (PhysicalState.Unmeasured, q.Reason ?? "the placed surfaces could not be compared", false);
         if (q.Intersects != true) return (PhysicalState.Gone, "the placed model surfaces do not intersect", false);
         return wa.Enabled && wb.Enabled ? (PhysicalState.Holds, "the placed model surfaces intersect after the switch", ba.Enabled && bb.Enabled)
             : (PhysicalState.Gone, "the surfaces intersect at load time only", true);
+    }
+
+    // Every point of each triangle projects between its vertices. Failure to find a plane
+    // proves nothing. Use only vertices in the measured soups, never the discovery boxes.
+    internal static double? Separation(TriangleSoup a, TriangleSoup b)
+    {
+        static (double Low, double High) Interval(TriangleSoup mesh, int x, int y, int z)
+        {
+            double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+            foreach (var i in mesh.Indices)
+            {
+                var p = mesh.Vertices[i];
+                double v = (double)p.X * x + (double)p.Y * y + (double)p.Z * z;
+                lo = Math.Min(lo, v);
+                hi = Math.Max(hi, v);
+            }
+            return (lo, hi);
+        }
+        if (a.TriangleCount == 0 || b.TriangleCount == 0) return null;
+        double widest = SurfaceTolerance;
+        for (int x = 0; x <= 1; x++)
+        for (int y = -1; y <= 1; y++)
+        for (int z = -1; z <= 1; z++)
+        {
+            if (x == 0 && (y < 0 || y == 0 && z <= 0)) continue;
+            var left = Interval(a, x, y, z);
+            var right = Interval(b, x, y, z);
+            double gap = Math.Max(left.Low - right.High, right.Low - left.High) / Math.Sqrt(x*x + y*y + z*z);
+            if (double.IsFinite(gap)) widest = Math.Max(widest, gap);
+        }
+        return widest > SurfaceTolerance ? widest : null;
     }
 
     public int Boxed => _facts.Count;
@@ -381,6 +427,7 @@ public sealed class StateEvaluator
     readonly Dictionary<FormKey, (FormKey Base, Snap Pose)> _markerPrimitive = new();
     readonly HashSet<FormKey> _nonSolid = new();
     readonly Dictionary<FormKey, ContactIndex.ItemSupportBox> _supports = new();
+    readonly Dictionary<FormKey, Aabb> _measuredExtents = new();
 
     readonly Dictionary<FormKey, List<FormKey>> _unbounded = new();
     // A marker or unreadable model can be present in both arms without ever becoming a measured host. Keep its
@@ -427,6 +474,9 @@ public sealed class StateEvaluator
         if (!_markerPrimitive.TryGetValue(key, out var marker)) return Contact.SupportReadErrors[Contact.WinnerBase(key)];
         var pose = marker.Pose;
         var prim = Index.RefPrimitive[key];
+        if (_measuredExtents.ContainsKey(key))
+            return prim.Type == "Sphere" ? "the item lies near a curved marker and its contact point could not be measured"
+                : "the marker is tilted and this item could slide off";
         if (!NavcutGeometry.Modelled(prim)) return "a nearby invisible marker has a shape SkyWright cannot measure";
         if (!(MathF.Abs(pose.Scale - 1f) <= 1e-4f)) return "the box scale was outside the measured range";
         if (pose.Rot.X != 0 || pose.Rot.Y != 0) return "the marker top is tilted";
@@ -441,7 +491,10 @@ public sealed class StateEvaluator
         if (PrimitiveTable is not { } table || !_markerPrimitive.TryGetValue(k, out var m) || !Index.RefPrimitive.TryGetValue(k, out var prim)) return null;
         string? btype = Index.BaseInfo.TryGetValue(m.Base, out var bi) ? bi.Type : null;
         var facts = new PrimitiveFacts(m.Base.ToString(), btype, null, prim.Type, new Vector3(prim.Bounds.X / 2, prim.Bounds.Y / 2, prim.Bounds.Z / 2), m.Pose.Pos, m.Pose.Rot);
-        PrimitiveSolidity.ForPlacement(facts, m.Pose.Scale, Index.RefCollisionLayer.TryGetValue(k, out var li) ? li : null,
+        uint? layer = Index.RefCollisionLayer.TryGetValue(k, out var li) ? li : null;
+        if (PrimitiveSolidity.ForItemSurface(facts, m.Pose.Scale, layer, Index.CollisionLayers, table) is { } surface)
+            return surface;
+        PrimitiveSolidity.ForPlacement(facts, m.Pose.Scale, layer,
             Index.CollisionLayers, table, out var measurement);
         return measurement;
     }
@@ -473,6 +526,41 @@ public sealed class StateEvaluator
         // One gap per item on arrival, or per host/item pair on departure. Keep every
         // candidate separately. An unlocated mesh cannot establish proximity to any item.
         var checkedSpaces = new HashSet<FormKey>();
+        var missingMarkerContacts = new HashSet<(FormKey Item, FormKey Marker)>();
+        // Retain both supporting and ruled-out placement-specific markers, including candidates
+        // which the original, deliberately generous primitive neighbourhood admitted.
+        void MarkerContacts(FormKey? host, FormKey item, FormKey space, Aabb box)
+        {
+            if (_measuredExtents.Count == 0 || !Contact.IsCollisionItem(Contact.WinnerBase(item))) return;
+            foreach (var k in PossibleSupports(space, box))
+            {
+                if (k == host || k == item || !_measuredExtents.TryGetValue(k, out var extent) || !Placed(k) || !InState(k)) continue;
+                var distance = SpatialOverlap.BoxDistance(box, extent);
+                string result;
+                float? gap = null;
+                if (distance > Contact.BoxBand)
+                {
+                    result = "outside the marker";
+                    gap = distance;
+                }
+                else if (_supports.TryGetValue(k, out var support))
+                {
+                    var history = Index.History.Of(item)!;
+                    var reading = Contact.PairContact(item, history.Count-1, Contact.WinnerBase(item), history[^1],
+                        k, Index.History.Of(k)!.Count-1, support.Base, support.Pose, support: support);
+                    result = "item collision could not be read";
+                    if (reading != null)
+                    {
+                        var hit = reading.Contact;
+                        if (float.IsFinite(hit.FacingDistance)) gap = hit.FacingDistance;
+                        result = Contact.SupportsItem(hit) ? "top under the item" : "no supporting top under the item";
+                    }
+                    else missingMarkerContacts.Add((item, k));
+                }
+                else result = MissingSupportReason(k);
+                tally.MarkerContacts.Add((arm.Name, host, item, k, result, gap));
+            }
+        }
         bool UncertainSupport(FormKey? host, FormKey item, FormKey space, Aabb box)
         {
             if (checkedSpaces.Add(space) && _unbounded.TryGetValue(space, out var refs))
@@ -482,7 +570,14 @@ public sealed class StateEvaluator
             int prior = tally.UnmeasuredSupports.Count;
             foreach (var k in PossibleSupports(space, box))
             {
-                if (k == host || k == item || _nonSolid.Contains(k) || _supports.ContainsKey(k) || !Placed(k) || !InState(k)) continue;
+                if (k == host || k == item || _nonSolid.Contains(k) || !Placed(k) || !InState(k)) continue;
+                if (_supports.ContainsKey(k))
+                {
+                    if (missingMarkerContacts.Contains((item, k)))
+                        tally.UnmeasuredSupports.Add((arm.Name, host, item, k, "the item's collision surface could not be read"));
+                    continue;
+                }
+                if (_measuredExtents.TryGetValue(k, out var extent) && SpatialOverlap.BoxDistance(box, extent) > Contact.BoxBand) continue;
                 tally.UnmeasuredSupports.Add((arm.Name, host, item, k, MissingSupportReason(k)));
             }
             if (tally.UnmeasuredSupports.Count == prior) return false;
@@ -698,6 +793,7 @@ public sealed class StateEvaluator
                         var f1 = f0 with { WinnerMeasured = true, WinnerDistance = best?.Contact.FacingDistance ?? Contact.Reach, WinnerPenetration = best?.Contact.EffectivePenetration ?? 0f,
                                            WinnerContactIsHost = false, WinnerAgainstExtent = best?.AgainstExtent ?? float.NaN };
                         var r = DetectorModel.PlacementContact(f1, Contact.Epsilon, Contact.SupportCos, Contact.AttachCos);
+                        MarkerContacts(key, d, dwin.Space, dbox);
                         if (r.Verdict is ContactVerdict.ReSupported) { tally.ReSupported++; continue; }
                         if (r.Verdict is not (ContactVerdict.Stranded or ContactVerdict.Orphaned or ContactVerdict.Sunk)) { tally.IndeterminateContact++; tally.ContactUnmeasured++; continue; }
                         // A real replacement above settles the question. An unreadable neighbour can
@@ -764,6 +860,7 @@ public sealed class StateEvaluator
                 tally.DepsArriving++;
                 try {
                 var dsnaps = Index.History.Of(key)!;
+                MarkerContacts(null, key, win.Space, f.Box);
                 var best = Contact.BestContact(key, dsnaps.Count - 1, f.Base, win, f.Box, _boxes,
                     k => k != key && (_facts[k].Role & (Role.Physical | Role.ItemSupport)) != 0 && Placed(k) && InState(k) ? (Index.History.Winning(k)!.Value, Index.History.Of(k)!.Count - 1) : null,
                     (k, _) => Contact.WinnerBase(k), out _, supports: _supports);

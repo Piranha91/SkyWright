@@ -20,7 +20,8 @@ static class ItemSupportCases
 
         void Case(string name, Vec3 pos, bool departing = false, bool expected = false, string evidence = "items",
                   bool replace = false, bool fixedObject = false, bool mesh = false, float scale = 1,
-                  float pitch = 0, char itemSource = 'c', string? candidate = null, bool uncertain = false, bool moved = false, bool sunk = false, bool dynamicBody = false)
+                  float pitch = 0, char itemSource = 'c', string? candidate = null, bool uncertain = false, bool moved = false, bool sunk = false, bool dynamicBody = false,
+                  bool portal = false, bool measured = false)
         {
             var index = new ContactIndex(k => k == body ? Mesh(2, 2, 2) with { DepSrc = itemSource, SolidBodies = dynamicBody ? [("SKYL_CLUTTER", "MO_SYS_SPHERE_STABILIZED")] : [] }
                 : k == shelf ? Mesh(60, 20, 10)
@@ -36,7 +37,7 @@ static class ItemSupportCases
             void Place(FormKey key, FormKey basis, Vec3 at, Vec3 bounds = default, float angle = 0, bool linked = false, bool opposite = false) =>
                 idx.Record(0, cell, FormKey.Null, new(key, "PlacedObject", null, at, new(key == a ? pitch : 0, 0, angle),
                     basis == marker ? scale : 1f, basis, false, false, false, linked ? root : null, opposite,
-                    Primitive: basis == marker ? new("Box", bounds) : null));
+                    Primitive: basis == marker ? new(portal && key == a ? "PortalBox" : "Box", bounds) : null));
             Place(root, K(104), new(0, 0, 500));
             if (mesh) Place(a, shelf, new(100, 200, 30), linked: departing);
             else Place(a, marker, new(100, 200, 30), new(40, 120, 20), MathF.PI / 2, departing);
@@ -73,6 +74,9 @@ static class ItemSupportCases
             }
             Place(item, body, pos, linked: !departing, opposite: !departing);
             List<PrimitiveMeasurement> table = [new("base", marker.ToString(), "none", evidence == "pass" ? "not_solid" : "solid", [evidence], "fixture")];
+            if (measured)
+                table.Add(new("base", marker.ToString(), "none", "solid", ["items"], "test top")
+                    { ItemSurface = new("PortalBox", [40,120,20], [0,0,MathF.PI/2], "level-top") });
             if (candidate is "pass" or "player" or "scale" or "tilt" or "sphere")
                 table.Add(new("base", spare.ToString(), "none", candidate == "pass" ? "not_solid" : "solid",
                     candidate == "player" ? ["player"] : ["items"], "spare"));
@@ -105,6 +109,12 @@ static class ItemSupportCases
         }
 
         Vec3 onA = new(150, 200, 42);
+        Case("portal at the measured top", onA, portal:true, measured:true, expected:true);
+        Case("portal beside the item", new(100,226,42), portal:true, measured:true);
+        Case("portal loses support", onA, departing:true, portal:true, measured:true, expected:true);
+        Case("portal outside the measurement", onA, portal:true, measured:true, uncertain:true, pitch:.02f);
+        Case("portal of unknown role", onA, portal:true, uncertain:true);
+        Case("portal too large", onA, portal:true, measured:true, scale:1.1f, uncertain:true);
         Case("turned and offset A", onA, expected: true);
         Case("A misses on the short axis", new(100, 250, 42));
         Case("B shares the base", new(100, 400, 27), expected: true);

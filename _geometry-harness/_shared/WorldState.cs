@@ -238,6 +238,15 @@ public sealed partial class StateArm
     {
         spec = spec.Trim();
         if (spec.Equals(BaselineName, StringComparison.OrdinalIgnoreCase)) return Baseline();
+        if (spec.StartsWith("calls:", StringComparison.OrdinalIgnoreCase))
+        {
+            if (map is null || !map.Requested.TryGetValue(spec[6..], out var keys) || keys.Count == 0)
+                throw new ArgumentException($"--state {spec}: the switch map cannot establish any changes requested by this stage");
+            var flips = keys.Select(k => sw.Find(k) ?? throw new ArgumentException($"--state {spec}: missing switch {k}")).ToList();
+            if (flips.Any(s => s.Parent != null || !s.Baseline.Resolved))
+                throw new ArgumentException($"--state {spec}: a switch depends on a parent or has no resolved starting state");
+            return new StateArm(spec, flips.Select(s => s.Key).Distinct().ToList());
+        }
         if (spec.StartsWith("stage:", StringComparison.OrdinalIgnoreCase))
         {
             if (map is null) throw new ArgumentException($"--state {spec} needs --switch-map <switchprobe --json file> (the joint flips come from the trigger map)");

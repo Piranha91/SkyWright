@@ -52,6 +52,29 @@ public sealed class SwitchMap
     public IReadOnlyList<string>? StageFlips(string questAndStage)
         => Stages.TryGetValue(questAndStage, out var l) && l.Count > 0 ? l : null;
 
+    // Keep the original all-reversed simulation for comparing older results. A fragment
+    // that writes the existing value to some switches also needs a different simulation.
+    public Dictionary<string, List<string>> Requested { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> RequestGaps { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    static bool? Direction(IEnumerable<string> calls, string stage)
+    {
+        int split = stage.LastIndexOf(':');
+        if (split < 1) return null;
+        string prefix = $"quest {stage[..split]} stage {stage[(split + 1)..]} (";
+        bool? request = null;
+        foreach (var call in calls.Where(c => c.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(call, @"\.(Enable|Disable)(?:NoWait)?\s*\(",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            if (!match.Success) return null;
+            bool next = match.Groups[1].Value.Equals("Enable", StringComparison.OrdinalIgnoreCase);
+            if (request != null && request != next) return null;
+            request = next;
+        }
+        return request;
+    }
+
     public static SwitchMap Read(string path)
     {
         using var doc = SkyWright.Core.ScanJson.Open(path);
@@ -68,6 +91,47 @@ public sealed class SwitchMap
                 foreach (var t in e.GetProperty("switches").EnumerateArray()) if (t.GetString() is { } s) l.Add(s);
                 map.Stages[key] = l;
             }
+        if (map.Stages.Count == 0 || sws.ValueKind != System.Text.Json.JsonValueKind.Array) return map;
+        var labels = new Dictionary<string, List<System.Text.Json.JsonElement>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in sws.EnumerateArray())
+        {
+            if (!entry.TryGetProperty("key", out var token) || token.GetString() is not { } key) continue;
+            var edid = entry.TryGetProperty("edid", out var id) ? id.GetString() : null;
+            foreach (var label in new[] { key, edid ?? key }.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!labels.TryGetValue(label, out var group)) labels[label] = group = new();
+                group.Add(entry);
+            }
+        }
+        foreach (var (stage, members) in map.Stages)
+        {
+            var changes = new List<string>();
+            foreach (var label in members.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!labels.TryGetValue(label, out var found) || found.Count != 1)
+                {
+                    map.RequestGaps[stage] = $"{label} does not identify exactly one switch";
+                    break;
+                }
+                var e = found[0];
+                if (!e.TryGetProperty("baselineResolved", out var resolved) || resolved.ValueKind != System.Text.Json.JsonValueKind.True
+                    || !e.TryGetProperty("baselineEnabled", out var enabled) || enabled.ValueKind is not (System.Text.Json.JsonValueKind.False or System.Text.Json.JsonValueKind.True)
+                    || !e.TryGetProperty("parent", out var parent) || parent.ValueKind != System.Text.Json.JsonValueKind.Null)
+                {
+                    map.RequestGaps[stage] = $"the starting state of {label} is unresolved or depends on a parent";
+                    break;
+                }
+                if (!e.TryGetProperty("trigger", out var t) || t.ValueKind != System.Text.Json.JsonValueKind.Object
+                    || !t.TryGetProperty("by", out var by) || by.ValueKind != System.Text.Json.JsonValueKind.Array
+                    || Direction(by.EnumerateArray().Select(c => c.GetString() ?? ""), stage) is not { } request)
+                {
+                    map.RequestGaps[stage] = $"the calls for {label} are missing, unclear or disagree";
+                    break;
+                }
+                if (request != enabled.GetBoolean()) changes.Add(e.GetProperty("key").GetString()!);
+            }
+            if (!map.RequestGaps.ContainsKey(stage)) map.Requested[stage] = changes;
+        }
         return map;
     }
 }

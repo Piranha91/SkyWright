@@ -199,6 +199,11 @@ public sealed record ConflictFile(string Probe, string Instance, string Generate
                                   DoorReachReport? DoorReach = null,
                                   MotionCacheReport? MotionCache = null)
 {
+    /// <summary>Measurements made on this order for subjects outside the warning class, for example
+    /// two objects from the same mod. A later override can change their owners without changing the problem.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Predicate>? OutsideClass { get; init; }
+
     /// <summary>How this emit's population and state read for a human, and for the diff's refusal message. "unknown"
     /// is a real answer: an emit written before Q27 says nothing about either, and pretending otherwise is the silent
     /// certification the credit rule exists to stop.</summary>

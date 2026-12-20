@@ -71,6 +71,19 @@ static class SurfaceCases
         var beam = Block(40,10,70);
         var barrel = Block(20,20,20);
         var table = Block(60,20,10);
+        // A self-touching solid cannot decide containment. Look for a plane separating all its
+        // placed triangles from the other model, and leave nested objects undecided.
+        var touching = Join(Block(5,5,5), Block(5,5,5,10));
+        test.Check("separate a distant object from a self-touching model",
+            StateEvaluator.Separation(touching, Block(5,5,5,25)) is > 4.9, "expected a five-unit gap");
+        test.Check("no clearance for containment, contact or an overlapping component",
+            StateEvaluator.Separation(touching, Block(1,1,1)) is null
+            && StateEvaluator.Separation(touching, Block(5,5,5,20)) is null
+            && StateEvaluator.Separation(touching, Block(5,5,5,19)) is null, "false clearance");
+        var diagonal = new TriangleSoup([new(0,0,0), new(0,10,0), new(10,0,0)], [0,1,2]);
+        var opposite = new TriangleSoup([new(10,10,0), new(10,2,0), new(2,10,0)], [0,1,2]);
+        test.Check("a diagonal gap survives overlapping enclosing boxes",
+            StateEvaluator.Separation(diagonal, opposite) is > 1.4, "missing diagonal separation");
         void RepeatPair(bool moved, bool oneEnabled, bool incomplete, bool contact)
         {
             TriangleSoup Model(FormKey b) => b == big ? Block(50,50,50) : Block(10,10,10);

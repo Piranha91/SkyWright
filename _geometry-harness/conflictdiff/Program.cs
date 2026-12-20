@@ -175,13 +175,15 @@ int flipHolds = both.Count(id => before[id].Physical == PhysicalState.Gone && af
 var recl = outcome.Where(kv => kv.Value == CreditOutcome.Reclassified).Select(kv => kv.Key).ToList();
 int leftHolding = recl.Count(id => before.ContainsKey(id) && before[id].Physical == PhysicalState.Holds);
 int leftNone = recl.Count(id => before.ContainsKey(id) && before[id].Physical == PhysicalState.Gone);
-int enteredNone = recl.Count(id => !before.ContainsKey(id));
+int enteredHolding = recl.Count(id => !before.ContainsKey(id) && after[id].Physical == PhysicalState.Holds);
+int enteredNone = recl.Count(id => !before.ContainsKey(id)) - enteredHolding;
 
 if (outcome.Values.All(v => v == CreditOutcome.Unchanged)) Console.WriteLine("   IDENTICAL — the change touched nothing the detector sees.");
 
 Console.WriteLine();
 Console.WriteLine($"   repaired     : {N(CreditOutcome.Repaired):N0} record(s)   (the physical predicate went Holds -> Gone)");
 Console.WriteLine($"   reclassified : {N(CreditOutcome.Reclassified):N0} record(s)   (left the class still holding {leftHolding:N0}; left with no physical defect to begin with {leftNone:N0}; entered reading Gone {enteredNone:N0})");
+if (enteredHolding > 0) Console.WriteLine($"      {enteredHolding:N0} now qualify for a warning, but the same problem was measured before the change.");
 Console.WriteLine($"   created      : {N(CreditOutcome.Created):N0} record(s)   (entered the class with the predicate holding)");
 Console.WriteLine($"   unmeasured   : {N(CreditOutcome.Unmeasured):N0} record(s)   (a predicate the credit rests on could not be measured — counted apart)");
 Console.WriteLine($"   unchanged    : {N(CreditOutcome.Unchanged):N0} record(s)   (predicate flips beside: Holds -> Gone {flipGone:N0}, Gone -> Holds {flipHolds:N0})");
