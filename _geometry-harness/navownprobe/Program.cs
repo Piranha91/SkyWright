@@ -904,8 +904,11 @@ var wideTol = new EdgeTolerance(Math.Max(edgeTol.Plan, NavRuleDefaults.Unproven.
 var winGeom = winNav.ToDictionary(kv => kv.Key, kv => kv.Value.W);
 var border = NavBorderLinks.Find(winGeom, edgeTol, wideTol);
 var (groundBand, groundMove) = cli.GroundTolerance is { } gt ? NavGround.Parse(gt) : (NavRuleDefaults.GroundBand, NavRuleDefaults.GroundMove);
+var originalFile = basePath is null ? null : ConflictIo.Read(basePath);
+var groundSubjects = originalFile?.Conflicts.Where(c => c.Kind == "NAV-GROUND").SelectMany(c => c.Necessary)
+    .Select(r => FormKey.Factory(r.FormKey)).ToHashSet();
 var ground = NavGround.Find(winNav, landIndex, masterClosure, groundBand, groundMove,
-                            NavRuleDefaults.GroundMinVertices, census: cli.FloorCensusPath is not null);
+                            NavRuleDefaults.GroundMinVertices, census: cli.FloorCensusPath is not null, recheck: groundSubjects);
 bool BorderFinding(NavBorderLinks.Row r) => ModTouched(r.Src, "navmesh") || ModTouched(r.Target, "navmesh");
 bool GroundFinding(NavGround.Row r) => !Vanilla.Contains(pluginKey[r.Owner].FileName.String) || !Vanilla.Contains(pluginKey[r.LandWinner].FileName.String);
 var borderFindings = border.Rows.Where(r => r.Tier == "finding" && BorderFinding(r)).ToList();
@@ -1037,14 +1040,14 @@ if (emitPath is not null)
         int oa = NavOwner(r.Src), ob = NavOwner(r.Target);
         conflicts.Add(new Conflict(r.Kind, oa >= 0 ? pluginKey[oa].FileName.String : "", ob >= 0 ? pluginKey[ob].FileName.String : "",
             $"navmesh {r.Src} in {Cell(navCell.GetValueOrDefault(r.Src))} {r.Why}",
-            new List<ConflictRecord> { new(r.Src.ToString(), "navmesh", Cell(navCell.GetValueOrDefault(r.Src)), PhysicalState.Holds, why, Triangle: r.SrcTri, At: TriAt(r.Src, r.SrcTri)) }, other));
+            new List<ConflictRecord> { new(r.Src.ToString(), "navmesh", Cell(navCell.GetValueOrDefault(r.Src)), PhysicalState.Holds, why, Triangle: r.SrcTri, At: TriAt(r.Src, r.SrcTri)) { SourceEdge = r.Edge } }, other));
     }
     // NAV-GROUND rows: A owns the navmesh, B wins the ground under it.
     foreach (var r in groundFindings)
         conflicts.Add(new Conflict("NAV-GROUND", pluginKey[r.Owner].FileName.String, pluginKey[r.LandWinner].FileName.String,
             $"navmesh {r.Nav} in {Cell(r.Cell)}: {r.Counted} of {r.Vertices} vertices sat on the ground its author saw, which {pluginKey[r.LandWinner].FileName} moved up to {r.MaxMove:0} u",
             new List<ConflictRecord> { new(r.Nav.ToString(), "navmesh", Cell(r.Cell), PhysicalState.Holds,
-                $"{r.Counted} vertices within {ground.Band:0} u of the author's ground and more than {ground.Band:0} u off the winning ground") }));
+                $"{r.Counted} vertices within {ground.Band:0} u of the author's ground and more than {ground.Band:0} u off the winning ground") { Displaced = ground.Samples(r, winGeom[r.Nav].Geom) } }));
 
     // DELETED / EMPTIED rows (2026-11-16): the section's findings, one row each, with the deleting (or emptying) plugin as A
     // and the last earlier plugin whose version had triangles as B. The shipped game's deletions stay out, counted.
@@ -1065,7 +1068,7 @@ if (emitPath is not null)
     int baseUnreadable = 0;
     if (basePath is not null)
     {
-        var baseFile = ConflictIo.Read(basePath);
+        var baseFile = originalFile!;
         predicates = new List<Predicate>();
         var basePlan = new Dictionary<int, HashSet<FormKey>>();
         var pending = new List<(Conflict C, ConflictRecord R, FormKey Nav, int Loser, int Winner)>();
@@ -1091,10 +1094,10 @@ if (emitPath is not null)
                 int? otherTri = c.Alternative is { Count: > 0 } alt2 ? alt2[0].Triangle : null;
                 foreach (var r in c.Necessary)
                 {
-                    var st = c.Kind == "NAV-GROUND" ? ground.Predicate(FormKey.Factory(r.FormKey))
-                           : other is null ? PhysicalState.Unmeasured : border.Predicate(c.Kind, FormKey.Factory(r.FormKey), FormKey.Factory(other), otherTri);
-                    predicates.Add(new Predicate(c.Kind, c.A, c.B, r.FormKey, other, st,
-                        st == PhysicalState.Holds ? "the class still holds under this order" : "the class no longer holds under this order", otherTri));
+                    var (st, detail) = c.Kind == "NAV-GROUND" ? ground.Recheck(FormKey.Factory(r.FormKey), r.Displaced)
+                        : other is null ? (PhysicalState.Unmeasured, "The original result has no target triangle.")
+                        : border.Recheck(c.Kind, FormKey.Factory(r.FormKey), FormKey.Factory(other), otherTri, r.Triangle, r.SourceEdge);
+                    predicates.Add(new Predicate(c.Kind, c.A, c.B, r.FormKey, other, st, detail, otherTri));
                 }
             }
             else if (c.Kind is "DELETED" or "EMPTIED")
@@ -1148,7 +1151,7 @@ if (emitPath is not null)
         var enabledIx = enablePlugins.Select(e => Array.FindIndex(pluginKey, k => string.Equals(k.FileName.String, Path.GetFileName(e), StringComparison.OrdinalIgnoreCase)))
                                      .Where(i => i >= 0).ToHashSet();
         var overridden = navProviders.Where(kv => kv.Value.Count > 0 && enabledIx.Contains(kv.Value[^1])).Select(kv => kv.Key).OrderBy(k => k.ToString()).ToList();
-        var baseConflicts = ConflictIo.Read(basePath).Conflicts;
+        var baseConflicts = originalFile!.Conflicts;
         Console.WriteLine($"\n==== NAVMESHES THE ENABLED PLUGIN(S) OVERRIDE, against {Path.GetFileName(basePath)} ({overridden.Count:N0}) ====");
         if (RowsAt.Unplaced(baseConflicts) is { } unplaced)
             Console.WriteLine($"   {unplaced}");
@@ -1323,17 +1326,20 @@ if (emitPath is not null)
     {
         static IEnumerable<(string Id, string Kind, string Summary)> Ids(IEnumerable<Conflict> cs) => cs.SelectMany(c => c.Necessary.Select(r =>
             (ConflictIo.RowIdentity(c.Kind, r.FormKey, c.Alternative is { Count: > 0 } a ? a[0].FormKey : null, c.A, c.Alternative is { Count: > 0 } a2 ? a2[0].Triangle : null), c.Kind, c.Summary)));
-        var baseRows = ConflictIo.Read(basePath).Conflicts;
+        var baseRows = originalFile!.Conflicts;
         var baseIds = Ids(baseRows).Select(x => x.Id).ToHashSet();
-        bool StillHolds(string kind, FormKey src, FormKey tgt, int tri) => kind switch
+        // A plan is another reader of the same proof. An absent subject, including
+        // a link removed from the scan population, cannot establish a repair.
+        PhysicalState Rechecked(string kind, FormKey src, FormKey tgt, int tri)
         {
-            "EDGE-IDX" or "EDGE-NAV" => DanglePredicate(kind, src, tgt, tri).State == PhysicalState.Holds,
-            "EDGE-NOMATCH" or "EDGE-ONEWAY" => border.Predicate(kind, src, tgt, tri) == PhysicalState.Holds,
-            "NAV-GROUND" => ground.Predicate(src) == PhysicalState.Holds,
-            _ => true,
-        };
+            if (kind is "EDGE-IDX" or "EDGE-NAV") return DanglePredicate(kind, src, tgt, tri).State;
+            var states = predicates!.Where(p => p.Kind == kind && p.FormKey == src.ToString()
+                && (kind == "NAV-GROUND" || p.Other == tgt.ToString() && p.OtherTriangle == tri))
+                .Select(p => p.Physical).Distinct().ToList();
+            return states.Count == 1 ? states[0] : PhysicalState.Unmeasured;
+        }
         // a planned set has no links of its own to judge: its navmeshes' rows, base against now, say whether it is whole
-        NavRepairRun.Recheck(rp, ro, StillHolds, baseIds, Ids(conflicts), nav => RowsOn(baseRows, nav), RowsAt.Unplaced(baseRows));
+        NavRepairRun.Recheck(rp, ro, Rechecked, baseIds, Ids(conflicts), nav => RowsOn(baseRows, nav), RowsAt.Unplaced(baseRows));
     }
 
     var coverage = new List<CoverageLine>

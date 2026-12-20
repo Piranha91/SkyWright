@@ -133,9 +133,10 @@ internal static class ContextRead
             string name = g.Refs.TryGetValue(r, out var gr) ? gr.Name : r;
             resting.Add(new RestFact(r, motion, motion switch
             {
-                DependentMotion.Movable => $"{r} ({name}) rests on it. Item movement was not tested",
+                DependentMotion.Movable => $"{r} ({name}) rests on it",
                 DependentMotion.Fixed => $"{r} ({name}) rests on it and stays in the air if this moves",
-                _ => $"{r} ({name}) rests on it; what physics does with it at load is unknown (record type {type ?? "not read"})",
+                _ when type is null => $"{r} ({name}) rests on it. Its record type is missing, so its physics behavior is unknown.",
+                _ => $"{r} ({name}) rests on it. The {type} record and available collision data don’t show whether physics moves it.",
             }));
         }
         if (!sections.ContainsKey("resting")) sections["resting"] = resting.Count == 0 ? "nothing rests on it" : $"{resting.Count} object(s) rest on it";

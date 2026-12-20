@@ -46,27 +46,35 @@ static class DoorEmit
         }
     }
 
-    /// <summary>Each row of <paramref name="baseFile"/> re-asked under this order: Holds (reported here), Unmeasured (not
-    /// judged here), Gone (no row here: usable, leads back, the same records, or the door not in this order).</summary>
+    // The original destination has to lead back. A filtered or missing pair proves no repair.
     public static List<Predicate> Predicates(ConflictFile baseFile, DoorResult here)
     {
-        var mine = Rows(here).ToDictionary(x => (x.Kind, x.Row.Door.ToString().ToLowerInvariant()), x => x);
+        var plugins = here.Names.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var doors = here.Rows.ToDictionary(r => r.Door.ToString(), StringComparer.OrdinalIgnoreCase);
         var list = new List<Predicate>();
         foreach (var c in baseFile.Conflicts.Where(c => c.Kind is ArrivalKind or PairKind))
             foreach (var n in c.Necessary)
             {
-                var (state, detail) = c.Kind == ArrivalKind && !LoadDoorRule.CharacterClauseSet
+                string? destination = c.Alternative?.FirstOrDefault()?.FormKey;
+                var (state, detail) = c.Kind == ArrivalKind
                     ? (PhysicalState.Unmeasured, LoadDoorRule.CharacterHeld)
                     : here.Unassessed.TryGetValue(n.FormKey, out var why)
                     ? (PhysicalState.Unmeasured, why)
                     : here.Scoped && !here.SelectedDoors.Contains(n.FormKey)
-                    ? (PhysicalState.Unmeasured, "this door is outside the requested source cells")
-                    : mine.TryGetValue((c.Kind, n.FormKey.ToLowerInvariant()), out var x)
-                    ? (Physical(x.V.State), x.V.State == DoorState.Reported ? "broken under this order too" : "not judged under this order: " + x.V.Reason)
-                    : (PhysicalState.Gone, "no row for this door under this order");
+                    ? (PhysicalState.Unmeasured, "The door is outside the selected cells.")
+                    : !doors.TryGetValue(n.FormKey, out var row)
+                    ? (PhysicalState.Unmeasured, "The source door or its destination was missing.")
+                    : !string.Equals(row.FarDoor.ToString(), destination, StringComparison.OrdinalIgnoreCase)
+                    ? (PhysicalState.Unmeasured, "The door no longer has the same destination.")
+                    : row.Pair.State == DoorState.Reported
+                    ? (PhysicalState.Holds, row.PairWinState)
+                    : row.Pair is { State: DoorState.NoRow, Reason: LoadDoorRule.LeadsBack }
+                    ? (PhysicalState.Gone, LoadDoorRule.LeadsBack)
+                    : (PhysicalState.Unmeasured, row.Pair.Reason);
                 // keyed as the row is (ConflictIo.RowIdentity over the door and its far door, the row's Alternative), so the
                 // sweep's created-row split finds it
-                list.Add(new Predicate(c.Kind, c.A, c.B, n.FormKey, c.Alternative is { Count: > 0 } alt ? alt[0].FormKey : null, state, detail));
+                var p = new Predicate(c.Kind, c.A, c.B, n.FormKey, destination, state, detail);
+                list.Add(c.Kind == PairKind ? p.WithSource(plugins) : p);
             }
         return list;
     }

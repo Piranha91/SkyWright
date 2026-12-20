@@ -57,6 +57,7 @@ using var __run = command is "run" or "plan" ? null
 try
 {
     if (args.Length == 1 && args[0] == "--names-self-test") return SelfTest.RunNames();
+    if (args.Length == 1 && args[0] == "--stranded-self-test") return SelfTest.RunStranded();
     if (args.Length == 1 && args[0] == "--doors-self-test") return SelfTest.RunDoors();
     if (args.Length == 1 && args[0] == "--occlusion-self-test") return SelfTest.RunOcclusion();
     if (args.Length == 1 && args[0] == "--pairs-self-test") return SelfTest.RunPairs();

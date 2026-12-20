@@ -279,9 +279,10 @@ public sealed class OverlapIndex
     }
 
     /// <summary>Read one plugin, in load order: placements into the history and winning base-record names/meshes.</summary>
-    public void Ingest(int plugin, ISkyrimModGetter mod)
+    public void Ingest(int plugin, ISkyrimModGetter mod,
+        IEnumerable<Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter>? records = null)
     {
-        IngestRecords(plugin, mod.EnumerateMajorRecords());
+        IngestRecords(plugin, records ?? mod.EnumerateMajorRecords());
         if (TrackLand)
             foreach (var lc in PlacementExtract.FromMod(mod, includeEmpty: true))
             {

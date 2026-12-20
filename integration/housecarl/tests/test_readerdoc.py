@@ -294,6 +294,43 @@ def case_33_record_fields_the_patch_sets_are_not_counted_as_fixed():
     assert "sets 1 " in section(md, H["patch"]), section(md, H["patch"])
 
 
+def case_34_joint_repair_has_no_individual_credit():
+    import test_evalreport_prediction as T
+    for first, second, counts in (("Unmeasured", "Holds", (0, 0, 1)), ("Gone", None, (1, 0, 0))):
+        for reverse in (False, True):
+            p, report, page = T.contact_patches(first, second, reverse)
+            md, summary, man = build(p)
+            html = RD.md_to_html(md, "", man["title"])
+            x, y, z = counts
+            phrase = f"FirstFix.esp alone resolved {x}. {y} remained and {z} could not be measured."
+            assert man["patchesAlone"]["FirstFix.esp"] == dict(hits=x, left=y, unknown=z)
+            assert all(phrase in doc and "Install the patch" not in doc for doc in (md, html)), md
+            assert all(WORDS["limits"]["bodyNotRead"] in doc and "header information for ModA.esp" in doc
+                       and "Not checked:" not in doc for doc in (md, html))
+            if z:
+                assert all("The original subject was outside the selected cells." in doc for doc in (md, html, report, page))
+            assert "together" in summary and "Install the patch" not in summary, summary
+            assert all(("Use FirstFix.esp" in doc) == bool(x) for doc in (report, page))
+            if out := os.environ.get("FU19_DOCS"):
+                dest = Path(out) / f"{first}-{second}-{reverse}"
+                dest.mkdir(parents=True, exist_ok=True)
+                for name, data in (("reader.json", json.dumps(man, indent=2)), ("reader.md", md), ("reader.html", html),
+                                   ("prediction.json", json.dumps(T.reader(p), indent=2)),
+                                   ("report.md", report), ("report.html", page)):
+                    (dest / name).write_text(data, encoding="utf-8")
+
+
+def case_36_missing_patch_comparisons_do_not_count_as_left_or_fixed():
+    p = plan()
+    val = p["reader"]["validation"]
+    val["byItem"][0].update(hits=0, cannotTell=4)
+    md, s, man = build(p)
+    assert "0 remained and 4 could not be measured" in s and "Install the patch" not in md
+    val["patches"].append("B.esp")
+    md, s, man = build(p)
+    assert "no separate measurement for B.esp" in md and man["patchesAlone"]["B.esp"] is None
+
+
 def case_35_a_place_with_no_in_game_name_is_counted_not_printed():
     """Gate C lint: Group 6's page printed editor names such as BlackreachSpiderLair02 for unnamed places."""
     md, _, man = build(plan(), names={"places": {"PlaceOne": "First Hall"}, "objects": {}})

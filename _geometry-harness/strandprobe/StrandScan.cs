@@ -21,7 +21,7 @@ using SkyWright.Engine;
 
 sealed record ScanInput(IReadOnlyList<string> Paths, Func<string, string> Family, Func<string, byte[]?> ReadMesh,
                         IReadOnlyList<PrimitiveMeasurement>? Table, bool Mirror, IReadOnlySet<string>? Cells, bool KeepAll,
-                        bool DemandClearance = true);
+                        bool DemandClearance = true, IReadOnlySet<string>? Recheck = null);
 
 /// <summary>One judged reference (a row, or measured with no row): its cell, plugins, distances, verdict.</summary>
 sealed record ScanRow(FormKey Ref, FormKey Cell, string? CellEdid, string Placer, string? NavPlugin, string? BaseType, string? BaseEdid,
@@ -31,9 +31,12 @@ sealed record ScanRow(FormKey Ref, FormKey Cell, string? CellEdid, string Placer
 
 sealed class ScanResult
 {
+    public readonly HashSet<string> Plugins = new(StringComparer.OrdinalIgnoreCase);
     public readonly List<ScanRow> Rows = new();
     public readonly SortedDictionary<string, long> Coverage = new(StringComparer.Ordinal);
     public readonly Dictionary<FormKey, (StrandedState State, string Reason)> All = new();
+    // Only baseline subjects need a positive clearance, including those skipped for attribution.
+    public readonly Dictionary<string, (PhysicalState State, string Detail)> Rechecked = new(StringComparer.OrdinalIgnoreCase);
     public long Population, LeftByCut, Measured;
     public long ClearanceQueries, BlockerCells, ReachShortcuts, UncertainClearanceCells;
     public void Count(string why) => Coverage[why] = Coverage.GetValueOrDefault(why) + 1;
@@ -50,6 +53,7 @@ static class StrandScan
     {
         var res = new ScanResult();
         var names = input.Paths.Select(p => Path.GetFileName(p)).ToList();
+        res.Plugins.UnionWith(names);
         var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < names.Count; i++) index[names[i]] = i;
         var direct = new List<IReadOnlySet<int>>();
@@ -176,33 +180,51 @@ static class StrandScan
             BaseInfo? b0 = r.Base is { } bk0 && bases.TryGetValue(bk0, out var f0) ? f0 : null;
             bool editorMarker = b0 is not null && b0.Type is not ("IdleMarker" or "Furniture")
                                 && DetectorModel.ClassifyHost(b0.Type, b0.Edid, b0.MarkerFlag) == HostClass.Marker;
+            bool recheck = input.Recheck?.Contains(k.ToString()) == true;
             if (StrandedRule.OutOfPopulation(interior, present(k), editorMarker) is { } outside)
-            { res.Count(outside); if (input.KeepAll) res.All[k] = (StrandedState.NoRow, outside); continue; }
+            {
+                res.Count(outside);
+                if (input.KeepAll) res.All[k] = (StrandedState.NoRow, outside);
+                if (recheck) res.Rechecked[k.ToString()] = (PhysicalState.Unmeasured, outside);
+                continue;
+            }
             res.Population++;
             int placer = winner[k];
             var own = closure[placer].Append(placer).ToHashSet();
             if (!winViews.TryGetValue(cell, out var win)) winViews[cell] = win = MakeView(cell, _ => true);
             if (!views.TryGetValue((cell, placer), out var mine)) views[(cell, placer)] = mine = MakeView(cell, own.Contains);
-            if (StrandedRule.SameView(mine.Map, win.Map))
-            { res.Count(StrandedRule.SameNavmesh); if (input.KeepAll) res.All[k] = (StrandedState.NoRow, StrandedRule.SameNavmesh); continue; }
-            // the plugins whose sighting makes the winning navmesh differ from the own view
-            var differ = NavViews.Differing(mine, win);
             bool placerShipped = BaseGamePlugins.IsBaseGame(names[placer]);
-            if (differ.Count > 0 && differ.All(d => StrandedRule.ShippedBoth(placerShipped, BaseGamePlugins.IsBaseGame(names[d]))))
-            { res.Count(StrandedRule.ShippedTogether); if (input.KeepAll) res.All[k] = (StrandedState.NoRow, StrandedRule.ShippedTogether); continue; }
-            if (input.Mirror && differ.Count > 0 && differ.All(d => StrandedRule.AuthorHad(closure[d], placer)))
-            { res.Count(StrandedRule.AuthorHadIt); if (input.KeepAll) res.All[k] = (StrandedState.NoRow, StrandedRule.AuthorHadIt); continue; }
-            res.LeftByCut++;
+            bool sameView = StrandedRule.SameView(mine.Map, win.Map);
+            var differ = sameView ? [] : NavViews.Differing(mine, win);
+            string? excluded = sameView ? StrandedRule.SameNavmesh
+                : differ.Count > 0 && differ.All(d => StrandedRule.ShippedBoth(placerShipped, BaseGamePlugins.IsBaseGame(names[d]))) ? StrandedRule.ShippedTogether
+                : input.Mirror && differ.Count > 0 && differ.All(d => StrandedRule.AuthorHad(closure[d], placer)) ? StrandedRule.AuthorHadIt : null;
+            if (excluded is not null)
+            {
+                res.Count(excluded);
+                if (input.KeepAll) res.All[k] = (StrandedState.NoRow, excluded);
+                if (!recheck) continue;
+            }
+            else res.LeftByCut++;
 
-            BaseInfo? bi = r.Base is { } bk && bases.TryGetValue(bk, out var found) ? found : null;
+            BaseInfo? bi = b0;
             var shape = SubjectGeometry.Of(r, bi?.Model, input.ReadMesh);
             bool trigger = StrandedRule.IsTrigger(bi?.Type, bi?.Model is not null, r.Primitive?.Type);
             NavDistance Measure(List<NavTriangle> tris) => shape.World is { } w
                 ? (trigger ? NavmeshReach.FromSoupBand(w, tris, StrandedRule.BandLo, StrandedRule.BandHi) : NavmeshReach.FromSoup(w, tris))
                 : (trigger ? NavmeshReach.FromPointBand(shape.Anchor, tris, StrandedRule.BandLo, StrandedRule.BandHi) : NavmeshReach.FromPoint(shape.Anchor, tris));
             NavDistance dw, dow;
-            if (shape.Unread is null) { dw = Measure(win.Tris); dow = Measure(mine.Tris); res.Measured++; }
+            if (shape.Unread is null) { dw = Measure(win.Tris); dow = Measure(mine.Tris); if (excluded is null) res.Measured++; }
             else dw = dow = new NavDistance("refused", "the body was not read", null, null, null, null, null);
+            if (recheck)
+            {
+                var result = StrandedRule.BeforeClearance(trigger, dw, dow, shape.Unread);
+                res.Rechecked[k.ToString()] = result is { State: StrandedState.NoRow, Reason: StrandedRule.WithinReach }
+                    ? (PhysicalState.Gone, StrandedRule.WithinReach)
+                    : (PhysicalState.Unmeasured, shape.Unread ?? (dw.Distance is null ? dw.Reason : null)
+                       ?? excluded ?? "The measurements did not establish that this object is within reach.");
+            }
+            if (excluded is not null) continue;
             // the other mod: the plugin whose navmesh holds the nearest winning triangle, when it is not in the own view;
             // else the latest plugin that makes the views differ
             int? nav = dw.Navmesh is { } nm && win.Map.TryGetValue(nm, out var np) && !own.Contains(np) ? np : differ.Count > 0 ? differ.Max() : null;

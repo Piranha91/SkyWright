@@ -32,6 +32,20 @@ public sealed class CheckWordsTests
 
     static string Said(string line) => line[(line.IndexOf(": ", StringComparison.Ordinal) + 2)..].Split(" · ")[0].TrimEnd(' ', '?');
 
+    [Theory]
+    [InlineData(1, "1 contact could not be assessed.")]
+    [InlineData(3, "3 contacts could not be assessed.")]
+    public void Contact_gaps_are_visible_in_the_check_line(int count, string expected)
+    {
+        var coverage = new CoverageLine("contact pairs", 1, new Dictionary<string, long> { ["Unmeasured"] = count },
+            Note: "The shelf mesh could not be read.");
+        var c = new CheckStatus(SwitchWords.CheckId, "ran", 0, null, 2) { Lines = CheckStatusWords.ContactLines(coverage) };
+        Assert.Contains("0 new findings. " + expected + " The shelf mesh could not be read.", LineOf(c));
+        Assert.Contains("2 already there without them", CheckStatusWords.Rows(c));
+        Assert.Contains("1 new", LineOf(c with { Rows = 1 }));
+        Assert.Contains(expected, LineOf(c with { Rows = 1 }));
+    }
+
     [Fact]
     public void R64_a_check_whose_rows_are_all_the_mods_own_says_so_in_the_default_choice()
     {

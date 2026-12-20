@@ -97,6 +97,19 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
 /// <summary>A check's rows in words: in a manual run, how many are new with the selected mods and how many were there before.</summary>
 internal static class CheckStatusWords
 {
+    internal static List<string> ContactLines(CoverageLine? contacts)
+    {
+        if (contacts?.Unjudgeable is not { } gaps || !gaps.TryGetValue("Unmeasured", out long count) || count < 0)
+            return ["Contact coverage was not recorded."];
+        string note = contacts.Note?.Trim() ?? "";
+        // The v10 note repeats the count's caveat and names an internal JSON field.
+        if (note.StartsWith("Some support changes could not be assessed because a nearby collision primitive might still support the item.", StringComparison.Ordinal))
+            note = "A nearby collision shape might still support the item.";
+        if (count == 0) return note.Length > 0 ? [note] : contacts.Judged == 0 ? ["No contacts to assess."] : [];
+        string message = count == 1 ? "1 contact could not be assessed." : $"{count:N0} contacts could not be assessed.";
+        return [note.Length > 0 ? message + " " + note : message];
+    }
+
     internal static string Rows(CheckStatus c) => (c.Before is { } b
         ? $"{c.Rows} new with the selected mods; {b} already there without them (not listed)"
         : $"{c.Rows} row(s)") + (c.OwnShown > 0 ? $", {c.OwnShown} of them in the mod itself" : "") + (c.Own > c.OwnShown ? $"; {c.Own - c.OwnShown} {(c.OwnShown > 0 ? "more " : "")}in the mod itself (not listed)" : "") + (c.UnsortedListed && c.Unsorted > 0 ? $", {c.Unsorted} of them not sorted" : "")
@@ -105,6 +118,8 @@ internal static class CheckStatusWords
     /// <summary>A check that ran, as its line on the Other issues list says it: how many are new, or found; the counts
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
     internal static string Short(CheckStatus c, int held = 0) =>
+        c.CheckId == SwitchWords.CheckId && c.Rows == 0 && c.Lines.Count > 0 && held == 0 && c.Own == 0 && c.Unsorted == 0
+            ? (c.Before is null ? "0 findings. " : "0 new findings. ") + string.Join(" ", c.Lines) :
         c.Rows == 0 && c.Lines.Any(l => l.StartsWith("coverage ", StringComparison.Ordinal)) ? string.Join(" · ", c.Lines) :
         Word(Math.Max(0, (c.Rows ?? 0) - c.OwnShown - (c.UnsortedListed ? c.Unsorted : 0)), c.Own, c.Unsorted, held,
              c.Before is not null, c.ComparedNothing, unfinished: c.Unfinished, nowhere: c.Nowhere) + string.Concat(c.Lines.Select(l => "; " + l));
@@ -545,6 +560,7 @@ internal sealed class BundleConflicts
             .Select(f => Path.GetFileNameWithoutExtension(f).Split("__")[0]).Where(id => !listed.Contains(id)).ToList();
         if (unlisted.Count > 0)
             notes.Add($"{unlisted.Count} receipt(s) are of checks this SkyWright does not list ({string.Join(", ", unlisted.Distinct().OrderBy(x => x, StringComparer.Ordinal))}): an AI-side evaluation's rows, not shown here.");
+        var contacts = new Dictionary<string, CoverageLine?>(StringComparer.OrdinalIgnoreCase);
         var findings = new List<FindingRow>(lightCounted);
         foreach (var c in plan.GetProperty("checks").EnumerateArray())
         {
@@ -568,6 +584,8 @@ internal sealed class BundleConflicts
                 if (conflictFile)
                 {
                     var file = ConflictIo.Read(full);
+                    if (check == SwitchWords.CheckId)
+                        contacts[full] = file.Coverage?.FirstOrDefault(line => line.Population == "contact pairs");
                     config ??= file.Configuration;
                     if (baseFile is { } bf) before = DifferentialRows.Of(PlacementEvidence.Project(ConflictIo.Read(bf))).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     // a switch-on row says whether its switch is on when a game starts and what flips it: the census of the same arm
@@ -637,8 +655,20 @@ internal sealed class BundleConflicts
                 if (!checkLines.TryGetValue(check, out var details)) checkLines[check] = details = [];
                 details.Add($"coverage {physical.Status}");
             }
-            checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, state == "ran" && manual && compared && (!checkLines.ContainsKey(check) || check == "geometry.object-overlap" && motionCompared) ? before : null)
-                       { Lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? new List<string>() : new List<string>(), Execution = exec,
+            // Contact gaps describe the selected setup. They change neither the rows nor their comparison.
+            bool showBefore = state == "ran" && manual && compared && (!checkLines.ContainsKey(check) || check == "geometry.object-overlap" && motionCompared);
+            var lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? [] : new List<string>();
+            if (state == "ran" && check == SwitchWords.CheckId)
+            {
+                // The current adapter emits one file. Keep separate counts for any
+                // additional outputs, whose contact populations may overlap.
+                if (contacts.Count <= 1) lines.AddRange(CheckStatusWords.ContactLines(contacts.Values.FirstOrDefault()));
+                else foreach (var (path, contactLine) in contacts)
+                    foreach (string detail in CheckStatusWords.ContactLines(contactLine))
+                        lines.Add($"{Path.GetFileName(path)} — {detail}");
+            }
+            checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, showBefore ? before : null)
+                       { Lines = lines, Execution = exec,
                          ExclusionReason = state == "rejected" && v.TryGetProperty("recordExclusions", out var reasons)
                              && reasons.TryGetProperty(name, out var reason) ? reason.GetProperty("detail").GetString() : null,
                          ComparedNothing = nothingWhy is not null, ComparedNothingWhy = nothingWhy,

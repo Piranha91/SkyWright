@@ -24,6 +24,13 @@ sealed class NavGround
     public int MinVertices { get; init; } = 3;
     public readonly List<Row> Rows = new();
     public long VerticesJudged, CannotTell, NoAuthoredGround, NoLand;
+    // Retain measurements only for navmeshes requested by --base.
+    readonly Dictionary<FormKey, Dictionary<int, (Vec3 Point, float Ground)>> _observed = new();
+    internal void Observe(FormKey key, int index, Vec3 point, float ground)
+    {
+        if (!_observed.TryGetValue(key, out var seen)) _observed[key] = seen = new();
+        seen[index] = (point, ground);
+    }
     /// <summary>For the vanilla floor: per judged vertex on an unchanged cell, its navmesh and its height above the author's
     /// ground; and per navmesh, its vertices judged and those that could not be told (so the floor can be split by navmesh).</summary>
     public readonly List<(FormKey Nav, float Height)> OnOwnGround = new();
@@ -41,7 +48,7 @@ sealed class NavGround
     }
 
     public static NavGround Find(IReadOnlyDictionary<FormKey, (WinningNav W, int Owner)> nav, CellBoundaryIndex land,
-                                 IReadOnlyList<HashSet<int>> closure, float band, float move, int minVertices, bool census)
+                                 IReadOnlyList<HashSet<int>> closure, float band, float move, int minVertices, bool census, IReadOnlySet<FormKey>? recheck = null)
     {
         var r = new NavGround { Band = band, Move = move, MinVertices = minVertices };
         foreach (var (key, (w, owner)) in nav)
@@ -49,6 +56,7 @@ sealed class NavGround
             if (w.Grid is null || owner < 0) continue;
             var ws = w.Geom.Triangles.Count == 0 ? default : WorldOf(w);
             if (ws.IsNull) continue;
+            bool requested = recheck?.Contains(key) == true;
             var used = w.Geom.Triangles.SelectMany(t => new[] { (int)t.A, t.B, t.C }).Where(i => i >= 0 && i < w.Geom.Vertices.Count).Distinct();
             int counted = 0, n = 0, unclear = 0; float maxMove = 0;
             var winners = new Dictionary<int, int>();
@@ -66,13 +74,14 @@ sealed class NavGround
                 var hw = NavmeshFloor.LandHeightAt(winning.Heights, gx, gy, v.X, v.Y, out var sw);
                 if (ha is null || hw is null) { r.NoLand++; continue; }
                 if (sa > band || sw > band) { r.CannotTell++; unclear++; facts.Add(new GroundVertex(i, float.NaN, float.NaN, true)); continue; }
+                if (requested) r.Observe(key, i, v, hw.Value);
                 facts.Add(new GroundVertex(i, ha.Value, hw.Value, false));
                 n++; r.VerticesJudged++;
                 bool same = ReferenceEquals(authored, winning) || authored.SameHeightsAs(winning);
                 if (census && same) r.OnOwnGround.Add((key, v.Z - ha.Value));
                 if (same) continue;
                 float moved = MathF.Abs(hw.Value - ha.Value);
-                if (MathF.Abs(v.Z - ha.Value) <= band && moved > move && MathF.Abs(v.Z - hw.Value) > band)
+                if (Displaced(v.Z, ha.Value, hw.Value, band, move))
                 {
                     counted++; maxMove = Math.Max(maxMove, moved);
                     winners[winning.Plugin] = winners.GetValueOrDefault(winning.Plugin) + 1;
@@ -126,5 +135,37 @@ sealed class NavGround
 
     static FormKey WorldOf(WinningNav w) => w.Space.StartsWith("wrld:") ? FormKey.Factory(w.Space[5..]) : FormKey.Null;
 
-    public PhysicalState Predicate(FormKey nav) => Rows.Any(x => x.Nav == nav) ? PhysicalState.Holds : PhysicalState.Gone;
+    internal static bool Displaced(float z, float own, float winning, float band, float move) =>
+        MathF.Abs(z - own) <= band && MathF.Abs(winning - own) > move && MathF.Abs(z - winning) > band;
+
+    public IReadOnlyList<GroundSample> Samples(Row row, NavmeshGeometry geometry)
+    {
+        var samples = new List<GroundSample>();
+        foreach (var fact in row.Facts ?? [])
+        {
+            var v = geometry.Vertices[fact.Index];
+            if (!fact.CannotTell && Displaced(v.Z, fact.Authored, fact.Winning, Band, Move))
+                samples.Add(new(fact.Index, v.X, v.Y));
+        }
+        return samples;
+    }
+
+    public (PhysicalState State, string Detail) Recheck(FormKey nav, IReadOnlyList<GroundSample>? original)
+    {
+        if (Rows.Any(x => x.Nav == nav))
+            return (PhysicalState.Holds, "The navigation mesh is still displaced from the ground.");
+        if (original is null || original.Select(p => p.Index).Distinct().Count() < MinVertices)
+            return (PhysicalState.Unmeasured, "The earlier result does not identify the displaced vertices.");
+        int off = 0;
+        foreach (var p in original.DistinctBy(p => p.Index))
+        {
+            if (!_observed.TryGetValue(nav, out var seen) || !seen.TryGetValue(p.Index, out var v)
+                || v.Point.X != p.X || v.Point.Y != p.Y || !float.IsFinite(v.Ground) || !float.IsFinite(v.Point.Z))
+                return (PhysicalState.Unmeasured, "The same vertices and ground heights could not all be matched.");
+            if (MathF.Abs(v.Point.Z - v.Ground) > Band) off++;
+        }
+        return off >= MinVertices ? (PhysicalState.Holds, "The original vertices are still off the ground.")
+            : off > 0 ? (PhysicalState.Unmeasured, "Only some of the displaced vertices are back on the ground.")
+            : (PhysicalState.Gone, "All displaced vertices are back within the ground tolerance.");
+    }
 }

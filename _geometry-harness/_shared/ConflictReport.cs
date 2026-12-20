@@ -52,6 +52,13 @@ namespace HarnessShared;
 public sealed record ConflictRecord(string FormKey, string Role, string? Label, PhysicalState? Physical = null, string? PhysicalDetail = null,
                                     string? Wind = null, int? Triangle = null, string? At = null)
 {
+    // The source side of a border and the vertices that actually lost their ground.
+    // The old navmesh pair alone cannot identify which part was repaired.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SourceEdge { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<GroundSample>? Displaced { get; init; }
+
     // A placement read from its defining plugin. An override or the spelling of a FormKey alone is insufficient.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PlacementOrigin? PlacementOrigin { get; init; }
@@ -119,8 +126,24 @@ public sealed record Predicate(string Kind, string A, string B, string FormKey, 
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OverlapEvidence? OverlapEvidence { get; init; }
+
+    // Only for the reverse comparison. The defining plugin was absent before a new
+    // subject appeared. Its physical condition still cannot earn forward repair credit.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SourceAbsent { get; init; }
+
+    public Predicate WithSource(IReadOnlySet<string> plugins)
+    {
+        int split = FormKey.IndexOf(':');
+        return Physical == PhysicalState.Unmeasured && plugins.Count > 0 && split == 6
+            && FormKey[..split].All(Uri.IsHexDigit) && FormKey.Length > split + 1
+            && !plugins.Contains(FormKey[(split + 1)..])
+            ? this with { SourceAbsent = true, Detail = $"The setup lacks {FormKey[(split + 1)..]}, which defines the object." }
+            : this;
+    }
 }
 
+public sealed record GroundSample(int Index, float X, float Y);
 public sealed record PlacementOrigin(string Reference, string Plugin, string Sha256);
 public sealed record OverlapEndpoint(string Reference, string Reason);
 public sealed record OverlapEvidence(int Version, string BaseSha256, string Configuration, string Population,

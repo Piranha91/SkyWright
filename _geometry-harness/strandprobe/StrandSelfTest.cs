@@ -208,7 +208,8 @@ static class StrandSelfTest
         var s27 = Stranded(33, Light);
         p.Cell(33).Temporary.Add(Ref(s27, Light, 0, 0, 360));
         ex.Add(new("KS27", "the same patch moves it within reach: no row", s27, StrandedState.NoRow));
-        ex.Add(new("KS28", "a static whose model cannot be read: not judged, its shape", Stranded(34, Missing), StrandedState.NotJudged, "shape could not be read"));
+        var s28 = Stranded(34, Missing);
+        ex.Add(new("KS28", "a static whose model cannot be read: not judged, its shape", s28, StrandedState.NotJudged, "shape could not be read"));
         ex.Add(new("KS29", "an editor marker (Is Marker flag) stranded otherwise: no row, counted", Stranded(35, XMarker), StrandedState.NoRow, "editor marker"));
 
         Room(36); var reachable = Place(a, 36, Light, 0, 0, 100); Raise(b, 36, 40);
@@ -243,7 +244,8 @@ static class StrandSelfTest
             new("base", Rm.ToString(), "none", "not_solid", Array.Empty<string>(), "self-test fixture"),
         };
         ScanResult Scan(IReadOnlyList<string> paths) =>
-            StrandScan.Run(new ScanInput(paths, StrandFamily.ByName, _ => null, table, Mirror: true, Cells: null, KeepAll: true));
+            StrandScan.Run(new ScanInput(paths, StrandFamily.ByName, _ => null, table, Mirror: true, Cells: null, KeepAll: true,
+                Recheck: new HashSet<string> { s01.ToString(), s27.ToString(), s15.ToString(), s28.ToString() }));
 
         int pass = 0, fail = 0;
         void Line(string id, string what, string? problem)
@@ -297,7 +299,7 @@ static class StrandSelfTest
             Line(e.Id, e.What, problem);
         }
         // KS09: the scan's two setups. Without SfA the light is absent; re-measured there with the full order's emit as --base,
-        // its row reads Gone (not stranded without the ticked mod), so the differential credits it new with the ticked mod.
+        // the missing subject has no reach measurement and cannot earn a repair.
         var fullFile = StrandEmit.File(res, null, null, "self-test", null, true);
         var withoutPaths = new[] { M, D, B, C }.Select(k => written[k]).ToList();
         var without = Scan(withoutPaths);
@@ -312,9 +314,17 @@ static class StrandSelfTest
             Console.WriteLine($"   wrote KS09's emits (baseline, arm, reverse) -> {ks09Out}; the subject is {s01}");
         }
         var pred09 = StrandEmit.Predicates(fullFile, without).FirstOrDefault(x => x.FormKey == s01.ToString());
-        Line("KS09", "absent from the setup without SfA: reported with it, its row Gone without it",
+        Line("KS09", "absent from the setup without SfA: reported with it, its reach unmeasured without it",
              !rows.TryGetValue(s01, out var r09) || r09.Verdict.State != StrandedState.Reported ? "not reported in the full order"
-             : pred09 is null ? "no predicate for its row" : pred09.Physical != PhysicalState.Gone ? $"predicate {pred09.Physical}" : null);
+             : pred09 is null ? "no predicate for its row" : pred09.Physical != PhysicalState.Unmeasured ? $"predicate {pred09.Physical}" : null);
+        Predicate ReadAgain(FormKey key) => StrandEmit.Predicates(fullFile with { Conflicts = [
+            new Conflict(StrandEmit.Kind, "SfA.esp", "SfB.esp", "old row",
+                [new ConflictRecord(key.ToString(), "object", null, PhysicalState.Holds)])] }, res).Single();
+        Line("KS09b", "the same unreachable object still holds, a disabled or unreadable one has no repair credit",
+            ReadAgain(s01).Physical == PhysicalState.Holds
+            && ReadAgain(s15) is { Physical: PhysicalState.Unmeasured, SourceAbsent: false } disabled
+            && disabled.Detail!.Contains("not there when the area loads")
+            && ReadAgain(s28).Physical == PhysicalState.Unmeasured ? null : $"{ReadAgain(s01)} {ReadAgain(s15)} {ReadAgain(s28)}");
         // KS27b: the patch's order re-measures the order without it: the row it fixes reads Gone
         var noPatch = Scan(new[] { M, A, AX, D, B, B2, C }.Select(k => written[k]).ToList());
         var pred27 = StrandEmit.Predicates(StrandEmit.File(noPatch, null, null, "self-test", null, true), res).FirstOrDefault(x => x.FormKey == s27.ToString());

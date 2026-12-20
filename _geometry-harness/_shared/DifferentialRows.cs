@@ -29,12 +29,22 @@ public static class DifferentialRows
         return rows;
     }
 
+    // Historical probes emitted Gone even for subjects they never measured.
+    // Translate only their exact absence messages, as the saved Python reader does.
+    static Predicate Reading(Predicate p) =>
+        p.Physical == PhysicalState.Gone && p.Detail is "no stranded row under this order"
+            or "no row for this door under this order" or "the class no longer holds under this order"
+        ? p with { Physical = PhysicalState.Unmeasured, Detail = "The earlier check recorded only that the warning disappeared." }
+        : p;
+
     public static Credited Credit(ConflictFile baseFile, ConflictFile changedFile)
     {
         var before = Of(baseFile).GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First());
         var after = Of(changedFile).GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First());
         var predicates = (changedFile.Predicates ?? Array.Empty<Predicate>())
-            .GroupBy(p => ConflictIo.RowIdentity(p.Kind, p.FormKey, p.Other, p.A, p.OtherTriangle)).ToDictionary(g => g.Key, g => g.First());
+            .Select(Reading).GroupBy(p => ConflictIo.RowIdentity(p.Kind, p.FormKey, p.Other, p.A, p.OtherTriangle))
+            .ToDictionary(g => g.Key, g => g.FirstOrDefault(p => p.Physical == PhysicalState.Holds)
+                ?? g.FirstOrDefault(p => p.Physical == PhysicalState.Unmeasured) ?? g.First());
         var outcome = new Dictionary<string, CreditOutcome>();
         foreach (var id in before.Keys.Union(after.Keys))
         {

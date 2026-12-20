@@ -735,6 +735,11 @@
                    "noPairNone": "The setup with {patch} resolves none of the {count} predicted {clashNoun}.",
                    "overlapUncertain": "The cause of these overlaps remains uncertain. With {patch}, {hits} resolved, {left} remained and {unknown} could not be measured.",
                    "overlapJoint": "There is no separate measurement of the overlaps with {patch} alone.",
+                   "noComparison": "The comparison did not include this exact plugin setup.",
+                   "noSubject": "The result contains no measurement for the original subject.",
+                   "noValue": "The records do not show which value the patch kept.",
+                   "legacy": "The earlier check recorded only that the warning disappeared.",
+                   "conflicting": "Measurements for this subject disagree.",
                    "unknownResult": "With {patch}, {left} remained and {unknown} could not be measured.",
                    "joint": " This is measured with {patches} loaded together; which of them does it is not separated.",
                    "rest": "; the other {count} the patch changes itself ({parts})",
@@ -1343,6 +1348,18 @@
   "readerDoc": {
     "about": "The reader's document (readerdoc.py): a one-to-two-page page in ordinary words, rendered from the presentation plan. Only clashes the plan attributes to both evaluated mods together are listed as problems; every other result stays in the evidence index and is counted in one sentence. Placeholders are bound from the plan, never typed.",
     "title": "{modA} and {modB}: what goes wrong together, and whether the patch fixes it",
+    "multiplePatches": {
+      "title": "{modA} and {modB} with the patches together and separately",
+      "problems": "What goes wrong without the patches",
+      "patch": "What each patch does",
+      "opening": "With both mods and no patches, {summary}.",
+      "together": "The patches together resolved {hits} {noun}. {left} remained and {unknown} could not be measured. The results below show what each patch did on its own.",
+      "introduced": "The combined setup introduced {n} new {noun}.",
+      "missing": "There is no separate measurement for {patch}.",
+      "alone": "{patch} alone resolved {hits}. {left} remained and {unknown} could not be measured.",
+      "clashes": ["clash", "clashes"],
+      "problemsNoun": ["problem", "problems"]
+    },
     "titleNoPatch": "{modA} and {modB}: what goes wrong when you use them together",
     "headings": {
       "answer": "The short answer",
@@ -1458,6 +1475,7 @@
       "noPatch": "No patch was evaluated.",
       "patchProblems": "The patch itself causes {count} {noun} of its own in the checks that ran, so this page does not recommend it.",
       "all": "Install the patch if you use both mods: it fixes all of these problems and causes none of its own in the checks that ran.",
+      "partial": "The patch resolved {hits} of {total}. {left} remained and {unknown} could not be measured.",
       "some": "The patch fixes {hits} of {total} of these problems and leaves {left}."
     },
     "patchFixes": "It fixes {phrase}.",
@@ -1470,7 +1488,8 @@
       "forced": "The order of these two mods is not a choice: {first} is flagged as a master file, so the game always loads it first. The patch loads after both.",
       "forcedMaster": "The order of these two mods is not a choice: the other mod lists {first} as a master, so {first} must load first. The patch loads after both.",
       "free": "Neither mod has to load first. This page describes the order that was tested ({first} first); the other order was not checked.",
-      "unknown": "Whether the order of these two mods matters was not checked.",
+      "unknown": "The report lacks the plugin details needed to compare load orders.",
+      "missingHeader": "The report lacks header information for {plugin}, so it cannot show whether you can reverse the order.",
       "freeBoth": "Neither mod has to load first, and both orders were checked: {count} changes in the game go to the other mod when the order is swapped. With {first} first, {measured}; with {second} first, {reversed}. Neither order is better on its own.",
       "lostPart": "{count} of {plugin}'s changes are thrown away",
       "lostNone": "nothing either mod changed is thrown away",
@@ -1499,7 +1518,11 @@
       "Connected doors, cells, quests and scripts": "connected doors, rooms, quests and scripts"
     },
     "sureFirst": "These problems were found by reading the mods' files, not by playing the game.",
-    "sureNotChecked": "Not checked: {list}.",
+    "sureNotChecked": "The report lacks complete measurements for {list}.",
+    "limits": {
+      "bodyNotRead": "The report lacks base records to confirm which objects have a physical body. The clashes still count.",
+      "mastersNotRead": "The report lacks the plugin lists needed to confirm which mods require each other. The clashes still count."
+    },
     "sureMore": "{n} more, listed in the technical document linked below",
     "setAside": "{n} other results were set aside because they are not clashes between two mods (most are one mod changing the base game).",
     "filesLine": "Files: {files}.",

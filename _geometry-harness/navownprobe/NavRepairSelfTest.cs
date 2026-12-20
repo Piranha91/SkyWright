@@ -32,6 +32,36 @@ static class NavRepairSelfTest
             if (why is not null) fail++;
         }
 
+        Case("ground clearance needs every displaced point", () =>
+        {
+            var nav = K(100);
+            var g = new NavGround();
+            var points = Enumerable.Range(0, 3).Select(i => new GroundSample(i, i, 0)).ToArray();
+            PhysicalState State() => g.Recheck(nav, points).State;
+            if (State() != PhysicalState.Unmeasured) return "missing navmesh credited";
+            foreach (var p in points) g.Observe(nav, p.Index, new(p.X, 0, 100), 0);
+            if (State() != PhysicalState.Holds) return "old displacement survived";
+            foreach (var p in points) g.Observe(nav, p.Index, new(p.X, 0, 0), 0);
+            if (State() != PhysicalState.Gone) return "restored ground overlooked";
+            g.Observe(nav, 0, new(80, 0, 0), 0);
+            return State() == PhysicalState.Unmeasured && g.Recheck(nav, null).State == PhysicalState.Unmeasured
+                ? null : "recut or legacy points credited";
+        });
+        Case("edges need the original side and return link", () =>
+        {
+            var a = K(101); var b = K(102);
+            var nav = new NavBorderLinks();
+            PhysicalState State(string kind, int edge = 1) => nav.Recheck(kind, a, b, 2, 0, edge).State;
+            nav.Judged.Add(new(a, 0, 0, b, 2, default, true, true, 0));
+            if (State("EDGE-NOMATCH") != PhysicalState.Unmeasured) return "another edge credited";
+            nav.Judged.Add(new(a, 0, 1, b, 2, default, true, false, 0));
+            if (State("EDGE-NOMATCH") != PhysicalState.Gone || State("EDGE-ONEWAY") != PhysicalState.Holds)
+                return "match treated as a return link";
+            if (State("EDGE-ONEWAY", 0) != PhysicalState.Gone) return "repaired edge lost";
+            nav.Judged.Add(nav.Judged[0]);
+            return State("EDGE-ONEWAY", 0) == PhysicalState.Unmeasured ? null : "ambiguous edge credited";
+        });
+
         // C2490: a cut takes its table entry, and a later entry's edge field is renumbered to follow it.
         Case("2490 cut-renumbers", () =>
         {

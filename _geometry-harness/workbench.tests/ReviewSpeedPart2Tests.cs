@@ -240,12 +240,12 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
         Assert.Equal(3, a.Resting.Count);
         var basket = a.Resting.Single(r => r.Key == K(Crate));
         Assert.Equal(DependentMotion.Movable, basket.Motion);
-        Assert.Equal($"{K(Crate)} (Basket) rests on it. Item movement was not tested", basket.Sentence);
+        Assert.Equal($"{K(Crate)} (Basket) rests on it", basket.Sentence);
         Assert.Equal(DependentMotion.Fixed, a.Resting.Single(r => r.Key == K(Plank)).Motion);
         Assert.Contains("stays in the air", a.Resting.Single(r => r.Key == K(Plank)).Sentence);
         var statue = a.Resting.Single(r => r.Key == K(Statue));
         Assert.Equal(DependentMotion.Unknown, statue.Motion);          // a moveable static whose bodies were not read is not Fixed
-        Assert.Contains("unknown", statue.Sentence);
+        Assert.Contains("MoveableStatic record and available collision data", statue.Sentence);
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
         var none = ContextRead.StaysBehind(a, Array.Empty<string>());
         Assert.StartsWith("Nothing moves with it on its own.", none);
         Assert.Contains(K(DoorNear), none);
-        Assert.Contains($"{K(Crate)} (Basket) rests on it. Item movement was not tested", none);
+        Assert.Contains($"{K(Crate)} (Basket) rests on it", none);
         var ticked = ContextRead.StaysBehind(a, new[] { K(DoorTouching) });
         Assert.Contains("000AAA:HcWbTest.esp", ticked);
         Assert.Contains("00BBBB:HcWbTest.esp", ticked);

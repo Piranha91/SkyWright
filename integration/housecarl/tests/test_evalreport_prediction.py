@@ -53,7 +53,8 @@ RECORDS = "records.contested-fields"
 CELLATTR = "records.cell-attributes"
 FIXTURE = "geometry.fixture-empty-space"
 OVERLAP = "geometry.object-overlap"
-PROBE = {CONTACT: "contactprobe", SEAMS: "seamprobe", WATER: "waterprobe", RECORDS: None, CELLATTR: None,
+PROBE = {"loadability.dangling-references": "recordprobe", "geometry.load-door": "doorprobe", "geometry.stranded-object": "strandprobe",
+         CONTACT: "contactprobe", SEAMS: "seamprobe", WATER: "waterprobe", RECORDS: None, CELLATTR: None,
          FIXTURE: None, OVERLAP: "overlapprobe", "geometry.navmesh-ownership": "navownprobe",
          "loadability.missing-assets": None, "state.conditional-geometry": "stateprobe",
          "functional.quest-alias-split": "aliasprobe", "geometry.route-cut": "blockprobe"}
@@ -85,10 +86,14 @@ def row(kind, a, b, form_key, label=None, other=None):
             **({"Alternative": [{"FormKey": other, "Role": "placed-ref"}]} if other else {})}
 
 
+def measurement(row, physical):
+    return dict(Kind=row["Kind"], A=row["A"], B=row["B"], FormKey=row["Necessary"][0]["FormKey"],
+                Other=(row.get("Alternative") or [{}])[0].get("FormKey"), Physical=physical)
+
+
 def overlap_measurement(row, physical):
     """A measured comparison in fixtures where the list of new clashes alone cannot say what happened."""
-    return dict(Kind="OVERLAP", A=row["A"], B=row["B"], FormKey=row["Necessary"][0]["FormKey"],
-                Other=row["Alternative"][0]["FormKey"], Physical=physical)
+    return measurement(row, physical)
 
 
 def lost_row(a, b, form_key, field, lost, winner, overridden, label=None, before=None):
@@ -516,7 +521,8 @@ def patched_bundle():
     results = {(CONTACT, "baseline"): patched, (CONTACT, "without-patch"): unpatched}
     order = {"without-patch": {"contactprobe": {"verdict": "DIFFERENTIAL-VERIFIED", "repaired": 1, "reclassified": 0,
                                                 "created": 3, "newDefect": 3, "attributed": 0, "unmeasured": 0}}}
-    return compile_and_render(arms, results, [MOD_A, MOD_B], patches=[PATCH], order=order)
+    return compile_and_render(arms, results, [MOD_A, MOD_B], patches=[PATCH], order=order, predicates={
+        (CONTACT, "without-patch", "reverse"): [measurement(r, "Gone") for r in unpatched[:2]]})
 
 
 def none_found_bundle():
@@ -646,7 +652,8 @@ def patched_with_sibling(variant="same", main_extra=None, sib_extra=None):
     s_results = {(CONTACT, "baseline"): s_base, (CONTACT, "dependency-only"): [],
                  (CONTACT, "plus-a"): [row("CONTACT", BASE, MOD_A, f"000A01:{MOD_A}")], (CONTACT, "plus-b"): []}
     return compile_and_render(PATCHED_ARMS, results, [MOD_A, MOD_B], want_index=True, patches=[PATCH],
-                              **(main_extra or {}),
+                              **({"predicates": {(CONTACT, "without-patch", "reverse"):
+                                                 [measurement(r, "Gone") for r in UNPATCHED_ROWS[:2]]}} | (main_extra or {})),
                               sibling=(s_arms, s_results, [MOD_A, MOD_B], {
                                   "plan_id": "sibl00000000",
                                   "tool_builds": {(CONTACT, "baseline"): "e" * 64} if variant == "build" else None,
@@ -938,6 +945,35 @@ def history_bundle():
     return compile_and_render(PATCH_ADDED_ARMS, results, [MOD_A, MOD_B], patches=[PATCH])
 
 
+def contact_patches(first="Unmeasured", second="Holds", reverse=False, joint="Gone", omit=False,
+                    check=CONTACT, kinds=("CONTACT",), missing_input=False, detail=None):
+    """Only the full setup fixes the contact unless an individual result says so."""
+    one, two = "FirstFix.esp", "SecondFix.esp"
+    patches = [two, one] if reverse else [one, two]
+    order = [BASE, MOD_A, MOD_B]
+    arms = [arm("baseline", order, kind="baseline"), arm("only-a", [BASE, MOD_A]), arm("only-b", [BASE, MOD_B]),
+            arm("neither", [BASE]), arm("both", order + patches), arm("first", order + [one]), arm("second", order + [two])]
+    if omit:
+        arms[-2] = arm("first", [BASE, MOD_A, one])
+    if reverse:
+        arms[-2:] = reversed(arms[-2:])
+    rows = [row(k, MOD_A, MOD_B, "000801:" + BASE, other="000802:" + BASE) for k in kinds]
+    results = {(check, x["armId"]): [] for x in arms}
+    results[check, "baseline"] = rows
+    preds = {}
+    for key, value in (("first", first), ("second", second), ("both", joint)):
+        if value == "listed":
+            results[check, key] = rows
+        elif value == "conflicting":
+            preds[check, key] = [measurement(rows[0], reading) for reading in ("Unmeasured", "Gone")]
+        elif value:
+            states = value if isinstance(value, list) else [value] * len(rows)
+            preds[check, key] = [dict(measurement(r, st), Detail=("The original subject was outside the selected cells." if st == "Unmeasured" else detail)) for r, st in zip(rows, states)]
+    return compile_and_render(arms, results, [MOD_A, MOD_B], patches=patches, predicates=preds,
+                              receipt_configs={(check, "first"): plugins(BASE, MOD_A, one)} if missing_input else None,
+                              masters={p: order for p in patches})
+
+
 def two_patch_bundle():
     """C479. Two declared patches, the one that loads first named second in the alphabet."""
     arms = [arm("baseline", [BASE, MOD_A, MOD_B], kind="baseline"),
@@ -1068,6 +1104,82 @@ def main():
             ok, detail = False, f"raised {type(ex).__name__}: {ex}"
             traceback.print_exc()
         cells.append((name, bool(ok), detail))
+
+    def patch_case(first, second, expected, joint_hits=1, **options):
+        plan, md, html = contact_patches(first, second, **options)
+        rd = reader(plan)
+        val = rd["validation"]
+        advice = rd["prediction"]["whatToDo"]
+        assert val["hits"] == joint_hits, val["byItem"]
+        for patch, verdict in zip(("FirstFix.esp", "SecondFix.esp"), expected):
+            tally, = val["alone"][patch]["byItem"]
+            assert tally == {k: int(k == verdict) for k in ("hits", "left", "unknown")}, (patch, tally)
+            line = next(x for x in advice if patch in x)
+            assert ("Use " + patch in line) == (verdict == "hits"), line
+            assert all(line in doc for doc in (md, html)), line
+            assert (verdict != "unknown" or "could not be measured" in line), line
+        return True, str(val["alone"])
+
+    for rev in (False, True):
+        for a, b, want in [("Unmeasured", "Holds", ("unknown", "left")), (None, "listed", ("unknown", "left")),
+                           ("Gone", "Unmeasured", ("hits", "unknown"))]:
+            cell(f"patch-proof/{a}-{b}-{rev}", lambda: patch_case(a, b, want, reverse=rev))
+
+    def record_proof():
+        # The first patch supplies the losing value on one field and the winning
+        # value on another. The second has no field read. Both together are a third setup.
+        p, q = "FirstFix.esp", "SecondFix.esp"
+        order = [BASE, MOD_A, MOD_B]
+        arms = [arm("baseline", order, kind="baseline"), arm("first", order + [p]),
+                arm("second", order + [q]), arm("both", order + [p, q])]
+        fk, field = "000701:" + BASE, "LocationReference"
+        other = "000702:" + BASE
+        before = [lost_row(MOD_A, MOD_B, key, field, "mine", "theirs", "base") for key in (fk, other)]
+        outcomes = [lost_row(BASE, p, fk, field, "base", "mine", "old"),
+                    lost_row(MOD_A, p, other, field, "mine", "theirs", "base")]
+        rows = {(RECORDS, "baseline"): before, (RECORDS, "first"): outcomes,
+                (RECORDS, "second"): [], (RECORDS, "both"): []}
+        plan, md, html = compile_and_render(arms, rows, [MOD_A, MOD_B], patches=[p, q], masters={p: order, q: order})
+        val = reader(plan)["validation"]
+        assert val["alone"][p]["byItem"] == [dict(hits=1, left=1, unknown=0)], val["alone"]
+        assert val["alone"][q]["byItem"] == [dict(hits=0, left=0, unknown=2)], val["alone"]
+        assert val["hits"] == 0 and val["cannotTell"] == 2
+        assert all("Use SecondFix" not in doc for doc in (md, html))
+        return True, str(val["alone"])
+
+    cell("patch-proof/field-value", record_proof)
+    for check, label in (("geometry.load-door", "DOOR-PAIR"), ("geometry.load-door", "DOOR-ARRIVAL"),
+                         ("geometry.stranded-object", "STRANDED"), (NAVOWN, "NAV-GROUND"),
+                         (NAVOWN, "EDGE-NOMATCH"), (NAVOWN, "EDGE-ONEWAY")):
+        cell("patch-proof/list-only-" + label, lambda: patch_case("Gone", "Holds", ("unknown", "left"),
+                                                                 check=check, kinds=(label,), joint_hits=0,
+                                                                 detail=("no row for this door under this order" if label.startswith("DOOR")
+                                                                         else "no stranded row under this order" if label == "STRANDED"
+                                                                         else "the class no longer holds under this order")))
+        if label != "DOOR-ARRIVAL":
+            proof = {"DOOR-PAIR": "the far door leads back to it", "STRANDED": "within reach of walkable ground",
+                     "NAV-GROUND": "All displaced vertices are back within the ground tolerance.",
+                     "EDGE-NOMATCH": "The edges now match.", "EDGE-ONEWAY": "The matching edge now links back."}
+            cell("patch-proof/verified-" + label, lambda: patch_case("Gone", "Unmeasured", ("hits", "unknown"),
+                                                                    check=check, kinds=(label,), detail=proof[label]))
+    for check, label in ((WATER, "WATER-SEAM"), (WATER, "WATER-MISSING"), (SEAMS, "LAND-SEAM"),
+                         (FIXTURE, "EMPTY-SPACE"), (NAVOWN, "DELETED"), (NAVOWN, "EMPTIED"),
+                         (NAVOWN, "DOOR-NAV"), (NAVOWN, "DOOR-IDX"), (NAVOWN, "DOOR-TRI"),
+                         (NAVOWN, "DOOR-GONE"), (NAVOWN, "EDGE-NAV"), (NAVOWN, "EDGE-IDX")):
+        cell("patch-proof/measure-" + label, lambda: patch_case("Gone", None, ("hits", "unknown"),
+                                                               check=check, kinds=(label,)))
+    for check, label in (("functional.quest-alias-split", "SPLIT"), ("loadability.dangling-references", "DANGLING"),
+                         ("loadability.missing-assets", "MISSING-ASSET"),
+                         ("state.conditional-geometry", "STATE-ROUTE@A@Triggered"),
+                         ("state.conditional-geometry", "STATE-EMPTY@A@Triggered")):
+        cell("patch-proof/missing-" + label, lambda: patch_case(None, "listed", ("unknown", "left"),
+                                                               check=check, kinds=(label,), joint=None, joint_hits=0))
+    cell("patch-proof/missing-input", lambda: patch_case("Gone", "Holds", ("unknown", "left"), missing_input=True))
+    cell("patch-proof/conflicting", lambda: patch_case("conflicting", "Holds", ("unknown", "left")))
+    cell("patch-proof/omitted", lambda: patch_case("Gone", "Holds", ("unknown", "left"), omit=True))
+    cell("patch-proof/no-joint-proof", lambda: patch_case("Holds", "listed", ("left", "left"), joint=None, joint_hits=0))
+    cell("patch-proof/states", lambda: patch_case(["Gone"], ["Gone", "Holds"], ("unknown", "left"),
+         check="state.conditional-geometry", kinds=("STATE-CONTACT@A@Triggered", "STATE-CONTACT@B@Triggered")))
 
     built = {}
 
@@ -2135,10 +2247,8 @@ def main():
     def lost_classes_bundle():
         """C495. Without the patch ModA's change to six records is lost to ModB; every winner value is a placeholder.
         With the patch: 701 ModB's value loses to the patch (the patch carries ModA's); 702 both lose to the patch (its
-        own value); 703 ModA's loses to the patch (it carries ModB's); 704 ModA's still loses to ModB; 705 no change is
-        lost; 706 only a third plugin loses to the patch: ModA's change is not lost to it, so the patch carries ModA's
-        value (by the record lane's rule a change still lost has a row), resolved (Clockwork review 4, P101: three
-        OcclusionData rows of this shape carry Grand Solitude's value; until lane cw this was "cannot tell")."""
+        own value); 703 ModA loses to the patch; 704 ModA still loses to ModB. For 705 there is
+        no field read. For 706 only a third plugin loses to a placeholder. Neither proves a repair."""
         ph = "(the winner's value)"
         p_rows = [lost_row(MOD_A, MOD_B, f"00070{i}:{BASE}", "LocationReference", f"a{i}", ph, "v") for i in range(1, 7)]
         w_rows = [lost_row(MOD_B, PATCH, f"000701:{BASE}", "LocationReference", "b1", ph, "v"),
@@ -2155,15 +2265,15 @@ def main():
 
     # C495. A lost edit is classified by which side loses to the patch, the same way whether or not values are
     # recorded: the patch carries the lost value (resolved), its own value (the change is still lost, never
-    # "resolved"), the winning value (no claim about intent); neither side lost to the patch is resolved (lane cw, P101)
+    # "resolved"), the winning value (no claim about intent); a placeholder alone cannot prove the patch carried either value
     def c495_lost_edit_classes_by_losing_side():
         plan, md, html = lost_classes_bundle()
         val = reader(plan).get("validation") or {}
         bi = (val.get("byItem") or [{}])[0]
         text = section_text(md, headings(plan).get("validation") or "\0")
-        ok = (bi.get("hits") == 2 and bi.get("switched") == 1 and bi.get("own") == 1 and bi.get("kept") == 1
+        ok = (bi.get("hits") == 0 and bi.get("switched") == 1 and bi.get("own") == 1 and bi.get("kept") == 1
               and bi.get("open") == 1
-              and bi.get("cannotTell") == 0 and val.get("own") == 1
+              and bi.get("cannotTell") == 2 and val.get("own") == 1
               and "sets its own value" in text and "still lost" not in md
               and "on purpose" not in md and "author's" not in md and "own choice" not in md)
         return ok, f"by item {bi}; printed own value {'own value' in text}; intent words {'on purpose' in md}"
@@ -2481,7 +2591,7 @@ def main():
         p2, val2 = reader(plan2).get("prediction") or {}, reader(plan2).get("validation") or {}
         ok = ("resolved 2" in line and val.get("hits") == 2 and not any("Already there" in x for x in items)
               and any(f"from {MOD_A} alone" in x for x in items)
-              and val2.get("hits") == 1 and val2.get("cannotTell") == 1)
+              and val2.get("hits") == 0 and val2.get("cannotTell") == 2)
         return ok, (f"with-patch line {line!r}; item lines {items}; without re-measure hits {val2.get('hits')}, "
                     f"cannot tell {val2.get('cannotTell')}")
 
@@ -2849,15 +2959,18 @@ def main():
                 row("OVERLAP", MOD_B, MOD_A, Z, other=Y1, label="Hall (int)")]
         preds = [{"Kind": "OVERLAP", "A": MOD_B, "B": MOD_A, "FormKey": fk, "Other": o, "Physical": ph}
                  for fk, o, ph in ((X, Y1, "Holds"), (X, Y2, "Holds"), (Z, Y1, "Gone"))]
-        p_rec = [lost_row(MOD_A, MOD_B, f"000701:{BASE}", "Name", "a1", "b1", "v1"),
+        p_rec = [lost_row(MOD_A, MOD_B, f"000701:{BASE}", "Owner", "a1", "b1", "v1"),
                  lost_row(MOD_A, MOD_B, f"000702:{BASE}", "SkyrimMajorRecordFlags", "InitiallyDisabled", "0", "0"),
-                 lost_row(MOD_A, MOD_B, f"000703:{BASE}", "Name", "a3", "b3", "v3")]
+                 lost_row(MOD_A, MOD_B, f"000703:{BASE}", "Owner", "a3", "b3", "v3")]
         w_rec = p_rec[:2]
+        restored = records_transcript([(f"000703:{BASE}", "PlacedObject", [(BASE, {"Owner": "v3"}), (MOD_A, {"Owner": "a3"}),
+                                                    (MOD_B, {"Owner": "b3"}), (PATCH, {"Owner": "a3"})])])
         enr = {(RECORDS, "baseline"): p_rec, (RECORDS, "with-patch"): w_rec}
         count_only = {(RECORDS, "baseline"): 3, (RECORDS, "with-patch"): 2}
         results = {(OVERLAP, "baseline"): p_ov, (OVERLAP, "with-patch"): p_ov[:2]}
         return compile_and_render(PATCH_ADDED_ARMS, results, [MOD_A], patches=[PATCH], count_only=count_only,
-                                  enrichment=enr, predicates={(OVERLAP, "with-patch"): preds})
+                                  enrichment=enr, predicates={(OVERLAP, "with-patch"): preds},
+                                  transcripts={(RECORDS, "with-patch"): restored})
 
     # C550. Overlaps in the headline are counted as objects too: 3 overlap pairs between 4 objects
     def c550_headline_overlaps_as_objects():
@@ -2975,8 +3088,8 @@ def main():
         plan2, md2, html2 = state_bundle()
         lines2 = [x for x in (reader(plan2).get("prediction") or {}).get("withPatchLines") or [] if "clash" in x]
         ok = (len(lines) == 1 and "left 1" in lines[0] and "resolved" not in lines[0]
-              and len(lines2) == 1 and "(1 clash): resolved 1" in lines2[0])
-        return ok, f"still in S2: {lines}; gone: {lines2}"
+              and len(lines2) == 1 and "(1 clash): cannot tell 1" in lines2[0])
+        return ok, f"still in S2: {lines}; unmeasured: {lines2}"
 
     # C593 (coordinator ruling on Pilgrim's blind review, replacing C583). New with the patch is decided only by the same
     # setup with and without the patch: both splits the patched setup has and the setup without the patch lacks are new.
@@ -3071,7 +3184,8 @@ def main():
         results = {(CONTACT, "baseline"): p_c, (CONTACT, "with-patch"): [], (FIXTURE, "baseline"): p_f,
                    (FIXTURE, "with-patch"): []}
         plan, md, html = compile_and_render(PATCH_ADDED_ARMS, results, [MOD_A], patches=[PATCH],
-                                            predicates={(CONTACT, "with-patch"): preds})
+                                            predicates={(CONTACT, "with-patch"): preds,
+                                                        (FIXTURE, "with-patch"): [measurement(p_f[0], "Gone")]})
         p = reader(plan).get("prediction") or {}
         lines = [x for x in p.get("withPatchLines") or [] if x.startswith("Objects left without")]
         hits = next((ln for ln in md.splitlines() if ln.startswith("- Predicted and resolved by")), "")
@@ -3197,10 +3311,8 @@ def main():
               and all("change on 1" in ln and "change on 2" not in ln for ln in dropped))
         return ok, f"R1 {w1}, R2 {w2}; dropped lines {[ln[:140] for ln in dropped]}"
 
-    # C621 (Clockwork P101). With the patch winning and neither mod's value lost to it (a third plugin's is), the patch
-    # carries the losing mod's value and the winning mod made no change of its own there: resolved, not "cannot tell",
-    # even where the import records the winner's value only as a placeholder.
-    def c621_neither_lost_is_resolved():
+    # C621. A third party's loss alone does not establish the value the patch carries.
+    def c621_third_party_loss_without_values_is_unknown():
         R3 = f"00C203:{BASE}"
         p_rows = [lost_row(MOD_A, MOD_B, R3, "OcclusionData", ["OcclusionData=AA"], PH, ["OcclusionData=00"])]
         w_rows = [lost_row(OTHER, PATCH, R3, "OcclusionData", ["OcclusionData=BB"], PH, ["OcclusionData=AA"])]
@@ -3209,7 +3321,7 @@ def main():
         plan, md, html = cw_bundle(p_rows, w_rows, check=CELLATTR, arms=arms)
         got = [e.get("withPatch") for e in rec_of(plan, R3)]
         sec = section_text(md, headings(plan).get("validation") or "\0")
-        ok = got == ["resolved"] and "cannot tell" not in md.lower().split("## what the checks could not judge")[0]
+        ok = got == ["cannot-tell-value"] and reader(plan)["validation"]["cannotTell"] == 1
         return ok, f"withPatch {got}; {sec[:200]!r}"
 
     # C622 (Clockwork P103). A navmesh record's geometry (NavigationMesh Data) is judged by the navmesh check, by its
@@ -3414,7 +3526,7 @@ def main():
         return ok, f"line {ln[:240]!r}"
 
     for name, fn in [("w2-cw/C620-no-change-never-dropped", c620_no_change_never_dropped),
-                     ("w2-cw/C621-neither-lost-is-resolved", c621_neither_lost_is_resolved),
+                     ("w2-cw/C621-third-party-loss-without-values-is-unknown", c621_third_party_loss_without_values_is_unknown),
                      ("w2-cw/C622-navmesh-data-judged-by-navmesh-check", c622_navmesh_data_judged_by_navmesh_check),
                      ("w2-cw/C623-base-value-not-own-edit", c623_base_value_not_own_edit),
                      ("w2-cw/C624-carried-list-not-lost", c624_carried_list_not_lost),
@@ -4077,7 +4189,8 @@ def main():
     def c814_patch_summary_never_undercuts_its_lines():
         R1 = f"00C820:{BASE}"
         p_rows = [lost_row(OTHER, MOD_A, R1, "Owner", "o", "a", "v")]
-        plan, md, _ = core_bundle(p_rows, [])
+        plan, md, _ = core_bundle(p_rows, [], w_chains=[(R1, "PlacedObject", [
+            (BASE, {"Owner": "v"}), (OTHER, {"Owner": "o"}), (MOD_A, {"Owner": "a"}), (PATCH, {"Owner": "o"})])])
         val = reader(plan).get("validation") or {}
         ok = (str(val.get("summary", "")).startswith(f"In short, with {PATCH}: resolved 1 record field")
               and "do not establish" not in md and "did not report a newly introduced" not in md
@@ -4805,7 +4918,9 @@ def main():
                           R2: {"base": f"0BC096:{BASE}", "carriedBy": [BASE]}},
                  "bases": {f"0BC095:{BASE}": {"type": "Static", "editorId": "TestPost", "model": "Marker_Post.nif"},
                            f"0BC096:{BASE}": {"type": "Static", "editorId": "TestGlow", "model": "Effects\\TestGlow.nif"}}}
-        plan, md, _ = location_bundle(p_rows, [], names=names)
+        w_rows = [lost_row(BASE, PATCH, key, "LocationReference", "old", f"001003:{BASE}", "earlier")
+                  for key in (R1, R2)]
+        plan, md, _ = core_bundle(add_locations(p_rows, []), w_rows, names=names)
         ok = ("editor marker" not in md and "visual effect" not in md and "a static object TestPost" in md
               and "a static object TestGlow" in md)
         return ok, next((ln for ln in md.splitlines() if "For example" in ln), "")[-220:]
@@ -7745,7 +7860,7 @@ def main():
     # patch the object still has no support; the setup with the patch does not list the pair. Read from the plugin
     # files, the with-patch outcome follows the support's state there where the check's re-measure found no support
     # (Holds: never "the patch's placement", C1103) or did not measure (C1104: left, never resolved). Where the patch
-    # moves the object itself far away, nothing is overridden (C1105, guard: resolved); where the re-measure found the
+    # moves the object itself far away, nothing is overridden (C1105, contact still unknown); where the re-measure found the
     # object supported (Gone), it stands as measured (C1132, guard R1: resolved). A comparison never counts as new an
     # object whose support is removed in the setup it is compared with too (C1106: not "introduced", not new).
     def refr_file(name, masters, refs, group="CELL"):
@@ -7808,10 +7923,10 @@ def main():
         kl = [x for x in (reader(plan).get("prediction") or {}).get("withPatchLines") or [] if "resolved" in x or "left" in x]
         return w == ["left"], f"withPatch {w}; {kl[:2]}"
 
-    def c1105_object_moved_by_patch_stays_resolved():
+    def c1105_object_move_alone_is_unknown():
         (plan, md, _), X = support_bundle(patch_moves_object=True, pred=None)
         w = [e.get("withPatch") for e in rec_of(plan, X)]
-        return w == ["resolved"], f"withPatch {w}"
+        return w == ["cannot-tell"], f"withPatch {w}"
 
     def c1132_remeasure_found_support_stands():
         (plan, md, _), X = support_bundle(pred="Gone")
@@ -7830,7 +7945,7 @@ def main():
     for name, fn in [("sixth-review/C1103-support-removed-not-patch-placement", c1103_support_removed_not_patch_placement),
                      ("sixth-review/C1104-support-still-removed-with-patch-left", c1104_support_still_removed_with_patch_left),
                      ("sixth-review/C1132-remeasure-found-support-stands", c1132_remeasure_found_support_stands),
-                     ("sixth-review/C1105-object-moved-by-patch-stays-resolved", c1105_object_moved_by_patch_stays_resolved),
+                     ("sixth-review/C1105-object-move-alone-is-unknown", c1105_object_move_alone_is_unknown),
                      ("sixth-review/C1106-created-with-support-removed-before-not-new",
                       c1106_created_with_support_removed_before_not_new)]:
         cell(name, fn)
@@ -8730,7 +8845,9 @@ def main():
         ct = [row("CONTACT", MOD_B, MOD_A, f"000F5{i}:{MOD_A}", other=f"000G5{i}:{MOD_B}") for i in (1, 2)]
         results = {(c, a): [] for c in (FIXTURE, CONTACT) for a in ("baseline",)}
         results.update({(FIXTURE, "without-patch"): fx, (CONTACT, "without-patch"): ct})
-        plan, md, _ = compile_and_render(WP_ARMS, results, [MOD_A], patches=[PATCH])
+        plan, md, _ = compile_and_render(WP_ARMS, results, [MOD_A], patches=[PATCH], predicates={
+            (c, "without-patch", "reverse"): [measurement(r, "Gone") for r in rows]
+            for c, rows in ((FIXTURE, fx), (CONTACT, ct))})
         summ = str((reader(plan).get("validation") or {}).get("summary") or "")
         kl = next((x for x in (reader(plan).get("prediction") or {}).get("withPatchLines") or []
                    if x.startswith(priorities()["reader"]["checkTitles"].get(CONTACT) or CONTACT)), "")

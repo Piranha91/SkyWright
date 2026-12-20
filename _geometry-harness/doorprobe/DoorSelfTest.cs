@@ -386,6 +386,19 @@ static partial class DoorSelfTest
         var p23h = DoorEmit.Predicates(fullFile, res).FirstOrDefault(x => x.FormKey == k01.D1.ToString() && x.Kind == DoorEmit.ArrivalKind);
         Line("KD23", "arrival predicates stay unmeasured with and without the other mod",
              p23g?.Physical == PhysicalState.Unmeasured && p23h?.Physical == PhysicalState.Unmeasured ? null : $"without SdB {p23g?.Physical}, with it {p23h?.Physical}");
+        Predicate? Pair17(DoorResult view) => DoorEmit.Predicates(fullFile, view)
+            .SingleOrDefault(x => x.Kind == DoorEmit.PairKind && x.FormKey == k17.Da.ToString());
+        Line("KD24", "a restored link, a broken one and an absent pair give three distinct answers",
+            Pair17(noB)?.Physical == PhysicalState.Gone && Pair17(res)?.Physical == PhysicalState.Holds
+            && Pair17(without)?.Physical == PhysicalState.Unmeasured ? null : $"{Pair17(noB)} {Pair17(res)} {Pair17(without)}");
+        Predicate ReadPair(FormKey door, FormKey destination) => DoorEmit.Predicates(fullFile with { Conflicts = [
+            new Conflict(DoorEmit.PairKind, "SdA.esp", "SdB.esp", "old pair",
+                [new ConflictRecord(door.ToString(), "door", null, PhysicalState.Holds)],
+                [new ConflictRecord(destination.ToString(), "far door", null)])] }, res).Single();
+        Line("KD25", "a changed destination or a one-way door as authored cannot prove a return",
+            ReadPair(k17.Da, k17.Vd2).Physical == PhysicalState.Unmeasured
+            && ReadPair(k21a, k21b) is { Physical: PhysicalState.Unmeasured, Detail: LoadDoorRule.OneWayAlone }
+            ? null : $"{ReadPair(k17.Da, k17.Vd2)} {ReadPair(k21a, k21b)}");
         // the summary shapes the app reads (DoorWords): KD01's arrival row and KD17's pairing row as the emit words them
         var s01 = fullFile.Conflicts.FirstOrDefault(cf => cf.Kind == DoorEmit.ArrivalKind && cf.Necessary[0].FormKey == k01.D1.ToString())?.Summary ?? "";
         Line("KDW", "arrival wording explains the held claim without declaring an unusable landing",

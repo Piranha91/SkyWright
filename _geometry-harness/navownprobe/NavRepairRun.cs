@@ -175,7 +175,7 @@ static class NavRepairRun
     /// (<paramref name="rowsOn"/>, RowsAt.Compare: base against this run), under "sets": per member and per navmesh it
     /// re-points, every row gone, new and unchanged, with its kind; <paramref name="unplaced"/>, when the base cannot be
     /// matched by place, is said there instead.</para></summary>
-    public static int Recheck(string planPath, string outPath, Func<string, FormKey, FormKey, int, bool> stillHolds,
+    public static int Recheck(string planPath, string outPath, Func<string, FormKey, FormKey, int, PhysicalState> rechecked,
                               IReadOnlySet<string> baseIds, IEnumerable<(string Id, string Kind, string Summary)> rowsHere,
                               Func<FormKey, (List<string> Gone, List<string> New, List<string> Same)>? rowsOn = null, string? unplaced = null)
     {
@@ -188,8 +188,9 @@ static class NavRepairRun
             var src = FormKey.Factory((string)p["source"]!);
             if (cls == "ground")
             {
-                bool h = stillHolds("NAV-GROUND", src, FormKey.Null, -1);
-                string v = NavRepair.Verdict((string)p["status"]! == "refused" ? "refused" : "planned", h);
+                var state = rechecked("NAV-GROUND", src, FormKey.Null, -1);
+                bool? h = state == PhysicalState.Unmeasured ? null : state == PhysicalState.Holds;
+                string v = h is null ? "unmeasured: the original geometry could not be verified" : NavRepair.Verdict((string)p["status"]! == "refused" ? "refused" : "planned", h.Value);
                 tally[v] = tally.GetValueOrDefault(v) + 1;
                 links.Add(new JsonObject { ["kind"] = "NAV-GROUND", ["row"] = src.ToString(), ["status"] = (string)p["status"]!, ["stillHolds"] = h, ["verdict"] = v });
                 continue;
@@ -199,9 +200,10 @@ static class NavRepairRun
                 string kind = (string)l!["kind"]!;
                 if (kind == "LINK-BACK") continue;
                 var row = FormKey.Factory((string)l["row"]!); var tgt = FormKey.Factory((string)l["target"]!); int tt = (int)l["targetTri"]!;
-                bool h = stillHolds(kind, row, tgt, tt);
+                var state = rechecked(kind, row, tgt, tt);
                 string st = (string)p["status"]! == "refused" ? "refused" : (string)l["status"]!;
-                string v = NavRepair.Verdict(st, h);
+                bool? h = state == PhysicalState.Unmeasured ? null : state == PhysicalState.Holds;
+                string v = h is null ? "unmeasured: the original geometry could not be verified" : NavRepair.Verdict(st, h.Value);
                 tally[v] = tally.GetValueOrDefault(v) + 1;
                 links.Add(new JsonObject { ["kind"] = kind, ["row"] = row.ToString(), ["target"] = tgt.ToString(), ["targetTri"] = tt, ["tri"] = (int)l["tri"]!,
                                            ["status"] = st, ["stillHolds"] = h, ["verdict"] = v });

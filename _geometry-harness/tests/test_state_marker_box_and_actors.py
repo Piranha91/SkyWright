@@ -10,7 +10,7 @@ primitive table naming the fixture's CollisionMarker-shaped base: solid with no 
 The table's identity:
     1734  the "changed references with a box" line's note names the table (its sha256) when one is given, and says no table
           was given otherwise.
-    1735  the emit's measurement policy carries the table: state-contact-route-v10|...|primitive-table=<sha12> or =none.
+    1735  the emit's measurement policy carries the table: state-contact-route-v12|...|primitive-table=<sha12> or =none.
     1736  conflictdiff refuses an emit measured with the table against one measured without it, both ways round.
 Collision-marker boxes (station Q measured Box primitives with no layer to stop the player):
     1737  the route row for the solid marker box says it is a collision marker's box and that NPC pathing is not measured.
@@ -55,7 +55,7 @@ PROBES = Path(os.environ.get("HC_SL_HARNESS") or buildlayout.root())
 FAILURES, PASSED = [], []
 
 ORDER = ["MxRoom.esm", "MxObjects.esp"]
-CELLS = ["RW", "RB", "RN", "RS", "AC", "AO", "AF", "AS", "AD", "AK", "AL", "AB", "IT", "AO150", "AF64", "AH", "IS", "IU", "IX"]   # StateLaneFixture.Cells
+CELLS = ["RW", "RB", "RN", "RS", "AC", "AO", "AF", "AS", "AD", "AK", "AL", "AB", "IT", "AO150", "AF64", "AH", "IS", "IU", "IX", "I2", "IR", "IM", "ID", "JB", "JM", "IB", "IF", "IN", "JF", "JN"]   # StateLaneFixture.Cells
 EXTERIOR = ["EN", "EO"]   # StateLaneFixture.ExteriorCases
 COLLISION_BOX = "000804:MxRoom.esm"                                            # StateLaneFixture.CollisionBox
 TABLE = [{"kind": "base", "value": COLLISION_BOX, "layer": "none", "verdict": "solid", "stops": ["player", "items"], "evidence": "fixture"},
@@ -182,8 +182,8 @@ def main() -> int:
         def c1735():
             # Rejects: a policy that does not change with the table, so emits measured differently compare silently.
             a, b = str(L.doc("tab-RB").get("MeasurementPolicy")), str(L.doc("none-RB").get("MeasurementPolicy"))
-            assert a.startswith("state-contact-route-v10|") and a.endswith(f"|primitive-table={L.table_sha12}"), a
-            assert b.startswith("state-contact-route-v10|") and b.endswith("|primitive-table=none"), b
+            assert a.startswith("state-contact-route-v12|") and a.endswith(f"|primitive-table={L.table_sha12}"), a
+            assert b.startswith("state-contact-route-v12|") and b.endswith("|primitive-table=none"), b
 
         def c1736():
             # Rejects: a with-table emit diffed against a without-table one, crediting the marker rows as created or repaired.
@@ -223,13 +223,13 @@ def main() -> int:
             # SwitchWords interprets a generic departing host as penetration. Keep this new summary self-contained.
             assert rows[0]["Summary"].startswith("If MxSwIT ") and "00080D:MxRoom.esm" in rows[0]["Summary"]
             assert "no other measured contact" in rows[0]["Summary"] and "inside" not in rows[0]["Summary"]
-            assert "movement was not tested" in rows[0]["Summary"] and "cell load" not in rows[0]["Summary"], show(rows)
+            assert "in-game physics" in rows[0]["Summary"] and "cell load" not in rows[0]["Summary"], show(rows)
             assert "nearest 128" not in str(rows[0]), "the search limit is not a measured nearest surface"
             raw = L.rows_json("tab-IT")
             contact, = [r for r in raw["rows"] if r["kind"] == "Contact"]
             assert contact["primitiveBox"] and contact["distance"] is None and contact["penetration"] is None, contact
             assert "00080d:mxroom.esm" in keys(rows[0])
-            assert "Attachments and NPC movement were not tested" in cov(L.doc("tab-IT"), BOX_LINE)["Note"]
+            assert "Player collision cannot establish" in cov(L.doc("tab-IT"), BOX_LINE)["Note"]
             assert not naming(L.doc("none-IT"), "IT")
             assert cov(L.doc("none-IT"), BOX_LINE)["Unjudgeable"]["MarkerPrimitive"] == 1
 
@@ -245,11 +245,47 @@ def main() -> int:
             assert gap["item"] == f"{0x8B0 + CELLS.index(cell):06X}:MxRoom.esm", gap
             assert gap["candidate"] == f"{0x8D0 + CELLS.index(cell):06X}:MxRoom.esm" and "scale" in gap["reason"], gap
 
+        def multiple(cell):
+            doc, raw = L.doc("tab-" + cell), L.rows_json("tab-" + cell)
+            assert not naming(doc, cell) and not raw["rows"], raw
+            n = {"IM": 0, "ID": 2}.get(cell, 1)
+            assert raw["tally"]["ContactUnmeasured"] == cov(doc, "contact pairs")["Unjudgeable"]["Unmeasured"] == n
+            assert raw["tally"]["ReSupported"] == int(cell == "IM")
+            gaps, j = raw["unmeasuredSupports"], CELLS.index(cell)
+            items = [0x8B0 + j, 0xA05][:n]
+            assert len(gaps) == n * 2 and all("scale" in g["reason"] and g["host"].lower() == member(cell)
+                                             and g["state"] == "MxSw" + cell for g in gaps), gaps
+            assert {(g["item"], g["candidate"]) for g in gaps} == {
+                (f"{i:06X}:MxRoom.esm", f"{b + 4*j:06X}:MxRoom.esm") for i in items for b in (0xA01, 0xA02)}
+
+        def neighbour(cell):
+            doc, raw = L.doc("tab-" + cell), L.rows_json("tab-" + cell)
+            line = cov(doc, "contact pairs")
+            arrives = cell.startswith("J")
+            possible = cell in ("JB", "JM", "IB")
+            assert raw["tally"]["ContactUnmeasured"] == line["Unjudgeable"]["Unmeasured"] == int(possible), line
+            assert line["SetAside"]["FloatingOnArrival"] == int(arrives and not possible), line
+            assert len(naming(doc, cell)) == int(not arrives and not possible), raw
+            if possible:
+                g, = raw["unmeasuredSupports"]
+                j = CELLS.index(cell)
+                assert g["state"] == "MxSw" + cell
+                assert g["candidate"] == f"{(0x8D0 if cell == 'JB' else 0xA90) + j:06X}:MxRoom.esm", g
+                assert g["item"].lower() == (member(cell) if arrives else f"{0x8B0+j:06x}:mxroom.esm")
+                assert g["host"] is None if arrives else g["host"].lower() == member(cell)
+                assert ("scale" if cell == "JB" else "mesh") in g["reason"], g
+                assert "could not" in line["Note"], line
+            if cell in ("IN", "JN"):
+                assert "bounds" in line["Note"], line
+                ref, = raw["unboundedSupports"]
+                assert ref["reference"] == f"{0xA90 + CELLS.index(cell):06X}:MxRoom.esm" and "bounds" in ref["reason"]
+                assert not raw["unmeasuredSupports"]
+
         def shelf():
             row, = naming(L.doc("tab-IS"), "IS")
             contact, = [r for r in L.rows_json("tab-IS")["rows"] if r["kind"] == "Contact"]
             for text in (row["Summary"], contact["Why"]):
-                assert "Item movement was not tested" in text and "no other measured contact" in text, text
+                assert "in-game physics" in text and "no other measured contact" in text, text
                 assert not any(x in text for x in ("cell load", "drops", "shoves", "invisible", "inside", "128u")), text
             assert row["Summary"].startswith("If MxSwIS ") and "0008C0:MxRoom.esm" in row["Summary"]
             assert not contact["primitiveBox"] and contact["distance"] is None and contact["penetration"] is None
@@ -295,6 +331,8 @@ def main() -> int:
                          ("1738 a solid marker box across a corridor reads as the barrier does", c1738),
                          ("1739 guard: no box for markers without a measured body", c1739),
                          ("item loses one measured support, an unknown box stays unjudged", item_support),
+                         *((f"two possible supports {c}", lambda c=c: multiple(c)) for c in ("I2", "IR", "IM", "ID")),
+                         *((f"support neighbour {c}", lambda c=c: neighbour(c)) for c in ("JB", "JM", "IB", "IF", "IN", "JF", "JN")),
                          ("unknown replacement under item when mesh leaves", lambda: possible_replacement("IU")),
                          ("unknown replacement under item when box leaves", lambda: possible_replacement("IX")),
                          ("mesh support loss describes contact without predicting movement", shelf),

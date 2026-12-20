@@ -26,6 +26,9 @@ namespace HarnessShared;
 //   RS    the same corridor                       the same marker base with a Sphere primitive of radius 150 (not measured)
 //   IT    same floor as AC                        the marker leaves. A loose item centred at z 122 loses its support.
 //   IS    same item on a mesh support             the mesh leaves, no other support
+//   JB/JM a loose item arrives above a scaled box / unreadable offset shelf
+//   IB/IF/IN shelf could replace a departing box / too far / no bounds. JF/JN test the latter two on arrival.
+//   I2/IR two scaled boxes, in either order. IM measures one. ID adds a second loose item.
 //   IU/IX same item on mesh/marker               a scaled marker remains underneath, outside the measurement
 //   AC    20 x 20 squares of 64 u, -640..640;     a humanoid (race MxHumanRace, keyword ActorTypeNPC) at (0,0,0): clear
 //         a floor slab (box 700 x 1100 x 10 u
@@ -61,7 +64,7 @@ public static class StateLaneFixture
     public const uint NoncollidableIndex = 15;
     const int IsMarkerFlag = 0x00800000;
 
-    public static readonly string[] Cells = { "RW", "RB", "RN", "RS", "AC", "AO", "AF", "AS", "AD", "AK", "AL", "AB", "IT", "AO150", "AF64", "AH", "IS", "IU", "IX" };
+    public static readonly string[] Cells = { "RW", "RB", "RN", "RS", "AC", "AO", "AF", "AS", "AD", "AK", "AL", "AB", "IT", "AO150", "AF64", "AH", "IS", "IU", "IX", "I2", "IR", "IM", "ID", "JB", "JM", "IB", "IF", "IN", "JF", "JN" };
     public static FormKey CellKey(int j) => K(0x820u + (uint)j);
     public static FormKey NavKey(int j) => K(0x840u + (uint)j);
     public static FormKey FloorRef(int j) => K(0x860u + (uint)j);
@@ -119,6 +122,12 @@ public static class StateLaneFixture
             n.Base.SetTo(c switch { "AK" => Goat, "AL" => Leveled, _ => Human });
             return n;
         }
+        if (c[0] == 'J')
+        {
+            var item = Ref(key, Item, 0, 0, 122);
+            item.EnableParent = Parent(sw, opposite: true);
+            return item;
+        }
         bool mesh = c is "RW" or "IS" or "IU";
         var r = Ref(key, mesh ? Barrier : CollisionBox, 0, 0, 60);
         r.EnableParent = Parent(sw, opposite: c[0] != 'I');
@@ -158,6 +167,10 @@ public static class StateLaneFixture
         room.Statics.Add(new Static(Floor, Rel) { EditorID = "MxFloor", Model = new Model { File = FloorMesh },
                                                   ObjectBounds = new ObjectBounds { First = new P3Int16(-700, -1100, -10), Second = new P3Int16(700, 1100, 10) } });
         room.Statics.Add(new Static(CollisionBox, Rel) { EditorID = "MxCollisionMarker", MajorRecordFlagsRaw = IsMarkerFlag });
+        // The local bounds are offset by 100u. Only an origin at -100 puts this shelf under the item.
+        room.Statics.Add(new Static(K(0xA80), Rel) { EditorID = "MxShelf", Model = new Model { File = @"mx\missing.nif" },
+            ObjectBounds = new ObjectBounds { First = new P3Int16(80, -20, -10), Second = new P3Int16(120, 20, 10) } });
+        room.Statics.Add(new Static(K(0xA81), Rel) { EditorID = "MxShelfNoBounds", Model = new Model { File = @"mx\missing.nif" } });
         room.MiscItems.Add(new MiscItem(Item, Rel) { EditorID = "MxLooseItem", Model = new Model { File = ItemMesh } });
         room.Keywords.Add(new Keyword(ActorTypeNpc, Rel) { EditorID = "ActorTypeNPC" });
         var human = new Race(HumanRace, Rel) { EditorID = "MxHumanRace", Flags = Race.Flag.Playable,
@@ -182,9 +195,24 @@ public static class StateLaneFixture
                 cell.Temporary.Add(Ref(FloorRef(j), Floor, 0, 0, -10));
                 if (c is "AS" or "AH") cell.Temporary.Add(Ref(BarrierRef(j), Barrier, 0, 0, 60));
                 if (c == "IT") cell.Temporary.Add(Ref(ItemRef, Item, 0, 0, 122));
-                if (c is "IS" or "IU" or "IX")
+                if (c is "IS" or "IU" or "IX" or "I2" or "IR" or "IM" or "ID" or "IB" or "IF" or "IN")
                     cell.Temporary.Add(Ref(K(0x8B0u + (uint)j), Item, 0, 0, 122));
-                if (c is "IU" or "IX")
+                if (c == "ID") cell.Temporary.Add(Ref(K(0xA05), Item, 0, 10, 122));
+                if (c is "I2" or "IR" or "IM" or "ID")
+                {
+                    foreach (uint id in c == "IR" ? new uint[] { 0xA02, 0xA01 } : new uint[] { 0xA01, 0xA02 })
+                    {
+                        bool measured = c == "IM" && id == 0xA02;
+                        var box = Ref(K(id + (uint)j * 4), CollisionBox, 0, 0, measured ? 115 : 110);
+                        box.Scale = measured ? 1 : 2;
+                        box.Primitive = new PlacedPrimitive { Type = PlacedPrimitive.TypeEnum.Box, Bounds = new P3Float(16, 16, 10) };
+                        cell.Temporary.Add(box);
+                    }
+                }
+                if (c is "JM" or "IB" or "IF" or "IN" or "JF" or "JN")
+                    cell.Temporary.Add(Ref(K(0xA90u + (uint)j), K(c is "IN" or "JN" ? 0xA81u : 0xA80u),
+                        c is "JM" or "IB" ? -100 : 0, 0, 110));
+                if (c is "IU" or "IX" or "JB")
                 {
                     var spare = Ref(K(0x8D0u + (uint)j), CollisionBox, 0, 0, 110);
                     spare.Scale = 2;

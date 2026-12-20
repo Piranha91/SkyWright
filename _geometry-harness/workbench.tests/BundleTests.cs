@@ -211,3 +211,130 @@ public class BundleTests : IClassFixture<R3Bundle>
         Assert.All(ties, t => Assert.Equal("not new", t.NewLabel));
     }
 }
+
+public class StateBundleTests
+{
+    // Two accepted outputs, just as the saved-result reader receives them. Only the selected
+    // setup lacks a measurement. The baseline has its own coverage and no new row.
+    static BundleConflicts Read(ConflictFile selected, string execution = "completed", ConflictFile? extra = null)
+    {
+        const string checkId = SwitchWords.CheckId;
+        string dir = Directory.CreateTempSubdirectory("state-read-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "receipts"));
+            void Write(string file, object data) => File.WriteAllText(Path.Combine(dir, file), JsonSerializer.Serialize(data));
+            Write("plan.json", new { planId = "fixture", reviewArm = "candidate-01",
+                arms = new[] { new { armId = "baseline", kind = "baseline" }, new { armId = "candidate-01", kind = "candidate" } },
+                targets = new[] { new { name = "MxObjects.esp" } },
+                checks = new[] { new { checkId, evidence = new { strength = "record-fact" } } } });
+            var outputs = new List<object>();
+            foreach (var arm in new[] { "baseline", "candidate-01" })
+            {
+                var file = arm == "baseline" ? selected with { Conflicts = [], Coverage = [Contacts(0)] } : selected;
+                string receipt = checkId + "__" + arm, path = arm + ".json";
+                var files = new Dictionary<string, ConflictFile> { [path] = file };
+                if (arm != "baseline" && extra is not null) files.Add("later.json", extra);
+                foreach (var (name, result) in files)
+                {
+                    ConflictIo.Write(Path.Combine(dir, name), result);
+                    var sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(dir, name))));
+                    outputs.Add(new { receipt, recordedPath = name, path = name, present = true, matches = true, sha256 });
+                }
+                Write("receipts/" + receipt + ".json", new { checkId, result = new { execution, coverage = file.Coverage },
+                    validation = new { accepted = execution == "completed" }, outputs = files.Keys.Select(path => new { path }),
+                    adapter = new { kind = "probe-emit", output = "conflict-file" } });
+            }
+            Write("verify.json", new { bundle = new { structurallyValid = true, complete = true, defects = Array.Empty<string>(),
+                mismatched = Array.Empty<string>(), missing = Array.Empty<string>() }, toolIdentity = new { guarantee = "verified" }, receiptOutputs = outputs });
+            return BundleConflicts.Read(dir, "candidate-01", Path.Combine(dir, "verify.json"), "verify: fixture verdict");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    static CoverageLine Contacts(int n) => new("contact pairs", 1, new Dictionary<string, long> { ["Unmeasured"] = n },
+        Note: n > 0 ? "The mesh could not be read." : null);
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    [InlineData(null, false)]
+    public void Contact_coverage_preserves_findings_and_comparison(int? n, bool finding)
+    {
+        var row = new Conflict("STATE-CONTACT@Flip@(no map)", "MxObjects.esp", "MxRoom.esm", "If Flip changes, the shelf disappears.",
+            [new ConflictRecord("000930:MxObjects.esp", "placed-ref", null, PhysicalState.Holds)],
+            [new ConflictRecord("0008C0:MxRoom.esm", "placed-ref", null)]);
+        var bundle = Read(new("stateprobe", "test", "now", finding ? [row] : [], n.HasValue ? [Contacts(n.Value)] : null));
+        var c = Assert.Single(bundle.Checks);
+        Assert.Equal(finding ? 1 : 0, bundle.Findings.Count);
+        Assert.Equal(bundle.Findings.Count, c.Rows);
+        Assert.Equal(0, c.Before);
+        if (n is null) Assert.Contains("not recorded", Assert.Single(c.Lines));
+        else if (n == 0) Assert.Empty(c.Lines);
+        else
+        {
+            string line = Assert.Single(c.Lines);
+            Assert.StartsWith(n + (n == 1 ? " contact " : " contacts "), line);
+            Assert.Contains("mesh could not be read", line);
+        }
+    }
+
+    [Theory]
+    [InlineData("no stranded row under this order")]
+    [InlineData("no row for this door under this order")]
+    [InlineData("the class no longer holds under this order")]
+    public void Disappearance_and_disagreement_do_not_establish_a_repair(string absence)
+    {
+        var subject = new ConflictRecord("000930:MxObjects.esp", "object", null, PhysicalState.Holds);
+        var original = new ConflictFile("test", "test", "now", [new Conflict("STRANDED", "A", "B", "row", [subject], null)]);
+        var clear = new Predicate("STRANDED", "A", "B", subject.FormKey, null, PhysicalState.Gone, "within reach of walkable ground");
+        var legacy = clear with { Detail = absence };
+        CreditOutcome Result(params Predicate[] proof) => Assert.Single(DifferentialRows.Credit(original,
+            original with { Conflicts = [], Predicates = proof }).Outcome.Values);
+        Assert.Equal(CreditOutcome.Repaired, Result(clear));
+        Assert.Equal(CreditOutcome.Unmeasured, Result(legacy));
+        Assert.Equal(CreditOutcome.Unmeasured, Result(clear, legacy));
+        Assert.Equal(CreditOutcome.Unmeasured, Result(legacy, clear));
+        Assert.Equal(CreditOutcome.Reclassified, Result(clear, clear with { Physical = PhysicalState.Holds }));
+    }
+
+    [Fact]
+    public void A_clear_first_file_does_not_hide_a_later_gap()
+    {
+        var clean = new ConflictFile("stateprobe", "test", "now", [], [Contacts(0)]);
+        var check = Assert.Single(Read(clean, extra: clean with { Coverage = [Contacts(2)] }).Checks);
+        Assert.StartsWith("later.json — 2 contacts could not be assessed.", Assert.Single(check.Lines));
+        Assert.Equal(0, check.Rows);
+    }
+
+    [Fact]
+    public void Blocked_state_check_has_no_count_or_contact_verdict()
+    {
+        var c = Assert.Single(Read(new("stateprobe", "test", "now", [], [Contacts(0)]), "blocked-input").Checks);
+        Assert.Equal("blocked", c.State);
+        Assert.Null(c.Rows);
+        Assert.Empty(c.Lines);
+    }
+
+    [WhenSetFact("WB_STATE_EXAMPLES")]
+    public void Project_saved_state_examples()
+    {
+        var dir = Environment.GetEnvironmentVariable("WB_STATE_EXAMPLES")!;
+        foreach (var path in Directory.EnumerateFiles(dir, "tab-*.json").Where(p => !p.EndsWith(".rows.json")))
+        {
+            var file = ConflictIo.Read(path);
+            var b = Read(file);
+            var c = Assert.Single(b.Checks);
+            var coverage = file.Coverage!.Single(x => x.Population == "contact pairs");
+            long n = coverage.Unjudgeable!["Unmeasured"];
+            if (n > 0) Assert.Contains($"{n} contact", Assert.Single(c.Lines));
+            Assert.Equal(b.Findings.Count, c.Rows);
+            Assert.Equal(0, c.Before);
+            File.WriteAllText(Path.ChangeExtension(path, "projection.txt"), JsonSerializer.Serialize(new {
+                c.State, c.Rows, c.Before, c.Lines, listed = CheckStatusWords.Rows(c), summary = CheckStatusWords.Short(c),
+                findings = b.Findings.Select(x => x.Summary) }, new JsonSerializerOptions { WriteIndented = true }));
+        }
+    }
+}

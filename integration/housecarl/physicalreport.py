@@ -45,10 +45,24 @@ def attach(groups, sources):
                 row["placementHistory"] = sorted(history, key=lambda x: (x["formKey"], x["field"], x["earlier"]))
 
 
+def reading(predicate):
+    """Translate historical absence messages on input. Modern probes emit Unmeasured directly.
+    Do not reinterpret a producer's other measured Gone results, including separation with uncertain cause.
+    """
+    state = predicate.get("Physical")
+    detail = str(predicate.get("Detail") or "")
+    if state == "Gone" and detail in (
+            "no stranded row under this order", "no row for this door under this order",
+            "the class no longer holds under this order"):
+        return "Unmeasured", "legacy-absence"
+    return state, detail
+
+
 def measurements(emit):
     # Restrict these to the primary measurement, not a different setup's reverse comparison.
     for p in emit.get("Predicates") or []:
-        yield {k: p.get(k) for k in ("FormKey", "Other", "Physical", "Detail")}
+        state, detail = reading(p)
+        yield dict(FormKey=p.get("FormKey"), Other=p.get("Other"), Physical=state, Detail=detail)
     for c in emit.get("Conflicts") or []:
         for n in c.get("Necessary") or []:
             if n.get("Physical"):

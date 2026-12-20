@@ -201,8 +201,14 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
     d_both = [describe(i, it) for i, it in both]
     d_alone = [describe(i, it, rd.get("aloneMaxPlaces") or 3) for i, it in alone]
 
+    patches = val.get("patches") or []
+    multiple = has_patch and len(patches) > 1
     title = bind(rd["title"] if has_patch else rd["titleNoPatch"], modA=mod_a, modB=mod_b)
     h = rd["headings"]
+    if multiple:
+        multi = rd["multiplePatches"]
+        title = bind(multi["title"], modA=mod_a, modB=mod_b)
+        h = dict(h, problems=multi["problems"], patch=multi["patch"])
     md = [f"# {title}", ""]
     geo_ = (pred.get("loadOrder") or {}).get("geometry")
     order_risks = pred.get("orderGeometryLines") or []
@@ -210,6 +216,8 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
     if d_both:
         summary = join_words([d["phrase"] for d in d_both])
         opening = bind(rd["opening"] if has_patch else rd["openingNoPatch"], modA=mod_a, modB=mod_b, summary=summary)
+        if multiple:
+            opening = bind(multi["opening"], summary=summary)
         places = join_words(list(dict.fromkeys(p for d in d_both for p in d["perPlace"])))
         answer = [opening] + ([bind(rd["where"], places=places)] if places else [])
     elif uncertain and not order_risks:
@@ -217,8 +225,23 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
     else:
         answer = [bind(rd["openingOrder" if order_risks else "openingNone"], modA=mod_a, modB=mod_b)]
     ins = rd["install"]
+    patch_counts = {}
+    if multiple:
+        for patch in patches:
+            rows = ((val.get("alone") or {}).get(patch) or {}).get("byItem") or []
+            if len(rows) != len(items):
+                # An older plan may contain a joint comparison only.
+                patch_counts[patch] = None
+                continue
+            patch_counts[patch] = {key: sum(row[key] for row in rows) for key in ("hits", "left", "unknown")}
     if not has_patch:
         install = ins["noPatch"]
+    elif multiple:
+        install = bind(multi["together"], hits=val["hits"], noun=plural(multi["clashes"], val["hits"]),
+                       left=val["open"], unknown=val.get("cannotTell", 0) + val.get("notMeasured", 0))
+        if val.get("patchProblems"):
+            n = val["patchProblems"]
+            install += " " + bind(multi["introduced"], n=n, noun=plural(multi["problemsNoun"], n))
     elif int(val.get("patchProblems") or 0) > 0:
         install = bind(ins["patchProblems"], count=ER.fmt_n(val["patchProblems"]),
                        noun="problem" if int(val["patchProblems"]) == 1 else "problems")
@@ -229,8 +252,11 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
         fixable = [(i, it) for i, it in both if it.get("kind") != "LOST-EDIT"]
         hits = sum(by[i]["hits"] for i, _ in fixable)
         total = sum(int(it.get("count") or 0) for _, it in fixable)
-        left = sum(by[i]["open"] + by[i]["notMeasured"] + by[i].get("cannotTell", 0) for i, _ in fixable)
-        if fixable and hits == total and left == 0:
+        left = sum(by[i]["open"] for i, _ in fixable)
+        unknown = sum(by[i]["notMeasured"] + by[i].get("cannotTell", 0) for i, _ in fixable)
+        if unknown:
+            install = bind(ins["partial"], hits=hits, total=total, left=left, unknown=unknown)
+        elif fixable and hits == total and left == 0:
             install = ins["allTogether" if uncertain else "all"]
         elif not fixable and order_risks and (geo_ or {}).get("patchDisabled"):
             install = rd["order"]["patchUnknown"]
@@ -276,10 +302,18 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
     if has_patch:
         md += [f"## {h['patch']}", ""]
         sents = []
-        if d_both:
+        if multiple:
+            for patch, counts in patch_counts.items():
+                if counts is None:
+                    sents.append(bind(multi["missing"], patch=patch))
+                    continue
+                sents.append(bind(multi["alone"], patch=patch, **counts))
+                sents.extend((val.get("alone", {}).get(patch) or {}).get("reasons", []))
+        if d_both and not multiple:
             fixed_item = rd["patchFixesTogether" if uncertain else "patchFixesItem"]
             fixed = [bind(fixed_item, n=ER.fmt_n(d["n"]), units=plural(d["unit"], d["n"]))
                      for (i, it), d in zip(both, d_both) if it.get("kind") != "LOST-EDIT"
+                     and val["byItem"][i]["hits"] == int(it.get("count") or 0)
                      and val["byItem"][i]["open"] == 0 and val["byItem"][i]["notMeasured"] == 0
                      and val["byItem"][i].get("cannotTell", 0) == 0]
             if fixed:
@@ -296,8 +330,9 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
                 am = it.get("attributionMod")
                 sents.append(bind(rd["patchLeaves"], n=ER.fmt_n(d["n"]), units=plural(d["unit"], d["n"]),
                                   mod=disp.get(am, str(am))))
-        if int(val.get("patchProblems") or 0) == 0:
+        if not multiple and int(val.get("patchProblems") or 0) == 0:
             sents.append(rd["patchNone"])
+        sents.extend(val.get("unmeasuredReasons", []))
         md += [" ".join(sents), ""]
     # order
     od = rd["order"]
@@ -330,7 +365,7 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
     elif order and order.get("forced") is False:
         o = bind(od["free"], first=disp.get(order.get("first"), str(order.get("first"))))
     else:
-        o = od["unknown"]
+        o = bind(od["missingHeader"], plugin=lo_["unread"]) if lo_ and lo_.get("unread") else od["unknown"]
     if geo_ and od.get("geometry"):
         # item 10: placed-object geometry measured in both orders
         n_ = int(geo_.get("measuredOnly") or 0) + int(geo_.get("reversedOnly") or 0)
@@ -366,7 +401,12 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
     md += [f"## {h['order']}", "", o, ""]
     # how sure
     subjects = []
+    limits = []
     for line in (reader.get("coverage") or {}).get("lines") or []:
+        if reason := rd["limits"].get(line.get("limit")):
+            if reason not in limits:
+                limits.append(reason)
+            continue
         subj = str(line.get("subject") or "")
         while re.search(r"\([^()]*\)", subj):
             subj = re.sub(r"\s*\([^()]*\)", "", subj)
@@ -381,7 +421,7 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
     lst = "; ".join([s if s[:2].isupper() else s[0].lower() + s[1:] for s in shown]
                     + ([bind(rd["sureMore"], n=len(subjects) - len(shown))] if len(subjects) > len(shown) else []))
     gap = rd["order"]["mainGaps"] if geo_ else rd["sureNotChecked"]
-    md += [f"## {h['sure']}", "", rd["sureFirst"]] + ([bind(gap, list=lst)] if shown else []) + [""]
+    md += [f"## {h['sure']}", "", rd["sureFirst"]] + limits + ([bind(gap, list=lst)] if shown else []) + [""]
     aside_n = sum(int(v or 0) for v in (pred.get("setAside") or {}).values())
     aside_n += sum(int(it.get("count") or 0) for _, it in other if it.get("attribution") != "uncertain-origin")
     if single_mod == "aside":
@@ -409,6 +449,8 @@ def build(plan: dict, rd: dict, mod_names: dict, names: dict | None, order: dict
                 "setAsideCounted": aside_n, "setAsideByReason": pred.get("setAside"),
                 "namesMissing": {k: sorted(v) for k, v in missing_names.items()},
                 "install": install, "notCheckedListed": len(shown), "notCheckedTotal": len(subjects)}
+    if multiple:
+        manifest["patchesAlone"] = patch_counts
     return text, summary_txt, manifest
 
 

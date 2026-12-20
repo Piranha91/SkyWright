@@ -159,13 +159,14 @@ public static class OrderSweep
     }
 
     /// <summary>identity -> Physical for the base emit's rows measured again under this emit's arm.</summary>
-    public static PyDict EmitPredicates(string emit)
+    public static PyDict EmitPredicates(string emit, ISet<string>? absent = null)
     {
         var found = new PyDict();
         var doc = Doc(emit);
         foreach (var p in PyValue.Truthy(doc.Get("Predicates")) ? PyValue.Iter(doc.Get("Predicates")).Select(PyValue.Dict) : [])
         {
             string id = RowIdentity((string)p["Kind"]!, (string)p["FormKey"]!, (string?)p.Get("Other"), (string)p["A"]!, p.Get("OtherTriangle"));
+            if (p.Get("SourceAbsent") is true && p.Get("Physical") as string == "Unmeasured") absent?.Add(id);
             if (!found.ContainsKey(id)) found[id] = p.ContainsKey("Physical") ? p["Physical"] : "Unmeasured";
         }
         return found;
@@ -226,14 +227,15 @@ public static class OrderSweep
                 ["created"] = (long)created.Count, ["newDefect"] = 0L, ["attributed"] = 0L, ["unmeasured"] = (long)created.Count,
                 ["note"] = "no reverse measurement: every created row is unmeasured under the baseline order",
             };
-        var rev = EmitPredicates(reverseEmit);
+        var absent = new HashSet<string>();
+        var rev = EmitPredicates(reverseEmit, absent);
         long fresh = 0, attributed = 0, unmeasured = 0;
         var examples = new List<object?>();
         foreach (string id in created)
         {
             string? p = rev.Get(id) as string;
             if (p == "Holds") attributed++;
-            else if (p == "Gone")
+            else if (p == "Gone" || absent.Contains(id))
             {
                 fresh++;
                 if (examples.Count < 5) examples.Add(id);

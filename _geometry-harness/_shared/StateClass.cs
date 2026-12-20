@@ -56,8 +56,11 @@ public sealed class StateTally
     public int States, Changes, Arrivals, Departures, SwitchesThemselves;
     public int NoGeometry, NoBox, NotObstructing, Volume, PairsTested, SameSetPairs, Unchanged, StateOverlapUnmeasured;
     public int HostsLeaving, HostsArriving, DepsArriving, DepsLeaving, DepsRemainOnHost, ReSupported, FloatingOnArrival, TouchingOnArrival, ContactUnmeasured;
-    // One record per possible replacement, but only one ContactUnmeasured per withheld host/item pair.
-    public readonly List<(string State, FormKey Host, FormKey Item, FormKey Candidate, string Reason)> UnmeasuredSupports = new();
+    public int MissingContactGeometry, IndeterminateContact, ExcessiveDepth;
+    // Keep every candidate, counting each unresolved arrival or host/item pair once.
+    // An arriving item has no departing host.
+    public readonly List<(string State, FormKey? Host, FormKey Item, FormKey Candidate, string Reason)> UnmeasuredSupports = new();
+    public readonly List<(string State, FormKey Reference)> UnboundedSupports = new();
     public int RouteAsked, RouteUnjudged, RouteNoLine, RouteClipped, RouteNone;
     /// <summary>Of <see cref="RouteUnjudged"/>, those the route oracle left Unjudgeable for where they stand against the state's
     /// navcut boxes (B24), by the rule's coverage key (NavcutRule.CoverageKey).</summary>
@@ -236,6 +239,18 @@ public sealed class StateEvaluator
             // Unknowns (including OBND fallback) still belong to the unmeasured population.
             // Only a decoded exclusion can remove a base from it. Collision has separate roles.
             var g = cidx.GeomOf(b);
+            // Only a failed or partial collision read qualifies. A decoded render-only mesh, phantom or
+            // known bodiless record cannot become an unknown support just by having bounds.
+            if (cidx.SupportReadErrors.ContainsKey(b) && cidx.IsPhysicalType(b))
+            {
+                if (cidx.SupportBounds.TryGetValue(b, out var local) && s.Scale > 0 && float.IsFinite(s.Scale))
+                    IndexEnvelope(key, s, SpatialOverlap.ToWorld(local, s.Pos, s.Rot, s.Scale));
+                else
+                {
+                    if (!_unbounded.TryGetValue(s.Space, out var refs)) _unbounded[s.Space] = refs = [];
+                    refs.Add(key);
+                }
+            }
             bool excluded = g?.HasRenderSurface == false;
             if (Obstructing.Contains(type) && !excluded) _stateOverlapScope.Add(key);
             if (excluded)
@@ -273,10 +288,11 @@ public sealed class StateEvaluator
     readonly HashSet<FormKey> _nonSolid = new();
     readonly Dictionary<FormKey, ContactIndex.ItemSupportBox> _supports = new();
 
-    // A marker can be present in both arms without ever becoming a measured host. Keep its
+    readonly Dictionary<FormKey, List<FormKey>> _unbounded = new();
+    // A marker or unreadable model can be present in both arms without ever becoming a measured host. Keep its
     // search envelope separate from _boxes: proximity can withhold a loss, never prove support.
-    readonly BoxHash<FormKey> _markerEnvelopes = new();
-    readonly List<(FormKey Space, FormKey Key, Aabb Bounds)> _largeMarkers = new();
+    readonly BoxHash<FormKey> _supportEnvelopes = new();
+    readonly List<(FormKey Space, FormKey Key, Aabb Bounds)> _largeEnvelopes = new();
 
     void IndexMarkerEnvelope(FormKey key, Snap pose, PlacedPrimitiveInfo prim)
     {
@@ -293,26 +309,35 @@ public sealed class StateEvaluator
             var p = pose.Pos;
             bounds = new(new(p.X - r, p.Y - r, p.Z - r), new(p.X + r, p.Y + r, p.Z + r), false);
         }
-        if (_markerEnvelopes.WithinWorkBudget(bounds, 0, 4096)) _markerEnvelopes.Add(pose.Space, bounds, key);
-        else _largeMarkers.Add((pose.Space, key, bounds));
+        IndexEnvelope(key, pose, bounds);
+    }
+
+    void IndexEnvelope(FormKey key, Snap pose, Aabb bounds)
+    {
+        if (_supportEnvelopes.WithinWorkBudget(bounds, 0, 4096)) _supportEnvelopes.Add(pose.Space, bounds, key);
+        else _largeEnvelopes.Add((pose.Space, key, bounds));
     }
 
     IEnumerable<FormKey> PossibleSupports(FormKey space, Aabb item)
     {
-        foreach (var (key, _, _) in _markerEnvelopes.Near(space, item, Contact.BoxBand)) yield return key;
-        foreach (var (s, key, box) in _largeMarkers)
+        foreach (var (key, _, _) in _supportEnvelopes.Near(space, item, Contact.BoxBand)) yield return key;
+        foreach (var (s, key, box) in _largeEnvelopes)
             if (s == space && SpatialOverlap.BoxDistance(item, box) <= Contact.BoxBand) yield return key;
     }
 
+    public static string ContactLimit(ContactVerdict? verdict) =>
+        verdict == ContactVerdict.Stranded ? " Whether the item falls depends on in-game physics." : "";
+
     string MissingSupportReason(FormKey key)
     {
-        var pose = _markerPrimitive[key].Pose;
+        if (!_markerPrimitive.TryGetValue(key, out var marker)) return Contact.SupportReadErrors[Contact.WinnerBase(key)];
+        var pose = marker.Pose;
         var prim = Index.RefPrimitive[key];
-        if (!NavcutGeometry.Modelled(prim)) return $"the {prim.Type} shape is outside the item support model";
-        if (!(MathF.Abs(pose.Scale - 1f) <= 1e-4f)) return "the marker scale is outside the measurement";
+        if (!NavcutGeometry.Modelled(prim)) return $"a nearby {prim.Type} is outside the level box check";
+        if (!(MathF.Abs(pose.Scale - 1f) <= 1e-4f)) return "the box scale was outside the measured range";
         if (pose.Rot.X != 0 || pose.Rot.Y != 0) return "the marker top is tilted";
-        if (PrimitiveTable is null) return "no primitive measurement table was supplied";
-        if (Measurement(key) is not { } m) return "no measurement for this base and layer";
+        if (PrimitiveTable is null) return "box collision data was missing";
+        if (Measurement(key) is not { } m) return "this collision layer lacks a measurement";
         return m.Stops.Contains("items") ? "the marker bounds could not be read" : "item collision was not measured";
     }
 
@@ -357,6 +382,25 @@ public sealed class StateEvaluator
         bool InState(FormKey k) => EnableState.Resolve(k, facts, memo).Enabled;
         bool InBase(FormKey k) => sx.Baseline(k).Enabled;
         bool Placed(FormKey k) => Index.History.Winning(k) is { Deleted: false } && !Index.IsDeletedNow(k);
+        // One gap per item on arrival, or per host/item pair on departure. Keep every
+        // candidate separately. An unlocated mesh cannot establish proximity to any item.
+        var checkedSpaces = new HashSet<FormKey>();
+        bool UncertainSupport(FormKey? host, FormKey item, FormKey space, Aabb box)
+        {
+            if (checkedSpaces.Add(space) && _unbounded.TryGetValue(space, out var refs))
+                foreach (var k in refs)
+                    if (Placed(k) && InState(k)) tally.UnboundedSupports.Add((arm.Name, k));
+
+            int prior = tally.UnmeasuredSupports.Count;
+            foreach (var k in PossibleSupports(space, box))
+            {
+                if (k == host || k == item || _nonSolid.Contains(k) || _supports.ContainsKey(k) || !Placed(k) || !InState(k)) continue;
+                tally.UnmeasuredSupports.Add((arm.Name, host, item, k, MissingSupportReason(k)));
+            }
+            if (tally.UnmeasuredSupports.Count == prior) return false;
+            tally.ContactUnmeasured++;
+            return true;
+        }
         var changes = arm.Changes(sx).ToList();
         var changed = new Dictionary<FormKey, (SwitchInfo Root, SetMember? Member, bool After)>();
         foreach (var c in changes) changed[c.Key] = (c.Root, c.Member, c.After);
@@ -515,7 +559,7 @@ public sealed class StateEvaluator
                         var dsnaps = Index.History.Of(d)!; var dwin = dsnaps[^1];
                         var auth = Contact.PairContact(d, dsnaps.Count - 1, df.Base, dwin, key, hostSnap, f.Base, win,
                             support: _supports.GetValueOrDefault(key));
-                        if (auth is null) { tally.ContactUnmeasured++; continue; }
+                        if (auth is null) { tally.MissingContactGeometry++; tally.ContactUnmeasured++; continue; }
                         var motion = Contact.MotionOf(df.Base);
                         var f0 = new DetectorModel.ContactFacts(true, true, true, auth.Contact.FacingDistance, auth.Contact.EffectivePenetration, auth.Contact.NormalUp,
                             false, false, false, false, float.NaN, float.NaN, false, motion);
@@ -530,20 +574,11 @@ public sealed class StateEvaluator
                                            WinnerContactIsHost = false, WinnerAgainstExtent = best?.AgainstExtent ?? float.NaN };
                         var r = DetectorModel.PlacementContact(f1, Contact.Epsilon, Contact.SupportCos, Contact.AttachCos);
                         if (r.Verdict is ContactVerdict.ReSupported) { tally.ReSupported++; continue; }
-                        if (r.Verdict is not (ContactVerdict.Stranded or ContactVerdict.Orphaned or ContactVerdict.Sunk)) { tally.ContactUnmeasured++; continue; }
+                        if (r.Verdict is not (ContactVerdict.Stranded or ContactVerdict.Orphaned or ContactVerdict.Sunk)) { tally.IndeterminateContact++; tally.ContactUnmeasured++; continue; }
                         // A real replacement above settles the question. An unreadable neighbour can
                         // defeat a loss of support, but cannot erase a measured penetration.
                         bool movable = motion == DependentMotion.Movable;
-                        if (movable && r.Verdict == ContactVerdict.Stranded)
-                        {
-                            int prior = tally.UnmeasuredSupports.Count;
-                            foreach (var k in PossibleSupports(dwin.Space, dbox))
-                            {
-                                if (k == key || k == d || _nonSolid.Contains(k) || _supports.ContainsKey(k) || !Placed(k) || !InState(k)) continue;
-                                tally.UnmeasuredSupports.Add((arm.Name, key, d, k, MissingSupportReason(k)));
-                            }
-                            if (tally.UnmeasuredSupports.Count != prior) { tally.ContactUnmeasured++; continue; }
-                        }
+                        if (movable && r.Verdict == ContactVerdict.Stranded && UncertainSupport(key, d, dwin.Space, dbox)) continue;
                         var (v, why) = DetectorModel.StateDifferential(false, true);
                         int dr = ResponsibleOf(d);
                         // A flip is not a cell load. A missing neighbour supplies a search limit, not a distance.
@@ -554,7 +589,7 @@ public sealed class StateEvaluator
                         string host = itemSupport ? "invisible collision box" : "object";
                         string role = r.Relation == ContactRelation.Supported ? "supporting" : "touching";
                         string reason = movable
-                            ? $"{r.Verdict}: the {host} {role} the item disappears. {outcome}. Item movement was not tested"
+                            ? $"{r.Verdict}: the {host} {role} the item disappears. {outcome}.{ContactLimit(r.Verdict)}"
                             : $"{r.Verdict}: the host leaves with the flip — {r.Why}";
                         bool noReading = movable && best is null;
                         rows.Add(new StateRow(arm.Name, root.Key, root.Owner, StateRowKind.Contact, v, reason,
@@ -578,12 +613,12 @@ public sealed class StateEvaluator
                         if (SpatialOverlap.BoxDistance(dbox, f.Box) > Contact.BoxBand) continue;
                         var dsnaps = Index.History.Of(d)!; var dwin = dsnaps[^1];
                         var c = Contact.PairContact(d, dsnaps.Count - 1, df.Base, dwin, key, hostSnap, f.Base, win);
-                        if (c is null) { tally.ContactUnmeasured++; continue; }
+                        if (c is null) { tally.MissingContactGeometry++; tally.ContactUnmeasured++; continue; }
                         bool same = SameSet(key, d);
                         if (c.Contact.EffectivePenetration > Contact.Epsilon)
                         {
                             bool refused = !float.IsNaN(c.AgainstExtent) && c.Contact.EffectivePenetration > c.AgainstExtent;   // R4
-                            if (refused) { tally.ContactUnmeasured++; continue; }
+                            if (refused) { tally.ExcessiveDepth++; tally.ContactUnmeasured++; continue; }
                             if (same) tally.SameSetPairs++;
                             int dr2 = ResponsibleOf(d);
                             rows.Add(new StateRow(arm.Name, root.Key, root.Owner, StateRowKind.Contact, StateVerdict.StateConditional, $"Sunk: the arriving host encloses the dependent {c.Contact.EffectivePenetration:0.#}u deep",
@@ -621,6 +656,7 @@ public sealed class StateEvaluator
                 else if (best is not null && best.Contact.FacingDistance <= Contact.Epsilon) tally.TouchingOnArrival++;
                 else
                 {
+                    if (Contact.IsCollisionItem(f.Base) && UncertainSupport(null, key, win.Space, f.Box)) continue;
                     // Floating on arrival. BestContact looks inside the box band only; the nearest physical thing within the
                     // contact reach is found here. A row only when that thing was moved or relocated by a plugin after the
                     // member's placer — the Stranded shape with the flip as the moment it shows; else the absolute floor's

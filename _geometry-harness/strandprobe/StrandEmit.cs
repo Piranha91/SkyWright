@@ -20,8 +20,7 @@ static class StrandEmit
         ? $"{r.BaseType ?? "object"} {r.BaseEdid} from {r.Placer} in {r.CellEdid ?? r.Cell.ToString()}: {r.Winning:0.0} u from walkable ground with {r.NavPlugin}'s navmesh, {r.Own:0.0} u with the navmesh its mod was made with; {r.Verdict.Class}"
         : $"{r.BaseType ?? "object"} {r.BaseEdid} from {r.Placer} in {r.CellEdid ?? r.Cell.ToString()}: not judged, {r.Verdict.Reason}";
 
-    /// <summary>Each row of <paramref name="baseFile"/> re-measured under this order: Holds (reported here), Unmeasured (not
-    /// judged here), Gone (no row here: within reach, the same navmesh, or not in this order at all).</summary>
+    // A filtered or missing subject cannot establish a repair. Recheck its reach directly.
     public static List<Predicate> Predicates(ConflictFile baseFile, ScanResult here)
     {
         var mine = here.Rows.ToDictionary(r => r.Ref.ToString(), r => r, StringComparer.OrdinalIgnoreCase);
@@ -31,8 +30,9 @@ static class StrandEmit
             {
                 var (state, detail) = mine.TryGetValue(n.FormKey, out var r)
                     ? (Physical(r.Verdict.State), r.Verdict.State == StrandedState.Reported ? "stranded under this order too" : "not judged under this order: " + r.Verdict.Reason)
-                    : (PhysicalState.Gone, "no stranded row under this order");
-                list.Add(new Predicate(Kind, c.A, c.B, n.FormKey, null, state, detail));
+                    : here.Rechecked.TryGetValue(n.FormKey, out var reading) ? reading
+                    : (PhysicalState.Unmeasured, "The object was absent or outside the selected cells.");
+                list.Add(new Predicate(Kind, c.A, c.B, n.FormKey, null, state, detail).WithSource(here.Plugins));
             }
         return list;
     }

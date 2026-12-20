@@ -31,6 +31,7 @@ import argparse
 import collections
 import copy
 import datetime as dt
+import functools
 import hashlib
 import html
 import json
@@ -2782,7 +2783,25 @@ def build_prediction(ctx: dict) -> dict:
     # not list can still be there: with one mod alone its partner may be a base-game object at its own position, which
     # no pair listing names (third blind review). Holds is there; Gone, Unmeasured or no re-measure is not.
     remeasure_cache = {}
+    comparison_details = {}
     dependency_rows = {}
+
+    def predicate_readings(preds):
+        # Multiple links can share this key. Never let the last row silently
+        # replace a surviving or unreadable link with a clearance.
+        readings = {}
+        for x in preds:
+            if not isinstance(x, dict):
+                continue
+            key = tuple(x.get(k) for k in ("Kind", "A", "B", "FormKey", "Other"))
+            state, detail = physicalreport.reading(x)
+            previous = readings.get(key)
+            if previous and state != previous[0]:
+                state = "Holds" if "Holds" in (state, previous[0]) else "Unmeasured"
+                readings[key] = (state, "conflicting")
+            else:
+                readings[key] = (state, detail)
+        return readings
 
     def remeasured(arm_id, check_id):
         key = (arm_id, check_id)
@@ -2806,8 +2825,8 @@ def build_prediction(ctx: dict) -> dict:
                 if check_id == "geometry.object-overlap" and isinstance(preds, list):
                     dependency_rows[key] = bundle.overlap_dependencies(a)
                 if isinstance(preds, list):
-                    remeasure_cache[key] = {(x.get("Kind"), x.get("A"), x.get("B"), x.get("FormKey"), x.get("Other")):
-                                            str(x.get("Physical")) for x in preds if isinstance(x, dict)}
+                    comparison_details[key] = predicate_readings(preds)
+                    remeasure_cache[key] = {k: v[0] for k, v in comparison_details[key].items()}
         return remeasure_cache[key]
 
     def there(arm_id, rk):
@@ -5142,9 +5161,7 @@ def build_prediction(ctx: dict) -> dict:
                 preds = emit.get("Predicates") if isinstance(emit, dict) else None
                 remeasure_with_patch_path[check_id] = path      # (tenth review) the file, said in the evidence index
                 if isinstance(preds, list):
-                    remeasure_with_patch_cache[check_id] = {
-                        (x.get("Kind"), x.get("A"), x.get("B"), x.get("FormKey"), x.get("Other")):
-                            (str(x.get("Physical")), str(x.get("Detail") or "")) for x in preds if isinstance(x, dict)}
+                    remeasure_with_patch_cache[check_id] = predicate_readings(preds)
         return remeasure_with_patch_cache[check_id]
     patch_labels = ctx.get("patchLabels") or {}
     patch_text = (", ".join(patch_labels.get(str(n).lower(), str(n)) for n in patch_names) if len(patch_names) <= 2 else
@@ -6809,7 +6826,7 @@ def build_prediction(ctx: dict) -> dict:
         # no emit recorded the plugins' master lists: a mod building on its master cannot be told apart (P63)
         pair_rows = [e for e in record if e["admission"] == "admitted"]
         if pair_rows:
-            lines.append({"reason": reasons["mastersNotRead"], "count": len(pair_rows),
+            lines.append({"limit": "mastersNotRead", "reason": reasons["mastersNotRead"], "count": len(pair_rows),
                           "subject": "; ".join(sorted({title_of(e["checkId"]) for e in pair_rows}))})
     if not bases_read:
         # a row measured as crossing mesh triangles has bodies on both sides, whatever names were read (Clockwork S6)
@@ -6817,7 +6834,7 @@ def build_prediction(ctx: dict) -> dict:
         body_rows = [e for e in record if e["admission"] == "admitted" and e["checkId"] in body_checks
                      and not (mesh_re and mesh_re.search(str(e.get("summary") or "")))]
         if body_rows:
-            lines.append({"reason": reasons["bodyNotRead"], "count": len(body_rows),
+            lines.append({"limit": "bodyNotRead", "reason": reasons["bodyNotRead"], "count": len(body_rows),
                           "subject": "; ".join(sorted({title_of(e["checkId"]) for e in body_rows}))})
     cannot_run = [c for c in ctx.get("cannotRunChecks") or [] if c not in statuses_of and (c, p_of(c)) not in measured]
     if cannot_run:
@@ -6846,16 +6863,32 @@ def build_prediction(ctx: dict) -> dict:
         # Patch validation asks whether this pair still crosses. The original cause may remain unknown.
         for_patch = [e for e in record if e["admission"] == "admitted" or uncertain_overlap(e)]
         keyof = lambda e: (e["checkId"], e["kind"], e["A"], e["B"], e["formKey"], e["summary"])  # noqa: E731
-        not_measured = [e for e in for_patch if (e["checkId"], patched_arm) not in measured]
-        judged = [e for e in for_patch if (e["checkId"], patched_arm) in measured]
+        # A receipt that names a different plugin list cannot attest to this
+        # comparison, even when the plan requested all required plugins.
+        @functools.cache
+        def measured_setup(check, arm):
+            if not arm or (check, arm) not in measured:
+                return False
+            bundle = ctx.get("mainBundle")
+            if bundle is None:
+                return True
+            receipts = bundle.receipt_by_key
+            rc = receipts.get((check, arm, "arm")) or receipts.get((check, arm, None)) or {}
+            actual = ((rc.get("consumed") or {}).get("configuration") or {}).get("plugins")
+            return not isinstance(actual, list) or [str(p.get("name")).lower() for p in actual if isinstance(p, dict)] == [
+                str(plugin).lower() for plugin in orders[arm]]
+
+        not_measured, judged = [], []
+        for e in for_patch:
+            (judged if measured_setup(e["checkId"], patched_arm) else not_measured).append(e)
         patched_rows = {k: v for (c, a), rs in rows_by.items() if a == patched_arm for k, v in rs.items()}
 
-        def reads_same_patched(rk, h_):
+        def reads_same_patched(rk, h_, arm=patched_arm):
             """(round 3, BPT re-review B1) The one rule by which two values of a lost edit read the same (the prediction's
             sameAsRead: the import's chain reads them equal, path case, unused bytes and rounding folded; or they differ
             only in a path's case), asked of a row of the setup with the patch."""
             v_ = h_["row"].get("values") or {}
-            return same_but_path_case(v_.get("lost"), v_.get("winner")) or same_in_chain(patched_arm, rk)
+            return same_but_path_case(v_.get("lost"), v_.get("winner")) or same_in_chain(arm, rk)
         # the patched setup's lost edits a declared patch wins whose values show no change in game, by the same rules
         # as the prediction's (coordinator D2): the detail's patch-wins line does not count them
         # (BPT re-review S1) lost edits of the setup with the patch whose two values the record chain reads as the same file
@@ -6892,17 +6925,23 @@ def build_prediction(ctx: dict) -> dict:
         # still be lost, to the patch. Which plugins' values lose to the patch says what the patch carries, the same
         # way whether or not the values are recorded (round 4): only the winning side's value loses (the patch carries
         # the lost change: resolved); both lose (the patch's own value: the change is still lost); only the losing
-        # side's loses (the patch carries the value that wins without it: kept, with no claim about why). No change
-        # lost with the patch is resolved; a winner that is not a patch is left (nothing touched it). Where neither
+        # side's loses (the patch carries the value that wins without it: kept, with no claim about why). With no
+        # field loss, require a matching value read. An unrelated winner leaves the clash. Where neither
         # side loses to the patch, the recorded values decide, and with a placeholder value it cannot be told.
         # (round 3, BPT re-review B1) a plugin whose value reads the same as the patch's by that one rule loses nothing to
         # the patch: rounding in the last float digit is no value of the patch's own
-        lost_w = collections.defaultdict(list)
-        for rk, hit in patched_rows.items():
-            if rk[1] == "LOST-EDIT" and not reads_same_patched(rk, hit):
-                lost_w[(rk[0], rk[4], hit["row"].get("field"))].append(hit["row"] | {"_rk": rk, "winnerPlugin": rk[3],
-                                                                                    "loserPlugin": rk[2]})
+        def field_losses(arm):
+            losses = collections.defaultdict(list)
+            for (check, setup), rows in rows_by.items():
+                if setup != arm:
+                    continue
+                for rk, hit in rows.items():
+                    if rk[1] == "LOST-EDIT" and not reads_same_patched(rk, hit, arm):
+                        losses[(check, rk[4], hit["row"].get("field"))].append(
+                            hit["row"] | {"_rk": rk, "winnerPlugin": rk[3], "loserPlugin": rk[2]})
+            return losses
 
+        lost_w = field_losses(patched_arm)
         unrecorded = {str(x) for x in words.get("unrecordedValues") or []}
 
         def recorded(v):
@@ -6928,14 +6967,31 @@ def build_prediction(ctx: dict) -> dict:
                 return False
             return owner_of(got_[0], got_[1], len(got_[0]) - 1)[0] == 0
 
-        def lost_outcome(e):
-            rows_w = lost_w.get((e["checkId"], e["formKey"], e.get("field")))
+        def lost_outcome(e, arm=patched_arm, patches=patch_lower, losses=lost_w):
+            if not e.get("field"):
+                return "cannot-tell-value"
+            rows_w = losses.get((e["checkId"], e["formKey"], e.get("field")))
             if not rows_w:
-                return "resolved"              # no plugin's change to the field is lost with the patch
+                # A missing row is silent. A complete read can still show the patch restoring
+                # this exact field, including a change folded away by the record classifier.
+                ch = (chains_of(e["checkId"], arm) or {}).get(str(e["formKey"]))
+                if not recordrows.chain_holds(ch, e.get("field")):
+                    return "cannot-tell-value"
+                providers = [str(p).lower() for p in ch["providers"]]
+                if not providers or providers[-1] not in patches or not {e["A"].lower(), e["B"].lower()} <= set(providers):
+                    return "cannot-tell-value"
+                values = ch["values"].get(e["field"]) or [()] * len(providers)
+                lost = values[providers.index(e["A"].lower())]
+                winner = values[providers.index(e["B"].lower())]
+                if recordrows.same(lost, winner):
+                    return "cannot-tell-value"  # the chain does not substantiate the original difference
+                if recordrows.same(lost, values[-1]):
+                    return "resolved"
+                return "kept" if recordrows.same(winner, values[-1]) else "own"
             w = rows_w[0]
-            if str(w["winnerPlugin"]).lower() not in patch_lower:
+            if str(w["winnerPlugin"]).lower() not in patches:
                 return "left"
-            losers = {str(r["loserPlugin"]).lower() for r in rows_w if str(r["winnerPlugin"]).lower() in patch_lower}
+            losers = {str(r["loserPlugin"]).lower() for r in rows_w if str(r["winnerPlugin"]).lower() in patches}
             a_lost, b_lost = str(e["A"]).lower() in losers, str(e["B"]).lower() in losers
             if a_lost and b_lost:
                 return "own"
@@ -6949,20 +7005,18 @@ def build_prediction(ctx: dict) -> dict:
             with_patch, without = (w.get("values") or {}).get("winner"), (e.get("values") or {}).get("winner")
             lost_v = (e.get("values") or {}).get("lost")
             if not (recorded(with_patch) and recorded(without) and recorded(lost_v)):
-                # neither side's value loses to the patch: the losing mod's change, lost without it, is no longer lost,
-                # so the patch carries that value, and the winning mod had no change of its own there (Clockwork P101)
-                return "resolved"
+                return "cannot-tell-value"
             # (round 3b, review finding 1) the patch's value against each side's by the one read-same rule: the chain
             # of the setup with the patch where it holds both, else the recorded values with path case folded
             def same_as_patch(side, v_side):
-                c_ = chain_same(patched_arm, w["_rk"], side, w["_rk"][3])
+                c_ = chain_same(arm, w["_rk"], side, w["_rk"][3])
                 return c_ if c_ is not None else path_folded(with_patch) == path_folded(v_side)
             return ("kept" if same_as_patch(e["B"], without) else
                     "resolved" if same_as_patch(e["A"], lost_v) else "own")
         # A geometry row is judged by its own predicate re-measured with the patch, where the probe carries one (an
         # emit's `Predicates`: every row of the setup it was measured against, measured again in this setup): Gone is
-        # resolved, Holds is left (whoever owns the objects now), anything else cannot be told. Presence of the row
-        # (by its identity) is the rule only for a check whose emits carry no predicates.
+        # resolved, Holds is left (whoever owns the objects now), anything else cannot be told.
+        # A listing can confirm a clash even on a check with no remeasurement.
         pred_cache = {}
 
         def predicates(check_id):
@@ -6973,38 +7027,19 @@ def build_prediction(ctx: dict) -> dict:
 
         diff_arm = patched_arm if p_arm == "baseline" else (p_arm if patched_arm == "baseline" else None)
 
-        def overlap_outcome(e, arm, preds):
-            # Presence is positive evidence. Only this setup's own measured separation can earn credit.
+        def geometry_outcome(e, arm, preds):
+            # One clash may cover several world states. Any surviving row defeats a
+            # repair. Every contributing predicate must be Gone on this exact setup.
             if there(arm, keyof(e)):
                 return "left"
-            key = (e["kind"], e["A"], e["B"], e["formKey"], (e.get("other") or [None])[0])
-            return {"Gone": "resolved", "Holds": "left"}.get((preds or {}).get(key), "cannot-tell")
+            rows = e.get("rows") or [(e["kind"], e["A"], e["B"], (e.get("other") or [None])[0])]
+            states = {(preds or {}).get((kind, a, b, e["formKey"], other)) for kind, a, b, other in rows}
+            if "Holds" in states:
+                return "left"
+            return "resolved" if states == {"Gone"} else "cannot-tell"
 
-        def geometry_outcome(e):
-            # (eighth review, Snazzy 13 / 75) a comparison that refused its verdict still re-measured each row: the row's
-            # own predicate decides (Gone or Holds is a measurement; anything else cannot be told); only a refused
-            # comparison with no re-measure leaves its rows untold
-            refused_ = ((ctx.get("comparisonState") or {}).get((e["checkId"], diff_arm)) or {}).get("refused")
-            preds = predicates(e["checkId"])
-            if e["checkId"] == "geometry.object-overlap" and e["kind"] == "OVERLAP":
-                return overlap_outcome(e, patched_arm, preds)
-            if refused_ and preds is None:
-                return "cannot-tell"           # the comparison with and without the patch refused a verdict
-            if preds is None:
-                if there(patched_arm, keyof(e)):
-                    return "left"
-                # with one evaluated mod, a clash from it alone is credited to the patch only on the patched setup's
-                # own re-measure (Gone), never from its absence from a list (coordinator, D3)
-                return "cannot-tell" if not multi and e.get("attribution") == "single-mod" else "resolved"
-            other = e.get("other") or []
-            # an object in several world states is judged in each: still there in any is left (P72)
-            outs = [{"Gone": "resolved", "Holds": "left"}.get(preds.get((k_, a_, b_, fk_, o_)), "cannot-tell")
-                    for k_, a_, b_, fk_, o_ in ([(x[0], x[1], x[2], e["formKey"], x[3]) for x in e["rows"]]
-                                                if e.get("rows") else
-                                                [(e["kind"], e["A"], e["B"], e["formKey"], other[0] if other else None)])]
-            return "left" if "left" in outs else "cannot-tell" if "cannot-tell" in outs else "resolved"
-
-        outcome = {id(e): lost_outcome(e) if e["kind"] == "LOST-EDIT" else geometry_outcome(e) for e in judged}
+        outcome = {id(e): lost_outcome(e) if e["kind"] == "LOST-EDIT"
+                   else geometry_outcome(e, patched_arm, predicates(e["checkId"])) for e in judged}
 
         def left_kind(e):
             """Why a geometry clash left by its own predicate (the objects still intersect with the patch) is, or is no
@@ -8601,30 +8636,53 @@ def build_prediction(ctx: dict) -> dict:
         # which is said beside it (round 4); the sentence stays in the plan
         # each supplied patch measured alone where a setup holds it alone (the setup without the patches plus that one):
         # its own verdict is that setup's, so which patch does what is told, not left joint
+        def why_unmeasured(e, arm, joint=False):
+            messages = words["whatToDo"]
+            if not measured_setup(e["checkId"], arm):
+                return messages["noComparison"]
+            if e["kind"] == "LOST-EDIT":
+                return messages["noValue"]
+            measurements = (remeasure_with_patch(e["checkId"]) if joint else
+                            comparison_details.get((arm, e["checkId"]))) or {}
+            rows = e.get("rows") or [(e["kind"], e["A"], e["B"], (e.get("other") or [None])[0])]
+            for kind, a, b, other in rows:
+                state, detail = measurements.get((kind, a, b, e["formKey"], other), (None, None))
+                if state in ("Holds", "Gone"):
+                    continue
+                if detail in ("legacy-absence", "conflicting"):
+                    return messages["legacy" if detail == "legacy-absence" else "conflicting"]
+                if detail:
+                    return detail[:1].upper() + detail[1:].rstrip(".") + "."
+            return messages["noSubject"]
+
+        reasons = list(dict.fromkeys(why_unmeasured(e, patched_arm, True) for e in for_patch
+                                    if outcome.get(id(e)) in (None, "cannot-tell", "cannot-tell-value")))
         alone_ = {}
         if len(patch_names) > 1:
             for p_ in patch_names:
                 a_ = arm_with(set(p_set) | {str(p_).lower()})
-                if not a_:
-                    continue
+                losses = field_losses(a_)
                 rows_alone_ = []
+                alone_reasons = []
                 for g in prediction["items"]:
                     k = group_key(g)
                     tally = dict(hits=0, left=0, unknown=0)
                     for e in for_patch:
                         if item_of(e) != k:
                             continue
-                        if (e["checkId"], a_) not in measured:
+                        if not measured_setup(e["checkId"], a_):
                             result = "unknown"
-                        elif e["checkId"] == "geometry.object-overlap" and e["kind"] == "OVERLAP":
-                            state = overlap_outcome(e, a_, remeasured(a_, e["checkId"]))
-                            result = {"resolved": "hits", "left": "left", "cannot-tell": "unknown"}[state]
                         else:
-                            result = "left" if there(a_, keyof(e)) else "hits"
+                            state = (lost_outcome(e, a_, {str(p_).lower()}, losses) if e["kind"] == "LOST-EDIT"
+                                     else geometry_outcome(e, a_, remeasured(a_, e["checkId"])))
+                            result = ("hits" if state == "resolved" else
+                                      "unknown" if state in ("cannot-tell", "cannot-tell-value") else "left")
                         tally[result] += 1
+                        if result == "unknown":
+                            alone_reasons.append(why_unmeasured(e, a_))
                     rows_alone_.append(tally)
-                alone_[str(p_)] = {"arm": a_, "byItem": rows_alone_}
-        validation = {"status": "compared", "summary": summary_, "headline": old_, "alone": alone_,
+                alone_[str(p_)] = {"arm": a_, "byItem": rows_alone_, "reasons": list(dict.fromkeys(alone_reasons))}
+        validation = {"status": "compared", "summary": summary_, "headline": old_, "alone": alone_, "unmeasuredReasons": reasons,
                       "headlineShown": " ".join(ctx.get("refusedLines") or []),
                       "patches": patch_names, "patchLabels": [patch_labels.get(str(n).lower(), str(n)) for n in patch_names],
                       **side_lines,
@@ -8855,7 +8913,7 @@ def what_to_do(lead: dict, masters: dict | None, words: dict, ev: dict, missing:
             vals = {"patch": p, "pair": pair, "count": count, "hits": hits, "clashNoun": noun[0 if count == 1 else 1]}
             if note and not mine:
                 s, note = note, ""
-            elif unknown and not hits and any(k in overlaps for k in mine):
+            elif unknown and not hits:
                 s = bind(ww["unknownResult"], {"patch": p, "left": left, "unknown": unknown})
             elif pm is None:
                 s = bind(ww["noPair"] if hits or not ww.get("noPairNone") else ww["noPairNone"], vals)
@@ -8900,8 +8958,12 @@ def what_to_do(lead: dict, masters: dict | None, words: dict, ev: dict, missing:
                       else ww["noNew"])
             elif mine and not (val.get("alone") or {}).get(str(p)):
                 s += bind(ww["joint"], {"patches": and_list(patches)})
-            elif mine and ww.get("aloneMeasured") and not (overlaps and unknown and not hits):
+            elif mine and ww.get("aloneMeasured") and not (unknown and not hits):
                 s += bind(ww["aloneMeasured"], {"patch": p})
+            if unknown:
+                reasons = al_.get("reasons") if al_ else val.get("unmeasuredReasons")
+                if reasons:
+                    s += " " + " ".join(reasons)
             out.append(s)
         if len(patches) > 1:
             jv = {"patches": and_list(patches), "count": new_n, "clashNoun": noun[0 if new_n == 1 else 1]}

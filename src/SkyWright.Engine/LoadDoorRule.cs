@@ -38,7 +38,7 @@ public static class LoadDoorRule
     /// <summary>Clause (i), the player falls, is stuck or is inside an object, is built (the body and ground unit).</summary>
     public const bool PlayerClauseBuilt = false;
     public const string Identity = "load-door/2-held-arrival";
-    public const string CharacterHeld = "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested";
+    public const string CharacterHeld = "distance to walkable ground cannot show whether characters can walk away from this door";
     public const string FallHeld = "fall damage after using this door has not been established; protected test falls do not show that a landing is safe";
     public static IReadOnlyList<DoorClause> Clauses { get; } = Array.AsReadOnly(new[]
     {

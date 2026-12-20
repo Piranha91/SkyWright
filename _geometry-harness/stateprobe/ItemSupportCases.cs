@@ -10,7 +10,7 @@ static class ItemSupportCases
         var mod = new ModKey("Support", ModType.Plugin);
         FormKey K(uint id) => new(mod, id);
         var cell = K(1); var root = K(2); var a = K(3); var b = K(4); var item = K(5);
-        var marker = K(101); var body = K(102); var shelf = K(103); var spare = K(105);
+        var marker = K(101); var body = K(102); var shelf = K(103); var spare = K(105); var unread = K(106);
         static RefGeometry Mesh(float x, float y, float z)
         {
             var box = new Aabb(new(-x, -y, -z), new(x, y, z), false);
@@ -20,16 +20,18 @@ static class ItemSupportCases
 
         void Case(string name, Vec3 pos, bool departing = false, bool expected = false, string evidence = "items",
                   bool replace = false, bool fixedObject = false, bool mesh = false, float scale = 1,
-                  float pitch = 0, char itemSource = 'c', string? candidate = null, bool uncertain = false)
+                  float pitch = 0, char itemSource = 'c', string? candidate = null, bool uncertain = false, bool moved = false, bool sunk = false, bool dynamicBody = false)
         {
-            var index = new ContactIndex(k => k == body ? Mesh(2, 2, 2) with { DepSrc = itemSource }
-                : k == shelf ? Mesh(60, 20, 10) : null, 32L << 20);
+            var index = new ContactIndex(k => k == body ? Mesh(2, 2, 2) with { DepSrc = itemSource, SolidBodies = dynamicBody ? [("SKYL_CLUTTER", "MO_SYS_SPHERE_STABILIZED")] : [] }
+                : k == shelf ? Mesh(60, 20, 10)
+                : k == unread && candidate == "phantom" ? Mesh(10, 10, 5) with { HostUsable = false, PhantomOnly = true, HostSrc = 'r', DepSrc = 'r' }
+                : null, 32L << 20);
             var idx = index.Index;
             idx.BaseInfo[marker] = ("Static", "CollisionMarker");
             idx.BaseIsMarker.Add(marker);
             idx.BaseInfo[spare] = ("Static", "SecondMarker");
             idx.BaseIsMarker.Add(spare);
-            idx.BaseInfo[body] = (fixedObject ? "Static" : "Ingredient", "Subject");
+            idx.BaseInfo[body] = (fixedObject ? "Static" : dynamicBody ? "MoveableStatic" : "Ingredient", "Subject");
             idx.BaseInfo[shelf] = ("Static", "Shelf");
             void Place(FormKey key, FormKey basis, Vec3 at, Vec3 bounds = default, float angle = 0, bool linked = false, bool opposite = false) =>
                 idx.Record(0, cell, FormKey.Null, new(key, "PlacedObject", null, at, new(key == a ? pitch : 0, 0, angle),
@@ -39,7 +41,22 @@ static class ItemSupportCases
             if (mesh) Place(a, shelf, new(100, 200, 30), linked: departing);
             else Place(a, marker, new(100, 200, 30), new(40, 120, 20), MathF.PI / 2, departing);
             Place(b, marker, replace ? new(150, 200, 35) : new(100, 400, 20), new(20, 20, 10));
-            if (candidate is not null)
+            if (candidate is "missing" or "phantom" or "empty" or "partial" or "missing disabled" or "missing other")
+            {
+                idx.BaseInfo[unread] = ("Static", "SpareShelf");
+                idx.BaseMesh[unread] = "spare.nif";
+                // A decoded mesh with vertices but no triangles shares the same geometry fallback
+                // as a missing file. Only a failed or incomplete collision read should count.
+                NifGeometryModel? model = candidate is "empty" or "partial" or "phantom"
+                    ? new([], new(new(-5,-5,-5), new(5,5,5), false), 2, 0, candidate == "partial",
+                          Aabb.Empty, [], [], CollisionBodies: candidate == "partial" ? null : []) : null;
+                if (StateGeometry.Decode(model).Error is { } reason) index.SupportReadErrors[unread] = reason;
+                index.SupportBounds[unread] = new(new(-10, -10, -5), new(10, 10, 5), false);
+                idx.Record(0, candidate == "missing other" ? K(17) : cell, FormKey.Null,
+                    new(K(6), "PlacedObject", null, new(150, 200, 35), default, 1, unread, false, false, false,
+                        candidate == "missing disabled" ? root : null, false));
+            }
+            else if (candidate is not null)
             {
                 // The spare is already present and stays enabled unless it shares the departing switch.
                 float x = candidate == "far" ? 173 : candidate == "edge" ? 172 : 150;
@@ -47,6 +64,12 @@ static class ItemSupportCases
                     new(K(6), "PlacedObject", null, new(x, 200, 35), new(candidate == "tilt" ? 0.04f : 0, 0, 0),
                         candidate == "scale" ? 1.1f : 1, spare, false, false, false, candidate == "disabled" ? root : null, false,
                         Primitive: candidate == "no primitive" ? null : new(candidate == "sphere" ? "Sphere" : "Box", new(20, 20, 10))));
+            }
+            if (moved || sunk)
+            {
+                Place(K(7), shelf, new(150, 200, 30));
+                idx.Record(1, cell, FormKey.Null, new(K(7), "PlacedObject", null, new(150, 200, sunk ? 42 : 10),
+                    default, 1f, shelf, false, false, false, null, false));
             }
             Place(item, body, pos, linked: !departing, opposite: !departing);
             List<PrimitiveMeasurement> table = [new("base", marker.ToString(), "none", evidence == "pass" ? "not_solid" : "solid", [evidence], "fixture")];
@@ -59,18 +82,21 @@ static class ItemSupportCases
             };
             var counts = new StateTally();
             var rows = ev.Evaluate(new StateArm(name, [root]), _ => false, _ => false, counts);
-            bool ok = departing
+            bool ok = sunk ? counts.ContactUnmeasured == 0 && rows.Count == 1 && rows[0].ContactVerdict == ContactVerdict.Sunk
+                : departing
                 ? uncertain ? counts.ContactUnmeasured == 1 && rows.Count == 0 && counts.ReSupported == 0
                     : replace ? counts.ReSupported == 1 && rows.Count == 0 && counts.ContactUnmeasured == 0
                     : expected ? rows.Count == 1 && rows[0] is { Relation: ContactRelation.Supported, ContactVerdict: ContactVerdict.Stranded }
                         && rows[0].Member == a && rows[0].Other == item && counts.ContactUnmeasured == 0
                     : rows.Count == 0
-                : counts.TouchingOnArrival == (expected ? 1 : 0) && counts.FloatingOnArrival == (expected ? 0 : 1) && rows.Count == 0;
+                : counts.TouchingOnArrival == (expected ? 1 : 0) && counts.FloatingOnArrival == (expected || uncertain ? 0 : 1)
+                    && counts.ContactUnmeasured == (uncertain ? 1 : 0)
+                    && (moved && !uncertain && !expected ? rows.Count == 1 && rows[0].ContactVerdict == ContactVerdict.Stranded : rows.Count == 0);
             t.Check("item support " + name, ok && index.Summary(marker) is null && index.GeomOf(marker) is null,
                 $"touching {counts.TouchingOnArrival}, floating {counts.FloatingOnArrival}, supported again {counts.ReSupported}, unmeasured {counts.ContactUnmeasured}, rows {rows.Count}");
-            if (departing && expected && mesh)
+            if (departing && expected && mesh && !fixedObject)
                 t.Check("movable shelf wording " + name, rows.Count == 1 && !rows[0].PrimitiveBox
-                    && rows[0].Why.Contains("Item movement was not tested") && !rows[0].Why.Contains("cell load")
+                    && rows[0].Why.Contains("in-game physics") && !rows[0].Why.Contains("cell load")
                     && !rows[0].Why.Contains("invisible") && float.IsNaN(rows[0].Distance),
                     rows.FirstOrDefault()?.Why ?? "no row");
         }
@@ -81,15 +107,44 @@ static class ItemSupportCases
         Case("B shares the base", new(100, 400, 27), expected: true);
         Case("B does not inherit A's size", new(150, 400, 27));
         Case("5 unit gap exceeds epsilon", new(150, 200, 47));
-        Case("no table", onA, evidence: "absent");
+        Case("no table", onA, evidence: "absent", uncertain: true);
         Case("pass-through", onA, evidence: "pass");
-        Case("player only", onA, evidence: "player");
-        Case("unmeasured scale", onA, scale: 1.1f);
-        Case("tilted top not tested", new(100, 200, 42), pitch: 0.01f);
+        Case("player only", onA, evidence: "player", uncertain: true);
+        Case("unmeasured scale", onA, scale: 1.1f, uncertain: true);
+        Case("tilted top not tested", new(100, 200, 42), pitch: 0.01f, uncertain: true);
         Case("render fallback", onA, itemSource: 'r');
         Case("fixed attachment remains out", onA, fixedObject: true);
         Case("side is not support", new(162, 200, 30));
+        foreach (var kind in new[] { "empty", "partial" })
+        {
+            bool withheld = kind == "partial";
+            Case("mesh arrival " + kind, onA, candidate: kind, uncertain: withheld, moved: true, evidence: "pass");
+            Case("mesh departure " + kind, onA, candidate: kind, mesh: true, departing: true, uncertain: withheld, expected: !withheld);
+        }
+        Case("fixed decoration keeps its warning", onA, candidate: "missing", mesh: true, departing: true, expected: true, fixedObject: true);
+        Case("dynamic marker departure", onA, departing: true, dynamicBody: true, expected: true);
+        Case("dynamic marker arrival", onA, dynamicBody: true, expected: true);
+        Case("dynamic unmeasured marker", onA, evidence: "absent", dynamicBody: true, uncertain: true);
+        Case("dynamic marker replacement", onA, departing: true, dynamicBody: true, replace: true);
+        Case("fixed marker arrival keeps warning", onA, evidence: "absent", fixedObject: true, moved: true);
+        Case("dynamic mesh departure", onA, candidate: "missing", mesh: true, departing: true, dynamicBody: true, uncertain: true);
+        Case("dynamic mesh arrival", onA, candidate: "missing", moved: true, evidence: "pass", dynamicBody: true, uncertain: true);
         Case("ordinary mesh", onA, mesh: true, expected: true);
+        foreach (string kind in new[] { "unknown", "edge", "pass", "far", "disabled", "other cell" })
+            Case("arrival with later move " + kind, onA, evidence: "pass", candidate: kind, moved: true,
+                uncertain: kind is "unknown" or "edge");
+        Case("arrival measured replacement", onA, expected: true, candidate: "unknown");
+        Case("arrival penetration", onA, evidence: "pass", candidate: "unknown", sunk: true);
+        Case("departure penetration", onA, departing: true, candidate: "unknown", sunk: true);
+        foreach (string kind in new[] { "missing", "phantom", "missing disabled", "missing other" })
+        {
+            Case("shelf arrival " + kind, onA, evidence: "pass", candidate: kind, moved: true, uncertain: kind == "missing");
+            Case("shelf departure " + kind, onA, departing: true, candidate: kind, uncertain: kind == "missing", expected: kind != "missing");
+        }
+        Case("arrival shelf measured replacement", onA, expected: true, candidate: "missing");
+        Case("departure shelf measured replacement", onA, departing: true, replace: true, candidate: "missing");
+        Case("arrival shelf penetration", onA, evidence: "pass", candidate: "missing", sunk: true);
+        Case("departure shelf penetration", onA, departing: true, candidate: "missing", sunk: true);
         Case("support leaves", onA, departing: true, expected: true);
         Case("side leaves", new(162, 200, 30), departing: true);
         Case("B remains under the item", onA, departing: true, replace: true);

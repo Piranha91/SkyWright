@@ -1055,9 +1055,16 @@ public sealed class ContactIndex
         return DetectorModel.ClassifyMotion(t == "?" ? null : t, g?.SolidBodies);
     }
 
-    // Station Q dropped items. A dynamic MoveableStatic, render fallback or wall hanging is outside that test.
+    // State support uncertainty needs the actual local corners. ObndBox centres dimensions on
+    // the origin, which can put a shelf on the opposite side of a room. Never make a soup from these.
+    internal readonly Dictionary<FormKey, Aabb> SupportBounds = new();
+    internal readonly System.Collections.Concurrent.ConcurrentDictionary<FormKey, string> SupportReadErrors = new();
+
+    // Ask the same geometric question on arrival and departure. A MoveableStatic
+    // needs body evidence. Neither a render fallback nor a fixed attachment qualifies.
+    // The retained/removed salt controls establish a contact role, never later motion.
     public bool IsCollisionItem(FormKey basis) =>
-        DetectorModel.ClassifyMotion(BaseInfoOf(basis).Type, null) == DependentMotion.Movable && Summary(basis)?.DepSrc == 'c';
+        MotionOf(basis) == DependentMotion.Movable && Summary(basis)?.DepSrc == 'c';
 
     /// <summary>One marker at its winning pose. The reference owns its XPRM, never the base or its mesh cache.</summary>
     public sealed record ItemSupportBox(FormKey Reference, FormKey Base, Snap Pose, Aabb Model);

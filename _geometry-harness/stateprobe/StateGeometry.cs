@@ -11,12 +11,28 @@ sealed class StateGeometry
     readonly Func<string, byte[]?> _read;
     /// <summary>One holder at a time reads an asset and parses a NIF: neither the asset view nor the NIF library is known to be safe concurrently.</summary>
     public static readonly object MeshGate = new();
-    readonly System.Collections.Concurrent.ConcurrentDictionary<string, RefGeometry?> _byMesh = new(StringComparer.OrdinalIgnoreCase);
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, (RefGeometry? Geometry, string? Error)> _byMesh = new(StringComparer.OrdinalIgnoreCase);
     public long MeshesMeasured, ObndFallback, NoGeometry;
     /// <summary>The contact index this geometry serves; set once it is built (it reads the base records' meshes and bounds).</summary>
     public ContactIndex? Contact { get; set; }
 
     public StateGeometry(Func<string, byte[]?> read) => _read = read;
+
+    // Cache the cause with the mesh. Two bases sharing a file can have different bounds.
+    internal static (RefGeometry? Geometry, string? Error) Decode(NifGeometryModel? m)
+    {
+        if (m is null) return (null, "a nearby object's mesh could not be read");
+        var (host, hs, dep, ds) = CollisionLayers.RoleSoups(m, out var renderSurface);
+        var box = SpatialOverlap.SoupBounds(host).Union(SpatialOverlap.SoupBounds(dep));
+        var bodies = m.CollisionBodies?.Where(b => b.Solid).Select(b => (b.Layer, b.MotionSystem)).ToList() ?? [];
+        bool phantom = m.HasCollision && !m.HasSolidCollision;
+        // Neither a render failure nor a successfully read empty mesh implies missing collision data.
+        string? error = !m.CollisionComplete && m.HasCollision ? "part of a nearby object's collision could not be read" : null;
+        RefGeometry? g = box.IsEmpty && renderSurface != false ? null :
+            new RefGeometry(box, host, dep, hs, ds, HostUsable: hs == 'c', bodies, phantom)
+            { HasRenderSurface = renderSurface };
+        return (g, error);
+    }
 
     public RefGeometry? Of(FormKey baseKey)
     {
@@ -24,26 +40,17 @@ sealed class StateGeometry
         if (Contact!.Index.BaseMesh.TryGetValue(baseKey, out var rel))
         {
             var full = rel.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? rel : Path.Combine("meshes", rel);
-            if (!_byMesh.TryGetValue(full, out g))
+            if (!_byMesh.TryGetValue(full, out var reading))
             lock (MeshGate)
-            if (!_byMesh.TryGetValue(full, out g))
+            if (!_byMesh.TryGetValue(full, out reading))
             {
-                g = null;
                 var bytes = _read(full);
-                if (bytes is not null && NifGeometry.Measure(bytes, includeTriangles: true) is { Model: { } m })
-                {
-                    Interlocked.Increment(ref MeshesMeasured);
-                    var (host, hs, dep, ds) = CollisionLayers.RoleSoups(m, out var renderSurface);
-                    var box = SpatialOverlap.SoupBounds(host).Union(SpatialOverlap.SoupBounds(dep));
-                    var bodies = m.CollisionBodies?.Where(b => b.Solid).Select(b => (b.Layer, b.MotionSystem)).ToList() ?? new List<(string, string)>();
-                    bool phantom = m.HasCollision && !m.HasSolidCollision;
-                    // A decoded exclusion must not come back as an OBND dependent.
-                    g = box.IsEmpty && renderSurface != false ? null :
-                        new RefGeometry(box, host, dep, hs, ds, HostUsable: hs == 'c', bodies, phantom)
-                        { HasRenderSurface = renderSurface };
-                }
-                _byMesh[full] = g;
+                var model = bytes is null ? null : NifGeometry.Measure(bytes, includeTriangles: true).Model;
+                if (model is not null) Interlocked.Increment(ref MeshesMeasured);
+                _byMesh[full] = reading = Decode(model);
             }
+            g = reading.Geometry;
+            if (reading.Error is { } reason) Contact.SupportReadErrors[baseKey] = reason;
         }
         if (g is null)
         {

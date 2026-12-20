@@ -133,7 +133,19 @@ sealed class NavBorderLinks
         return r;
     }
 
-    /// <summary>The physical half under an arm: Holds while the source still links that triangle and the class still holds.</summary>
-    public PhysicalState Predicate(string kind, FormKey src, FormKey target, int? tri)
-        => Rows.Any(x => x.Kind == kind && x.Src == src && x.Target == target && (tri is null || x.TargetTri == tri)) ? PhysicalState.Holds : PhysicalState.Gone;
+    public (PhysicalState State, string Detail) Recheck(string kind, FormKey src, FormKey target, int? tri, int? sourceTri, int? edge)
+    {
+        if (Rows.Any(x => x.Tier == "finding" && x.Kind == kind && x.Src == src && x.Target == target
+            && x.TargetTri == tri && (sourceTri is null || x.SrcTri == sourceTri) && (edge is null || x.Edge == edge)))
+            return (PhysicalState.Holds, "The same navigation link is still broken.");
+        if (sourceTri is null || edge is null || tri is null)
+            return (PhysicalState.Unmeasured, "The earlier result does not identify both triangles and the source edge.");
+        var seen = Judged.Where(x => x.Src == src && x.Tri == sourceTri && x.Edge == edge
+            && x.Target == target && x.TargetTri == tri).Take(2).ToList();
+        if (seen.Count != 1) return (PhysicalState.Unmeasured, "The original navigation link could not be matched uniquely.");
+        if (!seen[0].Matched) return (PhysicalState.Unmeasured, "The edges are outside the verified matching tolerance.");
+        if (kind == "EDGE-ONEWAY" && !seen[0].Reciprocal)
+            return (PhysicalState.Holds, "The far edge still lacks a return link.");
+        return (PhysicalState.Gone, kind == "EDGE-ONEWAY" ? "The matching edge now links back." : "The edges now match.");
+    }
 }
