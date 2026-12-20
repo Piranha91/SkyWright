@@ -760,10 +760,8 @@ public static class NavEdit
     /// <item>A LEDGE link (Type 1 or 2) is not made by edge geometry, so it is not matched: the version's own is carried while
     /// it names a triangle its neighbour has (counted, unverified); a neighbour's into this navmesh is kept while the version's
     /// triangle of that index stands on the winner's corners, else refused.</item>
-    /// <item>Refused too: a link field past the table. A version whose doors differ from the winner's is carried: the doors
-    /// added and dropped come back on the result, and the caller's navmesh info map change makes the entry's linked doors the
-    /// version's door table (NavRepairNavi.ForVersion). So is a version that no longer links into a neighbour: the result names
-    /// it (Lost), and the same change makes the entry's neighbour lists the version's link targets.</item>
+    /// <item>Refuse a link field past the table and any door whose approach cannot be traced across the set.
+    /// Report additions and losses even on refusal. The index follows the accepted door and neighbour tables.</item>
     /// </list></summary>
     public static UseVersionResult UseVersion(NavmeshGeometry winner, NavmeshGeometry version, string fromPlugin,
                                               IReadOnlyDictionary<FormKey, NavmeshGeometry> near, EdgeTolerance tol,
@@ -774,6 +772,47 @@ public static class NavEdit
         var m = s.Members[0];
         return s.Status == "planned" ? m with { Others = s.Others, Ops = s.Ops, Repointed = s.Repointed }
                                      : UseVersionResult.Refused(s.Why.ToArray()) with { DoorsAdded = m.DoorsAdded, DoorsDropped = m.DoorsDropped };
+    }
+
+    static void CheckDoorApproaches(IReadOnlyList<SetMember> members, List<string> why)
+    {
+        var before = new List<(FormKey Door, string At, Vec3[] Floor)>();
+        var after = new List<(FormKey Door, string At, Vec3[] Floor)>();
+        void Read(NavmeshGeometry g, bool proposed)
+        {
+            foreach (var d in g.DoorTriangles ?? Array.Empty<NavDoorTriangle>())
+            {
+                int i = d.TriangleBeforeDoor;
+                string at = $"{g.FormKey} triangle {i}";
+                string unread = $"SkyWright cannot read the {(proposed ? "proposed" : "current")} approach to door {d.Door} on {at}.";
+                if (g.Deleted || d.Door.IsNull || i < 0 || i >= g.Triangles.Count)
+                { why.Add(unread); continue; }
+                var t = g.Triangles[i];
+                var indices = new[] { t.A, t.B, t.C };
+                if ((t.Flags & 8) != 0 || indices.Any(v => v < 0 || v >= g.Vertices.Count))
+                { why.Add(unread); continue; }
+                var floor = indices.Select(v => g.Vertices[v]).OrderBy(p => p.X).ThenBy(p => p.Y).ThenBy(p => p.Z).ToArray();
+                if (floor.Distinct().Count() != 3 || floor.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z)))
+                { why.Add(unread); continue; }
+                (proposed ? after : before).Add((d.Door, at, floor));
+            }
+        }
+        foreach (var m in members)
+        {
+            Read(m.Winner, false);
+            Read(m.Version, true);
+        }
+        foreach (var row in before)
+        {
+            var targets = after.Where(t => t.Door == row.Door).ToList();
+            var matches = targets.Count(t => row.Floor.SequenceEqual(t.Floor));
+            if (targets.Count == 0)
+                why.Add($"The change would remove door {row.Door} from the walking surface at {row.At}.");
+            else if (matches == 0)
+                why.Add($"Door {row.Door} would use a different surface. SkyWright could not match {row.At} to {string.Join(", ", targets.Select(t => t.At))}.");
+            else if (matches > 1 || before.Count(t => t.Door == row.Door && row.Floor.SequenceEqual(t.Floor)) != 1)
+                why.Add($"The approach to door {row.Door} at {row.At} is ambiguous. Several entries cover the same surface.");
+        }
     }
 
     /// <summary>CARRY A SET OF NAVMESHES (R10, Gate A C:/hc-runs/2026-11-27-navmesh-r10/GATE-A.md section 1): every member's
@@ -922,6 +961,10 @@ public static class NavEdit
                 oNow[ok] = olinks;
             }
         }
+
+        // Triangle numbers and even the mesh owning a doorway can change. Compare the actual floor before
+        // each door across the whole set. An unrecognised retriangulation needs a landing check.
+        CheckDoorApproaches(members, why);
 
         // per member: the neighbours and doors the navmesh info map records
         var results = new List<UseVersionResult>();

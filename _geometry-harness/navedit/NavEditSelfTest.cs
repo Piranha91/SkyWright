@@ -827,10 +827,7 @@ static class NavEditSelfTest
                 ?? UsePlanned(gained) ?? (gained.Gained.SequenceEqual(new[] { NK }) ? null : "gained " + string.Join(",", gained.Gained));
         });
 
-        // C2564: each door is named: one the version adds (D1 before triangle 3), one it lacks (D2 before 5), and a door standing
-        // before two triangles in the version and one in the winner (D3: the extra entry, before 7), on the result for the plan
-        // row (its doors.added and doors.dropped). CORRECTED 2026-11-22 (houseCARL's item 2): these were a refusal's sentence;
-        // the version is now carried, so the lists come back on a planned result and the carried door table is the version's.
+        // Preserve the full added/dropped lists even when the missing approach refuses the plan.
         Case("2564 use-version-names-doors", () =>
         {
             var (w, n) = Pair();
@@ -838,10 +835,26 @@ static class NavEditSelfTest
             var win = w with { DoorTriangles = new List<NavDoorTriangle> { new(D(0xD02), 5), new(D(0xD03), 6) } };
             var ver = w with { DoorTriangles = new List<NavDoorTriangle> { new(D(0xD01), 3), new(D(0xD03), 6), new(D(0xD03), 7) } };
             var r = NavEdit.UseVersion(win, ver, "Ver.esp", new Dictionary<FormKey, NavmeshGeometry> { [NK] = n }, tol);
-            if (UsePlanned(r) is { } why) return why;
+            if (UseRefused(r, "D02") is { } why) return why;
             string L(IReadOnlyList<NavDoorTriangle> ds) => string.Join(" ", ds.Select(d => $"{d.Door.ID:X}@{d.TriangleBeforeDoor}"));
             if (L(r.DoorsAdded) != "D01@3 D03@7" || L(r.DoorsDropped) != "D02@5") return $"added {L(r.DoorsAdded)}, dropped {L(r.DoorsDropped)}";
-            return L(r.After!.DoorTriangles!) == "D01@3 D03@6 D03@7" ? null : "the carried door table is not the version's: " + L(r.After.DoorTriangles!);
+            return r.After is null && r.Ops.Count == 0 ? null : "refusal produced operations";
+        });
+
+        Case("door approaches follow surfaces across renumbering", () =>
+        {
+            var (w, n) = Pair();
+            var door = new FormKey(new ModKey("Clock", ModType.Plugin), 0x48C17);
+            NavmeshGeometry With(NavmeshGeometry g, params short[] indices) =>
+                g with { DoorTriangles = indices.Select(i => new NavDoorTriangle(door, i)).ToList() };
+            UseVersionResult Try(NavmeshGeometry after) => NavEdit.UseVersion(With(w, 5), after,
+                "Ver.esp", new Dictionary<FormKey, NavmeshGeometry> { [NK] = n }, tol);
+            return UsePlanned(Try(With(w, 5)))
+                ?? UsePlanned(Try(With(Reversed(w), 2)))
+                ?? UseRefused(Try(w), "048C17")
+                ?? UseRefused(Try(With(w, 2)), "different")
+                ?? UseRefused(Try(With(w, 5, 5)), "ambiguous")
+                ?? UseRefused(Try(With(w, 19)), "cannot read");
         });
 
         // C2565: a door goes on the triangle under its arrival marker, nearest in height (a bridge 200 u over the square: a marker
