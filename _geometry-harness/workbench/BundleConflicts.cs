@@ -125,7 +125,7 @@ internal static class CheckStatusWords
     /// <summary>A check that ran, as its line on the Other issues list says it: how many are new, or found; the counts
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
     internal static string Short(CheckStatus c, int held = 0) =>
-        c.CheckId == SwitchWords.CheckId && c.Rows == 0 && c.Lines.Count > 0 && held == 0 && c.Own == 0 && c.Unsorted == 0
+        (c.CheckId == SwitchWords.CheckId || c.CheckId == DoorWords.CheckId) && c.Rows == 0 && c.Lines.Count > 0 && held == 0 && c.Own == 0 && c.Unsorted == 0
             ? (c.Before is null ? "0 findings. " : "0 new findings. ") + string.Join(" ", c.Lines) :
         c.Rows == 0 && c.Lines.Any(l => l.StartsWith("coverage ", StringComparison.Ordinal)) ? string.Join(" · ", c.Lines) :
         Word(Math.Max(0, (c.Rows ?? 0) - c.OwnShown - (c.UnsortedListed ? c.Unsorted : 0)), c.Own, c.Unsorted, held,
@@ -479,6 +479,7 @@ internal sealed class BundleConflicts
         if (names is null) notes.Add("the bundle carries no names enrichment, so no base type is known and every row's severity reads 'unread'");
         var rows = new List<ConflictRow>();
         var seen = new HashSet<string>();
+        string? doorLimits = null;
         var checkLines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         bool motionCompared = false;
         var lightCounted = new List<FindingRow>();
@@ -540,6 +541,7 @@ internal sealed class BundleConflicts
                 read.Add((key, rel));
                 var file = ConflictIo.Read(full);
                 config ??= file.Configuration;
+                if (check == DoorWords.CheckId) doorLimits ??= DoorWords.Limits(file.Coverage);
                 if (check == "geometry.object-overlap" && (file.DoorReach != null || file.MotionCache != null)
                     && !checkLines.ContainsKey(check))
                 {
@@ -665,6 +667,12 @@ internal sealed class BundleConflicts
             // Contact gaps describe the selected setup. They change neither the rows nor their comparison.
             bool showBefore = state == "ran" && manual && compared && (!checkLines.ContainsKey(check) || check == "geometry.object-overlap" && motionCompared);
             var lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? [] : new List<string>();
+            if (state == "ran" && check == DoorWords.CheckId && doorLimits != null)
+            {
+                // Keep the coverage status for comparison eligibility. Show its specific limit once.
+                lines.Remove("coverage incomplete");
+                lines.Add(doorLimits);
+            }
             if (state == "ran" && check == SwitchWords.CheckId)
             {
                 // The current adapter emits one file. Keep separate counts for any

@@ -59,6 +59,16 @@ static class SelfTestDoors
                 var subject = said.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Contains("the subject is ", StringComparison.Ordinal))?.Split("the subject is ")[1].Trim();
                 if (subject is null) return "doorprobe did not name KD22's subject";
                 string b = Path.Combine(dir, "baseline.json"), a = Path.Combine(dir, "arm.json"), r = Path.Combine(dir, "reverse.json");
+                // Exercise the same receipt gate as a packaged scan. Arrival stays unassessed,
+                // while the primary population contains real return-link readings on both sides.
+                foreach (var file in new[] { b, a, r })
+                {
+                    var lines = Validator.CoverageLines(PyValue.Dict(PyJson.Loads(File.ReadAllText(file))));
+                    if (lines.Count < 2) return $"missing door coverage in {file}";
+                    if (Validator.NothingAssessed(lines) is { } none) return $"{file}: {none}";
+                    var walk = lines.Single(line => PyText.Str(PyValue.Dict(line)["Population"]).Contains("characters walking", StringComparison.Ordinal));
+                    if (Validator.NothingAssessed([walk]) is null) return "walking alone must still fail the receipt gate";
+                }
                 var (dcode, dtext) = Launch(cd, b, a);
                 var diff = OrderSweep.ParseDiff(dtext);
                 long created = PyValue.Truthy(PyValue.Dict(diff["counts"]).Get("created")) ? (long)PyValue.Int(PyValue.Dict(diff["counts"])["created"]) : 0;

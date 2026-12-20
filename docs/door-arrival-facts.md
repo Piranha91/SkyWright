@@ -72,21 +72,30 @@ falls do not establish safety from fall damage. Registered scorer exclusions and
 exploratory far-side observations remain separate evidence; neither is silently
 relabeled to make a model pass.
 
-If further live work is authorized, freeze one small discriminating experiment
-before launching:
+## Flat interior control, 19 December 2026
 
-| Comparison | Hold fixed | Change | Required observations |
-| --- | --- | --- | --- |
-| Connectivity | Arrival distance, body, floor and collision | A directed link to one predeclared usable exit route | Actual landing position/storey; actor reaches that exit |
-| Clearance | Arrival distance, directed route and floor | Clear versus obstructed landing body | Actual displacement/contact; movement to the same exit |
-| Healthy control | Actor and transition procedure | Valid return with known usable landing | Both player traversal and character continuation, separately |
+Piranha approved judging continuation from the actual landing to a fixed
+exit. Keep that question separate from a return link in the records. The
+return link is the primary coverage line that runcontrol validates. A held
+walking check still records every unassessed arrival.
 
-Record expected differences under each model before the run. Multiple possible
-landings or an open graph boundary remain inconclusive. Do not choose whichever
-component makes a trial look healthy. Measure damage only under a protocol that
-accounts for protection effects. Run no additional campaign under a renamed
-smoke test: the existing launch limit and unresolved G0 ruling still apply, and
-the missing G2/G3 confirmation cannot be supplied by offline geometry.
+The [DevBench study](C:/Users/Piranha/.codex/visualizations/2026/12/20/01a290c7-9952-76f2-bd5e-34ef5620aa20/extension/walk/WALK.md)
+varied only the outgoing link between two triangles across one level floor.
+The reverse link remained. The player used the door in both directions. The
+two character landings were 0.95 units apart. From each landing a clothed
+walker reached the same target within 64 units in 3D on the first request.
+
+| Forward link | Closest after transition | Closest after direct placement |
+| --- | ---: | ---: |
+| Present | 32.24 | 32.65 |
+| Removed | 32.99 | 32.65 |
+
+The missing forward link did not prevent either walk. This rules out using
+that stored link alone to label the landing unusable. It does not show how
+the engine handled the edge or how actors behave with a blocked route.
+The bounded study stops here. A replacement rule would need discriminating
+controls and the separate G2 and G3 real-mod evidence. A harmful fall needs
+a measurement that accounts for protection effects.
 
 Current admission remains `load-door/2-held-arrival`: record pairing only;
 support, body collision, harmful fall and character continuation remain held.

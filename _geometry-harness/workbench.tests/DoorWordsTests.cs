@@ -41,6 +41,23 @@ public sealed class DoorWordsTests
     static string Say(string summary) => DoorWords.Sentence(DoorWords.CheckId, summary) ?? throw new Xunit.Sdk.XunitException("no sentence for: " + summary);
 
     [Fact]
+    public void Return_links_keep_their_comparison_and_the_walking_limit_in_either_saved_order()
+    {
+        var links = new HarnessShared.CoverageLine("load doors: the far door leads back", 2212);
+        var walk = new HarnessShared.CoverageLine("load doors: characters walking on from where the door puts them", 0,
+            new Dictionary<string, long> { ["unknown landing"] = 2212 });
+        var limit = Assert.IsType<string>(DoorWords.Limits([links, walk]));
+        Assert.Equal(limit, DoorWords.Limits([walk, links]));
+        Assert.Null(DoorWords.Limits([links, walk with { Judged = 1 }]));
+        Assert.Null(DoorWords.Limits([walk]));
+        var c = new CheckStatus(DoorWords.CheckId, "ran", 0, null, 2) { Lines = [limit] };
+        Assert.Contains("0 new", CheckStatusWords.Short(c));
+        Assert.Contains($"{2212:N0} return links checked.", CheckStatusWords.Short(c));
+        Assert.Contains("2 already there without them", CheckStatusWords.Rows(c));
+        Assert.Contains("walk away", CheckStatusWords.Short(c with { Rows = 1 }));
+    }
+
+    [Fact]
     public void Tile_and_help_do_not_turn_navigation_distance_into_a_gameplay_claim()
     {
         var help = ProbeHelp.Of(DoorWords.CheckId)!;

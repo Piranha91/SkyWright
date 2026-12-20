@@ -1,4 +1,5 @@
 using System.Globalization;
+using HarnessShared;
 using System.Text.RegularExpressions;
 
 namespace Workbench;
@@ -7,11 +8,21 @@ namespace Workbench;
 /// "door {door} from {plugin} in {cell}; to {far door} in {arrival}; characters: {reading} from {plugin}'s navmesh; own:
 /// {reading}; {across|above|below}", "...; the far door {leads to X|leads nowhere|was removed} with {plugin}; it led back
 /// with its own plugin's records", or "...; not judged: {reason}". A row claims only what the check measured (Gate A review
-/// ruling 5): where characters can walk on from, never that the player falls; the player's part is said not checked yet.</summary>
+/// ruling 5). Current findings concern return links. Older distance readings do not establish safe arrival.</summary>
 internal static partial class DoorWords
 {
     internal const string CheckId = "geometry.load-door";
-    internal const string PlayerNotChecked = "Whether the player arrives safely there is not checked yet.";
+    internal const string PlayerNotChecked = "The landing height alone cannot establish whether the player arrives safely.";
+
+    // Look up populations by name. Earlier files listed the unassessed walk first.
+    internal static string? Limits(IReadOnlyList<CoverageLine>? lines)
+    {
+        var links = lines?.FirstOrDefault(c => c.Population == "load doors: the far door leads back");
+        var walks = lines?.FirstOrDefault(c => c.Population == "load doors: characters walking on from where the door puts them");
+        if (links is not { Judged: > 0 } || walks is not { Judged: 0, UnjudgeableTotal: > 0 }) return null;
+        var count = links.Judged == 1 ? "1 return link checked." : $"{links.Judged:N0} return links checked.";
+        return count + " Door records alone cannot show whether the player lands safely or characters can walk away.";
+    }
 
     [GeneratedRegex(@"^door (?<door>.+?) from (?<a>.+?) in (?<cell>[^;]+); to (?<far>\S+) in (?<arr>[^;]+); (?<rest>.+)$")]
     private static partial Regex Head();

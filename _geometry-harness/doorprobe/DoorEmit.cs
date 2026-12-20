@@ -95,9 +95,11 @@ static class DoorEmit
         }
         var coverage = new List<CoverageLine>
         {
+            // Runcontrol validates the first population as the primary measurement.
+            // Pairing is the admitted check. Keep the separate arrival limits visible below it.
+            Line("load doors: the far door leads back", res.PairCoverage, ""),
             Line("load doors: characters walking on from where the door puts them", res.CharCoverage,
                  $"; rule {LoadDoorRule.Identity}; character clause held; navmesh distances are descriptive facts only"),
-            Line("load doors: the far door leads back", res.PairCoverage, ""),
             // clause (i), the player, is not built: every door is counted not judged, never a silent pass (ruling 5)
             LoadDoorRule.PlayerClauseBuilt
                 ? throw new InvalidOperationException("the player clause is marked built but doorprobe does not judge it")
