@@ -58,6 +58,22 @@ public sealed class StrandedWordsTests
             Assert.Contains("missing floor data", Shell.CheckStateWords(skipped).Words);
             var gap = Assert.Single(View(mode, ran, row).Checks);
             Assert.DoesNotContain("nothing found", CheckStatusWords.Short(gap));
+            var second = row with { Identity = "trapdoor", RefKey = "000802:SfA.esp", RefBaseEditorId = "SfTrapdoor" };
+            var saved = Assert.Single(View(mode, ran, row, second).Checks);
+            Assert.Equal("Skipped 2 objects. The position or visible parts depend on animation or a switch in game. "
+                + "SkyWright could not measure the distance from NPC walking ground.", CheckStatusWords.Short(saved));
+            var animated = NotJudged("its shape could not be read: the model has an animation controller and its position in game is uncertain");
+            var fresh = Assert.Single(View(mode, ran, row with { Summary = animated }, second with { Summary = animated }).Checks);
+            Assert.StartsWith("Skipped 2 objects. The model has an animation controller", CheckStatusWords.Short(fresh));
+            Assert.Contains("000802:SfA.esp", fresh.NotTestedDetails);
+            Assert.Contains("000809:SfA.esp", fresh.NotTestedDetails);
+            var mixed = Assert.Single(View(mode, ran, row, second with
+                { Summary = NotJudged("its shape could not be read: its model file could not be found") }).Checks);
+            string words = CheckStatusWords.Short(mixed);
+            Assert.Contains("animation", words);
+            Assert.Contains("model file", words);
+            Assert.DoesNotContain("because its shape could not be read because", words);
+            Assert.DoesNotContain("because 1:", words);
         }
     }
 

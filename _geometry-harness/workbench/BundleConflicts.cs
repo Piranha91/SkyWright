@@ -184,7 +184,8 @@ internal static class CheckStatusWords
             return summary;
         bool onlyGaps = c.Rows == 0 && c.Own == 0 && c.Unsorted == 0 && held == 0 && c.Lines.Count == 0 && !c.ComparedNothing;
         var counted = onlyGaps ? "" : summary.TrimEnd('.') + ". ";
-        return $"{counted}Skipped {c.NotTested} because {why.TrimEnd('.')}.";
+        var label = c.NotTested == 1 ? "object" : "objects";
+        return $"{counted}Skipped {c.NotTested} {label}. {char.ToUpperInvariant(why[0])}{why[1..].TrimEnd('.')}.";
     }
 
     static string Counts(CheckStatus c, int held) =>
@@ -374,7 +375,9 @@ internal sealed class BundleConflicts
                 var details = whole.Rows.Where(r => r.CheckId == c.CheckId && r.Standing == RowScope.NotTested)
                     .Select(r => $"{r.RefBaseEditorId ?? r.RefBaseType ?? "Object"} ({r.RefKey}) — {ScanScope.NotTestedWhy(r)}.");
                 c = c with { NotTestedDetails = string.Join(Environment.NewLine, details) };
-                if (untested.Distinct().Count() == 1) why = untested[0];
+                why = untested.Distinct().Count() == 1 ? untested[0]
+                    : string.Join(". ", untested.GroupBy(w => w).OrderByDescending(g => g.Count())
+                        .Select(g => $"For {g.Count()}, {g.Key.TrimEnd('.')}"));
             }
             if (c.State != "ran" || c.Rows is null) return c with { NotTested = untested.Count, NotTestedWhy = why };
             int listed = rows.Count(r => r.CheckId == c.CheckId) + findings.Count(f => f.CheckId == c.CheckId && Counted(f));

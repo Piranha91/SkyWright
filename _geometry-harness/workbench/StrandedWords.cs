@@ -13,9 +13,15 @@ internal static partial class StrandedWords
     internal static string? Reason(string summary) =>
         NotJudged().Match(summary) is { Success: true } match ? Explain(match.Groups["why"].Value) : null;
 
-    static string Explain(string reason) => reason.StartsWith("its shape could not be read: ", StringComparison.Ordinal)
-        ? "its shape could not be read because " + SkyWright.Engine.StrandedRule.ReasonKey(reason) + ", so its distance from walkable ground could not be measured"
-        : reason;
+    static string Explain(string reason)
+    {
+        if (!reason.StartsWith("its shape could not be read: ", StringComparison.Ordinal)) return reason;
+        var cause = SkyWright.Engine.StrandedRule.ReasonKey(reason).TrimEnd('.');
+        // Older scans saved neither a particular clip nor a particular switch.
+        if (cause == "its position or visible parts depend on animation or a switch in game")
+            cause = "the position or visible parts depend on animation or a switch in game";
+        return cause + ". SkyWright could not measure the distance from NPC walking ground";
+    }
 
     [GeneratedRegex(@"^(?<type>\S+) (?<edid>.*?) from (?<a>.+?) in (?<cell>[^:]+): (?<w>[\d.]+) u from walkable ground with (?<b>.+?)'s navmesh, (?<o>[\d.]+) u with the navmesh its mod was made with; (?<cls>.+)$")]
     private static partial Regex Reported();
@@ -56,7 +62,10 @@ internal static partial class StrandedWords
         if (NotJudged().Match(s) is { Success: true } n)
         {
             string text = $"{An(n.Groups["type"].Value)} from {n.Groups["a"].Value} in {n.Groups["cell"].Value}: not judged. ";
-            string why = Explain(n.Groups["why"].Value);
+            string reason = n.Groups["why"].Value;
+            if (reason.StartsWith("its shape could not be read: ", StringComparison.Ordinal))
+                text += "Its shape could not be read. ";
+            string why = Explain(reason);
             string name = n.Groups["edid"].Value;
             return char.ToUpperInvariant(text[0]) + text[1..] + char.ToUpperInvariant(why[0]) + why[1..] + (why.EndsWith('.') ? "" : ".")
                 + (name.Length == 0 ? "" : $" Object {name}.");
