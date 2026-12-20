@@ -51,6 +51,18 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
         Assert.Equal(held, p.Verdict.Sentence.Contains("still crosses 049E59:Clockwork.esp"));
         Assert.Contains("drop was refused", p.Verdict.Sentence);
         Assert.Contains("09A3BB:Skyrim.esm", p.Drop);
+        var (pose, message) = lane.Choose(2, C1, Home);
+        Assert.Equal(p.Pose, pose);
+        Assert.Contains(p.Verdict.Sentence, message);
+    }
+
+    [Fact]
+    public void Barrel_121_units_keeps_both_existing_crossings_separate_from_the_drop()
+    {
+        const string tree = "0014FA:Update.esm", drift = "049E59:Clockwork.esp";
+        var note = ClearRule.CrossingNote([tree, drift], [drift, tree], [drift]);
+        Assert.Contains($"still crosses {tree}, {drift} at the proposed position", note);
+        Assert.Contains($"drop was refused because the raised object crosses {drift}", note);
     }
 
     internal static string ScenePolicy() => Path.Combine(RepoRoot(), "data", "scene-policy.json");

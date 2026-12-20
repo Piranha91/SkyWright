@@ -319,7 +319,9 @@ internal sealed class TrialLane
             return (null, $"candidate {n} was made in cell {_cell}, and the scene now shows cell {cell}; ask again in this cell.");
         if (current != _home)
             return (null, $"the reference was edited since the candidates were made (it is no longer at its load-order place), so candidate {n} no longer fits; revert it or ask again.");
-        return (p.Pose, $"staged candidate {n} ({p.Verdict?.Word ?? "not judged yet"}): {p.Move}; nothing is written until commit");
+        // The word alone loses existing crossings and refused drops when the user stages a move.
+        var result = p.Verdict?.Sentence ?? "The check has not finished yet.";
+        return (p.Pose, $"Staged candidate {n}. {result} {p.Move.TrimEnd('.')}. Nothing is written until commit.");
     }
 
     /// <summary>The candidate's settle rule: raised 20 units and lowered by the drop onto what is below; a refused drop keeps
