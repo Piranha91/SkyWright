@@ -50,11 +50,20 @@ internal sealed record TrialVerdict(string Word, string Sentence, IReadOnlyList<
 /// outranks an unresolved one, and both are named.</summary>
 internal static class ClearRule
 {
-    internal const string ClearLimit = "clear of every conflict the re-check measures between mods; the moved object is not measured against scenery no mod is responsible for, and a crossing already there before the move is not counted";
+    internal const string ClearLimit = "no new measured crossing between mods. The check excludes scenery no mod is responsible for, and a crossing already there before the move is not counted";
 
     /// <summary>When a clear candidate's contact read or drop names crossings: one sentence saying the re-check counts none of them, and why.</summary>
-    internal static string CrossingNote(IReadOnlyCollection<string> crossings) =>
-        $" Its contact read or drop names a crossing with {string.Join(", ", crossings)}; the re-check counts none of these as a conflict: each is either scenery no mod is responsible for, or a crossing that was already there before the move.";
+    internal static string CrossingNote(IReadOnlyCollection<string> contacts, IReadOnlyCollection<string> before,
+                                        IReadOnlyCollection<string> refused)
+    {
+        if (contacts.Count == 0 && refused.Count == 0) return "";
+        var kept = contacts.Intersect(before, StringComparer.OrdinalIgnoreCase).ToList();
+        var other = contacts.Except(kept, StringComparer.OrdinalIgnoreCase).ToList();
+        var answer = kept.Count == 0 ? "" : $" The object still crosses {string.Join(", ", kept)} at the proposed position.";
+        if (other.Count > 0) answer += $" The proposed position crosses {string.Join(", ", other)}.";
+        if (refused.Count > 0) answer += $" The drop was refused because the raised object crosses {string.Join(", ", refused)}.";
+        return answer + " The re-check counts none of these as a conflict between mods.";
+    }
 
     /// <summary>What each word means, said once per answer.</summary>
     internal static readonly IReadOnlyDictionary<string, string> Meanings = new Dictionary<string, string>
@@ -227,11 +236,15 @@ internal sealed class TrialLane
         var said = CostSentence(made.Count) + $" Trial patches are kept in {trials} ({kept + 1} ask(s) there, {made.Count} patch(es) in this one); the tool never deletes them.";
         if (otherStaged > 0) said += $" {otherStaged} other staged edits are not in the trials: each trial holds only {key}'s move from its load-order place.";
         if (writtenSame) said += $" {key}'s written edit is not in the trials either: each trial starts from its load-order place.";
-        _running = Task.Run(() => RunAsync(key, loadOrder, ask, probe));
+        // A refused drop concerns the raised pose. Only a contact measured at both
+        // unchanged and proposed positions establishes an existing crossing.
+        var before = made.Any(p => Crossings(p.Contacts).Count > 0)
+            ? Crossings(_contactsAt(loadOrder)) : Array.Empty<string>();
+        _running = Task.Run(() => RunAsync(key, loadOrder, ask, probe, before));
         return said;
     }
 
-    async Task RunAsync(FormKey key, RefPlacementEdit.Pose loadOrder, string ask, string probe)
+    async Task RunAsync(FormKey key, RefPlacementEdit.Pose loadOrder, string ask, string probe, IReadOnlyCollection<string> before)
     {
         foreach (var p in Placements)
         {
@@ -245,7 +258,8 @@ internal sealed class TrialLane
                 await _write(new[] { new PendingEdit(key, loadOrder, p.Pose) }, patch, outPath).ConfigureAwait(false);
                 var rc = await _recheck(patch, outPath, outPath + "-recheck", false, CancellationToken.None).ConfigureAwait(false);
                 var verdict = ClearRule.Judge(rc.Result.Row, rc.OthersOfRef, rc.Result.New, rc.StillHolding);
-                if (verdict.Word == "clear" && Crossings(p) is { Count: > 0 } crossed) verdict = verdict with { Sentence = verdict.Sentence + ClearRule.CrossingNote(crossed) };
+                if (verdict.Word == "clear")
+                    verdict = verdict with { Sentence = verdict.Sentence + ClearRule.CrossingNote(Crossings(p.Contacts), before, Crossings([p.Drop])) };
                 done = p with
                 {
                     Verdict = verdict, Seconds = clock.Elapsed.TotalSeconds,
@@ -283,13 +297,13 @@ internal sealed class TrialLane
     }
 
     /// <summary>The references a candidate crosses, by its contact read ("X crosses it") and its refused drop ("X crosses …").</summary>
-    static IReadOnlyCollection<string> Crossings(TrialPlacement p)
+    static IReadOnlyCollection<string> Crossings(IEnumerable<string> lines)
     {
         var keys = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var line in p.Contacts.Append(p.Drop))
+        foreach (var line in lines)
         {
             var i = line.IndexOf(" crosses ", StringComparison.Ordinal);
-            if (i <= 0) continue;
+            if (i <= 0 || line.Contains("touches or crosses", StringComparison.Ordinal)) continue;
             var who = line[..i].Split(' ')[0];
             if (FormKey.TryFactory(who, out _)) keys.Add(who);
         }

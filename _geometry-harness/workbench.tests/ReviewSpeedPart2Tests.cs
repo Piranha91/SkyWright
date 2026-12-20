@@ -30,6 +30,29 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
         return dir!.FullName;
     }
 
+    [Theory]
+    [InlineData("crosses it", true)]
+    [InlineData("is within 8 units of it", false)]
+    [InlineData("touches or crosses it", false)]
+    public async Task Barrel_121_units_north_distinguishes_the_current_crossing_and_the_refused_drop(string prior, bool held)
+    {
+        const string drift = "049E59:Clockwork.esp (SnowDriftSm04)";
+        var f = new Lane
+        {
+            ContactsAt = p => new[] { drift + " " + (p == Home ? prior : "crosses it") },
+            Settle = p => (p, drift + " crosses 09A3BB:Skyrim.esm above its lowest 16 units, so it is already sunk into it"),
+        };
+        var lane = f.Make(_root);
+        lane.Start(FormKey.Factory("09A3BB:Skyrim.esm"), C1, Home, [new Candidate(2, new Vector3(0, 121, 0), "separate +y")], "overlapprobe", 0, false);
+        await Done(lane);
+        var p = Assert.Single(lane.Placements);
+        Assert.Equal(Home.Position.Y + 121, p.Pose.Position.Y);
+        Assert.Contains("no new measured crossing between mods", p.Verdict!.Sentence);
+        Assert.Equal(held, p.Verdict.Sentence.Contains("still crosses 049E59:Clockwork.esp"));
+        Assert.Contains("drop was refused", p.Verdict.Sentence);
+        Assert.Contains("09A3BB:Skyrim.esm", p.Drop);
+    }
+
     internal static string ScenePolicy() => Path.Combine(RepoRoot(), "data", "scene-policy.json");
 
     static RankedRow Row(int rank, string refKey, string? other, string cell = "000100:HcWbTest.esp", string check = "geometry.object-overlap",
