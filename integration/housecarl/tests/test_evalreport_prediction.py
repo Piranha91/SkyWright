@@ -3068,6 +3068,30 @@ def main():
               and "3 world states" in md)
         return ok, f"items {[(i['count'], i['plain'][:160]) for i in its]}; verdict {p.get('verdict')!r}"
 
+    def audit_state_conditions():
+        both = []
+        for state in ("000802:Environs - House.esp", "stage:Rebuild:10", "stage:Rebuild:20", "stage:Rebuild:30"):
+            prefix = f" StateConditional under Rebuilt (Environs - House.esp): {X} [Static Scaffold] arrives — "
+            contact = state_row(state, MOD_A, MOD_B, X, Y)
+            contact["Summary"] = "Contact" + prefix + "Sunk: encloses the dependent 38.8u deep"
+            surface = row(f"STATE-OVERLAP@{state}@Triggered", MOD_A, MOD_B, X, label="Camp (ext)", other=Y)
+            surface["Summary"] = "Overlap" + prefix + "the placed model surfaces intersect after the switch"
+            both.extend([contact, surface])
+        def render(rows):
+            results = {(STATE, "baseline"): [], (STATE, "without-patch"): rows,
+                       (STATE, "without-b"): [], (STATE, "without-a"): []}
+            plan, md, html = compile_and_render(STATE_ARMS, results, [MOD_A], patches=[PATCH])
+            prediction = reader(plan)["prediction"]
+            n = sum(i["count"] for i in prediction["items"] if i["checkId"] == STATE)
+            return n, [e for e in prediction["record"] if e["admission"] == "admitted"], md, html
+        count, kept, md, html = render(both)
+        added, *_ = render(both + [dict(contact, Summary=contact["Summary"].replace("38.8", "6.5"))])
+        return (count == 1 and len(kept) == 1 and len(kept[0]["rows"]) == 8 and len(kept[0]["states"]) == 4
+                and all(f"Rebuild stage {i}" in md and f"Rebuild stage {i}" in html for i in (10,20,30))
+                and added == 2), f"count {count}, source rows {[len(r.get('rows', [])) for r in kept]}, changed depth {added}"
+
+    cell("audit19/state-conditions", audit_state_conditions)
+
     # C581 (coordinator ruling on Pilgrim's blind review). A world-state clash is the pair of objects: with ModB removed,
     # ModA's object X sunk into a base-game object is a different clash, so X sunk into ModB's Y needs ModB; with ModB
     # removed and X still in Y's place (the same pair), it does not

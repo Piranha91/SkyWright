@@ -53,6 +53,11 @@ public sealed record StateRow(
 /// <summary>What one evaluation walked and set aside, counted per rule 6.</summary>
 public sealed class StateTally
 {
+    public int SurfaceChanges;
+    public readonly List<(string State, FormKey Key, bool Arrives)> LocatedChanges = [];
+    public readonly List<(string State, FormKey Key)> EditorOnlyChanges = [];
+    public readonly List<(string State, FormKey Key, FormKey? Other, string Reason)> SurfaceGaps = [];
+    public readonly List<(string State, FormKey Key, FormKey Other, StateVerdict Verdict, string Reason)> SurfacePairs = [];
     public int States, Changes, Arrivals, Departures, SwitchesThemselves;
     public int NoGeometry, NoBox, NotObstructing, Volume, PairsTested, SameSetPairs, Unchanged, StateOverlapUnmeasured;
     public int HostsLeaving, HostsArriving, DepsArriving, DepsLeaving, DepsRemainOnHost, ReSupported, FloatingOnArrival, TouchingOnArrival, ContactUnmeasured;
@@ -192,6 +197,95 @@ public sealed class StateEvaluator
     readonly HashSet<FormKey> _stateOverlapScope = new();
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string Arm, FormKey Key), (RouteCutVerdict? V, string Why)> _routeMemo = new();
     readonly bool _allowLegacyBoundsOverlapForProof;
+    // The contact index can be narrower than the model, and it accepts collision and record bounds.
+    // Use a separate broad phase from the same render shapes and winning poses as overlapprobe.
+    sealed record Surface(Snap Pose, FormKey Base, TriangleSoup Model, Aabb Bounds);
+    readonly Dictionary<FormKey, Surface> _surfaces = new();
+    readonly Dictionary<FormKey, string> _unread = new();
+    BoxHash<FormKey> _renderBoxes = new(1024);
+    public const double SurfaceTolerance = 1e-5;
+    public IReadOnlyDictionary<FormKey, string> UnlocatedSurfaces => _unread;
+
+    public void PrepareSurfaces(IEnumerable<StateArm> arms, Func<FormKey, (TriangleSoup? Soup, string? Why)> geometry,
+        IReadOnlySet<FormKey>? original = null)
+    {
+        _surfaces.Clear();
+        _unread.Clear();
+        _renderBoxes = new(1024);
+        var spaces = arms.SelectMany(a => a.Changes(Switches)).Select(c => c.Key)
+            .Where(k => _stateOverlapScope.Contains(k) && (KeyInScope?.Invoke(k) ?? true))
+            .Select(k => Index.WinningGeometryPose(k)?.Space).ToHashSet();
+        foreach (var k in _stateOverlapScope)
+        {
+            if (Index.WinningGeometryPose(k) is not { } pose) { _unread[k] = "missing winning placement"; continue; }
+            if (!spaces.Contains(pose.Space) && original?.Contains(k) != true) continue;
+            var b = Contact.WinnerBase(k);
+            var (soup, reason) = geometry(b);
+            if (soup is not { TriangleCount: > 0 }) { _unread[k] = reason ?? "no complete model surface"; continue; }
+            if (pose.Scale == 0 || !float.IsFinite(pose.Scale)) { _unread[k] = "invalid placement scale"; continue; }
+            var bounds = SpatialOverlap.ToWorld(SpatialOverlap.SoupBounds(soup), pose.Pos, pose.Rot, pose.Scale);
+            if (bounds.IsEmpty || !SpatialOverlap.IsFinite(bounds) || !_renderBoxes.WithinWorkBudget(bounds, .125f, 65536))
+            { _unread[k] = "invalid or oversized placed model bounds"; continue; }
+            _surfaces[k] = new(pose, b, soup, bounds);
+            _renderBoxes.Add(pose.Space, bounds, k);
+        }
+    }
+
+    // A missing differential row says nothing about a specific placement. Re-measure the same two
+    // meshes in the requested arm, even if moving one took it outside the discovery neighbourhood.
+    public (PhysicalState Physical, string Detail) MeasureEnclosure(StateArm arm, FormKey host, FormKey item)
+    {
+        if (KeyInScope != null && !KeyInScope(host))
+            return (PhysicalState.Unmeasured, "the host is outside this scan");
+        if (!_facts.TryGetValue(host, out var h) || (h.Role & Role.Host) == 0)
+            return (PhysicalState.Unmeasured, $"no usable host geometry for {host}");
+        if (!_facts.TryGetValue(item, out var d) || (d.Role & Role.Dependent) == 0)
+            return (PhysicalState.Unmeasured, $"no usable dependent geometry for {item}");
+        var facts = arm.Wrap(Switches.WinnerFacts, Switches.Baseline);
+        var memo = new Dictionary<FormKey, EnableResolution>();
+        var a = EnableState.Resolve(host, facts, memo);
+        var b = EnableState.Resolve(item, facts, memo);
+        if (!a.Resolved || !b.Resolved || !Switches.Baseline(host).Resolved || !Switches.Baseline(item).Resolved)
+            return (PhysicalState.Unmeasured, "a switch or its parent is unresolved");
+        if (!a.Enabled || !b.Enabled)
+            return (PhysicalState.Unmeasured, "the two objects were not both enabled for this measurement");
+        var hs = Index.History.Of(host)!;
+        var ds = Index.History.Of(item)!;
+        if (hs[^1].Space != ds[^1].Space)
+            return (PhysicalState.Unmeasured, "the objects no longer share a space");
+        var reading = Contact.PairContact(item, ds.Count - 1, d.Base, ds[^1], host, hs.Count - 1, h.Base, hs[^1]);
+        if (reading is null) return (PhysicalState.Unmeasured, "one of the two meshes could not be read for contact");
+        var depth = reading.Contact.EffectivePenetration;
+        if (!float.IsFinite(depth) || depth > reading.AgainstExtent)
+            return (PhysicalState.Unmeasured, "the measured depth is invalid or exceeds the size of the enclosing object");
+        return depth > Contact.Epsilon ? (PhysicalState.Holds, $"{depth:0.#}u inside the arrived host")
+            : (PhysicalState.Gone, $"the measured depth of {depth:0.#} units is within the {Contact.Epsilon:0.#} unit contact tolerance");
+    }
+
+    public (PhysicalState Physical, string Detail, bool AtLoad) MeasureSurfaces(StateArm arm, FormKey a, FormKey b)
+    {
+        if (!_surfaces.TryGetValue(a, out var sa) || !_surfaces.TryGetValue(b, out var sb))
+            return (PhysicalState.Unmeasured, _unread.GetValueOrDefault(a) ?? _unread.GetValueOrDefault(b) ?? "the pair lacks two eligible placed models", false);
+        var facts = arm.Wrap(Switches.WinnerFacts, Switches.Baseline);
+        var memo = new Dictionary<FormKey, EnableResolution>();
+        var wa = EnableState.Resolve(a, facts, memo);
+        var wb = EnableState.Resolve(b, facts, memo);
+        var ba = Switches.Baseline(a);
+        var bb = Switches.Baseline(b);
+        if (!wa.Resolved || !wb.Resolved || !ba.Resolved || !bb.Resolved)
+            return (PhysicalState.Unmeasured, "the enable chain could not be resolved", false);
+        if (sa.Pose.Space != sb.Pose.Space || !(wa.Enabled && wb.Enabled || ba.Enabled && bb.Enabled))
+            return (PhysicalState.Gone, "the objects share no space while both are enabled", false);
+        static SurfaceQueryOutcome.Placed Placed(Surface s) => new(s.Model, s.Pose.Pos, s.Pose.Rot, s.Pose.Scale);
+        static TriangleSoup World(Surface s) => SpatialOverlap.TransformSoup(s.Model, s.Pose.Pos, s.Pose.Rot, s.Pose.Scale);
+        var q = SurfaceQueryOutcome.QueryPlaced(World(sa), Placed(sa), World(sb), Placed(sb), SurfaceTolerance,
+            2_000_000, TimeSpan.FromSeconds(120));
+        if (q.Unknown) return (PhysicalState.Unmeasured, q.Reason ?? "the placed surfaces could not be compared", false);
+        if (q.Intersects != true) return (PhysicalState.Gone, "the placed model surfaces do not intersect", false);
+        return wa.Enabled && wb.Enabled ? (PhysicalState.Holds, "the placed model surfaces intersect after the switch", ba.Enabled && bb.Enabled)
+            : (PhysicalState.Gone, "the surfaces intersect at load time only", true);
+    }
+
     public int Boxed => _facts.Count;
     public int BoxedNoGeometry, BoxedMarkers, BoxedFxVolumes;
 
@@ -345,16 +439,10 @@ public sealed class StateEvaluator
     PrimitiveMeasurement? Measurement(FormKey k)
     {
         if (PrimitiveTable is not { } table || !_markerPrimitive.TryGetValue(k, out var m) || !Index.RefPrimitive.TryGetValue(k, out var prim)) return null;
-        if (!(MathF.Abs(m.Pose.Scale - 1f) <= 1e-4f)) return null;
-        string? lname = null;
-        if (Index.RefCollisionLayer.TryGetValue(k, out var li))
-        {
-            if (!Index.CollisionLayers.TryGet(li, out var cl) || cl.EditorId is null) return null;
-            lname = cl.EditorId;
-        }
         string? btype = Index.BaseInfo.TryGetValue(m.Base, out var bi) ? bi.Type : null;
-        var facts = new PrimitiveFacts(m.Base.ToString(), btype, lname, prim.Type, new Vector3(prim.Bounds.X / 2, prim.Bounds.Y / 2, prim.Bounds.Z / 2), m.Pose.Pos, m.Pose.Rot);
-        PrimitiveSolidity.Decide(facts, table, "", out var measurement);
+        var facts = new PrimitiveFacts(m.Base.ToString(), btype, null, prim.Type, new Vector3(prim.Bounds.X / 2, prim.Bounds.Y / 2, prim.Bounds.Z / 2), m.Pose.Pos, m.Pose.Rot);
+        PrimitiveSolidity.ForPlacement(facts, m.Pose.Scale, Index.RefCollisionLayer.TryGetValue(k, out var li) ? li : null,
+            Index.CollisionLayers, table, out var measurement);
         return measurement;
     }
 
@@ -423,7 +511,45 @@ public sealed class StateEvaluator
             if (KeyInScope is not null && !KeyInScope(key)) { tally.OutsidePopulation++; continue; }
             if (after) tally.Arrivals++; else tally.Departures++;
             if (member is null) tally.SwitchesThemselves++;
-            if (!_allowLegacyBoundsOverlapForProof && _stateOverlapScope.Contains(key)) tally.StateOverlapUnmeasured++;
+            if (!_allowLegacyBoundsOverlapForProof && _stateOverlapScope.Contains(key))
+            {
+                if (_unread.GetValueOrDefault(key) == "only editor markers")
+                    tally.EditorOnlyChanges.Add((arm.Name, key));
+                else if (!_surfaces.TryGetValue(key, out var surface))
+                {
+                    tally.StateOverlapUnmeasured++;
+                    tally.SurfaceGaps.Add((arm.Name, key, null, _unread.GetValueOrDefault(key) ?? "no placed model supplied"));
+                }
+                else
+                {
+                    tally.SurfaceChanges++;
+                    tally.LocatedChanges.Add((arm.Name, key, after));
+                    foreach (var (n, _, _) in _renderBoxes.Near(surface.Pose.Space, surface.Bounds, .125f))
+                    {
+                        if (key == n || changed.ContainsKey(n) && (KeyInScope?.Invoke(n) ?? true) && PairKey(key,n).Item1 != key) continue;
+                        var reading = MeasureSurfaces(arm, key, n);
+                        if (reading.Physical == PhysicalState.Unmeasured)
+                        {
+                            tally.SurfaceGaps.Add((arm.Name, key, n, reading.Detail));
+                            continue;
+                        }
+                        tally.PairsTested++;
+                        bool crosses = reading.Physical == PhysicalState.Holds || reading.AtLoad;
+                        var (verdict, _) = DetectorModel.StateDifferential(crosses && before && InBase(n), crosses && after && InState(n));
+                        tally.SurfacePairs.Add((arm.Name, key, n, verdict, reading.Detail));
+                        if (verdict is StateVerdict.Unchanged or StateVerdict.Absent) { tally.Unchanged++; continue; }
+                        var other = _surfaces[n];
+                        int owner = ResponsibleOf(key), neighbour = ResponsibleOf(n);
+                        bool together = SameSet(key, n);
+                        if (together) tally.SameSetPairs++;
+                        rows.Add(new StateRow(arm.Name, root.Key, root.Owner, StateRowKind.Overlap, verdict, reading.Detail,
+                            key, after, PlacerOf(key), member?.Attacher ?? sx.AttacherOf(key), surface.Base,
+                            n, PlacerOf(n), other.Base, surface.Pose.Cell, surface.Pose.Space, surface.Pose.Interior,
+                            Pop(owner, neighbour), together, SameAuthor: owner == neighbour, MemberResponsible: owner,
+                            OtherResponsible: neighbour, Physical: reading.Physical, PhysicalDetail: reading.Detail));
+                    }
+                }
+            }
             if (!_facts.TryGetValue(key, out var f))
             {
                 if (_bodiless.TryGetValue(key, out var bt)) { if (bt == "Light") tally.NoBody++; else if (bt == "Activator") tally.NoBodyActivator++; else tally.NoBodyDoor++; }
@@ -476,8 +602,7 @@ public sealed class StateEvaluator
             bool interior = win.Interior;
 
             // ---- OVERLAP ----
-            // Production never enumerates box-near pairs: that would turn a diagnostic broad phase into either
-            // a positive or a credible pair denominator. Only the historical proof opts into this block.
+            // Only the historical fixture uses contact boxes as an overlap predicate.
             if ((f.Role & Role.Obstructing) != 0 && _allowLegacyBoundsOverlapForProof)
             {
                 foreach (var (n, nbox, _) in _boxes.Near(win.Space, f.Box, 0f))

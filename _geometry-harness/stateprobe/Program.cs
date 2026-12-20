@@ -35,7 +35,8 @@ using SkyWright.RunLog;
 //                    a flip can bring in a floor piece or a taller actor, and measuring an arriving obstacle against the
 //                    baseline's floor mixes two worlds. Fields are keyed on (cell, state) and the baseline's field is
 //                    reused where the flip changes nothing in that cell, so the cost is a lookup, not a rebuild.
-//   --emit FILE      the measured class as a ConflictFile (STATE-CONTACT / STATE-ROUTE @ state); STATE-OVERLAP is explicitly unmeasured
+//   --base FILE      repeat the original pair measurements for every specified condition
+//   --emit FILE      the measured class as a ConflictFile (contact, route and placed-surface crossings by state)
 //   --population F   the plan's population (_shared/PopulationScope.cs; window 2): only the changed references it can reach are
 //                    processed (contact: a population reference or one within reach of it; route: an interior population or
 //                    delta-terrain/navmesh cell, or an exterior cell within 5 cells of a seed, a delta terrain/navmesh cell or a
@@ -86,7 +87,7 @@ static string? ContactNote(StateTally counts)
 // set aside, solid unjudged by name); the rest of the changed references with no box are named by cause.
 const string ActorLine = "changed placed actors";
 // state-contact-route-v5 (2026-11-10): a collision marker's box the table measures solid is a route obstacle; placed actors a state
-// changes are read from their placement on their own coverage line; and the policy names the table (primitive-table=<sha12>|none),
+// changes are read from their placement on their own coverage line; and the policy names the table (primitive-table=<sha256>|none),
 // so emits measured with and without it never compare.
 // state-contact-route-v6 (2026-12-09): the route gate (_shared/RouteGate.cs, R42 to R112) decides before the route is
 // measured: over-cut ground or a navcut sphere near an object is Not tested, the band test is asked first, the stand
@@ -99,7 +100,7 @@ const string ActorLine = "changed placed actors";
 // v10: an unmeasured potential replacement can withhold an item support loss.
 // v11: arrival and departure both account for possible marker and unreadable mesh supports.
 // v12: explicit read failures and collision-body motion on both sides of a switch.
-const string StatePolicyBase = "state-contact-route-v12|state-overlap-unmeasured-v2";
+string StatePolicyBase = "state-contact-route-v12|state-surfaces-v1|" + OverlapIndex.SurfaceCandidateIdentity(StateEvaluator.SurfaceTolerance);
 
 string Instance = HarnessTarget.Instance;
 string GamePath = HarnessTarget.Game;
@@ -120,7 +121,7 @@ string overwriteDir = mo2Folders.OverwriteDir;
 string dataDir = Path.Combine(GamePath, "Data");
 
 int listN = 25;
-string? jsonPath = null, emitPath = null, mapPath = null, emptySpaceOut = null;
+string? jsonPath = null, basePath = null, emitPath = null, mapPath = null, emptySpaceOut = null;
 string? phaseTimersPath = null;   // --phase-timers FILE: per-phase seconds and one line per state (lane O P0); changes no decision
 bool all = false, routeOn = true;
 int threads = 8;
@@ -133,6 +134,7 @@ for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--list" && i + 1 < args.Length) listN = int.Parse(args[++i]);
     else if (args[i] == "--json" && i + 1 < args.Length) jsonPath = args[++i];
+    else if (args[i] == "--base" && i + 1 < args.Length) basePath = args[++i];
     else if (args[i] == "--emit" && i + 1 < args.Length) emitPath = args[++i];
     else if (args[i] == "--empty-space" && i + 1 < args.Length) emptySpaceOut = args[++i];
     else if (args[i] == "--switch-map" && i + 1 < args.Length) mapPath = args[++i];
@@ -175,7 +177,7 @@ if (populationPath is not null)
 }
 IReadOnlyList<PrimitiveMeasurement>? primitiveTable = null;
 string primitiveTableSha = "";
-string StateMeasurementPolicy() => StatePolicyBase + "|primitive-table=" + (primitiveTable is null ? "none" : primitiveTableSha[..12]);
+string StateMeasurementPolicy() => StatePolicyBase + "|primitive-table=" + (primitiveTable is null ? "none" : primitiveTableSha);
 if (primitiveSolidityPath is not null)
 {
     if (!File.Exists(primitiveSolidityPath)) { Console.Error.WriteLine($"--primitive-solidity {primitiveSolidityPath}: no such file"); return 2; }
@@ -668,6 +670,10 @@ if (population is not null)
     Console.WriteLine("   " + population.Describe() + $"; route ring {population.RouteRingUsed}, delta terrain/navmesh cells {population.FileGeometryInterior.Count + population.FileGeometryExterior.Count:N0}, listed large {population.FileListedLarge.Count:N0}");
     ev.KeyInScope = k => RuleOf(k) is not null;
 }
+var priorState = basePath is null ? null : ConflictIo.Read(basePath);
+var originalPairs = priorState?.Conflicts.Where(c => c.Kind.StartsWith("STATE-OVERLAP@"))
+    .SelectMany(c => c.Necessary.Concat(c.Alternative ?? [])).Select(r => FormKey.Factory(r.FormKey)).ToHashSet();
+ev.PrepareSurfaces(arms, geo.Surface, originalPairs);
 // The evaluator constructor prepares the winning geometry; refresh after that work, before evaluating any arm.
 try { cidx.RefreshAutomaticBudget(); }
 catch (CacheBudget.AutomaticBudgetUnavailableException ex) { Console.Error.WriteLine(ex.Message + "; " + ex.Selection.Describe()); return 2; }
@@ -717,6 +723,11 @@ ParallelArms.Run(arms, stateThreads, arm =>
 });
 static void Merge(StateTally a, StateTally b)
 {
+    a.SurfaceChanges += b.SurfaceChanges;
+    a.LocatedChanges.AddRange(b.LocatedChanges);
+    a.EditorOnlyChanges.AddRange(b.EditorOnlyChanges);
+    a.SurfacePairs.AddRange(b.SurfacePairs);
+    a.SurfaceGaps.AddRange(b.SurfaceGaps);
     a.UnmeasuredSupports.AddRange(b.UnmeasuredSupports);
     a.UnboundedSupports.AddRange(b.UnboundedSupports);
     a.MissingContactGeometry += b.MissingContactGeometry;
@@ -764,7 +775,7 @@ Console.WriteLine(primitiveTable is null
     ? $"   marker primitives: no --primitive-solidity table given, so all {tally.MarkerPrimitive:N0} stay unjudged (MarkerPrimitive)"
     : $"   marker primitives by station Q's table ({primitiveTable.Count} entries): {tally.MarkerPrimitiveNotSolid:N0} measured not solid (set aside), {tally.MarkerPrimitiveSolid:N0} measured solid, {tally.MarkerPrimitive:N0} outside the measurement (unjudged)");
 Console.WriteLine($"   placed actors: {tally.ActorDeparts:N0} leave (set aside); of those arriving, {tally.ActorClear:N0} judged from placement (over the navmesh, on the floor, no solid in the body; not checked in game), {tally.ActorOffNavmesh:N0} off the navmesh, {tally.ActorInSolid:N0} with a solid in the body, {tally.ActorFloating:N0} floating, {tally.ActorBuried:N0} buried, {tally.ActorUnmeasured:N0} not measured (unjudged); {actorColumnsBuilt:N0} solids read, {actorSolidTests:N0} body tests, {actorSeconds:0.0} s summed over threads");
-Console.WriteLine($"   state overlap: unmeasured for {tally.StateOverlapUnmeasured:N0} changed obstructing reference-state(s); strict placed render-surface migration is pending, so no box overlap is a finding or repair predicate");
+Console.WriteLine($"   state surfaces: {tally.SurfaceChanges:N0} placed changes, {tally.StateOverlapUnmeasured:N0} without surfaces, {tally.SurfacePairs.Count:N0} pairs assessed, {tally.SurfaceGaps.Count(x => x.Other != null):N0} pairs unreadable");
 
 // ---- LEFT IN EMPTY SPACE per state (--empty-space): each state's arriving fixtures against every plugin that stepped on a
 // floor or wall near them; the ContactIndex arms carry the state, and the state is cleared again before anything else reads them.
@@ -871,7 +882,7 @@ void PrintRow(StateRow r)
     string other = r.Other is { } o ? RefLabel(o) + $" (placed by {PluginName(r.OtherPlacer)}{(r.OtherResponsible != r.OtherPlacer ? $", geometry by {PluginName(r.OtherResponsible)}" : "")})" : "-";
     string detail = r.Kind switch
     {
-        StateRowKind.Overlap => $"boxes {r.Depth:0}u deep, {r.Frac:0.00} of the smaller",
+        StateRowKind.Overlap => r.PhysicalDetail,
         StateRowKind.Contact when float.IsNaN(r.Distance) => $"{r.ContactVerdict} {r.Relation} {r.Motion}, {r.PhysicalDetail}",
         StateRowKind.Contact => $"{r.ContactVerdict} {r.Relation} {r.Motion}; nearest {r.Distance:0.#}u, penetration {r.Penetration:0.#}u",
         _ => $"{r.Route}{(r.Navcut ? " (navcut box)" : r.PrimitiveBox ? " (collision marker box)" : "")}",
@@ -910,6 +921,11 @@ if (jsonPath is not null)
     {
         generated = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), instance = Instance, profile = profileName, plugins = paths.Count,
         measurementPolicy = StateMeasurementPolicy(),
+        surfaceChanges = tally.LocatedChanges.Select(p => new { p.State, member = p.Key.ToString(), p.Arrives }),
+        editorOnlyChanges = tally.EditorOnlyChanges.Select(p => new { p.State, member = p.Key.ToString() }),
+        surfacePairs = tally.SurfacePairs.Select(p => new { p.State, member = p.Key.ToString(), other = p.Other.ToString(), verdict = p.Verdict.ToString(), p.Reason }),
+        surfaceGaps = tally.SurfaceGaps.Select(p => new { p.State, member = p.Key.ToString(), other = p.Other?.ToString(), p.Reason }),
+        unlocatedSurfaces = ev.UnlocatedSurfaces.Select(p => new { reference = p.Key.ToString(), reason = p.Value }),
         states = arms.Count, elapsedSeconds = totalS, cellStates, routeMeasured, bodilessLights, bodilessActivators, bodilessDoors,
         tally = new { tally.Changes, tally.Arrivals, tally.Departures, tally.NoBox, tally.NoBody, tally.NoBodyActivator, tally.NoBodyDoor, tally.EditorMarker, tally.MarkerPrimitive, tally.MarkerPrimitiveSolid, tally.MarkerPrimitiveNotSolid, tally.Decal, tally.PlacedTrap, tally.ActorDeparts, tally.ActorClear, tally.ActorOffNavmesh, tally.ActorInSolid, tally.ActorFloating, tally.ActorBuried, tally.ActorUnmeasured, tally.EffectVolume, tally.TypeOutsideRoles, tally.OverSizeCap, tally.PairsTested, tally.SameSetPairs, tally.StateOverlapUnmeasured, tally.HostsLeaving, tally.HostsArriving, tally.DepsArriving, tally.ReSupported, tally.FloatingOnArrival, tally.TouchingOnArrival, tally.ContactUnmeasured, tally.MergedContactRows, tally.RouteAsked, tally.RouteUnjudged, tally.RouteNoLine, tally.RouteClipped, tally.RouteNone, tally.RouteNavcutNeverObstacle, routeNoNav, routeNoGeo, routeSetAside, routeNoCross },
         placedTrapBases,
@@ -991,9 +1007,13 @@ if (emitPath is not null)
                                            ["ActorBuried"] = tally.ActorBuried, ["ActorUnmeasured"] = tally.ActorUnmeasured },
             new Dictionary<string, long> { ["ActorDeparts"] = tally.ActorDeparts },
             "judged from placement, not checked in game: an arriving actor over the cell's winning navmesh, on the state's floor and with no actor-solid surface in its humanoid body is judged where its author put it; no actor is a row"),
-        new("state-overlap changed obstructing references", 0,
-            new Dictionary<string, long> { ["ActualSurfacePredicateUnavailable"] = tally.StateOverlapUnmeasured }, null,
-            "STATE-OVERLAP is withheld: this evaluator does not yet carry strict placed render surfaces; diagnostic boxes provide no finding or repair credit"),
+        new("state-overlap changed obstructing references", tally.SurfaceChanges,
+            tally.SurfaceGaps.Where(g => g.Other is null).GroupBy(g => g.Reason).ToDictionary(g => g.Key, g => g.LongCount()),
+            new Dictionary<string, long> { ["OnlyEditorMarkers"] = tally.EditorOnlyChanges.Count },
+            "Counts repeat when the same object changes in several states."),
+        new("state-overlap placed surface pairs", tally.SurfacePairs.Count,
+            tally.SurfaceGaps.Where(g => g.Other != null).GroupBy(g => g.Reason).ToDictionary(g => g.Key, g => g.LongCount()), null,
+            $"Visible surfaces only. {ev.UnlocatedSurfaces.Count(p => p.Value != "only editor markers"):N0} placements in the same spaces lacked usable surface bounds. SkyWright could not tell which were nearby."),
         new("route obstacles", routeMeasured, new Dictionary<string, long> { ["NoNavmesh"] = routeNoNav, ["NoGeometry"] = routeNoGeo, ["Unjudged"] = tally.RouteUnjudged - tally.RouteCutStand.Values.Sum() }.Concat(tally.RouteCutStand.Where(kv => kv.Value > 0).Select(kv => KeyValuePair.Create(kv.Key, (long)kv.Value))).ToDictionary(kv => kv.Key, kv => kv.Value), new Dictionary<string, long> { ["DoorOrMovable"] = routeSetAside, ["NeverEntersColumn"] = routeNoCross }),
         new("contact pairs", tally.HostsLeaving + tally.HostsArriving + tally.DepsArriving, new Dictionary<string, long> { ["Unmeasured"] = tally.ContactUnmeasured }, new Dictionary<string, long> { ["ReSupported"] = tally.ReSupported, ["TouchingOnArrival"] = tally.TouchingOnArrival, ["FloatingOnArrival"] = tally.FloatingOnArrival },
             ContactNote(tally)),
@@ -1014,6 +1034,9 @@ if (emitPath is not null)
     // Every row of this emit is a DIFFERENTIAL between the baseline and one flipped state, so the emit's own state is
     // the baseline it differs from; the state each row belongs to is in the row's own kind (STATE-<kind>@<state>@<trigger>).
     ConflictIo.Write(emitPath, new ConflictFile("stateprobe", Instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage,
+                                                Predicates: priorState is null ? null : StateRecheck.Read(priorState, ev, arms,
+                                                    paths.Select(p => Path.GetFileName(p)!).ToHashSet(StringComparer.OrdinalIgnoreCase)),
+                                                BaseEmit: basePath,
                                                 Population: populationIdentity, State: EnablePopulation.BaselineStateName,
                                                 Configuration: cfg.Identity(populationIdentity, EnablePopulation.BaselineStateName),
                                                 MeasurementPolicy: StateMeasurementPolicy()));
@@ -1026,7 +1049,7 @@ if (population is not null && populationAuditEmit is not null)
 
 Console.WriteLine();
 Console.WriteLine("A StateConditional row exists only once its switch is flipped — a quest stage, a scene or a trigger the records name, or one they do not (Unknown");
-Console.WriteLine("triggers are flipped all the same). Records only; contact/route geometry, not the game. STATE-OVERLAP is withheld until strict placed render surfaces are wired. Part D flips one marker by console and reads the sets back.");
+Console.WriteLine("triggers are flipped all the same). The checks measure placed surfaces, contact and route geometry. Actual play may differ. Part D flips one marker by console and reads the sets back.");
 Console.WriteLine($"elapsed {sw.Elapsed.TotalSeconds:0.0}s");
 if (phaseTimersPath is not null)
 {

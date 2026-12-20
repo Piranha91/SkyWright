@@ -34,6 +34,20 @@ sealed class StateGeometry
         return (g, error);
     }
 
+    readonly Dictionary<string, (TriangleSoup? Soup, string? Reason)> _render = new(StringComparer.OrdinalIgnoreCase);
+    public (TriangleSoup? Soup, string? Reason) Surface(FormKey key)
+    {
+        if (!Contact!.Index.BaseMesh.TryGetValue(key, out var rel)) return (null, "no model path");
+        var path = rel.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? rel : Path.Combine("meshes", rel);
+        if (_render.TryGetValue(path, out var cached)) return cached;
+        if (_read(path) is not { } bytes) return _render[path] = (null, "the model could not be loaded");
+        var result = NifOverlapGeometry.Measure(bytes, includeTriangles: true);
+        if (result.Model is { } model && OverlapIndex.OnlyEditorMarkers(model.Shapes))
+            return _render[path] = (null, "only editor markers");
+        return _render[path] = result.UsableForSurfaceIntersection
+            ? (result.Soup, null) : (null, result.Reason ?? result.Status.ToString());
+    }
+
     public RefGeometry? Of(FormKey baseKey)
     {
         RefGeometry? g = null;

@@ -4177,6 +4177,10 @@ def build_prediction(ctx: dict) -> dict:
     # review S1: a scaffold in 13 Sewers objects was 13 overlaps and 13 world-state clashes); the first check's item
     # says the other found it too
     pair_owner = {}
+    # A placed surface can corroborate an enclosure under the very same switch.
+    # Keep its predicate in the proof even when it shares the displayed finding.
+    contact_by_state = {}
+    change_pattern = re.compile(r"^(?:Contact|Overlap) StateConditional under (.+? (?:arrives|leaves)) — (.+)$")
     shown_admissions = ("admitted", "uncertainOrigin")
     for rk in sorted(p_rows, key=lambda k: tuple(str(x) for x in k)):
         hit = p_rows[rk]
@@ -4192,7 +4196,7 @@ def build_prediction(ctx: dict) -> dict:
                 # (fourth review, Sewers S2) that check's rows come only from the separate evaluation: said where used
                 g_owner.setdefault("_alsoFromSibling", set()).add(rk[0])
             # (third review, Sewers S3) what the other check found: the switch under which an object leaves or arrives
-            sw_m = re.search(r"under (\S+)(?: \(([^)]*)\))?: (\S+) \[[^\]]*\] (leaves|arrives)", str(rk[5] or ""))
+            sw_m = re.search(r"under (\S+)(?: \(([^)]*)\))?: (.+?) \[[^\]]*\] (leaves|arrives)", str(rk[5] or ""))
             if sw_m:
                 k_sw_ = (sw_m.group(1), sw_m.group(2) or "", named(sw_m.group(3), ""), sw_m.group(4))
                 g_owner.setdefault("_alsoSwitch", collections.Counter())[k_sw_] += 1
@@ -4207,8 +4211,18 @@ def build_prediction(ctx: dict) -> dict:
         ident_ = ident_of.get(rk, tuple(rk[:5]))
         other0 = (hit["row"].get("other") or [None])[0]
         obj_key = (ident_, tuple(hit["row"].get("other") or ()), rk[2].lower(), rk[3].lower())
+        corroborates = None
         if adm in shown_admissions and in_state is not None:
-            rep_ = obj_rep.get(obj_key)
+            change = change_pattern.match(str(rk[5]))
+            evidence = (adm, str(hit["row"].get("physical")), rk[1].rsplit("@", 1)[-1])
+            obj_key += (evidence, str(hit["row"].get("summary") or ""))
+            if change and other0 is not None:
+                pair_state = (rk[0], in_state, rk[2:5], other0, evidence, change.group(1))
+                if base_kind == "STATE-CONTACT" and "encloses the dependent" in change.group(2):
+                    contact_by_state[pair_state] = obj_key
+                elif base_kind == "STATE-OVERLAP" and change.group(2).startswith("the placed model surfaces intersect"):
+                    corroborates = contact_by_state.get(pair_state)
+            rep_ = obj_rep.get(corroborates or obj_key)
             if rep_ is not None:
                 if in_state is not None and in_state not in rep_["states"]:
                     rep_["states"].append(in_state)
@@ -4871,6 +4885,16 @@ def build_prediction(ctx: dict) -> dict:
             # one object in several world states is one clash, and the item says in how many (P72)
             detail.append(bind(words["itemStates"][0 if g["count"] == 1 else 1],
                                {"states": fmt_n(max(several)), "count": fmt_n(len(several))}))
+            def condition_name(state):
+                parts = state.split(":")
+                if len(parts) == 3 and parts[0] == "stage":
+                    return f"{parts[1]} stage {parts[2]}"
+                return state
+            for e_ in st_entries:
+                if len(e_["states"]) > 1:
+                    who = [e_["formKey"], *(e_.get("other") or [])]
+                    detail.append(" and ".join(str(x) for x in who if x) + " — "
+                                  + ", ".join(condition_name(s) for s in e_["states"]) + ".")
 
         also_ = g.pop("_alsoFoundBy", None)
         also_sib_ = g.pop("_alsoFromSibling", None) or set()
